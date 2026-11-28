@@ -124,6 +124,7 @@ pub fn invitation_file(
         send_invitations: false,
         uid_to_keep: None,
         keeps_invitation: false,
+        invites_by_file: false,
     };
     let ical = crate::mapping::new_event_to_ical(uid, &shared);
     let ending = line_ending(&ical);

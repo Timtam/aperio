@@ -269,6 +269,19 @@ fn plan_plain(
             change = PeopleChange::Clear;
             invitees = Vec::new();
         }
+        InviteeWrite::Replace if rows.is_empty() && edit.invites_by_file => {
+            // The user sends the invitations as a file: the rows are data, and
+            // no ORGANIZER makes a meeting the server would schedule
+            // (DESIGN-invitation-file.md, M1).
+            for entry in &now {
+                text.push_str(&attendee_line(entry, ending));
+            }
+            change = PeopleChange::Replace {
+                removed: Vec::new(),
+                added: now.clone(),
+            };
+            invitees = now.iter().map(|e| parse(e).1).collect();
+        }
         InviteeWrite::Replace if rows.is_empty() => {
             match ctx.organizer_address.as_deref() {
                 Some(organizer) if ctx.schedules && edit.send_invitations => {
@@ -564,6 +577,27 @@ mod tests {
             "ORGANIZER:mailto:toni@example.org\r\nATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@ex\r\n ample.net\r\n"
         );
         assert!(matches!(plan.change, PeopleChange::Invite { .. }));
+    }
+
+    /// The user sends the invitations as a file: the first guests are
+    /// written as rows without an ORGANIZER, whether or not anyone is to be
+    /// notified, so no server schedules them (DESIGN-invitation-file.md, M1).
+    #[test]
+    fn guests_invited_by_file_are_written_without_an_organizer() {
+        let plain = "BEGIN:VEVENT\r\nUID:p\r\nSUMMARY:x\r\nDTSTART:20261109T150000Z\r\nDTEND:20261109T160000Z\r\nEND:VEVENT\r\n";
+        let mut edit = read();
+        edit.attendees = vec!["bob@example.net".into()];
+        edit.invites_by_file = true;
+        for notify in [false, true] {
+            edit.send_invitations = notify;
+            let plan = plan_block(plain, &edit, &ctx()).unwrap();
+            assert_eq!(
+                plan.lines,
+                "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@ex\r\n ample.net\r\n"
+            );
+            assert!(!plan.lines.contains("ORGANIZER"));
+            assert_eq!(plan.invitees, vec!["bob@example.net".to_string()]);
+        }
     }
 
     #[test]

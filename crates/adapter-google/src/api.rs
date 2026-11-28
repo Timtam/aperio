@@ -2154,6 +2154,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let ev = create_event(&state, "primary", new).await.unwrap();
         assert_eq!(ev.id, "abc123");
@@ -2182,6 +2183,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: uid.map(str::to_string),
             keeps_invitation: true,
+            invites_by_file: false,
         }
     }
 
@@ -2392,6 +2394,7 @@ mod tests {
         let state = fixture_state(&server.url());
         let plain = NewEvent {
             keeps_invitation: false,
+            invites_by_file: false,
             ..kept_invitation(None)
         };
         create_event(&state, "primary", plain).await.unwrap();
@@ -2498,6 +2501,7 @@ mod tests {
             send_invitations: true,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         create_event(&state, "primary", new).await.unwrap();
         m.assert_async().await;
@@ -2919,6 +2923,7 @@ mod tests {
             deletions_not_restored: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }

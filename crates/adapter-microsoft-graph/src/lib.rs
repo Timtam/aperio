@@ -759,6 +759,7 @@ mod delta_tests {
             deletions_not_restored: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }

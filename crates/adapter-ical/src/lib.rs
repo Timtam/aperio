@@ -373,6 +373,7 @@ impl CalendarFeature for IcalAdapter {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            invites_by_file: false,
             invitation_import: Default::default(),
             keeps_uid: false,
         }])

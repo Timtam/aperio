@@ -297,6 +297,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 

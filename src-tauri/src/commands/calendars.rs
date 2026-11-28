@@ -761,6 +761,8 @@ pub async fn update_event(
             // nobody measured a server to accept (DESIGN-file-import.md).
             uid_to_keep: None,
             keeps_invitation: false,
+            // Who invites stays the user's choice at the target.
+            invites_by_file: event.invites_by_file,
         };
         host_core::event_write::guard_create(&mut new_payload);
         // A copy in another calendar of somebody else's meeting invites
@@ -1344,6 +1346,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await

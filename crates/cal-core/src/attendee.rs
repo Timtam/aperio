@@ -473,6 +473,7 @@ mod tests {
                 attendee_responses: Vec::new(),
                 cancelled: false,
                 scheduling_silenced: false,
+                invites_by_file: false,
                 ical_uid: None,
             }
         }
@@ -716,6 +717,7 @@ mod tests {
                 organized_elsewhere: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             };
             guard_create(&mut new);
             assert!(new.attendees.is_empty());
@@ -776,6 +778,7 @@ mod tests {
                 organized_elsewhere: false,
                 uid_to_keep: Some("jf-1@x".into()),
                 keeps_invitation: true,
+                invites_by_file: false,
             };
             for import in [InvitationImport::Kept, InvitationImport::KeptTentative] {
                 let mut kept = invitation.clone();
@@ -803,6 +806,7 @@ mod tests {
 
             let mut plain = NewEvent {
                 keeps_invitation: false,
+                invites_by_file: false,
                 ..invitation.clone()
             };
             guard_invitation_import(&mut plain, InvitationImport::NotKept);
@@ -833,6 +837,7 @@ mod tests {
                 organized_elsewhere: true,
                 uid_to_keep: Some("jf-1@example.net".into()),
                 keeps_invitation: true,
+                invites_by_file: false,
             }
         }
 
@@ -859,6 +864,7 @@ mod tests {
             assert_eq!(invitation_organizer(&event, Some("boss@example.net")), None);
             let unmarked = NewEvent {
                 keeps_invitation: false,
+                invites_by_file: false,
                 ..event.clone()
             };
             assert_eq!(invitation_organizer(&unmarked, None), None);

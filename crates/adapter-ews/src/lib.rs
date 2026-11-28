@@ -3025,6 +3025,7 @@ mod server_zone_tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -3332,6 +3333,7 @@ mod server_zone_tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         adapter.update_event(series).await.expect("update");
@@ -3424,6 +3426,7 @@ mod server_zone_tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }

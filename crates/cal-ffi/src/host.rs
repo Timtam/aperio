@@ -3623,6 +3623,9 @@ impl Host {
                 // desktop).
                 uid_to_keep: None,
                 keeps_invitation: false,
+                // Who invites stays the user's choice at the target. Mirrors
+                // the desktop.
+                invites_by_file: event.invites_by_file,
             };
             host_core::event_write::guard_create(&mut new_payload);
             // A copy in another calendar of somebody else's meeting invites
@@ -12025,6 +12028,7 @@ mod tests {
                 attendee_responses: Vec::new(),
                 cancelled,
                 scheduling_silenced: false,
+                invites_by_file: false,
                 ical_uid: None,
             }
         };

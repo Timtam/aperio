@@ -337,6 +337,7 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         invitations_reply_only: false,
         stores_occurrence_exceptions: false,
         notifier_name: None,
+        invites_by_file: false,
         invitation_import: Default::default(),
         // The device calendar reads no UID at all: nothing could be found by it.
         keeps_uid: false,
@@ -390,6 +391,7 @@ fn map_event(d: DeviceEvent) -> Result<Event> {
         // their reminders), so cancellation is moot here for now.
         cancelled: false,
         scheduling_silenced: false,
+        invites_by_file: false,
         ical_uid: None,
     })
 }
@@ -1180,6 +1182,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 

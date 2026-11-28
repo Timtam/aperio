@@ -72,6 +72,7 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         invitations_reply_only: false,
         stores_occurrence_exceptions: true,
         notifier_name: None,
+        invites_by_file: false,
         color_label: None,
         id: entry.id,
         name: entry.summary,
@@ -749,6 +750,7 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
         // `None` above).
         cancelled,
         scheduling_silenced: false,
+        invites_by_file: false,
         ical_uid: entry.ical_uid.filter(|uid| !uid.trim().is_empty()),
     }))
 }
@@ -1231,6 +1233,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: Some("jf-1@example.net".into()),
             keeps_invitation: true,
+            invites_by_file: false,
         };
         let body = invitation_import_body(
             &new,
@@ -1651,6 +1654,7 @@ mod tests {
             deletions_not_restored: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let json = serde_json::to_value(event_to_body(&ev)).unwrap();
@@ -1700,6 +1704,7 @@ mod tests {
             deletions_not_restored: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let json = serde_json::to_value(event_to_body(&ev)).unwrap();
@@ -1818,6 +1823,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();
@@ -1864,6 +1870,7 @@ mod tests {
             send_invitations: true,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -1958,6 +1965,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();
@@ -2007,6 +2015,7 @@ mod tests {
             attendee_responses: vec![],
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let body = event_to_body(&ev);
@@ -2050,6 +2059,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();

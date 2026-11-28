@@ -179,6 +179,7 @@ pub async fn create_event(
         written,
         organizer,
         someone_elses,
+        by_file,
     } = new_event_body(&uid, &event, ctx);
 
     let mut headers = auth_header(credentials)?;
@@ -269,6 +270,7 @@ pub async fn create_event(
         cancelled: false,
         // A kept invitation tells the server to stay out (`SCHEDULE-AGENT`).
         scheduling_silenced: someone_elses,
+        invites_by_file: by_file,
         ical_uid: Some(uid),
     })
 }
@@ -282,6 +284,9 @@ struct NewBody {
     organizer: Option<String>,
     /// It is a meeting someone else organizes, kept from a file (I6).
     someone_elses: bool,
+    /// Its invitations go out as a file: the rows are written without an
+    /// ORGANIZER (DESIGN-invitation-file.md).
+    by_file: bool,
 }
 
 /// A new event's body, the invitees it names, and its organizer as Aperio
@@ -309,6 +314,24 @@ fn new_event_body(uid: &str, event: &NewEvent, ctx: &WriteCtx) -> NewBody {
         }
     }
     let invitees = invitees_of(&event.attendees, &own);
+    if event.invites_by_file && !invitees.is_empty() {
+        // The user sends the invitations as a file: the attendees stay, and
+        // no ORGANIZER names a meeting the server would schedule — iCloud
+        // mails an own meeting's attendees whatever SCHEDULE-AGENT says
+        // (DESIGN-invitation-file.md, M1).
+        let ending = line_ending(&vcal);
+        let mut lines = String::new();
+        for entry in &invitees {
+            lines.push_str(&attendee_line(entry, ending));
+        }
+        return NewBody {
+            body: splice_into_vevent(&vcal, &lines),
+            written: invitees,
+            organizer: None,
+            someone_elses: false,
+            by_file: true,
+        };
+    }
     match ctx.organizer_address.as_deref() {
         Some(organizer) if ctx.schedules && event.send_invitations && !invitees.is_empty() => {
             let ending = line_ending(&vcal);
@@ -325,6 +348,7 @@ fn new_event_body(uid: &str, event: &NewEvent, ctx: &WriteCtx) -> NewBody {
                 written: invitees,
                 organizer: Some(shown),
                 someone_elses: false,
+                by_file: false,
             }
         }
         _ => NewBody {
@@ -332,6 +356,7 @@ fn new_event_body(uid: &str, event: &NewEvent, ctx: &WriteCtx) -> NewBody {
             written: Vec::new(),
             organizer: None,
             someone_elses: false,
+            by_file: false,
         },
     }
 }
@@ -378,6 +403,7 @@ fn kept_invitation_body(
         }
     }
     NewBody {
+        by_file: false,
         body: splice_into_vevent(vcal, &lines),
         written,
         organizer: Some(organizer.to_string()),
@@ -2090,6 +2116,7 @@ END:VCALENDAR</c:calendar-data>
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -2248,6 +2275,7 @@ END:VCALENDAR</c:calendar-data>
             organizer: Some(organizer.into()),
             organized_elsewhere: true,
             keeps_invitation: true,
+            invites_by_file: false,
             attendees: attendees.iter().map(|a| a.to_string()).collect(),
             ..sample_new_event()
         }
@@ -2261,6 +2289,31 @@ END:VCALENDAR</c:calendar-data>
             .filter(|l| l.starts_with("ORGANIZER") || l.starts_with("ATTENDEE"))
             .map(str::to_string)
             .collect()
+    }
+
+    /// The user sends the invitations as a file: the new appointment names
+    /// its guests without an ORGANIZER, so no server schedules them, and
+    /// says so (DESIGN-invitation-file.md, M1).
+    #[test]
+    fn a_new_meeting_invited_by_file_names_no_organizer() {
+        let event = NewEvent {
+            invites_by_file: true,
+            send_invitations: true,
+            attendees: vec![
+                "Ana <ana@example.net>".into(),
+                "Toni <toni@example.org>".into(),
+            ],
+            ..sample_new_event()
+        };
+        let made = new_event_body("uid-2", &event, &kept_ctx());
+        assert_eq!(
+            people_lines(&made.body),
+            ["ATTENDEE;CN=Ana;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ana@example.net"]
+        );
+        assert_eq!(made.written, ["Ana <ana@example.net>"]);
+        assert!(made.organizer.is_none());
+        assert!(made.by_file);
+        assert!(!made.someone_elses);
     }
 
     /// Someone else's meeting from a file (I6) goes in as theirs: their
@@ -2949,6 +3002,7 @@ END:VCALENDAR\r
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -4186,6 +4240,7 @@ DTEND:20260817T103000Z\r\nSUMMARY:Moved tail\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let master_vcal = event_to_ical(&master);

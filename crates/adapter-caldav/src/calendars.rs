@@ -142,6 +142,11 @@ fn to_calendar(home_url: &Url, entry: ResponseEntry, supports_scheduling: bool) 
         invitations_reply_only: false,
         stores_occurrence_exceptions: true,
         notifier_name: None,
+        // A meeting whose invitations the user sends as a file keeps its
+        // attendees here without an ORGANIZER, which no server schedules
+        // (DESIGN-invitation-file.md, M1). The read-only flag below decides
+        // whether anything can be written at all.
+        invites_by_file: true,
         color_label: None,
         id,
         name: entry

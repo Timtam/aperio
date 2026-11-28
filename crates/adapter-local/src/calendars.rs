@@ -73,6 +73,9 @@ impl LocalAdapter {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            // Nothing here tells anyone: invitations go out as a file, or not
+            // at all (DESIGN-invitation-file.md).
+            invites_by_file: true,
             // Nothing here tells anyone: an invitation from a file is kept as
             // it is (I6).
             invitation_import: InvitationImport::Kept,
@@ -200,6 +203,9 @@ impl LocalAdapter {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            // Nothing here tells anyone: invitations go out as a file, or not
+            // at all (DESIGN-invitation-file.md).
+            invites_by_file: true,
             // Nothing here tells anyone: an invitation from a file is kept as
             // it is (I6).
             invitation_import: InvitationImport::Kept,
@@ -299,6 +305,9 @@ impl CalendarFeature for LocalAdapter {
                     invitations_reply_only: false,
                     stores_occurrence_exceptions: false,
                     notifier_name: None,
+                    // Nothing here tells anyone: invitations go out as a file, or not
+                    // at all (DESIGN-invitation-file.md).
+                    invites_by_file: true,
                     id: id?,
                     name: name?,
                     color: color?,
@@ -588,6 +597,8 @@ fn persist_new_event(
         )
         .map_err(map_sql_err)?;
 
+    // The account's own meeting here: its invitations go out as a file.
+    let by_file = organizer.is_none() && !event.attendees.is_empty();
     Ok(Event {
         original_left_in: None,
         keep_attendees: false,
@@ -623,6 +634,7 @@ fn persist_new_event(
         attendee_responses: Vec::new(),
         cancelled: false,
         scheduling_silenced: false,
+        invites_by_file: by_file,
         ical_uid: event.uid_to_keep,
     })
 }
@@ -653,6 +665,9 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
     let ical_uid = opt_text(row, 18)?;
     let organizer = opt_text(row, 19)?;
     let recurrence = combine_recurrence(rrule, exceptions, rrule_tzid)?;
+    // The account's own meeting here is one whose invitations go out as a
+    // file: nothing in a local calendar mails anyone.
+    let by_file = organizer.is_none() && !attendees.is_empty();
 
     Ok(Event {
         original_left_in: None,
@@ -693,6 +708,7 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
         attendee_responses: Vec::new(),
         cancelled: false,
         scheduling_silenced: false,
+        invites_by_file: by_file,
         ical_uid,
     })
 }
@@ -742,6 +758,46 @@ mod tests {
         assert_eq!(cals[0].name, "Office");
     }
 
+    /// A local calendar mails nobody: an own meeting here is one whose
+    /// invitations go out as a file, on the create and on every read; the
+    /// calendar offers it (DESIGN-invitation-file.md).
+    #[tokio::test]
+    async fn an_own_meeting_here_is_invited_by_file() {
+        let a = make_adapter();
+        let cal = a.create_calendar("Work", None, None, None).unwrap();
+        assert!(a.list_calendars().await.unwrap()[0].invites_by_file);
+        let start = Utc::now();
+        let created = a
+            .create_event(
+                &cal.id,
+                NewEvent {
+                    organized_elsewhere: false,
+                    organizer: None,
+                    title: "Planning".into(),
+                    description: None,
+                    location: None,
+                    start,
+                    end: start + Duration::minutes(30),
+                    all_day: false,
+                    recurrence: None,
+                    color_label: None,
+                    color_hex: None,
+                    reminders: vec![],
+                    sound: None,
+                    attendees: vec!["ana@example.net".into()],
+                    send_invitations: false,
+                    uid_to_keep: None,
+                    keeps_invitation: false,
+                    invites_by_file: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(created.invites_by_file);
+        let read = a.get_event_by_id(&created.id).unwrap().unwrap();
+        assert!(read.invites_by_file);
+    }
+
     #[tokio::test]
     async fn delete_calendar_cascades_events() {
         let a = make_adapter();
@@ -767,6 +823,7 @@ mod tests {
                 send_invitations: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             },
         )
         .await
@@ -837,6 +894,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         for h in [0, 5, 24] {
             a.create_event(&cal.id, mk(h)).await.unwrap();
@@ -882,6 +940,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: Some("imported-1@example.test".into()),
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await
@@ -957,6 +1016,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation,
+            invites_by_file: false,
         };
         let created = a.create_event(&cal.id, new(true)).await.unwrap();
         assert_eq!(created.organizer.as_deref(), Some("boss@example.org"));
@@ -1023,6 +1083,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await
@@ -1073,6 +1134,7 @@ mod tests {
                 send_invitations: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             },
         )
         .await
@@ -1099,6 +1161,7 @@ mod tests {
                 send_invitations: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             },
         )
         .await
@@ -1145,6 +1208,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await
@@ -1198,6 +1262,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await
@@ -1245,6 +1310,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await

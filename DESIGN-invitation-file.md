@@ -89,7 +89,7 @@ tun.
 | Kalender | Wie der Anbieter still bleibt | Gemessen |
 |---|---|---|
 | iCloud, CalDAV | Termin mit `ATTENDEE`-Zeilen, aber ohne `ORGANIZER` | Ja, M1: still beim Anlegen, Verschieben und Löschen. `SCHEDULE-AGENT=CLIENT` wirkt bei eigenen Terminen nicht |
-| Exchange | Speichern mit `SendToNone` | Weg bekannt (`send_invitations = false`) |
+| Exchange | Anlegen, Ändern und Löschen mit `SendToNone`; Aperios Markierung als erweiterte Eigenschaft | Ja, E10-Messung: still bei allem, Markierung bleibt |
 | Google | `sendUpdates=none` | Weg bekannt |
 | Microsoft 365 | Graph kennt laut Doku keinen Schalter dafür; Einladungen gehen immer raus | Ungemessen; Wahl vorerst nicht angeboten |
 | Lokal | Verschickt nie etwas | Nur „selbst verschicken“ |
@@ -157,6 +157,26 @@ Weitere Befunde:
   überhaupt absagt, ist offen. Das betrifft auch Aperios heutiges Löschen
   von iCloud-Terminen mit Teilnehmern (TODO).
 
+## Gemessen: Exchange (2026-11-28)
+
+Messprogramm `ews-invite` in `C:\scripts\aperio-livetest`. Das Programm prüfte selbst
+„Gesendete Elemente“ und die Rückläufer einer Adresse unter `.invalid` im
+Posteingang.
+
+| Fall | Anlegen | Verschieben | Löschen |
+|---|---|---|---|
+| K: `SendToAllAndSaveCopy` | Einladung gesendet, Rückläufer | Aktualisierung, Rückläufer | Absage, Rückläufer |
+| X1: `SendToNone`, mit Markierung | nichts | nichts | nichts |
+
+- X1 speichert Exchange als gewöhnlichen Termin mit Teilnehmern
+  (`IsMeeting` false, `MeetingRequestWasSent` false), mit UID.
+- Aperios Markierung, eine erweiterte Eigenschaft
+  (`AperioInvitesByFile`, Eigenschaftensatz
+  `{5A7B1C2E-9D4F-4E1A-8B3C-6F2D0E9A1B47}`), bleibt erhalten.
+- Eine vom Organisator gesetzte Antwort (`ResponseType` `Accept`) übernimmt
+  Exchange nicht; sie bleibt `Unknown`. Antworten (E4) auf Exchange-Terminen
+  hält darum Aperio selbst.
+
 **Folgerung (E8):** Lädt Toni selbst ein, speichert Aperio den Termin bei
 iCloud mit den Teilnehmern, aber ohne `ORGANIZER`-Zeile. iCloud verschickt
 dann nichts, und das iPhone zeigt die Teilnehmer. Den Organisator nennt nur
@@ -170,6 +190,11 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    `ical_mapping::invitation_file::{invitation_file, invitation_sequence}`.
 3. **Editor und Anbieter:** die Wahl (E1), still speichern je Adapter,
    Fähigkeit im Manifest, Desktop und Handy.
+   - 3a gebaut: `Event::invites_by_file`, `NewEvent::invites_by_file`,
+     `Calendar::invites_by_file`; CalDAV liest Teilnehmer ohne Organisator
+     als „selbst eingeladen“ und schreibt sie so; lokale Kalender bieten es
+     immer an; ein Kalenderwechsel nimmt die Wahl mit.
+   - 3b Exchange, 3c Google, 3d Editor.
 4. **Versand Desktop:** MAPI, Datei als Rückfall.
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall.
 6. **Antworten:** Import erkennt `METHOD:REPLY` (E4).
@@ -195,5 +220,11 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
   Antwortadressen) und freie Eingabe. Auf dem Desktop dasselbe Bauteil wie
   das Titelfeld des Editors; auf dem Handy ein Textfeld mit Vorschlägen
   darunter, wie dort beim Titel.
+- **E10, Kalender:** Die Wahl gibt es für alle Kalender außer Microsoft 365:
+  iCloud und CalDAV, Aperios lokale Kalender, Exchange und Google. Exchange
+  und Google ohne vorherige Messung, über ihre bekannten Schalter.
+- **E11, Anbieten:** Nach dem Speichern fragt Aperio „Einladung jetzt
+  verschicken?“ mit „Verschicken“ und „Später“; dazu jederzeit „Einladung
+  verschicken …“ im Editor und im Kontextmenü.
 - **E7, M1 zuerst:** Ein Messprogramm `icloud-invite` in
   `C:\scripts\aperio-livetest`; Toni startet es.

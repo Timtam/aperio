@@ -83,6 +83,7 @@ fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         attendee_responses: Vec::new(),
         cancelled: false,
         scheduling_silenced: false,
+        invites_by_file: false,
         ical_uid: None,
     }
 }
@@ -165,6 +166,7 @@ fn calendar(id: &str) -> Calendar {
         invitations_reply_only: false,
         stores_occurrence_exceptions: false,
         notifier_name: None,
+        invites_by_file: false,
         id: id.into(),
         name: format!("Cal {id}"),
         color: None,

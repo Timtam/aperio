@@ -65,6 +65,7 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         invitations_reply_only: false,
         stores_occurrence_exceptions: false,
         notifier_name: Some("Microsoft 365".into()),
+        invites_by_file: false,
         color_label: None,
         id: entry.id,
         name: entry.name,
@@ -676,6 +677,7 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
         attendee_responses: people.attendee_responses,
         cancelled,
         scheduling_silenced: false,
+        invites_by_file: false,
         ical_uid,
     }))
 }
@@ -1835,6 +1837,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let json = serde_json::to_value(new_event_to_body(&new).unwrap()).unwrap();
         assert_eq!(json["start"]["timeZone"], "America/New_York");
@@ -1868,6 +1871,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let json = serde_json::to_value(new_event_to_body(&new).unwrap()).unwrap();
         for side in ["start", "end"] {
@@ -1959,6 +1963,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_body(&new).unwrap();
         let json = serde_json::to_value(&body).unwrap();
@@ -1992,6 +1997,7 @@ mod tests {
             send_invitations: true,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let json = serde_json::to_value(new_event_to_body(&new).unwrap()).unwrap();
         assert_eq!(
@@ -2053,6 +2059,7 @@ mod series_clock_tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 

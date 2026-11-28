@@ -149,6 +149,7 @@ impl VcCalendar {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         })
     }
@@ -187,6 +188,7 @@ impl CalendarFeature for VcCalendar {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            invites_by_file: false,
             invitation_import: Default::default(),
             keeps_uid: false,
         }])
@@ -345,6 +347,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }

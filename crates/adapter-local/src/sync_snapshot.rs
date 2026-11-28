@@ -202,6 +202,7 @@ impl LocalAdapter {
                 invitations_reply_only: false,
                 stores_occurrence_exceptions: false,
                 notifier_name: None,
+                invites_by_file: false,
                 color_label: color_label?.map(ColorLabelId),
                 id: id?,
                 name: name?,
@@ -818,6 +819,7 @@ mod tests {
             attendee_responses: vec![],
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -864,6 +866,7 @@ mod tests {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            invites_by_file: false,
             id: id.into(),
             name: name.into(),
             color: Some(container("#112233")),

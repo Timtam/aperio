@@ -171,6 +171,7 @@ pub fn to_calendar(folder: ParsedFolder, read_only: bool) -> Calendar {
         // server, and TODO says so).
         stores_occurrence_exceptions: false,
         notifier_name: None,
+        invites_by_file: false,
         color_label: None,
         id: folder.folder_id,
         name: if folder.display_name.is_empty() {
@@ -1956,6 +1957,7 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         attendee_responses: people.attendee_responses,
         cancelled,
         scheduling_silenced: false,
+        invites_by_file: false,
         ical_uid: item
             .uid
             .map(|uid| uid.trim().to_string())
@@ -5419,6 +5421,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -5535,6 +5538,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -6435,6 +6439,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let (set, _del) = event_to_update_field_xml(&ev).unwrap();
@@ -6522,6 +6527,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         })
         .unwrap();
         assert!(
@@ -6721,6 +6727,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let (set, del) = event_to_update_field_xml(&ev).unwrap();
@@ -10274,6 +10281,7 @@ mod tests {
             organized_elsewhere: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let xml = new_event_to_calendar_item_xml(&new).unwrap();
         assert!(!xml.contains("<t:RequiredAttendees>"), "{xml}");

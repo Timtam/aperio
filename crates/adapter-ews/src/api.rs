@@ -1477,6 +1477,7 @@ async fn detach_exception(
         send_invitations: event.send_invitations,
         uid_to_keep: None,
         keeps_invitation: false,
+        invites_by_file: false,
     };
     cal_core::attendee::guard_create(&mut single);
     let created = create_event(client, &event.calendar_id, single, server_zones).await?;
@@ -2146,6 +2147,7 @@ pub(crate) fn build_event_from_new(
         // Freshly created/updated by us — never a cancellation.
         cancelled: false,
         scheduling_silenced: false,
+        invites_by_file: false,
         // The UID a create wrote (`new_event_to_calendar_item_xml_in`); a
         // minted one comes with the next read.
         ical_uid: new
@@ -2605,6 +2607,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -2664,6 +2667,7 @@ mod tests {
             organized_elsewhere: true,
             uid_to_keep: Some("jf-1@example.net".into()),
             keeps_invitation: true,
+            invites_by_file: false,
             ..new_event("Jour fixe")
         };
         create_event(&client, "FOLDER-ID|FCK", own_meeting, None)
@@ -2772,6 +2776,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let updated = update_event(&client_for(&server), &starting, None)
@@ -3270,6 +3275,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let updated = update_event(&client_for(&server), &starting, None)
@@ -3401,6 +3407,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let updated = update_event(&client_for(&server), &edit, None)
@@ -3588,6 +3595,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         update_event(&client_for(&server), &edit, None)
@@ -3729,6 +3737,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         update_event(&client_for(&server), &edit, None)
@@ -3899,6 +3908,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -4121,6 +4131,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }

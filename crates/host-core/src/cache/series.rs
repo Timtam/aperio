@@ -276,6 +276,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
