@@ -658,7 +658,7 @@ pub async fn update_event(
     // Held until this command returns, however it returns: while it is, and
     // after, no cached row of the calendar counts as an opened copy until a
     // refresh has read it again (decision 106).
-    let _write =
+    let write =
         host_core::event_write::guard_update(&cache, &read_account, &read_calendar, &mut event);
 
     // Cross-calendar move detection. When the frontend captured the
@@ -943,7 +943,13 @@ pub async fn update_event(
     // A save that minted a new id would leave the membership on the old one
     // until a view healed it, and a group dialog left open would offer a copy
     // that cannot be found.
-    super::follow_saved_event_grouping(&db, &updated.calendar_id, &sent_id, &updated);
+    super::follow_saved_event_grouping(
+        &db,
+        &updated.calendar_id,
+        &sent_id,
+        write.held_id(),
+        &updated,
+    );
     if is_local {
         if let Ok(fields) = serde_json::to_value(&updated) {
             event_log.append(SyncEvent::EventUpdated(EventPayload {
@@ -959,6 +965,7 @@ pub async fn update_event(
             &target_account,
             &updated.calendar_id,
             &sent_id,
+            write.held_id(),
             &updated,
         ) {
             tracing::warn!(?err, "could not write the saved event through to the cache");

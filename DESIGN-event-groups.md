@@ -122,7 +122,11 @@ Zwischenspeicher bekommt die gespeicherte Zeile sofort unter der neuen
 Kennung, samt den einzeln gehaltenen Vorkommen
 (`CacheStore::write_through_renamed_series`). Sonst lieferte das nächste
 Lesen den alten Stand, und die Heilung hängte das Mitglied auf die alte
-Kennung zurück. Ein Vorkommen, das Exchange als eigenen Termin ablöst, weil
+Kennung zurück. Die Zeile wird so abgelegt, wie ein Lesen sie liefert
+(`Event::as_read`): ohne die Schreibsignale des Speicherns, sonst schickte ein
+späteres Ziehen erneut Einladungen. Hatte ein Abruf die Kennung schon vor dem
+Speichern erneuert, kennt der Host beide (`EventWriteTicket::held_id`), und
+Mitglied wie Zwischenspeicher folgen auch von dort. Ein Vorkommen, das Exchange als eigenen Termin ablöst, weil
 es nicht über einen Nachbarn verschoben werden darf, ist ein neuer Termin; die
 Serie bleibt Mitglied. Die Oberfläche hört über `noteSavedEvent` davon: Die
 wartende Gruppen-Ansicht folgt der neuen Kennung, und die Mitzieh-Frage sucht

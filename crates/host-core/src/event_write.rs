@@ -24,6 +24,19 @@ pub struct EventWriteTicket {
     cache: CacheStore,
     account: String,
     calendar: String,
+    held_id: Option<String>,
+}
+
+impl EventWriteTicket {
+    /// The id of the cached row the guard compared the write with, where the
+    /// cache held one. It can differ from the id the write was sent under:
+    /// an editor opened before a refresh re-minted the id (Exchange folds a
+    /// ChangeKey into it) still sends the old one, and the cache finds the row
+    /// by its item (`CacheStore::read_event`). Whoever follows the saved
+    /// event to a new id follows this one too.
+    pub fn held_id(&self) -> Option<&str> {
+        self.held_id.as_deref()
+    }
 }
 
 impl Drop for EventWriteTicket {
@@ -87,6 +100,7 @@ pub fn guard_update(
         cache: cache.clone(),
         account: account.to_string(),
         calendar: read_calendar.to_string(),
+        held_id: read.map(|read| read.id),
     }
 }
 

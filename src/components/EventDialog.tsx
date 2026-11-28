@@ -3059,8 +3059,11 @@ export function EventDialog({
             zoneChanged && zoneMove === null
               ? false
               : wholeFromCut
-                ? offerToCarry(wholeFromCut.series, updated, 'future', wholeFromCut.occIso)
-                : offerToCarry(loadedSeries, updated, 'series', null, updated, zoneMove);
+                ? // The row the save returned names the series' new part
+                  // (its id may be new: Exchange's ChangeKey); what the user
+                  // sent is the change. Mirrors the phone.
+                  offerToCarry(wholeFromCut.series, landed, 'future', wholeFromCut.occIso, updated)
+                : offerToCarry(loadedSeries, landed, 'series', null, updated, zoneMove);
           // Deleted occurrences the provider brought back and Aperio could not
           // delete again (253): the save stands, and the days are said on
           // screen, focused, before the editor goes on — as after a split

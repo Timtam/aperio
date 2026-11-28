@@ -17,7 +17,7 @@ import type { Calendar } from '../api/types';
  * pulled into it.
  */
 
-const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy } = vi.hoisted(() => {
+const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, savedId, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy } = vi.hoisted(() => {
   /** The copy's own provider-kept rows, as `get_series_rows` answers. */
   const rowsOnFile: { current: unknown[] } = { current: [] };
   /** What the dialog announced, in order. */
@@ -29,6 +29,9 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, loss
   const truncateFails: { current: unknown } = { current: null };
   // Deleted occurrences the cut brought back and could not delete again.
   const truncateBack: { current: string[] | null } = { current: null };
+  /** The id an update comes back under, where it is a new one (Exchange
+   *  folds its ChangeKey into the id). */
+  const savedId: { current: string | null } = { current: null };
   /** A series write refused as one that would lose occurrences, with this
    *  detail, unless it carries the user's yes. */
   const lossUnlessConsent: { current: string | null } = { current: null };
@@ -70,7 +73,8 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, loss
     }
     if (command === 'update_event') {
       if (truncateFails.current != null) return Promise.reject(truncateFails.current);
-      const event = (payload as { event: Record<string, unknown> }).event;
+      const sent = (payload as { event: Record<string, unknown> }).event;
+      const event = savedId.current ? { ...sent, id: savedId.current } : sent;
       if (otherCopy.current && event.calendar_id === otherCopy.current.event.calendar_id) {
         return Promise.reject(otherCopy.current.fails);
       }
@@ -92,7 +96,7 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, loss
     }
     return Promise.resolve(null);
   });
-  return { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy };
+  return { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, savedId, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -189,6 +193,7 @@ afterEach(() => {
   copyOnFile.current = null;
   truncateFails.current = null;
   truncateBack.current = null;
+  savedId.current = null;
   lossUnlessConsent.current = null;
   deleteFails.current = null;
   createFails.current = null;
@@ -237,6 +242,27 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
     ]);
     const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
     expect(members.map((m) => m.event_id)).toEqual(['ev-a', 'ev-b']);
+  });
+
+  it('moves the copy under the id its save came back with', async () => {
+    // Exchange folds its ChangeKey into the id, and the host moves the copy's
+    // membership onto the new one: taken out and grouped under the old id,
+    // the copy stayed among the heads and the new group held an id that no
+    // longer exists (review of the group fix, 2026-11-28).
+    groupOfAnchor.current = [GROUP];
+    savedId.current = 'ev-b|ck2';
+    try {
+      await carry();
+      expect(calls('ungroup_event').map((call) => call[1])).toContainEqual({
+        calendarId: 'private',
+        eventId: 'ev-b|ck2',
+        bookkeeping: true,
+      });
+      const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
+      expect(members.map((m) => m.event_id)).toEqual(['ev-a', 'ev-b|ck2']);
+    } finally {
+      savedId.current = null;
+    }
   });
 
   it('rewrites a copy whose earlier occurrences were all deleted from its cut on', async () => {

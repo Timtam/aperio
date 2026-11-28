@@ -263,12 +263,16 @@ pub(crate) fn follow_saved_event_grouping(
     db: &DbHandle,
     calendar_id: &str,
     sent_event_id: &str,
+    held_event_id: Option<&str>,
     saved: &cal_core::Event,
 ) {
     let shared = db.shared();
-    if let Err(err) =
-        EventGroupsRepo::new(&shared).follow_saved_event(calendar_id, sent_event_id, saved)
-    {
+    if let Err(err) = EventGroupsRepo::new(&shared).follow_saved_event(
+        calendar_id,
+        sent_event_id,
+        held_event_id,
+        saved,
+    ) {
         tracing::warn!(?err, "could not follow the saved event's grouping");
     }
 }

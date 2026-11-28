@@ -3539,7 +3539,7 @@ impl Host {
         // from. Mirrors the desktop `update_event`.
         // The ticket is held until this call returns, however it returns
         // (decision 106). Mirrors the desktop `update_event`.
-        let _write = {
+        let write = {
             let read_calendar = previous_calendar_id
                 .clone()
                 .unwrap_or_else(|| event.calendar_id.clone());
@@ -3744,7 +3744,7 @@ impl Host {
                 return Err(err);
             }
         };
-        self.follow_saved_event_grouping(&updated.calendar_id, &sent_id, &updated);
+        self.follow_saved_event_grouping(&updated.calendar_id, &sent_id, write.held_id(), &updated);
         if self.is_local_calendar(&updated.calendar_id) {
             if let Ok(fields) = serde_json::to_value(&updated) {
                 self.writer.append(SyncEvent::EventUpdated(EventPayload {
@@ -3761,6 +3761,7 @@ impl Host {
                 &account,
                 &updated.calendar_id,
                 &sent_id,
+                write.held_id(),
                 &updated,
             ) {
                 tracing::warn!(?err, "could not write the saved event through to the cache");
@@ -9591,12 +9592,16 @@ impl Host {
         &self,
         calendar_id: &str,
         sent_event_id: &str,
+        held_event_id: Option<&str>,
         saved: &cal_core::Event,
     ) {
         let shared = self.db.shared();
-        if let Err(err) =
-            EventGroupsRepo::new(&shared).follow_saved_event(calendar_id, sent_event_id, saved)
-        {
+        if let Err(err) = EventGroupsRepo::new(&shared).follow_saved_event(
+            calendar_id,
+            sent_event_id,
+            held_event_id,
+            saved,
+        ) {
             tracing::warn!(?err, "could not follow the saved event's grouping");
         }
     }

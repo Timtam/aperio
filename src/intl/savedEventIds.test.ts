@@ -6,6 +6,7 @@ import {
   noteSavedEvent,
   onSavedEventIdChange,
   savedSeriesKeys,
+  seriesIdAfterSave,
   type EventGroup,
   type SavedEventIdChange,
 } from '@aperio/shared';
@@ -105,6 +106,20 @@ describe('followSavedEventId', () => {
     const elsewhere = { id: 'M:A|ck1', calendar_id: 'private' };
     expect(followSavedEventId(other, change)).toBe(other);
     expect(followSavedEventId(elsewhere, change)).toBe(elsewhere);
+  });
+});
+
+describe('seriesIdAfterSave', () => {
+  const target = { calendar_id: 'work', event_id: 'S:X|ck1' };
+
+  it('names the copy by the id its save came back under', () => {
+    expect(seriesIdAfterSave(target, { id: 'S:X|ck2', calendar_id: 'work' })).toBe('S:X|ck2');
+    expect(seriesIdAfterSave(target, { id: 'M:X|ck2', calendar_id: 'work' })).toBe('M:X|ck2');
+  });
+
+  it('keeps the old id without an answer row, or for a row in another calendar', () => {
+    expect(seriesIdAfterSave(target, undefined)).toBe('S:X|ck1');
+    expect(seriesIdAfterSave(target, { id: 'ev-9', calendar_id: 'private' })).toBe('S:X|ck1');
   });
 });
 

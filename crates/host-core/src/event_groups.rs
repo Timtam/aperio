@@ -733,10 +733,17 @@ impl<'a> EventGroupsRepo<'a> {
     /// appointment, not the series under a new name, and the series keeps its
     /// membership. `false` where nothing moved: the series kept its id, was
     /// not grouped, or its new id is already a member (see `heal_member`).
+    ///
+    /// `held_event_id` is the id of the row the cache held when the write
+    /// began (`EventWriteTicket::held_id`): an editor opened before a refresh
+    /// re-minted the id still sends the old one, while the views have already
+    /// healed the member onto the newer. The member is looked for under the
+    /// sent id first, then under that one.
     pub fn follow_saved_event(
         &self,
         calendar_id: &str,
         sent_event_id: &str,
+        held_event_id: Option<&str>,
         saved: &cal_core::Event,
     ) -> Result<bool, EventGroupsError> {
         let marker = cal_core::OVERRIDE_ID_MARKER;
@@ -744,13 +751,40 @@ impl<'a> EventGroupsRepo<'a> {
         if sent_event_id.contains(marker) && saved_is_series {
             return Ok(false);
         }
-        let sent = series_id_of(sent_event_id);
         let landed = series_id_of(&saved.id);
-        if sent == landed {
-            return Ok(false);
-        }
         let mut conn = self.db.lock().expect("db mutex poisoned");
         let tx = conn.transaction()?;
+        let mut held_ids = vec![series_id_of(sent_event_id)];
+        if let Some(held) = held_event_id.map(series_id_of) {
+            if !held_ids.contains(&held) {
+                held_ids.push(held);
+            }
+        }
+        let mut sent = None;
+        for candidate in held_ids {
+            if candidate == landed {
+                // The member already stands on the id the save came back
+                // with: nothing to follow.
+                tx.commit()?;
+                return Ok(false);
+            }
+            let member: bool = tx.query_row(
+                "SELECT EXISTS(
+                     SELECT 1 FROM event_group_members
+                      WHERE calendar_id = ? AND event_id = ?
+                 )",
+                params![calendar_id, candidate],
+                |row| row.get(0),
+            )?;
+            if member {
+                sent = Some(candidate);
+                break;
+            }
+        }
+        let Some(sent) = sent else {
+            tx.commit()?;
+            return Ok(false);
+        };
         let taken: bool = tx.query_row(
             "SELECT EXISTS(
                  SELECT 1 FROM event_group_members
@@ -1265,7 +1299,7 @@ mod tests {
 
         let saved = saved_row("ews:A|ck2", "Renamed", "2026-08-18T09:00:00Z");
         assert!(repo
-            .follow_saved_event("work", "ews:A|ck1", &saved)
+            .follow_saved_event("work", "ews:A|ck1", None, &saved)
             .unwrap());
         let found = repo
             .for_events(&[("work".into(), "ews:A|ck2".into())])
@@ -1303,6 +1337,7 @@ mod tests {
             .follow_saved_event(
                 "work",
                 &format!("ews:A|ck1{marker}2026-08-17T08:00:00+00:00"),
+                None,
                 &saved,
             )
             .unwrap());
@@ -1325,6 +1360,7 @@ mod tests {
             .follow_saved_event(
                 "work",
                 &format!("M:A|ck1{marker}2026-08-17T08:00:00+00:00"),
+                None,
                 &detached,
             )
             .unwrap());
@@ -1345,19 +1381,37 @@ mod tests {
             .unwrap();
         let start = "2026-08-18T09:00:00Z";
         assert!(!repo
-            .follow_saved_event("work", "ev-a", &saved_row("ev-a", "A", start))
+            .follow_saved_event("work", "ev-a", None, &saved_row("ev-a", "A", start))
             .unwrap());
         assert!(!repo
             .follow_saved_event(
                 "work",
                 "ungrouped|ck1",
+                None,
                 &saved_row("ungrouped|ck2", "U", start)
             )
             .unwrap());
         assert!(!repo
-            .follow_saved_event("work", "ev-a", &saved_row("ev-c|ck2", "C", start))
+            .follow_saved_event("work", "ev-a", None, &saved_row("ev-c|ck2", "C", start))
             .unwrap());
         assert!(member_row(&repo, "ev-a").is_some());
+    }
+
+    /// An editor opened before a refresh re-minted the id sends the old one;
+    /// the member stands on the id the cache held, and follows from there.
+    #[test]
+    fn a_member_on_the_id_the_cache_held_follows_too() {
+        let (_tmp, db) = fresh();
+        let shared = db.shared();
+        let repo = EventGroupsRepo::new(&shared);
+        repo.group(&[member("work", "M:A|ck1b"), member("private", "ev-b")])
+            .unwrap();
+        let saved = saved_row("M:A|ck2", "Weekly", "2026-08-18T09:00:00Z");
+        assert!(repo
+            .follow_saved_event("work", "M:A|ck1", Some("M:A|ck1b"), &saved)
+            .unwrap());
+        assert!(member_row(&repo, "M:A|ck1b").is_none());
+        assert!(member_row(&repo, "M:A|ck2").is_some());
     }
 
     fn fresh() -> (tempfile::TempDir, DbHandle) {

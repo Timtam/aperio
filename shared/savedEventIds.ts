@@ -129,6 +129,23 @@ export function savedSeriesKeys(
     : keys;
 }
 
+/**
+ * The id group membership names `target` by after a save of it returned
+ * `saved`: the returned row's series where it came back in the same calendar
+ * (a provider may hand it back under a new id, and the hosts move the
+ * membership there), else the target's own. What the carry uses to take a
+ * copy out of its group and into the new one after writing it; asked under
+ * the old id, it found nothing and grouped an id that no longer exists.
+ */
+export function seriesIdAfterSave(
+  target: SeriesKey,
+  saved: { id: string; calendar_id: string; series_id?: unknown } | null | undefined,
+): string {
+  if (saved == null || typeof saved.id !== 'string') return target.event_id;
+  if (saved.calendar_id !== target.calendar_id) return target.event_id;
+  return seriesOf(saved);
+}
+
 /** The first of `keys` one of `groups` holds, with that group; `null` when
  *  none does. */
 export function groupHolding(
