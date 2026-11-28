@@ -857,8 +857,11 @@ pub async fn create_event(
     let cal_enc = urlencoding(calendar_id);
     // `sendUpdates=all` makes Google email the attendees; `none` stores
     // them silently. Only notify when the user opted in and there's
-    // someone to notify: an invitee the create writes.
-    let su = send_updates_param(new.send_invitations && crate::mapping::written_attendees(&new));
+    // someone to notify: an invitee the create writes. Never where the user
+    // sends the invitations as a file.
+    let su = send_updates_param(
+        new.send_invitations && crate::mapping::written_attendees(&new) && !new.invites_by_file,
+    );
     let path = format!("/calendars/{cal_enc}/events?sendUpdates={su}");
     let body = new_event_to_body(&new);
     let entry: EventEntry = state.post_json(&path, &body).await?;
@@ -964,8 +967,12 @@ pub async fn update_event(state: &ApiState, ev: &Event) -> GoogleResult<Event> {
     let ev_enc = urlencoding(&target);
     // Removed invitees count too: with every one removed (`clear_attendees`)
     // they may still get a cancellation (decision 74a).
-    let su =
-        send_updates_param(ev.send_invitations && (!ev.attendees.is_empty() || ev.clear_attendees));
+    // Never where the user sends the invitations as a file.
+    let su = send_updates_param(
+        ev.send_invitations
+            && (!ev.attendees.is_empty() || ev.clear_attendees)
+            && !ev.invites_by_file,
+    );
     let path = format!("/calendars/{cal_enc}/events/{ev_enc}?sendUpdates={su}");
     let body = event_to_body(ev);
     let entry: EventEntry = state.patch_json(&path, &body).await?;
@@ -2505,6 +2512,72 @@ mod tests {
         };
         create_event(&state, "primary", new).await.unwrap();
         m.assert_async().await;
+    }
+
+    /// A meeting whose invitations the user sends as a file is created and
+    /// changed with `sendUpdates=none`, whatever the send flag says, and
+    /// carries Aperio's marker (DESIGN-invitation-file.md).
+    #[tokio::test]
+    async fn a_meeting_invited_by_file_is_written_silently() {
+        let mut server = mockito::Server::new_async().await;
+        let answer = r##"{ "id": "ev1", "summary": "Review",
+                      "start": { "dateTime": "2026-05-25T10:00:00Z" },
+                      "end":   { "dateTime": "2026-05-25T10:30:00Z" },
+                      "organizer": { "email": "me@example.com", "self": true },
+                      "attendees": [{ "email": "alice@example.com" }],
+                      "extendedProperties": { "private": { "aperioInvitesByFile": "true" } } }"##;
+        let marked = mockito::Matcher::Regex(r#""aperioInvitesByFile":"true""#.into());
+        let create = server
+            .mock("POST", "/calendars/primary/events")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "sendUpdates".into(),
+                "none".into(),
+            ))
+            .match_body(marked.clone())
+            .with_status(200)
+            .with_body(answer)
+            .create_async()
+            .await;
+        let patch = server
+            .mock("PATCH", "/calendars/primary/events/ev1?sendUpdates=none")
+            .match_body(marked)
+            .with_status(200)
+            .with_body(answer)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let new = NewEvent {
+            organized_elsewhere: false,
+            organizer: None,
+            title: "Review".into(),
+            description: None,
+            location: None,
+            start: chrono::Utc.with_ymd_and_hms(2026, 5, 25, 10, 0, 0).unwrap(),
+            end: chrono::Utc
+                .with_ymd_and_hms(2026, 5, 25, 10, 30, 0)
+                .unwrap(),
+            all_day: false,
+            recurrence: None,
+            color_label: None,
+            color_hex: None,
+            reminders: vec![],
+            sound: None,
+            attendees: vec!["alice@example.com".into()],
+            send_invitations: true,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: true,
+        };
+        let created = create_event(&state, "primary", new).await.unwrap();
+        assert!(created.invites_by_file);
+        let edit = Event {
+            title: "Review, moved".into(),
+            send_invitations: true,
+            ..created
+        };
+        update_event(&state, &edit).await.unwrap();
+        create.assert_async().await;
+        patch.assert_async().await;
     }
 
     #[tokio::test]

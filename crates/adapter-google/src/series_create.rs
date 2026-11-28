@@ -139,7 +139,8 @@ where
         .collect();
     wanted.sort_by_key(|w| w.slot);
     wanted.dedup_by_key(|w| w.slot);
-    let invite = event.send_invitations && written_attendees(&event);
+    // Never where the user sends the invitations as a file.
+    let invite = event.send_invitations && written_attendees(&event) && !event.invites_by_file;
 
     let mut run = Run::new(
         cal,

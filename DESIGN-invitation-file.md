@@ -90,7 +90,7 @@ tun.
 |---|---|---|
 | iCloud, CalDAV | Termin mit `ATTENDEE`-Zeilen, aber ohne `ORGANIZER` | Ja, M1: still beim Anlegen, Verschieben und Löschen. `SCHEDULE-AGENT=CLIENT` wirkt bei eigenen Terminen nicht |
 | Exchange | Anlegen, Ändern und Löschen mit `SendToNone`; Aperios Markierung als erweiterte Eigenschaft | Ja, E10-Messung: still bei allem, Markierung bleibt |
-| Google | `sendUpdates=none` | Weg bekannt |
+| Google | `sendUpdates=none`; Aperios private Markierung `aperioInvitesByFile` | Nur laut Doku |
 | Microsoft 365 | Graph kennt laut Doku keinen Schalter dafür; Einladungen gehen immer raus | Ungemessen; Wahl vorerst nicht angeboten |
 | Lokal | Verschickt nie etwas | Nur „selbst verschicken“ |
 
@@ -205,8 +205,14 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      Gast. Eine Änderung setzt oder entfernt die Markierung nur, wenn die
      Wahl sich gegenüber dem gelesenen Stand ändert, und nie an einem
      einzelnen Vorkommen: Die Serie trägt sie.
-   - 3c Google, 3d Editor. Der Editor muss die Wahl auch in den Daten
-     mitgeben, die die Oberflächen selbst bauen (Serie teilen, kopieren).
+   - 3c gebaut: Google schreibt so einen Termin mit `sendUpdates=none`
+     (Anlegen, Ändern, Serien in Schritten) und setzt die private
+     Eigenschaft `aperioInvitesByFile`. Eine Änderung eines Termins mit
+     Gästen schreibt die Wahl immer mit („true“ oder „false“), eine, die den
+     letzten Gast entfernt, „false“; ein einzelnes Vorkommen bleibt
+     unberührt.
+   - 3d Editor. Er muss die Wahl auch in den Daten mitgeben, die die
+     Oberflächen selbst bauen (Serie teilen, kopieren).
    - Löschen: Die Oberflächen geben bei einem selbst eingeladenen Termin
      keine Absage durch den Anbieter frei (`send_cancellations` falsch);
      das kommt mit 3d.
@@ -219,6 +225,10 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
 
 - **Antwortstatus bei S3-Terminen:** Gemessen ist das Setzen nur an S1, mit
   Organisator. Ohne Organisator-Zeile ist es noch ungemessen.
+- **Google, ungemessen:** Ob ein Gast mit Google-Konto den Termin trotz
+  `sendUpdates=none` in seinem Kalender sieht (ohne Mail), ob ein PATCH der
+  privaten Eigenschaft andere private Schlüssel stehen lässt, und ob ein
+  geändertes Vorkommen die Markierung der Serie mitbringt.
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 
