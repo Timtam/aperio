@@ -127,7 +127,9 @@ describe('EventGroupDialog → the event under the id it has now', () => {
         const asked = (payload as { events: { event_id: string }[] }).events.map((e) => e.event_id);
         return Promise.resolve(asked.includes('M:A|ck1') ? [onOld] : []);
       }
-      return Promise.resolve(null);
+      // Lists for the day read; `ungroup_event` answers what is left: none.
+      if (command === 'ungroup_event') return Promise.resolve(null);
+      return Promise.resolve([]);
     });
     render(<Framed />);
     await waitFor(() =>
@@ -174,7 +176,9 @@ describe('EventGroupDialog → the event under the id it has now', () => {
             : [],
         );
       }
-      return Promise.resolve(null);
+      // Lists for the day read; `ungroup_event` answers what is left: none.
+      if (command === 'ungroup_event') return Promise.resolve(null);
+      return Promise.resolve([]);
     });
     render(<Framed />);
     expect(
