@@ -1531,6 +1531,46 @@ async fn detach_exception(
 /// Per-occurrence skip (the EXDATE-equivalent) goes through
 /// `add_event_exdate` instead, which always targets the raw
 /// occurrence id.
+/// Move a series or single into another calendar folder of the mailbox with
+/// `MoveItem`: the item keeps its UID, its changed occurrences and Aperio's
+/// marker, and Exchange sends nothing (measured 2026-11-29,
+/// `ews-invite verschieben`). The moved item has a new ItemId; it is read
+/// back and mapped under `to_calendar_id`. An occurrence is refused: a move
+/// takes the whole series.
+pub async fn move_event(
+    client: &EwsClient,
+    event_id: &str,
+    to_calendar_id: &str,
+) -> EwsResult<Event> {
+    let decoded = decode_event_id(event_id);
+    if decoded.recurrence_id.is_some() || decoded.kind.is_occurrence_like() {
+        return Err(EwsError::Config(format!(
+            "'{event_id}' names one occurrence; a move takes its whole series"
+        )));
+    }
+    let (folder_id, _) = split_calendar_id(to_calendar_id);
+    let answer = client
+        .post_soap(crate::soap::move_item(&decoded.item_id, &folder_id))
+        .await?;
+    let moved = parse_first_item_id(&answer)?;
+    let detail = client
+        .post_soap(crate::soap::get_calendar_items_with_recurrence(&[(
+            moved.id.clone(),
+            moved.change_key.clone(),
+        )]))
+        .await
+        .map_err(|err| err.after_landed("read-back"))?;
+    let item = crate::mapping::parse_get_calendar_items_response(&detail)
+        .map_err(|err| err.after_landed("read-back"))?
+        .into_iter()
+        .find(|item| item.item_id == moved.id)
+        .ok_or_else(|| {
+            EwsError::Protocol("the moved item could not be read back".into())
+                .after_landed("read-back")
+        })?;
+    crate::mapping::to_event(item, to_calendar_id).map_err(|err| err.after_landed("read-back"))
+}
+
 pub async fn delete_event(
     client: &EwsClient,
     event_id: &str,
@@ -2218,6 +2258,74 @@ mod tests {
             username: "alice".into(),
             password: "pw".into(),
         }
+    }
+
+    /// A meeting invited by file moves into another folder with `MoveItem`
+    /// and comes back as it stands there: under its new ItemId and the target
+    /// folder, with its UID and the marker (measured 2026-11-29). An
+    /// occurrence is refused, the series moves whole.
+    #[tokio::test]
+    async fn a_move_keeps_the_uid_and_the_marker() {
+        let mut server = Server::new_async().await;
+        const MOVED: &str = r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><m:MoveItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages><m:MoveItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:CalendarItem><t:ItemId Id="MOVED" ChangeKey="CK2"/></t:CalendarItem></m:Items></m:MoveItemResponseMessage></m:ResponseMessages></m:MoveItemResponse></s:Body></s:Envelope>"#;
+        const READ: &str = r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <s:Body><m:GetItemResponse><m:ResponseMessages>
+    <m:GetItemResponseMessage ResponseClass="Success">
+      <m:Items>
+        <t:CalendarItem>
+          <t:ItemId Id="MOVED" ChangeKey="CK2"/>
+          <t:Subject>Planning</t:Subject>
+          <t:ExtendedProperty><t:ExtendedFieldURI PropertySetId="{1a9b2c8d-4e6f-4a7b-8c9d-0e1f2a3b4c5d}" PropertyName="AperioInvitesByFile" PropertyType="Boolean"/><t:Value>true</t:Value></t:ExtendedProperty>
+          <t:Start>2026-12-14T09:00:00Z</t:Start>
+          <t:End>2026-12-14T10:00:00Z</t:End>
+          <t:CalendarItemType>Single</t:CalendarItemType>
+          <t:MyResponseType>Organizer</t:MyResponseType>
+          <t:RequiredAttendees><t:Attendee><t:Mailbox><t:Name>Ana</t:Name><t:EmailAddress>ana@example.org</t:EmailAddress></t:Mailbox><t:ResponseType>Unknown</t:ResponseType></t:Attendee></t:RequiredAttendees>
+          <t:UID>planning-1@aperio</t:UID>
+        </t:CalendarItem>
+      </m:Items>
+    </m:GetItemResponseMessage>
+  </m:ResponseMessages></m:GetItemResponse></s:Body>
+</s:Envelope>"#;
+        let moved = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("<m:MoveItem>".into()),
+                mockito::Matcher::Regex(r#"<t:FolderId Id="FOLDER-B"/>"#.into()),
+                mockito::Matcher::Regex(r#"<t:ItemId Id="ITEM-1"/>"#.into()),
+            ]))
+            .with_status(200)
+            .with_body(MOVED)
+            .expect(1)
+            .create_async()
+            .await;
+        let read = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("<m:GetItem>".into()),
+                mockito::Matcher::Regex("MOVED".into()),
+            ]))
+            .with_status(200)
+            .with_body(READ)
+            .expect(1)
+            .create_async()
+            .await;
+        let client = client_for(&server);
+        let event = move_event(&client, "S:ITEM-1|CK1", "FOLDER-B|FCK")
+            .await
+            .unwrap();
+        moved.assert_async().await;
+        read.assert_async().await;
+        assert_eq!(event.calendar_id, "FOLDER-B|FCK");
+        assert!(event.id.contains("MOVED"), "{}", event.id);
+        assert_eq!(event.ical_uid.as_deref(), Some("planning-1@aperio"));
+        assert!(event.invites_by_file, "{event:?}");
+
+        let occurrence = "M:ITEM-1|CK1::rid::2026-12-14T09:00:00+00:00";
+        assert!(move_event(&client, occurrence, "FOLDER-B").await.is_err());
     }
 
     fn client_for(server: &Server) -> EwsClient {

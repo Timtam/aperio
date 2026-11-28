@@ -83,6 +83,7 @@ struct VtableSnapshot {
     current_user_email: Option<crate::vtables::VtableMethodFn>,
     respond_to_event: Option<crate::vtables::VtableMethodFn>,
     get_series_rows: Option<crate::vtables::VtableMethodFn>,
+    move_event: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiCalendarAdapter {
@@ -163,6 +164,7 @@ impl FfiCalendarAdapter {
             current_user_email: vtable_ref.current_user_email,
             respond_to_event: vtable_ref.respond_to_event,
             get_series_rows: vtable_ref.get_series_rows,
+            move_event: vtable_ref.move_event,
         };
 
         let capabilities = super::manifest_capabilities(&plugin.manifest.capabilities);
@@ -305,6 +307,13 @@ struct RespondToEventArgs<'a> {
 #[derive(Serialize)]
 struct GetSeriesRowsArgs<'a> {
     master: &'a Event,
+}
+
+#[derive(Serialize)]
+struct MoveEventArgs<'a> {
+    event_id: &'a str,
+    from_calendar_id: &'a str,
+    to_calendar_id: &'a str,
 }
 
 #[async_trait]
@@ -462,6 +471,23 @@ impl CalendarFeature for FfiCalendarAdapter {
         let args = GetSeriesRowsArgs { master };
         call_then_decode(self.vtable.get_series_rows, self.handle_addr, &args).await
     }
+
+    async fn move_event(
+        &self,
+        event_id: &str,
+        from_calendar_id: &str,
+        to_calendar_id: &str,
+    ) -> Result<Event> {
+        // Null slot → Unsupported via `call_method`; the host creates at the
+        // target and deletes at the source.
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        let args = MoveEventArgs {
+            event_id,
+            from_calendar_id,
+            to_calendar_id,
+        };
+        call_then_decode(self.vtable.move_event, self.handle_addr, &args).await
+    }
 }
 
 #[cfg(test)]
@@ -579,6 +605,48 @@ mod tests {
         let args = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
         let value: serde_json::Value = serde_json::from_slice(args).expect("args are JSON");
         let json = serde_json::to_vec(&vec![value["master"].clone()]).expect("serialise");
+        let mut boxed = json.into_boxed_slice();
+        let data = boxed.as_mut_ptr();
+        let len = boxed.len();
+        std::mem::forget(boxed);
+        unsafe extern "C" fn free_boxed(data: *mut u8, len: usize) {
+            if !data.is_null() {
+                let _ = Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len));
+            }
+        }
+        PluginCallResult {
+            status: PLUGIN_CALL_OK,
+            payload: PluginBytes {
+                data,
+                len,
+                free: Some(free_boxed),
+            },
+        }
+    }
+
+    // Answers a move with an event at the target, named after the args: the
+    // three ids travel as JSON and the answer decodes as `Event`.
+    extern "C" fn fake_move_event(
+        _instance: *mut c_void,
+        args_ptr: *const u8,
+        args_len: usize,
+    ) -> PluginCallResult {
+        // SAFETY: the shim hands over its own JSON buffer for the call.
+        let args = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
+        let value: serde_json::Value = serde_json::from_slice(args).expect("args are JSON");
+        let moved = serde_json::json!({
+            "id": format!("{}@{}", value["event_id"].as_str().unwrap(), value["from_calendar_id"].as_str().unwrap()),
+            "calendar_id": value["to_calendar_id"],
+            "title": "Jour fixe",
+            "start": "2026-06-01T07:00:00Z",
+            "end": "2026-06-01T08:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": [],
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+        });
+        let json = serde_json::to_vec(&moved).expect("serialise");
         let mut boxed = json.into_boxed_slice();
         let data = boxed.as_mut_ptr();
         let len = boxed.len();
@@ -725,6 +793,29 @@ mod tests {
         assert_eq!(rows, vec![master.clone()]);
         let without = make_fake_adapter(Some(fake_list_calendars), None);
         let err = without.get_series_rows(&master).await.unwrap_err();
+        assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
+    }
+
+    /// A move crosses the plugin boundary both ways; a plugin without the
+    /// slot answers `Unsupported`, so the host creates and deletes instead.
+    #[tokio::test]
+    async fn a_move_round_trips_through_ffi() {
+        let adapter = make_adapter_from(CalendarVtable {
+            list_calendars: Some(fake_list_calendars),
+            move_event: Some(fake_move_event),
+            ..CalendarVtable::empty()
+        });
+        let moved = adapter
+            .move_event("ev-1", "cal-a", "cal-b")
+            .await
+            .expect("ok");
+        assert_eq!(moved.id, "ev-1@cal-a");
+        assert_eq!(moved.calendar_id, "cal-b");
+        let without = make_fake_adapter(Some(fake_list_calendars), None);
+        let err = without
+            .move_event("ev-1", "cal-a", "cal-b")
+            .await
+            .unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
     }
 

@@ -138,3 +138,232 @@ pub fn guard_invitation_import(event: &mut NewEvent, calendars: &[Calendar], cal
         .unwrap_or_default();
     cal_core::attendee::guard_invitation_import(event, import);
 }
+
+/// Move `event` — as the save carries it, its `calendar_id` already the
+/// target — out of `from_calendar_id` into another calendar of the same
+/// account the way the provider moves it
+/// ([`cal_core::CalendarFeature::move_event`]), where a re-create would lose
+/// what matters: a meeting invited by file keeps the UID its guests know it by
+/// (DESIGN-invitation-file.md; measured 2026-11-29, iCloud refuses a second
+/// resource under the same UID). What else the save changed is written onto
+/// the moved event afterwards.
+///
+/// `Ok(None)`: not such a move, or the provider cannot move; the caller
+/// creates at the target and deletes at the source, as for any other move.
+/// A failure after the move landed is a partial save
+/// ([`cal_core::Error::after_landed`]).
+pub async fn move_within_account(
+    adapter: &dyn cal_core::CalendarFeature,
+    event: &Event,
+    from_calendar_id: &str,
+) -> cal_core::Result<Option<Event>> {
+    if !event.invites_by_file || cal_core::split_override_id(&event.id)?.is_some() {
+        return Ok(None);
+    }
+    let moved = match adapter
+        .move_event(&event.id, from_calendar_id, &event.calendar_id)
+        .await
+    {
+        Ok(moved) => moved,
+        Err(cal_core::Error::Unsupported(_)) => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    if cal_core::event_diff::changed_fields(event, &moved).is_empty() {
+        return Ok(Some(moved));
+    }
+    let mut edited = event.clone();
+    edited.id = moved.id.clone();
+    edited.etag = moved.etag.clone();
+    edited.calendar_id = moved.calendar_id.clone();
+    adapter
+        .update_event(edited)
+        .await
+        .map(Some)
+        .map_err(|err| err.after_landed("update"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    fn meeting(id: &str, calendar: &str, title: &str) -> Event {
+        let mut event: Event = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "calendar_id": calendar,
+            "title": title,
+            "start": "2026-12-14T09:00:00Z",
+            "end": "2026-12-14T10:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": ["Ana <ana@example.org>"],
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap();
+        event.invites_by_file = true;
+        event
+    }
+
+    /// A provider that moves or cannot, and says what it was asked.
+    struct Mover {
+        moves: bool,
+        update_fails: bool,
+        calls: Mutex<Vec<String>>,
+    }
+
+    impl Mover {
+        fn new(moves: bool, update_fails: bool) -> Self {
+            Self {
+                moves,
+                update_fails,
+                calls: Mutex::new(Vec::new()),
+            }
+        }
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl cal_core::Adapter for Mover {
+        async fn authenticate(
+            &self,
+            _credentials: cal_core::Credentials,
+        ) -> cal_core::Result<cal_core::AuthToken> {
+            unreachable!()
+        }
+        fn capabilities(&self) -> &[cal_core::Capability] {
+            &[]
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl cal_core::CalendarFeature for Mover {
+        async fn list_calendars(&self) -> cal_core::Result<Vec<Calendar>> {
+            unreachable!()
+        }
+        async fn get_events(
+            &self,
+            _calendar: &str,
+            _range: cal_core::DateRange,
+        ) -> cal_core::Result<Vec<Event>> {
+            unreachable!()
+        }
+        async fn create_event(&self, _calendar: &str, _event: NewEvent) -> cal_core::Result<Event> {
+            unreachable!("a move by the provider creates nothing")
+        }
+        async fn update_event(&self, event: Event) -> cal_core::Result<Event> {
+            self.calls.lock().unwrap().push(format!(
+                "update {} {} {} {:?}",
+                event.id, event.calendar_id, event.title, event.etag
+            ));
+            if self.update_fails {
+                return Err(cal_core::Error::Protocol("refused".into()));
+            }
+            Ok(event)
+        }
+        async fn delete_event(&self, _id: &str, _notify: bool) -> cal_core::Result<()> {
+            unreachable!("a move by the provider deletes nothing")
+        }
+        async fn get_free_busy(
+            &self,
+            _emails: &[&str],
+            _range: cal_core::DateRange,
+        ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
+            unreachable!()
+        }
+        fn calendar_color(&self, _calendar: &str) -> Option<cal_core::ContainerColor> {
+            None
+        }
+        async fn move_event(&self, id: &str, from: &str, to: &str) -> cal_core::Result<Event> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("move {id} {from} {to}"));
+            if !self.moves {
+                return Err(cal_core::Error::Unsupported("no move".into()));
+            }
+            let mut moved = meeting("moved-1", to, "Planning");
+            moved.etag = Some("e2".into());
+            Ok(moved)
+        }
+    }
+
+    /// A meeting invited by file moves as the provider moves it, keeping the
+    /// UID its guests know (DESIGN-invitation-file.md, 2026-11-29); nothing
+    /// else changed, nothing else is written.
+    #[tokio::test]
+    async fn a_meeting_invited_by_file_moves_as_the_provider_moves_it() {
+        let mover = Mover::new(true, false);
+        let moved = move_within_account(&mover, &meeting("ev-1", "cal-b", "Planning"), "cal-a")
+            .await
+            .unwrap()
+            .expect("moved");
+        assert_eq!(moved.id, "moved-1");
+        assert_eq!(mover.calls(), ["move ev-1 cal-a cal-b"]);
+    }
+
+    /// What else the save changed is written onto the moved event, under its
+    /// new id, version and calendar.
+    #[tokio::test]
+    async fn the_edit_rides_on_the_moved_event() {
+        let mover = Mover::new(true, false);
+        let moved = move_within_account(
+            &mover,
+            &meeting("ev-1", "cal-b", "Planning, later"),
+            "cal-a",
+        )
+        .await
+        .unwrap()
+        .expect("moved");
+        assert_eq!(moved.title, "Planning, later");
+        assert_eq!(
+            mover.calls(),
+            [
+                "move ev-1 cal-a cal-b",
+                "update moved-1 cal-b Planning, later Some(\"e2\")"
+            ]
+        );
+    }
+
+    /// Anything else, an occurrence, and a provider that cannot move go the
+    /// old way, with nothing asked of the provider but the move.
+    #[tokio::test]
+    async fn other_moves_go_the_old_way() {
+        let mover = Mover::new(true, false);
+        let mut plain = meeting("ev-1", "cal-b", "Planning");
+        plain.invites_by_file = false;
+        assert!(move_within_account(&mover, &plain, "cal-a")
+            .await
+            .unwrap()
+            .is_none());
+        let occurrence = meeting("ev-1::rid::2026-12-14T09:00:00Z", "cal-b", "Planning");
+        assert!(move_within_account(&mover, &occurrence, "cal-a")
+            .await
+            .unwrap()
+            .is_none());
+        assert!(mover.calls().is_empty());
+
+        let cannot = Mover::new(false, false);
+        let event = meeting("ev-1", "cal-b", "Planning");
+        assert!(move_within_account(&cannot, &event, "cal-a")
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    /// An edit that fails after the move landed says the save stands in part.
+    #[tokio::test]
+    async fn a_failed_edit_after_the_move_is_a_partial_save() {
+        let mover = Mover::new(true, true);
+        let err = move_within_account(
+            &mover,
+            &meeting("ev-1", "cal-b", "Planning, later"),
+            "cal-a",
+        )
+        .await
+        .unwrap_err();
+        assert!(!err.never_landed(), "{err:?}");
+    }
+}

@@ -232,6 +232,17 @@ when caching:
 > cache holds the whole calendar leave the slot empty; the default is
 > `Unsupported`, and the host keeps its cache's rows.
 
+> **Moving within one account** goes through `move_event(event_id,
+> from_calendar_id, to_calendar_id)`: the provider's own move, which keeps
+> the UID and everything else it stores on the event, a series its changed
+> occurrences. CalDAV sends WebDAV `MOVE` (`Overwrite: F`, the resource
+> keeps its name), EWS `MoveItem`; both return the event read back at its
+> new place. The host uses it for a meeting whose invitations go out as a
+> file, where the guests know it by its UID; iCloud refuses a second
+> resource under the same UID, so creating at the target before deleting at
+> the source cannot keep it. The default is `Unsupported`, and the host then
+> creates at the target and deletes at the source, as for every other move.
+
 ## Contact channels carry a label
 
 `Contact.emails`, `Contact.phone_numbers` and `Contact.urls` are lists of

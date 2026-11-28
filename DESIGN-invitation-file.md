@@ -373,6 +373,32 @@ Offen aus Runde 2:
   die Markierung mitkommen, wird an iCloud und Exchange gemessen; Google
   steht in TODO, bis ein Konto da ist.
 
+## Gemessen: Verschieben im selben Konto (2026-11-29)
+
+Prüfrunde 2, Funde 5 und 8: Aperio verschiebt zwischen zwei Kalendern
+desselben Kontos durch Anlegen und Löschen und vergibt dabei eine neue UID;
+die Gäste kennen den Termin aber unter der alten. Gemessen mit
+`icloud-invite verschieben` (Runde 5) und `ews-invite verschieben`, jeweils
+an einem selbst eingeladenen Termin (Gäste, kein Organisator bzw.
+`SendToNone` und Markierung):
+
+| Weg | iCloud | Exchange |
+|---|---|---|
+| Kopie mit derselben UID, dann Original löschen | Kopie abgelehnt (HTTP 412), dieselbe UID steht nicht zweimal im Konto | geht, UID und Markierung bleiben |
+| Verschieben (WebDAV `MOVE`, EWS `MoveItem`) | geht in einem Schritt, UID bleibt | geht, UID und Markierung bleiben |
+| Erst löschen, dann mit derselben UID anlegen | geht | geht |
+
+Keiner der Wege schickte eine Mail, auch das Aufräumen nicht; geprüft direkt
+beim Exchange-Server (`ews-invite lesen`), wo iCloud-Mails im Junk-Ordner
+landen.
+
+**Folgerung:** Im selben Konto verschiebt der Adapter einen selbst
+eingeladenen Termin beim Anbieter (`CalendarFeature::move_event`: WebDAV
+`MOVE`, EWS `MoveItem`), statt anzulegen und zu löschen. Das behält UID und
+Markierung, bei iCloud ist es der einzige Weg ohne Löschen vor dem Anlegen.
+Ein Anbieter ohne diesen Weg (Google, ungemessen) bleibt beim Anlegen und
+Löschen.
+
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 
 - **E5, Editor:** zwei Optionsfelder unter den Teilnehmern, „Einladung durch

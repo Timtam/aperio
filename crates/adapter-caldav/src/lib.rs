@@ -1167,6 +1167,30 @@ impl CalendarFeature for CaldavAdapter {
             .map_err(to_core_error)
     }
 
+    async fn move_event(
+        &self,
+        event_id: &str,
+        from_calendar_id: &str,
+        to_calendar_id: &str,
+    ) -> CoreResult<Event> {
+        let from =
+            Url::parse(from_calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let to =
+            Url::parse(to_calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let ctx = self.write_ctx().await?;
+        events::move_event(
+            &self.http,
+            &from,
+            event_id,
+            &to,
+            to_calendar_id,
+            &self.credentials,
+            &ctx,
+        )
+        .await
+        .map_err(to_core_error)
+    }
+
     async fn update_event(&self, mut event: Event) -> CoreResult<Event> {
         if !self.supports_event_color() {
             event.color_hex = None;

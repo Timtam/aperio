@@ -344,6 +344,24 @@ unsafe extern "C" fn ffi_respond_to_event(
     })
 }
 
+#[derive(Debug, Deserialize)]
+struct MoveEventArgs {
+    event_id: String,
+    from_calendar_id: String,
+    to_calendar_id: String,
+}
+
+unsafe extern "C" fn ffi_move_event(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
+    let args: MoveEventArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(h, move |p| async move {
+        p.move_event(&args.event_id, &args.from_calendar_id, &args.to_calendar_id)
+            .await
+    })
+}
+
 // ─────────────────────────────────────────────────────────────
 // TasksFeature
 // ─────────────────────────────────────────────────────────────
@@ -669,6 +687,7 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     get_events_delta: Some(ffi_get_events_delta),
     current_user_email: Some(ffi_current_user_email),
     respond_to_event: Some(ffi_respond_to_event),
+    move_event: Some(ffi_move_event),
     ..CalendarVtable::empty()
 };
 

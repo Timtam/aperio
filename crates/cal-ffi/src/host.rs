@@ -3649,6 +3649,42 @@ impl Host {
                 return to_json(&updated);
             }
 
+            // Within one account a meeting invited by file moves as the
+            // provider moves it, keeping the UID its guests know it by
+            // (DESIGN-invitation-file.md, measured 2026-11-29). A provider
+            // that cannot move goes the way below. Mirrors the desktop.
+            if !source_local && !self.other_account(&previous, &event.calendar_id) {
+                if let Some(ext) = self.route(&previous)? {
+                    let moved = self
+                        .runtime
+                        .block_on(host_core::event_write::move_within_account(
+                            ext.as_ref(),
+                            &event,
+                            &previous,
+                        ));
+                    if moved.is_err() || matches!(moved, Ok(Some(_))) {
+                        // Either way something may have changed there.
+                        self.invalidate_events_cache(&previous);
+                        self.invalidate_events_cache(&event.calendar_id);
+                    }
+                    if let Some(moved) = moved.map_err(map_store_err)? {
+                        self.relocate_event_grouping(
+                            &previous,
+                            &event.id,
+                            &moved.calendar_id,
+                            &moved.id,
+                        );
+                        self.relocate_event_local_reminders(
+                            &previous,
+                            &event.id,
+                            &moved.calendar_id,
+                            &moved.id,
+                        );
+                        return to_json(&moved);
+                    }
+                }
+            }
+
             // Cross-adapter move (at least one external side). Create on the
             // target FIRST; the source delete is best-effort (logged, not bubbled)
             // so a failed cleanup leaves a resolvable duplicate, not data loss.
@@ -3676,7 +3712,8 @@ impl Host {
                 // the same one would stand twice at the provider for a moment,
                 // which nobody measured a server to accept (matches the
                 // desktop). A meeting invited by file keeps its UID into
-                // another account, as on the desktop.
+                // another account, as on the desktop; within one account it
+                // moved above, where the provider can move.
                 uid_to_keep: (event.invites_by_file
                     && self.other_account(&previous, &event.calendar_id))
                 .then(|| event.ical_uid.clone())

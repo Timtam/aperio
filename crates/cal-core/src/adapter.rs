@@ -222,6 +222,28 @@ pub trait CalendarFeature: Adapter {
             "get_series_rows is not supported on this adapter".into(),
         ))
     }
+
+    /// Move `event_id` from `from_calendar_id` into `to_calendar_id`, another
+    /// calendar of the same account, as the provider moves it: one step that
+    /// keeps the UID and everything the provider keeps on the event, a
+    /// series its changed occurrences (WebDAV `MOVE`, EWS `MoveItem`).
+    /// Returns the event as it stands at its new place, under the id it has
+    /// there. An override id is refused: a move takes the whole series.
+    ///
+    /// The host moves a meeting invited by file this way, whose guests know
+    /// it by its UID (DESIGN-invitation-file.md). Default `Unsupported`: the
+    /// host then creates the event at the target and deletes it at the
+    /// source.
+    async fn move_event(
+        &self,
+        _event_id: &str,
+        _from_calendar_id: &str,
+        _to_calendar_id: &str,
+    ) -> Result<Event> {
+        Err(Error::Unsupported(
+            "move_event is not supported on this adapter".into(),
+        ))
+    }
 }
 
 /// Result of an incremental ("delta") fetch.

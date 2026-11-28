@@ -1037,6 +1037,19 @@ impl CalendarFeature for EwsAdapter {
             .map_err(to_core_error)
     }
 
+    async fn move_event(
+        &self,
+        event_id: &str,
+        _from_calendar_id: &str,
+        to_calendar_id: &str,
+    ) -> CoreResult<Event> {
+        // The item id alone says where the item is; only the target folder
+        // matters to `MoveItem`.
+        api::move_event(&self.client, event_id, to_calendar_id)
+            .await
+            .map_err(to_core_error)
+    }
+
     async fn rename_calendar(&self, calendar_id: &str, new_name: &str) -> CoreResult<()> {
         api::rename_calendar(&self.client, calendar_id, new_name)
             .await

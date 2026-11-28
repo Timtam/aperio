@@ -734,6 +734,46 @@ pub async fn update_event(
             return Ok(updated);
         }
 
+        // Within one account a meeting invited by file moves as the
+        // provider moves it, keeping the UID its guests know it by
+        // (DESIGN-invitation-file.md, measured 2026-11-29). A provider that
+        // cannot move goes the way below.
+        if source_account == target_account && source_account != LOCAL_ID {
+            if let Some(ext) = registry.calendar_adapter(&source_account) {
+                let moved =
+                    host_core::event_write::move_within_account(ext.as_ref(), &event, &previous)
+                        .await;
+                if moved.is_err() || matches!(moved, Ok(Some(_))) {
+                    // Either way something may have changed at the provider.
+                    let _ = cache.invalidate(&source_account, SyncScope::Events, &previous);
+                    let _ =
+                        cache.invalidate(&source_account, SyncScope::Events, &event.calendar_id);
+                    scheduler.external_calendar_written(&previous);
+                    scheduler.external_calendar_written(&event.calendar_id);
+                    scheduler.invalidate();
+                }
+                if let Some(moved) = moved? {
+                    super::relocate_event_grouping(
+                        &db,
+                        &event_log,
+                        &previous,
+                        &event.id,
+                        &moved.calendar_id,
+                        &moved.id,
+                    );
+                    super::relocate_event_local_reminders(
+                        &db,
+                        &event_log,
+                        &previous,
+                        &event.id,
+                        &moved.calendar_id,
+                        &moved.id,
+                    );
+                    return Ok(moved);
+                }
+            }
+        }
+
         // Cross-calendar move involving at least one external
         // adapter (two iCloud calendars, iCloud → Google,
         // Local → CalDAV, etc.) all reduce to the same shape:
@@ -770,7 +810,8 @@ pub async fn update_event(
             // nobody measured a server to accept (DESIGN-file-import.md). A
             // meeting whose invitations went out as a file keeps its UID into
             // another account, where it cannot stand twice: the guests'
-            // calendars know it by that UID (DESIGN-invitation-file.md).
+            // calendars know it by that UID (DESIGN-invitation-file.md); within
+            // one account it moved above, where the provider can move.
             uid_to_keep: (event.invites_by_file && source_account != target_account)
                 .then(|| event.ical_uid.clone())
                 .flatten(),

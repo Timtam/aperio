@@ -22,6 +22,8 @@
 //!     `null` (empty payload also accepted).
 //!   - `get_free_busy` → `Vec<FreeBusy>`.
 //!   - `get_series_rows` → `Vec<Event>`; args `{ "master": Event }`.
+//!   - `move_event` → `Event`; args `{ "event_id", "from_calendar_id",
+//!     "to_calendar_id" }`.
 //!   - `calendar_color` is SYNCHRONOUS — it just looks up a value
 //!     the plugin already has in memory — and so it stays out of
 //!     the JSON path: response is the JSON-encoded
@@ -125,6 +127,11 @@ pub struct CalendarVtable {
     /// holds only a window. `None` ⇒ the trait default (`Unsupported`), and
     /// the host keeps its cache's rows.
     pub get_series_rows: Option<VtableMethodFn>,
+    /// `move_event(event_id, from_calendar_id, to_calendar_id) -> Event`:
+    /// into another calendar of the same account as the provider moves it,
+    /// keeping the UID. `None` ⇒ the trait default (`Unsupported`), and the
+    /// host creates at the target and deletes at the source.
+    pub move_event: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -172,6 +179,7 @@ impl CalendarVtable {
             current_user_email: None,
             respond_to_event: None,
             get_series_rows: None,
+            move_event: None,
         }
     }
 
@@ -223,6 +231,7 @@ mod tests {
         assert!(v.current_user_email.is_none());
         assert!(v.respond_to_event.is_none());
         assert!(v.get_series_rows.is_none());
+        assert!(v.move_event.is_none());
         assert_eq!(v.vtable_version, crate::ABI_VERSION);
     }
 

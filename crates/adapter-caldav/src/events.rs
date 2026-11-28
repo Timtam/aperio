@@ -1719,6 +1719,73 @@ pub async fn delete_event(
     Ok(DeleteOutcome::Deleted)
 }
 
+/// Move the resource of `event_id` from the collection `from` into `to`, a
+/// collection of the same account, with WebDAV `MOVE` (RFC 4918 §9.9): one
+/// step, so the resource keeps its UID and everything in it, a series its
+/// changed occurrences. iCloud refuses a copy under the same UID while the
+/// original stands (HTTP 412), and a fresh UID would part the event from the
+/// copies its guests hold (DESIGN-invitation-file.md, measured 2026-11-29).
+/// The resource keeps its name; `Overwrite: F` refuses to replace one already
+/// there. Returns the series or single as it stands at its new place, under
+/// `to_calendar_id`.
+pub async fn move_event(
+    client: &Client,
+    from: &Url,
+    event_id: &str,
+    to: &Url,
+    to_calendar_id: &str,
+    credentials: &Credentials,
+    ctx: &WriteCtx,
+) -> CaldavResult<Event> {
+    if cal_core::split_override_id(event_id)
+        .map_err(|e| CaldavError::Config(e.to_string()))?
+        .is_some()
+    {
+        return Err(CaldavError::Config(format!(
+            "'{event_id}' names one occurrence; a move takes its whole series"
+        )));
+    }
+    let source = resource_url_for_event(from, event_id)?;
+    let name = source
+        .path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| CaldavError::Config(format!("'{source}' names no resource")))?
+        .to_string();
+    let destination = to.join(&name)?;
+    let mut headers = auth_header(credentials)?;
+    headers.insert(
+        HeaderName::from_static("destination"),
+        HeaderValue::from_str(destination.as_str())
+            .map_err(|e| CaldavError::Config(e.to_string()))?,
+    );
+    headers.insert(
+        HeaderName::from_static("overwrite"),
+        HeaderValue::from_static("F"),
+    );
+    let method = Method::from_bytes(b"MOVE").map_err(|e| CaldavError::Config(e.to_string()))?;
+    let response = client
+        .request(method, source.clone())
+        .headers(headers)
+        .send_write()
+        .await?
+        .settled(source.as_str())
+        .await?;
+    check_write(response).await?;
+    let (body, etag) = get_resource(client, &destination, credentials).await?;
+    let own = ctx.identity.clone().unwrap_or_default();
+    let mut moved = parse_calendar_data_as(&body, to_calendar_id, Some(destination.path()), &own)?
+        .into_iter()
+        .find(|ev| matches!(cal_core::split_override_id(&ev.id), Ok(None)))
+        .ok_or_else(|| {
+            CaldavError::Config(format!(
+                "'{destination}' holds no series or single after the move"
+            ))
+        })?;
+    moved.etag = etag;
+    Ok(moved)
+}
+
 /// Skip one occurrence of a recurring series: add `occurrence` to the
 /// master's EXDATEs, and drop the override that stands in that slot if there
 /// is one. An override moved far from its slot is found all the same: it is
@@ -5612,5 +5679,82 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
             walk.finish("gone".into()),
             Err(CaldavError::Http { status: 429, .. })
         ));
+    }
+
+    /// A meeting invited by file moves into another calendar of the account
+    /// with MOVE: the resource keeps its name and its UID, nothing already
+    /// there is replaced, and the event comes back as it stands at its new
+    /// place (measured on iCloud, 2026-11-29). An occurrence is refused: a
+    /// move takes the whole series.
+    #[tokio::test]
+    async fn a_move_keeps_the_resource_and_its_uid() {
+        const BY_FILE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20261221T090000Z\r\nDTEND:20261221T100000Z\r\nSUMMARY:Planning\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut server = Server::new_async().await;
+        let from = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let to_id = format!("{}/calendars/alice/home/", server.url());
+        let to = Url::parse(&to_id).unwrap();
+        let destination = format!("{}/calendars/alice/home/series.ics", server.url());
+        let moved = server
+            .mock("MOVE", "/calendars/alice/work/series.ics")
+            .match_header("destination", destination.as_str())
+            .match_header("overwrite", "F")
+            .expect(1)
+            .with_status(201)
+            .create_async()
+            .await;
+        let read = server
+            .mock("GET", "/calendars/alice/home/series.ics")
+            .with_status(200)
+            .with_header("etag", "\"moved\"")
+            .with_body(BY_FILE)
+            .create_async()
+            .await;
+        let own = ical_mapping::fixtures::icloud_identity();
+        let id = crate::mapping::parse_calendar_data_as(
+            BY_FILE,
+            from.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &own,
+        )
+        .unwrap()
+        .remove(0)
+        .id;
+        let event = move_event(
+            &client(),
+            &from,
+            &id,
+            &to,
+            &to_id,
+            &creds(&server.url()),
+            &icloud_ctx(),
+        )
+        .await
+        .unwrap();
+        moved.assert_async().await;
+        read.assert_async().await;
+        assert_eq!(event.calendar_id, to_id);
+        assert_eq!(event.ical_uid.as_deref(), Some("series-1"));
+        assert_eq!(event.etag.as_deref(), Some("\"moved\""));
+        assert!(event.invites_by_file, "{event:?}");
+        assert!(
+            event.id.contains("/calendars/alice/home/series.ics"),
+            "{}",
+            event.id
+        );
+
+        let occurrence = format!("{id}::rid::2026-12-21T09:00:00Z");
+        assert!(move_event(
+            &client(),
+            &from,
+            &occurrence,
+            &to,
+            &to_id,
+            &creds(&server.url()),
+            &icloud_ctx(),
+        )
+        .await
+        .is_err());
     }
 }
