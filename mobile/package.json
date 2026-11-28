@@ -22,6 +22,7 @@
     "expo-linking": "~56.0.14",
     "expo-local-authentication": "~56.0.5",
     "expo-localization": "~56.0.6",
+    "expo-mail-composer": "~56.0.4",
     "expo-notifications": "~56.0.18",
     "expo-splash-screen": "~56.0.10",
     "expo-status-bar": "~56.0.4",
