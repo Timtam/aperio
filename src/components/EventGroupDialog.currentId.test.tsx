@@ -151,6 +151,48 @@ describe('EventGroupDialog → the event under the id it has now', () => {
     );
   });
 
+  it('takes the event out under the id its group holds it by at that moment', async () => {
+    // The group is found under the old id; then a day read heals the member
+    // onto the new one. A snapshot of the old id took out nothing and said it
+    // had (review of the A9 gaps, round 3).
+    function Framed() {
+      const [shown, setShown] = useState(opened);
+      useEffect(
+        () => onSavedEventIdChange((change) => setShown((e) => followSavedEventId(e, change))),
+        [],
+      );
+      return <EventGroupDialog isOpen onClose={() => {}} event={shown} />;
+    }
+    let memberOn = 'M:A|ck1';
+    invokeMock.mockImplementation((command: string, payload?: unknown) => {
+      if (command === 'get_event_by_id') return Promise.resolve({ ...opened, id: 'M:A|ck2' });
+      if (command === 'event_groups_for_events') {
+        const asked = (payload as { events: { event_id: string }[] }).events.map((e) => e.event_id);
+        return Promise.resolve(
+          asked.includes(memberOn)
+            ? [{ ...group, members: [{ ...group.members[0], event_id: memberOn }, group.members[1]] }]
+            : [],
+        );
+      }
+      return Promise.resolve(null);
+    });
+    render(<Framed />);
+    expect(
+      await screen.findByText(/meint dieselbe Verabredung wie 1 weiterer Termin/),
+    ).toBeTruthy();
+    memberOn = 'M:A|ck2';
+    fireEvent.click(screen.getByRole('button', { name: 'Diesen Termin herauslösen' }));
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.some(
+          ([command, payload]) =>
+            command === 'ungroup_event' &&
+            (payload as { eventId: string }).eventId === 'M:A|ck2',
+        ),
+      ).toBe(true),
+    );
+  });
+
   it('keeps what the user is doing when the event follows a new id while open', async () => {
     invokeMock.mockImplementation((command: string, payload?: unknown) => {
       if (command === 'get_event_by_id') {

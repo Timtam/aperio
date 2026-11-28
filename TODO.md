@@ -1984,6 +1984,16 @@ Kalenderwechsel aus einem Editor mit veralteter Kennung nimmt Gruppe und
 private Erinnerungen auch von der Kennung des gehaltenen Stands mit
 (`EventWriteTicket::held_id`).
 
+- [ ] 🚩 Gruppen-Ansicht, verschobener Termin (Prüfrunde 3, 2026-11-28):
+  Verschiebt jemand einen gruppierten Exchange-Termin auf einen anderen Tag,
+  folgt die Ansicht der neuen Kennung, liest aber den alten Tag; dort heilt
+  nichts, und das Mitglied bleibt bis zum nächsten passenden Abruf auf der
+  alten Kennung. Die Ansicht findet die Gruppe trotzdem, weil sie sich alle
+  Kennungen merkt. Auf dem Desktop vergisst sie diese aber, sobald ein
+  Editor sie verdeckt (DialogHost zeigt nur den obersten Rahmen und baut sie
+  danach neu). Weg: die früheren Kennungen am Rahmen halten, oder die
+  Ansicht liest den Termin so, wie er jetzt ist (neuer Tag).
+
 Als **Entwurf** liegt daneben Stufe 4: die Meeting-Kalender als echte Kalender
 sichtbar machen und ihre Zeilen automatisch mit dem Termin gruppieren, zu dem
 sie gehören — über die Beitritts-URL, also über eine Kennung statt über eine

@@ -196,11 +196,26 @@ export default function EventGroupModal({
     [dayEvents],
   );
 
-  // Every id the anchor had while this screen is open, and the one the
-  // group holds it under: see `loadGroup`. Mirrors the desktop.
+  // Every id the anchor had while this screen is open: see `loadGroup`.
+  // Mirrors the desktop.
   const heldIds = useRef<string[]>([anchorId]);
   const loadTurn = useRef(0);
-  const [memberId, setMemberId] = useState<string | null>(null);
+  const anchorKeys = useCallback(
+    (current: string) =>
+      [current, ...[...heldIds.current].reverse()]
+        .filter((one, at, all) => all.indexOf(one) === at)
+        .map((event_id) => ({ calendar_id: event.calendar_id, event_id })),
+    [event.calendar_id],
+  );
+  // The id the group holds the anchor by NOW, asked at the moment of an
+  // action: a heal may have moved the member since the last load (the day
+  // read heals), and a snapshot then named an id that no longer exists —
+  // "take this event out" did nothing and said it had (review of the A9
+  // gaps, 2026-11-28). `null` when no group holds it under any id it had.
+  const memberIdNow = useCallback(async () => {
+    const keys = anchorKeys(anchorId);
+    return groupHolding(await eventGroupsForEvents(keys), keys)?.anchor.event_id ?? null;
+  }, [anchorKeys, anchorId]);
 
   const loadGroup = useCallback(async () => {
     try {
@@ -219,22 +234,17 @@ export default function EventGroupModal({
       // the calendar under the new id, and following the new id here (the
       // route does) must not lose the group found under an older one.
       // Mirrors the desktop.
-      const ids = [id, ...[...heldIds.current].reverse()].filter(
-        (one, at, all) => all.indexOf(one) === at,
-      );
-      const keys = ids.map((event_id) => ({ calendar_id: event.calendar_id, event_id }));
+      const keys = anchorKeys(id);
       const held = groupHolding(await eventGroupsForEvents(keys), keys);
       // A later load answers for the anchor as it is now.
       if (turn !== loadTurn.current) return;
       setGroup(held?.group ?? null);
-      setMemberId(held?.anchor.event_id ?? null);
     } catch {
       // A failed lookup reads as "not grouped" rather than as a blank screen:
       // the picker below still works, and grouping is idempotent.
       setGroup(null);
-      setMemberId(null);
     }
-  }, [event.calendar_id, anchorId]);
+  }, [event.calendar_id, anchorId, anchorKeys]);
 
   useEffect(() => {
     let cancelled = false;
@@ -392,8 +402,12 @@ export default function EventGroupModal({
     setBusy(true);
     setError(null);
     try {
+      // Joined under the id its group holds it by: under the new one, the
+      // group would be a second one, and the old membership could never heal.
+      // Mirrors the desktop.
+      const anchorNow = (await memberIdNow()) ?? anchorId;
       const next = await groupEvents([
-        memberFromEvent({ ...event, id: anchorId }),
+        memberFromEvent({ ...event, id: anchorNow }),
         memberFromEvent({ ...other, id: seriesIdOf(other) }),
       ]);
       setGroup(next);
@@ -406,7 +420,7 @@ export default function EventGroupModal({
     } finally {
       setBusy(false);
     }
-  }, [busy, picked, candidates, event, anchorId, t, fail]);
+  }, [busy, picked, candidates, event, anchorId, memberIdNow, t, fail]);
 
   const removeSelf = useCallback(async () => {
     if (busy) return;
@@ -414,7 +428,7 @@ export default function EventGroupModal({
     setError(null);
     try {
       // Under the id the group holds it by, which may still be an older one.
-      await ungroupEvent(event.calendar_id, memberId ?? anchorId);
+      await ungroupEvent(event.calendar_id, (await memberIdNow()) ?? anchorId);
       // `null`, not the group that came back: the call returns what is LEFT of
       // the group, which — with three or more members — still exists without
       // this event in it. Storing that made the dialog go on claiming this
@@ -431,7 +445,7 @@ export default function EventGroupModal({
     } finally {
       setBusy(false);
     }
-  }, [busy, event, anchorId, memberId, t, fail, reparkFocus]);
+  }, [busy, event, anchorId, memberIdNow, t, fail, reparkFocus]);
 
   const dissolve = useCallback(async () => {
     if (busy || !group) return;
