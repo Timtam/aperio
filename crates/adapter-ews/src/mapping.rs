@@ -171,7 +171,10 @@ pub fn to_calendar(folder: ParsedFolder, read_only: bool) -> Calendar {
         // server, and TODO says so).
         stores_occurrence_exceptions: false,
         notifier_name: None,
-        invites_by_file: false,
+        // A meeting saved with `SendToNone` keeps its attendees and nobody is
+        // told, on a create, a change or a delete (live test ews-invite, X1,
+        // 2026-11-28): its invitations can go out as a file.
+        invites_by_file: true,
         color_label: None,
         id: folder.folder_id,
         name: if folder.display_name.is_empty() {
@@ -509,6 +512,11 @@ pub struct ParsedItem {
     /// enrichment asks for it, and a changed occurrence takes its series'.
     #[serde(default)]
     pub uid: Option<String>,
+    /// Aperio's marker of a meeting whose invitations the user sends as a
+    /// file ([`invites_by_file_field_uri`]). Same detail-fetch caveat as
+    /// `organizer`.
+    #[serde(default)]
+    pub invites_by_file: bool,
     /// `<t:RequiredAttendees>` + `<t:OptionalAttendees>` — the invitees
     /// with their `<t:ResponseType>`. Same detail-fetch caveat as
     /// `organizer`.
@@ -1293,6 +1301,10 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
     let mut inside_organizer = false;
     let mut inside_mailbox = false;
     let mut current_attendee = EwsAttendee::default();
+    // Inside an `<t:ExtendedProperty>`, and whether its field is the
+    // invitations-by-file marker.
+    let mut inside_extended = false;
+    let mut extended_is_marker = false;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -1421,6 +1433,16 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
                     b"uid" if inside_item && !inside_modified_occurrence => {
                         text_target = Some("uid");
                     }
+                    b"extendedproperty" if inside_item && !inside_modified_occurrence => {
+                        inside_extended = true;
+                        extended_is_marker = false;
+                    }
+                    b"extendedfielduri" if inside_extended => {
+                        extended_is_marker = names_invites_by_file(&e);
+                    }
+                    b"value" if inside_extended && extended_is_marker => {
+                        text_target = Some("invites_by_file");
+                    }
                     b"requiredattendees" | b"optionalattendees" if inside_item => {
                         inside_attendees = true;
                     }
@@ -1517,6 +1539,10 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
                     b"mailbox" => inside_mailbox = false,
                     b"requiredattendees" | b"optionalattendees" => inside_attendees = false,
                     b"organizer" => inside_organizer = false,
+                    b"extendedproperty" => {
+                        inside_extended = false;
+                        extended_is_marker = false;
+                    }
                     b"calendaritem" => {
                         if !current.item_id.is_empty() {
                             items.push(std::mem::take(&mut current));
@@ -1574,6 +1600,9 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
                             .push_str(s);
                     }
                     Some("uid") => current.uid.get_or_insert_with(String::new).push_str(s),
+                    Some("invites_by_file") => {
+                        current.invites_by_file = s.eq_ignore_ascii_case("true");
+                    }
                     Some("subject") => current.subject.push_str(s),
                     Some("body") => {
                         let acc = current.body.get_or_insert_with(String::new);
@@ -1923,6 +1952,10 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         }),
     );
 
+    // Aperio's marker and someone to invite: a meeting whose invitations the
+    // user sends as a file. Nothing else on the item says so — `IsMeeting` is
+    // false for any appointment saved without sending (X1).
+    let invites_by_file = item.invites_by_file && !people.attendees.is_empty();
     Ok(Event {
         original_left_in: None,
         keep_attendees: false,
@@ -1957,7 +1990,7 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         attendee_responses: people.attendee_responses,
         cancelled,
         scheduling_silenced: false,
-        invites_by_file: false,
+        invites_by_file,
         ical_uid: item
             .uid
             .map(|uid| uid.trim().to_string())
@@ -2107,6 +2140,14 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
         ));
     } else {
         out.push_str("          <t:ReminderIsSet>false</t:ReminderIsSet>\n");
+    }
+    // A meeting whose invitations the user sends as a file carries Aperio's
+    // marker. An item field, so its place is after the reminder and before
+    // the calendar fields.
+    if event.invites_by_file && !event.attendees.is_empty() {
+        out.push_str("          ");
+        out.push_str(&invites_by_file_property_xml());
+        out.push('\n');
     }
     // An imported appointment keeps its file's UID (I4); Exchange keeps one
     // given on create (live round ICS, ICS-6). Its place is the first of the
@@ -2758,6 +2799,26 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         del.push_str(delete_item_field_xml("calendar:RequiredAttendees").as_str());
         del.push_str(delete_item_field_xml("calendar:OptionalAttendees").as_str());
     }
+    // Aperio's marker follows the user's choice of who invites (E1): set where
+    // the edit makes the meeting one whose invitations go out as a file,
+    // removed where it stops being one, and left alone where the copy says
+    // the same already. Not on an occurrence: the series carries it.
+    if matches!(target, EventIdKind::Single | EventIdKind::RecurringMaster) {
+        let by_file = event.invites_by_file && !event.attendees.is_empty();
+        let was = before.map(|b| b.invites_by_file);
+        if by_file && was != Some(true) {
+            set.push_str(&format!(
+                "            <t:SetItemField>\n              {uri}\n              <t:CalendarItem>\n                {property}\n              </t:CalendarItem>\n            </t:SetItemField>\n",
+                uri = invites_by_file_field_uri(),
+                property = invites_by_file_property_xml(),
+            ));
+        } else if !by_file && was == Some(true) {
+            del.push_str(&format!(
+                "            <t:DeleteItemField>\n              {}\n            </t:DeleteItemField>\n",
+                invites_by_file_field_uri(),
+            ));
+        }
+    }
     // The rule Exchange stores is the BUILT one, and that depends on the start
     // as well: the range's StartDate is the start's first day
     // ([`rule_first_day`]), and a rule without BYDAY, BYMONTHDAY or BYMONTH
@@ -3214,6 +3275,8 @@ pub fn override_event(
     row.color_label = master_ev.color_label.clone();
     row.color_hex = master_ev.color_hex.clone();
     row.scheduling_silenced = master_ev.scheduling_silenced;
+    // Whose invitations go out as a file is the series' choice.
+    row.invites_by_file = master_ev.invites_by_file;
     // `to_event` falls back to "now" for a missing timestamp, which would make
     // an occurrence's `updated_at` churn on every read and beat the cache. A
     // timestamp the server did not give is the master's.
@@ -3587,6 +3650,48 @@ fn push_set_body(out: &mut String, value: &str) {
         "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"item:Body\"/>\n              <t:CalendarItem>\n                <t:Body BodyType=\"Text\">{value}</t:Body>\n              </t:CalendarItem>\n            </t:SetItemField>\n",
         value = escape_xml(value),
     ));
+}
+
+/// Aperio's marker of a meeting whose invitations the user sends as a file
+/// (DESIGN-invitation-file.md, E10): a named property in Aperio's own
+/// property set. Exchange keeps it, and with `SendToNone` nobody is told of
+/// a create, a change or a delete (live test ews-invite, X1, 2026-11-28).
+const INVITES_BY_FILE_PROPNAME: &str = "AperioInvitesByFile";
+
+/// The `<t:ExtendedFieldURI>` naming that marker — shared by the read shape,
+/// the create body and the update.
+pub(crate) fn invites_by_file_field_uri() -> String {
+    format!(
+        r#"<t:ExtendedFieldURI PropertySetId="{}" PropertyName="{INVITES_BY_FILE_PROPNAME}" PropertyType="Boolean"/>"#,
+        crate::tasks::APERIO_EXTRAS_PROPSET,
+    )
+}
+
+/// The marker as an item carries it.
+fn invites_by_file_property_xml() -> String {
+    format!(
+        "<t:ExtendedProperty>{}<t:Value>true</t:Value></t:ExtendedProperty>",
+        invites_by_file_field_uri()
+    )
+}
+
+/// Whether an `<t:ExtendedFieldURI>` names the marker. Exchange answers with
+/// the set id in its own spelling, so case and braces do not count.
+fn names_invites_by_file(e: &quick_xml::events::BytesStart<'_>) -> bool {
+    let mut set = false;
+    let mut name = false;
+    for a in e.attributes().flatten() {
+        let key = a.key.as_ref();
+        let value = String::from_utf8_lossy(&a.value);
+        if key.eq_ignore_ascii_case(b"PropertySetId") {
+            set = value
+                .trim_matches(['{', '}'])
+                .eq_ignore_ascii_case(crate::tasks::APERIO_EXTRAS_PROPSET);
+        } else if key.eq_ignore_ascii_case(b"PropertyName") {
+            name = value == INVITES_BY_FILE_PROPNAME;
+        }
+    }
+    set && name
 }
 
 fn delete_item_field_xml(field_uri: &str) -> String {
@@ -5273,6 +5378,7 @@ mod tests {
         let item = ParsedItem {
             my_response_type: None,
             uid: None,
+            invites_by_file: false,
             item_id: "IID".into(),
             change_key: Some("ICK".into()),
             subject: "Lunch".into(),
@@ -6546,6 +6652,31 @@ mod tests {
         assert!(xml.contains("Room &lt;A&gt;"));
     }
 
+    /// The marker goes on a meeting whose invitations the user sends as a
+    /// file, after the reminder and before the calendar fields, and on
+    /// nothing else.
+    #[test]
+    fn a_meeting_invited_by_file_is_created_with_the_marker() {
+        let mut ev = new_event_min("Planning");
+        ev.attendees = vec!["ana@example.org".into()];
+        ev.invites_by_file = true;
+        let xml = new_event_to_calendar_item_xml(&ev).unwrap();
+        let marker = xml
+            .find(r#"PropertyName="AperioInvitesByFile""#)
+            .expect("the marker");
+        assert!(xml.find("<t:ReminderIsSet>").unwrap() < marker, "{xml}");
+        assert!(marker < xml.find("<t:Start>").unwrap(), "{xml}");
+        assert!(xml.contains("<t:Value>true</t:Value>"), "{xml}");
+        // Nobody to invite, or the provider invites: no marker.
+        ev.attendees.clear();
+        let xml = new_event_to_calendar_item_xml(&ev).unwrap();
+        assert!(!xml.contains("AperioInvitesByFile"), "{xml}");
+        ev.attendees = vec!["ana@example.org".into()];
+        ev.invites_by_file = false;
+        let xml = new_event_to_calendar_item_xml(&ev).unwrap();
+        assert!(!xml.contains("AperioInvitesByFile"), "{xml}");
+    }
+
     #[test]
     fn new_event_to_calendar_item_xml_emits_required_attendees() {
         let mut ev = new_event_min("Review");
@@ -6802,6 +6933,53 @@ mod tests {
             "the slot, and only the slot: {set}",
         );
         assert!(del.is_empty(), "and nothing is deleted: {del}");
+    }
+
+    /// The marker follows the user's choice of who invites (E1): set where an
+    /// edit makes the meeting one whose invitations go out as a file, removed
+    /// where it stops being one, untouched where nothing changes, and never on
+    /// an occurrence, as the series carries it.
+    #[test]
+    fn an_update_sets_or_removes_the_invitations_by_file_marker() {
+        const MARKER: &str = r#"PropertyName="AperioInvitesByFile""#;
+        let provider = Event {
+            attendees: vec!["ana@example.org".into()],
+            ..saved_single("Planning")
+        };
+        let by_file = Event {
+            invites_by_file: true,
+            ..provider.clone()
+        };
+        let plan = |edit: &Event, before: Option<&Event>, kind| {
+            event_to_update_field_xml_on(edit, before, None, kind).unwrap()
+        };
+
+        for before in [Some(&provider), None] {
+            let (set, del) = plan(&by_file, before, EventIdKind::Single);
+            assert!(set.contains(MARKER), "{set}");
+            assert!(set.contains("<t:Value>true</t:Value>"), "{set}");
+            assert!(!del.contains(MARKER), "{del}");
+        }
+
+        let (set, del) = plan(&provider, Some(&by_file), EventIdKind::Single);
+        assert!(!set.contains(MARKER), "{set}");
+        assert!(del.contains(MARKER), "{del}");
+        // Every invitee removed: no meeting left to mark.
+        let nobody = Event {
+            attendees: Vec::new(),
+            clear_attendees: true,
+            ..by_file.clone()
+        };
+        let (set, del) = plan(&nobody, Some(&by_file), EventIdKind::Single);
+        assert!(!set.contains(MARKER), "{set}");
+        assert!(del.contains(MARKER), "{del}");
+
+        let (set, del) = plan(&by_file, Some(&by_file), EventIdKind::Single);
+        assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
+        let (set, del) = plan(&provider, None, EventIdKind::Single);
+        assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
+        let (set, del) = plan(&by_file, Some(&provider), EventIdKind::Exception);
+        assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
     }
 
     /// Clearing a location still clears it: "not changed" and "emptied" are
@@ -7940,6 +8118,7 @@ mod tests {
         let mk = |item_type: Option<&str>| ParsedItem {
             my_response_type: None,
             uid: None,
+            invites_by_file: false,
             item_id: "IID".into(),
             change_key: Some("ICK".into()),
             subject: "X".into(),
@@ -8783,6 +8962,42 @@ mod tests {
 </s:Envelope>"#
         );
         parse_get_calendar_items_response(&xml).unwrap().remove(0)
+    }
+
+    /// A meeting whose invitations the user sends as a file: Aperio's marker
+    /// on the item and someone to invite (DESIGN-invitation-file.md, X1).
+    /// Exchange answers with the set id in its own spelling.
+    #[test]
+    fn the_invitations_by_file_marker_reads_as_such() {
+        let item = |marker: &str, attendees: &str| {
+            format!(
+                r#"<t:CalendarItem>
+        <t:ItemId Id="IID" ChangeKey="ICK"/>
+        <t:Subject>Planning</t:Subject>
+        {marker}
+        <t:Start>2026-12-14T09:00:00Z</t:Start>
+        <t:End>2026-12-14T10:00:00Z</t:End>
+        <t:CalendarItemType>Single</t:CalendarItemType>
+        <t:MyResponseType>Organizer</t:MyResponseType>
+        {attendees}
+      </t:CalendarItem>"#
+            )
+        };
+        let marker = r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertySetId="{1a9b2c8d-4e6f-4a7b-8c9d-0e1f2a3b4c5d}" PropertyName="AperioInvitesByFile" PropertyType="Boolean"/><t:Value>true</t:Value></t:ExtendedProperty>"#;
+        let other = r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertySetId="1a9b2c8d-4e6f-4a7b-8c9d-0e1f2a3b4c5d" PropertyName="Other" PropertyType="Boolean"/><t:Value>true</t:Value></t:ExtendedProperty>"#;
+        let ana = r#"<t:RequiredAttendees><t:Attendee><t:Mailbox><t:Name>Ana</t:Name><t:EmailAddress>ana@example.org</t:EmailAddress></t:Mailbox><t:ResponseType>Unknown</t:ResponseType></t:Attendee></t:RequiredAttendees>"#;
+
+        let parsed = in_get_item_response(&item(marker, ana));
+        assert!(parsed.invites_by_file);
+        let event = to_event(parsed, "cal").unwrap();
+        assert!(event.invites_by_file);
+        assert_eq!(event.attendees.len(), 1);
+
+        // Another property, no marker, or nobody to invite: not one.
+        for (m, a) in [(other, ana), ("", ana), (marker, "")] {
+            let event = to_event(in_get_item_response(&item(m, a)), "cal").unwrap();
+            assert!(!event.invites_by_file, "{m} / {a}");
+        }
     }
 
     /// Both item parsers put a zone's definition on its own boundary, after a

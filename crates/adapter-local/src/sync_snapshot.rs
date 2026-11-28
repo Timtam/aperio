@@ -202,7 +202,8 @@ impl LocalAdapter {
                 invitations_reply_only: false,
                 stores_occurrence_exceptions: false,
                 notifier_name: None,
-                invites_by_file: false,
+                // As `list_calendars` says it: nothing here tells anyone.
+                invites_by_file: true,
                 color_label: color_label?.map(ColorLabelId),
                 id: id?,
                 name: name?,

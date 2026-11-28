@@ -155,7 +155,8 @@ where
     // Invited only where the request names someone to invite: the attendee
     // block the create writes (critique 12).
     let attendees_xml = crate::mapping::required_attendees_xml(&event.attendees);
-    let invite = event.send_invitations && !attendees_xml.is_empty();
+    // Never where the user sends the invitations as a file (X1).
+    let invite = event.send_invitations && !attendees_xml.is_empty() && !event.invites_by_file;
 
     if wanted.is_empty() {
         // Every deletion lies in the past (263): the series is created as

@@ -3852,6 +3852,60 @@ mod server_zone_tests {
         );
     }
 
+    /// A meeting whose invitations the user sends as a file: its change tells
+    /// nobody whatever the send flag says, nor does deleting the occurrence
+    /// it brought back, and Aperio's marker goes on with it (X1).
+    #[tokio::test]
+    async fn a_change_to_a_meeting_invited_by_file_tells_nobody() {
+        let stored = stored_with_occurrences(false, true);
+        let after = STORED_WEEKLY_W_EUROPE
+            .replace("2026-11-02T09:00:00Z", "2026-11-02T11:00:00Z")
+            .replace("2026-11-02T10:00:00Z", "2026-11-02T12:00:00Z");
+        let mut server = Server::new_async().await;
+        let (stored_answer, after_answer) = (stored.clone(), after.clone());
+        let requests = serve_routed(&mut server, move |body, was_updated| {
+            if body.contains("<m:UpdateItem") {
+                updated("CK2")
+            } else if body.contains("<m:DeleteItem") {
+                deleted_answer()
+            } else if let Some(index) = instance_index(body) {
+                occurrence(&format!("2026-11-{:02}T11:00:00Z", 2 + 7 * (index - 1)))
+            } else if was_updated {
+                after_answer.clone()
+            } else {
+                stored_answer.clone()
+            }
+        })
+        .await;
+        let adapter = EwsAdapter::new(server.url(), alice());
+        let edit = opened_and_edited(&stored, |e| {
+            e.start += chrono::Duration::hours(2);
+            e.end += chrono::Duration::hours(2);
+            e.attendees = vec!["bob@example.com".into()];
+            e.send_invitations = true;
+            e.invites_by_file = true;
+        });
+        adapter.update_event(edit).await.expect("update");
+        let requests = requests.lock().unwrap();
+        let update = requests
+            .iter()
+            .find(|b| b.contains("<m:UpdateItem"))
+            .expect("the update");
+        assert!(
+            update.contains(r#"SendMeetingInvitationsOrCancellations="SendToNone""#),
+            "{update}"
+        );
+        assert!(update.contains("AperioInvitesByFile"), "{update}");
+        let delete = requests
+            .iter()
+            .find(|b| b.contains("<m:DeleteItem"))
+            .expect("the third deleted again");
+        assert!(
+            delete.contains(r#"SendMeetingCancellations="SendToNone""#),
+            "{delete}"
+        );
+    }
+
     /// Decision 253 under a new pattern (round 6, P1): Mondays become Mondays
     /// and Wednesdays, four times. A deleted Monday the new pattern still has
     /// is deleted again at its own instant; one it no longer reaches — past the

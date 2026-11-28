@@ -97,9 +97,12 @@ tun.
 Ob ein Kalender die Wahl anbietet, meldet der Adapter als Fähigkeit. Der Kern
 fragt keine Anbieternamen ab.
 
-Liest Aperio einen Termin zurück, verrät `Event::scheduling_silenced`, dass er
+Liest Aperio einen Termin zurück, verrät `Event::invites_by_file`, dass er
 selbst eingeladen wird. Daraus belegt der Editor die Wahl beim nächsten
 Öffnen vor, und daran erkennt Aperio, wann eine Aktualisierung anzubieten ist.
+`scheduling_silenced` bleibt davon getrennt: Es heißt „niemand erfährt etwas“,
+ein selbst eingeladener Termin bekommt dagegen Aperios eigene Aktualisierung
+oder Absage (Stufe 7). Die Oberflächen behandeln ihn darum als eigenen Fall.
 
 ## Datei
 
@@ -194,7 +197,19 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      `Calendar::invites_by_file`; CalDAV liest Teilnehmer ohne Organisator
      als „selbst eingeladen“ und schreibt sie so; lokale Kalender bieten es
      immer an; ein Kalenderwechsel nimmt die Wahl mit.
-   - 3b Exchange, 3c Google, 3d Editor.
+   - 3b gebaut: Exchange schreibt so einen Termin immer mit `SendToNone`
+     (Anlegen, Ändern, Serien mit gelöschten Vorkommen, Herauslösen eines
+     Vorkommens) und setzt Aperios Markierung `AperioInvitesByFile` (Boolean,
+     in Aperios eigenem Eigenschaften-Satz). Die Detail-Abfrage liest sie mit
+     (`ITEM_PARSER` 8); selbst eingeladen heißt: Markierung und mindestens ein
+     Gast. Eine Änderung setzt oder entfernt die Markierung nur, wenn die
+     Wahl sich gegenüber dem gelesenen Stand ändert, und nie an einem
+     einzelnen Vorkommen: Die Serie trägt sie.
+   - 3c Google, 3d Editor. Der Editor muss die Wahl auch in den Daten
+     mitgeben, die die Oberflächen selbst bauen (Serie teilen, kopieren).
+   - Löschen: Die Oberflächen geben bei einem selbst eingeladenen Termin
+     keine Absage durch den Anbieter frei (`send_cancellations` falsch);
+     das kommt mit 3d.
 4. **Versand Desktop:** MAPI, Datei als Rückfall.
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall.
 6. **Antworten:** Import erkennt `METHOD:REPLY` (E4).

@@ -256,7 +256,10 @@ pub struct SyncedFolderState {
 /// 7: a zone with an empty id is named by its `Name` (`element_zone_id`),
 ///    where Exchange keeps an imported file's TZID (I6); a parser-6 row holds
 ///    the empty id, and its series repeats in UTC.
-pub const ITEM_PARSER: u32 = 7;
+/// 8: items carry Aperio's invitations-by-file marker (`invites_by_file`,
+///    DESIGN-invitation-file.md), which only the detail enrichment reads; a
+///    parser-7 row is enriched already and would never be asked again.
+pub const ITEM_PARSER: u32 = 8;
 
 /// How many changes to ask for per `SyncFolderItems` request.
 /// Exchange Online caps at 512 per call; smaller is fine but means
@@ -571,6 +574,8 @@ async fn enrich_item_details(client: &EwsClient, state: &mut SyncedFolderState) 
             // The iCalendar UID, by which an import finds what is already
             // here: detail-only as well.
             cached.uid = fresh.uid;
+            // Aperio's invitations-by-file marker: detail-only too.
+            cached.invites_by_file = fresh.invites_by_file;
             cached.detail_fetched = true;
             // Refresh the ChangeKey if GetItem returned a newer one
             // — detail reads don't bump it server-side typically,
@@ -794,8 +799,10 @@ pub async fn create_event(
     let item_xml = new_event_to_calendar_item_xml_on(&event, server_zones)?;
     // Only ask Exchange to send when the user opted in AND there are
     // attendees to notify — `SendToAllAndSaveCopy` on an attendee-less item
-    // would still drop a stray copy into Sent Items for nothing.
-    let notify = event.send_invitations && !event.attendees.is_empty();
+    // would still drop a stray copy into Sent Items for nothing. Never for a
+    // meeting whose invitations the user sends as a file: `SendToNone` keeps
+    // it silent (X1).
+    let notify = event.send_invitations && !event.attendees.is_empty() && !event.invites_by_file;
     let envelope =
         create_calendar_item(&folder_id, folder_change_key.as_deref(), &item_xml, notify);
     let response = client.post_soap(envelope).await?;
@@ -1066,7 +1073,10 @@ pub async fn update_event(
     }
     // Removed invitees count too: with every one removed (`clear_attendees`)
     // they may still get a cancellation (decision 74a).
-    let notify = event.send_invitations && (!event.attendees.is_empty() || event.clear_attendees);
+    // Never for a meeting whose invitations the user sends as a file (X1).
+    let notify = event.send_invitations
+        && (!event.attendees.is_empty() || event.clear_attendees)
+        && !event.invites_by_file;
     // The version the update is applied to is the one the read answered with,
     // not the one the id was minted with (decision 58a). The set is a delta
     // against THAT copy, so that copy is what it belongs on, and a server that
@@ -1477,7 +1487,8 @@ async fn detach_exception(
         send_invitations: event.send_invitations,
         uid_to_keep: None,
         keeps_invitation: false,
-        invites_by_file: false,
+        // Who invites stays the user's choice for the detached single.
+        invites_by_file: event.invites_by_file,
     };
     cal_core::attendee::guard_create(&mut single);
     let created = create_event(client, &event.calendar_id, single, server_zones).await?;
@@ -2147,7 +2158,7 @@ pub(crate) fn build_event_from_new(
         // Freshly created/updated by us — never a cancellation.
         cancelled: false,
         scheduling_silenced: false,
-        invites_by_file: false,
+        invites_by_file: new.invites_by_file && !new.attendees.is_empty(),
         // The UID a create wrote (`new_event_to_calendar_item_xml_in`); a
         // minted one comes with the next read.
         ical_uid: new
@@ -2675,6 +2686,38 @@ mod tests {
             .unwrap();
         request.assert_async().await;
         ordinary.assert_async().await;
+    }
+
+    /// A meeting whose invitations the user sends as a file is saved without
+    /// a word to anyone, whatever the send flag says: `SendToNone`, with
+    /// Aperio's marker (DESIGN-invitation-file.md, X1). The event that comes
+    /// back says so.
+    #[tokio::test]
+    async fn a_meeting_invited_by_file_is_created_silently() {
+        let mut server = Server::new_async().await;
+        let silent = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex(r#"SendMeetingInvitations="SendToNone""#.into()),
+                mockito::Matcher::Regex("AperioInvitesByFile".into()),
+            ]))
+            .with_status(200)
+            .with_body(create_item_success_body())
+            .expect(1)
+            .create_async()
+            .await;
+        let client = client_for(&server);
+        let meeting = NewEvent {
+            attendees: vec!["ana@example.org".into()],
+            send_invitations: true,
+            invites_by_file: true,
+            ..new_event("Planning")
+        };
+        let created = create_event(&client, "FOLDER-ID|FCK", meeting, None)
+            .await
+            .unwrap();
+        silent.assert_async().await;
+        assert!(created.invites_by_file);
     }
 
     #[tokio::test]
