@@ -123,6 +123,9 @@ import {
   recurrenceSummaryText,
   selectableEventCalendars,
   sendsInvitations as sendsInvitationsFor,
+  invitationWays,
+  providerWayLabel,
+  savesInvitesByFile,
   seriesDayKey,
   seriesFromCut,
   seriesMaybeShownTwice,
@@ -161,6 +164,8 @@ import {
   signatureForCalendar,
   useSignatures,
 } from '../state/useSignatures';
+import { useInvitationWay } from '../state/useInvitationWay';
+import { RadioGroup } from '../components/RadioGroup';
 import { EventRsvp } from '../components/EventRsvp';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
@@ -1517,6 +1522,15 @@ function EventEditorScreen({
     () => original ?? (importLocked ? { organized_elsewhere: true } : null),
     [original, importLocked],
   );
+  // Who sends the invitations: the provider, or the user as a file
+  // (DESIGN-invitation-file.md, E1, E5, E6). Mirrors the desktop.
+  const invitation = useInvitationWay({
+    calendarId: calId,
+    calendar: calendars.find((c) => c.id === calId),
+    original: noticeOriginal,
+    attendees,
+  });
+  const { byFile: invitesByFile, remember: rememberInvitationWay } = invitation;
   // The form follows the way an import goes in (I6): an invitation kept as the
   // file has it, one set aside without its people, a new appointment with
   // them. After the load, which seeds the form first.
@@ -1823,9 +1837,12 @@ function EventEditorScreen({
     // (76a): `attendeeNotice`, the rule the desktop shares. The host applies
     // it again before it writes.
     const sendInvitations = sendsInvitationsFor(
-      attendeeNotice({ calendar: cal, attendees, original: noticeOriginal }),
+      attendeeNotice({ calendar: cal, attendees, original: noticeOriginal, byFile: invitesByFile }),
       notifyAttendees,
     );
+    // The way taken here is the one the calendar's next meeting opens with
+    // (E6).
+    void rememberInvitationWay();
     // Reminders for the wire: while `keepRemindersAsDefault` holds, the rows on
     // screen came from the CALENDAR default and were never touched — sending
     // them would promote the default into a per-event VALARM that then lives on
@@ -1966,6 +1983,7 @@ function EventEditorScreen({
           reminders: remindersForWire,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
         };
         // What comes back is normally the override itself. Exchange may instead
         // detach it as a single of its own, when it will not move an exception
@@ -2031,6 +2049,7 @@ function EventEditorScreen({
           sound: null,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
           // The occurrence's organizer, so it never becomes an invitee of the
           // standalone copy (decision 72a).
           ...organizerOf(original),
@@ -2233,6 +2252,7 @@ function EventEditorScreen({
                       sound: null,
                       attendees,
                       send_invitations: sendInvitations,
+                      invites_by_file: invitesByFile,
                       ...organizerOf(original),
                     },
                     // Continuation of the master — keep its zone verbatim (incl.
@@ -2249,6 +2269,7 @@ function EventEditorScreen({
                       ...original,
                       recurrence: { ...masterRecurrence, rrule: headRule },
                       send_invitations: sendInvitations,
+                      invites_by_file: invitesByFile,
                       truncate_tail_overrides: true,
                     },
                     original.calendar_id,
@@ -2528,6 +2549,7 @@ function EventEditorScreen({
           recurrence: seriesRecurrence,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
         };
         // The consent the question gave (decisions 243-253) rides this one
         // write and nothing else; what comes back never carries it.
@@ -2663,6 +2685,7 @@ function EventEditorScreen({
           sound: null,
           ...people,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
           // An untouched editor made no reminder choice: the calendar's
           // "attach" mode may then write its defaults into the new event.
           use_calendar_defaults: madeNoReminderChoice(
@@ -2770,6 +2793,8 @@ function EventEditorScreen({
     location,
     navigation,
     notifyAttendees,
+    invitesByFile,
+    rememberInvitationWay,
     occurrence,
     occurrenceBefore,
     offerToCarry,
@@ -2844,7 +2869,12 @@ function EventEditorScreen({
   // the desktop shares (decisions 70a, 74a, 76a).
   const noticeFor = (calendarId: string, people: string[]) => {
     const calendar = calendars.find((c) => c.id === calendarId);
-    const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal });
+    const byFile = savesInvitesByFile(
+      invitationWays(calendar, noticeOriginal?.organized_elsewhere === true),
+      invitation.chosen,
+      people,
+    );
+    const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal, byFile });
     // Two sentences, one place they can appear: who informs the attendees, or
     // that nobody will (`scheduling_silenced`, decision 98).
     const spec =
@@ -3712,6 +3742,30 @@ function EventEditorScreen({
         notice={notice}
         noticeSentence={noticeSentence}
         addedNote={noticeAfterAdding}
+        wayChoice={
+          invitation.asks ? (
+            <RadioGroup<'provider' | 'file'>
+              label={t('dialogs.event.invitationWay.legend')}
+              value={invitation.way ?? 'provider'}
+              options={[
+                {
+                  value: 'provider',
+                  label: (() => {
+                    const label = providerWayLabel(calendars.find((c) => c.id === calId));
+                    return t(label.key, label.values);
+                  })(),
+                },
+                { value: 'file', label: t('dialogs.event.invitationWay.byFile') },
+              ]}
+              onChange={invitation.choose}
+              disabled={saving}
+            />
+          ) : invitation.settledNote != null ? (
+            <Text style={styles.hint} accessibilityRole="text">
+              {t(invitation.settledNote)}
+            </Text>
+          ) : undefined
+        }
       />
 
       {/* Free/busy — attendee availability over the entered window. Shown only

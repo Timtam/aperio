@@ -71,7 +71,8 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         always_notifies_attendees: false,
         invitations_reply_only: false,
         stores_occurrence_exceptions: true,
-        notifier_name: None,
+        // The editors name it: "Invitation by Google" (E5).
+        notifier_name: Some("Google".into()),
         // `sendUpdates=none` stores the attendees and mails nobody, on a
         // create, a change and a delete (Google's documentation; not
         // measured): the invitations can go out as a file.
@@ -1230,6 +1231,9 @@ mod tests {
         assert_eq!(cal.name, "My Calendar");
         assert!(!cal.read_only);
         assert_eq!(cal.color.as_ref().unwrap().hex, "#1e88e5");
+        // Both ways to invite, the provider's named (DESIGN-invitation-file.md).
+        assert!(cal.supports_scheduling && cal.invites_by_file);
+        assert_eq!(cal.notifier_name.as_deref(), Some("Google"));
     }
 
     #[test]

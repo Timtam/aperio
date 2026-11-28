@@ -116,6 +116,11 @@ export interface CalendarEvent {
    *  this is the one fact about the event that can contradict it, so a dialog
    *  promises a message only where one is sent (live round 6). */
   scheduling_silenced?: boolean;
+  /** The user sends this meeting's invitations as a file from their own mail
+   *  program; the provider keeps the attendees and tells nobody
+   *  (DESIGN-invitation-file.md). Read from the provider; absent/false
+   *  otherwise. */
+  invites_by_file?: boolean;
   /** The meeting is cancelled. Read-only. Cancelled events never fire
    *  reminders and are hidden when "show cancelled events" is off. */
   cancelled?: boolean;
@@ -150,6 +155,9 @@ export interface NewEvent {
    *  invitations (`Calendar.invitation_import`); the host drops the people
    *  elsewhere. */
   keeps_invitation?: boolean;
+  /** The user sends the invitations as a file: the provider tells nobody,
+   *  whatever `send_invitations` says (DESIGN-invitation-file.md). */
+  invites_by_file?: boolean;
 }
 
 export interface CreateCalendarRequest {

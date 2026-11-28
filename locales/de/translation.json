@@ -1721,6 +1721,13 @@
         "notifySilentNamed": "Dieser Termin wird nicht über {{service}} verschickt — die Teilnehmer erfahren von Änderungen nichts.",
         "colorLabel": "Farb-Label"
       },
+      "invitationWay": {
+        "legend": "Einladung",
+        "byProvider": "Einladung durch den Kalenderserver",
+        "byProviderNamed": "Einladung durch {{service}}",
+        "byFile": "Einladung selbst verschicken",
+        "settledByFile": "Die Einladungen zu diesem Termin verschickst du selbst als Datei."
+      },
       "attendees": {
         "placeholder": "Name oder E-Mail eingeben …",
         "popupLabel": "Kontaktvorschläge",

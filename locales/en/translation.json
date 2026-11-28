@@ -1721,6 +1721,13 @@
         "notifySilentNamed": "This meeting is not sent through {{service}} — attendees are not told about changes.",
         "colorLabel": "Color label"
       },
+      "invitationWay": {
+        "legend": "Invitation",
+        "byProvider": "Invitation by the calendar server",
+        "byProviderNamed": "Invitation by {{service}}",
+        "byFile": "Send the invitation myself",
+        "settledByFile": "You send the invitations to this meeting yourself, as a file."
+      },
       "attendees": {
         "placeholder": "Type a name or email …",
         "popupLabel": "Contact suggestions",

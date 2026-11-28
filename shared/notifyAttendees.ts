@@ -18,6 +18,10 @@
  *   invitation imported from a `.ics` file carries that marker, and iCloud
  *   sent neither a reply nor a cancellation. A sentence says so, because a
  *   missing sentence would read as "nothing worth mentioning".
+ * - `'byFile'`: the user sends this meeting's invitations as a file from
+ *   their own mail program (DESIGN-invitation-file.md): the provider tells
+ *   nobody, and neither a switch nor a sentence about it is shown — the
+ *   editor's choice of way says it, and Aperio offers the file itself.
  *
  * The host applies the same rules again before it writes
  * (`cal_core::attendee::guard_update`), so these decide what a dialog shows,
@@ -25,7 +29,7 @@
  *
  * Typed structurally, so the desktop and the mobile shapes both fit.
  */
-export type AttendeeNotice = 'none' | 'offer' | 'always' | 'silent';
+export type AttendeeNotice = 'none' | 'offer' | 'always' | 'silent' | 'byFile';
 
 /** The calendar capabilities these rules read (`host_core::wire::CalendarRow`). */
 export interface NoticeCalendar {
@@ -42,20 +46,28 @@ export interface NoticeEvent {
   /** The event's own resource forbids the server to send (RFC 6638
    *  `SCHEDULE-AGENT`); the calendar's own capability then does not apply. */
   scheduling_silenced?: boolean;
+  /** The user sends the invitations as a file; the provider tells nobody. */
+  invites_by_file?: boolean;
 }
 
 /** The notice an editor shows for the attendees it holds now. `original`
  *  is the event as it was opened (`null` for a new one): an invitee the edit
- *  removed may still be told (74a). */
+ *  removed may still be told (74a). `byFile` is the way the save takes
+ *  (`savesInvitesByFile`): the user sends the invitations as a file. */
 export function attendeeNotice(input: {
   calendar: NoticeCalendar | null | undefined;
   attendees: readonly string[];
   original: NoticeEvent | null;
+  byFile?: boolean;
 }): AttendeeNotice {
-  const { calendar, attendees, original } = input;
-  if (!calendar?.supports_scheduling || original?.organized_elsewhere === true) return 'none';
+  const { calendar, attendees, original, byFile } = input;
+  if (original?.organized_elsewhere === true) return 'none';
   const someoneToTell = attendees.length > 0 || (original?.attendees?.length ?? 0) > 0;
   if (!someoneToTell) return 'none';
+  // The user's own way overrules whatever the provider would do: it tells
+  // nobody, and a calendar that never would (a local one) is no different.
+  if (byFile === true) return 'byFile';
+  if (!calendar?.supports_scheduling) return 'none';
   // The event overrules the calendar, never the other way round: a server
   // told to stay out of this event's scheduling sends nothing, so neither
   // "the server informs them" nor a switch that asks it to would be true.
@@ -80,6 +92,7 @@ export function cancellationNotice(
     calendar,
     attendees: event?.attendees ?? [],
     original: event ?? null,
+    byFile: event?.invites_by_file === true,
   });
 }
 

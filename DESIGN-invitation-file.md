@@ -211,11 +211,25 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      Gästen schreibt die Wahl immer mit („true“ oder „false“), eine, die den
      letzten Gast entfernt, „false“; ein einzelnes Vorkommen bleibt
      unberührt.
-   - 3d Editor. Er muss die Wahl auch in den Daten mitgeben, die die
-     Oberflächen selbst bauen (Serie teilen, kopieren).
-   - Löschen: Die Oberflächen geben bei einem selbst eingeladenen Termin
-     keine Absage durch den Anbieter frei (`send_cancellations` falsch);
-     das kommt mit 3d.
+   - 3d gebaut: Desktop und Handy zeigen unter den Teilnehmern zwei
+     Optionsfelder, „Einladung durch {Anbieter}“ und „Einladung selbst
+     verschicken“ (`@aperio/shared`: `invitationWay`). Exchange und Google
+     nennen sich jetzt selbst (`notifier_name`), iCloud tat es schon. Die
+     letzte Wahl je Kalender liegt in `calendar.<id>.invitationWay` und
+     synchronisiert über das `calendar.`-Präfix. Mit „selbst verschicken“
+     verschwindet „Teilnehmer benachrichtigen“, und der Hinweis heißt
+     `'byFile'`: Der Anbieter wird um nichts gebeten, auch nicht beim
+     Löschen. Kopieren und Teilen tragen den Wert mit, weil sie den Termin
+     ausbreiten.
+   - **Die Wahl steht nach dem ersten Speichern mit Gästen fest.** Gefragt
+     wird beim Anlegen und wenn ein Termin seine ersten Gäste bekommt.
+     Danach sagt ein Satz „Die Einladungen zu diesem Termin verschickst du
+     selbst als Datei“, oder der gewohnte Hinweis des Anbieters spricht.
+     Grund: Bei CalDAV bliebe ein umgestellter Termin, wie er war. Ein
+     Wechsel zu „selbst“ ließe die `ORGANIZER`-Zeile stehen, und iCloud
+     schriebe die Gäste weiter an; ein Wechsel zu „Anbieter“ setzte keine
+     ein, und niemand bekäme etwas. Exchange und Google könnten wechseln.
+     Gleiches Verhalten überall ist vorhersagbarer.
 4. **Versand Desktop:** MAPI, Datei als Rückfall.
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall.
 6. **Antworten:** Import erkennt `METHOD:REPLY` (E4).
@@ -225,6 +239,9 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
 
 - **Antwortstatus bei S3-Terminen:** Gemessen ist das Setzen nur an S1, mit
   Organisator. Ohne Organisator-Zeile ist es noch ungemessen.
+- **Nachträglich umstellen:** Falls gewünscht, bräuchte CalDAV dafür das
+  Entfernen bzw. Setzen der `ORGANIZER`-Zeile, und für iCloud wäre zu
+  messen, ob das Entfernen Absagen auslöst.
 - **Google, ungemessen:** Ob ein Gast mit Google-Konto den Termin trotz
   `sendUpdates=none` in seinem Kalender sieht (ohne Mail), ob ein PATCH der
   privaten Eigenschaft andere private Schlüssel stehen lässt, und ob ein

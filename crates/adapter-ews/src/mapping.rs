@@ -170,7 +170,8 @@ pub fn to_calendar(folder: ParsedFolder, read_only: bool) -> Calendar {
         // door in `delete_series_occurrence`, verified per index against the
         // server, and TODO says so).
         stores_occurrence_exceptions: false,
-        notifier_name: None,
+        // The editors name it: "Invitation by Exchange" (E5).
+        notifier_name: Some("Exchange".into()),
         // A meeting saved with `SendToNone` keeps its attendees and nobody is
         // told, on a create, a change or a delete (live test ews-invite, X1,
         // 2026-11-28): its invitations can go out as a file.
@@ -5284,6 +5285,9 @@ mod tests {
         assert_eq!(cal.id, "FID");
         assert_eq!(cal.name, "Work");
         assert!(!cal.read_only);
+        // Both ways to invite, the provider's named (DESIGN-invitation-file.md).
+        assert!(cal.supports_scheduling && cal.invites_by_file);
+        assert_eq!(cal.notifier_name.as_deref(), Some("Exchange"));
     }
 
     #[test]

@@ -1685,6 +1685,11 @@ Vorschläge sind nicht aufgenommen.
   binnen gut zwei Minuten keine Absage, auch nicht für den Kontrolltermin,
   zu dem iCloud eingeladen hatte. Länger warten und Aperios eigenes Löschen
   messen, bevor „Absage senden“ für iCloud etwas verspricht.
+- [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
+  Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender? Lässt
+  ein PATCH der privaten Eigenschaft `aperioInvitesByFile` andere private
+  Schlüssel stehen? Bringt ein geändertes Vorkommen die Markierung der Serie
+  mit? (`DESIGN-invitation-file.md`, Offen)
 - [ ] Druckfreundliche Kalenderansichten (§25)
 - [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
 - [ ] Mobile Companion App (Szenario A) — strategisch verschoben (§25.1)

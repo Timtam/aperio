@@ -23,6 +23,9 @@ import {
   silentSentence,
   type AttendeeNotice,
   sendsInvitations as sendsInvitationsFor,
+  invitationWays,
+  providerWayLabel,
+  savesInvitesByFile,
   organizerOf,
   signatureIn,
   type ShiftRefusal,
@@ -33,6 +36,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import { timeInputStep } from '../state/timeStep';
 import { useSignatures } from '../state/useSignatures';
+import { useInvitationWay } from '../state/useInvitationWay';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
@@ -1143,6 +1147,19 @@ export function EventDialog({
   // the calendar supports server-side scheduling AND the event has
   // attendees; on submit we gate the wire flag on those too.
   const [notifyAttendees, setNotifyAttendees] = useState(true);
+  // Who sends the invitations: the provider, or the user as a file
+  // (DESIGN-invitation-file.md, E1, E5, E6).
+  const invitation = useInvitationWay({
+    calendarId: form.calendarId,
+    calendar: calendars.find((c) => c.id === form.calendarId),
+    original: noticeOriginal,
+    attendees: form.attendees,
+  });
+  const {
+    byFile: invitesByFile,
+    remember: rememberInvitationWay,
+    reset: resetInvitationWay,
+  } = invitation;
 
   // Attendee free/busy: result of the last "Check availability" run,
   // plus the window it was queried for (so the per-attendee busy verdict
@@ -1576,6 +1593,7 @@ export function EventDialog({
     setEditScope(initialScope ?? 'occurrence');
     setRuleSetAt(null);
     setNotifyAttendees(true);
+    resetInvitationWay();
     setAvailability(null);
     setAvailabilityWindow(null);
     setAvailabilityError(null);
@@ -1585,6 +1603,7 @@ export function EventDialog({
     remindersWereFromDefault,
     initialScope,
     privateSeed.reminders,
+    resetInvitationWay,
   ]);
 
   /**
@@ -2287,9 +2306,13 @@ export function EventDialog({
             calendar: targetCal,
             attendees: form.attendees,
             original: noticeOriginal,
+            byFile: invitesByFile,
           }),
           notifyAttendees,
         );
+        // The way taken here is the one the calendar's next meeting opens
+        // with (E6).
+        void rememberInvitationWay();
         // When the target stores the color natively (local, or color-capable
         // CalDAV via RFC 7986 COLOR), apiCreate/UpdateEvent already carries it
         // on `color_label` — so the extra setEventColor call is only needed
@@ -2348,6 +2371,7 @@ export function EventDialog({
               reminders: remindersForWire,
               attendees: form.attendees,
               send_invitations: sendInvitations,
+              invites_by_file: invitesByFile,
             };
             // What comes back is normally the override itself. Exchange may
             // instead detach it as a single of its own, when it will not move
@@ -2419,6 +2443,7 @@ export function EventDialog({
                 sound: null,
                 attendees: form.attendees,
                 send_invitations: sendInvitations,
+                invites_by_file: invitesByFile,
                 ...organizerOf(event ?? {}),
               });
               // The standalone event stands: a busy provider that kept the
@@ -2652,6 +2677,7 @@ export function EventDialog({
                           sound: null,
                           attendees: form.attendees,
                           send_invitations: sendInvitations,
+                          invites_by_file: invitesByFile,
                           ...organizerOf(master),
                         },
                         // Continuation of the master — keep its zone verbatim
@@ -2668,6 +2694,7 @@ export function EventDialog({
                           ...master,
                           recurrence: { ...masterRecurrence, rrule: headRule },
                           send_invitations: sendInvitations,
+                          invites_by_file: invitesByFile,
                           truncate_tail_overrides: true,
                         },
                         master.calendar_id,
@@ -2969,6 +2996,7 @@ export function EventDialog({
             reminders: remindersForWire,
             attendees: form.attendees,
             send_invitations: sendInvitations,
+            invites_by_file: invitesByFile,
           };
           // Thread the *original* calendar_id so the backend can
           // tell an in-place edit (Save with the picker untouched)
@@ -3137,6 +3165,7 @@ export function EventDialog({
             sound: null,
             ...people,
             send_invitations: sendInvitations,
+            invites_by_file: invitesByFile,
             // An untouched editor made no reminder choice: the calendar's
             // "attach" mode may then write its defaults into the new event.
             use_calendar_defaults: madeNoReminderChoice(
@@ -3257,6 +3286,8 @@ export function EventDialog({
       dialogCalendarId,
       calendars,
       notifyAttendees,
+      invitesByFile,
+      rememberInvitationWay,
       announce,
       offerToCarry,
       onClose,
@@ -3403,7 +3434,12 @@ export function EventDialog({
   // both editors share (decisions 70a, 74a, 76a).
   const noticeFor = (calendarId: string, attendees: string[]) => {
     const calendar = calendars.find((c) => c.id === calendarId);
-    const notice = attendeeNotice({ calendar, attendees, original: noticeOriginal });
+    const byFile = savesInvitesByFile(
+      invitationWays(calendar, noticeOriginal?.organized_elsewhere === true),
+      invitation.chosen,
+      attendees,
+    );
+    const notice = attendeeNotice({ calendar, attendees, original: noticeOriginal, byFile });
     // Two sentences, one place they can appear: who informs the attendees, or
     // that nobody will (`scheduling_silenced`, decision 98).
     const spec =
@@ -3935,6 +3971,43 @@ export function EventDialog({
         </div>
         )}
 
+        {invitation.asks && (
+          <fieldset className="form__field">
+            <legend className="form__label">
+              {t('dialogs.event.invitationWay.legend')}
+            </legend>
+            <label className="form__field form__field--inline">
+              <input
+                type="radio"
+                name="event-invitation-way"
+                checked={invitation.way === 'provider'}
+                onChange={() => invitation.choose('provider')}
+              />
+              <span>
+                {(() => {
+                  const label = providerWayLabel(
+                    calendars.find((c) => c.id === form.calendarId),
+                  );
+                  return t(label.key, label.values);
+                })()}
+              </span>
+            </label>
+            <label className="form__field form__field--inline">
+              <input
+                type="radio"
+                name="event-invitation-way"
+                checked={invitation.way === 'file'}
+                onChange={() => invitation.choose('file')}
+              />
+              <span>{t('dialogs.event.invitationWay.byFile')}</span>
+            </label>
+          </fieldset>
+        )}
+        {invitation.settledNote != null && (
+          <FocusableNote className="form__hint">
+            {t(invitation.settledNote)}
+          </FocusableNote>
+        )}
         {notice === 'offer' && (
           <label className="form__field form__field--inline">
             <input
