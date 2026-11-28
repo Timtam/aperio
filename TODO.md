@@ -113,74 +113,15 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
 - [ ] Action-Buttons in Toasts: **Öffnen** / **Snooze** (konfigurierbare Dauer) / **Erledigt** (nur Aufgaben)
 - [ ] Handler: snooze (neu planen), mark-done, open-from-notification
 - Einstieg: `src-tauri/src/toast.rs` (`show_toast`, der Toast mit Klick-Handler). Der Notification-Builder des Plugins hilft nicht: Sein `show()` liest am Desktop nur Titel, Text, Symbol und Ton. Knöpfe brauchen den COM-Aktivator aus Stufe 2 (unten), sonst kommen ihre Klicks aus dem Benachrichtigungscenter nicht an; die Beschriftungen setzt `tauri-winrt-notification` 0.7.2 unmaskiert in Attribute (ein Apostroph bricht den Toast).
-- [x] **Tippen auf eine Erinnerung öffnet den Termin** (Wunsch Toni, 2026-10-05;
-  DESIGN §14.3 „Antippen“ und „Klicken“). Handy: A12 Stufe 3. Desktop
-  (Stufe 1, 2026-11-09): Unter Windows baut Aperio den Toast selbst
-  (`src-tauri/src/toast.rs`, `tauri-winrt-notification` mit `on_activated`);
-  ein Klick auf das Banner zeigt das Fenster und öffnet das Vorkommen, die
-  Aufgabe oder die Tagesstart-Übersicht (`ReminderTapListener.tsx`,
-  `resolveReminderTap`), mit denselben Daten wie das Handy
-  (`shared/contracts/reminderTap.json`). Ist ein Editor oder anderer Dialog
-  offen (oder ein Eingabefeld in Benutzung), wartet der Klick und sagt das an;
-  über der Erinnerungs-Übersicht und der Tagesstart-Übersicht öffnet er
-  sofort, darüber. Die Erinnerungs-Übersicht (`Strg+Umschalt+R`) öffnet auf
-  demselben Weg: das Vorkommen statt der Serie, externe Termine und Aufgaben
-  über Kalender und Liste, und nie mehr den Editor für einen neuen Eintrag,
-  wenn nichts gefunden wird; ein gelöschtes Vorkommen gilt als nicht gefunden.
 - [ ] **macOS/Linux: Klick auf die Benachrichtigung öffnet nichts** (dort
   bleibt das Plugin ohne Klick-Haken; `tauri-plugin-notification` ab 2.6 hat
   `on_action`, bringt aber notify-rust 4.18 und tauri-winrt-notification 0.8
   mit, deren 0.8.0 die Töne brach; Plan
   `C:/scripts/aperio-livetest/a5-plan-2026-11-08.md`, Option A2).
-- [x] **Gelöschtes Vorkommen einer externen Serie klingelte bis zu 5 Minuten
-  weiter** (Prüfrunde A5, 2026-11-09; DESIGN §14.1 „Externe Termine und
-  Aufgaben“). Ebenso konnte eine eben gesetzte externe Erinnerung zu spät
-  kommen. Jetzt liest der Desktop-Planer nach einem Schreiben in einen
-  externen Kalender oder eine externe Liste nur diesen einen neu
-  (`external_calendar_written` / `external_task_list_written`), eine
-  gelöschte Liste verliert ihre Erinnerungen ohne Abfrage. Das Löschen
-  eines Kalenders oder einer Liste weckt den Planer jetzt auch, lokal wie
-  extern; eine Antwort auf eine Einladung liest den Kalender neu. Meldet die
-  Aktualisierung externer Daten eine Änderung beim Anbieter, liest der
-  Planer genau diesen Kalender oder diese Liste neu (Tonis Vorschlag,
-  2026-11-09: an die regelmäßige Aktualisierung hängen).
-- [x] **Ein Intervall für alles** (Toni, 2026-11-09; DESIGN §19.8): das
-  **Aktualisierungs-Intervall** unter Einstellungen → Allgemein (Desktop und
-  Handy; Schlüssel `sync.intervalMinutes`, synchronisiert, 1 bis 1440
-  Minuten, Standard 5) steuert Synchronisation, die Aktualisierung externer
-  Daten (Desktop vorher fest 30 Minuten), Kontakte (vorher eigene Auswahl,
-  60 Minuten) und wie lange der Desktop-Planer seinen Stand hält. Einstellbar
-  und wirksam auch ohne Sync-Ziel; das Handy aktualisiert jetzt auch ohne
-  Sync-Ziel im Takt (vorher nur beim Start und beim Zurückkehren). Sync und
-  Kontakte zeigen einen Satz mit Knopf nach Allgemein.
-- [x] **Kontakt-Abgleich in die Aktualisierung gefaltet** (Toni, 2026-11-09,
-  „gleich zusammenlegen“; DESIGN §10.5): Der eigene Kontakt-Durchlauf
-  (`ContactSyncCore::run_sync`, Desktop-Schleife `ContactSyncScheduler`) ist
-  weg; jeder Durchlauf der Aktualisierung externer Daten liest die
-  Kontaktbücher und meldet „zuletzt abgeglichen“ und `contacts-synced`.
-  „Jetzt synchronisieren“ ist ein Durchlauf nur für Kontakte, der hinter
-  einem laufenden wartet. Durchläufe im Takt (am Handy auch Rückkehr in den
-  Vordergrund und Hintergrund-Runde) lassen schreibgeschützte Verzeichnisse
-  aus, außer der Schalter ist an; App-Start, Aktualisieren von Hand und
-  Kontoänderungen lesen sie immer. Ein Takt während eines Kontakt-Durchlaufs
-  folgt ihm, statt zu entfallen.
 - [ ] **Beschäftigten Anbieter über Durchläufe hinweg pausieren** (bei 1
   Minute Intervall fragt Aperio einen Anbieter, der „zu viele Anfragen“
   meldet, jede Minute; heute pausiert nur innerhalb eines Durchlaufs). Erst
   angehen, wenn das wirklich auftritt.
-- [x] **Erinnerungen eines gelöschten Kontos oder abgeschalteten Adapters
-  klingelten weiter** (Prüfrunde #162; behoben 2026-11-09, DESIGN §14.1):
-  Löschen eines Kontos und Ab-, Ein- oder Ausschalten, Entfernen oder
-  Ersetzen eines Plugins wecken den Desktop-Planer, der alles ohne die
-  verschwundenen Konten neu liest (`accounts_changed`). Ein auf einem
-  anderen Gerät gelöschtes Konto verliert nach der Sync-Runde, dem Beitreten
-  oder der Wiederaufnahme seinen Adapter (`unregister_removed`, Desktop und
-  Handy); vorher las es bis zum nächsten Start weiter. Kontakt-Änderungen
-  lesen die Geburtstags-Erinnerungen sofort neu (Desktop `contacts_changed`,
-  ein externes Adressbuch nach dem Neulesen im Hintergrund; Handy plant
-  neu). Nebenbei: Das Löschen
-  des Sync-Ziel-Kontos prüft jetzt zuerst; vorher löschte der Desktop die
-  Zeile und das Handy die Zugangsdaten, bevor es ablehnte.
 - [ ] **Stufe 2: Klicks aus dem Benachrichtigungscenter und nach dem Beenden**
   (Win+N, Eingabe auf einem Aperio-Eintrag; Stufe 1 erreicht nur das Banner,
   solange Aperio läuft). Ohne COM-Aktivator stellt Windows diese Klicks nicht
@@ -197,10 +138,6 @@ führen: drei leere Crates sind keine Roadmap. WebEx ist echt implementiert
   `Activated` abfangen. Danach die Knöpfe oben (Snooze, Erledigt),
   `scenario="reminder"` optional. Erst nach Tonis Live-Test von Stufe 1
   (Schritte 5 und 6 im Plan) entscheiden.
-- [x] **Handy: Erinnerungsliste öffnete die Serie statt des Vorkommens**
-  (2026-11-09): `RemindersScreen.openReminder` und der Tipp auf die
-  Benachrichtigung teilen sich `eventEditorParams`
-  (`mobile/src/reminders/tapParams.ts`).
 
 ### A7 · Mobile Widgets (iOS zuerst) `[~]`
 Termine und Aufgaben auf dem Home- und Sperrbildschirm, mit Abhaken. Drei
@@ -229,26 +166,6 @@ EAS-Durchlauf und ist blind, also kommen die Fragen zuerst, deren Antwort alles
 - [ ] **Widget-Abhaken:** der Intent-Titel („Check off task“) ist unübersetzt, er
   taucht nur in der Kurzbefehle-App auf.
 
-### A8 · Sprachbefehle (Siri / Kurzbefehle, iOS zuerst) `[x]` — code-vollstaendig
-Termine und Aufgaben per Sprache anlegen, mit Kalender- bzw. Listenwahl.
-
-WARUM NUR iOS: Google bietet **keinen** Built-in Intent für Kalendertermine
-(Referenz geprüft — Produktivität kennt nur Listen). Der Assistant schreibt in
-Google Kalender, eine Drittanbieter-App kann sich dafür nicht anmelden. Unter
-iOS löst Siri getippte `Date`-Parameter dagegen selbst auf — kein NL-Parser
-nötig. Für Deutsch gäbe es auch keinen: die Rust-Crates sind Englisch-only,
-`chrono-node` führt Deutsch nur als TEILWEISE unterstützt.
-
-GRENZE, die die Form bestimmt: ein `Date` darf NICHT in der Kurzbefehl-Phrase
-stehen. „Termin morgen um 11 in Aperio" in einem Satz geht nicht; Siri fragt die
-Parameter nach. Für einen Screenreader-Nutzer ist der geführte Dialog eher ein
-Vorteil.
-
-- Live Activities: überholt durch A12. Ab iOS 26 plant Aperio sie ohne Push
-  im Voraus ein (`Activity.request(..., start:)`).
-- Einstieg: `mobile/plugins/`, `mobile/modules/cal-ffi/ios/CalFfiModule.swift`
-  (Datenbankpfad), `crates/cal-ffi/src/host.rs` (Lesepfad).
-
 ### A12 · Live-Aktivitäten für Termine (Handy) `[ ]`
 Vom Auslösen der letzten Erinnerung bis zum Ende des Termins: Titel, Zeit, Ort
 und Anschlusstermin, auf iOS als Live-Aktivität, auf Android als laufende (ab
@@ -256,106 +173,15 @@ Android 16 hervorgehobene) Benachrichtigung. Die letzte Erinnerung wird selbst
 zur Aktivität. Entscheidungen, Plattformgrenzen und Begründungen:
 [DESIGN-live-activities.md](DESIGN-live-activities.md) (Toni, 2026-11-06).
 
-- [x] **1 · Regel im Kern:** `cal-core::live_activity` mit eigenen
-  Eingabetypen: Vorkommens-Schlüssel, Kopien, Fenster, Ketten, Abschnitte,
-  Anschluss, Hervorhebung ab 15 Minuten vor Beginn, Signal-Abschnitte mit den
-  aufgegangenen Auslösern. Reine Funktion, Tests (Fälle im Entwurf).
-  ↳ `live_activity_plan(&LiveActivityInput) -> LiveActivityPlan`, dazu
-  `LiveActivityPlan::absorbed()` für die Mengen-Differenz. 18 Tests, zehn
-  Gegenproben (Gleichstand, Signal nur am Fensterbeginn, feste Zeit an einer
-  Serie, Anschluss je Abschnitt, Meeting-Paar, Hervorhebung, Ort ohne
-  Beitreten-Adresse, gefaltete Kopien, beendete Fenster, höchstens 2 Stunden
-  Vorlauf) trafen je ihren Test. Den Vorlauf hat Toni beim Bau entschieden.
-  Die Ausgabetypen gehen als TypeScript nach `shared/generated/`; noch kein
-  Aufrufer. Der Kern bekommt Ortstage statt einer Zone.
-- [x] **2 · Tür:** EIN Lesevorgang liefert Benachrichtigungen und Plan
-  (`liveActivityPlanJson`); Brücken iOS und Android; TS-Typ und Hülle.
-  ↳ Anders als geplant keine neue öffentliche Aufklapp-Funktion: Der
-  Erinnerungs-Durchlauf sammelt die Vorkommen selbst (`OccurrenceSink` in
-  `host-core/reminders.rs`), mit derselben Aufklappung und denselben
-  verdrängten Einzeländerungen wie seine Auslöser. Der Ort kommt über die
-  Vorkommen statt über den Auslöser; der Auslöser bekam nur `absolute`. Jeder
-  Listeneintrag trägt `absorbed`, damit keine Oberfläche Zeitpunkte als Text
-  vergleicht. Rückblick ein Tag; Gerätekalender zählen als Anschluss und Kopie.
-  Gegenproben trafen je ihren Test; der Gerätekalender-Zweig hat keinen Test,
-  weil kein Schein-Adapter für ihn existiert. Noch kein Aufrufer.
-- [x] **3 · Antippen öffnet den Termin** (Handy-Hälfte von A5): Kalender und
-  Beginn des Vorkommens in der Benachrichtigung, Antwort-Hörer auch beim
-  Kaltstart.
-  ↳ Toni, 2026-11-07: ein Serientermin öffnet das Vorkommen ohne Vorab-Frage;
-  die Tageswechsel-Benachrichtigung öffnet die Übersicht gleich mit. Schreiben
-  und Lesen der Daten in `shared/reminderTap.ts` (vitest), geöffnet nach dem
-  Entsperren (`ReminderTapRouter`). Die Live-Aktivität hängt sich später an
-  dieselbe Route.
-  ↳ Aus der Prüfrunde (11 Befunde): `navigateNested` mit `initial: false`
-  (ein noch nicht gezeigter Tab hielt sonst nur den Editor, auch beim
-  Datei-Import); Kalender vor dem Termin lesen (Kaltstart fand den externen
-  Termin sonst nicht); eigene Route je Tipp; Sperre auch beim Weggehen (iOS
-  liefert den Tipp vor dem erneuten Sperren); Tageswechsel-Tipp wartet auf die
-  noch fällige Prüfung; fremde Einladung zeigt die Zeiten des Vorkommens.
 - [ ] **Folgepunkt:** Ein Tipp auf die Tageswechsel-Benachrichtigung, während
   ein Editor-Blatt offen ist: Die Übersicht ist ein Wurzel-Modal und kommt auf
   iOS vermutlich nicht über das Blatt (wie bei der Tagesprüfung selbst, siehe
   Gedächtnis „Wurzel-Modal nicht über Blatt“). Erst nach Tonis Gerätetest
   entscheiden.
-- [x] **4 · iOS:** Ansichten und `ActivityConfiguration` in der Widget-
-  Erweiterung, `NSSupportsLiveActivities`, Attribut-Struktur doppelt mit
-  Wächter, Brücke, Abgleich (Vordergrund, Hintergrund, Kaltstart aus dem
-  gemerkten Plan), iOS-26-Einplanung mit einem Signal, Wegwischen, Schalter
-  und iOS-Hinweis, Texte en/de, Hilfe-Seite.
-  ↳ Abgleich-Regeln als reine Funktion `shared/liveActivityIos.ts` (17 Tests),
-  Swift nur ausführend. Swift lokal nicht übersetzbar: Fehler zeigt erst ein
-  iOS-Build. Gegenproben trafen je ihren Test (Kopien verschieden, Feld fehlt,
-  wartende nicht abgedeckt, nur erster Schlüssel, kein Wegwischen, stumme
-  eingeplant, `+` als Leerzeichen).
-- [x] **5 · Android:** Plan-Ablage, Signal- und Wegwisch-Datei, Alarm- und
-  Neustart-Empfänger, Benachrichtigung (Countdown, Hervorhebung, neu oder
-  still), genaue Alarme mit Rückfall, Antippen, ein Signal mit Rückfall auf
-  Expo, Hervorhebungs-Hinweis, `POST_PROMOTED_NOTIFICATIONS`, Hilfe-Seite.
-  ↳ `shared/liveActivityAndroid.ts` (Übergabe, vitest),
-  `LiveActivityNotifier.kt` (lokal übersetzt), JS-Weiche
-  `mobile/src/liveActivities/index.ts`. Toni hat Stufe 4 und 5 über Nacht
-  freigegeben (2026-11-07: „baue es für iOS durch … mach sofort mit Android
-  weiter und bringe dies auch zu Ende“).
 - [ ] **Nach Tonis iOS-Test:** Überleben eingeplante Aktivitäten keinen
   Neustart, auf iOS nicht mehr weglassen (zwei Signale)? Tonis Entscheidung.
 - [ ] **Folgepunkt:** Termine aus dem Gerätekalender (ihre Erinnerungen stellt
   das Betriebssystem, Aperio zählt sie nicht auf).
-- [x] **iOS: mitlaufende Zeiten englisch** (Gerätetest 2026-11-08, #154):
-  „Beginn in 59 minutes“ auf deutschem iPhone. iOS zeichnet die mitlaufenden
-  Zeiten selbst, in der Sprache der Erweiterung, und die erklärte keine.
-  `mobile/targets/widget/Info.plist` erklärt jetzt en und de wie die App.
-- [x] **iOS: nach einem Update der App blieb die laufende Aktivität weg**
-  (Gerätetest 2026-11-08, #157). Der nächste Abgleich las die verschwundene
-  Aktivität als Wegwischen. Jetzt merkt sich Aperio den Build, der das
-  Gedächtnis schrieb; ein anderer heißt Update, kein Wegwischen.
-- [x] **iOS: Aktivität blieb nach dem Termin stehen** (Toni, 2026-11-10:
-  „Vorbei“ auf Sperrbildschirm und Dynamic Island den ganzen Abend, Aperio
-  nicht geöffnet). So gebaut: Beenden kann nur ein laufendes Aperio, ein
-  geplantes Ende ohne Push-Server kennt iOS nicht. Jetzt nennt der Abgleich
-  das früheste Ende (`wakeAt`), und die kurze Hintergrundrunde wird dorthin
-  vorgezogen; jeder Durchlauf schreibt eine Protokollzeile mit Zahlen. iOS
-  kann die Runde weiter verschieben. (Seit 2026-11-17 übergibt jeder
-  Durchlauf die Enden selbst, `activityEnds`, siehe unten.)
-- [x] **iOS: Aktivität blieb wieder stehen** (Toni, 2026-11-17, Build 71,
-  Feedback-Mail mit Protokollen). iOS weckte Aperio zehn Minuten nach dem
-  Ende, die Runde starb nach acht Sekunden an hängenden Anfragen, bevor der
-  Durchlauf kam. Ein Ende zur festen Zeit gibt es ohne Push-Server auch in iOS
-  27 nicht. Jetzt beendet jedes Wecken zuerst: nativ vor allem anderen
-  (`endOverdue` mit den übergebenen Enden), dann aus dem letzten Plan, dann
-  erst das Netz; ein Einlesen statt drei je Runde; ein Sync-Fehler bricht die
-  Runde nicht mehr ab; Wecken, Ende und Ablauf der Runde stehen in Aperios
-  Protokoll. Ein Durchlauf aus dem letzten Plan lässt wartende Aktivitäten in
-  Ruhe, ein Start in den Hintergrund startet keine. DESIGN-live-activities.md,
-  „Beim Wecken zuerst beenden“.
-- [x] **Versuch „vorab beenden“ ausgewertet** (Toni, 2026-11-19, Build 72):
-  Es funktioniert. VoiceOver liest die vorab beendete Aktivität auf dem
-  Sperrbildschirm mit weiterzählenden Zeiten, und iOS entfernt sie pünktlich
-  zum Ende. Dafür verschwindet sie sofort aus der Dynamic Island. Toni hat
-  entschieden: Schalter und Code wieder heraus, also aus wie bisher.
-  Ergebnis und Weg stehen in DESIGN-live-activities.md („Versuch: vorab
-  beenden“); der Code liegt in #174 (f347f295, 65904bb2), falls es später
-  doch gewünscht wird.
 - [ ] 🚩 **Mitlaufende Zeiten in der Sprache des Geräts.** Seit #154 sprechen
   sie die Sprache des iPhones; läuft Aperio in einer anderen, stehen
   deutsche Wörter neben englischen Zeiten oder umgekehrt.
@@ -712,17 +538,6 @@ Siehe DESIGN §4.2.
 ### B7 · Erinnerungs-Feinheiten (§14) `[~]`
 - [~] E-Mail-Reminder: UI-Option + (Adapter-)Versand — lokaler Scheduler überspringt sie derzeit bewusst.  
   ↳ Adapter-Hälfte für Google + CalDAV FERTIG (round-trippt als providereigener E-Mail-Alarm — Aperio verschickt selbst nie Mail, genau wie §14 es verlangt). Die UI-Option fehlt auf beiden Oberflächen.
-- [x] **CalDAV liest Hinweise „zum Ende“ richtig, und „1 Woche vorher“**
-  (Toni, 2026-11-09: „vor dem Ende modellieren“; DESIGN §14.1 „Erinnerungen
-  ab dem Ende“). Neue Art `relative_to_end` im Kern, gelesen und geschrieben
-  als `TRIGGER;RELATED=END`, im Planer vom Ende jedes Vorkommens gezählt,
-  in beiden Editoren als „Vor dem Ende“ und „Zum Ende“ angeboten, wo der
-  Kalender sie behält (Manifest `reminders.before_end`: CalDAV, iCloud,
-  lokal) oder die Zeile nur in Aperio gilt. Google, Exchange und Outlook
-  lassen sie benannt weg (der Gerätekalender behält gar keine
-  Erinnerungen). Wochen (`-P1W`) liest CalDAV als 7 Tage. Ein Standard ab
-  dem Ende klingelt bei ganztägigen Terminen am letzten Tag; Migration 0052
-  liest die externen Termine einmal neu.
 - [ ] **Aus Dateien eingelesene iPhone-Termine tragen eine Erinnerung von
   1976.** Aus dem Code gelesen (2026-11-08), nicht ausprobiert. Bis zum Fix
   für Apples stummen Hinweis las der Datei-Import (I4)
@@ -765,20 +580,6 @@ Siehe DESIGN §4.2.
   an, die der Adapter verwirft und der Planer überspringt. Beide Editoren
   sollten nach der Fähigkeit des Kalenders oder der Liste nur anbieten, was
   ankommt, oder es sagen.
-- [x] **Anleitung beschreibt, was es nicht gibt** (2026-11-09). Die
-  Benachrichtigungs-Anleitung (`07-notifications.md`), die Startseite
-  (`guides/index.md`) und die Handy-Anleitung (`guides/mobile.md`), je in
-  beiden Sprachen, versprechen kein Schlummern mehr, keine Knöpfe in der
-  Mitteilung und keine Ansage über eine Live-Region. Der Screenreader-Hinweis
-  nennt stattdessen die Erinnerungs-Übersicht (`Strg+Umschalt+R`). Zum
-  Gerätekalender sagt sie jetzt, was gilt: Seine Hinweise gehören der
-  Kalender-App des Telefons, Aperio zeigt und schreibt sie nicht und klingelt
-  für diese Termine nicht; Erinnerungszeilen im Editor werden dort nicht
-  behalten (das Abschalten im Editor bleibt beim Punkt darüber). DESIGN
-  §14.1, §14.3, §14.5 und §14.6 markieren globale Standard-Erinnerungen,
-  Knöpfe und Schlummern als geplant (A5). Schon vorher richtig: Klick auf die
-  Mitteilung (A5 Stufe 1) und „Beim nächsten App-Start“ auf beiden Geräten
-  (#158).
 - [ ] **macOS: „Systemsound“ ist dort ebenfalls stumm.** Aus dem Code
   gelesen: `notify-rust` reicht den Ton-Namen an `mac-notification-sys`
   weiter, und ohne Namen geht ein leerer Ton hinaus. Den Standardton spielt
@@ -789,31 +590,6 @@ Siehe DESIGN §4.2.
   Namen setzen. Ohne Mac noch nicht geändert.
 
 ---
-
-### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]`
-Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature
-`custom-protocol` in `src-tauri/Cargo.toml`, beide macOS-`cargo build` mit
-`--features aperio/custom-protocol`, und nach jedem Artefakt-Build prüft
-`cargo xtask ui-embedded`, dass jede Datei aus `dist/` in der Binärdatei
-steckt (Windows, Linux und beide macOS-Architekturen). Der Rot-Beweis in der
-CI: Ohne Feature fehlten der macOS-Binärdatei drei der vier Dateien.
-Ungetestet bleibt, ob das macOS-Artefakt auf einem Mac startet (kein Mac).
-
-Gefunden bei der Prüfung von #81. `build-artifacts.yml` baut macOS mit
-`cargo build --workspace --release` für beide Architekturen und fügt sie mit
-`lipo` zusammen, am Tauri-CLI vorbei. Nur das CLI schaltet das Tauri-Feature
-`custom-protocol` ein. Ohne es kompiliert Tauri im Entwicklungsmodus: Die
-Oberfläche aus `dist/` wird nicht eingebettet, und das Fenster zeigt auf die
-`devUrl`. So ein Build zeigt nichts an und prüft auch nie die CSP.
-Vorschlag aus der Prüfung:
-- In `src-tauri/Cargo.toml` ein Feature `custom-protocol = ["tauri/custom-protocol"]`
-  anlegen.
-- Beide `cargo build` in `build-artifacts.yml` mit `--features
-  aperio/custom-protocol` aufrufen.
-- Den Kommentar dort korrigieren.
-- Eine CI-Probe ergänzen, dass die Binärdatei die Oberfläche enthält.
-Windows und Linux laufen über `npm run tauri -- build` und sind nicht
-betroffen.
 
 ### B10 · iOS: VoiceOver tippte durch die Tab-Leiste (159) `[ ]`
 
@@ -895,106 +671,6 @@ nach 51 ms die Kopfzeilen geschickt; der Rumpf kam nicht mehr an, daher
 Vordergrund vorkommt. Nach einer Rückkehr läuft zuerst der unterbrochene
 Durchlauf zu Ende (um 09:33:22 noch 4,2 s); bis 218 wartet ein Schreiben in
 dieser Zeit darauf, danach nur noch der Durchlauf.
-
-### B15 · Kalenderwoche für Screenreader, Desktop und Handy `[x]`
-
-Gemeldet von Toni am 2026-11-01: Screenreader hören die Kalenderwoche nirgends.
-Am Desktop steht sie nur in der Überschrift der Wochenansicht und in den
-Zeilenköpfen der Monatsansicht; beide bekommen nie den Fokus, und NVDA liest
-die Zeilenköpfe auch beim Zeilenwechsel nicht (Tonis Test: Pfeil runter sagt in
-Woche und Monat nur „Samstag, 31. Oktober 2026, 5 Einträge“). Blättern mit
-Zurück, Heute, Vor oder Strg+Pfeil ist stumm, solange der Fokus nicht im Raster
-liegt. Am Handy hat nur die Wochenansicht die KW; Tag, Monat und Agenda zeigen
-sie auch Sehenden nicht.
-
-Entschieden (Toni, 2026-11-01):
-- Gesprochen „Kalenderwoche 45“, sichtbar „KW 45“. Englisch „Week 45“.
-- In Rastern und Listen nur, wenn die Woche wechselt: Der Name der Tageszelle
-  trägt die KW nur, wenn der neue Tag in einer anderen Woche liegt als der
-  vorige, nicht bei jedem Termin und nicht bei jedem Tag. Er bleibt bis zum
-  nächsten Schritt, damit NVDA die Zelle nach dem Laden nicht neu vorliest.
-  Reihenfolge im Namen: Datum, Kalenderwoche, Anzahl, dann die
-  Zusammenfassung; auf die Zahl folgt nie ein Punkt, sonst liest die
-  Sprachausgabe „sechsundvierzigste“.
-- Ein Schalter „Kalenderwochen anzeigen und ansagen“ neben dem Wochenanfang,
-  überall gültig, Standard an, auf dem schon synchronisierten
-  `view.weekNumbers`. Sichtbares und Gesprochenes schaltet er gemeinsam.
-- Abruf am Desktop mit der Taste K („Kalenderwoche 45, 2. bis 8. November
-  2026“) und die KW im Datum der Symbolleiste, in jeder Ansicht.
-- Jahr nur, wenn die Woche zwei Kalenderjahre berührt: „Kalenderwoche 53 des
-  Jahres 2026“, sichtbar „KW 53 (2026)“. Bereiche mit „bis“, nie mit Strich;
-  den Satz baut `shared/calendarWeek.ts` einmal für beide Geräte aus der
-  Antwort des Kerns.
-- Nicht jetzt: Tagesstart-Rückblick, Schnellwahl, Jahresansicht, Widgets.
-  Sprung zu KW n später als eigener Bogen.
-
-- [x] **Schritt 0:** Monatsansicht lädt mit Sonntag oder Samstag als
-  Wochenanfang die Randtage (#136).
-- [x] **Schritt 1:** Die Regel liegt im Kern (`cal_core::calendar_week`),
-  Desktop über WebAssembly, Handy über UniFFI, eine Tür in `shared/`, eine
-  gemeinsame Vorlage. Die drei Kopien in TypeScript sind weg; sichtbar ändert
-  sich nichts.
-- [x] **Schritt 2:** Wochenansicht auf beiden Geräten: Rastername und
-  Überschrift mit dem ganzen Satz, KW im Zellnamen beim Wochenwechsel
-  (`useDayStepCue`), Taste K in Tag, Woche, Monat, Jahr und Agenda, KW im
-  Datum der Symbolleiste, der Schalter auf beiden Geräten. Ausgeschaltet fällt
-  auch die KW-Spalte der Monatsansicht weg. Am Handy spricht `CalendarPager`
-  den Satz über `periodSpoken`, die Überschrift trägt ihn als Namen; Wochenanfang
-  und Schalter liest die App beim Start mit, damit der Pager keine korrigierte
-  Überschrift ansagt; der Pager sagt in der Woche nur noch an, wenn der Anker
-  in eine andere Woche wechselt, nicht, wenn eine Einstellung die Überschrift
-  ändert. In der Agenda sagt K die Woche des fokussierten Eintrags. Der
-  Desktop übernimmt per Sync geänderte Ansichts-Einstellungen ohne Neustart.
-  Tastenliste, Tutorial-Kapitel 10 und `06-views` (beide Sprachen)
-  berichtigt; der Abschnitt „Anpassen“ ist aus beiden verschwunden, weil es
-  die Einstellung „Tastaturkürzel“ nicht gibt (DESIGN §15.10 plant sie).
-- [x] **Schritt 5:** Der Hinweis des Schalters verspricht die Ansage beim
-  Wochenwechsel bisher für Tag, Woche und Monat; mit Schritt 5 um die Agenda
-  und den Backlog erweitern (beide Sprachen, Desktop und Handy).
-- [x] **Schritt 3:** Ansage beim Blättern am Desktop (Symbolleiste, Strg+Pfeil,
-  Strg+T), wenn der Fokus nicht im Raster liegt: „Kalenderwoche 46, 9. bis 15.
-  November 2026“, in der Tagesansicht das Datum und die KW nur beim
-  Wochenwechsel. Am Handy die Tagesansicht. DESIGN Zeile ~239 an das
-  tatsächliche Verhalten anpassen. Entschieden (Toni, 2026-11-01):
-  - In **allen** Kalenderansichten, nicht nur Woche und Tag: Monat „Dezember
-    2026“, Jahr „2027“, Agenda ihr erster Tag. Blättern ist nie stumm.
-  - Tagesansicht am Desktop: Liegt der Fokus in der Liste, trägt nach einem
-    Tageswechsel der aktive Eintrag vorn das Datum, beim Wochenwechsel auch
-    die KW (wie die Wochenzelle, keine zweite Ansage). Ist der Tag leer oder
-    liegt der Fokus außerhalb, kommt eine Ansage.
-  - Tagesansicht am Handy: die KW nur beim Wochenwechsel in der Ansage beim
-    Blättern („Montag, 9. November 2026, Kalenderwoche 46“); die Überschrift
-    bleibt das Datum.
-  Gebaut: `pageTurn` im Ansichtszustand, `usePageTurnAnnouncement` in allen
-  fünf Kalenderansichten (schweigt nur, wenn der Seitenwechsel das
-  Fokussierte umbenannt hat, am Bildschirm beurteilt), `useDayStepCue` (aus
-  `useWeekChangeCue`) für Woche und Tag, `periodAnnouncement` am
-  `CalendarPager`, der Ladehinweis beginnt seine Frist bei jedem neuen
-  Zeitraum neu; der Hinweis des Schalters nennt jetzt Woche und Tag.
-- [x] **Schritt 4:** Monat: am Desktop Zeilen- und Spaltenköpfe für
-  Screenreader ausblenden (der Spaltenkopf hat fest das deutsche
-  `aria-label="KW"`), KW im Zellnamen beim Wochenwechsel; am Handy der erste
-  Tag jeder Woche in der Monatsliste mit KW. Die Handy-Bildschirme Tag, Monat
-  und Agenda lesen dafür den Wochenanfang (heute nur `WeekScreen`).
-  Gebaut: Köpfe `aria-hidden`, `useDayStepCue` auch im Monat (Zelle mit KW
-  bei ↓, am Zeilenrand und beim Seitenwechsel im Raster), `dayKey` an der
-  Tab-Navigation; am Handy `headerWeeks` an `CalendarDayList` aus
-  `weekOpenings` (gemeinsame Regel, auch für Schritt 5). Tag und Monat lesen
-  den Wochenanfang; die Agenda am Handy folgt mit Schritt 5. Tab in eine
-  andere Woche nennt sie in der Tab-Ansage; die Auswahl eines Eintrags fällt
-  beim Tageswechsel schon beim Rendern weg (`useEventTabNavigation`), sonst
-  hörte man nach einem Seitenwechsel von einem Eintrag aus Monat und Zelle.
-  Blättern von außerhalb des Monatsrasters sagt den Monat, nicht die Woche;
-  der Hinweis des Schalters sagt es so.
-- [x] **Schritt 5:** Agenda auf beiden Geräten (Desktop: bewegliche Regel wie
-  im Raster, auch rückwärts; Handy: fester Platz am ersten Kopf einer Woche)
-  und die Backlog-Überschriften am Desktop („Diese Woche, Kalenderwoche 45, 3
-  Aufgaben“, mit Pluralformen).
-  Gebaut: am Desktop hängt der Hinweis am Eintrag (`useDayStepCue` mit dem
-  Schlüssel des Termins), die Trenner zeigen die KW, wo eine Woche beginnt;
-  am Handy trägt die Überschrift des ersten Tages jeder Woche sie
-  (`weekOpenings`); der Backlog über `src/intl/backlogSections.ts`, sichtbar
-  „Diese Woche (3) · KW 45“.
 
 ### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden `[ ]`
 
@@ -1355,39 +1031,6 @@ Vorschläge sind nicht aufgenommen.
       (#126: dort bleibt jede Löschung, wo sie ist). Gefunden in der dritten
       Prüfrunde von #126 (2026-10-18), älter als #126.
 
-- [x] **Exchange-Serien mit Zonen-Id „Europe/Berlin“ oder eigener Zone laufen
-      in Aperio auf UTC.** Erledigt: „Europe/Berlin“ mit `READ_RULE` 5 (236,
-      I6e); eine eigene Zone mit Definition seit 2026-11-09 als die Zone mit
-      derselben Uhr, die Gerätezone zuerst, und beim Speichern bleibt die
-      Definition, solange die Uhr gleich bleibt (Entscheidung 279,
-      `cal_core::zone_with_clock`, `READ_RULE` 6). Eine Kennung ohne
-      Definition, die nur die Registry eines Servers kennt, bleibt auf UTC.
-      Ursprünglich: Kennt die Windows-Zonentabelle die
-      StartTimeZone-Id nicht (eine tzdata-Id wie „Europe/Berlin“, 236, oder
-      „Customized Time Zone“ mit Definition, 232), liest Aperio die Serie ohne
-      Zone (`recurrence.tzid = None`, mapping.rs, `WindowsZoneRead::Unknown`)
-      und zeigt sie auf UTC, im Sommer also eine Stunde daneben. Exchange
-      wiederholt sie auf der gespeicherten Zone. Ein Schnitt dort (254) zählt
-      das Ende auf dieser Zone, den Schnitt aber aus Aperios UTC-Ansicht: Im
-      Sommer bleibt der Schnitttag dann doppelt, wie vor #125. Abhilfe: solche
-      Serien beim Lesen auf ihrer gespeicherten Uhr führen (eine tzdata-Id als
-      tzid, eine eigene Zone über ihre Definition), dazu ein Adaptertest
-      (tzid ohne Zone, gespeichert Berlin oder `w_europe()`, im Winter
-      angelegt, im Sommer geschnitten). Gefunden in der ersten Prüfrunde von
-      #125 (2026-10-17), älter als #125.
-- [x] **Schnitt ab einem geänderten letzten Termin westlich von UTC schreibt
-      nichts.** Erledigt mit Stufe 8, Schritt 6 (2026-11-22, 101b): Das
-      Ende liest auf der Uhr der Serie, der Schnitt am 5.11. endet davor und
-      schreibt sein Ende. Eine Serie täglich 20:00 New York mit Ende 5.11. liest Aperio
-      als `UNTIL=20261105T235959Z` zurück und zeigt den 5.11. nicht (255).
-      Wurde der 5.11. in Outlook geändert, steht er als eigene Zeile; ein
-      Schnitt oder Löschen ab dieser Zeile behält das frühere `UNTIL`
-      (`truncateRRuleBefore`), die Regel gilt als unverändert, und der Adapter
-      schickt nichts: Der 5.11. bleibt in der alten Serie, ein Teilen legt ihn
-      in der neuen ein zweites Mal an. Löst sich mit Stufe 8 (das
-      zurückgelesene Enddatum auf der Uhr der Serie lesen); sonst den Schnitt
-      sein Ende auch bei behaltener Regel schreiben lassen. Gefunden in der
-      ersten Prüfrunde von #125 (2026-10-17), älter als #125.
 
 - [ ] **Kopierknopf im Konflikt-Bildschirm des Handys.** Der
       Konflikt-Bildschirm auf dem Handy
@@ -1550,53 +1193,6 @@ Vorschläge sind nicht aufgenommen.
       abzuschwächen. Am 2026-10-11 wieder: neben einem laufenden cargo test 11
       Fehlschläge in quickAddOfferCalendar, EventDialog.prefillRelease und
       TaskDialog.assignees, einzeln alle grün.
-- [x] **Ältere „ab hier“-Tests zonenunabhängig machen.** Einige ältere
-      Editor-Tests schlagen auf Rechnern westlich von UTC-8 fehl (Anchorage,
-      Honolulu). Sie tippen feste Daten ('2026-07-07') oder erwarten Tage, die
-      in Berlin berechnet sind. Betroffen sind
-      src/components/EventDialog.thisAndFuture.test.tsx (Tests in den Zeilen
-      250, 425, 535, 579) und
-      src/components/EventGroupCarryDialog.future.test.tsx:290. Sie sollen wie
-      die neueren Tests auf dayOn() bzw. die Uhr der Maschine umgestellt und
-      per PowerShell in sechs Zonen grün geprüft werden. Produktcode bleibt
-      unverändert.
-      ↳ Erledigt 2026-11-21: fünf Tests in EventDialog.thisAndFuture, zwei in
-      EventGroupCarryDialog.future; alle waren Testfehler (sie nahmen an, dass
-      07:00Z auf dem Rechner derselbe Tag ist). Grün in acht Zonen von
-      Honolulu bis Kiritimati.
-- [x] **Tests zum Verschieben ganzer Serien zonenunabhängig machen.** Zwei
-      Tests in src/state/moveActions.test.ts schlagen je nach Zeitzone fehl,
-      auch auf main: 'a new time of day keeps the days…' (Anchorage, Honolulu,
-      Auckland) und 'moves a UTC end bound with a new time of day'
-      (Anchorage). Ihre Erwartungen an BYDAY und UNTIL gehen davon aus, dass
-      der lokale Tag von 07:00Z gleich dem UTC-Tag ist. Erst mit moveSeries
-      (src/state/moveActions.ts) und moveSeriesInstant/movedSeriesUntil
-      (shared/recurrence.ts) klären, ob Test oder Code falsch ist. Dann die
-      Erwartungen auf die Geräte- bzw. Serienuhr umstellen und die Datei per
-      PowerShell in sieben Zonen prüfen.
-      ↳ Erledigt 2026-11-21: der Test war falsch, nicht der Code. Eine Serie
-      ohne Zone wiederholt sich auf UTC, und moveSeries liest das Verschieben
-      auf derselben Uhr; die Erwartungen stehen jetzt auf der Serien-Uhr und
-      dem Ablegezeitpunkt. Grün in acht Zonen.
-- [x] **„Wiederholt sich nicht“ erreicht Google und Microsoft 365 nicht.**
-      Setzt man eine Google- oder Microsoft-365-Serie auf „wiederholt sich
-      nicht“, erreicht das den Server nie. Die Serie kommt beim nächsten
-      Abgleich zurück, obwohl „aktualisiert“ angesagt wurde. Ursache:
-      event_to_body in crates/adapter-google/src/mapping.rs und
-      crates/adapter-microsoft-graph/src/mapping.rs lässt recurrence bei None
-      weg (skip_serializing_if). Erst recherchieren, welchen Löschwert jede
-      API braucht (Google: [] oder null? Graph: null?). Diesen Wert dann nur
-      auf Master/Einzeltermin senden (nie beim PATCH eines Vorkommens), wie
-      clear_attendees, mit mockito-Tests und Doku.
-      ↳ Entscheidung 280 (DESIGN.md): Beide APIs löschen mit `null`
-      (dokumentiert, nicht gemessen). `guard_update` setzt
-      `clear_recurrence` nur, wenn der gelesene Stand sich wiederholt, die
-      Änderung nicht, und dasselbe ETag trägt (Toni, 2026-11-13). Der
-      Google-Adapter entfernt danach die geänderten Vorkommen der Serie
-      selbst, gefunden über die iCalendar-UID, sobald Googles Antwort keine
-      Regel mehr trägt. CalDAV schreibt den Einzeltermin ohne sie (Toni,
-      2026-11-13). Der Graph-Teil ruht: Microsoft 365 liest nur einzelne
-      Vorkommen, eine Serie steht dort nie als Serie da (Toni, 2026-11-13).
 - [ ] **Microsoft 365 zeigt Serien nur als einzelne Vorkommen.** Der
       Graph-Adapter liest nur `/calendarView`, das jede Serie schon auf dem
       Server in Vorkommen auflöst, und nie den Serienkopf
@@ -1680,10 +1276,6 @@ Vorschläge sind nicht aufgenommen.
   ↳ In Arbeit als Einladung per Datei: `DESIGN-invitation-file.md`
   (Toni, 2026-11-28). M1 gemessen: iCloud bleibt still, wenn der Termin
   ohne Organisator-Zeile gespeichert ist.
-- [x] iCloud sagt beim Löschen eigener Termine mit Teilnehmern ab:
-  Runde 4 von `icloud-invite` (2026-11-28) brachte die Absage für V2 binnen
-  Sekunden; in M1 kam sie vermutlich nur verspätet an (eM Client holte das
-  Exchange-Konto verzögert ab).
 - [ ] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
   Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
 - [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
@@ -1707,7 +1299,17 @@ Vorschläge sind nicht aufgenommen.
   Kalender desselben Google-Kontos seine UID und die Markierung
   `aperioInvitesByFile`, und was tut Google mit einer UID, die im Konto schon
   vorkommt? Toni hat derzeit kein Google-Konto (2026-11-28); messen, sobald
-  eines da ist.
+  eines da ist. iCloud und Exchange verschieben solche Termine seit
+  2026-11-29 beim Anbieter (`move_event`); für Google wäre es `events.move`
+  im Google-Plugin, bis dahin bekommt der Termin dort eine neue UID.
+  Ein Termin, der auch das Konto wechselt, nach Google hinein: Google nimmt
+  beim gewöhnlichen Anlegen keine UID an, nur `events.import`; ebenfalls
+  messen.
+- [ ] Verschieben eines Termins, den iCloud selbst einlädt (mit Organisator),
+  zwischen zwei iCloud-Kalendern: Aperio legt an und löscht, und das Löschen
+  eines Termins mit Organisator sagt den Gästen ab (Runde 4); danach kommt
+  eine neue Einladung unter neuer UID. Mit WebDAV `MOVE` messen, ob iCloud
+  dabei still bleibt, und dann alle Termine im selben Konto so verschieben.
 - [ ] Druckfreundliche Kalenderansichten (§25)
 - [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
 - [ ] Mobile Companion App (Szenario A) — strategisch verschoben (§25.1)
@@ -2040,6 +1642,25 @@ Meeting wandert an die Gruppe) und die Selbstheilung über die gespeicherte
 Signatur, wenn ein Anbieter eine Kennung neu vergibt.
 
 #### A8 · Sprachbefehle (Siri / Kurzbefehle, iOS zuerst) `[x]` — code-vollstaendig — erledigte Punkte
+Termine und Aufgaben per Sprache anlegen, mit Kalender- bzw. Listenwahl.
+
+WARUM NUR iOS: Google bietet **keinen** Built-in Intent für Kalendertermine
+(Referenz geprüft — Produktivität kennt nur Listen). Der Assistant schreibt in
+Google Kalender, eine Drittanbieter-App kann sich dafür nicht anmelden. Unter
+iOS löst Siri getippte `Date`-Parameter dagegen selbst auf — kein NL-Parser
+nötig. Für Deutsch gäbe es auch keinen: die Rust-Crates sind Englisch-only,
+`chrono-node` führt Deutsch nur als TEILWEISE unterstützt.
+
+GRENZE, die die Form bestimmt: ein `Date` darf NICHT in der Kurzbefehl-Phrase
+stehen. „Termin morgen um 11 in Aperio" in einem Satz geht nicht; Siri fragt die
+Parameter nach. Für einen Screenreader-Nutzer ist der geführte Dialog eher ein
+Vorteil.
+
+- Live Activities: überholt durch A12. Ab iOS 26 plant Aperio sie ohne Push
+  im Voraus ein (`Activity.request(..., start:)`).
+- Einstieg: `mobile/plugins/`, `mobile/modules/cal-ffi/ios/CalFfiModule.swift`
+  (Datenbankpfad), `crates/cal-ffi/src/host.rs` (Lesepfad).
+
 
 - [x] **Schritt 1** — beweisen, dass App-Target-Swift Siri überhaupt erreicht:  
   ↳ Erledigt: zwei Config-Plugin-Mods (dangerous mod schreibt die Dateien, Xcode-Mod hängt sie in die Build-Phasen). Gerätetest bestätigt.
@@ -4815,6 +4436,164 @@ Signatur, wenn ein Anbieter eine Kennung neu vergibt.
     ersten Versuchs, jede andere Ablehnung einer Wiederholung unsicher
     (`a_replayed_mkcalendar_reads_its_answer_as_the_first_attempts`).
 
+#### A5 · Benachrichtigungs-Aktionen (§14.3) — erledigte Punkte
+- [x] **Tippen auf eine Erinnerung öffnet den Termin** (Wunsch Toni, 2026-10-05;
+  DESIGN §14.3 „Antippen“ und „Klicken“). Handy: A12 Stufe 3. Desktop
+  (Stufe 1, 2026-11-09): Unter Windows baut Aperio den Toast selbst
+  (`src-tauri/src/toast.rs`, `tauri-winrt-notification` mit `on_activated`);
+  ein Klick auf das Banner zeigt das Fenster und öffnet das Vorkommen, die
+  Aufgabe oder die Tagesstart-Übersicht (`ReminderTapListener.tsx`,
+  `resolveReminderTap`), mit denselben Daten wie das Handy
+  (`shared/contracts/reminderTap.json`). Ist ein Editor oder anderer Dialog
+  offen (oder ein Eingabefeld in Benutzung), wartet der Klick und sagt das an;
+  über der Erinnerungs-Übersicht und der Tagesstart-Übersicht öffnet er
+  sofort, darüber. Die Erinnerungs-Übersicht (`Strg+Umschalt+R`) öffnet auf
+  demselben Weg: das Vorkommen statt der Serie, externe Termine und Aufgaben
+  über Kalender und Liste, und nie mehr den Editor für einen neuen Eintrag,
+  wenn nichts gefunden wird; ein gelöschtes Vorkommen gilt als nicht gefunden.
+- [x] **Gelöschtes Vorkommen einer externen Serie klingelte bis zu 5 Minuten
+  weiter** (Prüfrunde A5, 2026-11-09; DESIGN §14.1 „Externe Termine und
+  Aufgaben“). Ebenso konnte eine eben gesetzte externe Erinnerung zu spät
+  kommen. Jetzt liest der Desktop-Planer nach einem Schreiben in einen
+  externen Kalender oder eine externe Liste nur diesen einen neu
+  (`external_calendar_written` / `external_task_list_written`), eine
+  gelöschte Liste verliert ihre Erinnerungen ohne Abfrage. Das Löschen
+  eines Kalenders oder einer Liste weckt den Planer jetzt auch, lokal wie
+  extern; eine Antwort auf eine Einladung liest den Kalender neu. Meldet die
+  Aktualisierung externer Daten eine Änderung beim Anbieter, liest der
+  Planer genau diesen Kalender oder diese Liste neu (Tonis Vorschlag,
+  2026-11-09: an die regelmäßige Aktualisierung hängen).
+- [x] **Ein Intervall für alles** (Toni, 2026-11-09; DESIGN §19.8): das
+  **Aktualisierungs-Intervall** unter Einstellungen → Allgemein (Desktop und
+  Handy; Schlüssel `sync.intervalMinutes`, synchronisiert, 1 bis 1440
+  Minuten, Standard 5) steuert Synchronisation, die Aktualisierung externer
+  Daten (Desktop vorher fest 30 Minuten), Kontakte (vorher eigene Auswahl,
+  60 Minuten) und wie lange der Desktop-Planer seinen Stand hält. Einstellbar
+  und wirksam auch ohne Sync-Ziel; das Handy aktualisiert jetzt auch ohne
+  Sync-Ziel im Takt (vorher nur beim Start und beim Zurückkehren). Sync und
+  Kontakte zeigen einen Satz mit Knopf nach Allgemein.
+- [x] **Kontakt-Abgleich in die Aktualisierung gefaltet** (Toni, 2026-11-09,
+  „gleich zusammenlegen“; DESIGN §10.5): Der eigene Kontakt-Durchlauf
+  (`ContactSyncCore::run_sync`, Desktop-Schleife `ContactSyncScheduler`) ist
+  weg; jeder Durchlauf der Aktualisierung externer Daten liest die
+  Kontaktbücher und meldet „zuletzt abgeglichen“ und `contacts-synced`.
+  „Jetzt synchronisieren“ ist ein Durchlauf nur für Kontakte, der hinter
+  einem laufenden wartet. Durchläufe im Takt (am Handy auch Rückkehr in den
+  Vordergrund und Hintergrund-Runde) lassen schreibgeschützte Verzeichnisse
+  aus, außer der Schalter ist an; App-Start, Aktualisieren von Hand und
+  Kontoänderungen lesen sie immer. Ein Takt während eines Kontakt-Durchlaufs
+  folgt ihm, statt zu entfallen.
+- [x] **Erinnerungen eines gelöschten Kontos oder abgeschalteten Adapters
+  klingelten weiter** (Prüfrunde #162; behoben 2026-11-09, DESIGN §14.1):
+  Löschen eines Kontos und Ab-, Ein- oder Ausschalten, Entfernen oder
+  Ersetzen eines Plugins wecken den Desktop-Planer, der alles ohne die
+  verschwundenen Konten neu liest (`accounts_changed`). Ein auf einem
+  anderen Gerät gelöschtes Konto verliert nach der Sync-Runde, dem Beitreten
+  oder der Wiederaufnahme seinen Adapter (`unregister_removed`, Desktop und
+  Handy); vorher las es bis zum nächsten Start weiter. Kontakt-Änderungen
+  lesen die Geburtstags-Erinnerungen sofort neu (Desktop `contacts_changed`,
+  ein externes Adressbuch nach dem Neulesen im Hintergrund; Handy plant
+  neu). Nebenbei: Das Löschen
+  des Sync-Ziel-Kontos prüft jetzt zuerst; vorher löschte der Desktop die
+  Zeile und das Handy die Zugangsdaten, bevor es ablehnte.
+- [x] **Handy: Erinnerungsliste öffnete die Serie statt des Vorkommens**
+  (2026-11-09): `RemindersScreen.openReminder` und der Tipp auf die
+  Benachrichtigung teilen sich `eventEditorParams`
+  (`mobile/src/reminders/tapParams.ts`).
+
+#### A12 · Live-Aktivitäten für Termine (Handy) — erledigte Punkte
+- [x] **1 · Regel im Kern:** `cal-core::live_activity` mit eigenen
+  Eingabetypen: Vorkommens-Schlüssel, Kopien, Fenster, Ketten, Abschnitte,
+  Anschluss, Hervorhebung ab 15 Minuten vor Beginn, Signal-Abschnitte mit den
+  aufgegangenen Auslösern. Reine Funktion, Tests (Fälle im Entwurf).
+  ↳ `live_activity_plan(&LiveActivityInput) -> LiveActivityPlan`, dazu
+  `LiveActivityPlan::absorbed()` für die Mengen-Differenz. 18 Tests, zehn
+  Gegenproben (Gleichstand, Signal nur am Fensterbeginn, feste Zeit an einer
+  Serie, Anschluss je Abschnitt, Meeting-Paar, Hervorhebung, Ort ohne
+  Beitreten-Adresse, gefaltete Kopien, beendete Fenster, höchstens 2 Stunden
+  Vorlauf) trafen je ihren Test. Den Vorlauf hat Toni beim Bau entschieden.
+  Die Ausgabetypen gehen als TypeScript nach `shared/generated/`; noch kein
+  Aufrufer. Der Kern bekommt Ortstage statt einer Zone.
+- [x] **2 · Tür:** EIN Lesevorgang liefert Benachrichtigungen und Plan
+  (`liveActivityPlanJson`); Brücken iOS und Android; TS-Typ und Hülle.
+  ↳ Anders als geplant keine neue öffentliche Aufklapp-Funktion: Der
+  Erinnerungs-Durchlauf sammelt die Vorkommen selbst (`OccurrenceSink` in
+  `host-core/reminders.rs`), mit derselben Aufklappung und denselben
+  verdrängten Einzeländerungen wie seine Auslöser. Der Ort kommt über die
+  Vorkommen statt über den Auslöser; der Auslöser bekam nur `absolute`. Jeder
+  Listeneintrag trägt `absorbed`, damit keine Oberfläche Zeitpunkte als Text
+  vergleicht. Rückblick ein Tag; Gerätekalender zählen als Anschluss und Kopie.
+  Gegenproben trafen je ihren Test; der Gerätekalender-Zweig hat keinen Test,
+  weil kein Schein-Adapter für ihn existiert. Noch kein Aufrufer.
+- [x] **3 · Antippen öffnet den Termin** (Handy-Hälfte von A5): Kalender und
+  Beginn des Vorkommens in der Benachrichtigung, Antwort-Hörer auch beim
+  Kaltstart.
+  ↳ Toni, 2026-11-07: ein Serientermin öffnet das Vorkommen ohne Vorab-Frage;
+  die Tageswechsel-Benachrichtigung öffnet die Übersicht gleich mit. Schreiben
+  und Lesen der Daten in `shared/reminderTap.ts` (vitest), geöffnet nach dem
+  Entsperren (`ReminderTapRouter`). Die Live-Aktivität hängt sich später an
+  dieselbe Route.
+  ↳ Aus der Prüfrunde (11 Befunde): `navigateNested` mit `initial: false`
+  (ein noch nicht gezeigter Tab hielt sonst nur den Editor, auch beim
+  Datei-Import); Kalender vor dem Termin lesen (Kaltstart fand den externen
+  Termin sonst nicht); eigene Route je Tipp; Sperre auch beim Weggehen (iOS
+  liefert den Tipp vor dem erneuten Sperren); Tageswechsel-Tipp wartet auf die
+  noch fällige Prüfung; fremde Einladung zeigt die Zeiten des Vorkommens.
+- [x] **4 · iOS:** Ansichten und `ActivityConfiguration` in der Widget-
+  Erweiterung, `NSSupportsLiveActivities`, Attribut-Struktur doppelt mit
+  Wächter, Brücke, Abgleich (Vordergrund, Hintergrund, Kaltstart aus dem
+  gemerkten Plan), iOS-26-Einplanung mit einem Signal, Wegwischen, Schalter
+  und iOS-Hinweis, Texte en/de, Hilfe-Seite.
+  ↳ Abgleich-Regeln als reine Funktion `shared/liveActivityIos.ts` (17 Tests),
+  Swift nur ausführend. Swift lokal nicht übersetzbar: Fehler zeigt erst ein
+  iOS-Build. Gegenproben trafen je ihren Test (Kopien verschieden, Feld fehlt,
+  wartende nicht abgedeckt, nur erster Schlüssel, kein Wegwischen, stumme
+  eingeplant, `+` als Leerzeichen).
+- [x] **5 · Android:** Plan-Ablage, Signal- und Wegwisch-Datei, Alarm- und
+  Neustart-Empfänger, Benachrichtigung (Countdown, Hervorhebung, neu oder
+  still), genaue Alarme mit Rückfall, Antippen, ein Signal mit Rückfall auf
+  Expo, Hervorhebungs-Hinweis, `POST_PROMOTED_NOTIFICATIONS`, Hilfe-Seite.
+  ↳ `shared/liveActivityAndroid.ts` (Übergabe, vitest),
+  `LiveActivityNotifier.kt` (lokal übersetzt), JS-Weiche
+  `mobile/src/liveActivities/index.ts`. Toni hat Stufe 4 und 5 über Nacht
+  freigegeben (2026-11-07: „baue es für iOS durch … mach sofort mit Android
+  weiter und bringe dies auch zu Ende“).
+- [x] **iOS: mitlaufende Zeiten englisch** (Gerätetest 2026-11-08, #154):
+  „Beginn in 59 minutes“ auf deutschem iPhone. iOS zeichnet die mitlaufenden
+  Zeiten selbst, in der Sprache der Erweiterung, und die erklärte keine.
+  `mobile/targets/widget/Info.plist` erklärt jetzt en und de wie die App.
+- [x] **iOS: nach einem Update der App blieb die laufende Aktivität weg**
+  (Gerätetest 2026-11-08, #157). Der nächste Abgleich las die verschwundene
+  Aktivität als Wegwischen. Jetzt merkt sich Aperio den Build, der das
+  Gedächtnis schrieb; ein anderer heißt Update, kein Wegwischen.
+- [x] **iOS: Aktivität blieb nach dem Termin stehen** (Toni, 2026-11-10:
+  „Vorbei“ auf Sperrbildschirm und Dynamic Island den ganzen Abend, Aperio
+  nicht geöffnet). So gebaut: Beenden kann nur ein laufendes Aperio, ein
+  geplantes Ende ohne Push-Server kennt iOS nicht. Jetzt nennt der Abgleich
+  das früheste Ende (`wakeAt`), und die kurze Hintergrundrunde wird dorthin
+  vorgezogen; jeder Durchlauf schreibt eine Protokollzeile mit Zahlen. iOS
+  kann die Runde weiter verschieben. (Seit 2026-11-17 übergibt jeder
+  Durchlauf die Enden selbst, `activityEnds`, siehe unten.)
+- [x] **iOS: Aktivität blieb wieder stehen** (Toni, 2026-11-17, Build 71,
+  Feedback-Mail mit Protokollen). iOS weckte Aperio zehn Minuten nach dem
+  Ende, die Runde starb nach acht Sekunden an hängenden Anfragen, bevor der
+  Durchlauf kam. Ein Ende zur festen Zeit gibt es ohne Push-Server auch in iOS
+  27 nicht. Jetzt beendet jedes Wecken zuerst: nativ vor allem anderen
+  (`endOverdue` mit den übergebenen Enden), dann aus dem letzten Plan, dann
+  erst das Netz; ein Einlesen statt drei je Runde; ein Sync-Fehler bricht die
+  Runde nicht mehr ab; Wecken, Ende und Ablauf der Runde stehen in Aperios
+  Protokoll. Ein Durchlauf aus dem letzten Plan lässt wartende Aktivitäten in
+  Ruhe, ein Start in den Hintergrund startet keine. DESIGN-live-activities.md,
+  „Beim Wecken zuerst beenden“.
+- [x] **Versuch „vorab beenden“ ausgewertet** (Toni, 2026-11-19, Build 72):
+  Es funktioniert. VoiceOver liest die vorab beendete Aktivität auf dem
+  Sperrbildschirm mit weiterzählenden Zeiten, und iOS entfernt sie pünktlich
+  zum Ende. Dafür verschwindet sie sofort aus der Dynamic Island. Toni hat
+  entschieden: Schalter und Code wieder heraus, also aus wie bisher.
+  Ergebnis und Weg stehen in DESIGN-live-activities.md („Versuch: vorab
+  beenden“); der Code liegt in #174 (f347f295, 65904bb2), falls es später
+  doch gewünscht wird.
+
 ### 🟠 B. Teilweise umgesetzt / kleinere Lücken — erledigt
 
 #### B1 · Woche-Start konfigurierbar (§5.2) ✅ erledigt
@@ -5005,6 +4784,31 @@ Off-Screen-Positionen (z. B. getrennter Zweitmonitor).
   Allgemein → Benachrichtigungstöne, ob Benachrichtigungen erlaubt sind, mit
   „Benachrichtigungen erlauben“ oder „Systemeinstellungen öffnen“. DESIGN
   §14.3, §14.4, §17.5.
+- [x] **CalDAV liest Hinweise „zum Ende“ richtig, und „1 Woche vorher“**
+  (Toni, 2026-11-09: „vor dem Ende modellieren“; DESIGN §14.1 „Erinnerungen
+  ab dem Ende“). Neue Art `relative_to_end` im Kern, gelesen und geschrieben
+  als `TRIGGER;RELATED=END`, im Planer vom Ende jedes Vorkommens gezählt,
+  in beiden Editoren als „Vor dem Ende“ und „Zum Ende“ angeboten, wo der
+  Kalender sie behält (Manifest `reminders.before_end`: CalDAV, iCloud,
+  lokal) oder die Zeile nur in Aperio gilt. Google, Exchange und Outlook
+  lassen sie benannt weg (der Gerätekalender behält gar keine
+  Erinnerungen). Wochen (`-P1W`) liest CalDAV als 7 Tage. Ein Standard ab
+  dem Ende klingelt bei ganztägigen Terminen am letzten Tag; Migration 0052
+  liest die externen Termine einmal neu.
+- [x] **Anleitung beschreibt, was es nicht gibt** (2026-11-09). Die
+  Benachrichtigungs-Anleitung (`07-notifications.md`), die Startseite
+  (`guides/index.md`) und die Handy-Anleitung (`guides/mobile.md`), je in
+  beiden Sprachen, versprechen kein Schlummern mehr, keine Knöpfe in der
+  Mitteilung und keine Ansage über eine Live-Region. Der Screenreader-Hinweis
+  nennt stattdessen die Erinnerungs-Übersicht (`Strg+Umschalt+R`). Zum
+  Gerätekalender sagt sie jetzt, was gilt: Seine Hinweise gehören der
+  Kalender-App des Telefons, Aperio zeigt und schreibt sie nicht und klingelt
+  für diese Termine nicht; Erinnerungszeilen im Editor werden dort nicht
+  behalten (das Abschalten im Editor bleibt beim Punkt darüber). DESIGN
+  §14.1, §14.3, §14.5 und §14.6 markieren globale Standard-Erinnerungen,
+  Knöpfe und Schlummern als geplant (A5). Schon vorher richtig: Klick auf die
+  Mitteilung (A5 Stufe 1) und „Beim nächsten App-Start“ auf beiden Geräten
+  (#158).
 
 #### B9 · Personen einer Liste: ein Fehler wird gesagt (130) `[x]` — erledigt
 
@@ -5267,6 +5071,210 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       nicht das Token, und Aperio fragt nicht. Ein zweiter Test sichert ab,
       dass eine Ablehnung nach dem Ja ein Satz bleibt und nicht noch einmal
       fragt. Das Handy übersetzt über writeErrorMessage.
+- [x] **Exchange-Serien mit Zonen-Id „Europe/Berlin“ oder eigener Zone laufen
+      in Aperio auf UTC.** Erledigt: „Europe/Berlin“ mit `READ_RULE` 5 (236,
+      I6e); eine eigene Zone mit Definition seit 2026-11-09 als die Zone mit
+      derselben Uhr, die Gerätezone zuerst, und beim Speichern bleibt die
+      Definition, solange die Uhr gleich bleibt (Entscheidung 279,
+      `cal_core::zone_with_clock`, `READ_RULE` 6). Eine Kennung ohne
+      Definition, die nur die Registry eines Servers kennt, bleibt auf UTC.
+      Ursprünglich: Kennt die Windows-Zonentabelle die
+      StartTimeZone-Id nicht (eine tzdata-Id wie „Europe/Berlin“, 236, oder
+      „Customized Time Zone“ mit Definition, 232), liest Aperio die Serie ohne
+      Zone (`recurrence.tzid = None`, mapping.rs, `WindowsZoneRead::Unknown`)
+      und zeigt sie auf UTC, im Sommer also eine Stunde daneben. Exchange
+      wiederholt sie auf der gespeicherten Zone. Ein Schnitt dort (254) zählt
+      das Ende auf dieser Zone, den Schnitt aber aus Aperios UTC-Ansicht: Im
+      Sommer bleibt der Schnitttag dann doppelt, wie vor #125. Abhilfe: solche
+      Serien beim Lesen auf ihrer gespeicherten Uhr führen (eine tzdata-Id als
+      tzid, eine eigene Zone über ihre Definition), dazu ein Adaptertest
+      (tzid ohne Zone, gespeichert Berlin oder `w_europe()`, im Winter
+      angelegt, im Sommer geschnitten). Gefunden in der ersten Prüfrunde von
+      #125 (2026-10-17), älter als #125.
+- [x] **Schnitt ab einem geänderten letzten Termin westlich von UTC schreibt
+      nichts.** Erledigt mit Stufe 8, Schritt 6 (2026-11-22, 101b): Das
+      Ende liest auf der Uhr der Serie, der Schnitt am 5.11. endet davor und
+      schreibt sein Ende. Eine Serie täglich 20:00 New York mit Ende 5.11. liest Aperio
+      als `UNTIL=20261105T235959Z` zurück und zeigt den 5.11. nicht (255).
+      Wurde der 5.11. in Outlook geändert, steht er als eigene Zeile; ein
+      Schnitt oder Löschen ab dieser Zeile behält das frühere `UNTIL`
+      (`truncateRRuleBefore`), die Regel gilt als unverändert, und der Adapter
+      schickt nichts: Der 5.11. bleibt in der alten Serie, ein Teilen legt ihn
+      in der neuen ein zweites Mal an. Löst sich mit Stufe 8 (das
+      zurückgelesene Enddatum auf der Uhr der Serie lesen); sonst den Schnitt
+      sein Ende auch bei behaltener Regel schreiben lassen. Gefunden in der
+      ersten Prüfrunde von #125 (2026-10-17), älter als #125.
+- [x] **Ältere „ab hier“-Tests zonenunabhängig machen.** Einige ältere
+      Editor-Tests schlagen auf Rechnern westlich von UTC-8 fehl (Anchorage,
+      Honolulu). Sie tippen feste Daten ('2026-07-07') oder erwarten Tage, die
+      in Berlin berechnet sind. Betroffen sind
+      src/components/EventDialog.thisAndFuture.test.tsx (Tests in den Zeilen
+      250, 425, 535, 579) und
+      src/components/EventGroupCarryDialog.future.test.tsx:290. Sie sollen wie
+      die neueren Tests auf dayOn() bzw. die Uhr der Maschine umgestellt und
+      per PowerShell in sechs Zonen grün geprüft werden. Produktcode bleibt
+      unverändert.
+      ↳ Erledigt 2026-11-21: fünf Tests in EventDialog.thisAndFuture, zwei in
+      EventGroupCarryDialog.future; alle waren Testfehler (sie nahmen an, dass
+      07:00Z auf dem Rechner derselbe Tag ist). Grün in acht Zonen von
+      Honolulu bis Kiritimati.
+- [x] **Tests zum Verschieben ganzer Serien zonenunabhängig machen.** Zwei
+      Tests in src/state/moveActions.test.ts schlagen je nach Zeitzone fehl,
+      auch auf main: 'a new time of day keeps the days…' (Anchorage, Honolulu,
+      Auckland) und 'moves a UTC end bound with a new time of day'
+      (Anchorage). Ihre Erwartungen an BYDAY und UNTIL gehen davon aus, dass
+      der lokale Tag von 07:00Z gleich dem UTC-Tag ist. Erst mit moveSeries
+      (src/state/moveActions.ts) und moveSeriesInstant/movedSeriesUntil
+      (shared/recurrence.ts) klären, ob Test oder Code falsch ist. Dann die
+      Erwartungen auf die Geräte- bzw. Serienuhr umstellen und die Datei per
+      PowerShell in sieben Zonen prüfen.
+      ↳ Erledigt 2026-11-21: der Test war falsch, nicht der Code. Eine Serie
+      ohne Zone wiederholt sich auf UTC, und moveSeries liest das Verschieben
+      auf derselben Uhr; die Erwartungen stehen jetzt auf der Serien-Uhr und
+      dem Ablegezeitpunkt. Grün in acht Zonen.
+- [x] **„Wiederholt sich nicht“ erreicht Google und Microsoft 365 nicht.**
+      Setzt man eine Google- oder Microsoft-365-Serie auf „wiederholt sich
+      nicht“, erreicht das den Server nie. Die Serie kommt beim nächsten
+      Abgleich zurück, obwohl „aktualisiert“ angesagt wurde. Ursache:
+      event_to_body in crates/adapter-google/src/mapping.rs und
+      crates/adapter-microsoft-graph/src/mapping.rs lässt recurrence bei None
+      weg (skip_serializing_if). Erst recherchieren, welchen Löschwert jede
+      API braucht (Google: [] oder null? Graph: null?). Diesen Wert dann nur
+      auf Master/Einzeltermin senden (nie beim PATCH eines Vorkommens), wie
+      clear_attendees, mit mockito-Tests und Doku.
+      ↳ Entscheidung 280 (DESIGN.md): Beide APIs löschen mit `null`
+      (dokumentiert, nicht gemessen). `guard_update` setzt
+      `clear_recurrence` nur, wenn der gelesene Stand sich wiederholt, die
+      Änderung nicht, und dasselbe ETag trägt (Toni, 2026-11-13). Der
+      Google-Adapter entfernt danach die geänderten Vorkommen der Serie
+      selbst, gefunden über die iCalendar-UID, sobald Googles Antwort keine
+      Regel mehr trägt. CalDAV schreibt den Einzeltermin ohne sie (Toni,
+      2026-11-13). Der Graph-Teil ruht: Microsoft 365 liest nur einzelne
+      Vorkommen, eine Serie steht dort nie als Serie da (Toni, 2026-11-13).
+
+#### B15 · Kalenderwoche für Screenreader, Desktop und Handy — erledigte Punkte
+Gemeldet von Toni am 2026-11-01: Screenreader hören die Kalenderwoche nirgends.
+Am Desktop steht sie nur in der Überschrift der Wochenansicht und in den
+Zeilenköpfen der Monatsansicht; beide bekommen nie den Fokus, und NVDA liest
+die Zeilenköpfe auch beim Zeilenwechsel nicht (Tonis Test: Pfeil runter sagt in
+Woche und Monat nur „Samstag, 31. Oktober 2026, 5 Einträge“). Blättern mit
+Zurück, Heute, Vor oder Strg+Pfeil ist stumm, solange der Fokus nicht im Raster
+liegt. Am Handy hat nur die Wochenansicht die KW; Tag, Monat und Agenda zeigen
+sie auch Sehenden nicht.
+
+Entschieden (Toni, 2026-11-01):
+- Gesprochen „Kalenderwoche 45“, sichtbar „KW 45“. Englisch „Week 45“.
+- In Rastern und Listen nur, wenn die Woche wechselt: Der Name der Tageszelle
+  trägt die KW nur, wenn der neue Tag in einer anderen Woche liegt als der
+  vorige, nicht bei jedem Termin und nicht bei jedem Tag. Er bleibt bis zum
+  nächsten Schritt, damit NVDA die Zelle nach dem Laden nicht neu vorliest.
+  Reihenfolge im Namen: Datum, Kalenderwoche, Anzahl, dann die
+  Zusammenfassung; auf die Zahl folgt nie ein Punkt, sonst liest die
+  Sprachausgabe „sechsundvierzigste“.
+- Ein Schalter „Kalenderwochen anzeigen und ansagen“ neben dem Wochenanfang,
+  überall gültig, Standard an, auf dem schon synchronisierten
+  `view.weekNumbers`. Sichtbares und Gesprochenes schaltet er gemeinsam.
+- Abruf am Desktop mit der Taste K („Kalenderwoche 45, 2. bis 8. November
+  2026“) und die KW im Datum der Symbolleiste, in jeder Ansicht.
+- Jahr nur, wenn die Woche zwei Kalenderjahre berührt: „Kalenderwoche 53 des
+  Jahres 2026“, sichtbar „KW 53 (2026)“. Bereiche mit „bis“, nie mit Strich;
+  den Satz baut `shared/calendarWeek.ts` einmal für beide Geräte aus der
+  Antwort des Kerns.
+- Nicht jetzt: Tagesstart-Rückblick, Schnellwahl, Jahresansicht, Widgets.
+  Sprung zu KW n später als eigener Bogen.
+
+- [x] **Schritt 0:** Monatsansicht lädt mit Sonntag oder Samstag als
+  Wochenanfang die Randtage (#136).
+- [x] **Schritt 1:** Die Regel liegt im Kern (`cal_core::calendar_week`),
+  Desktop über WebAssembly, Handy über UniFFI, eine Tür in `shared/`, eine
+  gemeinsame Vorlage. Die drei Kopien in TypeScript sind weg; sichtbar ändert
+  sich nichts.
+- [x] **Schritt 2:** Wochenansicht auf beiden Geräten: Rastername und
+  Überschrift mit dem ganzen Satz, KW im Zellnamen beim Wochenwechsel
+  (`useDayStepCue`), Taste K in Tag, Woche, Monat, Jahr und Agenda, KW im
+  Datum der Symbolleiste, der Schalter auf beiden Geräten. Ausgeschaltet fällt
+  auch die KW-Spalte der Monatsansicht weg. Am Handy spricht `CalendarPager`
+  den Satz über `periodSpoken`, die Überschrift trägt ihn als Namen; Wochenanfang
+  und Schalter liest die App beim Start mit, damit der Pager keine korrigierte
+  Überschrift ansagt; der Pager sagt in der Woche nur noch an, wenn der Anker
+  in eine andere Woche wechselt, nicht, wenn eine Einstellung die Überschrift
+  ändert. In der Agenda sagt K die Woche des fokussierten Eintrags. Der
+  Desktop übernimmt per Sync geänderte Ansichts-Einstellungen ohne Neustart.
+  Tastenliste, Tutorial-Kapitel 10 und `06-views` (beide Sprachen)
+  berichtigt; der Abschnitt „Anpassen“ ist aus beiden verschwunden, weil es
+  die Einstellung „Tastaturkürzel“ nicht gibt (DESIGN §15.10 plant sie).
+- [x] **Schritt 5:** Der Hinweis des Schalters verspricht die Ansage beim
+  Wochenwechsel bisher für Tag, Woche und Monat; mit Schritt 5 um die Agenda
+  und den Backlog erweitern (beide Sprachen, Desktop und Handy).
+- [x] **Schritt 3:** Ansage beim Blättern am Desktop (Symbolleiste, Strg+Pfeil,
+  Strg+T), wenn der Fokus nicht im Raster liegt: „Kalenderwoche 46, 9. bis 15.
+  November 2026“, in der Tagesansicht das Datum und die KW nur beim
+  Wochenwechsel. Am Handy die Tagesansicht. DESIGN Zeile ~239 an das
+  tatsächliche Verhalten anpassen. Entschieden (Toni, 2026-11-01):
+  - In **allen** Kalenderansichten, nicht nur Woche und Tag: Monat „Dezember
+    2026“, Jahr „2027“, Agenda ihr erster Tag. Blättern ist nie stumm.
+  - Tagesansicht am Desktop: Liegt der Fokus in der Liste, trägt nach einem
+    Tageswechsel der aktive Eintrag vorn das Datum, beim Wochenwechsel auch
+    die KW (wie die Wochenzelle, keine zweite Ansage). Ist der Tag leer oder
+    liegt der Fokus außerhalb, kommt eine Ansage.
+  - Tagesansicht am Handy: die KW nur beim Wochenwechsel in der Ansage beim
+    Blättern („Montag, 9. November 2026, Kalenderwoche 46“); die Überschrift
+    bleibt das Datum.
+  Gebaut: `pageTurn` im Ansichtszustand, `usePageTurnAnnouncement` in allen
+  fünf Kalenderansichten (schweigt nur, wenn der Seitenwechsel das
+  Fokussierte umbenannt hat, am Bildschirm beurteilt), `useDayStepCue` (aus
+  `useWeekChangeCue`) für Woche und Tag, `periodAnnouncement` am
+  `CalendarPager`, der Ladehinweis beginnt seine Frist bei jedem neuen
+  Zeitraum neu; der Hinweis des Schalters nennt jetzt Woche und Tag.
+- [x] **Schritt 4:** Monat: am Desktop Zeilen- und Spaltenköpfe für
+  Screenreader ausblenden (der Spaltenkopf hat fest das deutsche
+  `aria-label="KW"`), KW im Zellnamen beim Wochenwechsel; am Handy der erste
+  Tag jeder Woche in der Monatsliste mit KW. Die Handy-Bildschirme Tag, Monat
+  und Agenda lesen dafür den Wochenanfang (heute nur `WeekScreen`).
+  Gebaut: Köpfe `aria-hidden`, `useDayStepCue` auch im Monat (Zelle mit KW
+  bei ↓, am Zeilenrand und beim Seitenwechsel im Raster), `dayKey` an der
+  Tab-Navigation; am Handy `headerWeeks` an `CalendarDayList` aus
+  `weekOpenings` (gemeinsame Regel, auch für Schritt 5). Tag und Monat lesen
+  den Wochenanfang; die Agenda am Handy folgt mit Schritt 5. Tab in eine
+  andere Woche nennt sie in der Tab-Ansage; die Auswahl eines Eintrags fällt
+  beim Tageswechsel schon beim Rendern weg (`useEventTabNavigation`), sonst
+  hörte man nach einem Seitenwechsel von einem Eintrag aus Monat und Zelle.
+  Blättern von außerhalb des Monatsrasters sagt den Monat, nicht die Woche;
+  der Hinweis des Schalters sagt es so.
+- [x] **Schritt 5:** Agenda auf beiden Geräten (Desktop: bewegliche Regel wie
+  im Raster, auch rückwärts; Handy: fester Platz am ersten Kopf einer Woche)
+  und die Backlog-Überschriften am Desktop („Diese Woche, Kalenderwoche 45, 3
+  Aufgaben“, mit Pluralformen).
+  Gebaut: am Desktop hängt der Hinweis am Eintrag (`useDayStepCue` mit dem
+  Schlüssel des Termins), die Trenner zeigen die KW, wo eine Woche beginnt;
+  am Handy trägt die Überschrift des ersten Tages jeder Woche sie
+  (`weekOpenings`); der Backlog über `src/intl/backlogSections.ts`, sichtbar
+  „Diese Woche (3) · KW 45“.
+
+#### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
+Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature
+`custom-protocol` in `src-tauri/Cargo.toml`, beide macOS-`cargo build` mit
+`--features aperio/custom-protocol`, und nach jedem Artefakt-Build prüft
+`cargo xtask ui-embedded`, dass jede Datei aus `dist/` in der Binärdatei
+steckt (Windows, Linux und beide macOS-Architekturen). Der Rot-Beweis in der
+CI: Ohne Feature fehlten der macOS-Binärdatei drei der vier Dateien.
+Ungetestet bleibt, ob das macOS-Artefakt auf einem Mac startet (kein Mac).
+
+Gefunden bei der Prüfung von #81. `build-artifacts.yml` baut macOS mit
+`cargo build --workspace --release` für beide Architekturen und fügt sie mit
+`lipo` zusammen, am Tauri-CLI vorbei. Nur das CLI schaltet das Tauri-Feature
+`custom-protocol` ein. Ohne es kompiliert Tauri im Entwicklungsmodus: Die
+Oberfläche aus `dist/` wird nicht eingebettet, und das Fenster zeigt auf die
+`devUrl`. So ein Build zeigt nichts an und prüft auch nie die CSP.
+Vorschlag aus der Prüfung:
+- In `src-tauri/Cargo.toml` ein Feature `custom-protocol = ["tauri/custom-protocol"]`
+  anlegen.
+- Beide `cargo build` in `build-artifacts.yml` mit `--features
+  aperio/custom-protocol` aufrufen.
+- Den Kommentar dort korrigieren.
+- Eine CI-Probe ergänzen, dass die Binärdatei die Oberfläche enthält.
+Windows und Linux laufen über `npm run tauri -- build` und sind nicht
+betroffen.
 
 ### 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität) — erledigt
 
@@ -5288,6 +5296,13 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
 - [x] Google: Schreiben über lokalen Tag (`with_timezone(&Local).date_naive()`), Lesen verankert `date` auf lokale Mitternacht; Read→Write-Round-Trip-Test.
 - [x] Microsoft Graph: Schreiben formatiert den lokalen Tag; Lesen nimmt den **Datums-Teil des Wire-Strings** (tz-unabhängig) und verankert lokal; Round-Trip-Test.
 - [x] EWS: Schreiben pinnt All-Day-Grenzen auf UTC-Mitternacht des lokalen Tages (Create + Update); Lesen rekonstruiert den gemeinten Tag per **+12 h-Sampling** (robust für jede Zonen-Offset-Quelle in (−12 h, +12 h]) und verankert lokal; Schreib- + Round-Trip-Tests.
+
+### ⚪ D. Geplant / Optional (DESIGN.md §25) — erledigt
+
+- [x] iCloud sagt beim Löschen eigener Termine mit Teilnehmern ab:
+  Runde 4 von `icloud-invite` (2026-11-28) brachte die Absage für V2 binnen
+  Sekunden; in M1 kam sie vermutlich nur verspätet an (eM Client holte das
+  Exchange-Konto verzögert ab).
 
 ---
 
