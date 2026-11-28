@@ -3744,13 +3744,26 @@ impl Host {
                 return Err(err);
             }
         };
-        self.follow_saved_event_grouping(&updated.calendar_id, &sent_id, &updated.id);
+        self.follow_saved_event_grouping(&updated.calendar_id, &sent_id, &updated);
         if self.is_local_calendar(&updated.calendar_id) {
             if let Ok(fields) = serde_json::to_value(&updated) {
                 self.writer.append(SyncEvent::EventUpdated(EventPayload {
                     id: updated.id.clone(),
                     fields,
                 }));
+            }
+        } else if let Some(account) = self.registry.account_for_calendar(&updated.calendar_id) {
+            // The snapshot holds the series under the id the save was sent
+            // with; served as it is, the next read would show the event under
+            // an id that no longer exists and heal the member back onto it.
+            // Mirrors the desktop.
+            if let Err(err) = self.cache.write_through_renamed_series(
+                &account,
+                &updated.calendar_id,
+                &sent_id,
+                &updated,
+            ) {
+                tracing::warn!(?err, "could not write the saved event through to the cache");
             }
         }
         self.invalidate_events_cache(&updated.calendar_id);
@@ -9571,26 +9584,20 @@ impl Host {
     }
 
     /// Follow an event whose save in place gave it a new id (Exchange folds
-    /// its ChangeKey into the id), and tell the other devices. Mirrors the
+    /// its ChangeKey into the id). Local and silent, like the healing it
+    /// anticipates: see `EventGroupsRepo::follow_saved_event`. Mirrors the
     /// desktop.
     fn follow_saved_event_grouping(
         &self,
         calendar_id: &str,
         sent_event_id: &str,
-        saved_event_id: &str,
+        saved: &cal_core::Event,
     ) {
         let shared = self.db.shared();
-        match EventGroupsRepo::new(&shared).follow_saved_event(
-            calendar_id,
-            sent_event_id,
-            saved_event_id,
-        ) {
-            Ok(Some(moved)) => {
-                self.emit_event_group(&moved.group);
-                self.emit_declines(&moved.carried);
-            }
-            Ok(None) => {}
-            Err(err) => tracing::warn!(?err, "could not follow the saved event's grouping"),
+        if let Err(err) =
+            EventGroupsRepo::new(&shared).follow_saved_event(calendar_id, sent_event_id, saved)
+        {
+            tracing::warn!(?err, "could not follow the saved event's grouping");
         }
     }
 

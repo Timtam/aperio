@@ -943,13 +943,7 @@ pub async fn update_event(
     // A save that minted a new id would leave the membership on the old one
     // until a view healed it, and a group dialog left open would offer a copy
     // that cannot be found.
-    super::follow_saved_event_grouping(
-        &db,
-        &event_log,
-        &updated.calendar_id,
-        &sent_id,
-        &updated.id,
-    );
+    super::follow_saved_event_grouping(&db, &updated.calendar_id, &sent_id, &updated);
     if is_local {
         if let Ok(fields) = serde_json::to_value(&updated) {
             event_log.append(SyncEvent::EventUpdated(EventPayload {
@@ -958,6 +952,17 @@ pub async fn update_event(
             }));
         }
     } else {
+        // The snapshot holds the series under the id the save was sent with;
+        // served as it is, the next read would show the event under an id
+        // that no longer exists and heal the member back onto it.
+        if let Err(err) = cache.write_through_renamed_series(
+            &target_account,
+            &updated.calendar_id,
+            &sent_id,
+            &updated,
+        ) {
+            tracing::warn!(?err, "could not write the saved event through to the cache");
+        }
         let _ = cache.invalidate(&target_account, SyncScope::Events, &updated.calendar_id);
         scheduler.external_calendar_written(&updated.calendar_id);
     }

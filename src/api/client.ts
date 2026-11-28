@@ -184,8 +184,9 @@ export const updateEvent = async (
     previousCalendarId: previousCalendarId ?? null,
   });
   // A provider may hand the event back under a new id (Exchange folds its
-  // ChangeKey into it): whoever holds it by id follows.
-  noteSavedEvent(event, saved);
+  // ChangeKey into it), a move under a new calendar: whoever holds it by id
+  // follows.
+  noteSavedEvent(event, saved, previousCalendarId);
   return saved;
 };
 

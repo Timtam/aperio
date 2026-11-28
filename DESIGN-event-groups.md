@@ -108,6 +108,26 @@ niemand gebeten hat.
 Die Reparatur läuft **still**: dieselben Termine meinen davor wie danach
 dieselbe Verabredung, es gibt dem Nutzer nichts zu melden.
 
+**Nach dem eigenen Speichern** (Handtest 2026-11-28): Bei Exchange vergibt
+jedes Speichern einer Serie oder eines Einzeltermins eine neue Kennung, weil
+der ChangeKey in ihr steckt. Bis zum nächsten Abruf stand das Mitglied auf der
+alten, und eine offene Gruppen-Ansicht fand den Termin nicht und nannte ihn
+dann ungruppiert. Jetzt hängt der Host das Mitglied gleich beim Speichern um
+(`EventGroupsRepo::follow_saved_event`), mit der Signatur des gespeicherten
+Termins. Das ist dieselbe Reparatur wie die Heilung, nur früher, und darum
+genauso still und lokal: Die Gruppe bekommt keinen neuen Zeitstempel und
+reist nicht, sonst überstimmte sie ein Auflösen, das ein anderes Gerät gerade
+gemacht hat. Die anderen Geräte heilen nach ihrem eigenen Abruf. Der
+Zwischenspeicher bekommt die gespeicherte Zeile sofort unter der neuen
+Kennung, samt den einzeln gehaltenen Vorkommen
+(`CacheStore::write_through_renamed_series`). Sonst lieferte das nächste
+Lesen den alten Stand, und die Heilung hängte das Mitglied auf die alte
+Kennung zurück. Ein Vorkommen, das Exchange als eigenen Termin ablöst, weil
+es nicht über einen Nachbarn verschoben werden darf, ist ein neuer Termin; die
+Serie bleibt Mitglied. Die Oberfläche hört über `noteSavedEvent` davon: Die
+wartende Gruppen-Ansicht folgt der neuen Kennung, und die Mitzieh-Frage sucht
+die Gruppe dort, wo das Speichern die Serie hingelegt hat.
+
 Sie läuft **im Host**, gleich neben den drei Schwestertabellen, die auf
 denselben Kennungen hängen: Farb-Überschreibungen (0026/0044), private
 Erinnerungen (0043) und Meeting-Bindungen (0034/0045). Alle vier teilen sich

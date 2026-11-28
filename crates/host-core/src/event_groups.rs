@@ -708,6 +708,95 @@ impl<'a> EventGroupsRepo<'a> {
         }))
     }
 
+    /// Follow an event whose save in place gave it a new id.
+    ///
+    /// Exchange folds an item's ChangeKey into the id Aperio sees, so every
+    /// save of an Exchange series or single mints a new one. Membership is
+    /// keyed by (calendar, event), so the member stood on the old id until a
+    /// view read the calendar again and the signature healed it; a group
+    /// dialog left open meanwhile offered a copy that could not be found, and
+    /// then said the event was in no group (Toni's manual round, 2026-11-28).
+    /// This points the member at the new id at once.
+    ///
+    /// A repair like [`Self::heal_member`], and silent for the same reasons:
+    /// `updated_at` does not move and nothing is emitted. Every device sees
+    /// the saved event under its new id once it reads the calendar again, and
+    /// heals its own copy; a follow stamped "now" and broadcast would outrank
+    /// a dissolve or an ungroup another device had just made. The signature is
+    /// the saved event's, so the healing keeps matching after a save that
+    /// renamed or moved it.
+    ///
+    /// Both ids are read as their series: a member is always a series or a
+    /// single event, never one of its occurrences. An occurrence that came
+    /// back as an event of its own (Exchange detaches an exception it will not
+    /// move past a neighbour, `ErrorOccurrenceCrossingBoundary`) is a new
+    /// appointment, not the series under a new name, and the series keeps its
+    /// membership. `false` where nothing moved: the series kept its id, was
+    /// not grouped, or its new id is already a member (see `heal_member`).
+    pub fn follow_saved_event(
+        &self,
+        calendar_id: &str,
+        sent_event_id: &str,
+        saved: &cal_core::Event,
+    ) -> Result<bool, EventGroupsError> {
+        let marker = cal_core::OVERRIDE_ID_MARKER;
+        let saved_is_series = !saved.id.contains(marker);
+        if sent_event_id.contains(marker) && saved_is_series {
+            return Ok(false);
+        }
+        let sent = series_id_of(sent_event_id);
+        let landed = series_id_of(&saved.id);
+        if sent == landed {
+            return Ok(false);
+        }
+        let mut conn = self.db.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+        let taken: bool = tx.query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM event_group_members
+                  WHERE calendar_id = ? AND event_id = ?
+             )",
+            params![calendar_id, landed],
+            |row| row.get(0),
+        )?;
+        if taken {
+            tx.commit()?;
+            return Ok(false);
+        }
+        let changed = if saved_is_series {
+            tx.execute(
+                "UPDATE event_group_members
+                    SET event_id = ?, title = ?, starts_at = ?
+                  WHERE calendar_id = ? AND event_id = ?",
+                params![
+                    landed,
+                    saved.title,
+                    saved.start.to_rfc3339(),
+                    calendar_id,
+                    sent
+                ],
+            )?
+        } else {
+            // One occurrence came back: its title and start are not the
+            // series', so the signature stays.
+            tx.execute(
+                "UPDATE event_group_members
+                    SET event_id = ?
+                  WHERE calendar_id = ? AND event_id = ?",
+                params![landed, calendar_id, sent],
+            )?
+        };
+        if changed == 0 {
+            tx.commit()?;
+            return Ok(false);
+        }
+        // The refusals name the same id the membership did — see
+        // `carry_declines`. Local, like the healing's.
+        carry_declines(&tx, (calendar_id, sent), (calendar_id, landed))?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Take every event of a calendar out of its groups.
     ///
     /// A deleted calendar takes its events with it, and a membership row that
@@ -715,34 +804,6 @@ impl<'a> EventGroupsRepo<'a> {
     /// groups left standing are returned so the caller can tell the other
     /// devices; a group that falls under two members stops being shown by
     /// itself (see `get`), so nothing has to be deleted here.
-    /// Follow an event whose save in place gave it a new id.
-    ///
-    /// Exchange folds an item's ChangeKey into the id Aperio sees, so every
-    /// save of an Exchange event mints a new one — of the series, too, when one
-    /// occurrence is saved. Membership is keyed by (calendar, event), so the
-    /// member stood on the old id until a view read the calendar again and the
-    /// signature healed it; a group dialog left open meanwhile offered a copy
-    /// that could not be found, and then said the event was in no group
-    /// (Toni's manual round, 2026-11-28). This carries the membership across
-    /// at once, like a move to another calendar.
-    ///
-    /// Both ids are read as their series: a member is always a series or a
-    /// single event, never one of its occurrences. `None` where the series
-    /// kept its id, or was not grouped.
-    pub fn follow_saved_event(
-        &self,
-        calendar_id: &str,
-        sent_event_id: &str,
-        saved_event_id: &str,
-    ) -> Result<Option<Relocated>, EventGroupsError> {
-        let sent = series_id_of(sent_event_id);
-        let saved = series_id_of(saved_event_id);
-        if sent == saved {
-            return Ok(None);
-        }
-        self.relocate(calendar_id, sent, calendar_id, saved)
-    }
-
     pub fn forget_calendar(&self, calendar_id: &str) -> Result<Vec<EventGroup>, EventGroupsError> {
         let now = Utc::now().to_rfc3339();
         let mut conn = self.db.lock().expect("db mutex poisoned");
@@ -1167,9 +1228,30 @@ mod tests {
     use super::*;
     use crate::db::DbHandle;
 
-    /// A save in place that minted a new id (Exchange's ChangeKey) carries the
-    /// membership across at once, and a save of one occurrence carries its
-    /// series' (Toni's manual round, 2026-11-28).
+    /// The row a save came back as.
+    fn saved_row(id: &str, title: &str, start: &str) -> cal_core::Event {
+        live_event(id, "work", title, start.parse().unwrap())
+    }
+
+    /// The member the group holds for `event_id` in `work`, with its
+    /// signature, and the group's own stamp.
+    fn member_row(repo: &EventGroupsRepo<'_>, event_id: &str) -> Option<(String, String, String)> {
+        let conn = repo.db.lock().unwrap();
+        conn.query_row(
+            "SELECT m.title, m.starts_at, g.updated_at
+               FROM event_group_members m JOIN event_groups g ON g.id = m.group_id
+              WHERE m.calendar_id = 'work' AND m.event_id = ?",
+            params![event_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .unwrap()
+    }
+
+    /// A save in place that minted a new id (Exchange's ChangeKey) points the
+    /// member at it at once, with the saved event's signature (Toni's manual
+    /// round, 2026-11-28). A repair, not a change to the group: its stamp
+    /// stays, so it cannot outrank another device's dissolve.
     #[test]
     fn a_save_that_mints_a_new_id_keeps_the_member() {
         let (_tmp, db) = fresh();
@@ -1179,38 +1261,79 @@ mod tests {
             .group(&[member("work", "ews:A|ck1"), member("private", "ev-b")])
             .unwrap()
             .group;
+        let (_, _, stamp) = member_row(&repo, "ews:A|ck1").unwrap();
 
-        let followed = repo
-            .follow_saved_event("work", "ews:A|ck1", "ews:A|ck2")
-            .unwrap()
-            .expect("the member follows");
-        assert_eq!(followed.group.id, group.id);
+        let saved = saved_row("ews:A|ck2", "Renamed", "2026-08-18T09:00:00Z");
+        assert!(repo
+            .follow_saved_event("work", "ews:A|ck1", &saved)
+            .unwrap());
         let found = repo
             .for_events(&[("work".into(), "ews:A|ck2".into())])
             .unwrap();
         assert_eq!(found[&("work".into(), "ews:A|ck2".into())], group.id);
-        assert!(repo
-            .for_events(&[("work".into(), "ews:A|ck1".into())])
-            .unwrap()
-            .is_empty());
-
-        // One occurrence saved: the series' id changes behind the marker.
-        let marker = cal_core::OVERRIDE_ID_MARKER;
-        let followed = repo
-            .follow_saved_event(
-                "work",
-                &format!("ews:A|ck2{marker}2026-08-17T08:00:00+00:00"),
-                &format!("ews:A|ck3{marker}2026-08-17T08:00:00+00:00"),
-            )
-            .unwrap();
-        assert!(followed.is_some());
-        let found = repo
-            .for_events(&[("work".into(), "ews:A|ck3".into())])
-            .unwrap();
-        assert_eq!(found[&("work".into(), "ews:A|ck3".into())], group.id);
+        assert!(member_row(&repo, "ews:A|ck1").is_none());
+        let (title, starts_at, after) = member_row(&repo, "ews:A|ck2").unwrap();
+        assert_eq!(title, "Renamed");
+        assert_eq!(
+            starts_at.parse::<DateTime<Utc>>().unwrap(),
+            saved.start,
+            "the signature is the saved event's"
+        );
+        assert_eq!(after, stamp, "a follow does not stamp the group");
     }
 
-    /// A save that kept its id, or of an event in no group, changes nothing.
+    /// A save of one occurrence that came back under the series' new id moves
+    /// the series' member, and keeps its signature: the occurrence's title and
+    /// start are not the series'.
+    #[test]
+    fn an_occurrence_saved_under_a_new_series_id_moves_the_series() {
+        let (_tmp, db) = fresh();
+        let shared = db.shared();
+        let repo = EventGroupsRepo::new(&shared);
+        repo.group(&[member("work", "ews:A|ck1"), member("private", "ev-b")])
+            .unwrap();
+        let (title, starts_at, _) = member_row(&repo, "ews:A|ck1").unwrap();
+        let marker = cal_core::OVERRIDE_ID_MARKER;
+        let saved = saved_row(
+            &format!("ews:A|ck2{marker}2026-08-17T08:00:00+00:00"),
+            "Just this one",
+            "2026-08-17T10:00:00Z",
+        );
+        assert!(repo
+            .follow_saved_event(
+                "work",
+                &format!("ews:A|ck1{marker}2026-08-17T08:00:00+00:00"),
+                &saved,
+            )
+            .unwrap());
+        assert_eq!(member_row(&repo, "ews:A|ck2").unwrap().0, title);
+        assert_eq!(member_row(&repo, "ews:A|ck2").unwrap().1, starts_at);
+    }
+
+    /// An occurrence Exchange detached into an event of its own is a new
+    /// appointment: the series keeps its membership.
+    #[test]
+    fn a_detached_occurrence_leaves_the_series_in_its_group() {
+        let (_tmp, db) = fresh();
+        let shared = db.shared();
+        let repo = EventGroupsRepo::new(&shared);
+        repo.group(&[member("work", "M:A|ck1"), member("private", "ev-b")])
+            .unwrap();
+        let marker = cal_core::OVERRIDE_ID_MARKER;
+        let detached = saved_row("S:B|ck1", "Moved one", "2026-08-18T09:00:00Z");
+        assert!(!repo
+            .follow_saved_event(
+                "work",
+                &format!("M:A|ck1{marker}2026-08-17T08:00:00+00:00"),
+                &detached,
+            )
+            .unwrap());
+        assert!(member_row(&repo, "M:A|ck1").is_some());
+        assert!(member_row(&repo, "S:B|ck1").is_none());
+    }
+
+    /// A save that kept its id, of an event in no group, or onto an id that is
+    /// already a member, changes nothing.
     #[test]
     fn a_save_that_keeps_its_id_changes_nothing() {
         let (_tmp, db) = fresh();
@@ -1218,14 +1341,23 @@ mod tests {
         let repo = EventGroupsRepo::new(&shared);
         repo.group(&[member("work", "ev-a"), member("private", "ev-b")])
             .unwrap();
-        assert!(repo
-            .follow_saved_event("work", "ev-a", "ev-a")
-            .unwrap()
-            .is_none());
-        assert!(repo
-            .follow_saved_event("work", "ungrouped|ck1", "ungrouped|ck2")
-            .unwrap()
-            .is_none());
+        repo.group(&[member("work", "ev-c|ck2"), member("private", "ev-d")])
+            .unwrap();
+        let start = "2026-08-18T09:00:00Z";
+        assert!(!repo
+            .follow_saved_event("work", "ev-a", &saved_row("ev-a", "A", start))
+            .unwrap());
+        assert!(!repo
+            .follow_saved_event(
+                "work",
+                "ungrouped|ck1",
+                &saved_row("ungrouped|ck2", "U", start)
+            )
+            .unwrap());
+        assert!(!repo
+            .follow_saved_event("work", "ev-a", &saved_row("ev-c|ck2", "C", start))
+            .unwrap());
+        assert!(member_row(&repo, "ev-a").is_some());
     }
 
     fn fresh() -> (tempfile::TempDir, DbHandle) {

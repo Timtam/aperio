@@ -291,8 +291,9 @@ export const updateEvent = async (
   }
   const updated = JSON.parse(json) as CalendarEvent;
   // A provider may hand the event back under a new id (Exchange folds its
-  // ChangeKey into it): whoever holds it by id follows. Mirrors the desktop.
-  noteSavedEvent(event, updated);
+  // ChangeKey into it), a move under a new calendar: whoever holds it by id
+  // follows. Mirrors the desktop.
+  noteSavedEvent(event, updated, previousCalendarId);
   scheduleBackgroundPush();
   notifyCalendarChanged();
   return updated;

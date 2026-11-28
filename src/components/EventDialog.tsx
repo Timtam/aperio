@@ -88,6 +88,10 @@ import {
   lastOccurrenceDayKey,
   pickerMisreadsRule,
   planCarry,
+  groupHolding,
+  onSavedEventIdChange,
+  savedSeriesKeys,
+  type SavedEventIdChange,
   recurrenceSummaryText,
   privateReminderWrites,
   readFailureSentence,
@@ -659,6 +663,17 @@ export function EventDialog({
     privateSeed.reminders,
   ]);
 
+  // The series this editor's saves renamed or moved, so the offer to carry
+  // looks the group up where the save left it.
+  const savedIdChanges = useRef<SavedEventIdChange[]>([]);
+  useEffect(
+    () =>
+      onSavedEventIdChange((change) => {
+        savedIdChanges.current.push(change);
+      }),
+    [],
+  );
+
   /**
    * Offer to carry a saved edit to the group's other copies.
    *
@@ -693,15 +708,14 @@ export function EventDialog({
         description: ev.description,
       });
       try {
-        const groups = await eventGroupsForEvents([
-          { calendar_id: saved.calendar_id, event_id: seriesIdOf(saved) },
-        ]);
-        const group = groups[0];
-        if (!group) return false;
-        const anchor = {
-          calendar_id: saved.calendar_id,
-          event_id: seriesIdOf(saved),
-        };
+        // Where the save left the series: a provider may hand it back under a
+        // new id (Exchange's ChangeKey), and the hosts move its membership
+        // there at once. Asked under the old id, a grouped Exchange event was
+        // never offered the carry (Toni's manual round, 2026-11-28).
+        const keys = savedSeriesKeys(saved, savedIdChanges.current);
+        const held = groupHolding(await eventGroupsForEvents(keys), keys);
+        if (!held) return false;
+        const { group, anchor } = held;
         // After a zone move the edit is measured against the series as its
         // zone answers left it, as the save measured it: a start the answer
         // moved is no change of the user's, and the copies take it with the

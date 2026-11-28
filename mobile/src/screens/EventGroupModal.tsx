@@ -34,6 +34,7 @@ import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
+import { useCacheReload } from '../state/cacheObserver';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -88,6 +89,10 @@ export default function EventGroupModal({
       setReread((n) => n + 1);
     });
   }, [navigation]);
+  // And when a background refresh lands, as the desktop dialog does: a heal
+  // may have moved a member onto the id its event has now.
+  const readAgain = useCallback(() => setReread((n) => n + 1), []);
+  useCacheReload('calendar', readAgain);
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { hidden: hiddenCalendars } = useCalendarVisibility();
@@ -281,7 +286,10 @@ export default function EventGroupModal({
   useEffect(() => {
     if (suggestionOffered.current || suggested == null) return;
     suggestionOffered.current = true;
-    setPicked(eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested)));
+    // Only into an empty choice: the day is read again after a change, so a
+    // suggestion can arrive after the user has chosen. Mirrors the desktop.
+    const key = eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested));
+    setPicked((current) => (current === '' ? key : current));
   }, [suggested]);
 
   const options = useMemo(

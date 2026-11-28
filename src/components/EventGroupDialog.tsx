@@ -316,7 +316,10 @@ export function EventGroupDialog({
   useEffect(() => {
     if (!isOpen || suggestionOffered.current || suggested == null) return;
     suggestionOffered.current = true;
-    setPicked(eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested)));
+    // Only into an empty picker: the day is read again after every change,
+    // so a suggestion can arrive after the user has chosen.
+    const key = eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested));
+    setPicked((current) => (current === '' ? key : current));
   }, [isOpen, suggested]);
 
   const describeEvent = useCallback(

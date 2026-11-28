@@ -409,6 +409,71 @@ fn events_delta_upserts_changes_and_removes_deletions() {
     assert_eq!(state.window_start, Some(range(8, 18).start));
 }
 
+/// A save that handed a series back under a new id (Exchange's ChangeKey) is
+/// written through under it: the saved row replaces the series' own, and the
+/// occurrences kept apart move under the new id unchanged, so the next read
+/// serves the event under the id it has now and the healing cannot take a
+/// group member back to the old one (Toni's manual round, 2026-11-28).
+#[test]
+fn a_series_saved_under_a_new_id_is_written_through_under_it() {
+    let store = setup();
+    let marker = cal_core::OVERRIDE_ID_MARKER;
+    let slot = "2026-05-30T10:00:00+00:00";
+    let kept_apart = format!("M:A|ck1{marker}{slot}");
+    store
+        .replace_calendar_events(
+            ACC,
+            CAL,
+            wide(),
+            &[
+                event("M:A|ck1", 8, 9),
+                event(&kept_apart, 10, 11),
+                event("S:B|ck1", 12, 13),
+            ],
+        )
+        .unwrap();
+    let ids = |store: &CacheStore| {
+        let mut ids: Vec<String> = store
+            .read_events(ACC, CAL, wide())
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        ids.sort();
+        ids
+    };
+
+    let mut saved = event("M:A|ck2", 8, 9);
+    saved.title = "Renamed".into();
+    store
+        .write_through_renamed_series(ACC, CAL, "M:A|ck1", &saved)
+        .unwrap();
+    let moved = format!("M:A|ck2{marker}{slot}");
+    assert_eq!(ids(&store), ["M:A|ck2", moved.as_str(), "S:B|ck1"]);
+    let series = store.read_event(ACC, CAL, "M:A|ck2").unwrap().unwrap();
+    assert_eq!(series.title, "Renamed");
+    let occurrence = store.read_event(ACC, CAL, &moved).unwrap().unwrap();
+    assert_eq!(
+        occurrence.title,
+        format!("Event {kept_apart}"),
+        "moved unchanged"
+    );
+
+    // A save that kept its id, and one occurrence saved, move nothing.
+    store
+        .write_through_renamed_series(ACC, CAL, "S:B|ck1", &event("S:B|ck1", 14, 15))
+        .unwrap();
+    store
+        .write_through_renamed_series(
+            ACC,
+            CAL,
+            &moved,
+            &event(&format!("M:A|ck3{marker}{slot}"), 10, 11),
+        )
+        .unwrap();
+    assert_eq!(ids(&store), ["M:A|ck2", moved.as_str(), "S:B|ck1"]);
+}
+
 #[test]
 fn prune_events_outside_drops_only_out_of_window_rows() {
     let store = setup();

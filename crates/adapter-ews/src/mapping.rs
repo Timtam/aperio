@@ -2381,6 +2381,10 @@ pub(crate) struct UpdatePlan {
     /// on them when the series cannot be read again.
     pub(crate) written_all_day: bool,
     pub(crate) written_clock: Option<DayZone>,
+    /// Whether the item repeats once the update has landed, where the update
+    /// writes its rule (`Some(true)`) or deletes it (`Some(false)`); `None`
+    /// where the rule is left as it was.
+    pub(crate) recurs: Option<bool>,
 }
 
 /// Where a deleted occurrence of a series stands after an update that made
@@ -2831,8 +2835,10 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // the other, and it is the one that still holds when there is no `before`.
     // Together they also stop an ordinary single's save from carrying a
     // pointless `DeleteItemField calendar:Recurrence` every time.
+    let mut recurs = None;
     if rule_written {
         if let Some(rec) = &rule_of.recurrence {
+            recurs = Some(true);
             let rec_xml =
                 rrule_to_ews_recurrence_ending(&rec.rrule, first_day_written(landed), written_end)?;
             // Wrap the recurrence element in a SetItemField against
@@ -2846,6 +2852,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
             // delete one there (`ErrorInvalidPropertyDelete`, live test round 3),
             // and the whole update fails with it.
             del.push_str(delete_item_field_xml("calendar:Recurrence").as_str());
+            recurs = Some(false);
         }
     }
     // The zone goes FIRST: Exchange applies an update's fields in order, and a
@@ -2965,6 +2972,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         written_start,
         written_all_day: landed.all_day,
         written_clock: rule_clock.cloned(),
+        recurs,
     })
 }
 
@@ -11329,6 +11337,37 @@ mod tests {
         }
         assert_eq!(element(&set, "StartDate"), "2026-11-02", "{set}");
         assert_eq!(element(&set, "NumberOfOccurrences"), "3", "{set}");
+    }
+
+    /// The plan says whether the item repeats once it has landed, so the id
+    /// it comes back under names what the next read mints: a single given a
+    /// rule is a series, a series whose rule went a single (Toni's manual
+    /// round, 2026-11-28: a group followed an id no read produced).
+    #[test]
+    fn the_plan_says_whether_the_item_repeats_after_the_update() {
+        let series = timed_series(
+            "2026-11-02T09:00:00Z",
+            "FREQ=WEEKLY;BYDAY=MO;COUNT=4",
+            "Europe/Berlin",
+        );
+        let stored = w_europe_zones();
+        let mut single = series.clone();
+        single.recurrence = None;
+
+        let mut given_a_rule = single.clone();
+        given_a_rule.recurrence = series.recurrence.clone();
+        let plan = planned(&given_a_rule, &single, &stored, EventIdKind::Single);
+        assert_eq!(plan.recurs, Some(true), "{}", plan.set);
+
+        let mut rule_gone = series.clone();
+        rule_gone.recurrence = None;
+        let plan = planned(&rule_gone, &series, &stored, EventIdKind::RecurringMaster);
+        assert_eq!(plan.recurs, Some(false), "{}", plan.del);
+
+        let mut renamed = series.clone();
+        renamed.title = "Renamed".into();
+        let plan = planned(&renamed, &series, &stored, EventIdKind::RecurringMaster);
+        assert_eq!(plan.recurs, None, "{}", plan.set);
     }
 
     /// A series Exchange stores on a zone it defines in full reads as the zone

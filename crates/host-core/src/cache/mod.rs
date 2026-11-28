@@ -1454,6 +1454,77 @@ impl CacheStore {
         })
     }
 
+    /// Write a saved series (or single) through under the id its provider
+    /// handed back.
+    ///
+    /// A save in place can mint the event a new id: Exchange folds the item's
+    /// ChangeKey into it, and into the ids of the series' occurrences it keeps
+    /// apart (`M:item|ck::rid::…`). The snapshot still held the series under
+    /// the old id, so the next read served it under an id that no longer
+    /// existed, and the healing that keeps group members on their event took
+    /// the member back to it (Toni's manual round, 2026-11-28). The saved row
+    /// replaces the series' own, and the occurrences kept apart move under the
+    /// new id unchanged, so none of them stands next to the series as an
+    /// orphan. The next refresh brings what the provider holds; freshness
+    /// and window stay as they were.
+    ///
+    /// `sent_id` is the id the save was sent under. Nothing happens for a save
+    /// that kept its id, or for one occurrence saved or detached: the series'
+    /// own row is not what came back. Rows of any other series are left
+    /// alone; a snapshot that never held the series gets the saved row.
+    pub fn write_through_renamed_series(
+        &self,
+        account: &str,
+        calendar: &str,
+        sent_id: &str,
+        saved: &Event,
+    ) -> DbResult<()> {
+        let marker = cal_core::OVERRIDE_ID_MARKER;
+        if sent_id == saved.id || sent_id.contains(marker) || saved.id.contains(marker) {
+            return Ok(());
+        }
+        let sent_series = sent_id;
+        let now = now_ts();
+        let kept_apart = format!("{sent_series}{marker}");
+        self.db.with_tx(|tx| {
+            let rows: Vec<(String, String)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT id, payload FROM cache_events
+                      WHERE account_id = ?1 AND calendar_id = ?2 AND native_id = ?3",
+                )?;
+                let rows = stmt
+                    .query_map(params![account, calendar, native_id(sent_series)], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                    })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            for (id, payload) in rows {
+                let slot = if id == sent_series {
+                    None
+                } else if let Some(slot) = id.strip_prefix(&kept_apart) {
+                    Some(slot)
+                } else {
+                    continue;
+                };
+                tx.execute(
+                    "DELETE FROM cache_events
+                      WHERE account_id = ?1 AND calendar_id = ?2 AND id = ?3",
+                    params![account, calendar, id],
+                )?;
+                let Some(slot) = slot else { continue };
+                // An occurrence whose payload will not read is dropped with
+                // the old id rather than kept under it; the refresh brings it.
+                let Ok(mut occurrence) = serde_json::from_str::<Event>(&payload) else {
+                    continue;
+                };
+                occurrence.id = format!("{}{marker}{slot}", saved.id);
+                insert_event(tx, account, calendar, &occurrence, &now)?;
+            }
+            insert_event(tx, account, calendar, saved, &now)?;
+            Ok(())
+        })
+    }
+
     pub fn upsert_task(&self, account: &str, list: &str, task: &Task) -> DbResult<()> {
         self.upsert_by_list("cache_tasks", account, list, task, task.id.as_str())
     }
