@@ -40,6 +40,8 @@ pub struct InvitationMail {
 
 /// The mail for `event`, sent to `to` (entries as the event keeps them,
 /// `Name <address>` or an address) with the answers going to `reply_to`.
+/// `overrides` are a series' changed occurrences as the cache holds them
+/// ([`crate::cache::CacheStore::read_series_overrides`]); they go along.
 /// `cancel` makes it a cancellation. Entries without a mail address (no
 /// `@`; `attendee::parse` takes bare text for one) are left out; none left
 /// is [`InvitationError::NoAttendees`].
@@ -47,6 +49,7 @@ pub fn invitation_mail(
     event: &Event,
     reply_to: &str,
     to: &[String],
+    overrides: &[Event],
     cancel: bool,
     now: DateTime<Utc>,
 ) -> Result<InvitationMail, InvitationError> {
@@ -73,6 +76,7 @@ pub fn invitation_mail(
             attendees: &addressed,
             sequence: invitation_sequence(now),
             stamp: now,
+            overrides,
         },
     )?;
     let recipients = addressed
@@ -135,7 +139,7 @@ mod tests {
         let event = meeting();
         let mut to = event.attendees.clone();
         to.push("Nobody".into());
-        let mail = invitation_mail(&event, " me@example.com ", &to, false, now()).unwrap();
+        let mail = invitation_mail(&event, " me@example.com ", &to, &[], false, now()).unwrap();
         assert_eq!(
             mail.recipients,
             [
@@ -169,7 +173,7 @@ mod tests {
     fn a_cancellation_is_its_own_file() {
         let event = meeting();
         let mail =
-            invitation_mail(&event, "me@example.com", &event.attendees, true, now()).unwrap();
+            invitation_mail(&event, "me@example.com", &event.attendees, &[], true, now()).unwrap();
         assert_eq!(mail.file_name, "cancel.ics");
         assert_eq!(mail.mime_type, "text/calendar; method=CANCEL");
         assert!(mail.content.contains("METHOD:CANCEL"), "{}", mail.content);
@@ -179,11 +183,18 @@ mod tests {
     fn nobody_to_send_to_or_no_reply_address_is_no_mail() {
         let event = meeting();
         assert_eq!(
-            invitation_mail(&event, "me@example.com", &["Nobody".into()], false, now()),
+            invitation_mail(
+                &event,
+                "me@example.com",
+                &["Nobody".into()],
+                &[],
+                false,
+                now()
+            ),
             Err(InvitationError::NoAttendees)
         );
         assert_eq!(
-            invitation_mail(&event, "  ", &event.attendees, false, now()),
+            invitation_mail(&event, "  ", &event.attendees, &[], false, now()),
             Err(InvitationError::NoOrganizer)
         );
         let no_uid = Event {
@@ -191,7 +202,14 @@ mod tests {
             ..event.clone()
         };
         assert_eq!(
-            invitation_mail(&no_uid, "me@example.com", &event.attendees, false, now()),
+            invitation_mail(
+                &no_uid,
+                "me@example.com",
+                &event.attendees,
+                &[],
+                false,
+                now()
+            ),
             Err(InvitationError::NoUid)
         );
     }
@@ -226,10 +244,10 @@ mod tests {
         serde_json::from_value(raw).expect("a new event")
     }
 
-    /// A create invited by file gets a UID where the calendar keeps one, and
-    /// loses the choice where the calendar does not offer it.
+    /// A create invited by file keeps the choice where the calendar offers
+    /// it and loses it elsewhere; its UID is the adapter's to give.
     #[test]
-    fn a_create_invited_by_file_gets_its_uid_where_the_calendar_keeps_one() {
+    fn a_create_invited_by_file_keeps_the_choice_only_where_offered() {
         let calendars = [
             calendar("keeps", true, true),
             calendar("google", true, false),
@@ -242,8 +260,7 @@ mod tests {
 
         let kept = guard("keeps", new_meeting());
         assert!(kept.invites_by_file);
-        let uid = kept.uid_to_keep.expect("a minted UID");
-        assert!(uid.ends_with("@aperio"), "{uid}");
+        assert_eq!(kept.uid_to_keep, None, "the adapter mints it");
         // One the request brings stays.
         let given = guard(
             "keeps",

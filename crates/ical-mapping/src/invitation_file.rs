@@ -41,6 +41,14 @@ pub struct Invitation<'a> {
     pub sequence: u32,
     /// When it is made (`DTSTAMP`).
     pub stamp: DateTime<Utc>,
+    /// The series' changed occurrences, as Aperio keeps them: rows whose id
+    /// names the series and the slot they replace
+    /// (`cal_core::split_override_id`). An invitation to the series carries
+    /// each as a VEVENT of its own under the series' UID, with a
+    /// RECURRENCE-ID, and a cancelled one as an EXDATE, so the guests see the
+    /// series as the user does. Empty for a single appointment; not used by
+    /// a cancellation, which cancels the whole.
+    pub overrides: &'a [Event],
 }
 
 /// Why no file could be made.
@@ -106,6 +114,37 @@ pub fn invitation_file(
         return Err(InvitationError::NoAttendees);
     }
 
+    // The changed occurrences: a moved or edited one goes along as its own
+    // VEVENT, and its slot leaves the master's deletions (Exchange lists it
+    // there to keep its own expansion from showing it twice, which would
+    // delete the occurrence the VEVENT changes); a cancelled one is a
+    // deletion.
+    let mut changed: Vec<(DateTime<Utc>, &Event)> = Vec::new();
+    let mut cancelled: Vec<DateTime<Utc>> = Vec::new();
+    if invitation.method == InvitationMethod::Request && event.recurrence.is_some() {
+        for occurrence in invitation.overrides {
+            let Ok(Some((_, slot))) = cal_core::split_override_id(&occurrence.id) else {
+                continue;
+            };
+            if occurrence.cancelled {
+                cancelled.push(slot);
+            } else {
+                changed.push((slot, occurrence));
+            }
+        }
+    }
+    let recurrence = event.recurrence.clone().map(|mut rule| {
+        rule.exceptions
+            .retain(|day| !changed.iter().any(|(slot, _)| slot == day));
+        for slot in &cancelled {
+            if !rule.exceptions.contains(slot) {
+                rule.exceptions.push(*slot);
+            }
+        }
+        rule.exceptions.sort();
+        rule
+    });
+
     let shared = NewEvent {
         organized_elsewhere: false,
         organizer: None,
@@ -115,7 +154,7 @@ pub fn invitation_file(
         start: event.start,
         end: event.end,
         all_day: event.all_day,
-        recurrence: event.recurrence.clone(),
+        recurrence,
         color_label: None,
         color_hex: None,
         reminders: Vec::new(),
@@ -161,8 +200,65 @@ pub fn invitation_file(
     // METHOD belongs to the calendar, before its components; the rest to the
     // event, before its own lines.
     let ical = insert_after_head(&ical, &fold(&format!("METHOD:{method}"), ending));
-    Ok(match ical.find("BEGIN:VEVENT") {
+    let ical = match ical.find("BEGIN:VEVENT") {
         Some(at) => format!("{}{}", &ical[..at], insert_after_head(&ical[at..], &head)),
+        None => ical,
+    };
+    if changed.is_empty() {
+        return Ok(ical);
+    }
+
+    // Each changed occurrence as the VEVENT that stands in for it: the same
+    // UID, the same version, organizer and attendees, and a RECURRENCE-ID in
+    // the form of the master's DTSTART (RFC 5545 §3.8.4.4). A slot that form
+    // cannot name (a local time the clock skips or repeats) is named in UTC,
+    // still the same instant.
+    let master = match (ical.find("BEGIN:VEVENT"), ical.find("END:VEVENT")) {
+        (Some(from), Some(to)) if from < to => ical[from..to].to_string(),
+        _ => return Ok(ical),
+    };
+    let mut blocks = String::new();
+    for (slot, occurrence) in changed {
+        let single = NewEvent {
+            organized_elsewhere: false,
+            organizer: None,
+            title: occurrence.title.clone(),
+            description: occurrence.description.clone(),
+            location: occurrence.location.clone(),
+            start: occurrence.start,
+            end: occurrence.end,
+            all_day: occurrence.all_day,
+            recurrence: None,
+            color_label: None,
+            color_hex: None,
+            reminders: Vec::new(),
+            sound: None,
+            attendees: Vec::new(),
+            send_invitations: false,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: false,
+        };
+        let written = crate::mapping::new_event_to_ical(uid, &single);
+        let written = without_lines(&written, &["DTSTAMP", "SEQUENCE"], ending);
+        let end_line = format!("END:VEVENT{ending}");
+        let (Some(from), Some(to)) = (written.find("BEGIN:VEVENT"), written.rfind(&end_line))
+        else {
+            continue;
+        };
+        let block = &written[from..to + end_line.len()];
+        let recurrence_id = crate::mapping::mint_recurrence_id(&master, slot, ending)
+            .unwrap_or_else(|_| {
+                fold(
+                    &format!("RECURRENCE-ID:{}", crate::mapping::format_utc_compact(slot)),
+                    ending,
+                )
+            });
+        blocks.push_str(&insert_after_head(block, &format!("{recurrence_id}{head}")));
+    }
+    let end_calendar = "END:VCALENDAR";
+    Ok(match ical.rfind(end_calendar) {
+        Some(at) => format!("{}{blocks}{}", &ical[..at], &ical[at..]),
         None => ical,
     })
 }
@@ -210,6 +306,7 @@ mod tests {
             attendees,
             sequence: 4242,
             stamp: "2026-11-28T18:00:00Z".parse().expect("an instant"),
+            overrides: &[],
         }
     }
 
@@ -310,6 +407,68 @@ mod tests {
             text.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
             "{text}"
         );
+    }
+
+    /// A series' changed occurrences go along: a moved one as its own VEVENT
+    /// with a RECURRENCE-ID in the master's form, its slot no deletion, and a
+    /// cancelled one as a deletion (review round 1, finding 9).
+    #[test]
+    fn a_series_carries_its_changed_occurrences() {
+        let ev = event(serde_json::json!({
+            "recurrence": {
+                "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6",
+                // Exchange lists a moved occurrence's slot among them.
+                "exceptions": ["2026-12-11T09:00:00Z"],
+                "tzid": "Europe/Berlin"
+            }
+        }));
+        let moved = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-11T09:00:00Z",
+            "title": "Planning, later",
+            "start": "2026-12-11T13:00:00Z", "end": "2026-12-11T14:00:00Z"
+        }));
+        let dropped = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-18T09:00:00Z",
+            "start": "2026-12-18T09:00:00Z", "end": "2026-12-18T10:00:00Z",
+            "cancelled": true
+        }));
+        let overrides = [moved, dropped];
+        let attendees = ev.attendees.clone();
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        let file = invitation_file(&ev, &with).expect("a file");
+        let text = unfolded(&file);
+        assert_eq!(text.matches("BEGIN:VEVENT").count(), 2, "{text}");
+        assert!(
+            text.contains("RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000"),
+            "{text}"
+        );
+        // A comma in a text value is escaped (RFC 5545 §3.3.11).
+        assert!(text.contains("SUMMARY:Planning\\, later"), "{text}");
+        assert!(text.contains("DTSTART:20261211T130000Z"), "{text}");
+        // The moved slot is no deletion; the cancelled one is.
+        let exdates: Vec<&str> = text.lines().filter(|l| l.starts_with("EXDATE")).collect();
+        assert!(
+            exdates.iter().any(|l| l.contains("20261218T090000Z")),
+            "{exdates:?}"
+        );
+        assert!(
+            !exdates.iter().any(|l| l.contains("20261211")),
+            "{exdates:?}"
+        );
+        // Both VEVENTs name the same version and people.
+        assert_eq!(text.matches("SEQUENCE:4242").count(), 2, "{text}");
+        assert_eq!(text.matches("UID:uid-1").count(), 2, "{text}");
+        assert_eq!(text.matches("ORGANIZER;CN=Toni").count(), 2, "{text}");
+        // And it reads back as the series with its changed occurrence.
+        let read = crate::mapping::read_calendar_file(&file).expect("a calendar");
+        assert_eq!(read.events.len(), 2, "{:?}", read.events);
+
+        // A cancellation cancels the whole and carries none of them.
+        let mut cancel = invitation(InvitationMethod::Cancel, &attendees);
+        cancel.overrides = &overrides;
+        let file = invitation_file(&ev, &cancel).expect("a file");
+        assert_eq!(unfolded(&file).matches("BEGIN:VEVENT").count(), 1);
     }
 
     /// Without a UID, an organizer or an attendee there is no file.

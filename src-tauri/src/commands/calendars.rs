@@ -767,13 +767,31 @@ pub async fn update_event(
             attendees: event.attendees.clone(),
             // A new UID at the target: created before the source is gone, the
             // same one would stand twice at the provider for a moment, which
-            // nobody measured a server to accept (DESIGN-file-import.md).
-            uid_to_keep: None,
+            // nobody measured a server to accept (DESIGN-file-import.md). A
+            // meeting whose invitations went out as a file keeps its UID into
+            // another account, where it cannot stand twice: the guests'
+            // calendars know it by that UID (DESIGN-invitation-file.md).
+            uid_to_keep: (event.invites_by_file && source_account != target_account)
+                .then(|| event.ical_uid.clone())
+                .flatten(),
             keeps_invitation: false,
             // Who invites stays the user's choice at the target.
             invites_by_file: event.invites_by_file,
         };
         host_core::event_write::guard_create(&mut new_payload);
+        // Only where the target offers that way.
+        if new_payload.invites_by_file {
+            let target_calendars = if target_account == LOCAL_ID {
+                adapter.list_calendars().await?
+            } else {
+                cache.read_calendars(&target_account).unwrap_or_default()
+            };
+            host_core::event_write::guard_invites_by_file(
+                &mut new_payload,
+                &target_calendars,
+                &event.calendar_id,
+            );
+        }
         // A copy in another calendar of somebody else's meeting invites
         // nobody (81b).
         cal_core::attendee::invitees_of_moved_copy(&mut new_payload);

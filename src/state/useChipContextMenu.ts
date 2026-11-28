@@ -246,7 +246,7 @@ export function useChipContextMenu(
         },
         // A meeting whose invitations the user sends as a file: the same
         // entry as the editor's button (DESIGN-invitation-file.md, E11).
-        ...(sendsByFile(event)
+        ...(sendsByFile(event, calById.get(event.calendar_id))
           ? [{ id: 'send-invitation', label: t('dialogs.sendInvitation.menu') }]
           : []),
         colorSubmenu,

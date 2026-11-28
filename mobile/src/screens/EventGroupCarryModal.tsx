@@ -24,6 +24,7 @@ import {
   futureCarryRow,
   occurrenceCarryRow,
   organizerOf,
+  inviteWayOf,
   planCarry,
   planSeriesSplit,
   tailRecurrenceFor,
@@ -438,6 +439,7 @@ function EventGroupCarryScreen({
               attendees: current.attendees,
               send_invitations: false,
               ...organizerOf(current),
+              ...inviteWayOf(current),
             });
             created.push({
               calendar_id: standalone.calendar_id,
@@ -621,6 +623,7 @@ function EventGroupCarryScreen({
                           attendees: current.attendees,
                           send_invitations: false,
                           ...organizerOf(current),
+                          ...inviteWayOf(current),
                         },
                         // A continuation of the copy's own series — its zone stays
                         // verbatim so both halves expand alike.

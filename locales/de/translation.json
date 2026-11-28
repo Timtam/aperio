@@ -514,6 +514,8 @@
       "send": "Verschicken",
       "later": "Später",
       "menu": "Einladung verschicken …",
+      "saveFirst": "Speichere zuerst. Danach bietet Aperio an, die Einladung mit dem neuen Stand zu verschicken.",
+      "onDesktop": "Die Einladung verschickst du vorerst am Desktop, mit „Einladung verschicken …“ im Kontextmenü des Termins.",
       "handed": "Die Einladung ist an dein Mailprogramm übergeben.",
       "abandoned": "Die Mail wurde nicht verschickt.",
       "saved": "Kein Mailprogramm hat die Einladung angenommen. Die Datei liegt unter {{path}}.",

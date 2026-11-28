@@ -55,11 +55,19 @@ describe('invitationOffer', () => {
   });
 
   it('sends only the account’s own meeting invited by file', () => {
-    expect(sendsByFile(meeting)).toBe(true);
-    expect(sendsByFile({ ...meeting, organized_elsewhere: true })).toBe(false);
-    expect(sendsByFile({ ...meeting, attendees: [] })).toBe(false);
-    expect(sendsByFile({ ...meeting, invites_by_file: false })).toBe(false);
-    expect(sendsByFile(null)).toBe(false);
+    const offers = { invites_by_file: true, read_only: false };
+    expect(sendsByFile(meeting, offers)).toBe(true);
+    expect(sendsByFile({ ...meeting, organized_elsewhere: true }, offers)).toBe(false);
+    expect(sendsByFile({ ...meeting, attendees: [] }, offers)).toBe(false);
+    expect(sendsByFile({ ...meeting, invites_by_file: false }, offers)).toBe(false);
+    expect(sendsByFile(null, offers)).toBe(false);
+  });
+
+  it('sends nothing from a calendar without that way, or one that is read-only', () => {
+    // A feed's attendees without an ORGANIZER (review round 1, finding 6).
+    expect(sendsByFile(meeting, { invites_by_file: false, read_only: true })).toBe(false);
+    expect(sendsByFile(meeting, { invites_by_file: true, read_only: true })).toBe(false);
+    expect(sendsByFile(meeting, undefined)).toBe(false);
   });
 });
 

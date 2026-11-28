@@ -13,8 +13,9 @@ import type { Calendar, CalendarEvent } from '../api/types';
  * with guests, the way stays, and a sentence says which it is.
  */
 
-const { invokeMock, prefs } = vi.hoisted(() => {
+const { invokeMock, prefs, said } = vi.hoisted(() => {
   const prefs: Record<string, string> = {};
+  const said: string[] = [];
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'update_event') {
       return Promise.resolve((payload as { event: unknown }).event);
@@ -36,7 +37,7 @@ const { invokeMock, prefs } = vi.hoisted(() => {
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, prefs };
+  return { invokeMock, prefs, said };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -89,7 +90,9 @@ const REMINDERS = { getDefaultsFor: () => [] };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+vi.mock('../a11y/announcerContext', () => ({
+  useAnnouncer: () => (text: string) => said.push(text),
+}));
 vi.mock('../state/useCalendarDefaultReminders', () => ({
   useCalendarDefaultReminders: () => REMINDERS,
 }));
@@ -98,6 +101,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   openSendInvitation.mockClear();
+  said.length = 0;
   for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
@@ -185,6 +189,19 @@ describe('EventDialog → who sends the invitations', () => {
     prefs['calendar.cal-ex.invitationWay'] = 'file';
     const byFile = await openNew();
     await waitFor(() => expect((byFile as HTMLInputElement).checked).toBe(true));
+  });
+
+  it('asks to save first rather than drop a change on screen', async () => {
+    // Review round 1, finding 14: the send dialog takes the editor's place.
+    await openSaved({ ...MEETING, invites_by_file: true });
+    fireEvent.change(screen.getByLabelText(/^titel$|^title$/i), {
+      target: { value: 'Planning, moved' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: /einladung verschicken|send invitation/i }),
+    );
+    expect(openSendInvitation).not.toHaveBeenCalled();
+    expect(said.join(' ')).toMatch(/speichere zuerst|save first/i);
   });
 
   it('keeps a saved meeting’s way: no choice, and the provider’s switch', async () => {

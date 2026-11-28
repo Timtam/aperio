@@ -1953,10 +1953,12 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         }),
     );
 
-    // Aperio's marker and someone to invite: a meeting whose invitations the
-    // user sends as a file. Nothing else on the item says so — `IsMeeting` is
-    // false for any appointment saved without sending (X1).
-    let invites_by_file = item.invites_by_file && !people.attendees.is_empty();
+    // Aperio's marker: a meeting whose invitations the user sends as a file.
+    // Nothing else on the item says so — `IsMeeting` is false for any
+    // appointment saved without sending (X1). Read as the item holds it, guests
+    // or not, so an update compares with what is stored; the surfaces ask for
+    // guests themselves.
+    let invites_by_file = item.invites_by_file;
     Ok(Event {
         original_left_in: None,
         keep_attendees: false,
@@ -2802,10 +2804,18 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     }
     // Aperio's marker follows the user's choice of who invites (E1): set where
     // the edit makes the meeting one whose invitations go out as a file,
-    // removed where it stops being one, and left alone where the copy says
-    // the same already. Not on an occurrence: the series carries it.
+    // removed where it stops being one, and left alone where the item holds
+    // it already (`before.invites_by_file` is the stored marker itself). Not
+    // on an occurrence: the series carries it.
     if matches!(target, EventIdKind::Single | EventIdKind::RecurringMaster) {
-        let by_file = event.invites_by_file && !event.attendees.is_empty();
+        // The guests the item keeps: the edit's, or the copy's where the edit
+        // left them alone with a list read without them.
+        let guests = if event.keep_attendees && event.attendees.is_empty() {
+            before.map_or(0, |b| b.attendees.len())
+        } else {
+            event.attendees.len()
+        };
+        let by_file = event.invites_by_file && guests > 0;
         let was = before.map(|b| b.invites_by_file);
         if by_file && was != Some(true) {
             set.push_str(&format!(
@@ -6984,6 +6994,25 @@ mod tests {
         assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
         let (set, del) = plan(&by_file, Some(&provider), EventIdKind::Exception);
         assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
+
+        // A stale marker on an item without guests goes once the provider's
+        // way gets guests (review round 1, finding 5).
+        let stale = Event {
+            attendees: Vec::new(),
+            invites_by_file: true,
+            ..provider.clone()
+        };
+        let (_, del) = plan(&provider, Some(&stale), EventIdKind::Single);
+        assert!(del.contains(MARKER), "{del}");
+        // An edit that left the guests alone, read without them, keeps the
+        // marker the item holds.
+        let untouched = Event {
+            attendees: Vec::new(),
+            keep_attendees: true,
+            ..by_file.clone()
+        };
+        let (set, del) = plan(&untouched, Some(&by_file), EventIdKind::Single);
+        assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
     }
 
     /// Clearing a location still clears it: "not changed" and "emptied" are
@@ -8997,11 +9026,16 @@ mod tests {
         assert!(event.invites_by_file);
         assert_eq!(event.attendees.len(), 1);
 
-        // Another property, no marker, or nobody to invite: not one.
-        for (m, a) in [(other, ana), ("", ana), (marker, "")] {
+        // Another property, or no marker: not one.
+        for (m, a) in [(other, ana), ("", ana)] {
             let event = to_event(in_get_item_response(&item(m, a)), "cal").unwrap();
             assert!(!event.invites_by_file, "{m} / {a}");
         }
+        // The marker as the item holds it, guests or not: an update compares
+        // with what is stored (review round 1, finding 5).
+        let bare = to_event(in_get_item_response(&item(marker, "")), "cal").unwrap();
+        assert!(bare.invites_by_file);
+        assert!(bare.attendees.is_empty());
     }
 
     /// Both item parsers put a zone's definition on its own boundary, after a

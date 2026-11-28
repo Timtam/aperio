@@ -188,6 +188,9 @@ export type DialogMode =
        *  by `carryTargetKey`. Both or neither. */
       zoneMove?: ZoneMove | null;
       zoneVerdicts?: Record<string, ZoneCarry> | null;
+      /** "Send the invitation now?", asked once the carry question is
+       *  answered (E11). */
+      followUp?: { event: CalendarEvent; offer: InvitationOffer } | null;
     }
   | { kind: 'planTask'; task: Task }
   | { kind: 'sectionEdit'; listId: string; section: Section | null }
@@ -386,6 +389,7 @@ export interface DialogStateValue {
     /** A zone move and the copies' verdicts — see the frame type. */
     zoneMove?: ZoneMove | null;
     zoneVerdicts?: Record<string, ZoneCarry> | null;
+    followUp?: { event: CalendarEvent; offer: InvitationOffer } | null;
   }) => void;
   openPlanTask: (task: Task) => void;
   /** Open the create/rename section dialog. Pass `section=null` (or omit)
@@ -809,6 +813,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       successor?: NewGroupMember | null;
       zoneMove?: ZoneMove | null;
       zoneVerdicts?: Record<string, ZoneCarry> | null;
+      followUp?: { event: CalendarEvent; offer: InvitationOffer } | null;
     }) => push({ kind: 'eventGroupCarry', ...payload }),
     [push],
   );

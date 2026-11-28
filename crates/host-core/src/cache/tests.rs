@@ -904,6 +904,30 @@ fn deleting_account_cascades_cache_rows() {
     assert!(store.read_events(ACC, CAL, wide()).unwrap().is_empty());
 }
 
+/// A series' changed occurrences are the rows its id and a slot name, and
+/// no others (DESIGN-invitation-file.md; review round 1, finding 9).
+#[test]
+fn a_series_changed_occurrences_are_read_by_its_id() {
+    let store = setup();
+    store.upsert_event(ACC, CAL, &event("s1", 8, 9)).unwrap();
+    store
+        .upsert_event(ACC, CAL, &event("s1::rid::2026-05-20T08:00:00Z", 10, 11))
+        .unwrap();
+    store
+        .upsert_event(ACC, CAL, &event("s10::rid::2026-05-20T08:00:00Z", 10, 11))
+        .unwrap();
+    store
+        .upsert_event(ACC, CAL, &event("other", 12, 13))
+        .unwrap();
+    let ids: Vec<String> = store
+        .read_series_overrides(ACC, CAL, "s1")
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(ids, ["s1::rid::2026-05-20T08:00:00Z"]);
+}
+
 #[test]
 fn write_through_upsert_and_remove_single_rows() {
     let store = setup();

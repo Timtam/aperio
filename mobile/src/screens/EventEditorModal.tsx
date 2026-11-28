@@ -123,9 +123,10 @@ import {
   recurrenceSummaryText,
   selectableEventCalendars,
   sendsInvitations as sendsInvitationsFor,
-  invitationWays,
   providerWayLabel,
   savesInvitesByFile,
+  invitationOffer,
+  type InvitationOffer,
   seriesDayKey,
   seriesFromCut,
   seriesMaybeShownTwice,
@@ -1529,8 +1530,17 @@ function EventEditorScreen({
     calendar: calendars.find((c) => c.id === calId),
     original: noticeOriginal,
     attendees,
+    onlyAnOccurrence: isOccurrence && editScope === 'occurrence',
   });
   const { byFile: invitesByFile, remember: rememberInvitationWay } = invitation;
+  // The phone cannot send the file yet (stage 5): after a save that has
+  // something to tell the guests, it says where to send it from (review
+  // round 1, finding 12).
+  const withSendNote = useCallback(
+    (sentence: string, offer: InvitationOffer | null) =>
+      offer ? `${sentence} ${t('dialogs.sendInvitation.onDesktop')}` : sentence,
+    [t],
+  );
   // The form follows the way an import goes in (I6): an invitation kept as the
   // file has it, one set aside without its people, a new appointment with
   // them. After the load, which seeds the form first.
@@ -2269,7 +2279,9 @@ function EventEditorScreen({
                       ...original,
                       recurrence: { ...masterRecurrence, rrule: headRule },
                       send_invitations: sendInvitations,
-                      invites_by_file: invitesByFile,
+                      // The head keeps the series' guests, and with them the
+                      // series' way (review round 1, finding 13). Mirrors the desktop.
+                      invites_by_file: original.invites_by_file === true,
                       truncate_tail_overrides: true,
                     },
                     original.calendar_id,
@@ -2657,11 +2669,14 @@ function EventEditorScreen({
           return;
         }
         AccessibilityInfo.announceForAccessibility(
-          t(
-            wholeFromCut
-              ? 'dialogs.event.thisAndFutureUpdatedWhole'
-              : 'dialogs.event.updated',
-            { title: updated.title },
+          withSendNote(
+            t(
+              wholeFromCut
+                ? 'dialogs.event.thisAndFutureUpdatedWhole'
+                : 'dialogs.event.updated',
+              { title: updated.title },
+            ),
+            invitationOffer(updated, wholeFromCut ?? original),
           ),
         );
         if (await carry()) {
@@ -2724,7 +2739,10 @@ function EventEditorScreen({
           markImportedFromEditor(importToken, importIndex);
         }
         AccessibilityInfo.announceForAccessibility(
-          t('dialogs.event.created', { title: created.title }),
+          withSendNote(
+            t('dialogs.event.created', { title: created.title }),
+            invitationOffer(created, null),
+          ),
         );
       }
       navigation.goBack();
@@ -2795,6 +2813,7 @@ function EventEditorScreen({
     notifyAttendees,
     invitesByFile,
     rememberInvitationWay,
+    withSendNote,
     occurrence,
     occurrenceBefore,
     offerToCarry,
@@ -2869,11 +2888,7 @@ function EventEditorScreen({
   // the desktop shares (decisions 70a, 74a, 76a).
   const noticeFor = (calendarId: string, people: string[]) => {
     const calendar = calendars.find((c) => c.id === calendarId);
-    const byFile = savesInvitesByFile(
-      invitationWays(calendar, noticeOriginal?.organized_elsewhere === true),
-      invitation.chosen,
-      people,
-    );
+    const byFile = savesInvitesByFile(invitation.wayFor(calendar, calendarId), people, noticeOriginal);
     const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal, byFile });
     // Two sentences, one place they can appear: who informs the attendees, or
     // that nobody will (`scheduling_silenced`, decision 98).

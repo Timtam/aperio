@@ -5,11 +5,15 @@
 //! file is saved in the downloads folder, and the answer says where.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use cal_core::Event;
 use chrono::Utc;
+use host_core::cache::CacheStore;
 use host_core::invitation_mail::InvitationError;
+use host_core::registry::AdapterRegistry;
 use serde::Serialize;
+use tauri::State;
 
 use super::{CommandError, CommandResult};
 use crate::mail_handoff::{hand_to_mail_program, Handoff, Recipient};
@@ -32,6 +36,8 @@ pub enum InvitationSent {
 /// user's language; `cancel` makes it a cancellation.
 #[tauri::command]
 pub async fn send_invitation_mail(
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
     event: Event,
     reply_to: String,
     subject: String,
@@ -39,10 +45,23 @@ pub async fn send_invitation_mail(
     cancel: Option<bool>,
 ) -> CommandResult<InvitationSent> {
     let to = to.unwrap_or_else(|| event.attendees.clone());
+    // A series' changed occurrences, as the cache holds them, go along. A
+    // local calendar keeps none: its changed occurrence is an appointment of
+    // its own.
+    let overrides = match (
+        event.recurrence.is_some(),
+        registry.account_for_calendar(&event.calendar_id),
+    ) {
+        (true, Some(account)) => cache
+            .read_series_overrides(&account, &event.calendar_id, &event.id)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
     let mail = host_core::invitation_mail::invitation_mail(
         &event,
         &reply_to,
         &to,
+        &overrides,
         cancel.unwrap_or(false),
         Utc::now(),
     )
@@ -171,7 +190,35 @@ fn file_stem(subject: &str) -> Option<String> {
         .take(80)
         .collect();
     let trimmed = cleaned.trim().trim_end_matches('.').trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
+    (!trimmed.is_empty() && !names_a_device(trimmed)).then(|| trimmed.to_string())
+}
+
+/// Whether Windows takes `stem` (up to its first dot, any case) for a device
+/// rather than a file: CON, PRN, AUX, NUL, COM0-9, LPT0-9, with superscript
+/// digits too, and CONIN$ and CONOUT$.
+fn names_a_device(stem: &str) -> bool {
+    let name = stem
+        .split('.')
+        .next()
+        .unwrap_or(stem)
+        .trim()
+        .to_ascii_uppercase();
+    if matches!(
+        name.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    let numbered = |prefix: &str| {
+        name.strip_prefix(prefix).is_some_and(|rest| {
+            let mut chars = rest.chars();
+            matches!(
+                (chars.next(), chars.next()),
+                (Some('0'..='9' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}'), None)
+            )
+        })
+    };
+    numbered("COM") || numbered("LPT")
 }
 
 #[cfg(test)]
@@ -186,6 +233,21 @@ mod tests {
         );
         assert_eq!(file_stem("  Review.  ").as_deref(), Some("Review"));
         assert_eq!(file_stem("<>:*?"), None);
+        // A device name is no file name (review round 1, finding 11).
+        for device in [
+            "Con",
+            "aux",
+            "NUL.",
+            "com1",
+            "LPT9",
+            "Com\u{00B9}",
+            "conout$",
+            "prn.txt",
+        ] {
+            assert_eq!(file_stem(device), None, "{device}");
+        }
+        assert_eq!(file_stem("Console").as_deref(), Some("Console"));
+        assert_eq!(file_stem("COM10").as_deref(), Some("COM10"));
         assert_eq!(file_stem(&"x".repeat(200)).map(|s| s.len()), Some(80));
     }
 

@@ -51,14 +51,19 @@ export function invitationOffer(
 }
 
 /** Whether an event can be sent as a file now: invited by file, with guests,
- *  and the account's own. */
+ *  the account's own, on a calendar that offers that way and can be
+ *  written (a feed's attendees without an ORGANIZER are somebody else's
+ *  data: review round 1, finding 6). */
 export function sendsByFile(
   event: (OfferEvent & { organized_elsewhere?: boolean }) | null | undefined,
+  calendar: { invites_by_file?: boolean; read_only?: boolean } | null | undefined,
 ): boolean {
   return (
     event?.invites_by_file === true &&
     (event.attendees?.length ?? 0) > 0 &&
-    event.organized_elsewhere !== true
+    event.organized_elsewhere !== true &&
+    calendar?.invites_by_file === true &&
+    calendar.read_only !== true
   );
 }
 

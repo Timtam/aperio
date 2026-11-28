@@ -5,6 +5,7 @@ import {
   cancellationNotice,
   effectiveInvitationWay,
   initialInvitationWay,
+  invitationWayNow,
   invitationWayPrefKey,
   invitationWays,
   parseInvitationWay,
@@ -58,24 +59,97 @@ describe('initialInvitationWay', () => {
     );
   });
 
-  it('is the only way, or none', () => {
-    expect(initialInvitationWay({ ways: ['file'], original: guests, last: 'provider' })).toBe('file');
-    expect(initialInvitationWay({ ways: [], original: guests, last: 'file' })).toBeNull();
+  it('is the only way, or none, for anything without guests yet', () => {
+    expect(initialInvitationWay({ ways: ['file'], original: null, last: 'provider' })).toBe('file');
+    expect(initialInvitationWay({ ways: [], original: null, last: 'file' })).toBeNull();
+  });
+
+  it('keeps a saved meeting’s own way even where the calendar offers only another', () => {
+    // A CalDAV meeting with an ORGANIZER on a server that does not schedule
+    // (review round 1, finding 16).
+    expect(initialInvitationWay({ ways: ['file'], original: guests, last: 'file' })).toBe(
+      'provider',
+    );
+    expect(
+      invitationWayNow({
+        ways: ['file'],
+        original: { ...guests, calendar_id: 'cal-1' },
+        calendarId: 'cal-1',
+        picked: null,
+        last: null,
+      }),
+    ).toBe('provider');
+  });
+});
+
+describe('invitationWayNow', () => {
+  const byFile = { attendees: ['ana@example.org'], invites_by_file: true, calendar_id: 'cal-1' };
+
+  it('holds a meeting’s way in its calendar, and maps it in another', () => {
+    const both = ['provider', 'file'] as const;
+    expect(
+      invitationWayNow({ ways: both, original: byFile, calendarId: 'cal-1', picked: null, last: null }),
+    ).toBe('file');
+    // Moved to Microsoft 365: the provider's way.
+    expect(
+      invitationWayNow({
+        ways: ['provider'],
+        original: byFile,
+        calendarId: 'cal-365',
+        picked: null,
+        last: null,
+      }),
+    ).toBe('provider');
+    // Moved to a local calendar: the file.
+    expect(
+      invitationWayNow({
+        ways: ['file'],
+        original: { ...byFile, invites_by_file: false },
+        calendarId: 'cal-local',
+        picked: null,
+        last: null,
+      }),
+    ).toBe('file');
+    // A pick holds where offered.
+    expect(
+      invitationWayNow({ ways: both, original: null, calendarId: 'cal-1', picked: 'file', last: 'provider' }),
+    ).toBe('file');
+    expect(
+      invitationWayNow({ ways: [], original: null, calendarId: 'cal-1', picked: 'file', last: null }),
+    ).toBeNull();
+  });
+
+  it('offers one occurrence of a series not invited by file only the provider’s way', () => {
+    // Review round 1, finding 3.
+    const both = { supports_scheduling: true, invites_by_file: true };
+    expect(invitationWays(both, false, true)).toEqual(['provider']);
+    // A local calendar has no provider way to fall back on.
+    expect(invitationWays({ invites_by_file: true }, false, true)).toEqual(['file']);
   });
 });
 
 describe('the way a save takes', () => {
-  it('writes the file way only with guests, and only where offered', () => {
-    const both = ['provider', 'file'] as const;
-    expect(savesInvitesByFile(both, 'file', ['ana@example.org'])).toBe(true);
-    expect(savesInvitesByFile(both, 'file', [])).toBe(false);
-    expect(savesInvitesByFile(both, 'provider', ['ana@example.org'])).toBe(false);
-    // Moved to Microsoft 365: the provider's way, whatever was chosen.
-    expect(savesInvitesByFile(['provider'], 'file', ['ana@example.org'])).toBe(false);
+  it('writes the file way with guests', () => {
+    expect(savesInvitesByFile('file', ['ana@example.org'], null)).toBe(true);
+    expect(savesInvitesByFile('file', [], null)).toBe(false);
+    expect(savesInvitesByFile('provider', ['ana@example.org'], null)).toBe(false);
+    expect(savesInvitesByFile(null, ['ana@example.org'], null)).toBe(false);
     expect(effectiveInvitationWay(['provider'], 'file')).toBe('provider');
-    // Moved to a local calendar: the file, whatever was chosen.
-    expect(savesInvitesByFile(['file'], 'provider', ['ana@example.org'])).toBe(true);
     expect(effectiveInvitationWay([], 'file')).toBeNull();
+  });
+
+  it('stays the file’s when the last guest of a meeting invited by file goes', () => {
+    // Review round 1, finding 1: else the provider is asked to notify.
+    const original = { attendees: ['ana@example.org'], invites_by_file: true };
+    expect(savesInvitesByFile('file', [], original)).toBe(true);
+    expect(
+      attendeeNotice({
+        calendar: { supports_scheduling: true },
+        attendees: [],
+        original,
+        byFile: savesInvitesByFile('file', [], original),
+      }),
+    ).toBe('byFile');
   });
 
   it('asks only where the calendar offers both and someone is invited', () => {

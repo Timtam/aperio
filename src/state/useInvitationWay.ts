@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   asksInvitationWay,
-  effectiveInvitationWay,
   initialInvitationWay,
+  invitationWayNow,
   invitationWayPrefKey,
   invitationWays,
   parseInvitationWay,
@@ -29,6 +29,8 @@ export function useInvitationWay(input: {
   calendar: WayCalendar | null | undefined;
   original: WayEvent | null;
   attendees: readonly string[];
+  /** The edit changes one occurrence of its series (see `invitationWays`). */
+  onlyAnOccurrence?: boolean;
 }): {
   /** The ways the calendar offers, provider first. */
   ways: InvitationWay[];
@@ -50,9 +52,14 @@ export function useInvitationWay(input: {
   reset: () => void;
   /** Remember the way in its calendar, after a save that asked for it. */
   remember: () => Promise<void>;
+  /** The way a save into `calendar` (`id`) would take: what another
+   *  calendar's notice reads before the form moves there. */
+  wayFor: (calendar: WayCalendar | null | undefined, id: string) => InvitationWay | null;
 } {
-  const { calendarId, calendar, original, attendees } = input;
-  const ways = invitationWays(calendar, original?.organized_elsewhere === true);
+  const { calendarId, calendar, original, attendees, onlyAnOccurrence = false } = input;
+  // One occurrence of a series not invited by file takes the provider's way.
+  const providerOnly = onlyAnOccurrence && original?.invites_by_file !== true;
+  const ways = invitationWays(calendar, original?.organized_elsewhere === true, providerOnly);
   const [last, setLast] = useState<Record<string, InvitationWay | null>>({});
   const [picked, setPicked] = useState<InvitationWay | null>(null);
   const known = calendarId !== '' && calendarId in last;
@@ -74,10 +81,18 @@ export function useInvitationWay(input: {
   const remembered = last[calendarId] ?? null;
   const opened = initialInvitationWay({ ways, original, last: remembered });
   const chosen = picked ?? opened;
-  const way = effectiveInvitationWay(ways, chosen);
+  const way = invitationWayNow({ ways, original, calendarId, picked, last: remembered });
   const asks = asksInvitationWay(ways, attendees, original);
-  const settledNote = settledWayNote(ways, chosen, attendees, original);
-  const byFile = savesInvitesByFile(ways, chosen, attendees);
+  const settledNote = settledWayNote(ways, way, attendees, original);
+  const byFile = savesInvitesByFile(way, attendees, original);
+  const wayFor = (other: WayCalendar | null | undefined, id: string) =>
+    invitationWayNow({
+      ways: invitationWays(other, original?.organized_elsewhere === true, providerOnly),
+      original,
+      calendarId: id,
+      picked,
+      last: last[id] ?? null,
+    });
 
   const reset = useCallback(() => setPicked(null), []);
   const remember = useCallback(async () => {
@@ -90,5 +105,16 @@ export function useInvitationWay(input: {
     }
   }, [asks, way, calendarId, remembered]);
 
-  return { ways, way, chosen, asks, settledNote, byFile, choose: setPicked, reset, remember };
+  return {
+    ways,
+    way,
+    chosen,
+    asks,
+    settledNote,
+    byFile,
+    choose: setPicked,
+    reset,
+    remember,
+    wayFor,
+  };
 }

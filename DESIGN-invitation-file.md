@@ -260,13 +260,49 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
 
 - **Antwortstatus bei S3-Terminen:** Gemessen ist das Setzen nur an S1, mit
   Organisator. Ohne Organisator-Zeile ist es noch ungemessen.
-- **Nachträglich umstellen:** Falls gewünscht, bräuchte CalDAV dafür das
-  Entfernen bzw. Setzen der `ORGANIZER`-Zeile, und für iCloud wäre zu
-  messen, ob das Entfernen Absagen auslöst.
+- **Nachträglich umstellen (Toni: überall umstellbar; Messung läuft):**
+  Runde 3 (`icloud-invite umstellen`, 2026-11-28): Entfernt man bei einem von
+  iCloud eingeladenen Termin die `ORGANIZER`-Zeile, schickt iCloud den Gästen
+  sofort eine deutsche Absage; danach bleibt es still. Setzt man sie bei einem
+  selbst eingeladenen Termin, schickt iCloud nichts, erst bei der nächsten
+  Änderung eine „aktualisiert“-Mail. Runde 4 (`umstellen2`) misst sanftere
+  Wege: `SCHEDULE-AGENT=CLIENT` an den Gästen, Löschen und Neuanlegen mit
+  derselben UID, Gäste erst entfernen und dann mit Organisator setzen.
 - **Google, ungemessen:** Ob ein Gast mit Google-Konto den Termin trotz
   `sendUpdates=none` in seinem Kalender sieht (ohne Mail), ob ein PATCH der
   privaten Eigenschaft andere private Schlüssel stehen lässt, und ob ein
   geändertes Vorkommen die Markierung der Serie mitbringt.
+
+## Prüfrunde 1 (2026-11-28)
+
+17 Funde bestätigt, 4 widerlegt; alle behoben:
+
+- Ein Termin „selbst verschicken“ bittet den Anbieter nie um etwas, auch
+  nicht, wenn sein letzter Gast geht: Die Editoren speichern ihn weiter als
+  „Datei“ (`savesInvitesByFile` mit dem Original), und `guard_update` im Kern
+  nimmt `send_invitations` zurück. Der erste Teil einer geteilten Serie
+  behält den Weg der Serie.
+- Ein gespeicherter Weg gilt auch, wo der Kalender nur einen anderen
+  anbietet (`invitationWayNow`). Ein einzelnes Vorkommen einer Serie, die
+  nicht per Datei einlädt, bekommt nur den Weg des Anbieters.
+- Die UID vergibt der Adapter: Exchange und der lokale Kalender beim
+  Anlegen eines solchen Termins, der lokale auch beim ersten Gast; CalDAV
+  und Google haben ohnehin eine. Ein Verschieben in ein anderes Konto
+  behält die UID.
+- CalDAV: Ein eigener Block mit `ORGANIZER`, aber ohne Gäste, verliert die
+  Zeile, wenn die ersten Gäste per Datei kommen (`PeopleChange::Unorganized`).
+- Exchange liest die Markierung, wie sie gespeichert ist; eine Änderung
+  vergleicht mit ihr.
+- Abonnierte Kalender sind nie „selbst eingeladen“; verschickt wird nur aus
+  Kalendern, die den Weg anbieten und beschreibbar sind.
+- Eine Serien-Einladung nimmt geänderte Vorkommen mit (`RECURRENCE-ID`,
+  abgesagte als `EXDATE`).
+- Der Knopf im Editor verlangt erst das Speichern; der Versand-Dialog
+  schließt nichts mehr, wenn das Mailprogramm erst nach dem Verlassen
+  antwortet; nach der Gruppen-Frage folgt die Einladungs-Frage; Kopieren,
+  Duplizieren und Übernehmen behalten den Weg (`inviteWayOf`).
+- Gerätenamen wie „CON“ werden nie Dateinamen. Das Handy sagt nach dem
+  Speichern, dass die Einladung vorerst am Desktop verschickt wird.
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

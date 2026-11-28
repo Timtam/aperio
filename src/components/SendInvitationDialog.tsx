@@ -44,6 +44,21 @@ export function SendInvitationDialog({
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Whether this dialog is still the one on screen. Some mail programs keep
+  // the hand-off open until their compose window closes; an answer that
+  // comes back after the user left must close nothing, or it would close
+  // whatever dialog is on top by then (review round 1, finding 10).
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
+  const leave = () => {
+    live.current = false;
+    onClose();
+  };
 
   useEffect(() => {
     if (initial != null && !touched) setReplyTo(initial);
@@ -88,8 +103,9 @@ export function SendInvitationDialog({
             ? t('dialogs.sendInvitation.abandoned')
             : t('dialogs.sendInvitation.saved', { path: sent.path }),
       );
-      onClose();
+      if (live.current) onClose();
     } catch (err) {
+      if (!live.current) return;
       const code = (err as { code?: string } | null)?.code;
       setError(
         code === 'invitation_no_uid'
@@ -101,7 +117,7 @@ export function SendInvitationDialog({
               }),
       );
     } finally {
-      setBusy(false);
+      if (live.current) setBusy(false);
     }
   };
 
@@ -113,7 +129,7 @@ export function SendInvitationDialog({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={leave}
       title={t(update ? 'dialogs.sendInvitation.updateTitle' : 'dialogs.sendInvitation.title')}
       className="modal--confirm"
       dismissOnBackdrop={false}
@@ -148,7 +164,7 @@ export function SendInvitationDialog({
       <div className="form__actions">
         <button
           type="button"
-          onClick={onClose}
+          onClick={leave}
           className="form__action"
           aria-describedby={messageId}
         >

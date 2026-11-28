@@ -248,6 +248,13 @@ pub fn guard_update(event: &mut Event, read: Option<&Event>) {
         event.attendees.is_empty() && before.as_deref().is_some_and(|before| !before.is_empty());
     event.send_invitations &=
         !event.organized_elsewhere && (!event.attendees.is_empty() || event.clear_attendees);
+    // A meeting whose invitations the user sends as a file asks its provider
+    // for nothing (DESIGN-invitation-file.md): not the edit that says so, and
+    // not the one that takes its last guest away, whatever way that edit
+    // names — nobody was invited through the provider to be told now.
+    if event.invites_by_file || (event.clear_attendees && read.is_some_and(|r| r.invites_by_file)) {
+        event.send_invitations = false;
+    }
 }
 
 /// The write rule for a create, run by the host before the adapter sees it.
@@ -257,7 +264,8 @@ pub fn guard_update(event: &mut Event, read: Option<&Event>) {
 /// may notify only if that event was the account's own (decision 72a).
 pub fn guard_create(event: &mut NewEvent) {
     event.attendees = without_organizer(&event.attendees, event.organizer.as_deref());
-    event.send_invitations &= !event.organized_elsewhere && !event.attendees.is_empty();
+    event.send_invitations &=
+        !event.organized_elsewhere && !event.attendees.is_empty() && !event.invites_by_file;
 }
 
 /// The write rule for an imported invitation (DESIGN-file-import.md, I6), run
@@ -476,6 +484,30 @@ mod tests {
                 invites_by_file: false,
                 ical_uid: None,
             }
+        }
+
+        /// A meeting invited by file asks its provider for nothing: neither
+        /// a save that keeps the file's way nor one that takes the last guest
+        /// away, whatever way that edit names (review round 1, finding 1).
+        #[test]
+        fn a_meeting_invited_by_file_never_asks_the_provider_to_send() {
+            let mut read = event(None, &["ana@x"]);
+            read.invites_by_file = true;
+
+            let mut kept = read.clone();
+            guard_update(&mut kept, Some(&read));
+            assert!(!kept.send_invitations);
+
+            let mut emptied = event(None, &[]);
+            guard_update(&mut emptied, Some(&read));
+            assert!(emptied.clear_attendees);
+            assert!(!emptied.send_invitations, "the last guest left quietly");
+
+            // The provider's own meeting still tells a guest it removes.
+            let provider = event(None, &["ana@x"]);
+            let mut removed = event(None, &[]);
+            guard_update(&mut removed, Some(&provider));
+            assert!(removed.send_invitations);
         }
 
         #[test]

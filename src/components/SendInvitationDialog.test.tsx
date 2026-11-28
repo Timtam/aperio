@@ -13,7 +13,7 @@ import type { Calendar, CalendarEvent } from '../api/types';
 const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
   const prefs: Record<string, string> = {};
   const said: string[] = [];
-  const answer: { sent: unknown } = { sent: { kind: 'handed' } };
+  const answer: { sent: unknown; held?: Promise<unknown> } = { sent: { kind: 'handed' } };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'calendar_current_user_email') return Promise.resolve('me@example.com');
     if (command === 'get_user_pref') {
@@ -24,7 +24,7 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
       prefs[key] = value;
       return Promise.resolve();
     }
-    if (command === 'send_invitation_mail') return Promise.resolve(answer.sent);
+    if (command === 'send_invitation_mail') return answer.held ?? Promise.resolve(answer.sent);
     return Promise.resolve([]);
   });
   return { invokeMock, prefs, said, answer };
@@ -63,6 +63,7 @@ afterEach(() => {
   invokeMock.mockClear();
   said.length = 0;
   answer.sent = { kind: 'handed' };
+  answer.held = undefined;
   for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
@@ -120,6 +121,24 @@ describe('SendInvitationDialog', () => {
     fireEvent.click(sendButton());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(said.join(' ')).toMatch(/C:\/Users\/x\/Downloads\/Planning\.ics/);
+  });
+
+  it('closes nothing when the mail program answers after the dialog was left', async () => {
+    // Review round 1, finding 10: Outlook holds the hand-off open until its
+    // compose window closes.
+    let finish: (value: unknown) => void = () => {};
+    answer.held = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const { field, onClose } = await open();
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(sentWith()).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: /^später$|^later$/i }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    finish({ kind: 'handed' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('refuses an answer address that is not one, and sends nothing', async () => {

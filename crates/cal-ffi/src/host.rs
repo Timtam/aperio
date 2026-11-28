@@ -1001,6 +1001,17 @@ impl Host {
     /// treated as local, matching `route`). Drives the append-to-event-log
     /// decision: only LOCAL mutations are logged for sync; external accounts
     /// self-sync via their provider.
+    /// Whether `a` and `b` belong to different accounts (the local one
+    /// counting as one).
+    fn other_account(&self, a: &str, b: &str) -> bool {
+        let account = |calendar: &str| {
+            self.registry
+                .account_for_calendar(calendar)
+                .unwrap_or_else(|| LOCAL_ID.to_string())
+        };
+        account(a) != account(b)
+    }
+
     fn is_local_calendar(&self, calendar_id: &str) -> bool {
         self.registry
             .account_for_calendar(calendar_id)
@@ -3625,14 +3636,37 @@ impl Host {
                 // A new UID at the target: created before the source is gone,
                 // the same one would stand twice at the provider for a moment,
                 // which nobody measured a server to accept (matches the
-                // desktop).
-                uid_to_keep: None,
+                // desktop). A meeting invited by file keeps its UID into
+                // another account, as on the desktop.
+                uid_to_keep: (event.invites_by_file
+                    && self.other_account(&previous, &event.calendar_id))
+                .then(|| event.ical_uid.clone())
+                .flatten(),
                 keeps_invitation: false,
                 // Who invites stays the user's choice at the target. Mirrors
                 // the desktop.
                 invites_by_file: event.invites_by_file,
             };
             host_core::event_write::guard_create(&mut new_payload);
+            // Only where the target offers that way. Mirrors the desktop.
+            if new_payload.invites_by_file {
+                let target_calendars = if target_local {
+                    self.runtime
+                        .block_on(self.adapter.list_calendars())
+                        .map_err(map_store_err)?
+                } else {
+                    let account = self
+                        .registry
+                        .account_for_calendar(&event.calendar_id)
+                        .unwrap_or_else(|| LOCAL_ID.to_string());
+                    self.cache.read_calendars(&account).unwrap_or_default()
+                };
+                host_core::event_write::guard_invites_by_file(
+                    &mut new_payload,
+                    &target_calendars,
+                    &event.calendar_id,
+                );
+            }
             // A copy in another calendar of somebody else's meeting invites
             // nobody (81b).
             cal_core::attendee::invitees_of_moved_copy(&mut new_payload);

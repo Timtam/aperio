@@ -514,6 +514,8 @@
       "send": "Send",
       "later": "Later",
       "menu": "Send invitation…",
+      "saveFirst": "Save first. Aperio then offers to send the invitation as it now stands.",
+      "onDesktop": "For now, send the invitation from the desktop, with “Send invitation…” in the meeting's context menu.",
       "handed": "The invitation is handed to your mail program.",
       "abandoned": "The mail was not sent.",
       "saved": "No mail program took the invitation. The file is at {{path}}.",

@@ -30,19 +30,41 @@ export interface WayEvent {
   attendees?: readonly string[] | null;
   organized_elsewhere?: boolean;
   invites_by_file?: boolean;
+  /** The calendar it was read from: its way holds there. */
+  calendar_id?: string;
 }
 
-/** The ways `calendar` offers for a meeting, in the order the editors list
- *  them. Empty for someone else's meeting. */
+/**
+ * The ways `calendar` offers for a meeting, in the order the editors list
+ * them. Empty for someone else's meeting.
+ *
+ * `providerOnly`: the edit changes one occurrence of a series whose guests
+ * are not invited by file. Its first guests then come the provider's way,
+ * where the calendar has one: Google and Exchange keep the series' choice
+ * on the series, and an occurrence that went its own way would read back as
+ * the provider's and mail its guests on the next save (review round 1,
+ * finding 3).
+ */
 export function invitationWays(
   calendar: WayCalendar | null | undefined,
   organizedElsewhere: boolean,
+  providerOnly = false,
 ): InvitationWay[] {
   if (organizedElsewhere) return [];
   const ways: InvitationWay[] = [];
   if (calendar?.supports_scheduling === true) ways.push('provider');
   if (calendar?.invites_by_file === true) ways.push('file');
-  return ways;
+  return providerOnly && ways.includes('provider') ? ['provider'] : ways;
+}
+
+/**
+ * The way a meeting saved with guests took, which holds for it: the file
+ * where the provider's copy says so (`invites_by_file`), else the
+ * provider's. `null` for anything without guests yet.
+ */
+export function settledInvitationWay(original: WayEvent | null): InvitationWay | null {
+  if ((original?.attendees?.length ?? 0) === 0) return null;
+  return original?.invites_by_file === true ? 'file' : 'provider';
 }
 
 /** The synced preference that remembers the way last chosen in a calendar
@@ -58,9 +80,11 @@ export function parseInvitationWay(raw: string | null | undefined): InvitationWa
 
 /**
  * The way an editor opens with. A meeting that has guests keeps its own
- * (`invites_by_file`, read from the provider). Anything else — a new event,
- * or one without guests yet — takes the way last chosen in its calendar, and
- * without one the provider's, where the calendar offers it. `null` when the
+ * ([`settledInvitationWay`]), even where its calendar offers only another:
+ * a CalDAV meeting with an ORGANIZER on a server that does not schedule
+ * stays the provider's (review round 1, finding 16). Anything else — a new
+ * event, or one without guests yet — takes the way last chosen in its
+ * calendar, and without one the first the calendar offers. `null` when the
  * calendar offers no way at all.
  */
 export function initialInvitationWay(input: {
@@ -69,12 +93,30 @@ export function initialInvitationWay(input: {
   last: InvitationWay | null;
 }): InvitationWay | null {
   const { ways, original, last } = input;
+  const settled = settledInvitationWay(original);
+  if (settled != null) return settled;
   if (ways.length === 0) return null;
-  if (ways.length === 1) return ways[0];
-  if ((original?.attendees?.length ?? 0) > 0) {
-    return original?.invites_by_file === true ? 'file' : 'provider';
-  }
   return last != null && ways.includes(last) ? last : ways[0];
+}
+
+/**
+ * The way a save takes now. A meeting's own way holds in the calendar it
+ * was read from until the user picks another; in another calendar (a
+ * move), and for anything else, the way picked or opened with, where the
+ * calendar offers it, else the first it offers.
+ */
+export function invitationWayNow(input: {
+  ways: readonly InvitationWay[];
+  original: WayEvent | null;
+  calendarId: string;
+  picked: InvitationWay | null;
+  last: InvitationWay | null;
+}): InvitationWay | null {
+  const { ways, original, calendarId, picked, last } = input;
+  const settled = settledInvitationWay(original);
+  const sameCalendar = original?.calendar_id == null || original.calendar_id === calendarId;
+  if (settled != null && sameCalendar && picked == null) return settled;
+  return effectiveInvitationWay(ways, picked ?? initialInvitationWay({ ways, original, last }));
 }
 
 /**
@@ -90,19 +132,24 @@ export function effectiveInvitationWay(
   return ways.length === 1 ? ways[0] : (ways[0] ?? null);
 }
 
-/** Whether a save writes the meeting as one whose invitations the user
- *  sends as a file: the file is the way, and someone is invited. */
+/**
+ * Whether a save writes the meeting as one whose invitations the user sends
+ * as a file: the file is the way, and someone is invited — or was, in a
+ * meeting invited by file whose last guest this edit takes away. That edit
+ * stays the file's, so the provider is told nothing (review round 1,
+ * finding 1).
+ */
 export function savesInvitesByFile(
-  ways: readonly InvitationWay[],
-  chosen: InvitationWay | null,
+  way: InvitationWay | null,
   attendees: readonly string[],
+  original: WayEvent | null,
 ): boolean {
-  return attendees.length > 0 && effectiveInvitationWay(ways, chosen) === 'file';
+  return way === 'file' && (attendees.length > 0 || original?.invites_by_file === true);
 }
 
 /** Whether a meeting's way is settled: it was saved with guests. */
 function settled(original: WayEvent | null): boolean {
-  return (original?.attendees?.length ?? 0) > 0;
+  return settledInvitationWay(original) != null;
 }
 
 /** Whether an editor asks which way to take: the calendar offers both,
@@ -120,16 +167,27 @@ export function asksInvitationWay(
  *  else `null`, and the provider's own notice speaks. */
 export function settledWayNote(
   ways: readonly InvitationWay[],
-  chosen: InvitationWay | null,
+  way: InvitationWay | null,
   attendees: readonly string[],
   original: WayEvent | null,
 ): string | null {
-  return ways.length > 1 &&
-    attendees.length > 0 &&
-    settled(original) &&
-    effectiveInvitationWay(ways, chosen) === 'file'
+  return ways.length > 1 && attendees.length > 0 && settled(original) && way === 'file'
     ? 'dialogs.event.invitationWay.settledByFile'
     : null;
+}
+
+/**
+ * What a create derived from `source` — a copy, a duplicate, an occurrence
+ * carved out or moved, a carried copy, a split's tail — keeps of its way of
+ * inviting: the file's stays the file's. The host drops it where the target
+ * calendar does not offer that way (`guard_invites_by_file`). Spread next to
+ * `organizerOf(source)`, so no derived create forgets it (review round 1,
+ * finding 15).
+ */
+export function inviteWayOf(
+  source: { invites_by_file?: boolean } | null | undefined,
+): { invites_by_file: boolean } {
+  return { invites_by_file: source?.invites_by_file === true };
 }
 
 /** The i18n key and values of the provider option's label: "Invitation by

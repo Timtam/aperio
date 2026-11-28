@@ -110,31 +110,19 @@ pub fn guard_create(event: &mut NewEvent) {
 }
 
 /// Before the create of a meeting whose invitations the user sends as a
-/// file (DESIGN-invitation-file.md). Only where the calendar offers it: a
+/// file (DESIGN-invitation-file.md): only where the calendar offers it. A
 /// calendar that is not in `calendars`, or does not offer it, keeps the
 /// provider's way, so a provider that cannot keep quiet is never told it
-/// should. Where it does, the meeting gets its iCalendar UID now, which the
-/// file carries from the first invitation on: one Aperio mints where the
-/// calendar keeps the UID a create gives it (`Calendar::keeps_uid`:
-/// Exchange, CalDAV, local), as Exchange and a local calendar would have none
-/// to hand back. Google answers with its own.
+/// should. The meeting's iCalendar UID, which the file carries, is the
+/// adapter's to give: each hands back the one it stored (Exchange and a local
+/// calendar mint one for such a meeting, CalDAV and Google always have one).
 pub fn guard_invites_by_file(event: &mut NewEvent, calendars: &[Calendar], calendar_id: &str) {
-    if !event.invites_by_file {
-        return;
-    }
-    let Some(calendar) = calendars
-        .iter()
-        .find(|c| c.id == calendar_id && c.invites_by_file)
-    else {
+    if event.invites_by_file
+        && !calendars
+            .iter()
+            .any(|c| c.id == calendar_id && c.invites_by_file)
+    {
         event.invites_by_file = false;
-        return;
-    };
-    let has_uid = event
-        .uid_to_keep
-        .as_deref()
-        .is_some_and(|uid| !uid.trim().is_empty());
-    if calendar.keeps_uid && !has_uid {
-        event.uid_to_keep = Some(format!("{}@aperio", uuid::Uuid::new_v4()));
     }
 }
 

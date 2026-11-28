@@ -32,7 +32,7 @@ import { TaskMembersDialog } from './TaskMembersDialog';
  * always portal into the same place.
  */
 export function DialogHost() {
-  const { mode, close, invalidateData, chooseEventEditScope } =
+  const { mode, close, invalidateData, chooseEventEditScope, openSendInvitation } =
     useDialogState();
 
   switch (mode.kind) {
@@ -150,7 +150,13 @@ export function DialogHost() {
       return (
         <EventGroupCarryDialog
           isOpen
-          onClose={close}
+          onClose={() => {
+            // Then the invitation file, where the save had something to tell
+            // the guests (E11; review round 1, finding 17).
+            const followUp = mode.followUp;
+            close();
+            if (followUp) openSendInvitation(followUp);
+          }}
           group={mode.group}
           anchor={mode.anchor}
           before={mode.before}

@@ -772,6 +772,19 @@ pub async fn create_event(
         )
         .await;
     }
+    // A meeting whose invitations the user sends as a file needs its UID at
+    // once, for the first file: Exchange keeps one given on create (ICS-6)
+    // and hands back none of its own until the next read.
+    let mut event = event;
+    if event.invites_by_file
+        && !event.attendees.is_empty()
+        && event
+            .uid_to_keep
+            .as_deref()
+            .is_none_or(|uid| uid.trim().is_empty())
+    {
+        event.uid_to_keep = Some(format!("{}@aperio", uuid::Uuid::new_v4()));
+    }
     // Exchange takes a series' rule but not its deleted occurrences: such a
     // series is created bare and they are deleted again one by one (decisions
     // 202-213, 225, 263-266).
