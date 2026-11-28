@@ -19,6 +19,7 @@ builtin-oauth.workspace = true
 # `zones`: the device's zone by the core's name rule (cal_core::zone_of) for
 # the reminder expansion.
 cal-core = { workspace = true, features = ["zones"] }
+ical-mapping.workspace = true
 adapter-local.workspace = true
 # The device adapter is not called from here — the mobile host holds the typed
 # adapter — but `builtin_adapters` reads its manifest to learn the kind name,

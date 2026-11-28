@@ -78,8 +78,10 @@ const STORE = {
   selectedCalendarIds: new Set(['cal-ex']),
 };
 const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
+const openSendInvitation = vi.fn();
 const DIALOG_STATE = {
   openEventGroupCarry: () => {},
+  openSendInvitation,
   invalidateData: () => {},
 };
 const REMINDERS = { getDefaultsFor: () => [] };
@@ -95,6 +97,7 @@ vi.mock('../state/useCalendarDefaultReminders', () => ({
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
+  openSendInvitation.mockClear();
   for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
@@ -159,6 +162,23 @@ describe('EventDialog → who sends the invitations', () => {
     expect(sent.send_invitations).toBe(false);
     expect(sent.attendees).toEqual(['ana@example.org']);
     await waitFor(() => expect(prefs['calendar.cal-ex.invitationWay']).toBe('file'));
+    // Then: "Send the invitation now?" (E11), for the meeting as saved.
+    await waitFor(() => expect(openSendInvitation).toHaveBeenCalledTimes(1));
+    const [{ event: offered, offer }] = openSendInvitation.mock.calls[0] as [
+      { event: CalendarEvent; offer: string },
+    ];
+    expect(offer).toBe('invite');
+    expect(offered.id).toBe('S:NEW|CK');
+  });
+
+  it('offers nothing to send after a save the provider invites for', async () => {
+    await openNew();
+    fireEvent.click(screen.getByRole('button', { name: /^anlegen$|^create$/i }));
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(openSendInvitation).not.toHaveBeenCalled();
   });
 
   it('opens a new meeting with the way last chosen in its calendar (E6)', async () => {
@@ -174,11 +194,17 @@ describe('EventDialog → who sends the invitations', () => {
     expect(notifyBox()).not.toBeNull();
   });
 
-  it('says so where a saved meeting is invited by file', async () => {
+  it('says so where a saved meeting is invited by file, and offers to send it', async () => {
     await openSaved({ ...MEETING, invites_by_file: true });
     expect(anyWay()).toHaveLength(0);
     expect(settledNote()).not.toBeNull();
     expect(notifyBox()).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: /einladung verschicken|send invitation/i }),
+    );
+    expect(openSendInvitation).toHaveBeenCalledWith(
+      expect.objectContaining({ offer: 'menu' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
     await waitFor(() =>
       expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),

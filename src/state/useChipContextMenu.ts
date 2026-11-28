@@ -33,7 +33,7 @@ import type {
   TaskPriority,
   TaskStatus,
 } from '../api/types';
-import { cancellationNotice } from '@aperio/shared';
+import { cancellationNotice, sendsByFile } from '@aperio/shared';
 import { duplicateTaskAndSay } from '../components/duplicateActions';
 import { seriesIdOf } from '../intl/recurrence';
 import { useCalendarStore } from './calendarStoreContext';
@@ -142,6 +142,7 @@ export function useChipContextMenu(
     openTaskDialog,
     openMoveCopy,
     openEventGroup,
+    openSendInvitation,
     openPlanTask,
     invalidateData,
   } = useDialogState();
@@ -243,6 +244,11 @@ export function useChipContextMenu(
           id: 'group',
           label: t(grouped ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
         },
+        // A meeting whose invitations the user sends as a file: the same
+        // entry as the editor's button (DESIGN-invitation-file.md, E11).
+        ...(sendsByFile(event)
+          ? [{ id: 'send-invitation', label: t('dialogs.sendInvitation.menu') }]
+          : []),
         colorSubmenu,
         { kind: 'separator' },
         ...(cancellation === 'offer'
@@ -272,6 +278,8 @@ export function useChipContextMenu(
         openEventDialog(event);
       } else if (selected === 'group') {
         openEventGroup(event);
+      } else if (selected === 'send-invitation') {
+        openSendInvitation({ event, offer: 'menu' });
       } else if (selected === 'move') {
         openMoveCopy({ kind: 'event', event, defaultMode: 'move' });
       } else if (selected === 'copy') {
@@ -352,6 +360,7 @@ export function useChipContextMenu(
       openEventDialog,
       openMoveCopy,
       openEventGroup,
+      openSendInvitation,
       invalidateData,
       colorLabels,
       calById,

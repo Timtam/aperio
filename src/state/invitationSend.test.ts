@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import {
+  invitationOffer,
+  isMailAddress,
+  knownReplyAddresses,
+  parseAddressList,
+  REPLY_ADDRESSES_KEPT,
+  replyAddressOffers,
+  replyToPrefKey,
+  sendsByFile,
+  withUsedAddress,
+} from '@aperio/shared';
+
+// Sending an invitation as a file (DESIGN-invitation-file.md, E9, E11).
+describe('invitationOffer', () => {
+  const meeting = {
+    title: 'Planning',
+    start: '2026-12-14T09:00:00Z',
+    end: '2026-12-14T10:00:00Z',
+    all_day: false,
+    location: null,
+    description: null,
+    recurrence: null,
+    attendees: ['ana@example.org'],
+    invites_by_file: true,
+  };
+
+  it('offers the invitation where the guests have had none this way', () => {
+    expect(invitationOffer(meeting, null)).toBe('invite');
+    // First guests on a saved appointment.
+    expect(invitationOffer(meeting, { ...meeting, attendees: [] })).toBe('invite');
+    // Switched from the provider to the file.
+    expect(invitationOffer(meeting, { ...meeting, invites_by_file: false })).toBe('invite');
+  });
+
+  it('offers an update where something the guests see changed', () => {
+    expect(invitationOffer({ ...meeting, start: '2026-12-14T10:00:00Z' }, meeting)).toBe('update');
+    expect(invitationOffer({ ...meeting, location: 'Room 2' }, meeting)).toBe('update');
+    expect(
+      invitationOffer({ ...meeting, attendees: ['ana@example.org', 'bo@example.org'] }, meeting),
+    ).toBe('update');
+    expect(
+      invitationOffer(
+        { ...meeting, recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null } },
+        meeting,
+      ),
+    ).toBe('update');
+    // Nothing the guests see: nothing to send.
+    expect(invitationOffer({ ...meeting }, meeting)).toBeNull();
+  });
+
+  it('offers nothing where the provider invites, or nobody is invited', () => {
+    expect(invitationOffer({ ...meeting, invites_by_file: false }, null)).toBeNull();
+    expect(invitationOffer({ ...meeting, attendees: [] }, null)).toBeNull();
+  });
+
+  it('sends only the account’s own meeting invited by file', () => {
+    expect(sendsByFile(meeting)).toBe(true);
+    expect(sendsByFile({ ...meeting, organized_elsewhere: true })).toBe(false);
+    expect(sendsByFile({ ...meeting, attendees: [] })).toBe(false);
+    expect(sendsByFile({ ...meeting, invites_by_file: false })).toBe(false);
+    expect(sendsByFile(null)).toBe(false);
+  });
+});
+
+describe('reply addresses', () => {
+  it('reads one mail address', () => {
+    expect(isMailAddress(' me@example.com ')).toBe(true);
+    expect(isMailAddress('Me <me@example.com>')).toBe(false);
+    expect(isMailAddress('me at example.com')).toBe(false);
+    expect(isMailAddress('')).toBe(false);
+  });
+
+  it('keeps the used ones newest first, once, and not too many', () => {
+    expect(withUsedAddress(['a@x.org', 'b@x.org'], 'B@x.org')).toEqual(['B@x.org', 'a@x.org']);
+    expect(withUsedAddress(['a@x.org'], 'not an address')).toEqual(['a@x.org']);
+    const many = Array.from({ length: 20 }, (_, i) => `u${i}@x.org`);
+    expect(withUsedAddress(many, 'new@x.org')).toHaveLength(REPLY_ADDRESSES_KEPT);
+    expect(parseAddressList('["a@x.org", 3, "nope"]')).toEqual(['a@x.org']);
+    expect(parseAddressList('{')).toEqual([]);
+    expect(parseAddressList(null)).toEqual([]);
+  });
+
+  it('offers the accounts’ addresses first, then the used ones, each once', () => {
+    const known = knownReplyAddresses(['me@example.com', null, 'Me@Example.com'], [
+      'team@example.com',
+      'me@example.com',
+    ]);
+    expect(known).toEqual(['me@example.com', 'team@example.com']);
+    expect(replyAddressOffers(known, 'team')).toEqual(['team@example.com']);
+    // The one already in the field is not offered again.
+    expect(replyAddressOffers(known, 'me@example.com')).toEqual([]);
+    expect(replyAddressOffers(known, '')).toEqual(known);
+    expect(replyToPrefKey('cal-1')).toBe('calendar.cal-1.replyTo');
+  });
+});

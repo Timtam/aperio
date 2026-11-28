@@ -86,6 +86,10 @@ pub const SYNC_WHITELIST: &[&str] = &[
     // where it points, is that device's own business and must stay off this
     // list. See the module doc.
     "sync.intervalMinutes",
+    // The reply addresses used for invitations sent as a file
+    // (DESIGN-invitation-file.md, E9), offered again on every device. The
+    // per-calendar default travels under `calendar.` above.
+    "invitations.replyAddresses",
 ];
 
 /// Decide whether a key participates in cross-device sync. Both

@@ -20,6 +20,7 @@ import type {
   CarryableFields,
   CarryScope,
   EventGroup,
+  InvitationOffer,
   ZoneCarry,
   ZoneMove,
 } from '@aperio/shared';
@@ -152,6 +153,14 @@ export type DialogMode =
       // event (DESIGN-event-groups.md).
       kind: 'eventGroup';
       event: CalendarEvent;
+    }
+  | {
+      // "Send the invitation now?" — a meeting whose invitations the user
+      // sends as a file, after a save or from a menu
+      // (DESIGN-invitation-file.md, E11).
+      kind: 'sendInvitation';
+      event: CalendarEvent;
+      offer: InvitationOffer | 'menu';
     }
   | {
       // "Carry this change to the other copies?" — asked AFTER an edit to a
@@ -359,6 +368,11 @@ export interface DialogStateValue {
   openMoveCopy: (target: MoveCopyTarget) => void;
   /** Open the event-group dialog for one event. */
   openEventGroup: (event: CalendarEvent) => void;
+  /** Offer to send a meeting's invitation as a file (E11). */
+  openSendInvitation: (payload: {
+    event: CalendarEvent;
+    offer: InvitationOffer | 'menu';
+  }) => void;
   /** Ask whether a just-saved edit should travel to the group's other copies. */
   openEventGroupCarry: (payload: {
     group: EventGroup;
@@ -778,6 +792,11 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     (event: CalendarEvent) => push({ kind: 'eventGroup', event }),
     [push],
   );
+  const openSendInvitation = useCallback(
+    (payload: { event: CalendarEvent; offer: InvitationOffer | 'menu' }) =>
+      push({ kind: 'sendInvitation', ...payload }),
+    [push],
+  );
   const openEventGroupCarry = useCallback(
     (payload: {
       group: EventGroup;
@@ -962,6 +981,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openFileImport,
       openMoveCopy,
       openEventGroup,
+      openSendInvitation,
       openEventGroupCarry,
       openPlanTask,
       openSectionDialog,
@@ -997,6 +1017,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openFileImport,
       openMoveCopy,
       openEventGroup,
+      openSendInvitation,
       openEventGroupCarry,
       openPlanTask,
       openSectionDialog,

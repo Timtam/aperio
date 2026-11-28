@@ -1,0 +1,276 @@
+//! The mail that carries an invitation the user sends as a file
+//! (DESIGN-invitation-file.md, E2, E3, E9): who it goes to and the file it
+//! carries. The hosts hand it to the mail program — the desktop through
+//! Simple MAPI, the phone through its mail composer — and the user writes the
+//! covering text there, in whatever language the guests read.
+//!
+//! The file itself is `ical_mapping::invitation_file`; this module adds only
+//! what a mail needs around it, so both hosts address it alike.
+
+use cal_core::Event;
+use chrono::{DateTime, Utc};
+use ical_mapping::invitation_file::{
+    invitation_file, invitation_sequence, Invitation, InvitationMethod,
+};
+use serde::Serialize;
+
+/// Why no file could be made; the hosts map it to what they say.
+pub use ical_mapping::invitation_file::InvitationError;
+
+/// One recipient of the mail.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MailRecipient {
+    /// The name the attendee entry carries, if any.
+    pub name: Option<String>,
+    pub address: String,
+}
+
+/// An invitation (or a cancellation) ready to hand to a mail program.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InvitationMail {
+    pub recipients: Vec<MailRecipient>,
+    /// `invite.ics`, or `cancel.ics` for a cancellation.
+    pub file_name: String,
+    /// `text/calendar; method=REQUEST` (or `CANCEL`), so mail programs show
+    /// it as an invitation.
+    pub mime_type: String,
+    /// The iCalendar file.
+    pub content: String,
+}
+
+/// The mail for `event`, sent to `to` (entries as the event keeps them,
+/// `Name <address>` or an address) with the answers going to `reply_to`.
+/// `cancel` makes it a cancellation. Entries without a mail address (no
+/// `@`; `attendee::parse` takes bare text for one) are left out; none left
+/// is [`InvitationError::NoAttendees`].
+pub fn invitation_mail(
+    event: &Event,
+    reply_to: &str,
+    to: &[String],
+    cancel: bool,
+    now: DateTime<Utc>,
+) -> Result<InvitationMail, InvitationError> {
+    let reply_to = reply_to.trim();
+    if reply_to.is_empty() {
+        return Err(InvitationError::NoOrganizer);
+    }
+    let addressed: Vec<String> = to
+        .iter()
+        .filter(|entry| cal_core::attendee::parse(entry).1.contains('@'))
+        .cloned()
+        .collect();
+    let method = if cancel {
+        InvitationMethod::Cancel
+    } else {
+        InvitationMethod::Request
+    };
+    let content = invitation_file(
+        event,
+        &Invitation {
+            method,
+            organizer: reply_to,
+            organizer_name: None,
+            attendees: &addressed,
+            sequence: invitation_sequence(now),
+            stamp: now,
+        },
+    )?;
+    let recipients = addressed
+        .iter()
+        .map(|entry| {
+            let (name, address) = cal_core::attendee::parse(entry);
+            MailRecipient { name, address }
+        })
+        .collect();
+    let (file_name, token) = if cancel {
+        ("cancel.ics", "CANCEL")
+    } else {
+        ("invite.ics", "REQUEST")
+    };
+    Ok(InvitationMail {
+        recipients,
+        file_name: file_name.into(),
+        mime_type: format!("text/calendar; method={token}"),
+        content,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cal_core::{Calendar, NewEvent};
+
+    fn meeting() -> Event {
+        let raw = serde_json::json!({
+            "id": "ev-1",
+            "calendar_id": "cal-1",
+            "title": "Planning",
+            "description": null,
+            "location": null,
+            "start": "2026-12-14T09:00:00Z",
+            "end": "2026-12-14T10:00:00Z",
+            "all_day": false,
+            "recurrence": null,
+            "color_label": null,
+            "reminders": [],
+            "sound": null,
+            "attendees": ["Ana <ana@example.org>", "bo@example.org"],
+            "created_at": "2026-11-28T09:00:00Z",
+            "updated_at": "2026-11-28T09:00:00Z",
+            "etag": null,
+            "invites_by_file": true,
+            "ical_uid": "plan-1@aperio"
+        });
+        serde_json::from_value(raw).expect("an event")
+    }
+
+    fn now() -> DateTime<Utc> {
+        "2026-11-28T18:00:00Z".parse().unwrap()
+    }
+
+    /// The mail goes to every attendee with an address, carries the file as
+    /// `invite.ics`, and names the reply address as organizer.
+    #[test]
+    fn the_mail_goes_to_the_attendees_with_the_file() {
+        let event = meeting();
+        let mut to = event.attendees.clone();
+        to.push("Nobody".into());
+        let mail = invitation_mail(&event, " me@example.com ", &to, false, now()).unwrap();
+        assert_eq!(
+            mail.recipients,
+            [
+                MailRecipient {
+                    name: Some("Ana".into()),
+                    address: "ana@example.org".into(),
+                },
+                MailRecipient {
+                    name: None,
+                    address: "bo@example.org".into(),
+                },
+            ]
+        );
+        assert_eq!(mail.file_name, "invite.ics");
+        assert_eq!(mail.mime_type, "text/calendar; method=REQUEST");
+        assert!(mail.content.contains("METHOD:REQUEST"), "{}", mail.content);
+        assert!(
+            mail.content.contains("UID:plan-1@aperio"),
+            "{}",
+            mail.content
+        );
+        assert!(
+            mail.content.contains("mailto:me@example.com"),
+            "{}",
+            mail.content
+        );
+        assert!(!mail.content.contains("Nobody"), "{}", mail.content);
+    }
+
+    #[test]
+    fn a_cancellation_is_its_own_file() {
+        let event = meeting();
+        let mail =
+            invitation_mail(&event, "me@example.com", &event.attendees, true, now()).unwrap();
+        assert_eq!(mail.file_name, "cancel.ics");
+        assert_eq!(mail.mime_type, "text/calendar; method=CANCEL");
+        assert!(mail.content.contains("METHOD:CANCEL"), "{}", mail.content);
+    }
+
+    #[test]
+    fn nobody_to_send_to_or_no_reply_address_is_no_mail() {
+        let event = meeting();
+        assert_eq!(
+            invitation_mail(&event, "me@example.com", &["Nobody".into()], false, now()),
+            Err(InvitationError::NoAttendees)
+        );
+        assert_eq!(
+            invitation_mail(&event, "  ", &event.attendees, false, now()),
+            Err(InvitationError::NoOrganizer)
+        );
+        let no_uid = Event {
+            ical_uid: None,
+            ..event.clone()
+        };
+        assert_eq!(
+            invitation_mail(&no_uid, "me@example.com", &event.attendees, false, now()),
+            Err(InvitationError::NoUid)
+        );
+    }
+
+    fn calendar(id: &str, by_file: bool, keeps_uid: bool) -> Calendar {
+        let raw = serde_json::json!({
+            "id": id,
+            "name": id,
+            "color": null,
+            "read_only": false,
+            "invites_by_file": by_file,
+            "keeps_uid": keeps_uid
+        });
+        serde_json::from_value(raw).expect("a calendar")
+    }
+
+    fn new_meeting() -> NewEvent {
+        let raw = serde_json::json!({
+            "title": "Planning",
+            "description": null,
+            "location": null,
+            "start": "2026-12-14T09:00:00Z",
+            "end": "2026-12-14T10:00:00Z",
+            "all_day": false,
+            "recurrence": null,
+            "color_label": null,
+            "reminders": [],
+            "sound": null,
+            "attendees": ["ana@example.org"],
+            "invites_by_file": true
+        });
+        serde_json::from_value(raw).expect("a new event")
+    }
+
+    /// A create invited by file gets a UID where the calendar keeps one, and
+    /// loses the choice where the calendar does not offer it.
+    #[test]
+    fn a_create_invited_by_file_gets_its_uid_where_the_calendar_keeps_one() {
+        let calendars = [
+            calendar("keeps", true, true),
+            calendar("google", true, false),
+            calendar("graph", false, false),
+        ];
+        let guard = |calendar_id: &str, mut event: NewEvent| {
+            crate::event_write::guard_invites_by_file(&mut event, &calendars, calendar_id);
+            event
+        };
+
+        let kept = guard("keeps", new_meeting());
+        assert!(kept.invites_by_file);
+        let uid = kept.uid_to_keep.expect("a minted UID");
+        assert!(uid.ends_with("@aperio"), "{uid}");
+        // One the request brings stays.
+        let given = guard(
+            "keeps",
+            NewEvent {
+                uid_to_keep: Some("file-1@example.net".into()),
+                ..new_meeting()
+            },
+        );
+        assert_eq!(given.uid_to_keep.as_deref(), Some("file-1@example.net"));
+
+        let google = guard("google", new_meeting());
+        assert!(google.invites_by_file);
+        assert_eq!(google.uid_to_keep, None);
+
+        for elsewhere in ["graph", "unknown"] {
+            let dropped = guard(elsewhere, new_meeting());
+            assert!(!dropped.invites_by_file, "{elsewhere}");
+            assert_eq!(dropped.uid_to_keep, None, "{elsewhere}");
+        }
+        // Not asked for: nothing happens.
+        let provider = guard(
+            "keeps",
+            NewEvent {
+                invites_by_file: false,
+                ..new_meeting()
+            },
+        );
+        assert_eq!(provider.uid_to_keep, None);
+    }
+}

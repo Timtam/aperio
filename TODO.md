@@ -1685,6 +1685,8 @@ Vorschläge sind nicht aufgenommen.
   binnen gut zwei Minuten keine Absage, auch nicht für den Kontrolltermin,
   zu dem iCloud eingeladen hatte. Länger warten und Aperios eigenes Löschen
   messen, bevor „Absage senden“ für iCloud etwas verspricht.
+- [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
+  speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
 - [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
   Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender? Lässt
   ein PATCH der privaten Eigenschaft `aperioInvitesByFile` andere private

@@ -16,6 +16,7 @@ import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { RemindersDialog } from './RemindersDialog';
 import { SearchDialog } from './SearchDialog';
 import { SectionDialog } from './SectionDialog';
+import { SendInvitationDialog } from './SendInvitationDialog';
 import { SettingsDialog } from './SettingsDialog';
 import { StepWriteDialog } from './StepWriteWait';
 import { SyncAccountsConnectDialog } from './SyncAccountsConnectDialog';
@@ -134,6 +135,15 @@ export function DialogHost() {
           onClose={close}
           event={mode.event}
           onChanged={invalidateData}
+        />
+      );
+    case 'sendInvitation':
+      return (
+        <SendInvitationDialog
+          isOpen
+          onClose={close}
+          event={mode.event}
+          offer={mode.offer}
         />
       );
     case 'eventGroupCarry':

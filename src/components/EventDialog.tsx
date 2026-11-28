@@ -26,6 +26,8 @@ import {
   invitationWays,
   providerWayLabel,
   savesInvitesByFile,
+  invitationOffer,
+  sendsByFile,
   organizerOf,
   signatureIn,
   type ShiftRefusal,
@@ -526,7 +528,7 @@ export function EventDialog({
   const { t, i18n } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { openEventGroupCarry, invalidateData } = useDialogState();
+  const { openEventGroupCarry, openSendInvitation, invalidateData } = useDialogState();
   const { calendars, colorLabels, selectedCalendarIds } = useCalendarStore();
   const { showHiddenCalendarTargets, timeStepMinutes } = useViewState();
 
@@ -687,6 +689,19 @@ export function EventDialog({
    * question is about what happens NEXT, and stacking it over the editor it
    * came from is how focus ends up somewhere nobody asked for.
    */
+  // "Send the invitation now?" after a save that has something to tell the
+  // guests of a meeting invited by file (E11). Closes the editor first, as
+  // the carry does, and says whether it asked.
+  const offerInvitation = useCallback(
+    (before: CalendarEvent | null, landed: CalendarEvent): boolean => {
+      const offer = invitationOffer(landed, before);
+      if (!offer) return false;
+      onClose();
+      openSendInvitation({ event: landed, offer });
+      return true;
+    },
+    [onClose, openSendInvitation],
+  );
   const offerToCarry = useCallback(
     async (
       saved: CalendarEvent,
@@ -3083,7 +3098,7 @@ export function EventDialog({
             wholeFromCut ? wholeFromCut.series : loadedSeries,
             updated,
           );
-          const carry = async () =>
+          const carryOnly = async () =>
             zoneChanged && zoneMove === null
               ? false
               : wholeFromCut
@@ -3092,6 +3107,11 @@ export function EventDialog({
                   // sent is the change. Mirrors the phone.
                   offerToCarry(wholeFromCut.series, landed, 'future', wholeFromCut.occIso, updated)
                 : offerToCarry(loadedSeries, landed, 'series', null, updated, zoneMove);
+          // Then the invitation file, where the guests should hear of the
+          // change (E11). Not for a split: its new part is a series of its
+          // own, which stage 7 handles.
+          const carry = async () =>
+            (await carryOnly()) || (!wholeFromCut && offerInvitation(loadedSeries, landed));
           // Deleted occurrences the provider brought back and Aperio could not
           // delete again (253): the save stands, and the days are said on
           // screen, focused, before the editor goes on — as after a split
@@ -3207,6 +3227,8 @@ export function EventDialog({
           // a calendar they don't usually write to.
           writeLastUsedCalendar(form.calendarId);
           announce(t('dialogs.event.created', { title: trimmedTitle }));
+          // The invitation file for its guests (E11).
+          carriedToGroup = offerInvitation(null, created);
         }
         if (!carriedToGroup) onClose();
       } catch (err) {
@@ -3288,6 +3310,7 @@ export function EventDialog({
       notifyAttendees,
       invitesByFile,
       rememberInvitationWay,
+      offerInvitation,
       announce,
       offerToCarry,
       onClose,
@@ -4007,6 +4030,15 @@ export function EventDialog({
           <FocusableNote className="form__hint">
             {t(invitation.settledNote)}
           </FocusableNote>
+        )}
+        {event && sendsByFile(event) && !fieldsLocked && (
+          <button
+            type="button"
+            className="form__action"
+            onClick={() => openSendInvitation({ event, offer: 'menu' })}
+          >
+            {t('dialogs.sendInvitation.menu')}
+          </button>
         )}
         {notice === 'offer' && (
           <label className="form__field form__field--inline">

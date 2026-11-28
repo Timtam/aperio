@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import type { Calendar, CalendarEvent } from '../api/types';
+
+/**
+ * "Send the invitation now?" (DESIGN-invitation-file.md, E2, E9, E11): the
+ * file goes to the mail program with the answers addressed to "Reply to",
+ * which opens with the calendar's setting or its account's address, and the
+ * address used is offered again next time.
+ */
+
+const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
+  const prefs: Record<string, string> = {};
+  const said: string[] = [];
+  const answer: { sent: unknown } = { sent: { kind: 'handed' } };
+  const invokeMock = vi.fn((command: string, payload?: unknown) => {
+    if (command === 'calendar_current_user_email') return Promise.resolve('me@example.com');
+    if (command === 'get_user_pref') {
+      return Promise.resolve(prefs[(payload as { key: string }).key] ?? null);
+    }
+    if (command === 'set_user_pref') {
+      const { key, value } = payload as { key: string; value: string };
+      prefs[key] = value;
+      return Promise.resolve();
+    }
+    if (command === 'send_invitation_mail') return Promise.resolve(answer.sent);
+    return Promise.resolve([]);
+  });
+  return { invokeMock, prefs, said, answer };
+});
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: () => Promise.resolve(() => {}),
+  emit: () => Promise.resolve(),
+}));
+
+const CALENDAR = { id: 'cal-ex', name: 'Exchange', account_id: 'acc-ex' } as unknown as Calendar;
+const STORE = {
+  calendars: [CALENDAR] as Calendar[],
+  colorLabels: [],
+  selectedCalendarIds: new Set(['cal-ex']),
+};
+vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
+vi.mock('../a11y/announcerContext', () => ({
+  useAnnouncer: () => (text: string) => said.push(text),
+}));
+
+const MEETING = {
+  id: 'S:IID|CK',
+  calendar_id: 'cal-ex',
+  title: 'Planning',
+  start: '2026-12-14T09:00:00.000Z',
+  end: '2026-12-14T10:00:00.000Z',
+  all_day: false,
+  attendees: ['Ana <ana@example.org>'],
+  invites_by_file: true,
+  ical_uid: 'plan-1@aperio',
+} as unknown as CalendarEvent;
+
+afterEach(() => {
+  document.body.innerHTML = '';
+  invokeMock.mockClear();
+  said.length = 0;
+  answer.sent = { kind: 'handed' };
+  for (const key of Object.keys(prefs)) delete prefs[key];
+});
+
+async function open(offer: 'invite' | 'update' | 'menu' = 'invite') {
+  const { SendInvitationDialog } = await import('./SendInvitationDialog');
+  const onClose = vi.fn();
+  render(<SendInvitationDialog isOpen onClose={onClose} event={MEETING} offer={offer} />);
+  const field = (await screen.findByRole('combobox', {
+    name: /antworten an|reply to/i,
+  })) as HTMLInputElement;
+  return { field, onClose };
+}
+
+const sendButton = () => screen.getByRole('button', { name: /^verschicken$|^send$/i });
+const sentWith = () =>
+  invokeMock.mock.calls.filter((call) => call[0] === 'send_invitation_mail').pop()?.[1] as
+    | { replyTo: string; subject: string; event: CalendarEvent }
+    | undefined;
+
+describe('SendInvitationDialog', () => {
+  it('asks, with the account’s address for the answers, and hands the file over', async () => {
+    const { field, onClose } = await open();
+    expect(screen.getByText(/einladung zu „planning“ jetzt an einen teilnehmer/i)).toBeTruthy();
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sentWith()?.replyTo).toBe('me@example.com');
+    expect(sentWith()?.subject).toBe('Planning');
+    expect(sentWith()?.event.ical_uid).toBe('plan-1@aperio');
+    expect(said).toContain('Die Einladung ist an dein Mailprogramm übergeben.');
+    // Offered again next time, on every device.
+    expect(JSON.parse(prefs['invitations.replyAddresses'])).toEqual(['me@example.com']);
+  });
+
+  it('opens with the calendar’s own reply address, changeable for this mail', async () => {
+    prefs['calendar.cal-ex.replyTo'] = 'team@example.com';
+    const { field } = await open('update');
+    expect(screen.getByText(/aktualisierung zu „planning“/i)).toBeTruthy();
+    await waitFor(() => expect(field.value).toBe('team@example.com'));
+    fireEvent.change(field, { target: { value: 'special@example.com' } });
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(sentWith()?.replyTo).toBe('special@example.com'));
+    // The calendar's setting stays as it was.
+    expect(prefs['calendar.cal-ex.replyTo']).toBe('team@example.com');
+  });
+
+  it('says where the file is when no mail program took it', async () => {
+    answer.sent = { kind: 'saved', path: 'C:/Users/x/Downloads/Planning.ics' };
+    const { onClose } = await open('menu');
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('combobox', { name: /antworten an/i }) as HTMLInputElement).value,
+      ).toBe('me@example.com'),
+    );
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(said.join(' ')).toMatch(/C:\/Users\/x\/Downloads\/Planning\.ics/);
+  });
+
+  it('refuses an answer address that is not one, and sends nothing', async () => {
+    const { field, onClose } = await open();
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.change(field, { target: { value: 'me at example' } });
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole('alert')).textContent).toMatch(/mail-adresse/i);
+    expect(sentWith()).toBeUndefined();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

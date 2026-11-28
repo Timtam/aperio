@@ -230,7 +230,28 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      schriebe die Gäste weiter an; ein Wechsel zu „Anbieter“ setzte keine
      ein, und niemand bekäme etwas. Exchange und Google könnten wechseln.
      Gleiches Verhalten überall ist vorhersagbarer.
-4. **Versand Desktop:** MAPI, Datei als Rückfall.
+4. **Versand Desktop:** MAPI, Datei als Rückfall. Gebaut:
+   - `host_core::invitation_mail` baut Empfänger (nur Einträge mit „@“),
+     Dateiname (`invite.ics`/`cancel.ics`), Typ und Datei; beide Hosts
+     nutzen ihn.
+   - Beim Anlegen eines Termins „selbst verschicken“ vergibt der Host die
+     UID gleich mit (`event_write::guard_invites_by_file`), wo der Kalender
+     sie behält (Exchange, CalDAV, lokal); Google nennt seine eigene. Ein
+     Kalender ohne den Weg verliert die Wahl.
+   - Desktop: Befehl `send_invitation_mail`, `MAPISendMailW` zur Laufzeit
+     aus `MAPI32.DLL` (eigener Thread, STA). Ohne Mailprogramm: Datei in
+     „Downloads“, benannt nach dem Titel, nie über eine vorhandene; die
+     Meldung nennt den Pfad. macOS und Linux speichern vorerst immer.
+   - Dialog „Einladung verschicken“ (E11): nach dem Anlegen und nach einer
+     Änderung, die die Gäste sehen („Aktualisierung verschicken“), dazu der
+     Knopf im Editor und der Eintrag im Kontextmenü. „Antworten an“ ist das
+     Titelfeld-Bauteil mit eigenen Sätzen; bekannte Adressen sind die der
+     Konten und die früher benutzten (`invitations.replyAddresses`,
+     synchronisiert). Ein Vorkommen lädt zur ganzen Serie ein.
+   - „Antworten an“ je Kalender in den Kalender-Einstellungen
+     (`calendar.<id>.replyTo`), leer heißt Adresse des Kontos.
+   - Noch nicht: Angebot nach dem Ändern eines einzelnen Vorkommens oder
+     eines Teils einer Serie (Stufe 7).
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall.
 6. **Antworten:** Import erkennt `METHOD:REPLY` (E4).
 7. **Aktualisieren und Absagen.**

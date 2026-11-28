@@ -3435,8 +3435,10 @@ impl Host {
         // organizes may notify (decisions 67a, 72a). Mirrors the desktop.
         host_core::event_write::guard_create(&mut event);
         // An imported invitation keeps its organizer and invitees only where
-        // the calendar keeps invitations quietly (I6). Mirrors the desktop.
-        if event.keeps_invitation {
+        // the calendar keeps invitations quietly (I6); a meeting invited by
+        // file only where the calendar offers it, with its UID from the start.
+        // Mirrors the desktop.
+        if event.keeps_invitation || event.invites_by_file {
             let calendars = if self.is_local_calendar(&req.calendar_id) {
                 self.runtime
                     .block_on(self.adapter.list_calendars())
@@ -3448,11 +3450,14 @@ impl Host {
                     .unwrap_or_else(|| LOCAL_ID.to_string());
                 self.cache.read_calendars(&account).unwrap_or_default()
             };
-            host_core::event_write::guard_invitation_import(
-                &mut event,
-                &calendars,
-                &req.calendar_id,
-            );
+            if event.keeps_invitation {
+                host_core::event_write::guard_invitation_import(
+                    &mut event,
+                    &calendars,
+                    &req.calendar_id,
+                );
+            }
+            host_core::event_write::guard_invites_by_file(&mut event, &calendars, &req.calendar_id);
         }
         // Same rule as the desktop command: a calendar set to "attach" writes
         // its default reminders into a new appointment left without any.

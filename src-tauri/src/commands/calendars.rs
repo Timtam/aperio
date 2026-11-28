@@ -554,14 +554,23 @@ pub async fn create_event(
     // organizes may notify (decisions 67a, 72a).
     host_core::event_write::guard_create(&mut new_event);
     // An imported invitation keeps its organizer and invitees only where the
-    // calendar keeps invitations quietly (DESIGN-file-import.md, I6).
-    if new_event.keeps_invitation {
+    // calendar keeps invitations quietly (DESIGN-file-import.md, I6). A
+    // meeting invited by file only where the calendar offers it, with its
+    // UID from the start (DESIGN-invitation-file.md).
+    if new_event.keeps_invitation || new_event.invites_by_file {
         let calendars = if is_local {
             adapter.list_calendars().await?
         } else {
             cache.read_calendars(&account).unwrap_or_default()
         };
-        host_core::event_write::guard_invitation_import(
+        if new_event.keeps_invitation {
+            host_core::event_write::guard_invitation_import(
+                &mut new_event,
+                &calendars,
+                &request.calendar_id,
+            );
+        }
+        host_core::event_write::guard_invites_by_file(
             &mut new_event,
             &calendars,
             &request.calendar_id,
