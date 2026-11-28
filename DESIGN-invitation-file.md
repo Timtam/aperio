@@ -166,7 +166,8 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
 
 1. ~~M1 messen~~ (erledigt, siehe oben).
 2. **Kern:** Einladungs- und Absage-Datei aus einem gespeicherten Termin
-   (`ical-mapping`), `SEQUENCE`-Regel, Tests.
+   (`ical-mapping`), `SEQUENCE`-Regel, Tests. Gebaut:
+   `ical_mapping::invitation_file::{invitation_file, invitation_sequence}`.
 3. **Editor und Anbieter:** die Wahl (E1), still speichern je Adapter,
    Fähigkeit im Manifest, Desktop und Handy.
 4. **Versand Desktop:** MAPI, Datei als Rückfall.
