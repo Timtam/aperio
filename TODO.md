@@ -1700,6 +1700,12 @@ Vorschläge sind nicht aufgenommen.
   ein PATCH der privaten Eigenschaft `aperioInvitesByFile` andere private
   Schlüssel stehen? Bringt ein geändertes Vorkommen die Markierung der Serie
   mit? (`DESIGN-invitation-file.md`, Offen)
+- [ ] 🚩 Einladung per Datei bei Google, Verschieben ungemessen (Prüfrunde 2,
+  Funde 4, 5 und 8): Behält ein Termin beim Verschieben in einen anderen
+  Kalender desselben Google-Kontos seine UID und die Markierung
+  `aperioInvitesByFile`, und was tut Google mit einer UID, die im Konto schon
+  vorkommt? Toni hat derzeit kein Google-Konto (2026-11-28); messen, sobald
+  eines da ist.
 - [ ] Druckfreundliche Kalenderansichten (§25)
 - [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
 - [ ] Mobile Companion App (Szenario A) — strategisch verschoben (§25.1)

@@ -508,6 +508,54 @@ mod tests {
         assert!(matches!(err, cal_core::Error::NotFound(_)), "{err:?}");
     }
 
+    /// An invitation finds its series and the series' changed occurrences
+    /// by the id the cache holds now, though the caller's is one Exchange has
+    /// re-minted since (its ChangeKey): else every moved occurrence would go
+    /// out as a deletion (review round 2, finding 7).
+    #[test]
+    fn an_invitation_finds_its_series_under_a_stale_exchange_id() {
+        let registry = registry();
+        registry.register_host_adapter(ACC, Some(Arc::new(NeverAsked)), None);
+        registry.note_calendar_route(CAL, ACC);
+        let cache = setup();
+        let series = |id: &str| Event {
+            recurrence: Some(cal_core::EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+                tzid: None,
+            }),
+            ..row(id, 2026, false)
+        };
+        cache
+            .replace_calendar_events(
+                ACC,
+                CAL,
+                unbounded_window(),
+                &[
+                    series("M:item-1|ck-2"),
+                    row("M:item-1|ck-2::rid::2026-06-08T09:00:00Z", 2026, false),
+                ],
+            )
+            .unwrap();
+        let (master, overrides, reach) = crate::invitation_mail::series_for_invitation(
+            &registry,
+            &cache,
+            series("M:item-1|ck-1"),
+        )
+        .unwrap();
+        assert_eq!(master.id, "M:item-1|ck-2");
+        assert_eq!(
+            overrides.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["M:item-1|ck-2::rid::2026-06-08T09:00:00Z"]
+        );
+        assert_eq!(reach, SeriesReach::Complete);
+        // A single appointment carries none.
+        let single = row("S:item-2|ck-1", 2026, false);
+        let (_, overrides, _) =
+            crate::invitation_mail::series_for_invitation(&registry, &cache, single).unwrap();
+        assert!(overrides.is_empty());
+    }
+
     #[test]
     fn an_occurrence_is_not_a_series() {
         let registry = registry();

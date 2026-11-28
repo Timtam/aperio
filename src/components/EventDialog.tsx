@@ -2720,7 +2720,23 @@ export function EventDialog({
                         {
                           ...master,
                           recurrence: { ...masterRecurrence, rrule: headRule },
-                          send_invitations: sendInvitations,
+                          // The head keeps the series' guests and its way:
+                          // they hear that it ends early as that way tells
+                          // them — by the switch the editor shows, or, where
+                          // the tail went to the file and no switch shows,
+                          // as a provider tells every change (review round
+                          // 2, finding 12).
+                          send_invitations: sendsInvitationsFor(
+                            attendeeNotice({
+                              calendar: targetCal,
+                              attendees: master.attendees ?? [],
+                              original: master,
+                              byFile: master.invites_by_file === true,
+                            }),
+                            invitesByFile && master.invites_by_file !== true
+                              ? true
+                              : notifyAttendees,
+                          ),
                           // The head keeps the series' guests, and with them
                           // the series' way (review round 1, finding 13).
                           invites_by_file: master.invites_by_file === true,

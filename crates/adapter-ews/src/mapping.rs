@@ -2823,7 +2823,12 @@ pub(crate) fn plan_update_in<D: TimeZone>(
                 uri = invites_by_file_field_uri(),
                 property = invites_by_file_property_xml(),
             ));
-        } else if !by_file && was == Some(true) {
+        } else if !by_file
+            && (was == Some(true) || (was.is_none() && matches!(target, EventIdKind::Single)))
+        {
+            // Without the copy the marker may be there: it goes, which is no
+            // harm where it is not (review round 2, finding 6). A series head
+            // is never written without its copy.
             del.push_str(&format!(
                 "            <t:DeleteItemField>\n              {}\n            </t:DeleteItemField>\n",
                 invites_by_file_field_uri(),
@@ -6990,8 +6995,10 @@ mod tests {
 
         let (set, del) = plan(&by_file, Some(&by_file), EventIdKind::Single);
         assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
+        // Without the copy, the provider's way removes a marker that may be
+        // there (review round 2, finding 6).
         let (set, del) = plan(&provider, None, EventIdKind::Single);
-        assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
+        assert!(!set.contains(MARKER) && del.contains(MARKER), "{set}{del}");
         let (set, del) = plan(&by_file, Some(&provider), EventIdKind::Exception);
         assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
 
@@ -7845,7 +7852,9 @@ mod tests {
             ["calendar:Start", "calendar:End", "calendar:IsAllDayEvent"],
             "{set}"
         );
-        assert!(del.is_empty(), "no rule is deleted: {del}");
+        // No field is deleted; Aperio's marker may be, as the copy is unknown
+        // (review round 2, finding 6).
+        assert!(field_uris(&del).is_empty(), "no rule is deleted: {del}");
     }
 
     /// A kept rule that must go along with a moved start is the SERVER's rule,

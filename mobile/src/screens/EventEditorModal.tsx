@@ -2280,7 +2280,20 @@ function EventEditorScreen({
                     {
                       ...original,
                       recurrence: { ...masterRecurrence, rrule: headRule },
-                      send_invitations: sendInvitations,
+                      // The head keeps the series' guests and its way: they
+                      // hear that it ends early as that way tells them (review
+                      // round 2, finding 12). Mirrors the desktop.
+                      send_invitations: sendsInvitationsFor(
+                        attendeeNotice({
+                          calendar: cal,
+                          attendees: original.attendees ?? [],
+                          original,
+                          byFile: original.invites_by_file === true,
+                        }),
+                        invitesByFile && original.invites_by_file !== true
+                          ? true
+                          : notifyAttendees,
+                      ),
                       // The head keeps the series' guests, and with them the
                       // series' way (review round 1, finding 13). Mirrors the desktop.
                       invites_by_file: original.invites_by_file === true,

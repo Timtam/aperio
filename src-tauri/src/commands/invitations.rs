@@ -45,18 +45,10 @@ pub async fn send_invitation_mail(
     cancel: Option<bool>,
 ) -> CommandResult<InvitationSent> {
     let to = to.unwrap_or_else(|| event.attendees.clone());
-    // A series' changed occurrences, as the cache holds them, go along. A
-    // local calendar keeps none: its changed occurrence is an appointment of
-    // its own.
-    let overrides = match (
-        event.recurrence.is_some(),
-        registry.account_for_calendar(&event.calendar_id),
-    ) {
-        (true, Some(account)) => cache
-            .read_series_overrides(&account, &event.calendar_id, &event.id)
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    };
+    // The series as the cache holds it now, and its changed occurrences,
+    // which go along.
+    let (event, overrides, _reach) =
+        host_core::invitation_mail::series_for_invitation(&registry, &cache, event)?;
     let mail = host_core::invitation_mail::invitation_mail(
         &event,
         &reply_to,

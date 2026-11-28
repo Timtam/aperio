@@ -14,8 +14,39 @@ use ical_mapping::invitation_file::{
 };
 use serde::Serialize;
 
+use crate::cache::{series_rows, CacheStore, SeriesReach};
+use crate::registry::AdapterRegistry;
+
 /// Why no file could be made; the hosts map it to what they say.
 pub use ical_mapping::invitation_file::InvitationError;
+
+/// The series an invitation for `event` carries: the master as the cache
+/// holds it now — the caller's id may be one a save or a refresh has
+/// re-minted since (Exchange folds its ChangeKey into it) — with its changed
+/// and cancelled occurrences, and how far the cache vouches for them
+/// ([`SeriesReach`]). Anything but a series, and a local calendar (whose
+/// changed occurrence is an appointment of its own), comes back as it is,
+/// with none. A read that fails is an error, never an empty list: that would
+/// send every moved occurrence as a deletion (review round 2, finding 7).
+pub fn series_for_invitation(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    event: Event,
+) -> cal_core::Result<(Event, Vec<Event>, SeriesReach)> {
+    if event.recurrence.is_none() {
+        return Ok((event, Vec::new(), SeriesReach::Complete));
+    }
+    let Some(account) = registry.account_for_calendar(&event.calendar_id) else {
+        return Ok((event, Vec::new(), SeriesReach::Complete));
+    };
+    let master = cache
+        .read_event(&account, &event.calendar_id, &event.id)
+        .map_err(|err| cal_core::Error::internal(err.to_string()))?
+        .filter(|cached| cached.recurrence.is_some())
+        .unwrap_or(event);
+    let rows = series_rows(registry, cache, &master.calendar_id, &master.id)?;
+    Ok((master, rows.rows, rows.reach))
+}
 
 /// One recipient of the mail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -40,8 +71,8 @@ pub struct InvitationMail {
 
 /// The mail for `event`, sent to `to` (entries as the event keeps them,
 /// `Name <address>` or an address) with the answers going to `reply_to`.
-/// `overrides` are a series' changed occurrences as the cache holds them
-/// ([`crate::cache::CacheStore::read_series_overrides`]); they go along.
+/// `overrides` are a series' changed occurrences ([`series_for_invitation`]);
+/// they go along.
 /// `cancel` makes it a cancellation. Entries without a mail address (no
 /// `@`; `attendee::parse` takes bare text for one) are left out; none left
 /// is [`InvitationError::NoAttendees`].

@@ -725,31 +725,6 @@ impl CacheStore {
         Ok(events)
     }
 
-    /// The cached changed occurrences of the series `series_id` in
-    /// `calendar`: the rows whose id names that series and a slot
-    /// (`{series_id}::rid::{slot}`, `cal_core::split_override_id`). An
-    /// invitation sent as a file carries them (DESIGN-invitation-file.md).
-    pub fn read_series_overrides(
-        &self,
-        account: &str,
-        calendar: &str,
-        series_id: &str,
-    ) -> DbResult<Vec<Event>> {
-        let prefix = format!("{series_id}::rid::");
-        self.db.with_read_conn(|c| {
-            let mut stmt = c.prepare(
-                "SELECT payload FROM cache_events
-                 WHERE account_id = ?1 AND calendar_id = ?2
-                   AND substr(id, 1, length(?3)) = ?3
-                 ORDER BY start_utc",
-            )?;
-            let rows = stmt.query_map(params![account, calendar, prefix], |r| {
-                r.get::<_, String>(0)
-            })?;
-            rows_to_structs(rows, "cache_events")
-        })
-    }
-
     /// Cached rows for `calendar` whose provider-native id is in
     /// `natives` — used by the full-resync path to PRESERVE resources
     /// the adapter reported as `unfetched` (enumerated but unservable,

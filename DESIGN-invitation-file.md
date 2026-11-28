@@ -314,6 +314,40 @@ Gemessen mit `icloud-invite`, Runden 3 und 4:
 - Gerätenamen wie „CON“ werden nie Dateinamen. Das Handy sagt nach dem
   Speichern, dass die Einladung vorerst am Desktop verschickt wird.
 
+## Prüfrunde 2 (2026-11-28)
+
+12 Funde bestätigt, weniger als in Runde 1. Behoben:
+
+- CalDAV, Umstellen einer Serie: Jedes geänderte Vorkommen behält seine
+  eigenen Gäste; wen der Editor entfernt, der verschwindet auch dort
+  (`PeopleChange::Invite` und `Unorganized` tragen `removed`). Würde der Weg
+  zur Datei den eigenen Gästen eines Vorkommens absagen, obwohl die Serie
+  selbst keine hat, lehnt der Adapter ab.
+- CalDAV, zwei Schreibvorgänge: Scheitert einer, liest der Adapter den
+  Stand neu und schreibt die Gäste zurück, falls sie fehlen.
+- Ein Vorkommen einer Serie, die per Datei einlädt, gilt beim Lesen auch als
+  „per Datei“ und wird so geschrieben; ein Schreiben, das dort einladen
+  würde, lehnt der Adapter ab.
+- Exchange: Ein Einzeltermin, der ohne gelesene Kopie geschrieben wird,
+  verliert die Markierung, falls sie da ist.
+- Die Einladung einer Serie liest Serie und Vorkommen über die Kennung, die
+  der Zwischenspeicher jetzt hat (Exchange ändert sie bei jedem Speichern),
+  mit `series_rows`. Ein Lesefehler bricht ab, statt jedes verschobene
+  Vorkommen als gelöscht zu schicken.
+- Eine Wahl, vor der Aperio fragen musste, gilt nur in dem Kalender, in dem
+  sie fiel. Gemerkt (E6) wird nur ein Weg, den Toni gewählt hat.
+- Der erste Teil einer geteilten Serie sagt seinen Gästen auf dem Weg der
+  Serie, dass sie früher endet.
+
+Offen aus Runde 2:
+
+- **Google-Serien außerhalb des Zwischenspeichers** (Toni: vor dem Versand
+  nachladen): Vorkommen, die Google weiter als etwa drei Monate zurück oder
+  ein Jahr voraus geändert hat, holt der Adapter vor dem Versand.
+- **Verschieben innerhalb eines Kontos** (Funde 4, 5, 8): Ob die UID und
+  die Markierung mitkommen, wird an iCloud und Exchange gemessen; Google
+  steht in TODO, bis ein Konto da ist.
+
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 
 - **E5, Editor:** zwei Optionsfelder unter den Teilnehmern, „Einladung durch

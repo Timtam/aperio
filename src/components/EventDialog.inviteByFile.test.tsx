@@ -27,6 +27,10 @@ const { invokeMock, prefs, said } = vi.hoisted(() => {
     if (command === 'calendar_current_user_email') {
       return Promise.resolve('me@example.com');
     }
+    // The title field looks for earlier appointments as one types.
+    if (command === 'search') {
+      return Promise.resolve({ events: [], tasks: [] });
+    }
     if (command === 'get_user_pref') {
       return Promise.resolve(prefs[(payload as { key: string }).key] ?? null);
     }
@@ -245,6 +249,31 @@ describe('EventDialog → who sends the invitations', () => {
     fireEvent.click(byFileRadio());
     fireEvent.click(await screen.findByRole('button', { name: /ja, umstellen|yes, switch/i }));
     await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(true));
+  });
+
+  it('asks again where a pick made in another calendar would cancel', async () => {
+    // Review round 2, finding 10: the question belongs to the calendar the
+    // save writes to.
+    await openSaved({ ...MEETING, calendar_id: 'cal-icloud' });
+    const picker = screen.getByRole('combobox', { name: /^kalender$|^calendar$/i });
+    fireEvent.change(picker, { target: { value: 'cal-ex' } });
+    fireEvent.click(byFileRadio());
+    await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(true));
+    fireEvent.change(picker, { target: { value: 'cal-icloud' } });
+    await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(false));
+  });
+
+  it('remembers no way when a saved meeting keeps its own (E6)', async () => {
+    // Review round 2, finding 11.
+    await openSaved(MEETING);
+    fireEvent.change(screen.getByLabelText(/^titel$|^title$/i), {
+      target: { value: 'Planning, renamed' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
+    );
+    expect(prefs['calendar.cal-ex.invitationWay']).toBeUndefined();
   });
 
   it('opens a meeting invited by file with that way, and offers to send it', async () => {

@@ -100,6 +100,16 @@ const CALENDARS: Calendar[] = [
     supports_scheduling: true,
     always_notifies_attendees: true,
   } as unknown as Calendar,
+  // A calendar whose provider can keep quiet, and offers the file's way.
+  {
+    id: 'cal-ex',
+    name: 'Exchange',
+    read_only: false,
+    account_id: 'acc-ews',
+    supports_scheduling: true,
+    always_notifies_attendees: false,
+    invites_by_file: true,
+  } as unknown as Calendar,
 ];
 
 /** A weekly Monday 09:00 series in Berlin summer time; one July Monday excluded. */
@@ -619,6 +629,33 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
       calendarId: 'cal-meet',
       sendCancellations: true,
     });
+  });
+
+  it('tells the old part’s guests it ends early when the new part goes to the file', async () => {
+    // Review round 2, finding 12: the head keeps the series' guests and way.
+    deviceInBerlin();
+    const meeting = { ...SERIES, calendar_id: 'cal-ex', attendees: ['a@example.org'] };
+    onFile.series = meeting;
+    await open({ ...JULY, calendar_id: 'cal-ex', attendees: ['a@example.org'] } as CalendarEvent);
+    fireEvent.click(
+      await screen.findByRole('radio', { name: /selbst verschicken|send the invitation myself/i }),
+    );
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const head = (
+      calls('update_event')[0][1] as {
+        event: { send_invitations?: boolean; invites_by_file?: boolean };
+      }
+    ).event;
+    expect(head.send_invitations).toBe(true);
+    expect(head.invites_by_file).toBe(false);
+    const tail = (
+      calls('create_event')[0][1] as {
+        request: { send_invitations?: boolean; invites_by_file?: boolean };
+      }
+    ).request;
+    expect(tail.invites_by_file).toBe(true);
+    expect(tail.send_invitations).toBe(false);
   });
 
   it('says the series may show twice when the new one cannot be deleted again', async () => {

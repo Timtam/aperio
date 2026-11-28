@@ -8,6 +8,8 @@ import {
   occurrenceWays,
   parseInvitationWay,
   savesInvitesByFile,
+  settledInvitationWay,
+  switchConfirmation,
   type InvitationWay,
   type WayCalendar,
   type WayEvent,
@@ -24,9 +26,12 @@ import { getUserPref, setUserPref } from '../api/client';
  * calendar the form visits. A way the user picks holds across a calendar
  * change wherever the new calendar offers it.
  */
+/** The calendar capabilities the hook reads. */
+type HookCalendar = WayCalendar & { always_notifies_attendees?: boolean };
+
 export function useInvitationWay(input: {
   calendarId: string;
-  calendar: WayCalendar | null | undefined;
+  calendar: HookCalendar | null | undefined;
   original: WayEvent | null;
   attendees: readonly string[];
   /** The edit changes one occurrence of its series (see `invitationWays`). */
@@ -50,7 +55,7 @@ export function useInvitationWay(input: {
   remember: () => Promise<void>;
   /** The way a save into `calendar` (`id`) would take: what another
    *  calendar's notice reads before the form moves there. */
-  wayFor: (calendar: WayCalendar | null | undefined, id: string) => InvitationWay | null;
+  wayFor: (calendar: HookCalendar | null | undefined, id: string) => InvitationWay | null;
 } {
   const { calendarId, calendar, original, attendees, onlyAnOccurrence = false } = input;
   // One occurrence of a series keeps the series' way.
@@ -60,7 +65,18 @@ export function useInvitationWay(input: {
   };
   const ways = waysIn(calendar);
   const [last, setLast] = useState<Record<string, InvitationWay | null>>({});
-  const [picked, setPicked] = useState<InvitationWay | null>(null);
+  // The way the user picked, and the calendar the form showed then: a
+  // pick that needed a question holds only where it was asked (review round
+  // 2, finding 10).
+  const [pickedIn, setPickedIn] = useState<{ way: InvitationWay; calendarId: string } | null>(
+    null,
+  );
+  const pickFor = (other: HookCalendar | null | undefined, id: string) =>
+    pickedIn != null &&
+    (pickedIn.calendarId === id || switchConfirmation(other, original, pickedIn.way) == null)
+      ? pickedIn.way
+      : null;
+  const picked = pickFor(calendar, calendarId);
   const known = calendarId !== '' && calendarId in last;
   useEffect(() => {
     if (calendarId === '' || known) return;
@@ -83,25 +99,33 @@ export function useInvitationWay(input: {
   const way = invitationWayNow({ ways, original, calendarId, picked, last: remembered });
   const asks = asksInvitationWay(ways, attendees);
   const byFile = savesInvitesByFile(way, attendees, original);
-  const wayFor = (other: WayCalendar | null | undefined, id: string) =>
+  const wayFor = (other: HookCalendar | null | undefined, id: string) =>
     invitationWayNow({
       ways: waysIn(other),
       original,
       calendarId: id,
-      picked,
+      picked: pickFor(other, id),
       last: last[id] ?? null,
     });
 
-  const reset = useCallback(() => setPicked(null), []);
+  const reset = useCallback(() => setPickedIn(null), []);
+  const choose = useCallback(
+    (next: InvitationWay) => setPickedIn({ way: next, calendarId }),
+    [calendarId],
+  );
+  // Only a way the user chose is remembered (E6): one picked here, or the
+  // first of a meeting that had no guests. A saved meeting keeping its own
+  // way says nothing about the calendar (review round 2, finding 11).
+  const chosenByUser = picked != null || settledInvitationWay(original) == null;
   const remember = useCallback(async () => {
-    if (!asks || way == null || calendarId === '' || remembered === way) return;
+    if (!asks || !chosenByUser || way == null || calendarId === '' || remembered === way) return;
     try {
       await setUserPref(invitationWayPrefKey(calendarId), way);
       setLast((prev) => ({ ...prev, [calendarId]: way }));
     } catch {
       // A preference: the next new meeting opens with the provider's way.
     }
-  }, [asks, way, calendarId, remembered]);
+  }, [asks, chosenByUser, way, calendarId, remembered]);
 
   return {
     ways,
@@ -109,7 +133,7 @@ export function useInvitationWay(input: {
     chosen,
     asks,
     byFile,
-    choose: setPicked,
+    choose,
     reset,
     remember,
     wayFor,

@@ -542,6 +542,25 @@ async fn update_master(
         .await;
     }
     let plan = plan_block(&body[master.range.clone()], &event, ctx)?;
+    // Taking the ORGANIZER away cancels the meeting for every guest a
+    // scheduling server knows (rounds 3 and 4 of `icloud-invite`). The editors
+    // ask first, but only about the series' own guests: where it has none and
+    // a changed occurrence does, nothing was asked, and nothing is written
+    // (review round 2, finding 1).
+    if ctx.schedules
+        && matches!(plan.change, PeopleChange::Unorganized { .. })
+        && master.event.attendees.is_empty()
+        && blocks.iter().any(|b| {
+            override_recurrence_id(&b.event.id).is_some()
+                && cal_core::series_master_id(&b.event.id) == uid
+                && !b.event.attendees.is_empty()
+        })
+    {
+        return Err(refused(
+            "would-cancel-occurrence-guests",
+            "a changed occurrence has guests the series does not, and taking the ORGANIZER away would cancel it for them",
+        ));
+    }
     if cutoff.is_none()
         && plan.change == PeopleChange::Keep
         && changed_fields(&event, &master.event).is_empty()
@@ -630,7 +649,24 @@ async fn write_in_two_steps(
     credentials: &Credentials,
 ) -> CaldavResult<Event> {
     let cleared = without_attendee_rows(body);
-    let cleared_etag = put_resource(client, resource, cleared, if_match, credentials).await?;
+    let cleared_etag = match put_resource(client, resource, cleared, if_match, credentials).await {
+        Ok(etag) => etag,
+        Err(err) => {
+            // The first write may have landed although its answer did not:
+            // the guests are put back where the server now holds none.
+            restore_guests(client, resource, body, credentials, &event.id).await;
+            return Err(err);
+        }
+    };
+    // A server that changed the body sends no ETag (RFC 4791 §5.3.4): the
+    // second write is matched against the one it holds now.
+    let cleared_etag = match cleared_etag {
+        Some(etag) => Some(etag),
+        None => get_resource(client, resource, credentials)
+            .await
+            .ok()
+            .and_then(|(_, etag)| etag),
+    };
     let second_match = cleared_etag.as_deref().or(if_match);
     match put_resource(client, resource, new_body, second_match, credentials).await {
         Ok(new_etag) => Ok(Event {
@@ -642,23 +678,57 @@ async fn write_in_two_steps(
             ..event
         }),
         Err(err) => {
-            if let Err(again) = put_resource(
-                client,
-                resource,
-                body.to_string(),
-                second_match,
-                credentials,
-            )
-            .await
-            {
-                tracing::warn!(
-                    event_id = %event.id,
-                    %again,
-                    "the guests could not be written back after the invitation failed",
-                );
-            }
+            restore_guests(client, resource, body, credentials, &event.id).await;
             Err(err)
         }
+    }
+}
+
+/// After a two-step write that failed: where the server now holds the
+/// resource without guests although `body` had some, `body` goes back,
+/// matched against the version the server holds — read fresh, so neither a
+/// lost answer nor a missing ETag leaves the meeting without its guests
+/// (review round 2, finding 2). Best effort: a failure is logged.
+async fn restore_guests(
+    client: &Client,
+    resource: &Url,
+    body: &str,
+    credentials: &Credentials,
+    event_id: &str,
+) {
+    let Ok((current, etag)) = get_resource(client, resource, credentials).await else {
+        tracing::warn!(
+            event_id,
+            "the meeting could not be read after a failed switch"
+        );
+        return;
+    };
+    let had_guests = |text: &str| {
+        crate::ical_raw::component_ranges(text, "VEVENT")
+            .into_iter()
+            .any(|block| {
+                crate::ical_raw::component_lines(&text[block])
+                    .iter()
+                    .any(|line| line.name == "ATTENDEE")
+            })
+    };
+    if had_guests(&current) || !had_guests(body) {
+        return;
+    }
+    if let Err(err) = put_resource(
+        client,
+        resource,
+        body.to_string(),
+        etag.as_deref(),
+        credentials,
+    )
+    .await
+    {
+        tracing::warn!(
+            event_id,
+            %err,
+            "the guests could not be written back after the switch failed",
+        );
     }
 }
 
@@ -932,10 +1002,24 @@ async fn update_override(
         )
         .await;
     }
+    // The way of inviting is the series': an occurrence of a series invited
+    // by file is one too, whatever the occurrence row said (one without
+    // guests of its own reads as none; review round 2, finding 3).
+    let master = blocks.iter().find(|b| {
+        override_recurrence_id(&b.event.id).is_none() && decode_event_id(&b.event.id).1 == uid
+    });
+    let mut event = event;
+    if master.is_some_and(|m| m.event.invites_by_file) {
+        event.invites_by_file = true;
+    }
     let plan = plan_block(server_block, &event, ctx)?;
-    // The way of inviting is the series': one occurrence does not switch it
-    // alone (the editors offer no such switch).
-    if plan.clear_first {
+    // One occurrence never switches the way alone, and never invites alone
+    // under a master without an ORGANIZER: a resource whose blocks name
+    // different organizers is one `one_organizer` refuses to write again.
+    let master_unorganized = master.is_some_and(|m| m.event.organizer.is_none());
+    if plan.clear_first
+        || (master_unorganized && matches!(plan.change, PeopleChange::Invite { .. }))
+    {
         return Err(refused("would-invite"));
     }
     if plan.change == PeopleChange::Keep && changed_fields(&event, &block.event).is_empty() {
@@ -4508,20 +4592,51 @@ ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\
         assert!(second.contains("mailto:bob@ex"), "{second}");
         assert_eq!(saved.etag.as_deref(), Some("\"final-etag\""));
 
-        // The second write fails: the first is taken back.
+        // The second write fails: the guests go back, matched against the
+        // version the server holds after the first write, read fresh.
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        const CLEARED: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20261221T090000Z\r\nDTEND:20261221T100000Z\r\nSUMMARY:Planning\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let mut server = Server::new_async().await;
-        let (_seen, _get, cleared) = serve_series(&mut server, BY_FILE, "\"server-etag\"", 1).await;
+        let stripped = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&stripped);
+        let _get = server
+            .mock("GET", "/calendars/alice/work/series.ics")
+            .with_status(200)
+            .with_header("etag", "\"get-etag\"")
+            .with_body_from_request(move |_| {
+                if seen.load(Ordering::SeqCst) {
+                    CLEARED.as_bytes().to_vec()
+                } else {
+                    BY_FILE.as_bytes().to_vec()
+                }
+            })
+            .create_async()
+            .await;
+        let mark = Arc::clone(&stripped);
+        let cleared = server
+            .mock("PUT", "/calendars/alice/work/series.ics")
+            .match_header("if-match", "\"server-etag\"")
+            .expect(1)
+            .with_status(204)
+            .with_header("etag", "\"new-etag\"")
+            .with_body_from_request(move |_| {
+                mark.store(true, Ordering::SeqCst);
+                Vec::new()
+            })
+            .create_async()
+            .await;
         let refused = server
             .mock("PUT", "/calendars/alice/work/series.ics")
             .match_header("if-match", "\"new-etag\"")
-            .match_body(mockito::Matcher::Regex("ORGANIZER".into()))
             .expect(1)
             .with_status(500)
             .create_async()
             .await;
         let restored = server
             .mock("PUT", "/calendars/alice/work/series.ics")
-            .match_header("if-match", "\"new-etag\"")
+            .match_header("if-match", "\"get-etag\"")
             .match_body(mockito::Matcher::Exact(BY_FILE.into()))
             .expect(1)
             .with_status(204)
@@ -4538,6 +4653,68 @@ ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\
         cleared.assert_async().await;
         refused.assert_async().await;
         restored.assert_async().await;
+    }
+
+    /// One occurrence of a series invited by file gets its first guest by
+    /// file too, as data, whatever the occurrence row said; it never invites
+    /// alone (review round 2, finding 3).
+    #[tokio::test]
+    async fn an_occurrence_of_a_series_invited_by_file_gets_its_guest_as_data() {
+        const SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20260608T070000Z\r\nDTEND:20260608T073000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\nSUMMARY:Weekly sync\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:ana@example.net\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID:20260615T070000Z\r\nDTSTART:20260616T070000Z\r\n\
+DTEND:20260616T073000Z\r\nSUMMARY:Weekly sync, moved\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) = serve_series(&mut server, SERIES, "\"res-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let edit = Event {
+            attendees: vec!["bob@example.net".into()],
+            send_invitations: true,
+            invites_by_file: false,
+            ..moved_override(&cal_url)
+        };
+        update_event(&client(), edit, &creds(&server.url()), &icloud_ctx())
+            .await
+            .unwrap();
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].replace("\r\n ", "");
+        assert!(!sent.contains("ORGANIZER"), "{sent}");
+        assert!(sent.contains("mailto:bob@example.net"), "{sent}");
+    }
+
+    /// The series names an ORGANIZER and no guests, a changed occurrence has
+    /// some: taking the ORGANIZER away for the file would cancel that date
+    /// for them without a question, so nothing is written (review round 2,
+    /// finding 1).
+    #[tokio::test]
+    async fn no_switch_to_the_file_cancels_an_occurrences_own_guests() {
+        const SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20260608T070000Z\r\nDTEND:20260608T073000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\nSUMMARY:Weekly sync\r\n\
+ORGANIZER;CN=Toni Barth;EMAIL=toni@example.org:/aB1/principal/\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID:20260615T070000Z\r\nDTSTART:20260616T070000Z\r\n\
+DTEND:20260616T073000Z\r\nSUMMARY:Weekly sync, moved\r\n\
+ORGANIZER;CN=Toni Barth;EMAIL=toni@example.org:/aB1/principal/\r\n\
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:carol@example.net\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut server = Server::new_async().await;
+        let (_seen, _get, put) = serve_series(&mut server, SERIES, "\"server-etag\"", 0).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = crate::mapping::parse_calendar_data_as(
+            SERIES,
+            cal_url.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &ical_mapping::fixtures::icloud_identity(),
+        )
+        .unwrap()
+        .into_iter()
+        .find(|e| !e.id.contains(cal_core::OVERRIDE_ID_MARKER))
+        .unwrap();
+        edit.attendees = vec!["dave@example.net".into()];
+        edit.invites_by_file = true;
+        edit.etag = Some("\"server-etag\"".into());
+        let refused = update_event(&client(), edit, &creds(&server.url()), &icloud_ctx()).await;
+        assert!(refused.is_err());
+        put.assert_async().await;
     }
 
     async fn serve_series(
