@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 /**
  * How the phone hands an invitation file on (DESIGN-invitation-file.md, stage
  * 5), run here because the phone has no test runner: the mail composer with
- * the guests and the file, the share sheet where iOS has no mail account, and
- * nothing where Android has no mail app.
+ * the guests and the file, the share sheet where there is no mail account,
+ * and nothing where the device cannot share either.
  *
  * Loaded through a path the type checker does not follow: the desktop's tsc
  * must not pull the phone's module graph in (CI has no mobile packages).
@@ -13,13 +13,13 @@ const HAND_OFF_MODULE = '../../mobile/src/state/invitationHandOff';
 
 type Handed = 'sent' | 'draft' | 'cancelled' | 'handed' | 'shared' | 'noMail';
 interface Deps {
-  platform: string;
   isMailAvailable: () => Promise<boolean>;
   compose: (options: {
     recipients: string[];
     subject: string;
     attachments: string[];
   }) => Promise<{ status: string }>;
+  canShare: () => Promise<boolean>;
   share: (content: { url: string; title: string }) => Promise<boolean>;
 }
 interface HandOff {
@@ -40,8 +40,8 @@ const FILE = {
 
 function deps(over: Partial<Deps> = {}): Deps {
   return {
-    platform: 'ios',
     isMailAvailable: () => Promise.resolve(true),
+    canShare: () => Promise.resolve(true),
     compose: vi.fn(() => Promise.resolve({ status: 'sent' })),
     share: vi.fn(() => Promise.resolve(true)),
     ...over,
@@ -69,7 +69,7 @@ describe('the phone hands an invitation on', () => {
     expect(await handInvitationWith(FILE, 'x', as('undetermined'))).toBe('handed');
   });
 
-  it('offers the file through the share sheet where iOS has no mail account', async () => {
+  it('offers the file through the share sheet where there is no mail account', async () => {
     const { handInvitationWith } = await handOff();
     const d = deps({ isMailAvailable: () => Promise.resolve(false) });
     expect(await handInvitationWith(FILE, 'Planning', d)).toBe('shared');
@@ -84,9 +84,12 @@ describe('the phone hands an invitation on', () => {
     expect(await handInvitationWith(FILE, 'Planning', dismissed)).toBe('cancelled');
   });
 
-  it('says so where Android has no mail app', async () => {
+  it('says so where the device can neither mail nor share', async () => {
     const { handInvitationWith } = await handOff();
-    const d = deps({ platform: 'android', isMailAvailable: () => Promise.resolve(false) });
+    const d = deps({
+      isMailAvailable: () => Promise.resolve(false),
+      canShare: () => Promise.resolve(false),
+    });
     expect(await handInvitationWith(FILE, 'Planning', d)).toBe('noMail');
     expect(d.share).not.toHaveBeenCalled();
   });

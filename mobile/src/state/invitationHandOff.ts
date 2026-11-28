@@ -3,7 +3,7 @@
  * stage 5):
  * - `sent`, `draft`, `cancelled`: the mail composer said so (iOS);
  * - `handed`: a mail app took it and says nothing more (Android);
- * - `shared`: no mail account, the share sheet passed the file on (iOS);
+ * - `shared`: no mail account, the share sheet passed the file on;
  * - `noMail`: nothing on the device can take it.
  *
  * Pure: the platform pieces come in as `HandOffDeps` (`handInvitation.ts`
@@ -12,14 +12,16 @@
 export type InvitationHanded = 'sent' | 'draft' | 'cancelled' | 'handed' | 'shared' | 'noMail';
 
 export interface HandOffDeps {
-  platform: string;
   isMailAvailable: () => Promise<boolean>;
   compose: (options: {
     recipients: string[];
     subject: string;
     attachments: string[];
   }) => Promise<{ status: string }>;
-  /** Opens the share sheet with the file; `true` when the user passed it on. */
+  /** Whether the device can share a file at all. */
+  canShare: () => Promise<boolean>;
+  /** Opens the share sheet with the file; `false` when the user dismissed
+   *  it, where the platform says so. */
   share: (content: { url: string; title: string }) => Promise<boolean>;
 }
 
@@ -31,9 +33,8 @@ export function fileUri(path: string): string {
 /**
  * Hand the written invitation to the mail composer: a new mail to its
  * recipients, `subject` as the subject, the file attached; the user writes
- * the text there, in the guests' language (E3). Without a mail account iOS
- * offers the file through the share sheet instead; Android has no such way
- * yet (TODO: `expo-sharing`).
+ * the text there, in the guests' language (E3). Without a mail account the
+ * share sheet offers the file instead.
  */
 export async function handInvitationWith(
   file: { path: string; recipients: readonly { address: string }[] },
@@ -58,7 +59,7 @@ export async function handInvitationWith(
         return 'handed';
     }
   }
-  if (deps.platform === 'ios') {
+  if (await deps.canShare()) {
     return (await deps.share({ url: uri, title: subject })) ? 'shared' : 'cancelled';
   }
   return 'noMail';

@@ -257,8 +257,11 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Bildschirm „Einladung verschicken“ (`SendInvitationModal`), der Zwilling
      des Desktop-Dialogs: Frage, Hinweis, „Antworten an“ als Textfeld mit den
      bekannten Adressen darunter (E9), „Verschicken“ und „Später“. Ohne
-     Mailkonto bietet iOS die Datei über das Teilen-Menü an; Android sagt,
-     dass kein Mailprogramm da ist (Teilen braucht `expo-sharing`, TODO).
+     Mailkonto bietet das Teilen-Menü die Datei an: iOS über das eigene von
+     React Native, Android über `expo-sharing` (Toni, 2026-11-29). Erst wo
+     beides fehlt, sagt der Bildschirm, dass kein Mailprogramm da ist.
+   - Nach dem Speichern bleibt es beim Bildschirm, wie am Desktop, ohne
+     vorgeschaltetes System-Pop-up (Toni, 2026-11-29).
    - Nach dem Speichern nimmt der Bildschirm den Platz des Editors ein, nach
      einer Gruppen-Frage erst, wenn diese geschlossen wird. Dazu der Knopf im
      Editor (ein geändertes Formular wird erst gespeichert) und die Aktion
