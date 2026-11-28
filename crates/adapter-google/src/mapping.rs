@@ -859,10 +859,7 @@ pub struct EventWriteBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attendees: Option<Vec<EventAttendeeWrite>>,
     /// Aperio's invitations-by-file marker. `None` leaves the event's own.
-    #[serde(
-        rename = "extendedProperties",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "extendedProperties", skip_serializing_if = "Option::is_none")]
     pub extended_properties: Option<ExtendedPropertiesWrite>,
 }
 
@@ -1505,8 +1502,12 @@ mod tests {
     fn the_invitations_by_file_marker_is_written_with_the_choice() {
         let marker = |body: &EventWriteBody| {
             let json = serde_json::to_value(body).unwrap();
-            json.get("extendedProperties")
-                .map(|p| p["private"][INVITES_BY_FILE_KEY].as_str().unwrap().to_string())
+            json.get("extendedProperties").map(|p| {
+                p["private"][INVITES_BY_FILE_KEY]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
         };
         let entry: EventEntry = serde_json::from_str(
             r#"{ "id": "ev-1", "summary": "Planning",
