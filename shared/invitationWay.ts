@@ -9,10 +9,12 @@
  * provider, as Graph always mails the attendees. Someone else's meeting
  * offers neither: its invitations are not the account's to send.
  *
- * The way is chosen while a meeting gets its first guests, and stays: a
- * meeting saved with guests keeps its own. Changing it afterwards is not
- * offered, because not every provider can follow — a CalDAV meeting keeps
- * its ORGANIZER, and iCloud would go on mailing the guests.
+ * A meeting saved with guests opens with its own way, and the user may
+ * switch it (Toni, 2026-11-28: "überall umstellbar"). Where the provider
+ * then cancels the meeting for its guests — iCloud, as the ORGANIZER line
+ * goes (rounds 3 and 4 of `icloud-invite`) — the editors ask first
+ * ([`switchConfirmation`]). One occurrence of a series keeps the series'
+ * way ([`occurrenceWays`]).
  *
  * Typed structurally, so the desktop and the mobile shapes both fit.
  */
@@ -34,27 +36,34 @@ export interface WayEvent {
   calendar_id?: string;
 }
 
-/**
- * The ways `calendar` offers for a meeting, in the order the editors list
- * them. Empty for someone else's meeting.
- *
- * `providerOnly`: the edit changes one occurrence of a series whose guests
- * are not invited by file. Its first guests then come the provider's way,
- * where the calendar has one: Google and Exchange keep the series' choice
- * on the series, and an occurrence that went its own way would read back as
- * the provider's and mail its guests on the next save (review round 1,
- * finding 3).
- */
+/** The ways `calendar` offers for a meeting, in the order the editors list
+ *  them. Empty for someone else's meeting. */
 export function invitationWays(
   calendar: WayCalendar | null | undefined,
   organizedElsewhere: boolean,
-  providerOnly = false,
 ): InvitationWay[] {
   if (organizedElsewhere) return [];
   const ways: InvitationWay[] = [];
   if (calendar?.supports_scheduling === true) ways.push('provider');
   if (calendar?.invites_by_file === true) ways.push('file');
-  return providerOnly && ways.includes('provider') ? ['provider'] : ways;
+  return ways;
+}
+
+/**
+ * The ways an edit of ONE occurrence of a series has: the series' own, where
+ * the calendar offers it, else the first it offers. The way belongs to the
+ * series: Google and Exchange keep it on the series, and an occurrence that
+ * went its own way would read back as the series' and mail its guests on the
+ * next save (review round 1, finding 3). `original` is the occurrence as
+ * opened, which carries its series' way.
+ */
+export function occurrenceWays(
+  ways: readonly InvitationWay[],
+  original: WayEvent | null,
+): InvitationWay[] {
+  const series: InvitationWay = original?.invites_by_file === true ? 'file' : 'provider';
+  if (ways.includes(series)) return [series];
+  return ways.slice(0, 1);
 }
 
 /**
@@ -147,33 +156,35 @@ export function savesInvitesByFile(
   return way === 'file' && (attendees.length > 0 || original?.invites_by_file === true);
 }
 
-/** Whether a meeting's way is settled: it was saved with guests. */
-function settled(original: WayEvent | null): boolean {
-  return settledInvitationWay(original) != null;
-}
-
-/** Whether an editor asks which way to take: the calendar offers both,
- *  someone is invited, and the way is not settled yet. */
+/** Whether an editor asks which way to take: the calendar offers both, and
+ *  someone is invited. A saved meeting opens with its own way checked. */
 export function asksInvitationWay(
   ways: readonly InvitationWay[],
   attendees: readonly string[],
-  original: WayEvent | null,
 ): boolean {
-  return ways.length > 1 && attendees.length > 0 && !settled(original);
+  return ways.length > 1 && attendees.length > 0;
 }
 
-/** The i18n key of the sentence an editor shows instead where the way is
- *  settled as the file, on a calendar whose provider could invite too —
- *  else `null`, and the provider's own notice speaks. */
-export function settledWayNote(
-  ways: readonly InvitationWay[],
-  way: InvitationWay | null,
-  attendees: readonly string[],
+/**
+ * The question an editor asks before it switches a saved meeting to `picked`,
+ * or `null` where nothing needs asking. Taking a meeting the provider invited
+ * for over to the file, on a calendar whose server schedules every change
+ * (`always_notifies_attendees`: iCloud and other RFC 6638 servers), cancels
+ * it for its guests: iCloud sent a cancellation in every way tried (rounds 3
+ * and 4 of `icloud-invite`). A question rather than a sentence, which is
+ * easily read past (Toni, 2026-11-28).
+ */
+export function switchConfirmation(
+  calendar: (WayCalendar & { always_notifies_attendees?: boolean }) | null | undefined,
   original: WayEvent | null,
-): string | null {
-  return ways.length > 1 && attendees.length > 0 && settled(original) && way === 'file'
-    ? 'dialogs.event.invitationWay.settledByFile'
-    : null;
+  picked: InvitationWay,
+): { key: string; values: Record<string, string> } | null {
+  if (picked !== 'file' || settledInvitationWay(original) !== 'provider') return null;
+  if (calendar?.always_notifies_attendees !== true) return null;
+  const service = calendar.notifier_name?.trim();
+  return service
+    ? { key: 'dialogs.event.invitationWay.confirmCancelNamed', values: { service } }
+    : { key: 'dialogs.event.invitationWay.confirmCancel', values: {} };
 }
 
 /**

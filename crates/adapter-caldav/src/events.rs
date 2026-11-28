@@ -588,6 +588,21 @@ async fn update_master(
     })?;
     let new_body = with_apples_silent_alarm(new_body, ctx);
     let if_match = event.etag.as_deref().or(server_etag.as_deref());
+    if plan.clear_first {
+        // Owned, as the edit itself goes along.
+        let if_match = if_match.map(str::to_string);
+        return write_in_two_steps(
+            client,
+            &resource,
+            &body,
+            new_body,
+            if_match.as_deref(),
+            server_etag.clone(),
+            event,
+            credentials,
+        )
+        .await;
+    }
     let new_etag = put_resource(client, &resource, new_body, if_match, credentials).await?;
 
     Ok(Event {
@@ -595,6 +610,70 @@ async fn update_master(
         updated_at: Utc::now(),
         ..event
     })
+}
+
+/// A meeting invited by file that goes the provider's way now
+/// (`BlockPlan::clear_first`): `body` without its guests first, then
+/// `new_body`, so a scheduling server takes them as new and invites them
+/// (round 4 of `icloud-invite`, W1). Should the second write fail, the first
+/// is taken back with `body` as it was, so the guests are not lost; the
+/// second write's error is the answer either way.
+#[allow(clippy::too_many_arguments)]
+async fn write_in_two_steps(
+    client: &Client,
+    resource: &Url,
+    body: &str,
+    new_body: String,
+    if_match: Option<&str>,
+    server_etag: Option<String>,
+    event: Event,
+    credentials: &Credentials,
+) -> CaldavResult<Event> {
+    let cleared = without_attendee_rows(body);
+    let cleared_etag = put_resource(client, resource, cleared, if_match, credentials).await?;
+    let second_match = cleared_etag.as_deref().or(if_match);
+    match put_resource(client, resource, new_body, second_match, credentials).await {
+        Ok(new_etag) => Ok(Event {
+            etag: new_etag
+                .or(cleared_etag)
+                .or(server_etag)
+                .or(event.etag.clone()),
+            updated_at: Utc::now(),
+            ..event
+        }),
+        Err(err) => {
+            if let Err(again) = put_resource(
+                client,
+                resource,
+                body.to_string(),
+                second_match,
+                credentials,
+            )
+            .await
+            {
+                tracing::warn!(
+                    event_id = %event.id,
+                    %again,
+                    "the guests could not be written back after the invitation failed",
+                );
+            }
+            Err(err)
+        }
+    }
+}
+
+/// `body` without the ATTENDEE rows of any of its VEVENTs.
+fn without_attendee_rows(body: &str) -> String {
+    let drop: Vec<Range<usize>> = crate::ical_raw::component_ranges(body, "VEVENT")
+        .into_iter()
+        .flat_map(|block| {
+            crate::ical_raw::component_lines(&body[block.clone()])
+                .into_iter()
+                .filter(|line| line.name == "ATTENDEE")
+                .map(move |line| block.start + line.range.start..block.start + line.range.end)
+        })
+        .collect();
+    crate::ical_raw::without_ranges(body, &drop)
 }
 
 /// Write the account's own copy of someone else's meeting (decision 77a).
@@ -854,6 +933,11 @@ async fn update_override(
         .await;
     }
     let plan = plan_block(server_block, &event, ctx)?;
+    // The way of inviting is the series': one occurrence does not switch it
+    // alone (the editors offer no such switch).
+    if plan.clear_first {
+        return Err(refused("would-invite"));
+    }
     if plan.change == PeopleChange::Keep && changed_fields(&event, &block.event).is_empty() {
         return Ok(Event {
             etag: server_etag.or(event.etag.clone()),
@@ -4361,6 +4445,101 @@ END:VCALENDAR\r\n";
     /// Mocks `GET` of the series resource with `body`, and a `PUT` of it that
     /// records what it was sent and must come `puts` times. Returns the
     /// recorder.
+    /// A meeting invited by file that goes iCloud's way now is written in
+    /// two steps: without its guests, then with the ORGANIZER and them, so
+    /// iCloud invites them (round 4 of `icloud-invite`, W1). A second write
+    /// that fails takes the first back, so the guests are not lost.
+    #[tokio::test]
+    async fn a_meeting_invited_by_file_goes_the_providers_way_in_two_steps() {
+        const BY_FILE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20261221T090000Z\r\nDTEND:20261221T100000Z\r\nSUMMARY:Planning\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let edit_for = |server: &Server| {
+            let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+            let mut edit = crate::mapping::parse_calendar_data_as(
+                BY_FILE,
+                cal_url.as_str(),
+                Some("/calendars/alice/work/series.ics"),
+                &ical_mapping::fixtures::icloud_identity(),
+            )
+            .unwrap()
+            .remove(0);
+            assert!(edit.invites_by_file, "read as invited by file");
+            edit.invites_by_file = false;
+            edit.send_invitations = true;
+            edit.etag = Some("\"server-etag\"".into());
+            edit
+        };
+
+        // Both writes land.
+        let mut server = Server::new_async().await;
+        let (seen, _get, cleared) = serve_series(&mut server, BY_FILE, "\"server-etag\"", 1).await;
+        let invited_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink = std::sync::Arc::clone(&invited_seen);
+        let invited = server
+            .mock("PUT", "/calendars/alice/work/series.ics")
+            .match_header("if-match", "\"new-etag\"")
+            .expect(1)
+            .with_status(204)
+            .with_header("etag", "\"final-etag\"")
+            .with_body_from_request(move |request| {
+                sink.lock()
+                    .unwrap()
+                    .push(request.utf8_lossy_body().unwrap().into_owned());
+                Vec::new()
+            })
+            .create_async()
+            .await;
+        let saved = update_event(
+            &client(),
+            edit_for(&server),
+            &creds(&server.url()),
+            &icloud_ctx(),
+        )
+        .await
+        .unwrap();
+        cleared.assert_async().await;
+        invited.assert_async().await;
+        let first = seen.lock().unwrap()[0].clone();
+        assert!(!first.contains("ATTENDEE"), "{first}");
+        assert!(!first.contains("ORGANIZER"), "{first}");
+        let second = invited_seen.lock().unwrap()[0].clone();
+        assert!(second.contains("ORGANIZER"), "{second}");
+        assert!(second.contains("mailto:bob@ex"), "{second}");
+        assert_eq!(saved.etag.as_deref(), Some("\"final-etag\""));
+
+        // The second write fails: the first is taken back.
+        let mut server = Server::new_async().await;
+        let (_seen, _get, cleared) = serve_series(&mut server, BY_FILE, "\"server-etag\"", 1).await;
+        let refused = server
+            .mock("PUT", "/calendars/alice/work/series.ics")
+            .match_header("if-match", "\"new-etag\"")
+            .match_body(mockito::Matcher::Regex("ORGANIZER".into()))
+            .expect(1)
+            .with_status(500)
+            .create_async()
+            .await;
+        let restored = server
+            .mock("PUT", "/calendars/alice/work/series.ics")
+            .match_header("if-match", "\"new-etag\"")
+            .match_body(mockito::Matcher::Exact(BY_FILE.into()))
+            .expect(1)
+            .with_status(204)
+            .create_async()
+            .await;
+        let failed = update_event(
+            &client(),
+            edit_for(&server),
+            &creds(&server.url()),
+            &icloud_ctx(),
+        )
+        .await;
+        assert!(failed.is_err());
+        cleared.assert_async().await;
+        refused.assert_async().await;
+        restored.assert_async().await;
+    }
+
     async fn serve_series(
         server: &mut Server,
         body: &'static str,

@@ -8,11 +8,12 @@ import {
   invitationWayNow,
   invitationWayPrefKey,
   invitationWays,
+  occurrenceWays,
   parseInvitationWay,
   providerWayLabel,
   savesInvitesByFile,
   sendsInvitations,
-  settledWayNote,
+  switchConfirmation,
 } from '@aperio/shared';
 
 // Who sends a meeting's invitations (DESIGN-invitation-file.md, E1, E5, E6).
@@ -119,12 +120,13 @@ describe('invitationWayNow', () => {
     ).toBeNull();
   });
 
-  it('offers one occurrence of a series not invited by file only the provider’s way', () => {
-    // Review round 1, finding 3.
-    const both = { supports_scheduling: true, invites_by_file: true };
-    expect(invitationWays(both, false, true)).toEqual(['provider']);
-    // A local calendar has no provider way to fall back on.
-    expect(invitationWays({ invites_by_file: true }, false, true)).toEqual(['file']);
+  it('keeps one occurrence of a series on the series’ way', () => {
+    // Review round 1, finding 3: the way belongs to the series.
+    const both = ['provider', 'file'] as const;
+    expect(occurrenceWays(both, { invites_by_file: false })).toEqual(['provider']);
+    expect(occurrenceWays(both, { invites_by_file: true })).toEqual(['file']);
+    // A local calendar has no provider way: its only one.
+    expect(occurrenceWays(['file'], { invites_by_file: false })).toEqual(['file']);
   });
 });
 
@@ -152,31 +154,36 @@ describe('the way a save takes', () => {
     ).toBe('byFile');
   });
 
-  it('asks only where the calendar offers both and someone is invited', () => {
-    expect(asksInvitationWay(['provider', 'file'], ['ana@example.org'], null)).toBe(true);
-    expect(asksInvitationWay(['provider', 'file'], [], null)).toBe(false);
-    expect(asksInvitationWay(['file'], ['ana@example.org'], null)).toBe(false);
-    // Guests added to a saved appointment that had none: still asked.
-    expect(
-      asksInvitationWay(['provider', 'file'], ['ana@example.org'], { attendees: [] }),
-    ).toBe(true);
+  it('asks wherever the calendar offers both and someone is invited', () => {
+    expect(asksInvitationWay(['provider', 'file'], ['ana@example.org'])).toBe(true);
+    expect(asksInvitationWay(['provider', 'file'], [])).toBe(false);
+    expect(asksInvitationWay(['file'], ['ana@example.org'])).toBe(false);
   });
 
-  it('settles the way once a meeting is saved with guests', () => {
-    const both = ['provider', 'file'] as const;
-    const saved = { attendees: ['ana@example.org'], invites_by_file: true };
-    expect(asksInvitationWay(both, ['ana@example.org', 'bo@example.org'], saved)).toBe(false);
-    expect(settledWayNote(both, 'file', ['ana@example.org'], saved)).toBe(
-      'dialogs.event.invitationWay.settledByFile',
-    );
-    // The provider's way: its own notice speaks.
+  it('asks before a switch the provider answers with a cancellation', () => {
+    // Rounds 3 and 4 of icloud-invite: iCloud cancels the meeting for its
+    // guests as the ORGANIZER line goes; a question, not a sentence.
+    const icloud = {
+      supports_scheduling: true,
+      invites_by_file: true,
+      always_notifies_attendees: true,
+      notifier_name: 'iCloud',
+    };
+    const provider = { attendees: ['ana@example.org'], invites_by_file: false };
+    expect(switchConfirmation(icloud, provider, 'file')).toEqual({
+      key: 'dialogs.event.invitationWay.confirmCancelNamed',
+      values: { service: 'iCloud' },
+    });
+    // Back to the provider, a new meeting, or one already by file: nothing to ask.
+    expect(switchConfirmation(icloud, provider, 'provider')).toBeNull();
+    expect(switchConfirmation(icloud, null, 'file')).toBeNull();
     expect(
-      settledWayNote(both, 'provider', ['ana@example.org'], { attendees: ['ana@example.org'] }),
+      switchConfirmation(icloud, { attendees: ['ana@example.org'], invites_by_file: true }, 'file'),
     ).toBeNull();
-    // A local calendar, where the file is the only way: nothing to tell apart.
-    expect(settledWayNote(['file'], 'file', ['ana@example.org'], saved)).toBeNull();
-    // Not settled yet: the choice is there instead.
-    expect(settledWayNote(both, 'file', ['ana@example.org'], null)).toBeNull();
+    // Exchange and Google keep quiet when they switch.
+    expect(
+      switchConfirmation({ supports_scheduling: true, invites_by_file: true }, provider, 'file'),
+    ).toBeNull();
   });
 });
 

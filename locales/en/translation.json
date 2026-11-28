@@ -1757,7 +1757,11 @@
         "byProvider": "Invitation by the calendar server",
         "byProviderNamed": "Invitation by {{service}}",
         "byFile": "Send the invitation myself",
-        "settledByFile": "You send the invitations to this meeting yourself, as a file."
+        "confirmTitle": "Send the invitation yourself?",
+        "confirmCancel": "The calendar server sends the guests a cancellation when you switch. Your invitation as a file invites them again afterwards. Switch anyway?",
+        "confirmCancelNamed": "{{service}} sends the guests a cancellation when you switch. Your invitation as a file invites them again afterwards. Switch anyway?",
+        "confirmYes": "Yes, switch",
+        "confirmNo": "No"
       },
       "attendees": {
         "placeholder": "Type a name or email …",

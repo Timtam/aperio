@@ -25,6 +25,7 @@ import {
   sendsInvitations as sendsInvitationsFor,
   providerWayLabel,
   savesInvitesByFile,
+  switchConfirmation,
   invitationOffer,
   type InvitationOffer,
   sendsByFile,
@@ -1105,6 +1106,12 @@ export function EventDialog({
    * form again with the consent, handed to that one submit only.
    */
   const [lossAsk, setLossAsk] = useState<ExceptionsLoss | null>(null);
+  /** The question before a switch the provider answers with a cancellation
+   *  (`switchConfirmation`), while it is open. */
+  const [wayConfirm, setWayConfirm] = useState<{
+    key: string;
+    values: Record<string, string>;
+  } | null>(null);
   // The save the question was asked about, as it went out: the yes answers
   // that save and no other (the fields stay editable while it is on its way).
   const askedSaveRef = useRef<string | null>(null);
@@ -4039,16 +4046,21 @@ export function EventDialog({
                 type="radio"
                 name="event-invitation-way"
                 checked={invitation.way === 'file'}
-                onChange={() => invitation.choose('file')}
+                onChange={() => {
+                  // A switch the provider answers with a cancellation is asked
+                  // first, as a question one cannot read past.
+                  const ask = switchConfirmation(
+                    calendars.find((c) => c.id === form.calendarId),
+                    noticeOriginal,
+                    'file',
+                  );
+                  if (ask) setWayConfirm(ask);
+                  else invitation.choose('file');
+                }}
               />
               <span>{t('dialogs.event.invitationWay.byFile')}</span>
             </label>
           </fieldset>
-        )}
-        {invitation.settledNote != null && (
-          <FocusableNote className="form__hint">
-            {t(invitation.settledNote)}
-          </FocusableNote>
         )}
         {event &&
           sendsByFile(event, calendars.find((c) => c.id === event.calendar_id)) &&
@@ -4497,6 +4509,17 @@ export function EventDialog({
             ? performOccurrenceDelete(send)
             : performDelete(send));
         }}
+      />
+    )}
+    {wayConfirm && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setWayConfirm(null)}
+        title={t('dialogs.event.invitationWay.confirmTitle')}
+        message={t(wayConfirm.key, wayConfirm.values)}
+        confirmLabel={t('dialogs.event.invitationWay.confirmYes')}
+        cancelLabel={t('dialogs.event.invitationWay.confirmNo')}
+        onConfirm={() => invitation.choose('file')}
       />
     )}
     {lossQuestion && (

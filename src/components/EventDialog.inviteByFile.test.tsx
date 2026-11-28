@@ -73,10 +73,22 @@ const MEETING = {
   organized_elsewhere: false,
 } as unknown as CalendarEvent;
 
+const ICLOUD = {
+  id: 'cal-icloud',
+  name: 'Privat',
+  read_only: false,
+  account_id: 'acc-icloud',
+  supports_scheduling: true,
+  always_notifies_attendees: true,
+  invitations_reply_only: true,
+  invites_by_file: true,
+  notifier_name: 'iCloud',
+} as unknown as Calendar;
+
 const STORE = {
-  calendars: [EXCHANGE] as Calendar[],
+  calendars: [EXCHANGE, ICLOUD] as Calendar[],
   colorLabels: [],
-  selectedCalendarIds: new Set(['cal-ex']),
+  selectedCalendarIds: new Set(['cal-ex', 'cal-icloud']),
 };
 const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
 const openSendInvitation = vi.fn();
@@ -140,7 +152,8 @@ const byProvider = () =>
 const anyWay = () => screen.queryAllByRole('radio', { name: /einladung|invitation/i });
 const notifyBox = () =>
   screen.queryByRole('checkbox', { name: /teilnehmer benachrichtigen|notify attendees/i });
-const settledNote = () => screen.queryByText(/selbst als datei|yourself, as a file/i);
+const byFileRadio = () =>
+  screen.getByRole('radio', { name: /selbst verschicken|send the invitation myself/i });
 
 describe('EventDialog → who sends the invitations', () => {
   it('offers both ways for a new meeting, the provider’s first', async () => {
@@ -204,17 +217,39 @@ describe('EventDialog → who sends the invitations', () => {
     expect(said.join(' ')).toMatch(/speichere zuerst|save first/i);
   });
 
-  it('keeps a saved meeting’s way: no choice, and the provider’s switch', async () => {
+  it('opens a saved meeting with its own way, which can be switched', async () => {
+    // Toni, 2026-11-28: "überall umstellbar".
     await openSaved(MEETING);
-    expect(anyWay()).toHaveLength(0);
-    expect(settledNote()).toBeNull();
+    expect(anyWay()).toHaveLength(2);
+    expect((byProvider() as HTMLInputElement).checked).toBe(true);
     expect(notifyBox()).not.toBeNull();
+    // Exchange keeps quiet when it switches: no question.
+    fireEvent.click(byFileRadio());
+    await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(true));
+    expect(screen.queryByRole('dialog', { name: /selbst verschicken\?|yourself\?/i })).toBeNull();
+    expect(notifyBox()).toBeNull();
   });
 
-  it('says so where a saved meeting is invited by file, and offers to send it', async () => {
+  it('asks before iCloud would cancel the meeting for its guests', async () => {
+    // Rounds 3 and 4 of icloud-invite: a question, not a sentence.
+    await openSaved({ ...MEETING, calendar_id: 'cal-icloud' });
+    fireEvent.click(byFileRadio());
+    const message = await screen.findByText(/icloud schickt den gästen|icloud sends the guests/i);
+    expect(message).toBeTruthy();
+    expect((byFileRadio() as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /^nein$|^no$/i }));
+    await waitFor(() =>
+      expect(screen.queryByText(/icloud schickt den gästen|icloud sends the guests/i)).toBeNull(),
+    );
+    expect((byFileRadio() as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(byFileRadio());
+    fireEvent.click(await screen.findByRole('button', { name: /ja, umstellen|yes, switch/i }));
+    await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(true));
+  });
+
+  it('opens a meeting invited by file with that way, and offers to send it', async () => {
     await openSaved({ ...MEETING, invites_by_file: true });
-    expect(anyWay()).toHaveLength(0);
-    expect(settledNote()).not.toBeNull();
+    expect((byFileRadio() as HTMLInputElement).checked).toBe(true);
     expect(notifyBox()).toBeNull();
     fireEvent.click(
       screen.getByRole('button', { name: /einladung verschicken|send invitation/i }),

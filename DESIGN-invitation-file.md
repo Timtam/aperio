@@ -221,15 +221,9 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      `'byFile'`: Der Anbieter wird um nichts gebeten, auch nicht beim
      Löschen. Kopieren und Teilen tragen den Wert mit, weil sie den Termin
      ausbreiten.
-   - **Die Wahl steht nach dem ersten Speichern mit Gästen fest.** Gefragt
-     wird beim Anlegen und wenn ein Termin seine ersten Gäste bekommt.
-     Danach sagt ein Satz „Die Einladungen zu diesem Termin verschickst du
-     selbst als Datei“, oder der gewohnte Hinweis des Anbieters spricht.
-     Grund: Bei CalDAV bliebe ein umgestellter Termin, wie er war. Ein
-     Wechsel zu „selbst“ ließe die `ORGANIZER`-Zeile stehen, und iCloud
-     schriebe die Gäste weiter an; ein Wechsel zu „Anbieter“ setzte keine
-     ein, und niemand bekäme etwas. Exchange und Google könnten wechseln.
-     Gleiches Verhalten überall ist vorhersagbarer.
+   - Zuerst stand die Wahl nach dem ersten Speichern mit Gästen fest; Toni
+     wollte sie überall umstellbar. Wie, steht unter „Nachträglich
+     umstellen“.
 4. **Versand Desktop:** MAPI, Datei als Rückfall. Gebaut:
    - `host_core::invitation_mail` baut Empfänger (nur Einträge mit „@“),
      Dateiname (`invite.ics`/`cancel.ics`), Typ und Datei; beide Hosts
@@ -260,18 +254,34 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
 
 - **Antwortstatus bei S3-Terminen:** Gemessen ist das Setzen nur an S1, mit
   Organisator. Ohne Organisator-Zeile ist es noch ungemessen.
-- **Nachträglich umstellen (Toni: überall umstellbar; Messung läuft):**
-  Runde 3 (`icloud-invite umstellen`, 2026-11-28): Entfernt man bei einem von
-  iCloud eingeladenen Termin die `ORGANIZER`-Zeile, schickt iCloud den Gästen
-  sofort eine deutsche Absage; danach bleibt es still. Setzt man sie bei einem
-  selbst eingeladenen Termin, schickt iCloud nichts, erst bei der nächsten
-  Änderung eine „aktualisiert“-Mail. Runde 4 (`umstellen2`) misst sanftere
-  Wege: `SCHEDULE-AGENT=CLIENT` an den Gästen, Löschen und Neuanlegen mit
-  derselben UID, Gäste erst entfernen und dann mit Organisator setzen.
+
 - **Google, ungemessen:** Ob ein Gast mit Google-Konto den Termin trotz
   `sendUpdates=none` in seinem Kalender sieht (ohne Mail), ob ein PATCH der
   privaten Eigenschaft andere private Schlüssel stehen lässt, und ob ein
   geändertes Vorkommen die Markierung der Serie mitbringt.
+
+## Nachträglich umstellen (Toni, 2026-11-28: überall umstellbar)
+
+Gemessen mit `icloud-invite`, Runden 3 und 4:
+
+- **iCloud → selbst:** Entfernt Aperio die `ORGANIZER`-Zeile, schickt iCloud
+  den Gästen sofort eine deutsche Absage. Kein getesteter Weg blieb still:
+  auch nicht mit `SCHEDULE-AGENT=CLIENT` an den Gästen, auch nicht Löschen
+  und Neuanlegen mit derselben UID (das Löschen allein sagt ab). Aperio stellt
+  trotzdem um, fragt aber vorher mit Ja/Nein (`switchConfirmation`; Toni:
+  eine Frage statt eines Satzes, den man überliest). Danach bietet Aperio die
+  Einladung als Datei an, die die Gäste neu einlädt.
+- **selbst → iCloud:** Die `ORGANIZER`-Zeile über vorhandene Zeilen zu setzen
+  lädt niemanden ein (erst die nächste Änderung bringt eine
+  „aktualisiert“-Mail). Erst die Gäste entfernen und dann mit Organisator
+  wieder setzen, in zwei Schreibvorgängen, bringt eine echte Einladung (W1);
+  so schreibt der CalDAV-Adapter (`BlockPlan::clear_first`). Scheitert der
+  zweite Schreibvorgang, schreibt er den alten Stand zurück.
+- **Exchange und Google** stellen ohne Rückfrage um: Die Markierung wechselt,
+  und der Anbieter lädt beim Weg zurück selbst ein.
+- Ein einzelnes Vorkommen behält den Weg der Serie (`occurrenceWays`); die
+  Optionsfelder zeigen immer den Weg, der gilt, darum entfällt der Satz
+  „verschickst du selbst als Datei“.
 
 ## Prüfrunde 1 (2026-11-28)
 

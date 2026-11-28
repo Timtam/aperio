@@ -98,6 +98,12 @@ pub struct BlockPlan {
     pub invitees: Vec<String>,
     /// The block names an ORGANIZER that is not the account.
     pub attendee_copy: bool,
+    /// The guests of a meeting invited by file now go the provider's way:
+    /// the resource is written without them first, then with the ORGANIZER
+    /// and them. A server that schedules invites them only as new rows —
+    /// iCloud did so in round 4 of `icloud-invite` (W1), and setting the
+    /// ORGANIZER over rows it already held invited nobody (round 3).
+    pub clear_first: bool,
 }
 
 /// Whether `server_block` names an ORGANIZER that is not the account: the
@@ -186,6 +192,27 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
             change: PeopleChange::Keep,
             invitees: current,
             attendee_copy: true,
+            clear_first: false,
+        });
+    }
+
+    // The account's own meeting goes out as a file from now on (E1): the
+    // ORGANIZER and the account's own row go, and the guests stay as data, so
+    // the server schedules nobody (M1). Where it had guests, iCloud cancels
+    // the meeting for them as the line goes (rounds 3 and 4); the editors ask
+    // before they write this.
+    if edit.invites_by_file && decision != InviteeWrite::Clear && !now.is_empty() {
+        let mut text = String::new();
+        for entry in &now {
+            text.push_str(&attendee_line(entry, ending));
+        }
+        text.push_str(&carried);
+        return Ok(BlockPlan {
+            lines: text,
+            change: PeopleChange::Unorganized { added: now.clone() },
+            invitees: now.iter().map(|e| parse(e).1).collect(),
+            attendee_copy: false,
+            clear_first: false,
         });
     }
 
@@ -199,6 +226,7 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
                 change: PeopleChange::Keep,
                 invitees: current,
                 attendee_copy: false,
+                clear_first: false,
             })
         }
         InviteeWrite::Clear => Ok(BlockPlan {
@@ -206,24 +234,8 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
             change: PeopleChange::Clear,
             invitees: Vec::new(),
             attendee_copy: false,
+            clear_first: false,
         }),
-        // The account's own block names an ORGANIZER but no guests yet (its
-        // own CHAIR row at most), and the first guests come by file: the
-        // ORGANIZER goes, or the server would schedule them (M1). Nobody is
-        // there to be told of it.
-        InviteeWrite::Replace if current.is_empty() && edit.invites_by_file => {
-            let mut text = String::new();
-            for entry in &now {
-                text.push_str(&attendee_line(entry, ending));
-            }
-            text.push_str(&carried);
-            Ok(BlockPlan {
-                lines: text,
-                change: PeopleChange::Unorganized { added: now.clone() },
-                invitees: now.iter().map(|e| parse(e).1).collect(),
-                attendee_copy: false,
-            })
-        }
         InviteeWrite::Replace => {
             let now_addresses: Vec<String> =
                 now.iter().map(|e| normalize_address(&parse(e).1)).collect();
@@ -257,6 +269,7 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
                 change: PeopleChange::Replace { removed, added },
                 invitees: now.iter().map(|e| parse(e).1).collect(),
                 attendee_copy: false,
+                clear_first: false,
             })
         }
     }
@@ -277,6 +290,36 @@ fn plan_plain(
     let current: Vec<String> = rows.iter().map(|r| shown_address(r)).collect();
     let now = edit_invitees(edit, &own);
     let decision = invitee_write(edit, &now, &current);
+    // A meeting invited by file goes the provider's way from now on (E1): its
+    // guests are written again with the ORGANIZER, after a write without
+    // them (`clear_first`), so the server invites them (round 4, W1).
+    if !rows.is_empty()
+        && !edit.invites_by_file
+        && decision != InviteeWrite::Clear
+        && !now.is_empty()
+    {
+        if let (true, true, Some(organizer)) = (
+            ctx.schedules,
+            edit.send_invitations,
+            ctx.organizer_address.as_deref(),
+        ) {
+            let mut text = fold(&format!("ORGANIZER:{organizer}"), ending);
+            for entry in &now {
+                text.push_str(&attendee_line(entry, ending));
+            }
+            text.push_str(&carried);
+            return BlockPlan {
+                lines: text,
+                change: PeopleChange::Invite {
+                    organizer: organizer.to_string(),
+                    added: now.clone(),
+                },
+                invitees: now.iter().map(|e| parse(e).1).collect(),
+                attendee_copy: false,
+                clear_first: true,
+            };
+        }
+    }
     let mut text = String::new();
     let change;
     let invitees;
@@ -358,6 +401,7 @@ fn plan_plain(
         change,
         invitees,
         attendee_copy: false,
+        clear_first: false,
     }
 }
 
@@ -417,11 +461,15 @@ pub fn apply_to_block(block: &str, change: &PeopleChange) -> String {
             if organizer.is_some() {
                 return block.to_string();
             }
+            // Rows a meeting invited by file held as data give way to the
+            // ones the invitation writes.
+            let drop: Vec<std::ops::Range<usize>> = rows.iter().map(|r| r.range.clone()).collect();
+            let trimmed = crate::ical_raw::without_ranges(block, &drop);
             let mut text = fold(&format!("ORGANIZER:{org}"), ending);
             for entry in added {
                 text.push_str(&attendee_line(entry, ending));
             }
-            insert_after_head(block, &text)
+            insert_after_head(&trimmed, &text)
         }
     }
 }
@@ -631,6 +679,45 @@ mod tests {
             assert!(!plan.lines.contains("ORGANIZER"));
             assert_eq!(plan.invitees, vec!["bob@example.net".to_string()]);
         }
+    }
+
+    /// Switched after the fact (rounds 3 and 4 of `icloud-invite`): an own
+    /// meeting with guests that goes out as a file loses its ORGANIZER and
+    /// keeps its guests as data; one invited by file that goes the
+    /// provider's way gets them back with the ORGANIZER, after a write
+    /// without them.
+    #[test]
+    fn the_way_switches_after_the_fact() {
+        let own = format!(
+            "BEGIN:VEVENT\r\nUID:o\r\nSUMMARY:x\r\nDTSTART:20261109T150000Z\r\nDTEND:20261109T160000Z\r\n{ORGANIZER_LINE}{CHAIR_ROW}{BOB_ROW}END:VEVENT\r\n"
+        );
+        let mut edit = read();
+        edit.attendees = vec!["bob@example.net".into()];
+        edit.invites_by_file = true;
+        let plan = plan_block(&own, &edit, &ctx()).unwrap();
+        assert!(!plan.lines.contains("ORGANIZER"), "{}", plan.lines);
+        assert!(plan.lines.contains("mailto:bob@ex"), "{}", plan.lines);
+        assert!(!plan.clear_first);
+
+        let by_file = format!(
+            "BEGIN:VEVENT\r\nUID:f\r\nSUMMARY:x\r\nDTSTART:20261109T150000Z\r\nDTEND:20261109T160000Z\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\n"
+        );
+        edit.invites_by_file = false;
+        edit.send_invitations = true;
+        let plan = plan_block(&by_file, &edit, &ctx()).unwrap();
+        assert!(plan.clear_first);
+        assert!(plan.lines.starts_with("ORGANIZER:"), "{}", plan.lines);
+        assert!(plan.lines.contains("mailto:bob@ex"), "{}", plan.lines);
+        // Another block of the series: its data rows give way to the
+        // invitation's, once.
+        let other = apply_to_block(&by_file, &plan.change);
+        assert!(other.contains("ORGANIZER:"), "{other}");
+        assert_eq!(other.matches("bob@ex").count(), 1, "{other}");
+        // Nobody to be told by the provider: no switch.
+        edit.send_invitations = false;
+        let plan = plan_block(&by_file, &edit, &ctx()).unwrap();
+        assert!(!plan.clear_first);
+        assert!(!plan.lines.contains("ORGANIZER"), "{}", plan.lines);
     }
 
     /// The account's own block with its ORGANIZER and its CHAIR row but no

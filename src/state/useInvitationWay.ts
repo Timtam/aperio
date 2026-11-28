@@ -5,9 +5,9 @@ import {
   invitationWayNow,
   invitationWayPrefKey,
   invitationWays,
+  occurrenceWays,
   parseInvitationWay,
   savesInvitesByFile,
-  settledWayNote,
   type InvitationWay,
   type WayCalendar,
   type WayEvent,
@@ -39,12 +39,8 @@ export function useInvitationWay(input: {
   /** The user's pick, else the way the form opened with: what another
    *  calendar's notice reads before the form moves there. */
   chosen: InvitationWay | null;
-  /** Whether the editor shows the choice: both ways, someone invited, and
-   *  the way not settled by an earlier save. */
+  /** Whether the editor shows the choice: both ways, and someone invited. */
   asks: boolean;
-  /** The i18n key of the sentence shown where the way is settled as the
-   *  file, else `null`. */
-  settledNote: string | null;
   /** Whether a save writes the meeting as invited by file. */
   byFile: boolean;
   choose: (way: InvitationWay) => void;
@@ -57,9 +53,12 @@ export function useInvitationWay(input: {
   wayFor: (calendar: WayCalendar | null | undefined, id: string) => InvitationWay | null;
 } {
   const { calendarId, calendar, original, attendees, onlyAnOccurrence = false } = input;
-  // One occurrence of a series not invited by file takes the provider's way.
-  const providerOnly = onlyAnOccurrence && original?.invites_by_file !== true;
-  const ways = invitationWays(calendar, original?.organized_elsewhere === true, providerOnly);
+  // One occurrence of a series keeps the series' way.
+  const waysIn = (other: WayCalendar | null | undefined) => {
+    const all = invitationWays(other, original?.organized_elsewhere === true);
+    return onlyAnOccurrence ? occurrenceWays(all, original) : all;
+  };
+  const ways = waysIn(calendar);
   const [last, setLast] = useState<Record<string, InvitationWay | null>>({});
   const [picked, setPicked] = useState<InvitationWay | null>(null);
   const known = calendarId !== '' && calendarId in last;
@@ -82,12 +81,11 @@ export function useInvitationWay(input: {
   const opened = initialInvitationWay({ ways, original, last: remembered });
   const chosen = picked ?? opened;
   const way = invitationWayNow({ ways, original, calendarId, picked, last: remembered });
-  const asks = asksInvitationWay(ways, attendees, original);
-  const settledNote = settledWayNote(ways, way, attendees, original);
+  const asks = asksInvitationWay(ways, attendees);
   const byFile = savesInvitesByFile(way, attendees, original);
   const wayFor = (other: WayCalendar | null | undefined, id: string) =>
     invitationWayNow({
-      ways: invitationWays(other, original?.organized_elsewhere === true, providerOnly),
+      ways: waysIn(other),
       original,
       calendarId: id,
       picked,
@@ -110,7 +108,6 @@ export function useInvitationWay(input: {
     way,
     chosen,
     asks,
-    settledNote,
     byFile,
     choose: setPicked,
     reset,

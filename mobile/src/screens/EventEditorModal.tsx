@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
+  Alert,
   findNodeHandle,
   Platform,
   Pressable,
@@ -125,6 +126,7 @@ import {
   sendsInvitations as sendsInvitationsFor,
   providerWayLabel,
   savesInvitesByFile,
+  switchConfirmation,
   invitationOffer,
   type InvitationOffer,
   seriesDayKey,
@@ -3772,13 +3774,33 @@ function EventEditorScreen({
                 },
                 { value: 'file', label: t('dialogs.event.invitationWay.byFile') },
               ]}
-              onChange={invitation.choose}
+              onChange={(way) => {
+                // A switch the provider answers with a cancellation is asked
+                // first, as a question one cannot read past. Mirrors the
+                // desktop.
+                const ask =
+                  way === 'file'
+                    ? switchConfirmation(
+                        calendars.find((c) => c.id === calId),
+                        noticeOriginal,
+                        'file',
+                      )
+                    : null;
+                if (!ask) {
+                  invitation.choose(way);
+                  return;
+                }
+                Alert.alert(t('dialogs.event.invitationWay.confirmTitle'), t(ask.key, ask.values), [
+                  { text: t('dialogs.event.invitationWay.confirmNo'), style: 'cancel' },
+                  {
+                    text: t('dialogs.event.invitationWay.confirmYes'),
+                    style: 'destructive',
+                    onPress: () => invitation.choose('file'),
+                  },
+                ]);
+              }}
               disabled={saving}
             />
-          ) : invitation.settledNote != null ? (
-            <Text style={styles.hint} accessibilityRole="text">
-              {t(invitation.settledNote)}
-            </Text>
           ) : undefined
         }
       />

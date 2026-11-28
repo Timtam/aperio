@@ -1680,13 +1680,21 @@ Vorschläge sind nicht aufgenommen.
   ↳ In Arbeit als Einladung per Datei: `DESIGN-invitation-file.md`
   (Toni, 2026-11-28). M1 gemessen: iCloud bleibt still, wenn der Termin
   ohne Organisator-Zeile gespeichert ist.
-- [ ] 🚩 iCloud sagt beim Löschen eigener Termine mit Teilnehmern
-  vielleicht nicht ab: In M1 (2026-11-28) kam nach dem Löschen per CalDAV
-  binnen gut zwei Minuten keine Absage, auch nicht für den Kontrolltermin,
-  zu dem iCloud eingeladen hatte. Länger warten und Aperios eigenes Löschen
-  messen, bevor „Absage senden“ für iCloud etwas verspricht.
+- [x] iCloud sagt beim Löschen eigener Termine mit Teilnehmern ab:
+  Runde 4 von `icloud-invite` (2026-11-28) brachte die Absage für V2 binnen
+  Sekunden; in M1 kam sie vermutlich nur verspätet an (eM Client holte das
+  Exchange-Konto verzögert ab).
 - [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
   speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
+- [ ] Warnsätze vor Sonderfällen durch Ja/Nein-Rückfragen ersetzen (Toni,
+  2026-11-28: "solche sätze übersieht man schnell"). Bestandsaufnahme auf
+  Desktop und Handy: jeder Hinweissatz, der vor einem Sonderfall warnt (nicht
+  reine Auskunft wie „iCloud informiert die Teilnehmer“), wird eine Frage im
+  Moment der Handlung. Das Umstellen der Einladung bei iCloud fragt schon so.
+- [ ] Handy: Entscheidungsdialoge als native System-Pop-ups (`Alert.alert`,
+  iOS `UIAlertController` mit eigenem VoiceOver-Ton) statt eigener Modals
+  (Toni, 2026-11-28). Bestandsaufnahme der eigenen Entscheidungs-Modals (etwa
+  `EventScopeDialogHost` mit Optionsfeldern) und je Fall in Knöpfe auflösen.
 - [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
   Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender? Lässt
   ein PATCH der privaten Eigenschaft `aperioInvitesByFile` andere private
