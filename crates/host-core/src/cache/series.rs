@@ -512,8 +512,8 @@ mod tests {
     /// by the id the cache holds now, though the caller's is one Exchange has
     /// re-minted since (its ChangeKey): else every moved occurrence would go
     /// out as a deletion (review round 2, finding 7).
-    #[test]
-    fn an_invitation_finds_its_series_under_a_stale_exchange_id() {
+    #[tokio::test]
+    async fn an_invitation_finds_its_series_under_a_stale_exchange_id() {
         let registry = registry();
         registry.register_host_adapter(ACC, Some(Arc::new(NeverAsked)), None);
         registry.note_calendar_route(CAL, ACC);
@@ -537,23 +537,154 @@ mod tests {
                 ],
             )
             .unwrap();
-        let (master, overrides, reach) = crate::invitation_mail::series_for_invitation(
+        // The cache holds the whole calendar: the provider is never asked.
+        let (master, overrides) = crate::invitation_mail::series_for_invitation(
             &registry,
             &cache,
             series("M:item-1|ck-1"),
         )
+        .await
         .unwrap();
         assert_eq!(master.id, "M:item-1|ck-2");
         assert_eq!(
             overrides.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
             ["M:item-1|ck-2::rid::2026-06-08T09:00:00Z"]
         );
-        assert_eq!(reach, SeriesReach::Complete);
         // A single appointment carries none.
         let single = row("S:item-2|ck-1", 2026, false);
-        let (_, overrides, _) =
-            crate::invitation_mail::series_for_invitation(&registry, &cache, single).unwrap();
+        let (_, overrides) =
+            crate::invitation_mail::series_for_invitation(&registry, &cache, single)
+                .await
+                .unwrap();
         assert!(overrides.is_empty());
+    }
+
+    /// A provider that answers only the series read, as Google does for the
+    /// rows its window misses; `None` fails it the way an offline read does.
+    struct SeriesFromProvider(Option<Vec<Event>>);
+
+    #[async_trait::async_trait]
+    impl cal_core::Adapter for SeriesFromProvider {
+        async fn authenticate(
+            &self,
+            _credentials: cal_core::Credentials,
+        ) -> cal_core::Result<cal_core::AuthToken> {
+            unreachable!()
+        }
+        fn capabilities(&self) -> &[cal_core::Capability] {
+            &[]
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl cal_core::CalendarFeature for SeriesFromProvider {
+        async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
+            unreachable!()
+        }
+        async fn get_events(
+            &self,
+            _calendar: &str,
+            _range: DateRange,
+        ) -> cal_core::Result<Vec<Event>> {
+            unreachable!()
+        }
+        async fn create_event(
+            &self,
+            _calendar: &str,
+            _event: cal_core::NewEvent,
+        ) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn update_event(&self, _event: Event) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn delete_event(&self, _id: &str, _notify: bool) -> cal_core::Result<()> {
+            unreachable!()
+        }
+        async fn get_free_busy(
+            &self,
+            _emails: &[&str],
+            _range: DateRange,
+        ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
+            unreachable!()
+        }
+        fn calendar_color(&self, _calendar: &str) -> Option<cal_core::ContainerColor> {
+            None
+        }
+        async fn get_series_rows(&self, master: &Event) -> cal_core::Result<Vec<Event>> {
+            assert_eq!(master.id, "ev-1", "asked for the series the cache holds");
+            self.0
+                .clone()
+                .ok_or_else(|| cal_core::Error::Network("offline".into()))
+        }
+    }
+
+    fn weekly(id: &str) -> Event {
+        Event {
+            recurrence: Some(cal_core::EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+                tzid: None,
+            }),
+            ..row(id, 2026, false)
+        }
+    }
+
+    /// Where the cache holds only a window (Google), the invitation takes
+    /// the series' rows from the provider: one changed years ahead would
+    /// otherwise go out at its old time (review round 2, finding 9; Toni:
+    /// load them before sending). A failed read stops the invitation.
+    #[tokio::test]
+    async fn an_invitation_loads_the_rows_a_window_may_miss() {
+        let cache = setup();
+        cache
+            .replace_calendar_events(
+                ACC,
+                CAL,
+                window(2026, 2027),
+                &[
+                    weekly("ev-1"),
+                    row("ev-1::rid::2026-06-08T09:00:00Z", 2026, false),
+                ],
+            )
+            .unwrap();
+        let far = row("ev-1::rid::2031-06-02T09:00:00Z", 2031, false);
+        let routed = |adapter: Arc<dyn cal_core::CalendarFeature>| {
+            let reg = registry();
+            reg.register_host_adapter(ACC, Some(adapter), None);
+            reg.note_calendar_route(CAL, ACC);
+            reg
+        };
+
+        let reg = routed(Arc::new(SeriesFromProvider(Some(vec![
+            row("ev-1::rid::2026-06-08T09:00:00Z", 2026, false),
+            far.clone(),
+        ]))));
+        let (_, overrides) =
+            crate::invitation_mail::series_for_invitation(&reg, &cache, weekly("ev-1"))
+                .await
+                .unwrap();
+        assert_eq!(
+            overrides.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["ev-1::rid::2026-06-08T09:00:00Z", far.id.as_str()]
+        );
+
+        let reg = routed(Arc::new(SeriesFromProvider(None)));
+        let err = crate::invitation_mail::series_for_invitation(&reg, &cache, weekly("ev-1"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
+
+        // A provider without the read keeps what the cache holds.
+        let reg = routed(Arc::new(NeverAsked));
+        let (_, overrides) =
+            crate::invitation_mail::series_for_invitation(&reg, &cache, weekly("ev-1"))
+                .await
+                .unwrap();
+        assert_eq!(
+            overrides.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["ev-1::rid::2026-06-08T09:00:00Z"]
+        );
     }
 
     #[test]

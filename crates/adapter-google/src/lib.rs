@@ -450,6 +450,18 @@ impl CalendarFeature for GoogleAdapter {
             .map_err(to_write_error)
     }
 
+    async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
+        // The host's cache holds a window around today; this read has none.
+        api::series_rows(
+            &self.state,
+            &master.calendar_id,
+            &master.id,
+            master.ical_uid.as_deref(),
+        )
+        .await
+        .map_err(to_core_error)
+    }
+
     fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
         // Colour is read together with the listing; consumers should
         // use the value on the Calendar struct rather than asking

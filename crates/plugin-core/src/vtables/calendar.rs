@@ -21,6 +21,7 @@
 //!   - `delete_event` / `add_event_exdate` / `rename_calendar` →
 //!     `null` (empty payload also accepted).
 //!   - `get_free_busy` → `Vec<FreeBusy>`.
+//!   - `get_series_rows` → `Vec<Event>`; args `{ "master": Event }`.
 //!   - `calendar_color` is SYNCHRONOUS — it just looks up a value
 //!     the plugin already has in memory — and so it stays out of
 //!     the JSON path: response is the JSON-encoded
@@ -119,6 +120,11 @@ pub struct CalendarVtable {
     /// `respond_to_event(event_id, status, send_response)` (RSVP).
     /// `None` ⇒ the shim inherits the trait default (`Unsupported`).
     pub respond_to_event: Option<VtableMethodFn>,
+    /// `get_series_rows(master) -> Vec<Event>`: a series' changed and
+    /// cancelled occurrences wherever they lie, for a provider whose cache
+    /// holds only a window. `None` ⇒ the trait default (`Unsupported`), and
+    /// the host keeps its cache's rows.
+    pub get_series_rows: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -165,6 +171,7 @@ impl CalendarVtable {
             get_events_delta: None,
             current_user_email: None,
             respond_to_event: None,
+            get_series_rows: None,
         }
     }
 
@@ -215,6 +222,7 @@ mod tests {
         assert!(v.get_events_delta.is_none());
         assert!(v.current_user_email.is_none());
         assert!(v.respond_to_event.is_none());
+        assert!(v.get_series_rows.is_none());
         assert_eq!(v.vtable_version, crate::ABI_VERSION);
     }
 

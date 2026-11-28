@@ -45,10 +45,10 @@ pub async fn send_invitation_mail(
     cancel: Option<bool>,
 ) -> CommandResult<InvitationSent> {
     let to = to.unwrap_or_else(|| event.attendees.clone());
-    // The series as the cache holds it now, and its changed occurrences,
-    // which go along.
-    let (event, overrides, _reach) =
-        host_core::invitation_mail::series_for_invitation(&registry, &cache, event)?;
+    // The series as it stands now, and its changed occurrences, which go
+    // along: from the provider where the cache may miss some.
+    let (event, overrides) =
+        host_core::invitation_mail::series_for_invitation(&registry, &cache, event).await?;
     let mail = host_core::invitation_mail::invitation_mail(
         &event,
         &reply_to,

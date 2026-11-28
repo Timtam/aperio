@@ -221,6 +221,17 @@ when caching:
 > isn't respondable. The shim maps a null `current_user_email` slot to
 > `Ok(None)` so read-only adapters hide RSVP rather than erroring.
 
+> **A series' rows, wherever they lie** come from
+> `get_series_rows(master)`: the series' changed and cancelled occurrences
+> as the provider keeps them now, under the ids `get_events` gives them.
+> The host asks for them only where its cache holds a window of the
+> calendar rather than all of it, before it sends the series to its guests
+> as an invitation file; an occurrence changed outside the window would
+> otherwise go out at its old time. Google implements it (events by
+> `iCalUID`, `singleEvents=false`, `showDeleted=true`). Providers whose
+> cache holds the whole calendar leave the slot empty; the default is
+> `Unsupported`, and the host keeps its cache's rows.
+
 ## Contact channels carry a label
 
 `Contact.emails`, `Contact.phone_numbers` and `Contact.urls` are lists of

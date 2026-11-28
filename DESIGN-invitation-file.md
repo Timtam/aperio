@@ -339,11 +339,16 @@ Gemessen mit `icloud-invite`, Runden 3 und 4:
 - Der erste Teil einer geteilten Serie sagt seinen Gästen auf dem Weg der
   Serie, dass sie früher endet.
 
+- **Google-Serien außerhalb des Zwischenspeichers** (Toni: vor dem Versand
+  nachladen): Hält der Zwischenspeicher nur ein Fenster des Kalenders
+  (Google: etwa drei Monate zurück, ein Jahr voraus), holt Aperio die
+  geänderten und gelöschten Vorkommen der Serie vor dem Versand beim
+  Anbieter (`CalendarFeature::get_series_rows`, bei Google über die
+  `iCalUID`). Scheitert das, bricht der Versand mit einer Fehlermeldung ab,
+  statt Vorkommen falsch zu verschicken.
+
 Offen aus Runde 2:
 
-- **Google-Serien außerhalb des Zwischenspeichers** (Toni: vor dem Versand
-  nachladen): Vorkommen, die Google weiter als etwa drei Monate zurück oder
-  ein Jahr voraus geändert hat, holt der Adapter vor dem Versand.
 - **Verschieben innerhalb eines Kontos** (Funde 4, 5, 8): Ob die UID und
   die Markierung mitkommen, wird an iCloud und Exchange gemessen; Google
   steht in TODO, bis ein Konto da ist.

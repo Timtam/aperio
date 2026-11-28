@@ -82,6 +82,7 @@ struct VtableSnapshot {
     get_events_delta: Option<crate::vtables::VtableMethodFn>,
     current_user_email: Option<crate::vtables::VtableMethodFn>,
     respond_to_event: Option<crate::vtables::VtableMethodFn>,
+    get_series_rows: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiCalendarAdapter {
@@ -161,6 +162,7 @@ impl FfiCalendarAdapter {
             get_events_delta: vtable_ref.get_events_delta,
             current_user_email: vtable_ref.current_user_email,
             respond_to_event: vtable_ref.respond_to_event,
+            get_series_rows: vtable_ref.get_series_rows,
         };
 
         let capabilities = super::manifest_capabilities(&plugin.manifest.capabilities);
@@ -298,6 +300,11 @@ struct RespondToEventArgs<'a> {
     event_id: &'a str,
     status: AttendeeStatus,
     send_response: bool,
+}
+
+#[derive(Serialize)]
+struct GetSeriesRowsArgs<'a> {
+    master: &'a Event,
 }
 
 #[async_trait]
@@ -447,6 +454,14 @@ impl CalendarFeature for FfiCalendarAdapter {
         };
         call_for_unit(self.vtable.respond_to_event, self.handle_addr, &args).await
     }
+
+    async fn get_series_rows(&self, master: &Event) -> Result<Vec<Event>> {
+        // Null slot → Unsupported via `call_method`; the host keeps the rows
+        // its cache holds.
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        let args = GetSeriesRowsArgs { master };
+        call_then_decode(self.vtable.get_series_rows, self.handle_addr, &args).await
+    }
 }
 
 #[cfg(test)]
@@ -553,16 +568,50 @@ mod tests {
         }
     }
 
+    // Echoes the series' master back as its one row: the args travel as
+    // `{ "master": Event }` and the answer decodes as `Vec<Event>`.
+    extern "C" fn fake_get_series_rows(
+        _instance: *mut c_void,
+        args_ptr: *const u8,
+        args_len: usize,
+    ) -> PluginCallResult {
+        // SAFETY: the shim hands over its own JSON buffer for the call.
+        let args = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
+        let value: serde_json::Value = serde_json::from_slice(args).expect("args are JSON");
+        let json = serde_json::to_vec(&vec![value["master"].clone()]).expect("serialise");
+        let mut boxed = json.into_boxed_slice();
+        let data = boxed.as_mut_ptr();
+        let len = boxed.len();
+        std::mem::forget(boxed);
+        unsafe extern "C" fn free_boxed(data: *mut u8, len: usize) {
+            if !data.is_null() {
+                let _ = Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len));
+            }
+        }
+        PluginCallResult {
+            status: PLUGIN_CALL_OK,
+            payload: PluginBytes {
+                data,
+                len,
+                free: Some(free_boxed),
+            },
+        }
+    }
+
     // Synthetic LoadedInstance + FfiCalendarAdapter for tests.
     fn make_fake_adapter(
         list_calendars: Option<crate::vtables::VtableMethodFn>,
         authenticate: Option<crate::vtables::VtableMethodFn>,
     ) -> FfiCalendarAdapter {
-        let cal_vtable = Box::new(CalendarVtable {
+        make_adapter_from(CalendarVtable {
             list_calendars,
             authenticate,
             ..CalendarVtable::empty()
-        });
+        })
+    }
+
+    fn make_adapter_from(cal_vtable: CalendarVtable) -> FfiCalendarAdapter {
+        let cal_vtable = Box::new(cal_vtable);
         let cal_ptr: *const CalendarVtable = Box::into_raw(cal_vtable);
         let outer = Box::new(crate::vtables::AdapterVtable {
             calendar: cal_ptr,
@@ -648,6 +697,35 @@ mod tests {
         let adapter = make_fake_adapter(Some(fake_list_calendars), None);
         let err = adapter.delete_event("ignored", false).await.unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)));
+    }
+
+    /// A series' rows cross the plugin boundary both ways; a plugin without
+    /// the slot answers `Unsupported`, so the host keeps its cache's rows.
+    #[tokio::test]
+    async fn series_rows_round_trip_through_ffi() {
+        let master: Event = serde_json::from_value(serde_json::json!({
+            "id": "m1",
+            "calendar_id": "primary",
+            "title": "Jour fixe",
+            "start": "2026-06-01T07:00:00Z",
+            "end": "2026-06-01T08:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": [],
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+        }))
+        .expect("a minimal event");
+        let adapter = make_adapter_from(CalendarVtable {
+            list_calendars: Some(fake_list_calendars),
+            get_series_rows: Some(fake_get_series_rows),
+            ..CalendarVtable::empty()
+        });
+        let rows = adapter.get_series_rows(&master).await.expect("ok");
+        assert_eq!(rows, vec![master.clone()]);
+        let without = make_fake_adapter(Some(fake_list_calendars), None);
+        let err = without.get_series_rows(&master).await.unwrap_err();
+        assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
     }
 
     #[test]

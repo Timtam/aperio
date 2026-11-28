@@ -89,7 +89,8 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   rename_calendar → null; get_free_busy → Vec<FreeBusy>;
  *   calendar_color → Option<ContainerColor> (synchronous);
  *   get_events_delta → ChangeSet<Event>;
- *   current_user_email → Option<String>; respond_to_event → null.
+ *   current_user_email → Option<String>; respond_to_event → null;
+ *   get_series_rows → Vec<Event> (args { "master": Event }).
  */
 typedef struct AperioCalendarVtable {
     uint32_t vtable_version;
@@ -125,6 +126,11 @@ typedef struct AperioCalendarVtable {
     /* respond_to_event(event_id, status, send_response) (RSVP).
        NULL ⇒ default-Unsupported. */
     AperioVtableMethodFn respond_to_event;
+    /* get_series_rows(master) -> Vec<Event>: a series' changed and
+       cancelled occurrences wherever they lie, for a provider whose cache
+       holds only a window. NULL ⇒ default-Unsupported; the host keeps the
+       rows its cache holds. */
+    AperioVtableMethodFn get_series_rows;
 } AperioCalendarVtable;
 
 /*

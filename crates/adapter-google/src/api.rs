@@ -1107,6 +1107,60 @@ async fn drop_modified_instances(
     delete_instances_silently(state, &cal_enc, ids).await
 }
 
+/// The changed and cancelled occurrences of the series `master_id`, wherever
+/// in time they lie (`CalendarFeature::get_series_rows`). Found by the
+/// series' iCalendar UID, which they share: `singleEvents=false` returns only
+/// stored events, `showDeleted=true` the cancelled ones too. Mapped as the
+/// full read maps them, so they carry the ids the cache gives them. Without a
+/// UID at hand the master is read for it.
+pub async fn series_rows(
+    state: &ApiState,
+    calendar_id: &str,
+    master_id: &str,
+    ical_uid: Option<&str>,
+) -> GoogleResult<Vec<Event>> {
+    let cal_enc = urlencoding(calendar_id);
+    let uid = match ical_uid {
+        Some(uid) => uid.to_string(),
+        None => state
+            .get_json::<EventEntry>(&format!(
+                "/calendars/{cal_enc}/events/{}",
+                urlencoding(master_id)
+            ))
+            .await?
+            .ical_uid
+            .filter(|uid| !uid.trim().is_empty())
+            .ok_or_else(|| GoogleError::Protocol(format!("series {master_id} has no iCalUID")))?,
+    };
+    let mut out = Vec::new();
+    let mut page_token: Option<String> = None;
+    loop {
+        let mut path = format!(
+            "/calendars/{cal_enc}/events?singleEvents=false&showDeleted=true&maxResults=2500&iCalUID={}",
+            urlencoding(&uid),
+        );
+        if let Some(t) = &page_token {
+            path.push_str("&pageToken=");
+            path.push_str(&urlencoding(t));
+        }
+        let resp: EventListResponse = state.get_json(&path).await?;
+        for entry in resp.items {
+            if entry.recurring_event_id.as_deref() != Some(master_id) {
+                continue;
+            }
+            if let Some(ev) = map_event(entry, calendar_id)? {
+                out.push(ev);
+            }
+        }
+        match resp.next_page_token {
+            Some(t) => page_token = Some(t),
+            None => break,
+        }
+    }
+    debug!(master = master_id, count = out.len(), "series_rows");
+    Ok(out)
+}
+
 /// DELETE each instance with `sendUpdates=none`: cleanup after a series
 /// change that already told the guests, not a second round of cancellations.
 async fn delete_instances_silently(
@@ -3366,6 +3420,86 @@ mod tests {
             ]),
             "{body}"
         );
+    }
+
+    /// A series' changed and cancelled occurrences come by its UID, wherever
+    /// they lie, under the ids the full read gives them; the master and a row
+    /// of another series stay out (review round 2, finding 9).
+    #[tokio::test]
+    async fn series_rows_finds_every_occurrence_by_its_uid() {
+        use chrono::Datelike;
+        let mut server = mockito::Server::new_async().await;
+        let listed = server
+            .mock("GET", "/calendars/primary/events")
+            .match_query(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::UrlEncoded("iCalUID".into(), "jf-1@aperio".into()),
+                mockito::Matcher::UrlEncoded("singleEvents".into(), "false".into()),
+                mockito::Matcher::UrlEncoded("showDeleted".into(), "true".into()),
+            ]))
+            .with_status(200)
+            .with_body(
+                r##"{"items":[
+                  {"id":"m1","iCalUID":"jf-1@aperio","status":"confirmed",
+                   "start":{"dateTime":"2026-06-01T09:00:00+02:00","timeZone":"Europe/Berlin"},
+                   "end":{"dateTime":"2026-06-01T10:00:00+02:00","timeZone":"Europe/Berlin"},
+                   "recurrence":["RRULE:FREQ=WEEKLY"]},
+                  {"id":"m1_20310602T070000Z","recurringEventId":"m1","iCalUID":"jf-1@aperio",
+                   "status":"confirmed",
+                   "originalStartTime":{"dateTime":"2031-06-02T09:00:00+02:00"},
+                   "start":{"dateTime":"2031-06-02T12:00:00+02:00"},
+                   "end":{"dateTime":"2031-06-02T13:00:00+02:00"}},
+                  {"id":"m1_20300603T070000Z","recurringEventId":"m1","status":"cancelled",
+                   "originalStartTime":{"dateTime":"2030-06-03T09:00:00+02:00"}},
+                  {"id":"other_20300603T070000Z","recurringEventId":"other","status":"cancelled",
+                   "originalStartTime":{"dateTime":"2030-06-03T09:00:00+02:00"}}
+                ]}"##,
+            )
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let rows = series_rows(&state, "primary", "m1", Some("jf-1@aperio"))
+            .await
+            .unwrap();
+        listed.assert_async().await;
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(
+            rows.iter().all(|r| r.id.starts_with("m1::rid::")),
+            "{rows:?}"
+        );
+        assert!(rows.iter().any(|r| !r.cancelled && r.start.year() == 2031));
+        assert!(rows.iter().any(|r| r.cancelled && r.start.year() == 2030));
+    }
+
+    /// Without a UID at hand, the master is read for it.
+    #[tokio::test]
+    async fn series_rows_reads_the_uid_it_lacks() {
+        let mut server = mockito::Server::new_async().await;
+        let master = server
+            .mock("GET", "/calendars/primary/events/m1")
+            .with_status(200)
+            .with_body(
+                r#"{"id":"m1","iCalUID":"jf-1@aperio",
+                    "start":{"dateTime":"2026-06-01T07:00:00Z"},
+                    "end":{"dateTime":"2026-06-01T08:00:00Z"},
+                    "recurrence":["RRULE:FREQ=WEEKLY"]}"#,
+            )
+            .create_async()
+            .await;
+        let listed = server
+            .mock("GET", "/calendars/primary/events")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "iCalUID".into(),
+                "jf-1@aperio".into(),
+            ))
+            .with_status(200)
+            .with_body(r#"{"items":[]}"#)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let rows = series_rows(&state, "primary", "m1", None).await.unwrap();
+        master.assert_async().await;
+        listed.assert_async().await;
+        assert!(rows.is_empty());
     }
 }
 

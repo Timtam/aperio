@@ -23,21 +23,29 @@ pub use ical_mapping::invitation_file::InvitationError;
 /// The series an invitation for `event` carries: the master as the cache
 /// holds it now — the caller's id may be one a save or a refresh has
 /// re-minted since (Exchange folds its ChangeKey into it) — with its changed
-/// and cancelled occurrences, and how far the cache vouches for them
-/// ([`SeriesReach`]). Anything but a series, and a local calendar (whose
-/// changed occurrence is an appointment of its own), comes back as it is,
-/// with none. A read that fails is an error, never an empty list: that would
-/// send every moved occurrence as a deletion (review round 2, finding 7).
-pub fn series_for_invitation(
+/// and cancelled occurrences. Anything but a series, and a local calendar
+/// (whose changed occurrence is an appointment of its own), comes back as it
+/// is, with none.
+///
+/// Where the cache does not vouch for every row of the calendar
+/// ([`SeriesReach`]: Google keeps a window around today), the rows come from
+/// the provider ([`cal_core::CalendarFeature::get_series_rows`]; Toni,
+/// 2026-11-28: load them before sending). A provider without that read keeps
+/// the cache's rows: its cache holds the whole calendar and only a recent
+/// write left the reach unknown.
+///
+/// A read that fails is an error, never an empty list: that would send every
+/// moved occurrence as a deletion (review round 2, findings 7 and 9).
+pub async fn series_for_invitation(
     registry: &AdapterRegistry,
     cache: &CacheStore,
     event: Event,
-) -> cal_core::Result<(Event, Vec<Event>, SeriesReach)> {
+) -> cal_core::Result<(Event, Vec<Event>)> {
     if event.recurrence.is_none() {
-        return Ok((event, Vec::new(), SeriesReach::Complete));
+        return Ok((event, Vec::new()));
     }
     let Some(account) = registry.account_for_calendar(&event.calendar_id) else {
-        return Ok((event, Vec::new(), SeriesReach::Complete));
+        return Ok((event, Vec::new()));
     };
     let master = cache
         .read_event(&account, &event.calendar_id, &event.id)
@@ -45,7 +53,17 @@ pub fn series_for_invitation(
         .filter(|cached| cached.recurrence.is_some())
         .unwrap_or(event);
     let rows = series_rows(registry, cache, &master.calendar_id, &master.id)?;
-    Ok((master, rows.rows, rows.reach))
+    if rows.reach == SeriesReach::Complete {
+        return Ok((master, rows.rows));
+    }
+    let Some(adapter) = registry.calendar_adapter(&account) else {
+        return Ok((master, rows.rows));
+    };
+    match adapter.get_series_rows(&master).await {
+        Ok(fresh) => Ok((master, fresh)),
+        Err(cal_core::Error::Unsupported(_)) => Ok((master, rows.rows)),
+        Err(err) => Err(err),
+    }
 }
 
 /// One recipient of the mail.

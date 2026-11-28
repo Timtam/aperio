@@ -203,6 +203,25 @@ pub trait CalendarFeature: Adapter {
             "respond_to_event is not supported on this adapter".into(),
         ))
     }
+
+    /// The changed and cancelled occurrences of the series `master`, as the
+    /// provider keeps them now and wherever in time they lie: the rows a
+    /// [`Self::get_events`] read of the whole calendar would return for it
+    /// besides the master, under the same ids.
+    ///
+    /// A host whose cache holds only a window of the calendar (Google) asks
+    /// for them before it sends the series to its guests as a file: an
+    /// occurrence changed outside the window would otherwise go out at its
+    /// old time, and one deleted there would come back
+    /// (DESIGN-invitation-file.md, review round 2).
+    ///
+    /// Default `Unsupported`: a provider whose cache holds the whole calendar
+    /// has nothing to add, and the host keeps what its cache holds.
+    async fn get_series_rows(&self, _master: &Event) -> Result<Vec<Event>> {
+        Err(Error::Unsupported(
+            "get_series_rows is not supported on this adapter".into(),
+        ))
+    }
 }
 
 /// Result of an incremental ("delta") fetch.
