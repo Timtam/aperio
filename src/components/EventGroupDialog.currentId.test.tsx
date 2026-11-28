@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import { followSavedEventId, onSavedEventIdChange } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
 
@@ -100,6 +103,52 @@ describe('EventGroupDialog → the event under the id it has now', () => {
     expect(
       await screen.findByText(/meint dieselbe Verabredung wie 1 weiterer Termin/),
     ).toBeTruthy();
+  });
+
+  it('keeps the group found under the old id once the frame follows the new one', async () => {
+    // The dialog in its frame, following a reported new id as DialogState
+    // does: the reload under the new id must not drop the group the member
+    // still holds under the old one (review of the A9 gaps, 2026-11-28).
+    function Framed() {
+      const [shown, setShown] = useState(opened);
+      useEffect(
+        () => onSavedEventIdChange((change) => setShown((e) => followSavedEventId(e, change))),
+        [],
+      );
+      return <EventGroupDialog isOpen onClose={() => {}} event={shown} />;
+    }
+    const onOld = {
+      ...group,
+      members: [{ ...group.members[0], event_id: 'M:A|ck1' }, group.members[1]],
+    };
+    invokeMock.mockImplementation((command: string, payload?: unknown) => {
+      if (command === 'get_event_by_id') return Promise.resolve({ ...opened, id: 'M:A|ck2' });
+      if (command === 'event_groups_for_events') {
+        const asked = (payload as { events: { event_id: string }[] }).events.map((e) => e.event_id);
+        return Promise.resolve(asked.includes('M:A|ck1') ? [onOld] : []);
+      }
+      return Promise.resolve(null);
+    });
+    render(<Framed />);
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([command]) => command === 'event_groups_for_events').length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+    expect(
+      await screen.findByText(/meint dieselbe Verabredung wie 1 weiterer Termin/),
+    ).toBeTruthy();
+    // Taken out under the id the group holds it by.
+    fireEvent.click(screen.getByRole('button', { name: 'Diesen Termin herauslösen' }));
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.some(
+          ([command, payload]) =>
+            command === 'ungroup_event' &&
+            (payload as { eventId: string }).eventId === 'M:A|ck1',
+        ),
+      ).toBe(true),
+    );
   });
 
   it('keeps what the user is doing when the event follows a new id while open', async () => {

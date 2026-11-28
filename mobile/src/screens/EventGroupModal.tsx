@@ -196,26 +196,43 @@ export default function EventGroupModal({
     [dayEvents],
   );
 
+  // Every id the anchor had while this screen is open, and the one the
+  // group holds it under: see `loadGroup`. Mirrors the desktop.
+  const heldIds = useRef<string[]>([anchorId]);
+  const loadTurn = useRef(0);
+  const [memberId, setMemberId] = useState<string | null>(null);
+
   const loadGroup = useCallback(async () => {
     try {
       // Under the id the event has now: a provider may have re-minted it
       // (Exchange's ChangeKey) since this screen opened, and the group member
       // followed. A newer id is reported, so the route follows too. Mirrors
       // the desktop.
+      const turn = ++loadTurn.current;
+      if (!heldIds.current.includes(anchorId)) heldIds.current.push(anchorId);
       const id = await currentSeriesId(
         { id: anchorId, calendar_id: event.calendar_id },
         (held, calendarId) => getEventById(held, calendarId),
       );
-      // Under both ids: the member follows its event only once the healing
-      // has seen the calendar under the new one, and this screen reads the
-      // group before its day. Mirrors the desktop.
-      const keys = [{ calendar_id: event.calendar_id, event_id: id }];
-      if (id !== anchorId) keys.push({ calendar_id: event.calendar_id, event_id: anchorId });
-      setGroup(groupHolding(await eventGroupsForEvents(keys), keys)?.group ?? null);
+      // Under every id the event had while this screen was open, the newest
+      // first: the member follows its event only once the healing has seen
+      // the calendar under the new id, and following the new id here (the
+      // route does) must not lose the group found under an older one.
+      // Mirrors the desktop.
+      const ids = [id, ...[...heldIds.current].reverse()].filter(
+        (one, at, all) => all.indexOf(one) === at,
+      );
+      const keys = ids.map((event_id) => ({ calendar_id: event.calendar_id, event_id }));
+      const held = groupHolding(await eventGroupsForEvents(keys), keys);
+      // A later load answers for the anchor as it is now.
+      if (turn !== loadTurn.current) return;
+      setGroup(held?.group ?? null);
+      setMemberId(held?.anchor.event_id ?? null);
     } catch {
       // A failed lookup reads as "not grouped" rather than as a blank screen:
       // the picker below still works, and grouping is idempotent.
       setGroup(null);
+      setMemberId(null);
     }
   }, [event.calendar_id, anchorId]);
 
@@ -396,7 +413,8 @@ export default function EventGroupModal({
     setBusy(true);
     setError(null);
     try {
-      await ungroupEvent(event.calendar_id, anchorId);
+      // Under the id the group holds it by, which may still be an older one.
+      await ungroupEvent(event.calendar_id, memberId ?? anchorId);
       // `null`, not the group that came back: the call returns what is LEFT of
       // the group, which — with three or more members — still exists without
       // this event in it. Storing that made the dialog go on claiming this
@@ -413,7 +431,7 @@ export default function EventGroupModal({
     } finally {
       setBusy(false);
     }
-  }, [busy, event, anchorId, t, fail, reparkFocus]);
+  }, [busy, event, anchorId, memberId, t, fail, reparkFocus]);
 
   const dissolve = useCallback(async () => {
     if (busy || !group) return;
