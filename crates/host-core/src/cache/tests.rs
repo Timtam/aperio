@@ -409,6 +409,187 @@ fn events_delta_upserts_changes_and_removes_deletions() {
     assert_eq!(state.window_start, Some(range(8, 18).start));
 }
 
+/// A save that handed a series back under a new id (Exchange's ChangeKey) is
+/// written through under it: the saved row replaces the series' own, and the
+/// occurrences kept apart move under the new id unchanged, so the next read
+/// serves the event under the id it has now and the healing cannot take a
+/// group member back to the old one (Toni's manual round, 2026-11-28).
+#[test]
+fn a_series_saved_under_a_new_id_is_written_through_under_it() {
+    let store = setup();
+    let marker = cal_core::OVERRIDE_ID_MARKER;
+    let slot = "2026-05-30T10:00:00+00:00";
+    let kept_apart = format!("M:A|ck1{marker}{slot}");
+    store
+        .replace_calendar_events(
+            ACC,
+            CAL,
+            wide(),
+            &[
+                event("M:A|ck1", 8, 9),
+                event(&kept_apart, 10, 11),
+                event("S:B|ck1", 12, 13),
+            ],
+        )
+        .unwrap();
+    let ids = |store: &CacheStore| {
+        let mut ids: Vec<String> = store
+            .read_events(ACC, CAL, wide())
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        ids.sort();
+        ids
+    };
+
+    let mut saved = event("M:A|ck2", 8, 9);
+    saved.title = "Renamed".into();
+    saved.recurrence = Some(EventRecurrence {
+        rrule: "FREQ=DAILY".into(),
+        exceptions: Vec::new(),
+        tzid: None,
+    });
+    saved.send_invitations = true;
+    saved.truncate_tail_overrides = true;
+    store
+        .write_through_renamed_series(ACC, CAL, "M:A|ck1", None, &saved)
+        .unwrap();
+    let moved = format!("M:A|ck2{marker}{slot}");
+    assert_eq!(ids(&store), ["M:A|ck2", moved.as_str(), "S:B|ck1"]);
+    let series = store.read_event(ACC, CAL, "M:A|ck2").unwrap().unwrap();
+    assert_eq!(series.title, "Renamed");
+    // Stored as a read carries it: a later write built from the row must not
+    // mail the attendees or cut the series because this save did.
+    assert!(!series.send_invitations && !series.truncate_tail_overrides);
+    let occurrence = store.read_event(ACC, CAL, &moved).unwrap().unwrap();
+    assert_eq!(
+        occurrence.title,
+        format!("Event {kept_apart}"),
+        "moved unchanged"
+    );
+
+    // A save that kept its id, and one occurrence saved, move nothing.
+    store
+        .write_through_renamed_series(ACC, CAL, "S:B|ck1", None, &event("S:B|ck1", 14, 15))
+        .unwrap();
+    store
+        .write_through_renamed_series(
+            ACC,
+            CAL,
+            &moved,
+            None,
+            &event(&format!("M:A|ck3{marker}{slot}"), 10, 11),
+        )
+        .unwrap();
+    assert_eq!(ids(&store), ["M:A|ck2", moved.as_str(), "S:B|ck1"]);
+}
+
+/// An editor opened before a refresh re-minted the series sends the old id;
+/// the cache holds the newer one, which the write-through replaces too, so
+/// the series does not stand twice.
+#[test]
+fn a_series_held_under_a_newer_id_is_replaced_once() {
+    let store = setup();
+    let marker = cal_core::OVERRIDE_ID_MARKER;
+    let slot = "2026-05-30T10:00:00+00:00";
+    let mut newer = event("M:A|ck1b", 8, 9);
+    newer.recurrence = Some(EventRecurrence {
+        rrule: "FREQ=DAILY".into(),
+        exceptions: Vec::new(),
+        tzid: None,
+    });
+    store
+        .replace_calendar_events(
+            ACC,
+            CAL,
+            wide(),
+            &[
+                newer.clone(),
+                event(&format!("M:A|ck1b{marker}{slot}"), 10, 11),
+            ],
+        )
+        .unwrap();
+    let mut saved = newer.clone();
+    saved.id = "M:A|ck2".into();
+    store
+        .write_through_renamed_series(ACC, CAL, "M:A|ck1", Some("M:A|ck1b"), &saved)
+        .unwrap();
+    let mut ids: Vec<String> = store
+        .read_events(ACC, CAL, wide())
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+    ids.sort();
+    assert_eq!(
+        ids,
+        ["M:A|ck2".to_string(), format!("M:A|ck2{marker}{slot}")]
+    );
+}
+
+/// A save that took the repeat away leaves no occurrence of the old series
+/// standing as an orphan next to the single.
+#[test]
+fn a_series_saved_as_a_single_drops_its_occurrences() {
+    let store = setup();
+    let marker = cal_core::OVERRIDE_ID_MARKER;
+    let slot = "2026-05-30T10:00:00+00:00";
+    store
+        .replace_calendar_events(
+            ACC,
+            CAL,
+            wide(),
+            &[
+                event("M:A|ck1", 8, 9),
+                event(&format!("M:A|ck1{marker}{slot}"), 10, 11),
+            ],
+        )
+        .unwrap();
+    store
+        .write_through_renamed_series(ACC, CAL, "M:A|ck1", None, &event("S:A|ck2", 8, 9))
+        .unwrap();
+    let ids: Vec<String> = store
+        .read_events(ACC, CAL, wide())
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(ids, ["S:A|ck2"]);
+}
+
+/// A by-id lookup still holding the id from before a save re-minted it finds
+/// the row under the new one, as it stands in the rows the caller read; an
+/// exact id wins, and an id of no item finds nothing.
+#[test]
+fn a_lookup_by_an_older_id_finds_the_row_under_its_new_one() {
+    let store = setup();
+    store
+        .replace_calendar_events(
+            ACC,
+            CAL,
+            wide(),
+            &[event("M:A|ck2", 8, 9), event("S:B|ck1", 12, 13)],
+        )
+        .unwrap();
+    let rows = store.read_events(ACC, CAL, wide()).unwrap();
+    let mut coloured = rows.clone();
+    coloured[0].title = "as the caller read it".into();
+    let found = store
+        .pick_event(ACC, CAL, "M:A|ck1", coloured.clone())
+        .unwrap();
+    assert_eq!(found.id, "M:A|ck2");
+    assert_eq!(found.title, "as the caller read it");
+    assert_eq!(
+        store
+            .pick_event(ACC, CAL, "S:B|ck1", rows.clone())
+            .unwrap()
+            .id,
+        "S:B|ck1"
+    );
+    assert!(store.pick_event(ACC, CAL, "S:C|ck1", rows).is_none());
+}
+
 #[test]
 fn prune_events_outside_drops_only_out_of_window_rows() {
     let store = setup();

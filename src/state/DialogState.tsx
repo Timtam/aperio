@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -7,9 +8,11 @@ import {
 } from 'react';
 
 import {
+  followSavedEventId,
   invitationLocked,
   isSeriesOccurrence,
   markShownInNotice,
+  onSavedEventIdChange,
   seriesIdOf,
   type StepWriteWait,
 } from '@aperio/shared';
@@ -484,6 +487,27 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   const { calendars } = useCalendarStore();
   const [stack, setStack] = useState<DialogMode[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
+  // A group dialog waits under the editor it opened. When the save hands the
+  // event back under a new id (Exchange's ChangeKey), the frame follows, so
+  // the dialog does not look its event up by the old id and call it
+  // ungrouped (Toni's manual round, 2026-11-28).
+  useEffect(
+    () =>
+      onSavedEventIdChange((change) => {
+        setStack((frames) => {
+          let changed = false;
+          const next = frames.map((frame) => {
+            if (frame.kind !== 'eventGroup') return frame;
+            const event = followSavedEventId(frame.event, change);
+            if (event === frame.event) return frame;
+            changed = true;
+            return { ...frame, event };
+          });
+          return changed ? next : frames;
+        });
+      }),
+    [],
+  );
   // `close`, for the wait above it to call once it is defined.
   const closeRef = useRef<() => void>(() => {});
   // The last id a wait's frame was given.

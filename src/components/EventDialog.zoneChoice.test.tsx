@@ -689,6 +689,22 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     expect(payload().after.zone).toBeUndefined();
   });
 
+  it('offers it for a series the save handed back under a new id, anchored there', async () => {
+    // Exchange folds its ChangeKey into the id, and the host moves the member
+    // onto the id the save came back with (Toni's manual round, 2026-11-28).
+    deviceInBerlin();
+    inGroup();
+    const group = onFile.groups[0] as { members: Array<{ event_id: string }> };
+    group.members[0].event_id = 'ev-utc|ck2';
+    answers.push((event) => Promise.resolve({ ...(event as CalendarEvent), id: 'ev-utc|ck2' }));
+    await open(UTC_SERIES);
+    fireEvent.change(input(/^startzeit \(utc\)$/i), { target: { value: '22:30' } });
+    save();
+    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+    const { anchor } = openEventGroupCarry.mock.calls[0][0] as { anchor: unknown };
+    expect(anchor).toEqual({ calendar_id: 'cal-work', event_id: 'ev-utc|ck2' });
+  });
+
   it('offers it with the zone and not the start where the answer moved the start', async () => {
     deviceInBerlin();
     inGroup();

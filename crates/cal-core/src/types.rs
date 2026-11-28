@@ -447,6 +447,34 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+impl Event {
+    /// The event as a read carries it: every transient signal of a write
+    /// (`send_invitations`, `keep_fields`, …) and every result of one
+    /// (`deletions_not_restored`, `original_left_in`) back at its empty value.
+    ///
+    /// What an adapter's update returns is the event as SENT with the
+    /// provider's new id and tag, not a read. A store that keeps such a row
+    /// keeps it as this, or a later write built from the row would carry the
+    /// signals on: a drag would mail every attendee because the save before
+    /// it did (review of the group fix, 2026-11-28).
+    #[must_use]
+    pub fn as_read(&self) -> Event {
+        Event {
+            send_invitations: false,
+            truncate_tail_overrides: false,
+            accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
+            deletions_not_restored: Vec::new(),
+            original_left_in: None,
+            keep_attendees: false,
+            keep_fields: Vec::new(),
+            clear_attendees: false,
+            clear_recurrence: false,
+            ..self.clone()
+        }
+    }
+}
+
 /// Recurrence rule per RFC 5545 (RRULE).
 ///
 /// Stored as a string so adapters can pass it through verbatim; evaluation
@@ -1289,6 +1317,52 @@ fn deserialize_b64<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error>
     base64::engine::general_purpose::STANDARD
         .decode(s.as_bytes())
         .map_err(serde::de::Error::custom)
+}
+
+#[cfg(test)]
+mod as_read_tests {
+    use super::*;
+
+    /// Every transient signal and result is gone, and only those.
+    #[test]
+    fn a_saved_event_as_read_carries_no_write_signal() {
+        let sent: Event = serde_json::from_value(serde_json::json!({
+            "id": "M:A|ck2", "calendar_id": "work", "title": "Weekly",
+            "description": null, "location": null,
+            "start": "2026-11-30T09:00:00Z", "end": "2026-11-30T10:00:00Z",
+            "all_day": false, "recurrence": {"rrule": "FREQ=WEEKLY", "exceptions": []},
+            "color_label": null, "reminders": [], "sound": null,
+            "attendees": ["a@example.com"],
+            "send_invitations": true, "truncate_tail_overrides": true,
+            "accepts_exception_loss": true, "occurrence_shift_minutes": 60,
+            "deletions_not_restored": ["2026-12-07T09:00:00Z"],
+            "original_left_in": "private", "keep_attendees": true,
+            "keep_fields": ["title"], "clear_attendees": true, "clear_recurrence": true,
+            "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
+            "etag": "ck2"
+        }))
+        .unwrap();
+        let read = sent.as_read();
+        let json = serde_json::to_value(&read).unwrap();
+        for signal in [
+            "send_invitations",
+            "truncate_tail_overrides",
+            "accepts_exception_loss",
+            "occurrence_shift_minutes",
+            "deletions_not_restored",
+            "original_left_in",
+            "keep_attendees",
+            "keep_fields",
+            "clear_attendees",
+            "clear_recurrence",
+        ] {
+            assert!(json.get(signal).is_none(), "{signal} stayed: {json}");
+        }
+        assert_eq!(read.id, sent.id);
+        assert_eq!(read.attendees, sent.attendees);
+        assert_eq!(read.recurrence, sent.recurrence);
+        assert_eq!(read.etag, sent.etag);
+    }
 }
 
 #[cfg(test)]

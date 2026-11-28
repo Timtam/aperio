@@ -658,7 +658,7 @@ pub async fn update_event(
     // Held until this command returns, however it returns: while it is, and
     // after, no cached row of the calendar counts as an opened copy until a
     // refresh has read it again (decision 106).
-    let _write =
+    let write =
         host_core::event_write::guard_update(&cache, &read_account, &read_calendar, &mut event);
 
     // Cross-calendar move detection. When the frontend captured the
@@ -896,6 +896,9 @@ pub async fn update_event(
     // Plain in-place update — no calendar change, the existing
     // single-PUT/SQL-UPDATE path handles it.
     let is_local = target_account == LOCAL_ID;
+    // The id as sent: a provider may hand the event back under a new one
+    // (Exchange folds its ChangeKey into the id), and the grouping follows.
+    let sent_id = event.id.clone();
     let updated = if is_local {
         adapter.update_event(event).await?
     } else {
@@ -937,6 +940,16 @@ pub async fn update_event(
         }
         updated
     };
+    // A save that minted a new id would leave the membership on the old one
+    // until a view healed it, and a group dialog left open would offer a copy
+    // that cannot be found.
+    super::follow_saved_event_grouping(
+        &db,
+        &updated.calendar_id,
+        &sent_id,
+        write.held_id(),
+        &updated,
+    );
     if is_local {
         if let Ok(fields) = serde_json::to_value(&updated) {
             event_log.append(SyncEvent::EventUpdated(EventPayload {
@@ -945,6 +958,18 @@ pub async fn update_event(
             }));
         }
     } else {
+        // The snapshot holds the series under the id the save was sent with;
+        // served as it is, the next read would show the event under an id
+        // that no longer exists and heal the member back onto it.
+        if let Err(err) = cache.write_through_renamed_series(
+            &target_account,
+            &updated.calendar_id,
+            &sent_id,
+            write.held_id(),
+            &updated,
+        ) {
+            tracing::warn!(?err, "could not write the saved event through to the cache");
+        }
         let _ = cache.invalidate(&target_account, SyncScope::Events, &updated.calendar_id);
         scheduler.external_calendar_written(&updated.calendar_id);
     }
@@ -1151,7 +1176,9 @@ pub(crate) async fn read_event_for_meeting(
         "events",
         calendar_id,
     );
-    Ok(events.into_iter().find(|ev| ev.id == id))
+    // An id from before a save re-minted it still finds its event, or a
+    // meeting removed right after it was created leaves its link behind.
+    Ok(cache.pick_event(&account, calendar_id, id, events))
 }
 
 #[tauri::command]
@@ -1203,7 +1230,9 @@ pub async fn get_event_by_id(
         }
     }
     apply_color_to_events(&OverridesRepo::new(&db.shared()), &mut events);
-    Ok(events.into_iter().find(|e| e.id == id))
+    // An id from before a save or a refresh re-minted it still opens its
+    // event (Exchange folds a ChangeKey into the id).
+    Ok(cache.pick_event(&account, cid, &id, events))
 }
 
 #[tauri::command]

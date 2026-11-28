@@ -254,6 +254,29 @@ pub(crate) fn relocate_event_grouping(
     }
 }
 
+/// Follow an event whose save in place gave it a new id (Exchange folds its
+/// ChangeKey into the id). Local and silent, like the healing it anticipates:
+/// see `EventGroupsRepo::follow_saved_event`.
+///
+/// Best-effort like `relocate_event_grouping`: the save has already happened.
+pub(crate) fn follow_saved_event_grouping(
+    db: &DbHandle,
+    calendar_id: &str,
+    sent_event_id: &str,
+    held_event_id: Option<&str>,
+    saved: &cal_core::Event,
+) {
+    let shared = db.shared();
+    if let Err(err) = EventGroupsRepo::new(&shared).follow_saved_event(
+        calendar_id,
+        sent_event_id,
+        held_event_id,
+        saved,
+    ) {
+        tracing::warn!(?err, "could not follow the saved event's grouping");
+    }
+}
+
 /// Take a deleted calendar's events out of their groups, and tell the other
 /// devices.
 pub(crate) fn forget_calendar_groupings(

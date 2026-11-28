@@ -7,6 +7,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
   localizeBirthdayCalendarName,
+  noteSavedEvent,
   type SeriesRows,
   type SeriesRowsRequest,
   type TapData,
@@ -174,14 +175,20 @@ export const createEvent = (
  *  event; MoveCopyDialog has it explicitly). Omit it for true
  *  in-place updates where there's no candidate "previous" — the
  *  AgendaView drag handlers, recurrence-occurrence edits, etc. */
-export const updateEvent = (
+export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId?: string,
-) =>
-  invoke<CalendarEvent>('update_event', {
+): Promise<CalendarEvent> => {
+  const saved = await invoke<CalendarEvent>('update_event', {
     event,
     previousCalendarId: previousCalendarId ?? null,
   });
+  // A provider may hand the event back under a new id (Exchange folds its
+  // ChangeKey into it), a move under a new calendar: whoever holds it by id
+  // follows.
+  noteSavedEvent(event, saved, previousCalendarId);
+  return saved;
+};
 
 /** Delete an event. `calendarId` is optional but recommended — the
  *  backend uses it to route the delete to the right adapter when the
@@ -887,7 +894,7 @@ export interface EventMeetingBinding {
 /** Create a meeting for an event, write its link into the event, and record the
  *  binding — one call, because doing the three separately is how an event ends
  *  up linking a meeting nobody can delete. Returns the event as saved. */
-export const attachMeeting = (request: {
+export const attachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
   account_id: string;
@@ -898,14 +905,28 @@ export const attachMeeting = (request: {
    * is decided per meeting rather than followed from the UI.
    */
   invitation_lang?: string;
-}) => invoke<{ event: CalendarEvent; meeting: Meeting }>('attach_meeting', { request });
+}): Promise<{ event: CalendarEvent; meeting: Meeting }> => {
+  const attached = await invoke<{ event: CalendarEvent; meeting: Meeting }>('attach_meeting', {
+    request,
+  });
+  // Writing the link is a save, and it may hand the event back under a new id
+  // (Exchange's ChangeKey): whoever holds it by id follows, as after
+  // `updateEvent`.
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, attached?.event);
+  return attached;
+};
 
 /** Delete the meeting Aperio created for an event and take its link back out.
  *  `null` when the event had no meeting of ours. */
-export const detachMeeting = (request: {
+export const detachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
-}) => invoke<CalendarEvent | null>('detach_meeting', { request });
+}): Promise<CalendarEvent | null> => {
+  const saved = await invoke<CalendarEvent | null>('detach_meeting', { request });
+  // Taking the link out is a save too; see `attachMeeting`.
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved);
+  return saved;
+};
 
 /** The meeting Aperio created for this event — or for any copy of it.
  *

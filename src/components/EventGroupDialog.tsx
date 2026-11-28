@@ -79,7 +79,7 @@ export function EventGroupDialog({
   const fmt = useDateFormat();
   const announce = useAnnouncer();
   const { calendars, selectedCalendarIds } = useCalendarStore();
-  const { openEventDialog } = useDialogState();
+  const { openEventDialog, dataVersion } = useDialogState();
   const calendarName = useCallback(
     (id: string) => calendars.find((c) => c.id === id)?.name ?? id,
     [calendars],
@@ -144,7 +144,11 @@ export function EventGroupDialog({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, range, calendarIdsKey]);
+    // `dataVersion`: read again after a save or a background refresh, as every
+    // view does. A save can hand a copy back under a new id (Exchange's
+    // ChangeKey), and a row still held under the old one opened an editor
+    // that could not find it (Toni's manual round, 2026-11-28).
+  }, [isOpen, range, calendarIdsKey, dataVersion]);
 
   // `undefined` while the lookup is in flight — distinct from `null`, which is
   // the answer "not grouped". Without the distinction the dialog would claim
@@ -176,6 +180,15 @@ export function EventGroupDialog({
     setGroup(undefined);
     void load();
   }, [isOpen, load]);
+
+  // The group again after a change, without resetting what the user is
+  // doing here: a member's id may have moved with a save.
+  const seenVersion = useRef(dataVersion);
+  useEffect(() => {
+    if (!isOpen || seenVersion.current === dataVersion) return;
+    seenVersion.current = dataVersion;
+    void load();
+  }, [isOpen, dataVersion, load]);
 
   // Focus Close on open: everything else here changes data.
   useEffect(() => {
@@ -303,7 +316,10 @@ export function EventGroupDialog({
   useEffect(() => {
     if (!isOpen || suggestionOffered.current || suggested == null) return;
     suggestionOffered.current = true;
-    setPicked(eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested)));
+    // Only into an empty picker: the day is read again after every change,
+    // so a suggestion can arrive after the user has chosen.
+    const key = eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested));
+    setPicked((current) => (current === '' ? key : current));
   }, [isOpen, suggested]);
 
   const describeEvent = useCallback(

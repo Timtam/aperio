@@ -847,6 +847,28 @@ pub fn own_address(client: &EwsClient) -> Option<String> {
 /// of its series (`ErrorOccurrenceCrossingBoundary`; Outlook has the same rule).
 /// Such an exception is detached instead, see [`detach_exception`], the way
 /// Aperio moves every unchanged occurrence on its own.
+/// The kind of id an updated item comes back under: what the update left it,
+/// as the next read mints it from its `CalendarItemType`. A single stays a
+/// single and a series-wide write (a master, or a master resolved from an
+/// occurrence) ends on the master — unless the update gave the item a rule or
+/// deleted its rule: then it is a series, or a single, now. Minting the kind
+/// the id was sent with handed back an id no read produces, and whatever
+/// followed it (a group's member, a group dialog) looked for nothing (Toni's
+/// manual round, 2026-11-28).
+///
+/// An exception keeps the override id it was written through: that id names
+/// the occurrence, and its own ItemId is looked up live on every write
+/// (`resolve_override_target`). Minting a new id from the exception's ItemId
+/// would turn it into a series head for the next edit.
+fn saved_kind(sent: EventIdKind, recurs: Option<bool>) -> EventIdKind {
+    match (sent, recurs) {
+        (EventIdKind::Exception, _) => EventIdKind::Exception,
+        (_, Some(true)) => EventIdKind::RecurringMaster,
+        (_, Some(false)) | (EventIdKind::Single, None) => EventIdKind::Single,
+        (_, None) => EventIdKind::RecurringMaster,
+    }
+}
+
 pub async fn update_event(
     client: &EwsClient,
     event: &Event,
@@ -1107,24 +1129,9 @@ pub async fn update_event(
             item_ref.change_key = Some(change_key);
         }
     }
-    // A single stays a single; a series-wide write (a master, or a master
-    // resolved from an occurrence) ends on the master. An exception keeps the
-    // override id it was written through: that id names the occurrence, and its
-    // own ItemId is looked up live on every write (`resolve_override_target`).
-    // Minting a new id from the exception's ItemId would turn it into a series
-    // head for the next edit.
-    let new_id = match target.kind {
+    let new_id = match saved_kind(target.kind, plan.recurs) {
         EventIdKind::Exception => event.id.clone(),
-        EventIdKind::Single => encode_event_id(
-            EventIdKind::Single,
-            &item_ref.id,
-            item_ref.change_key.as_deref(),
-        ),
-        _ => encode_event_id(
-            EventIdKind::RecurringMaster,
-            &item_ref.id,
-            item_ref.change_key.as_deref(),
-        ),
+        kind => encode_event_id(kind, &item_ref.id, item_ref.change_key.as_deref()),
     };
     Ok(Event {
         id: new_id,
@@ -2152,6 +2159,20 @@ pub(crate) fn build_event_from_new(
 
 #[cfg(test)]
 mod tests {
+    /// An updated item comes back under the kind it is now, as the next read
+    /// mints it (Toni's manual round, 2026-11-28).
+    #[test]
+    fn an_updated_item_comes_back_under_the_kind_it_is_now() {
+        use super::saved_kind;
+        use crate::mapping::EventIdKind::{Exception, Occurrence, RecurringMaster, Single};
+        assert_eq!(saved_kind(Single, None), Single);
+        assert_eq!(saved_kind(Single, Some(true)), RecurringMaster);
+        assert_eq!(saved_kind(RecurringMaster, None), RecurringMaster);
+        assert_eq!(saved_kind(RecurringMaster, Some(false)), Single);
+        assert_eq!(saved_kind(Occurrence, None), RecurringMaster);
+        assert_eq!(saved_kind(Exception, Some(false)), Exception);
+    }
+
     /// The back-off an `ErrorServerBusy` names, for the log (decision 278).
     #[test]
     fn a_busy_server_names_its_back_off() {
@@ -3225,7 +3246,13 @@ mod tests {
             start: "2026-05-20T08:00:00Z".parse().unwrap(),
             end: "2026-05-20T09:00:00Z".parse().unwrap(),
             all_day: false,
-            recurrence: None,
+            // The series' own rule, so the write keeps it: a series-wide
+            // write that deleted the rule would end on a single (`saved_kind`).
+            recurrence: Some(cal_core::EventRecurrence {
+                rrule: "FREQ=WEEKLY;BYDAY=WE".into(),
+                exceptions: Vec::new(),
+                tzid: None,
+            }),
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),

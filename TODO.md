@@ -1958,17 +1958,40 @@ Serie, nur dieses Vorkommen, dieses und alle folgenden), Erkennung samt
 Vorschlagszeile mit endgültigem „Nein", das Meeting an der Gruppe und die
 Selbstheilung nach Kennungswechseln. Nichts davon lief bisher auf einem Gerät.
 
-🚩 Gefunden im Handtest 2026-11-28: Toni öffnete eine Exchange-Serie aus der
-Gruppen-Ansicht, stellte die Wiederholung von täglich auf wöchentlich um und
-speicherte. Zurück in der Gruppen-Ansicht meldete ein Klick auf den
-Exchange-Termin, er sei nicht zu finden, und danach, „107b Neu“ sei derzeit
-nicht gruppiert. Über „Gruppierung“ im Kontextmenü stand die Gruppe wieder.
-Vermutung: Exchange lieferte nach dem Speichern eine neue Kennung; die
-Mitgliedschaft wird nur bei einem Kalenderwechsel nachgeführt (`relocate`),
-nicht beim Speichern am Ort, und erst das nächste Öffnen der Gruppierung heilt
-sie über die Signatur. Die offene Gruppen-Ansicht müsste nach dem Speichern
-die Mitglieder neu lesen (und heilen), oder das Speichern die neue Kennung
-gleich nachführen.
+↳ Behoben (2026-11-28, gefunden im Handtest): Nach dem Speichern einer
+Exchange-Serie aus der Gruppen-Ansicht fand diese den Termin nicht mehr und
+nannte ihn danach ungruppiert. Ursache: Exchange faltet den ChangeKey in die
+Kennung, jedes Speichern vergibt also eine neue; die Mitgliedschaft folgte
+nur einem Kalenderwechsel, und der Zwischenspeicher lieferte bis zum nächsten
+Abruf die alte Kennung. Jetzt hängt der Host das Mitglied beim Speichern um,
+still und lokal wie die Heilung (`EventGroupsRepo::follow_saved_event`), und
+schreibt die gespeicherte Zeile unter der neuen Kennung in den
+Zwischenspeicher (`write_through_renamed_series`), auf Desktop und Handy. Die
+wartende Gruppen-Ansicht und die Mitzieh-Frage folgen der neuen Kennung
+(`noteSavedEvent`), die Ansicht liest nach jeder Änderung neu. Exchange
+vergibt nach dem Hinzufügen oder Entfernen einer Wiederholung jetzt die Art
+von Kennung, die das nächste Lesen liefert (`saved_kind`).
+- [ ] 🚩 Vorkommen-Schreibwege bei Exchange: „Nur dieses Vorkommen löschen",
+  das Herauslösen eines unveränderten Vorkommens (beides `add_event_exdate`)
+  und die Antwort auf eine Einladung vergeben der Serie ebenfalls eine neue
+  Kennung, ohne dass Gruppe oder Gruppen-Ansicht davon erfahren. Die Heilung
+  holt das Mitglied nach dem nächsten Abruf; eine offene Gruppen-Ansicht hält
+  bis dahin die alte Kennung und nennt den Termin ungruppiert. Weg: die
+  Schreibwege geben die neue Kennung der Serie zurück, oder die Ansicht löst
+  ihren Anker beim Neulesen über die Tageszeilen neu auf.
+- [ ] 🚩 Kalenderwechsel mit veralteter Kennung: Hat ein Abruf die Kennung
+  eines gruppierten Exchange-Termins erneuert, während der Editor offen war,
+  sucht das Verschieben in einen anderen Kalender das Mitglied nur unter der
+  alten (`relocate_event_grouping` mit `event.id`, Desktop und Handy). Es
+  bleibt auf dem gelöschten Original stehen, die Kopie am Ziel ist
+  ungruppiert. Die Kennung des gehaltenen Stands kennt der Host schon
+  (`EventWriteTicket::held_id`); der Verschiebeweg nutzt sie noch nicht.
+- [ ] 🚩 Andere Geräte: Sie heilen ein umbenanntes Exchange-Mitglied erst
+  nach ihrem eigenen Abruf, über die Signatur, die sie haben. Hat das
+  Speichern Titel oder Beginn geändert, passt die nicht mehr, und das
+  Mitglied bleibt dort auf der alten Kennung stehen (nicht gemessen). Ein
+  Senden der Umbenennung müsste ohne neuen Zeitstempel reisen, sonst
+  überstimmt es ein Auflösen auf dem anderen Gerät.
 
 Als **Entwurf** liegt daneben Stufe 4: die Meeting-Kalender als echte Kalender
 sichtbar machen und ihre Zeilen automatisch mit dem Termin gruppieren, zu dem

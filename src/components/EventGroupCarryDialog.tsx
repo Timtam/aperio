@@ -31,6 +31,7 @@ import {
   type ExceptionsLoss,
   carvedOccurrenceKeptSentence,
   removeOriginalAfterCopy,
+  seriesIdAfterSave,
   textFields,
   zoneCityName,
   zoneOffer,
@@ -570,15 +571,18 @@ export function EventGroupCarryDialog({
               // all following" is that one — so the whole copy IS the tail. It
               // leaves the group of heads and joins the new rows, or the split
               // would strand it with a group it no longer belongs to.
-              await updateEvent(row, target.calendar_id);
+              const savedSingle = await updateEvent(row, target.calendar_id);
+              // Under the id the save left it: Exchange hands the copy back
+              // under a new one, and the host moves its membership there.
+              const copyId = seriesIdAfterSave(target, savedSingle);
               // Bookkeeping, not a refusal: this copy is on its way straight
               // back into the new group two steps down.
-              await ungroupEvent(target.calendar_id, target.event_id, true).catch(
+              await ungroupEvent(target.calendar_id, copyId, true).catch(
                 () => undefined,
               );
               created.push({
                 calendar_id: target.calendar_id,
-                event_id: target.event_id,
+                event_id: copyId,
                 title: row.title,
                 starts_at: row.start,
               });
@@ -612,12 +616,14 @@ export function EventGroupCarryDialog({
               );
               askable = false;
               noteBack(savedWhole, target.calendar_id);
-              await ungroupEvent(target.calendar_id, target.event_id, true).catch(
+              // Under the id the save left it, as above.
+              const wholeId = seriesIdAfterSave(target, savedWhole);
+              await ungroupEvent(target.calendar_id, wholeId, true).catch(
                 () => undefined,
               );
               created.push({
                 calendar_id: target.calendar_id,
-                event_id: target.event_id,
+                event_id: wholeId,
                 title: row.title,
                 starts_at: row.start,
               });
