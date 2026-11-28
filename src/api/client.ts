@@ -7,6 +7,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
   localizeBirthdayCalendarName,
+  noteSavedEvent,
   type SeriesRows,
   type SeriesRowsRequest,
   type TapData,
@@ -174,14 +175,19 @@ export const createEvent = (
  *  event; MoveCopyDialog has it explicitly). Omit it for true
  *  in-place updates where there's no candidate "previous" — the
  *  AgendaView drag handlers, recurrence-occurrence edits, etc. */
-export const updateEvent = (
+export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId?: string,
-) =>
-  invoke<CalendarEvent>('update_event', {
+): Promise<CalendarEvent> => {
+  const saved = await invoke<CalendarEvent>('update_event', {
     event,
     previousCalendarId: previousCalendarId ?? null,
   });
+  // A provider may hand the event back under a new id (Exchange folds its
+  // ChangeKey into it): whoever holds it by id follows.
+  noteSavedEvent(event, saved);
+  return saved;
+};
 
 /** Delete an event. `calendarId` is optional but recommended — the
  *  backend uses it to route the delete to the right adapter when the

@@ -3720,6 +3720,10 @@ impl Host {
 
         // Plain in-place update — no calendar change.
         let calendar_id = event.calendar_id.clone();
+        // The id as sent: a provider may hand the event back under a new one
+        // (Exchange folds its ChangeKey into the id), and the grouping
+        // follows. Mirrors the desktop.
+        let sent_id = event.id.clone();
         let updated = self.runtime.block_on(async {
             match self.route(&event.calendar_id)? {
                 None => self
@@ -3740,6 +3744,7 @@ impl Host {
                 return Err(err);
             }
         };
+        self.follow_saved_event_grouping(&updated.calendar_id, &sent_id, &updated.id);
         if self.is_local_calendar(&updated.calendar_id) {
             if let Ok(fields) = serde_json::to_value(&updated) {
                 self.writer.append(SyncEvent::EventUpdated(EventPayload {
@@ -9562,6 +9567,30 @@ impl Host {
             }
             Ok(None) => {}
             Err(err) => tracing::warn!(?err, "could not follow the moved event's grouping"),
+        }
+    }
+
+    /// Follow an event whose save in place gave it a new id (Exchange folds
+    /// its ChangeKey into the id), and tell the other devices. Mirrors the
+    /// desktop.
+    fn follow_saved_event_grouping(
+        &self,
+        calendar_id: &str,
+        sent_event_id: &str,
+        saved_event_id: &str,
+    ) {
+        let shared = self.db.shared();
+        match EventGroupsRepo::new(&shared).follow_saved_event(
+            calendar_id,
+            sent_event_id,
+            saved_event_id,
+        ) {
+            Ok(Some(moved)) => {
+                self.emit_event_group(&moved.group);
+                self.emit_declines(&moved.carried);
+            }
+            Ok(None) => {}
+            Err(err) => tracing::warn!(?err, "could not follow the saved event's grouping"),
         }
     }
 

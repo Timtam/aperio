@@ -1191,7 +1191,7 @@ export function exceptionsAtSeriesTime<
  * CalDAV adapter's iCalendar mapping (`crates/ical-mapping/src/mapping.rs`),
  * which mints these ids — keep the two in sync.
  */
-const RECURRENCE_ID_MARKER = '::rid::';
+export const RECURRENCE_ID_MARKER = '::rid::';
 
 /**
  * The original occurrence instant (ISO) a RECURRENCE-ID override replaces, or

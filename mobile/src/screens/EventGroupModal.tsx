@@ -13,7 +13,9 @@ import {
   type EventGroup,
   eventGroupMemberKey,
   expandAll,
+  followSavedEventId,
   memberFromEvent,
+  onSavedEventIdChange,
   readErrorMessage,
   seriesIdOf,
   suggestGroupMate,
@@ -61,6 +63,31 @@ export default function EventGroupModal({
   navigation,
 }: RootStackScreenProps<'EventGroup'>) {
   const { event } = route.params;
+  // A save can hand the event back under a new id (Exchange's ChangeKey):
+  // the screen follows, so it does not look the old id up and call the
+  // event ungrouped. Mirrors the desktop's dialog stack.
+  useEffect(
+    () =>
+      onSavedEventIdChange((change) => {
+        const next = followSavedEventId(event, change);
+        if (next !== event) navigation.setParams({ event: next });
+      }),
+    [event, navigation],
+  );
+  // Read again when the screen is back in front: an editor opened from here
+  // may have given a copy a new id, and a row held under the old one opened
+  // an editor that could not find it (Toni's manual round, 2026-11-28).
+  const [reread, setReread] = useState(0);
+  useEffect(() => {
+    let first = true;
+    return navigation.addListener('focus', () => {
+      if (first) {
+        first = false;
+        return;
+      }
+      setReread((n) => n + 1);
+    });
+  }, [navigation]);
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { hidden: hiddenCalendars } = useCalendarVisibility();
@@ -210,7 +237,7 @@ export default function EventGroupModal({
     return () => {
       cancelled = true;
     };
-  }, [event, loadGroup, t]);
+  }, [event, loadGroup, t, reread]);
 
   /**
    * The events that can be named as "the same appointment".

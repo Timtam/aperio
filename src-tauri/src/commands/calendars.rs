@@ -896,6 +896,9 @@ pub async fn update_event(
     // Plain in-place update — no calendar change, the existing
     // single-PUT/SQL-UPDATE path handles it.
     let is_local = target_account == LOCAL_ID;
+    // The id as sent: a provider may hand the event back under a new one
+    // (Exchange folds its ChangeKey into the id), and the grouping follows.
+    let sent_id = event.id.clone();
     let updated = if is_local {
         adapter.update_event(event).await?
     } else {
@@ -937,6 +940,16 @@ pub async fn update_event(
         }
         updated
     };
+    // A save that minted a new id would leave the membership on the old one
+    // until a view healed it, and a group dialog left open would offer a copy
+    // that cannot be found.
+    super::follow_saved_event_grouping(
+        &db,
+        &event_log,
+        &updated.calendar_id,
+        &sent_id,
+        &updated.id,
+    );
     if is_local {
         if let Ok(fields) = serde_json::to_value(&updated) {
             event_log.append(SyncEvent::EventUpdated(EventPayload {

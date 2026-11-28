@@ -12,6 +12,7 @@
 import CalFfi from '../../modules/cal-ffi';
 import {
   localizeBirthdayCalendarName,
+  noteSavedEvent,
   type Calendar,
   seriesRowsFromHost,
   type SeriesRows,
@@ -289,6 +290,9 @@ export const updateEvent = async (
     throw err;
   }
   const updated = JSON.parse(json) as CalendarEvent;
+  // A provider may hand the event back under a new id (Exchange folds its
+  // ChangeKey into it): whoever holds it by id follows. Mirrors the desktop.
+  noteSavedEvent(event, updated);
   scheduleBackgroundPush();
   notifyCalendarChanged();
   return updated;

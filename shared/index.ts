@@ -13,6 +13,7 @@ export * from './taskDay';
 export * from './dayGridLayout';
 export * from './syncConflictGroups';
 export * from './syncConflictZone';
+export * from './savedEventIds';
 export * from './taskRecurrence';
 export * from './expandTaskOccurrences';
 export * from './recurrence';
