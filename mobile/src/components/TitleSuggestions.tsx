@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -29,10 +29,20 @@ export interface TitleSuggestionOption {
   hint?: string;
 }
 
+/** What the list says, where its offers are not earlier entries (the known
+ *  addresses of an invitation's "reply to"). Mirrors the desktop
+ *  `TitleSuggestBox`'s `speech`. */
+export interface SuggestionSpeech {
+  count: (n: number) => string;
+  acceptHint: string;
+  applied: (title: string) => string;
+}
+
 export function TitleSuggestions({
   options,
   onAccept,
   editable = true,
+  speech,
 }: {
   options: readonly TitleSuggestionOption[];
   /**
@@ -42,6 +52,7 @@ export function TitleSuggestions({
    */
   onAccept: (id: string) => string | null | void;
   editable?: boolean;
+  speech?: SuggestionSpeech;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -50,6 +61,11 @@ export function TitleSuggestions({
   // list that appears in silence is a list a screen-reader user never learns
   // is there.
   const spoken = useRef(0);
+  const speechCount = speech?.count;
+  const countSentence = useCallback(
+    (n: number) => speechCount?.(n) ?? t('suggestions.count', { count: n }),
+    [speechCount, t],
+  );
   useEffect(() => {
     if (options.length === 0) {
       spoken.current = 0;
@@ -68,13 +84,13 @@ export function TitleSuggestions({
         // Queued: right after an accept the list changes too, and cutting
         // off what the accept said is worse than hearing the count late.
         AccessibilityInfo.announceForAccessibilityWithOptions(
-          t('suggestions.count', { count: options.length }),
+          countSentence(options.length),
           { queue: true },
         );
       }
     }, ANNOUNCE_IDLE_MS);
     return () => clearTimeout(timer);
-  }, [options.length, t]);
+  }, [options.length, countSentence]);
 
   if (options.length === 0) return null;
   return (
@@ -84,7 +100,7 @@ export function TitleSuggestions({
         accessibilityRole="text"
         accessibilityLiveRegion="polite"
       >
-        {t('suggestions.count', { count: options.length })}
+        {countSentence(options.length)}
       </Text>
       {options.map((option) => (
         <Pressable
@@ -93,14 +109,15 @@ export function TitleSuggestions({
           accessibilityLabel={
             option.hint ? `${option.title}, ${option.hint}` : option.title
           }
-          accessibilityHint={t('suggestions.acceptHint')}
+          accessibilityHint={speech?.acceptHint ?? t('suggestions.acceptHint')}
           accessibilityState={{ disabled: !editable }}
           disabled={!editable}
           onPress={() => {
             const note = onAccept(option.id);
             // What the desktop says on accepting, and the note with it: a
             // second announcement would cut the first off on iOS.
-            const applied = t('suggestions.applied', { title: option.title });
+            const applied =
+              speech?.applied(option.title) ?? t('suggestions.applied', { title: option.title });
             AccessibilityInfo.announceForAccessibilityWithOptions(
               note ? `${applied} ${note}` : applied,
               { queue: true },

@@ -148,10 +148,51 @@ pub fn invitation_mail(
     })
 }
 
+/// A fresh folder under `root` for one invitation file. A mail program may
+/// read the attachment only when the mail goes out, so the file stays; the
+/// folders of sends older than a week are cleared first. The desktop keeps
+/// its under the system's temporary folder, the phone under the app's cache.
+pub fn invitation_folder(root: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    clear_old_folders(root);
+    let dir = root.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+fn clear_old_folders(root: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let week = std::time::Duration::from_secs(7 * 24 * 60 * 60);
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > week);
+        if old {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use cal_core::{Calendar, NewEvent};
+
+    /// Each send gets a folder of its own; a recent one stays.
+    #[test]
+    fn every_invitation_gets_a_folder_of_its_own() {
+        let root = tempfile::tempdir().unwrap();
+        let first = invitation_folder(root.path()).unwrap();
+        std::fs::write(first.join("invite.ics"), "x").unwrap();
+        let second = invitation_folder(root.path()).unwrap();
+        assert_ne!(first, second);
+        assert!(first.join("invite.ics").exists(), "a week has not passed");
+        assert!(second.is_dir());
+    }
 
     fn meeting() -> Event {
         let raw = serde_json::json!({

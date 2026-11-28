@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { readErrorMessage } from '@aperio/shared';
+import { readErrorMessage, sendsByFile } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -473,6 +473,11 @@ export default function AgendaScreen({
     [navigation],
   );
 
+  const sendInvitationFor = useCallback(
+    (ev: CalendarEvent) => navigation.navigate('SendInvitation', { event: ev, offer: 'menu' }),
+    [navigation],
+  );
+
   // Delete with recurrence scope: an occurrence offers "this occurrence" (exdate)
   // vs "whole series"; a single event a plain delete (shared helper).
   const removeEvent = useCallback(
@@ -827,6 +832,11 @@ export default function AgendaScreen({
         name: 'group',
         label: t(groupRow?.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
       },
+      // A meeting invited by file is sent from here as from the desktop's
+      // context menu (E11, stage 5).
+      ...(sendsByFile(ev, calendars.find((c) => c.id === ev.calendar_id))
+        ? [{ name: 'sendInvitation', label: t('dialogs.sendInvitation.menu') }]
+        : []),
       { name: 'delete', label: t('dialogs.event.delete'), destructive: true },
     ];
     const runAction = (name: string) => {
@@ -834,6 +844,7 @@ export default function AgendaScreen({
       else if (name === 'delete') removeEvent(ev);
       else if (name === 'moveCopy') moveCopyEvent(ev);
       else if (name === 'group') groupEvent(ev);
+      else if (name === 'sendInvitation') sendInvitationFor(ev);
       else editEvent(ev);
     };
     return (

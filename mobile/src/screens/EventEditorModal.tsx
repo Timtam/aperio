@@ -128,7 +128,7 @@ import {
   savesInvitesByFile,
   switchConfirmation,
   invitationOffer,
-  type InvitationOffer,
+  sendsByFile,
   seriesDayKey,
   seriesFromCut,
   seriesMaybeShownTwice,
@@ -235,7 +235,7 @@ import {
   carvedOccurrenceKeptSentence,
 } from '@aperio/shared';
 import { eventGroupsForEvents } from '../api/eventGroups';
-import type { RootStackScreenProps } from '../navigation/types';
+import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
 import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { confirmDeleteEvent } from '../state/eventDeleteScope';
@@ -1372,6 +1372,9 @@ function EventEditorScreen({
       // is asked of the core how it takes it before the offer opens. Mirrors
       // the desktop.
       zoneMove: ZoneMove | null = null,
+      // The invitation offer that comes after the carry, as on the desktop:
+      // the carry screen opens it when it closes (E11).
+      followUp: InvitationFollowUp | null = null,
     ): Promise<boolean> => {
       const fieldsOf = (ev: CalendarEvent): CarryableFields => ({
         title: ev.title,
@@ -1488,6 +1491,7 @@ function EventEditorScreen({
                 },
           zoneMove: zoneVerdicts ? zoneMove : null,
           zoneVerdicts,
+          followUp,
         });
         return true;
       } catch {
@@ -1535,13 +1539,50 @@ function EventEditorScreen({
     onlyAnOccurrence: isOccurrence && editScope === 'occurrence',
   });
   const { byFile: invitesByFile, remember: rememberInvitationWay } = invitation;
-  // The phone cannot send the file yet (stage 5): after a save that has
-  // something to tell the guests, it says where to send it from (review
-  // round 1, finding 12).
-  const withSendNote = useCallback(
-    (sentence: string, offer: InvitationOffer | null) =>
-      offer ? `${sentence} ${t('dialogs.sendInvitation.onDesktop')}` : sentence,
-    [t],
+  // The form as it stood once the meeting was loaded: "Send the invitation
+  // …" sends the meeting as saved, so a form changed since is saved first —
+  // the save then offers the file itself. Mirrors the desktop (review round
+  // 1, finding 14).
+  const formNow = JSON.stringify([
+    title,
+    calId,
+    times,
+    recurrence,
+    location,
+    description,
+    colorLabel,
+    reminders,
+    attendees,
+    invitation.way,
+  ]);
+  const loadedForm = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loading && original != null && loadedForm.current == null) {
+      loadedForm.current = formNow;
+    }
+  }, [loading, original, formNow]);
+  const sendFromEditor = useCallback(() => {
+    if (original == null) return;
+    if (loadedForm.current !== formNow) {
+      Alert.alert(t('dialogs.sendInvitation.title'), t('dialogs.sendInvitation.saveFirst'));
+      return;
+    }
+    navigation.replace('SendInvitation', { event: original, offer: 'menu' });
+  }, [original, formNow, navigation, t]);
+
+  // "Send the invitation now?" after a save that has something to tell the
+  // guests of a meeting invited by file (E11, stage 5): the send screen takes
+  // the editor's place, as the desktop's dialog does. Says whether it opened.
+  // Like the carry, only where this stack has the screen.
+  const offerInvitation = useCallback(
+    (followUp: InvitationFollowUp | null): boolean => {
+      if (!followUp) return false;
+      const reachable = navigation.getState()?.routeNames?.includes('SendInvitation');
+      if (!reachable) return false;
+      navigation.replace('SendInvitation', followUp);
+      return true;
+    },
+    [navigation],
   );
   // The form follows the way an import goes in (I6): an invitation kept as the
   // file has it, one set aside without its people, a new appointment with
@@ -2640,6 +2681,8 @@ function EventEditorScreen({
             ? zoneMoveOf(original, sent, zoneAnswer)
             : null;
         const zoneChanged = seriesZoneChanged(original, sent);
+        const offer = invitationOffer(updated, wholeFromCut ?? original);
+        const followUp = offer ? { event: updated, offer } : null;
         const carry = () =>
           zoneChanged && zoneMove === null
             ? Promise.resolve(false)
@@ -2650,8 +2693,10 @@ function EventEditorScreen({
                   'future',
                   occurrence,
                   sent,
+                  null,
+                  followUp,
                 )
-              : offerToCarry(original, updated, 'series', null, sent, zoneMove);
+              : offerToCarry(original, updated, 'series', null, sent, zoneMove, followUp);
         // Deleted occurrences the provider brought back and Aperio could not
         // delete again (253): the save stands, and the days are said on screen,
         // focused, before the editor goes on. Mirrors the desktop.
@@ -2678,23 +2723,20 @@ function EventEditorScreen({
           setSplitNotice({
             sentence: left,
             proceed: async () => {
-              if (!(await carry())) navigation.goBack();
+              if (!(await carry()) && !offerInvitation(followUp)) navigation.goBack();
             },
           });
           return;
         }
         AccessibilityInfo.announceForAccessibility(
-          withSendNote(
-            t(
-              wholeFromCut
-                ? 'dialogs.event.thisAndFutureUpdatedWhole'
-                : 'dialogs.event.updated',
-              { title: updated.title },
-            ),
-            invitationOffer(updated, wholeFromCut ?? original),
+          t(
+            wholeFromCut
+              ? 'dialogs.event.thisAndFutureUpdatedWhole'
+              : 'dialogs.event.updated',
+            { title: updated.title },
           ),
         );
-        if (await carry()) {
+        if ((await carry()) || offerInvitation(followUp)) {
           return;
         }
       } else {
@@ -2754,11 +2796,10 @@ function EventEditorScreen({
           markImportedFromEditor(importToken, importIndex);
         }
         AccessibilityInfo.announceForAccessibility(
-          withSendNote(
-            t('dialogs.event.created', { title: created.title }),
-            invitationOffer(created, null),
-          ),
+          t('dialogs.event.created', { title: created.title }),
         );
+        const offer = invitationOffer(created, null);
+        if (offerInvitation(offer ? { event: created, offer } : null)) return;
       }
       navigation.goBack();
     } catch (err) {
@@ -2828,7 +2869,7 @@ function EventEditorScreen({
     notifyAttendees,
     invitesByFile,
     rememberInvitationWay,
-    withSendNote,
+    offerInvitation,
     occurrence,
     occurrenceBefore,
     offerToCarry,
@@ -3817,6 +3858,20 @@ function EventEditorScreen({
           ) : undefined
         }
       />
+      {original != null &&
+        sendsByFile(original, calendars.find((c) => c.id === original.calendar_id)) &&
+        !fieldsLocked && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('dialogs.sendInvitation.menu')}
+            accessibilityState={{ disabled: saving }}
+            disabled={saving}
+            onPress={sendFromEditor}
+            style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.selectButtonText}>{t('dialogs.sendInvitation.menu')}</Text>
+          </Pressable>
+        )}
 
       {/* Free/busy — attendee availability over the entered window. Shown only
           when there are attendees AND the target calendar advertises scheduling

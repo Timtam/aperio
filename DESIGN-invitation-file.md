@@ -246,7 +246,24 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      (`calendar.<id>.replyTo`), leer heißt Adresse des Kontos.
    - Noch nicht: Angebot nach dem Ändern eines einzelnen Vorkommens oder
      eines Teils einer Serie (Stufe 7).
-5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall.
+5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall. Gebaut:
+   - cal-ffi `invitation_mail_json` schreibt die Datei wie der Desktop
+     (`series_for_invitation`, `invitation_mail`) in einen eigenen Ordner
+     unter dem Cache-Ordner der App (`invitation_folder`, gemeinsam mit dem
+     Desktop: Ordner älter als eine Woche gehen). Den Ordner nennt das native
+     Modul (Android `cacheDir`, iOS `cachesDirectory`); dort holt
+     `expo-mail-composer` den Anhang ab. Fehler tragen die Codes des
+     Desktops.
+   - Bildschirm „Einladung verschicken“ (`SendInvitationModal`), der Zwilling
+     des Desktop-Dialogs: Frage, Hinweis, „Antworten an“ als Textfeld mit den
+     bekannten Adressen darunter (E9), „Verschicken“ und „Später“. Ohne
+     Mailkonto bietet iOS die Datei über das Teilen-Menü an; Android sagt,
+     dass kein Mailprogramm da ist (Teilen braucht `expo-sharing`, TODO).
+   - Nach dem Speichern nimmt der Bildschirm den Platz des Editors ein, nach
+     einer Gruppen-Frage erst, wenn diese geschlossen wird. Dazu der Knopf im
+     Editor (ein geändertes Formular wird erst gespeichert) und die Aktion
+     „Einladung verschicken …“ an der Terminzeile in Tag und Agenda.
+   - „Antworten an“ je Kalender in den Kalender-Einstellungen des Handys.
 6. **Antworten:** Import erkennt `METHOD:REPLY` (E4).
 7. **Aktualisieren und Absagen.**
 

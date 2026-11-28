@@ -780,6 +780,16 @@ public class CalFfiModule: Module {
       }
     }.runOnQueue(slowQueue)
 
+    // An invitation sent as a file (DESIGN-invitation-file.md, stage 5): the
+    // core writes it under the app's caches folder, which the mail composer
+    // attaches from. Slow: a Google series may be loaded first.
+    AsyncFunction("invitationMailJson") { (requestJson: String) -> String in
+      try self.hostCoded { () -> String in
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return try self.host.invitationMailJson(requestJson: requestJson, dir: caches.path)
+      }
+    }.runOnQueue(slowQueue)
+
     AsyncFunction("createEventJson") { (requestJson: String) -> String in
       try self.inBackgroundTask("createEventJson") {
         try self.hostCoded { try self.host.createEventJson(requestJson: requestJson) }

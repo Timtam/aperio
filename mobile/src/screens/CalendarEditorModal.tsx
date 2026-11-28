@@ -21,6 +21,7 @@ import { ADAPTER_KIND_DEVICE_CALENDAR, listAccounts, type Account } from '../api
 import { Calendar, deleteCalendar, listCalendars } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
 import { renameContainer, setContainerColorLabel } from '../api/containerColor';
+import { CalendarReplyToField } from '../components/CalendarReplyToField';
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import { FormScrollView } from '../components/FormScrollView';
 import { RemindersEditor } from '../components/RemindersEditor';
@@ -325,6 +326,12 @@ export default function CalendarEditorModal({
             void bindSignature(calendarId, id || null);
           }}
         />
+      )}
+
+      {/* Where the answers to invitations sent as a file go (E9), where the
+          calendar offers that way. Mirrors the desktop. */}
+      {calendar?.invites_by_file === true && !calendar.read_only && (
+        <CalendarReplyToField calendarId={calendarId} />
       )}
 
       {!defaultReminders.loading && (

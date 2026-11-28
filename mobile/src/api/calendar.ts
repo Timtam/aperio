@@ -348,6 +348,39 @@ export const calendarCurrentUserEmail = async (
   calendarId: string,
 ): Promise<string | null> => CalFfi.calendarCurrentUserEmail(calendarId);
 
+/** The file written for an invitation sent as a file, and who it goes to: what
+ *  the mail composer gets (DESIGN-invitation-file.md, stage 5). */
+export interface InvitationMailFile {
+  /** A filesystem path under the app's cache folder. */
+  path: string;
+  /** `invite.ics`, or `cancel.ics` for a cancellation. */
+  file_name: string;
+  mime_type: string;
+  /** The entries with a mail address, as the event keeps them. */
+  recipients: { name: string | null; address: string }[];
+}
+
+/** Write the invitation for `event` as a file for the mail composer: to its
+ *  attendees (or `to`), with the answers going to `replyTo`; `cancel` makes it
+ *  a cancellation. An occurrence's caller passes its series. The desktop's
+ *  `send_invitation_mail` up to the hand-off. */
+export const invitationMail = async (args: {
+  event: CalendarEvent;
+  replyTo: string;
+  to?: string[];
+  cancel?: boolean;
+}): Promise<InvitationMailFile> =>
+  JSON.parse(
+    await CalFfi.invitationMailJson(
+      JSON.stringify({
+        event: args.event,
+        reply_to: args.replyTo,
+        to: args.to ?? null,
+        cancel: args.cancel ?? false,
+      }),
+    ),
+  ) as InvitationMailFile;
+
 /** RSVP to an invitation: set the connected user's participation `status` on the
  *  meeting. `sendResponse` also emails the reply to the organizer on a
  *  scheduling-capable provider. Only valid on external, non-organizer meetings

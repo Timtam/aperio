@@ -4,7 +4,7 @@
 //! files, and handed to the default mail program. Where none takes it, the
 //! file is saved in the downloads folder, and the answer says where.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use cal_core::Event;
@@ -120,35 +120,13 @@ fn invitation_error(err: InvitationError) -> CommandError {
 }
 
 /// A fresh folder for one invitation file, under the system's temporary
-/// folder. A mail program may read the attachment only when the mail is
-/// sent, so the file stays; folders older than a week are cleared first.
+/// folder ([`host_core::invitation_mail::invitation_folder`]).
 fn scratch_dir() -> CommandResult<PathBuf> {
     let root = std::env::temp_dir().join("Aperio").join("invitations");
-    clear_old(&root);
-    let dir = root.join(uuid::Uuid::new_v4().to_string());
-    std::fs::create_dir_all(&dir).map_err(|err| CommandError {
+    host_core::invitation_mail::invitation_folder(&root).map_err(|err| CommandError {
         code: "invitation_file",
-        message: format!("could not create {}: {err}", dir.display()),
-    })?;
-    Ok(dir)
-}
-
-fn clear_old(root: &Path) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    let week = std::time::Duration::from_secs(7 * 24 * 60 * 60);
-    for entry in entries.flatten() {
-        let old = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age > week);
-        if old {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
+        message: format!("could not create a folder under {}: {err}", root.display()),
+    })
 }
 
 /// Where a file no mail program took is saved: the downloads folder (else

@@ -1684,6 +1684,12 @@ Vorschläge sind nicht aufgenommen.
   Runde 4 von `icloud-invite` (2026-11-28) brachte die Absage für V2 binnen
   Sekunden; in M1 kam sie vermutlich nur verspätet an (eM Client holte das
   Exchange-Konto verzögert ab).
+- [ ] Einladung per Datei, Android ohne Mailprogramm: die Datei über das
+  Teilen-Menü anbieten (`expo-sharing`, Download braucht Tonis Zustimmung);
+  bis dahin sagt der Bildschirm, dass kein Mailprogramm da ist. iOS teilt
+  schon (`Share.share` mit der Datei).
+- [ ] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
+  Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
 - [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
   speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
 - [ ] Warnsätze vor Sonderfällen durch Ja/Nein-Rückfragen ersetzen (Toni,

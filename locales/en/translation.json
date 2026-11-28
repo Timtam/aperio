@@ -515,13 +515,19 @@
       "later": "Later",
       "menu": "Send invitation…",
       "saveFirst": "Save first. Aperio then offers to send the invitation as it now stands.",
-      "onDesktop": "For now, send the invitation from the desktop, with “Send invitation…” in the meeting's context menu.",
       "handed": "The invitation is handed to your mail program.",
       "abandoned": "The mail was not sent.",
       "saved": "No mail program took the invitation. The file is at {{path}}.",
       "noUid": "This meeting has no identifier yet that the invitation could carry. Refresh the calendar, then try again.",
       "noAttendees": "This meeting has no attendees with a mail address.",
-      "failed": "The invitation could not be sent: {{message}}"
+      "failed": "The invitation could not be sent: {{message}}",
+      "sent": "The invitation has been sent.",
+      "draft": "The mail is saved as a draft in your mail app.",
+      "shared": "The invitation has been passed on.",
+      "noMail": "No mail app is set up on this device. Set one up, or send the invitation from the desktop.",
+      "knownBelow_one": "One known address below the field.",
+      "knownBelow_other": "{{count}} known addresses below the field.",
+      "addressHint": "Uses this address"
     },
     "stepWrite": {
       "failedTitle": "Not completed",

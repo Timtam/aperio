@@ -128,10 +128,25 @@ function EventGroupCarryScreen({
     successor,
     zoneMove = null,
     zoneVerdicts = null,
+    followUp = null,
   } = route.params;
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  useCancelHeader(navigation);
+  // Leaving opens the invitation offer that waited on the carry (E11), as
+  // the desktop's dialog host does: the send screen takes this one's place.
+  const leave = useCallback(() => {
+    if (followUp) navigation.replace('SendInvitation', followUp);
+    else navigation.goBack();
+  }, [followUp, navigation]);
+  const header = useMemo(
+    () => ({
+      setOptions: (options: Parameters<typeof navigation.setOptions>[0]) =>
+        navigation.setOptions(options),
+      goBack: leave,
+    }),
+    [navigation, leave],
+  );
+  useCancelHeader(header);
 
   // `null` until they arrive: an empty list makes every copy look read-only,
   // and the screen would state that as fact while it simply did not know yet.
@@ -1022,7 +1037,7 @@ function EventGroupCarryScreen({
     AccessibilityInfo.announceForAccessibility(
       `${t('dialogs.eventGroupCarry.done', { count: done })}${earlier}`,
     );
-    navigation.goBack();
+    leave();
   }, [
     busy,
     calendars,
@@ -1045,7 +1060,7 @@ function EventGroupCarryScreen({
     calendarName,
     t,
     i18n.language,
-    navigation,
+    leave,
   ]);
   // The question's yes carries again through the carry of the latest render.
   carryRef.current = carry;
@@ -1219,7 +1234,7 @@ function EventGroupCarryScreen({
             ? 'dialogs.eventGroupCarry.dismiss'
             : 'dialogs.eventGroupCarry.keep',
         )}
-        onPress={() => navigation.goBack()}
+        onPress={leave}
         style={styles.action}
       >
         <Text style={styles.actionText}>

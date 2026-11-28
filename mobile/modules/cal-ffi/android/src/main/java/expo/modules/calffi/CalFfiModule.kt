@@ -941,6 +941,18 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(slowScope)
 
+    // An invitation sent as a file (DESIGN-invitation-file.md, stage 5): the
+    // core writes it under the app's cache folder, which expo-mail-composer's
+    // file provider can hand to a mail app. Slow: a Google series may be
+    // loaded first.
+    AsyncFunction("invitationMailJson") { requestJson: String ->
+      hostCoded {
+        val context = appContext.reactContext?.applicationContext
+          ?: throw CodedException("internal", "no app context for the cache folder", null)
+        host.invitationMailJson(requestJson, context.cacheDir.absolutePath)
+      }
+    }.runOnQueue(slowScope)
+
     AsyncFunction("createEventJson") { requestJson: String ->
       hostCoded { host.createEventJson(requestJson) }
     }.runOnQueue(writeScope)

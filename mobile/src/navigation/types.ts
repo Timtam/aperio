@@ -4,12 +4,17 @@ import type {
   CarryableFields,
   CarryScope,
   EventGroup,
+  InvitationOffer,
   ZoneCarry,
   ZoneMove,
 } from '@aperio/shared';
 import type { FileImport, ImportedEvent, Task } from '@aperio/shared';
 import type { CalendarEvent } from '../api/calendar';
 import type { NewGroupMember } from '../api/eventGroups';
+
+/** The invitation offer that follows a save (E11): opened after the group
+ *  carry where one is asked first, as on the desktop. */
+export type InvitationFollowUp = { event: CalendarEvent; offer: InvitationOffer };
 
 /**
  * The root native-stack route table. Must be a `type` alias (React Navigation
@@ -75,6 +80,11 @@ export type RootStackParamList = {
   // anchor rides in whole: the screen needs its title and start as the
   // signature it stores, and re-fetching would only risk a different answer.
   EventGroup: { event: CalendarEvent };
+  // Send an invitation as a file (DESIGN-invitation-file.md, stage 5): after a
+  // save that has something to tell the guests (`offer`), or from the editor
+  // and the event's actions (`'menu'`). The saved event rides in whole, as
+  // the desktop's dialog gets it.
+  SendInvitation: { event: CalendarEvent; offer: InvitationOffer | 'menu' };
   // "Carry this change to the other copies?" — asked AFTER an edit to a
   // grouped event was saved (DESIGN-event-groups.md, Stufe 2). Everything it
   // needs rides in: re-reading would risk a different answer than the one the
@@ -99,6 +109,9 @@ export type RootStackParamList = {
      *  `carryTargetKey`. Both or neither; both are plain data. */
     zoneMove?: ZoneMove | null;
     zoneVerdicts?: Record<string, ZoneCarry> | null;
+    /** The invitation offer that comes after the carry (E11): the screen
+     *  opens it whichever way it is left. */
+    followUp?: InvitationFollowUp | null;
   };
   Lists: undefined;
   ListEditor: { listId: string };

@@ -1,0 +1,98 @@
+import { describe, expect, it, vi } from 'vitest';
+
+/**
+ * How the phone hands an invitation file on (DESIGN-invitation-file.md, stage
+ * 5), run here because the phone has no test runner: the mail composer with
+ * the guests and the file, the share sheet where iOS has no mail account, and
+ * nothing where Android has no mail app.
+ *
+ * Loaded through a path the type checker does not follow: the desktop's tsc
+ * must not pull the phone's module graph in (CI has no mobile packages).
+ */
+const HAND_OFF_MODULE = '../../mobile/src/state/invitationHandOff';
+
+type Handed = 'sent' | 'draft' | 'cancelled' | 'handed' | 'shared' | 'noMail';
+interface Deps {
+  platform: string;
+  isMailAvailable: () => Promise<boolean>;
+  compose: (options: {
+    recipients: string[];
+    subject: string;
+    attachments: string[];
+  }) => Promise<{ status: string }>;
+  share: (content: { url: string; title: string }) => Promise<boolean>;
+}
+interface HandOff {
+  handInvitationWith: (
+    file: { path: string; recipients: { address: string }[] },
+    subject: string,
+    deps: Deps,
+  ) => Promise<Handed>;
+  fileUri: (path: string) => string;
+}
+
+const handOff = async () => (await import(/* @vite-ignore */ HAND_OFF_MODULE)) as HandOff;
+
+const FILE = {
+  path: '/data/user/0/app/cache/invitations/1/invite.ics',
+  recipients: [{ address: 'ana@example.org' }, { address: 'bob@example.org' }],
+};
+
+function deps(over: Partial<Deps> = {}): Deps {
+  return {
+    platform: 'ios',
+    isMailAvailable: () => Promise.resolve(true),
+    compose: vi.fn(() => Promise.resolve({ status: 'sent' })),
+    share: vi.fn(() => Promise.resolve(true)),
+    ...over,
+  };
+}
+
+describe('the phone hands an invitation on', () => {
+  it('opens a new mail to the guests with the file attached', async () => {
+    const { handInvitationWith } = await handOff();
+    const d = deps();
+    expect(await handInvitationWith(FILE, 'Planning', d)).toBe('sent');
+    expect(d.compose).toHaveBeenCalledWith({
+      recipients: ['ana@example.org', 'bob@example.org'],
+      subject: 'Planning',
+      attachments: ['file:///data/user/0/app/cache/invitations/1/invite.ics'],
+    });
+    expect(d.share).not.toHaveBeenCalled();
+  });
+
+  it('says what the composer reports, and that Android reports nothing', async () => {
+    const { handInvitationWith } = await handOff();
+    const as = (status: string) => deps({ compose: () => Promise.resolve({ status }) });
+    expect(await handInvitationWith(FILE, 'x', as('saved'))).toBe('draft');
+    expect(await handInvitationWith(FILE, 'x', as('cancelled'))).toBe('cancelled');
+    expect(await handInvitationWith(FILE, 'x', as('undetermined'))).toBe('handed');
+  });
+
+  it('offers the file through the share sheet where iOS has no mail account', async () => {
+    const { handInvitationWith } = await handOff();
+    const d = deps({ isMailAvailable: () => Promise.resolve(false) });
+    expect(await handInvitationWith(FILE, 'Planning', d)).toBe('shared');
+    expect(d.share).toHaveBeenCalledWith({
+      url: 'file:///data/user/0/app/cache/invitations/1/invite.ics',
+      title: 'Planning',
+    });
+    const dismissed = deps({
+      isMailAvailable: () => Promise.resolve(false),
+      share: () => Promise.resolve(false),
+    });
+    expect(await handInvitationWith(FILE, 'Planning', dismissed)).toBe('cancelled');
+  });
+
+  it('says so where Android has no mail app', async () => {
+    const { handInvitationWith } = await handOff();
+    const d = deps({ platform: 'android', isMailAvailable: () => Promise.resolve(false) });
+    expect(await handInvitationWith(FILE, 'Planning', d)).toBe('noMail');
+    expect(d.share).not.toHaveBeenCalled();
+  });
+
+  it('leaves a URI as it is', async () => {
+    const { fileUri } = await handOff();
+    expect(fileUri('file:///x/invite.ics')).toBe('file:///x/invite.ics');
+  });
+});
