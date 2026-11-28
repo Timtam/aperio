@@ -2676,22 +2676,38 @@ fn far_future_utc() -> DateTime<Utc> {
 /// already the native resource id (Google, Graph, Vikunja, local) have
 /// neither marker, so the id passes through unchanged.
 /// The provider item an event id names, without the version a provider folds
-/// into its ids: Exchange's kind (`S:`, `M:`) and its `|ChangeKey` come off,
-/// and an override keeps its slot. Ids with one key are one appointment
-/// before and after a change re-minted its id; any other provider's id is
-/// its own key, give or take a prefix of the same shape.
+/// into its ids. Only an Exchange id carries one (`S:ItemId|ChangeKey`, the
+/// kind `S`, `M`, `O` or `E`): its ChangeKey comes off, its kind stays, and an
+/// override keeps its slot. Any other id is its own key. A CalDAV `href|uid`
+/// or an iCal UID may hold a `|` that folds no version, and two such ids are
+/// two appointments.
 ///
-/// The rule the cache already reads items by (`native_id`, behind
-/// [`CacheStore::read_event`]), handed to the anchors' healing
-/// (`cal_core::plan_repairs_with`) so a group member, a colour, a meeting or a
-/// private reminder follows its item when the same change renamed or moved
-/// the appointment (TODO A9, 2026-11-28).
+/// The rule [`CacheStore::read_event`] falls back on (`without_change_key`),
+/// kind included, so the healing and the surfaces' lookups agree on which ids
+/// are one item. Handed to the anchors' healing (`cal_core::plan_repairs_with`)
+/// so a group member, a colour, a meeting or a private reminder follows its
+/// item when the same change renamed or moved the appointment (TODO A9,
+/// 2026-11-28). A single that became a series changed its kind: its
+/// signature finds it, as before.
 pub fn item_key(id: &str) -> String {
-    let (head, slot) = match id.find(cal_core::OVERRIDE_ID_MARKER) {
-        Some(at) => id.split_at(at),
-        None => (id, ""),
-    };
-    format!("{}{slot}", native_id(head))
+    let head = id
+        .find(cal_core::OVERRIDE_ID_MARKER)
+        .map_or(id, |at| &id[..at]);
+    if is_exchange_id(head) {
+        without_change_key(id)
+    } else {
+        id.to_string()
+    }
+}
+
+/// Whether `id` has the shape the Exchange adapter mints: a kind letter, a
+/// colon, the ItemId, a `|` and the ChangeKey.
+fn is_exchange_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    bytes.len() > 3
+        && matches!(bytes[0], b'S' | b'M' | b'O' | b'E')
+        && bytes[1] == b':'
+        && id[2..].contains('|')
 }
 
 fn native_id(id: &str) -> &str {

@@ -286,6 +286,14 @@ impl<'a> EventRemindersRepo<'a> {
         let Some(row) = self.get(old_calendar_id, old_event_id)? else {
             return Ok(None);
         };
+        // A key retired on purpose (empty and unsigned, see `retire`) holds
+        // nothing of the event's any more: its reminders live on under the id
+        // the event has now. Moving it would put an empty list at the target
+        // and keep the caller from looking under that id (TODO A9,
+        // 2026-11-28).
+        if row.reminders.is_empty() && row.title.is_empty() && row.starts_at.is_empty() {
+            return Ok(None);
+        }
         // An emptied list moves too: it is the user's decision about this
         // event, and it must not stay behind signed in the old calendar, where
         // the repair would carry it onto a copy with the same title and start.
@@ -469,6 +477,21 @@ mod tests {
             (emptied.title.as_str(), emptied.starts_at.as_str()),
             ("", "")
         );
+    }
+
+    /// A key retired on purpose holds nothing of the event's any more: a move
+    /// from it moves nothing, so the caller looks under the id the event has
+    /// now (TODO A9, 2026-11-28).
+    #[test]
+    fn relocating_a_retired_key_moves_nothing() {
+        let db = db();
+        let repo = EventRemindersRepo::new(&db);
+        repo.retire("home", "ev", "2026-06-01T10:00:00Z").unwrap();
+        assert!(repo
+            .relocate("home", "ev", "work", "ev2", "2026-06-02T10:00:00Z")
+            .unwrap()
+            .is_none());
+        assert!(repo.get("work", "ev2").unwrap().is_none());
     }
 
     /// A move to another calendar leaves the old key retired: emptied, and

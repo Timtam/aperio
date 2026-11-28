@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 
 import type { CalendarEvent } from '../api/types';
 
@@ -81,5 +81,53 @@ describe('EventGroupDialog → the event under the id it has now', () => {
       await screen.findByText(/meint dieselbe Verabredung wie 1 weiterer Termin/),
     ).toBeTruthy();
     expect(screen.queryByText(/mit keinem anderen Termin gruppiert/)).toBeNull();
+  });
+
+  it('still finds the group while the member waits on the old id for the healing', async () => {
+    const onOld = {
+      ...group,
+      members: [{ ...group.members[0], event_id: 'M:A|ck1' }, group.members[1]],
+    };
+    invokeMock.mockImplementation((command: string, payload?: unknown) => {
+      if (command === 'get_event_by_id') return Promise.resolve({ ...opened, id: 'M:A|ck2' });
+      if (command === 'event_groups_for_events') {
+        const asked = (payload as { events: { event_id: string }[] }).events.map((e) => e.event_id);
+        return Promise.resolve(asked.includes('M:A|ck1') ? [onOld] : []);
+      }
+      return Promise.resolve([]);
+    });
+    render(<EventGroupDialog isOpen onClose={() => {}} event={opened} />);
+    expect(
+      await screen.findByText(/meint dieselbe Verabredung wie 1 weiterer Termin/),
+    ).toBeTruthy();
+  });
+
+  it('keeps what the user is doing when the event follows a new id while open', async () => {
+    invokeMock.mockImplementation((command: string, payload?: unknown) => {
+      if (command === 'get_event_by_id') {
+        return Promise.resolve({ ...opened, id: (payload as { id: string }).id });
+      }
+      if (command === 'event_groups_for_events') {
+        // The member stands on whichever id is asked: the host's healing
+        // has followed the event.
+        const asked = (payload as { events: { event_id: string }[] }).events[0].event_id;
+        return Promise.resolve([
+          { ...group, members: [{ ...group.members[0], event_id: asked }, group.members[1]] },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+    const { rerender } = render(<EventGroupDialog isOpen onClose={() => {}} event={opened} />);
+    expect(
+      await screen.findByText(/meint dieselbe Verabredung wie 1 weiterer Termin/),
+    ).toBeTruthy();
+    act(() => {
+      rerender(
+        <EventGroupDialog isOpen onClose={() => {}} event={{ ...opened, id: 'M:A|ck2' }} />,
+      );
+    });
+    // No reset: the status does not fall back to loading, the members stay.
+    expect(screen.queryByText(/^Lädt/)).toBeNull();
+    expect(screen.getByText(/meint dieselbe Verabredung wie 1 weiterer Termin/)).toBeTruthy();
   });
 });

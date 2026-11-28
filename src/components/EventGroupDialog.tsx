@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   currentSeriesId,
+  groupHolding,
   type EventGroup,
   memberFromEvent,
   eventGroupMemberKey,
@@ -171,8 +172,11 @@ export function EventGroupDialog({
         { id: anchorId, calendar_id: event.calendar_id },
         (held, calendarId) => getEventById(held, calendarId),
       );
-      const groups = await eventGroupsForEvents([{ calendar_id: event.calendar_id, event_id: id }]);
-      setGroup(groups[0] ?? null);
+      // Under both ids: the member follows its event only once the healing
+      // has seen the calendar under the new one.
+      const keys = [{ calendar_id: event.calendar_id, event_id: id }];
+      if (id !== anchorId) keys.push({ calendar_id: event.calendar_id, event_id: anchorId });
+      setGroup(groupHolding(await eventGroupsForEvents(keys), keys)?.group ?? null);
     } catch {
       // A failed lookup reads as "not grouped" rather than as a blank dialog:
       // the picker below still works, and grouping is idempotent.
@@ -180,13 +184,27 @@ export function EventGroupDialog({
     }
   }, [event.calendar_id, anchorId]);
 
+  // Reset when the dialog opens, and only then: the anchor may follow a new
+  // id while it is open (a refresh re-minted it), and resetting there took
+  // away the user's pick and the control they were on.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const seenAnchor = useRef(anchorId);
   useEffect(() => {
     if (!isOpen) return;
+    seenAnchor.current = anchorId;
     setPicked('');
     setError(null);
     setGroup(undefined);
+    void loadRef.current();
+    // Only on opening; see above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen || seenAnchor.current === anchorId) return;
+    seenAnchor.current = anchorId;
     void load();
-  }, [isOpen, load]);
+  }, [isOpen, anchorId, load]);
 
   // The group again after a change, without resetting what the user is
   // doing here: a member's id may have moved with a save.

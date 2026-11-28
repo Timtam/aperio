@@ -115,10 +115,13 @@ eines Vorkommens, in Outlook oder auf einem anderen Gerät. Hat dieselbe
 mehr. Darum fragt die Reparatur zuerst, ob genau ein Termin des Abrufs
 dasselbe Element ist, nur unter neuer Kennung
 (`cal_core::plan_repairs_with`). Welche Kennungen dasselbe Element meinen,
-sagt der Host, nicht der Kern (`host_core::cache::item_key`: Art und
-ChangeKey fallen weg, ein einzeln gehaltenes Vorkommen behält seinen Platz).
-Das ist dieselbe Regel, nach der der Zwischenspeicher eine Zeile unter alter
-Kennung findet. Jedes Gerät heilt so aus eigenem Wissen, ohne dass eine
+sagt der Host, nicht der Kern (`host_core::cache::item_key`). Nur eine
+Exchange-Kennung trägt eine Version: Ihr ChangeKey fällt weg, die Art (Einzel-
+oder Serientermin) bleibt, ein einzeln gehaltenes Vorkommen behält seinen
+Platz. Jede andere Kennung ist ihr eigenes Element, auch eine CalDAV- oder
+iCal-Kennung mit „|“. Das ist dieselbe Regel, nach der der Zwischenspeicher
+eine Zeile unter alter Kennung findet; ein Einzeltermin, der zur Serie wurde,
+hat seine Art gewechselt und wird wie bisher über die Signatur gefunden. Jedes Gerät heilt so aus eigenem Wissen, ohne dass eine
 Umbenennung reisen müsste. Dasselbe gilt für Farben, Meetings und private
 Erinnerungen.
 

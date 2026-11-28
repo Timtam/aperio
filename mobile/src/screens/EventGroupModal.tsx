@@ -11,6 +11,7 @@ import {
 
 import {
   currentSeriesId,
+  groupHolding,
   type EventGroup,
   eventGroupMemberKey,
   expandAll,
@@ -205,8 +206,12 @@ export default function EventGroupModal({
         { id: anchorId, calendar_id: event.calendar_id },
         (held, calendarId) => getEventById(held, calendarId),
       );
-      const groups = await eventGroupsForEvents([{ calendar_id: event.calendar_id, event_id: id }]);
-      setGroup(groups[0] ?? null);
+      // Under both ids: the member follows its event only once the healing
+      // has seen the calendar under the new one, and this screen reads the
+      // group before its day. Mirrors the desktop.
+      const keys = [{ calendar_id: event.calendar_id, event_id: id }];
+      if (id !== anchorId) keys.push({ calendar_id: event.calendar_id, event_id: anchorId });
+      setGroup(groupHolding(await eventGroupsForEvents(keys), keys)?.group ?? null);
     } catch {
       // A failed lookup reads as "not grouped" rather than as a blank screen:
       // the picker below still works, and grouping is idempotent.

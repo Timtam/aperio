@@ -417,14 +417,13 @@ mod tests {
         (at(day) - Duration::days(1), at(day) + Duration::days(1))
     }
 
-    /// The item an id names, Exchange-style: the kind and the version after
-    /// `|` come off, an override keeps its slot.
+    /// The item an id names, Exchange-style: the version after `|` comes
+    /// off, the kind stays, an override keeps its slot.
     fn item_of(id: &str) -> String {
         let (head, slot) = match id.find(OVERRIDE_ID_MARKER) {
             Some(at) => id.split_at(at),
             None => (id, ""),
         };
-        let head = head.split_once(':').map_or(head, |(_, rest)| rest);
         let head = head.split_once('|').map_or(head, |(item, _)| item);
         format!("{head}{slot}")
     }
@@ -443,12 +442,10 @@ mod tests {
                 to: "M:A|ck2".into(),
             }]
         );
-        // A single that became a series is still the item.
+        // A single that became a series changed its kind, which the item
+        // keeps (as the host's lookups do): only its signature can find it.
         let events = [event("S:A|ck2", "cal", "New name", at(12))];
-        assert_eq!(
-            plan_repairs_with(&rows, "cal", &events, week_of(12), &item_of).len(),
-            1
-        );
+        assert!(plan_repairs_with(&rows, "cal", &events, week_of(12), &item_of).is_empty());
         // Without the host's knowledge, the signature decides, and finds
         // nothing.
         let events = [event("M:A|ck2", "cal", "New name", at(12))];
@@ -462,7 +459,7 @@ mod tests {
         let rows = [row("M:A|ck1", "cal", "Old name", at(10))];
         let two = [
             event("M:A|ck2", "cal", "New name", at(12)),
-            event("S:A|ck3", "cal", "New name", at(12)),
+            event("M:A|ck3", "cal", "New name", at(12)),
         ];
         assert!(plan_repairs_with(&rows, "cal", &two, week_of(12), &item_of).is_empty());
 
