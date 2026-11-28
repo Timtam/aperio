@@ -3679,20 +3679,38 @@ impl Host {
             // id now. The source delete here goes straight to the adapter, so
             // it does not run the membership cleanup `delete_event` does —
             // this is what keeps the group whole across a move.
-            self.relocate_event_grouping(
+            //
+            // Asked under the id the cache held too, when that is another one:
+            // an editor opened before a refresh re-minted the id still sends
+            // the old one. Mirrors the desktop.
+            let held = write.held_id().filter(|held| *held != source_event_id);
+            if !self.relocate_event_grouping(
                 &previous,
                 &source_event_id,
                 &target_calendar_id,
                 &created.id,
-            );
+            ) {
+                if let Some(held) = held {
+                    self.relocate_event_grouping(&previous, held, &target_calendar_id, &created.id);
+                }
+            }
             // The private reminders are keyed the same way, and follow for the
             // same reason.
-            self.relocate_event_local_reminders(
+            if !self.relocate_event_local_reminders(
                 &previous,
                 &source_event_id,
                 &target_calendar_id,
                 &created.id,
-            );
+            ) {
+                if let Some(held) = held {
+                    self.relocate_event_local_reminders(
+                        &previous,
+                        held,
+                        &target_calendar_id,
+                        &created.id,
+                    );
+                }
+            }
 
             // Each LOCAL side emits its own event-log entry; external sides stay
             // silent (the provider's own sync mesh propagates the change).
@@ -9495,7 +9513,7 @@ impl Host {
         old_event_id: &str,
         new_calendar_id: &str,
         new_event_id: &str,
-    ) {
+    ) -> bool {
         let shared = self.db.shared();
         let now = chrono::Utc::now().to_rfc3339();
         match host_core::event_reminders::EventRemindersRepo::new(&shared).relocate(
@@ -9517,10 +9535,12 @@ impl Host {
                             ));
                     }
                 }
+                true
             }
-            Ok(None) => {}
+            Ok(None) => false,
             Err(err) => {
-                tracing::warn!(?err, "couldn't carry the private reminders across the move",)
+                tracing::warn!(?err, "couldn't carry the private reminders across the move",);
+                false
             }
         }
     }
@@ -9569,7 +9589,7 @@ impl Host {
         old_event_id: &str,
         new_calendar_id: &str,
         new_event_id: &str,
-    ) {
+    ) -> bool {
         let shared = self.db.shared();
         match EventGroupsRepo::new(&shared).relocate(
             old_calendar_id,
@@ -9581,9 +9601,13 @@ impl Host {
                 self.emit_event_group(&moved.group);
                 // The marks moved with the member; they have to travel too.
                 self.emit_declines(&moved.carried);
+                true
             }
-            Ok(None) => {}
-            Err(err) => tracing::warn!(?err, "could not follow the moved event's grouping"),
+            Ok(None) => false,
+            Err(err) => {
+                tracing::warn!(?err, "could not follow the moved event's grouping");
+                false
+            }
         }
     }
 
@@ -11586,6 +11610,136 @@ mod tests {
             generation() > before,
             "a failed skip reads the calendar again"
         );
+    }
+
+    /// A calendar account a move goes through: the copy at the target is
+    /// created under a new id, the original deleted.
+    struct MovesThrough;
+
+    #[async_trait::async_trait]
+    impl cal_core::Adapter for MovesThrough {
+        async fn authenticate(
+            &self,
+            _credentials: cal_core::Credentials,
+        ) -> cal_core::Result<cal_core::AuthToken> {
+            unreachable!("never signed in")
+        }
+        fn capabilities(&self) -> &[cal_core::Capability] {
+            &[cal_core::Capability::Calendar]
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl CalendarFeature for MovesThrough {
+        async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
+            Ok(Vec::new())
+        }
+        async fn get_events(
+            &self,
+            _calendar_id: &str,
+            _range: DateRange,
+        ) -> cal_core::Result<Vec<Event>> {
+            Ok(Vec::new())
+        }
+        async fn create_event(
+            &self,
+            calendar_id: &str,
+            event: NewEvent,
+        ) -> cal_core::Result<Event> {
+            Ok(serde_json::from_value(serde_json::json!({
+                "id": "M:T|ck1", "calendar_id": calendar_id, "title": event.title,
+                "description": null, "location": null,
+                "start": event.start, "end": event.end, "all_day": false,
+                "recurrence": null, "color_label": null, "reminders": [], "sound": null,
+                "attendees": [], "created_at": event.start, "updated_at": event.start,
+                "etag": null
+            }))
+            .expect("an event"))
+        }
+        async fn update_event(&self, _event: Event) -> cal_core::Result<Event> {
+            unreachable!("a move creates and deletes")
+        }
+        async fn delete_event(&self, _event_id: &str, _send: bool) -> cal_core::Result<()> {
+            Ok(())
+        }
+        async fn get_free_busy(
+            &self,
+            _emails: &[&str],
+            _range: DateRange,
+        ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
+            Ok(Vec::new())
+        }
+        fn calendar_color(&self, _calendar_id: &str) -> Option<cal_core::ContainerColor> {
+            None
+        }
+    }
+
+    /// An editor opened before a refresh re-minted the id (Exchange's
+    /// ChangeKey) still sends the old one; the member was healed onto the
+    /// newer. A move to another calendar takes it along from there (TODO A9,
+    /// 2026-11-28): before, the member stayed on the deleted original.
+    #[test]
+    fn a_move_from_an_editor_holding_an_older_id_takes_the_group_along() {
+        let (_dir, host, _) = open_host();
+        host.registry
+            .register_host_adapter("acc-x", Some(Arc::new(MovesThrough)), None);
+        host.registry.note_calendar_route("cal-x", "acc-x");
+        host.registry.note_calendar_route("cal-y", "acc-x");
+        host.db
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                     VALUES ('acc-x', 'ews', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                    [],
+                )
+            })
+            .unwrap();
+        let held: Event = serde_json::from_value(serde_json::json!({
+            "id": "M:A|ck1b", "calendar_id": "cal-x", "title": "Standup",
+            "description": null, "location": null,
+            "start": "2026-08-03T08:00:00Z", "end": "2026-08-03T09:00:00Z", "all_day": false,
+            "recurrence": null, "color_label": null, "reminders": [], "sound": null,
+            "attendees": [], "created_at": "2026-08-01T00:00:00Z",
+            "updated_at": "2026-08-01T00:00:00Z", "etag": "ck1b"
+        }))
+        .unwrap();
+        host.cache
+            .replace_calendar_events(
+                "acc-x",
+                "cal-x",
+                DateRange::new(
+                    "2026-08-01T00:00:00Z".parse().unwrap(),
+                    "2026-08-31T00:00:00Z".parse().unwrap(),
+                ),
+                std::slice::from_ref(&held),
+            )
+            .unwrap();
+        let shared = host.db.shared();
+        let groups = EventGroupsRepo::new(&shared);
+        let member = |calendar: &str, event: &str| host_core::event_groups::NewMember {
+            calendar_id: calendar.into(),
+            event_id: event.into(),
+            title: "Standup".into(),
+            starts_at: "2026-08-03T08:00:00Z".into(),
+        };
+        groups
+            .group(&[member("cal-x", "M:A|ck1b"), member("cal-z", "copy")])
+            .unwrap();
+
+        let mut sent = serde_json::to_value(&held).unwrap();
+        sent["id"] = serde_json::json!("M:A|ck1");
+        sent["calendar_id"] = serde_json::json!("cal-y");
+        host.update_event_json(sent.to_string(), Some("cal-x".into()))
+            .expect("the move stands");
+
+        let found = groups
+            .for_events(&[("cal-y".to_string(), "M:T|ck1".to_string())])
+            .unwrap();
+        assert_eq!(found.len(), 1, "the copy at the target is in the group");
+        assert!(groups
+            .for_events(&[("cal-x".to_string(), "M:A|ck1b".to_string())])
+            .unwrap()
+            .is_empty());
     }
 
     /// A contacts account whose deletes and photo writes lose their answer:

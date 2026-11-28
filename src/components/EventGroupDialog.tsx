@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 
 import {
+  currentSeriesId,
   type EventGroup,
   memberFromEvent,
   eventGroupMemberKey,
@@ -14,6 +15,7 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import {
   dissolveEventGroup,
   eventGroupsForEvents,
+  getEventById,
   getEvents,
   groupEvents,
   isCommandError,
@@ -162,9 +164,14 @@ export function EventGroupDialog({
 
   const load = useCallback(async () => {
     try {
-      const groups = await eventGroupsForEvents([
-        { calendar_id: event.calendar_id, event_id: anchorId },
-      ]);
+      // Under the id the event has now: a provider may have re-minted it
+      // (Exchange's ChangeKey) since this dialog was opened, and the group
+      // member followed. A newer id is reported, so the frame follows too.
+      const id = await currentSeriesId(
+        { id: anchorId, calendar_id: event.calendar_id },
+        (held, calendarId) => getEventById(held, calendarId),
+      );
+      const groups = await eventGroupsForEvents([{ calendar_id: event.calendar_id, event_id: id }]);
       setGroup(groups[0] ?? null);
     } catch {
       // A failed lookup reads as "not grouped" rather than as a blank dialog:

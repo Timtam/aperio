@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import {
+  currentSeriesId,
   type EventGroup,
   eventGroupMemberKey,
   expandAll,
@@ -23,7 +24,13 @@ import {
   writeErrorMessage,
 } from '@aperio/shared';
 
-import { getEvents, listCalendars, type Calendar, type CalendarEvent } from '../api/calendar';
+import {
+  getEventById,
+  getEvents,
+  listCalendars,
+  type Calendar,
+  type CalendarEvent,
+} from '../api/calendar';
 import {
   dissolveEventGroup,
   eventGroupsForEvents,
@@ -190,9 +197,15 @@ export default function EventGroupModal({
 
   const loadGroup = useCallback(async () => {
     try {
-      const groups = await eventGroupsForEvents([
-        { calendar_id: event.calendar_id, event_id: anchorId },
-      ]);
+      // Under the id the event has now: a provider may have re-minted it
+      // (Exchange's ChangeKey) since this screen opened, and the group member
+      // followed. A newer id is reported, so the route follows too. Mirrors
+      // the desktop.
+      const id = await currentSeriesId(
+        { id: anchorId, calendar_id: event.calendar_id },
+        (held, calendarId) => getEventById(held, calendarId),
+      );
+      const groups = await eventGroupsForEvents([{ calendar_id: event.calendar_id, event_id: id }]);
       setGroup(groups[0] ?? null);
     } catch {
       // A failed lookup reads as "not grouped" rather than as a blank screen:

@@ -1462,7 +1462,13 @@ fn heal_local_reminders_for_calendar(
         })
         .collect();
     let mut moved = Vec::new();
-    for repair in cal_core::plan_repairs(&anchored, calendar_id, events, range) {
+    for repair in cal_core::plan_repairs_with(
+        &anchored,
+        calendar_id,
+        events,
+        range,
+        &crate::cache::item_key,
+    ) {
         match repair {
             // Write down what the event looks like NOW, so a rename or a move
             // keeps the row findable: a signature describing an appointment as

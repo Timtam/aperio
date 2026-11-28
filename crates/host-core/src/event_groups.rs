@@ -1213,7 +1213,13 @@ pub fn heal_event_group_anchors(
         .collect();
     let anchored: Vec<cal_core::Anchored> = members.iter().map(|(_, row)| row.clone()).collect();
 
-    for repair in cal_core::plan_repairs(&anchored, calendar_id, events, range) {
+    for repair in cal_core::plan_repairs_with(
+        &anchored,
+        calendar_id,
+        events,
+        range,
+        &crate::cache::item_key,
+    ) {
         match repair {
             // Only the signature. `Repair` also offers to re-anchor a row into
             // the calendar being rendered, and a membership cannot take that:
@@ -1600,6 +1606,30 @@ mod tests {
                 .unwrap(),
             None,
         );
+    }
+
+    /// A member whose Exchange item came back under a new id AND a new name
+    /// follows its item, which its signature alone could not: another device
+    /// saved it renamed, or Outlook did (TODO A9, 2026-11-28).
+    #[test]
+    fn a_member_follows_its_item_when_the_same_change_renamed_it() {
+        let (_tmp, db) = fresh();
+        let shared = db.shared();
+        let repo = EventGroupsRepo::new(&shared);
+        let group = repo
+            .group(&[member("work", "M:A|ck1"), member("private", "ev-b")])
+            .unwrap()
+            .group;
+        let moved = signature_start() + chrono::Duration::days(2);
+        heal_event_group_anchors(
+            &repo,
+            "work",
+            &[live_event("M:A|ck2", "work", "Renamed elsewhere", moved)],
+            day_around(moved),
+        );
+        let after = repo.get(&group.id).unwrap().expect("the group stands");
+        assert!(after.members.iter().any(|m| m.event_id == "M:A|ck2"));
+        assert!(!after.members.iter().any(|m| m.event_id == "M:A|ck1"));
     }
 
     /// The whole repair, as the host runs it: a member whose id the provider

@@ -2675,6 +2675,25 @@ fn far_future_utc() -> DateTime<Utc> {
 /// (CalDAV `href|uid`, EWS `item_id|change_key`). Adapters whose id is
 /// already the native resource id (Google, Graph, Vikunja, local) have
 /// neither marker, so the id passes through unchanged.
+/// The provider item an event id names, without the version a provider folds
+/// into its ids: Exchange's kind (`S:`, `M:`) and its `|ChangeKey` come off,
+/// and an override keeps its slot. Ids with one key are one appointment
+/// before and after a change re-minted its id; any other provider's id is
+/// its own key, give or take a prefix of the same shape.
+///
+/// The rule the cache already reads items by (`native_id`, behind
+/// [`CacheStore::read_event`]), handed to the anchors' healing
+/// (`cal_core::plan_repairs_with`) so a group member, a colour, a meeting or a
+/// private reminder follows its item when the same change renamed or moved
+/// the appointment (TODO A9, 2026-11-28).
+pub fn item_key(id: &str) -> String {
+    let (head, slot) = match id.find(cal_core::OVERRIDE_ID_MARKER) {
+        Some(at) => id.split_at(at),
+        None => (id, ""),
+    };
+    format!("{}{slot}", native_id(head))
+}
+
 fn native_id(id: &str) -> &str {
     let bytes = id.as_bytes();
     let stripped = if bytes.len() >= 2 && bytes[1] == b':' {

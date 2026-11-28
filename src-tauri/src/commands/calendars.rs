@@ -802,24 +802,52 @@ pub async fn update_event(
         // old. Done before the source delete so the order is the same whether
         // or not that delete ever routes through the command that clears a
         // deleted event's membership.
-        super::relocate_event_grouping(
+        //
+        // Asked under the id the cache held too, when that is another one: an
+        // editor opened before a refresh re-minted the id (Exchange's
+        // ChangeKey) still sends the old one, while the member and the
+        // reminders were healed onto the newer (TODO A9, 2026-11-28).
+        let held = write.held_id().filter(|held| *held != event.id);
+        if !super::relocate_event_grouping(
             &db,
             &event_log,
             &previous,
             &event.id,
             &event.calendar_id,
             &created.id,
-        );
+        ) {
+            if let Some(held) = held {
+                super::relocate_event_grouping(
+                    &db,
+                    &event_log,
+                    &previous,
+                    held,
+                    &event.calendar_id,
+                    &created.id,
+                );
+            }
+        }
         // The private reminders are keyed the same way, and follow for the
         // same reason.
-        super::relocate_event_local_reminders(
+        if !super::relocate_event_local_reminders(
             &db,
             &event_log,
             &previous,
             &event.id,
             &event.calendar_id,
             &created.id,
-        );
+        ) {
+            if let Some(held) = held {
+                super::relocate_event_local_reminders(
+                    &db,
+                    &event_log,
+                    &previous,
+                    held,
+                    &event.calendar_id,
+                    &created.id,
+                );
+            }
+        }
 
         // Delete from source. We log on failure rather than
         // bubbling — the create already succeeded, the event

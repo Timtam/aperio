@@ -108,6 +108,20 @@ niemand gebeten hat.
 Die Reparatur läuft **still**: dieselben Termine meinen davor wie danach
 dieselbe Verabredung, es gibt dem Nutzer nichts zu melden.
 
+**Zuerst das Element, dann die Signatur** (2026-11-28): Exchange erneuert die
+Kennung bei jeder Änderung, auch bei einer Einladungsantwort, beim Löschen
+eines Vorkommens, in Outlook oder auf einem anderen Gerät. Hat dieselbe
+Änderung den Termin umbenannt oder verschoben, findet die Signatur nichts
+mehr. Darum fragt die Reparatur zuerst, ob genau ein Termin des Abrufs
+dasselbe Element ist, nur unter neuer Kennung
+(`cal_core::plan_repairs_with`). Welche Kennungen dasselbe Element meinen,
+sagt der Host, nicht der Kern (`host_core::cache::item_key`: Art und
+ChangeKey fallen weg, ein einzeln gehaltenes Vorkommen behält seinen Platz).
+Das ist dieselbe Regel, nach der der Zwischenspeicher eine Zeile unter alter
+Kennung findet. Jedes Gerät heilt so aus eigenem Wissen, ohne dass eine
+Umbenennung reisen müsste. Dasselbe gilt für Farben, Meetings und private
+Erinnerungen.
+
 **Nach dem eigenen Speichern** (Handtest 2026-11-28): Bei Exchange vergibt
 jedes Speichern einer Serie oder eines Einzeltermins eine neue Kennung, weil
 der ChangeKey in ihr steckt. Bis zum nächsten Abruf stand das Mitglied auf der
@@ -133,7 +147,11 @@ Erzeugen und Entfernen eines Meetings ist ein Speichern und wird gemeldet. Ein V
 es nicht über einen Nachbarn verschoben werden darf, ist ein neuer Termin; die
 Serie bleibt Mitglied. Die Oberfläche hört über `noteSavedEvent` davon: Die
 wartende Gruppen-Ansicht folgt der neuen Kennung, und die Mitzieh-Frage sucht
-die Gruppe dort, wo das Speichern die Serie hingelegt hat.
+die Gruppe dort, wo das Speichern die Serie hingelegt hat. Erneuert ein
+Anbieter die Kennung ohne Speichern in Aperio, fragt die Gruppen-Ansicht beim
+Neulesen unter der Kennung, die der Termin jetzt hat (`currentSeriesId`), und
+meldet sie ebenso. Ein Kalenderwechsel nimmt Gruppe und private Erinnerungen
+auch von der Kennung des gehaltenen Stands mit.
 
 Sie läuft **im Host**, gleich neben den drei Schwestertabellen, die auf
 denselben Kennungen hängen: Farb-Überschreibungen (0026/0044), private
