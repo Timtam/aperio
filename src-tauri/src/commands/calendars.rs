@@ -1176,7 +1176,9 @@ pub(crate) async fn read_event_for_meeting(
         "events",
         calendar_id,
     );
-    Ok(events.into_iter().find(|ev| ev.id == id))
+    // An id from before a save re-minted it still finds its event, or a
+    // meeting removed right after it was created leaves its link behind.
+    Ok(cache.pick_event(&account, calendar_id, id, events))
 }
 
 #[tauri::command]
@@ -1228,7 +1230,9 @@ pub async fn get_event_by_id(
         }
     }
     apply_color_to_events(&OverridesRepo::new(&db.shared()), &mut events);
-    Ok(events.into_iter().find(|e| e.id == id))
+    // An id from before a save or a refresh re-minted it still opens its
+    // event (Exchange folds a ChangeKey into the id).
+    Ok(cache.pick_event(&account, cid, &id, events))
 }
 
 #[tauri::command]

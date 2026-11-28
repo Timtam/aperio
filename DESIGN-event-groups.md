@@ -126,7 +126,10 @@ Kennung zurück. Die Zeile wird so abgelegt, wie ein Lesen sie liefert
 (`Event::as_read`): ohne die Schreibsignale des Speicherns, sonst schickte ein
 späteres Ziehen erneut Einladungen. Hatte ein Abruf die Kennung schon vor dem
 Speichern erneuert, kennt der Host beide (`EventWriteTicket::held_id`), und
-Mitglied wie Zwischenspeicher folgen auch von dort. Ein Vorkommen, das Exchange als eigenen Termin ablöst, weil
+Mitglied wie Zwischenspeicher folgen auch von dort. Wer den Termin noch unter
+der alten Kennung sucht, ein Editor oder ein Meeting-Befehl, findet ihn über
+dieselbe Regel wie der Schreibschutz (`CacheStore::pick_event`). Auch das
+Erzeugen und Entfernen eines Meetings ist ein Speichern und wird gemeldet. Ein Vorkommen, das Exchange als eigenen Termin ablöst, weil
 es nicht über einen Nachbarn verschoben werden darf, ist ein neuer Termin; die
 Serie bleibt Mitglied. Die Oberfläche hört über `noteSavedEvent` davon: Die
 wartende Gruppen-Ansicht folgt der neuen Kennung, und die Mitzieh-Frage sucht

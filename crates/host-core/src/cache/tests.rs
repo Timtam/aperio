@@ -558,6 +558,38 @@ fn a_series_saved_as_a_single_drops_its_occurrences() {
     assert_eq!(ids, ["S:A|ck2"]);
 }
 
+/// A by-id lookup still holding the id from before a save re-minted it finds
+/// the row under the new one, as it stands in the rows the caller read; an
+/// exact id wins, and an id of no item finds nothing.
+#[test]
+fn a_lookup_by_an_older_id_finds_the_row_under_its_new_one() {
+    let store = setup();
+    store
+        .replace_calendar_events(
+            ACC,
+            CAL,
+            wide(),
+            &[event("M:A|ck2", 8, 9), event("S:B|ck1", 12, 13)],
+        )
+        .unwrap();
+    let rows = store.read_events(ACC, CAL, wide()).unwrap();
+    let mut coloured = rows.clone();
+    coloured[0].title = "as the caller read it".into();
+    let found = store
+        .pick_event(ACC, CAL, "M:A|ck1", coloured.clone())
+        .unwrap();
+    assert_eq!(found.id, "M:A|ck2");
+    assert_eq!(found.title, "as the caller read it");
+    assert_eq!(
+        store
+            .pick_event(ACC, CAL, "S:B|ck1", rows.clone())
+            .unwrap()
+            .id,
+        "S:B|ck1"
+    );
+    assert!(store.pick_event(ACC, CAL, "S:C|ck1", rows).is_none());
+}
+
 #[test]
 fn prune_events_outside_drops_only_out_of_window_rows() {
     let store = setup();

@@ -894,7 +894,7 @@ export interface EventMeetingBinding {
 /** Create a meeting for an event, write its link into the event, and record the
  *  binding — one call, because doing the three separately is how an event ends
  *  up linking a meeting nobody can delete. Returns the event as saved. */
-export const attachMeeting = (request: {
+export const attachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
   account_id: string;
@@ -905,14 +905,28 @@ export const attachMeeting = (request: {
    * is decided per meeting rather than followed from the UI.
    */
   invitation_lang?: string;
-}) => invoke<{ event: CalendarEvent; meeting: Meeting }>('attach_meeting', { request });
+}): Promise<{ event: CalendarEvent; meeting: Meeting }> => {
+  const attached = await invoke<{ event: CalendarEvent; meeting: Meeting }>('attach_meeting', {
+    request,
+  });
+  // Writing the link is a save, and it may hand the event back under a new id
+  // (Exchange's ChangeKey): whoever holds it by id follows, as after
+  // `updateEvent`.
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, attached?.event);
+  return attached;
+};
 
 /** Delete the meeting Aperio created for an event and take its link back out.
  *  `null` when the event had no meeting of ours. */
-export const detachMeeting = (request: {
+export const detachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
-}) => invoke<CalendarEvent | null>('detach_meeting', { request });
+}): Promise<CalendarEvent | null> => {
+  const saved = await invoke<CalendarEvent | null>('detach_meeting', { request });
+  // Taking the link out is a save too; see `attachMeeting`.
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved);
+  return saved;
+};
 
 /** The meeting Aperio created for this event — or for any copy of it.
  *

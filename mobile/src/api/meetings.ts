@@ -4,6 +4,8 @@
 // Joining works for ANY meeting through the shared conference detection; this
 // is about the ones Aperio owns and can therefore take back down.
 
+import { noteSavedEvent } from '@aperio/shared';
+
 import CalFfi from '../../modules/cal-ffi';
 
 import type { CalendarEvent } from './calendar';
@@ -45,21 +47,31 @@ export const attachMeeting = async (request: {
    * is decided per meeting rather than followed from the UI.
    */
   invitation_lang?: string;
-}): Promise<{ event: CalendarEvent; meeting: Meeting }> =>
-  JSON.parse(await CalFfi.attachMeetingJson(JSON.stringify(request))) as {
+}): Promise<{ event: CalendarEvent; meeting: Meeting }> => {
+  const attached = JSON.parse(await CalFfi.attachMeetingJson(JSON.stringify(request))) as {
     event: CalendarEvent;
     meeting: Meeting;
   };
+  // Writing the link is a save, and it may hand the event back under a new id
+  // (Exchange's ChangeKey): whoever holds it by id follows, as after
+  // `updateEvent`. Mirrors the desktop.
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, attached?.event);
+  return attached;
+};
 
 /** Delete the meeting Aperio created for an event and take its link back out.
  *  `null` when the event had no meeting of ours. */
 export const detachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
-}): Promise<CalendarEvent | null> =>
-  JSON.parse(
+}): Promise<CalendarEvent | null> => {
+  const saved = JSON.parse(
     await CalFfi.detachMeetingJson(JSON.stringify(request)),
   ) as CalendarEvent | null;
+  // Taking the link out is a save too; see `attachMeeting`.
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved);
+  return saved;
+};
 
 /** The meeting Aperio created for this event, if any. */
 export const eventMeeting = async (

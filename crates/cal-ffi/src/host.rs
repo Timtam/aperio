@@ -3360,7 +3360,10 @@ impl Host {
             }
             let shared = self.db.shared();
             apply_color_to_events(&OverridesRepo::new(&shared), &mut events);
-            events.into_iter().find(|e| e.id == id)
+            // An id from before a save or a refresh re-minted it still opens
+            // its event (Exchange folds a ChangeKey into the id). Mirrors the
+            // desktop.
+            self.cache.pick_event(&account, cid, &id, events)
         };
         to_json(&event)
     }

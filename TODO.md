@@ -1979,6 +1979,13 @@ von Kennung, die das nächste Lesen liefert (`saved_kind`).
   bis dahin die alte Kennung und nennt den Termin ungruppiert. Weg: die
   Schreibwege geben die neue Kennung der Serie zurück, oder die Ansicht löst
   ihren Anker beim Neulesen über die Tageszeilen neu auf.
+- [ ] 🚩 Kalenderwechsel mit veralteter Kennung: Hat ein Abruf die Kennung
+  eines gruppierten Exchange-Termins erneuert, während der Editor offen war,
+  sucht das Verschieben in einen anderen Kalender das Mitglied nur unter der
+  alten (`relocate_event_grouping` mit `event.id`, Desktop und Handy). Es
+  bleibt auf dem gelöschten Original stehen, die Kopie am Ziel ist
+  ungruppiert. Die Kennung des gehaltenen Stands kennt der Host schon
+  (`EventWriteTicket::held_id`); der Verschiebeweg nutzt sie noch nicht.
 - [ ] 🚩 Andere Geräte: Sie heilen ein umbenanntes Exchange-Mitglied erst
   nach ihrem eigenen Abruf, über die Signatur, die sie haben. Hat das
   Speichern Titel oder Beginn geändert, passt die nicht mehr, und das

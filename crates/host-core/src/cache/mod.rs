@@ -1444,6 +1444,42 @@ impl CacheStore {
         })
     }
 
+    /// The row `id` names among `rows`, a calendar's cached events as a
+    /// by-id lookup read them (colours resolved): the exact id, or else the
+    /// row [`Self::read_event`] resolves — the one of the same item whose id
+    /// differs only by the version a provider folds into it (Exchange's
+    /// ChangeKey).
+    ///
+    /// An editor, a group dialog or a meeting command still holding the id
+    /// from before a save or a refresh re-minted it finds its event: the
+    /// write-through of a renamed series replaces the old row at once
+    /// ([`Self::write_through_renamed_series`]), so an exact match alone
+    /// found nothing, and "remove meeting" right after "create meeting"
+    /// deleted the meeting but left its link in the event (review of the
+    /// group fix, 2026-11-28).
+    pub fn pick_event(
+        &self,
+        account: &str,
+        calendar: &str,
+        id: &str,
+        rows: Vec<Event>,
+    ) -> Option<Event> {
+        if let Some(at) = rows.iter().position(|ev| ev.id == id) {
+            return rows.into_iter().nth(at);
+        }
+        let resolved = match self.read_event(account, calendar, id) {
+            Ok(found) => found?,
+            Err(err) => {
+                tracing::warn!(?err, "reading a cached event by its id failed");
+                return None;
+            }
+        };
+        let resolved_id = resolved.id.clone();
+        rows.into_iter()
+            .find(|ev| ev.id == resolved_id)
+            .or(Some(resolved))
+    }
+
     pub fn remove_event(&self, account: &str, calendar: &str, id: &str) -> DbResult<()> {
         self.db.with_conn(|c| {
             c.execute(
