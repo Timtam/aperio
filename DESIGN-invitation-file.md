@@ -1,0 +1,198 @@
+# Einladungen als Datei verschicken
+
+Stand: Entwurf, 2026-11-28.
+
+## Anlass
+
+Lädt Toni über iCloud ein, verschickt iCloud die Einladungsmails selbst, und
+zwar in der Sprache seines iCloud-Kontos: Deutsch. Für internationale Termine
+passt das nicht, und kein Anbieter lässt die Sprache pro Einladung wählen.
+Exchange, Google und Microsoft 365 nehmen ebenfalls die Sprache des
+Organisators.
+
+Eine Einladung als Datei umgeht das. Eine iCalendar-Einladung
+(`METHOD:REQUEST`, RFC 5546) ist sprachneutral: Die Knöpfe zum Zusagen und
+Absagen zeigt das Mailprogramm des Empfängers in dessen Sprache. Den
+Begleittext schreibt Toni selbst. Der Weg heißt iMIP (RFC 6047), und jedes
+verbreitete Mailprogramm versteht ihn.
+
+## Entscheidungen (Toni, 2026-11-28)
+
+- **E1, pro Termin:** Im Editor eines Termins mit Teilnehmern wählt Toni, wer
+  einlädt: der Anbieter („Einladung durch iCloud“) oder er selbst
+  („Einladung selbst verschicken“). Vorbelegt ist, was er zuletzt in diesem
+  Kalender gewählt hat.
+- **E2, Desktop:** Aperio übergibt die Einladung an das Standard-Mailprogramm,
+  als neue Mail mit den Teilnehmern als Empfängern, dem Titel als Betreff und
+  der Datei als Anhang. Geht das nicht, speichert Aperio die Datei und sagt,
+  wo sie liegt. Auf dem Handy öffnet Aperio eine neue Mail auf dieselbe Art;
+  wo das nicht geht, das Teilen-Menü.
+- **E3, Begleittext:** Toni schreibt ihn selbst im Mailprogramm. Aperio füllt
+  nur Empfänger, Betreff und Anhang.
+- **E4, Antworten:** Zu- und Absagen kommen als Mail mit einer Antwort-Datei
+  (`METHOD:REPLY`). Toni öffnet sie mit Aperio wie beim Import, und Aperio
+  trägt die Antwort beim Teilnehmer ein.
+
+## Ablauf
+
+### Anlegen
+
+1. Toni legt einen Termin mit Teilnehmern an und wählt „Einladung selbst
+   verschicken“.
+2. Aperio speichert den Termin so, dass der Anbieter niemanden einlädt
+   (siehe „Anbieter“): bei iCloud mit den Teilnehmern, aber ohne
+   Organisator-Zeile (M1).
+3. Nach dem Speichern bietet Aperio „Einladung verschicken“ an. Das erzeugt die
+   Datei und öffnet die Mail (E2).
+
+Die Einladung trägt die UID des gespeicherten Termins. Nur so ordnen die
+Kalender der Empfänger spätere Aktualisierungen und Absagen demselben Termin
+zu, und nur so findet Aperio den Termin zu einer Antwort wieder.
+
+### Ändern und Absagen
+
+- **Aktualisierung:** Ändert Toni Zeit, Ort, Titel, Beschreibung,
+  Wiederholung oder Teilnehmer eines solchen Termins, bietet Aperio nach dem
+  Speichern „Aktualisierung verschicken“ an: dieselbe UID, eine höhere
+  `SEQUENCE`.
+- **Entfernte Teilnehmer** bekommen eine eigene Absage (`METHOD:CANCEL`, nur an
+  sie).
+- **Löschen:** Aperio bietet „Absage verschicken“ an (`METHOD:CANCEL`,
+  `STATUS:CANCELLED`), bevor der Termin weg ist; die Datei braucht seine Daten.
+- **Ein Vorkommen** einer Serie ändern oder absagen: eine Datei mit
+  `RECURRENCE-ID` für dieses Vorkommen.
+
+**`SEQUENCE` ohne Zähler:** Die Datei nimmt die Minuten seit dem
+1. Januar 2026, in UTC. Die Zahl wächst mit jeder späteren Aktualisierung, auf
+jedem Gerät, ohne dass ein Zähler gespeichert oder abgeglichen werden muss.
+Sie bleibt weit unter der Grenze, die manche Kalender für eine Ganzzahl
+annehmen (2³¹). Abweichende Uhren zweier Geräte um wenige Minuten schaden
+nur, wenn zwei Aktualisierungen innerhalb dieser Minuten von verschiedenen
+Geräten kommen.
+
+### Antworten (E4)
+
+Der vorhandene Import (DESIGN-file-import.md) erkennt `METHOD:REPLY`:
+
+1. Er sucht in Tonis Kalendern den Termin mit der UID der Antwort.
+2. Findet er ihn, trägt er den Status des antwortenden Teilnehmers ein
+   (zugesagt, abgesagt, vorläufig) und sagt es: „Zusage von … eingetragen“.
+3. Findet er keinen, oder antwortet jemand, der nicht eingeladen ist, sagt er
+   das und ändert nichts.
+
+Wo der Anbieter die Antworten selbst verwaltet (Exchange, Google), lässt sich
+ein Status nicht von außen setzen. Dann sagt Aperio das, statt still nichts zu
+tun.
+
+## Anbieter
+
+| Kalender | Wie der Anbieter still bleibt | Gemessen |
+|---|---|---|
+| iCloud, CalDAV | Termin mit `ATTENDEE`-Zeilen, aber ohne `ORGANIZER` | Ja, M1: still beim Anlegen, Verschieben und Löschen. `SCHEDULE-AGENT=CLIENT` wirkt bei eigenen Terminen nicht |
+| Exchange | Speichern mit `SendToNone` | Weg bekannt (`send_invitations = false`) |
+| Google | `sendUpdates=none` | Weg bekannt |
+| Microsoft 365 | Graph kennt laut Doku keinen Schalter dafür; Einladungen gehen immer raus | Ungemessen; Wahl vorerst nicht angeboten |
+| Lokal | Verschickt nie etwas | Nur „selbst verschicken“ |
+
+Ob ein Kalender die Wahl anbietet, meldet der Adapter als Fähigkeit. Der Kern
+fragt keine Anbieternamen ab.
+
+Liest Aperio einen Termin zurück, verrät `Event::scheduling_silenced`, dass er
+selbst eingeladen wird. Daraus belegt der Editor die Wahl beim nächsten
+Öffnen vor, und daran erkennt Aperio, wann eine Aktualisierung anzubieten ist.
+
+## Datei
+
+Geschrieben vom vorhandenen `ical-mapping`
+(`invitation_request` legt heute schon eine Anfrage an):
+
+- `METHOD:REQUEST` oder `METHOD:CANCEL`.
+- `ORGANIZER`: die Adresse des Kontos (wie `calendar_current_user_email`).
+  An sie gehen die Antworten.
+- Je Teilnehmer eine `ATTENDEE`-Zeile mit `RSVP=TRUE` und
+  `PARTSTAT=NEEDS-ACTION`. In der Datei selbst steht kein `SCHEDULE-AGENT`:
+  Das ist eine Anweisung an Tonis eigenen Server, nicht an die Empfänger.
+- UID, `SEQUENCE`, `DTSTAMP`, Serie mit Ausnahmen und `VTIMEZONE` wie beim
+  Speichern.
+- Keine privaten Erinnerungen und keine Signatur. Erinnerungen der Empfänger
+  sind deren Sache.
+- Dateiname: `invite.ics` (`cancel.ics` bei einer Absage). Typ
+  `text/calendar; method=REQUEST`, damit Mailprogramme die Einladung erkennen.
+
+## Plattformen
+
+- **Windows:** Übergabe per Simple MAPI (`MAPISendMailW`) an das
+  Standard-Mailprogramm. eM Client und Outlook nehmen sie an. Ohne
+  MAPI-Programm: Datei speichern.
+- **macOS:** eine neue Mail in Mail.app mit Anhang. Der genaue Weg wird beim
+  Bau gemessen.
+- **iOS und Android:** Mail-Verfasser des Systems mit Empfängern, Betreff und
+  Anhang (`expo-mail-composer`). Ohne eingerichtetes Mailkonto: das
+  Teilen-Menü mit der Datei.
+
+## Gemessen: M1, iCloud (2026-11-28)
+
+Messprogramm `icloud-invite` in `C:\scripts\aperio-livetest`. Eingeladen
+waren Tonis Exchange-Adresse und eine Adresse unter `.invalid`. Gelesen hat
+Claude die Mails im Exchange-Postfach über eM Client.
+
+| Fall | Gespeichert | Mails von iCloud |
+|---|---|---|
+| K: eigener Termin, ohne Hinweis | `ORGANIZER` wird zur Principal-URL mit `EMAIL=`; `SCHEDULE-STATUS=1.1` an den Teilnehmern | Einladung und Aktualisierung, deutsch |
+| S1: `SCHEDULE-AGENT=CLIENT` an jedem Teilnehmer | Parameter bleibt, trotzdem `SCHEDULE-STATUS=1.1` | Einladung und Aktualisierung |
+| S2: dazu am Organisator | wie S1 | Einladung und Aktualisierung |
+| S3: Teilnehmer, keine `ORGANIZER`-Zeile | unverändert, kein `SCHEDULE-STATUS` | keine |
+| S4: fremder Organisator unter `.invalid` | unverändert, kein `SCHEDULE-STATUS` | keine |
+
+Weitere Befunde:
+
+- **iPhone:** S3 erscheint als gewöhnlicher Termin mit beiden Teilnehmern,
+  ohne Knöpfe zum Zusagen und Absagen. Bei S4 steht unter Organisator nur
+  „Organisator“, ohne Namen und ohne Adresse.
+- **Antwortstatus:** Einen vom Organisator gesetzten `PARTSTAT=ACCEPTED` (S1)
+  übernimmt iCloud ohne Mail und erhöht dabei selbst die `SEQUENCE`
+  (1 auf 2).
+- **Löschen:** Nach dem Löschen per CalDAV kam auch für K binnen gut zwei
+  Minuten keine Absage. Ob iCloud bei einem gelöschten eigenen Termin
+  überhaupt absagt, ist offen. Das betrifft auch Aperios heutiges Löschen
+  von iCloud-Terminen mit Teilnehmern (TODO).
+
+**Folgerung (E8):** Lädt Toni selbst ein, speichert Aperio den Termin bei
+iCloud mit den Teilnehmern, aber ohne `ORGANIZER`-Zeile. iCloud verschickt
+dann nichts, und das iPhone zeigt die Teilnehmer. Den Organisator nennt nur
+die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
+
+## Stufen
+
+1. ~~M1 messen~~ (erledigt, siehe oben).
+2. **Kern:** Einladungs- und Absage-Datei aus einem gespeicherten Termin
+   (`ical-mapping`), `SEQUENCE`-Regel, Tests.
+3. **Editor und Anbieter:** die Wahl (E1), still speichern je Adapter,
+   Fähigkeit im Manifest, Desktop und Handy.
+4. **Versand Desktop:** MAPI, Datei als Rückfall.
+5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall.
+6. **Antworten:** Import erkennt `METHOD:REPLY` (E4).
+7. **Aktualisieren und Absagen.**
+
+## Offen
+
+- **Antwortstatus bei S3-Terminen:** Gemessen ist das Setzen nur an S1, mit
+  Organisator. Ohne Organisator-Zeile ist es noch ungemessen.
+
+## Weitere Entscheidungen (Toni, 2026-11-28)
+
+- **E5, Editor:** zwei Optionsfelder unter den Teilnehmern, „Einladung durch
+  iCloud“ (der Name des Anbieters) und „Einladung selbst verschicken“, wie bei
+  „Persönlichen Raum verlinken“ für Webex.
+- **E6, Vorbelegung:** Die zuletzt gewählte Option je Kalender ist eine
+  synchronisierte Einstellung. Desktop und Handy belegen gleich vor.
+- **E9, Antworten an:** Den Organisator der Datei, an den die Zu- und
+  Absagen gehen, stellt Toni je Kalender ein („Antworten an“), vorbelegt mit
+  der Adresse des Kontos. Beim Verschicken lässt er sich für diese eine
+  Einladung ändern. Beide Stellen sind ein Kombinationsfeld: bekannte
+  Adressen zur Auswahl (die Adressen aller Konten, früher benutzte
+  Antwortadressen) und freie Eingabe. Auf dem Desktop dasselbe Bauteil wie
+  das Titelfeld des Editors; auf dem Handy ein Textfeld mit Vorschlägen
+  darunter, wie dort beim Titel.
+- **E7, M1 zuerst:** Ein Messprogramm `icloud-invite` in
+  `C:\scripts\aperio-livetest`; Toni startet es.

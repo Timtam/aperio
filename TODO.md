@@ -1677,6 +1677,14 @@ Vorschläge sind nicht aufgenommen.
 ## ⚪ D. Geplant / Optional (DESIGN.md §25)
 
 - [ ] `.ics`-**Export** (§25, §17)
+  ↳ In Arbeit als Einladung per Datei: `DESIGN-invitation-file.md`
+  (Toni, 2026-11-28). M1 gemessen: iCloud bleibt still, wenn der Termin
+  ohne Organisator-Zeile gespeichert ist.
+- [ ] 🚩 iCloud sagt beim Löschen eigener Termine mit Teilnehmern
+  vielleicht nicht ab: In M1 (2026-11-28) kam nach dem Löschen per CalDAV
+  binnen gut zwei Minuten keine Absage, auch nicht für den Kontrolltermin,
+  zu dem iCloud eingeladen hatte. Länger warten und Aperios eigenes Löschen
+  messen, bevor „Absage senden“ für iCloud etwas verspricht.
 - [ ] Druckfreundliche Kalenderansichten (§25)
 - [ ] Visual Design / Farbpalette / Theming / Icon-Set — wird vom Auftraggeber nachgeliefert (§25)
 - [ ] Mobile Companion App (Szenario A) — strategisch verschoben (§25.1)
