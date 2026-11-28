@@ -101,6 +101,42 @@ export function followSavedEventId<
     : { ...event, id, calendar_id };
 }
 
+/**
+ * The series id a surface holding `event` should ask under now: the id the
+ * host's by-id lookup answers with. That lookup finds a row under an older id
+ * of the same item, and providers re-mint ids behind a surface's back —
+ * Exchange on an answer to an invitation, a deleted occurrence, an edit in
+ * Outlook or on another device — while the host's healing moves the group
+ * member onto the new one. Asked under the id it was opened with, a group
+ * dialog found no group and called the event ungrouped (TODO A9,
+ * 2026-11-28).
+ *
+ * A newer id is reported as a save's is ([`noteSavedEvent`]), so whatever
+ * holds the event by id follows; a failed lookup, or one that finds nothing,
+ * keeps the id held.
+ */
+export async function currentSeriesId(
+  event: { id: string; calendar_id: string; series_id?: unknown },
+  lookup: (
+    id: string,
+    calendarId: string,
+  ) => Promise<{ id: string; calendar_id: string; series_id?: unknown } | null>,
+): Promise<string> {
+  const held = seriesOf(event);
+  let now: { id: string; calendar_id: string; series_id?: unknown } | null;
+  try {
+    now = await lookup(held, event.calendar_id);
+  } catch {
+    return held;
+  }
+  if (now == null || typeof now.id !== 'string' || now.calendar_id !== event.calendar_id) {
+    return held;
+  }
+  const id = seriesOf(now);
+  if (id !== held) noteSavedEvent({ id: held, calendar_id: event.calendar_id }, now);
+  return id;
+}
+
 /** A series or single, by calendar and id, as group membership names it. */
 export interface SeriesKey {
   calendar_id: string;

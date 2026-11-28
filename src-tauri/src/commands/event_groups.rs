@@ -226,7 +226,8 @@ pub(crate) fn forget_event_grouping(
     }
 }
 
-/// Follow a moved event, and tell the other devices.
+/// Follow a moved event, and tell the other devices. `true` when a
+/// membership moved.
 ///
 /// Best-effort like `forget_event_grouping`: the move has already happened.
 pub(crate) fn relocate_event_grouping(
@@ -236,7 +237,7 @@ pub(crate) fn relocate_event_grouping(
     old_event_id: &str,
     new_calendar_id: &str,
     new_event_id: &str,
-) {
+) -> bool {
     let shared = db.shared();
     match EventGroupsRepo::new(&shared).relocate(
         old_calendar_id,
@@ -248,9 +249,13 @@ pub(crate) fn relocate_event_grouping(
             emit_group(event_log, &moved.group);
             // The marks moved with the member; they have to travel too.
             emit_declines(event_log, &moved.carried);
+            true
         }
-        Ok(None) => {}
-        Err(err) => tracing::warn!(?err, "could not follow the moved event's grouping"),
+        Ok(None) => false,
+        Err(err) => {
+            tracing::warn!(?err, "could not follow the moved event's grouping");
+            false
+        }
     }
 }
 
