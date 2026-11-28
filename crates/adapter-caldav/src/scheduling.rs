@@ -699,7 +699,7 @@ mod tests {
         assert!(plan.lines.contains("mailto:bob@ex"), "{}", plan.lines);
         assert!(!plan.clear_first);
 
-        let by_file = format!(
+        let by_file = String::from(
             "BEGIN:VEVENT\r\nUID:f\r\nSUMMARY:x\r\nDTSTART:20261109T150000Z\r\nDTEND:20261109T160000Z\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\n"
         );
         edit.invites_by_file = false;
