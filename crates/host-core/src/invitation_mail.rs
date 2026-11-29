@@ -20,22 +20,24 @@ use crate::registry::AdapterRegistry;
 /// Why no file could be made; the hosts map it to what they say.
 pub use ical_mapping::invitation_file::InvitationError;
 
-/// The series an invitation for `event` carries: the master as the cache
-/// holds it now — the caller's id may be one a save or a refresh has
-/// re-minted since (Exchange folds its ChangeKey into it) — with its changed
-/// and cancelled occurrences. Anything but a series, and a local calendar
-/// (whose changed occurrence is an appointment of its own), comes back as it
-/// is, with none.
+/// The series an invitation for `event` carries: its head and its changed
+/// and cancelled occurrences, as they stand now. Anything but a series, and a
+/// local calendar (whose changed occurrence is an appointment of its own),
+/// comes back as it is, with none.
 ///
-/// Where the cache does not vouch for every row of the calendar
-/// ([`SeriesReach`]: Google keeps a window around today), the rows come from
-/// the provider ([`cal_core::CalendarFeature::get_series_rows`]; Toni,
-/// 2026-11-28: load them before sending). A provider without that read keeps
-/// the cache's rows: its cache holds the whole calendar and only a recent
-/// write left the reach unknown.
+/// The cache answers only where it vouches for the whole calendar as read
+/// since its last write ([`SeriesReach::Complete`]); its row then also names
+/// the series by the id it has now (Exchange re-mints it on every save).
+/// Anywhere else — a cache that holds a window (Google), and any cache right
+/// after a write, which still shows the rows as they were before it — the
+/// series is read whole from the provider
+/// ([`cal_core::CalendarFeature::get_series_rows`]; Toni, 2026-11-28: load
+/// it before sending). Its head is then the one stored, not the copy the
+/// cache or the caller held (review round 3, findings 1, 6 and 7).
 ///
-/// A read that fails is an error, never an empty list: that would send every
-/// moved occurrence as a deletion (review round 2, findings 7 and 9).
+/// A read that fails, and a provider that cannot read a series, is an error,
+/// never the cache's rows: those would send moved occurrences at their old
+/// times and changed ones as deletions (review round 2, findings 7 and 9).
 pub async fn series_for_invitation(
     registry: &AdapterRegistry,
     cache: &CacheStore,
@@ -47,23 +49,45 @@ pub async fn series_for_invitation(
     let Some(account) = registry.account_for_calendar(&event.calendar_id) else {
         return Ok((event, Vec::new()));
     };
-    let master = cache
+    let cached = cache
         .read_event(&account, &event.calendar_id, &event.id)
         .map_err(|err| cal_core::Error::internal(err.to_string()))?
-        .filter(|cached| cached.recurrence.is_some())
-        .unwrap_or(event);
-    let rows = series_rows(registry, cache, &master.calendar_id, &master.id)?;
-    if rows.reach == SeriesReach::Complete {
-        return Ok((master, rows.rows));
-    }
-    let Some(adapter) = registry.calendar_adapter(&account) else {
-        return Ok((master, rows.rows));
+        .filter(|cached| cached.recurrence.is_some());
+    // The series under the id the cache knows it by now.
+    let probe = match &cached {
+        Some(row) => Event {
+            id: row.id.clone(),
+            ..event.clone()
+        },
+        None => event.clone(),
     };
-    match adapter.get_series_rows(&master).await {
-        Ok(fresh) => Ok((master, fresh)),
-        Err(cal_core::Error::Unsupported(_)) => Ok((master, rows.rows)),
-        Err(err) => Err(err),
+    let rows = series_rows(registry, cache, &probe.calendar_id, &probe.id)?;
+    if rows.reach == SeriesReach::Complete {
+        return Ok((cached.unwrap_or(event), rows.rows));
     }
+    let adapter = registry.calendar_adapter(&account).ok_or_else(|| {
+        cal_core::Error::NotFound(format!("calendar '{}' is not routable", probe.calendar_id))
+    })?;
+    let read = adapter
+        .get_series_rows(&probe)
+        .await
+        .map_err(|err| match err {
+            cal_core::Error::Unsupported(_) => cal_core::Error::Unsupported(
+                "this calendar cannot read the series as it stands now; refresh it and send again"
+                    .into(),
+            ),
+            other => other,
+        })?;
+    let (heads, occurrences): (Vec<Event>, Vec<Event>) = read
+        .into_iter()
+        .partition(|row| !row.id.contains(cal_core::OVERRIDE_ID_MARKER));
+    let head = heads
+        .into_iter()
+        .find(|row| row.recurrence.is_some())
+        .ok_or_else(|| {
+            cal_core::Error::NotFound(format!("the series '{}' is not at the provider", probe.id))
+        })?;
+    Ok((head, occurrences))
 }
 
 /// One recipient of the mail.

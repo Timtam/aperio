@@ -656,14 +656,22 @@ mod tests {
             reg
         };
 
+        // The provider's head is the one stored now, not the cache's copy
+        // from before the last save (review round 3, finding 6).
+        let stored = Event {
+            title: "Planning, moved".into(),
+            ..weekly("ev-1")
+        };
         let reg = routed(Arc::new(SeriesFromProvider(Some(vec![
+            stored,
             row("ev-1::rid::2026-06-08T09:00:00Z", 2026, false),
             far.clone(),
         ]))));
-        let (_, overrides) =
+        let (head, overrides) =
             crate::invitation_mail::series_for_invitation(&reg, &cache, weekly("ev-1"))
                 .await
                 .unwrap();
+        assert_eq!(head.title, "Planning, moved");
         assert_eq!(
             overrides.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
             ["ev-1::rid::2026-06-08T09:00:00Z", far.id.as_str()]
@@ -675,15 +683,52 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
 
-        // A provider without the read keeps what the cache holds.
+        // A provider without the read sends nothing rather than the cache's
+        // rows (review round 3, finding 7).
         let reg = routed(Arc::new(NeverAsked));
-        let (_, overrides) =
+        let err = crate::invitation_mail::series_for_invitation(&reg, &cache, weekly("ev-1"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, cal_core::Error::Unsupported(_)), "{err:?}");
+    }
+
+    /// Right after a write the cache still shows the series as it was, even
+    /// where it holds the whole calendar: the series comes from the provider
+    /// (review round 3, findings 1, 6 and 7).
+    #[tokio::test]
+    async fn an_invitation_after_a_write_reads_the_provider() {
+        let cache = setup();
+        cache
+            .replace_calendar_events(
+                ACC,
+                CAL,
+                unbounded_window(),
+                &[
+                    weekly("ev-1"),
+                    row("ev-1::rid::2026-06-08T09:00:00Z", 2026, false),
+                ],
+            )
+            .unwrap();
+        cache.invalidate(ACC, SyncScope::Events, CAL).unwrap();
+        let reg = registry();
+        let stored = Event {
+            title: "Planning, moved".into(),
+            ..weekly("ev-1")
+        };
+        reg.register_host_adapter(
+            ACC,
+            Some(Arc::new(SeriesFromProvider(Some(vec![stored])))),
+            None,
+        );
+        reg.note_calendar_route(CAL, ACC);
+        let (head, overrides) =
             crate::invitation_mail::series_for_invitation(&reg, &cache, weekly("ev-1"))
                 .await
                 .unwrap();
-        assert_eq!(
-            overrides.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
-            ["ev-1::rid::2026-06-08T09:00:00Z"]
+        assert_eq!(head.title, "Planning, moved");
+        assert!(
+            overrides.is_empty(),
+            "the provider dropped the changed occurrence"
         );
     }
 

@@ -9,7 +9,6 @@ import {
   parseInvitationWay,
   savesInvitesByFile,
   settledInvitationWay,
-  switchConfirmation,
   type InvitationWay,
   type WayCalendar,
   type WayEvent,
@@ -65,18 +64,11 @@ export function useInvitationWay(input: {
   };
   const ways = waysIn(calendar);
   const [last, setLast] = useState<Record<string, InvitationWay | null>>({});
-  // The way the user picked, and the calendar the form showed then: a
-  // pick that needed a question holds only where it was asked (review round
-  // 2, finding 10).
-  const [pickedIn, setPickedIn] = useState<{ way: InvitationWay; calendarId: string } | null>(
-    null,
-  );
-  const pickFor = (other: HookCalendar | null | undefined, id: string) =>
-    pickedIn != null &&
-    (pickedIn.calendarId === id || switchConfirmation(other, original, pickedIn.way) == null)
-      ? pickedIn.way
-      : null;
-  const picked = pickFor(calendar, calendarId);
+  // The way the user picked. It holds in every calendar the form visits:
+  // the question a pick may need is about the calendar the meeting is
+  // stored in, asked when it is made (`switchConfirmation`; review round 3,
+  // finding 13).
+  const [picked, setPicked] = useState<InvitationWay | null>(null);
   const known = calendarId !== '' && calendarId in last;
   useEffect(() => {
     if (calendarId === '' || known) return;
@@ -104,15 +96,12 @@ export function useInvitationWay(input: {
       ways: waysIn(other),
       original,
       calendarId: id,
-      picked: pickFor(other, id),
+      picked,
       last: last[id] ?? null,
     });
 
-  const reset = useCallback(() => setPickedIn(null), []);
-  const choose = useCallback(
-    (next: InvitationWay) => setPickedIn({ way: next, calendarId }),
-    [calendarId],
-  );
+  const reset = useCallback(() => setPicked(null), []);
+  const choose = setPicked;
   // Only a way the user chose is remembered (E6): one picked here, or the
   // first of a meeting that had no guests. A saved meeting keeping its own
   // way says nothing about the calendar (review round 2, finding 11).

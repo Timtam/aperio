@@ -3655,32 +3655,48 @@ impl Host {
             // that cannot move goes the way below. Mirrors the desktop.
             if !source_local && !self.other_account(&previous, &event.calendar_id) {
                 if let Some(ext) = self.route(&previous)? {
-                    let moved = self
+                    let landed = self
                         .runtime
-                        .block_on(host_core::event_write::move_within_account(
+                        .block_on(host_core::event_write::move_by_provider(
                             ext.as_ref(),
                             &event,
                             &previous,
                         ));
-                    if moved.is_err() || matches!(moved, Ok(Some(_))) {
-                        // Either way something may have changed there.
-                        self.invalidate_events_cache(&previous);
-                        self.invalidate_events_cache(&event.calendar_id);
-                    }
-                    if let Some(moved) = moved.map_err(map_store_err)? {
+                    let landed = match landed {
+                        Ok(landed) => landed,
+                        Err(err) => {
+                            // A move may have landed in part.
+                            self.invalidate_events_cache(&previous);
+                            self.invalidate_events_cache(&event.calendar_id);
+                            return Err(map_store_err(err));
+                        }
+                    };
+                    if let Some(landed) = landed {
+                        // What is keyed by the old id follows at once, before
+                        // the rest of the save: the move stands whatever comes
+                        // next (review round 3, findings 3 and 8).
                         self.relocate_event_grouping(
                             &previous,
                             &event.id,
-                            &moved.calendar_id,
-                            &moved.id,
+                            &landed.calendar_id,
+                            &landed.id,
                         );
                         self.relocate_event_local_reminders(
                             &previous,
                             &event.id,
-                            &moved.calendar_id,
-                            &moved.id,
+                            &landed.calendar_id,
+                            &landed.id,
                         );
-                        return to_json(&moved);
+                        let saved =
+                            self.runtime
+                                .block_on(host_core::event_write::write_edit_after_move(
+                                    ext.as_ref(),
+                                    &event,
+                                    landed,
+                                ));
+                        self.invalidate_events_cache(&previous);
+                        self.invalidate_events_cache(&event.calendar_id);
+                        return to_json(&saved.map_err(map_store_err)?);
                     }
                 }
             }

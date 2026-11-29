@@ -1003,6 +1003,13 @@ pub(crate) fn may_have_landed(err: &CaldavError) -> bool {
     busy_detail(err).is_none() && !to_core_error(err.clone()).never_landed()
 }
 
+/// An error reading back an event a move already put in place: the move
+/// stands, so it is never said as "nothing was saved" (review round 3,
+/// finding 4).
+fn landed_read_error(err: CaldavError) -> CoreError {
+    to_core_error(err).after_landed("read-back")
+}
+
 /// Translate a CalDAV-specific error into the shared `cal_core::Error`
 /// shape so the rest of the app can pattern-match it uniformly.
 fn to_core_error(err: CaldavError) -> CoreError {
@@ -1178,14 +1185,35 @@ impl CalendarFeature for CaldavAdapter {
         let to =
             Url::parse(to_calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
         let ctx = self.write_ctx().await?;
-        events::move_event(
+        let destination =
+            events::move_resource(&self.http, &from, event_id, &to, &self.credentials)
+                .await
+                .map_err(to_core_error)?;
+        // The move has landed: whatever goes wrong now, the event lies at
+        // its new place (review round 3, finding 4).
+        let own = ctx.identity.clone().unwrap_or_default();
+        events::read_moved(
             &self.http,
-            &from,
-            event_id,
-            &to,
+            &destination,
             to_calendar_id,
             &self.credentials,
-            &ctx,
+            &own,
+        )
+        .await
+        .map_err(landed_read_error)
+    }
+
+    async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
+        let calendar = Url::parse(&master.calendar_id)
+            .map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let own = self.own_identity().await?;
+        events::series_events(
+            &self.http,
+            &calendar,
+            &master.id,
+            &master.calendar_id,
+            &self.credentials,
+            &own,
         )
         .await
         .map_err(to_core_error)
@@ -1872,6 +1900,26 @@ mod tests {
     use super::*;
     use crate::config::{AuthKind, CaldavAccountConfig};
     use mockito::Server;
+
+    /// A read-back that fails after the move landed is said as a save that
+    /// stands in part, never as "nothing was saved" (review round 3,
+    /// finding 4).
+    #[test]
+    fn a_failed_read_after_a_landed_move_is_never_nothing_saved() {
+        for err in [
+            CaldavError::Http {
+                status: 503,
+                message: "busy".into(),
+            },
+            CaldavError::Http {
+                status: 404,
+                message: "gone".into(),
+            },
+        ] {
+            let said = landed_read_error(err);
+            assert!(!said.never_landed(), "{said:?}");
+        }
+    }
 
     const PRINCIPAL_RESPONSE: &str = r#"<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:">

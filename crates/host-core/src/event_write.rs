@@ -145,14 +145,15 @@ pub fn guard_invitation_import(event: &mut NewEvent, calendars: &[Calendar], cal
 /// ([`cal_core::CalendarFeature::move_event`]), where a re-create would lose
 /// what matters: a meeting invited by file keeps the UID its guests know it by
 /// (DESIGN-invitation-file.md; measured 2026-11-29, iCloud refuses a second
-/// resource under the same UID). What else the save changed is written onto
-/// the moved event afterwards.
+/// resource under the same UID).
 ///
 /// `Ok(None)`: not such a move, or the provider cannot move; the caller
 /// creates at the target and deletes at the source, as for any other move.
-/// A failure after the move landed is a partial save
-/// ([`cal_core::Error::after_landed`]).
-pub async fn move_within_account(
+/// `Ok(Some(moved))`: the event lies at its new place under `moved`'s id. The
+/// caller carries what it keys by the old id across at once, then writes the
+/// rest of the save with [`write_edit_after_move`]: a failure there leaves the
+/// move standing (review round 3, findings 3 and 8).
+pub async fn move_by_provider(
     adapter: &dyn cal_core::CalendarFeature,
     event: &Event,
     from_calendar_id: &str,
@@ -160,16 +161,30 @@ pub async fn move_within_account(
     if !event.invites_by_file || cal_core::split_override_id(&event.id)?.is_some() {
         return Ok(None);
     }
-    let moved = match adapter
+    match adapter
         .move_event(&event.id, from_calendar_id, &event.calendar_id)
         .await
     {
-        Ok(moved) => moved,
-        Err(cal_core::Error::Unsupported(_)) => return Ok(None),
-        Err(err) => return Err(err),
-    };
-    if cal_core::event_diff::changed_fields(event, &moved).is_empty() {
-        return Ok(Some(moved));
+        Ok(moved) => Ok(Some(moved)),
+        Err(cal_core::Error::Unsupported(_)) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// Write what else the save carried onto the event [`move_by_provider`] put
+/// in place: the fields it changed, and the way its invitations go when the
+/// save switched it (review round 3, finding 2). Nothing changed, nothing is
+/// written. A failure is a save that stands in part
+/// ([`cal_core::Error::after_landed`]): the move landed.
+pub async fn write_edit_after_move(
+    adapter: &dyn cal_core::CalendarFeature,
+    event: &Event,
+    moved: Event,
+) -> cal_core::Result<Event> {
+    if cal_core::event_diff::changed_fields(event, &moved).is_empty()
+        && event.invites_by_file == moved.invites_by_file
+    {
+        return Ok(moved);
     }
     let mut edited = event.clone();
     edited.id = moved.id.clone();
@@ -178,7 +193,6 @@ pub async fn move_within_account(
     adapter
         .update_event(edited)
         .await
-        .map(Some)
         .map_err(|err| err.after_landed("update"))
 }
 
@@ -290,17 +304,23 @@ mod tests {
         }
     }
 
+    async fn moved(mover: &Mover, event: &Event) -> Event {
+        move_by_provider(mover, event, "cal-a")
+            .await
+            .unwrap()
+            .expect("moved")
+    }
+
     /// A meeting invited by file moves as the provider moves it, keeping the
     /// UID its guests know (DESIGN-invitation-file.md, 2026-11-29); nothing
     /// else changed, nothing else is written.
     #[tokio::test]
     async fn a_meeting_invited_by_file_moves_as_the_provider_moves_it() {
         let mover = Mover::new(true, false);
-        let moved = move_within_account(&mover, &meeting("ev-1", "cal-b", "Planning"), "cal-a")
-            .await
-            .unwrap()
-            .expect("moved");
-        assert_eq!(moved.id, "moved-1");
+        let event = meeting("ev-1", "cal-b", "Planning");
+        let landed = moved(&mover, &event).await;
+        let written = write_edit_after_move(&mover, &event, landed).await.unwrap();
+        assert_eq!(written.id, "moved-1");
         assert_eq!(mover.calls(), ["move ev-1 cal-a cal-b"]);
     }
 
@@ -309,21 +329,34 @@ mod tests {
     #[tokio::test]
     async fn the_edit_rides_on_the_moved_event() {
         let mover = Mover::new(true, false);
-        let moved = move_within_account(
-            &mover,
-            &meeting("ev-1", "cal-b", "Planning, later"),
-            "cal-a",
-        )
-        .await
-        .unwrap()
-        .expect("moved");
-        assert_eq!(moved.title, "Planning, later");
+        let event = meeting("ev-1", "cal-b", "Planning, later");
+        let landed = moved(&mover, &event).await;
+        let written = write_edit_after_move(&mover, &event, landed).await.unwrap();
+        assert_eq!(written.title, "Planning, later");
         assert_eq!(
             mover.calls(),
             [
                 "move ev-1 cal-a cal-b",
                 "update moved-1 cal-b Planning, later Some(\"e2\")"
             ]
+        );
+    }
+
+    /// A save that switches a meeting to the file's way as it moves writes
+    /// the switch onto the moved event, though no field changed (review
+    /// round 3, finding 2).
+    #[tokio::test]
+    async fn a_switch_of_the_way_rides_on_the_moved_event() {
+        let mover = Mover::new(true, false);
+        let event = meeting("ev-1", "cal-b", "Planning");
+        let mut landed = meeting("moved-1", "cal-b", "Planning");
+        landed.invites_by_file = false;
+        landed.etag = Some("e2".into());
+        let written = write_edit_after_move(&mover, &event, landed).await.unwrap();
+        assert!(written.invites_by_file);
+        assert_eq!(
+            mover.calls(),
+            ["update moved-1 cal-b Planning Some(\"e2\")"]
         );
     }
 
@@ -334,12 +367,12 @@ mod tests {
         let mover = Mover::new(true, false);
         let mut plain = meeting("ev-1", "cal-b", "Planning");
         plain.invites_by_file = false;
-        assert!(move_within_account(&mover, &plain, "cal-a")
+        assert!(move_by_provider(&mover, &plain, "cal-a")
             .await
             .unwrap()
             .is_none());
         let occurrence = meeting("ev-1::rid::2026-12-14T09:00:00Z", "cal-b", "Planning");
-        assert!(move_within_account(&mover, &occurrence, "cal-a")
+        assert!(move_by_provider(&mover, &occurrence, "cal-a")
             .await
             .unwrap()
             .is_none());
@@ -347,7 +380,7 @@ mod tests {
 
         let cannot = Mover::new(false, false);
         let event = meeting("ev-1", "cal-b", "Planning");
-        assert!(move_within_account(&cannot, &event, "cal-a")
+        assert!(move_by_provider(&cannot, &event, "cal-a")
             .await
             .unwrap()
             .is_none());
@@ -357,13 +390,11 @@ mod tests {
     #[tokio::test]
     async fn a_failed_edit_after_the_move_is_a_partial_save() {
         let mover = Mover::new(true, true);
-        let err = move_within_account(
-            &mover,
-            &meeting("ev-1", "cal-b", "Planning, later"),
-            "cal-a",
-        )
-        .await
-        .unwrap_err();
+        let event = meeting("ev-1", "cal-b", "Planning, later");
+        let landed = moved(&mover, &event).await;
+        let err = write_edit_after_move(&mover, &event, landed)
+            .await
+            .unwrap_err();
         assert!(!err.never_landed(), "{err:?}");
     }
 }

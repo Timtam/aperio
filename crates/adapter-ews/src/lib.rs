@@ -1037,6 +1037,21 @@ impl CalendarFeature for EwsAdapter {
             .map_err(to_core_error)
     }
 
+    async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
+        let item = api::series_item(&self.client, &master.id)
+            .await
+            .map_err(to_core_error)?;
+        // Every row, whatever its date: the whole series is asked for.
+        let everywhere = DateRange::new(
+            chrono::DateTime::<chrono::Utc>::MIN_UTC,
+            chrono::DateTime::<chrono::Utc>::MAX_UTC,
+        );
+        let mut rows = Vec::new();
+        emit_item_events(&item, &master.calendar_id, everywhere, &mut rows)
+            .map_err(to_core_error)?;
+        Ok(rows)
+    }
+
     async fn move_event(
         &self,
         event_id: &str,

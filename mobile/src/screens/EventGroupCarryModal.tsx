@@ -134,10 +134,23 @@ function EventGroupCarryScreen({
   const styles = useThemedStyles(makeStyles);
   // Leaving opens the invitation offer that waited on the carry (E11), as
   // the desktop's dialog host does: the send screen takes this one's place.
+  const leaving = useRef(false);
   const leave = useCallback(() => {
+    leaving.current = true;
     if (followUp) navigation.replace('SendInvitation', followUp);
     else navigation.goBack();
   }, [followUp, navigation]);
+  // Every other way out goes there too: the swipe, Android's back button,
+  // VoiceOver's escape (review round 3, finding 11). The replace itself
+  // passes, marked by `leaving`.
+  useEffect(() => {
+    if (!followUp) return;
+    return navigation.addListener('beforeRemove', (event) => {
+      if (leaving.current) return;
+      event.preventDefault();
+      leave();
+    });
+  }, [followUp, navigation, leave]);
   const header = useMemo(
     () => ({
       setOptions: (options: Parameters<typeof navigation.setOptions>[0]) =>

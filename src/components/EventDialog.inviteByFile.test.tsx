@@ -221,6 +221,17 @@ describe('EventDialog → who sends the invitations', () => {
     expect(said.join(' ')).toMatch(/speichere zuerst|save first/i);
   });
 
+  it('asks to save first when the way was switched on screen', async () => {
+    // Review round 3, finding 14: the file is the meeting as saved.
+    await openSaved({ ...MEETING, invites_by_file: true });
+    fireEvent.click(screen.getByRole('radio', { name: /einladung durch exchange|invitation by exchange/i }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /einladung verschicken|send invitation/i }),
+    );
+    expect(openSendInvitation).not.toHaveBeenCalled();
+    expect(said.join(' ')).toMatch(/speichere zuerst|save first/i);
+  });
+
   it('opens a saved meeting with its own way, which can be switched', async () => {
     // Toni, 2026-11-28: "überall umstellbar".
     await openSaved(MEETING);
@@ -251,16 +262,29 @@ describe('EventDialog → who sends the invitations', () => {
     await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(true));
   });
 
-  it('asks again where a pick made in another calendar would cancel', async () => {
-    // Review round 2, finding 10: the question belongs to the calendar the
-    // save writes to.
+  it('asks where the meeting is stored, whichever calendar the form shows', async () => {
+    // Review round 3, finding 13: iCloud cancels where the original is
+    // rewritten or deleted, a move to another calendar included.
     await openSaved({ ...MEETING, calendar_id: 'cal-icloud' });
     const picker = screen.getByRole('combobox', { name: /^kalender$|^calendar$/i });
     fireEvent.change(picker, { target: { value: 'cal-ex' } });
     fireEvent.click(byFileRadio());
+    expect(
+      await screen.findByText(/icloud schickt den gästen|icloud sends the guests/i),
+    ).toBeTruthy();
+    expect((byFileRadio() as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('asks nothing for a meeting stored where no cancellation comes, and keeps the pick', async () => {
+    // Review round 3, finding 13: an Exchange meeting moved into iCloud is
+    // created there anew, and Exchange deletes its original silently.
+    await openSaved(MEETING);
+    fireEvent.click(byFileRadio());
     await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(true));
+    const picker = screen.getByRole('combobox', { name: /^kalender$|^calendar$/i });
     fireEvent.change(picker, { target: { value: 'cal-icloud' } });
-    await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(false));
+    await waitFor(() => expect((byFileRadio() as HTMLInputElement).checked).toBe(true));
+    expect(screen.queryByText(/icloud schickt den gästen|icloud sends the guests/i)).toBeNull();
   });
 
   it('remembers no way when a saved meeting keeps its own (E6)', async () => {

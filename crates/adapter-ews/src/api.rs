@@ -1531,6 +1531,33 @@ async fn detach_exception(
 /// Per-occurrence skip (the EXDATE-equivalent) goes through
 /// `add_event_exdate` instead, which always targets the raw
 /// occurrence id.
+/// The series head `master_id` names as Exchange holds it now, read by its
+/// item id alone (a ChangeKey the caller holds may be stale), with each
+/// changed occurrence's own item read the way a sync reads it
+/// ([`enrich_occurrence_details`]). Its deleted occurrences are on the head's
+/// list, as a sync reads them (`CalendarFeature::get_series_rows`).
+pub async fn series_item(client: &EwsClient, master_id: &str) -> EwsResult<ParsedItem> {
+    let decoded = decode_event_id(master_id);
+    let xml = client
+        .post_soap(crate::soap::get_calendar_items_with_recurrence(&[(
+            decoded.item_id.clone(),
+            None,
+        )]))
+        .await?;
+    let item = crate::mapping::parse_get_calendar_items_response(&xml)?
+        .into_iter()
+        .find(|item| item.item_id == decoded.item_id)
+        .ok_or_else(|| EwsError::Protocol(format!("series {master_id} could not be read")))?;
+    let id = item.item_id.clone();
+    let mut state = SyncedFolderState::default();
+    state.items.insert(id.clone(), item);
+    enrich_occurrence_details(client, &mut state, &[(id.clone(), None)]).await?;
+    state
+        .items
+        .remove(&id)
+        .ok_or_else(|| EwsError::Protocol(format!("series {master_id} could not be read")))
+}
+
 /// Move a series or single into another calendar folder of the mailbox with
 /// `MoveItem`: the item keeps its UID, its changed occurrences and Aperio's
 /// marker, and Exchange sends nothing (measured 2026-11-29,
@@ -2258,6 +2285,90 @@ mod tests {
             username: "alice".into(),
             password: "pw".into(),
         }
+    }
+
+    /// A series is read whole for an invitation: the head by its item id
+    /// alone, whatever ChangeKey the caller holds, and its changed occurrence
+    /// with its own item (review round 3, findings 6 and 7).
+    #[tokio::test]
+    async fn a_series_is_read_with_its_occurrences_own_items() {
+        let mut server = Server::new_async().await;
+        let master_detail = r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <s:Body><m:GetItemResponse><m:ResponseMessages>
+    <m:GetItemResponseMessage ResponseClass="Success">
+      <m:Items><t:CalendarItem>
+        <t:ItemId Id="MASTER" ChangeKey="MCK"/>
+        <t:Subject>Austausch</t:Subject>
+        <t:Location>Raum 1</t:Location>
+        <t:Start>2026-07-23T12:00:00Z</t:Start>
+        <t:End>2026-07-23T12:30:00Z</t:End>
+        <t:CalendarItemType>RecurringMaster</t:CalendarItemType>
+        <t:Recurrence>
+          <t:DailyRecurrence><t:Interval>14</t:Interval></t:DailyRecurrence>
+          <t:NoEndRecurrence><t:StartDate>2026-07-23Z</t:StartDate></t:NoEndRecurrence>
+        </t:Recurrence>
+        <t:ModifiedOccurrences><t:Occurrence>
+          <t:ItemId Id="OCC" ChangeKey="OCK"/>
+          <t:Start>2026-08-20T15:00:00Z</t:Start>
+          <t:End>2026-08-20T15:30:00Z</t:End>
+          <t:OriginalStart>2026-08-20T12:00:00Z</t:OriginalStart>
+        </t:Occurrence></t:ModifiedOccurrences>
+      </t:CalendarItem></m:Items>
+    </m:GetItemResponseMessage>
+  </m:ResponseMessages></m:GetItemResponse></s:Body>
+</s:Envelope>"#;
+        let occurrence_detail = r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <s:Body><m:GetItemResponse><m:ResponseMessages>
+    <m:GetItemResponseMessage ResponseClass="Success">
+      <m:Items><t:CalendarItem>
+        <t:ItemId Id="OCC" ChangeKey="OCK"/>
+        <t:Subject>Nur dieser Termin</t:Subject>
+        <t:Location>Raum 2</t:Location>
+        <t:Start>2026-08-20T15:00:00Z</t:Start>
+        <t:End>2026-08-20T15:30:00Z</t:End>
+        <t:OriginalStart>2026-08-20T12:00:00Z</t:OriginalStart>
+        <t:CalendarItemType>Exception</t:CalendarItemType>
+      </t:CalendarItem></m:Items>
+    </m:GetItemResponseMessage>
+  </m:ResponseMessages></m:GetItemResponse></s:Body>
+</s:Envelope>"#;
+        let occurrence = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex(
+                r#"(?s)GetItem.*calendar:OriginalStart"#.into(),
+            ))
+            .with_status(200)
+            .with_body(occurrence_detail)
+            .expect(1)
+            .create_async()
+            .await;
+        let master = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex(
+                r#"(?s)GetItem.*calendar:ModifiedOccurrences"#.into(),
+            ))
+            .with_status(200)
+            .with_body(master_detail)
+            .expect(1)
+            .create_async()
+            .await;
+        let item = series_item(&client_for(&server), "M:MASTER|STALE")
+            .await
+            .unwrap();
+        master.assert_async().await;
+        occurrence.assert_async().await;
+        assert_eq!(item.item_id, "MASTER");
+        let own = item.modified_occurrences[0]
+            .own
+            .as_deref()
+            .expect("the occurrence's own item");
+        assert_eq!(own.subject, "Nur dieser Termin");
     }
 
     /// A meeting invited by file moves into another folder with `MoveItem`

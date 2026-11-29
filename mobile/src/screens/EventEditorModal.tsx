@@ -1543,15 +1543,17 @@ function EventEditorScreen({
   // …" sends the meeting as saved, so a form changed since is saved first —
   // the save then offers the file itself. Mirrors the desktop (review round
   // 1, finding 14).
+  // Only what the file carries: reminders and the colour are not in it, and
+  // the private reminders arrive after the load, which would read as a
+  // change nobody made (review round 3, finding 12).
   const formNow = JSON.stringify([
     title,
     calId,
-    times,
+    times.fields,
+    times.allDay,
     recurrence,
     location,
     description,
-    colorLabel,
-    reminders,
     attendees,
     invitation.way,
   ]);
@@ -3835,7 +3837,7 @@ function EventEditorScreen({
                 const ask =
                   way === 'file'
                     ? switchConfirmation(
-                        calendars.find((c) => c.id === calId),
+                        calendars.find((c) => c.id === original?.calendar_id),
                         noticeOriginal,
                         'file',
                       )

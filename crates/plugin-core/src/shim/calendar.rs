@@ -465,8 +465,8 @@ impl CalendarFeature for FfiCalendarAdapter {
     }
 
     async fn get_series_rows(&self, master: &Event) -> Result<Vec<Event>> {
-        // Null slot → Unsupported via `call_method`; the host keeps the rows
-        // its cache holds.
+        // Null slot → Unsupported via `call_method`; the host then refuses to
+        // send a series it cannot read.
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
         let args = GetSeriesRowsArgs { master };
         call_then_decode(self.vtable.get_series_rows, self.handle_addr, &args).await

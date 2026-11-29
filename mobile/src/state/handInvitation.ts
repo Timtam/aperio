@@ -13,14 +13,20 @@ export type { InvitationHanded } from './invitationHandOff';
  *  says nothing more. */
 const nativeDeps: HandOffDeps = {
   isMailAvailable: MailComposer.isAvailableAsync,
-  compose: MailComposer.composeAsync,
+  // Android cannot tell what became of the mail, whatever status the module
+  // reports: the mail was handed on, no more (review round 3, finding 10).
+  compose: async (options) => {
+    const result = await MailComposer.composeAsync(options);
+    return Platform.OS === 'ios' ? result : { status: 'undetermined' };
+  },
   canShare: () => (Platform.OS === 'ios' ? Promise.resolve(true) : Sharing.isAvailableAsync()),
   share: async ({ url, title }) => {
     if (Platform.OS === 'ios') {
-      return (await Share.share({ url, title })).action !== Share.dismissedAction;
+      const { action } = await Share.share({ url, title });
+      return action === Share.dismissedAction ? 'dismissed' : 'shared';
     }
     await Sharing.shareAsync(url, { mimeType: 'text/calendar', dialogTitle: title });
-    return true;
+    return 'unknown';
   },
 };
 

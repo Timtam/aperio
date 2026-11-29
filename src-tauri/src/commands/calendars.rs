@@ -740,36 +740,69 @@ pub async fn update_event(
         // cannot move goes the way below.
         if source_account == target_account && source_account != LOCAL_ID {
             if let Some(ext) = registry.calendar_adapter(&source_account) {
-                let moved =
-                    host_core::event_write::move_within_account(ext.as_ref(), &event, &previous)
-                        .await;
-                if moved.is_err() || matches!(moved, Ok(Some(_))) {
-                    // Either way something may have changed at the provider.
-                    let _ = cache.invalidate(&source_account, SyncScope::Events, &previous);
-                    let _ =
-                        cache.invalidate(&source_account, SyncScope::Events, &event.calendar_id);
-                    scheduler.external_calendar_written(&previous);
-                    scheduler.external_calendar_written(&event.calendar_id);
-                    scheduler.invalidate();
+                let mut event = event.clone();
+                let capable =
+                    calendar_supports_event_color(&cache, &target_account, &event.calendar_id);
+                if capable {
+                    // As an in-place save does: the label as the provider's
+                    // COLOR, so the edit after the move writes a changed one
+                    // (review round 3, finding 5).
+                    event.color_hex = resolve_color_hex(&adapter, event.color_label.as_ref())?;
                 }
-                if let Some(moved) = moved? {
+                let written = |calendar: &str| {
+                    let _ = cache.invalidate(&source_account, SyncScope::Events, calendar);
+                    scheduler.external_calendar_written(calendar);
+                };
+                let landed =
+                    match host_core::event_write::move_by_provider(ext.as_ref(), &event, &previous)
+                        .await
+                    {
+                        Ok(landed) => landed,
+                        Err(err) => {
+                            // A move may have landed in part.
+                            written(&previous);
+                            written(&event.calendar_id);
+                            scheduler.invalidate();
+                            return Err(err.into());
+                        }
+                    };
+                if let Some(landed) = landed {
+                    // What is keyed by the old id follows at once, before the
+                    // rest of the save: the move stands whatever comes next
+                    // (review round 3, findings 3 and 8).
                     super::relocate_event_grouping(
                         &db,
                         &event_log,
                         &previous,
                         &event.id,
-                        &moved.calendar_id,
-                        &moved.id,
+                        &landed.calendar_id,
+                        &landed.id,
                     );
                     super::relocate_event_local_reminders(
                         &db,
                         &event_log,
                         &previous,
                         &event.id,
-                        &moved.calendar_id,
-                        &moved.id,
+                        &landed.calendar_id,
+                        &landed.id,
                     );
-                    return Ok(moved);
+                    let saved =
+                        host_core::event_write::write_edit_after_move(ext.as_ref(), &event, landed)
+                            .await;
+                    written(&previous);
+                    written(&event.calendar_id);
+                    scheduler.invalidate();
+                    let saved = saved?;
+                    if capable {
+                        // The provider's COLOR is authoritative now, as after
+                        // an in-place save.
+                        let shared = db.shared();
+                        let repo = OverridesRepo::new(&shared);
+                        if let Err(err) = repo.clear_event_color_label(&saved.id) {
+                            tracing::warn!(?err, event_id = %saved.id, "clearing stale event color override failed; non-fatal");
+                        }
+                    }
+                    return Ok(saved);
                 }
             }
         }

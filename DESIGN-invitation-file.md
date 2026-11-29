@@ -361,11 +361,12 @@ Gemessen mit `icloud-invite`, Runden 3 und 4:
 
 - **Google-Serien außerhalb des Zwischenspeichers** (Toni: vor dem Versand
   nachladen): Hält der Zwischenspeicher nur ein Fenster des Kalenders
-  (Google: etwa drei Monate zurück, ein Jahr voraus), holt Aperio die
-  geänderten und gelöschten Vorkommen der Serie vor dem Versand beim
-  Anbieter (`CalendarFeature::get_series_rows`, bei Google über die
-  `iCalUID`). Scheitert das, bricht der Versand mit einer Fehlermeldung ab,
-  statt Vorkommen falsch zu verschicken.
+  (Google: etwa drei Monate zurück, ein Jahr voraus), holt Aperio die Serie
+  vor dem Versand beim Anbieter (`CalendarFeature::get_series_rows`, bei
+  Google über die `iCalUID`). Scheitert das, bricht der Versand mit einer
+  Fehlermeldung ab, statt Vorkommen falsch zu verschicken. Seit Prüfrunde 3
+  gilt das für jeden Anbieter, sobald der Zwischenspeicher nicht aktuell
+  ist; siehe dort.
 
 Offen aus Runde 2:
 
@@ -398,6 +399,41 @@ eingeladenen Termin beim Anbieter (`CalendarFeature::move_event`: WebDAV
 Markierung, bei iCloud ist es der einzige Weg ohne Löschen vor dem Anlegen.
 Ein Anbieter ohne diesen Weg (Google, ungemessen) bleibt beim Anlegen und
 Löschen.
+
+## Prüfrunde 3 (2026-11-29)
+
+15 Funde bestätigt, einer widerlegt; die meisten zu dem, was seit Runde 2
+dazukam (Verschieben, Stufe 5, Nachladen). Behoben:
+
+- **Inhalt der Datei nach dem Speichern** (der schwere Fund): Der
+  Zwischenspeicher zeigt nach jedem Schreiben noch den alten Stand, bis er
+  neu gelesen ist, und die Einladung wird gerade dann angeboten. Die Serie
+  kommt deshalb überall dort vom Anbieter, wo der Zwischenspeicher nicht
+  nachweislich aktuell ist: Kopf und geänderte Vorkommen. CalDAV liest die
+  eine Ressource, Exchange den Serienkopf und die eigenen Elemente der
+  Vorkommen, Google wie bisher über die `iCalUID`. Kann ein Anbieter das
+  nicht, bricht der Versand ab, statt alte Zeilen zu verschicken. Das deckt
+  auch die Serie nach einem Verschieben ab.
+- **Verschieben:** Ein Wechsel des Einladungswegs im selben Speichern wird
+  nach dem Verschieben geschrieben. Gruppe und private Erinnerungen ziehen
+  mit, sobald das Verschieben gelandet ist, auch wenn der Rest scheitert;
+  ein Lesefehler danach heißt „teilweise gespeichert“, nicht „nichts
+  gespeichert“. Ressourcennamen mit Doppelpunkt (`urn:uuid:…`) bleiben
+  erhalten; die Farbe wird am Desktop wie beim normalen Speichern
+  aufgelöst.
+- **Die Rückfrage vor einer iCloud-Absage** richtet sich nach dem Kalender,
+  in dem der Termin liegt, nicht nach dem gewählten Ziel: Die Absage kommt
+  von dort, wo das Original umgeschrieben oder gelöscht wird. Eine einmal
+  getroffene Wahl gilt dann in jedem Kalender.
+- **Handy:** Android meldet nicht, ob die Mail verschickt wurde; Aperio sagt
+  dort nur noch „an dein Mailprogramm übergeben“ bzw. „ans Teilen-Menü
+  übergeben“. Das Angebot nach einer Gruppen-Frage öffnet sich auf jedem Weg
+  hinaus (Wischen, Zurück-Taste, VoiceOver-Geste). Der Knopf im Editor
+  vergleicht nur, was in der Datei steht (Erinnerungen kommen spät und
+  gehören nicht hinein). Das Feld „Antworten an“ speichert bei Return nur
+  einmal.
+- **Desktop:** Ein umgestellter Weg zählt beim Knopf im Editor als
+  ungespeicherte Änderung.
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

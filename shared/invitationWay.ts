@@ -173,6 +173,12 @@ export function asksInvitationWay(
  * it for its guests: iCloud sent a cancellation in every way tried (rounds 3
  * and 4 of `icloud-invite`). A question rather than a sentence, which is
  * easily read past (Toni, 2026-11-28).
+ *
+ * `calendar` is the one the meeting is STORED in, whatever calendar the form
+ * shows now: the cancellation comes from where the original is rewritten or
+ * deleted, a move into another calendar or account included, never from the
+ * target (review round 3, finding 13). So the answer holds in every calendar
+ * the form visits.
  */
 export function switchConfirmation(
   calendar: (WayCalendar & { always_notifies_attendees?: boolean }) | null | undefined,

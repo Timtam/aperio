@@ -128,10 +128,11 @@ typedef struct AperioCalendarVtable {
     /* respond_to_event(event_id, status, send_response) (RSVP).
        NULL ⇒ default-Unsupported. */
     AperioVtableMethodFn respond_to_event;
-    /* get_series_rows(master) -> Vec<Event>: a series' changed and
-       cancelled occurrences wherever they lie, for a provider whose cache
-       holds only a window. NULL ⇒ default-Unsupported; the host keeps the
-       rows its cache holds. */
+    /* get_series_rows(master) -> Vec<Event>: every stored event of the
+       series as the provider holds it now, head and changed and cancelled
+       occurrences, wherever they lie. NULL ⇒ default-Unsupported; the host
+       then refuses to send the series as a file where its cache is not
+       current. */
     AperioVtableMethodFn get_series_rows;
     /* move_event(event_id, from_calendar_id, to_calendar_id) -> Event: into
        another calendar of the same account as the provider moves it,

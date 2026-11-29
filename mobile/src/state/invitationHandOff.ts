@@ -3,13 +3,22 @@
  * stage 5):
  * - `sent`, `draft`, `cancelled`: the mail composer said so (iOS);
  * - `handed`: a mail app took it and says nothing more (Android);
- * - `shared`: no mail account, the share sheet passed the file on;
+ * - `shared`: no mail account, the share sheet passed the file on (iOS);
+ * - `offered`: no mail account, the share sheet got the file and says
+ *   nothing more (Android);
  * - `noMail`: nothing on the device can take it.
  *
  * Pure: the platform pieces come in as `HandOffDeps` (`handInvitation.ts`
  * puts in the native ones), so the rule runs under the desktop's tests.
  */
-export type InvitationHanded = 'sent' | 'draft' | 'cancelled' | 'handed' | 'shared' | 'noMail';
+export type InvitationHanded =
+  | 'sent'
+  | 'draft'
+  | 'cancelled'
+  | 'handed'
+  | 'shared'
+  | 'offered'
+  | 'noMail';
 
 export interface HandOffDeps {
   isMailAvailable: () => Promise<boolean>;
@@ -20,9 +29,9 @@ export interface HandOffDeps {
   }) => Promise<{ status: string }>;
   /** Whether the device can share a file at all. */
   canShare: () => Promise<boolean>;
-  /** Opens the share sheet with the file; `false` when the user dismissed
-   *  it, where the platform says so. */
-  share: (content: { url: string; title: string }) => Promise<boolean>;
+  /** Opens the share sheet with the file and says what became of it, where
+   *  the platform says so. */
+  share: (content: { url: string; title: string }) => Promise<'shared' | 'dismissed' | 'unknown'>;
 }
 
 /** A filesystem path as the URI the composer and the share sheet read. */
@@ -60,7 +69,8 @@ export async function handInvitationWith(
     }
   }
   if (await deps.canShare()) {
-    return (await deps.share({ url: uri, title: subject })) ? 'shared' : 'cancelled';
+    const shared = await deps.share({ url: uri, title: subject });
+    return shared === 'shared' ? 'shared' : shared === 'dismissed' ? 'cancelled' : 'offered';
   }
   return 'noMail';
 }

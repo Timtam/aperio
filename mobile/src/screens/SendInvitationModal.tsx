@@ -19,6 +19,7 @@ const HANDED_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string> = {
   cancelled: 'dialogs.sendInvitation.abandoned',
   handed: 'dialogs.sendInvitation.handed',
   shared: 'dialogs.sendInvitation.shared',
+  offered: 'dialogs.sendInvitation.offered',
 };
 
 /**

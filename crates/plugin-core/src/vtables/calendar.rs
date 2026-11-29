@@ -122,10 +122,10 @@ pub struct CalendarVtable {
     /// `respond_to_event(event_id, status, send_response)` (RSVP).
     /// `None` ⇒ the shim inherits the trait default (`Unsupported`).
     pub respond_to_event: Option<VtableMethodFn>,
-    /// `get_series_rows(master) -> Vec<Event>`: a series' changed and
-    /// cancelled occurrences wherever they lie, for a provider whose cache
-    /// holds only a window. `None` ⇒ the trait default (`Unsupported`), and
-    /// the host keeps its cache's rows.
+    /// `get_series_rows(master) -> Vec<Event>`: every stored event of the
+    /// series as the provider holds it now, head and changed and cancelled
+    /// occurrences. `None` ⇒ the trait default (`Unsupported`), and the host
+    /// refuses to send the series as a file where its cache is not current.
     pub get_series_rows: Option<VtableMethodFn>,
     /// `move_event(event_id, from_calendar_id, to_calendar_id) -> Event`:
     /// into another calendar of the same account as the provider moves it,

@@ -1107,12 +1107,13 @@ async fn drop_modified_instances(
     delete_instances_silently(state, &cal_enc, ids).await
 }
 
-/// The changed and cancelled occurrences of the series `master_id`, wherever
-/// in time they lie (`CalendarFeature::get_series_rows`). Found by the
-/// series' iCalendar UID, which they share: `singleEvents=false` returns only
-/// stored events, `showDeleted=true` the cancelled ones too. Mapped as the
-/// full read maps them, so they carry the ids the cache gives them. Without a
-/// UID at hand the master is read for it.
+/// Every stored event of the series `master_id`: the series head and its
+/// changed and cancelled occurrences, wherever in time they lie
+/// (`CalendarFeature::get_series_rows`). Found by the series' iCalendar UID,
+/// which they share: `singleEvents=false` returns only stored events,
+/// `showDeleted=true` the cancelled ones too. Mapped as the full read maps
+/// them, so they carry the ids the cache gives them. Without a UID at hand
+/// the head is read for it.
 pub async fn series_rows(
     state: &ApiState,
     calendar_id: &str,
@@ -1145,7 +1146,9 @@ pub async fn series_rows(
         }
         let resp: EventListResponse = state.get_json(&path).await?;
         for entry in resp.items {
-            if entry.recurring_event_id.as_deref() != Some(master_id) {
+            // The head and its occurrences; another series under the same UID
+            // (an imported copy) stays out.
+            if entry.id != master_id && entry.recurring_event_id.as_deref() != Some(master_id) {
                 continue;
             }
             if let Some(ev) = map_event(entry, calendar_id)? {
@@ -3422,9 +3425,9 @@ mod tests {
         );
     }
 
-    /// A series' changed and cancelled occurrences come by its UID, wherever
-    /// they lie, under the ids the full read gives them; the master and a row
-    /// of another series stay out (review round 2, finding 9).
+    /// A series comes whole by its UID: the head and its changed and
+    /// cancelled occurrences wherever they lie, under the ids the full read
+    /// gives them; a row of another series stays out (review rounds 2 and 3).
     #[tokio::test]
     async fn series_rows_finds_every_occurrence_by_its_uid() {
         use chrono::Datelike;
@@ -3461,9 +3464,14 @@ mod tests {
             .await
             .unwrap();
         listed.assert_async().await;
-        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows.len(), 3, "{rows:?}");
         assert!(
-            rows.iter().all(|r| r.id.starts_with("m1::rid::")),
+            rows.iter().any(|r| r.id == "m1" && r.recurrence.is_some()),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .all(|r| r.id == "m1" || r.id.starts_with("m1::rid::")),
             "{rows:?}"
         );
         assert!(rows.iter().any(|r| !r.cancelled && r.start.year() == 2031));

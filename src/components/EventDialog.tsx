@@ -4066,7 +4066,7 @@ export function EventDialog({
                   // A switch the provider answers with a cancellation is asked
                   // first, as a question one cannot read past.
                   const ask = switchConfirmation(
-                    calendars.find((c) => c.id === form.calendarId),
+                    calendars.find((c) => c.id === event?.calendar_id),
                     noticeOriginal,
                     'file',
                   );
@@ -4089,9 +4089,13 @@ export function EventDialog({
                 // the meeting as saved: a change on screen would be lost
                 // unsaved and missing from the file. Saving offers the file
                 // itself (review round 1, finding 14).
+                // The way counts too: switched away from the file, the
+                // meeting as saved is not what the form says (review round
+                // 3, finding 14).
                 const unchanged =
                   appliedInitialRef.current != null &&
-                  JSON.stringify(form) === JSON.stringify(appliedInitialRef.current);
+                  JSON.stringify(form) === JSON.stringify(appliedInitialRef.current) &&
+                  invitation.way === 'file';
                 if (!unchanged) {
                   announce(t('dialogs.sendInvitation.saveFirst'));
                   return;

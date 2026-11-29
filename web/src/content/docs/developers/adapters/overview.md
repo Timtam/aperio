@@ -221,16 +221,17 @@ when caching:
 > isn't respondable. The shim maps a null `current_user_email` slot to
 > `Ok(None)` so read-only adapters hide RSVP rather than erroring.
 
-> **A series' rows, wherever they lie** come from
-> `get_series_rows(master)`: the series' changed and cancelled occurrences
-> as the provider keeps them now, under the ids `get_events` gives them.
-> The host asks for them only where its cache holds a window of the
-> calendar rather than all of it, before it sends the series to its guests
-> as an invitation file; an occurrence changed outside the window would
-> otherwise go out at its old time. Google implements it (events by
-> `iCalUID`, `singleEvents=false`, `showDeleted=true`). Providers whose
-> cache holds the whole calendar leave the slot empty; the default is
-> `Unsupported`, and the host keeps its cache's rows.
+> **A series as the provider holds it now** comes from
+> `get_series_rows(master)`: every stored event of the series, its head and
+> its changed and cancelled occurrences, under the ids `get_events` gives
+> them. The host reads it before it sends the series to its guests as an
+> invitation file whenever its cache cannot vouch for every row: a cache
+> that holds only a window (Google), and any cache right after a write,
+> which still shows the series as it was before. CalDAV reads the series'
+> one resource, EWS the series head and each changed occurrence's own item,
+> Google the events with the series' `iCalUID` (`singleEvents=false`,
+> `showDeleted=true`). The default is `Unsupported`; the host then refuses
+> to send rather than send stale rows.
 
 > **Moving within one account** goes through `move_event(event_id,
 > from_calendar_id, to_calendar_id)`: the provider's own move, which keeps

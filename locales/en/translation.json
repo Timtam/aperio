@@ -524,6 +524,7 @@
       "sent": "The invitation has been sent.",
       "draft": "The mail is saved as a draft in your mail app.",
       "shared": "The invitation has been passed on.",
+      "offered": "The invitation was handed to the share menu.",
       "noMail": "No mail app is set up on this device. Set one up, or send the invitation from the desktop.",
       "knownBelow_one": "One known address below the field.",
       "knownBelow_other": "{{count}} known addresses below the field.",

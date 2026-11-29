@@ -524,6 +524,7 @@
       "sent": "Die Einladung ist verschickt.",
       "draft": "Die Mail liegt als Entwurf in deinem Mailprogramm.",
       "shared": "Die Einladung ist weitergegeben.",
+      "offered": "Die Einladung ist ans Teilen-Menü übergeben.",
       "noMail": "Auf diesem Gerät ist kein Mailprogramm eingerichtet. Richte eines ein, oder verschicke die Einladung am Desktop.",
       "knownBelow_one": "Eine bekannte Adresse unter dem Feld.",
       "knownBelow_other": "{{count}} bekannte Adressen unter dem Feld.",

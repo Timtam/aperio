@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
  */
 const HAND_OFF_MODULE = '../../mobile/src/state/invitationHandOff';
 
-type Handed = 'sent' | 'draft' | 'cancelled' | 'handed' | 'shared' | 'noMail';
+type Handed = 'sent' | 'draft' | 'cancelled' | 'handed' | 'shared' | 'offered' | 'noMail';
 interface Deps {
   isMailAvailable: () => Promise<boolean>;
   compose: (options: {
@@ -20,7 +20,7 @@ interface Deps {
     attachments: string[];
   }) => Promise<{ status: string }>;
   canShare: () => Promise<boolean>;
-  share: (content: { url: string; title: string }) => Promise<boolean>;
+  share: (content: { url: string; title: string }) => Promise<'shared' | 'dismissed' | 'unknown'>;
 }
 interface HandOff {
   handInvitationWith: (
@@ -43,7 +43,7 @@ function deps(over: Partial<Deps> = {}): Deps {
     isMailAvailable: () => Promise.resolve(true),
     canShare: () => Promise.resolve(true),
     compose: vi.fn(() => Promise.resolve({ status: 'sent' })),
-    share: vi.fn(() => Promise.resolve(true)),
+    share: vi.fn(() => Promise.resolve('shared' as const)),
     ...over,
   };
 }
@@ -79,9 +79,16 @@ describe('the phone hands an invitation on', () => {
     });
     const dismissed = deps({
       isMailAvailable: () => Promise.resolve(false),
-      share: () => Promise.resolve(false),
+      share: () => Promise.resolve('dismissed' as const),
     });
     expect(await handInvitationWith(FILE, 'Planning', dismissed)).toBe('cancelled');
+    // Android's sheet says nothing of what became of the file (review round
+    // 3, finding 10).
+    const silent = deps({
+      isMailAvailable: () => Promise.resolve(false),
+      share: () => Promise.resolve('unknown' as const),
+    });
+    expect(await handInvitationWith(FILE, 'Planning', silent)).toBe('offered');
   });
 
   it('says so where the device can neither mail nor share', async () => {

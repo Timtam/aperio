@@ -14,7 +14,7 @@ import { TitleSuggestions, type SuggestionSpeech } from './TitleSuggestions';
  * (DESIGN-invitation-file.md, E9) — edited where the calendar is, beside its
  * signature. Empty means the account's own address. A synced setting
  * (`calendar.<id>.replyTo`); the send screen opens with it and can change it
- * for one mail. Saved when the field is left or submitted. Mirrors the
+ * for one mail. Saved when the field is left (Return leaves it). Mirrors the
  * desktop's `CalendarReplyToField`, with the known addresses under the field.
  */
 export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
@@ -109,8 +109,9 @@ export function CalendarReplyToField({ calendarId }: { calendarId: string }) {
         style={styles.input}
         value={value}
         onChangeText={setValue}
+        // Return ends the editing too: one save, said once (review round 3,
+        // finding 15).
         onEndEditing={() => void save(value)}
-        onSubmitEditing={() => void save(value)}
         accessibilityLabel={t('dialogs.settings.calendars.replyTo')}
         accessibilityHint={
           own

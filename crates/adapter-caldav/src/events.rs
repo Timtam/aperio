@@ -1725,18 +1725,17 @@ pub async fn delete_event(
 /// changed occurrences. iCloud refuses a copy under the same UID while the
 /// original stands (HTTP 412), and a fresh UID would part the event from the
 /// copies its guests hold (DESIGN-invitation-file.md, measured 2026-11-29).
-/// The resource keeps its name; `Overwrite: F` refuses to replace one already
-/// there. Returns the series or single as it stands at its new place, under
-/// `to_calendar_id`.
-pub async fn move_event(
+/// The resource keeps its name, joined as a relative path so a name with a
+/// colon (`urn:uuid:…`) is never read as a scheme; `Overwrite: F` refuses
+/// to replace one already there. Returns where it now lies, to read back with
+/// [`read_moved`]: an error after this one is a move that landed.
+pub async fn move_resource(
     client: &Client,
     from: &Url,
     event_id: &str,
     to: &Url,
-    to_calendar_id: &str,
     credentials: &Credentials,
-    ctx: &WriteCtx,
-) -> CaldavResult<Event> {
+) -> CaldavResult<Url> {
     if cal_core::split_override_id(event_id)
         .map_err(|e| CaldavError::Config(e.to_string()))?
         .is_some()
@@ -1752,7 +1751,7 @@ pub async fn move_event(
         .filter(|name| !name.is_empty())
         .ok_or_else(|| CaldavError::Config(format!("'{source}' names no resource")))?
         .to_string();
-    let destination = to.join(&name)?;
+    let destination = to.join(&format!("./{name}"))?;
     let mut headers = auth_header(credentials)?;
     headers.insert(
         HeaderName::from_static("destination"),
@@ -1772,9 +1771,20 @@ pub async fn move_event(
         .settled(source.as_str())
         .await?;
     check_write(response).await?;
-    let (body, etag) = get_resource(client, &destination, credentials).await?;
-    let own = ctx.identity.clone().unwrap_or_default();
-    let mut moved = parse_calendar_data_as(&body, to_calendar_id, Some(destination.path()), &own)?
+    Ok(destination)
+}
+
+/// The series or single a [`move_resource`] put at `destination`, read back
+/// under `to_calendar_id`.
+pub async fn read_moved(
+    client: &Client,
+    destination: &Url,
+    to_calendar_id: &str,
+    credentials: &Credentials,
+    own: &OwnIdentity,
+) -> CaldavResult<Event> {
+    let (body, etag) = get_resource(client, destination, credentials).await?;
+    let mut moved = parse_calendar_data_as(&body, to_calendar_id, Some(destination.path()), own)?
         .into_iter()
         .find(|ev| matches!(cal_core::split_override_id(&ev.id), Ok(None)))
         .ok_or_else(|| {
@@ -1784,6 +1794,27 @@ pub async fn move_event(
         })?;
     moved.etag = etag;
     Ok(moved)
+}
+
+/// Every stored event of the series `master_id` in `calendar_url` as the
+/// server holds it now: its one resource read whole, the head and its changed
+/// and cancelled occurrences, under `calendar_id` and the ids a REPORT gives
+/// them (`CalendarFeature::get_series_rows`).
+pub async fn series_events(
+    client: &Client,
+    calendar_url: &Url,
+    master_id: &str,
+    calendar_id: &str,
+    credentials: &Credentials,
+    own: &OwnIdentity,
+) -> CaldavResult<Vec<Event>> {
+    let resource = resource_url_for_event(calendar_url, cal_core::series_master_id(master_id))?;
+    let (body, etag) = get_resource(client, &resource, credentials).await?;
+    let mut events = parse_calendar_data_as(&body, calendar_id, Some(resource.path()), own)?;
+    for event in &mut events {
+        event.etag = etag.clone();
+    }
+    Ok(events)
 }
 
 /// Skip one occurrence of a recurring series: add `occurrence` to the
@@ -5721,17 +5752,12 @@ ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\
         .unwrap()
         .remove(0)
         .id;
-        let event = move_event(
-            &client(),
-            &from,
-            &id,
-            &to,
-            &to_id,
-            &creds(&server.url()),
-            &icloud_ctx(),
-        )
-        .await
-        .unwrap();
+        let destination = move_resource(&client(), &from, &id, &to, &creds(&server.url()))
+            .await
+            .unwrap();
+        let event = read_moved(&client(), &destination, &to_id, &creds(&server.url()), &own)
+            .await
+            .unwrap();
         moved.assert_async().await;
         read.assert_async().await;
         assert_eq!(event.calendar_id, to_id);
@@ -5745,16 +5771,99 @@ ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\
         );
 
         let occurrence = format!("{id}::rid::2026-12-21T09:00:00Z");
-        assert!(move_event(
+        assert!(
+            move_resource(&client(), &from, &occurrence, &to, &creds(&server.url()))
+                .await
+                .is_err()
+        );
+    }
+
+    /// A resource another client named `urn:uuid:…` keeps that name at its
+    /// new place: joined as a relative path, the colon is never a scheme
+    /// (review round 3, finding 9).
+    #[tokio::test]
+    async fn a_move_keeps_a_resource_name_with_a_colon() {
+        let mut server = Server::new_async().await;
+        let from = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let to = Url::parse(&format!("{}/calendars/alice/home/", server.url())).unwrap();
+        let destination = format!("{}/calendars/alice/home/urn:uuid:1.ics", server.url());
+        let moved = server
+            .mock("MOVE", "/calendars/alice/work/urn:uuid:1.ics")
+            .match_header("destination", destination.as_str())
+            .expect(1)
+            .with_status(201)
+            .create_async()
+            .await;
+        let got = move_resource(
             &client(),
             &from,
-            &occurrence,
+            "/calendars/alice/work/urn:uuid:1.ics|uid-1",
             &to,
-            &to_id,
             &creds(&server.url()),
-            &icloud_ctx(),
         )
         .await
-        .is_err());
+        .unwrap();
+        moved.assert_async().await;
+        assert_eq!(got.as_str(), destination);
+    }
+
+    /// A series is read whole from its one resource: the head and its
+    /// changed occurrence, under the calendar asked for, with the resource's
+    /// version (review round 3, findings 6 and 7).
+    #[tokio::test]
+    async fn a_series_is_read_whole_from_its_resource() {
+        const SERIES: &str = "BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:series-1
+DTSTART:20261221T090000Z
+DTEND:20261221T100000Z
+RRULE:FREQ=WEEKLY
+SUMMARY:Planning
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net
+END:VEVENT
+BEGIN:VEVENT
+UID:series-1
+RECURRENCE-ID:20261228T090000Z
+DTSTART:20261228T140000Z
+DTEND:20261228T150000Z
+SUMMARY:Planning, later
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net
+END:VEVENT
+END:VCALENDAR
+";
+        let mut server = Server::new_async().await;
+        let read = server
+            .mock("GET", "/calendars/alice/work/series.ics")
+            .with_status(200)
+            .with_header("etag", "\"now\"")
+            .with_body(SERIES)
+            .expect(1)
+            .create_async()
+            .await;
+        let calendar = format!("{}/calendars/alice/work/", server.url());
+        let url = Url::parse(&calendar).unwrap();
+        let own = ical_mapping::fixtures::icloud_identity();
+        let events = series_events(
+            &client(),
+            &url,
+            "/calendars/alice/work/series.ics|series-1",
+            &calendar,
+            &creds(&server.url()),
+            &own,
+        )
+        .await
+        .unwrap();
+        read.assert_async().await;
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(events.iter().all(|e| e.calendar_id == calendar));
+        assert!(events.iter().all(|e| e.etag.as_deref() == Some("\"now\"")));
+        assert!(events.iter().any(|e| e.recurrence.is_some()));
+        assert!(
+            events
+                .iter()
+                .any(|e| e.id.contains("::rid::") && e.title == "Planning, later"),
+            "{events:?}"
+        );
     }
 }
