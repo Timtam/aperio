@@ -169,8 +169,9 @@ pub struct InvitationMail {
 /// What a send asks of the guests.
 #[derive(Debug, Clone, Copy)]
 pub enum MailSend<'a> {
-    /// An invitation, or an update of one: to the guests in `to`, and to
-    /// each guest of single changed occurrences only, a file of their own.
+    /// An invitation, or an update of one: to the guests in `to`, and for
+    /// each changed occurrence a file of its own to its guests who are no
+    /// guests of the series.
     Invite,
     /// The cancellation of the whole meeting, to `to`.
     Cancel,

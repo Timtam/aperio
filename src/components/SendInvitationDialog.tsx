@@ -39,9 +39,10 @@ import { TitleSuggestBox } from './TitleSuggestBox';
  * file is made from the row read before the delete. `occurrence` makes it
  * the cancellation of that one occurrence, to its guests (Toni, 2026-11-29).
  *
- * A guest of single changed occurrences only gets a mail of their own, with
- * those occurrences alone, right after the series' mail; the dialog names
- * them before anything is sent.
+ * The guests of a changed occurrence who are no guests of the series get a
+ * mail of their own with that occurrence alone, one mail per occurrence,
+ * right after the series' mail; the dialog names them before anything is
+ * sent.
  */
 export function SendInvitationDialog({
   isOpen,
@@ -181,6 +182,8 @@ export function SendInvitationDialog({
         !cancel && isSeriesOccurrence(event)
           ? await getEventById(seriesIdOf(event), event.calendar_id)
           : event;
+      // Left while the series was read: nothing is handed over yet.
+      if (!live.current) return;
       if (whole == null) {
         setError(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
         return;
@@ -197,8 +200,8 @@ export function SendInvitationDialog({
         announce(t('dialogs.sendInvitation.ownMailsFirst', { sentence: ahead }));
         return;
       }
-      // One mail, or the series' and then one per guest of single
-      // occurrences, handed one after the other.
+      // One mail, or the series' and then one per changed occurrence to its
+      // guests who are no guests of the series, handed one after the other.
       const sent = await sendInvitationMail({
         event: whole,
         replyTo: address,

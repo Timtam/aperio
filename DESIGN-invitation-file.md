@@ -704,9 +704,9 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   Druck sie, erst der zweite verschickt. Danach sagt Aperio jede Mail
   (`sentMailsSentence`). Der Desktop gibt die Mails nacheinander an das
   Mailprogramm; das Handy öffnet den Mail-Verfasser nacheinander (iOS
-  meldet erst nach dem Schließen zurück) und fragt bei mehreren vor jeder in
-  einem nativen Hinweis, an wen und für welches Vorkommen sie geht, mit
-  „Öffnen“ und „Überspringen“: Das Teilen-Menü trägt keine Empfänger, und
+  meldet erst nach dem Schließen zurück) und nennt bei mehreren vor jeder in
+  einem nativen Hinweis, an wen und bei einem Vorkommen für welches sie
+  geht, mit „Öffnen“ und „Überspringen“: Das Teilen-Menü trägt keine Empfänger, und
   eine bloße Ansage schnitt es ab (Prüfrunde 2). Danach nennt Aperio jede
   weitere Mail mit Gästen und Vorkommen.
 - **Ein Vorkommen auslassen:** Statt der Aktualisierung der Serie mit der

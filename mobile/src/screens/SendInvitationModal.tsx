@@ -58,9 +58,10 @@ const HANDED_CANCEL_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string
  * its guests (Toni, 2026-11-29). `then` (the update after it) takes this
  * screen's place once it is sent or left.
  *
- * A guest of single changed occurrences only gets a mail of their own, with
- * those occurrences alone, right after the series' mail; the screen names
- * them before anything is sent. Mirrors the desktop.
+ * The guests of a changed occurrence who are no guests of the series get a
+ * mail of their own with that occurrence alone, one mail per occurrence,
+ * right after the series' mail; the screen names them before anything is
+ * sent. Mirrors the desktop.
  */
 export default function SendInvitationModal({
   route,
@@ -180,7 +181,13 @@ export default function SendInvitationModal({
     (message: string) =>
       new Promise<boolean>((resolve) => {
         Alert.alert(
-          t(cancel ? 'dialogs.sendInvitation.cancelTitle' : 'dialogs.sendInvitation.title'),
+          t(
+            cancel
+              ? 'dialogs.sendInvitation.cancelTitle'
+              : update
+                ? 'dialogs.sendInvitation.updateTitle'
+                : 'dialogs.sendInvitation.title',
+          ),
           message,
           [
             { text: t('dialogs.sendInvitation.skipMail'), style: 'cancel', onPress: () => resolve(false) },
@@ -189,7 +196,7 @@ export default function SendInvitationModal({
           { cancelable: true, onDismiss: () => resolve(false) },
         );
       }),
-    [t, cancel],
+    [t, cancel, update],
   );
 
   const fail = useCallback((message: string) => {
@@ -220,6 +227,7 @@ export default function SendInvitationModal({
         !cancel && isSeriesOccurrence(event)
           ? await getEventById(seriesIdOf(event), event.calendar_id)
           : event;
+      if (!live.current) return;
       if (whole == null) {
         fail(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
         return;
@@ -238,9 +246,10 @@ export default function SendInvitationModal({
         );
         return;
       }
-      // One mail, or the series' and then one per guest of single
-      // occurrences, handed one after the other: the composer answers once
-      // it has closed, so the next opens on a free screen.
+      // One mail, or the series' and then one per changed occurrence to its
+      // guests who are no guests of the series, handed one after the other:
+      // the composer answers once it has closed, so the next opens on a free
+      // screen.
       const files = await invitationMail({ event: whole, replyTo: address, to, cancel, occurrence });
       const sent: {
         recipients: MailPlan['recipients'];
