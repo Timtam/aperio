@@ -334,7 +334,29 @@
       "dialogTitle": "Choose an audio file",
       "fileFilter": "Audio files",
       "importError": "Couldn't import the sound."
-    }
+    },
+    "phrase": {
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "beforeStart": "{{amount}} before the start",
+      "afterStart": "{{amount}} after the start",
+      "beforeEnd": "{{amount}} before the end",
+      "afterEnd": "{{amount}} after the end",
+      "absolute": "On {{when}}",
+      "daysBefore_one": "{{count}} day before",
+      "daysBefore_other": "{{count}} days before",
+      "daysAfter_one": "{{count}} day after",
+      "daysAfter_other": "{{count}} days after",
+      "atDayStart": "at the day-start time",
+      "atClock": "at {{time}}",
+      "allDay": "{{day}}, {{time}}"
+    },
+    "fromCalendarLabel": "Reminder {{n}} from the calendar",
+    "deviceCalendarRings": "The phone's own calendar reminds you of this appointment."
   },
   "tray": {
     "show": "Show Aperio",
@@ -1923,7 +1945,8 @@
         "moveRefused": "\"{{title}}\" is organized by someone else, so only the organizer can move it to another day or time. Nothing was moved."
       },
       "readOnlyCalendar": {
-        "hint": "This calendar can't be edited, so the details are shown as the calendar has them. You can change your own reminders and the colour."
+        "hint": "This calendar can't be edited, so the details are shown as the calendar has them. You can change your own reminders and the colour.",
+        "hintDevice": "This calendar can't be edited, so the details are shown as the calendar has them. You can change the colour."
       },
       "exceptionsLoss": {
         "title": "Occurrences will be lost",

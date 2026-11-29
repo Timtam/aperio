@@ -1423,6 +1423,23 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   Wiederholung steht als Satz da, weil es keine Bedienelemente zu lesen gibt.
   Erlaubt bleiben Antworten, eigene Erinnerungen, Klang, Farbe (wo Aperio sie
   hält), Beitreten, Verfügbarkeit prüfen und Löschen.
+- **Kalender, die Aperio nicht beschreiben kann (`read_only`, Toni
+  2026-11-23 und 2026-11-29):** Ein iCal-Abo oder eine Freigabe nur zum Lesen
+  öffnet ihre Termine wie 77a zum Ansehen (`viewOnly`, mit 77a zusammen
+  `asReceived`), auf beiden Plattformen. Ein Vorkommen öffnet die Serie mit
+  `shownOccurrence`, auch aus einer Erinnerung (`eventTapParams`) und aus der
+  Gruppe. Speichern schreibt nichts zum Anbieter, nur Aperios eigene
+  Erinnerungen und die Farbe, und prüft deshalb keinen Inhalt (ein leerer
+  Titel einer Frei/Belegt-Freigabe hält es nicht auf). Die Farbe geht nur bei
+  einer Änderung und unter der Id der Zeile selbst: Farben werden nach
+  genauer Id gefunden, ein einzeln geändertes Vorkommen trägt seine eigene.
+  Die Erinnerungen des Kalenders stehen nur lesbar da (`reminderPhrase`),
+  weil eine Änderung dort nie gespeichert würde; was dort neu entsteht, ist
+  Aperios eigenes und darf auch „nach Beginn“ und „vor dem Ende“ sein.
+  Antworten, „Teilnehmer benachrichtigen“, der Weg der Einladungen, Löschen
+  und die Umfangswahl fehlen. Am Handy bietet ein Kalender des Telefons
+  selbst keine eigenen Erinnerungen an: Aperio erinnert an Gerätekalender
+  nicht, das tut das Telefon.
   - Das Schreiben ersetzt im Text des Servers nur die VALARMs
     (`adapter-caldav::write_attendee_copy`): Zone, `SEQUENCE`, `STATUS`, die
     Personen, Apples eigene Eigenschaften und jede Zeile, die Aperio nicht

@@ -32,6 +32,9 @@ const FEED = {
   name: 'Feiertage',
   read_only: true,
   account_id: 'acc-ical',
+  // As a read-only Google share says: the calendar could invite, but not
+  // from here.
+  supports_scheduling: true,
 } as unknown as Calendar;
 
 const HOLIDAY = {
@@ -51,7 +54,7 @@ const HOLIDAY = {
 
 const STORE = {
   calendars: [FEED] as Calendar[],
-  colorLabels: [],
+  colorLabels: [{ id: 'blue', name: 'Blau', ad_hoc: false }],
   selectedCalendarIds: new Set(['cal-feed']),
 };
 const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
@@ -71,11 +74,11 @@ afterEach(() => {
   invokeMock.mockClear();
 });
 
-async function open(onClose = vi.fn()) {
+async function open(onClose = vi.fn(), event: CalendarEvent = HOLIDAY) {
   const { EventDialog } = await import('./EventDialog');
   render(
     <StrictMode>
-      <EventDialog isOpen onClose={onClose} event={HOLIDAY} />
+      <EventDialog isOpen onClose={onClose} event={event} />
     </StrictMode>,
   );
   await screen.findByText(/lässt sich nicht bearbeiten|can't be edited/i, undefined, {
@@ -86,6 +89,9 @@ async function open(onClose = vi.fn()) {
 
 const field = (label: RegExp): HTMLInputElement | HTMLTextAreaElement =>
   screen.getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement;
+
+const save = () => fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
 
 describe('EventDialog → a calendar Aperio cannot write to', () => {
   it('opens read-only, says why first, and offers no Delete', async () => {
@@ -107,8 +113,64 @@ describe('EventDialog → a calendar Aperio cannot write to', () => {
 
   it('saves nothing to the provider', async () => {
     const onClose = await open();
-    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+    save();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(false);
+    expect(calls('update_event')).toHaveLength(0);
+    // Nor a colour nobody chose: a save that only added a reminder must not
+    // set, or clear, the colour (review of the read-only view, 2026-11-29).
+    expect(calls('set_event_color')).toHaveLength(0);
+  });
+
+  it('saves an appointment the calendar gave no title', async () => {
+    // A free/busy share has no titles; its appointments still take a
+    // reminder of Aperio's own.
+    const onClose = await open(vi.fn(), { ...HOLIDAY, title: '' });
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(screen.queryByText(/titel ein|enter a title/i)).toBeNull();
+  });
+
+  it("shows the calendar's own reminders to read, not to change", async () => {
+    await open(vi.fn(), {
+      ...HOLIDAY,
+      all_day: false,
+      start: '2026-11-29T09:00:00.000Z',
+      end: '2026-11-29T10:00:00.000Z',
+      reminders: [{ kind: { type: 'relative', minutes_before: 15 }, sound: null }],
+    } as unknown as CalendarEvent);
+    const row = field(/erinnerung 1 vom kalender|reminder 1 from the calendar/i);
+    expect(row.readOnly).toBe(true);
+    expect(row.value).toMatch(/^15 Minuten vor Beginn$|^15 minutes before the start$/);
+    // Nothing to remove: it is the calendar's.
+    expect(screen.queryByRole('button', { name: /erinnerung 1 entfernen|remove reminder 1/i }))
+      .toBeNull();
+  });
+
+  it('offers to notify nobody for a meeting with guests', async () => {
+    await open(vi.fn(), {
+      ...HOLIDAY,
+      attendees: ['ana@example.org'],
+      organized_elsewhere: false,
+    } as unknown as CalendarEvent);
+    expect(screen.queryByRole('checkbox', { name: /teilnehmer benachrichtigen|notify attendees/i }))
+      .toBeNull();
+  });
+
+  it('writes a colour chosen on a single change under its own id', async () => {
+    // A moved occurrence of a feed's series: colours are looked up by exact
+    // id, so under the series' id the colour went to every other occurrence.
+    const moved = {
+      ...HOLIDAY,
+      // A provider's single change carries no series_id: that marks an
+      // occurrence expanded here.
+      id: 'ev-feed::rid::2026-11-29T00:00:00Z',
+    } as unknown as CalendarEvent;
+    const onClose = await open(vi.fn(), moved);
+    fireEvent.change(screen.getByLabelText(/^farb-label$|^colou?r label$/i), { target: { value: 'blue' } });
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls('set_event_color').map((call) => (call as unknown[])[1])).toEqual([
+      { eventId: 'ev-feed::rid::2026-11-29T00:00:00Z', calendarId: 'cal-feed', colorLabelId: 'blue' },
+    ]);
   });
 });

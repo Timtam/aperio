@@ -5065,6 +5065,16 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Felder nur lesbar, ein Hinweis als erster Halt, kein Löschen; eigene
       Erinnerungen und Farbe bleiben änderbar, Speichern schreibt nichts zum
       Anbieter. Ein Vorkommen öffnet die Serie mit seinen Zeiten.
+      ↳ Nach der Prüfung (2026-11-29, Toni: Kalender-Erinnerungen „Nur
+      lesbar zeigen“, Gerätekalender „Keine Erinnerungen anbieten“): Die
+      Erinnerungen des Kalenders stehen nur lesbar da, eigene sind
+      änderbar und dürfen „nach Beginn“ und „vor dem Ende“ sein. Speichern
+      prüft keinen Inhalt mehr (Termin ohne Titel), schreibt die Farbe nur
+      bei einer Änderung und unter der Id der Zeile, am Handy nie als leere
+      Id. Antworten, „Teilnehmer benachrichtigen“, der Einladungsweg und die
+      Umfangswahl fehlen. Aus einer Erinnerung und aus der Gruppe (Handy)
+      öffnet ein Vorkommen ebenfalls die Serie mit seinen Zeiten. Ein
+      Gerätekalender am Handy bietet keine eigenen Erinnerungen an.
 - [x] **Farbmenü am Termin-Chip bei einem Vorkommen.** Das Farbmenü am
       Termin-Chip (src/state/useChipContextMenu.ts ~319-336) schreibt bei
       einem Serienvorkommen dessen Zeile samt Beginn und Ende unter der Id des
@@ -5077,6 +5087,9 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       ↳ Gebaut (2026-11-29): Das Menü lädt die Serie und schreibt sie mit
       nur der neuen Farbe; ist sie nicht lesbar, schreibt es nichts und sagt
       es. Test in useChipContextMenu.writeError.test.tsx.
+      ↳ Nach der Prüfung (2026-11-29, Toni: „Serie und dieses Vorkommen“):
+      Ein einzeln geändertes Vorkommen bekommt die Farbe zusätzlich selbst,
+      damit der benutzte Chip sie zeigt.
 - [x] **Zeitzonendaten (tzdata) aktuell halten.** Erledigt am 2026-11-21
       (Toni: „Gleich auf jiff“, „Nur mitgeliefert“, „rrule abzweigen“, POSIX
       „Wie tzdata“, CLDR 49 „Ja, mit Live-Test“). Alle Zonen kommen aus

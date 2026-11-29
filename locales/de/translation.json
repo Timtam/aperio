@@ -334,7 +334,29 @@
       "dialogTitle": "Audiodatei auswählen",
       "fileFilter": "Audiodateien",
       "importError": "Der Ton konnte nicht importiert werden."
-    }
+    },
+    "phrase": {
+      "minutes_one": "{{count}} Minute",
+      "minutes_other": "{{count}} Minuten",
+      "hours_one": "{{count}} Stunde",
+      "hours_other": "{{count}} Stunden",
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tage",
+      "beforeStart": "{{amount}} vor Beginn",
+      "afterStart": "{{amount}} nach Beginn",
+      "beforeEnd": "{{amount}} vor dem Ende",
+      "afterEnd": "{{amount}} nach dem Ende",
+      "absolute": "Am {{when}}",
+      "daysBefore_one": "{{count}} Tag vorher",
+      "daysBefore_other": "{{count}} Tage vorher",
+      "daysAfter_one": "{{count}} Tag danach",
+      "daysAfter_other": "{{count}} Tage danach",
+      "atDayStart": "zur Tagesstart-Uhrzeit",
+      "atClock": "um {{time}}",
+      "allDay": "{{day}}, {{time}}"
+    },
+    "fromCalendarLabel": "Erinnerung {{n}} vom Kalender",
+    "deviceCalendarRings": "An diesen Termin erinnert der Kalender des Telefons selbst."
   },
   "tray": {
     "show": "Aperio anzeigen",
@@ -1923,7 +1945,8 @@
         "moveRefused": "„{{title}}“ organisiert jemand anderes, deshalb kann nur der Organisator ihn auf einen anderen Tag oder eine andere Zeit verschieben. Es wurde nichts verschoben."
       },
       "readOnlyCalendar": {
-        "hint": "Dieser Kalender lässt sich nicht bearbeiten, deshalb stehen die Angaben so da, wie der Kalender sie hat. Deine eigenen Erinnerungen und die Farbe kannst du ändern."
+        "hint": "Dieser Kalender lässt sich nicht bearbeiten, deshalb stehen die Angaben so da, wie der Kalender sie hat. Deine eigenen Erinnerungen und die Farbe kannst du ändern.",
+        "hintDevice": "Dieser Kalender lässt sich nicht bearbeiten, deshalb stehen die Angaben so da, wie der Kalender sie hat. Die Farbe kannst du ändern."
       },
       "exceptionsLoss": {
         "title": "Vorkommen gehen verloren",

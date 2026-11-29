@@ -40,7 +40,9 @@ In the event dialog you can also set:
 
 > **Recoloring a single event:** Besides the dialog, you can recolor an event
 > directly from its **right-click menu** (the **Color** submenu) — handy for a
-> quick tweak without opening the full form. Where the calendar's provider can
+> quick tweak without opening the full form. On a recurring appointment the
+> color goes to the whole series; a single changed occurrence gets it as
+> well, so the appointment you clicked shows it too. Where the calendar's provider can
 > store a per-event color (local calendars and color-capable CalDAV servers),
 > the color travels with the event and shows up in other clients too. For
 > iCloud, Google, Exchange/Outlook and subscribed feeds, the color is kept
@@ -117,6 +119,24 @@ In the event dialog you can also set:
 > The repeat rule is read out as a sentence — "every Monday, 5 times" — since
 > there are no controls to read. Aperio says plainly when a rule is one it
 > cannot put into words.
+
+> **A calendar Aperio cannot write to:** A subscribed feed (iCal) or a
+> calendar someone shares with you read-only opens its appointments to be
+> read, like an invitation somebody else organizes: every detail is there,
+> each its own stop, none can be changed, and a line above the fields says
+> why. Reminders the calendar brings along stand as lines of their own to
+> read, such as "Reminder 1 from the calendar: 15 minutes before the start".
+> Below them you can set reminders of your own, which only Aperio rings, and
+> pick a color; **Save** writes only those, never anything to the calendar,
+> even for an appointment without a title. An occurrence of a series opens
+> the series with that occurrence's times, without asking about the scope,
+> also from a reminder. Deleting, answering and notifying attendees are not
+> offered there.
+>
+> The same holds on the phone. For a read-only calendar of the phone itself
+> (holidays, birthdays, a calendar subscribed in the system), the phone's own
+> calendar does the reminding, so Aperio offers no reminders of its own
+> there; the color can be changed.
 
 > **Check availability:** When an event has attendees on a calendar with
 > server-side scheduling, a **Check availability** button appears, below

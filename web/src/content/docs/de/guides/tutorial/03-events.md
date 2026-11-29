@@ -43,7 +43,10 @@ Im Termin-Dialog kannst du außerdem festlegen:
 
 > **Einzelnen Termin umfärben:** Neben dem Dialog kannst du einen Termin
 > direkt über sein **Rechtsklick-Menü** (Untermenü **Farbe**) umfärben –
-> praktisch für eine schnelle Anpassung ohne das volle Formular. Wo der
+> praktisch für eine schnelle Anpassung ohne das volle Formular. Bei einem
+> Serientermin gilt die Farbe der ganzen Serie; ein einzeln geändertes
+> Vorkommen bekommt sie zusätzlich selbst, damit auch der Termin, den du
+> angeklickt hast, sie zeigt. Wo der
 > Anbieter des Kalenders eine Pro-Termin-Farbe speichern kann (lokale
 > Kalender und farbfähige CalDAV-Server), reist die Farbe mit dem Termin und
 > erscheint auch in anderen Clients. Bei iCloud, Google, Exchange/Outlook und
@@ -126,6 +129,24 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > Die Wiederholung steht als Satz da – „jeden Montag, 5 Mal“ –, weil es keine
 > Bedienelemente zu lesen gibt. Kann Aperio eine Regel nicht in Worte fassen,
 > sagt es das offen.
+
+> **Ein Kalender, den Aperio nicht beschreiben kann:** Ein abonnierter Feed
+> (iCal) oder ein Kalender, den jemand nur zum Lesen mit dir teilt, öffnet
+> seine Termine zum Ansehen, wie eine fremde Einladung: Alle Angaben stehen
+> da, jede als eigener Halt, aber keine lässt sich ändern, und eine Zeile über
+> den Feldern sagt, warum. Erinnerungen, die der Kalender selbst mitbringt,
+> stehen als eigene Zeilen zum Lesen da, etwa „Erinnerung 1 vom Kalender:
+> 15 Minuten vor Beginn“. Darunter kannst du eigene Erinnerungen setzen, die
+> nur Aperio meldet, und eine Farbe vergeben; **Speichern** schreibt nur das,
+> nie etwas in den Kalender, auch bei einem Termin ohne Titel. Ein Vorkommen
+> einer Serie öffnet die Serie mit den Zeiten dieses Vorkommens, ohne nach
+> dem Umfang zu fragen, auch aus einer Erinnerung. Löschen, Antworten und das
+> Benachrichtigen von Teilnehmern gibt es hier nicht.
+>
+> Am Handy gilt dasselbe. Bei einem schreibgeschützten Kalender des Telefons
+> selbst (Feiertage, Geburtstage, ein im System abonnierter Kalender)
+> erinnert der Kalender des Telefons, deshalb bietet Aperio dort keine
+> eigenen Erinnerungen an; die Farbe lässt sich ändern.
 
 > **Verfügbarkeit prüfen:** Hat ein Termin Teilnehmer und unterstützt der
 > Kalender die Server-Terminplanung, erscheint die Schaltfläche

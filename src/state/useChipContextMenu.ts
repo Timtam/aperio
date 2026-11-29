@@ -36,7 +36,7 @@ import type {
 } from '../api/types';
 import { cancellationNotice, sendsByFile } from '@aperio/shared';
 import { duplicateTaskAndSay } from '../components/duplicateActions';
-import { seriesIdOf } from '../intl/recurrence';
+import { isProviderOverride, seriesIdOf } from '../intl/recurrence';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
 import { surfaceTaskNow } from './moveActions';
@@ -354,8 +354,19 @@ export function useChipContextMenu(
               );
             }
             await apiUpdateEvent({ ...series, color_label: next }, event.calendar_id);
+            // A single change of the series keeps a colour of its own, so the
+            // chip that was used would not show it: that row too, by its own
+            // id and with only its colour changed.
+            if (isProviderOverride(event)) {
+              await apiUpdateEvent({ ...event, color_label: next }, event.calendar_id);
+            }
           } else {
             await setEventColor(seriesId, event.calendar_id, next);
+            // Colours are looked up by exact id: a single change of the
+            // series wears its own.
+            if (isProviderOverride(event)) {
+              await setEventColor(event.id, event.calendar_id, next);
+            }
           }
           announce(t('chipMenu.colorSet', { title: event.title }));
           invalidateData();

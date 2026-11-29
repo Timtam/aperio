@@ -945,10 +945,19 @@ export function EventDialog({
       ?.focus({ preventScroll: true });
   }, [fieldsLocked]);
   // Someone else's meeting, as the notice rules read it: nobody to offer to
-  // tell, as for a received invitation.
+  // tell, as for a received invitation. An appointment on a calendar Aperio
+  // cannot write to reads the same: nothing saved there reaches anyone, so
+  // neither "Notify attendees" nor the way the invitations go is offered.
   const noticeOriginal = useMemo(
-    () => event ?? (importLocked ? { organized_elsewhere: true } : null),
-    [event, importLocked],
+    () =>
+      event
+        ? viewOnly
+          ? { ...event, organized_elsewhere: true }
+          : event
+        : importLocked
+          ? { organized_elsewhere: true }
+          : null,
+    [event, importLocked, viewOnly],
   );
   /** The way in the form last followed (`importAs`). */
   const importAsApplied = useRef<string | null>(null);
@@ -2143,6 +2152,133 @@ export function EventDialog({
       sayRepeatClock();
       setError(null);
 
+      // The rows the user marked "only in Aperio" never go to the provider;
+      // they are written to Aperio's own store after the save, against
+      // whatever id the appointment ends up with.
+      // `keepRemindersAsDefault` is about the CALENDAR's defaults, which are
+      // attached rows by construction: it exists so an untouched default is
+      // not promoted into a per-event alarm. A private row is never a
+      // default — it came out of the store — so the gate must not empty it,
+      // or an unrelated save (change the location, press Save) would delete
+      // the user's private reminder here AND on every other device.
+      const privateReminders = privateRows(form.reminders);
+      // The stored rows arrive asynchronously and reach the form only while
+      // it is still pristine. If they never landed, their absence from the
+      // rows is ignorance, not a decision — and writing an empty list would
+      // destroy them. If they did, the user removing the last one IS a
+      // decision, and it must be written: judging by the rows still in the
+      // form mistook that for a seed that never arrived, and the removed
+      // reminder went on ringing on every device.
+      const privateSeedLanded =
+        privateSeed.reminders.length === 0 ||
+        landedPrivateSeedRef.current === privateSeed.reminders;
+      // Write them against whatever the appointment ended up being — a
+      // create mints an id, an occurrence override makes a new event, a
+      // series split makes a tail. The signature travels with them so the
+      // row can find its event again after the provider remints the id.
+      //
+      // An emptied list is still written when there WAS a row: that is the
+      // record of the decision, and a peer that has not heard yet must have
+      // something to lose against. A failure here never fails the save — the
+      // appointment is already stored, and a lost private reminder is worth
+      // less than an error the user cannot act on.
+      //
+      // `oldKeyLivesOn` is for a save that leaves the event the dialog opened
+      // where it was — an occurrence carved out of its series, the tail of a
+      // split, an occurrence written into its series. Its row is that
+      // event's and stays; only a save of the SAME event under another key
+      // clears the old one (`privateReminderWrites`).
+      const savePrivate = async (
+        saved: CalendarEvent,
+        { oldKeyLivesOn = false }: { oldKeyLivesOn?: boolean } = {},
+      ) => {
+        const hadSomethingToLose =
+          privateSeed.reminders.length > 0 && privateSeedLanded;
+        if (privateReminders.length === 0 && !hadSomethingToLose) return;
+        const seriesId = seriesIdOf(saved);
+        // The SIGNATURE has to describe the event the row is keyed by. A
+        // save that carved one occurrence out of a series describes that
+        // occurrence, not the series the row names — so only a save of the
+        // series itself refreshes it; otherwise whatever was stored stands.
+        const describesTheKeyedEvent = saved.id === seriesId;
+        const oldCalendar = dialogCalendarId;
+        const oldEvent = event ? seriesIdOf(event) : null;
+        const writes = privateReminderWrites({
+          to: {
+            calendar_id: saved.calendar_id,
+            event_id: seriesId,
+            reminders: privateReminders,
+            title: describesTheKeyedEvent
+              ? saved.title
+              : privateSeed.title || saved.title,
+            starts_at: describesTheKeyedEvent
+              ? saved.start
+              : privateSeed.startsAt || saved.start,
+          },
+          from:
+            !oldKeyLivesOn &&
+            privateSeed.hadRow &&
+            oldCalendar != null &&
+            oldEvent != null
+              ? { calendar_id: oldCalendar, event_id: oldEvent }
+              : null,
+        });
+        for (const write of writes) {
+          await setEventLocalReminders(write).catch(() => undefined);
+        }
+      };
+
+      // A form shown as received writes only what Aperio keeps itself (and,
+      // for a locked invitation, its own reminders), none of the fields: so
+      // none of them is checked. A title the provider left empty, as on a
+      // free/busy share, must not stop a reminder being set (review of the
+      // read-only view, 2026-11-29).
+      if (asReceived && event) {
+        setSubmitting(true);
+        try {
+          // The row Aperio keys its own things by. On a calendar Aperio cannot
+          // write to: the series for an occurrence expanded from it, the row
+          // itself otherwise. 77a: a locked invitation goes back as the
+          // provider has it — the occurrence's own override by its id,
+          // otherwise the series, read fresh — so no form value can reach the
+          // wire, and the adapter decides against the server's copy whether
+          // anything is sent at all.
+          const loaded =
+            isProviderOverride(event) || (viewOnly && seriesIdOf(event) === event.id)
+              ? event
+              : await getEventById(seriesIdOf(event), event.calendar_id);
+          if (!loaded) {
+            throw new Error(
+              t('dialogs.event.seriesLoadFailed', { title: event.title }),
+            );
+          }
+          if (locked) {
+            const payload: CalendarEvent = {
+              ...loaded,
+              reminders: keepRemindersAsDefault ? [] : attachedRows(form.reminders),
+              send_invitations: false,
+            };
+            await apiUpdateEvent(payload, event.calendar_id);
+          }
+          await savePrivate(loaded);
+          // The colour only when it was changed, and under the row's own id:
+          // a single change of a series wears its own (colours are looked up
+          // by exact id), so writing the series' id there recoloured every
+          // other occurrence, and a save that only added a reminder cleared
+          // the series' colour.
+          if (form.colorLabel !== (event.color_label ?? null)) {
+            await setEventColor(loaded.id, loaded.calendar_id, form.colorLabel);
+          }
+          announce(t('dialogs.event.updated', { title: loaded.title }));
+          onClose();
+        } catch (err) {
+          setError(eventWriteErrorMessage(err, t));
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
+
       const trimmedTitle = form.title.trim();
       if (!trimmedTitle) {
         setError(t('dialogs.event.titleRequired'));
@@ -2240,136 +2376,6 @@ export function EventDialog({
         const remindersForWire = keepRemindersAsDefault
           ? []
           : attachedRows(form.reminders);
-        // The rows the user marked "only in Aperio" never go to the provider;
-        // they are written to Aperio's own store after the save, against
-        // whatever id the appointment ends up with.
-        // `keepRemindersAsDefault` is about the CALENDAR's defaults, which are
-        // attached rows by construction: it exists so an untouched default is
-        // not promoted into a per-event alarm. A private row is never a
-        // default — it came out of the store — so the gate must not empty it,
-        // or an unrelated save (change the location, press Save) would delete
-        // the user's private reminder here AND on every other device.
-        const privateReminders = privateRows(form.reminders);
-        // The stored rows arrive asynchronously and reach the form only while
-        // it is still pristine. If they never landed, their absence from the
-        // rows is ignorance, not a decision — and writing an empty list would
-        // destroy them. If they did, the user removing the last one IS a
-        // decision, and it must be written: judging by the rows still in the
-        // form mistook that for a seed that never arrived, and the removed
-        // reminder went on ringing on every device.
-        const privateSeedLanded =
-          privateSeed.reminders.length === 0 ||
-          landedPrivateSeedRef.current === privateSeed.reminders;
-        // Write them against whatever the appointment ended up being — a
-        // create mints an id, an occurrence override makes a new event, a
-        // series split makes a tail. The signature travels with them so the
-        // row can find its event again after the provider remints the id.
-        //
-        // An emptied list is still written when there WAS a row: that is the
-        // record of the decision, and a peer that has not heard yet must have
-        // something to lose against. A failure here never fails the save — the
-        // appointment is already stored, and a lost private reminder is worth
-        // less than an error the user cannot act on.
-        //
-        // `oldKeyLivesOn` is for a save that leaves the event the dialog opened
-        // where it was — an occurrence carved out of its series, the tail of a
-        // split, an occurrence written into its series. Its row is that
-        // event's and stays; only a save of the SAME event under another key
-        // clears the old one (`privateReminderWrites`).
-        const savePrivate = async (
-          saved: CalendarEvent,
-          { oldKeyLivesOn = false }: { oldKeyLivesOn?: boolean } = {},
-        ) => {
-          const hadSomethingToLose =
-            privateSeed.reminders.length > 0 && privateSeedLanded;
-          if (privateReminders.length === 0 && !hadSomethingToLose) return;
-          const seriesId = seriesIdOf(saved);
-          // The SIGNATURE has to describe the event the row is keyed by. A
-          // save that carved one occurrence out of a series describes that
-          // occurrence, not the series the row names — so only a save of the
-          // series itself refreshes it; otherwise whatever was stored stands.
-          const describesTheKeyedEvent = saved.id === seriesId;
-          const oldCalendar = dialogCalendarId;
-          const oldEvent = event ? seriesIdOf(event) : null;
-          const writes = privateReminderWrites({
-            to: {
-              calendar_id: saved.calendar_id,
-              event_id: seriesId,
-              reminders: privateReminders,
-              title: describesTheKeyedEvent
-                ? saved.title
-                : privateSeed.title || saved.title,
-              starts_at: describesTheKeyedEvent
-                ? saved.start
-                : privateSeed.startsAt || saved.start,
-            },
-            from:
-              !oldKeyLivesOn &&
-              privateSeed.hadRow &&
-              oldCalendar != null &&
-              oldEvent != null
-                ? { calendar_id: oldCalendar, event_id: oldEvent }
-                : null,
-          });
-          for (const write of writes) {
-            await setEventLocalReminders(write).catch(() => undefined);
-          }
-        };
-
-        // A calendar Aperio cannot write to: only what Aperio keeps itself.
-        if (viewOnly && event) {
-          // The row Aperio keys its own things by: the series for an
-          // occurrence expanded from it, the row itself otherwise.
-          const loaded =
-            isProviderOverride(event) || seriesIdOf(event) === event.id
-              ? event
-              : await getEventById(seriesIdOf(event), event.calendar_id);
-          if (!loaded) {
-            throw new Error(
-              t('dialogs.event.seriesLoadFailed', { title: event.title }),
-            );
-          }
-          await savePrivate(loaded);
-          await setEventColor(
-            seriesIdOf(loaded),
-            loaded.calendar_id,
-            form.colorLabel,
-          );
-          announce(t('dialogs.event.updated', { title: loaded.title }));
-          onClose();
-          return;
-        }
-
-        // 77a: a locked invitation writes its own reminders and nothing else.
-        // The row goes back as the provider has it — the occurrence's own
-        // override by its id, otherwise the series — so no form value can
-        // reach the wire, and the adapter decides against the server's fresh
-        // copy whether anything is sent at all.
-        if (locked && event) {
-          const loaded = isProviderOverride(event)
-            ? event
-            : await getEventById(seriesIdOf(event), event.calendar_id);
-          if (!loaded) {
-            throw new Error(
-              t('dialogs.event.seriesLoadFailed', { title: event.title }),
-            );
-          }
-          const payload: CalendarEvent = {
-            ...loaded,
-            reminders: keepRemindersAsDefault ? [] : attachedRows(form.reminders),
-            send_invitations: false,
-          };
-          await apiUpdateEvent(payload, event.calendar_id);
-          await savePrivate(loaded);
-          await setEventColor(
-            seriesIdOf(loaded),
-            loaded.calendar_id,
-            form.colorLabel,
-          );
-          announce(t('dialogs.event.updated', { title: loaded.title }));
-          onClose();
-          return;
-        }
 
         // Notify attendees: the rule the checkbox and the sentence show
         // (`attendeeNotice`, decisions 70a, 74a and 76a).
@@ -3410,6 +3416,7 @@ export function EventDialog({
       onImported,
       locked,
       viewOnly,
+      asReceived,
       isOccurrence,
       editScope,
       ruleSetAt,
@@ -3803,7 +3810,9 @@ export function EventDialog({
         )}
         {importAsNote && <FocusableNote className="form__hint">{importAsNote}</FocusableNote>}
         {importHeldNote && <FocusableNote className="form__hint">{importHeldNote}</FocusableNote>}
-        {isEdit && event && (
+        {/* Not on a calendar Aperio cannot write to: the answer would be
+            written to it (review of the read-only view, 2026-11-29). */}
+        {isEdit && event && !viewOnly && (
           <EventRsvp
             event={event}
             // Answering leaves a locked invitation open: the reminders are
@@ -4447,9 +4456,16 @@ export function EventDialog({
           ))}
 
         <RemindersEditor
-          value={form.reminders}
+          // On a calendar Aperio cannot write to, the rows the calendar
+          // brought are read, not edited: a change could never be saved
+          // there (Toni, 2026-11-29). The editable rows are Aperio's own.
+          value={viewOnly ? form.reminders.filter((r) => r.attach === false) : form.reminders}
+          fixed={viewOnly ? form.reminders.filter((r) => r.attach !== false) : undefined}
           onChange={(next) => {
-            update('reminders', next);
+            update(
+              'reminders',
+              viewOnly ? [...form.reminders.filter((r) => r.attach !== false), ...next] : next,
+            );
             // The moment the user touches the editor, the entries
             // become real per-event reminders — clear the
             // "keep as default" gate so submit actually sends them.
@@ -4474,14 +4490,19 @@ export function EventDialog({
           allDay={form.allDay}
           // Whether "after the start" reaches this calendar: its adapter's
           // manifest says (TODO B7 222). A calendar not yet listed keeps
-          // nothing more.
+          // nothing more. On a calendar Aperio cannot write to every row is
+          // Aperio's own and rings here, as the calendar defaults say.
           afterStartKept={
-            calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
-              ?.after_start ?? false
+            viewOnly ||
+            (calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
+              ?.after_start ??
+              false)
           }
           beforeEndKept={
-            calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
-              ?.before_end ?? false
+            viewOnly ||
+            (calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
+              ?.before_end ??
+              false)
           }
         />
 
@@ -4507,7 +4528,7 @@ export function EventDialog({
             <input type="text" readOnly value={chosenScope} />
           </label>
         )}
-        {isOccurrence && initialScope == null && (
+        {isOccurrence && initialScope == null && !asReceived && (
           <fieldset className="form__field">
             <legend className="form__label">
               {t('dialogs.event.scope.label')}

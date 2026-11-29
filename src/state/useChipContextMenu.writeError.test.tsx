@@ -147,6 +147,36 @@ describe('the colour menu on one occurrence', () => {
     expect(sent.color_label).toBe('blue');
   });
 
+  it('writes the single change of the series too, so the chip used shows it', async () => {
+    // Toni, 2026-11-29: "Serie und dieses Vorkommen".
+    const master = {
+      ...EVENT,
+      id: 'series-1',
+      calendar_id: 'home',
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+    };
+    series.current = master;
+    menuPick.current = 'color:blue';
+    const moved = {
+      ...master,
+      id: 'series-1::rid::2026-06-15T08:00:00Z',
+      recurrence: null,
+      start: '2026-06-15T10:00:00.000Z',
+      end: '2026-06-15T11:00:00.000Z',
+    } as unknown as CalendarEvent;
+    const { result } = renderHook(() => useChipContextMenu());
+    await act(async () => {
+      await result.current.openForEvent(moved);
+    });
+    const written = invokeMock.mock.calls
+      .filter((call) => call[0] === 'update_event')
+      .map((call) => ((call as unknown[])[1] as { event: CalendarEvent }).event);
+    expect(written.map((e) => [e.id, e.start, e.color_label])).toEqual([
+      ['series-1', master.start, 'blue'],
+      ['series-1::rid::2026-06-15T08:00:00Z', '2026-06-15T10:00:00.000Z', 'blue'],
+    ]);
+  });
+
   it('writes nothing when the series cannot be read', async () => {
     series.current = null;
     menuPick.current = 'color:blue';

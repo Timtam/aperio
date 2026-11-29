@@ -19,6 +19,7 @@ import {
   RELATIVE_UNIT_MINUTES,
   reminderKindFor,
   reminderKindOption,
+  reminderPhrase,
   relativeAmount,
   splitRelativeMinutes,
   type AllDayKindOption,
@@ -129,6 +130,12 @@ export interface RemindersEditorProps {
    * list still reads truthfully and can be changed.
    */
   allowAppStart?: boolean;
+  /**
+   * Rows the calendar brought with the appointment, shown to read before the
+   * editable ones: a calendar Aperio cannot write to keeps them as they are,
+   * so they are not offered for change (Toni, 2026-11-29).
+   */
+  fixed?: readonly EditableReminder[];
 }
 
 export function RemindersEditor({
@@ -141,8 +148,9 @@ export function RemindersEditor({
   placement = false,
   placementSurface = 'calendar',
   allowAppStart = true,
+  fixed = [],
 }: RemindersEditorProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const allDayRows = mode === 'event' && allDay;
 
   const update = useCallback(
@@ -181,7 +189,25 @@ export function RemindersEditor({
     <fieldset className="form__field reminders">
       <legend className="form__label">{t('reminders.label')}</legend>
 
-      {value.length === 0 ? (
+      {fixed.map((reminder, i) => (
+        // A read-only input, as the other fields of a form shown as received:
+        // Tab reaches it, and the reading cursor does not skip it.
+        <label key={`fixed-${i}`} className="form__field">
+          <span className="form__label">
+            {t('reminders.fromCalendarLabel', { n: i + 1 })}
+          </span>
+          <input
+            type="text"
+            readOnly
+            value={reminderPhrase(reminder.kind, {
+              allDay: allDayRows,
+              t,
+              language: i18n.language,
+            })}
+          />
+        </label>
+      ))}
+      {value.length === 0 && fixed.length > 0 ? null : value.length === 0 ? (
         <p className="form__hint">{t('reminders.empty')}</p>
       ) : (
         <ul className="reminders__list" role="list">
