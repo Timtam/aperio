@@ -3897,7 +3897,8 @@ function EventEditorScreen({
         // On a calendar Aperio cannot write to, the rows the calendar brought
         // are read, not edited: a change could never be saved there (Toni,
         // 2026-11-29). The editable rows are Aperio's own; on a calendar of
-        // the phone's own there are none, it reminds itself.
+        // the phone's own there are none, as Aperio rings nothing for it:
+        // its reminders are set in the phone's Calendar app.
         value={viewOnly ? reminders.filter((r) => r.attach === false) : reminders}
         fixed={viewOnly ? reminders.filter((r) => r.attach !== false) : undefined}
         lockedNote={viewOnDevice ? t('reminders.deviceCalendarNoReminders') : undefined}

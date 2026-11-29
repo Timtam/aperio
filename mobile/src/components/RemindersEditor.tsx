@@ -139,8 +139,8 @@ export function RemindersEditor({
    *  so they are not offered for change (Toni, 2026-11-29). */
   fixed?: readonly EditableReminder[];
   /** Said instead of the editable rows and the Add button where Aperio rings
-   *  nothing for the appointment: a calendar of the phone's own reminds of
-   *  its appointments itself (Toni, 2026-11-29). */
+   *  nothing for the appointment: a calendar of the phone's own, whose
+   *  reminders are set in the phone's Calendar app (Toni, 2026-11-29). */
   lockedNote?: string;
 }) {
   const { t, i18n } = useTranslation();

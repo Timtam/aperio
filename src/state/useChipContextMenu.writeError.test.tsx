@@ -189,9 +189,9 @@ describe('the colour menu on one occurrence', () => {
       .map((call) => ((call as unknown[])[1] as { event: CalendarEvent }).event);
     expect(written.map((e) => [e.id, e.start, e.color_label, e.etag])).toEqual([
       ['series-1', master.start, 'blue', 'E1'],
-      // With the ETag the series' write left, or the server refuses it as
-      // changed since (review round 2).
-      ['series-1::rid::2026-06-15T08:00:00Z', '2026-06-15T10:00:00.000Z', 'blue', 'E1+1'],
+      // Without the ETag the series' write made stale: the adapter matches
+      // against the resource as it reads it now (review rounds 2 and 3).
+      ['series-1::rid::2026-06-15T08:00:00Z', '2026-06-15T10:00:00.000Z', 'blue', null],
     ]);
   });
 

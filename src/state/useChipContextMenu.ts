@@ -360,19 +360,19 @@ export function useChipContextMenu(
                 t('dialogs.event.seriesLoadFailed', { title: event.title }),
               );
             }
-            const written = await apiUpdateEvent(
-              { ...series, color_label: next },
-              event.calendar_id,
-            );
+            await apiUpdateEvent({ ...series, color_label: next }, event.calendar_id);
             // A single change of the series keeps a colour of its own, so the
             // chip that was used would not show it: that row too, by its own
             // id and with only its colour changed. A CalDAV server keeps both
-            // in one resource, whose ETag the series' write just changed: the
-            // second write carries the new one, or the server refuses it as
-            // changed since (review round 2).
+            // in one resource, whose ETag the series' write just changed, and
+            // a server that rewrites the body answers without the new one
+            // (RFC 4791 §5.3.4): so no ETag at all, and the adapter matches
+            // against the resource as it reads it now. The series' write has
+            // just checked the user's view against that same resource
+            // (review rounds 2 and 3).
             if (isProviderOverride(event)) {
               await apiUpdateEvent(
-                { ...event, color_label: next, etag: written.etag ?? event.etag },
+                { ...event, color_label: next, etag: null },
                 event.calendar_id,
               );
             }
