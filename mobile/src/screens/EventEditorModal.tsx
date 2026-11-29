@@ -2110,10 +2110,15 @@ function EventEditorScreen({
         const occurrenceRow = isProviderOverride(original)
           ? original
           : occurrenceBefore(original, occurrenceWriteKind.occurrence);
+        // The update carries a row the send screen reads as its series: the
+        // override itself, or the series row (`occurrenceRow` keeps the
+        // master's id with the slot's times, which would be sent as a series
+        // starting there; review round 8).
         const followUp = occurrenceUpdateOffer(
           updated,
           occurrenceRow,
           isSeriesOccurrence(updated),
+          original,
         );
         if (
           await offerToCarry(
@@ -2201,10 +2206,18 @@ function EventEditorScreen({
         // A series its provider invites to still leaves the new appointment
         // to invite, where it went to a calendar that sends by file (review
         // round 7).
-        const carvedFollowUp: InvitationFollowUp | null =
+        // The series as it stands now, with its gap: `original` was read
+        // before it, and a local calendar's file is made from the row offered
+        // (review round 7).
+        const seriesNow =
           original.invites_by_file === true && original.attendees.length > 0
-            ? { event: original, offer: 'update', then: sendsAfterSave(created, null) }
-            : sendsAfterSave(created, null);
+            ? ((await getEventById(seriesIdOf(original), original.calendar_id).catch(
+                () => null,
+              )) ?? original)
+            : null;
+        const carvedFollowUp: InvitationFollowUp | null = seriesNow
+          ? { event: seriesNow, offer: 'update', then: sendsAfterSave(created, null) }
+          : sendsAfterSave(created, null);
         if (
           await offerToCarry(
             isProviderOverride(original)
@@ -3928,7 +3941,7 @@ function EventEditorScreen({
       {original != null && (
         <GuestAnswers
           event={original}
-          occurrence={editScope === 'series' ? null : (occurrence ?? null)}
+          occurrence={occurrence ?? null}
         />
       )}
       {original != null &&

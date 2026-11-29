@@ -133,16 +133,13 @@ export default function SendInvitationModal({
       // of it, under the series' UID. A cancellation is made from the row it
       // was offered with: a deleted meeting cannot be read again. Mirrors the
       // desktop.
-      // A series is read as it stands now, too: the row offered may be from
-      // before the save that changed it — a carve-out's gap (review round 7).
-      // A series that cannot be read is sent as offered; an occurrence never
-      // is (round 6). Mirrors the desktop.
-      const occurrence = isSeriesOccurrence(event);
+      // A series is sent as offered: the row a save returned, which the
+      // cache may not hold yet (review round 8). An occurrence is read as its
+      // series, and never sent as itself (round 6). Mirrors the desktop.
       const whole =
-        cancel || (!occurrence && event.recurrence == null)
-          ? event
-          : ((await getEventById(seriesIdOf(event), event.calendar_id)) ??
-            (occurrence ? null : event));
+        !cancel && isSeriesOccurrence(event)
+          ? await getEventById(seriesIdOf(event), event.calendar_id)
+          : event;
       if (whole == null) {
         fail(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
         return;

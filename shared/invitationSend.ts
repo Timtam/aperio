@@ -104,26 +104,29 @@ export function removedGuests(saved: OfferEvent, before: OfferEvent | null): str
  * alone still has the other occurrences, so no cancellation goes to them —
  * but the update does, also when it lost its last guest.
  *
- * The update carries `before`, the occurrence as the guests know it: the
- * send reads its series again (with the change), and the question names the
- * series' guests the file goes to, not the occurrence's — which may be none
- * (review round 7).
+ * The update carries `offered` — by default `before`, the occurrence as the
+ * guests know it: the send reads its series again (with the change), and
+ * the question names the series' guests the file goes to, not the
+ * occurrence's, which may be none (review round 7). A surface whose
+ * occurrence row is no occurrence id (the phone's master with the slot's
+ * times) offers the series row itself (review round 8).
  */
 export function occurrenceUpdateOffer<E extends OfferEvent>(
   landed: OfferEvent,
   before: E,
   stillOccurrence: boolean,
+  offered: E = before,
 ): InvitationSendOffer<E> | null {
   const byFile = before.invites_by_file === true || landed.invites_by_file === true;
   if (!byFile || !stillOccurrence) return null;
   if ((landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0) {
-    return { event: before, offer: 'update' };
+    return { event: offered, offer: 'update' };
   }
   const changed = invitationOffer(
     { ...landed, recurrence: null, invites_by_file: true },
     { ...before, recurrence: null, invites_by_file: true },
   );
-  return changed ? { event: before, offer: 'update' } : null;
+  return changed ? { event: offered, offer: 'update' } : null;
 }
 
 /**

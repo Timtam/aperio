@@ -607,6 +607,26 @@ Nicht geändert (Frage im Bericht): Entfernte Gäste bekommen beim Umstellen
 auf den Anbieter die Absage aus der Datei, auch wo Exchange oder Google
 selbst absagen könnten.
 
+## Prüfrunde 8 (2026-11-29, nur über die Fixes aus Runde 7) und Ende
+
+Zwei Prüfer, je ein Gegenprüfer; wieder nur Folgen der Runde davor. Damit
+endet die Prüfschleife nach der Abbruchregel (zwei Runden in Folge nur
+Folgefunde). Behoben, weil ich ihn in Runde 7 selbst eingeführt hatte:
+
+- Das Neulesen jeder Serie vor dem Verschicken las bei iCloud, CalDAV und
+  Google den Cache, der nach dem Speichern noch die alte Zeile hält: Die
+  Mail ging an die Gäste von vor dem Speichern. Jetzt wird nur ein
+  Vorkommen als seine Serie gelesen; eine gespeicherte Serie geht, wie das
+  Speichern sie zurückgab. Das Handy liest die Serie nach dem Herauslösen
+  eines Vorkommens selbst neu (mit der Lücke) und bietet bei einem
+  geänderten Vorkommen die Serie an, nicht den Kopf mit den Zeiten des
+  Vorkommens.
+- Handy und Desktop zeigen bei „Antworten der Gäste“ das geöffnete
+  Vorkommen auch im Umfang „ganze Serie“ gleich.
+
+Offen (niedrig, TODO): Bei einem Vorkommen mit eigener Gästeliste beim
+Anbieter nennt die Frage dessen Gästezahl, die Mail geht an die der Serie.
+
 ## Gemessen: Antworten über Aperios Adapter (2026-11-29, Runde 7)
 
 `icloud-invite antwort2`: eine selbst eingeladene Serie mit einem

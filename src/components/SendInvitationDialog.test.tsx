@@ -141,28 +141,25 @@ describe('SendInvitationDialog', () => {
     expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
   });
 
-  it('sends a series as it stands now, not as offered before the save', async () => {
-    // Review round 7: a carve-out offers the series read before its gap.
-    const stale = {
+  it('sends a saved series as offered, not as the cache still holds it', async () => {
+    // Review round 8: the cache keeps the row from before an in-place save,
+    // so reading the series again sent the old guests.
+    const saved = {
       ...MEETING,
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
-    } as unknown as CalendarEvent;
-    answer.series = {
-      ...stale,
+      attendees: ['Ana <ana@example.org>', 'carl@example.org'],
       recurrence: { rrule: 'FREQ=WEEKLY', exceptions: ['2026-12-21T09:00:00Z'], tzid: null },
-    };
+    } as unknown as CalendarEvent;
+    answer.series = { ...saved, attendees: ['Ana <ana@example.org>'] };
     const { SendInvitationDialog } = await import('./SendInvitationDialog');
-    render(<SendInvitationDialog isOpen onClose={vi.fn()} event={stale} offer="update" />);
+    render(<SendInvitationDialog isOpen onClose={vi.fn()} event={saved} offer="update" />);
     const field = (await screen.findByRole('combobox', {
       name: /antworten an/i,
     })) as HTMLInputElement;
     await waitFor(() => expect(field.value).toBe('me@example.com'));
     fireEvent.click(sendButton());
     await waitFor(() => expect(sentWith()).toBeTruthy());
-    expect(
-      (sentWith()?.event as unknown as { recurrence: { exceptions: string[] } }).recurrence
-        .exceptions,
-    ).toEqual(['2026-12-21T09:00:00Z']);
+    expect(sentWith()?.event.attendees).toEqual(['Ana <ana@example.org>', 'carl@example.org']);
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'get_event_by_id')).toBe(false);
   });
 
   it('asks, with the account’s address for the answers, and hands the file over', async () => {

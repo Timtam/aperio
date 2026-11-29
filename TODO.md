@@ -1288,6 +1288,10 @@ Vorschläge sind nicht aufgenommen.
   eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen
   (`REQUEST` mit `RECURRENCE-ID`, ohne Serienkopf), und der Sende-Dialog
   sollte ihn nennen.
+- [ ] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
+  der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener
+  Gästeliste (beim Anbieter gespeichert) dessen Gäste; die Mail geht an die
+  der Serie (Prüfrunde 8, niedrig).
 - [ ] Einladung per Datei: Absage nur eines Vorkommens als eigene Datei
   (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
   „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie

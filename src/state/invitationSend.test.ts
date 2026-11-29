@@ -66,6 +66,12 @@ describe('removedGuests and sendsAfterSave', () => {
     // Its last guest taken off: the others still hear of it.
     const empty = { ...landed, attendees: [], invites_by_file: false };
     expect(occurrenceUpdateOffer(empty, before, true)).toEqual({ event: before, offer: 'update' });
+    // A surface may offer another row than the one it compares with.
+    const series = { ...before, start: '2026-12-07T09:00:00Z' };
+    expect(occurrenceUpdateOffer(moved, before, true, series)).toEqual({
+      event: series,
+      offer: 'update',
+    });
     // Left its series, or never invited by file: nothing.
     expect(occurrenceUpdateOffer(moved, before, false)).toBeNull();
     expect(

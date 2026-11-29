@@ -101,16 +101,15 @@ export function SendInvitationDialog({
       // An occurrence stands for its series: the file invites to the whole
       // of it, under the series' UID. A cancellation is made from the row it
       // was offered with: a deleted meeting cannot be read again.
-      // A series is read as it stands now, too: the row offered may be from
-      // before the save that changed it (review round 7). A series that
-      // cannot be read is sent as offered; an occurrence never is — it would
-      // become the whole series in the guests' calendars (round 6).
-      const occurrence = isSeriesOccurrence(event);
+      // A series is sent as offered: the row a save returned, which the
+      // cache may not hold yet (review round 8 — reading it again sent the
+      // guests from before the save). An occurrence is read as its series,
+      // and never sent as itself: it would become the whole series in the
+      // guests' calendars (round 6).
       const whole =
-        cancel || (!occurrence && event.recurrence == null)
-          ? event
-          : ((await getEventById(seriesIdOf(event), event.calendar_id)) ??
-            (occurrence ? null : event));
+        !cancel && isSeriesOccurrence(event)
+          ? await getEventById(seriesIdOf(event), event.calendar_id)
+          : event;
       if (whole == null) {
         setError(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
         return;
