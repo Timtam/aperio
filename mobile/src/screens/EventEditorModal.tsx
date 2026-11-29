@@ -585,6 +585,18 @@ function EventEditorScreen({
     calendars.find((c) => c.id === original?.calendar_id),
     original ?? null,
   );
+  // An appointment on a calendar Aperio cannot write to (an iCal
+  // subscription, a share read-only to this account) opens to be read, like
+  // someone else's invitation: its fields as the provider has them, and only
+  // what Aperio keeps itself — the private reminders and the colour — to
+  // change. Nothing is written to the provider (Toni, 2026-11-23). Mirrors
+  // the desktop.
+  const viewOnly =
+    !locked &&
+    original != null &&
+    calendars.find((c) => c.id === original.calendar_id)?.read_only === true;
+  // Either way the form is the provider's row, shown and not edited.
+  const asReceived = locked || viewOnly;
   // Whether the calendar picked holds the imported appointment already (I4),
   // asked again whenever the pick changes: then it is created as a copy.
   const importedAlone = useMemo(() => (imported ? [imported] : []), [imported]);
@@ -623,7 +635,7 @@ function EventEditorScreen({
   const importLocked = importAs?.kind === 'invitation' || importAs?.kind === 'checking';
   // The content as it came: the invitation lock adds to the provider's own.
   // The calendar, the reminders and the colour stay the person's to choose.
-  const fieldsLocked = locked || importLocked;
+  const fieldsLocked = asReceived || importLocked;
 
   // The series' clock (DESIGN-series-time-zone.md, stage 12): the row of the
   // table in "Wo die Auswahl erscheint" the editor stands on, the facts of the
@@ -1156,13 +1168,12 @@ function EventEditorScreen({
             // row with its reminders and nothing else, so the times shown can
             // move nothing. An editable series seeded this way and saved as
             // the series would be moved to that occurrence.
+            // A calendar Aperio cannot write to is read-only the same way.
+            const shownCalendar = cals.find((c) => c.id === ev.calendar_id);
             const seedFrom =
               occurrence ??
               (shownOccurrence != null &&
-              invitationLocked(
-                cals.find((c) => c.id === ev.calendar_id),
-                ev,
-              )
+              (invitationLocked(shownCalendar, ev) || shownCalendar?.read_only === true)
                 ? shownOccurrence
                 : null);
             // The fields stand on the clock the table gives what was opened:
@@ -1779,17 +1790,17 @@ function EventEditorScreen({
   // (197).
   const repeatSentence = (() => {
     if (!original) return '';
-    const moved = !locked && shownRule.rrule !== recurrence;
+    const moved = !asReceived && shownRule.rrule !== recurrence;
     // A zone answer rewrote the rule the form holds: that is the one saved,
     // as the desktop says it.
-    const answered = !locked && zoneAnswer !== null;
+    const answered = !asReceived && zoneAnswer !== null;
     const rule = (
       moved ? shownRule.rrule : answered ? recurrence : original.recurrence?.rrule
     )?.trim();
-    if (!rule) return locked ? t('dialogs.event.recurrence.none') : '';
+    if (!rule) return asReceived ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored (87b): otherwise they say it themselves.
-    if (!locked && !pickerMisreadsRule(rule)) return '';
+    if (!asReceived && !pickerMisreadsRule(rule)) return '';
     const series =
       moved || answered
         ? {
@@ -2015,6 +2026,16 @@ function EventEditorScreen({
     let sentSave: string | null = null;
     let consentSent = false;
     try {
+      // A calendar Aperio cannot write to: only what Aperio keeps itself.
+      if (viewOnly && original != null) {
+        await savePrivate(original);
+        await setEventColor(seriesIdOf(original), original.calendar_id, colorLabel);
+        AccessibilityInfo.announceForAccessibility(
+          t('dialogs.event.updated', { title: original.title }),
+        );
+        navigation.goBack();
+        return;
+      }
       // 77a: a locked invitation writes its own reminders and nothing else.
       // The row goes back as the provider has it, so no form value — and no
       // re-stamped rule or re-trimmed text — can reach the wire, and the
@@ -2937,6 +2958,7 @@ function EventEditorScreen({
     attendees,
     calId,
     locked,
+    viewOnly,
     calendars,
     colorLabel,
     description,
@@ -3375,6 +3397,11 @@ function EventEditorScreen({
           {t('dialogs.event.invitation.hint')}
         </Text>
       )}
+      {viewOnly && (
+        <Text style={styles.invitationHint} accessibilityRole="text">
+          {t('dialogs.event.readOnlyCalendar.hint')}
+        </Text>
+      )}
 
       {fieldsLocked ? (
         <ReadOnlyField label={t('dialogs.event.fields.title')} value={title} />
@@ -3395,7 +3422,7 @@ function EventEditorScreen({
         </View>
       )}
 
-      {locked ? (
+      {asReceived ? (
         <ReadOnlyField
           label={t('dialogs.event.fields.calendar')}
           value={calendars.find((c) => c.id === calId)?.name ?? ''}
@@ -3654,7 +3681,7 @@ function EventEditorScreen({
           keeps it as a host-local override (setEventColor on save). Real
           swatches for sighted users + the label name for SR. Not where the
           provider stores it and an attendee may not write one (77a). */}
-      {(!locked ||
+      {(!asReceived ||
         calendars.find((c) => c.id === calId)?.supports_event_color !== true) && (
       <ColorLabelSelect
         value={colorLabel}
@@ -3721,7 +3748,7 @@ function EventEditorScreen({
       {fieldsLocked ? (
         <ReadOnlyField
           label={t('dialogs.event.recurrence.label')}
-          value={locked ? repeatSentence : importRepeatSentence}
+          value={asReceived ? repeatSentence : importRepeatSentence}
         />
       ) : (
         !(isOccurrence && editScope === 'occurrence') && (
@@ -3841,8 +3868,10 @@ function EventEditorScreen({
         // the calendar rings; only in Aperio, it stays here. A LOCAL calendar
         // has no such audience, so the choice would be one without a
         // difference and is not offered.
-        placement={placementOffered}
-        placementSurface="event"
+        // A calendar Aperio cannot write to keeps no reminder of Aperio's:
+        // every one added there is Aperio's own. Mirrors the desktop.
+        placement={placementOffered && !viewOnly}
+        placementSurface={viewOnly ? 'calendar' : 'event'}
         // The app-start collector reads an entry's own reminders from the
         // LOCAL store, and no wire format carries the kind — so anywhere else
         // it could never fire, attached or private. Same rule as the calendar

@@ -542,6 +542,14 @@ export function EventDialog({
   // the one the form points at: a locked invitation has no calendar picker.
   const readCalendar = calendars.find((c) => c.id === event?.calendar_id);
   const locked = isEdit && invitationLocked(readCalendar, event);
+  // An appointment on a calendar Aperio cannot write to (an iCal
+  // subscription, a share read-only to this account) opens to be read, like
+  // someone else's invitation: its fields as the provider has them, and only
+  // what Aperio keeps itself — the private reminders and the colour — to
+  // change. Nothing is written to the provider (Toni, 2026-11-23).
+  const viewOnly = isEdit && !locked && readCalendar?.read_only === true;
+  // Either way the form is the provider's row, shown and not edited.
+  const asReceived = locked || viewOnly;
   // Someone else's meeting opened from the reminder of one occurrence shows
   // that occurrence's times, as on the phone (EventEditorModal). Only while it
   // is locked: the form is read-only then, and the save writes the provider's
@@ -549,10 +557,10 @@ export function EventDialog({
   // An editable series seeded this way and saved would move to that day.
   const formSource = useMemo(
     () =>
-      locked && event?.recurrence != null && shownOccurrence != null
+      asReceived && event?.recurrence != null && shownOccurrence != null
         ? occurrenceOfSeries(event, shownOccurrence)
         : event,
-    [locked, event, shownOccurrence],
+    [asReceived, event, shownOccurrence],
   );
   // A day of a locked invitation, written out. The editable form shows a
   // date control; there is none here, so the value says the date in words.
@@ -911,7 +919,7 @@ export function EventDialog({
   );
   const importLocked = importAs?.kind === 'invitation' || importAs?.kind === 'checking';
   // The content as it came: the invitation lock adds to the provider's own.
-  const fieldsLocked = locked || importLocked;
+  const fieldsLocked = asReceived || importLocked;
   const importAsNote =
     imported && importAs ? importIntoSentence(imported, importAs, importCalendarName, t) : null;
   const saidImportAsNote = useRef<string | null>(null);
@@ -1467,16 +1475,16 @@ export function EventDialog({
   // with a new date, it is the rule the save writes, from the new start (197).
   const repeatSentence = useMemo(() => {
     if (!event) return '';
-    const moved = !locked && shownRule.rrule !== form.rrule;
+    const moved = !asReceived && shownRule.rrule !== form.rrule;
     // A zone answer rewrote the rule the form holds: that is the one saved.
-    const answered = !locked && form.zoneAnswer !== null;
+    const answered = !asReceived && form.zoneAnswer !== null;
     const rrule = (
       moved ? shownRule.rrule : answered ? form.rrule : event.recurrence?.rrule
     )?.trim();
-    if (!rrule) return locked ? t('dialogs.event.recurrence.none') : '';
+    if (!rrule) return asReceived ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored: otherwise they say it themselves.
-    if (!locked && !pickerMisreadsRule(rrule)) return '';
+    if (!asReceived && !pickerMisreadsRule(rrule)) return '';
     // Read on the zone the series repeats on as the form stands.
     const series =
       moved || answered
@@ -1495,7 +1503,7 @@ export function EventDialog({
       { t, language: i18n.language },
     );
   }, [
-    locked,
+    asReceived,
     event,
     shownRule.rrule,
     form.rrule,
@@ -2307,6 +2315,30 @@ export function EventDialog({
             await setEventLocalReminders(write).catch(() => undefined);
           }
         };
+
+        // A calendar Aperio cannot write to: only what Aperio keeps itself.
+        if (viewOnly && event) {
+          // The row Aperio keys its own things by: the series for an
+          // occurrence expanded from it, the row itself otherwise.
+          const loaded =
+            isProviderOverride(event) || seriesIdOf(event) === event.id
+              ? event
+              : await getEventById(seriesIdOf(event), event.calendar_id);
+          if (!loaded) {
+            throw new Error(
+              t('dialogs.event.seriesLoadFailed', { title: event.title }),
+            );
+          }
+          await savePrivate(loaded);
+          await setEventColor(
+            seriesIdOf(loaded),
+            loaded.calendar_id,
+            form.colorLabel,
+          );
+          announce(t('dialogs.event.updated', { title: loaded.title }));
+          onClose();
+          return;
+        }
 
         // 77a: a locked invitation writes its own reminders and nothing else.
         // The row goes back as the provider has it — the occurrence's own
@@ -3377,6 +3409,7 @@ export function EventDialog({
       importCalendarName,
       onImported,
       locked,
+      viewOnly,
       isOccurrence,
       editScope,
       ruleSetAt,
@@ -3758,6 +3791,11 @@ export function EventDialog({
             {t('dialogs.event.invitation.hint')}
           </FocusableNote>
         )}
+        {viewOnly && (
+          <FocusableNote className="form__hint form__hint--invitation">
+            {t('dialogs.event.readOnlyCalendar.hint')}
+          </FocusableNote>
+        )}
         {/* What the import left out, before the first field and the first
             stop in the dialog, so it is heard on open. */}
         {imported && importNote && (
@@ -3789,7 +3827,7 @@ export function EventDialog({
           )}
         </div>
 
-        {locked ? (
+        {asReceived ? (
           <ReadOnlyField
             label={t('dialogs.event.fields.calendar')}
             value={readCalendar?.name ?? ''}
@@ -4267,7 +4305,7 @@ export function EventDialog({
 
         {/* A colour is Aperio's own — except where the provider stores it,
             and there an attendee may not write one. */}
-        {(!locked || readCalendar?.supports_event_color !== true) && (
+        {(!asReceived || readCalendar?.supports_event_color !== true) && (
           <label className="form__field">
             <span className="form__label">
               {t('dialogs.event.fields.colorLabel')}
@@ -4284,7 +4322,7 @@ export function EventDialog({
         {fieldsLocked ? (
           <ReadOnlyField
             label={t('dialogs.event.recurrence.label')}
-            value={locked ? repeatSentence : importRepeatSentence}
+            value={asReceived ? repeatSentence : importRepeatSentence}
           />
         ) : (
           <>
@@ -4424,8 +4462,10 @@ export function EventDialog({
           // of the calendar rings; only in Aperio, it stays here. A LOCAL
           // calendar has no such audience — its events are Aperio's own — so
           // the choice would be one without a difference and is not offered.
-          placement={!targetIsLocal}
-          placementSurface="event"
+          // A calendar Aperio cannot write to keeps no reminder of Aperio's:
+          // every one added there is Aperio's own.
+          placement={!targetIsLocal && !viewOnly}
+          placementSurface={viewOnly ? 'calendar' : 'event'}
           // The app-start collector reads an entry's own reminders from the
           // LOCAL store, and no wire format carries the kind — so on an
           // external calendar it could never fire, attached or private. Same
@@ -4516,7 +4556,8 @@ export function EventDialog({
         )}
 
         <div className="form__actions">
-          {isEdit && (
+          {/* Nothing to delete where Aperio cannot write. */}
+          {isEdit && !viewOnly && (
             <button
               type="button"
               onClick={onDelete}

@@ -60,6 +60,8 @@
     "delete": "Löschen",
     "taskHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für Erledigen, Umbenennen oder Löschen.",
     "eventHint": "Doppeltippen zum Bearbeiten. Nach oben oder unten wischen für Verschieben, Gruppieren oder Löschen.",
+    "viewEvent": "Termin ansehen",
+    "viewEventHint": "Öffnet den Termin zum Ansehen.",
     "openHint": "Doppeltippen zum Öffnen.",
     "selectFieldHint": "Doppeltippen zum Auswählen.",
     "taskProjectionHint": "Zukünftiges Vorkommen einer wiederholten Aufgabe. Doppeltippen bearbeitet die Aufgabe selbst.",
@@ -1919,6 +1921,9 @@
         "hint": "Diese Besprechung organisiert jemand anderes, deshalb kann nur der Organisator ihre Angaben ändern. Was du für dich selbst festlegst, bleibt deins.",
         "allDayValue": "{{date}}, ganztägig",
         "moveRefused": "„{{title}}“ organisiert jemand anderes, deshalb kann nur der Organisator ihn auf einen anderen Tag oder eine andere Zeit verschieben. Es wurde nichts verschoben."
+      },
+      "readOnlyCalendar": {
+        "hint": "Dieser Kalender lässt sich nicht bearbeiten, deshalb stehen die Angaben so da, wie der Kalender sie hat. Deine eigenen Erinnerungen und die Farbe kannst du ändern."
       },
       "exceptionsLoss": {
         "title": "Vorkommen gehen verloren",

@@ -14,21 +14,24 @@ import i18n from '../i18n';
  * failure, and the grid kept showing what may be gone.
  */
 
-const { invokeMock, invalidateData, announced, menuPick, writeFails } = vi.hoisted(() => {
+const { invokeMock, invalidateData, announced, menuPick, writeFails, series } = vi.hoisted(() => {
   const announced: string[] = [];
   /** The entry the native menu answers with. */
   const menuPick: { current: string | null } = { current: null };
   /** What every write fails with. */
   const writeFails: { current: unknown } = { current: null };
+  /** The series a colour change reads before it writes. */
+  const series: { current: unknown } = { current: null };
   const invokeMock = vi.fn((command: string) => {
     if (command === 'show_context_menu') return Promise.resolve(menuPick.current);
     if (command === 'event_groups_for_events') return Promise.resolve([]);
     if (['delete_event', 'set_event_color', 'update_event', 'delete_task'].includes(command)) {
-      return Promise.reject(writeFails.current);
+      return writeFails.current ? Promise.reject(writeFails.current) : Promise.resolve(null);
     }
+    if (command === 'get_event_by_id') return Promise.resolve(series.current);
     return Promise.resolve(null);
   });
-  return { invokeMock, invalidateData: vi.fn(), announced, menuPick, writeFails };
+  return { invokeMock, invalidateData: vi.fn(), announced, menuPick, writeFails, series };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('../a11y/announcerContext', () => ({
@@ -52,7 +55,16 @@ const CALENDAR = {
   read_only: false,
   account_id: 'acc-google',
 } as unknown as Calendar;
-const STORE = { colorLabels: [{ id: 'blue', name: 'Blau', ad_hoc: false }], calendars: [CALENDAR] };
+const LOCAL = {
+  id: 'home',
+  name: 'Zuhause',
+  read_only: false,
+  account_id: 'local',
+} as unknown as Calendar;
+const STORE = {
+  colorLabels: [{ id: 'blue', name: 'Blau', ad_hoc: false }],
+  calendars: [CALENDAR, LOCAL],
+};
 vi.mock('./calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
 vi.mock('./useTaskStatusToggle', () => ({ useTaskStatusActions: () => ({ set: vi.fn() }) }));
 vi.mock('./useTaskPriority', () => ({ useTaskPriorityAction: () => vi.fn() }));
@@ -93,11 +105,67 @@ afterEach(() => {
   announced.length = 0;
   menuPick.current = null;
   writeFails.current = null;
+  series.current = null;
 });
 
 const LOST = { code: 'network', message: 'connection reset' };
 const t = (key: string, values?: Record<string, unknown>): string =>
   i18n.t(key, values as never) as unknown as string;
+
+describe('the colour menu on one occurrence', () => {
+  it('writes the series as stored, with only its colour changed', async () => {
+    // A calendar that stores the colour on the event: the whole row goes
+    // back, and the occurrence's start must not become the series' (TODO
+    // B14, "Farbmenü am Termin-Chip bei einem Vorkommen").
+    const master = {
+      ...EVENT,
+      id: 'series-1',
+      calendar_id: 'home',
+      start: '2026-06-01T08:00:00.000Z',
+      end: '2026-06-01T09:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+    };
+    series.current = master;
+    menuPick.current = 'color:blue';
+    const occurrence = {
+      ...master,
+      id: 'series-1@2026-06-15T08:00:00.000Z',
+      series_id: 'series-1',
+      occurrence_start: '2026-06-15T08:00:00.000Z',
+      start: '2026-06-15T08:00:00.000Z',
+      end: '2026-06-15T09:00:00.000Z',
+    } as unknown as CalendarEvent;
+    const { result } = renderHook(() => useChipContextMenu());
+    await act(async () => {
+      await result.current.openForEvent(occurrence);
+    });
+    const write = invokeMock.mock.calls.find((call) => call[0] === 'update_event');
+    const sent = (write as unknown as [string, { event: CalendarEvent }])[1].event;
+    expect(sent.id).toBe('series-1');
+    expect(sent.start).toBe('2026-06-01T08:00:00.000Z');
+    expect(sent.end).toBe('2026-06-01T09:00:00.000Z');
+    expect(sent.color_label).toBe('blue');
+  });
+
+  it('writes nothing when the series cannot be read', async () => {
+    series.current = null;
+    menuPick.current = 'color:blue';
+    const occurrence = {
+      ...EVENT,
+      id: 'series-1@2026-06-15T08:00:00.000Z',
+      series_id: 'series-1',
+      occurrence_start: '2026-06-15T08:00:00.000Z',
+      calendar_id: 'home',
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+    } as unknown as CalendarEvent;
+    const { result } = renderHook(() => useChipContextMenu());
+    await act(async () => {
+      await result.current.openForEvent(occurrence);
+    });
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(false);
+    expect(announced.length).toBe(1);
+  });
+});
 
 describe('the context menu after a write that failed (277)', () => {
   it.each(['delete', 'color:blue'])('reads the view again after an event %s failed', async (pick) => {

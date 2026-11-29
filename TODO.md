@@ -695,12 +695,6 @@ Vorschläge sind nicht aufgenommen.
       ↳ 🚩 Google ungemessen (246): Was der Server mit geänderten
       Einzelterminen macht, wenn sich die `timeZone` des Masters ändert. Der
       Google-Adapter übergeht `occurrence_shift_minutes`.
-- [ ] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
-      2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
-      iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar
-      nichts, auch keine Ansage. Er sollte sich zum Ansehen öffnen,
-      schreibgeschützt, wie eine fremde Einladung (77a). Android noch
-      prüfen.
 - [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
       Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
       `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine
@@ -1222,15 +1216,6 @@ Vorschläge sind nicht aufgenommen.
       anwendet (moveSeriesInstant / cal_core::tail_exceptions). Fremde
       iCal-Teile bleiben ganz. Ob auch DTSTART/DTEND mitwandern, mit Toni
       klären.
-- [ ] **Farbmenü am Termin-Chip bei einem Vorkommen.** Das Farbmenü am
-      Termin-Chip (src/state/useChipContextMenu.ts ~319-336) schreibt bei
-      einem Serienvorkommen dessen Zeile samt Beginn und Ende unter der Id des
-      Masters. Bei lokalen und farbfähigen CalDAV-Kalendern verschiebt eine
-      Farbwahl so die ganze Serie auf das Vorkommen. Korrigieren, sodass nur
-      die Farbe geschrieben wird: den Master laden und dessen eigenen Platz
-      senden, oder Start/End/AllDay/Recurrence als behalten markieren. Dazu
-      ein Vitest, dass eine Farbänderung am Vorkommen den Beginn des Masters
-      sendet.
 - [ ] **Eine nie gesetzte Aufgabenpriorität bleibt ungesetzt.** Zwei Adapter
       ändern eine nie gesetzte Aufgabenpriorität.
       crates/adapter-caldav/src/tasks.rs (~672-679) liest PRIORITY:0 (laut RFC
@@ -5068,6 +5053,30 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
+      2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
+      iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar
+      nichts, auch keine Ansage. Er sollte sich zum Ansehen öffnen,
+      schreibgeschützt, wie eine fremde Einladung (77a). Android noch
+      prüfen.
+      ↳ Gebaut (2026-11-29): Die Zeilen in Tagesliste und Agenda öffnen
+      den Termin (auch Android, dort war es dasselbe), am Desktop ohne Frage
+      nach dem Umfang. Beide Editoren zeigen ihn wie eine fremde Einladung:
+      Felder nur lesbar, ein Hinweis als erster Halt, kein Löschen; eigene
+      Erinnerungen und Farbe bleiben änderbar, Speichern schreibt nichts zum
+      Anbieter. Ein Vorkommen öffnet die Serie mit seinen Zeiten.
+- [x] **Farbmenü am Termin-Chip bei einem Vorkommen.** Das Farbmenü am
+      Termin-Chip (src/state/useChipContextMenu.ts ~319-336) schreibt bei
+      einem Serienvorkommen dessen Zeile samt Beginn und Ende unter der Id des
+      Masters. Bei lokalen und farbfähigen CalDAV-Kalendern verschiebt eine
+      Farbwahl so die ganze Serie auf das Vorkommen. Korrigieren, sodass nur
+      die Farbe geschrieben wird: den Master laden und dessen eigenen Platz
+      senden, oder Start/End/AllDay/Recurrence als behalten markieren. Dazu
+      ein Vitest, dass eine Farbänderung am Vorkommen den Beginn des Masters
+      sendet.
+      ↳ Gebaut (2026-11-29): Das Menü lädt die Serie und schreibt sie mit
+      nur der neuen Farbe; ist sie nicht lesbar, schreibt es nichts und sagt
+      es. Test in useChipContextMenu.writeError.test.tsx.
 - [x] **Zeitzonendaten (tzdata) aktuell halten.** Erledigt am 2026-11-21
       (Toni: „Gleich auf jiff“, „Nur mitgeliefert“, „rrule abzweigen“, POSIX
       „Wie tzdata“, CLDR 49 „Ja, mit Live-Test“). Alle Zonen kommen aus

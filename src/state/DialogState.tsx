@@ -613,6 +613,27 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
             });
           return;
         }
+        // A calendar Aperio cannot write to opens to be read: no scope to
+        // choose, as nothing is saved to the provider. The series shows the
+        // occurrence that was opened (Toni, 2026-11-23).
+        if (readCalendar?.read_only === true) {
+          if (isProviderOverride(event)) {
+            push({ kind: 'event', event, initialScope: 'occurrence' });
+            return;
+          }
+          const occurrence = occurrenceIsoOf(event) ?? undefined;
+          void getEventById(seriesIdOf(event), event.calendar_id)
+            .catch(() => null)
+            .then((series) => {
+              push({
+                kind: 'event',
+                event: series ?? event,
+                initialScope: 'series',
+                shownOccurrence: series ? occurrence : undefined,
+              });
+            });
+          return;
+        }
         push({ kind: 'eventEditScope', event });
         return;
       }

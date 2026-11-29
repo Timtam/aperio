@@ -19,6 +19,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import {
   eventGroupsForEvents,
+  getEventById,
   isCommandError,
   openExternalUrl,
   setEventColor,
@@ -340,10 +341,19 @@ export function useChipContextMenu(
           cal?.account_id === 'local' || cal?.supports_event_color === true;
         try {
           if (storesColorNatively) {
-            await apiUpdateEvent(
-              { ...event, id: seriesId, color_label: next },
-              event.calendar_id,
-            );
+            // The series as stored, with only its colour changed: the row of
+            // an occurrence carries that occurrence's start and end, and
+            // written under the series' id it moved the whole series there.
+            const series =
+              event.id === seriesId
+                ? event
+                : await getEventById(seriesId, event.calendar_id);
+            if (!series) {
+              throw new Error(
+                t('dialogs.event.seriesLoadFailed', { title: event.title }),
+              );
+            }
+            await apiUpdateEvent({ ...series, color_label: next }, event.calendar_id);
           } else {
             await setEventColor(seriesId, event.calendar_id, next);
           }
