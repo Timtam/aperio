@@ -514,6 +514,74 @@ die Gruppe repariert sich still. Wird nichts Passendes gefunden, bleibt alles,
 wie es ist: Es könnte eine Kopie sein, die Sie gelöscht haben, und das auf
 Verdacht zu entscheiden steht Aperio nicht zu.
 
+## Einladungen selbst verschicken
+
+Lädt der Kalenderserver zu einem Termin ein, schreibt er die Einladung in der
+Sprache deines Kontos, und das lässt sich für keinen einzelnen Termin ändern.
+Verschickst du die Einladung selbst, schreibst du den Text der Mail in der
+Sprache deiner Gäste. Die Einladung hängt als Datei an der Mail, und die
+Knöpfe zum Zusagen und Absagen zeigt das Mailprogramm jedes Gastes in dessen
+eigener Sprache.
+
+**Die Wahl.** Im Editor eines Termins mit Teilnehmern fragt das Feld
+**Einladung**, wer einlädt: der Kalenderserver („Einladung durch iCloud“, durch
+Google, Exchange …) oder du („Einladung selbst verschicken“). Vorbelegt ist,
+was du zuletzt in diesem Kalender gewählt hast. Angeboten wird die Wahl in
+iCloud- und anderen CalDAV-Kalendern, in Exchange, Google und lokalen
+Kalendern. Microsoft 365 verschickt Einladungen immer selbst und bietet sie
+deshalb nicht an. Ein Termin, zu dem der Kalenderserver schon eingeladen hat,
+lässt sich umstellen; Aperio fragt vorher, denn der Server schickt den Gästen
+dabei eine Absage, und deine Einladung lädt sie danach neu ein.
+
+**Verschicken.** Nach dem Anlegen fragt Aperio: „Einladung zu … jetzt an
+3 Teilnehmer verschicken?“ Das Feld **Antworten an** nennt die Adresse, an die
+die Gäste antworten; darunter stehen deine bekannten Adressen zur Auswahl.
+Vorbelegt ist, was du beim Kalender unter **Antworten an (Einladungen als
+Datei)** eingestellt hast (am Desktop unter Einstellungen, Kalender, am Handy
+im Kalender-Editor), sonst die Adresse des Kontos.
+**Verschicken** öffnet in deinem Mailprogramm eine neue Mail an die Gäste, mit
+dem Titel als Betreff und der Einladung als Anhang; den Text schreibst du
+selbst. Mit **Später** verschickst du sie danach über die Schaltfläche
+**Einladung verschicken …** im Editor. Hast du dort etwas geändert, sagt
+Aperio, dass du zuerst speichern sollst. Unter Windows nimmt das
+Standard-Mailprogramm die Mail an (Outlook, eM Client und andere). Nimmt kein
+Mailprogramm sie an, und unter macOS und Linux vorerst immer, speichert Aperio
+die Datei und sagt, wo sie liegt; hänge sie dann selbst an eine Mail. Am Handy
+öffnet Aperio den Mail-Verfasser des Systems, ohne eingerichtetes Mailkonto
+das Teilen-Menü.
+
+**Ändern und Löschen.** Änderst du Zeit, Ort, Titel, Beschreibung,
+Wiederholung oder Teilnehmer, bietet Aperio nach dem Speichern an, eine
+**Aktualisierung** zu verschicken; die Kalender der Gäste ersetzen damit den
+alten Stand. Wer nicht mehr eingeladen ist, bekommt eine eigene Absage. Löschst
+du den Termin, fragt Aperio: „‚…‘ ist gelöscht. Den 3 Teilnehmern eine Absage
+verschicken?“ Lässt du ein einzelnes Vorkommen einer Serie aus, geht die
+Aktualisierung der Serie mit der Lücke an alle. Für einige Fälle bietet Aperio
+noch nichts an: wenn „dieses und alle folgenden“ die Serie teilt, wenn
+Exchange ein Vorkommen als eigenen Termin herauslöst, und wenn du einen Termin
+durch Ziehen verschiebst. Verschicke dann über **Einladung verschicken …** im
+Editor.
+
+**Antworten.** Die Gäste antworten per Mail an die Adresse unter **Antworten
+an**, mit einer Antwortdatei im Anhang. Öffne sie in Aperio wie jede
+Kalenderdatei (siehe unten, „Termine aus einer Datei importieren“). Aperio
+trägt jede Antwort beim Termin ein und sagt es: „Zusage von Lea eingetragen:
+Jour fixe.“ In iCloud- und anderen CalDAV-Kalendern steht die Antwort danach
+beim Kalenderserver. Bei Exchange, Google und lokalen Kalendern behält Aperio
+sie selbst und gleicht sie mit deinen anderen Geräten ab. Der Editor des
+Termins zeigt sie unter **Antworten der Gäste**, jeden Gast mit seiner
+Antwort.
+
+Es zählt die Antwort, die ein Gast zuletzt gegeben hat, nicht die, die du
+zuletzt geöffnet hast: Eine Antwort auf eine neuere Fassung der Einladung
+zählt vor einer auf eine ältere, und bei derselben Fassung die später
+geschriebene. Öffnest du eine ältere Antwort nach einer neueren, sagt Aperio:
+„… hat zu … schon eine neuere Antwort gegeben. Diese ältere ist nicht
+eingetragen.“ Antwortet jemand, der nicht eingeladen ist, oder von einer
+anderen Adresse, oder findet Aperio den Termin in den geladenen Kalendern
+nicht, sagt es das ebenfalls und ändert nichts. Bei einem Termin, zu dem der
+Kalenderserver eingeladen hat, trägt der Server die Antworten selbst ein.
+
 ## Termine aus einer Datei importieren
 
 Ein Termin, den dir jemand als `.ics`-Datei geschickt hat — eine Einladung aus
@@ -544,8 +612,11 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   keine solche Kennung, und ein geänderter Termin, der als eigener Termin
   kommt, hat keine: Die werden nicht erkannt und kommen erneut, und Liste
   und Editor sagen das für einen solchen Kalender.
-- **Was die Datei außer Terminen enthält** — Aufgaben, Notizen, eine Absage,
-  eine Antwort auf eine Einladung —, wird genannt und nicht übernommen.
+- **Was die Datei außer Terminen enthält** — Aufgaben, Notizen, eine
+  Absage —, wird genannt und nicht übernommen. Eine Antwort auf eine
+  Einladung trägt Aperio beim Termin ein, wenn du die Einladung selbst
+  verschickt hast (siehe „Einladungen selbst verschicken“); sonst sagt es,
+  warum nicht, und ändert nichts.
 - **Ein geänderter Termin einer Serie** wird ein eigener Termin, und die Serie
   lässt seinen Platz aus.
 - **Eine Einladung, die jemand anderes organisiert,** bleibt dessen

@@ -3005,6 +3005,8 @@
       "notInvited": "{{guest}} ist zu „{{title}}“ nicht eingeladen. Die Antwort ist nicht eingetragen.",
       "notInvitedFrom": "{{guest}} hat von {{address}} geantwortet; diese Adresse ist zu „{{title}}“ nicht eingeladen. Die Antwort ist nicht eingetragen.",
       "providerInvites": "Die Einladungen zu „{{title}}“ verschickt der Kalenderserver. Er trägt die Antwort von {{guest}} selbst ein; hier ist nichts geändert.",
+      "older": "{{guest}} hat zu „{{title}}“ schon eine neuere Antwort gegeben. Diese ältere ist nicht eingetragen.",
+      "olderOccurrence": "{{guest}} hat für {{when}} zu „{{title}}“ schon eine neuere Antwort gegeben. Diese ältere ist nicht eingetragen.",
       "failed": "Die Antwort von {{guest}} zu „{{title}}“ ließ sich nicht eintragen: {{message}}",
       "applyFailed": "Die Antworten in „{{file}}“ ließen sich nicht eintragen. Versuch es später noch einmal."
     },

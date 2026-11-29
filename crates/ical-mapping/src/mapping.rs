@@ -135,11 +135,23 @@ pub struct CalendarFile {
     /// Its events, read as [`parse_calendar_data`] reads them: a changed
     /// occurrence as an event of its own, with an override id.
     pub events: Vec<Event>,
+    /// Each event's version and stamp, one per event and in the same order:
+    /// what tells two answers to the same invitation apart.
+    pub revisions: Vec<EventRevision>,
     /// The events that could not be read, by their `SUMMARY`.
     pub unreadable: Vec<Option<String>>,
     /// Every other top-level component but a `VTIMEZONE`, by its name
     /// (`VTODO`, `VJOURNAL`, …) and `SUMMARY`.
     pub others: Vec<(String, Option<String>)>,
+}
+
+/// The version of one event of a file and when it was written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EventRevision {
+    /// `SEQUENCE`, 0 where the event gives none (RFC 5545 §3.8.7.4).
+    pub sequence: u32,
+    /// `DTSTAMP`, in UTC.
+    pub stamp: Option<DateTime<Utc>>,
 }
 
 /// Read a whole calendar file: [`parse_calendar_data`]'s events, and what
@@ -154,7 +166,16 @@ pub fn read_calendar_file(body: &str) -> IcalResult<CalendarFile> {
     for comp in parsed.components {
         if let icalendar::CalendarComponent::Event(ev) = comp {
             match map_event(&ev, "", None, &OwnIdentity::default(), &zones) {
-                Ok(event) => file.events.push(event),
+                Ok(event) => {
+                    file.events.push(event);
+                    file.revisions.push(EventRevision {
+                        sequence: ev
+                            .property_value("SEQUENCE")
+                            .and_then(|value| value.trim().parse().ok())
+                            .unwrap_or(0),
+                        stamp: read_utc(&ev, "DTSTAMP"),
+                    });
+                }
                 Err(err) => {
                     tracing::warn!(?err, "skipping an unreadable VEVENT of the file");
                     file.unreadable.push(

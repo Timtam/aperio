@@ -652,6 +652,25 @@ und CalDAV bekommen die Antwort am Gast; Exchange behält eine vom
 Organisator gesetzte Antwort nicht (E10-Messung), dort hält Aperio sie
 selbst, ebenso bei Google (ungemessen) und in lokalen Kalendern.
 
+## Reihenfolge der Antworten (2026-11-29)
+
+Aus Prüfrunde 6: Eine ältere Antwortdatei, nach einer neueren geöffnet,
+überschrieb die neuere. Jetzt zählt die Reihenfolge, in der der Gast
+geantwortet hat (RFC 5546 §2.1.5), nicht die, in der Toni die Dateien öffnet:
+
+- Der Leser gibt jeder Antwort `SEQUENCE` (fehlt sie, 0) und `DTSTAMP` mit
+  (`InvitationReply::sequence`, `stamp`; `ical_mapping::EventRevision`).
+- Je Gast und Vorkommen hält Aperio Fassung und Stempel der zuletzt
+  eingetragenen Antwort, im selben synchronisierten Schlüssel wie die Antwort.
+  Wo der Anbieter die Antwort behält (iCloud, CalDAV), steht dort nur noch
+  dieser Vermerk (`HeldAnswer::at_provider`); er zeigt keine Antwort an und
+  verdeckt die des Anbieters nicht.
+- Eine Antwort auf eine ältere Fassung, oder auf dieselbe und früher
+  geschrieben, wird nicht eingetragen und gesagt (`ReplyResult::Older`: „…
+  hat zu … schon eine neuere Antwort gegeben. Diese ältere ist nicht
+  eingetragen.“). Ohne beide Stempel lässt sich nichts entscheiden; dann zählt
+  wie bisher die zuletzt geöffnete.
+
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 
 - **E5, Editor:** zwei Optionsfelder unter den Teilnehmern, „Einladung durch

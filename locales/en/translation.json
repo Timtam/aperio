@@ -3005,6 +3005,8 @@
       "notInvited": "{{guest}} is not invited to “{{title}}”. The reply was not entered.",
       "notInvitedFrom": "{{guest}} answered from {{address}}; that address is not invited to “{{title}}”. The reply was not entered.",
       "providerInvites": "The calendar server sends the invitations to “{{title}}”. It enters the reply from {{guest}} itself; nothing changed here.",
+      "older": "{{guest}} has already sent a newer reply to “{{title}}”. This older one was not entered.",
+      "olderOccurrence": "{{guest}} has already sent a newer reply for {{when}} to “{{title}}”. This older one was not entered.",
       "failed": "The reply from {{guest}} to “{{title}}” could not be entered: {{message}}",
       "applyFailed": "The replies in “{{file}}” could not be entered. Try again later."
     },

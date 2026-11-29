@@ -693,7 +693,12 @@ describe('ImportDialog → nothing to import', () => {
   });
 
   it('says what became of each answer a reply file brought', async () => {
-    const reply = { uid: 'jf-1@aperio', address: 'lea@example.org', status: 'accepted' as const };
+    const reply = {
+      uid: 'jf-1@aperio',
+      address: 'lea@example.org',
+      status: 'accepted' as const,
+      sequence: 0,
+    };
     const { ImportDialog } = await import('./ImportDialog');
     render(
       <ImportDialog

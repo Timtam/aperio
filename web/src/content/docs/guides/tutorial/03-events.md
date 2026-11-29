@@ -473,6 +473,71 @@ resolving the copy is looked for and the group repairs itself silently. If
 nothing matching is there, nothing is changed: it may be a copy you deleted, and
 dropping it on suspicion is not Aperio's call.
 
+## Sending invitations yourself
+
+When the calendar server invites people to an appointment, it writes the
+invitation in your account's language, and no single appointment can change
+that. When you send the invitation yourself, you write the mail in your
+guests' language. The invitation travels as a file attached to the mail, and
+each guest's mail program shows the buttons to accept and decline in their
+own language.
+
+**The choice.** In the editor of an appointment with attendees, the
+**Invitation** field asks who invites: the calendar server ("Invitation by
+iCloud", by Google, Exchange …) or you ("Send the invitation myself"). It
+starts with what you last chose in that calendar. The choice is offered in
+iCloud and other CalDAV calendars, in Exchange, Google and local calendars.
+Microsoft 365 always sends invitations itself, so it does not offer it. An
+appointment the calendar server has already invited people to can be
+switched; Aperio asks first, because the server sends the guests a
+cancellation when you switch, and your invitation then invites them again.
+
+**Sending.** After you create the appointment, Aperio asks: "Send the
+invitation to “…” to 3 attendees now?" The **Reply to** field names the
+address the guests reply to; your known addresses are listed below it to pick
+from. It starts with what you set for the calendar under **Reply to
+(invitations sent as a file)** (on the desktop in Settings, Calendars, on the
+phone in the calendar editor), otherwise the account's address. **Send** opens a new mail in your mail program to the guests, with the
+title as the subject and the invitation attached; you write the text
+yourself. With **Later**, you send it afterwards with the **Send
+invitation…** button in the editor. If you have changed something there,
+Aperio tells you to save first. On Windows the default mail program takes the
+mail (Outlook, eM Client and others). If no mail program takes it, and for
+now always on macOS and Linux, Aperio saves the file and says where it is;
+attach it to a mail yourself. On the phone, Aperio opens the system's mail
+composer, or the share menu when no mail account is set up.
+
+**Changing and deleting.** When you change the time, place, title,
+description, repeat rule or attendees, Aperio offers to send an **update**
+after you save; your guests' calendars replace the old version with it.
+Anyone no longer invited gets a cancellation of their own. When you delete the
+appointment, Aperio asks: "“…” is deleted. Send the 3 attendees a
+cancellation?" When you skip a single occurrence of a series, the update of
+the series with the gap goes to everyone. Aperio does not offer anything yet
+in a few cases: when "this and all following" splits the series, when
+Exchange turns an occurrence into an appointment of its own, and when you
+move an appointment by dragging it. Send it with **Send invitation…** in the
+editor then.
+
+**Replies.** Guests reply by mail to the address under **Reply to**, with a
+reply file attached. Open it in Aperio like any calendar file (see
+"Importing appointments from a file" below). Aperio enters each answer at the
+appointment and says so: "Acceptance from Lea entered: Jour fixe." In iCloud
+and other CalDAV calendars the answer is then kept by the calendar server. For
+Exchange, Google and local calendars Aperio keeps it itself and syncs it with
+your other devices. The appointment's editor lists them under **Guests'
+answers**, each guest with their answer.
+
+What counts is the answer a guest gave last, not the one you opened last: an
+answer to a newer version of the invitation counts over one to an older
+version, and for the same version the one written later. If you open an older
+answer after a newer one, Aperio says: "… has already sent a newer reply to
+…. This older one was not entered." If someone who is not invited answers, or
+answers from another address, or Aperio cannot find the appointment in the
+calendars it has loaded, it says so too and changes nothing. For an
+appointment the calendar server invited people to, the server enters the
+answers itself.
+
 ## Importing appointments from a file
 
 An appointment someone sent you as a `.ics` file — an invitation from Outlook,
@@ -502,7 +567,10 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   imported as its own appointment has none: those are not recognised, come
   in again, and the list and the editor say so for such a calendar.
 - **What the file holds besides appointments** — tasks, notes, a
-  cancellation, an answer to an invitation — is named and left out.
+  cancellation — is named and left out. An answer to an invitation is
+  entered at the appointment when you sent the invitation yourself (see
+  "Sending invitations yourself"); otherwise Aperio says why not and changes
+  nothing.
 - **A changed occurrence of a series** becomes an appointment of its own, and
   the series skips the slot it took.
 - **An invitation someone else organizes** stays theirs in a calendar that
