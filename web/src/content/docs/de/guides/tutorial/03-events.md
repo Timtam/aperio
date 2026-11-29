@@ -587,7 +587,8 @@ der erste Druck auf **Verschicken** sagt das an, der zweite verschickt. Nach
 der Mail an die Gäste der Serie öffnet Aperio die Mail an ihn. Je Vorkommen
 geht eine Mail, die sich seine Gäste teilen; wer zu zwei Vorkommen
 eingeladen ist, bekommt zwei. Danach sagt Aperio zu jeder Mail, was aus ihr
-wurde. Am Handy sagt Aperio vor jeder Mail, an wen sie geht.
+wurde. Am Handy fragt Aperio vor jeder dieser Mails in einem Hinweis, an wen
+und für welchen Termin sie geht; du öffnest sie oder überspringst sie.
 
 **Antworten.** Die Gäste antworten per Mail an die Adresse unter **Antworten
 an**, mit einer Antwortdatei im Anhang. Öffne sie in Aperio wie jede

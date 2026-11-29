@@ -23,6 +23,7 @@ import i18n from '../../i18n';
 import type {
   GuestAnswer,
   InvitationReply,
+  MailOccurrence,
   MailPlan,
   OccurrenceCancel,
   Reminder,
@@ -364,7 +365,7 @@ export interface InvitationMailFile {
   /** The entries with a mail address, as the event keeps them. */
   recipients: { name: string | null; address: string }[];
   /** The occurrences it is limited to; empty for the whole appointment. */
-  occurrences: string[];
+  occurrences: MailOccurrence[];
 }
 
 /** Enter the guests' answers a reply file brought, each at its meeting
@@ -388,9 +389,9 @@ export const invitationGuestAnswers = async (
   ) as GuestAnswer[];
 
 /** Write the mails for `event` as files for the mail composer: to its
- *  attendees (or `to`), with the answers going to `replyTo`, and to each
- *  guest of single changed occurrences a file of their own (Toni,
- *  2026-11-29); `cancel` makes it a cancellation, of `occurrence` alone where
+ *  attendees (or `to`), with the answers going to `replyTo`, and for each
+ *  changed occurrence a file of its own to its guests who are no guest of
+ *  the series (Toni, 2026-11-29); `cancel` makes it a cancellation, of `occurrence` alone where
  *  given. An occurrence's caller passes its series. The desktop's
  *  `send_invitation_mail` up to the hand-off. */
 export const invitationMail = async (args: {

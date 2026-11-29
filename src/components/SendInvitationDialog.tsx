@@ -124,7 +124,8 @@ export function SendInvitationDialog({
   const [plan, setPlan] = useState<MailPlan[]>([]);
   // The plan as it will be, for a press of Send before it is there: the send
   // waits for it.
-  const planned = useRef<Promise<MailPlan[]>>(Promise.resolve([]));
+  // `null` where it failed: the send plans again (review round 2).
+  const planned = useRef<Promise<MailPlan[] | null>>(Promise.resolve([]));
   // Whether those guests were named on a press of Send: the button the focus
   // lands on is read before the plan is there, so the first press names them
   // and the second sends (review round 1).
@@ -137,16 +138,16 @@ export function SendInvitationDialog({
         const whole = isSeriesOccurrence(event)
           ? await getEventById(seriesIdOf(event), event.calendar_id)
           : event;
-        return whole == null ? [] : await invitationMailPlan({ event: whole, to });
+        return whole == null ? null : await invitationMailPlan({ event: whole, to });
       } catch (err) {
         // eslint-disable-next-line no-console
         console.warn('invitation mail plan failed', err);
-        return [];
+        return null;
       }
     })();
     planned.current = loading;
     void loading.then((ready) => {
-      if (current && live.current) setPlan(ready);
+      if (ready != null && current && live.current) setPlan(ready);
     });
     return () => {
       current = false;
@@ -165,16 +166,9 @@ export function SendInvitationDialog({
     setError(null);
     setBusy(true);
     try {
-      if (!cancel && !named.current) {
-        const ahead = ownMailsSentence(await planned.current, update, t, when);
-        if (ahead) {
-          named.current = true;
-          if (live.current) {
-            announce(t('dialogs.sendInvitation.ownMailsFirst', { sentence: ahead }));
-          }
-          return;
-        }
-      }
+      let ready = cancel || named.current ? [] : await planned.current;
+      // Left while the plan was read: nothing is handed over yet.
+      if (!live.current) return;
       // An occurrence stands for its series: the file invites to the whole
       // of it, under the series' UID. A cancellation is made from the row it
       // was offered with: a deleted meeting cannot be read again.
@@ -189,6 +183,18 @@ export function SendInvitationDialog({
           : event;
       if (whole == null) {
         setError(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
+        return;
+      }
+      if (ready == null) {
+        // The plan failed on open: again, on the series this send reads.
+        ready = await invitationMailPlan({ event: whole, to }).catch(() => []);
+        if (!live.current) return;
+      }
+      const ahead = named.current ? '' : ownMailsSentence(ready, update, t, when);
+      if (ahead) {
+        named.current = true;
+        setPlan(ready);
+        announce(t('dialogs.sendInvitation.ownMailsFirst', { sentence: ahead }));
         return;
       }
       // One mail, or the series' and then one per guest of single
@@ -210,7 +216,7 @@ export function SendInvitationDialog({
             : t(cancel ? 'dialogs.sendInvitation.savedCancel' : 'dialogs.sendInvitation.saved', {
                 path: one.path,
               });
-      announce(sentMailsSentence(sent, said, t));
+      announce(sentMailsSentence(sent, said, t, when));
       if (live.current) onClose();
     } catch (err) {
       if (!live.current) return;

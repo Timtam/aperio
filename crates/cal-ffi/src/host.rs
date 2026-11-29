@@ -7520,8 +7520,8 @@ impl Host {
     /// mail's file into a fresh folder under `dir` — the app's cache folder,
     /// which the native module names — and say where the files lie and who
     /// each goes to, as a JSON `InvitationMailFile[]`: the series' guests
-    /// first, then each guest of single changed occurrences with a file of
-    /// their own (Toni, 2026-11-29). With `plan_only`, nothing is written
+    /// first, then one mail per changed occurrence to its guests who are no
+    /// guest of the series (Toni, 2026-11-29). With `plan_only`, nothing is written
     /// and the answer is the plan, a JSON `MailPlan[]`. The series is the one
     /// the cache holds now, with its changed occurrences, loaded from the
     /// provider where the cache may miss some (`series_for_invitation`). A

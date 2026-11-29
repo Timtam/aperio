@@ -10,6 +10,7 @@ import {
   noteSavedEvent,
   type GuestAnswer,
   type InvitationReply,
+  type MailOccurrence,
   type MailPlan,
   type MailRecipient,
   type OccurrenceCancel,
@@ -251,14 +252,14 @@ export type InvitationSent =
 export interface SentMail {
   recipients: MailRecipient[];
   /** The occurrences it was limited to; empty for the whole appointment. */
-  occurrences: string[];
+  occurrences: MailOccurrence[];
   sent: InvitationSent;
 }
 
 /** Hand the mails for `event` to the default mail program, one after the
  *  other (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
- *  answers going to `replyTo`, and to each guest of single changed
- *  occurrences a mail of their own. `occurrence` makes a cancellation one of
+ *  answers going to `replyTo`, and for each changed occurrence a mail of its
+ *  own to its guests who are no guest of the series. `occurrence` makes a cancellation one of
  *  that occurrence alone. Where no mail program takes one, the host saves the
  *  file and says where. */
 export const sendInvitationMail = (args: {

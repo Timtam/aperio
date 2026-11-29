@@ -13,9 +13,16 @@ import type { Calendar, CalendarEvent } from '../api/types';
 const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
   const prefs: Record<string, string> = {};
   const said: string[] = [];
-  const answer: { sent: unknown; held?: Promise<unknown>; series?: unknown; plan: unknown[] } = {
+  const answer: {
+    sent: unknown;
+    held?: Promise<unknown>;
+    series?: unknown;
+    plan: unknown[];
+    planFails: number;
+  } = {
     sent: { kind: 'handed' },
     plan: [],
+    planFails: 0,
   };
   // One mail, as the host answers for a meeting without guests of single
   // occurrences; a list stands as it is.
@@ -34,7 +41,13 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
     if (command === 'send_invitation_mail') {
       return (answer.held ?? Promise.resolve(answer.sent)).then(asMails);
     }
-    if (command === 'invitation_mail_plan') return Promise.resolve(answer.plan);
+    if (command === 'invitation_mail_plan') {
+      if (answer.planFails > 0) {
+        answer.planFails -= 1;
+        return Promise.reject(new Error('offline'));
+      }
+      return Promise.resolve(answer.plan);
+    }
     if (command === 'get_event_by_id') return Promise.resolve(answer.series ?? null);
     return Promise.resolve([]);
   });
@@ -77,6 +90,7 @@ afterEach(() => {
   answer.held = undefined;
   answer.series = undefined;
   answer.plan = [];
+  answer.planFails = 0;
   for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
@@ -133,8 +147,28 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
     fireEvent.click(sendButton());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(said.at(-1)).toBe(
-      'Die Einladung ist an dein Mailprogramm übergeben. An bo@example.org: Die Mail wurde nicht verschickt.',
+      'Die Einladung ist an dein Mailprogramm übergeben. ' +
+        'An bo@example.org, für den Termin am 22. Dezember 2026 um 14:00: Die Mail wurde nicht verschickt.',
     );
+  });
+
+  it('plans again on Send where the plan failed on open, and names them first', async () => {
+    // Review round 2: a failed plan let the own mails go out unnamed.
+    answer.planFails = 1;
+    answer.plan = [
+      { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [] },
+      {
+        recipients: [{ name: null, address: 'bo@example.org' }],
+        occurrences: [
+          { slot: '2026-12-21T09:00:00Z', start: '2026-12-21T09:00:00Z', all_day: false },
+        ],
+      },
+    ];
+    const { field } = await open('update');
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(said.at(-1)).toMatch(/bo@example\.org.*Drück noch einmal/));
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
   });
 
   it('cancels one occurrence, to its guests, from the series', async () => {

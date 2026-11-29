@@ -92,21 +92,47 @@ export function ownMailsSentence(
 }
 
 /**
+ * Who one further mail of a send goes to and, for a mail limited to an
+ * occurrence, which one: a guest of two occurrences gets two mails, told
+ * apart only by this (review round 2). "An Carl, für den Termin am 28.
+ * Dezember 2026 um 10:00".
+ */
+export function mailAddressee(
+  mail: { recipients: readonly MailRecipient[]; occurrences: readonly MailOccurrence[] },
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  const guests = joinNames(recipientNames(mail.recipients), t);
+  return mail.occurrences.length === 0
+    ? t('dialogs.sendInvitation.toGuests', { guests })
+    : t('dialogs.sendInvitation.toGuestsFor', {
+        guests,
+        when: joinNames(mail.occurrences.map(when), t),
+      });
+}
+
+/**
  * What a send of several mails came to, one sentence each: a single mail, or
  * the one to the series' guests, as `sentence` says it; each further mail
- * after it named by its guests ("An Bo: …").
+ * after it named by its guests and its occurrence ("An Carl, für den Termin
+ * am …: …").
  */
 export function sentMailsSentence<S>(
-  mails: readonly { recipients: MailRecipient[]; occurrences: readonly unknown[]; sent: S }[],
+  mails: readonly {
+    recipients: MailRecipient[];
+    occurrences: readonly MailOccurrence[];
+    sent: S;
+  }[],
   sentence: (sent: S) => string,
   t: Translate,
+  when: (occurrence: MailOccurrence) => string,
 ): string {
   return mails
     .map((mail) =>
       mails.length === 1 || mail.occurrences.length === 0
         ? sentence(mail.sent)
-        : t('dialogs.sendInvitation.toGuests', {
-            guests: joinNames(recipientNames(mail.recipients), t),
+        : t('dialogs.sendInvitation.toMail', {
+            addressee: mailAddressee(mail, t, when),
             sentence: sentence(mail.sent),
           }),
     )

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   invitationOffer,
   isMailAddress,
+  mailAddressee,
   knownReplyAddresses,
   parseAddressList,
   REPLY_ADDRESSES_KEPT,
@@ -227,7 +228,7 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
     expect(ownMailsSentence([series], false, de, when)).toBe('');
   });
 
-  it('says each mail, the further ones by their guests', () => {
+  it('says each mail, the further ones by their guests and occurrence', () => {
     const said = (kind: string) => `<${kind}>`;
     expect(
       sentMailsSentence(
@@ -237,9 +238,17 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
         ],
         said,
         de,
+        when,
       ),
-    ).toBe('<handed> An bo@example.org und Carl: <saved>');
+    ).toBe('<handed> An bo@example.org und Carl, für den Termin am [2026-12-22 14:00]: <saved>');
     // One mail alone, even one limited to an occurrence, says just itself.
-    expect(sentMailsSentence([{ ...bo, sent: 'handed' }], said, de)).toBe('<handed>');
+    expect(sentMailsSentence([{ ...bo, sent: 'handed' }], said, de, when)).toBe('<handed>');
+  });
+
+  it('names whom a further mail goes to, and for which occurrence', () => {
+    expect(mailAddressee(bo, de, when)).toBe(
+      'An bo@example.org und Carl, für den Termin am [2026-12-22 14:00]',
+    );
+    expect(mailAddressee(series, de, when)).toBe('An Ana');
   });
 });

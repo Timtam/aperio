@@ -5341,8 +5341,8 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen
   (`REQUEST` mit `RECURRENCE-ID`, ohne Serienkopf), und der Sende-Dialog
   sollte ihn nennen.
-  ↳ Erledigt (2026-11-29, Toni: „Zweite Mail im selben Versand“): eigene
-  Datei nur mit seinen Vorkommen, eigene Mail nach der an die Serie; der
+  ↳ Erledigt (2026-11-29, Toni: „Zweite Mail im selben Versand“): je
+  Vorkommen eine eigene Datei und Mail nach der an die Serie; der
   Sende-Dialog nennt ihn vorher. Siehe „Dateien für einzelne Vorkommen“ in
   DESIGN-invitation-file.md.
 - [x] Einladung per Datei: Absage nur eines Vorkommens als eigene Datei

@@ -543,7 +543,8 @@ December 8, 2026 at 10:00 AM only"; the first press of **Send** says so,
 the second sends. After the mail to the series' guests Aperio opens the one
 to them. Each occurrence gets one mail, shared by its guests; someone invited
 to two occurrences gets two. Afterwards Aperio says what became of each
-mail. On the phone Aperio says before each mail whom it goes to.
+mail. On the phone Aperio asks before each of these mails, in an alert, whom
+and which appointment it is for; you open it or skip it.
 
 **Replies.** Guests reply by mail to the address under **Reply to**, with a
 reply file attached. Open it in Aperio like any calendar file (see
