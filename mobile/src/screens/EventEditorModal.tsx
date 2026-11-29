@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
+  Alert,
   findNodeHandle,
   Platform,
   Pressable,
@@ -123,6 +124,13 @@ import {
   recurrenceSummaryText,
   selectableEventCalendars,
   sendsInvitations as sendsInvitationsFor,
+  providerWayLabel,
+  savesInvitesByFile,
+  switchConfirmation,
+  invitationOffer,
+  occurrenceUpdateOffer,
+  sendsAfterSave,
+  sendsByFile,
   seriesDayKey,
   seriesFromCut,
   seriesMaybeShownTwice,
@@ -155,12 +163,15 @@ import { MeetingControls } from '../components/MeetingControls';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { QuickTimeButton } from '../components/QuickTimeButton';
 import { DescriptionLinks } from '../components/DescriptionLinks';
+import { GuestAnswers } from '../components/GuestAnswers';
 import { ReadOnlyField } from '../components/ReadOnlyField';
 import { SignatureButton } from '../components/SignatureButton';
 import {
   signatureForCalendar,
   useSignatures,
 } from '../state/useSignatures';
+import { useInvitationWay } from '../state/useInvitationWay';
+import { RadioGroup } from '../components/RadioGroup';
 import { EventRsvp } from '../components/EventRsvp';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
@@ -199,6 +210,7 @@ import { listColorLabels } from '../api/colorLabels';
 import { setEventColor } from '../api/containerColor';
 import {
   isProviderOverride,
+  isSeriesOccurrence,
   occurrenceWrite,
   planCarry,
   groupHolding,
@@ -227,7 +239,7 @@ import {
   carvedOccurrenceKeptSentence,
 } from '@aperio/shared';
 import { eventGroupsForEvents } from '../api/eventGroups';
-import type { RootStackScreenProps } from '../navigation/types';
+import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
 import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { confirmDeleteEvent } from '../state/eventDeleteScope';
@@ -994,6 +1006,11 @@ function EventEditorScreen({
    *  swap them and anything the user changed is left alone. */
   const offeredRemindersRef = useRef<EditableReminder[]>([]);
   const remindersTouchedRef = useRef(false);
+  // The form as it stood once the meeting was loaded and the form now, as
+  // JSON of one object: the editor's "Send the invitation …" compares them
+  // (`sendFromEditor`).
+  const loadedForm = useRef<string | null>(null);
+  const formNowRef = useRef<string | null>(null);
   // Which account the appointment is heading for, and whether saying "attached"
   // there would mean anything: a LOCAL calendar has no other client to tell,
   // and the DEVICE calendar's alarms are the OS's and are never written by
@@ -1216,10 +1233,19 @@ function EventEditorScreen({
                   landed: true,
                 };
                 if (!row || row.reminders.length === 0) return;
-                setReminders((prev) => [
-                  ...prev,
-                  ...row.reminders.map((r) => ({ ...r, attach: false })),
-                ]);
+                const late = row.reminders.map((r) => ({ ...r, attach: false }));
+                // Into an untouched form the late rows join what it opened
+                // with, by exactly those rows, as the desktop's pristine reset
+                // does: an edit rendered together with them still differs
+                // (review round 4, finding 4; round 5, finding 2).
+                if (loadedForm.current != null && loadedForm.current === formNowRef.current) {
+                  const base = JSON.parse(loadedForm.current) as { reminders: unknown[] };
+                  loadedForm.current = JSON.stringify({
+                    ...base,
+                    reminders: [...base.reminders, ...late],
+                  });
+                }
+                setReminders((prev) => [...prev, ...late]);
               })
               .catch(() => {
                 // Host unreachable: the event's own reminders still show, and
@@ -1364,6 +1390,9 @@ function EventEditorScreen({
       // is asked of the core how it takes it before the offer opens. Mirrors
       // the desktop.
       zoneMove: ZoneMove | null = null,
+      // The invitation offer that comes after the carry, as on the desktop:
+      // the carry screen opens it when it closes (E11).
+      followUp: InvitationFollowUp | null = null,
     ): Promise<boolean> => {
       const fieldsOf = (ev: CalendarEvent): CarryableFields => ({
         title: ev.title,
@@ -1480,6 +1509,7 @@ function EventEditorScreen({
                 },
           zoneMove: zoneVerdicts ? zoneMove : null,
           zoneVerdicts,
+          followUp,
         });
         return true;
       } catch {
@@ -1516,6 +1546,79 @@ function EventEditorScreen({
   const noticeOriginal = useMemo(
     () => original ?? (importLocked ? { organized_elsewhere: true } : null),
     [original, importLocked],
+  );
+  // Who sends the invitations: the provider, or the user as a file
+  // (DESIGN-invitation-file.md, E1, E5, E6). Mirrors the desktop.
+  const invitation = useInvitationWay({
+    calendarId: calId,
+    calendar: calendars.find((c) => c.id === calId),
+    original: noticeOriginal,
+    attendees,
+    onlyAnOccurrence: isOccurrence && editScope === 'occurrence',
+  });
+  const { byFile: invitesByFile, remember: rememberInvitationWay } = invitation;
+  // The form as it stood once the meeting was loaded: "Send the invitation
+  // …" sends the meeting as saved, so a form changed since is saved first —
+  // the save then offers the file itself. Mirrors the desktop (review round
+  // 1, finding 14).
+  // The private reminders arrive after the load; into an untouched form they
+  // move the baseline along rather than read as a change nobody made (review
+  // round 3, finding 12; round 4, finding 4).
+  // What the invitation file carries, apart from the rest the form holds:
+  // a change only outside it saves without anything to tell the guests
+  // (review round 5, finding 3).
+  const fileForm = JSON.stringify({
+    title,
+    fields: times.fields,
+    allDay: times.allDay,
+    recurrence,
+    location,
+    description,
+    attendees,
+    way: invitation.way,
+  });
+  const formNow = JSON.stringify({ file: fileForm, calId, colorLabel, reminders });
+  useEffect(() => {
+    formNowRef.current = formNow;
+  }, [formNow]);
+  useEffect(() => {
+    if (!loading && original != null && loadedForm.current == null) {
+      loadedForm.current = formNow;
+    }
+  }, [loading, original, formNow]);
+  const sendFromEditor = useCallback(() => {
+    if (original == null) return;
+    if (loadedForm.current !== formNow) {
+      // The save offers the file only when the guests have something to
+      // hear; a change outside the file just asks to save first (review
+      // round 5, finding 3).
+      const loadedFile = (JSON.parse(loadedForm.current ?? '{}') as { file?: string }).file;
+      Alert.alert(
+        t('dialogs.sendInvitation.title'),
+        t(
+          loadedFile === fileForm
+            ? 'dialogs.sendInvitation.saveFirstOnly'
+            : 'dialogs.sendInvitation.saveFirst',
+        ),
+      );
+      return;
+    }
+    navigation.replace('SendInvitation', { event: original, offer: 'menu' });
+  }, [original, formNow, fileForm, navigation, t]);
+
+  // "Send the invitation now?" after a save that has something to tell the
+  // guests of a meeting invited by file (E11, stage 5): the send screen takes
+  // the editor's place, as the desktop's dialog does. Says whether it opened.
+  // Like the carry, only where this stack has the screen.
+  const offerInvitation = useCallback(
+    (followUp: InvitationFollowUp | null): boolean => {
+      if (!followUp) return false;
+      const reachable = navigation.getState()?.routeNames?.includes('SendInvitation');
+      if (!reachable) return false;
+      navigation.replace('SendInvitation', followUp);
+      return true;
+    },
+    [navigation],
   );
   // The form follows the way an import goes in (I6): an invitation kept as the
   // file has it, one set aside without its people, a new appointment with
@@ -1823,9 +1926,12 @@ function EventEditorScreen({
     // (76a): `attendeeNotice`, the rule the desktop shares. The host applies
     // it again before it writes.
     const sendInvitations = sendsInvitationsFor(
-      attendeeNotice({ calendar: cal, attendees, original: noticeOriginal }),
+      attendeeNotice({ calendar: cal, attendees, original: noticeOriginal, byFile: invitesByFile }),
       notifyAttendees,
     );
+    // The way taken here is the one the calendar's next meeting opens with
+    // (E6).
+    void rememberInvitationWay();
     // Reminders for the wire: while `keepRemindersAsDefault` holds, the rows on
     // screen came from the CALENDAR default and were never touched — sending
     // them would promote the default into a per-event VALARM that then lives on
@@ -1966,6 +2072,7 @@ function EventEditorScreen({
           reminders: remindersForWire,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
         };
         // What comes back is normally the override itself. Exchange may instead
         // detach it as a single of its own, when it will not move an exception
@@ -1994,19 +2101,39 @@ function EventEditorScreen({
         // occurrence edit looked like a move of the whole series — accepting
         // the carry moved every copy's series (review of #90). As the
         // carve-out branch below.
+        // One occurrence of a series invited by file, changed: the guests
+        // hear of it by an update of the series, whose file carries the
+        // changed occurrence (stage 7), after the carry question or alone. A
+        // guest taken off one occurrence keeps the others: no cancellation.
+        // Nothing where the change left the series (an occurrence Exchange
+        // detached is a meeting of its own). Mirrors the desktop.
+        const occurrenceRow = isProviderOverride(original)
+          ? original
+          : occurrenceBefore(original, occurrenceWriteKind.occurrence);
+        // The update carries a row the send screen reads as its series: the
+        // override itself, or the series row (`occurrenceRow` keeps the
+        // master's id with the slot's times, which would be sent as a series
+        // starting there; review round 8).
+        const followUp = occurrenceUpdateOffer(
+          updated,
+          occurrenceRow,
+          isSeriesOccurrence(updated),
+          original,
+        );
         if (
           await offerToCarry(
-            isProviderOverride(original)
-              ? original
-              : occurrenceBefore(original, occurrenceWriteKind.occurrence),
+            occurrenceRow,
             updated,
             'occurrence',
             occurrenceWriteKind.occurrence,
             overrideRow,
+            null,
+            followUp,
           )
         ) {
           return;
         }
+        if (offerInvitation(followUp)) return;
         navigation.goBack();
         return;
       }
@@ -2031,6 +2158,7 @@ function EventEditorScreen({
           sound: null,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
           // The occurrence's organizer, so it never becomes an invitee of the
           // standalone copy (decision 72a).
           ...organizerOf(original),
@@ -2071,6 +2199,25 @@ function EventEditorScreen({
         // the same occurrence out of them — not updating a row. An override
         // the provider already keeps (moved here to another calendar) is its
         // own "before"; the slot's time would offer a move the user never made.
+        // A series invited by file: its guests hear of the gap by an update
+        // of the series, then of the occurrence by an invitation to the
+        // appointment that now stands for it (review round 6). Mirrors the
+        // desktop.
+        // A series its provider invites to still leaves the new appointment
+        // to invite, where it went to a calendar that sends by file (review
+        // round 7).
+        // The series as it stands now, with its gap: `original` was read
+        // before it, and a local calendar's file is made from the row offered
+        // (review round 7).
+        const seriesNow =
+          original.invites_by_file === true && original.attendees.length > 0
+            ? ((await getEventById(seriesIdOf(original), original.calendar_id).catch(
+                () => null,
+              )) ?? original)
+            : null;
+        const carvedFollowUp: InvitationFollowUp | null = seriesNow
+          ? { event: seriesNow, offer: 'update', then: sendsAfterSave(created, null) }
+          : sendsAfterSave(created, null);
         if (
           await offerToCarry(
             isProviderOverride(original)
@@ -2079,10 +2226,14 @@ function EventEditorScreen({
             created,
             'occurrence',
             occurrenceWriteKind.occurrence,
+            undefined,
+            null,
+            carvedFollowUp,
           )
         ) {
           return;
         }
+        if (offerInvitation(carvedFollowUp)) return;
         navigation.goBack();
         return;
       }
@@ -2233,6 +2384,7 @@ function EventEditorScreen({
                       sound: null,
                       attendees,
                       send_invitations: sendInvitations,
+                      invites_by_file: invitesByFile,
                       ...organizerOf(original),
                     },
                     // Continuation of the master — keep its zone verbatim (incl.
@@ -2248,7 +2400,23 @@ function EventEditorScreen({
                     {
                       ...original,
                       recurrence: { ...masterRecurrence, rrule: headRule },
-                      send_invitations: sendInvitations,
+                      // The head keeps the series' guests and its way: they
+                      // hear that it ends early as that way tells them (review
+                      // round 2, finding 12). Mirrors the desktop.
+                      send_invitations: sendsInvitationsFor(
+                        attendeeNotice({
+                          calendar: cal,
+                          attendees: original.attendees ?? [],
+                          original,
+                          byFile: original.invites_by_file === true,
+                        }),
+                        invitesByFile && original.invites_by_file !== true
+                          ? true
+                          : notifyAttendees,
+                      ),
+                      // The head keeps the series' guests, and with them the
+                      // series' way (review round 1, finding 13). Mirrors the desktop.
+                      invites_by_file: original.invites_by_file === true,
                       truncate_tail_overrides: true,
                     },
                     original.calendar_id,
@@ -2528,6 +2696,7 @@ function EventEditorScreen({
           recurrence: seriesRecurrence,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
         };
         // The consent the question gave (decisions 243-253) rides this one
         // write and nothing else; what comes back never carries it.
@@ -2591,6 +2760,9 @@ function EventEditorScreen({
             ? zoneMoveOf(original, sent, zoneAnswer)
             : null;
         const zoneChanged = seriesZoneChanged(original, sent);
+        // A cancellation to the guests the save removed comes first, then the
+        // update (stage 7). Mirrors the desktop.
+        const followUp = sendsAfterSave(updated, wholeFromCut ?? original);
         const carry = () =>
           zoneChanged && zoneMove === null
             ? Promise.resolve(false)
@@ -2601,8 +2773,10 @@ function EventEditorScreen({
                   'future',
                   occurrence,
                   sent,
+                  null,
+                  followUp,
                 )
-              : offerToCarry(original, updated, 'series', null, sent, zoneMove);
+              : offerToCarry(original, updated, 'series', null, sent, zoneMove, followUp);
         // Deleted occurrences the provider brought back and Aperio could not
         // delete again (253): the save stands, and the days are said on screen,
         // focused, before the editor goes on. Mirrors the desktop.
@@ -2629,7 +2803,7 @@ function EventEditorScreen({
           setSplitNotice({
             sentence: left,
             proceed: async () => {
-              if (!(await carry())) navigation.goBack();
+              if (!(await carry()) && !offerInvitation(followUp)) navigation.goBack();
             },
           });
           return;
@@ -2642,7 +2816,7 @@ function EventEditorScreen({
             { title: updated.title },
           ),
         );
-        if (await carry()) {
+        if ((await carry()) || offerInvitation(followUp)) {
           return;
         }
       } else {
@@ -2663,6 +2837,7 @@ function EventEditorScreen({
           sound: null,
           ...people,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
           // An untouched editor made no reminder choice: the calendar's
           // "attach" mode may then write its defaults into the new event.
           use_calendar_defaults: madeNoReminderChoice(
@@ -2703,6 +2878,8 @@ function EventEditorScreen({
         AccessibilityInfo.announceForAccessibility(
           t('dialogs.event.created', { title: created.title }),
         );
+        const offer = invitationOffer(created, null);
+        if (offerInvitation(offer ? { event: created, offer } : null)) return;
       }
       navigation.goBack();
     } catch (err) {
@@ -2770,6 +2947,9 @@ function EventEditorScreen({
     location,
     navigation,
     notifyAttendees,
+    invitesByFile,
+    rememberInvitationWay,
+    offerInvitation,
     occurrence,
     occurrenceBefore,
     offerToCarry,
@@ -2844,7 +3024,8 @@ function EventEditorScreen({
   // the desktop shares (decisions 70a, 74a, 76a).
   const noticeFor = (calendarId: string, people: string[]) => {
     const calendar = calendars.find((c) => c.id === calendarId);
-    const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal });
+    const byFile = savesInvitesByFile(invitation.wayFor(calendar, calendarId), people, noticeOriginal);
+    const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal, byFile });
     // Two sentences, one place they can appear: who informs the attendees, or
     // that nobody will (`scheduling_silenced`, decision 98).
     const spec =
@@ -3712,7 +3893,71 @@ function EventEditorScreen({
         notice={notice}
         noticeSentence={noticeSentence}
         addedNote={noticeAfterAdding}
+        wayChoice={
+          invitation.asks ? (
+            <RadioGroup<'provider' | 'file'>
+              label={t('dialogs.event.invitationWay.legend')}
+              value={invitation.way ?? 'provider'}
+              options={[
+                {
+                  value: 'provider',
+                  label: (() => {
+                    const label = providerWayLabel(calendars.find((c) => c.id === calId));
+                    return t(label.key, label.values);
+                  })(),
+                },
+                { value: 'file', label: t('dialogs.event.invitationWay.byFile') },
+              ]}
+              onChange={(way) => {
+                // A switch the provider answers with a cancellation is asked
+                // first, as a question one cannot read past. Mirrors the
+                // desktop.
+                const ask =
+                  way === 'file'
+                    ? switchConfirmation(
+                        calendars.find((c) => c.id === original?.calendar_id),
+                        noticeOriginal,
+                        'file',
+                      )
+                    : null;
+                if (!ask) {
+                  invitation.choose(way);
+                  return;
+                }
+                Alert.alert(t('dialogs.event.invitationWay.confirmTitle'), t(ask.key, ask.values), [
+                  { text: t('dialogs.event.invitationWay.confirmNo'), style: 'cancel' },
+                  {
+                    text: t('dialogs.event.invitationWay.confirmYes'),
+                    style: 'destructive',
+                    onPress: () => invitation.choose('file'),
+                  },
+                ]);
+              }}
+              disabled={saving}
+            />
+          ) : undefined
+        }
       />
+      {original != null && (
+        <GuestAnswers
+          event={original}
+          occurrence={occurrence ?? null}
+        />
+      )}
+      {original != null &&
+        sendsByFile(original, calendars.find((c) => c.id === original.calendar_id)) &&
+        !fieldsLocked && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('dialogs.sendInvitation.menu')}
+            accessibilityState={{ disabled: saving }}
+            disabled={saving}
+            onPress={sendFromEditor}
+            style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.selectButtonText}>{t('dialogs.sendInvitation.menu')}</Text>
+          </Pressable>
+        )}
 
       {/* Free/busy — attendee availability over the entered window. Shown only
           when there are attendees AND the target calendar advertises scheduling

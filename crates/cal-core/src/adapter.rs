@@ -7,6 +7,7 @@
 //! See `DESIGN.md` section 6.1.
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::color::ContainerColor;
@@ -203,6 +204,93 @@ pub trait CalendarFeature: Adapter {
             "respond_to_event is not supported on this adapter".into(),
         ))
     }
+
+    /// Every stored event of the series `master` as the provider holds it
+    /// now: the series head and its changed and cancelled occurrences,
+    /// wherever in time they lie — the rows a [`Self::get_events`] read of
+    /// the whole calendar would return for it, under the same ids. `master`
+    /// names the series; its id may be one a save has since re-minted.
+    ///
+    /// The host reads the series this way before it sends it to its guests as
+    /// a file whenever its cache cannot vouch for every row: a cache that holds
+    /// only a window (Google), and any cache right after a write, which still
+    /// shows the rows as they were before it (DESIGN-invitation-file.md,
+    /// review rounds 2 and 3). An occurrence missing from the file goes out at
+    /// its old time, and one deleted would come back.
+    ///
+    /// Default `Unsupported`: the host then refuses to send rather than guess.
+    async fn get_series_rows(&self, _master: &Event) -> Result<Vec<Event>> {
+        Err(Error::Unsupported(
+            "get_series_rows is not supported on this adapter".into(),
+        ))
+    }
+
+    /// Move `event_id` from `from_calendar_id` into `to_calendar_id`, another
+    /// calendar of the same account, as the provider moves it: one step that
+    /// keeps the UID and everything the provider keeps on the event, a
+    /// series its changed occurrences (WebDAV `MOVE`, EWS `MoveItem`).
+    /// Returns where it now lies and the event as read back there
+    /// ([`MovedEvent`]); a read that fails after the move landed is said in
+    /// it, never as an error, so the host can carry what it keys by the old
+    /// id across all the same. An override id is refused: a move takes the
+    /// whole series.
+    ///
+    /// The host moves a meeting invited by file this way, whose guests know
+    /// it by its UID (DESIGN-invitation-file.md). Default `Unsupported`: the
+    /// host then creates the event at the target and deletes it at the
+    /// source.
+    async fn move_event(
+        &self,
+        _event_id: &str,
+        _from_calendar_id: &str,
+        _to_calendar_id: &str,
+    ) -> Result<MovedEvent> {
+        Err(Error::Unsupported(
+            "move_event is not supported on this adapter".into(),
+        ))
+    }
+
+    /// Enter `status` as the answer of the guest `address` at `meeting`, a
+    /// meeting the account invites to by file, where the provider keeps it:
+    /// the answer a guest sent back in a reply file (DESIGN-invitation-file.md,
+    /// stage 6). `occurrence` names one occurrence of a series by its slot,
+    /// `None` the whole meeting. Silent: nothing is sent to anyone.
+    ///
+    /// `Ok(true)` when the provider keeps the answer now; `Ok(false)` when it
+    /// holds no row to keep it at — the guest is not among the stored ones,
+    /// or the occurrence has no changed copy of its own. The host then keeps
+    /// the answer itself, as it does on `Unsupported`.
+    ///
+    /// Default `Unsupported`: a provider that does not keep an answer the
+    /// organizer enters (Exchange) leaves this unset, so the host never
+    /// believes it kept.
+    async fn record_guest_answer(
+        &self,
+        _meeting: &Event,
+        _address: &str,
+        _status: AttendeeStatus,
+        _occurrence: Option<DateTime<Utc>>,
+    ) -> Result<bool> {
+        Err(Error::Unsupported(
+            "record_guest_answer is not supported on this adapter".into(),
+        ))
+    }
+}
+
+/// Where [`CalendarFeature::move_event`] put an event: the id and calendar it
+/// has there, which hold as soon as the provider moved it, and the event as
+/// read back at that place. The read can fail after the move landed; the move
+/// stands all the same (review round 4, finding 1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MovedEvent {
+    pub id: String,
+    pub calendar_id: String,
+    /// The event read back at its new place; `None` when that read failed.
+    #[serde(default)]
+    pub event: Option<Event>,
+    /// Why the read back failed, for the log.
+    #[serde(default)]
+    pub read_error: Option<String>,
 }
 
 /// Result of an incremental ("delta") fetch.

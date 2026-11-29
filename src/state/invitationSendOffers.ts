@@ -1,0 +1,88 @@
+import type { InvitationSendOffer } from '@aperio/shared';
+
+import { addEventExdate, deleteEventById, getEventById } from '../api/client';
+import type { CalendarEvent } from '../api/types';
+
+/**
+ * The sends a delete of a meeting invited by file offers once it landed
+ * (DESIGN-invitation-file.md, stage 7): the cancellation of a deleted
+ * meeting, the update of a series one occurrence was taken out of. A delete
+ * starts in the editor, the views' context menus and the chips; each calls
+ * the wrappers below, and the dialog stack listens here once.
+ */
+
+type Offer = InvitationSendOffer<CalendarEvent>;
+type Listener = (offer: Offer) => void;
+
+const listeners = new Set<Listener>();
+
+/** Listen for offers; the returned function stops it. */
+export function onInvitationSendOffer(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Offer a send once whatever the action closes has closed: the editor a
+ *  delete started from closes right after it, and the stack closes its top
+ *  frame — which would otherwise be this offer. */
+export function offerInvitationSend(offer: Offer): void {
+  setTimeout(() => {
+    for (const listener of listeners) listener(offer);
+  }, 0);
+}
+
+/** The stored meeting `id` names, where a send could be offered for it:
+ *  invited by file, with guests, the account's own. A failed read offers
+ *  nothing; the delete goes on. */
+async function byFileMeeting(id: string, calendarId: string): Promise<CalendarEvent | null> {
+  try {
+    const event = await getEventById(id, calendarId);
+    return event &&
+      event.invites_by_file === true &&
+      event.attendees.length > 0 &&
+      event.organized_elsewhere !== true
+      ? event
+      : null;
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('reading a meeting before its delete failed', err);
+    return null;
+  }
+}
+
+/**
+ * A delete the user asked for. A meeting invited by file is read first — the
+ * cancellation needs its UID and guests, which the delete takes away — and
+ * once it is deleted, its cancellation is offered.
+ */
+export async function deleteEventByUser(
+  id: string,
+  calendarId: string,
+  sendCancellations?: boolean,
+): Promise<void> {
+  const meeting = await byFileMeeting(id, calendarId);
+  await deleteEventById(id, calendarId, sendCancellations);
+  if (meeting) offerInvitationSend({ event: meeting, offer: 'cancel' });
+}
+
+/**
+ * One occurrence the user took out of a series. A series invited by file is
+ * offered as an update once the gap is written: its file carries the gap, so
+ * the guests' calendars drop the occurrence too.
+ */
+export async function skipOccurrenceByUser(
+  seriesId: string,
+  occurrence: string,
+  calendarId: string,
+  sendCancellations?: boolean,
+): Promise<void> {
+  const meeting = await byFileMeeting(seriesId, calendarId);
+  await addEventExdate(seriesId, occurrence, calendarId, sendCancellations);
+  if (!meeting) return;
+  // The series as it stands now, with the gap; where the read fails, the one
+  // read before (the send reads the series again where its cache may miss).
+  const now = await getEventById(seriesId, calendarId).catch(() => null);
+  offerInvitationSend({ event: now ?? meeting, offer: 'update' });
+}

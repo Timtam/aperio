@@ -1,5 +1,5 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import { readErrorMessage, sendsByFile, writeErrorMessage } from '@aperio/shared';
 import {
   useCallback,
   useEffect,
@@ -1228,6 +1228,11 @@ export function CalendarDayList({
     [navigation],
   );
 
+  const sendInvitationFor = useCallback(
+    (ev: CalendarEvent) => navigation.navigate('SendInvitation', { event: ev, offer: 'menu' }),
+    [navigation],
+  );
+
   const removeEvent = useCallback(
     (ev: CalendarEvent) =>
       confirmDeleteEvent(
@@ -1631,6 +1636,11 @@ export function CalendarDayList({
         name: 'group',
         label: t(groupRow?.group ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
       },
+      // A meeting invited by file is sent from here as from the desktop's
+      // context menu (E11, stage 5).
+      ...(sendsByFile(ev, calendars.find((c) => c.id === ev.calendar_id))
+        ? [{ name: 'sendInvitation', label: t('dialogs.sendInvitation.menu') }]
+        : []),
       { name: 'delete', label: t('dialogs.event.delete'), destructive: true },
     ];
     const runAction = (name: string) => {
@@ -1638,6 +1648,7 @@ export function CalendarDayList({
       else if (name === 'delete') removeEvent(ev);
       else if (name === 'moveCopy') moveCopyEvent(ev);
       else if (name === 'group') groupEvent(ev);
+      else if (name === 'sendInvitation') sendInvitationFor(ev);
       else editEvent(ev);
     };
     return (

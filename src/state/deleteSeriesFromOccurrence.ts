@@ -1,11 +1,12 @@
 import type { CalendarEvent } from '../api/types';
-import { deleteEventById, getEventById, getSeriesRows, updateEvent } from '../api/client';
+import { getEventById, getSeriesRows, updateEvent } from '../api/client';
 import {
   planSeriesSplit,
   readSeriesRows,
   seriesIdOf,
   type SeriesDeleteOutcome,
 } from '../intl/recurrence';
+import { deleteEventByUser, offerInvitationSend } from './invitationSendOffers';
 
 /**
  * "Delete this and all following occurrences": truncate the master series so it
@@ -60,7 +61,7 @@ export async function deleteThisAndFuture(
     );
   }
   if (!master.recurrence?.rrule) {
-    await deleteEventById(seriesId, ev.calendar_id, sendCancellations);
+    await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations);
     return 'deleted';
   }
   // With the rows the provider keeps for single occurrences: an occurrence
@@ -75,7 +76,7 @@ export async function deleteThisAndFuture(
     );
   }
   if (plan.kind === 'whole') {
-    await deleteEventById(seriesId, ev.calendar_id, sendCancellations);
+    await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations);
     return 'deleted';
   }
   const saved = await updateEvent({
@@ -89,5 +90,10 @@ export async function deleteThisAndFuture(
   // The cut as the provider saved it: deleted occurrences it brought back and
   // could not delete again ride on it (decision 253), for the caller to say.
   onSeriesSaved?.(saved);
+  // A series invited by file: the guests hear of the shorter series by an
+  // update, whose file ends it where it now ends (stage 7).
+  if (master.invites_by_file === true && master.attendees.length > 0) {
+    offerInvitationSend({ event: saved, offer: 'update' });
+  }
   return 'truncated';
 }

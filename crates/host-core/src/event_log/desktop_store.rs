@@ -533,6 +533,7 @@ mod tests {
                 invitations_reply_only: false,
                 stores_occurrence_exceptions: false,
                 notifier_name: None,
+                invites_by_file: false,
                 id: "cal-x".into(),
                 name: "Test".into(),
                 color: Some(ContainerColor::custom("#abcdef")),

@@ -12,6 +12,7 @@ import { RemindersEditor } from './RemindersEditor';
 import { SettingsSelectorDetail } from './SettingsSelectorDetail';
 import { SoundPrefField } from './SoundPrefField';
 import { CalendarSignatureField } from './CalendarSignatureField';
+import { CalendarReplyToField } from './CalendarReplyToField';
 
 /** Calendar day/week layout choices, rendered as a radio group. */
 const DAY_VIEW_MODE_OPTIONS: readonly CalendarDayViewMode[] = ['grid', 'list'];
@@ -354,6 +355,11 @@ export function CalendarsPanel() {
               <SoundPrefField prefKey={`sound.calendar.${cal.id}`} />
               {/* The signature new appointments in this calendar carry. */}
               <CalendarSignatureField calendarId={cal.id} />
+              {/* Where the answers to invitations sent as a file go (E9),
+                  where the calendar offers that way. */}
+              {cal.invites_by_file && !cal.read_only && (
+                <CalendarReplyToField calendarId={cal.id} />
+              )}
             </>
           )}
         />

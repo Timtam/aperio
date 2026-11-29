@@ -554,14 +554,23 @@ pub async fn create_event(
     // organizes may notify (decisions 67a, 72a).
     host_core::event_write::guard_create(&mut new_event);
     // An imported invitation keeps its organizer and invitees only where the
-    // calendar keeps invitations quietly (DESIGN-file-import.md, I6).
-    if new_event.keeps_invitation {
+    // calendar keeps invitations quietly (DESIGN-file-import.md, I6). A
+    // meeting invited by file only where the calendar offers it, with its
+    // UID from the start (DESIGN-invitation-file.md).
+    if new_event.keeps_invitation || new_event.invites_by_file {
         let calendars = if is_local {
             adapter.list_calendars().await?
         } else {
             cache.read_calendars(&account).unwrap_or_default()
         };
-        host_core::event_write::guard_invitation_import(
+        if new_event.keeps_invitation {
+            host_core::event_write::guard_invitation_import(
+                &mut new_event,
+                &calendars,
+                &request.calendar_id,
+            );
+        }
+        host_core::event_write::guard_invites_by_file(
             &mut new_event,
             &calendars,
             &request.calendar_id,
@@ -725,6 +734,145 @@ pub async fn update_event(
             return Ok(updated);
         }
 
+        // Within one account a meeting invited by file — as the save asks
+        // or as it is stored — moves as the provider moves it, keeping the
+        // UID its guests know it by (DESIGN-invitation-file.md, measured
+        // 2026-11-29). A provider that cannot move goes the way below.
+        if source_account == target_account && source_account != LOCAL_ID {
+            if let Some(ext) = registry.calendar_adapter(&source_account) {
+                let mut event = event.clone();
+                let stored_by_file = cache
+                    .read_event(&source_account, &previous, &event.id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|stored| stored.invites_by_file);
+                let capable =
+                    calendar_supports_event_color(&cache, &target_account, &event.calendar_id);
+                if capable {
+                    // As an in-place save does: the label as the provider's
+                    // COLOR, so the edit after the move writes a changed one
+                    // (review round 3, finding 5).
+                    event.color_hex = resolve_color_hex(&adapter, event.color_label.as_ref())?;
+                }
+                let written = |calendar: &str| {
+                    let _ = cache.invalidate(&source_account, SyncScope::Events, calendar);
+                    scheduler.external_calendar_written(calendar);
+                };
+                let landed = match host_core::event_write::move_by_provider(
+                    ext.as_ref(),
+                    &event,
+                    &previous,
+                    stored_by_file,
+                )
+                .await
+                {
+                    Ok(landed) => landed,
+                    Err(err) => {
+                        // A move may have landed in part.
+                        written(&previous);
+                        written(&event.calendar_id);
+                        scheduler.invalidate();
+                        return Err(err.into());
+                    }
+                };
+                if let Some(landed) = landed {
+                    // What is keyed by the old id follows at once, to where
+                    // the event now lies, whether or not it could be read
+                    // back there: the move stands whatever comes next
+                    // (review round 3, findings 3 and 8; round 4, finding 1).
+                    super::relocate_event_grouping(
+                        &db,
+                        &event_log,
+                        &previous,
+                        &event.id,
+                        &landed.calendar_id,
+                        &landed.id,
+                    );
+                    super::relocate_event_local_reminders(
+                        &db,
+                        &event_log,
+                        &previous,
+                        &event.id,
+                        &landed.calendar_id,
+                        &landed.id,
+                    );
+                    // And from the id the cache holds now, where a refresh
+                    // re-minted it while the editor was open (review round 5,
+                    // finding 1).
+                    if let Some(held) = write.held_id().filter(|held| *held != event.id) {
+                        super::relocate_event_grouping(
+                            &db,
+                            &event_log,
+                            &previous,
+                            held,
+                            &landed.calendar_id,
+                            &landed.id,
+                        );
+                        super::relocate_event_local_reminders(
+                            &db,
+                            &event_log,
+                            &previous,
+                            held,
+                            &landed.calendar_id,
+                            &landed.id,
+                        );
+                    }
+                    let saved = match landed.event {
+                        Some(read) => {
+                            host_core::event_write::write_edit_after_move(
+                                ext.as_ref(),
+                                &event,
+                                read,
+                            )
+                            .await
+                        }
+                        None => {
+                            tracing::warn!(
+                                error = landed.read_error.as_deref().unwrap_or(""),
+                                "the moved event could not be read back"
+                            );
+                            Err(cal_core::Error::partly_saved("read-back"))
+                        }
+                    };
+                    written(&previous);
+                    written(&event.calendar_id);
+                    scheduler.invalidate();
+                    let saved = saved?;
+                    if saved.id != landed.id {
+                        // The edit re-minted the id (Exchange's ChangeKey):
+                        // the membership and the private reminders follow it
+                        // there, the membership with the saved title and
+                        // start (review round 4, finding 3).
+                        super::follow_saved_event_grouping(
+                            &db,
+                            &saved.calendar_id,
+                            &landed.id,
+                            None,
+                            &saved,
+                        );
+                        super::relocate_event_local_reminders(
+                            &db,
+                            &event_log,
+                            &landed.calendar_id,
+                            &landed.id,
+                            &saved.calendar_id,
+                            &saved.id,
+                        );
+                    }
+                    if capable {
+                        // The provider's COLOR is authoritative now, as after
+                        // an in-place save.
+                        let shared = db.shared();
+                        let repo = OverridesRepo::new(&shared);
+                        if let Err(err) = repo.clear_event_color_label(&saved.id) {
+                            tracing::warn!(?err, event_id = %saved.id, "clearing stale event color override failed; non-fatal");
+                        }
+                    }
+                    return Ok(saved);
+                }
+            }
+        }
+
         // Cross-calendar move involving at least one external
         // adapter (two iCloud calendars, iCloud → Google,
         // Local → CalDAV, etc.) all reduce to the same shape:
@@ -758,11 +906,32 @@ pub async fn update_event(
             attendees: event.attendees.clone(),
             // A new UID at the target: created before the source is gone, the
             // same one would stand twice at the provider for a moment, which
-            // nobody measured a server to accept (DESIGN-file-import.md).
-            uid_to_keep: None,
+            // nobody measured a server to accept (DESIGN-file-import.md). A
+            // meeting whose invitations went out as a file keeps its UID into
+            // another account, where it cannot stand twice: the guests'
+            // calendars know it by that UID (DESIGN-invitation-file.md); within
+            // one account it moved above, where the provider can move.
+            uid_to_keep: (event.invites_by_file && source_account != target_account)
+                .then(|| event.ical_uid.clone())
+                .flatten(),
             keeps_invitation: false,
+            // Who invites stays the user's choice at the target.
+            invites_by_file: event.invites_by_file,
         };
         host_core::event_write::guard_create(&mut new_payload);
+        // Only where the target offers that way.
+        if new_payload.invites_by_file {
+            let target_calendars = if target_account == LOCAL_ID {
+                adapter.list_calendars().await?
+            } else {
+                cache.read_calendars(&target_account).unwrap_or_default()
+            };
+            host_core::event_write::guard_invites_by_file(
+                &mut new_payload,
+                &target_calendars,
+                &event.calendar_id,
+            );
+        }
         // A copy in another calendar of somebody else's meeting invites
         // nobody (81b).
         cal_core::attendee::invitees_of_moved_copy(&mut new_payload);
@@ -1030,6 +1199,18 @@ pub async fn delete_event(
     // `supports_scheduling`); defaults off when the caller omits it.
     let send_cancellations = send_cancellations.unwrap_or(false);
     let is_local = account == LOCAL_ID;
+    // A meeting invited by file is never cancelled by its provider: Aperio
+    // offers its own cancellation (stage 7; review round 6).
+    let send_cancellations = match calendar_id.as_deref() {
+        Some(cid) if !is_local => host_core::invitation_mail::provider_may_cancel(
+            &cache,
+            &account,
+            cid,
+            &id,
+            send_cancellations,
+        ),
+        _ => send_cancellations,
+    };
     if is_local {
         adapter.delete_event(&id, false).await?;
     } else {
@@ -1287,6 +1468,13 @@ pub async fn add_event_exdate(
     // Only the organizer's cancel-this-occurrence choice passes `true`; the
     // plain "delete only this occurrence" omits it → silent local skip.
     let notify = send_cancellations.unwrap_or(false);
+    // A series invited by file: its provider tells no guest (review round 6).
+    let notify = match calendar_id.as_deref() {
+        Some(cid) if !is_local => {
+            host_core::invitation_mail::provider_may_cancel(&cache, &account, cid, &id, notify)
+        }
+        _ => notify,
+    };
     if is_local {
         // Local events have no attendees to notify; the flag is a no-op.
         adapter.add_event_exdate(&id, occurrence)?;
@@ -1372,6 +1560,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await

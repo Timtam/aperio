@@ -47,8 +47,8 @@ use async_trait::async_trait;
 use cal_core::{
     Adapter, AttendeeStatus, AuthToken, Calendar, CalendarFeature, Capability, ChangeSet, Contact,
     ContactList, ContactsFeature, ContainerColor, Credentials as CoreCredentials, DateRange,
-    Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask, Result as CoreResult, Task,
-    TaskList, TasksFeature,
+    Error as CoreError, Event, FreeBusy, MovedEvent, NewContact, NewEvent, NewTask,
+    Result as CoreResult, Task, TaskList, TasksFeature,
 };
 use reqwest::Client;
 use url::Url;
@@ -1165,6 +1165,90 @@ impl CalendarFeature for CaldavAdapter {
         events::create_event(&self.http, &cal_url, event, &self.credentials, &ctx)
             .await
             .map_err(to_core_error)
+    }
+
+    async fn move_event(
+        &self,
+        event_id: &str,
+        from_calendar_id: &str,
+        to_calendar_id: &str,
+    ) -> CoreResult<MovedEvent> {
+        let from =
+            Url::parse(from_calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let to =
+            Url::parse(to_calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let ctx = self.write_ctx().await?;
+        let destination =
+            events::move_resource(&self.http, &from, event_id, &to, &self.credentials)
+                .await
+                .map_err(to_core_error)?;
+        // The move has landed: where the event now lies holds whatever the
+        // read back says (review round 4, finding 1).
+        let own = ctx.identity.clone().unwrap_or_default();
+        Ok(
+            match events::read_moved(
+                &self.http,
+                &destination,
+                to_calendar_id,
+                &self.credentials,
+                &own,
+            )
+            .await
+            {
+                Ok(event) => MovedEvent {
+                    id: event.id.clone(),
+                    calendar_id: to_calendar_id.to_string(),
+                    event: Some(event),
+                    read_error: None,
+                },
+                Err(err) => MovedEvent {
+                    id: events::moved_event_id(event_id, &destination),
+                    calendar_id: to_calendar_id.to_string(),
+                    event: None,
+                    read_error: Some(err.to_string()),
+                },
+            },
+        )
+    }
+
+    async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
+        let calendar = Url::parse(&master.calendar_id)
+            .map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let own = self.own_identity().await?;
+        events::series_events(
+            &self.http,
+            &calendar,
+            &master.id,
+            &master.calendar_id,
+            &self.credentials,
+            &own,
+        )
+        .await
+        .map_err(to_core_error)
+    }
+
+    async fn record_guest_answer(
+        &self,
+        meeting: &Event,
+        address: &str,
+        status: AttendeeStatus,
+        occurrence: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> CoreResult<bool> {
+        let calendar = Url::parse(&meeting.calendar_id)
+            .map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let own = self.own_identity().await?;
+        events::record_guest_answer(
+            &self.http,
+            &calendar,
+            &meeting.id,
+            address,
+            status,
+            occurrence,
+            &self.credentials,
+            &own,
+        )
+        .await
+        .map_err(to_core_error)
     }
 
     async fn update_event(&self, mut event: Event) -> CoreResult<Event> {

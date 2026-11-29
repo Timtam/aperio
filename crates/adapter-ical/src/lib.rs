@@ -373,6 +373,7 @@ impl CalendarFeature for IcalAdapter {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            invites_by_file: false,
             invitation_import: Default::default(),
             keeps_uid: false,
         }])
@@ -401,6 +402,12 @@ impl CalendarFeature for IcalAdapter {
         // the visible-range clip after expansion.
         let DateRange { start, end } = range;
         events.retain(|ev| ev.recurrence.is_some() || (ev.end > start && ev.start < end));
+        // A feed is read-only and offers no way to invite: attendees without an
+        // ORGANIZER here are somebody else's data, not a meeting the user sends
+        // as a file (DESIGN-invitation-file.md; review round 1, finding 6).
+        for ev in &mut events {
+            ev.invites_by_file = false;
+        }
         Ok(events)
     }
 
@@ -601,6 +608,39 @@ mod tests {
         assert_eq!(cals.len(), 1);
         assert_eq!(cals[0].name, "Schulkalender");
         assert!(cals[0].read_only);
+    }
+
+    /// A feed's attendees without an ORGANIZER are somebody else's data, not
+    /// a meeting the user sends as a file (review round 1, finding 6).
+    #[tokio::test]
+    async fn a_feed_meeting_is_never_one_invited_by_file() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/cal.ics")
+            .with_status(200)
+            .with_body(
+                "BEGIN:VCALENDAR\r\n\
+                 VERSION:2.0\r\n\
+                 BEGIN:VEVENT\r\n\
+                 UID:ev-1@example.com\r\n\
+                 SUMMARY:Board\r\n\
+                 DTSTART:20260520T100000Z\r\n\
+                 DTEND:20260520T110000Z\r\n\
+                 ATTENDEE:mailto:ana@example.org\r\n\
+                 END:VEVENT\r\n\
+                 END:VCALENDAR\r\n",
+            )
+            .create_async()
+            .await;
+        let adapter = IcalAdapter::new(cfg(&format!("{}/cal.ics", server.url()))).unwrap();
+        let cal_id = adapter.calendar_id();
+        let range = DateRange::new(
+            chrono::Utc.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap(),
+            chrono::Utc.with_ymd_and_hms(2026, 6, 1, 0, 0, 0).unwrap(),
+        );
+        let events = adapter.get_events(&cal_id, range).await.unwrap();
+        assert_eq!(events[0].attendees.len(), 1);
+        assert!(!events[0].invites_by_file);
     }
 
     #[tokio::test]

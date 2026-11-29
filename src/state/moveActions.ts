@@ -15,6 +15,7 @@ import {
   newSeriesRecurrence,
   occurrenceWrite,
   organizerOf,
+  inviteWayOf,
   readSeriesRows,
   seriesDayKey,
   shiftSeriesRule,
@@ -399,6 +400,7 @@ export async function moveOrCopyEvent(
           sound: source.sound,
           attendees: source.attendees,
           ...organizerOf(source),
+          ...inviteWayOf(source),
         },
         // A copy keeps the series' zone, or none, as the source has it
         // (decision 262): its deletions are instants on that clock.
@@ -579,6 +581,7 @@ export async function moveEventToSlot(
       sound: event.sound,
       attendees: event.attendees,
       ...organizerOf(event),
+      ...inviteWayOf(event),
     });
     // The standalone copy stands: a busy provider that kept the occurrence
     // in its series is said as a move whose original stayed — dragging again

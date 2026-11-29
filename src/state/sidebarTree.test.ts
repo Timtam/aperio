@@ -46,6 +46,7 @@ invitations_reply_only: false,
 stores_occurrence_exceptions: false,
 invitation_import: 'not-kept',
 keeps_uid: false,
+invites_by_file: false,
 });
 
 const makeTaskList = (

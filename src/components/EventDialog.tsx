@@ -23,6 +23,13 @@ import {
   silentSentence,
   type AttendeeNotice,
   sendsInvitations as sendsInvitationsFor,
+  providerWayLabel,
+  savesInvitesByFile,
+  switchConfirmation,
+  type InvitationSendOffer,
+  occurrenceUpdateOffer,
+  sendsAfterSave,
+  sendsByFile,
   organizerOf,
   signatureIn,
   type ShiftRefusal,
@@ -33,6 +40,9 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import { timeInputStep } from '../state/timeStep';
 import { useSignatures } from '../state/useSignatures';
+import { useInvitationWay } from '../state/useInvitationWay';
+import { GuestAnswers } from './GuestAnswers';
+import { deleteEventByUser, skipOccurrenceByUser } from '../state/invitationSendOffers';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
@@ -522,7 +532,7 @@ export function EventDialog({
   const { t, i18n } = useTranslation();
   const fmt = useDateFormat();
   const announce = useAnnouncer();
-  const { openEventGroupCarry, invalidateData } = useDialogState();
+  const { openEventGroupCarry, openSendInvitation, invalidateData } = useDialogState();
   const { calendars, colorLabels, selectedCalendarIds } = useCalendarStore();
   const { showHiddenCalendarTargets, timeStepMinutes } = useViewState();
 
@@ -683,6 +693,30 @@ export function EventDialog({
    * question is about what happens NEXT, and stacking it over the editor it
    * came from is how focus ends up somewhere nobody asked for.
    */
+  // "Send the invitation now?" after a save that has something to tell the
+  // guests of a meeting invited by file (E11), and first a cancellation to
+  // the guests it removed (stage 7). Closes the editor first, as the carry
+  // does, and says whether it asked.
+  const offerInvitation = useCallback(
+    (before: CalendarEvent | null, landed: CalendarEvent): boolean => {
+      const send = sendsAfterSave(landed, before);
+      if (!send) return false;
+      onClose();
+      openSendInvitation(send);
+      return true;
+    },
+    [onClose, openSendInvitation],
+  );
+  // One occurrence of a series invited by file, changed: the guests hear of
+  // it by an update of the series, whose file carries the changed occurrence
+  // (stage 7). A guest taken off one occurrence still has the others, so no
+  // cancellation goes to them. Nothing where the change left the series (an
+  // occurrence Exchange detached is a meeting of its own).
+  const occurrenceUpdate = useCallback(
+    (before: CalendarEvent, landed: CalendarEvent): InvitationSendOffer<CalendarEvent> | null =>
+      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed)),
+    [],
+  );
   const offerToCarry = useCallback(
     async (
       saved: CalendarEvent,
@@ -698,6 +732,9 @@ export function EventDialog({
       // 13): the zone is named first among the changes (143a), and each copy
       // is asked of the core how it takes it before the offer opens.
       zoneMove: ZoneMove | null = null,
+      // "Send the invitation now?", asked once the carry question is answered
+      // (E11; review round 1, finding 17).
+      followUp: InvitationSendOffer<CalendarEvent> | null = null,
     ): Promise<boolean> => {
       const fieldsOf = (ev: CalendarEvent): CarryableFields => ({
         title: ev.title,
@@ -810,6 +847,7 @@ export function EventDialog({
           successor,
           zoneMove: zoneVerdicts ? zoneMove : null,
           zoneVerdicts,
+          followUp,
         });
         return true;
       } catch {
@@ -1082,6 +1120,12 @@ export function EventDialog({
    * form again with the consent, handed to that one submit only.
    */
   const [lossAsk, setLossAsk] = useState<ExceptionsLoss | null>(null);
+  /** The question before a switch the provider answers with a cancellation
+   *  (`switchConfirmation`), while it is open. */
+  const [wayConfirm, setWayConfirm] = useState<{
+    key: string;
+    values: Record<string, string>;
+  } | null>(null);
   // The save the question was asked about, as it went out: the yes answers
   // that save and no other (the fields stay editable while it is on its way).
   const askedSaveRef = useRef<string | null>(null);
@@ -1168,6 +1212,20 @@ export function EventDialog({
   const [editScope, setEditScope] = useState<EditScope>(
     initialScope ?? 'occurrence',
   );
+  // Who sends the invitations: the provider, or the user as a file
+  // (DESIGN-invitation-file.md, E1, E5, E6).
+  const invitation = useInvitationWay({
+    calendarId: form.calendarId,
+    calendar: calendars.find((c) => c.id === form.calendarId),
+    original: noticeOriginal,
+    attendees: form.attendees,
+    onlyAnOccurrence: isOccurrence && editScope === 'occurrence',
+  });
+  const {
+    byFile: invitesByFile,
+    remember: rememberInvitationWay,
+    reset: resetInvitationWay,
+  } = invitation;
   /** The start the user set the repeat rule at, once they changed it in the
    *  field — the start that would have been written then; `null` while it is
    *  the rule the editor was filled with. */
@@ -1576,6 +1634,7 @@ export function EventDialog({
     setEditScope(initialScope ?? 'occurrence');
     setRuleSetAt(null);
     setNotifyAttendees(true);
+    resetInvitationWay();
     setAvailability(null);
     setAvailabilityWindow(null);
     setAvailabilityError(null);
@@ -1585,6 +1644,7 @@ export function EventDialog({
     remindersWereFromDefault,
     initialScope,
     privateSeed.reminders,
+    resetInvitationWay,
   ]);
 
   /**
@@ -2287,9 +2347,13 @@ export function EventDialog({
             calendar: targetCal,
             attendees: form.attendees,
             original: noticeOriginal,
+            byFile: invitesByFile,
           }),
           notifyAttendees,
         );
+        // The way taken here is the one the calendar's next meeting opens
+        // with (E6).
+        void rememberInvitationWay();
         // When the target stores the color natively (local, or color-capable
         // CalDAV via RFC 7986 COLOR), apiCreate/UpdateEvent already carries it
         // on `color_label` — so the extra setEventColor call is only needed
@@ -2348,6 +2412,7 @@ export function EventDialog({
               reminders: remindersForWire,
               attendees: form.attendees,
               send_invitations: sendInvitations,
+              invites_by_file: invitesByFile,
             };
             // What comes back is normally the override itself. Exchange may
             // instead detach it as a single of its own, when it will not move
@@ -2381,7 +2446,9 @@ export function EventDialog({
             // The other copies have a series each, so carrying this means
             // carving the same occurrence out of them — not updating a row.
             // `offerToCarry` closes the editor itself when it asks; when it
-            // stays silent nothing has closed yet.
+            // stays silent nothing has closed yet. The update of a series
+            // invited by file comes after the carry question, or alone.
+            const followUp = occurrenceUpdate(event, landed);
             if (
               !(await offerToCarry(
                 event,
@@ -2389,9 +2456,12 @@ export function EventDialog({
                 'occurrence',
                 occurrenceIsoOf(event),
                 overrideRow,
+                null,
+                followUp,
               ))
             ) {
               onClose();
+              if (followUp) openSendInvitation(followUp);
             }
             return;
           }
@@ -2419,6 +2489,7 @@ export function EventDialog({
                 sound: null,
                 attendees: form.attendees,
                 send_invitations: sendInvitations,
+                invites_by_file: invitesByFile,
                 ...organizerOf(event ?? {}),
               });
               // The standalone event stands: a busy provider that kept the
@@ -2452,8 +2523,33 @@ export function EventDialog({
               announce(
                 t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }),
               );
-              if (!(await offerToCarry(event, created, 'occurrence', occIso))) {
+              // A series invited by file: its guests hear of the gap by an
+              // update of the series, then of the occurrence by an invitation
+              // to the appointment that now stands for it (review round 6).
+              // A series its provider invites to still leaves the new
+              // appointment to invite, where it went to a calendar that sends
+              // by file (review round 7).
+              const carvedFollowUp: InvitationSendOffer<CalendarEvent> | null =
+                event.invites_by_file === true && event.attendees.length > 0
+                  ? {
+                      event,
+                      offer: 'update',
+                      then: sendsAfterSave(created, null),
+                    }
+                  : sendsAfterSave(created, null);
+              if (
+                !(await offerToCarry(
+                  event,
+                  created,
+                  'occurrence',
+                  occIso,
+                  undefined,
+                  null,
+                  carvedFollowUp,
+                ))
+              ) {
                 onClose();
+                if (carvedFollowUp) openSendInvitation(carvedFollowUp);
               }
               return;
             }
@@ -2652,6 +2748,7 @@ export function EventDialog({
                           sound: null,
                           attendees: form.attendees,
                           send_invitations: sendInvitations,
+                          invites_by_file: invitesByFile,
                           ...organizerOf(master),
                         },
                         // Continuation of the master — keep its zone verbatim
@@ -2667,7 +2764,26 @@ export function EventDialog({
                         {
                           ...master,
                           recurrence: { ...masterRecurrence, rrule: headRule },
-                          send_invitations: sendInvitations,
+                          // The head keeps the series' guests and its way:
+                          // they hear that it ends early as that way tells
+                          // them — by the switch the editor shows, or, where
+                          // the tail went to the file and no switch shows,
+                          // as a provider tells every change (review round
+                          // 2, finding 12).
+                          send_invitations: sendsInvitationsFor(
+                            attendeeNotice({
+                              calendar: targetCal,
+                              attendees: master.attendees ?? [],
+                              original: master,
+                              byFile: master.invites_by_file === true,
+                            }),
+                            invitesByFile && master.invites_by_file !== true
+                              ? true
+                              : notifyAttendees,
+                          ),
+                          // The head keeps the series' guests, and with them
+                          // the series' way (review round 1, finding 13).
+                          invites_by_file: master.invites_by_file === true,
                           truncate_tail_overrides: true,
                         },
                         master.calendar_id,
@@ -2969,6 +3085,7 @@ export function EventDialog({
             reminders: remindersForWire,
             attendees: form.attendees,
             send_invitations: sendInvitations,
+            invites_by_file: invitesByFile,
           };
           // Thread the *original* calendar_id so the backend can
           // tell an in-place edit (Save with the picker untouched)
@@ -3055,15 +3172,31 @@ export function EventDialog({
             wholeFromCut ? wholeFromCut.series : loadedSeries,
             updated,
           );
-          const carry = async () =>
+          // The invitation file, where the guests should hear of the change
+          // (E11): after the carry question where that opens, else on its
+          // own. "This and all following" from the first occurrence rewrites
+          // the same series, so it counts too (review round 1, finding 17).
+          const seriesBefore = wholeFromCut ? wholeFromCut.series : loadedSeries;
+          const followUp = sendsAfterSave(landed, seriesBefore);
+          const carryOnly = async () =>
             zoneChanged && zoneMove === null
               ? false
               : wholeFromCut
                 ? // The row the save returned names the series' new part
                   // (its id may be new: Exchange's ChangeKey); what the user
                   // sent is the change. Mirrors the phone.
-                  offerToCarry(wholeFromCut.series, landed, 'future', wholeFromCut.occIso, updated)
-                : offerToCarry(loadedSeries, landed, 'series', null, updated, zoneMove);
+                  offerToCarry(
+                    wholeFromCut.series,
+                    landed,
+                    'future',
+                    wholeFromCut.occIso,
+                    updated,
+                    null,
+                    followUp,
+                  )
+                : offerToCarry(loadedSeries, landed, 'series', null, updated, zoneMove, followUp);
+          const carry = async () =>
+            (await carryOnly()) || offerInvitation(seriesBefore, landed);
           // Deleted occurrences the provider brought back and Aperio could not
           // delete again (253): the save stands, and the days are said on
           // screen, focused, before the editor goes on — as after a split
@@ -3137,6 +3270,7 @@ export function EventDialog({
             sound: null,
             ...people,
             send_invitations: sendInvitations,
+            invites_by_file: invitesByFile,
             // An untouched editor made no reminder choice: the calendar's
             // "attach" mode may then write its defaults into the new event.
             use_calendar_defaults: madeNoReminderChoice(
@@ -3178,6 +3312,8 @@ export function EventDialog({
           // a calendar they don't usually write to.
           writeLastUsedCalendar(form.calendarId);
           announce(t('dialogs.event.created', { title: trimmedTitle }));
+          // The invitation file for its guests (E11).
+          carriedToGroup = offerInvitation(null, created);
         }
         if (!carriedToGroup) onClose();
       } catch (err) {
@@ -3257,6 +3393,11 @@ export function EventDialog({
       dialogCalendarId,
       calendars,
       notifyAttendees,
+      invitesByFile,
+      rememberInvitationWay,
+      offerInvitation,
+      occurrenceUpdate,
+      openSendInvitation,
       announce,
       offerToCarry,
       onClose,
@@ -3301,7 +3442,7 @@ export function EventDialog({
       setSubmitting(true);
       try {
         const seriesId = seriesIdOf(event);
-        await deleteEventById(seriesId, event.calendar_id, sendCancellations);
+        await deleteEventByUser(seriesId, event.calendar_id, sendCancellations);
         announce(
           sendCancellations
             ? t('dialogs.event.meetingCancelled', { title: event.title })
@@ -3330,7 +3471,7 @@ export function EventDialog({
       setError(null);
       setSubmitting(true);
       try {
-        await addEventExdate(
+        await skipOccurrenceByUser(
           seriesIdOf(event),
           occIso,
           event.calendar_id,
@@ -3403,7 +3544,12 @@ export function EventDialog({
   // both editors share (decisions 70a, 74a, 76a).
   const noticeFor = (calendarId: string, attendees: string[]) => {
     const calendar = calendars.find((c) => c.id === calendarId);
-    const notice = attendeeNotice({ calendar, attendees, original: noticeOriginal });
+    const byFile = savesInvitesByFile(
+      invitation.wayFor(calendar, calendarId),
+      attendees,
+      noticeOriginal,
+    );
+    const notice = attendeeNotice({ calendar, attendees, original: noticeOriginal, byFile });
     // Two sentences, one place they can appear: who informs the attendees, or
     // that nobody will (`scheduling_silenced`, decision 98).
     const spec =
@@ -3935,6 +4081,101 @@ export function EventDialog({
         </div>
         )}
 
+        {invitation.asks && (
+          <fieldset className="form__field">
+            <legend className="form__label">
+              {t('dialogs.event.invitationWay.legend')}
+            </legend>
+            <label className="form__field form__field--inline">
+              <input
+                type="radio"
+                name="event-invitation-way"
+                checked={invitation.way === 'provider'}
+                onChange={() => invitation.choose('provider')}
+              />
+              <span>
+                {(() => {
+                  const label = providerWayLabel(
+                    calendars.find((c) => c.id === form.calendarId),
+                  );
+                  return t(label.key, label.values);
+                })()}
+              </span>
+            </label>
+            <label className="form__field form__field--inline">
+              <input
+                type="radio"
+                name="event-invitation-way"
+                checked={invitation.way === 'file'}
+                onChange={() => {
+                  // A switch the provider answers with a cancellation is asked
+                  // first, as a question one cannot read past.
+                  const ask = switchConfirmation(
+                    calendars.find((c) => c.id === event?.calendar_id),
+                    noticeOriginal,
+                    'file',
+                  );
+                  if (ask) setWayConfirm(ask);
+                  else invitation.choose('file');
+                }}
+              />
+              <span>{t('dialogs.event.invitationWay.byFile')}</span>
+            </label>
+          </fieldset>
+        )}
+        {event && <GuestAnswers event={event} />}
+        {event &&
+          sendsByFile(event, calendars.find((c) => c.id === event.calendar_id)) &&
+          !fieldsLocked && (
+            <button
+              type="button"
+              className="form__action"
+              onClick={() => {
+                // The send dialog takes this editor's place, and the file is
+                // the meeting as saved: a change on screen would be lost
+                // unsaved and missing from the file. Saving offers the file
+                // itself (review round 1, finding 14).
+                // The way counts too: switched away from the file, the
+                // meeting as saved is not what the form says (review round
+                // 3, finding 14).
+                const unchanged =
+                  appliedInitialRef.current != null &&
+                  JSON.stringify(form) === JSON.stringify(appliedInitialRef.current) &&
+                  invitation.way === 'file';
+                if (!unchanged) {
+                  // The save offers the file only when the guests have
+                  // something to hear; a change outside the file just asks to
+                  // save first (review round 5, finding 3). Mirrors the phone.
+                  const fileOf = (f: FormState | null) =>
+                    f == null
+                      ? ''
+                      : JSON.stringify([
+                          f.title,
+                          f.fields,
+                          f.allDay,
+                          f.rrule,
+                          f.location,
+                          f.description,
+                          f.attendees,
+                        ]);
+                  const fileUnchanged =
+                    fileOf(form) === fileOf(appliedInitialRef.current) &&
+                    invitation.way === 'file';
+                  announce(
+                    t(
+                      fileUnchanged
+                        ? 'dialogs.sendInvitation.saveFirstOnly'
+                        : 'dialogs.sendInvitation.saveFirst',
+                    ),
+                  );
+                  return;
+                }
+                openSendInvitation({ event, offer: 'menu' });
+              }}
+            >
+              {t('dialogs.sendInvitation.menu')}
+            </button>
+          )}
         {notice === 'offer' && (
           <label className="form__field form__field--inline">
             <input
@@ -4358,6 +4599,17 @@ export function EventDialog({
             ? performOccurrenceDelete(send)
             : performDelete(send));
         }}
+      />
+    )}
+    {wayConfirm && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setWayConfirm(null)}
+        title={t('dialogs.event.invitationWay.confirmTitle')}
+        message={t(wayConfirm.key, wayConfirm.values)}
+        confirmLabel={t('dialogs.event.invitationWay.confirmYes')}
+        cancelLabel={t('dialogs.event.invitationWay.confirmNo')}
+        onConfirm={() => invitation.choose('file')}
       />
     )}
     {lossQuestion && (

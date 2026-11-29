@@ -725,6 +725,22 @@ impl CacheStore {
         Ok(events)
     }
 
+    /// Every cached event, in any account and calendar, whose iCalendar UID
+    /// is `uid`: what a guest's answer from a reply file finds its meeting by
+    /// (DESIGN-invitation-file.md, stage 6). Only what the cache holds — a
+    /// meeting outside every window read so far is not found.
+    pub fn read_events_by_uid(&self, uid: &str) -> DbResult<Vec<Event>> {
+        self.db.with_read_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT payload FROM cache_events
+                 WHERE json_extract(payload, '$.ical_uid') = ?1
+                 ORDER BY start_utc",
+            )?;
+            let rows = stmt.query_map(params![uid], |r| r.get::<_, String>(0))?;
+            rows_to_structs(rows, "cache_events")
+        })
+    }
+
     /// Cached rows for `calendar` whose provider-native id is in
     /// `natives` — used by the full-resync path to PRESERVE resources
     /// the adapter reported as `unfetched` (enumerated but unservable,

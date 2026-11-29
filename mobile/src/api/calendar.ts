@@ -21,7 +21,10 @@ import {
 } from '@aperio/shared';
 import i18n from '../../i18n';
 import type {
+  GuestAnswer,
+  InvitationReply,
   Reminder,
+  ReplyOutcome,
   SoundConfig,
 } from '@aperio/shared';
 
@@ -116,6 +119,11 @@ export interface CalendarEvent {
    *  this is the one fact about the event that can contradict it, so a dialog
    *  promises a message only where one is sent (live round 6). */
   scheduling_silenced?: boolean;
+  /** The user sends this meeting's invitations as a file from their own mail
+   *  program; the provider keeps the attendees and tells nobody
+   *  (DESIGN-invitation-file.md). Read from the provider; absent/false
+   *  otherwise. */
+  invites_by_file?: boolean;
   /** The meeting is cancelled. Read-only. Cancelled events never fire
    *  reminders and are hidden when "show cancelled events" is off. */
   cancelled?: boolean;
@@ -150,6 +158,9 @@ export interface NewEvent {
    *  invitations (`Calendar.invitation_import`); the host drops the people
    *  elsewhere. */
   keeps_invitation?: boolean;
+  /** The user sends the invitations as a file: the provider tells nobody,
+   *  whatever `send_invitations` says (DESIGN-invitation-file.md). */
+  invites_by_file?: boolean;
 }
 
 export interface CreateCalendarRequest {
@@ -339,6 +350,59 @@ export const parseAttendee = (entry: string): { name: string | null; email: stri
 export const calendarCurrentUserEmail = async (
   calendarId: string,
 ): Promise<string | null> => CalFfi.calendarCurrentUserEmail(calendarId);
+
+/** The file written for an invitation sent as a file, and who it goes to: what
+ *  the mail composer gets (DESIGN-invitation-file.md, stage 5). */
+export interface InvitationMailFile {
+  /** A filesystem path under the app's cache folder. */
+  path: string;
+  /** `invite.ics`, or `cancel.ics` for a cancellation. */
+  file_name: string;
+  mime_type: string;
+  /** The entries with a mail address, as the event keeps them. */
+  recipients: { name: string | null; address: string }[];
+}
+
+/** Write the invitation for `event` as a file for the mail composer: to its
+ *  attendees (or `to`), with the answers going to `replyTo`; `cancel` makes it
+ *  a cancellation. An occurrence's caller passes its series. The desktop's
+ *  `send_invitation_mail` up to the hand-off. */
+/** Enter the guests' answers a reply file brought, each at its meeting
+ *  (DESIGN-invitation-file.md, stage 6): what became of each, in order.
+ *  Mirrors the desktop `applyInvitationReplies`. */
+export const applyInvitationReplies = async (
+  replies: InvitationReply[],
+): Promise<ReplyOutcome[]> =>
+  JSON.parse(await CalFfi.applyInvitationRepliesJson(JSON.stringify(replies))) as ReplyOutcome[];
+
+/** The answers of a meeting's guests, for a meeting invited by file; none
+ *  for any other. `occurrence` is the slot of an occurrence expanded from
+ *  its series, whose own kept answers then count. Mirrors the desktop
+ *  `invitationGuestAnswers`. */
+export const invitationGuestAnswers = async (
+  event: CalendarEvent,
+  occurrence: string | null,
+): Promise<GuestAnswer[]> =>
+  JSON.parse(
+    await CalFfi.invitationGuestAnswersJson(JSON.stringify(event), occurrence),
+  ) as GuestAnswer[];
+
+export const invitationMail = async (args: {
+  event: CalendarEvent;
+  replyTo: string;
+  to?: string[];
+  cancel?: boolean;
+}): Promise<InvitationMailFile> =>
+  JSON.parse(
+    await CalFfi.invitationMailJson(
+      JSON.stringify({
+        event: args.event,
+        reply_to: args.replyTo,
+        to: args.to ?? null,
+        cancel: args.cancel ?? false,
+      }),
+    ),
+  ) as InvitationMailFile;
 
 /** RSVP to an invitation: set the connected user's participation `status` on the
  *  meeting. `sendResponse` also emails the reply to the organizer on a

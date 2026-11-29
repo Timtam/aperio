@@ -11,6 +11,7 @@ import {
   newSeriesRecurrence,
   occurrenceIsoOf,
   organizerOf,
+  inviteWayOf,
   readSeriesRows,
   seriesIdOf,
   removeOriginalAfterCopy,
@@ -222,6 +223,7 @@ export async function moveOrCopyEvent(
         sound: source.sound,
         attendees: source.attendees,
         ...organizerOf(source),
+        ...inviteWayOf(source),
       },
       // A copy keeps the series' zone, or none, as the source has it
       // (decision 262): its deletions are instants on that clock.

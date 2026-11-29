@@ -1,0 +1,316 @@
+//! Sending an invitation as a file from the user's own mail program
+//! (DESIGN-invitation-file.md, stage 4): the file is built by
+//! `host_core::invitation_mail`, written next to Aperio's other temporary
+//! files, and handed to the default mail program. Where none takes it, the
+//! file is saved in the downloads folder, and the answer says where.
+//!
+//! And the guests' answers (stage 6): those a reply file brings, entered by
+//! `host_core::invitation_reply`, and those a meeting shows.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use adapter_local::LocalAdapter;
+use cal_core::{Event, InvitationReply};
+use chrono::Utc;
+use host_core::cache::CacheStore;
+use host_core::invitation_mail::InvitationError;
+use host_core::invitation_reply::{GuestAnswer, PrefAnswerStore, ReplyOutcome};
+use host_core::registry::AdapterRegistry;
+use serde::Serialize;
+use tauri::State;
+
+use super::{CommandError, CommandResult};
+use crate::db::DbHandle;
+use crate::event_log::EventLogWriter;
+use crate::mail_handoff::{hand_to_mail_program, Handoff, Recipient};
+use crate::reminders::SchedulerHandle;
+
+/// Enter the guests' answers a reply file brought, each at its meeting
+/// (`host_core::invitation_reply`): one outcome per answer, in order.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn apply_invitation_replies(
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
+    scheduler: State<'_, SchedulerHandle>,
+    adapter: State<'_, LocalAdapter>,
+    db: State<'_, DbHandle>,
+    event_log: State<'_, Arc<EventLogWriter>>,
+    replies: Vec<InvitationReply>,
+) -> CommandResult<Vec<ReplyOutcome>> {
+    let shared = db.shared();
+    let store = PrefAnswerStore {
+        db: &shared,
+        event_log: &event_log,
+    };
+    let applied = host_core::invitation_reply::apply_invitation_replies(
+        &registry, &cache, &adapter, &store, replies,
+    )
+    .await;
+    // A calendar an answer was written to (the core invalidated its cache)
+    // is read again, as after an RSVP.
+    for calendar in &applied.written_calendars {
+        scheduler.external_calendar_written(calendar);
+    }
+    if !applied.written_calendars.is_empty() {
+        scheduler.invalidate();
+    }
+    Ok(applied.outcomes)
+}
+
+/// The answers of a meeting's guests, for a meeting invited by file; none
+/// for any other (`host_core::invitation_reply::guest_answers`).
+/// `occurrence` is the slot of an occurrence the surface expanded from its
+/// series, so the answers kept for that occurrence count.
+#[tauri::command]
+pub async fn invitation_guest_answers(
+    db: State<'_, DbHandle>,
+    event_log: State<'_, Arc<EventLogWriter>>,
+    event: Event,
+    occurrence: Option<chrono::DateTime<Utc>>,
+) -> CommandResult<Vec<GuestAnswer>> {
+    let shared = db.shared();
+    let store = PrefAnswerStore {
+        db: &shared,
+        event_log: &event_log,
+    };
+    host_core::invitation_reply::guest_answers_from(&event, occurrence, &store).map_err(|message| {
+        CommandError {
+            code: "internal",
+            message,
+        }
+    })
+}
+
+/// What became of the invitation.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InvitationSent {
+    /// The mail program opened the new mail.
+    Handed,
+    /// The user closed the new mail without sending it.
+    Abandoned,
+    /// No mail program took it: the file is saved at `path`.
+    Saved { path: String },
+}
+
+/// Hand an invitation for `event` to the mail program: to its attendees, or
+/// to `to` where given (a cancellation for removed attendees), with the
+/// answers going to `reply_to`. `subject` is the frontend's, as it speaks the
+/// user's language; `cancel` makes it a cancellation.
+#[tauri::command]
+pub async fn send_invitation_mail(
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
+    event: Event,
+    reply_to: String,
+    subject: String,
+    to: Option<Vec<String>>,
+    cancel: Option<bool>,
+) -> CommandResult<InvitationSent> {
+    let to = to.unwrap_or_else(|| event.attendees.clone());
+    let cancel = cancel.unwrap_or(false);
+    // The series as it stands now, and its changed occurrences, which go
+    // along: from the provider where the cache may miss some. A cancellation
+    // is the row it was offered with (the meeting may be deleted).
+    let (event, overrides) =
+        host_core::invitation_mail::rows_for_invitation(&registry, &cache, event, cancel).await?;
+    let mail = host_core::invitation_mail::invitation_mail(
+        &event,
+        &reply_to,
+        &to,
+        &overrides,
+        cancel,
+        Utc::now(),
+    )
+    .map_err(invitation_error)?;
+    let dir = scratch_dir()?;
+    let file = dir.join(&mail.file_name);
+    std::fs::write(&file, &mail.content).map_err(|err| CommandError {
+        code: "invitation_file",
+        message: format!("could not write {}: {err}", file.display()),
+    })?;
+    let handoff = {
+        let subject = subject.clone();
+        let file = file.clone();
+        let file_name = mail.file_name.clone();
+        let recipients: Vec<(Option<String>, String)> = mail
+            .recipients
+            .iter()
+            .map(|r| (r.name.clone(), r.address.clone()))
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            let recipients: Vec<Recipient<'_>> = recipients
+                .iter()
+                .map(|(name, address)| Recipient {
+                    name: name.as_deref(),
+                    address,
+                })
+                .collect();
+            hand_to_mail_program(&subject, &recipients, &file, &file_name)
+        })
+        .await
+        .unwrap_or_else(|err| Handoff::Unavailable(format!("the hand-off panicked: {err}")))
+    };
+    match handoff {
+        Handoff::Taken => Ok(InvitationSent::Handed),
+        Handoff::Abandoned => Ok(InvitationSent::Abandoned),
+        Handoff::Unavailable(why) => {
+            tracing::info!(
+                target: "aperio::invitations",
+                %why,
+                "no mail program took the invitation; saving the file",
+            );
+            let target = save_target(&subject, &mail.file_name)?;
+            std::fs::copy(&file, &target).map_err(|err| CommandError {
+                code: "invitation_file",
+                message: format!("could not save {}: {err}", target.display()),
+            })?;
+            Ok(InvitationSent::Saved {
+                path: target.display().to_string(),
+            })
+        }
+    }
+}
+
+fn invitation_error(err: InvitationError) -> CommandError {
+    let code = match err {
+        InvitationError::NoUid => "invitation_no_uid",
+        InvitationError::NoAttendees => "invitation_no_attendees",
+        InvitationError::NoOrganizer => "invitation_no_reply_address",
+    };
+    CommandError {
+        code,
+        message: err.to_string(),
+    }
+}
+
+/// A fresh folder for one invitation file, under the system's temporary
+/// folder ([`host_core::invitation_mail::invitation_folder`]).
+fn scratch_dir() -> CommandResult<PathBuf> {
+    let root = std::env::temp_dir().join("Aperio").join("invitations");
+    host_core::invitation_mail::invitation_folder(&root).map_err(|err| CommandError {
+        code: "invitation_file",
+        message: format!("could not create a folder under {}: {err}", root.display()),
+    })
+}
+
+/// Where a file no mail program took is saved: the downloads folder (else
+/// the home folder), named after the subject, never over an existing file.
+fn save_target(subject: &str, fallback: &str) -> CommandResult<PathBuf> {
+    let dir = dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .ok_or_else(|| CommandError {
+            code: "invitation_file",
+            message: "no downloads or home folder to save the invitation in".into(),
+        })?;
+    let stem = file_stem(subject).unwrap_or_else(|| fallback.trim_end_matches(".ics").to_string());
+    let mut target = dir.join(format!("{stem}.ics"));
+    let mut n = 2;
+    while target.exists() {
+        target = dir.join(format!("{stem} ({n}).ics"));
+        n += 1;
+    }
+    Ok(target)
+}
+
+/// `subject` as a file name: without the characters Windows forbids and
+/// without control characters, at most 80 characters, `None` if nothing is
+/// left.
+fn file_stem(subject: &str) -> Option<String> {
+    let cleaned: String = subject
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+        })
+        .take(80)
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches('.').trim();
+    (!trimmed.is_empty() && !names_a_device(trimmed)).then(|| trimmed.to_string())
+}
+
+/// Whether Windows takes `stem` (up to its first dot, any case) for a device
+/// rather than a file: CON, PRN, AUX, NUL, COM0-9, LPT0-9, with superscript
+/// digits too, and CONIN$ and CONOUT$.
+fn names_a_device(stem: &str) -> bool {
+    let name = stem
+        .split('.')
+        .next()
+        .unwrap_or(stem)
+        .trim()
+        .to_ascii_uppercase();
+    if matches!(
+        name.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    let numbered = |prefix: &str| {
+        name.strip_prefix(prefix).is_some_and(|rest| {
+            let mut chars = rest.chars();
+            matches!(
+                (chars.next(), chars.next()),
+                (Some('0'..='9' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}'), None)
+            )
+        })
+    };
+    numbered("COM") || numbered("LPT")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_subject_makes_a_file_name_windows_takes() {
+        assert_eq!(
+            file_stem("Planung: Q1/Q2?").as_deref(),
+            Some("Planung Q1Q2")
+        );
+        assert_eq!(file_stem("  Review.  ").as_deref(), Some("Review"));
+        assert_eq!(file_stem("<>:*?"), None);
+        // A device name is no file name (review round 1, finding 11).
+        for device in [
+            "Con",
+            "aux",
+            "NUL.",
+            "com1",
+            "LPT9",
+            "Com\u{00B9}",
+            "conout$",
+            "prn.txt",
+        ] {
+            assert_eq!(file_stem(device), None, "{device}");
+        }
+        assert_eq!(file_stem("Console").as_deref(), Some("Console"));
+        assert_eq!(file_stem("COM10").as_deref(), Some("COM10"));
+        assert_eq!(file_stem(&"x".repeat(200)).map(|s| s.len()), Some(80));
+    }
+
+    #[test]
+    fn the_answer_says_what_became_of_it() {
+        let saved = serde_json::to_value(InvitationSent::Saved {
+            path: "C:/Users/x/Downloads/Planung.ics".into(),
+        })
+        .unwrap();
+        assert_eq!(saved["kind"], "saved");
+        assert_eq!(saved["path"], "C:/Users/x/Downloads/Planung.ics");
+        assert_eq!(
+            serde_json::to_value(InvitationSent::Handed).unwrap()["kind"],
+            "handed"
+        );
+    }
+
+    #[test]
+    fn a_file_the_builder_refuses_says_why() {
+        assert_eq!(
+            invitation_error(InvitationError::NoUid).code,
+            "invitation_no_uid"
+        );
+        assert_eq!(
+            invitation_error(InvitationError::NoOrganizer).code,
+            "invitation_no_reply_address"
+        );
+    }
+}

@@ -366,6 +366,20 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  range_end}`; best-effort → `[]` for local/unroutable/can't-answer, a
    *  rejection for a busy provider (decision 270). */
   queryFreeBusyJson(requestJson: string): Promise<string>;
+  /** Write the invitation (or cancellation) for `{event, reply_to, to?,
+   *  cancel?}` as a file under the app's cache folder; returns a JSON
+   *  `InvitationMailFile` (`{path, file_name, mime_type, recipients}`) for the
+   *  mail composer. Rejects with the desktop's codes (`invitation_no_uid`, …)
+   *  for a file the event cannot carry (DESIGN-invitation-file.md, stage 5). */
+  invitationMailJson(requestJson: string): Promise<string>;
+  /** Enter the guests' answers a reply file brought (a JSON
+   *  `InvitationReply[]`) at their meetings; what became of each as a JSON
+   *  `ReplyOutcome[]`, in order (DESIGN-invitation-file.md, stage 6). */
+  applyInvitationRepliesJson(repliesJson: string): Promise<string>;
+  /** The answers of a meeting's guests (a JSON `Event`) as a JSON
+   *  `GuestAnswer[]`: only for a meeting invited by file, else `[]`.
+   *  `occurrence` is the slot of an occurrence expanded from its series. */
+  invitationGuestAnswersJson(eventJson: string, occurrence: string | null): Promise<string>;
   /** The formats the enabled plugins read, named in `lang`, as a JSON
    *  `ImportFormat[]`: the document picker's filter (DESIGN-file-import.md). */
   fileImportFormatsJson(lang: string): Promise<string>;

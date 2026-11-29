@@ -8,6 +8,9 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   localizeBirthdayCalendarName,
   noteSavedEvent,
+  type GuestAnswer,
+  type InvitationReply,
+  type ReplyOutcome,
   type SeriesRows,
   type SeriesRowsRequest,
   type TapData,
@@ -234,6 +237,42 @@ export const queryFreeBusy = (
       range_end: rangeEnd,
     },
   });
+
+/** What became of an invitation sent as a file (`send_invitation_mail`). */
+export type InvitationSent =
+  | { kind: 'handed' }
+  | { kind: 'abandoned' }
+  | { kind: 'saved'; path: string };
+
+/** Hand an invitation for `event` to the default mail program
+ *  (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
+ *  answers going to `replyTo`. Where no mail program takes it, the host saves
+ *  the file and says where. */
+export const sendInvitationMail = (args: {
+  event: CalendarEvent;
+  replyTo: string;
+  subject: string;
+  to?: string[];
+  cancel?: boolean;
+}) =>
+  invoke<InvitationSent>('send_invitation_mail', {
+    event: args.event,
+    replyTo: args.replyTo,
+    subject: args.subject,
+    to: args.to ?? null,
+    cancel: args.cancel ?? null,
+  });
+
+/** Enter the guests' answers a reply file brought, each at its meeting
+ *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */
+export const applyInvitationReplies = (replies: InvitationReply[]) =>
+  invoke<ReplyOutcome[]>('apply_invitation_replies', { replies });
+
+/** The answers of a meeting's guests, for a meeting invited by file; none
+ *  for any other. `occurrence` is the slot of an occurrence expanded from
+ *  its series, whose own kept answers then count. */
+export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string | null) =>
+  invoke<GuestAnswer[]>('invitation_guest_answers', { event, occurrence });
 
 /** The connected account's email for `calendarId`, or null when the
  *  provider can't report one (local/iCal, or an identity lookup that

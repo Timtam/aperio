@@ -2728,6 +2728,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -4349,6 +4350,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -6033,6 +6035,7 @@ mod tests {
                     invitations_reply_only: false,
                     stores_occurrence_exceptions: false,
                     notifier_name: None,
+                    invites_by_file: false,
                     id: "cal-1".into(),
                     name: "Work".into(),
                     color: None,

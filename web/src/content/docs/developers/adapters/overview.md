@@ -221,6 +221,45 @@ when caching:
 > isn't respondable. The shim maps a null `current_user_email` slot to
 > `Ok(None)` so read-only adapters hide RSVP rather than erroring.
 
+> **A series as the provider holds it now** comes from
+> `get_series_rows(master)`: every stored event of the series, its head and
+> its changed and cancelled occurrences, under the ids `get_events` gives
+> them. The host reads it before it sends the series to its guests as an
+> invitation file whenever its cache cannot vouch for every row: a cache
+> that holds only a window (Google), and any cache right after a write,
+> which still shows the series as it was before. CalDAV reads the series'
+> one resource, EWS the series head and each changed occurrence's own item,
+> Google the events with the series' `iCalUID` (`singleEvents=false`,
+> `showDeleted=true`). The default is `Unsupported`; the host then refuses
+> to send rather than send stale rows.
+
+> **Moving within one account** goes through `move_event(event_id,
+> from_calendar_id, to_calendar_id)`: the provider's own move, which keeps
+> the UID and everything else it stores on the event, a series its changed
+> occurrences. CalDAV sends WebDAV `MOVE` (`Overwrite: F`, the resource
+> keeps its name), EWS `MoveItem`. Both answer with a `MovedEvent`: the id
+> and calendar the event has at its new place, which hold as soon as the
+> provider moved it, and the event read back there, or why that read
+> failed; the host carries its groupings and private reminders to the new
+> id either way. The host uses it for a meeting whose invitations go out as
+> a file, where the guests know it by its UID; iCloud refuses a second
+> resource under the same UID, so creating at the target before deleting at
+> the source cannot keep it. The default is `Unsupported`, and the host then
+> creates at the target and deletes at the source, as for every other move.
+
+> **A guest's answer to an invitation sent as a file** goes through
+> `record_guest_answer(meeting, address, status, occurrence)`: the answer a
+> reply file brought (`METHOD:REPLY`), entered where the provider keeps it,
+> silently. `occurrence` names one occurrence by its slot, `None` the whole
+> meeting. CalDAV sets the guest's `PARTSTAT` in the stored text under the
+> ETag it read — in the series head and every changed occurrence for the
+> whole meeting, only in that occurrence's own block for one — and iCloud
+> keeps it without sending mail, as the meeting names no organizer. `Ok(false)`
+> means no row could keep it (the guest is not stored, or the occurrence has
+> no block of its own). A provider that drops an answer the organizer sets
+> (Exchange) leaves the default `Unsupported`; on either, the host keeps the
+> answer itself, in a synced preference per meeting, guest and occurrence.
+
 ## Contact channels carry a label
 
 `Contact.emails`, `Contact.phone_numbers` and `Contact.urls` are lists of

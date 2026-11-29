@@ -497,6 +497,55 @@
     "clientSecretHint": "Derselbe Wert wie beim ersten Verbinden des Kontos — aus der Konsole deines Anbieters, z. B. in der Google Cloud Console direkt unter der Client-ID."
   },
   "dialogs": {
+    "sendInvitation": {
+      "title": "Einladung verschicken",
+      "updateTitle": "Aktualisierung verschicken",
+      "ask_one": "Einladung zu „{{title}}“ jetzt an einen Teilnehmer verschicken?",
+      "ask_other": "Einladung zu „{{title}}“ jetzt an {{count}} Teilnehmer verschicken?",
+      "askUpdate_one": "Aktualisierung zu „{{title}}“ jetzt an einen Teilnehmer verschicken?",
+      "askUpdate_other": "Aktualisierung zu „{{title}}“ jetzt an {{count}} Teilnehmer verschicken?",
+      "how": "Aperio öffnet in deinem Mailprogramm eine neue Mail an die Teilnehmer, mit der Einladung als Anhang. Den Text schreibst du selbst, in der Sprache deiner Gäste.",
+      "replyTo": "Antworten an",
+      "knownAddresses": "Bekannte Adressen",
+      "knownCount_one": "Eine bekannte Adresse, mit den Pfeiltasten erreichbar.",
+      "knownCount_other": "{{count}} bekannte Adressen, mit den Pfeiltasten erreichbar.",
+      "addressTaken": "{{address}} übernommen.",
+      "replyToInvalid": "Bitte eine Mail-Adresse eingeben, an die die Antworten gehen.",
+      "send": "Verschicken",
+      "later": "Später",
+      "menu": "Einladung verschicken …",
+      "saveFirst": "Speichere zuerst. Danach bietet Aperio an, die Einladung mit dem neuen Stand zu verschicken.",
+      "saveFirstOnly": "Speichere zuerst. Danach verschickst du die Einladung mit „Einladung verschicken …“.",
+      "handed": "Die Einladung ist an dein Mailprogramm übergeben.",
+      "abandoned": "Die Mail wurde nicht verschickt.",
+      "saved": "Kein Mailprogramm hat die Einladung angenommen. Die Datei liegt unter {{path}}.",
+      "noUid": "Dieser Termin hat noch keine Kennung, die die Einladung tragen könnte. Aktualisiere den Kalender und versuche es dann noch einmal.",
+      "noAttendees": "Dieser Termin hat keine Teilnehmer mit Mail-Adresse.",
+      "failed": "Die Einladung konnte nicht verschickt werden: {{message}}",
+      "sent": "Die Einladung ist verschickt.",
+      "draft": "Die Mail liegt als Entwurf in deinem Mailprogramm.",
+      "shared": "Die Einladung ist weitergegeben.",
+      "offered": "Die Einladung ist ans Teilen-Menü übergeben.",
+      "noMail": "Auf diesem Gerät ist kein Mailprogramm eingerichtet. Richte eines ein, oder verschicke die Einladung am Desktop.",
+      "knownBelow_one": "Eine bekannte Adresse unter dem Feld.",
+      "knownBelow_other": "{{count}} bekannte Adressen unter dem Feld.",
+      "addressHint": "Übernimmt diese Adresse",
+      "cancelTitle": "Absage verschicken",
+      "askCancel_one": "„{{title}}“ ist gelöscht. Dem Teilnehmer eine Absage verschicken?",
+      "askCancel_other": "„{{title}}“ ist gelöscht. Den {{count}} Teilnehmern eine Absage verschicken?",
+      "askCancelRemoved_one": "Ein Teilnehmer ist nicht mehr zu „{{title}}“ eingeladen. Ihm eine Absage verschicken?",
+      "askCancelRemoved_other": "{{count}} Teilnehmer sind nicht mehr zu „{{title}}“ eingeladen. Ihnen eine Absage verschicken?",
+      "howCancel": "Aperio öffnet in deinem Mailprogramm eine neue Mail an diese Teilnehmer, mit der Absage als Anhang. Den Text schreibst du selbst.",
+      "sendCancel": "Absage verschicken",
+      "skip": "Nicht verschicken",
+      "handedCancel": "Die Absage ist an dein Mailprogramm übergeben.",
+      "savedCancel": "Kein Mailprogramm hat die Absage angenommen. Die Datei liegt unter {{path}}.",
+      "sentCancel": "Die Absage ist verschickt.",
+      "sharedCancel": "Die Absage ist weitergegeben.",
+      "offeredCancel": "Die Absage ist ans Teilen-Menü übergeben.",
+      "failedCancel": "Die Absage konnte nicht verschickt werden: {{message}}",
+      "seriesUnreadable": "Die Serie „{{title}}“ ließ sich nicht lesen; es wurde nichts verschickt. Versuch es noch einmal."
+    },
     "stepWrite": {
       "failedTitle": "Nicht abgeschlossen",
       "title": "Vorgang läuft, bitte warten …",
@@ -803,6 +852,11 @@
         },
         "hint": "Standard-Erinnerungen für diesen Kalender. Ein Eintrag auf „Nur in Aperio“ erinnert dich hier an jeden Termin des Kalenders, zusätzlich zu dessen eigenen Erinnerungen, und wird nie in einen Termin geschrieben.",
         "hintPlacement": "„Gilt“ wählt, wo ein Eintrag lebt. „Neuen Terminen angehängt“ schreibt ihn in jeden Termin, den du hier anlegst und ohne eigene Erinnerungen lässt, als dessen eigene Erinnerung – so erinnern auch andere Apps, die denselben Kalender lesen, etwa die iOS-Kalender-App oder ein Sprachassistent. Ein Termin, der keine eigenen Erinnerungen mitbringt, bekommt ihn hier weiterhin. Exchange und Outlook speichern eine einzige „Minuten vorher“-Erinnerung, dort kommt nur der erste angehängte Eintrag an.",
+        "replyTo": "Antworten an (Einladungen als Datei)",
+        "replyToHint": "Leer lassen, dann gehen die Antworten an {{address}}.",
+        "replyToHintNoAccount": "Die Adresse, an die Zu- und Absagen auf Einladungen aus diesem Kalender gehen.",
+        "replyToAccount": "die Adresse des Kontos",
+        "replyToSaved": "Antworten gehen jetzt an {{address}}.",
         "empty": "Noch keine Kalender — füge zuerst ein Konto hinzu.",
         "localAccount": "Lokal",
         "selectorLabel": "Kalender auswählen",
@@ -1720,6 +1774,28 @@
         "notifySilent": "Dieser Termin wird nicht über den Kalenderserver verschickt — die Teilnehmer erfahren von Änderungen nichts.",
         "notifySilentNamed": "Dieser Termin wird nicht über {{service}} verschickt — die Teilnehmer erfahren von Änderungen nichts.",
         "colorLabel": "Farb-Label"
+      },
+      "invitationWay": {
+        "legend": "Einladung",
+        "byProvider": "Einladung durch den Kalenderserver",
+        "byProviderNamed": "Einladung durch {{service}}",
+        "byFile": "Einladung selbst verschicken",
+        "confirmTitle": "Einladung selbst verschicken?",
+        "confirmCancel": "Der Kalenderserver schickt den Gästen beim Umstellen eine Absage. Deine Einladung als Datei lädt sie danach neu ein. Trotzdem umstellen?",
+        "confirmCancelNamed": "{{service}} schickt den Gästen beim Umstellen eine Absage. Deine Einladung als Datei lädt sie danach neu ein. Trotzdem umstellen?",
+        "confirmYes": "Ja, umstellen",
+        "confirmNo": "Nein"
+      },
+      "guestAnswers": {
+        "legend": "Antworten der Gäste",
+        "row": "{{guest}}: {{status}}",
+        "status": {
+          "needs-action": "noch keine Antwort",
+          "accepted": "zugesagt",
+          "declined": "abgesagt",
+          "tentative": "vorläufig zugesagt"
+        },
+        "loadFailed": "Die Antworten der Gäste ließen sich nicht laden."
       },
       "attendees": {
         "placeholder": "Name oder E-Mail eingeben …",
@@ -2912,6 +2988,26 @@
       "notOpened": "Die Datei ließ sich nicht öffnen. Einzelheiten stehen im Protokoll."
     },
     "nothing": "In „{{file}}“ steht kein Termin, der sich importieren lässt.",
+    "replies": {
+      "untitled": "Termin ohne Titel",
+      "recorded": {
+        "accepted": "Zusage von {{guest}} eingetragen: {{title}}.",
+        "declined": "Absage von {{guest}} eingetragen: {{title}}.",
+        "tentative": "Vorläufige Zusage von {{guest}} eingetragen: {{title}}."
+      },
+      "recordedOccurrence": {
+        "accepted": "Zusage von {{guest}} für {{when}} eingetragen: {{title}}.",
+        "declined": "Absage von {{guest}} für {{when}} eingetragen: {{title}}.",
+        "tentative": "Vorläufige Zusage von {{guest}} für {{when}} eingetragen: {{title}}."
+      },
+      "noMeeting": "Zur Antwort von {{guest}} steht kein Termin in den Kalendern, die Aperio geladen hat. Nichts geändert.",
+      "noMeetingTitled": "Zur Antwort von {{guest}} („{{title}}“) steht kein Termin in den Kalendern, die Aperio geladen hat. Nichts geändert.",
+      "notInvited": "{{guest}} ist zu „{{title}}“ nicht eingeladen. Die Antwort ist nicht eingetragen.",
+      "notInvitedFrom": "{{guest}} hat von {{address}} geantwortet; diese Adresse ist zu „{{title}}“ nicht eingeladen. Die Antwort ist nicht eingetragen.",
+      "providerInvites": "Die Einladungen zu „{{title}}“ verschickt der Kalenderserver. Er trägt die Antwort von {{guest}} selbst ein; hier ist nichts geändert.",
+      "failed": "Die Antwort von {{guest}} zu „{{title}}“ ließ sich nicht eintragen: {{message}}",
+      "applyFailed": "Die Antworten in „{{file}}“ ließen sich nicht eintragen. Versuch es später noch einmal."
+    },
     "invitation": {
       "kept": "Eine Einladung von {{organizer}}: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt.",
       "keptTentative": "Eine Einladung von {{organizer}}: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt. Deine Antwort steht danach auf „Mit Vorbehalt“; zu- oder absagen kannst du wie bei jeder Einladung.",

@@ -73,9 +73,22 @@ pub enum PeopleChange {
         added: Vec<String>,
     },
     Clear,
-    /// A plain series gets its first invitees.
+    /// A plain series gets its first invitees, or a meeting invited by file
+    /// goes the provider's way: an ORGANIZER, and the block's own rows stay
+    /// but those the edit `removed` (normalised addresses), with the `added`
+    /// entries joining.
     Invite {
         organizer: String,
+        added: Vec<String>,
+        removed: Vec<String>,
+    },
+    /// The user sends the invitations as a file (DESIGN-invitation-file.md,
+    /// M1): the ORGANIZER and the organizer's own row go; each block keeps
+    /// its own guests as data, without those the edit `removed`, and the
+    /// `added` entries join. A changed occurrence keeps the guests of its
+    /// date (review round 2, finding 1).
+    Unorganized {
+        removed: Vec<String>,
         added: Vec<String>,
     },
 }
@@ -92,6 +105,12 @@ pub struct BlockPlan {
     pub invitees: Vec<String>,
     /// The block names an ORGANIZER that is not the account.
     pub attendee_copy: bool,
+    /// The guests of a meeting invited by file now go the provider's way:
+    /// the resource is written without them first, then with the ORGANIZER
+    /// and them. A server that schedules invites them only as new rows —
+    /// iCloud did so in round 4 of `icloud-invite` (W1), and setting the
+    /// ORGANIZER over rows it already held invited nobody (round 3).
+    pub clear_first: bool,
 }
 
 /// Whether `server_block` names an ORGANIZER that is not the account: the
@@ -180,6 +199,28 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
             change: PeopleChange::Keep,
             invitees: current,
             attendee_copy: true,
+            clear_first: false,
+        });
+    }
+
+    // The account's own meeting goes out as a file from now on (E1): the
+    // ORGANIZER and the account's own row go, and the guests stay as data, so
+    // the server schedules nobody (M1). Where it had guests, iCloud cancels
+    // the meeting for them as the line goes (rounds 3 and 4); the editors ask
+    // before they write this.
+    if edit.invites_by_file && decision != InviteeWrite::Clear && !now.is_empty() {
+        let mut text = String::new();
+        for entry in &now {
+            text.push_str(&attendee_line(entry, ending));
+        }
+        text.push_str(&carried);
+        let (removed, added) = difference(&current, &now);
+        return Ok(BlockPlan {
+            lines: text,
+            change: PeopleChange::Unorganized { removed, added },
+            invitees: now.iter().map(|e| parse(e).1).collect(),
+            attendee_copy: false,
+            clear_first: false,
         });
     }
 
@@ -193,6 +234,7 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
                 change: PeopleChange::Keep,
                 invitees: current,
                 attendee_copy: false,
+                clear_first: false,
             })
         }
         InviteeWrite::Clear => Ok(BlockPlan {
@@ -200,6 +242,7 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
             change: PeopleChange::Clear,
             invitees: Vec::new(),
             attendee_copy: false,
+            clear_first: false,
         }),
         InviteeWrite::Replace => {
             let now_addresses: Vec<String> =
@@ -234,6 +277,7 @@ pub fn plan_block(server_block: &str, edit: &Event, ctx: &WriteCtx) -> CaldavRes
                 change: PeopleChange::Replace { removed, added },
                 invitees: now.iter().map(|e| parse(e).1).collect(),
                 attendee_copy: false,
+                clear_first: false,
             })
         }
     }
@@ -254,6 +298,38 @@ fn plan_plain(
     let current: Vec<String> = rows.iter().map(|r| shown_address(r)).collect();
     let now = edit_invitees(edit, &own);
     let decision = invitee_write(edit, &now, &current);
+    // A meeting invited by file goes the provider's way from now on (E1): its
+    // guests are written again with the ORGANIZER, after a write without
+    // them (`clear_first`), so the server invites them (round 4, W1).
+    if !rows.is_empty()
+        && !edit.invites_by_file
+        && decision != InviteeWrite::Clear
+        && !now.is_empty()
+    {
+        if let (true, true, Some(organizer)) = (
+            ctx.schedules,
+            edit.send_invitations,
+            ctx.organizer_address.as_deref(),
+        ) {
+            let mut text = fold(&format!("ORGANIZER:{organizer}"), ending);
+            for entry in &now {
+                text.push_str(&attendee_line(entry, ending));
+            }
+            text.push_str(&carried);
+            let (removed, added) = difference(&current, &now);
+            return BlockPlan {
+                lines: text,
+                change: PeopleChange::Invite {
+                    organizer: organizer.to_string(),
+                    added,
+                    removed,
+                },
+                invitees: now.iter().map(|e| parse(e).1).collect(),
+                attendee_copy: false,
+                clear_first: true,
+            };
+        }
+    }
     let mut text = String::new();
     let change;
     let invitees;
@@ -269,6 +345,19 @@ fn plan_plain(
             change = PeopleChange::Clear;
             invitees = Vec::new();
         }
+        InviteeWrite::Replace if rows.is_empty() && edit.invites_by_file => {
+            // The user sends the invitations as a file: the rows are data, and
+            // no ORGANIZER makes a meeting the server would schedule
+            // (DESIGN-invitation-file.md, M1).
+            for entry in &now {
+                text.push_str(&attendee_line(entry, ending));
+            }
+            change = PeopleChange::Replace {
+                removed: Vec::new(),
+                added: now.clone(),
+            };
+            invitees = now.iter().map(|e| parse(e).1).collect();
+        }
         InviteeWrite::Replace if rows.is_empty() => {
             match ctx.organizer_address.as_deref() {
                 Some(organizer) if ctx.schedules && edit.send_invitations => {
@@ -279,6 +368,7 @@ fn plan_plain(
                     change = PeopleChange::Invite {
                         organizer: organizer.to_string(),
                         added: now.clone(),
+                        removed: Vec::new(),
                     };
                     invitees = now.iter().map(|e| parse(e).1).collect();
                 }
@@ -322,6 +412,7 @@ fn plan_plain(
         change,
         invitees,
         attendee_copy: false,
+        clear_first: false,
     }
 }
 
@@ -364,20 +455,79 @@ pub fn apply_to_block(block: &str, change: &PeopleChange) -> String {
             let trimmed = crate::ical_raw::without_ranges(block, &drop);
             insert_after_head(&trimmed, &new_rows)
         }
+        PeopleChange::Unorganized { removed, added } => {
+            let is_host = |row: &ContentLine| {
+                organizer.is_some_and(|o| same_calendar_user(&o.value, &row.value))
+            };
+            let mut drop: Vec<std::ops::Range<usize>> = rows
+                .iter()
+                .filter(|r| is_host(r) || removed.contains(&normalize_address(&shown_address(r))))
+                .map(|r| r.range.clone())
+                .collect();
+            if let Some(organizer) = organizer {
+                drop.push(organizer.range.clone());
+            }
+            let present: Vec<String> = rows
+                .iter()
+                .filter(|r| !is_host(r))
+                .map(|r| normalize_address(&shown_address(r)))
+                .collect();
+            let new_rows: String = added
+                .iter()
+                .filter(|e| !present.contains(&normalize_address(&parse(e).1)))
+                .map(|e| attendee_line(e, ending))
+                .collect();
+            let trimmed = crate::ical_raw::without_ranges(block, &drop);
+            insert_after_head(&trimmed, &new_rows)
+        }
         PeopleChange::Invite {
             organizer: org,
             added,
+            removed,
         } => {
             if organizer.is_some() {
                 return block.to_string();
             }
+            // The block's own rows (a meeting invited by file held them as
+            // data) stay, but those the edit removed; the new ones join once.
+            let drop: Vec<std::ops::Range<usize>> = rows
+                .iter()
+                .filter(|r| removed.contains(&normalize_address(&shown_address(r))))
+                .map(|r| r.range.clone())
+                .collect();
+            let present: Vec<String> = rows
+                .iter()
+                .map(|r| normalize_address(&shown_address(r)))
+                .collect();
+            let trimmed = crate::ical_raw::without_ranges(block, &drop);
             let mut text = fold(&format!("ORGANIZER:{org}"), ending);
-            for entry in added {
+            for entry in added
+                .iter()
+                .filter(|e| !present.contains(&normalize_address(&parse(e).1)))
+            {
                 text.push_str(&attendee_line(entry, ending));
             }
-            insert_after_head(block, &text)
+            insert_after_head(&trimmed, &text)
         }
     }
+}
+
+/// Who leaves (normalised addresses) and who joins (entries as the edit
+/// names them) between `current` and `now`.
+fn difference(current: &[String], now: &[String]) -> (Vec<String>, Vec<String>) {
+    let now_addresses: Vec<String> = now.iter().map(|e| normalize_address(&parse(e).1)).collect();
+    let current_addresses: Vec<String> = current.iter().map(|a| normalize_address(a)).collect();
+    let removed = current_addresses
+        .iter()
+        .filter(|a| !now_addresses.contains(a))
+        .cloned()
+        .collect();
+    let added = now
+        .iter()
+        .filter(|e| !current_addresses.contains(&normalize_address(&parse(e).1)))
+        .cloned()
+        .collect();
+    (removed, added)
 }
 
 /// The edit's invitees, without the account's own addresses: the account is
@@ -564,6 +714,151 @@ mod tests {
             "ORGANIZER:mailto:toni@example.org\r\nATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@ex\r\n ample.net\r\n"
         );
         assert!(matches!(plan.change, PeopleChange::Invite { .. }));
+    }
+
+    /// The user sends the invitations as a file: the first guests are
+    /// written as rows without an ORGANIZER, whether or not anyone is to be
+    /// notified, so no server schedules them (DESIGN-invitation-file.md, M1).
+    #[test]
+    fn guests_invited_by_file_are_written_without_an_organizer() {
+        let plain = "BEGIN:VEVENT\r\nUID:p\r\nSUMMARY:x\r\nDTSTART:20261109T150000Z\r\nDTEND:20261109T160000Z\r\nEND:VEVENT\r\n";
+        let mut edit = read();
+        edit.attendees = vec!["bob@example.net".into()];
+        edit.invites_by_file = true;
+        for notify in [false, true] {
+            edit.send_invitations = notify;
+            let plan = plan_block(plain, &edit, &ctx()).unwrap();
+            assert_eq!(
+                plan.lines,
+                "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@ex\r\n ample.net\r\n"
+            );
+            assert!(!plan.lines.contains("ORGANIZER"));
+            assert_eq!(plan.invitees, vec!["bob@example.net".to_string()]);
+        }
+    }
+
+    /// Switched after the fact (rounds 3 and 4 of `icloud-invite`): an own
+    /// meeting with guests that goes out as a file loses its ORGANIZER and
+    /// keeps its guests as data; one invited by file that goes the
+    /// provider's way gets them back with the ORGANIZER, after a write
+    /// without them.
+    #[test]
+    fn the_way_switches_after_the_fact() {
+        let own = format!(
+            "BEGIN:VEVENT\r\nUID:o\r\nSUMMARY:x\r\nDTSTART:20261109T150000Z\r\nDTEND:20261109T160000Z\r\n{ORGANIZER_LINE}{CHAIR_ROW}{BOB_ROW}END:VEVENT\r\n"
+        );
+        let mut edit = read();
+        edit.attendees = vec!["bob@example.net".into()];
+        edit.invites_by_file = true;
+        let plan = plan_block(&own, &edit, &ctx()).unwrap();
+        assert!(!plan.lines.contains("ORGANIZER"), "{}", plan.lines);
+        assert!(plan.lines.contains("mailto:bob@ex"), "{}", plan.lines);
+        assert!(!plan.clear_first);
+
+        let by_file = String::from(
+            "BEGIN:VEVENT\r\nUID:f\r\nSUMMARY:x\r\nDTSTART:20261109T150000Z\r\nDTEND:20261109T160000Z\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\n"
+        );
+        edit.invites_by_file = false;
+        edit.send_invitations = true;
+        let plan = plan_block(&by_file, &edit, &ctx()).unwrap();
+        assert!(plan.clear_first);
+        assert!(plan.lines.starts_with("ORGANIZER:"), "{}", plan.lines);
+        assert!(plan.lines.contains("mailto:bob@ex"), "{}", plan.lines);
+        // Another block of the series: its data rows give way to the
+        // invitation's, once.
+        let other = apply_to_block(&by_file, &plan.change);
+        assert!(other.contains("ORGANIZER:"), "{other}");
+        assert_eq!(other.matches("bob@ex").count(), 1, "{other}");
+        // Nobody to be told by the provider: no switch.
+        edit.send_invitations = false;
+        let plan = plan_block(&by_file, &edit, &ctx()).unwrap();
+        assert!(!plan.clear_first);
+        assert!(!plan.lines.contains("ORGANIZER"), "{}", plan.lines);
+    }
+
+    /// Switching the series' way keeps each changed occurrence's own guests:
+    /// the edit's difference reaches it, not the series' list (review round
+    /// 2, finding 1).
+    #[test]
+    fn a_switch_keeps_each_occurrences_own_guests() {
+        const CAROL_ROW: &str = "ATTENDEE;PARTSTAT=ACCEPTED:mailto:carol@example.net\r\n";
+        // Provider -> file: the occurrence keeps Bob and Carol, loses its
+        // ORGANIZER and the CHAIR row.
+        let occurrence = format!(
+            "BEGIN:VEVENT\r\nUID:o\r\nRECURRENCE-ID:20261116T150000Z\r\n{ORGANIZER_LINE}{CHAIR_ROW}{BOB_ROW}{CAROL_ROW}END:VEVENT\r\n"
+        );
+        let unorganized = PeopleChange::Unorganized {
+            removed: Vec::new(),
+            added: vec!["dave@example.net".into()],
+        };
+        let after = apply_to_block(&occurrence, &unorganized).replace("\r\n ", "");
+        assert!(!after.contains("ORGANIZER"), "{after}");
+        assert!(!after.contains("CHAIR"), "{after}");
+        assert!(after.contains("bob@example.net"), "{after}");
+        assert!(after.contains("carol@example.net"), "{after}");
+        assert!(after.contains("mailto:dave@ex"), "{after}");
+        // Bob left the series: he leaves this date too, Carol stays.
+        let without_bob = PeopleChange::Unorganized {
+            removed: vec!["bob@example.net".into()],
+            added: Vec::new(),
+        };
+        let after = apply_to_block(&occurrence, &without_bob).replace("\r\n ", "");
+        assert!(!after.contains("bob@example.net"), "{after}");
+        assert!(after.contains("carol@example.net"), "{after}");
+
+        // File -> provider: the occurrence keeps its own data rows under the
+        // new ORGANIZER; a guest taken off that date stays off it.
+        let by_file = "BEGIN:VEVENT\r\nUID:f\r\nRECURRENCE-ID:20261116T150000Z\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:ana@example.net\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:carol@example.net\r\nEND:VEVENT\r\n";
+        let invite = PeopleChange::Invite {
+            organizer: "mailto:toni@example.org".into(),
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        let after = apply_to_block(by_file, &invite).replace("\r\n ", "");
+        assert!(
+            after.contains("ORGANIZER:mailto:toni@example.org"),
+            "{after}"
+        );
+        assert_eq!(after.matches("ana@example.net").count(), 1, "{after}");
+        assert!(after.contains("carol@example.net"), "{after}");
+        assert!(!after.contains("bob@example.net"), "{after}");
+        // Carol left the series as it switched: she leaves this date too.
+        let without_carol = PeopleChange::Invite {
+            organizer: "mailto:toni@example.org".into(),
+            added: Vec::new(),
+            removed: vec!["carol@example.net".into()],
+        };
+        let after = apply_to_block(by_file, &without_carol).replace("\r\n ", "");
+        assert!(after.contains("ana@example.net"), "{after}");
+        assert!(!after.contains("carol@example.net"), "{after}");
+    }
+
+    /// The account's own block with its ORGANIZER and its CHAIR row but no
+    /// guests: the first guests by file drop the ORGANIZER here and in the
+    /// series' other blocks, so iCloud schedules nobody (review round 1,
+    /// finding 2).
+    #[test]
+    fn first_guests_by_file_drop_an_own_organizer_without_guests() {
+        let own = format!(
+            "BEGIN:VEVENT\r\nUID:o\r\nSUMMARY:x\r\nDTSTART:20261109T150000Z\r\nDTEND:20261109T160000Z\r\n{ORGANIZER_LINE}{CHAIR_ROW}END:VEVENT\r\n"
+        );
+        let mut edit = read();
+        edit.attendees = vec!["bob@example.net".into()];
+        edit.invites_by_file = true;
+        let plan = plan_block(&own, &edit, &ctx()).unwrap();
+        assert!(!plan.lines.contains("ORGANIZER"), "{}", plan.lines);
+        assert!(!plan.lines.contains("CHAIR"), "{}", plan.lines);
+        assert!(plan.lines.contains("mailto:bob@ex"), "{}", plan.lines);
+        assert_eq!(plan.invitees, vec!["bob@example.net".to_string()]);
+        let other = apply_to_block(&own, &plan.change);
+        assert!(!other.contains("ORGANIZER"), "{other}");
+        assert!(!other.contains("CHAIR"), "{other}");
+        assert!(other.contains("mailto:bob@ex"), "{other}");
+
+        // The provider's way keeps the ORGANIZER, as before.
+        edit.invites_by_file = false;
+        let plan = plan_block(&own, &edit, &ctx()).unwrap();
+        assert!(plan.lines.contains("ORGANIZER"), "{}", plan.lines);
     }
 
     #[test]

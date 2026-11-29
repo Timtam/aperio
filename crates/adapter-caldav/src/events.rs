@@ -179,6 +179,7 @@ pub async fn create_event(
         written,
         organizer,
         someone_elses,
+        by_file,
     } = new_event_body(&uid, &event, ctx);
 
     let mut headers = auth_header(credentials)?;
@@ -269,6 +270,7 @@ pub async fn create_event(
         cancelled: false,
         // A kept invitation tells the server to stay out (`SCHEDULE-AGENT`).
         scheduling_silenced: someone_elses,
+        invites_by_file: by_file,
         ical_uid: Some(uid),
     })
 }
@@ -282,6 +284,9 @@ struct NewBody {
     organizer: Option<String>,
     /// It is a meeting someone else organizes, kept from a file (I6).
     someone_elses: bool,
+    /// Its invitations go out as a file: the rows are written without an
+    /// ORGANIZER (DESIGN-invitation-file.md).
+    by_file: bool,
 }
 
 /// A new event's body, the invitees it names, and its organizer as Aperio
@@ -309,6 +314,24 @@ fn new_event_body(uid: &str, event: &NewEvent, ctx: &WriteCtx) -> NewBody {
         }
     }
     let invitees = invitees_of(&event.attendees, &own);
+    if event.invites_by_file && !invitees.is_empty() {
+        // The user sends the invitations as a file: the attendees stay, and
+        // no ORGANIZER names a meeting the server would schedule — iCloud
+        // mails an own meeting's attendees whatever SCHEDULE-AGENT says
+        // (DESIGN-invitation-file.md, M1).
+        let ending = line_ending(&vcal);
+        let mut lines = String::new();
+        for entry in &invitees {
+            lines.push_str(&attendee_line(entry, ending));
+        }
+        return NewBody {
+            body: splice_into_vevent(&vcal, &lines),
+            written: invitees,
+            organizer: None,
+            someone_elses: false,
+            by_file: true,
+        };
+    }
     match ctx.organizer_address.as_deref() {
         Some(organizer) if ctx.schedules && event.send_invitations && !invitees.is_empty() => {
             let ending = line_ending(&vcal);
@@ -325,6 +348,7 @@ fn new_event_body(uid: &str, event: &NewEvent, ctx: &WriteCtx) -> NewBody {
                 written: invitees,
                 organizer: Some(shown),
                 someone_elses: false,
+                by_file: false,
             }
         }
         _ => NewBody {
@@ -332,6 +356,7 @@ fn new_event_body(uid: &str, event: &NewEvent, ctx: &WriteCtx) -> NewBody {
             written: Vec::new(),
             organizer: None,
             someone_elses: false,
+            by_file: false,
         },
     }
 }
@@ -378,6 +403,7 @@ fn kept_invitation_body(
         }
     }
     NewBody {
+        by_file: false,
         body: splice_into_vevent(vcal, &lines),
         written,
         organizer: Some(organizer.to_string()),
@@ -516,6 +542,25 @@ async fn update_master(
         .await;
     }
     let plan = plan_block(&body[master.range.clone()], &event, ctx)?;
+    // Taking the ORGANIZER away cancels the meeting for every guest a
+    // scheduling server knows (rounds 3 and 4 of `icloud-invite`). The editors
+    // ask first, but only about the series' own guests: where it has none and
+    // a changed occurrence does, nothing was asked, and nothing is written
+    // (review round 2, finding 1).
+    if ctx.schedules
+        && matches!(plan.change, PeopleChange::Unorganized { .. })
+        && master.event.attendees.is_empty()
+        && blocks.iter().any(|b| {
+            override_recurrence_id(&b.event.id).is_some()
+                && cal_core::series_master_id(&b.event.id) == uid
+                && !b.event.attendees.is_empty()
+        })
+    {
+        return Err(refused(
+            "would-cancel-occurrence-guests",
+            "a changed occurrence has guests the series does not, and taking the ORGANIZER away would cancel it for them",
+        ));
+    }
     if cutoff.is_none()
         && plan.change == PeopleChange::Keep
         && changed_fields(&event, &master.event).is_empty()
@@ -562,6 +607,21 @@ async fn update_master(
     })?;
     let new_body = with_apples_silent_alarm(new_body, ctx);
     let if_match = event.etag.as_deref().or(server_etag.as_deref());
+    if plan.clear_first {
+        // Owned, as the edit itself goes along.
+        let if_match = if_match.map(str::to_string);
+        return write_in_two_steps(
+            client,
+            &resource,
+            &body,
+            new_body,
+            if_match.as_deref(),
+            server_etag.clone(),
+            event,
+            credentials,
+        )
+        .await;
+    }
     let new_etag = put_resource(client, &resource, new_body, if_match, credentials).await?;
 
     Ok(Event {
@@ -569,6 +629,121 @@ async fn update_master(
         updated_at: Utc::now(),
         ..event
     })
+}
+
+/// A meeting invited by file that goes the provider's way now
+/// (`BlockPlan::clear_first`): `body` without its guests first, then
+/// `new_body`, so a scheduling server takes them as new and invites them
+/// (round 4 of `icloud-invite`, W1). Should the second write fail, the first
+/// is taken back with `body` as it was, so the guests are not lost; the
+/// second write's error is the answer either way.
+#[allow(clippy::too_many_arguments)]
+async fn write_in_two_steps(
+    client: &Client,
+    resource: &Url,
+    body: &str,
+    new_body: String,
+    if_match: Option<&str>,
+    server_etag: Option<String>,
+    event: Event,
+    credentials: &Credentials,
+) -> CaldavResult<Event> {
+    let cleared = without_attendee_rows(body);
+    let cleared_etag = match put_resource(client, resource, cleared, if_match, credentials).await {
+        Ok(etag) => etag,
+        Err(err) => {
+            // The first write may have landed although its answer did not:
+            // the guests are put back where the server now holds none.
+            restore_guests(client, resource, body, credentials, &event.id).await;
+            return Err(err);
+        }
+    };
+    // A server that changed the body sends no ETag (RFC 4791 §5.3.4): the
+    // second write is matched against the one it holds now.
+    let cleared_etag = match cleared_etag {
+        Some(etag) => Some(etag),
+        None => get_resource(client, resource, credentials)
+            .await
+            .ok()
+            .and_then(|(_, etag)| etag),
+    };
+    let second_match = cleared_etag.as_deref().or(if_match);
+    match put_resource(client, resource, new_body, second_match, credentials).await {
+        Ok(new_etag) => Ok(Event {
+            etag: new_etag
+                .or(cleared_etag)
+                .or(server_etag)
+                .or(event.etag.clone()),
+            updated_at: Utc::now(),
+            ..event
+        }),
+        Err(err) => {
+            restore_guests(client, resource, body, credentials, &event.id).await;
+            Err(err)
+        }
+    }
+}
+
+/// After a two-step write that failed: where the server now holds the
+/// resource without guests although `body` had some, `body` goes back,
+/// matched against the version the server holds — read fresh, so neither a
+/// lost answer nor a missing ETag leaves the meeting without its guests
+/// (review round 2, finding 2). Best effort: a failure is logged.
+async fn restore_guests(
+    client: &Client,
+    resource: &Url,
+    body: &str,
+    credentials: &Credentials,
+    event_id: &str,
+) {
+    let Ok((current, etag)) = get_resource(client, resource, credentials).await else {
+        tracing::warn!(
+            event_id,
+            "the meeting could not be read after a failed switch"
+        );
+        return;
+    };
+    let had_guests = |text: &str| {
+        crate::ical_raw::component_ranges(text, "VEVENT")
+            .into_iter()
+            .any(|block| {
+                crate::ical_raw::component_lines(&text[block])
+                    .iter()
+                    .any(|line| line.name == "ATTENDEE")
+            })
+    };
+    if had_guests(&current) || !had_guests(body) {
+        return;
+    }
+    if let Err(err) = put_resource(
+        client,
+        resource,
+        body.to_string(),
+        etag.as_deref(),
+        credentials,
+    )
+    .await
+    {
+        tracing::warn!(
+            event_id,
+            %err,
+            "the guests could not be written back after the switch failed",
+        );
+    }
+}
+
+/// `body` without the ATTENDEE rows of any of its VEVENTs.
+fn without_attendee_rows(body: &str) -> String {
+    let drop: Vec<Range<usize>> = crate::ical_raw::component_ranges(body, "VEVENT")
+        .into_iter()
+        .flat_map(|block| {
+            crate::ical_raw::component_lines(&body[block.clone()])
+                .into_iter()
+                .filter(|line| line.name == "ATTENDEE")
+                .map(move |line| block.start + line.range.start..block.start + line.range.end)
+        })
+        .collect();
+    crate::ical_raw::without_ranges(body, &drop)
 }
 
 /// Write the account's own copy of someone else's meeting (decision 77a).
@@ -827,7 +1002,26 @@ async fn update_override(
         )
         .await;
     }
+    // The way of inviting is the series': an occurrence of a series invited
+    // by file is one too, whatever the occurrence row said (one without
+    // guests of its own reads as none; review round 2, finding 3).
+    let master = blocks.iter().find(|b| {
+        override_recurrence_id(&b.event.id).is_none() && decode_event_id(&b.event.id).1 == uid
+    });
+    let mut event = event;
+    if master.is_some_and(|m| m.event.invites_by_file) {
+        event.invites_by_file = true;
+    }
     let plan = plan_block(server_block, &event, ctx)?;
+    // One occurrence never switches the way alone, and never invites alone
+    // under a master without an ORGANIZER: a resource whose blocks name
+    // different organizers is one `one_organizer` refuses to write again.
+    let master_unorganized = master.is_some_and(|m| m.event.organizer.is_none());
+    if plan.clear_first
+        || (master_unorganized && matches!(plan.change, PeopleChange::Invite { .. }))
+    {
+        return Err(refused("would-invite"));
+    }
     if plan.change == PeopleChange::Keep && changed_fields(&event, &block.event).is_empty() {
         return Ok(Event {
             etag: server_etag.or(event.etag.clone()),
@@ -1525,6 +1719,112 @@ pub async fn delete_event(
     Ok(DeleteOutcome::Deleted)
 }
 
+/// Move the resource of `event_id` from the collection `from` into `to`, a
+/// collection of the same account, with WebDAV `MOVE` (RFC 4918 §9.9): one
+/// step, so the resource keeps its UID and everything in it, a series its
+/// changed occurrences. iCloud refuses a copy under the same UID while the
+/// original stands (HTTP 412), and a fresh UID would part the event from the
+/// copies its guests hold (DESIGN-invitation-file.md, measured 2026-11-29).
+/// The resource keeps its name, joined as a relative path so a name with a
+/// colon (`urn:uuid:…`) is never read as a scheme; `Overwrite: F` refuses
+/// to replace one already there. Returns where it now lies, to read back with
+/// [`read_moved`]: an error after this one is a move that landed.
+pub async fn move_resource(
+    client: &Client,
+    from: &Url,
+    event_id: &str,
+    to: &Url,
+    credentials: &Credentials,
+) -> CaldavResult<Url> {
+    if cal_core::split_override_id(event_id)
+        .map_err(|e| CaldavError::Config(e.to_string()))?
+        .is_some()
+    {
+        return Err(CaldavError::Config(format!(
+            "'{event_id}' names one occurrence; a move takes its whole series"
+        )));
+    }
+    let source = resource_url_for_event(from, event_id)?;
+    let name = source
+        .path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| CaldavError::Config(format!("'{source}' names no resource")))?
+        .to_string();
+    let destination = to.join(&format!("./{name}"))?;
+    let mut headers = auth_header(credentials)?;
+    headers.insert(
+        HeaderName::from_static("destination"),
+        HeaderValue::from_str(destination.as_str())
+            .map_err(|e| CaldavError::Config(e.to_string()))?,
+    );
+    headers.insert(
+        HeaderName::from_static("overwrite"),
+        HeaderValue::from_static("F"),
+    );
+    let method = Method::from_bytes(b"MOVE").map_err(|e| CaldavError::Config(e.to_string()))?;
+    let response = client
+        .request(method, source.clone())
+        .headers(headers)
+        .send_write()
+        .await?
+        .settled(source.as_str())
+        .await?;
+    check_write(response).await?;
+    Ok(destination)
+}
+
+/// The id the series or single of `event_id` has at `destination`, as a
+/// read of that resource names it (`{href}|{uid}`): known as soon as the
+/// MOVE landed, whether or not the read back succeeds.
+pub fn moved_event_id(event_id: &str, destination: &Url) -> String {
+    let (_, uid) = ical_mapping::mapping::decode_event_id(cal_core::series_master_id(event_id));
+    format!("{}|{uid}", destination.path())
+}
+
+/// The series or single a [`move_resource`] put at `destination`, read back
+/// under `to_calendar_id`.
+pub async fn read_moved(
+    client: &Client,
+    destination: &Url,
+    to_calendar_id: &str,
+    credentials: &Credentials,
+    own: &OwnIdentity,
+) -> CaldavResult<Event> {
+    let (body, etag) = get_resource(client, destination, credentials).await?;
+    let mut moved = parse_calendar_data_as(&body, to_calendar_id, Some(destination.path()), own)?
+        .into_iter()
+        .find(|ev| matches!(cal_core::split_override_id(&ev.id), Ok(None)))
+        .ok_or_else(|| {
+            CaldavError::Config(format!(
+                "'{destination}' holds no series or single after the move"
+            ))
+        })?;
+    moved.etag = etag;
+    Ok(moved)
+}
+
+/// Every stored event of the series `master_id` in `calendar_url` as the
+/// server holds it now: its one resource read whole, the head and its changed
+/// and cancelled occurrences, under `calendar_id` and the ids a REPORT gives
+/// them (`CalendarFeature::get_series_rows`).
+pub async fn series_events(
+    client: &Client,
+    calendar_url: &Url,
+    master_id: &str,
+    calendar_id: &str,
+    credentials: &Credentials,
+    own: &OwnIdentity,
+) -> CaldavResult<Vec<Event>> {
+    let resource = resource_url_for_event(calendar_url, cal_core::series_master_id(master_id))?;
+    let (body, etag) = get_resource(client, &resource, credentials).await?;
+    let mut events = parse_calendar_data_as(&body, calendar_id, Some(resource.path()), own)?;
+    for event in &mut events {
+        event.etag = etag.clone();
+    }
+    Ok(events)
+}
+
 /// Skip one occurrence of a recurring series: add `occurrence` to the
 /// master's EXDATEs, and drop the override that stands in that slot if there
 /// is one. An override moved far from its slot is found all the same: it is
@@ -1778,8 +2078,22 @@ pub async fn respond_to_event(
 /// line, so we emit it unfolded and pass everything else through
 /// verbatim.
 fn set_self_partstat(body: &str, email: &str, partstat: &str) -> Option<String> {
+    set_attendee_partstat(body, email, partstat, None)
+}
+
+/// [`set_self_partstat`] for any address, in every VEVENT of `body` or, with
+/// `only`, in the one VEVENT that stands at that range.
+fn set_attendee_partstat(
+    body: &str,
+    email: &str,
+    partstat: &str,
+    only: Option<&Range<usize>>,
+) -> Option<String> {
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for component in component_ranges(body, "VEVENT") {
+        if only.is_some_and(|range| *range != component) {
+            continue;
+        }
         let block = &body[component.clone()];
         let ending = line_ending(block);
         for line in component_lines(block) {
@@ -1808,6 +2122,68 @@ fn set_self_partstat(body: &str, email: &str, partstat: &str) -> Option<String> 
         }
     }
     (!edits.is_empty()).then(|| replace_ranges(body, edits))
+}
+
+/// Enter a guest's answer at a meeting invited by file
+/// (DESIGN-invitation-file.md, stage 6): the `PARTSTAT` on the guest's
+/// `ATTENDEE` row — in the series head and every changed occurrence for an
+/// answer to the whole meeting, or only in the changed occurrence whose slot
+/// `occurrence` names. The raw body is edited as for an RSVP, so nothing else
+/// the server keeps changes, and PUT back under the ETag it was read with. A
+/// meeting invited by file names no organizer, so the server schedules
+/// nothing: iCloud keeps the answer and sends no mail (measured, round 6).
+///
+/// `Ok(false)` with nothing written when no row names the guest where the
+/// answer belongs — also for an occurrence that has no changed copy of its
+/// own. The host then keeps the answer itself.
+#[allow(clippy::too_many_arguments)]
+pub async fn record_guest_answer(
+    client: &Client,
+    calendar: &Url,
+    event_id: &str,
+    address: &str,
+    status: AttendeeStatus,
+    occurrence: Option<DateTime<Utc>>,
+    credentials: &Credentials,
+    own: &OwnIdentity,
+) -> CaldavResult<bool> {
+    let partstat = match status {
+        AttendeeStatus::Accepted => "ACCEPTED",
+        AttendeeStatus::Declined => "DECLINED",
+        AttendeeStatus::Tentative => "TENTATIVE",
+        AttendeeStatus::NeedsAction => {
+            return Err(CaldavError::Protocol(
+                "a guest's answer cannot be needs-action".into(),
+            ));
+        }
+    };
+    let series_id = cal_core::series_master_id(event_id);
+    let resource = resource_url_for_event(calendar, series_id)?;
+    let (body, etag) = get_resource(client, &resource, credentials).await?;
+    let only = match occurrence {
+        None => None,
+        Some(slot) => {
+            let blocks = vevent_blocks(&body, calendar.as_str(), own).ok_or_else(|| {
+                CaldavError::Protocol(format!(
+                    "the resource of {series_id} cannot be read block by block"
+                ))
+            })?;
+            let (_, uid) = decode_event_id(series_id);
+            let block = blocks.iter().find(|b| {
+                override_recurrence_id(&b.event.id) == Some(slot)
+                    && cal_core::series_master_id(&b.event.id) == uid
+            });
+            match block {
+                Some(block) => Some(block.range.clone()),
+                None => return Ok(false),
+            }
+        }
+    };
+    let Some(answered) = set_attendee_partstat(&body, address, partstat, only.as_ref()) else {
+        return Ok(false);
+    };
+    put_resource(client, &resource, answered, etag.as_deref(), credentials).await?;
+    Ok(true)
 }
 
 /// Replace (or insert) the `PARTSTAT` parameter on a single logical
@@ -2090,6 +2466,7 @@ END:VCALENDAR</c:calendar-data>
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -2248,6 +2625,7 @@ END:VCALENDAR</c:calendar-data>
             organizer: Some(organizer.into()),
             organized_elsewhere: true,
             keeps_invitation: true,
+            invites_by_file: false,
             attendees: attendees.iter().map(|a| a.to_string()).collect(),
             ..sample_new_event()
         }
@@ -2261,6 +2639,31 @@ END:VCALENDAR</c:calendar-data>
             .filter(|l| l.starts_with("ORGANIZER") || l.starts_with("ATTENDEE"))
             .map(str::to_string)
             .collect()
+    }
+
+    /// The user sends the invitations as a file: the new appointment names
+    /// its guests without an ORGANIZER, so no server schedules them, and
+    /// says so (DESIGN-invitation-file.md, M1).
+    #[test]
+    fn a_new_meeting_invited_by_file_names_no_organizer() {
+        let event = NewEvent {
+            invites_by_file: true,
+            send_invitations: true,
+            attendees: vec![
+                "Ana <ana@example.net>".into(),
+                "Toni <toni@example.org>".into(),
+            ],
+            ..sample_new_event()
+        };
+        let made = new_event_body("uid-2", &event, &kept_ctx());
+        assert_eq!(
+            people_lines(&made.body),
+            ["ATTENDEE;CN=Ana;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ana@example.net"]
+        );
+        assert_eq!(made.written, ["Ana <ana@example.net>"]);
+        assert!(made.organizer.is_none());
+        assert!(made.by_file);
+        assert!(!made.someone_elses);
     }
 
     /// Someone else's meeting from a file (I6) goes in as theirs: their
@@ -2949,6 +3352,7 @@ END:VCALENDAR\r
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -4186,6 +4590,7 @@ DTEND:20260817T103000Z\r\nSUMMARY:Moved tail\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let master_vcal = event_to_ical(&master);
@@ -4306,6 +4711,194 @@ END:VCALENDAR\r\n";
     /// Mocks `GET` of the series resource with `body`, and a `PUT` of it that
     /// records what it was sent and must come `puts` times. Returns the
     /// recorder.
+    /// A meeting invited by file that goes iCloud's way now is written in
+    /// two steps: without its guests, then with the ORGANIZER and them, so
+    /// iCloud invites them (round 4 of `icloud-invite`, W1). A second write
+    /// that fails takes the first back, so the guests are not lost.
+    #[tokio::test]
+    async fn a_meeting_invited_by_file_goes_the_providers_way_in_two_steps() {
+        const BY_FILE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20261221T090000Z\r\nDTEND:20261221T100000Z\r\nSUMMARY:Planning\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let edit_for = |server: &Server| {
+            let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+            let mut edit = crate::mapping::parse_calendar_data_as(
+                BY_FILE,
+                cal_url.as_str(),
+                Some("/calendars/alice/work/series.ics"),
+                &ical_mapping::fixtures::icloud_identity(),
+            )
+            .unwrap()
+            .remove(0);
+            assert!(edit.invites_by_file, "read as invited by file");
+            edit.invites_by_file = false;
+            edit.send_invitations = true;
+            edit.etag = Some("\"server-etag\"".into());
+            edit
+        };
+
+        // Both writes land.
+        let mut server = Server::new_async().await;
+        let (seen, _get, cleared) = serve_series(&mut server, BY_FILE, "\"server-etag\"", 1).await;
+        let invited_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink = std::sync::Arc::clone(&invited_seen);
+        let invited = server
+            .mock("PUT", "/calendars/alice/work/series.ics")
+            .match_header("if-match", "\"new-etag\"")
+            .expect(1)
+            .with_status(204)
+            .with_header("etag", "\"final-etag\"")
+            .with_body_from_request(move |request| {
+                sink.lock()
+                    .unwrap()
+                    .push(request.utf8_lossy_body().unwrap().into_owned());
+                Vec::new()
+            })
+            .create_async()
+            .await;
+        let saved = update_event(
+            &client(),
+            edit_for(&server),
+            &creds(&server.url()),
+            &icloud_ctx(),
+        )
+        .await
+        .unwrap();
+        cleared.assert_async().await;
+        invited.assert_async().await;
+        let first = seen.lock().unwrap()[0].clone();
+        assert!(!first.contains("ATTENDEE"), "{first}");
+        assert!(!first.contains("ORGANIZER"), "{first}");
+        let second = invited_seen.lock().unwrap()[0].clone();
+        assert!(second.contains("ORGANIZER"), "{second}");
+        assert!(second.contains("mailto:bob@ex"), "{second}");
+        assert_eq!(saved.etag.as_deref(), Some("\"final-etag\""));
+
+        // The second write fails: the guests go back, matched against the
+        // version the server holds after the first write, read fresh.
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        const CLEARED: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20261221T090000Z\r\nDTEND:20261221T100000Z\r\nSUMMARY:Planning\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut server = Server::new_async().await;
+        let stripped = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&stripped);
+        let _get = server
+            .mock("GET", "/calendars/alice/work/series.ics")
+            .with_status(200)
+            .with_header("etag", "\"get-etag\"")
+            .with_body_from_request(move |_| {
+                if seen.load(Ordering::SeqCst) {
+                    CLEARED.as_bytes().to_vec()
+                } else {
+                    BY_FILE.as_bytes().to_vec()
+                }
+            })
+            .create_async()
+            .await;
+        let mark = Arc::clone(&stripped);
+        let cleared = server
+            .mock("PUT", "/calendars/alice/work/series.ics")
+            .match_header("if-match", "\"server-etag\"")
+            .expect(1)
+            .with_status(204)
+            .with_header("etag", "\"new-etag\"")
+            .with_body_from_request(move |_| {
+                mark.store(true, Ordering::SeqCst);
+                Vec::new()
+            })
+            .create_async()
+            .await;
+        let refused = server
+            .mock("PUT", "/calendars/alice/work/series.ics")
+            .match_header("if-match", "\"new-etag\"")
+            .expect(1)
+            .with_status(500)
+            .create_async()
+            .await;
+        let restored = server
+            .mock("PUT", "/calendars/alice/work/series.ics")
+            .match_header("if-match", "\"get-etag\"")
+            .match_body(mockito::Matcher::Exact(BY_FILE.into()))
+            .expect(1)
+            .with_status(204)
+            .create_async()
+            .await;
+        let failed = update_event(
+            &client(),
+            edit_for(&server),
+            &creds(&server.url()),
+            &icloud_ctx(),
+        )
+        .await;
+        assert!(failed.is_err());
+        cleared.assert_async().await;
+        refused.assert_async().await;
+        restored.assert_async().await;
+    }
+
+    /// One occurrence of a series invited by file gets its first guest by
+    /// file too, as data, whatever the occurrence row said; it never invites
+    /// alone (review round 2, finding 3).
+    #[tokio::test]
+    async fn an_occurrence_of_a_series_invited_by_file_gets_its_guest_as_data() {
+        const SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20260608T070000Z\r\nDTEND:20260608T073000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\nSUMMARY:Weekly sync\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:ana@example.net\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID:20260615T070000Z\r\nDTSTART:20260616T070000Z\r\n\
+DTEND:20260616T073000Z\r\nSUMMARY:Weekly sync, moved\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) = serve_series(&mut server, SERIES, "\"res-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let edit = Event {
+            attendees: vec!["bob@example.net".into()],
+            send_invitations: true,
+            invites_by_file: false,
+            ..moved_override(&cal_url)
+        };
+        update_event(&client(), edit, &creds(&server.url()), &icloud_ctx())
+            .await
+            .unwrap();
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].replace("\r\n ", "");
+        assert!(!sent.contains("ORGANIZER"), "{sent}");
+        assert!(sent.contains("mailto:bob@example.net"), "{sent}");
+    }
+
+    /// The series names an ORGANIZER and no guests, a changed occurrence has
+    /// some: taking the ORGANIZER away for the file would cancel that date
+    /// for them without a question, so nothing is written (review round 2,
+    /// finding 1).
+    #[tokio::test]
+    async fn no_switch_to_the_file_cancels_an_occurrences_own_guests() {
+        const SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20260608T070000Z\r\nDTEND:20260608T073000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\nSUMMARY:Weekly sync\r\n\
+ORGANIZER;CN=Toni Barth;EMAIL=toni@example.org:/aB1/principal/\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID:20260615T070000Z\r\nDTSTART:20260616T070000Z\r\n\
+DTEND:20260616T073000Z\r\nSUMMARY:Weekly sync, moved\r\n\
+ORGANIZER;CN=Toni Barth;EMAIL=toni@example.org:/aB1/principal/\r\n\
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:carol@example.net\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut server = Server::new_async().await;
+        let (_seen, _get, put) = serve_series(&mut server, SERIES, "\"server-etag\"", 0).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = crate::mapping::parse_calendar_data_as(
+            SERIES,
+            cal_url.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &ical_mapping::fixtures::icloud_identity(),
+        )
+        .unwrap()
+        .into_iter()
+        .find(|e| !e.id.contains(cal_core::OVERRIDE_ID_MARKER))
+        .unwrap();
+        edit.attendees = vec!["dave@example.net".into()];
+        edit.invites_by_file = true;
+        edit.etag = Some("\"server-etag\"".into());
+        let refused = update_event(&client(), edit, &creds(&server.url()), &icloud_ctx()).await;
+        assert!(refused.is_err());
+        put.assert_async().await;
+    }
+
     async fn serve_series(
         server: &mut Server,
         body: &'static str,
@@ -5201,5 +5794,310 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
             walk.finish("gone".into()),
             Err(CaldavError::Http { status: 429, .. })
         ));
+    }
+
+    /// A meeting invited by file moves into another calendar of the account
+    /// with MOVE: the resource keeps its name and its UID, nothing already
+    /// there is replaced, and the event comes back as it stands at its new
+    /// place (measured on iCloud, 2026-11-29). An occurrence is refused: a
+    /// move takes the whole series.
+    /// A series invited by file, with one changed occurrence: both name the
+    /// guest Bob, and Carol only the series head.
+    const ANSWERED_SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nDTSTART:20260601T070000Z\r\nDTEND:20260601T080000Z\r\n\
+RRULE:FREQ=WEEKLY;COUNT=4\r\nSUMMARY:Planning\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@example.net\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:carol@example.net\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID:20260608T070000Z\r\n\
+DTSTART:20260608T090000Z\r\nDTEND:20260608T100000Z\r\nSUMMARY:Planning (later)\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@example.net\r\n\
+END:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    const ANSWERED_ID: &str = "/calendars/alice/work/series.ics|series-1";
+
+    /// A guest's answer to the whole meeting lands on their row in the series
+    /// head and in the changed occurrence, under the ETag it was read with;
+    /// the other guest's row stays as it was.
+    #[tokio::test]
+    async fn a_guest_answer_to_the_meeting_lands_in_every_block_naming_them() {
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) =
+            serve_series(&mut server, ANSWERED_SERIES, "\"server-etag\"", 1).await;
+        let calendar = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let kept = record_guest_answer(
+            &client(),
+            &calendar,
+            ANSWERED_ID,
+            "Bob@Example.net",
+            AttendeeStatus::Accepted,
+            None,
+            &creds(&server.url()),
+            &OwnIdentity::default(),
+        )
+        .await
+        .unwrap();
+        assert!(kept);
+        put.assert_async().await;
+        // The rows are folded at 75 octets; join the continuation lines.
+        let body = seen.lock().unwrap()[0].replace("\r\n ", "");
+        assert_eq!(
+            body.matches(
+                "PARTSTAT=ACCEPTED;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@example.net"
+            )
+            .count(),
+            2,
+            "{body}"
+        );
+        assert!(
+            body.contains(
+                "PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:carol@example.net"
+            ),
+            "{body}"
+        );
+    }
+
+    /// An answer to one occurrence lands only in that occurrence's changed
+    /// copy; the series head keeps the guest's earlier answer.
+    #[tokio::test]
+    async fn a_guest_answer_to_one_occurrence_lands_in_its_copy_only() {
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) =
+            serve_series(&mut server, ANSWERED_SERIES, "\"server-etag\"", 1).await;
+        let calendar = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let slot = Utc.with_ymd_and_hms(2026, 6, 8, 7, 0, 0).unwrap();
+        let kept = record_guest_answer(
+            &client(),
+            &calendar,
+            ANSWERED_ID,
+            "bob@example.net",
+            AttendeeStatus::Declined,
+            Some(slot),
+            &creds(&server.url()),
+            &OwnIdentity::default(),
+        )
+        .await
+        .unwrap();
+        assert!(kept);
+        put.assert_async().await;
+        // The rows are folded at 75 octets; join the continuation lines.
+        let body = seen.lock().unwrap()[0].replace("\r\n ", "");
+        let head = &body[..body.find("RECURRENCE-ID").unwrap()];
+        let copy = &body[body.find("RECURRENCE-ID").unwrap()..];
+        assert!(
+            head.contains("PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@"),
+            "{body}"
+        );
+        assert!(
+            copy.contains("PARTSTAT=DECLINED;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@"),
+            "{body}"
+        );
+    }
+
+    /// Where no row can keep the answer, nothing is written and the host is
+    /// told so: an occurrence without a changed copy, a guest the meeting
+    /// does not name, a guest only the series head names answering for the
+    /// changed occurrence.
+    #[tokio::test]
+    async fn a_guest_answer_without_a_row_to_keep_it_writes_nothing() {
+        let cases = [
+            (
+                "bob@example.net",
+                Some(Utc.with_ymd_and_hms(2026, 6, 15, 7, 0, 0).unwrap()),
+            ),
+            ("dave@example.net", None),
+            (
+                "carol@example.net",
+                Some(Utc.with_ymd_and_hms(2026, 6, 8, 7, 0, 0).unwrap()),
+            ),
+        ];
+        for (address, occurrence) in cases {
+            let mut server = Server::new_async().await;
+            let (_seen, _get, put) =
+                serve_series(&mut server, ANSWERED_SERIES, "\"server-etag\"", 0).await;
+            let calendar = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+            let kept = record_guest_answer(
+                &client(),
+                &calendar,
+                ANSWERED_ID,
+                address,
+                AttendeeStatus::Tentative,
+                occurrence,
+                &creds(&server.url()),
+                &OwnIdentity::default(),
+            )
+            .await
+            .unwrap();
+            assert!(!kept, "{address} {occurrence:?}");
+            put.assert_async().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_move_keeps_the_resource_and_its_uid() {
+        const BY_FILE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\
+DTSTART:20261221T090000Z\r\nDTEND:20261221T100000Z\r\nSUMMARY:Planning\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut server = Server::new_async().await;
+        let from = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let to_id = format!("{}/calendars/alice/home/", server.url());
+        let to = Url::parse(&to_id).unwrap();
+        let destination = format!("{}/calendars/alice/home/series.ics", server.url());
+        let moved = server
+            .mock("MOVE", "/calendars/alice/work/series.ics")
+            .match_header("destination", destination.as_str())
+            .match_header("overwrite", "F")
+            .expect(1)
+            .with_status(201)
+            .create_async()
+            .await;
+        let read = server
+            .mock("GET", "/calendars/alice/home/series.ics")
+            .with_status(200)
+            .with_header("etag", "\"moved\"")
+            .with_body(BY_FILE)
+            .create_async()
+            .await;
+        let own = ical_mapping::fixtures::icloud_identity();
+        let id = crate::mapping::parse_calendar_data_as(
+            BY_FILE,
+            from.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &own,
+        )
+        .unwrap()
+        .remove(0)
+        .id;
+        let destination = move_resource(&client(), &from, &id, &to, &creds(&server.url()))
+            .await
+            .unwrap();
+        let event = read_moved(&client(), &destination, &to_id, &creds(&server.url()), &own)
+            .await
+            .unwrap();
+        moved.assert_async().await;
+        read.assert_async().await;
+        assert_eq!(event.calendar_id, to_id);
+        assert_eq!(event.ical_uid.as_deref(), Some("series-1"));
+        assert_eq!(event.etag.as_deref(), Some("\"moved\""));
+        assert!(event.invites_by_file, "{event:?}");
+        assert!(
+            event.id.contains("/calendars/alice/home/series.ics"),
+            "{}",
+            event.id
+        );
+        // The id known before the read is the one the read gives.
+        assert_eq!(event.id, moved_event_id(&id, &destination));
+
+        let occurrence = format!("{id}::rid::2026-12-21T09:00:00Z");
+        assert!(
+            move_resource(&client(), &from, &occurrence, &to, &creds(&server.url()))
+                .await
+                .is_err()
+        );
+    }
+
+    /// Where a moved event lies is known from the MOVE alone, under the id a
+    /// read of the new resource gives it: the host carries its grouping and
+    /// private reminders there even when the read back fails (review round
+    /// 4, finding 1).
+    #[test]
+    fn a_moved_event_has_its_new_id_before_any_read() {
+        let to = Url::parse("https://dav.example.org/calendars/alice/home/series.ics").unwrap();
+        for id in ["/calendars/alice/work/series.ics|series-1", "series-1"] {
+            assert_eq!(
+                moved_event_id(id, &to),
+                "/calendars/alice/home/series.ics|series-1",
+                "{id}"
+            );
+        }
+    }
+
+    /// A resource another client named `urn:uuid:…` keeps that name at its
+    /// new place: joined as a relative path, the colon is never a scheme
+    /// (review round 3, finding 9).
+    #[tokio::test]
+    async fn a_move_keeps_a_resource_name_with_a_colon() {
+        let mut server = Server::new_async().await;
+        let from = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let to = Url::parse(&format!("{}/calendars/alice/home/", server.url())).unwrap();
+        let destination = format!("{}/calendars/alice/home/urn:uuid:1.ics", server.url());
+        let moved = server
+            .mock("MOVE", "/calendars/alice/work/urn:uuid:1.ics")
+            .match_header("destination", destination.as_str())
+            .expect(1)
+            .with_status(201)
+            .create_async()
+            .await;
+        let got = move_resource(
+            &client(),
+            &from,
+            "/calendars/alice/work/urn:uuid:1.ics|uid-1",
+            &to,
+            &creds(&server.url()),
+        )
+        .await
+        .unwrap();
+        moved.assert_async().await;
+        assert_eq!(got.as_str(), destination);
+    }
+
+    /// A series is read whole from its one resource: the head and its
+    /// changed occurrence, under the calendar asked for, with the resource's
+    /// version (review round 3, findings 6 and 7).
+    #[tokio::test]
+    async fn a_series_is_read_whole_from_its_resource() {
+        const SERIES: &str = "BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:series-1
+DTSTART:20261221T090000Z
+DTEND:20261221T100000Z
+RRULE:FREQ=WEEKLY
+SUMMARY:Planning
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net
+END:VEVENT
+BEGIN:VEVENT
+UID:series-1
+RECURRENCE-ID:20261228T090000Z
+DTSTART:20261228T140000Z
+DTEND:20261228T150000Z
+SUMMARY:Planning, later
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net
+END:VEVENT
+END:VCALENDAR
+";
+        let mut server = Server::new_async().await;
+        let read = server
+            .mock("GET", "/calendars/alice/work/series.ics")
+            .with_status(200)
+            .with_header("etag", "\"now\"")
+            .with_body(SERIES)
+            .expect(1)
+            .create_async()
+            .await;
+        let calendar = format!("{}/calendars/alice/work/", server.url());
+        let url = Url::parse(&calendar).unwrap();
+        let own = ical_mapping::fixtures::icloud_identity();
+        let events = series_events(
+            &client(),
+            &url,
+            "/calendars/alice/work/series.ics|series-1",
+            &calendar,
+            &creds(&server.url()),
+            &own,
+        )
+        .await
+        .unwrap();
+        read.assert_async().await;
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(events.iter().all(|e| e.calendar_id == calendar));
+        assert!(events.iter().all(|e| e.etag.as_deref() == Some("\"now\"")));
+        assert!(events.iter().any(|e| e.recurrence.is_some()));
+        assert!(
+            events
+                .iter()
+                .any(|e| e.id.contains("::rid::") && e.title == "Planning, later"),
+            "{events:?}"
+        );
     }
 }

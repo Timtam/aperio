@@ -132,6 +132,13 @@ pub struct Calendar {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub notifier_name: Option<String>,
+    /// Whether a meeting here can be one whose invitations the user sends as
+    /// a file ([`Event::invites_by_file`], DESIGN-invitation-file.md, E10):
+    /// the calendar keeps attendees without its provider mailing them. The
+    /// editors offer the choice only here. `#[serde(default)]` reads older
+    /// payloads as not offering it.
+    #[serde(default)]
+    pub invites_by_file: bool,
 }
 
 /// What creating a meeting someone else organizes does in a calendar — see
@@ -359,12 +366,26 @@ pub struct Event {
     /// provider-populated; `false` on providers that have no such marker.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scheduling_silenced: bool,
+    /// The user sends this meeting's invitations as a file from their own
+    /// mail program (DESIGN-invitation-file.md): the provider keeps the
+    /// attendees, and must never mail them itself — not on a create, a change
+    /// or a delete.
+    ///
+    /// On a read, the provider's copy says so: on CalDAV, attendee rows and no
+    /// ORGANIZER (iCloud schedules an own meeting whatever `SCHEDULE-AGENT`
+    /// says, and stays silent only without an organizer: M1, 2026-11-28).
+    /// On a write, the adapter stores the attendees that way. `false`
+    /// everywhere else, and on calendars that do not offer it
+    /// ([`Calendar::invites_by_file`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub invites_by_file: bool,
 }
 
 /// An attendee's RSVP status — RFC 5545 `PARTSTAT`, normalised across
 /// providers. `NeedsAction` is the default for an invitee who hasn't
 /// replied yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum AttendeeStatus {
     #[default]
@@ -440,6 +461,10 @@ pub struct NewEvent {
     /// (`attendee::guard_invitation_import`). NOT persisted.
     #[serde(default, skip_serializing_if = "is_false")]
     pub keeps_invitation: bool,
+    /// The user sends this meeting's invitations as a file: see
+    /// [`Event::invites_by_file`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub invites_by_file: bool,
 }
 
 /// serde `skip_serializing_if` predicate: keep a `false` flag off the wire.

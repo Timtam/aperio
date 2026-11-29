@@ -1,0 +1,92 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { CalendarEvent } from '../api/types';
+
+/**
+ * What a delete of a meeting invited by file offers once it landed
+ * (DESIGN-invitation-file.md, stage 7): its cancellation, made from the row
+ * read before the delete, or the update of a series an occurrence left.
+ * Nothing for any other meeting, and a delete that fails offers nothing.
+ */
+
+const calls = vi.hoisted(() => [] as string[]);
+const stored = vi.hoisted(() => ({ event: null as unknown, deleteFails: false }));
+const invokeMock = vi.hoisted(() =>
+  vi.fn((command: string) => {
+    calls.push(command);
+    if (command === 'get_event_by_id') return Promise.resolve(stored.event);
+    if (command === 'delete_event' && stored.deleteFails) {
+      return Promise.reject({ code: 'network', message: 'offline' });
+    }
+    return Promise.resolve(null);
+  }),
+);
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+
+afterEach(() => {
+  calls.length = 0;
+  stored.event = null;
+  stored.deleteFails = false;
+  invokeMock.mockClear();
+});
+
+const meeting = (extra: Partial<CalendarEvent> = {}): CalendarEvent =>
+  ({
+    id: 'series-1',
+    calendar_id: 'cal-1',
+    title: 'Jour fixe',
+    start: '2026-12-01T09:00:00Z',
+    end: '2026-12-01T10:00:00Z',
+    all_day: false,
+    reminders: [],
+    attendees: ['lea@example.org'],
+    etag: '"1"',
+    invites_by_file: true,
+    ...extra,
+  }) as CalendarEvent;
+
+async function offersOf(run: (m: typeof import('./invitationSendOffers')) => Promise<void>) {
+  const offers = await import('./invitationSendOffers');
+  const seen: unknown[] = [];
+  const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
+  try {
+    await run(offers).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  } finally {
+    stop();
+  }
+  return seen;
+}
+
+describe('deleteEventByUser', () => {
+  it('reads the meeting first and offers its cancellation once it is deleted', async () => {
+    stored.event = meeting();
+    const seen = await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false));
+    expect(calls).toEqual(['get_event_by_id', 'delete_event']);
+    expect(seen).toEqual([{ event: meeting(), offer: 'cancel' }]);
+  });
+
+  it('offers nothing for a meeting its provider invites to, or without guests', async () => {
+    stored.event = meeting({ invites_by_file: false });
+    expect(await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', true))).toEqual([]);
+    stored.event = meeting({ attendees: [] });
+    expect(await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false))).toEqual([]);
+  });
+
+  it('offers nothing when the delete failed', async () => {
+    stored.event = meeting();
+    stored.deleteFails = true;
+    expect(await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false))).toEqual([]);
+  });
+});
+
+describe('skipOccurrenceByUser', () => {
+  it('offers the update of the series as it stands after the gap', async () => {
+    stored.event = meeting({ title: 'Jour fixe (neu)' });
+    const seen = await offersOf((m) =>
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false),
+    );
+    expect(calls).toEqual(['get_event_by_id', 'add_event_exdate', 'get_event_by_id']);
+    expect(seen).toEqual([{ event: meeting({ title: 'Jour fixe (neu)' }), offer: 'update' }]);
+  });
+});

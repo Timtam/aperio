@@ -24,6 +24,7 @@ import {
   futureCarryRow,
   occurrenceCarryRow,
   organizerOf,
+  inviteWayOf,
   planCarry,
   planSeriesSplit,
   tailRecurrenceFor,
@@ -127,10 +128,38 @@ function EventGroupCarryScreen({
     successor,
     zoneMove = null,
     zoneVerdicts = null,
+    followUp = null,
   } = route.params;
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  useCancelHeader(navigation);
+  // Leaving opens the invitation offer that waited on the carry (E11), as
+  // the desktop's dialog host does: the send screen takes this one's place.
+  const leaving = useRef(false);
+  const leave = useCallback(() => {
+    leaving.current = true;
+    if (followUp) navigation.replace('SendInvitation', followUp);
+    else navigation.goBack();
+  }, [followUp, navigation]);
+  // Every other way out goes there too: the swipe, Android's back button,
+  // VoiceOver's escape (review round 3, finding 11). The replace itself
+  // passes, marked by `leaving`.
+  useEffect(() => {
+    if (!followUp) return;
+    return navigation.addListener('beforeRemove', (event) => {
+      if (leaving.current) return;
+      event.preventDefault();
+      leave();
+    });
+  }, [followUp, navigation, leave]);
+  const header = useMemo(
+    () => ({
+      setOptions: (options: Parameters<typeof navigation.setOptions>[0]) =>
+        navigation.setOptions(options),
+      goBack: leave,
+    }),
+    [navigation, leave],
+  );
+  useCancelHeader(header);
 
   // `null` until they arrive: an empty list makes every copy look read-only,
   // and the screen would state that as fact while it simply did not know yet.
@@ -438,6 +467,7 @@ function EventGroupCarryScreen({
               attendees: current.attendees,
               send_invitations: false,
               ...organizerOf(current),
+              ...inviteWayOf(current),
             });
             created.push({
               calendar_id: standalone.calendar_id,
@@ -621,6 +651,7 @@ function EventGroupCarryScreen({
                           attendees: current.attendees,
                           send_invitations: false,
                           ...organizerOf(current),
+                          ...inviteWayOf(current),
                         },
                         // A continuation of the copy's own series — its zone stays
                         // verbatim so both halves expand alike.
@@ -1019,7 +1050,7 @@ function EventGroupCarryScreen({
     AccessibilityInfo.announceForAccessibility(
       `${t('dialogs.eventGroupCarry.done', { count: done })}${earlier}`,
     );
-    navigation.goBack();
+    leave();
   }, [
     busy,
     calendars,
@@ -1042,7 +1073,7 @@ function EventGroupCarryScreen({
     calendarName,
     t,
     i18n.language,
-    navigation,
+    leave,
   ]);
   // The question's yes carries again through the carry of the latest render.
   carryRef.current = carry;
@@ -1216,7 +1247,7 @@ function EventGroupCarryScreen({
             ? 'dialogs.eventGroupCarry.dismiss'
             : 'dialogs.eventGroupCarry.keep',
         )}
-        onPress={() => navigation.goBack()}
+        onPress={leave}
         style={styles.action}
       >
         <Text style={styles.actionText}>

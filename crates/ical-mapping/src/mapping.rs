@@ -105,6 +105,24 @@ pub fn parse_calendar_data_as(
             }
         }
     }
+    // A changed occurrence follows its series' way of inviting: one without
+    // guests of its own in a series invited by file is invited by file too
+    // (review round 2, finding 3).
+    let by_file: Vec<String> = out
+        .iter()
+        .filter(|e| e.invites_by_file && !e.id.contains(cal_core::OVERRIDE_ID_MARKER))
+        .map(|e| e.id.clone())
+        .collect();
+    for event in &mut out {
+        if event.invites_by_file || event.organizer.is_some() {
+            continue;
+        }
+        if let Ok(Some((series, _))) = cal_core::split_override_id(&event.id) {
+            if by_file.iter().any(|id| id == series) {
+                event.invites_by_file = true;
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -394,7 +412,7 @@ fn map_event(
         color_hex,
         reminders,
         sound: None,
-        attendees: people.attendees,
+        attendees: people.attendees.clone(),
         created_at: created,
         updated_at: updated,
         etag: None,
@@ -402,6 +420,11 @@ fn map_event(
         attendee_responses: people.attendee_responses,
         cancelled,
         scheduling_silenced,
+        // Attendees and no organizer: a meeting whose invitations the user
+        // sends as a file. iCloud schedules an own meeting whatever
+        // SCHEDULE-AGENT says, and stays silent only without an ORGANIZER
+        // (DESIGN-invitation-file.md, M1).
+        invites_by_file: organizer_prop.is_none() && !people.attendees.is_empty(),
         ical_uid: Some(uid.to_string()),
     })
 }
@@ -1290,6 +1313,7 @@ pub fn event_to_ical_preserving(event: &Event, mut prior: PriorAlarms) -> String
         // Only the rendering reads this; the UID comes from the id below.
         uid_to_keep: None,
         keeps_invitation: false,
+        invites_by_file: false,
     };
     // The iCalendar `UID` must be the bare provider UID — NOT our composite
     // `{href}|{uid}` row id. Writing the composite changes the event's UID
@@ -1759,6 +1783,55 @@ mod tests {
     use super::*;
     use crate::fixtures::*;
 
+    /// A changed occurrence without guests of its own follows a series
+    /// invited by file (review round 2, finding 3).
+    #[test]
+    fn an_occurrence_follows_its_series_invited_by_file() {
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:s-1\r\nSUMMARY:Weekly\r\nDTSTART:20261207T090000Z\r\nDTEND:20261207T100000Z\r\n\
+RRULE:FREQ=WEEKLY;COUNT=4\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:ana@example.org\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:s-1\r\nRECURRENCE-ID:20261214T090000Z\r\nSUMMARY:Weekly, later\r\n\
+DTSTART:20261214T110000Z\r\nDTEND:20261214T120000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let events = parse_calendar_data(body, "cal-1").unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|e| e.invites_by_file), "{events:?}");
+        // A plain series leaves its occurrences alone.
+        let plain = body.replace(
+            "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:ana@example.org\r\n",
+            "",
+        );
+        let events = parse_calendar_data(&plain, "cal-1").unwrap();
+        assert!(events.iter().all(|e| !e.invites_by_file), "{events:?}");
+    }
+
+    /// Attendees and no ORGANIZER: a meeting whose invitations the user
+    /// sends as a file (DESIGN-invitation-file.md, M1). An organizer, or no
+    /// attendees, is anything but.
+    #[test]
+    fn attendees_without_an_organizer_read_as_invited_by_file() {
+        let block = |people: &str| {
+            format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\n\
+                 UID:f-1\r\nSUMMARY:Planning\r\nDTSTART:20261214T090000Z\r\n\
+                 DTEND:20261214T100000Z\r\n{people}END:VEVENT\r\nEND:VCALENDAR\r\n"
+            )
+        };
+        let rows = "ATTENDEE;CN=Ana;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ana@example.org\r\n";
+        let by_file = parse_calendar_data(&block(rows), "cal-1").unwrap();
+        assert!(by_file[0].invites_by_file);
+        assert!(by_file[0].organizer.is_none());
+        assert_eq!(by_file[0].attendees.len(), 1);
+
+        let meeting = parse_calendar_data(
+            &block(&format!("ORGANIZER:mailto:boss@example.com\r\n{rows}")),
+            "cal-1",
+        )
+        .unwrap();
+        assert!(!meeting[0].invites_by_file);
+        let plain = parse_calendar_data(&block(""), "cal-1").unwrap();
+        assert!(!plain[0].invites_by_file);
+    }
+
     #[test]
     fn maps_organizer_and_attendee_partstats() {
         let body = "BEGIN:VCALENDAR\r
@@ -2095,6 +2168,7 @@ END:VCALENDAR\r
             organized_elsewhere: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let text = invitation_request(
             "jf-1@example.net",
@@ -2679,6 +2753,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let uid = "abcdef-12345@aperio";
         let body = new_event_to_ical(uid, &event);
@@ -2727,6 +2802,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_ical("bday-uid", &event);
         assert!(
@@ -2763,6 +2839,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_ical("conf-uid", &event);
         assert!(body.contains("DTSTART;VALUE=DATE:20260610"), "{body}");
@@ -2794,6 +2871,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -2949,6 +3027,7 @@ END:VCALENDAR\r
             send_invitations: true,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_ical("uid-1", &event);
         assert!(!body.contains("ORGANIZER"), "{body}");
@@ -3122,6 +3201,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_ical("round-trip-uid", &event);
         let parsed = parse_calendar_data(&body, "cal-1").unwrap();
@@ -3937,6 +4017,7 @@ END:VCALENDAR\r
                 send_invitations: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             }
         }
 
@@ -4016,6 +4097,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 

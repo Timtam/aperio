@@ -86,9 +86,9 @@ import { BacklogRail } from '../BacklogRail';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import {
-  addEventExdate,
-  deleteEventById,
-} from '../../api/client';
+  deleteEventByUser,
+  skipOccurrenceByUser,
+} from '../../state/invitationSendOffers';
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 import {
   type CollapsedRow,
@@ -1108,7 +1108,7 @@ export function WeekView() {
           // Mark just this date with an EXDATE on the master so the
           // expansion engine skips it. The master row stays alive
           // and every other occurrence keeps appearing.
-          await addEventExdate(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
+          await skipOccurrenceByUser(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
           announce(
             t(
               sendCancellations
@@ -1139,7 +1139,7 @@ export function WeekView() {
           );
         } else {
           // Series deletes always target the master row.
-          await deleteEventById(seriesIdOf(ev), ev.calendar_id, sendCancellations);
+          await deleteEventByUser(seriesIdOf(ev), ev.calendar_id, sendCancellations);
           announce(
             t(
               sendCancellations

@@ -114,7 +114,7 @@ mod zone_offsets_gate {
 
 pub use adapter::{
     Adapter, AdapterSource, AuthToken, CalendarFeature, Capability, ChangeSet, ContactsFeature,
-    Container, Credentials, Reminderable, TasksFeature,
+    Container, Credentials, MovedEvent, Reminderable, TasksFeature,
 };
 pub use calendar_week::{
     calendar_week, calendar_weeks, calendar_weeks_json, first_day_of_week, CalendarWeek,
@@ -143,7 +143,7 @@ pub use extras::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, recurrence_needs_extras,
     AperioExtras,
 };
-pub use file_import::{FileImport, ImportedEvent, SkippedKind, SkippedPart};
+pub use file_import::{FileImport, ImportedEvent, InvitationReply, SkippedKind, SkippedPart};
 pub use group_carry::{
     carry_onto, carry_onto_json, future_carry_fields, future_carry_fields_json,
     occurrence_carry_fields, occurrence_carry_fields_json, plan_carry, plan_carry_json,

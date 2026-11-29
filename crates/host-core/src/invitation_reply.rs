@@ -1,0 +1,1117 @@
+//! A guest's answer from a reply file, entered at the meeting it answers
+//! (DESIGN-invitation-file.md, stage 6).
+//!
+//! A guest answers an invitation sent as a file with a reply file
+//! (`METHOD:REPLY`) to the organizer's reply address. The user opens it in
+//! Aperio like any calendar file; the adapter reads each answer in it
+//! ([`InvitationReply`]) and this module enters it at the meeting with the
+//! reply's UID — where the provider keeps it (Toni, 2026-11-29):
+//!
+//! - iCloud and the other CalDAV servers keep the guest's `PARTSTAT` and send
+//!   nothing ([`CalendarFeature::record_guest_answer`]; measured, rounds 6
+//!   and 7);
+//! - everywhere else Aperio keeps the answer itself, in synced preferences:
+//!   Exchange drops an answer the organizer sets, Google is not measured yet,
+//!   and a local calendar has no provider.
+//!
+//! Each kept answer is a preference of its own, one per meeting, guest and
+//! occurrence (`invitations.replies.<uid>.<address>.<slot>`, each part hex
+//! encoded so no UID or address can run into another's keys). A synced
+//! preference travels whole and the last write wins: one list per meeting
+//! would let two devices that each enter a different guest's answer before
+//! they sync keep only one of them (review round 6).
+//!
+//! What a meeting shows as its guests' answers merges both
+//! ([`guest_answers`]).
+//!
+//! [`CalendarFeature::record_guest_answer`]: cal_core::CalendarFeature::record_guest_answer
+
+use adapter_local::LocalAdapter;
+use cal_core::attendee::{normalize_address, parse, same_address};
+use cal_core::{AttendeeStatus, Event, InvitationReply};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sync_core::{SettingsPayload, SyncEvent};
+use sync_engine::{whitelist::is_synced_key, EventLogWriter};
+
+use crate::cache::{CacheStore, SyncScope};
+use crate::db::SharedConn;
+use crate::registry::AdapterRegistry;
+use crate::user_prefs::UserPrefsRepo;
+
+/// The preferences that hold the answers Aperio keeps. On the sync
+/// whitelist, so every device shows them.
+pub const REPLIES_PREF_PREFIX: &str = "invitations.replies.";
+
+fn hex(text: &str) -> String {
+    text.bytes().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The prefix every kept answer of the meeting `uid` starts with.
+pub fn meeting_prefix(uid: &str) -> String {
+    format!("{REPLIES_PREF_PREFIX}{}.", hex(uid.trim()))
+}
+
+/// The preference key for one guest's answer to the meeting `uid`: to the
+/// whole meeting, or to the occurrence whose slot `occurrence` names.
+pub fn answer_key(uid: &str, address: &str, occurrence: Option<DateTime<Utc>>) -> String {
+    let slot = occurrence.map_or_else(|| "all".to_string(), |slot| hex(&slot.to_rfc3339()));
+    format!(
+        "{}{}.{slot}",
+        meeting_prefix(uid),
+        hex(&normalize_address(address))
+    )
+}
+
+/// The answers Aperio keeps for one meeting: those no provider keeps.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldAnswers {
+    pub answers: Vec<HeldAnswer>,
+}
+
+/// One guest's answer Aperio keeps: the value of its own preference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldAnswer {
+    pub address: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub status: AttendeeStatus,
+    /// The occurrence it is for, by its slot; absent for the whole meeting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<DateTime<Utc>>,
+}
+
+impl HeldAnswers {
+    /// The answers in `values`, the stored values of one meeting's keys. One
+    /// that cannot be read is left out and logged: it is one guest's answer,
+    /// and the others stand.
+    pub fn from_values(values: impl IntoIterator<Item = String>) -> Self {
+        let answers = values
+            .into_iter()
+            .filter_map(|value| match serde_json::from_str::<HeldAnswer>(&value) {
+                Ok(answer) => Some(answer),
+                Err(err) => {
+                    tracing::warn!(%err, "invitation reply: a kept answer cannot be read");
+                    None
+                }
+            })
+            .collect();
+        Self { answers }
+    }
+
+    /// The answer the guest `address` gave for `occurrence`, if kept.
+    pub fn find(&self, address: &str, occurrence: Option<DateTime<Utc>>) -> Option<&HeldAnswer> {
+        self.answers
+            .iter()
+            .find(|a| a.occurrence == occurrence && same_address(&a.address, address))
+    }
+}
+
+/// Where Aperio keeps the answers no provider keeps. The hosts use
+/// [`PrefAnswerStore`]; tests use a map.
+pub trait AnswerStore: Send + Sync {
+    /// The values of every key that starts with `prefix`.
+    fn read_prefix(&self, prefix: &str) -> Result<Vec<String>, String>;
+    fn write(&self, key: &str, value: &str) -> Result<(), String>;
+    /// Remove `key`, everywhere: a synced key's removal travels too.
+    fn remove(&self, key: &str) -> Result<(), String>;
+}
+
+/// [`AnswerStore`] over the user preferences, as `set_user_pref` and
+/// `delete_user_pref` write them: a key on the sync whitelist also goes into
+/// the event log (a removal as `null`), so the change reaches the user's
+/// other devices.
+pub struct PrefAnswerStore<'a> {
+    pub db: &'a SharedConn,
+    pub event_log: &'a EventLogWriter,
+}
+
+impl AnswerStore for PrefAnswerStore<'_> {
+    fn read_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+        UserPrefsRepo::new(self.db)
+            .values_with_prefix(prefix)
+            .map_err(|err| err.to_string())
+    }
+
+    fn write(&self, key: &str, value: &str) -> Result<(), String> {
+        UserPrefsRepo::new(self.db)
+            .set(key, value)
+            .map_err(|err| err.to_string())?;
+        if is_synced_key(key) {
+            let value = serde_json::from_str(value)
+                .unwrap_or_else(|_| serde_json::Value::String(value.to_string()));
+            self.event_log
+                .append(SyncEvent::SettingsUpdated(SettingsPayload {
+                    key: key.to_string(),
+                    value,
+                }));
+        }
+        Ok(())
+    }
+
+    fn remove(&self, key: &str) -> Result<(), String> {
+        UserPrefsRepo::new(self.db)
+            .delete(key)
+            .map_err(|err| err.to_string())?;
+        if is_synced_key(key) {
+            self.event_log
+                .append(SyncEvent::SettingsUpdated(SettingsPayload {
+                    key: key.to_string(),
+                    value: serde_json::Value::Null,
+                }));
+        }
+        Ok(())
+    }
+}
+
+/// The answers Aperio keeps for the meeting `uid`.
+pub fn held_answers(store: &dyn AnswerStore, uid: &str) -> Result<HeldAnswers, String> {
+    Ok(HeldAnswers::from_values(
+        store.read_prefix(&meeting_prefix(uid))?,
+    ))
+}
+
+/// What became of one guest's answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ReplyOutcome {
+    /// The guest as the reply names them: their name, else their address.
+    pub guest: String,
+    /// The address that answered, as the reply gives it: said where the
+    /// meeting does not invite it (an alias).
+    pub address: String,
+    pub status: AttendeeStatus,
+    /// The occurrence answered, by its slot; absent for the whole meeting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub occurrence: Option<DateTime<Utc>>,
+    /// The meeting's title: the calendar's when the meeting was found, else
+    /// the one the reply repeats.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub title: Option<String>,
+    pub result: ReplyResult,
+}
+
+/// Where an answer went, or why nowhere.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReplyResult {
+    /// Entered at the provider, which keeps it.
+    AtProvider,
+    /// Kept by Aperio: the provider keeps no answer the organizer enters, or
+    /// holds no row for this one.
+    InAperio,
+    /// No calendar Aperio has loaded holds a meeting with the reply's UID.
+    NoMeeting,
+    /// The meeting does not invite this guest (by address).
+    NotInvited,
+    /// The meeting's invitations go out through its provider, which takes
+    /// the answers in itself.
+    ProviderInvites,
+    /// Entering it failed; `message` says why, in the provider's or the
+    /// store's words.
+    Failed { message: String },
+}
+
+/// What [`apply_invitation_replies`] did: an outcome per answer, and the
+/// calendars a provider was written to (or may have been: a write that
+/// failed may have landed), for the host to refresh.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppliedReplies {
+    pub outcomes: Vec<ReplyOutcome>,
+    pub written_calendars: Vec<String>,
+}
+
+/// Enter each answer of a reply file at its meeting, in the order read.
+///
+/// The meeting is found by the reply's UID among the cached events of every
+/// account and the local calendars' events. Of several rows under the UID,
+/// the series head (or single meeting) counts, and one invited by file before
+/// one that is not. A guest counts as invited when the head names them or,
+/// for an answer to one occurrence, that occurrence's own row does; for an
+/// answer to the whole meeting, any of its rows. A meeting whose invitations
+/// its provider sends is left alone: its provider takes the answers itself.
+///
+/// Where a provider was written to, its calendar's cache is invalidated here,
+/// so the next read shows the answer and the next save carries the new ETag;
+/// the host also tells its refresh, with [`AppliedReplies::written_calendars`].
+pub async fn apply_invitation_replies(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    local: &LocalAdapter,
+    store: &dyn AnswerStore,
+    replies: Vec<InvitationReply>,
+) -> AppliedReplies {
+    let mut applied = AppliedReplies::default();
+    for reply in replies {
+        let found = find_meeting(cache, local, &reply.uid);
+        let (outcome, written) = apply_one(registry, store, reply, found).await;
+        if let Some(calendar) = written {
+            if let Some(account) = registry.account_for_calendar(&calendar) {
+                let _ = cache.invalidate(&account, SyncScope::Events, &calendar);
+            }
+            if !applied.written_calendars.contains(&calendar) {
+                applied.written_calendars.push(calendar);
+            }
+        }
+        applied.outcomes.push(outcome);
+    }
+    applied
+}
+
+/// The rows a meeting with `uid` has in Aperio: the cache's, then the local
+/// calendars'. A failed read counts as none found, and is logged.
+fn find_meeting(cache: &CacheStore, local: &LocalAdapter, uid: &str) -> Vec<Event> {
+    let mut rows = cache.read_events_by_uid(uid).unwrap_or_else(|err| {
+        tracing::warn!(%err, "invitation reply: the cache could not be searched");
+        Vec::new()
+    });
+    match local.events_by_ical_uid(uid) {
+        Ok(found) => rows.extend(found),
+        Err(err) => tracing::warn!(%err, "invitation reply: local calendars could not be searched"),
+    }
+    rows
+}
+
+/// The slot an override row stands in for, if it is one.
+fn slot_of(row: &Event) -> Option<DateTime<Utc>> {
+    cal_core::split_override_id(&row.id)
+        .ok()
+        .flatten()
+        .map(|(_, slot)| slot)
+}
+
+/// The row of `rows` that stands for the meeting: a series head or single
+/// meeting before a changed occurrence, a series before a single, one invited
+/// by file before one that is not.
+fn meeting_row(rows: &[Event]) -> Option<&Event> {
+    rows.iter().max_by_key(|row| {
+        (
+            slot_of(row).is_none(),
+            row.invites_by_file,
+            row.recurrence.is_some(),
+        )
+    })
+}
+
+/// Whether `row` invites `address`: one of its guests, by address.
+fn invites(row: &Event, address: &str) -> bool {
+    row.attendees
+        .iter()
+        .any(|entry| same_address(&parse(entry).1, address))
+}
+
+/// Whether the meeting invites the guest the reply comes from: see
+/// [`apply_invitation_replies`]. Only rows of the meeting's own calendar
+/// count — another calendar's copy under the same UID is not this meeting.
+fn invited(rows: &[Event], meeting: &Event, reply: &InvitationReply) -> bool {
+    rows.iter()
+        .filter(|row| row.calendar_id == meeting.calendar_id)
+        .filter(|row| match (reply.occurrence, slot_of(row)) {
+            (_, None) | (None, Some(_)) => true,
+            (Some(asked), Some(slot)) => asked == slot,
+        })
+        .any(|row| invites(row, &reply.address))
+}
+
+async fn apply_one(
+    registry: &AdapterRegistry,
+    store: &dyn AnswerStore,
+    reply: InvitationReply,
+    rows: Vec<Event>,
+) -> (ReplyOutcome, Option<String>) {
+    let guest = reply
+        .name
+        .clone()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| reply.address.trim().to_string());
+    let outcome = |title: Option<String>, result: ReplyResult| {
+        if let ReplyResult::Failed { message } = &result {
+            tracing::warn!(%message, "invitation reply: an answer could not be entered");
+        }
+        ReplyOutcome {
+            guest: guest.clone(),
+            address: reply.address.trim().to_string(),
+            status: reply.status,
+            occurrence: reply.occurrence,
+            title,
+            result,
+        }
+    };
+    let Some(meeting) = meeting_row(&rows) else {
+        return (outcome(reply.title.clone(), ReplyResult::NoMeeting), None);
+    };
+    let title = Some(meeting.title.clone()).filter(|t| !t.trim().is_empty());
+    // Not a guest first: a meeting whose last guest was removed reads as not
+    // invited by file any more, and no provider takes an answer for it
+    // (review round 6).
+    if !invited(&rows, meeting, &reply) {
+        return (outcome(title, ReplyResult::NotInvited), None);
+    }
+    if !meeting.invites_by_file {
+        return (outcome(title, ReplyResult::ProviderInvites), None);
+    }
+    if reply.status == AttendeeStatus::NeedsAction {
+        // The reader never yields one; a hand-made reply could.
+        return (
+            outcome(
+                title,
+                ReplyResult::Failed {
+                    message: "the reply gives no answer".into(),
+                },
+            ),
+            None,
+        );
+    }
+
+    let adapter = registry
+        .account_for_calendar(&meeting.calendar_id)
+        .and_then(|account| registry.calendar_adapter(&account));
+    let mut written = None;
+    let at_provider = match adapter {
+        None => false,
+        Some(adapter) => {
+            let recorded = adapter
+                .record_guest_answer(meeting, &reply.address, reply.status, reply.occurrence)
+                .await;
+            match recorded {
+                Ok(kept) => {
+                    if kept {
+                        written = Some(meeting.calendar_id.clone());
+                    }
+                    kept
+                }
+                Err(cal_core::Error::Unsupported(_)) => false,
+                Err(err) => {
+                    // A write whose answer was lost may have landed: the
+                    // calendar is read again either way.
+                    return (
+                        outcome(
+                            title,
+                            ReplyResult::Failed {
+                                message: err.to_string(),
+                            },
+                        ),
+                        Some(meeting.calendar_id.clone()),
+                    );
+                }
+            }
+        }
+    };
+
+    let key = answer_key(reply.uid.trim(), &reply.address, reply.occurrence);
+    let kept_here = if at_provider {
+        // What Aperio kept for the same guest and occurrence would hide the
+        // provider's answer (see `guest_answers`). The answer stands at the
+        // provider whether or not the old one could be cleared.
+        if let Err(message) = store.remove(&key) {
+            tracing::warn!(%message, "invitation reply: an older answer could not be cleared");
+        }
+        Ok(())
+    } else {
+        let answer = HeldAnswer {
+            address: reply.address.trim().to_string(),
+            name: reply.name.clone().filter(|n| !n.trim().is_empty()),
+            status: reply.status,
+            occurrence: reply.occurrence,
+        };
+        serde_json::to_string(&answer)
+            .map_err(|err| err.to_string())
+            .and_then(|value| store.write(&key, &value))
+    };
+    let result = match kept_here {
+        Err(message) => ReplyResult::Failed { message },
+        Ok(()) if at_provider => ReplyResult::AtProvider,
+        Ok(()) => ReplyResult::InAperio,
+    };
+    (outcome(title, result), written)
+}
+
+/// One guest of a meeting with the answer they gave, as a meeting invited by
+/// file shows it ("Antworten der Gäste").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct GuestAnswer {
+    /// The guest entry as the meeting keeps it (`Name <address>` or an
+    /// address).
+    pub guest: String,
+    pub address: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub name: Option<String>,
+    pub status: AttendeeStatus,
+}
+
+/// The answers of `meeting`'s guests, one per guest in the meeting's order.
+///
+/// `occurrence` is the occurrence the meeting is shown as, by its slot: an
+/// occurrence the surface expanded from the series (its id names no slot),
+/// or `None` for the series or a single meeting. A changed occurrence's own
+/// row names its slot in its id, which counts where `occurrence` is `None`.
+///
+/// For each guest the first that says something counts: what Aperio keeps
+/// for that occurrence, then what it keeps for the whole meeting, then the
+/// provider's row, else no answer yet. What Aperio keeps comes first because
+/// it is kept only where the provider could not keep it — Exchange, for one,
+/// reports no answer for every guest of a meeting it does not send the
+/// invitations of — and is removed when the provider later keeps one.
+pub fn guest_answers(
+    meeting: &Event,
+    held: &HeldAnswers,
+    occurrence: Option<DateTime<Utc>>,
+) -> Vec<GuestAnswer> {
+    let occurrence = occurrence.or_else(|| slot_of(meeting));
+    meeting
+        .attendees
+        .iter()
+        .map(|entry| {
+            let (name, address) = parse(entry);
+            let kept = occurrence
+                .and_then(|slot| held.find(&address, Some(slot)))
+                .or_else(|| held.find(&address, None))
+                .map(|a| a.status);
+            let provider = meeting
+                .attendee_responses
+                .iter()
+                .find(|row| normalize_address(&row.email) == normalize_address(&address))
+                .map(|row| row.status)
+                .filter(|status| *status != AttendeeStatus::NeedsAction);
+            GuestAnswer {
+                guest: entry.clone(),
+                address,
+                name,
+                status: kept.or(provider).unwrap_or_default(),
+            }
+        })
+        .collect()
+}
+
+/// [`guest_answers`] with what `store` keeps for the meeting. A meeting not
+/// invited by file has no such list: its provider shows the answers.
+pub fn guest_answers_from(
+    meeting: &Event,
+    occurrence: Option<DateTime<Utc>>,
+    store: &dyn AnswerStore,
+) -> Result<Vec<GuestAnswer>, String> {
+    if !meeting.invites_by_file {
+        return Ok(Vec::new());
+    }
+    let held = match meeting.ical_uid.as_deref().filter(|u| !u.trim().is_empty()) {
+        Some(uid) => held_answers(store, uid)?,
+        None => HeldAnswers::default(),
+    };
+    Ok(guest_answers(meeting, &held, occurrence))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+
+    use crate::db::DbHandle;
+
+    #[derive(Default)]
+    struct MapStore(Mutex<BTreeMap<String, String>>);
+
+    impl AnswerStore for MapStore {
+        fn read_prefix(&self, prefix: &str) -> Result<Vec<String>, String> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(k, _)| k.starts_with(prefix))
+                .map(|(_, v)| v.clone())
+                .collect())
+        }
+        fn write(&self, key: &str, value: &str) -> Result<(), String> {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(key.to_string(), value.to_string());
+            Ok(())
+        }
+        fn remove(&self, key: &str) -> Result<(), String> {
+            self.0.lock().unwrap().remove(key);
+            Ok(())
+        }
+    }
+
+    impl MapStore {
+        fn held(&self, uid: &str) -> HeldAnswers {
+            held_answers(self, uid).unwrap()
+        }
+    }
+
+    const ACC: &str = "acc-1";
+    const CAL: &str = "cal-1";
+
+    fn meeting(id: &str, by_file: bool) -> Event {
+        let mut event: Event = serde_json::from_value(serde_json::json!({
+            "id": id,
+            "calendar_id": CAL,
+            "title": "Jour fixe",
+            "start": "2026-12-01T09:00:00Z",
+            "end": "2026-12-01T10:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": ["Lea Beispiel <lea@example.org>", "bo@example.org"],
+            "created_at": "2026-11-01T00:00:00Z",
+            "updated_at": "2026-11-01T00:00:00Z"
+        }))
+        .unwrap();
+        event.ical_uid = Some("jf-1@aperio".into());
+        event.invites_by_file = by_file;
+        event
+    }
+
+    fn reply(address: &str, status: AttendeeStatus) -> InvitationReply {
+        InvitationReply {
+            uid: "jf-1@aperio".into(),
+            occurrence: None,
+            address: address.into(),
+            name: None,
+            status,
+            title: Some("Angenommen: Jour fixe".into()),
+        }
+    }
+
+    fn registry() -> AdapterRegistry {
+        AdapterRegistry::new(
+            Arc::new(plugin_core::PluginManager::new("0.1.0")),
+            Arc::new(sync_engine::test_support::FakeSecrets::default()),
+        )
+    }
+
+    fn cache_with(rows: &[Event]) -> CacheStore {
+        let db = DbHandle::open_in_memory().unwrap();
+        db.with_conn(|c| {
+            c.execute(
+                "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                 VALUES (?1, 'caldav', 'Work', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                rusqlite::params![ACC],
+            )
+        })
+        .unwrap();
+        let cache = CacheStore::new(db);
+        cache
+            .replace_calendar_events(
+                ACC,
+                CAL,
+                cal_core::DateRange::new(
+                    "2026-01-01T00:00:00Z".parse().unwrap(),
+                    "2028-01-01T00:00:00Z".parse().unwrap(),
+                ),
+                rows,
+            )
+            .unwrap();
+        cache
+    }
+
+    fn local() -> LocalAdapter {
+        LocalAdapter::new(DbHandle::open_in_memory().unwrap().shared())
+    }
+
+    /// A provider that keeps an answer for Lea only, and counts its calls.
+    struct Keeps(
+        Mutex<Vec<(String, Option<DateTime<Utc>>)>>,
+        cal_core::Result<bool>,
+    );
+
+    #[async_trait::async_trait]
+    impl cal_core::Adapter for Keeps {
+        async fn authenticate(
+            &self,
+            _credentials: cal_core::Credentials,
+        ) -> cal_core::Result<cal_core::AuthToken> {
+            unreachable!()
+        }
+        fn capabilities(&self) -> &[cal_core::Capability] {
+            &[]
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl cal_core::CalendarFeature for Keeps {
+        async fn list_calendars(&self) -> cal_core::Result<Vec<cal_core::Calendar>> {
+            unreachable!()
+        }
+        async fn get_events(
+            &self,
+            _calendar: &str,
+            _range: cal_core::DateRange,
+        ) -> cal_core::Result<Vec<Event>> {
+            unreachable!()
+        }
+        async fn create_event(
+            &self,
+            _calendar: &str,
+            _event: cal_core::NewEvent,
+        ) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn update_event(&self, _event: Event) -> cal_core::Result<Event> {
+            unreachable!()
+        }
+        async fn delete_event(&self, _id: &str, _notify: bool) -> cal_core::Result<()> {
+            unreachable!()
+        }
+        async fn get_free_busy(
+            &self,
+            _emails: &[&str],
+            _range: cal_core::DateRange,
+        ) -> cal_core::Result<Vec<cal_core::FreeBusy>> {
+            unreachable!()
+        }
+        fn calendar_color(&self, _calendar: &str) -> Option<cal_core::ContainerColor> {
+            None
+        }
+        async fn record_guest_answer(
+            &self,
+            meeting: &Event,
+            address: &str,
+            _status: AttendeeStatus,
+            occurrence: Option<DateTime<Utc>>,
+        ) -> cal_core::Result<bool> {
+            assert_eq!(
+                meeting.id, "series-1",
+                "the head is written, not an occurrence"
+            );
+            self.0
+                .lock()
+                .unwrap()
+                .push((address.to_string(), occurrence));
+            match &self.1 {
+                Ok(kept) => Ok(*kept && same_address(address, "lea@example.org")),
+                Err(err) => Err(cal_core::Error::Network(err.to_string())),
+            }
+        }
+    }
+
+    fn routed(adapter: Arc<Keeps>) -> AdapterRegistry {
+        let reg = registry();
+        reg.register_host_adapter(
+            ACC,
+            Some(adapter as Arc<dyn cal_core::CalendarFeature>),
+            None,
+        );
+        reg.note_calendar_route(CAL, ACC);
+        reg
+    }
+
+    fn series_rows() -> Vec<Event> {
+        let mut head = meeting("series-1", true);
+        head.recurrence = Some(
+            serde_json::from_value(serde_json::json!({
+                "rrule": "FREQ=WEEKLY;COUNT=4",
+                "exceptions": []
+            }))
+            .unwrap(),
+        );
+        let mut occurrence = Event {
+            title: "Jour fixe (später)".into(),
+            ..meeting("series-1::rid::2026-12-08T09:00:00Z", true)
+        };
+        // Eve is a guest of this one occurrence only.
+        occurrence.attendees.push("eve@example.org".into());
+        vec![occurrence, head]
+    }
+
+    /// Where the provider keeps the answer it is entered there, at the series
+    /// head even when the cache lists a changed occurrence first; Aperio
+    /// keeps nothing, and the calendar is named for a refresh.
+    #[tokio::test]
+    async fn an_answer_goes_to_the_provider_that_keeps_it() {
+        let cache = cache_with(&series_rows());
+        let provider = Arc::new(Keeps(Mutex::default(), Ok(true)));
+        let store = MapStore::default();
+        let got = apply_invitation_replies(
+            &routed(Arc::clone(&provider)),
+            &cache,
+            &local(),
+            &store,
+            vec![reply("Lea@Example.org", AttendeeStatus::Accepted)],
+        )
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::AtProvider);
+        assert_eq!(got.outcomes[0].title.as_deref(), Some("Jour fixe"));
+        assert_eq!(got.outcomes[0].guest, "Lea@Example.org");
+        assert_eq!(got.written_calendars, [CAL]);
+        assert_eq!(provider.0.lock().unwrap().len(), 1);
+        assert!(store.held("jf-1@aperio").answers.is_empty());
+    }
+
+    /// A provider without the write, or without a row to keep the answer at,
+    /// leaves it to Aperio, one key per guest and occurrence; a later answer
+    /// of the same guest replaces theirs, and one the provider keeps removes
+    /// it — the key is gone, no `null` is left behind (review round 6).
+    #[tokio::test]
+    async fn aperio_keeps_what_no_provider_keeps_and_the_last_answer_counts() {
+        let cache = cache_with(&series_rows());
+        let store = MapStore::default();
+        let keeps_none = routed(Arc::new(Keeps(Mutex::default(), Ok(false))));
+        let got = apply_invitation_replies(
+            &keeps_none,
+            &cache,
+            &local(),
+            &store,
+            vec![
+                reply("lea@example.org", AttendeeStatus::Accepted),
+                InvitationReply {
+                    name: Some("Bo".into()),
+                    ..reply("BO@example.org", AttendeeStatus::Tentative)
+                },
+                reply("lea@example.org", AttendeeStatus::Declined),
+            ],
+        )
+        .await;
+        assert!(
+            got.outcomes
+                .iter()
+                .all(|o| o.result == ReplyResult::InAperio),
+            "{got:?}"
+        );
+        assert!(got.written_calendars.is_empty());
+        assert_eq!(got.outcomes[1].guest, "Bo");
+        let held = store.held("jf-1@aperio");
+        assert_eq!(held.answers.len(), 2, "{held:?}");
+        assert_eq!(store.0.lock().unwrap().len(), 2, "a key per guest");
+        assert_eq!(
+            held.find("lea@example.org", None).unwrap().status,
+            AttendeeStatus::Declined
+        );
+
+        let keeps_lea = routed(Arc::new(Keeps(Mutex::default(), Ok(true))));
+        let got = apply_invitation_replies(
+            &keeps_lea,
+            &cache,
+            &local(),
+            &store,
+            vec![reply("lea@example.org", AttendeeStatus::Accepted)],
+        )
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::AtProvider);
+        let held = store.held("jf-1@aperio");
+        assert!(held.find("lea@example.org", None).is_none(), "{held:?}");
+        assert!(held.find("bo@example.org", None).is_some(), "{held:?}");
+        assert!(store.0.lock().unwrap().values().all(|v| v != "null"));
+    }
+
+    /// No meeting, a meeting its provider invites to, a guest it does not
+    /// invite, a failed write: each said, nothing kept — and a failed write
+    /// still names the calendar, as it may have landed.
+    #[tokio::test]
+    async fn an_answer_that_cannot_be_entered_says_why() {
+        let store = MapStore::default();
+        let failing = routed(Arc::new(Keeps(
+            Mutex::default(),
+            Err(cal_core::Error::Network("offline".into())),
+        )));
+
+        let empty = cache_with(&[]);
+        let got = apply_invitation_replies(
+            &failing,
+            &empty,
+            &local(),
+            &store,
+            vec![reply("lea@example.org", AttendeeStatus::Accepted)],
+        )
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::NoMeeting);
+        assert_eq!(
+            got.outcomes[0].title.as_deref(),
+            Some("Angenommen: Jour fixe")
+        );
+
+        let by_provider = cache_with(&[meeting("series-1", false)]);
+        let got = apply_invitation_replies(
+            &failing,
+            &by_provider,
+            &local(),
+            &store,
+            vec![
+                reply("lea@example.org", AttendeeStatus::Accepted),
+                reply("eve@example.org", AttendeeStatus::Accepted),
+            ],
+        )
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::ProviderInvites);
+        // Not a guest is said as such, also where the provider invites.
+        assert_eq!(got.outcomes[1].result, ReplyResult::NotInvited);
+
+        let cache = cache_with(&series_rows());
+        let got = apply_invitation_replies(
+            &failing,
+            &cache,
+            &local(),
+            &store,
+            vec![
+                reply("carl@example.org", AttendeeStatus::Accepted),
+                reply("lea@example.org", AttendeeStatus::Accepted),
+            ],
+        )
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::NotInvited);
+        assert_eq!(got.outcomes[0].address, "carl@example.org");
+        assert!(
+            matches!(&got.outcomes[1].result, ReplyResult::Failed { message } if message.contains("offline")),
+            "{got:?}"
+        );
+        assert_eq!(got.written_calendars, [CAL]);
+        assert!(store.0.lock().unwrap().is_empty());
+    }
+
+    /// A guest of one changed occurrence only answers for that occurrence,
+    /// or for the meeting: both count as invited. For another occurrence
+    /// they are not a guest (review round 6).
+    #[tokio::test]
+    async fn a_guest_of_one_occurrence_is_invited_to_it() {
+        let cache = cache_with(&series_rows());
+        let store = MapStore::default();
+        let keeps_none = routed(Arc::new(Keeps(Mutex::default(), Ok(false))));
+        let at = |s: &str| Some(s.parse::<DateTime<Utc>>().unwrap());
+        let got = apply_invitation_replies(
+            &keeps_none,
+            &cache,
+            &local(),
+            &store,
+            vec![
+                InvitationReply {
+                    occurrence: at("2026-12-08T09:00:00Z"),
+                    ..reply("eve@example.org", AttendeeStatus::Accepted)
+                },
+                InvitationReply {
+                    occurrence: at("2026-12-15T09:00:00Z"),
+                    ..reply("eve@example.org", AttendeeStatus::Accepted)
+                },
+                reply("eve@example.org", AttendeeStatus::Tentative),
+            ],
+        )
+        .await;
+        let results: Vec<_> = got.outcomes.iter().map(|o| o.result.clone()).collect();
+        assert_eq!(
+            results,
+            [
+                ReplyResult::InAperio,
+                ReplyResult::NotInvited,
+                ReplyResult::InAperio
+            ]
+        );
+    }
+
+    /// The last guest removed: the meeting reads as not invited by file any
+    /// more, and their reply is "not a guest", not "the provider takes it".
+    #[tokio::test]
+    async fn a_reply_after_the_last_guest_left_is_not_a_guests() {
+        let mut alone = meeting("series-1", false);
+        alone.attendees.clear();
+        let cache = cache_with(&[alone]);
+        let store = MapStore::default();
+        let got = apply_invitation_replies(
+            &registry(),
+            &cache,
+            &local(),
+            &store,
+            vec![reply("lea@example.org", AttendeeStatus::Declined)],
+        )
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::NotInvited);
+    }
+
+    /// A local meeting is found by its UID, and Aperio keeps its answers.
+    #[tokio::test]
+    async fn a_local_meeting_keeps_its_answers_in_aperio() {
+        let local = local();
+        let cal = local.create_calendar("Privat", None, None, None).unwrap();
+        let created = cal_core::CalendarFeature::create_event(
+            &local,
+            &cal.id,
+            cal_core::NewEvent {
+                organized_elsewhere: false,
+                organizer: None,
+                title: "Grillen".into(),
+                description: None,
+                location: None,
+                start: "2026-12-05T15:00:00Z".parse().unwrap(),
+                end: "2026-12-05T18:00:00Z".parse().unwrap(),
+                all_day: false,
+                recurrence: None,
+                color_label: None,
+                color_hex: None,
+                reminders: vec![],
+                sound: None,
+                attendees: vec!["lea@example.org".into()],
+                send_invitations: false,
+                uid_to_keep: None,
+                keeps_invitation: false,
+                invites_by_file: true,
+            },
+        )
+        .await
+        .unwrap();
+        let uid = created.ical_uid.clone().unwrap();
+        let store = MapStore::default();
+        let got = apply_invitation_replies(
+            &registry(),
+            &cache_with(&[]),
+            &local,
+            &store,
+            vec![InvitationReply {
+                uid: uid.clone(),
+                ..reply("lea@example.org", AttendeeStatus::Tentative)
+            }],
+        )
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::InAperio, "{got:?}");
+        assert_eq!(got.outcomes[0].title.as_deref(), Some("Grillen"));
+        let answers = guest_answers_from(&created, None, &store).unwrap();
+        assert_eq!(answers[0].status, AttendeeStatus::Tentative);
+    }
+
+    /// Aperio's answer for the occurrence, then for the whole meeting, then
+    /// the provider's row; a guest nobody answered for has none yet. The
+    /// occurrence comes from a changed occurrence's id or, for one the
+    /// surface expanded, from the caller (review round 6). A meeting not
+    /// invited by file has no such list.
+    #[test]
+    fn the_guests_answers_merge_what_aperio_and_the_provider_keep() {
+        let mut head = meeting("series-1", true);
+        head.attendee_responses = vec![
+            cal_core::AttendeeResponse {
+                email: "LEA@example.org".into(),
+                name: None,
+                status: AttendeeStatus::Declined,
+            },
+            cal_core::AttendeeResponse {
+                email: "bo@example.org".into(),
+                name: None,
+                status: AttendeeStatus::NeedsAction,
+            },
+        ];
+        let slot: DateTime<Utc> = "2026-12-08T09:00:00Z".parse().unwrap();
+        let occurrence = Event {
+            id: "series-1::rid::2026-12-08T09:00:00Z".into(),
+            ..head.clone()
+        };
+        let expanded = Event {
+            id: "series-1@2026-12-08T09:00:00.000Z".into(),
+            ..head.clone()
+        };
+        let store = MapStore::default();
+        let answers = guest_answers(&head, &store.held("jf-1@aperio"), None);
+        assert_eq!(answers[0].name.as_deref(), Some("Lea Beispiel"));
+        assert_eq!(answers[0].address, "lea@example.org");
+        assert_eq!(
+            answers[0].status,
+            AttendeeStatus::Declined,
+            "the provider's"
+        );
+        assert_eq!(answers[1].status, AttendeeStatus::NeedsAction);
+
+        let keep = |reply: &InvitationReply| {
+            let answer = HeldAnswer {
+                address: reply.address.clone(),
+                name: None,
+                status: reply.status,
+                occurrence: reply.occurrence,
+            };
+            store
+                .write(
+                    &answer_key(&reply.uid, &reply.address, reply.occurrence),
+                    &serde_json::to_string(&answer).unwrap(),
+                )
+                .unwrap();
+        };
+        keep(&reply("bo@example.org", AttendeeStatus::Accepted));
+        keep(&InvitationReply {
+            occurrence: Some(slot),
+            ..reply("lea@example.org", AttendeeStatus::Tentative)
+        });
+        let held = store.held("jf-1@aperio");
+        let answers = guest_answers(&head, &held, None);
+        assert_eq!(
+            answers[0].status,
+            AttendeeStatus::Declined,
+            "not for the series"
+        );
+        assert_eq!(answers[1].status, AttendeeStatus::Accepted);
+        let answers = guest_answers(&occurrence, &held, None);
+        assert_eq!(answers[0].status, AttendeeStatus::Tentative);
+        assert_eq!(
+            answers[1].status,
+            AttendeeStatus::Accepted,
+            "the series' answer"
+        );
+        let answers = guest_answers(&expanded, &held, Some(slot));
+        assert_eq!(answers[0].status, AttendeeStatus::Tentative, "expanded");
+        let answers = guest_answers(&expanded, &held, None);
+        assert_eq!(answers[0].status, AttendeeStatus::Declined);
+
+        assert_eq!(guest_answers_from(&head, None, &store).unwrap().len(), 2);
+        let by_provider = Event {
+            invites_by_file: false,
+            ..head
+        };
+        assert!(guest_answers_from(&by_provider, None, &store)
+            .unwrap()
+            .is_empty());
+    }
+
+    /// The keys are synced, one meeting's never reach into another's (a UID
+    /// that extends another by a dot), and an unreadable value leaves out
+    /// that answer only.
+    #[test]
+    fn the_answers_aperio_keeps_are_synced_and_kept_apart() {
+        let key = answer_key("jf-1@aperio", "Lea@Example.org", None);
+        assert!(is_synced_key(&key));
+        assert!(key.starts_with(&meeting_prefix("jf-1@aperio")));
+        assert!(!answer_key("jf-1@aperio.b", "lea@example.org", None)
+            .starts_with(&meeting_prefix("jf-1@aperio")));
+        assert_eq!(key, answer_key("jf-1@aperio", "lea@example.org", None));
+        let held = HeldAnswers::from_values([
+            "not json".to_string(),
+            r#"{"address":"bo@example.org","status":"accepted"}"#.to_string(),
+        ]);
+        assert_eq!(held.answers.len(), 1);
+    }
+
+    /// The preference store: a key per answer, read by the meeting's
+    /// prefix, removed for good (review round 6: a written `null` stayed).
+    #[tokio::test]
+    async fn the_preference_store_reads_a_meeting_and_removes_a_key() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let db = DbHandle::open(tmp.path().join("test.sqlite")).unwrap();
+        let shared = db.shared();
+        let log = EventLogWriter::spawn(
+            tmp.path().to_path_buf(),
+            sync_core::DeviceId::from_string("device-a".into()),
+        );
+        let store = PrefAnswerStore {
+            db: &shared,
+            event_log: &log,
+        };
+        let key = answer_key("jf-1@aperio", "lea@example.org", None);
+        store
+            .write(&key, r#"{"address":"lea@example.org","status":"accepted"}"#)
+            .unwrap();
+        store
+            .write(
+                &answer_key("other@aperio", "lea@example.org", None),
+                r#"{"address":"lea@example.org","status":"declined"}"#,
+            )
+            .unwrap();
+        assert_eq!(
+            held_answers(&store, "jf-1@aperio").unwrap().answers.len(),
+            1
+        );
+        store.remove(&key).unwrap();
+        assert!(held_answers(&store, "jf-1@aperio")
+            .unwrap()
+            .answers
+            .is_empty());
+        assert_eq!(UserPrefsRepo::new(&shared).get(&key).unwrap(), None);
+    }
+}

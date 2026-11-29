@@ -11,6 +11,7 @@ pub mod commands;
 pub mod contact_sync;
 pub mod event_log;
 pub mod logging;
+pub mod mail_handoff;
 pub mod notification_shortcut;
 pub mod os_notification;
 mod platform;
@@ -968,6 +969,12 @@ pub fn run() {
             commands::file_import_formats,
             commands::read_import_file,
             commands::read_import_content,
+            // Invitations sent as a file (DESIGN-invitation-file.md): the
+            // file handed to the mail program, or saved; the guests'
+            // answers a reply file brings, and those a meeting shows.
+            commands::send_invitation_mail,
+            commands::apply_invitation_replies,
+            commands::invitation_guest_answers,
             commands::inspect_plugin_archive,
             commands::install_plugin_archive,
             commands::uninstall_plugin,

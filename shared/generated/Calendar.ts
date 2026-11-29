@@ -118,4 +118,12 @@ keeps_uid: boolean,
  * attendees …"), as the adapter knows it; `None` reads as "the calendar
  * server". A display string only: no rule looks at it.
  */
-notifier_name?: string, };
+notifier_name?: string, 
+/**
+ * Whether a meeting here can be one whose invitations the user sends as
+ * a file ([`Event::invites_by_file`], DESIGN-invitation-file.md, E10):
+ * the calendar keeps attendees without its provider mailing them. The
+ * editors offer the choice only here. `#[serde(default)]` reads older
+ * payloads as not offering it.
+ */
+invites_by_file: boolean, };

@@ -497,6 +497,55 @@
     "clientSecretHint": "The same value you entered when the account was first connected — from your provider's console, e.g. the Google Cloud Console entry right under the client ID."
   },
   "dialogs": {
+    "sendInvitation": {
+      "title": "Send invitation",
+      "updateTitle": "Send update",
+      "ask_one": "Send the invitation to “{{title}}” to one attendee now?",
+      "ask_other": "Send the invitation to “{{title}}” to {{count}} attendees now?",
+      "askUpdate_one": "Send the update to “{{title}}” to one attendee now?",
+      "askUpdate_other": "Send the update to “{{title}}” to {{count}} attendees now?",
+      "how": "Aperio opens a new mail to the attendees in your mail program, with the invitation attached. You write the text yourself, in your guests' language.",
+      "replyTo": "Reply to",
+      "knownAddresses": "Known addresses",
+      "knownCount_one": "One known address, reachable with the arrow keys.",
+      "knownCount_other": "{{count}} known addresses, reachable with the arrow keys.",
+      "addressTaken": "{{address}} taken.",
+      "replyToInvalid": "Please enter a mail address for the replies.",
+      "send": "Send",
+      "later": "Later",
+      "menu": "Send invitation…",
+      "saveFirst": "Save first. Aperio then offers to send the invitation as it now stands.",
+      "saveFirstOnly": "Save first. Then send the invitation with “Send invitation…”.",
+      "handed": "The invitation is handed to your mail program.",
+      "abandoned": "The mail was not sent.",
+      "saved": "No mail program took the invitation. The file is at {{path}}.",
+      "noUid": "This meeting has no identifier yet that the invitation could carry. Refresh the calendar, then try again.",
+      "noAttendees": "This meeting has no attendees with a mail address.",
+      "failed": "The invitation could not be sent: {{message}}",
+      "sent": "The invitation has been sent.",
+      "draft": "The mail is saved as a draft in your mail app.",
+      "shared": "The invitation has been passed on.",
+      "offered": "The invitation was handed to the share menu.",
+      "noMail": "No mail app is set up on this device. Set one up, or send the invitation from the desktop.",
+      "knownBelow_one": "One known address below the field.",
+      "knownBelow_other": "{{count}} known addresses below the field.",
+      "addressHint": "Uses this address",
+      "cancelTitle": "Send cancellation",
+      "askCancel_one": "“{{title}}” is deleted. Send the attendee a cancellation?",
+      "askCancel_other": "“{{title}}” is deleted. Send the {{count}} attendees a cancellation?",
+      "askCancelRemoved_one": "One attendee is no longer invited to “{{title}}”. Send them a cancellation?",
+      "askCancelRemoved_other": "{{count}} attendees are no longer invited to “{{title}}”. Send them a cancellation?",
+      "howCancel": "Aperio opens a new mail to these attendees in your mail program, with the cancellation attached. You write the text yourself.",
+      "sendCancel": "Send cancellation",
+      "skip": "Don't send",
+      "handedCancel": "The cancellation was handed to your mail program.",
+      "savedCancel": "No mail program took the cancellation. The file is at {{path}}.",
+      "sentCancel": "The cancellation was sent.",
+      "sharedCancel": "The cancellation was shared.",
+      "offeredCancel": "The cancellation was handed to the share menu.",
+      "failedCancel": "The cancellation could not be sent: {{message}}",
+      "seriesUnreadable": "The series “{{title}}” could not be read, so nothing was sent. Try again."
+    },
     "stepWrite": {
       "failedTitle": "Not completed",
       "title": "Working, please wait …",
@@ -806,6 +855,11 @@
         },
         "hint": "Default reminders for this calendar. An entry set to \"Only in Aperio\" reminds you here of every event in the calendar, in addition to the event's own reminders, and is never written into an event.",
         "hintPlacement": "\"Applies\" chooses where an entry lives. \"Attached to new events\" writes it into every appointment you create here and leave without reminders of your own, as the appointment's own reminder – so other apps reading the same calendar remind you too, such as the iOS Calendar app or a voice assistant. An event that carries no reminders of its own still gets it here. Exchange and Outlook store a single \"minutes before\" reminder, so only the first attached entry reaches them.",
+        "replyTo": "Reply to (invitations sent as a file)",
+        "replyToHint": "Leave it empty and the replies go to {{address}}.",
+        "replyToHintNoAccount": "The address the acceptances and declines of this calendar's invitations go to.",
+        "replyToAccount": "the account's address",
+        "replyToSaved": "Replies now go to {{address}}.",
         "empty": "No calendars yet — add an account first.",
         "localAccount": "Local",
         "selectorLabel": "Choose calendar",
@@ -1720,6 +1774,28 @@
         "notifySilent": "This meeting is not sent through the calendar server — attendees are not told about changes.",
         "notifySilentNamed": "This meeting is not sent through {{service}} — attendees are not told about changes.",
         "colorLabel": "Color label"
+      },
+      "invitationWay": {
+        "legend": "Invitation",
+        "byProvider": "Invitation by the calendar server",
+        "byProviderNamed": "Invitation by {{service}}",
+        "byFile": "Send the invitation myself",
+        "confirmTitle": "Send the invitation yourself?",
+        "confirmCancel": "The calendar server sends the guests a cancellation when you switch. Your invitation as a file invites them again afterwards. Switch anyway?",
+        "confirmCancelNamed": "{{service}} sends the guests a cancellation when you switch. Your invitation as a file invites them again afterwards. Switch anyway?",
+        "confirmYes": "Yes, switch",
+        "confirmNo": "No"
+      },
+      "guestAnswers": {
+        "legend": "Guests' answers",
+        "row": "{{guest}}: {{status}}",
+        "status": {
+          "needs-action": "no answer yet",
+          "accepted": "accepted",
+          "declined": "declined",
+          "tentative": "tentatively accepted"
+        },
+        "loadFailed": "The guests' answers could not be loaded."
       },
       "attendees": {
         "placeholder": "Type a name or email …",
@@ -2912,6 +2988,26 @@
       "notOpened": "The file could not be opened. The log has the details."
     },
     "nothing": "“{{file}}” holds no appointment that can be imported.",
+    "replies": {
+      "untitled": "Untitled appointment",
+      "recorded": {
+        "accepted": "Acceptance from {{guest}} entered: {{title}}.",
+        "declined": "Decline from {{guest}} entered: {{title}}.",
+        "tentative": "Tentative acceptance from {{guest}} entered: {{title}}."
+      },
+      "recordedOccurrence": {
+        "accepted": "Acceptance from {{guest}} for {{when}} entered: {{title}}.",
+        "declined": "Decline from {{guest}} for {{when}} entered: {{title}}.",
+        "tentative": "Tentative acceptance from {{guest}} for {{when}} entered: {{title}}."
+      },
+      "noMeeting": "No appointment in the calendars Aperio has loaded matches the reply from {{guest}}. Nothing changed.",
+      "noMeetingTitled": "No appointment in the calendars Aperio has loaded matches the reply from {{guest}} (“{{title}}”). Nothing changed.",
+      "notInvited": "{{guest}} is not invited to “{{title}}”. The reply was not entered.",
+      "notInvitedFrom": "{{guest}} answered from {{address}}; that address is not invited to “{{title}}”. The reply was not entered.",
+      "providerInvites": "The calendar server sends the invitations to “{{title}}”. It enters the reply from {{guest}} itself; nothing changed here.",
+      "failed": "The reply from {{guest}} to “{{title}}” could not be entered: {{message}}",
+      "applyFailed": "The replies in “{{file}}” could not be entered. Try again later."
+    },
     "invitation": {
       "kept": "An invitation from {{organizer}}: the organizer and the attendees stay, and nobody is notified.",
       "keptTentative": "An invitation from {{organizer}}: the organizer and the attendees stay, and nobody is notified. Your answer then reads “tentative”; you can accept or decline as with any invitation.",

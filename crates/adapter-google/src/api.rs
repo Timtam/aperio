@@ -857,8 +857,11 @@ pub async fn create_event(
     let cal_enc = urlencoding(calendar_id);
     // `sendUpdates=all` makes Google email the attendees; `none` stores
     // them silently. Only notify when the user opted in and there's
-    // someone to notify: an invitee the create writes.
-    let su = send_updates_param(new.send_invitations && crate::mapping::written_attendees(&new));
+    // someone to notify: an invitee the create writes. Never where the user
+    // sends the invitations as a file.
+    let su = send_updates_param(
+        new.send_invitations && crate::mapping::written_attendees(&new) && !new.invites_by_file,
+    );
     let path = format!("/calendars/{cal_enc}/events?sendUpdates={su}");
     let body = new_event_to_body(&new);
     let entry: EventEntry = state.post_json(&path, &body).await?;
@@ -964,8 +967,12 @@ pub async fn update_event(state: &ApiState, ev: &Event) -> GoogleResult<Event> {
     let ev_enc = urlencoding(&target);
     // Removed invitees count too: with every one removed (`clear_attendees`)
     // they may still get a cancellation (decision 74a).
-    let su =
-        send_updates_param(ev.send_invitations && (!ev.attendees.is_empty() || ev.clear_attendees));
+    // Never where the user sends the invitations as a file.
+    let su = send_updates_param(
+        ev.send_invitations
+            && (!ev.attendees.is_empty() || ev.clear_attendees)
+            && !ev.invites_by_file,
+    );
     let path = format!("/calendars/{cal_enc}/events/{ev_enc}?sendUpdates={su}");
     let body = event_to_body(ev);
     let entry: EventEntry = state.patch_json(&path, &body).await?;
@@ -1098,6 +1105,63 @@ async fn drop_modified_instances(
         "drop_modified_instances"
     );
     delete_instances_silently(state, &cal_enc, ids).await
+}
+
+/// Every stored event of the series `master_id`: the series head and its
+/// changed and cancelled occurrences, wherever in time they lie
+/// (`CalendarFeature::get_series_rows`). Found by the series' iCalendar UID,
+/// which they share: `singleEvents=false` returns only stored events,
+/// `showDeleted=true` the cancelled ones too. Mapped as the full read maps
+/// them, so they carry the ids the cache gives them. Without a UID at hand
+/// the head is read for it.
+pub async fn series_rows(
+    state: &ApiState,
+    calendar_id: &str,
+    master_id: &str,
+    ical_uid: Option<&str>,
+) -> GoogleResult<Vec<Event>> {
+    let cal_enc = urlencoding(calendar_id);
+    let uid = match ical_uid {
+        Some(uid) => uid.to_string(),
+        None => state
+            .get_json::<EventEntry>(&format!(
+                "/calendars/{cal_enc}/events/{}",
+                urlencoding(master_id)
+            ))
+            .await?
+            .ical_uid
+            .filter(|uid| !uid.trim().is_empty())
+            .ok_or_else(|| GoogleError::Protocol(format!("series {master_id} has no iCalUID")))?,
+    };
+    let mut out = Vec::new();
+    let mut page_token: Option<String> = None;
+    loop {
+        let mut path = format!(
+            "/calendars/{cal_enc}/events?singleEvents=false&showDeleted=true&maxResults=2500&iCalUID={}",
+            urlencoding(&uid),
+        );
+        if let Some(t) = &page_token {
+            path.push_str("&pageToken=");
+            path.push_str(&urlencoding(t));
+        }
+        let resp: EventListResponse = state.get_json(&path).await?;
+        for entry in resp.items {
+            // The head and its occurrences; another series under the same UID
+            // (an imported copy) stays out.
+            if entry.id != master_id && entry.recurring_event_id.as_deref() != Some(master_id) {
+                continue;
+            }
+            if let Some(ev) = map_event(entry, calendar_id)? {
+                out.push(ev);
+            }
+        }
+        match resp.next_page_token {
+            Some(t) => page_token = Some(t),
+            None => break,
+        }
+    }
+    debug!(master = master_id, count = out.len(), "series_rows");
+    Ok(out)
 }
 
 /// DELETE each instance with `sendUpdates=none`: cleanup after a series
@@ -2154,6 +2218,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let ev = create_event(&state, "primary", new).await.unwrap();
         assert_eq!(ev.id, "abc123");
@@ -2182,6 +2247,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: uid.map(str::to_string),
             keeps_invitation: true,
+            invites_by_file: false,
         }
     }
 
@@ -2392,6 +2458,7 @@ mod tests {
         let state = fixture_state(&server.url());
         let plain = NewEvent {
             keeps_invitation: false,
+            invites_by_file: false,
             ..kept_invitation(None)
         };
         create_event(&state, "primary", plain).await.unwrap();
@@ -2498,9 +2565,76 @@ mod tests {
             send_invitations: true,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         create_event(&state, "primary", new).await.unwrap();
         m.assert_async().await;
+    }
+
+    /// A meeting whose invitations the user sends as a file is created and
+    /// changed with `sendUpdates=none`, whatever the send flag says, and
+    /// carries Aperio's marker (DESIGN-invitation-file.md).
+    #[tokio::test]
+    async fn a_meeting_invited_by_file_is_written_silently() {
+        let mut server = mockito::Server::new_async().await;
+        let answer = r##"{ "id": "ev1", "summary": "Review",
+                      "start": { "dateTime": "2026-05-25T10:00:00Z" },
+                      "end":   { "dateTime": "2026-05-25T10:30:00Z" },
+                      "organizer": { "email": "me@example.com", "self": true },
+                      "attendees": [{ "email": "alice@example.com" }],
+                      "extendedProperties": { "private": { "aperioInvitesByFile": "true" } } }"##;
+        let marked = mockito::Matcher::Regex(r#""aperioInvitesByFile":"true""#.into());
+        let create = server
+            .mock("POST", "/calendars/primary/events")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "sendUpdates".into(),
+                "none".into(),
+            ))
+            .match_body(marked.clone())
+            .with_status(200)
+            .with_body(answer)
+            .create_async()
+            .await;
+        let patch = server
+            .mock("PATCH", "/calendars/primary/events/ev1?sendUpdates=none")
+            .match_body(marked)
+            .with_status(200)
+            .with_body(answer)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let new = NewEvent {
+            organized_elsewhere: false,
+            organizer: None,
+            title: "Review".into(),
+            description: None,
+            location: None,
+            start: chrono::Utc.with_ymd_and_hms(2026, 5, 25, 10, 0, 0).unwrap(),
+            end: chrono::Utc
+                .with_ymd_and_hms(2026, 5, 25, 10, 30, 0)
+                .unwrap(),
+            all_day: false,
+            recurrence: None,
+            color_label: None,
+            color_hex: None,
+            reminders: vec![],
+            sound: None,
+            attendees: vec!["alice@example.com".into()],
+            send_invitations: true,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: true,
+        };
+        let created = create_event(&state, "primary", new).await.unwrap();
+        assert!(created.invites_by_file);
+        let edit = Event {
+            title: "Review, moved".into(),
+            send_invitations: true,
+            ..created
+        };
+        update_event(&state, &edit).await.unwrap();
+        create.assert_async().await;
+        patch.assert_async().await;
     }
 
     #[tokio::test]
@@ -2919,6 +3053,7 @@ mod tests {
             deletions_not_restored: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -3288,6 +3423,91 @@ mod tests {
             ]),
             "{body}"
         );
+    }
+
+    /// A series comes whole by its UID: the head and its changed and
+    /// cancelled occurrences wherever they lie, under the ids the full read
+    /// gives them; a row of another series stays out (review rounds 2 and 3).
+    #[tokio::test]
+    async fn series_rows_finds_every_occurrence_by_its_uid() {
+        use chrono::Datelike;
+        let mut server = mockito::Server::new_async().await;
+        let listed = server
+            .mock("GET", "/calendars/primary/events")
+            .match_query(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::UrlEncoded("iCalUID".into(), "jf-1@aperio".into()),
+                mockito::Matcher::UrlEncoded("singleEvents".into(), "false".into()),
+                mockito::Matcher::UrlEncoded("showDeleted".into(), "true".into()),
+            ]))
+            .with_status(200)
+            .with_body(
+                r##"{"items":[
+                  {"id":"m1","iCalUID":"jf-1@aperio","status":"confirmed",
+                   "start":{"dateTime":"2026-06-01T09:00:00+02:00","timeZone":"Europe/Berlin"},
+                   "end":{"dateTime":"2026-06-01T10:00:00+02:00","timeZone":"Europe/Berlin"},
+                   "recurrence":["RRULE:FREQ=WEEKLY"]},
+                  {"id":"m1_20310602T070000Z","recurringEventId":"m1","iCalUID":"jf-1@aperio",
+                   "status":"confirmed",
+                   "originalStartTime":{"dateTime":"2031-06-02T09:00:00+02:00"},
+                   "start":{"dateTime":"2031-06-02T12:00:00+02:00"},
+                   "end":{"dateTime":"2031-06-02T13:00:00+02:00"}},
+                  {"id":"m1_20300603T070000Z","recurringEventId":"m1","status":"cancelled",
+                   "originalStartTime":{"dateTime":"2030-06-03T09:00:00+02:00"}},
+                  {"id":"other_20300603T070000Z","recurringEventId":"other","status":"cancelled",
+                   "originalStartTime":{"dateTime":"2030-06-03T09:00:00+02:00"}}
+                ]}"##,
+            )
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let rows = series_rows(&state, "primary", "m1", Some("jf-1@aperio"))
+            .await
+            .unwrap();
+        listed.assert_async().await;
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        assert!(
+            rows.iter().any(|r| r.id == "m1" && r.recurrence.is_some()),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .all(|r| r.id == "m1" || r.id.starts_with("m1::rid::")),
+            "{rows:?}"
+        );
+        assert!(rows.iter().any(|r| !r.cancelled && r.start.year() == 2031));
+        assert!(rows.iter().any(|r| r.cancelled && r.start.year() == 2030));
+    }
+
+    /// Without a UID at hand, the master is read for it.
+    #[tokio::test]
+    async fn series_rows_reads_the_uid_it_lacks() {
+        let mut server = mockito::Server::new_async().await;
+        let master = server
+            .mock("GET", "/calendars/primary/events/m1")
+            .with_status(200)
+            .with_body(
+                r#"{"id":"m1","iCalUID":"jf-1@aperio",
+                    "start":{"dateTime":"2026-06-01T07:00:00Z"},
+                    "end":{"dateTime":"2026-06-01T08:00:00Z"},
+                    "recurrence":["RRULE:FREQ=WEEKLY"]}"#,
+            )
+            .create_async()
+            .await;
+        let listed = server
+            .mock("GET", "/calendars/primary/events")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "iCalUID".into(),
+                "jf-1@aperio".into(),
+            ))
+            .with_status(200)
+            .with_body(r#"{"items":[]}"#)
+            .create_async()
+            .await;
+        let state = fixture_state(&server.url());
+        let rows = series_rows(&state, "primary", "m1", None).await.unwrap();
+        master.assert_async().await;
+        listed.assert_async().await;
+        assert!(rows.is_empty());
     }
 }
 

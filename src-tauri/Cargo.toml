@@ -109,6 +109,7 @@ rodio = { version = "0.19", default-features = false, features = ["symphonia-all
 
 chrono.workspace = true
 uuid.workspace = true
+dirs.workspace = true
 keyring.workspace = true
 [target.'cfg(windows)'.dependencies]
 # Pinning the identifier to the process (taskbar grouping, see
@@ -123,6 +124,10 @@ windows = { version = "0.61", features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  # Handing an invitation to the mail program (mail_handoff.rs): Simple
+  # MAPI's types, and MAPISendMailW looked up in MAPI32.DLL at run time.
+  "Win32_System_Mapi",
+  "Win32_System_LibraryLoader",
   "Win32_System_Variant",
   "Win32_Storage_FileSystem",
   "Win32_Storage_EnhancedStorage",

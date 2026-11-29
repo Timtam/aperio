@@ -14,12 +14,18 @@
 //!   `CANCEL`) adds nothing and is named as left out; a cancelled occurrence
 //!   is only the gap it leaves in its series — and, where the file holds no
 //!   series for it (Outlook cancelling one occurrence), named as left out.
-//! - An answer to an invitation (`METHOD:REPLY`, `COUNTER`) adds nothing.
+//! - An answer to an invitation (`METHOD:REPLY`) adds no appointment: each
+//!   guest's answer in it is read as an [`InvitationReply`], for the host to
+//!   enter at the meeting it answers (DESIGN-invitation-file.md, stage 6). A
+//!   counter proposal and the other answers (`COUNTER`, `DECLINECOUNTER`,
+//!   `REFRESH`) are named as left out, as is a reply that names no answer.
 //! - Tasks, notes and busy times are left out, each named.
 
 use std::collections::{HashMap, HashSet};
 
-use cal_core::{Event, FileImport, ImportedEvent, SkippedKind, SkippedPart};
+use cal_core::{
+    AttendeeStatus, Event, FileImport, ImportedEvent, InvitationReply, SkippedKind, SkippedPart,
+};
 use chrono::{DateTime, Utc};
 use ical_mapping::mapping;
 
@@ -35,9 +41,11 @@ pub fn import_ics(content: &[u8]) -> Result<FileImport, String> {
         .map_err(|err| format!("the calendar in the file could not be read: {err}"))?;
 
     let mut skipped: Vec<SkippedPart> = Vec::new();
+    let mut replies: Vec<InvitationReply> = Vec::new();
+    let reply = file.method.as_deref() == Some("REPLY");
     let answers = matches!(
         file.method.as_deref(),
-        Some("REPLY" | "COUNTER" | "DECLINECOUNTER" | "REFRESH")
+        Some("COUNTER" | "DECLINECOUNTER" | "REFRESH")
     );
     let cancels = file.method.as_deref() == Some("CANCEL");
 
@@ -58,6 +66,17 @@ pub fn import_ics(content: &[u8]) -> Result<FileImport, String> {
     let mut events = Vec::new();
     for event in file.events {
         let title = (!event.title.trim().is_empty()).then(|| event.title.clone());
+        if reply {
+            let read = replies_of(&event, title.clone());
+            if read.is_empty() {
+                skipped.push(SkippedPart {
+                    kind: SkippedKind::Reply,
+                    title,
+                });
+            }
+            replies.extend(read);
+            continue;
+        }
         if answers {
             skipped.push(SkippedPart {
                 kind: SkippedKind::Reply,
@@ -120,7 +139,40 @@ pub fn import_ics(content: &[u8]) -> Result<FileImport, String> {
         };
         skipped.push(SkippedPart { kind, title });
     }
-    Ok(FileImport { events, skipped })
+    Ok(FileImport {
+        events,
+        skipped,
+        replies,
+    })
+}
+
+/// The answers one event of a reply file gives: each guest row with an
+/// answer, for the meeting the event's UID names — or, for a changed
+/// occurrence (`RECURRENCE-ID`), for that occurrence of it. A row without an
+/// answer ("needs action") says nothing, and an event without a UID cannot
+/// be matched to any meeting.
+fn replies_of(event: &Event, title: Option<String>) -> Vec<InvitationReply> {
+    let (uid, occurrence) = match cal_core::split_override_id(&event.id) {
+        Ok(Some((series, slot))) => (series.to_string(), Some(slot)),
+        Ok(None) => (event.id.clone(), None),
+        Err(_) => return Vec::new(),
+    };
+    if uid.trim().is_empty() {
+        return Vec::new();
+    }
+    event
+        .attendee_responses
+        .iter()
+        .filter(|row| row.status != AttendeeStatus::NeedsAction)
+        .map(|row| InvitationReply {
+            uid: uid.clone(),
+            occurrence,
+            address: row.email.clone(),
+            name: row.name.clone(),
+            status: row.status,
+            title: title.clone(),
+        })
+        .collect()
 }
 
 /// The appointment the editor is filled with.
@@ -312,13 +364,78 @@ mod tests {
         );
         let reply = fixture("reply.ics");
         assert!(reply.events.is_empty());
+        assert!(reply.skipped.is_empty(), "{:?}", reply.skipped);
+        assert_eq!(reply.replies.len(), 1, "{:?}", reply.replies);
+    }
+
+    /// A Google reply: the guest's answer to the whole meeting, the
+    /// organizer's own row is no answer.
+    #[test]
+    fn a_reply_reads_the_guests_answer() {
+        let import = fixture("reply.ics");
         assert_eq!(
-            reply.skipped,
-            [SkippedPart {
-                kind: SkippedKind::Reply,
-                title: Some("Angenommen: Abstimmung Budget".to_string())
+            import.replies,
+            [InvitationReply {
+                uid: "7kukuqrfedlm2f9t0vl0ijbk9g@google.com".to_string(),
+                occurrence: None,
+                address: "guest@example.com".to_string(),
+                name: None,
+                status: AttendeeStatus::Accepted,
+                title: Some("Angenommen: Abstimmung Budget".to_string()),
             }]
         );
+    }
+
+    /// An Outlook reply to one occurrence of a series: the slot its
+    /// `RECURRENCE-ID` names, in the zone it names, and the guest's name.
+    #[test]
+    fn a_reply_to_one_occurrence_names_its_slot() {
+        let import = fixture("occurrence-reply.ics");
+        assert!(import.events.is_empty(), "{:?}", import.events);
+        assert!(import.skipped.is_empty(), "{:?}", import.skipped);
+        let [answer] = import.replies.as_slice() else {
+            panic!("one answer, got {:?}", import.replies)
+        };
+        assert_eq!(answer.uid, "jour-fixe-0001@example.org");
+        assert_eq!(answer.occurrence, Some(at("2026-11-24T09:00:00Z")));
+        assert_eq!(answer.address, "lea.beispiel@example.org");
+        assert_eq!(answer.name.as_deref(), Some("Lea Beispiel"));
+        assert_eq!(answer.status, AttendeeStatus::Tentative);
+    }
+
+    /// A reply that names no answer, and a counter proposal, are left out by
+    /// name: nothing in them can be entered.
+    #[test]
+    fn a_reply_without_an_answer_and_a_counter_are_left_out() {
+        let empty = import_ics(
+            b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REPLY\r\n\
+            BEGIN:VEVENT\r\nUID:leer@example.org\r\nSUMMARY:Probe\r\n\
+            DTSTART:20261116T090000Z\r\nDTEND:20261116T100000Z\r\n\
+            ORGANIZER:mailto:organizer@example.org\r\n\
+            ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:guest@example.org\r\n\
+            END:VEVENT\r\nEND:VCALENDAR\r\n",
+        )
+        .unwrap();
+        assert!(empty.replies.is_empty(), "{:?}", empty.replies);
+        assert_eq!(
+            empty.skipped,
+            [SkippedPart {
+                kind: SkippedKind::Reply,
+                title: Some("Probe".to_string())
+            }]
+        );
+        let counter = import_ics(
+            b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:COUNTER\r\n\
+            BEGIN:VEVENT\r\nUID:gegen@example.org\r\nSUMMARY:Probe\r\n\
+            DTSTART:20261117T090000Z\r\nDTEND:20261117T100000Z\r\n\
+            ORGANIZER:mailto:organizer@example.org\r\n\
+            ATTENDEE;PARTSTAT=ACCEPTED:mailto:guest@example.org\r\n\
+            END:VEVENT\r\nEND:VCALENDAR\r\n",
+        )
+        .unwrap();
+        assert!(counter.replies.is_empty(), "{:?}", counter.replies);
+        assert!(counter.events.is_empty(), "{:?}", counter.events);
+        assert_eq!(counter.skipped[0].kind, SkippedKind::Reply);
     }
 
     #[test]
