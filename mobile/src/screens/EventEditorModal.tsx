@@ -161,6 +161,7 @@ import { MeetingControls } from '../components/MeetingControls';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { QuickTimeButton } from '../components/QuickTimeButton';
 import { DescriptionLinks } from '../components/DescriptionLinks';
+import { GuestAnswers } from '../components/GuestAnswers';
 import { ReadOnlyField } from '../components/ReadOnlyField';
 import { SignatureButton } from '../components/SignatureButton';
 import {
@@ -3890,6 +3891,7 @@ function EventEditorScreen({
           ) : undefined
         }
       />
+      {original != null && <GuestAnswers event={original} />}
       {original != null &&
         sendsByFile(original, calendars.find((c) => c.id === original.calendar_id)) &&
         !fieldsLocked && (

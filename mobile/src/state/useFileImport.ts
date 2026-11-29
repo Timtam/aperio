@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import * as DocumentPicker from 'expo-document-picker';
 import { importFailureSentence, type ImportFormat } from '@aperio/shared';
 
-import { listCalendars } from '../api/calendar';
+import { applyInvitationReplies, listCalendars } from '../api/calendar';
 import { fileImportFormats, readImportFile } from '../api/fileImport';
 import { logLine } from '../api/logs';
 import type { RootStackScreenProps } from '../navigation/types';
@@ -11,6 +11,7 @@ import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from './calendarVisibility';
 import { importTarget, pathOfPicked, readAndPresent } from './fileImportFlow';
 import { newImportToken } from './importProgress';
+import { formatLongDateTime } from '../intl/dateFormat';
 import { readLastUsedCalendar } from './lastUsedCalendar';
 
 type Navigation = RootStackScreenProps<'Calendars'>['navigation'];
@@ -80,6 +81,8 @@ export function useFileImport(navigation: Navigation): {
           navigation.navigate('FileImport', { fileName, read, token: newImportToken() }),
         say: setNotice,
         log: (message) => void logLine('warn', message),
+        answer: applyInvitationReplies,
+        when: (iso) => formatLongDateTime(new Date(iso), i18n.language),
       });
     } catch (err) {
       // The picker itself failed: no file to name, as on the desktop.

@@ -90,6 +90,11 @@ pub const SYNC_WHITELIST: &[&str] = &[
     // (DESIGN-invitation-file.md, E9), offered again on every device. The
     // per-calendar default travels under `calendar.` above.
     "invitations.replyAddresses",
+    // The guests' answers Aperio keeps for a meeting invited by file, one
+    // key per meeting UID (`invitations.replies.<uid>`): those no provider
+    // keeps (DESIGN-invitation-file.md, stage 6). New with the key, so no
+    // device holds older values to backfill.
+    "invitations.replies.",
 ];
 
 /// Decide whether a key participates in cross-device sync. Both
@@ -119,6 +124,12 @@ mod tests {
         assert!(is_synced_key("locale"));
         assert!(is_synced_key("appearance.darkMode"));
         assert!(is_synced_key("snooze.options"));
+    }
+
+    #[test]
+    fn invitation_answers_sync_per_meeting() {
+        assert!(is_synced_key("invitations.replies.jf-1@aperio"));
+        assert!(!is_synced_key("invitations.replies."));
     }
 
     #[test]

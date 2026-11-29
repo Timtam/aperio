@@ -385,6 +385,7 @@ pub struct Event {
 /// providers. `NeedsAction` is the default for an invitee who hasn't
 /// replied yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum AttendeeStatus {
     #[default]

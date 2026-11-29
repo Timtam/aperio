@@ -1227,6 +1227,30 @@ impl CalendarFeature for CaldavAdapter {
         .map_err(to_core_error)
     }
 
+    async fn record_guest_answer(
+        &self,
+        meeting: &Event,
+        address: &str,
+        status: AttendeeStatus,
+        occurrence: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> CoreResult<bool> {
+        let calendar = Url::parse(&meeting.calendar_id)
+            .map_err(|err| CoreError::InvalidInput(err.to_string()))?;
+        let own = self.own_identity().await?;
+        events::record_guest_answer(
+            &self.http,
+            &calendar,
+            &meeting.id,
+            address,
+            status,
+            occurrence,
+            &self.credentials,
+            &own,
+        )
+        .await
+        .map_err(to_core_error)
+    }
+
     async fn update_event(&self, mut event: Event) -> CoreResult<Event> {
         if !self.supports_event_color() {
             event.color_hex = None;

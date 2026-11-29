@@ -372,6 +372,13 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  mail composer. Rejects with the desktop's codes (`invitation_no_uid`, …)
    *  for a file the event cannot carry (DESIGN-invitation-file.md, stage 5). */
   invitationMailJson(requestJson: string): Promise<string>;
+  /** Enter the guests' answers a reply file brought (a JSON
+   *  `InvitationReply[]`) at their meetings; what became of each as a JSON
+   *  `ReplyOutcome[]`, in order (DESIGN-invitation-file.md, stage 6). */
+  applyInvitationRepliesJson(repliesJson: string): Promise<string>;
+  /** The answers of a meeting's guests (a JSON `Event`) as a JSON
+   *  `GuestAnswer[]`: only for a meeting invited by file, else `[]`. */
+  invitationGuestAnswersJson(eventJson: string): Promise<string>;
   /** The formats the enabled plugins read, named in `lang`, as a JSON
    *  `ImportFormat[]`: the document picker's filter (DESIGN-file-import.md). */
   fileImportFormatsJson(lang: string): Promise<string>;

@@ -1771,6 +1771,17 @@
         "confirmYes": "Yes, switch",
         "confirmNo": "No"
       },
+      "guestAnswers": {
+        "legend": "Guests' answers",
+        "row": "{{guest}}: {{status}}",
+        "status": {
+          "needs-action": "no answer yet",
+          "accepted": "accepted",
+          "declined": "declined",
+          "tentative": "tentatively accepted"
+        },
+        "loadFailed": "The guests' answers could not be loaded."
+      },
       "attendees": {
         "placeholder": "Type a name or email …",
         "popupLabel": "Contact suggestions",
@@ -2962,6 +2973,25 @@
       "notOpened": "The file could not be opened. The log has the details."
     },
     "nothing": "“{{file}}” holds no appointment that can be imported.",
+    "replies": {
+      "untitled": "Untitled appointment",
+      "recorded": {
+        "accepted": "Acceptance from {{guest}} entered: {{title}}.",
+        "declined": "Decline from {{guest}} entered: {{title}}.",
+        "tentative": "Tentative acceptance from {{guest}} entered: {{title}}."
+      },
+      "recordedOccurrence": {
+        "accepted": "Acceptance from {{guest}} for {{when}} entered: {{title}}.",
+        "declined": "Decline from {{guest}} for {{when}} entered: {{title}}.",
+        "tentative": "Tentative acceptance from {{guest}} for {{when}} entered: {{title}}."
+      },
+      "noMeeting": "No appointment in the calendars Aperio has loaded matches the reply from {{guest}}. Nothing changed.",
+      "noMeetingTitled": "No appointment in the calendars Aperio has loaded matches the reply from {{guest}} (“{{title}}”). Nothing changed.",
+      "notInvited": "{{guest}} is not invited to “{{title}}”. The reply was not entered.",
+      "providerInvites": "The calendar server sends the invitations to “{{title}}”. It enters the reply from {{guest}} itself; nothing changed here.",
+      "failed": "The reply from {{guest}} to “{{title}}” could not be entered. Try again later.",
+      "applyFailed": "The replies in “{{file}}” could not be entered. Try again later."
+    },
     "invitation": {
       "kept": "An invitation from {{organizer}}: the organizer and the attendees stay, and nobody is notified.",
       "keptTentative": "An invitation from {{organizer}}: the organizer and the attendees stay, and nobody is notified. Your answer then reads “tentative”; you can accept or decline as with any invitation.",

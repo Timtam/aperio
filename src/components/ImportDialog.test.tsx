@@ -132,6 +132,7 @@ const READ: FileImport = {
     }),
   ],
   skipped: [{ kind: 'task', title: 'Geschenke besorgen' }],
+  replies: [],
 };
 
 async function open(outcome: { read: FileImport } | { failed: unknown }, onClose = vi.fn()) {
@@ -195,6 +196,7 @@ describe('ImportDialog → several appointments', () => {
       read: {
         events: [event('Chorprobe', { uid: 'chor-1@example.org' }), event('Ohne Kennung')],
         skipped: [],
+        replies: [],
       },
     });
     // Which ones are there already decides which keep their UID.
@@ -325,7 +327,9 @@ describe('ImportDialog → several appointments', () => {
           exceptions: ['2026-11-25T13:00:00Z'],
         } as ImportedEvent['recurrence'],
       });
-    await open({ read: { events: [series('Jour fixe'), series('Chor')], skipped: [] } });
+    await open({
+      read: { events: [series('Jour fixe'), series('Chor')], skipped: [], replies: [] },
+    });
     fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
     const waiting = () => screen.queryByRole('dialog', { name: /Vorgang läuft/ });
     await waitFor(() => expect(waiting()).toBeTruthy());
@@ -362,7 +366,7 @@ describe('ImportDialog → several appointments', () => {
         exceptions: ['2026-11-25T13:00:00Z'],
       } as ImportedEvent['recurrence'],
     });
-    await open({ read: { events: [invitation], skipped: [] } });
+    await open({ read: { events: [invitation], skipped: [], replies: [] } });
     const button = await screen.findByRole('button', { name: '1 Termin importieren' });
     await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'));
     fireEvent.click(button);
@@ -392,7 +396,7 @@ describe('ImportDialog → several appointments', () => {
         exceptions: ['2026-11-25T13:00:00Z'],
       } as ImportedEvent['recurrence'],
     });
-    await open({ read: { events: [invitation], skipped: [] } });
+    await open({ read: { events: [invitation], skipped: [], replies: [] } });
     const button = await screen.findByRole('button', { name: '1 Termin importieren' });
     await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'));
     fireEvent.click(button);
@@ -463,6 +467,7 @@ describe('ImportDialog → what the calendar holds already (I4)', () => {
       event('Kassenprüfung', { uid: 'kasse-1@example.org' }),
     ],
     skipped: [],
+    replies: [],
   };
 
   it('unchecks and names what is there, and imports it as a copy when checked', async () => {
@@ -676,11 +681,44 @@ describe('ImportDialog → invitations, as the calendar takes them (I6)', () => 
 
 describe('ImportDialog → nothing to import', () => {
   it('says the file holds no appointment, and what it held', async () => {
-    await open({ read: { events: [], skipped: [{ kind: 'cancelled', title: 'Abgesagt: X' }] } });
+    await open({
+      read: { events: [], skipped: [{ kind: 'cancelled', title: 'Abgesagt: X' }], replies: [] },
+    });
     expect(
       screen.getByText(
         'In „export.ics“ steht kein Termin, der sich importieren lässt. ' +
           'Nicht übernommen: die Absage „Abgesagt: X“.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('says what became of each answer a reply file brought', async () => {
+    const reply = { uid: 'jf-1@aperio', address: 'lea@example.org', status: 'accepted' as const };
+    const { ImportDialog } = await import('./ImportDialog');
+    render(
+      <ImportDialog
+        isOpen
+        onClose={vi.fn()}
+        fileName="Antwort.ics"
+        outcome={{
+          read: { events: [], skipped: [], replies: [reply] },
+          answered: [
+            {
+              guest: 'Lea Beispiel',
+              status: 'accepted',
+              title: 'Jour fixe',
+              result: { kind: 'at_provider' },
+            },
+            { guest: 'bo@example.org', status: 'declined', result: { kind: 'no_meeting' } },
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Zusage von Lea Beispiel eingetragen: Jour fixe. ' +
+          'Zur Antwort von bo@example.org steht kein Termin in den Kalendern, die Aperio ' +
+          'geladen hat. Nichts geändert.',
       ),
     ).toBeTruthy();
   });

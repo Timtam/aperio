@@ -80,9 +80,10 @@ Der vorhandene Import (DESIGN-file-import.md) erkennt `METHOD:REPLY`:
 3. Findet er keinen, oder antwortet jemand, der nicht eingeladen ist, sagt er
    das und ändert nichts.
 
-Wo der Anbieter die Antworten selbst verwaltet (Exchange, Google), lässt sich
-ein Status nicht von außen setzen. Dann sagt Aperio das, statt still nichts zu
-tun.
+Wo der Anbieter eine vom Organisator gesetzte Antwort nicht behält
+(Exchange) oder es ungemessen ist (Google), hält Aperio sie selbst; siehe
+Stufe 6. Lädt der Anbieter selbst ein, trägt er die Antworten auch selbst
+ein; dann sagt Aperio das und ändert nichts.
 
 ## Anbieter
 
@@ -267,7 +268,37 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      Editor (ein geändertes Formular wird erst gespeichert) und die Aktion
      „Einladung verschicken …“ an der Terminzeile in Tag und Agenda.
    - „Antworten an“ je Kalender in den Kalender-Einstellungen des Handys.
-6. **Antworten:** Import erkennt `METHOD:REPLY` (E4).
+6. **Antworten:** Import erkennt `METHOD:REPLY` (E4). Gebaut (Nachtauftrag
+   2026-11-29, Entscheidungen meine, im Bericht genannt):
+   - Der iCal-Leser macht aus jeder Gastzeile mit Antwort einer Antwortdatei
+     eine `InvitationReply` (UID, Vorkommen aus `RECURRENCE-ID`, Adresse,
+     Name, Status, Titel). `COUNTER`, `DECLINECOUNTER`, `REFRESH` und eine
+     Antwort ohne Zu- oder Absage bleiben „nicht übernommen“, wie bisher.
+   - `host_core::invitation_reply` sucht den Termin per UID im Cache aller
+     Konten (`json_extract` auf `ical_uid`) und in den lokalen Kalendern. Von
+     mehreren Zeilen zählt der Serienkopf vor einem Vorkommen, ein selbst
+     eingeladener Termin vor einem anderen. Nur was der Cache hält: Ein
+     Termin außerhalb jedes geladenen Zeitraums wird nicht gefunden (TODO).
+   - Lädt der Anbieter selbst ein, ändert Aperio nichts und sagt es. Ist der
+     Antwortende kein Gast des Termins, ebenso.
+   - Neue Adapter-Methode `record_guest_answer` (Plugin-Slot 17): CalDAV
+     setzt den `PARTSTAT` am Gast, roh im gespeicherten Text, unter dem
+     gelesenen ETag; für den ganzen Termin in Kopf und allen geänderten
+     Vorkommen, für ein Vorkommen nur in dessen eigenem Block. Fehlt der
+     Block oder der Gast, schreibt es nichts und meldet `false`.
+   - Sonst (Exchange, Google, lokal, oder `false`) hält Aperio die Antwort in
+     der synchronisierten Einstellung `invitations.replies.<uid>`: je Gast und
+     Vorkommen die zuletzt gelesene Antwort. Behält der Anbieter später eine
+     Antwort desselben Gastes, fällt Aperios ältere weg, sonst würde sie die
+     des Anbieters verdecken.
+   - „Antworten der Gäste“ im Editor (Desktop eine fokussierbare Notiz, Handy
+     ein Lesefeld, beide ein Halt): je Gast zuerst Aperios Antwort für das
+     Vorkommen, dann für den ganzen Termin, dann die Zeile des Anbieters,
+     sonst „noch keine Antwort“. Die Regel lebt im Kern
+     (`guest_answers`), die Oberflächen fragen über
+     `invitation_guest_answers`.
+   - Import am Desktop (Dialog) und am Handy (Hinweis bzw. System-Pop-up):
+     je Antwort ein Satz, „Zusage von … eingetragen: …“, oder warum nicht.
 7. **Aktualisieren und Absagen.**
 
 ## Offen

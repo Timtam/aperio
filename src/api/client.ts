@@ -8,6 +8,9 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   localizeBirthdayCalendarName,
   noteSavedEvent,
+  type GuestAnswer,
+  type InvitationReply,
+  type ReplyOutcome,
   type SeriesRows,
   type SeriesRowsRequest,
   type TapData,
@@ -259,6 +262,16 @@ export const sendInvitationMail = (args: {
     to: args.to ?? null,
     cancel: args.cancel ?? null,
   });
+
+/** Enter the guests' answers a reply file brought, each at its meeting
+ *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */
+export const applyInvitationReplies = (replies: InvitationReply[]) =>
+  invoke<ReplyOutcome[]>('apply_invitation_replies', { replies });
+
+/** The answers of a meeting's guests, for a meeting invited by file; none
+ *  for any other. */
+export const invitationGuestAnswers = (event: CalendarEvent) =>
+  invoke<GuestAnswer[]>('invitation_guest_answers', { event });
 
 /** The connected account's email for `calendarId`, or null when the
  *  provider can't report one (local/iCal, or an identity lookup that

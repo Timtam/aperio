@@ -2078,8 +2078,22 @@ pub async fn respond_to_event(
 /// line, so we emit it unfolded and pass everything else through
 /// verbatim.
 fn set_self_partstat(body: &str, email: &str, partstat: &str) -> Option<String> {
+    set_attendee_partstat(body, email, partstat, None)
+}
+
+/// [`set_self_partstat`] for any address, in every VEVENT of `body` or, with
+/// `only`, in the one VEVENT that stands at that range.
+fn set_attendee_partstat(
+    body: &str,
+    email: &str,
+    partstat: &str,
+    only: Option<&Range<usize>>,
+) -> Option<String> {
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for component in component_ranges(body, "VEVENT") {
+        if only.is_some_and(|range| *range != component) {
+            continue;
+        }
         let block = &body[component.clone()];
         let ending = line_ending(block);
         for line in component_lines(block) {
@@ -2108,6 +2122,68 @@ fn set_self_partstat(body: &str, email: &str, partstat: &str) -> Option<String> 
         }
     }
     (!edits.is_empty()).then(|| replace_ranges(body, edits))
+}
+
+/// Enter a guest's answer at a meeting invited by file
+/// (DESIGN-invitation-file.md, stage 6): the `PARTSTAT` on the guest's
+/// `ATTENDEE` row — in the series head and every changed occurrence for an
+/// answer to the whole meeting, or only in the changed occurrence whose slot
+/// `occurrence` names. The raw body is edited as for an RSVP, so nothing else
+/// the server keeps changes, and PUT back under the ETag it was read with. A
+/// meeting invited by file names no organizer, so the server schedules
+/// nothing: iCloud keeps the answer and sends no mail (measured, round 6).
+///
+/// `Ok(false)` with nothing written when no row names the guest where the
+/// answer belongs — also for an occurrence that has no changed copy of its
+/// own. The host then keeps the answer itself.
+#[allow(clippy::too_many_arguments)]
+pub async fn record_guest_answer(
+    client: &Client,
+    calendar: &Url,
+    event_id: &str,
+    address: &str,
+    status: AttendeeStatus,
+    occurrence: Option<DateTime<Utc>>,
+    credentials: &Credentials,
+    own: &OwnIdentity,
+) -> CaldavResult<bool> {
+    let partstat = match status {
+        AttendeeStatus::Accepted => "ACCEPTED",
+        AttendeeStatus::Declined => "DECLINED",
+        AttendeeStatus::Tentative => "TENTATIVE",
+        AttendeeStatus::NeedsAction => {
+            return Err(CaldavError::Protocol(
+                "a guest's answer cannot be needs-action".into(),
+            ));
+        }
+    };
+    let series_id = cal_core::series_master_id(event_id);
+    let resource = resource_url_for_event(calendar, series_id)?;
+    let (body, etag) = get_resource(client, &resource, credentials).await?;
+    let only = match occurrence {
+        None => None,
+        Some(slot) => {
+            let blocks = vevent_blocks(&body, calendar.as_str(), own).ok_or_else(|| {
+                CaldavError::Protocol(format!(
+                    "the resource of {series_id} cannot be read block by block"
+                ))
+            })?;
+            let (_, uid) = decode_event_id(series_id);
+            let block = blocks.iter().find(|b| {
+                override_recurrence_id(&b.event.id) == Some(slot)
+                    && cal_core::series_master_id(&b.event.id) == uid
+            });
+            match block {
+                Some(block) => Some(block.range.clone()),
+                None => return Ok(false),
+            }
+        }
+    };
+    let Some(answered) = set_attendee_partstat(&body, address, partstat, only.as_ref()) else {
+        return Ok(false);
+    };
+    put_resource(client, &resource, answered, etag.as_deref(), credentials).await?;
+    Ok(true)
 }
 
 /// Replace (or insert) the `PARTSTAT` parameter on a single logical
@@ -5725,6 +5801,138 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
     /// there is replaced, and the event comes back as it stands at its new
     /// place (measured on iCloud, 2026-11-29). An occurrence is refused: a
     /// move takes the whole series.
+    /// A series invited by file, with one changed occurrence: both name the
+    /// guest Bob, and Carol only the series head.
+    const ANSWERED_SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nDTSTART:20260601T070000Z\r\nDTEND:20260601T080000Z\r\n\
+RRULE:FREQ=WEEKLY;COUNT=4\r\nSUMMARY:Planning\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@example.net\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:carol@example.net\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series-1\r\nRECURRENCE-ID:20260608T070000Z\r\n\
+DTSTART:20260608T090000Z\r\nDTEND:20260608T100000Z\r\nSUMMARY:Planning (later)\r\n\
+ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@example.net\r\n\
+END:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    const ANSWERED_ID: &str = "/calendars/alice/work/series.ics|series-1";
+
+    /// A guest's answer to the whole meeting lands on their row in the series
+    /// head and in the changed occurrence, under the ETag it was read with;
+    /// the other guest's row stays as it was.
+    #[tokio::test]
+    async fn a_guest_answer_to_the_meeting_lands_in_every_block_naming_them() {
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) =
+            serve_series(&mut server, ANSWERED_SERIES, "\"server-etag\"", 1).await;
+        let calendar = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let kept = record_guest_answer(
+            &client(),
+            &calendar,
+            ANSWERED_ID,
+            "Bob@Example.net",
+            AttendeeStatus::Accepted,
+            None,
+            &creds(&server.url()),
+            &OwnIdentity::default(),
+        )
+        .await
+        .unwrap();
+        assert!(kept);
+        put.assert_async().await;
+        // The rows are folded at 75 octets; join the continuation lines.
+        let body = seen.lock().unwrap()[0].replace("\r\n ", "");
+        assert_eq!(
+            body.matches(
+                "PARTSTAT=ACCEPTED;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@example.net"
+            )
+            .count(),
+            2,
+            "{body}"
+        );
+        assert!(
+            body.contains(
+                "PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:carol@example.net"
+            ),
+            "{body}"
+        );
+    }
+
+    /// An answer to one occurrence lands only in that occurrence's changed
+    /// copy; the series head keeps the guest's earlier answer.
+    #[tokio::test]
+    async fn a_guest_answer_to_one_occurrence_lands_in_its_copy_only() {
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) =
+            serve_series(&mut server, ANSWERED_SERIES, "\"server-etag\"", 1).await;
+        let calendar = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let slot = Utc.with_ymd_and_hms(2026, 6, 8, 7, 0, 0).unwrap();
+        let kept = record_guest_answer(
+            &client(),
+            &calendar,
+            ANSWERED_ID,
+            "bob@example.net",
+            AttendeeStatus::Declined,
+            Some(slot),
+            &creds(&server.url()),
+            &OwnIdentity::default(),
+        )
+        .await
+        .unwrap();
+        assert!(kept);
+        put.assert_async().await;
+        // The rows are folded at 75 octets; join the continuation lines.
+        let body = seen.lock().unwrap()[0].replace("\r\n ", "");
+        let head = &body[..body.find("RECURRENCE-ID").unwrap()];
+        let copy = &body[body.find("RECURRENCE-ID").unwrap()..];
+        assert!(
+            head.contains("PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@"),
+            "{body}"
+        );
+        assert!(
+            copy.contains("PARTSTAT=DECLINED;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@"),
+            "{body}"
+        );
+    }
+
+    /// Where no row can keep the answer, nothing is written and the host is
+    /// told so: an occurrence without a changed copy, a guest the meeting
+    /// does not name, a guest only the series head names answering for the
+    /// changed occurrence.
+    #[tokio::test]
+    async fn a_guest_answer_without_a_row_to_keep_it_writes_nothing() {
+        let cases = [
+            (
+                "bob@example.net",
+                Some(Utc.with_ymd_and_hms(2026, 6, 15, 7, 0, 0).unwrap()),
+            ),
+            ("dave@example.net", None),
+            (
+                "carol@example.net",
+                Some(Utc.with_ymd_and_hms(2026, 6, 8, 7, 0, 0).unwrap()),
+            ),
+        ];
+        for (address, occurrence) in cases {
+            let mut server = Server::new_async().await;
+            let (_seen, _get, put) =
+                serve_series(&mut server, ANSWERED_SERIES, "\"server-etag\"", 0).await;
+            let calendar = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+            let kept = record_guest_answer(
+                &client(),
+                &calendar,
+                ANSWERED_ID,
+                address,
+                AttendeeStatus::Tentative,
+                occurrence,
+                &creds(&server.url()),
+                &OwnIdentity::default(),
+            )
+            .await
+            .unwrap();
+            assert!(!kept, "{address} {occurrence:?}");
+            put.assert_async().await;
+        }
+    }
+
     #[tokio::test]
     async fn a_move_keeps_the_resource_and_its_uid() {
         const BY_FILE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series-1\r\n\

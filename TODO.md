@@ -1278,6 +1278,19 @@ Vorschläge sind nicht aufgenommen.
   ohne Organisator-Zeile gespeichert ist.
 - [ ] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
   Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
+- [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
+  und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
+  Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre
+  eine Suche per UID beim Anbieter (CalDAV `calendar-query` auf UID, Google
+  `iCalUID`, EWS über die UID-Eigenschaft) als neue Adapter-Methode.
+- [ ] Antwortdatei ohne `DTSTART` gilt als unlesbar (der gemeinsame Leser
+  verlangt ihn); RFC 5546 erlaubt ihn in einem `REPLY` wegzulassen. Outlook,
+  Google und Apple schreiben ihn mit; erst bauen, wenn eine solche Datei
+  auftaucht.
+- [ ] 🚩 Google: Behält Google einen vom Organisator gesetzten
+  `responseStatus` eines Gastes bei einem Termin mit `sendUpdates=none`?
+  Bis gemessen hält Aperio die Antworten selbst (Stufe 6); behält Google
+  sie, bekommt das Google-Plugin `record_guest_answer`.
 - [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
   speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
 - [ ] Warnsätze vor Sonderfällen durch Ja/Nein-Rückfragen ersetzen (Toni,

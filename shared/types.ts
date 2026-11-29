@@ -218,6 +218,12 @@ export type { TaskList as TaskListCore } from './generated/TaskList';
 export type { FileImport } from './generated/FileImport';
 export type { ImportedEvent } from './generated/ImportedEvent';
 export type { SkippedPart } from './generated/SkippedPart';
+// The guests' answers a reply file brings, what became of each, and those a
+// meeting invited by file shows (DESIGN-invitation-file.md, stage 6).
+export type { InvitationReply } from './generated/InvitationReply';
+export type { ReplyOutcome } from './generated/ReplyOutcome';
+export type { ReplyResult } from './generated/ReplyResult';
+export type { GuestAnswer } from './generated/GuestAnswer';
 // What creating an invitation someone else organizes does in a calendar (I6).
 export type { InvitationImport } from './generated/InvitationImport';
 export type { SkippedKind } from './generated/SkippedKind';

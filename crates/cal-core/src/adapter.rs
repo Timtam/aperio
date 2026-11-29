@@ -7,6 +7,7 @@
 //! See `DESIGN.md` section 6.1.
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::color::ContainerColor;
@@ -246,6 +247,32 @@ pub trait CalendarFeature: Adapter {
     ) -> Result<MovedEvent> {
         Err(Error::Unsupported(
             "move_event is not supported on this adapter".into(),
+        ))
+    }
+
+    /// Enter `status` as the answer of the guest `address` at `meeting`, a
+    /// meeting the account invites to by file, where the provider keeps it:
+    /// the answer a guest sent back in a reply file (DESIGN-invitation-file.md,
+    /// stage 6). `occurrence` names one occurrence of a series by its slot,
+    /// `None` the whole meeting. Silent: nothing is sent to anyone.
+    ///
+    /// `Ok(true)` when the provider keeps the answer now; `Ok(false)` when it
+    /// holds no row to keep it at — the guest is not among the stored ones,
+    /// or the occurrence has no changed copy of its own. The host then keeps
+    /// the answer itself, as it does on `Unsupported`.
+    ///
+    /// Default `Unsupported`: a provider that does not keep an answer the
+    /// organizer enters (Exchange) leaves this unset, so the host never
+    /// believes it kept.
+    async fn record_guest_answer(
+        &self,
+        _meeting: &Event,
+        _address: &str,
+        _status: AttendeeStatus,
+        _occurrence: Option<DateTime<Utc>>,
+    ) -> Result<bool> {
+        Err(Error::Unsupported(
+            "record_guest_answer is not supported on this adapter".into(),
         ))
     }
 }

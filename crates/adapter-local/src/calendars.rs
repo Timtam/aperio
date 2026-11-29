@@ -161,6 +161,30 @@ impl LocalAdapter {
         })
     }
 
+    /// Every event whose iCalendar UID is `uid`: what a guest's answer from a
+    /// reply file finds its meeting by (DESIGN-invitation-file.md, stage 6).
+    pub fn events_by_ical_uid(&self, uid: &str) -> cal_core::Result<Vec<Event>> {
+        self.read(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, calendar_id, title, description, location,
+                            start_utc, end_utc, all_day, rrule, rrule_exceptions,
+                            color_label_id, reminders, sound, attendees,
+                            created_at, updated_at, etag, rrule_tzid, ical_uid, organizer
+                       FROM events WHERE ical_uid = ? ORDER BY start_utc",
+                )
+                .map_err(map_sql_err)?;
+            let rows = stmt
+                .query_map(params![uid], |r| Ok(row_to_event(r)))
+                .map_err(map_sql_err)?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(map_sql_err)??);
+            }
+            Ok(out)
+        })
+    }
+
     /// Read one calendar row by id, returning `None` if it doesn't
     /// exist. Used by the conflict-detection path so it can compare
     /// the proposed patch against the live row.
@@ -1270,6 +1294,18 @@ mod tests {
         stale.title = "Planning, moved".into();
         let again = a.update_event(stale).await.unwrap();
         assert_eq!(again.ical_uid.as_deref(), Some(later.as_str()));
+
+        // A guest's answer finds each meeting by its UID (stage 6).
+        let found = a.events_by_ical_uid(&uid).unwrap();
+        assert_eq!(
+            found.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            [meeting.id.as_str()]
+        );
+        assert_eq!(
+            a.events_by_ical_uid(&later).unwrap()[0].title,
+            "Planning, moved"
+        );
+        assert!(a.events_by_ical_uid("nobody@aperio").unwrap().is_empty());
     }
 
     #[tokio::test]

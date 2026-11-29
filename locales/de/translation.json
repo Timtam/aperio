@@ -1771,6 +1771,17 @@
         "confirmYes": "Ja, umstellen",
         "confirmNo": "Nein"
       },
+      "guestAnswers": {
+        "legend": "Antworten der Gäste",
+        "row": "{{guest}}: {{status}}",
+        "status": {
+          "needs-action": "noch keine Antwort",
+          "accepted": "zugesagt",
+          "declined": "abgesagt",
+          "tentative": "vorläufig zugesagt"
+        },
+        "loadFailed": "Die Antworten der Gäste ließen sich nicht laden."
+      },
       "attendees": {
         "placeholder": "Name oder E-Mail eingeben …",
         "popupLabel": "Kontaktvorschläge",
@@ -2962,6 +2973,25 @@
       "notOpened": "Die Datei ließ sich nicht öffnen. Einzelheiten stehen im Protokoll."
     },
     "nothing": "In „{{file}}“ steht kein Termin, der sich importieren lässt.",
+    "replies": {
+      "untitled": "Termin ohne Titel",
+      "recorded": {
+        "accepted": "Zusage von {{guest}} eingetragen: {{title}}.",
+        "declined": "Absage von {{guest}} eingetragen: {{title}}.",
+        "tentative": "Vorläufige Zusage von {{guest}} eingetragen: {{title}}."
+      },
+      "recordedOccurrence": {
+        "accepted": "Zusage von {{guest}} für {{when}} eingetragen: {{title}}.",
+        "declined": "Absage von {{guest}} für {{when}} eingetragen: {{title}}.",
+        "tentative": "Vorläufige Zusage von {{guest}} für {{when}} eingetragen: {{title}}."
+      },
+      "noMeeting": "Zur Antwort von {{guest}} steht kein Termin in den Kalendern, die Aperio geladen hat. Nichts geändert.",
+      "noMeetingTitled": "Zur Antwort von {{guest}} („{{title}}“) steht kein Termin in den Kalendern, die Aperio geladen hat. Nichts geändert.",
+      "notInvited": "{{guest}} ist zu „{{title}}“ nicht eingeladen. Die Antwort ist nicht eingetragen.",
+      "providerInvites": "Die Einladungen zu „{{title}}“ verschickt der Kalenderserver. Er trägt die Antwort von {{guest}} selbst ein; hier ist nichts geändert.",
+      "failed": "Die Antwort von {{guest}} zu „{{title}}“ ließ sich nicht eintragen. Versuch es später noch einmal.",
+      "applyFailed": "Die Antworten in „{{file}}“ ließen sich nicht eintragen. Versuch es später noch einmal."
+    },
     "invitation": {
       "kept": "Eine Einladung von {{organizer}}: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt.",
       "keptTentative": "Eine Einladung von {{organizer}}: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt. Deine Antwort steht danach auf „Mit Vorbehalt“; zu- oder absagen kannst du wie bei jeder Einladung.",

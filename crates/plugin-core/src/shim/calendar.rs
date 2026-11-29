@@ -84,6 +84,7 @@ struct VtableSnapshot {
     respond_to_event: Option<crate::vtables::VtableMethodFn>,
     get_series_rows: Option<crate::vtables::VtableMethodFn>,
     move_event: Option<crate::vtables::VtableMethodFn>,
+    record_guest_answer: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiCalendarAdapter {
@@ -165,6 +166,7 @@ impl FfiCalendarAdapter {
             respond_to_event: vtable_ref.respond_to_event,
             get_series_rows: vtable_ref.get_series_rows,
             move_event: vtable_ref.move_event,
+            record_guest_answer: vtable_ref.record_guest_answer,
         };
 
         let capabilities = super::manifest_capabilities(&plugin.manifest.capabilities);
@@ -314,6 +316,15 @@ struct MoveEventArgs<'a> {
     event_id: &'a str,
     from_calendar_id: &'a str,
     to_calendar_id: &'a str,
+}
+
+#[derive(Serialize)]
+struct RecordGuestAnswerArgs<'a> {
+    meeting: &'a Event,
+    address: &'a str,
+    status: AttendeeStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    occurrence: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[async_trait]
@@ -487,6 +498,25 @@ impl CalendarFeature for FfiCalendarAdapter {
             to_calendar_id,
         };
         call_then_decode(self.vtable.move_event, self.handle_addr, &args).await
+    }
+
+    async fn record_guest_answer(
+        &self,
+        meeting: &Event,
+        address: &str,
+        status: AttendeeStatus,
+        occurrence: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<bool> {
+        // Null slot → Unsupported via `call_method`; the host keeps the
+        // answer itself.
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        let args = RecordGuestAnswerArgs {
+            meeting,
+            address,
+            status,
+            occurrence,
+        };
+        call_then_decode(self.vtable.record_guest_answer, self.handle_addr, &args).await
     }
 }
 
@@ -675,6 +705,40 @@ mod tests {
         }
     }
 
+    // Keeps the answer only for one guest, one occurrence and one status, so
+    // each of the four args has to arrive as JSON for the answer to be true.
+    extern "C" fn fake_record_guest_answer(
+        _instance: *mut c_void,
+        args_ptr: *const u8,
+        args_len: usize,
+    ) -> PluginCallResult {
+        // SAFETY: the shim hands over its own JSON buffer for the call.
+        let args = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
+        let value: serde_json::Value = serde_json::from_slice(args).expect("args are JSON");
+        let kept = value["meeting"]["title"] == "Jour fixe"
+            && value["address"] == "lea@example.org"
+            && value["status"] == "tentative"
+            && value["occurrence"] == "2026-06-08T07:00:00Z";
+        let json = serde_json::to_vec(&kept).expect("serialise");
+        let mut boxed = json.into_boxed_slice();
+        let data = boxed.as_mut_ptr();
+        let len = boxed.len();
+        std::mem::forget(boxed);
+        unsafe extern "C" fn free_boxed(data: *mut u8, len: usize) {
+            if !data.is_null() {
+                let _ = Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len));
+            }
+        }
+        PluginCallResult {
+            status: PLUGIN_CALL_OK,
+            payload: PluginBytes {
+                data,
+                len,
+                free: Some(free_boxed),
+            },
+        }
+    }
+
     // Synthetic LoadedInstance + FfiCalendarAdapter for tests.
     fn make_fake_adapter(
         list_calendars: Option<crate::vtables::VtableMethodFn>,
@@ -824,6 +888,53 @@ mod tests {
         let without = make_fake_adapter(Some(fake_list_calendars), None);
         let err = without
             .move_event("ev-1", "cal-a", "cal-b")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
+    }
+
+    /// A guest's answer crosses the plugin boundary with all four args; a
+    /// plugin without the slot answers `Unsupported`, so the host keeps the
+    /// answer itself.
+    #[tokio::test]
+    async fn a_guest_answer_round_trips_through_ffi() {
+        let meeting: Event = serde_json::from_value(serde_json::json!({
+            "id": "series-1",
+            "calendar_id": "primary",
+            "title": "Jour fixe",
+            "start": "2026-06-01T07:00:00Z",
+            "end": "2026-06-01T08:00:00Z",
+            "all_day": false,
+            "reminders": [],
+            "attendees": [],
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z"
+        }))
+        .expect("a minimal event");
+        let slot = "2026-06-08T07:00:00Z".parse().unwrap();
+        let adapter = make_adapter_from(CalendarVtable {
+            list_calendars: Some(fake_list_calendars),
+            record_guest_answer: Some(fake_record_guest_answer),
+            ..CalendarVtable::empty()
+        });
+        let kept = adapter
+            .record_guest_answer(
+                &meeting,
+                "lea@example.org",
+                AttendeeStatus::Tentative,
+                Some(slot),
+            )
+            .await
+            .expect("ok");
+        assert!(kept);
+        let whole = adapter
+            .record_guest_answer(&meeting, "lea@example.org", AttendeeStatus::Tentative, None)
+            .await
+            .expect("ok");
+        assert!(!whole, "no occurrence travels as none");
+        let without = make_fake_adapter(Some(fake_list_calendars), None);
+        let err = without
+            .record_guest_answer(&meeting, "lea@example.org", AttendeeStatus::Accepted, None)
             .await
             .unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "{err:?}");

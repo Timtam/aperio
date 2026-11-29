@@ -13,6 +13,7 @@ import {
   invitationListSentence,
   partlyImportedSentence,
   rechosenForHeld,
+  replyOutcomesSentence,
   selectableEventCalendars,
   skippedSentence,
   writeNeverLanded,
@@ -45,10 +46,13 @@ interface ImportDialogProps {
  * What a calendar file came to (DESIGN-file-import.md): the appointments it
  * holds when there is more than one — each to open in the editor, or all
  * chosen ones written to one calendar —, or why nothing could be imported.
- * One appointment never reaches this dialog: the editor opens on it.
+ * One appointment never reaches this dialog: the editor opens on it. For a
+ * reply file, what became of each guest's answer (DESIGN-invitation-file.md,
+ * stage 6).
  */
 export function ImportDialog({ isOpen, onClose, fileName, outcome }: ImportDialogProps) {
   const { t } = useTranslation();
+  const fmt = useDateFormat();
   const title = t('fileImport.dialogTitle');
   if ('failed' in outcome) {
     return (
@@ -61,13 +65,26 @@ export function ImportDialog({ isOpen, onClose, fileName, outcome }: ImportDialo
     );
   }
   if (outcome.read.events.length === 0) {
+    const answers = outcome.answered
+      ? replyOutcomesSentence(outcome.answered, t, (iso) => fmt.format(new Date(iso), 'PPPp'))
+      : outcome.answerFailed !== undefined
+        ? t('fileImport.replies.applyFailed', { file: fileName })
+        : null;
     const sentence = [
-      t('fileImport.nothing', { file: fileName }),
+      answers ?? t('fileImport.nothing', { file: fileName }),
       skippedSentence(outcome.read.skipped, t),
     ]
       .filter(Boolean)
       .join(' ');
-    return <ImportNotice isOpen={isOpen} onClose={onClose} title={title} sentence={sentence} />;
+    return (
+      <ImportNotice
+        isOpen={isOpen}
+        onClose={onClose}
+        title={title}
+        sentence={sentence}
+        warning={answers === null || outcome.answerFailed !== undefined}
+      />
+    );
   }
   return (
     <ImportList
@@ -80,23 +97,28 @@ export function ImportDialog({ isOpen, onClose, fileName, outcome }: ImportDialo
   );
 }
 
-/** A sentence and Close: a file that failed, or held nothing to import. */
+/** A sentence and Close: a file that failed, held nothing to import, or
+ *  brought guests' answers (said as a plain note, not a warning). */
 function ImportNotice({
   isOpen,
   onClose,
   title,
   sentence,
+  warning = true,
 }: {
   isOpen: boolean;
   onClose: () => void;
   title: string;
   sentence: string;
+  warning?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title} className="modal--form">
       <div className="form">
-        <FocusableNote className="form__hint form__hint--warning">{sentence}</FocusableNote>
+        <FocusableNote className={warning ? 'form__hint form__hint--warning' : 'form__hint'}>
+          {sentence}
+        </FocusableNote>
         <div className="form__actions">
           <button type="button" className="form__action form__action--primary" onClick={onClose}>
             {t('dialogs.close')}

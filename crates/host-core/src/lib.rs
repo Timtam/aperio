@@ -33,6 +33,7 @@ pub mod feedback;
 pub mod file_import;
 pub mod free_busy;
 pub mod invitation_mail;
+pub mod invitation_reply;
 pub mod logging;
 pub mod meetings;
 pub mod moves;

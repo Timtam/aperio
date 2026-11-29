@@ -953,6 +953,18 @@ class CalFfiModule : Module() {
       }
     }.runOnQueue(slowScope)
 
+    // The guests' answers a reply file brought, entered at their meetings
+    // (stage 6). Slow: an answer may be written to the provider.
+    AsyncFunction("applyInvitationRepliesJson") { repliesJson: String ->
+      hostCoded { host.applyInvitationRepliesJson(repliesJson) }
+    }.runOnQueue(slowScope)
+
+    // The answers a meeting invited by file shows for its guests: a
+    // preference read, no provider.
+    AsyncFunction("invitationGuestAnswersJson") { eventJson: String ->
+      hostCoded { host.invitationGuestAnswersJson(eventJson) }
+    }
+
     AsyncFunction("createEventJson") { requestJson: String ->
       hostCoded { host.createEventJson(requestJson) }
     }.runOnQueue(writeScope)

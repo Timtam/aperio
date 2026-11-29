@@ -7513,6 +7513,48 @@ impl Host {
         })
     }
 
+    /// Enter the guests' answers a reply file brought (a JSON
+    /// `InvitationReply[]`), each at its meeting, and say what became of each
+    /// as a JSON `ReplyOutcome[]`, in order (`host_core::invitation_reply`,
+    /// DESIGN-invitation-file.md stage 6). Mirrors the desktop
+    /// `apply_invitation_replies`.
+    pub fn apply_invitation_replies_json(
+        &self,
+        replies_json: String,
+    ) -> Result<String, StoreError> {
+        let replies: Vec<cal_core::InvitationReply> = from_json("replies", &replies_json)?;
+        let shared = self.db.shared();
+        let store = host_core::invitation_reply::PrefAnswerStore {
+            db: &shared,
+            event_log: &self.writer,
+        };
+        let outcomes =
+            self.runtime
+                .block_on(host_core::invitation_reply::apply_invitation_replies(
+                    &self.registry,
+                    &self.cache,
+                    &self.adapter,
+                    &store,
+                    replies,
+                ));
+        to_json(&outcomes)
+    }
+
+    /// The answers of a meeting's guests (a JSON `Event`), for a meeting
+    /// invited by file, as a JSON `GuestAnswer[]`; none for any other.
+    /// Mirrors the desktop `invitation_guest_answers`.
+    pub fn invitation_guest_answers_json(&self, event_json: String) -> Result<String, StoreError> {
+        let event: Event = from_json("event", &event_json)?;
+        let shared = self.db.shared();
+        let store = host_core::invitation_reply::PrefAnswerStore {
+            db: &shared,
+            event_log: &self.writer,
+        };
+        let answers = host_core::invitation_reply::guest_answers_from(&event, &store)
+            .map_err(|detail| StoreError::Storage { detail })?;
+        to_json(&answers)
+    }
+
     /// Users assignable to a task in `list_id` — its collaborator pool (§9.7),
     /// as a JSON `TaskUser[]`. Empty for local lists / providers without
     /// sharing. Mirrors the desktop `task_list_members`.

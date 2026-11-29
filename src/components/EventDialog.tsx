@@ -40,6 +40,7 @@ import { useDateFormat } from '../intl/dateFormat';
 import { timeInputStep } from '../state/timeStep';
 import { useSignatures } from '../state/useSignatures';
 import { useInvitationWay } from '../state/useInvitationWay';
+import { GuestAnswers } from './GuestAnswers';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
@@ -4078,6 +4079,7 @@ export function EventDialog({
             </label>
           </fieldset>
         )}
+        {event && <GuestAnswers event={event} />}
         {event &&
           sendsByFile(event, calendars.find((c) => c.id === event.calendar_id)) &&
           !fieldsLocked && (

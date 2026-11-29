@@ -776,9 +776,10 @@ mod tests {
         // The leading `8` is the header: `vtable_version` + `struct_size`, two
         // u32s. It was 8 before ABI 4 too — one u32 plus four bytes of padding
         // — which is exactly why adding the size field grew nothing.
-        // 16 method slots: the original 12 + RSVP (current_user_email,
-        // respond_to_event) + get_series_rows + move_event.
-        assert_eq!(size_of::<CalendarVtable>(), 8 + 16 * 8);
+        // 17 method slots: the original 12 + RSVP (current_user_email,
+        // respond_to_event) + get_series_rows + move_event +
+        // record_guest_answer.
+        assert_eq!(size_of::<CalendarVtable>(), 8 + 17 * 8);
         // 22 slots: 12 task methods + assignee support (2:
         // list_task_list_members, current_user) + membership management
         // (5: list_task_list_shares, search_users, add/remove member,

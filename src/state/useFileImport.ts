@@ -4,7 +4,13 @@ import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { IMPORT_MAX_BYTES, skippedSentence } from '@aperio/shared';
 
 import { traceFocus } from '../a11y/focusTrace';
-import { fileImportFormats, readImportContent, readImportFile } from '../api/client';
+import {
+  applyInvitationReplies,
+  fileImportFormats,
+  readImportContent,
+  readImportFile,
+} from '../api/client';
+import type { FileImport } from '../api/types';
 import type { FileImportOutcome } from './DialogState';
 import { useDialogState } from './dialogStateContext';
 
@@ -19,7 +25,9 @@ const FOCUS_TRACE_MS = 3 * 60 * 1000;
  * What a plugin read decides what opens: one appointment fills the event
  * editor, as it stands, with the import's note as its first stop — the editor
  * itself decides, per calendar, whether an invitation keeps its people (I6);
- * more than one, none, or a failure open the import dialog.
+ * more than one, none, or a failure open the import dialog. A reply file's
+ * answers are entered at their meetings first, and the dialog says what
+ * became of each (DESIGN-invitation-file.md, stage 6).
  */
 export function useFileImport(): {
   importFromDisk: () => Promise<void>;
@@ -75,30 +83,50 @@ export function useFileImport(): {
     }
     if (typeof path !== 'string') return; // cancelled
     const fileName = path.split(/[\\/]/).pop() ?? path;
+    let read: FileImport;
     try {
-      present(fileName, { read: await readImportFile(path) });
+      read = await readImportFile(path);
     } catch (err) {
       present(fileName, { failed: err });
+      return;
     }
+    present(fileName, await withAnswers(read));
   }, [t, present]);
 
   const importDropped = useCallback(
     async (file: File) => {
       traceFocus('import', FOCUS_TRACE_MS);
+      let read: FileImport;
       try {
         // At most one byte past what an import reads: the host still calls a
         // larger file too large, or not a kind it reads, without the whole of
         // it read, inflated and sent first.
         const content = toBase64(await readBytes(file.slice(0, IMPORT_MAX_BYTES + 1)));
-        present(file.name, { read: await readImportContent(file.name, content) });
+        read = await readImportContent(file.name, content);
       } catch (err) {
         present(file.name, { failed: err });
+        return;
       }
+      present(file.name, await withAnswers(read));
     },
     [present],
   );
 
   return { importFromDisk, importDropped };
+}
+
+/** A read file, with its guests' answers entered at their meetings first
+ *  when it is a reply file. A failure to enter them is said, not thrown: the
+ *  file was read. */
+export async function withAnswers(read: FileImport): Promise<FileImportOutcome> {
+  if (read.replies.length === 0) return { read };
+  try {
+    return { read, answered: await applyInvitationReplies(read.replies) };
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('entering the answers of a reply file failed', err);
+    return { read, answerFailed: err };
+  }
 }
 
 /** A dropped file's bytes. `FileReader` rather than `Blob.arrayBuffer()`,

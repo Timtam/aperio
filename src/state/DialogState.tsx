@@ -21,6 +21,7 @@ import type {
   CarryScope,
   EventGroup,
   InvitationOffer,
+  ReplyOutcome,
   ZoneCarry,
   ZoneMove,
 } from '@aperio/shared';
@@ -238,8 +239,13 @@ export type DialogMode =
    *  when it holds more than one appointment, or what went wrong. */
   | { kind: 'fileImport'; fileName: string; outcome: FileImportOutcome };
 
-/** What reading a file for an import came to. */
-export type FileImportOutcome = { read: FileImport } | { failed: unknown };
+/** What reading a file for an import came to. A reply file's answers are
+ *  entered before the dialog opens: `answered` says what became of each, or
+ *  `answerFailed` why none could be entered (DESIGN-invitation-file.md,
+ *  stage 6). */
+export type FileImportOutcome =
+  | { read: FileImport; answered?: ReplyOutcome[]; answerFailed?: unknown }
+  | { failed: unknown };
 
 /**
  * Optional context the caller can pass when opening a *create* dialog

@@ -3,20 +3,70 @@
 //! `host_core::invitation_mail`, written next to Aperio's other temporary
 //! files, and handed to the default mail program. Where none takes it, the
 //! file is saved in the downloads folder, and the answer says where.
+//!
+//! And the guests' answers (stage 6): those a reply file brings, entered by
+//! `host_core::invitation_reply`, and those a meeting shows.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use cal_core::Event;
+use adapter_local::LocalAdapter;
+use cal_core::{Event, InvitationReply};
 use chrono::Utc;
 use host_core::cache::CacheStore;
 use host_core::invitation_mail::InvitationError;
+use host_core::invitation_reply::{GuestAnswer, PrefAnswerStore, ReplyOutcome};
 use host_core::registry::AdapterRegistry;
 use serde::Serialize;
 use tauri::State;
 
 use super::{CommandError, CommandResult};
+use crate::db::DbHandle;
+use crate::event_log::EventLogWriter;
 use crate::mail_handoff::{hand_to_mail_program, Handoff, Recipient};
+
+/// Enter the guests' answers a reply file brought, each at its meeting
+/// (`host_core::invitation_reply`): one outcome per answer, in order.
+#[tauri::command]
+pub async fn apply_invitation_replies(
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
+    adapter: State<'_, LocalAdapter>,
+    db: State<'_, DbHandle>,
+    event_log: State<'_, Arc<EventLogWriter>>,
+    replies: Vec<InvitationReply>,
+) -> CommandResult<Vec<ReplyOutcome>> {
+    let shared = db.shared();
+    let store = PrefAnswerStore {
+        db: &shared,
+        event_log: &event_log,
+    };
+    Ok(host_core::invitation_reply::apply_invitation_replies(
+        &registry, &cache, &adapter, &store, replies,
+    )
+    .await)
+}
+
+/// The answers of a meeting's guests, for a meeting invited by file; none
+/// for any other (`host_core::invitation_reply::guest_answers`).
+#[tauri::command]
+pub async fn invitation_guest_answers(
+    db: State<'_, DbHandle>,
+    event_log: State<'_, Arc<EventLogWriter>>,
+    event: Event,
+) -> CommandResult<Vec<GuestAnswer>> {
+    let shared = db.shared();
+    let store = PrefAnswerStore {
+        db: &shared,
+        event_log: &event_log,
+    };
+    host_core::invitation_reply::guest_answers_from(&event, &store).map_err(|message| {
+        CommandError {
+            code: "internal",
+            message,
+        }
+    })
+}
 
 /// What became of the invitation.
 #[derive(Debug, Serialize, PartialEq, Eq)]

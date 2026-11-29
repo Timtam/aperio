@@ -10,7 +10,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{EventRecurrence, Reminder};
+use crate::{AttendeeStatus, EventRecurrence, Reminder};
 
 /// Everything a file held, as far as the adapter could read it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -23,6 +23,37 @@ pub struct FileImport {
     /// what was left out instead of counting it.
     #[serde(default)]
     pub skipped: Vec<SkippedPart>,
+    /// The answers a guest gave to an invitation the file answers
+    /// (`METHOD:REPLY`): they add no appointment, they change one the
+    /// organizer already has (DESIGN-invitation-file.md, stage 6).
+    #[serde(default)]
+    pub replies: Vec<InvitationReply>,
+}
+
+/// One guest's answer to an invitation, read from a reply file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct InvitationReply {
+    /// The invitation's identity (iCalendar `UID`): what finds the meeting.
+    pub uid: String,
+    /// The occurrence the answer is for (`RECURRENCE-ID`), as the slot the
+    /// series' rule gave it; absent for an answer to the whole meeting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub occurrence: Option<DateTime<Utc>>,
+    /// The guest's address, as the file gives it.
+    pub address: String,
+    /// The guest's name, when the file gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub name: Option<String>,
+    /// The answer: accepted, declined or tentative, never "no answer yet".
+    pub status: AttendeeStatus,
+    /// The meeting's title as the reply repeats it, when it does: for the
+    /// sentence that names a reply no meeting was found for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub title: Option<String>,
 }
 
 /// One appointment read from a file: what the event editor is filled with.
@@ -87,8 +118,10 @@ pub enum SkippedKind {
     /// An appointment the file cancels (`STATUS:CANCELLED`, or a cancellation
     /// such as `METHOD:CANCEL`): nothing to add.
     Cancelled,
-    /// An answer to an invitation (`METHOD:REPLY`, `COUNTER`): it changes an
-    /// invitation of the organizer's, and adds no appointment.
+    /// An answer to an invitation that is not read as one: a counter
+    /// proposal (`COUNTER`), the organizer's refusal of one
+    /// (`DECLINECOUNTER`), a request for the invitation again (`REFRESH`),
+    /// or a reply (`REPLY`) that names no answer. It adds no appointment.
     Reply,
     /// A part that could not be read.
     Unreadable,
@@ -108,6 +141,7 @@ mod tests {
         .unwrap();
         assert_eq!(import.events.len(), 1);
         assert!(import.skipped.is_empty());
+        assert!(import.replies.is_empty());
         assert!(import.events[0].attendees.is_empty());
         let written = serde_json::to_string(&import.events[0]).unwrap();
         assert!(!written.contains("uid"), "{written}");

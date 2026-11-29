@@ -13,6 +13,8 @@ import type { FileImport, ImportedEvent } from '../api/types';
 const answers = vi.hoisted(() => ({
   read: null as unknown,
   readFails: null as unknown,
+  replied: null as unknown,
+  replyFails: null as unknown,
 }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string) => {
@@ -29,6 +31,11 @@ const invokeMock = vi.hoisted(() =>
     }
     if (command === 'read_import_file' || command === 'read_import_content') {
       return answers.readFails ? Promise.reject(answers.readFails) : Promise.resolve(answers.read);
+    }
+    if (command === 'apply_invitation_replies') {
+      return answers.replyFails
+        ? Promise.reject(answers.replyFails)
+        : Promise.resolve(answers.replied);
     }
     return Promise.resolve([]);
   }),
@@ -53,6 +60,8 @@ afterEach(() => {
   openFileImport.mockClear();
   answers.read = null;
   answers.readFails = null;
+  answers.replied = null;
+  answers.replyFails = null;
 });
 
 const event = (title: string, extra: Partial<ImportedEvent> = {}): ImportedEvent => ({
@@ -76,6 +85,7 @@ describe('useFileImport', () => {
     answers.read = {
       events: [event('Projektbesprechung', { organizer: 'erika@example.org', attendees: ['a@b.de'] })],
       skipped: [{ kind: 'task', title: 'Geschenke besorgen' }],
+      replies: [],
     } satisfies FileImport;
     const { importFromDisk } = await hook();
     await importFromDisk();
@@ -99,7 +109,7 @@ describe('useFileImport', () => {
 
   it('lists several appointments, and a failure, in the import dialog', async () => {
     openDialog.mockResolvedValue('/home/toni/export.ics');
-    answers.read = { events: [event('A'), event('B')], skipped: [] };
+    answers.read = { events: [event('A'), event('B')], skipped: [], replies: [] };
     const { importFromDisk } = await hook();
     await importFromDisk();
     expect(openFileImport).toHaveBeenCalledWith('export.ics', { read: answers.read });
@@ -108,6 +118,36 @@ describe('useFileImport', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await importFromDisk();
     expect(openFileImport).toHaveBeenLastCalledWith('export.ics', { failed: answers.readFails });
+    warn.mockRestore();
+  });
+
+  it('enters a reply file’s answers before the dialog says what became of them', async () => {
+    openDialog.mockResolvedValue('C:\\Mail\\Antwort.ics');
+    const reply = {
+      uid: 'jf-1@aperio',
+      address: 'lea@example.org',
+      status: 'accepted',
+    };
+    answers.read = { events: [], skipped: [], replies: [reply] };
+    answers.replied = [
+      { guest: 'lea@example.org', status: 'accepted', title: 'Jour fixe', result: { kind: 'at_provider' } },
+    ];
+    const { importFromDisk } = await hook();
+    await importFromDisk();
+    expect(invokeMock).toHaveBeenCalledWith('apply_invitation_replies', { replies: [reply] });
+    expect(openFileImport).toHaveBeenCalledWith('Antwort.ics', {
+      read: answers.read,
+      answered: answers.replied,
+    });
+
+    // Entering them failed: said, with the file still read.
+    answers.replyFails = { code: 'internal', message: 'database is locked' };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await importFromDisk();
+    expect(openFileImport).toHaveBeenLastCalledWith('Antwort.ics', {
+      read: answers.read,
+      answerFailed: answers.replyFails,
+    });
     warn.mockRestore();
   });
 
@@ -121,7 +161,7 @@ describe('useFileImport', () => {
   });
 
   it('reads a dropped file from its bytes', async () => {
-    answers.read = { events: [event('A'), event('B')], skipped: [] };
+    answers.read = { events: [event('A'), event('B')], skipped: [], replies: [] };
     const { importDropped } = await hook();
     const file = new File(['BEGIN:VCALENDAR'], 'drop.ics', { type: 'text/calendar' });
     await importDropped(file);
@@ -135,7 +175,7 @@ describe('useFileImport', () => {
 
   it('hands the host at most one byte past what an import reads', async () => {
     const { IMPORT_MAX_BYTES } = await import('@aperio/shared');
-    answers.read = { events: [], skipped: [] };
+    answers.read = { events: [], skipped: [], replies: [] };
     const { importDropped } = await hook();
     const file = new File([new Uint8Array(IMPORT_MAX_BYTES + 4096)], 'film.ics');
     await importDropped(file);

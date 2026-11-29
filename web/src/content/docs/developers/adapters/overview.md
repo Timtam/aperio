@@ -247,6 +247,19 @@ when caching:
 > the source cannot keep it. The default is `Unsupported`, and the host then
 > creates at the target and deletes at the source, as for every other move.
 
+> **A guest's answer to an invitation sent as a file** goes through
+> `record_guest_answer(meeting, address, status, occurrence)`: the answer a
+> reply file brought (`METHOD:REPLY`), entered where the provider keeps it,
+> silently. `occurrence` names one occurrence by its slot, `None` the whole
+> meeting. CalDAV sets the guest's `PARTSTAT` in the stored text under the
+> ETag it read — in the series head and every changed occurrence for the
+> whole meeting, only in that occurrence's own block for one — and iCloud
+> keeps it without sending mail, as the meeting names no organizer. `Ok(false)`
+> means no row could keep it (the guest is not stored, or the occurrence has
+> no block of its own). A provider that drops an answer the organizer sets
+> (Exchange) leaves the default `Unsupported`; on either, the host keeps the
+> answer itself, in a synced preference per meeting.
+
 ## Contact channels carry a label
 
 `Contact.emails`, `Contact.phone_numbers` and `Contact.urls` are lists of

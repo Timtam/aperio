@@ -92,7 +92,9 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   current_user_email → Option<String>; respond_to_event → null;
  *   get_series_rows → Vec<Event> (args { "master": Event });
  *   move_event → MovedEvent (args { "event_id", "from_calendar_id",
- *   "to_calendar_id" }).
+ *   "to_calendar_id" });
+ *   record_guest_answer → bool (args { "meeting": Event, "address",
+ *   "status", "occurrence"? }).
  */
 typedef struct AperioCalendarVtable {
     uint32_t vtable_version;
@@ -140,6 +142,11 @@ typedef struct AperioCalendarVtable {
        keeping the UID. NULL ⇒ default-Unsupported; the host creates at the
        target and deletes at the source. */
     AperioVtableMethodFn move_event;
+    /* record_guest_answer(meeting, address, status, occurrence) -> bool: a
+       guest's answer from a reply file entered where the provider keeps it,
+       silently; false when it holds no row to keep it at. NULL ⇒
+       default-Unsupported; the host keeps the answer itself. */
+    AperioVtableMethodFn record_guest_answer;
 } AperioCalendarVtable;
 
 /*

@@ -21,7 +21,10 @@ import {
 } from '@aperio/shared';
 import i18n from '../../i18n';
 import type {
+  GuestAnswer,
+  InvitationReply,
   Reminder,
+  ReplyOutcome,
   SoundConfig,
 } from '@aperio/shared';
 
@@ -364,6 +367,19 @@ export interface InvitationMailFile {
  *  attendees (or `to`), with the answers going to `replyTo`; `cancel` makes it
  *  a cancellation. An occurrence's caller passes its series. The desktop's
  *  `send_invitation_mail` up to the hand-off. */
+/** Enter the guests' answers a reply file brought, each at its meeting
+ *  (DESIGN-invitation-file.md, stage 6): what became of each, in order.
+ *  Mirrors the desktop `applyInvitationReplies`. */
+export const applyInvitationReplies = async (
+  replies: InvitationReply[],
+): Promise<ReplyOutcome[]> =>
+  JSON.parse(await CalFfi.applyInvitationRepliesJson(JSON.stringify(replies))) as ReplyOutcome[];
+
+/** The answers of a meeting's guests, for a meeting invited by file; none
+ *  for any other. Mirrors the desktop `invitationGuestAnswers`. */
+export const invitationGuestAnswers = async (event: CalendarEvent): Promise<GuestAnswer[]> =>
+  JSON.parse(await CalFfi.invitationGuestAnswersJson(JSON.stringify(event))) as GuestAnswer[];
+
 export const invitationMail = async (args: {
   event: CalendarEvent;
   replyTo: string;
