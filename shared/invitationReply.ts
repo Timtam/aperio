@@ -19,7 +19,7 @@ export function replyOutcomeSentence(
   when: (iso: string) => string,
 ): string {
   const title = outcome.title?.trim() || t('fileImport.replies.untitled');
-  const values = { guest: outcome.guest, title };
+  const values = { guest: outcome.guest, title, address: outcome.address };
   switch (outcome.result.kind) {
     case 'at_provider':
     case 'in_aperio': {
@@ -36,11 +36,16 @@ export function replyOutcomeSentence(
         ? t('fileImport.replies.noMeetingTitled', values)
         : t('fileImport.replies.noMeeting', values);
     case 'not_invited':
-      return t('fileImport.replies.notInvited', values);
+      // The address that answered, where the guest's name stands for it: an
+      // invited guest answering from another address is told apart (review
+      // round 6).
+      return outcome.guest.trim().toLowerCase() === outcome.address.trim().toLowerCase()
+        ? t('fileImport.replies.notInvited', values)
+        : t('fileImport.replies.notInvitedFrom', values);
     case 'provider_invites':
       return t('fileImport.replies.providerInvites', values);
     case 'failed':
-      return t('fileImport.replies.failed', values);
+      return t('fileImport.replies.failed', { ...values, message: outcome.result.message });
   }
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { guestAnswerText, type GuestAnswer } from '@aperio/shared';
+import { guestAnswerText, occurrenceIsoOf, type GuestAnswer } from '@aperio/shared';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { invitationGuestAnswers } from '../api/client';
 import type { CalendarEvent } from '../api/types';
@@ -24,7 +24,9 @@ export function GuestAnswers({ event }: { event: CalendarEvent }) {
       return;
     }
     let current = true;
-    invitationGuestAnswers(event).then(
+    // An occurrence of the series, so what is kept for it counts (review
+    // round 6).
+    invitationGuestAnswers(event, occurrenceIsoOf(event)).then(
       (read) => current && setAnswers(read),
       (err) => {
         // eslint-disable-next-line no-console

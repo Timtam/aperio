@@ -66,7 +66,7 @@ export default function SendInvitationModal({
     },
     [],
   );
-  useCancelHeader(navigation, 'mobile.cancel', { writing: busy });
+
 
   const update = offer === 'update';
   const cancel = offer === 'cancel';
@@ -83,10 +83,32 @@ export default function SendInvitationModal({
   }, [navigation, t, update, cancel]);
 
   // Sent or left: the next send takes this screen's place, else back.
+  const leaving = useRef(false);
   const leave = useCallback(() => {
+    leaving.current = true;
     if (then) navigation.replace('SendInvitation', { ...then });
     else navigation.goBack();
   }, [navigation, then]);
+  // Every other way out offers the next send too: the header button, the
+  // swipe, Android's back button, VoiceOver's escape (review round 6), as
+  // the carry screen does. The replace itself passes, marked by `leaving`.
+  useEffect(() => {
+    if (!then) return;
+    return navigation.addListener('beforeRemove', (event) => {
+      if (leaving.current) return;
+      event.preventDefault();
+      leave();
+    });
+  }, [then, navigation, leave]);
+  const header = useMemo(
+    () => ({
+      setOptions: (options: Parameters<typeof navigation.setOptions>[0]) =>
+        navigation.setOptions(options),
+      goBack: leave,
+    }),
+    [navigation, leave],
+  );
+  useCancelHeader(header, 'mobile.cancel', { writing: busy });
 
   useEffect(() => {
     if (initial != null && !touched) setReplyTo(initial);
@@ -113,8 +135,14 @@ export default function SendInvitationModal({
       // desktop.
       const whole =
         !cancel && isSeriesOccurrence(event)
-          ? ((await getEventById(seriesIdOf(event), event.calendar_id)) ?? event)
+          ? await getEventById(seriesIdOf(event), event.calendar_id)
           : event;
+      if (whole == null) {
+        // Sent as itself, the occurrence would become the whole series in
+        // the guests' calendars (review round 6).
+        fail(t('dialogs.event.seriesLoadFailed', { title: event.title }));
+        return;
+      }
       const file = await invitationMail({ event: whole, replyTo: address, to, cancel });
       const handed = await handInvitation(file, whole.title);
       if (!live.current) return;

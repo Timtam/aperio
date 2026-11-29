@@ -176,6 +176,7 @@ pub fn invitation_file(
         InvitationMethod::Cancel => "CANCEL",
     };
     let mut head = String::new();
+    // The version lines every VEVENT of the file shares; the people follow.
     head.push_str(&fold(
         &format!("DTSTAMP:{}", invitation.stamp.format("%Y%m%dT%H%M%SZ")),
         ending,
@@ -192,8 +193,10 @@ pub fn invitation_file(
         Some(name) => format!("ORGANIZER;CN={}:mailto:{organizer}", param_value(name)),
         None => format!("ORGANIZER:mailto:{organizer}"),
     };
-    head.push_str(&fold(&organizer_line, ending));
-    for entry in attendees {
+    let version = head.clone();
+    let organizer_line = fold(&organizer_line, ending);
+    head.push_str(&organizer_line);
+    for entry in &attendees {
         head.push_str(&crate::people::attendee_line(entry, ending));
     }
 
@@ -254,7 +257,27 @@ pub fn invitation_file(
                     ending,
                 )
             });
-        blocks.push_str(&insert_after_head(block, &format!("{recurrence_id}{head}")));
+        // Its own guests where it has any: one added to this occurrence only
+        // must be in it, one taken off it must not (review round 6). Without
+        // guests of its own it has the series'.
+        let own: Vec<&String> = occurrence
+            .attendees
+            .iter()
+            .filter(|entry| cal_core::attendee::parse(entry).1.contains('@'))
+            .collect();
+        let people = if own.is_empty() {
+            head[version.len()..].to_string()
+        } else {
+            let mut lines = organizer_line.clone();
+            for entry in own {
+                lines.push_str(&crate::people::attendee_line(entry, ending));
+            }
+            lines
+        };
+        blocks.push_str(&insert_after_head(
+            block,
+            &format!("{recurrence_id}{version}{people}"),
+        ));
     }
     let end_calendar = "END:VCALENDAR";
     Ok(match ical.rfind(end_calendar) {
@@ -460,6 +483,7 @@ mod tests {
         assert_eq!(text.matches("SEQUENCE:4242").count(), 2, "{text}");
         assert_eq!(text.matches("UID:uid-1").count(), 2, "{text}");
         assert_eq!(text.matches("ORGANIZER;CN=Toni").count(), 2, "{text}");
+        assert_eq!(text.matches("mailto:bo@example.net").count(), 2, "{text}");
         // And it reads back as the series with its changed occurrence.
         let read = crate::mapping::read_calendar_file(&file).expect("a calendar");
         assert_eq!(read.events.len(), 2, "{:?}", read.events);
@@ -469,6 +493,35 @@ mod tests {
         cancel.overrides = &overrides;
         let file = invitation_file(&ev, &cancel).expect("a file");
         assert_eq!(unfolded(&file).matches("BEGIN:VEVENT").count(), 1);
+    }
+
+    /// A changed occurrence with guests of its own names them, not the
+    /// series': one added to it only is in it, one taken off it is not
+    /// (review round 6).
+    #[test]
+    fn a_changed_occurrence_names_its_own_guests() {
+        let ev = event(serde_json::json!({
+            "recurrence": { "rrule": "FREQ=WEEKLY;COUNT=4", "exceptions": [] }
+        }));
+        let moved = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-11T09:00:00Z",
+            "start": "2026-12-11T13:00:00Z", "end": "2026-12-11T14:00:00Z",
+            "attendees": ["Ana <ana@example.org>", "carl@example.net"]
+        }));
+        let overrides = [moved];
+        let attendees = ev.attendees.clone();
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        let text = unfolded(&invitation_file(&ev, &with).expect("a file"));
+        let at = text.find("RECURRENCE-ID").expect("a changed occurrence");
+        let (series, occurrence) = text.split_at(at);
+        assert!(series.contains("mailto:bo@example.net"), "{text}");
+        assert!(!series.contains("carl@example.net"), "{text}");
+        assert!(occurrence.contains("mailto:carl@example.net"), "{text}");
+        assert!(occurrence.contains("mailto:ana@example.org"), "{text}");
+        assert!(!occurrence.contains("bo@example.net"), "{text}");
+        assert!(occurrence.contains("ORGANIZER;CN=Toni"), "{text}");
+        assert!(occurrence.contains("SEQUENCE:4242"), "{text}");
     }
 
     /// Without a UID, an organizer or an attendee there is no file.

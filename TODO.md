@@ -1287,6 +1287,12 @@ Vorschläge sind nicht aufgenommen.
   (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
   „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie
   mit dem `EXDATE`.
+- [ ] Antworten auf Einladungen per Datei zählen in der Lesereihenfolge
+  (Prüfrunde 6): Eine ältere Antwortdatei, nach einer neueren geöffnet, oder
+  eine Antwort auf eine frühere Fassung (kleinere `SEQUENCE`) überschreibt
+  die aktuelle. Lösung: `DTSTAMP` und `SEQUENCE` in `InvitationReply`
+  mitführen, je Gast und Vorkommen den zuletzt eingetragenen Stempel halten
+  und Älteres als „ältere Antwort, nicht eingetragen“ ablehnen.
 - [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
   und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
   Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre

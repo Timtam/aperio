@@ -269,9 +269,10 @@ export const applyInvitationReplies = (replies: InvitationReply[]) =>
   invoke<ReplyOutcome[]>('apply_invitation_replies', { replies });
 
 /** The answers of a meeting's guests, for a meeting invited by file; none
- *  for any other. */
-export const invitationGuestAnswers = (event: CalendarEvent) =>
-  invoke<GuestAnswer[]>('invitation_guest_answers', { event });
+ *  for any other. `occurrence` is the slot of an occurrence expanded from
+ *  its series, whose own kept answers then count. */
+export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string | null) =>
+  invoke<GuestAnswer[]>('invitation_guest_answers', { event, occurrence });
 
 /** The connected account's email for `calendarId`, or null when the
  *  provider can't report one (local/iCal, or an identity lookup that

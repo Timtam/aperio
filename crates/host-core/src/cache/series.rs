@@ -692,6 +692,51 @@ mod tests {
         assert!(matches!(err, cal_core::Error::Unsupported(_)), "{err:?}");
     }
 
+    /// A delete may not let the provider tell the guests of a meeting
+    /// invited by file — Aperio offers its own cancellation — whatever the
+    /// surface asked; any other meeting keeps the surface's word (review
+    /// round 6).
+    #[test]
+    fn a_delete_lets_no_provider_cancel_a_meeting_invited_by_file() {
+        let cache = setup();
+        let mut by_file = row("ev-file", 2026, false);
+        by_file.invites_by_file = true;
+        by_file.attendees = vec!["ana@example.org".into()];
+        cache
+            .replace_calendar_events(
+                ACC,
+                CAL,
+                window(2026, 2027),
+                &[by_file, row("ev-plain", 2026, false)],
+            )
+            .unwrap();
+        let may = |id: &str, asked: bool| {
+            crate::invitation_mail::provider_may_cancel(&cache, ACC, CAL, id, asked)
+        };
+        assert!(!may("ev-file", true));
+        assert!(!may("ev-file::rid::2026-06-08T09:00:00Z", true));
+        assert!(may("ev-plain", true));
+        assert!(!may("ev-plain", false));
+        assert!(may("ev-unknown", true), "a row the cache does not hold");
+    }
+
+    /// An occurrence is never sent as itself: its guests' calendars would
+    /// make the whole series that one appointment (review round 6).
+    #[tokio::test]
+    async fn an_occurrence_is_not_sent_as_itself() {
+        let cache = setup();
+        let reg = registry();
+        let err = crate::invitation_mail::rows_for_invitation(
+            &reg,
+            &cache,
+            row("ev-1::rid::2026-06-08T09:00:00Z", 2026, false),
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, cal_core::Error::InvalidInput(_)), "{err:?}");
+    }
+
     /// A cancellation is made from the row read before the delete: the
     /// series is gone by then, and a cancellation carries no changed
     /// occurrence anyway (stage 7). An invitation still reads it.

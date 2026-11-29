@@ -51,10 +51,13 @@ export function invitationOffer(
   if (saved.invites_by_file !== true || guests.length === 0) return null;
   const hadGuests = (before?.attendees?.length ?? 0) > 0;
   if (before == null || !hadGuests || before.invites_by_file !== true) return 'invite';
+  // Times as instants: one row spells `…T09:00:00Z`, another `….000Z`.
+  const sameInstant = (a?: string, b?: string) =>
+    a === b || (a != null && b != null && Date.parse(a) === Date.parse(b));
   const changed =
     (saved.title ?? '') !== (before.title ?? '') ||
-    saved.start !== before.start ||
-    saved.end !== before.end ||
+    !sameInstant(saved.start, before.start) ||
+    !sameInstant(saved.end, before.end) ||
     (saved.all_day ?? false) !== (before.all_day ?? false) ||
     (saved.location ?? '') !== (before.location ?? '') ||
     (saved.description ?? '') !== (before.description ?? '') ||
@@ -79,17 +82,14 @@ function addressOf(entry: string): string {
 /**
  * The guests a save took off a meeting invited by file: entries of
  * `before` whose address `saved` no longer names. They had the invitation
- * and get a cancellation of their own (stage 7). None where the meeting was
- * not invited by file before, or is not after while it still has guests — a
- * meeting switched to its provider's invitations is the provider's to
- * cancel.
+ * and get a cancellation of their own (stage 7) — also when the same save
+ * switches the meeting to its provider's invitations, as that provider never
+ * invited them and so never cancels them either (review round 6). None
+ * where the meeting was not invited by file before.
  */
 export function removedGuests(saved: OfferEvent, before: OfferEvent | null): string[] {
   if (before == null || before.invites_by_file !== true) return [];
   const now = saved.attendees ?? [];
-  // A meeting with no guest left reads as not invited by file any more; its
-  // last guests still had the file.
-  if (now.length > 0 && saved.invites_by_file !== true) return [];
   const kept = new Set(now.map(addressOf));
   return (before.attendees ?? []).filter(
     (entry) => entry.includes('@') && !kept.has(addressOf(entry)),
@@ -101,6 +101,30 @@ export function removedGuests(saved: OfferEvent, before: OfferEvent | null): str
  * to the guests it removed, then — or alone — the invitation or update
  * [`invitationOffer`] names. `null` for nothing.
  */
+/**
+ * The update to offer after one occurrence of a series invited by file was
+ * changed in place, or `null`: offered where something the guests see
+ * changed in it, its guests included (stage 7). An occurrence owns no rule,
+ * so the rule the expanded row carries is no change; a guest taken off it
+ * alone still has the other occurrences, so no cancellation goes to them —
+ * but the update does, also when it lost its last guest.
+ */
+export function occurrenceUpdateOffer<E extends OfferEvent>(
+  landed: E,
+  before: OfferEvent,
+  stillOccurrence: boolean,
+): InvitationSendOffer<E> | null {
+  const byFile = before.invites_by_file === true || landed.invites_by_file === true;
+  if (!byFile || !stillOccurrence) return null;
+  if ((landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0) {
+    return { event: landed, offer: 'update' };
+  }
+  const changed = invitationOffer(
+    { ...landed, recurrence: null, invites_by_file: true },
+    { ...before, recurrence: null, invites_by_file: true },
+  );
+  return changed ? { event: landed, offer: 'update' } : null;
+}
 export function sendsAfterSave<E extends OfferEvent>(
   saved: E,
   before: OfferEvent | null,

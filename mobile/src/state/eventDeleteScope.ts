@@ -184,11 +184,13 @@ export function confirmDeleteEvent(
             {
               // A whole-series delete can still email a cancellation; the
               // adapters tolerate send-cancellations from a non-organizer (fall
-              // back to a plain delete), so `attendees > 0` is safe here.
+              // back to a plain delete), so `attendees > 0` is safe here. A
+              // meeting invited by file never asks its provider: Aperio offers
+              // its own cancellation after the delete (review round 6).
               key: 'series',
               label: t('dialogs.event.scope.series'),
               destructive: true,
-              run: () => deleteWith(ev.attendees.length > 0),
+              run: () => deleteWith(notice !== 'byFile' && ev.attendees.length > 0),
             },
           ],
         });

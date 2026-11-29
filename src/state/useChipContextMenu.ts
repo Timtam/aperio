@@ -305,12 +305,14 @@ export function useChipContextMenu(
         // plain `delete` keeps the prior rule (notify iff attendees — the
         // adapters tolerate that from a non-organizer, falling back to a plain
         // delete).
+        // A meeting invited by file is cancelled by Aperio's own file,
+        // offered after the delete; never by its provider (review round 6).
         const send =
           selected === 'cancel-notify'
             ? true
             : selected === 'cancel-silent'
               ? false
-              : event.attendees.length > 0;
+              : event.invites_by_file !== true && event.attendees.length > 0;
         try {
           await deleteEventByUser(id, event.calendar_id, send);
           announce(

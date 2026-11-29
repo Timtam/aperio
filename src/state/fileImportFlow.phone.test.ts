@@ -105,18 +105,26 @@ describe('readAndPresent, a reply file', () => {
     p.answer = vi.fn(async () => [
       {
         guest: 'Lea Beispiel',
+        address: 'lea@example.org',
         status: 'tentative',
         occurrence: '2026-12-08T09:00:00Z',
         title: 'Jour fixe',
         result: { kind: 'in_aperio' },
       },
-      { guest: 'Eve', status: 'tentative', title: 'Jour fixe', result: { kind: 'not_invited' } },
+      {
+        guest: 'Eve',
+        address: 'eve@example.org',
+        status: 'tentative',
+        title: 'Jour fixe',
+        result: { kind: 'not_invited' },
+      },
     ] satisfies ReplyOutcome[]);
     await readAndPresent('Antwort.ics', '/tmp/Antwort.ics', p);
     expect(p.answer).toHaveBeenCalledTimes(1);
     expect(said).toEqual([
       'Vorläufige Zusage von Lea Beispiel für am 2026-12-08 eingetragen: Jour fixe. ' +
-        'Eve ist zu „Jour fixe“ nicht eingeladen. Die Antwort ist nicht eingetragen.',
+        'Eve hat von eve@example.org geantwortet; diese Adresse ist zu „Jour fixe“ nicht ' +
+        'eingeladen. Die Antwort ist nicht eingetragen.',
     ]);
     expect(opened).toEqual({});
   });

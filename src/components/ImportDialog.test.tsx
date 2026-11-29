@@ -705,11 +705,17 @@ describe('ImportDialog → nothing to import', () => {
           answered: [
             {
               guest: 'Lea Beispiel',
+              address: 'lea@example.org',
               status: 'accepted',
               title: 'Jour fixe',
               result: { kind: 'at_provider' },
             },
-            { guest: 'bo@example.org', status: 'declined', result: { kind: 'no_meeting' } },
+            {
+              guest: 'bo@example.org',
+              address: 'bo@example.org',
+              status: 'declined',
+              result: { kind: 'no_meeting' },
+            },
           ],
         }}
       />,

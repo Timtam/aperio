@@ -104,7 +104,38 @@ pub async fn rows_for_invitation(
     if cancel {
         return Ok((event, Vec::new()));
     }
+    // An occurrence stands for its series; sent as it is, the guests'
+    // calendars would make the whole series this one appointment (review
+    // round 6). The surfaces read the series first.
+    if let Ok(Some(_)) = cal_core::split_override_id(&event.id) {
+        return Err(cal_core::Error::InvalidInput(
+            "an occurrence is sent as its series; read the series first".into(),
+        ));
+    }
     series_for_invitation(registry, cache, event).await
+}
+
+/// Whether a delete may let the provider tell the guests, as a surface
+/// asked (`asked`): never for a meeting invited by file, whose guests only
+/// Aperio's own file ever reached — its cancellation is offered after the
+/// delete (stage 7), and a provider's on top would be a second one in its
+/// own language (review round 6). The stored row says which it is; a row
+/// the cache does not hold lets the surface's word stand.
+pub fn provider_may_cancel(
+    cache: &CacheStore,
+    account: &str,
+    calendar_id: &str,
+    event_id: &str,
+    asked: bool,
+) -> bool {
+    if !asked {
+        return false;
+    }
+    let series = cal_core::series_master_id(event_id);
+    !matches!(
+        cache.read_event(account, calendar_id, series),
+        Ok(Some(row)) if row.invites_by_file
+    )
 }
 
 /// One recipient of the mail.
@@ -152,6 +183,23 @@ pub fn invitation_mail(
         .filter(|entry| cal_core::attendee::parse(entry).1.contains('@'))
         .cloned()
         .collect();
+    // An update goes to the guests of its changed occurrences too: one added
+    // to an occurrence only is in the file and must get it (review round 6).
+    // A cancellation goes to whom it names.
+    let mut recipients_of = addressed.clone();
+    if !cancel {
+        for occurrence in overrides.iter().filter(|o| !o.cancelled) {
+            for entry in &occurrence.attendees {
+                let address = cal_core::attendee::parse(entry).1;
+                let known = recipients_of.iter().any(|known| {
+                    cal_core::attendee::same_address(&cal_core::attendee::parse(known).1, &address)
+                });
+                if address.contains('@') && !known {
+                    recipients_of.push(entry.clone());
+                }
+            }
+        }
+    }
     let method = if cancel {
         InvitationMethod::Cancel
     } else {
@@ -169,7 +217,7 @@ pub fn invitation_mail(
             overrides,
         },
     )?;
-    let recipients = addressed
+    let recipients = recipients_of
         .iter()
         .map(|entry| {
             let (name, address) = cal_core::attendee::parse(entry);
@@ -261,6 +309,45 @@ mod tests {
 
     fn now() -> DateTime<Utc> {
         "2026-11-28T18:00:00Z".parse().unwrap()
+    }
+
+    /// An update also goes to the guests of its changed occurrences, each
+    /// once; a cancellation only to whom it names (review round 6).
+    #[test]
+    fn an_update_goes_to_the_guests_of_its_changed_occurrences_too() {
+        let mut series = meeting();
+        series.recurrence = serde_json::from_value(serde_json::json!({
+            "rrule": "FREQ=WEEKLY;COUNT=3", "exceptions": []
+        }))
+        .unwrap();
+        let mut moved = meeting();
+        moved.id = "ev-1::rid::2026-12-21T09:00:00Z".into();
+        moved.attendees = vec!["ANA@example.org".into(), "Carl <carl@example.org>".into()];
+        let to = series.attendees.clone();
+        let mail = invitation_mail(
+            &series,
+            "me@example.com",
+            &to,
+            &[moved.clone()],
+            false,
+            now(),
+        )
+        .unwrap();
+        let addresses: Vec<&str> = mail.recipients.iter().map(|r| r.address.as_str()).collect();
+        assert_eq!(
+            addresses,
+            ["ana@example.org", "bo@example.org", "carl@example.org"]
+        );
+        let cancel = invitation_mail(
+            &series,
+            "me@example.com",
+            &["bo@example.org".into()],
+            &[moved],
+            true,
+            now(),
+        )
+        .unwrap();
+        assert_eq!(cancel.recipients.len(), 1);
     }
 
     /// The mail goes to every attendee with an address, carries the file as

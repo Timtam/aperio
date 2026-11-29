@@ -258,7 +258,7 @@ when caching:
 > means no row could keep it (the guest is not stored, or the occurrence has
 > no block of its own). A provider that drops an answer the organizer sets
 > (Exchange) leaves the default `Unsupported`; on either, the host keeps the
-> answer itself, in a synced preference per meeting.
+> answer itself, in a synced preference per meeting, guest and occurrence.
 
 ## Contact channels carry a label
 

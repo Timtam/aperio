@@ -961,8 +961,8 @@ class CalFfiModule : Module() {
 
     // The answers a meeting invited by file shows for its guests: a
     // preference read, no provider.
-    AsyncFunction("invitationGuestAnswersJson") { eventJson: String ->
-      hostCoded { host.invitationGuestAnswersJson(eventJson) }
+    AsyncFunction("invitationGuestAnswersJson") { eventJson: String, occurrence: String? ->
+      hostCoded { host.invitationGuestAnswersJson(eventJson, occurrence) }
     }
 
     AsyncFunction("createEventJson") { requestJson: String ->

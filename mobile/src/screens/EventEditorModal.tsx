@@ -128,6 +128,7 @@ import {
   savesInvitesByFile,
   switchConfirmation,
   invitationOffer,
+  occurrenceUpdateOffer,
   sendsAfterSave,
   sendsByFile,
   seriesDayKey,
@@ -2109,16 +2110,11 @@ function EventEditorScreen({
         const occurrenceRow = isProviderOverride(original)
           ? original
           : occurrenceBefore(original, occurrenceWriteKind.occurrence);
-        const byFile = original.invites_by_file === true || updated.invites_by_file === true;
-        const followUp =
-          byFile &&
-          isSeriesOccurrence(updated) &&
-          invitationOffer(
-            { ...updated, invites_by_file: true },
-            { ...occurrenceRow, invites_by_file: true },
-          )
-            ? { event: updated, offer: 'update' as const }
-            : null;
+        const followUp = occurrenceUpdateOffer(
+          updated,
+          occurrenceRow,
+          isSeriesOccurrence(updated),
+        );
         if (
           await offerToCarry(
             occurrenceRow,
@@ -2198,6 +2194,14 @@ function EventEditorScreen({
         // the same occurrence out of them — not updating a row. An override
         // the provider already keeps (moved here to another calendar) is its
         // own "before"; the slot's time would offer a move the user never made.
+        // A series invited by file: its guests hear of the gap by an update
+        // of the series, then of the occurrence by an invitation to the
+        // appointment that now stands for it (review round 6). Mirrors the
+        // desktop.
+        const carvedFollowUp: InvitationFollowUp | null =
+          original.invites_by_file === true && original.attendees.length > 0
+            ? { event: original, offer: 'update', then: sendsAfterSave(created, null) }
+            : null;
         if (
           await offerToCarry(
             isProviderOverride(original)
@@ -2206,10 +2210,14 @@ function EventEditorScreen({
             created,
             'occurrence',
             occurrenceWriteKind.occurrence,
+            undefined,
+            null,
+            carvedFollowUp,
           )
         ) {
           return;
         }
+        if (offerInvitation(carvedFollowUp)) return;
         navigation.goBack();
         return;
       }

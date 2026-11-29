@@ -26,6 +26,20 @@ import { SyncStaleResumeDialog } from './SyncStaleResumeDialog';
 import { TaskDialog } from './TaskDialog';
 import { TaskMembersDialog } from './TaskMembersDialog';
 
+/** A key per dialog frame, by the frame's identity: the stack keeps each
+ *  frame object for as long as it stands. */
+const frameKeys = new WeakMap<object, number>();
+let lastFrameKey = 0;
+function frameKey(frame: object): number {
+  let key = frameKeys.get(frame);
+  if (key === undefined) {
+    lastFrameKey += 1;
+    key = lastFrameKey;
+    frameKeys.set(frame, key);
+  }
+  return key;
+}
+
 /**
  * Single host component that renders whichever dialog is currently
  * active. Sits at the app root so dialogs survive view switches and
@@ -140,6 +154,12 @@ export function DialogHost() {
     case 'sendInvitation':
       return (
         <SendInvitationDialog
+          // A fresh dialog for every frame: the update after a cancellation
+          // takes the cancellation's place in the same render, and a kept
+          // instance would neither move focus nor speak its question, and
+          // would keep the cancellation's busy and left state (review round
+          // 6).
+          key={frameKey(mode)}
           isOpen
           event={mode.event}
           offer={mode.offer}

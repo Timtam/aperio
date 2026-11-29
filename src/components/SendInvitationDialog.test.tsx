@@ -25,6 +25,7 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
       return Promise.resolve();
     }
     if (command === 'send_invitation_mail') return answer.held ?? Promise.resolve(answer.sent);
+    if (command === 'get_event_by_id') return Promise.resolve(null);
     return Promise.resolve([]);
   });
   return { invokeMock, prefs, said, answer };
@@ -120,6 +121,21 @@ describe('SendInvitationDialog', () => {
     expect(sent.event.id).toBe(occurrence.id);
     expect(invokeMock.mock.calls.some((call) => call[0] === 'get_event_by_id')).toBe(false);
     expect(said).toContain('Die Absage ist an dein Mailprogramm übergeben.');
+  });
+
+  it('never sends an occurrence as itself when its series cannot be read', async () => {
+    // Review round 6: the guests' calendars would make the whole series
+    // this one appointment.
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const occurrence = { ...MEETING, id: 'S:IID|CK::rid::2026-12-21T09:00:00Z' } as CalendarEvent;
+    render(<SendInvitationDialog isOpen onClose={vi.fn()} event={occurrence} offer="update" />);
+    const field = (await screen.findByRole('combobox', {
+      name: /antworten an/i,
+    })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/planning/i));
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
   });
 
   it('asks, with the account’s address for the answers, and hands the file over', async () => {

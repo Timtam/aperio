@@ -6,6 +6,7 @@ import {
   parseAddressList,
   REPLY_ADDRESSES_KEPT,
   replyAddressOffers,
+  occurrenceUpdateOffer,
   removedGuests,
   replyToPrefKey,
   sendsAfterSave,
@@ -37,11 +38,41 @@ describe('removedGuests and sendsAfterSave', () => {
     ]);
   });
 
-  it('names nobody where the provider invited, or invites now', () => {
+  it('names nobody where the provider invited before', () => {
     const saved = { ...meeting, attendees: ['ana@example.org'] };
     expect(removedGuests(saved, { ...meeting, invites_by_file: false })).toEqual([]);
-    expect(removedGuests({ ...saved, invites_by_file: false }, meeting)).toEqual([]);
     expect(removedGuests(saved, null)).toEqual([]);
+    // Switched to the provider in the same save: the provider never invited
+    // Bo, so the cancellation still comes from the file (review round 6).
+    expect(removedGuests({ ...saved, invites_by_file: false }, meeting)).toEqual([
+      'bo@example.org',
+    ]);
+  });
+
+  it('offers the series update after a change to one occurrence, and only then', () => {
+    const before = {
+      ...meeting,
+      start: '2026-12-14T09:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    };
+    const landed = { ...meeting, start: '2026-12-14T09:00:00Z', recurrence: null };
+    // The rule the expanded row carries, and another spelling of the same
+    // instant, are no change.
+    expect(occurrenceUpdateOffer(landed, before, true)).toBeNull();
+    const moved = { ...landed, start: '2026-12-14T10:00:00Z' };
+    expect(occurrenceUpdateOffer(moved, before, true)).toEqual({ event: moved, offer: 'update' });
+    // Its last guest taken off: the others still hear of it.
+    const empty = { ...landed, attendees: [], invites_by_file: false };
+    expect(occurrenceUpdateOffer(empty, before, true)).toEqual({ event: empty, offer: 'update' });
+    // Left its series, or never invited by file: nothing.
+    expect(occurrenceUpdateOffer(moved, before, false)).toBeNull();
+    expect(
+      occurrenceUpdateOffer(
+        { ...moved, invites_by_file: false },
+        { ...before, invites_by_file: false },
+        true,
+      ),
+    ).toBeNull();
   });
 
   it('offers the cancellation first, then the update', () => {

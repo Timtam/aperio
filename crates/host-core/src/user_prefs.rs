@@ -74,6 +74,17 @@ impl<'a> UserPrefsRepo<'a> {
         Ok(())
     }
 
+    /// The values of every row whose key starts with `prefix`, in key order.
+    /// The comparison is exact, case and all; `prefix` holds no wildcard.
+    pub fn values_with_prefix(&self, prefix: &str) -> UserPrefsResult<Vec<String>> {
+        let conn = self.db.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT value FROM user_prefs WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key",
+        )?;
+        let rows = stmt.query_map(params![prefix], |row| row.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// Drop the row for `key`. No-op when nothing matches; the
     /// caller wanted "make sure this is gone" and that's what they
     /// got either way.

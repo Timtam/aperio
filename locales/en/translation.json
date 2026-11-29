@@ -3002,8 +3002,9 @@
       "noMeeting": "No appointment in the calendars Aperio has loaded matches the reply from {{guest}}. Nothing changed.",
       "noMeetingTitled": "No appointment in the calendars Aperio has loaded matches the reply from {{guest}} (“{{title}}”). Nothing changed.",
       "notInvited": "{{guest}} is not invited to “{{title}}”. The reply was not entered.",
+      "notInvitedFrom": "{{guest}} answered from {{address}}; that address is not invited to “{{title}}”. The reply was not entered.",
       "providerInvites": "The calendar server sends the invitations to “{{title}}”. It enters the reply from {{guest}} itself; nothing changed here.",
-      "failed": "The reply from {{guest}} to “{{title}}” could not be entered. Try again later.",
+      "failed": "The reply from {{guest}} to “{{title}}” could not be entered: {{message}}",
       "applyFailed": "The replies in “{{file}}” could not be entered. Try again later."
     },
     "invitation": {

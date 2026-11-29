@@ -26,8 +26,8 @@ import {
   providerWayLabel,
   savesInvitesByFile,
   switchConfirmation,
-  invitationOffer,
   type InvitationSendOffer,
+  occurrenceUpdateOffer,
   sendsAfterSave,
   sendsByFile,
   organizerOf,
@@ -713,15 +713,8 @@ export function EventDialog({
   // cancellation goes to them. Nothing where the change left the series (an
   // occurrence Exchange detached is a meeting of its own).
   const occurrenceUpdate = useCallback(
-    (before: CalendarEvent, landed: CalendarEvent): InvitationSendOffer<CalendarEvent> | null => {
-      const byFile = before.invites_by_file === true || landed.invites_by_file === true;
-      if (!byFile || !isSeriesOccurrence(landed)) return null;
-      const changed = invitationOffer(
-        { ...landed, invites_by_file: true },
-        { ...before, invites_by_file: true },
-      );
-      return changed ? { event: landed, offer: 'update' } : null;
-    },
+    (before: CalendarEvent, landed: CalendarEvent): InvitationSendOffer<CalendarEvent> | null =>
+      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed)),
     [],
   );
   const offerToCarry = useCallback(
@@ -2530,8 +2523,30 @@ export function EventDialog({
               announce(
                 t('dialogs.event.occurrenceUpdated', { title: trimmedTitle }),
               );
-              if (!(await offerToCarry(event, created, 'occurrence', occIso))) {
+              // A series invited by file: its guests hear of the gap by an
+              // update of the series, then of the occurrence by an invitation
+              // to the appointment that now stands for it (review round 6).
+              const carvedFollowUp: InvitationSendOffer<CalendarEvent> | null =
+                event.invites_by_file === true && event.attendees.length > 0
+                  ? {
+                      event,
+                      offer: 'update',
+                      then: sendsAfterSave(created, null),
+                    }
+                  : null;
+              if (
+                !(await offerToCarry(
+                  event,
+                  created,
+                  'occurrence',
+                  occIso,
+                  undefined,
+                  null,
+                  carvedFollowUp,
+                ))
+              ) {
                 onClose();
+                if (carvedFollowUp) openSendInvitation(carvedFollowUp);
               }
               return;
             }

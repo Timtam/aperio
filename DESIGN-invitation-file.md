@@ -287,10 +287,13 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      Vorkommen, für ein Vorkommen nur in dessen eigenem Block. Fehlt der
      Block oder der Gast, schreibt es nichts und meldet `false`.
    - Sonst (Exchange, Google, lokal, oder `false`) hält Aperio die Antwort in
-     der synchronisierten Einstellung `invitations.replies.<uid>`: je Gast und
-     Vorkommen die zuletzt gelesene Antwort. Behält der Anbieter später eine
-     Antwort desselben Gastes, fällt Aperios ältere weg, sonst würde sie die
-     des Anbieters verdecken.
+     synchronisierten Einstellungen, eine je Termin, Gast und Vorkommen
+     (`invitations.replies.<uid>.<adresse>.<slot>`, jeder Teil hex-kodiert):
+     die zuletzt gelesene Antwort. Eine Liste je Termin hätte zwei Geräte,
+     die vor dem Abgleich je eine andere Antwort eintragen, eine davon
+     verlieren lassen (Prüfrunde 6). Behält der Anbieter später eine Antwort
+     desselben Gastes, wird Aperios ältere entfernt (auch auf den anderen
+     Geräten), sonst würde sie die des Anbieters verdecken.
    - „Antworten der Gäste“ im Editor (Desktop eine fokussierbare Notiz, Handy
      ein Lesefeld, beide ein Halt): je Gast zuerst Aperios Antwort für das
      Vorkommen, dann für den ganzen Termin, dann die Zeile des Anbieters,
@@ -533,6 +536,60 @@ Funde; Kosten 24, 17, 19, 8, 6 Agenten. Behoben:
 - „Speichere zuerst“ verspricht das Angebot nach dem Speichern nur, wenn
   sich etwas geändert hat, das in der Datei steht; sonst heißt es nur, zuerst
   zu speichern und dann zu verschicken. Desktop und Handy gleich.
+
+## Prüfrunde 6 (2026-11-29, Nachtauftrag, über Stufen 6 und 7)
+
+Vier Prüfer (Rust, Desktop, Handy, iTIP-Sinn), je ein Gegenprüfer. Ein
+hoher Fund, etwa zwölf mittlere (mehrere doppelt), einige niedrige. Behoben:
+
+- **Hoch:** Die Aktualisierung nach einer Absage an entfernte Gäste nahm am
+  Desktop den Platz des Absage-Dialogs in derselben Darstellung ein; React
+  behielt die Instanz, der Fokus wanderte nicht, die Frage wurde nicht
+  gesprochen, und nach „Nicht verschicken“ hing Senden. Jeder Rahmen hat
+  jetzt einen eigenen Schlüssel.
+- Gelöschte gehaltene Antworten blieben lokal als Text „null“ stehen und
+  machten die Antworten des Termins unlesbar; zwei Geräte konnten einander
+  Antworten verschiedener Gäste überschreiben. Beides behebt ein Schlüssel
+  je Antwort (siehe Stufe 6); entfernt wird mit `delete`.
+- Nach dem Eintragen beim Anbieter blieb der Cache alt (das nächste Speichern
+  scheiterte am ETag, der Editor zeigte die alte Antwort): Der Kern macht
+  den Kalender ungültig, der Desktop stößt seine Auffrischung an.
+- Antworten für ein Vorkommen ohne eigenen Block zeigte der Editor nie: Die
+  Oberflächen nennen jetzt das Vorkommen (`occurrence`).
+- Exchange und Google sagten selbst ab, wenn man einen selbst eingeladenen
+  Termin über das Kontextmenü am Termin-Chip oder am Handy als ganze Serie
+  löschte; dann kam Aperios Absage obendrauf. Die Oberflächen fragen nicht
+  mehr, und beide Hosts sperren es (`provider_may_cancel`).
+- Die Serien-Aktualisierung schrieb in jedes geänderte Vorkommen die Gäste
+  der Serie; ein Gast nur eines Vorkommens bekam keine Mail. Jetzt nennt
+  jedes geänderte Vorkommen seine eigenen Gäste, und die Mail geht an alle.
+- Handy: Kopf-Knopf, Wischen, Zurück und VoiceOver-Geste verließen die
+  Absage, ohne die Aktualisierung anzubieten; das Angebot nach dem Löschen
+  wechselte immer in den Kalender-Tab.
+- Herausgelöstes Vorkommen (lokale Kalender, Kalenderwechsel): jetzt
+  Aktualisierung der Serie, dann Einladung zum neuen Termin.
+- Eine Aktualisierung nach jeder Erinnerungsänderung eines Vorkommens (Regel
+  und Zeitschreibweise verglichen): jetzt Zeitpunkte und ohne Regel.
+- Ein Vorkommen, dessen Serie nicht lesbar ist, wird nie als ganze Serie
+  verschickt (Oberfläche und Kern).
+- Kleinere: Gast nur eines Vorkommens gilt dort als eingeladen; letzter Gast
+  entfernt heißt „nicht eingeladen“, nicht „der Anbieter trägt ein“; eine
+  Antwort von einer anderen Adresse nennt die Adresse; der Grund eines
+  Fehlers wird gesagt und protokolliert; beim Umstellen auf den Anbieter
+  bekommen entfernte Gäste trotzdem die Absage aus der Datei.
+
+Nicht behoben (Entscheidung, siehe Bericht): Antworten zählen in der
+Reihenfolge, in der sie gelesen werden, ohne `DTSTAMP`/`SEQUENCE` (TODO).
+
+## Gemessen: Antworten über Aperios Adapter (2026-11-29, Runde 7)
+
+`icloud-invite antwort2`: eine selbst eingeladene Serie mit einem
+verschobenen Vorkommen (eigener Block). Aperios `record_guest_answer` trug
+die Zusage eines Gastes für die ganze Serie in beiden Blöcken ein, „vorläufig“
+für das verschobene Vorkommen nur in dessen Block, und schrieb für ein
+Vorkommen ohne eigenen Block nichts (`false`). iCloud behielt alles und
+schickte keine Mail, auch beim Löschen nicht (geprüft beim Exchange-Server
+nach drei Minuten).
 
 ## Gemessen: Antworten bei iCloud (2026-11-29)
 

@@ -9,7 +9,12 @@ export type ReplyOutcome = {
 /**
  * The guest as the reply names them: their name, else their address.
  */
-guest: string, status: AttendeeStatus, 
+guest: string, 
+/**
+ * The address that answered, as the reply gives it: said where the
+ * meeting does not invite it (an alias).
+ */
+address: string, status: AttendeeStatus, 
 /**
  * The occurrence answered, by its slot; absent for the whole meeting.
  */

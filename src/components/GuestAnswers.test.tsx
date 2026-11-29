@@ -49,12 +49,30 @@ describe('GuestAnswers', () => {
       { guest: 'bo@example.org', address: 'bo@example.org', status: 'needs-action' },
     ]);
     await shown(meeting());
-    expect(invokeMock).toHaveBeenCalledWith('invitation_guest_answers', { event: meeting() });
+    expect(invokeMock).toHaveBeenCalledWith('invitation_guest_answers', {
+      event: meeting(),
+      occurrence: null,
+    });
     const note = screen.getByText(
       'Antworten der Gäste: Lea Beispiel: zugesagt; bo@example.org: noch keine Antwort.',
     );
     // One stop, read whole in the dialog's focus mode.
     expect(note.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('asks for the occurrence an expanded row shows', async () => {
+    // Review round 6: what is kept for one occurrence counts there.
+    invokeMock.mockResolvedValue([]);
+    const occurrence = meeting({
+      id: 'series-1@2026-12-08T09:00:00.000Z',
+      series_id: 'series-1',
+      occurrence_start: '2026-12-08T09:00:00.000Z',
+    } as Partial<CalendarEvent>);
+    await shown(occurrence);
+    expect(invokeMock).toHaveBeenCalledWith('invitation_guest_answers', {
+      event: occurrence,
+      occurrence: '2026-12-08T09:00:00.000Z',
+    });
   });
 
   it('asks nothing for a meeting its provider invites to', async () => {

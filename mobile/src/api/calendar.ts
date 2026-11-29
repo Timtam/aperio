@@ -376,9 +376,16 @@ export const applyInvitationReplies = async (
   JSON.parse(await CalFfi.applyInvitationRepliesJson(JSON.stringify(replies))) as ReplyOutcome[];
 
 /** The answers of a meeting's guests, for a meeting invited by file; none
- *  for any other. Mirrors the desktop `invitationGuestAnswers`. */
-export const invitationGuestAnswers = async (event: CalendarEvent): Promise<GuestAnswer[]> =>
-  JSON.parse(await CalFfi.invitationGuestAnswersJson(JSON.stringify(event))) as GuestAnswer[];
+ *  for any other. `occurrence` is the slot of an occurrence expanded from
+ *  its series, whose own kept answers then count. Mirrors the desktop
+ *  `invitationGuestAnswers`. */
+export const invitationGuestAnswers = async (
+  event: CalendarEvent,
+  occurrence: string | null,
+): Promise<GuestAnswer[]> =>
+  JSON.parse(
+    await CalFfi.invitationGuestAnswersJson(JSON.stringify(event), occurrence),
+  ) as GuestAnswer[];
 
 export const invitationMail = async (args: {
   event: CalendarEvent;

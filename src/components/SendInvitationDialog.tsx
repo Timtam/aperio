@@ -103,8 +103,14 @@ export function SendInvitationDialog({
       // was offered with: a deleted meeting cannot be read again.
       const whole =
         !cancel && isSeriesOccurrence(event)
-          ? ((await getEventById(seriesIdOf(event), event.calendar_id)) ?? event)
+          ? await getEventById(seriesIdOf(event), event.calendar_id)
           : event;
+      if (whole == null) {
+        // Sent as itself, the occurrence would become the whole series in
+        // the guests' calendars (review round 6).
+        setError(t('dialogs.event.seriesLoadFailed', { title: event.title }));
+        return;
+      }
       const sent = await sendInvitationMail({
         event: whole,
         replyTo: address,

@@ -24,13 +24,16 @@ use super::{CommandError, CommandResult};
 use crate::db::DbHandle;
 use crate::event_log::EventLogWriter;
 use crate::mail_handoff::{hand_to_mail_program, Handoff, Recipient};
+use crate::reminders::SchedulerHandle;
 
 /// Enter the guests' answers a reply file brought, each at its meeting
 /// (`host_core::invitation_reply`): one outcome per answer, in order.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn apply_invitation_replies(
     registry: State<'_, Arc<AdapterRegistry>>,
     cache: State<'_, Arc<CacheStore>>,
+    scheduler: State<'_, SchedulerHandle>,
     adapter: State<'_, LocalAdapter>,
     db: State<'_, DbHandle>,
     event_log: State<'_, Arc<EventLogWriter>>,
@@ -41,26 +44,38 @@ pub async fn apply_invitation_replies(
         db: &shared,
         event_log: &event_log,
     };
-    Ok(host_core::invitation_reply::apply_invitation_replies(
+    let applied = host_core::invitation_reply::apply_invitation_replies(
         &registry, &cache, &adapter, &store, replies,
     )
-    .await)
+    .await;
+    // A calendar an answer was written to (the core invalidated its cache)
+    // is read again, as after an RSVP.
+    for calendar in &applied.written_calendars {
+        scheduler.external_calendar_written(calendar);
+    }
+    if !applied.written_calendars.is_empty() {
+        scheduler.invalidate();
+    }
+    Ok(applied.outcomes)
 }
 
 /// The answers of a meeting's guests, for a meeting invited by file; none
 /// for any other (`host_core::invitation_reply::guest_answers`).
+/// `occurrence` is the slot of an occurrence the surface expanded from its
+/// series, so the answers kept for that occurrence count.
 #[tauri::command]
 pub async fn invitation_guest_answers(
     db: State<'_, DbHandle>,
     event_log: State<'_, Arc<EventLogWriter>>,
     event: Event,
+    occurrence: Option<chrono::DateTime<Utc>>,
 ) -> CommandResult<Vec<GuestAnswer>> {
     let shared = db.shared();
     let store = PrefAnswerStore {
         db: &shared,
         event_log: &event_log,
     };
-    host_core::invitation_reply::guest_answers_from(&event, &store).map_err(|message| {
+    host_core::invitation_reply::guest_answers_from(&event, occurrence, &store).map_err(|message| {
         CommandError {
             code: "internal",
             message,

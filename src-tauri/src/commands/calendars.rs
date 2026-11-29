@@ -1190,6 +1190,18 @@ pub async fn delete_event(
     // `supports_scheduling`); defaults off when the caller omits it.
     let send_cancellations = send_cancellations.unwrap_or(false);
     let is_local = account == LOCAL_ID;
+    // A meeting invited by file is never cancelled by its provider: Aperio
+    // offers its own cancellation (stage 7; review round 6).
+    let send_cancellations = match calendar_id.as_deref() {
+        Some(cid) if !is_local => host_core::invitation_mail::provider_may_cancel(
+            &cache,
+            &account,
+            cid,
+            &id,
+            send_cancellations,
+        ),
+        _ => send_cancellations,
+    };
     if is_local {
         adapter.delete_event(&id, false).await?;
     } else {
@@ -1447,6 +1459,13 @@ pub async fn add_event_exdate(
     // Only the organizer's cancel-this-occurrence choice passes `true`; the
     // plain "delete only this occurrence" omits it → silent local skip.
     let notify = send_cancellations.unwrap_or(false);
+    // A series invited by file: its provider tells no guest (review round 6).
+    let notify = match calendar_id.as_deref() {
+        Some(cid) if !is_local => {
+            host_core::invitation_mail::provider_may_cancel(&cache, &account, cid, &id, notify)
+        }
+        _ => notify,
+    };
     if is_local {
         // Local events have no attendees to notify; the flag is a no-op.
         adapter.add_event_exdate(&id, occurrence)?;

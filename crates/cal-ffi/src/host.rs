@@ -3986,6 +3986,21 @@ impl Host {
         send_cancellations: Option<bool>,
     ) -> Result<(), StoreError> {
         let send = send_cancellations.unwrap_or(false);
+        // A meeting invited by file is never cancelled by its provider:
+        // Aperio offers its own cancellation (stage 7; review round 6).
+        let send = match calendar_id.as_deref() {
+            Some(cid) => match self.registry.account_for_calendar(cid) {
+                Some(account) => host_core::invitation_mail::provider_may_cancel(
+                    &self.cache,
+                    &account,
+                    cid,
+                    &id,
+                    send,
+                ),
+                None => send,
+            },
+            None => send,
+        };
         // Omitted calendar_id → assume local (desktop back-compat).
         let is_local = calendar_id
             .as_deref()
@@ -4073,6 +4088,20 @@ impl Host {
             Some(ext) => {
                 // `send_cancellations` = the organizer chose "cancel this
                 // occurrence + notify attendees" (vs a silent local skip).
+                // Never for a series invited by file (review round 6).
+                let send_cancellations = match calendar_id.as_deref() {
+                    Some(cid) => match self.registry.account_for_calendar(cid) {
+                        Some(account) => host_core::invitation_mail::provider_may_cancel(
+                            &self.cache,
+                            &account,
+                            cid,
+                            &id,
+                            send_cancellations,
+                        ),
+                        None => send_cancellations,
+                    },
+                    None => send_cancellations,
+                };
                 self.runtime
                     .block_on(async { ext.add_event_exdate(&id, occ, send_cancellations).await })
                     .map_err(map_store_err)
@@ -7531,29 +7560,48 @@ impl Host {
             db: &shared,
             event_log: &self.writer,
         };
-        let outcomes =
-            self.runtime
-                .block_on(host_core::invitation_reply::apply_invitation_replies(
-                    &self.registry,
-                    &self.cache,
-                    &self.adapter,
-                    &store,
-                    replies,
-                ));
-        to_json(&outcomes)
+        // The core invalidates the cache of a calendar an answer was written
+        // to; the next read asks the provider, as after an RSVP.
+        let applied = self
+            .runtime
+            .block_on(host_core::invitation_reply::apply_invitation_replies(
+                &self.registry,
+                &self.cache,
+                &self.adapter,
+                &store,
+                replies,
+            ));
+        to_json(&applied.outcomes)
     }
 
     /// The answers of a meeting's guests (a JSON `Event`), for a meeting
     /// invited by file, as a JSON `GuestAnswer[]`; none for any other.
-    /// Mirrors the desktop `invitation_guest_answers`.
-    pub fn invitation_guest_answers_json(&self, event_json: String) -> Result<String, StoreError> {
+    /// `occurrence` is the slot (RFC 3339) of an occurrence the surface
+    /// expanded from its series. Mirrors the desktop
+    /// `invitation_guest_answers`.
+    pub fn invitation_guest_answers_json(
+        &self,
+        event_json: String,
+        occurrence: Option<String>,
+    ) -> Result<String, StoreError> {
         let event: Event = from_json("event", &event_json)?;
+        let occurrence = match occurrence.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(text) => Some(
+                chrono::DateTime::parse_from_rfc3339(text)
+                    .map_err(|e| StoreError::InvalidField {
+                        field: "occurrence".to_string(),
+                        detail: format!("not an RFC-3339 instant: {e}"),
+                    })?
+                    .with_timezone(&chrono::Utc),
+            ),
+        };
         let shared = self.db.shared();
         let store = host_core::invitation_reply::PrefAnswerStore {
             db: &shared,
             event_log: &self.writer,
         };
-        let answers = host_core::invitation_reply::guest_answers_from(&event, &store)
+        let answers = host_core::invitation_reply::guest_answers_from(&event, occurrence, &store)
             .map_err(|detail| StoreError::Storage { detail })?;
         to_json(&answers)
     }
