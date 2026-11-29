@@ -14,7 +14,7 @@ use adapter_local::LocalAdapter;
 use cal_core::{Event, InvitationReply};
 use chrono::Utc;
 use host_core::cache::CacheStore;
-use host_core::invitation_mail::InvitationError;
+use host_core::invitation_mail::{InvitationError, MailPlan, MailSend};
 use host_core::invitation_reply::{GuestAnswer, PrefAnswerStore, ReplyOutcome};
 use host_core::registry::AdapterRegistry;
 use serde::Serialize;
@@ -95,11 +95,67 @@ pub enum InvitationSent {
     Saved { path: String },
 }
 
-/// Hand an invitation for `event` to the mail program: to its attendees, or
-/// to `to` where given (a cancellation for removed attendees), with the
-/// answers going to `reply_to`. `subject` is the frontend's, as it speaks the
-/// user's language; `cancel` makes it a cancellation.
+/// One occurrence a cancellation is for (`send_invitation_mail`): its slot,
+/// and the occurrence as it stood, whose guests it goes to.
+#[derive(Debug, serde::Deserialize)]
+pub struct OccurrenceCancel {
+    pub slot: chrono::DateTime<Utc>,
+    pub row: Event,
+}
+
+/// What a send asks, from the frontend's three answers.
+fn mail_send(cancel: bool, occurrence: Option<&OccurrenceCancel>) -> MailSend<'_> {
+    match (cancel, occurrence) {
+        (true, Some(one)) => MailSend::CancelOccurrence {
+            slot: one.slot,
+            row: &one.row,
+        },
+        (true, None) => MailSend::Cancel,
+        (false, _) => MailSend::Invite,
+    }
+}
+
+/// One mail of a send, and what became of it.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct SentMail {
+    pub recipients: Vec<host_core::invitation_mail::MailRecipient>,
+    /// The occurrences it was limited to; empty for the whole appointment.
+    pub occurrences: Vec<chrono::DateTime<Utc>>,
+    pub sent: InvitationSent,
+}
+
+/// Who each mail of a send goes to, before anything is written
+/// (`host_core::invitation_mail::invitation_plan`): for the send dialog to
+/// name a guest of single occurrences, who gets a mail of their own.
 #[tauri::command]
+pub async fn invitation_mail_plan(
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
+    event: Event,
+    to: Option<Vec<String>>,
+    cancel: Option<bool>,
+    occurrence: Option<OccurrenceCancel>,
+) -> CommandResult<Vec<MailPlan>> {
+    let to = to.unwrap_or_else(|| event.attendees.clone());
+    let cancel = cancel.unwrap_or(false);
+    let (event, overrides) =
+        host_core::invitation_mail::rows_for_invitation(&registry, &cache, event, cancel).await?;
+    Ok(host_core::invitation_mail::invitation_plan(
+        &event,
+        &to,
+        &overrides,
+        mail_send(cancel, occurrence.as_ref()),
+    ))
+}
+
+/// Hand the mails for `event` to the mail program, one after the other: to
+/// its attendees, or to `to` where given (a cancellation for removed
+/// attendees), with the answers going to `reply_to`; and to each guest of
+/// single changed occurrences, a mail of their own (Toni, 2026-11-29).
+/// `subject` is the frontend's, as it speaks the user's language; `cancel`
+/// makes it a cancellation, of `occurrence` alone where given.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn send_invitation_mail(
     registry: State<'_, Arc<AdapterRegistry>>,
     cache: State<'_, Arc<CacheStore>>,
@@ -108,7 +164,8 @@ pub async fn send_invitation_mail(
     subject: String,
     to: Option<Vec<String>>,
     cancel: Option<bool>,
-) -> CommandResult<InvitationSent> {
+    occurrence: Option<OccurrenceCancel>,
+) -> CommandResult<Vec<SentMail>> {
     let to = to.unwrap_or_else(|| event.attendees.clone());
     let cancel = cancel.unwrap_or(false);
     // The series as it stands now, and its changed occurrences, which go
@@ -116,15 +173,34 @@ pub async fn send_invitation_mail(
     // is the row it was offered with (the meeting may be deleted).
     let (event, overrides) =
         host_core::invitation_mail::rows_for_invitation(&registry, &cache, event, cancel).await?;
-    let mail = host_core::invitation_mail::invitation_mail(
+    let mails = host_core::invitation_mail::invitation_mails(
         &event,
         &reply_to,
         &to,
         &overrides,
-        cancel,
+        mail_send(cancel, occurrence.as_ref()),
         Utc::now(),
     )
     .map_err(invitation_error)?;
+    let mut sent = Vec::with_capacity(mails.len());
+    for mail in mails {
+        let outcome = hand_one(&subject, &mail).await?;
+        sent.push(SentMail {
+            recipients: mail.recipients,
+            occurrences: mail.occurrences,
+            sent: outcome,
+        });
+    }
+    Ok(sent)
+}
+
+/// Hand one mail to the mail program; where none takes it, save its file.
+/// Each mail gets a folder of its own, as every file of a send has the same
+/// name.
+async fn hand_one(
+    subject: &str,
+    mail: &host_core::invitation_mail::InvitationMail,
+) -> CommandResult<InvitationSent> {
     let dir = scratch_dir()?;
     let file = dir.join(&mail.file_name);
     std::fs::write(&file, &mail.content).map_err(|err| CommandError {
@@ -132,7 +208,7 @@ pub async fn send_invitation_mail(
         message: format!("could not write {}: {err}", file.display()),
     })?;
     let handoff = {
-        let subject = subject.clone();
+        let subject = subject.to_string();
         let file = file.clone();
         let file_name = mail.file_name.clone();
         let recipients: Vec<(Option<String>, String)> = mail
@@ -162,7 +238,7 @@ pub async fn send_invitation_mail(
                 %why,
                 "no mail program took the invitation; saving the file",
             );
-            let target = save_target(&subject, &mail.file_name)?;
+            let target = save_target(subject, &mail.file_name)?;
             std::fs::copy(&file, &target).map_err(|err| CommandError {
                 code: "invitation_file",
                 message: format!("could not save {}: {err}", target.display()),

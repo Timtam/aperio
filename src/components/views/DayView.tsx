@@ -1068,7 +1068,13 @@ export function DayView() {
       try {
         const occIso = occurrenceIsoOf(ev);
         if (scope === 'occurrence' && occIso) {
-          await skipOccurrenceByUser(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
+          await skipOccurrenceByUser(
+            seriesIdOf(ev),
+            occIso,
+            ev.calendar_id,
+            sendCancellations,
+            ev,
+          );
           announce(
             t(
               sendCancellations

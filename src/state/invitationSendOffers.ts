@@ -1,4 +1,4 @@
-import type { InvitationSendOffer } from '@aperio/shared';
+import { occurrenceOfSeries, type InvitationSendOffer } from '@aperio/shared';
 
 import { addEventExdate, deleteEventById, getEventById } from '../api/client';
 import type { CalendarEvent } from '../api/types';
@@ -6,7 +6,7 @@ import type { CalendarEvent } from '../api/types';
 /**
  * The sends a delete of a meeting invited by file offers once it landed
  * (DESIGN-invitation-file.md, stage 7): the cancellation of a deleted
- * meeting, the update of a series one occurrence was taken out of. A delete
+ * meeting, or of the one occurrence taken out of a series. A delete
  * starts in the editor, the views' context menus and the chips; each calls
  * the wrappers below, and the dialog stack listens here once.
  */
@@ -69,20 +69,24 @@ export async function deleteEventByUser(
 
 /**
  * One occurrence the user took out of a series. A series invited by file is
- * offered as an update once the gap is written: its file carries the gap, so
- * the guests' calendars drop the occurrence too.
+ * offered the cancellation of that occurrence alone once the gap is written
+ * (Toni, 2026-11-29: "Absage nur dieses Vorkommens"), to its guests: `row` is
+ * the occurrence as the user saw it — a changed occurrence's own row, with
+ * its own guests — else the series at that slot.
  */
 export async function skipOccurrenceByUser(
   seriesId: string,
   occurrence: string,
   calendarId: string,
   sendCancellations?: boolean,
+  row?: CalendarEvent,
 ): Promise<void> {
   const meeting = await byFileMeeting(seriesId, calendarId);
   await addEventExdate(seriesId, occurrence, calendarId, sendCancellations);
   if (!meeting) return;
-  // The series as it stands now, with the gap; where the read fails, the one
-  // read before (the send reads the series again where its cache may miss).
-  const now = await getEventById(seriesId, calendarId).catch(() => null);
-  offerInvitationSend({ event: now ?? meeting, offer: 'update' });
+  offerInvitationSend({
+    event: meeting,
+    offer: 'cancel',
+    occurrence: { slot: occurrence, row: row ?? occurrenceOfSeries(meeting, occurrence) },
+  });
 }

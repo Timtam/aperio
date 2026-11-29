@@ -164,6 +164,7 @@ export function DialogHost() {
           event={mode.event}
           offer={mode.offer}
           to={mode.to}
+          occurrence={mode.occurrence}
           onClose={() => {
             // The update after a cancellation to removed guests (stage 7),
             // whether the cancellation went out or not.

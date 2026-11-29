@@ -563,11 +563,27 @@ struct FreeBusyRequest {
 #[derive(serde::Deserialize)]
 struct InvitationMailRequest {
     event: cal_core::Event,
+    #[serde(default)]
     reply_to: String,
     #[serde(default)]
     to: Option<Vec<String>>,
     #[serde(default)]
     cancel: bool,
+    /// The one occurrence a cancellation is for, where it is one.
+    #[serde(default)]
+    occurrence: Option<OccurrenceCancel>,
+    /// Only who each mail goes to, no file: for the send screen to name a
+    /// guest of single occurrences (`invitation_plan`).
+    #[serde(default)]
+    plan_only: bool,
+}
+
+/// One occurrence a cancellation is for: its slot, and the occurrence as it
+/// stood, whose guests it goes to. Mirrors the desktop.
+#[derive(serde::Deserialize)]
+struct OccurrenceCancel {
+    slot: chrono::DateTime<chrono::Utc>,
+    row: cal_core::Event,
 }
 
 /// The file written for an invitation and who it goes to: what the phone
@@ -578,6 +594,8 @@ struct InvitationMailFile {
     file_name: String,
     mime_type: String,
     recipients: Vec<host_core::invitation_mail::MailRecipient>,
+    /// The occurrences it is limited to; empty for the whole appointment.
+    occurrences: Vec<chrono::DateTime<chrono::Utc>>,
 }
 
 /// The desktop's codes for a file an event cannot carry, through the coded
@@ -7498,20 +7516,25 @@ impl Host {
         to_json(&fb)
     }
 
-    /// Write the invitation (or cancellation) for the request's event into a
-    /// fresh folder under `dir` — the app's cache folder, which the native
-    /// module names — and say where the file lies and who it goes to, as a
-    /// JSON `InvitationMailFile`. The series is the one the cache holds now,
-    /// with its changed occurrences, loaded from the provider where the cache
-    /// may miss some (`series_for_invitation`). A file the event cannot carry
-    /// fails with the desktop's code (`invitation_no_uid`, …). Mirrors the
-    /// desktop `send_invitation_mail` up to the hand-off, which is the mail
-    /// composer's (DESIGN-invitation-file.md, E2).
+    /// Write the invitation (or cancellation) for the request's event, each
+    /// mail's file into a fresh folder under `dir` — the app's cache folder,
+    /// which the native module names — and say where the files lie and who
+    /// each goes to, as a JSON `InvitationMailFile[]`: the series' guests
+    /// first, then each guest of single changed occurrences with a file of
+    /// their own (Toni, 2026-11-29). With `plan_only`, nothing is written
+    /// and the answer is the plan, a JSON `MailPlan[]`. The series is the one
+    /// the cache holds now, with its changed occurrences, loaded from the
+    /// provider where the cache may miss some (`series_for_invitation`). A
+    /// file the event cannot carry fails with the desktop's code
+    /// (`invitation_no_uid`, …). Mirrors the desktop `send_invitation_mail`
+    /// up to the hand-off, which is the mail composer's
+    /// (DESIGN-invitation-file.md, E2).
     pub fn invitation_mail_json(
         &self,
         request_json: String,
         dir: String,
     ) -> Result<String, StoreError> {
+        use host_core::invitation_mail::MailSend;
         let req: InvitationMailRequest = from_json("request", &request_json)?;
         let to = req.to.unwrap_or_else(|| req.event.attendees.clone());
         // A cancellation is the row it was offered with: the meeting may be
@@ -7525,31 +7548,49 @@ impl Host {
                 req.cancel,
             ))
             .map_err(map_store_err)?;
-        let mail = host_core::invitation_mail::invitation_mail(
+        let send = match (req.cancel, req.occurrence.as_ref()) {
+            (true, Some(one)) => MailSend::CancelOccurrence {
+                slot: one.slot,
+                row: &one.row,
+            },
+            (true, None) => MailSend::Cancel,
+            (false, _) => MailSend::Invite,
+        };
+        if req.plan_only {
+            return to_json(&host_core::invitation_mail::invitation_plan(
+                &event, &to, &overrides, send,
+            ));
+        }
+        let mails = host_core::invitation_mail::invitation_mails(
             &event,
             &req.reply_to,
             &to,
             &overrides,
-            req.cancel,
+            send,
             chrono::Utc::now(),
         )
         .map_err(invitation_store_err)?;
         let root = std::path::Path::new(&dir).join("invitations");
-        let folder = host_core::invitation_mail::invitation_folder(&root).map_err(|err| {
-            StoreError::Storage {
-                detail: format!("could not create a folder under {}: {err}", root.display()),
-            }
-        })?;
-        let path = folder.join(&mail.file_name);
-        std::fs::write(&path, &mail.content).map_err(|err| StoreError::Storage {
-            detail: format!("could not write {}: {err}", path.display()),
-        })?;
-        to_json(&InvitationMailFile {
-            path: path.to_string_lossy().into_owned(),
-            file_name: mail.file_name,
-            mime_type: mail.mime_type,
-            recipients: mail.recipients,
-        })
+        let mut files = Vec::with_capacity(mails.len());
+        for mail in mails {
+            let folder = host_core::invitation_mail::invitation_folder(&root).map_err(|err| {
+                StoreError::Storage {
+                    detail: format!("could not create a folder under {}: {err}", root.display()),
+                }
+            })?;
+            let path = folder.join(&mail.file_name);
+            std::fs::write(&path, &mail.content).map_err(|err| StoreError::Storage {
+                detail: format!("could not write {}: {err}", path.display()),
+            })?;
+            files.push(InvitationMailFile {
+                path: path.to_string_lossy().into_owned(),
+                file_name: mail.file_name,
+                mime_type: mail.mime_type,
+                recipients: mail.recipients,
+                occurrences: mail.occurrences,
+            });
+        }
+        to_json(&files)
     }
 
     /// Enter the guests' answers a reply file brought (a JSON
@@ -11307,12 +11348,16 @@ mod tests {
             serde_json::from_str(&host.create_event_json(new_event.to_string()).unwrap()).unwrap();
         let cache = dir.path().join("cache");
         let request = serde_json::json!({ "event": created, "reply_to": "toni@example.org" });
-        let file: serde_json::Value = serde_json::from_str(
+        let files: serde_json::Value = serde_json::from_str(
             &host
                 .invitation_mail_json(request.to_string(), cache.to_string_lossy().into_owned())
                 .unwrap(),
         )
         .unwrap();
+        // One mail: no guest of single occurrences.
+        assert_eq!(files.as_array().map(Vec::len), Some(1), "{files}");
+        let file = &files[0];
+        assert_eq!(file["occurrences"], serde_json::json!([]));
         let path = std::path::PathBuf::from(file["path"].as_str().unwrap());
         assert!(path.starts_with(cache.join("invitations")), "{path:?}");
         assert_eq!(file["file_name"], "invite.ics");
@@ -11322,6 +11367,25 @@ mod tests {
             file["recipients"],
             serde_json::json!([{ "name": "Ana", "address": "ana@example.org" }]),
             "only entries with a mail address"
+        );
+
+        // The plan, without a file: who each mail goes to.
+        let plan_request = serde_json::json!({ "event": created, "plan_only": true });
+        let plan: serde_json::Value = serde_json::from_str(
+            &host
+                .invitation_mail_json(
+                    plan_request.to_string(),
+                    cache.to_string_lossy().into_owned(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            plan,
+            serde_json::json!([{
+                "recipients": [{ "name": "Ana", "address": "ana@example.org" }],
+                "occurrences": []
+            }])
         );
 
         let without = serde_json::json!({ "event": created, "reply_to": " " });

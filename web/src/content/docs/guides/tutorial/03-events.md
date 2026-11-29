@@ -527,13 +527,21 @@ description, repeat rule or attendees, Aperio offers to send an **update**
 after you save; your guests' calendars replace the old version with it.
 Anyone no longer invited gets a cancellation of their own. When you delete the
 appointment, Aperio asks: "“…” is deleted. Send the 3 attendees a
-cancellation?" When you skip a single occurrence of a series, the update of
-the series with the gap goes to everyone. Aperio does not offer anything yet
+cancellation?" When you skip a single occurrence of a series, Aperio offers
+the cancellation of that occurrence alone, to its guests; their calendars
+then take out just that appointment. Aperio does not offer anything yet
 in a few cases: when "this and all following" splits the series, when
 Exchange turns an occurrence into an appointment of its own, and when you
 move an appointment by dragging it. Send it with **Send invitation…** in the
-editor then. A guest you invite to a single occurrence only is not reached
-by the series' invitation for now; invite them some other way.
+editor then.
+
+When you invite a guest to a single occurrence only, they get a mail of their
+own with just that occurrence, as the series' invitation would put every
+appointment of the series into their calendar. The send dialog names them
+first ("Also an invitation of their own to Bo, for December 8 only"), and
+after the mail to the series' guests Aperio opens the one to them. Guests of
+the same occurrences share one mail. Afterwards Aperio says what became of
+each mail.
 
 **Replies.** Guests reply by mail to the address under **Reply to**, with a
 reply file attached. Open it in Aperio like any calendar file (see

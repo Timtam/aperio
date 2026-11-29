@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { isMailAddress, isSeriesOccurrence, replyAddressOffers, seriesIdOf } from '@aperio/shared';
+import {
+  isMailAddress,
+  isSeriesOccurrence,
+  ownMailsSentence,
+  replyAddressOffers,
+  sentMailsSentence,
+  seriesIdOf,
+  type MailPlan,
+} from '@aperio/shared';
 
-import { getEventById, invitationMail } from '../api/calendar';
+import { getEventById, invitationMail, invitationMailPlan } from '../api/calendar';
+import { formatLongDateTime } from '../intl/dateFormat';
 import { FormScrollView } from '../components/FormScrollView';
 import { TitleSuggestions, type SuggestionSpeech } from '../components/TitleSuggestions';
 import { useCancelHeader } from '../components/useCancelHeader';
@@ -44,15 +53,24 @@ const HANDED_CANCEL_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string
  *
  * A cancellation (stage 7) goes to `to` — the guests a save removed — or to
  * all of a deleted meeting's guests, made from the row read before the
- * delete. `then` (the update after it) takes this screen's place once it is
- * sent or left.
+ * delete; `occurrence` makes it the cancellation of that one occurrence, to
+ * its guests (Toni, 2026-11-29). `then` (the update after it) takes this
+ * screen's place once it is sent or left.
+ *
+ * A guest of single changed occurrences only gets a mail of their own, with
+ * those occurrences alone, right after the series' mail; the screen names
+ * them before anything is sent. Mirrors the desktop.
  */
 export default function SendInvitationModal({
   route,
   navigation,
 }: RootStackScreenProps<'SendInvitation'>) {
-  const { event, offer, to, then } = route.params;
-  const { t } = useTranslation();
+  const { event, offer, to, occurrence, then } = route.params;
+  const { t, i18n } = useTranslation();
+  const when = useCallback(
+    (iso: string) => formatLongDateTime(new Date(iso), i18n.language),
+    [i18n.language],
+  );
   const styles = useThemedStyles(makeStyles);
   const { initial, known, rememberUsed } = useReplyAddress(event.calendar_id);
   const [replyTo, setReplyTo] = useState('');
@@ -114,6 +132,37 @@ export default function SendInvitationModal({
     if (initial != null && !touched) setReplyTo(initial);
   }, [initial, touched]);
 
+  // Who gets a mail of their own: the guests of single changed occurrences,
+  // named before anything is sent. The plan reads the series as the send
+  // will; until it is there, and where it fails, the question stands alone.
+  const [plan, setPlan] = useState<MailPlan[]>([]);
+  useEffect(() => {
+    if (cancel) return;
+    let current = true;
+    void (async () => {
+      try {
+        const whole = isSeriesOccurrence(event)
+          ? await getEventById(seriesIdOf(event), event.calendar_id)
+          : event;
+        if (whole == null) return;
+        const planned = await invitationMailPlan({ event: whole, to });
+        if (!current || !live.current) return;
+        setPlan(planned);
+        // Said where it came after the screen was read.
+        const extra = ownMailsSentence(planned, update, t, when);
+        if (extra) AccessibilityInfo.announceForAccessibility(extra);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.warn('invitation mail plan failed', err);
+      }
+    })();
+    return () => {
+      current = false;
+    };
+    // The plan of the meeting as offered; `when` and `t` only word it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cancel, event, to, update]);
+
   const fail = useCallback((message: string) => {
     setError(message);
     AccessibilityInfo.announceForAccessibility(message);
@@ -144,16 +193,27 @@ export default function SendInvitationModal({
         fail(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
         return;
       }
-      const file = await invitationMail({ event: whole, replyTo: address, to, cancel });
-      const handed = await handInvitation(file, whole.title);
-      if (!live.current) return;
-      if (handed === 'noMail') {
-        fail(t('dialogs.sendInvitation.noMail'));
-        return;
+      // One mail, or the series' and then one per guest of single
+      // occurrences, handed one after the other: the composer answers once
+      // it has closed, so the next opens on a free screen.
+      const files = await invitationMail({ event: whole, replyTo: address, to, cancel, occurrence });
+      const sent: { recipients: MailPlan['recipients']; occurrences: string[]; sent: Exclude<InvitationHanded, 'noMail'> }[] = [];
+      for (const file of files) {
+        const handed = await handInvitation(file, whole.title);
+        if (!live.current) return;
+        if (handed === 'noMail') {
+          fail(t('dialogs.sendInvitation.noMail'));
+          return;
+        }
+        sent.push({ recipients: file.recipients, occurrences: file.occurrences, sent: handed });
       }
       await rememberUsed(address);
       AccessibilityInfo.announceForAccessibility(
-        t((cancel ? HANDED_CANCEL_SENTENCE : HANDED_SENTENCE)[handed]),
+        sentMailsSentence(
+          sent,
+          (handed) => t((cancel ? HANDED_CANCEL_SENTENCE : HANDED_SENTENCE)[handed]),
+          t,
+        ),
       );
       leave();
     } catch (err) {
@@ -171,7 +231,7 @@ export default function SendInvitationModal({
     } finally {
       if (live.current) setBusy(false);
     }
-  }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel]);
+  }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel, occurrence]);
 
   const offers = useMemo(
     () => replyAddressOffers(known, replyTo).map((address) => ({ id: address, title: address })),
@@ -197,17 +257,28 @@ export default function SendInvitationModal({
       accessibilityViewIsModal
     >
       <Text style={styles.heading} accessibilityRole="header">
-        {t(
-          cancel
-            ? to
-              ? 'dialogs.sendInvitation.askCancelRemoved'
-              : 'dialogs.sendInvitation.askCancel'
-            : update
-              ? 'dialogs.sendInvitation.askUpdate'
-              : 'dialogs.sendInvitation.ask',
-          { title: event.title, count: (to ?? event.attendees).length },
-        )}
+        {occurrence
+          ? t('dialogs.sendInvitation.askCancelOccurrence', {
+              title: event.title,
+              when: when(occurrence.slot),
+              count: occurrence.row.attendees.length,
+            })
+          : t(
+              cancel
+                ? to
+                  ? 'dialogs.sendInvitation.askCancelRemoved'
+                  : 'dialogs.sendInvitation.askCancel'
+                : update
+                  ? 'dialogs.sendInvitation.askUpdate'
+                  : 'dialogs.sendInvitation.ask',
+              { title: event.title, count: (to ?? event.attendees).length },
+            )}
       </Text>
+      {plan.some((mail) => mail.occurrences.length > 0) && (
+        <Text style={styles.hint} accessibilityRole="text">
+          {ownMailsSentence(plan, update, t, when)}
+        </Text>
+      )}
       <Text style={styles.hint} accessibilityRole="text">
         {t(cancel ? 'dialogs.sendInvitation.howCancel' : 'dialogs.sendInvitation.how')}
       </Text>

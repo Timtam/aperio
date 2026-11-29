@@ -1,4 +1,4 @@
-import type { InvitationSendOffer } from '@aperio/shared';
+import { occurrenceOfSeries, type InvitationSendOffer } from '@aperio/shared';
 
 import { addEventExdate, deleteEvent, getEventById, type CalendarEvent } from '../api/calendar';
 import { logLine } from '../api/logs';
@@ -65,16 +65,22 @@ export async function deleteEventByUser(
 }
 
 /** One occurrence the user took out of a series. A series invited by file
- *  is offered as an update once the gap is written: its file carries it. */
+ *  is offered the cancellation of that occurrence alone once the gap is
+ *  written (Toni, 2026-11-29), to its guests: `row` is the occurrence as the
+ *  user saw it, else the series at that slot. Mirrors the desktop. */
 export async function skipOccurrenceByUser(
   seriesId: string,
   occurrence: string,
   calendarId: string,
   sendCancellations: boolean,
+  row?: CalendarEvent,
 ): Promise<void> {
   const meeting = await byFileMeeting(seriesId, calendarId);
   await addEventExdate(seriesId, occurrence, calendarId, sendCancellations);
   if (!meeting) return;
-  const now = await getEventById(seriesId, calendarId).catch(() => null);
-  offerInvitationSend({ event: now ?? meeting, offer: 'update' });
+  offerInvitationSend({
+    event: meeting,
+    offer: 'cancel',
+    occurrence: { slot: occurrence, row: row ?? occurrenceOfSeries(meeting, occurrence) },
+  });
 }

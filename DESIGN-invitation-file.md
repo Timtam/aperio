@@ -688,6 +688,31 @@ geantwortet hat (RFC 5546 §2.1.5), nicht die, in der Toni die Dateien öffnet:
   Vorkommen; gesagt wird in der Reihenfolge der Datei (Prüfrunde 1 der
   Reihenfolge).
 
+## Dateien für einzelne Vorkommen (2026-11-29)
+
+Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“.
+
+- **Gast nur eines geänderten Vorkommens:** Die Datei der Serie trüge ihm
+  jeden Termin ein (Prüfrunde 7). Er bekommt eine eigene Datei nur mit
+  seinen Vorkommen (`METHOD:REQUEST`, je Vorkommen ein Block mit
+  `RECURRENCE-ID` und dessen Gästen, kein Serienkopf;
+  `Invitation::only`), in einer eigenen Mail nach der an die Gäste der
+  Serie. Gäste derselben Vorkommen teilen sich eine Mail
+  (`host_core::invitation_mail::invitation_mails`). Der Sende-Dialog nennt
+  sie vorher (`invitation_plan`, Satz `ownMailsSentence`) und sagt danach
+  jede Mail (`sentMailsSentence`). Desktop gibt die Mails nacheinander an
+  das Mailprogramm; das Handy öffnet den Mail-Verfasser nacheinander (iOS
+  meldet erst nach dem Schließen zurück).
+- **Ein Vorkommen auslassen:** Statt der Aktualisierung der Serie mit der
+  Lücke bietet Aperio die Absage nur dieses Vorkommens an
+  (`METHOD:CANCEL` mit `RECURRENCE-ID`, `MailSend::CancelOccurrence`), an
+  die Gäste dieses Vorkommens: die Zeile, die der Nutzer sah (ein
+  geändertes Vorkommen mit eigenen Gästen), sonst die Serie an dieser
+  Stelle.
+- **Offen:** Die Absage einer gelöschten Serie erreicht Gäste nur einzelner
+  Vorkommen nicht (die Serie ist dann nicht mehr lesbar), und wer nur aus
+  einem Vorkommen entfernt wird, bekommt keine eigene Absage (TODO).
+
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 
 - **E5, Editor:** zwei Optionsfelder unter den Teilnehmern, „Einladung durch

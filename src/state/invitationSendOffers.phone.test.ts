@@ -40,6 +40,7 @@ interface Offers {
     occurrence: string,
     calendarId: string,
     notify: boolean,
+    row?: unknown,
   ) => Promise<void>;
 }
 
@@ -89,12 +90,15 @@ describe('phone: deleteEventByUser', () => {
 });
 
 describe('phone: skipOccurrenceByUser', () => {
-  it('offers the update of the series once the gap is written', async () => {
+  it('offers the cancellation of that occurrence alone once the gap is written', async () => {
     api.event = meeting();
+    const row = meeting({ attendees: ['carl@example.org'] });
     const seen = await offersOf((m) =>
-      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false),
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, row),
     );
-    expect(api.calls).toEqual(['read', 'skip', 'read']);
-    expect(seen).toEqual([{ event: meeting(), offer: 'update' }]);
+    expect(api.calls).toEqual(['read', 'skip']);
+    expect(seen).toEqual([
+      { event: meeting(), offer: 'cancel', occurrence: { slot: '2026-12-08T09:00:00Z', row } },
+    ]);
   });
 });

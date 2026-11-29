@@ -3476,6 +3476,7 @@ export function EventDialog({
           occIso,
           event.calendar_id,
           sendCancellations,
+          event,
         );
         announce(
           sendCancellations

@@ -3,15 +3,25 @@ import { useTranslation } from 'react-i18next';
 import {
   isMailAddress,
   isSeriesOccurrence,
+  ownMailsSentence,
   replyAddressOffers,
+  sentMailsSentence,
   seriesIdOf,
   type InvitationOffer,
+  type MailPlan,
+  type OccurrenceCancel,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { getEventById, sendInvitationMail } from '../api/client';
+import {
+  getEventById,
+  invitationMailPlan,
+  sendInvitationMail,
+  type InvitationSent,
+} from '../api/client';
 import type { CalendarEvent } from '../api/types';
+import { useDateFormat } from '../intl/dateFormat';
 import { useReplyAddress } from '../state/useReplyAddress';
 import { Modal } from './Modal';
 import { TitleSuggestBox } from './TitleSuggestBox';
@@ -26,7 +36,12 @@ import { TitleSuggestBox } from './TitleSuggestBox';
  *
  * A cancellation (stage 7) goes to `to` — the guests a save removed — or to
  * all of a deleted meeting's guests. The meeting may be gone by then: the
- * file is made from the row read before the delete.
+ * file is made from the row read before the delete. `occurrence` makes it
+ * the cancellation of that one occurrence, to its guests (Toni, 2026-11-29).
+ *
+ * A guest of single changed occurrences only gets a mail of their own, with
+ * those occurrences alone, right after the series' mail; the dialog names
+ * them before anything is sent.
  */
 export function SendInvitationDialog({
   isOpen,
@@ -34,14 +49,18 @@ export function SendInvitationDialog({
   event,
   offer,
   to,
+  occurrence,
 }: {
   isOpen: boolean;
   onClose: () => void;
   event: CalendarEvent;
   offer: InvitationOffer | 'menu';
   to?: string[];
+  occurrence?: OccurrenceCancel<CalendarEvent>;
 }) {
   const { t } = useTranslation();
+  const fmt = useDateFormat();
+  const when = (iso: string) => fmt.format(new Date(iso), 'PPPp');
   const announce = useAnnouncer();
   const messageId = useId();
   const sendRef = useRef<HTMLButtonElement>(null);
@@ -71,22 +90,66 @@ export function SendInvitationDialog({
   }, [initial, touched]);
   useEffect(() => {
     if (!isOpen) return;
-    queueMicrotask(() => sendRef.current?.focus());
+    queueMicrotask(() => {
+      sendRef.current?.focus();
+      opened.current = true;
+    });
   }, [isOpen]);
 
   const cancel = offer === 'cancel';
-  const count = (to ?? event.attendees).length;
   const update = offer === 'update';
-  const message = t(
-    cancel
-      ? to
-        ? 'dialogs.sendInvitation.askCancelRemoved'
-        : 'dialogs.sendInvitation.askCancel'
-      : update
-        ? 'dialogs.sendInvitation.askUpdate'
-        : 'dialogs.sendInvitation.ask',
-    { title: event.title, count },
-  );
+  const count = (occurrence ? occurrence.row.attendees : (to ?? event.attendees)).length;
+  const question = occurrence
+    ? t('dialogs.sendInvitation.askCancelOccurrence', {
+        title: event.title,
+        when: when(occurrence.slot),
+        count,
+      })
+    : t(
+        cancel
+          ? to
+            ? 'dialogs.sendInvitation.askCancelRemoved'
+            : 'dialogs.sendInvitation.askCancel'
+          : update
+            ? 'dialogs.sendInvitation.askUpdate'
+            : 'dialogs.sendInvitation.ask',
+        { title: event.title, count },
+      );
+
+  // Who gets a mail of their own: the guests of single changed occurrences,
+  // named before anything is sent. The plan reads the series as the send
+  // will; until it is there, and where it fails, the question stands alone.
+  const [plan, setPlan] = useState<MailPlan[]>([]);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!isOpen || cancel) return;
+    let current = true;
+    void (async () => {
+      try {
+        const whole = isSeriesOccurrence(event)
+          ? await getEventById(seriesIdOf(event), event.calendar_id)
+          : event;
+        if (whole == null) return;
+        const planned = await invitationMailPlan({ event: whole, to });
+        if (!current || !live.current) return;
+        setPlan(planned);
+        // Said where it came after the question was: the button the focus
+        // is on was read without it.
+        const extra = ownMailsSentence(planned, update, t, when);
+        if (extra && opened.current) announce(extra);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.warn('invitation mail plan failed', err);
+      }
+    })();
+    return () => {
+      current = false;
+    };
+    // The plan of the meeting as offered; `when` and `t` only word it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, cancel, event, to, update]);
+  const extra = ownMailsSentence(plan, update, t, when);
+  const message = extra ? `${question} ${extra}` : question;
 
   const send = async () => {
     if (busy) return;
@@ -114,23 +177,26 @@ export function SendInvitationDialog({
         setError(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
         return;
       }
+      // One mail, or the series' and then one per guest of single
+      // occurrences, handed one after the other.
       const sent = await sendInvitationMail({
         event: whole,
         replyTo: address,
         subject: whole.title,
         to,
         cancel,
+        occurrence,
       });
       await rememberUsed(address);
-      announce(
-        sent.kind === 'handed'
+      const said = (one: InvitationSent) =>
+        one.kind === 'handed'
           ? t(cancel ? 'dialogs.sendInvitation.handedCancel' : 'dialogs.sendInvitation.handed')
-          : sent.kind === 'abandoned'
+          : one.kind === 'abandoned'
             ? t('dialogs.sendInvitation.abandoned')
             : t(cancel ? 'dialogs.sendInvitation.savedCancel' : 'dialogs.sendInvitation.saved', {
-                path: sent.path,
-              }),
-      );
+                path: one.path,
+              });
+      announce(sentMailsSentence(sent, said, t));
       if (live.current) onClose();
     } catch (err) {
       if (!live.current) return;

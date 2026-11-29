@@ -7,6 +7,7 @@
 //! The file itself is `ical_mapping::invitation_file`; this module adds only
 //! what a mail needs around it, so both hosts address it alike.
 
+use cal_core::attendee::same_address;
 use cal_core::Event;
 use chrono::{DateTime, Utc};
 use ical_mapping::invitation_file::{
@@ -150,6 +151,10 @@ pub struct MailRecipient {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InvitationMail {
     pub recipients: Vec<MailRecipient>,
+    /// The occurrences the file is limited to, by their slots: the file for
+    /// guests of single changed occurrences, or the cancellation of one
+    /// occurrence. Empty for the whole appointment.
+    pub occurrences: Vec<DateTime<Utc>>,
     /// `invite.ics`, or `cancel.ics` for a cancellation.
     pub file_name: String,
     /// `text/calendar; method=REQUEST` (or `CANCEL`), so mail programs show
@@ -159,71 +164,231 @@ pub struct InvitationMail {
     pub content: String,
 }
 
-/// The mail for `event`, sent to `to` (entries as the event keeps them,
-/// `Name <address>` or an address) with the answers going to `reply_to`.
-/// `overrides` are a series' changed occurrences ([`series_for_invitation`]);
-/// they go along.
-/// `cancel` makes it a cancellation. Entries without a mail address (no
-/// `@`; `attendee::parse` takes bare text for one) are left out; none left
-/// is [`InvitationError::NoAttendees`].
-pub fn invitation_mail(
-    event: &Event,
-    reply_to: &str,
-    to: &[String],
-    overrides: &[Event],
-    cancel: bool,
-    now: DateTime<Utc>,
-) -> Result<InvitationMail, InvitationError> {
-    let reply_to = reply_to.trim();
-    if reply_to.is_empty() {
-        return Err(InvitationError::NoOrganizer);
-    }
-    let addressed: Vec<String> = to
+/// What a send asks of the guests.
+#[derive(Debug, Clone, Copy)]
+pub enum MailSend<'a> {
+    /// An invitation, or an update of one: to the guests in `to`, and to
+    /// each guest of single changed occurrences only, a file of their own.
+    Invite,
+    /// The cancellation of the whole meeting, to `to`.
+    Cancel,
+    /// The cancellation of one occurrence the user took out of the series,
+    /// to that occurrence's guests (Toni, 2026-11-29: "Absage nur dieses
+    /// Vorkommens"). `row` is the occurrence as it stood: a changed
+    /// occurrence's own row, or the series at its slot.
+    CancelOccurrence { slot: DateTime<Utc>, row: &'a Event },
+}
+
+/// Who one mail of a send goes to, and the occurrences it is limited to
+/// ([`invitation_plan`]): what the send dialog names before anything is
+/// written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MailPlan {
+    pub recipients: Vec<MailRecipient>,
+    /// Empty for the whole appointment.
+    pub occurrences: Vec<DateTime<Utc>>,
+}
+
+/// One mail of a send before its file: its guests as the event keeps them,
+/// and the occurrences it is limited to, each with the row it is written
+/// from.
+struct Planned {
+    to: Vec<String>,
+    only: Option<Vec<(DateTime<Utc>, Event)>>,
+}
+
+/// The entries of `entries` that carry a mail address (no `@` is bare text
+/// `attendee::parse` takes for one).
+fn addressed(entries: &[String]) -> Vec<String> {
+    entries
         .iter()
         .filter(|entry| cal_core::attendee::parse(entry).1.contains('@'))
         .cloned()
-        .collect();
-    // The mail goes to whom it names: the series' guests for an invitation
-    // or an update. A guest of one changed occurrence only is named in that
-    // occurrence's block but gets no mail: the whole-series file would put
-    // every occurrence into their calendar (review round 7). Their own file,
-    // with that occurrence alone, is not built yet (TODO).
-    let recipients_of = addressed.clone();
-    let method = if cancel {
-        InvitationMethod::Cancel
-    } else {
-        InvitationMethod::Request
-    };
-    let content = invitation_file(
-        event,
-        &Invitation {
-            method,
-            organizer: reply_to,
-            organizer_name: None,
-            attendees: &addressed,
-            sequence: invitation_sequence(now),
-            stamp: now,
-            overrides,
-        },
-    )?;
-    let recipients = recipients_of
+        .collect()
+}
+
+fn slot_of(row: &Event) -> Option<DateTime<Utc>> {
+    cal_core::split_override_id(&row.id)
+        .ok()
+        .flatten()
+        .map(|(_, slot)| slot)
+}
+
+/// The mails one send makes (see [`MailSend`]). An invitation goes to the
+/// series' guests in one mail; a guest of single changed occurrences only
+/// gets the file of those occurrences alone, as the whole-series file would
+/// put every occurrence into their calendar (review round 7; Toni,
+/// 2026-11-29: "Zweite Mail im selben Versand"). Guests of the same
+/// occurrences share one mail.
+fn plan(event: &Event, to: &[String], overrides: &[Event], send: MailSend<'_>) -> Vec<Planned> {
+    match send {
+        MailSend::Cancel => vec![Planned {
+            to: addressed(to),
+            only: None,
+        }],
+        MailSend::CancelOccurrence { slot, row } => vec![Planned {
+            to: addressed(&row.attendees),
+            only: Some(vec![(slot, row.clone())]),
+        }],
+        MailSend::Invite => {
+            let series = addressed(to);
+            let in_series = |address: &str| {
+                series
+                    .iter()
+                    .any(|entry| same_address(&cal_core::attendee::parse(entry).1, address))
+            };
+            // Each such guest, by their first entry, with the occurrences
+            // they are a guest of.
+            let mut theirs: Vec<(String, Vec<DateTime<Utc>>)> = Vec::new();
+            if event.recurrence.is_some() {
+                for row in overrides.iter().filter(|row| !row.cancelled) {
+                    let Some(slot) = slot_of(row) else {
+                        continue;
+                    };
+                    for entry in addressed(&row.attendees) {
+                        let address = cal_core::attendee::parse(&entry).1;
+                        if in_series(&address) {
+                            continue;
+                        }
+                        let known = theirs.iter_mut().find(|(seen, _)| {
+                            same_address(&cal_core::attendee::parse(seen).1, &address)
+                        });
+                        match known {
+                            Some((_, slots)) if !slots.contains(&slot) => slots.push(slot),
+                            Some(_) => {}
+                            None => theirs.push((entry, vec![slot])),
+                        }
+                    }
+                }
+            }
+            let mut groups: Vec<(Vec<DateTime<Utc>>, Vec<String>)> = Vec::new();
+            for (entry, mut slots) in theirs {
+                slots.sort();
+                match groups.iter_mut().find(|(same, _)| *same == slots) {
+                    Some((_, guests)) => guests.push(entry),
+                    None => groups.push((slots, vec![entry])),
+                }
+            }
+            groups.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut planned = Vec::new();
+            if !series.is_empty() {
+                planned.push(Planned {
+                    to: series,
+                    only: None,
+                });
+            }
+            for (slots, guests) in groups {
+                let only = slots
+                    .iter()
+                    .filter_map(|slot| {
+                        overrides
+                            .iter()
+                            .find(|row| !row.cancelled && slot_of(row) == Some(*slot))
+                            .map(|row| (*slot, row.clone()))
+                    })
+                    .collect();
+                planned.push(Planned {
+                    to: guests,
+                    only: Some(only),
+                });
+            }
+            planned
+        }
+    }
+}
+
+fn recipients_of(entries: &[String]) -> Vec<MailRecipient> {
+    entries
         .iter()
         .map(|entry| {
             let (name, address) = cal_core::attendee::parse(entry);
             MailRecipient { name, address }
         })
+        .collect()
+}
+
+/// Who each mail of a send for `event` goes to, and what it is limited to,
+/// without writing a file: for the send dialog to name a guest who gets a
+/// mail of their own. The same plan as [`invitation_mails`].
+pub fn invitation_plan(
+    event: &Event,
+    to: &[String],
+    overrides: &[Event],
+    send: MailSend<'_>,
+) -> Vec<MailPlan> {
+    plan(event, to, overrides, send)
+        .into_iter()
+        .filter(|planned| !planned.to.is_empty())
+        .map(|planned| MailPlan {
+            recipients: recipients_of(&planned.to),
+            occurrences: planned
+                .only
+                .map(|only| only.iter().map(|(slot, _)| *slot).collect())
+                .unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// The mails for `event`, each with its file: to `to` (entries as the event
+/// keeps them, `Name <address>` or an address), with the answers going to
+/// `reply_to`, as `send` asks ([`MailSend`]). `overrides` are a series'
+/// changed occurrences ([`series_for_invitation`]); they go along, and their
+/// own guests get theirs. Entries without a mail address are left out; no
+/// mail left is [`InvitationError::NoAttendees`].
+pub fn invitation_mails(
+    event: &Event,
+    reply_to: &str,
+    to: &[String],
+    overrides: &[Event],
+    send: MailSend<'_>,
+    now: DateTime<Utc>,
+) -> Result<Vec<InvitationMail>, InvitationError> {
+    let reply_to = reply_to.trim();
+    if reply_to.is_empty() {
+        return Err(InvitationError::NoOrganizer);
+    }
+    let planned: Vec<Planned> = plan(event, to, overrides, send)
+        .into_iter()
+        .filter(|planned| !planned.to.is_empty())
         .collect();
-    let (file_name, token) = if cancel {
-        ("cancel.ics", "CANCEL")
+    if planned.is_empty() {
+        return Err(InvitationError::NoAttendees);
+    }
+    let cancel = !matches!(send, MailSend::Invite);
+    let (method, file_name, token) = if cancel {
+        (InvitationMethod::Cancel, "cancel.ics", "CANCEL")
     } else {
-        ("invite.ics", "REQUEST")
+        (InvitationMethod::Request, "invite.ics", "REQUEST")
     };
-    Ok(InvitationMail {
-        recipients,
-        file_name: file_name.into(),
-        mime_type: format!("text/calendar; method={token}"),
-        content,
-    })
+    planned
+        .into_iter()
+        .map(|planned| {
+            let content = invitation_file(
+                event,
+                &Invitation {
+                    method,
+                    organizer: reply_to,
+                    organizer_name: None,
+                    attendees: &planned.to,
+                    sequence: invitation_sequence(now),
+                    stamp: now,
+                    overrides,
+                    only: planned.only.as_deref(),
+                },
+            )?;
+            Ok(InvitationMail {
+                recipients: recipients_of(&planned.to),
+                occurrences: planned
+                    .only
+                    .as_ref()
+                    .map(|only| only.iter().map(|(slot, _)| *slot).collect())
+                    .unwrap_or_default(),
+                file_name: file_name.into(),
+                mime_type: format!("text/calendar; method={token}"),
+                content,
+            })
+        })
+        .collect()
 }
 
 /// A fresh folder under `root` for one invitation file. A mail program may
@@ -300,9 +465,33 @@ mod tests {
         "2026-11-28T18:00:00Z".parse().unwrap()
     }
 
+    /// The first mail of a send: the one tests about the whole appointment
+    /// read.
+    fn first_mail(
+        event: &Event,
+        reply_to: &str,
+        to: &[String],
+        overrides: &[Event],
+        cancel: bool,
+        now: DateTime<Utc>,
+    ) -> Result<InvitationMail, InvitationError> {
+        let send = if cancel {
+            MailSend::Cancel
+        } else {
+            MailSend::Invite
+        };
+        invitation_mails(event, reply_to, to, overrides, send, now)
+            .map(|mails| mails.into_iter().next().expect("a mail"))
+    }
+
+    fn at(text: &str) -> DateTime<Utc> {
+        text.parse().unwrap()
+    }
+
     /// An update goes to the series' guests; a guest of one changed
-    /// occurrence only gets no whole-series file (review round 7). A
-    /// cancellation goes only to whom it names.
+    /// occurrence only gets no whole-series file (review round 7) but a
+    /// mail of their own with that occurrence alone. A cancellation goes
+    /// only to whom it names.
     #[test]
     fn an_update_goes_to_the_series_guests_only() {
         let mut series = meeting();
@@ -314,18 +503,39 @@ mod tests {
         moved.id = "ev-1::rid::2026-12-21T09:00:00Z".into();
         moved.attendees = vec!["ANA@example.org".into(), "Carl <carl@example.org>".into()];
         let to = series.attendees.clone();
-        let mail = invitation_mail(
+        let mails = invitation_mails(
             &series,
             "me@example.com",
             &to,
             &[moved.clone()],
-            false,
+            MailSend::Invite,
             now(),
         )
         .unwrap();
+        let [mail, carls] = mails.as_slice() else {
+            panic!("two mails, got {mails:?}")
+        };
         let addresses: Vec<&str> = mail.recipients.iter().map(|r| r.address.as_str()).collect();
         assert_eq!(addresses, ["ana@example.org", "bo@example.org"]);
-        let cancel = invitation_mail(
+        assert!(mail.occurrences.is_empty());
+        assert!(mail.content.contains("RRULE"));
+        // Carl's: that occurrence alone, with its guests, no series.
+        assert_eq!(carls.recipients.len(), 1);
+        assert_eq!(carls.recipients[0].address, "carl@example.org");
+        assert_eq!(carls.occurrences, [at("2026-12-21T09:00:00Z")]);
+        assert!(!carls.content.contains("RRULE"), "{}", carls.content);
+        assert!(carls.content.contains("RECURRENCE-ID"), "{}", carls.content);
+        assert!(
+            carls.content.contains("METHOD:REQUEST"),
+            "{}",
+            carls.content
+        );
+        // The plan names the same mails before any file is written.
+        let plan = invitation_plan(&series, &to, &[moved.clone()], MailSend::Invite);
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[1].recipients[0].address, "carl@example.org");
+        assert_eq!(plan[1].occurrences, [at("2026-12-21T09:00:00Z")]);
+        let cancel = first_mail(
             &series,
             "me@example.com",
             &["bo@example.org".into()],
@@ -337,6 +547,103 @@ mod tests {
         assert_eq!(cancel.recipients.len(), 1);
     }
 
+    /// Guests of the same changed occurrences share one mail; a guest of
+    /// two gets one with both; a cancelled occurrence invites nobody.
+    #[test]
+    fn guests_of_single_occurrences_get_one_mail_each_set() {
+        let mut series = meeting();
+        series.recurrence = serde_json::from_value(serde_json::json!({
+            "rrule": "FREQ=WEEKLY;COUNT=4", "exceptions": []
+        }))
+        .unwrap();
+        let row = |slot: &str, guests: &[&str], cancelled: bool| {
+            let mut row = meeting();
+            row.id = format!("ev-1::rid::{slot}");
+            row.attendees = guests.iter().map(|g| g.to_string()).collect();
+            row.cancelled = cancelled;
+            row
+        };
+        let overrides = [
+            row(
+                "2026-12-21T09:00:00Z",
+                &["ana@example.org", "carl@example.org", "dora@example.org"],
+                false,
+            ),
+            row("2026-12-28T09:00:00Z", &["carl@example.org"], false),
+            row("2027-01-04T09:00:00Z", &["eve@example.org"], true),
+        ];
+        let to = series.attendees.clone();
+        let mails = invitation_mails(
+            &series,
+            "me@example.com",
+            &to,
+            &overrides,
+            MailSend::Invite,
+            now(),
+        )
+        .unwrap();
+        let said: Vec<(Vec<&str>, Vec<DateTime<Utc>>)> = mails
+            .iter()
+            .map(|m| {
+                (
+                    m.recipients.iter().map(|r| r.address.as_str()).collect(),
+                    m.occurrences.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (vec!["ana@example.org", "bo@example.org"], vec![]),
+                (vec!["dora@example.org"], vec![at("2026-12-21T09:00:00Z")]),
+                (
+                    vec!["carl@example.org"],
+                    vec![at("2026-12-21T09:00:00Z"), at("2026-12-28T09:00:00Z")]
+                ),
+            ]
+        );
+        assert_eq!(mails[2].content.matches("BEGIN:VEVENT").count(), 2);
+    }
+
+    /// The cancellation of one occurrence goes to its guests, with that
+    /// occurrence alone (Toni, 2026-11-29).
+    #[test]
+    fn the_cancellation_of_one_occurrence_goes_to_its_guests() {
+        let mut series = meeting();
+        series.recurrence = serde_json::from_value(serde_json::json!({
+            "rrule": "FREQ=WEEKLY;COUNT=4", "exceptions": []
+        }))
+        .unwrap();
+        let slot = at("2026-12-21T09:00:00Z");
+        let mut row = meeting();
+        row.start = slot;
+        row.end = at("2026-12-21T10:00:00Z");
+        row.attendees.push("carl@example.org".into());
+        let to = series.attendees.clone();
+        let mails = invitation_mails(
+            &series,
+            "me@example.com",
+            &to,
+            &[],
+            MailSend::CancelOccurrence { slot, row: &row },
+            now(),
+        )
+        .unwrap();
+        let [mail] = mails.as_slice() else {
+            panic!("one mail, got {mails:?}")
+        };
+        assert_eq!(mail.recipients.len(), 3);
+        assert_eq!(mail.occurrences, [slot]);
+        assert_eq!(mail.file_name, "cancel.ics");
+        assert!(mail.content.contains("METHOD:CANCEL"), "{}", mail.content);
+        assert!(
+            mail.content.contains("RECURRENCE-ID:20261221T090000Z"),
+            "{}",
+            mail.content
+        );
+        assert!(!mail.content.contains("RRULE"), "{}", mail.content);
+    }
+
     /// The mail goes to every attendee with an address, carries the file as
     /// `invite.ics`, and names the reply address as organizer.
     #[test]
@@ -344,7 +651,7 @@ mod tests {
         let event = meeting();
         let mut to = event.attendees.clone();
         to.push("Nobody".into());
-        let mail = invitation_mail(&event, " me@example.com ", &to, &[], false, now()).unwrap();
+        let mail = first_mail(&event, " me@example.com ", &to, &[], false, now()).unwrap();
         assert_eq!(
             mail.recipients,
             [
@@ -378,7 +685,7 @@ mod tests {
     fn a_cancellation_is_its_own_file() {
         let event = meeting();
         let mail =
-            invitation_mail(&event, "me@example.com", &event.attendees, &[], true, now()).unwrap();
+            first_mail(&event, "me@example.com", &event.attendees, &[], true, now()).unwrap();
         assert_eq!(mail.file_name, "cancel.ics");
         assert_eq!(mail.mime_type, "text/calendar; method=CANCEL");
         assert!(mail.content.contains("METHOD:CANCEL"), "{}", mail.content);
@@ -388,7 +695,7 @@ mod tests {
     fn nobody_to_send_to_or_no_reply_address_is_no_mail() {
         let event = meeting();
         assert_eq!(
-            invitation_mail(
+            first_mail(
                 &event,
                 "me@example.com",
                 &["Nobody".into()],
@@ -399,7 +706,7 @@ mod tests {
             Err(InvitationError::NoAttendees)
         );
         assert_eq!(
-            invitation_mail(&event, "  ", &event.attendees, &[], false, now()),
+            first_mail(&event, "  ", &event.attendees, &[], false, now()),
             Err(InvitationError::NoOrganizer)
         );
         let no_uid = Event {
@@ -407,7 +714,7 @@ mod tests {
             ..event.clone()
         };
         assert_eq!(
-            invitation_mail(
+            first_mail(
                 &no_uid,
                 "me@example.com",
                 &event.attendees,

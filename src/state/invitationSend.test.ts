@@ -7,12 +7,15 @@ import {
   REPLY_ADDRESSES_KEPT,
   replyAddressOffers,
   occurrenceUpdateOffer,
+  ownMailsSentence,
   removedGuests,
+  sentMailsSentence,
   replyToPrefKey,
   sendsAfterSave,
   sendsByFile,
   withUsedAddress,
 } from '@aperio/shared';
+import i18n from '../i18n';
 
 // Cancellations to removed guests (DESIGN-invitation-file.md, stage 7).
 describe('removedGuests and sendsAfterSave', () => {
@@ -193,5 +196,42 @@ describe('reply addresses', () => {
     expect(replyAddressOffers(known, 'me@example.com')).toEqual([]);
     expect(replyAddressOffers(known, '')).toEqual(known);
     expect(replyToPrefKey('cal-1')).toBe('calendar.cal-1.replyTo');
+  });
+});
+
+describe('mails of their own (Toni, 2026-11-29)', () => {
+  const de = i18n.getFixedT('de') as unknown as (
+    key: string,
+    vars?: Record<string, unknown>,
+  ) => string;
+  const when = (iso: string) => `[${iso.slice(0, 10)}]`;
+  const series = { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [] };
+  const bo = {
+    recipients: [{ name: null, address: 'bo@example.org' }, { name: 'Carl', address: 'c@x.org' }],
+    occurrences: ['2026-12-21T09:00:00Z', '2026-12-28T09:00:00Z'],
+  };
+
+  it('names each guest of single occurrences and what for', () => {
+    expect(ownMailsSentence([series, bo], false, de, when)).toBe(
+      'Dazu eine eigene Einladung an bo@example.org und Carl, nur für [2026-12-21] und [2026-12-28].',
+    );
+    expect(ownMailsSentence([series, bo], true, de, when)).toMatch(/^Dazu eine eigene Aktualisierung/);
+    expect(ownMailsSentence([series], false, de, when)).toBe('');
+  });
+
+  it('says each mail, the further ones by their guests', () => {
+    const said = (kind: string) => `<${kind}>`;
+    expect(
+      sentMailsSentence(
+        [
+          { ...series, sent: 'handed' },
+          { ...bo, sent: 'saved' },
+        ],
+        said,
+        de,
+      ),
+    ).toBe('<handed> An bo@example.org und Carl: <saved>');
+    // One mail alone, even one limited to an occurrence, says just itself.
+    expect(sentMailsSentence([{ ...bo, sent: 'handed' }], said, de)).toBe('<handed>');
   });
 });

@@ -49,6 +49,13 @@ pub struct Invitation<'a> {
     /// series as the user does. Empty for a single appointment; not used by
     /// a cancellation, which cancels the whole.
     pub overrides: &'a [Event],
+    /// Only these occurrences, without the series head: the file for the
+    /// guests of single changed occurrences, or the cancellation of one
+    /// occurrence (RFC 5546 §3.2.2.3, §3.2.5). Each by the slot it stands in
+    /// and the row it is written from — a changed occurrence's own row, or
+    /// the series at that slot — with that row's own guests. `None` for the
+    /// whole appointment, when `overrides` applies instead.
+    pub only: Option<&'a [(DateTime<Utc>, Event)]>,
 }
 
 /// Why no file could be made.
@@ -121,7 +128,9 @@ pub fn invitation_file(
     // deletion.
     let mut changed: Vec<(DateTime<Utc>, &Event)> = Vec::new();
     let mut cancelled: Vec<DateTime<Utc>> = Vec::new();
-    if invitation.method == InvitationMethod::Request && event.recurrence.is_some() {
+    if let Some(only) = invitation.only {
+        changed = only.iter().map(|(slot, row)| (*slot, row)).collect();
+    } else if invitation.method == InvitationMethod::Request && event.recurrence.is_some() {
         for occurrence in invitation.overrides {
             let Ok(Some((_, slot))) = cal_core::split_override_id(&occurrence.id) else {
                 continue;
@@ -274,10 +283,24 @@ pub fn invitation_file(
             &format!("{recurrence_id}{version}{people}"),
         ));
     }
+    // Only the occurrences named: the series head leaves. Its form named
+    // their RECURRENCE-IDs above; their guests' calendars hold no series of
+    // it, and the head would add every other occurrence.
+    let body = if invitation.only.is_some() {
+        let end_line = format!("END:VEVENT{ending}");
+        match (ical.find("BEGIN:VEVENT"), ical.find(&end_line)) {
+            (Some(from), Some(to)) if from < to => {
+                format!("{}{}", &ical[..from], &ical[to + end_line.len()..])
+            }
+            _ => ical,
+        }
+    } else {
+        ical
+    };
     let end_calendar = "END:VCALENDAR";
-    Ok(match ical.rfind(end_calendar) {
-        Some(at) => format!("{}{blocks}{}", &ical[..at], &ical[at..]),
-        None => ical,
+    Ok(match body.rfind(end_calendar) {
+        Some(at) => format!("{}{blocks}{}", &body[..at], &body[at..]),
+        None => body,
     })
 }
 
@@ -325,6 +348,7 @@ mod tests {
             sequence: 4242,
             stamp: "2026-11-28T18:00:00Z".parse().expect("an instant"),
             overrides: &[],
+            only: None,
         }
     }
 
@@ -531,6 +555,77 @@ mod tests {
         let at = text.find("RECURRENCE-ID").expect("a changed occurrence");
         assert!(!text[at..].contains("ATTENDEE"), "{text}");
         assert!(text[at..].contains("ORGANIZER;CN=Toni"), "{text}");
+    }
+
+    /// Only the occurrences named: for a guest of one changed occurrence, its
+    /// own block with its RECURRENCE-ID and no series head — the head would
+    /// put every other occurrence into their calendar (review round 7).
+    #[test]
+    fn a_file_for_single_occurrences_carries_no_series() {
+        let ev = event(serde_json::json!({
+            "recurrence": {
+                "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6",
+                "exceptions": [],
+                "tzid": "Europe/Berlin"
+            }
+        }));
+        let slot: DateTime<Utc> = "2026-12-11T09:00:00Z".parse().expect("an instant");
+        let moved = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-11T09:00:00Z",
+            "title": "Planning, later",
+            "start": "2026-12-11T13:00:00Z", "end": "2026-12-11T14:00:00Z",
+            "attendees": ["Ana <ana@example.org>", "carl@example.net"]
+        }));
+        let only = [(slot, moved)];
+        let carl = vec!["carl@example.net".to_string()];
+        let mut with = invitation(InvitationMethod::Request, &carl);
+        with.only = Some(&only);
+        let file = invitation_file(&ev, &with).expect("a file");
+        let text = unfolded(&file);
+        assert_eq!(text.matches("BEGIN:VEVENT").count(), 1, "{text}");
+        // No rule in the event (the zone's own rules stay).
+        let vevent = &text[text.find("BEGIN:VEVENT").expect("an event")..];
+        assert!(!vevent.contains("RRULE"), "{text}");
+        assert!(text.contains("METHOD:REQUEST"), "{text}");
+        assert!(
+            text.contains("RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000"),
+            "{text}"
+        );
+        assert!(text.contains("DTSTART:20261211T130000Z"), "{text}");
+        assert!(text.contains("UID:uid-1"), "{text}");
+        assert!(text.contains("SEQUENCE:4242"), "{text}");
+        // That occurrence's guests, all of them.
+        assert!(text.contains("mailto:carl@example.net"), "{text}");
+        assert!(text.contains("mailto:ana@example.org"), "{text}");
+        assert!(!text.contains("bo@example.net"), "{text}");
+        // The zone its times are named in stays.
+        assert!(text.contains("BEGIN:VTIMEZONE"), "{text}");
+    }
+
+    /// The cancellation of one occurrence: METHOD:CANCEL, its RECURRENCE-ID,
+    /// STATUS:CANCELLED, its guests; nothing of the series.
+    #[test]
+    fn the_cancellation_of_one_occurrence_names_only_it() {
+        let ev = event(serde_json::json!({
+            "recurrence": { "rrule": "FREQ=WEEKLY;COUNT=4", "exceptions": [] }
+        }));
+        let slot: DateTime<Utc> = "2026-12-11T09:00:00Z".parse().expect("an instant");
+        // The series at that slot, as an occurrence expanded from it.
+        let at_slot = event(serde_json::json!({
+            "start": "2026-12-11T09:00:00Z", "end": "2026-12-11T10:00:00Z"
+        }));
+        let only = [(slot, at_slot)];
+        let attendees = ev.attendees.clone();
+        let mut cancel = invitation(InvitationMethod::Cancel, &attendees);
+        cancel.only = Some(&only);
+        let text = unfolded(&invitation_file(&ev, &cancel).expect("a file"));
+        assert_eq!(text.matches("BEGIN:VEVENT").count(), 1, "{text}");
+        assert!(text.contains("METHOD:CANCEL"), "{text}");
+        assert!(text.contains("STATUS:CANCELLED"), "{text}");
+        assert!(text.contains("RECURRENCE-ID:20261211T090000Z"), "{text}");
+        assert!(!text.contains("RRULE"), "{text}");
+        assert!(text.contains("mailto:bo@example.net"), "{text}");
+        assert!(text.contains("mailto:ana@example.org"), "{text}");
     }
 
     /// Without a UID, an organizer or an attendee there is no file.

@@ -10,6 +10,9 @@ import {
   noteSavedEvent,
   type GuestAnswer,
   type InvitationReply,
+  type MailPlan,
+  type MailRecipient,
+  type OccurrenceCancel,
   type ReplyOutcome,
   type SeriesRows,
   type SeriesRowsRequest,
@@ -244,23 +247,50 @@ export type InvitationSent =
   | { kind: 'abandoned' }
   | { kind: 'saved'; path: string };
 
-/** Hand an invitation for `event` to the default mail program
- *  (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
- *  answers going to `replyTo`. Where no mail program takes it, the host saves
- *  the file and says where. */
+/** One mail of a send, and what became of it. */
+export interface SentMail {
+  recipients: MailRecipient[];
+  /** The occurrences it was limited to; empty for the whole appointment. */
+  occurrences: string[];
+  sent: InvitationSent;
+}
+
+/** Hand the mails for `event` to the default mail program, one after the
+ *  other (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
+ *  answers going to `replyTo`, and to each guest of single changed
+ *  occurrences a mail of their own. `occurrence` makes a cancellation one of
+ *  that occurrence alone. Where no mail program takes one, the host saves the
+ *  file and says where. */
 export const sendInvitationMail = (args: {
   event: CalendarEvent;
   replyTo: string;
   subject: string;
   to?: string[];
   cancel?: boolean;
+  occurrence?: OccurrenceCancel<CalendarEvent>;
 }) =>
-  invoke<InvitationSent>('send_invitation_mail', {
+  invoke<SentMail[]>('send_invitation_mail', {
     event: args.event,
     replyTo: args.replyTo,
     subject: args.subject,
     to: args.to ?? null,
     cancel: args.cancel ?? null,
+    occurrence: args.occurrence ?? null,
+  });
+
+/** Who each mail of a send goes to, before anything is written: for the
+ *  send dialog to name a guest of single occurrences. */
+export const invitationMailPlan = (args: {
+  event: CalendarEvent;
+  to?: string[];
+  cancel?: boolean;
+  occurrence?: OccurrenceCancel<CalendarEvent>;
+}) =>
+  invoke<MailPlan[]>('invitation_mail_plan', {
+    event: args.event,
+    to: args.to ?? null,
+    cancel: args.cancel ?? null,
+    occurrence: args.occurrence ?? null,
   });
 
 /** Enter the guests' answers a reply file brought, each at its meeting
