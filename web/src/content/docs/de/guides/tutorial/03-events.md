@@ -547,8 +547,9 @@ ohne dass die Gäste etwas bekommen.
 3 Teilnehmer verschicken?“ Das Feld **Antworten an** nennt die Adresse, an die
 die Gäste antworten. Vorbelegt ist, was du beim Kalender unter **Antworten an
 (Einladungen als Datei)** eingestellt hast (am Desktop unter Einstellungen,
-Kalender, am Handy im Kalender-Editor), sonst die Adresse des Kontos; ein
-lokaler Kalender hat keine, dort bleibt das Feld leer, bis du eine einstellst.
+Kalender, am Handy im Kalender-Editor), sonst die Adresse des Kontos. Ein
+lokaler Kalender hat keine, oft auch ein CalDAV-Konto, dessen Server nicht
+selbst einlädt; dort bleibt das Feld leer, bis du eine einstellst.
 Leerst du das Feld oder tippst den Anfang einer Adresse, bietet Aperio
 passende bekannte Adressen an: am Desktop mit den Pfeiltasten aus dem Feld,
 am Handy unter dem Feld.
@@ -630,11 +631,11 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   kommt, hat keine: Die werden nicht erkannt und kommen erneut, und Liste
   und Editor sagen das für einen solchen Kalender.
 - **Was die Datei außer Terminen enthält** — Aufgaben, Notizen, eine
-  Absage, ein Gegenvorschlag zu einer Einladung, eine Antwort ohne Zu- oder
-  Absage —, wird genannt und nicht übernommen. Eine Zu- oder Absage trägt
-  Aperio beim Termin ein, wenn du die Einladung selbst verschickt hast (siehe
-  „Einladungen selbst verschicken“); sonst sagt es, warum nicht, und ändert
-  nichts.
+  Absage, ein Gegenvorschlag zu einer Einladung, eine Antwort, die nichts
+  beantwortet —, wird genannt und nicht übernommen. Eine Zusage, Absage oder
+  vorläufige Zusage trägt Aperio beim Termin ein, wenn du die Einladung
+  selbst verschickt hast (siehe „Einladungen selbst verschicken“); sonst sagt
+  es, warum nicht, und ändert nichts.
 - **Ein geänderter Termin einer Serie** wird ein eigener Termin, und die Serie
   lässt seinen Platz aus.
 - **Eine Einladung, die jemand anderes organisiert,** bleibt dessen

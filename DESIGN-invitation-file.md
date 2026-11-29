@@ -677,7 +677,11 @@ geantwortet hat (RFC 5546 §2.1.5), nicht die, in der Toni die Dateien öffnet:
   Termin, ist älter. Eine, die danach gegeben wurde, bleibt neben ihr
   stehen: Bei iCloud und CalDAV, die eine Antwort für den ganzen Termin in
   jedes Vorkommen schreiben, trägt Aperio sie dort danach wieder ein. Eine
-  vorher gegebene ersetzt die neuere Antwort für den ganzen Termin. Aus einer
+  vorher gegebene wird durch die neuere Antwort für den ganzen Termin
+  ersetzt. Gelingt das Wiedereintragen nicht, behält Aperio die neuere
+  Antwort selbst. Die Antwort einer Datei für ein Vorkommen gilt als
+  mindestens so neu wie die Antwort derselben Datei und desselben Gastes für
+  den ganzen Termin, auch wenn ihr Block früher gestempelt ist. Aus einer
   Datei kommen Antworten für den ganzen Termin vor denen für einzelne
   Vorkommen; gesagt wird in der Reihenfolge der Datei (Prüfrunde 1 der
   Reihenfolge).

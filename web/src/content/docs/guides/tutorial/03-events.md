@@ -507,7 +507,8 @@ invitation to “…” to 3 attendees now?" The **Reply to** field names the
 address the guests reply to. It starts with what you set for the calendar
 under **Reply to (invitations sent as a file)** (on the desktop in Settings,
 Calendars, on the phone in the calendar editor), otherwise the account's
-address; a local calendar has none, so the field stays empty until you set
+address. A local calendar has none, and often neither does a CalDAV account
+whose server sends no invitations; there the field stays empty until you set
 one. Clear the field or type the start of an address, and Aperio offers
 matching known addresses: on the desktop with the arrow keys from the field,
 on the phone below the field. **Send** opens a new mail in your mail program to the guests, with the
@@ -583,11 +584,11 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   imported as its own appointment has none: those are not recognised, come
   in again, and the list and the editor say so for such a calendar.
 - **What the file holds besides appointments** — tasks, notes, a
-  cancellation, a counter-proposal to an invitation, a reply that neither
-  accepts nor declines — is named and left out. An acceptance or decline is
-  entered at the appointment when you sent the invitation yourself (see
-  "Sending invitations yourself"); otherwise Aperio says why not and changes
-  nothing.
+  cancellation, a counter-proposal to an invitation, a reply that gives no
+  answer — is named and left out. An acceptance, a decline or a tentative
+  answer is entered at the appointment when you sent the invitation yourself
+  (see "Sending invitations yourself"); otherwise Aperio says why not and
+  changes nothing.
 - **A changed occurrence of a series** becomes an appointment of its own, and
   the series skips the slot it took.
 - **An invitation someone else organizes** stays theirs in a calendar that
