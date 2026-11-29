@@ -1033,8 +1033,8 @@ function EventEditorScreen({
     targetAccountId !== 'local' && !deviceAccountIds.has(targetAccountId);
   // A read-only calendar of the phone's own (holidays, birthdays, a
   // subscription the OS keeps): Aperio rings nothing for it, so a reminder of
-  // Aperio's own would never arrive. The phone's calendar reminds itself
-  // (Toni, 2026-11-29).
+  // Aperio's own would never arrive, nor a sound chosen for one. Its
+  // reminders are set in the phone's Calendar app (Toni, 2026-11-29).
   const viewOnDevice = viewOnly && deviceAccountIds.has(targetAccountId);
   /**
    * The calendar's ATTACHED defaults, offered on a NEW appointment.
@@ -3900,7 +3900,7 @@ function EventEditorScreen({
         // the phone's own there are none, it reminds itself.
         value={viewOnly ? reminders.filter((r) => r.attach === false) : reminders}
         fixed={viewOnly ? reminders.filter((r) => r.attach !== false) : undefined}
-        lockedNote={viewOnDevice ? t('reminders.deviceCalendarRings') : undefined}
+        lockedNote={viewOnDevice ? t('reminders.deviceCalendarNoReminders') : undefined}
         // Where each reminder lives is a real choice on a calendar somebody
         // else can read: attached, the provider stores it and every client of
         // the calendar rings; only in Aperio, it stays here. A LOCAL calendar
@@ -3943,7 +3943,7 @@ function EventEditorScreen({
 
       {/* Per-event sound override (§14.4 item level) — edit-only (a new event has
           no id to key the pref on yet; it inherits until re-edited). */}
-      {editing && original != null && !itemSound.loading && (
+      {editing && original != null && !viewOnDevice && !itemSound.loading && (
         <SoundSelect
           label={t('reminders.sound.label')}
           value={itemSound.value}

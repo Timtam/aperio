@@ -356,7 +356,7 @@
       "allDay": "{{day}}, {{time}}"
     },
     "fromCalendarLabel": "Reminder {{n}} from the calendar",
-    "deviceCalendarRings": "The phone's own calendar reminds you of this appointment."
+    "deviceCalendarNoReminders": "Aperio does not remind you of appointments in the phone's own calendars. Set reminders for them in the phone's Calendar app."
   },
   "tray": {
     "show": "Show Aperio",

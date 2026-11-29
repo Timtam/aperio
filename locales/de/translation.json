@@ -356,7 +356,7 @@
       "allDay": "{{day}}, {{time}}"
     },
     "fromCalendarLabel": "Erinnerung {{n}} vom Kalender",
-    "deviceCalendarRings": "An diesen Termin erinnert der Kalender des Telefons selbst."
+    "deviceCalendarNoReminders": "Aperio erinnert nicht an Termine aus den Kalendern des Telefons. Erinnerungen dafür stellst du in der Kalender-App des Telefons ein."
   },
   "tray": {
     "show": "Aperio anzeigen",

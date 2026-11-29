@@ -193,6 +193,7 @@ export function useChipContextMenu(
       // delete silently, and as the one "cancel & notify" entry where it
       // cannot (decision 80a). The shared rule the dialogs use too.
       const cancellation = cancellationNotice(calById.get(event.calendar_id), event);
+      const readOnly = calById.get(event.calendar_id)?.read_only === true;
       // A meeting link, if this event carries one. Joining is what someone
       // wants from a meeting five minutes before it starts, so it leads the
       // menu — and it puts joining one keystroke from the calendar, without
@@ -235,7 +236,9 @@ export function useChipContextMenu(
             ]
           : []),
         { id: 'edit', label: t('chipMenu.edit') },
-        { id: 'move', label: t('chipMenu.moveTo') },
+        // A calendar Aperio cannot write to: no Move and no Delete, as in the
+        // editor; the calendar would refuse both (review round 2).
+        ...(readOnly ? [] : [{ id: 'move', label: t('chipMenu.moveTo') }]),
         { id: 'copy', label: t('chipMenu.copyTo') },
         // "Belongs together with…" — the entry point to event groups. It sits
         // with edit/move/copy rather than near delete because it is a
@@ -251,15 +254,19 @@ export function useChipContextMenu(
           ? [{ id: 'send-invitation', label: t('dialogs.sendInvitation.menu') }]
           : []),
         colorSubmenu,
-        { kind: 'separator' },
-        ...(cancellation === 'offer'
-          ? [
-              { id: 'cancel-notify', label: t('chipMenu.cancelNotify') },
-              { id: 'cancel-silent', label: t('chipMenu.cancelSilent') },
-            ]
-          : cancellation === 'always'
-            ? [{ id: 'cancel-notify', label: t('chipMenu.cancelNotify') }]
-            : [{ id: 'delete', label: t('chipMenu.delete') }]),
+        ...(readOnly
+          ? []
+          : [
+              { kind: 'separator' as const },
+              ...(cancellation === 'offer'
+                ? [
+                    { id: 'cancel-notify', label: t('chipMenu.cancelNotify') },
+                    { id: 'cancel-silent', label: t('chipMenu.cancelSilent') },
+                  ]
+                : cancellation === 'always'
+                  ? [{ id: 'cancel-notify', label: t('chipMenu.cancelNotify') }]
+                  : [{ id: 'delete', label: t('chipMenu.delete') }]),
+            ]),
       ];
       let selected: string | null = null;
       try {
@@ -353,12 +360,21 @@ export function useChipContextMenu(
                 t('dialogs.event.seriesLoadFailed', { title: event.title }),
               );
             }
-            await apiUpdateEvent({ ...series, color_label: next }, event.calendar_id);
+            const written = await apiUpdateEvent(
+              { ...series, color_label: next },
+              event.calendar_id,
+            );
             // A single change of the series keeps a colour of its own, so the
             // chip that was used would not show it: that row too, by its own
-            // id and with only its colour changed.
+            // id and with only its colour changed. A CalDAV server keeps both
+            // in one resource, whose ETag the series' write just changed: the
+            // second write carries the new one, or the server refuses it as
+            // changed since (review round 2).
             if (isProviderOverride(event)) {
-              await apiUpdateEvent({ ...event, color_label: next }, event.calendar_id);
+              await apiUpdateEvent(
+                { ...event, color_label: next, etag: written.etag ?? event.etag },
+                event.calendar_id,
+              );
             }
           } else {
             await setEventColor(seriesId, event.calendar_id, next);

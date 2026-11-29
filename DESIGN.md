@@ -1437,9 +1437,10 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   weil eine Änderung dort nie gespeichert würde; was dort neu entsteht, ist
   Aperios eigenes und darf auch „nach Beginn“ und „vor dem Ende“ sein.
   Antworten, „Teilnehmer benachrichtigen“, der Weg der Einladungen, Löschen
-  und die Umfangswahl fehlen. Am Handy bietet ein Kalender des Telefons
-  selbst keine eigenen Erinnerungen an: Aperio erinnert an Gerätekalender
-  nicht, das tut das Telefon.
+  und die Umfangswahl fehlen, im Editor wie im Kontextmenü des Termins
+  (dort auch Verschieben). Am Handy bietet ein Kalender des Telefons selbst
+  keine Erinnerungen und keinen Klang an: Aperio erinnert an Gerätekalender
+  nicht, das stellt man in der Kalender-App des Telefons ein.
   - Das Schreiben ersetzt im Text des Servers nur die VALARMs
     (`adapter-caldav::write_attendee_copy`): Zone, `SEQUENCE`, `STATUS`, die
     Personen, Apples eigene Eigenschaften und jede Zeile, die Aperio nicht

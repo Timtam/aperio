@@ -1243,6 +1243,17 @@ Vorschläge sind nicht aufgenommen.
       sich ohne neue Zustimmung weiter an). Store-Einträge bei Google Play
       und App Store Connect (Beschreibung, Stichwörter, Neuigkeiten) sowie
       die GitHub-Beschreibung auf „To Do“ prüfen.
+- [ ] **Schreibgeschützte Kalender: Entf-Taste und Ziehen in den Ansichten.**
+      Editor und Kontextmenü bieten bei einem Kalender, den Aperio nicht
+      beschreiben kann, kein Löschen und kein Verschieben mehr. Die Entf-Taste
+      auf einem Termin (`requestDelete` in src/components/views/DayView.tsx,
+      WeekView.tsx, MonthView.tsx, AgendaView.tsx) und das Verschieben durch
+      Ziehen prüfen `read_only` nicht: Der Adapter lehnt ab, und
+      `eventWriteErrorMessage` sagt dann unübersetzt „unsupported: iCal feed
+      accounts are read-only“. Vorher sagen, dass sich der Kalender nicht
+      bearbeiten lässt, und nichts schreiben; dazu dem Fehlercode
+      `unsupported` einen übersetzten Satz geben. Handy prüfen (Zeilen haben
+      dort schon kein Löschen). Aus Prüfrunde 2 der Leseansicht (2026-11-29).
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 

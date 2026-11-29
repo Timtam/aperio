@@ -133,10 +133,10 @@ In the event dialog you can also set:
 > also from a reminder. Deleting, answering and notifying attendees are not
 > offered there.
 >
-> The same holds on the phone. For a read-only calendar of the phone itself
-> (holidays, birthdays, a calendar subscribed in the system), the phone's own
-> calendar does the reminding, so Aperio offers no reminders of its own
-> there; the color can be changed.
+> The same holds on the phone. Aperio does not remind you of appointments in
+> a read-only calendar of the phone itself (holidays, birthdays, a calendar
+> subscribed in the system), so it offers no reminders there; set them in the
+> phone's Calendar app. The color can be changed.
 
 > **Check availability:** When an event has attendees on a calendar with
 > server-side scheduling, a **Check availability** button appears, below

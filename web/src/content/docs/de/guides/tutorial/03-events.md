@@ -143,10 +143,11 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > dem Umfang zu fragen, auch aus einer Erinnerung. Löschen, Antworten und das
 > Benachrichtigen von Teilnehmern gibt es hier nicht.
 >
-> Am Handy gilt dasselbe. Bei einem schreibgeschützten Kalender des Telefons
-> selbst (Feiertage, Geburtstage, ein im System abonnierter Kalender)
-> erinnert der Kalender des Telefons, deshalb bietet Aperio dort keine
-> eigenen Erinnerungen an; die Farbe lässt sich ändern.
+> Am Handy gilt dasselbe. An Termine aus einem schreibgeschützten Kalender
+> des Telefons selbst (Feiertage, Geburtstage, ein im System abonnierter
+> Kalender) erinnert Aperio nicht, deshalb bietet es dort keine Erinnerungen
+> an; die stellst du in der Kalender-App des Telefons ein. Die Farbe lässt
+> sich ändern.
 
 > **Verfügbarkeit prüfen:** Hat ein Termin Teilnehmer und unterstützt der
 > Kalender die Server-Terminplanung, erscheint die Schaltfläche
