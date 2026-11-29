@@ -453,6 +453,39 @@ Kleiner, nur über die Korrekturen aus Runde 3 (Toni): 4 Funde bestätigt,
   die spät eintreffenden privaten Erinnerungen rücken den Vergleichsstand
   nach, solange das Formular unberührt ist, wie am Desktop.
 
+## Prüfrunde 5 (2026-11-29)
+
+Klein, über die Korrekturen aus Runde 4: 3 Funde bestätigt, alle gering,
+einer widerlegt. Damit endet die Prüfschleife nach Tonis Abbruchregel (eine
+Runde ohne Funde mittlerer oder höherer Stufe). Verlauf: 17, 12, 15, 4, 3
+Funde; Kosten 24, 17, 19, 8, 6 Agenten. Behoben:
+
+- Gruppe und private Erinnerungen ziehen beim Verschieben auch von der Id
+  um, die der Zwischenspeicher inzwischen kennt (Exchange hat sie
+  neu vergeben, während der Editor offen war); auch beim Anlegen und
+  Löschen.
+- Handy: Die spät eintreffenden privaten Erinnerungen rücken den
+  Vergleichsstand um genau diese Zeilen vor, nie über eine Änderung, die im
+  selben Durchgang dazukam.
+- „Speichere zuerst“ verspricht das Angebot nach dem Speichern nur, wenn
+  sich etwas geändert hat, das in der Datei steht; sonst heißt es nur, zuerst
+  zu speichern und dann zu verschicken. Desktop und Handy gleich.
+
+## Gemessen: Antworten bei iCloud (2026-11-29)
+
+`icloud-invite antwort` (Runde 6): Bei selbst eingeladenen Terminen (ohne
+Organisator-Zeile) setzte das Programm den `PARTSTAT` eines Gastes per PUT,
+wie Aperio eine Antwort eintragen würde, die `SEQUENCE` unverändert. iCloud
+behielt `ACCEPTED` und `TENTATIVE`, auch nach einer Pause, schickte keine
+Mail (geprüft direkt beim Exchange-Server), und das iPhone zeigt die
+Antworten am richtigen Gast („angenommen“, „vielleicht“). Auch das Löschen
+blieb still.
+
+**Folgerung für Stufe 6 (Toni: beim Anbieter, wo er sie behält):** iCloud
+und CalDAV bekommen die Antwort am Gast; Exchange behält eine vom
+Organisator gesetzte Antwort nicht (E10-Messung), dort hält Aperio sie
+selbst, ebenso bei Google (ungemessen) und in lokalen Kalendern.
+
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 
 - **E5, Editor:** zwei Optionsfelder unter den Teilnehmern, „Einladung durch

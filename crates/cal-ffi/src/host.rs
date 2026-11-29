@@ -3700,6 +3700,22 @@ impl Host {
                             &landed.calendar_id,
                             &landed.id,
                         );
+                        // And from the id the cache holds now (review round
+                        // 5, finding 1). Mirrors the desktop.
+                        if let Some(held) = write.held_id().filter(|held| *held != event.id) {
+                            self.relocate_event_grouping(
+                                &previous,
+                                held,
+                                &landed.calendar_id,
+                                &landed.id,
+                            );
+                            self.relocate_event_local_reminders(
+                                &previous,
+                                held,
+                                &landed.calendar_id,
+                                &landed.id,
+                            );
+                        }
                         let saved = match landed.event {
                             Some(read) => self.runtime.block_on(
                                 host_core::event_write::write_edit_after_move(
@@ -3867,6 +3883,17 @@ impl Host {
                 &target_calendar_id,
                 &created.id,
             );
+            // And from the id the cache holds now (review round 5, finding
+            // 1). Mirrors the desktop.
+            if let Some(held) = write.held_id().filter(|held| *held != source_event_id) {
+                self.relocate_event_grouping(&previous, held, &target_calendar_id, &created.id);
+                self.relocate_event_local_reminders(
+                    &previous,
+                    held,
+                    &target_calendar_id,
+                    &created.id,
+                );
+            }
 
             // Each LOCAL side emits its own event-log entry; external sides stay
             // silent (the provider's own sync mesh propagates the change).

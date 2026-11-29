@@ -4097,7 +4097,31 @@ export function EventDialog({
                   JSON.stringify(form) === JSON.stringify(appliedInitialRef.current) &&
                   invitation.way === 'file';
                 if (!unchanged) {
-                  announce(t('dialogs.sendInvitation.saveFirst'));
+                  // The save offers the file only when the guests have
+                  // something to hear; a change outside the file just asks to
+                  // save first (review round 5, finding 3). Mirrors the phone.
+                  const fileOf = (f: FormState | null) =>
+                    f == null
+                      ? ''
+                      : JSON.stringify([
+                          f.title,
+                          f.fields,
+                          f.allDay,
+                          f.rrule,
+                          f.location,
+                          f.description,
+                          f.attendees,
+                        ]);
+                  const fileUnchanged =
+                    fileOf(form) === fileOf(appliedInitialRef.current) &&
+                    invitation.way === 'file';
+                  announce(
+                    t(
+                      fileUnchanged
+                        ? 'dialogs.sendInvitation.saveFirstOnly'
+                        : 'dialogs.sendInvitation.saveFirst',
+                    ),
+                  );
                   return;
                 }
                 openSendInvitation({ event, offer: 'menu' });

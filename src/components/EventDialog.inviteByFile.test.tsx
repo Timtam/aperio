@@ -221,6 +221,21 @@ describe('EventDialog → who sends the invitations', () => {
     expect(said.join(' ')).toMatch(/speichere zuerst|save first/i);
   });
 
+  it('asks only to save first when the change is not in the file', async () => {
+    // Review round 5, finding 3: a save that tells the guests nothing offers
+    // nothing, so the sentence promises no offer.
+    await openSaved({ ...MEETING, invites_by_file: true });
+    const picker = screen.getByRole('combobox', { name: /^kalender$|^calendar$/i });
+    fireEvent.change(picker, { target: { value: 'cal-icloud' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: /einladung verschicken|send invitation/i }),
+    );
+    expect(openSendInvitation).not.toHaveBeenCalled();
+    expect(said.join(' ')).toMatch(
+      /danach verschickst du die einladung mit|then send the invitation with/i,
+    );
+  });
+
   it('asks to save first when the way was switched on screen', async () => {
     // Review round 3, finding 14: the file is the meeting as saved.
     await openSaved({ ...MEETING, invites_by_file: true });

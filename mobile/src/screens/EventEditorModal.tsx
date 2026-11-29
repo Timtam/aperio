@@ -1002,12 +1002,11 @@ function EventEditorScreen({
    *  swap them and anything the user changed is left alone. */
   const offeredRemindersRef = useRef<EditableReminder[]>([]);
   const remindersTouchedRef = useRef(false);
-  // The form as it stood once the meeting was loaded, the form now, and
-  // whether late rows join what it opened with: the editor's "Send the
-  // invitation …" compares them (`sendFromEditor`).
+  // The form as it stood once the meeting was loaded and the form now, as
+  // JSON of one object: the editor's "Send the invitation …" compares them
+  // (`sendFromEditor`).
   const loadedForm = useRef<string | null>(null);
   const formNowRef = useRef<string | null>(null);
-  const rebaselineRef = useRef(false);
   // Which account the appointment is heading for, and whether saying "attached"
   // there would mean anything: a LOCAL calendar has no other client to tell,
   // and the DEVICE calendar's alarms are the OS's and are never written by
@@ -1230,15 +1229,19 @@ function EventEditorScreen({
                   landed: true,
                 };
                 if (!row || row.reminders.length === 0) return;
+                const late = row.reminders.map((r) => ({ ...r, attach: false }));
                 // Into an untouched form the late rows join what it opened
-                // with, as the desktop's pristine reset does (review round 4,
-                // finding 4).
-                rebaselineRef.current =
-                  loadedForm.current != null && loadedForm.current === formNowRef.current;
-                setReminders((prev) => [
-                  ...prev,
-                  ...row.reminders.map((r) => ({ ...r, attach: false })),
-                ]);
+                // with, by exactly those rows, as the desktop's pristine reset
+                // does: an edit rendered together with them still differs
+                // (review round 4, finding 4; round 5, finding 2).
+                if (loadedForm.current != null && loadedForm.current === formNowRef.current) {
+                  const base = JSON.parse(loadedForm.current) as { reminders: unknown[] };
+                  loadedForm.current = JSON.stringify({
+                    ...base,
+                    reminders: [...base.reminders, ...late],
+                  });
+                }
+                setReminders((prev) => [...prev, ...late]);
               })
               .catch(() => {
                 // Host unreachable: the event's own reminders still show, and
@@ -1557,25 +1560,22 @@ function EventEditorScreen({
   // The private reminders arrive after the load; into an untouched form they
   // move the baseline along rather than read as a change nobody made (review
   // round 3, finding 12; round 4, finding 4).
-  const formNow = JSON.stringify([
+  // What the invitation file carries, apart from the rest the form holds:
+  // a change only outside it saves without anything to tell the guests
+  // (review round 5, finding 3).
+  const fileForm = JSON.stringify({
     title,
-    calId,
-    times.fields,
-    times.allDay,
+    fields: times.fields,
+    allDay: times.allDay,
     recurrence,
     location,
     description,
-    colorLabel,
-    reminders,
     attendees,
-    invitation.way,
-  ]);
+    way: invitation.way,
+  });
+  const formNow = JSON.stringify({ file: fileForm, calId, colorLabel, reminders });
   useEffect(() => {
     formNowRef.current = formNow;
-    if (rebaselineRef.current) {
-      rebaselineRef.current = false;
-      loadedForm.current = formNow;
-    }
   }, [formNow]);
   useEffect(() => {
     if (!loading && original != null && loadedForm.current == null) {
@@ -1585,11 +1585,22 @@ function EventEditorScreen({
   const sendFromEditor = useCallback(() => {
     if (original == null) return;
     if (loadedForm.current !== formNow) {
-      Alert.alert(t('dialogs.sendInvitation.title'), t('dialogs.sendInvitation.saveFirst'));
+      // The save offers the file only when the guests have something to
+      // hear; a change outside the file just asks to save first (review
+      // round 5, finding 3).
+      const loadedFile = (JSON.parse(loadedForm.current ?? '{}') as { file?: string }).file;
+      Alert.alert(
+        t('dialogs.sendInvitation.title'),
+        t(
+          loadedFile === fileForm
+            ? 'dialogs.sendInvitation.saveFirstOnly'
+            : 'dialogs.sendInvitation.saveFirst',
+        ),
+      );
       return;
     }
     navigation.replace('SendInvitation', { event: original, offer: 'menu' });
-  }, [original, formNow, navigation, t]);
+  }, [original, formNow, fileForm, navigation, t]);
 
   // "Send the invitation now?" after a save that has something to tell the
   // guests of a meeting invited by file (E11, stage 5): the send screen takes

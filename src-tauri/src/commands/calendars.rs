@@ -796,6 +796,27 @@ pub async fn update_event(
                         &landed.calendar_id,
                         &landed.id,
                     );
+                    // And from the id the cache holds now, where a refresh
+                    // re-minted it while the editor was open (review round 5,
+                    // finding 1).
+                    if let Some(held) = write.held_id().filter(|held| *held != event.id) {
+                        super::relocate_event_grouping(
+                            &db,
+                            &event_log,
+                            &previous,
+                            held,
+                            &landed.calendar_id,
+                            &landed.id,
+                        );
+                        super::relocate_event_local_reminders(
+                            &db,
+                            &event_log,
+                            &previous,
+                            held,
+                            &landed.calendar_id,
+                            &landed.id,
+                        );
+                    }
                     let saved = match landed.event {
                         Some(read) => {
                             host_core::event_write::write_edit_after_move(
@@ -968,6 +989,25 @@ pub async fn update_event(
             &event.calendar_id,
             &created.id,
         );
+        // And from the id the cache holds now (review round 5, finding 1).
+        if let Some(held) = write.held_id().filter(|held| *held != event.id) {
+            super::relocate_event_grouping(
+                &db,
+                &event_log,
+                &previous,
+                held,
+                &event.calendar_id,
+                &created.id,
+            );
+            super::relocate_event_local_reminders(
+                &db,
+                &event_log,
+                &previous,
+                held,
+                &event.calendar_id,
+                &created.id,
+            );
+        }
 
         // Delete from source. We log on failure rather than
         // bubbling — the create already succeeded, the event
