@@ -543,7 +543,8 @@
       "sentCancel": "The cancellation was sent.",
       "sharedCancel": "The cancellation was shared.",
       "offeredCancel": "The cancellation was handed to the share menu.",
-      "failedCancel": "The cancellation could not be sent: {{message}}"
+      "failedCancel": "The cancellation could not be sent: {{message}}",
+      "seriesUnreadable": "The series “{{title}}” could not be read, so nothing was sent. Try again."
     },
     "stepWrite": {
       "failedTitle": "Not completed",

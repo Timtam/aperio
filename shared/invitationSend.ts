@@ -97,34 +97,40 @@ export function removedGuests(saved: OfferEvent, before: OfferEvent | null): str
 }
 
 /**
- * What to offer after a save of a meeting invited by file: a cancellation
- * to the guests it removed, then — or alone — the invitation or update
- * [`invitationOffer`] names. `null` for nothing.
- */
-/**
  * The update to offer after one occurrence of a series invited by file was
  * changed in place, or `null`: offered where something the guests see
  * changed in it, its guests included (stage 7). An occurrence owns no rule,
  * so the rule the expanded row carries is no change; a guest taken off it
  * alone still has the other occurrences, so no cancellation goes to them —
  * but the update does, also when it lost its last guest.
+ *
+ * The update carries `before`, the occurrence as the guests know it: the
+ * send reads its series again (with the change), and the question names the
+ * series' guests the file goes to, not the occurrence's — which may be none
+ * (review round 7).
  */
 export function occurrenceUpdateOffer<E extends OfferEvent>(
-  landed: E,
-  before: OfferEvent,
+  landed: OfferEvent,
+  before: E,
   stillOccurrence: boolean,
 ): InvitationSendOffer<E> | null {
   const byFile = before.invites_by_file === true || landed.invites_by_file === true;
   if (!byFile || !stillOccurrence) return null;
   if ((landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0) {
-    return { event: landed, offer: 'update' };
+    return { event: before, offer: 'update' };
   }
   const changed = invitationOffer(
     { ...landed, recurrence: null, invites_by_file: true },
     { ...before, recurrence: null, invites_by_file: true },
   );
-  return changed ? { event: landed, offer: 'update' } : null;
+  return changed ? { event: before, offer: 'update' } : null;
 }
+
+/**
+ * What to offer after a save of a meeting invited by file: a cancellation
+ * to the guests it removed, then — or alone — the invitation or update
+ * [`invitationOffer`] names. `null` for nothing.
+ */
 export function sendsAfterSave<E extends OfferEvent>(
   saved: E,
   before: OfferEvent | null,

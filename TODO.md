@@ -1283,6 +1283,11 @@ Vorschläge sind nicht aufgenommen.
   (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
   das Exchange als eigenen Termin herauslöst; Verschieben eines Vorkommens
   per Ziehen (`moveActions`). Heute bietet Aperio dort nichts an.
+- [ ] Einladung per Datei: ein Gast nur eines geänderten Vorkommens bekommt
+  heute keine Mail (Prüfrunde 7; die Serien-Datei hätte ihm die ganze Serie
+  eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen
+  (`REQUEST` mit `RECURRENCE-ID`, ohne Serienkopf), und der Sende-Dialog
+  sollte ihn nennen.
 - [ ] Einladung per Datei: Absage nur eines Vorkommens als eigene Datei
   (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
   „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie

@@ -14,7 +14,15 @@ import { ReadOnlyField } from './ReadOnlyField';
  * line. Nothing for any other meeting, or one without guests. The desktop's
  * twin is `src/components/GuestAnswers.tsx`.
  */
-export function GuestAnswers({ event }: { event: CalendarEvent }) {
+export function GuestAnswers({
+  event,
+  occurrence = null,
+}: {
+  event: CalendarEvent;
+  /** The occurrence the editor was opened on, by its slot: the editor holds
+   *  the series row then (review round 7). */
+  occurrence?: string | null;
+}) {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState<GuestAnswer[] | 'failed' | null>(null);
   const asks = event.invites_by_file === true && event.attendees.length > 0;
@@ -27,7 +35,7 @@ export function GuestAnswers({ event }: { event: CalendarEvent }) {
     let current = true;
     // An occurrence of the series, so what is kept for it counts (review
     // round 6).
-    invitationGuestAnswers(event, occurrenceIsoOf(event)).then(
+    invitationGuestAnswers(event, occurrence ?? occurrenceIsoOf(event)).then(
       (read) => {
         if (current) setAnswers(read);
       },
@@ -41,7 +49,7 @@ export function GuestAnswers({ event }: { event: CalendarEvent }) {
     };
     // The answers belong to the meeting as stored: its id and version.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asks, event.id, event.etag]);
+  }, [asks, event.id, event.etag, occurrence]);
 
   if (!asks || answers === null) return null;
   const label = t('dialogs.event.guestAnswers.legend');

@@ -60,10 +60,12 @@ describe('removedGuests and sendsAfterSave', () => {
     // instant, are no change.
     expect(occurrenceUpdateOffer(landed, before, true)).toBeNull();
     const moved = { ...landed, start: '2026-12-14T10:00:00Z' };
-    expect(occurrenceUpdateOffer(moved, before, true)).toEqual({ event: moved, offer: 'update' });
+    // The update carries the occurrence as the guests know it: its series is
+    // read again on sending, and its guests are whom it goes to (round 7).
+    expect(occurrenceUpdateOffer(moved, before, true)).toEqual({ event: before, offer: 'update' });
     // Its last guest taken off: the others still hear of it.
     const empty = { ...landed, attendees: [], invites_by_file: false };
-    expect(occurrenceUpdateOffer(empty, before, true)).toEqual({ event: empty, offer: 'update' });
+    expect(occurrenceUpdateOffer(empty, before, true)).toEqual({ event: before, offer: 'update' });
     // Left its series, or never invited by file: nothing.
     expect(occurrenceUpdateOffer(moved, before, false)).toBeNull();
     expect(

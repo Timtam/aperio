@@ -543,7 +543,8 @@
       "sentCancel": "Die Absage ist verschickt.",
       "sharedCancel": "Die Absage ist weitergegeben.",
       "offeredCancel": "Die Absage ist ans Teilen-Menü übergeben.",
-      "failedCancel": "Die Absage konnte nicht verschickt werden: {{message}}"
+      "failedCancel": "Die Absage konnte nicht verschickt werden: {{message}}",
+      "seriesUnreadable": "Die Serie „{{title}}“ ließ sich nicht lesen; es wurde nichts verschickt. Versuch es noch einmal."
     },
     "stepWrite": {
       "failedTitle": "Nicht abgeschlossen",

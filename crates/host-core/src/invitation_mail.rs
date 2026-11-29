@@ -183,23 +183,12 @@ pub fn invitation_mail(
         .filter(|entry| cal_core::attendee::parse(entry).1.contains('@'))
         .cloned()
         .collect();
-    // An update goes to the guests of its changed occurrences too: one added
-    // to an occurrence only is in the file and must get it (review round 6).
-    // A cancellation goes to whom it names.
-    let mut recipients_of = addressed.clone();
-    if !cancel {
-        for occurrence in overrides.iter().filter(|o| !o.cancelled) {
-            for entry in &occurrence.attendees {
-                let address = cal_core::attendee::parse(entry).1;
-                let known = recipients_of.iter().any(|known| {
-                    cal_core::attendee::same_address(&cal_core::attendee::parse(known).1, &address)
-                });
-                if address.contains('@') && !known {
-                    recipients_of.push(entry.clone());
-                }
-            }
-        }
-    }
+    // The mail goes to whom it names: the series' guests for an invitation
+    // or an update. A guest of one changed occurrence only is named in that
+    // occurrence's block but gets no mail: the whole-series file would put
+    // every occurrence into their calendar (review round 7). Their own file,
+    // with that occurrence alone, is not built yet (TODO).
+    let recipients_of = addressed.clone();
     let method = if cancel {
         InvitationMethod::Cancel
     } else {
@@ -311,10 +300,11 @@ mod tests {
         "2026-11-28T18:00:00Z".parse().unwrap()
     }
 
-    /// An update also goes to the guests of its changed occurrences, each
-    /// once; a cancellation only to whom it names (review round 6).
+    /// An update goes to the series' guests; a guest of one changed
+    /// occurrence only gets no whole-series file (review round 7). A
+    /// cancellation goes only to whom it names.
     #[test]
-    fn an_update_goes_to_the_guests_of_its_changed_occurrences_too() {
+    fn an_update_goes_to_the_series_guests_only() {
         let mut series = meeting();
         series.recurrence = serde_json::from_value(serde_json::json!({
             "rrule": "FREQ=WEEKLY;COUNT=3", "exceptions": []
@@ -334,10 +324,7 @@ mod tests {
         )
         .unwrap();
         let addresses: Vec<&str> = mail.recipients.iter().map(|r| r.address.as_str()).collect();
-        assert_eq!(
-            addresses,
-            ["ana@example.org", "bo@example.org", "carl@example.org"]
-        );
+        assert_eq!(addresses, ["ana@example.org", "bo@example.org"]);
         let cancel = invitation_mail(
             &series,
             "me@example.com",

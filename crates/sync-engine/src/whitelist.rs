@@ -90,10 +90,12 @@ pub const SYNC_WHITELIST: &[&str] = &[
     // (DESIGN-invitation-file.md, E9), offered again on every device. The
     // per-calendar default travels under `calendar.` above.
     "invitations.replyAddresses",
-    // The guests' answers Aperio keeps for a meeting invited by file, one
-    // key per meeting UID (`invitations.replies.<uid>`): those no provider
-    // keeps (DESIGN-invitation-file.md, stage 6). New with the key, so no
-    // device holds older values to backfill.
+    // The guests' answers Aperio keeps for meetings invited by file, those no
+    // provider keeps (DESIGN-invitation-file.md, stage 6): one key per
+    // meeting, guest and occurrence, each part hex encoded
+    // (`invitations.replies.<uid>.<address>.<slot|all>`), so two devices that
+    // each enter a different guest's answer never overwrite each other. New
+    // with the key, so no device holds older values to backfill.
     "invitations.replies.",
 ];
 
@@ -127,8 +129,9 @@ mod tests {
     }
 
     #[test]
-    fn invitation_answers_sync_per_meeting() {
-        assert!(is_synced_key("invitations.replies.jf-1@aperio"));
+    fn invitation_answers_sync_per_answer() {
+        // `host_core::invitation_reply::answer_key("u@a", "b@c", None)`.
+        assert!(is_synced_key("invitations.replies.754061.624063.all"));
         assert!(!is_synced_key("invitations.replies."));
     }
 

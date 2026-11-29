@@ -2198,10 +2198,13 @@ function EventEditorScreen({
         // of the series, then of the occurrence by an invitation to the
         // appointment that now stands for it (review round 6). Mirrors the
         // desktop.
+        // A series its provider invites to still leaves the new appointment
+        // to invite, where it went to a calendar that sends by file (review
+        // round 7).
         const carvedFollowUp: InvitationFollowUp | null =
           original.invites_by_file === true && original.attendees.length > 0
             ? { event: original, offer: 'update', then: sendsAfterSave(created, null) }
-            : null;
+            : sendsAfterSave(created, null);
         if (
           await offerToCarry(
             isProviderOverride(original)
@@ -3922,7 +3925,12 @@ function EventEditorScreen({
           ) : undefined
         }
       />
-      {original != null && <GuestAnswers event={original} />}
+      {original != null && (
+        <GuestAnswers
+          event={original}
+          occurrence={editScope === 'series' ? null : (occurrence ?? null)}
+        />
+      )}
       {original != null &&
         sendsByFile(original, calendars.find((c) => c.id === original.calendar_id)) &&
         !fieldsLocked && (

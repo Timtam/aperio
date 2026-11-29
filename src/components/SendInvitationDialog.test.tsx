@@ -13,7 +13,9 @@ import type { Calendar, CalendarEvent } from '../api/types';
 const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
   const prefs: Record<string, string> = {};
   const said: string[] = [];
-  const answer: { sent: unknown; held?: Promise<unknown> } = { sent: { kind: 'handed' } };
+  const answer: { sent: unknown; held?: Promise<unknown>; series?: unknown } = {
+    sent: { kind: 'handed' },
+  };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'calendar_current_user_email') return Promise.resolve('me@example.com');
     if (command === 'get_user_pref') {
@@ -25,7 +27,7 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
       return Promise.resolve();
     }
     if (command === 'send_invitation_mail') return answer.held ?? Promise.resolve(answer.sent);
-    if (command === 'get_event_by_id') return Promise.resolve(null);
+    if (command === 'get_event_by_id') return Promise.resolve(answer.series ?? null);
     return Promise.resolve([]);
   });
   return { invokeMock, prefs, said, answer };
@@ -65,6 +67,7 @@ afterEach(() => {
   said.length = 0;
   answer.sent = { kind: 'handed' };
   answer.held = undefined;
+  answer.series = undefined;
   for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
@@ -136,6 +139,30 @@ describe('SendInvitationDialog', () => {
     fireEvent.click(sendButton());
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/planning/i));
     expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
+  });
+
+  it('sends a series as it stands now, not as offered before the save', async () => {
+    // Review round 7: a carve-out offers the series read before its gap.
+    const stale = {
+      ...MEETING,
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+    } as unknown as CalendarEvent;
+    answer.series = {
+      ...stale,
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: ['2026-12-21T09:00:00Z'], tzid: null },
+    };
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    render(<SendInvitationDialog isOpen onClose={vi.fn()} event={stale} offer="update" />);
+    const field = (await screen.findByRole('combobox', {
+      name: /antworten an/i,
+    })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(sentWith()).toBeTruthy());
+    expect(
+      (sentWith()?.event as unknown as { recurrence: { exceptions: string[] } }).recurrence
+        .exceptions,
+    ).toEqual(['2026-12-21T09:00:00Z']);
   });
 
   it('asks, with the account’s address for the answers, and hands the file over', async () => {

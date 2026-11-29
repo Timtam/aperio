@@ -33,8 +33,10 @@ vi.mock('../state/dialogStateContext', () => ({
 }));
 vi.mock('./SendInvitationDialog', () => ({
   SendInvitationDialog: ({ offer, onClose }: { offer: string; onClose: () => void }) => {
+    // Once per mount, on purpose: a kept instance must not count again.
     useEffect(() => {
       mounts.push(offer);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     closers.push(onClose);
     return <p>{offer}</p>;

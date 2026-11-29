@@ -257,23 +257,18 @@ pub fn invitation_file(
                     ending,
                 )
             });
-        // Its own guests where it has any: one added to this occurrence only
-        // must be in it, one taken off it must not (review round 6). Without
-        // guests of its own it has the series'.
-        let own: Vec<&String> = occurrence
+        // Its own guests: one added to this occurrence only must be in it,
+        // one taken off it must not (review round 6) — also when it has none
+        // left, as a changed occurrence's row names only its own guests
+        // (review round 7).
+        let mut people = organizer_line.clone();
+        for entry in occurrence
             .attendees
             .iter()
             .filter(|entry| cal_core::attendee::parse(entry).1.contains('@'))
-            .collect();
-        let people = if own.is_empty() {
-            head[version.len()..].to_string()
-        } else {
-            let mut lines = organizer_line.clone();
-            for entry in own {
-                lines.push_str(&crate::people::attendee_line(entry, ending));
-            }
-            lines
-        };
+        {
+            people.push_str(&crate::people::attendee_line(entry, ending));
+        }
         blocks.push_str(&insert_after_head(
             block,
             &format!("{recurrence_id}{version}{people}"),
@@ -522,6 +517,20 @@ mod tests {
         assert!(!occurrence.contains("bo@example.net"), "{text}");
         assert!(occurrence.contains("ORGANIZER;CN=Toni"), "{text}");
         assert!(occurrence.contains("SEQUENCE:4242"), "{text}");
+
+        // One that lost every guest names none (review round 7).
+        let alone = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-11T09:00:00Z",
+            "start": "2026-12-11T13:00:00Z", "end": "2026-12-11T14:00:00Z",
+            "attendees": []
+        }));
+        let overrides = [alone];
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        let text = unfolded(&invitation_file(&ev, &with).expect("a file"));
+        let at = text.find("RECURRENCE-ID").expect("a changed occurrence");
+        assert!(!text[at..].contains("ATTENDEE"), "{text}");
+        assert!(text[at..].contains("ORGANIZER;CN=Toni"), "{text}");
     }
 
     /// Without a UID, an organizer or an attendee there is no file.

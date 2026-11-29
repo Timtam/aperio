@@ -581,6 +581,32 @@ hoher Fund, etwa zwölf mittlere (mehrere doppelt), einige niedrige. Behoben:
 Nicht behoben (Entscheidung, siehe Bericht): Antworten zählen in der
 Reihenfolge, in der sie gelesen werden, ohne `DTSTAMP`/`SEQUENCE` (TODO).
 
+## Prüfrunde 7 (2026-11-29, nur über die Fixes aus Runde 6)
+
+Drei Prüfer, je ein Gegenprüfer. Ein hoher, fünf mittlere, fünf niedrige
+Funde, alle Folgen der Runde-6-Fixes. Behoben:
+
+- **Hoch (Handy):** Die Serien-Aktualisierung nach einem herausgelösten
+  Vorkommen nahm die Serie von vor der Lücke; bei lokalen Kalendern bekamen
+  die Gäste das Vorkommen doppelt. Beide Oberflächen lesen jetzt jede Serie
+  vor dem Verschicken neu (nicht nur ein Vorkommen).
+- Am Handy fehlte das Vorkommen bei „Antworten der Gäste“ weiterhin (der
+  Editor hält dort die Serie): Es reicht jetzt das geöffnete Vorkommen mit.
+- Ein Vorkommen ohne Gäste bekam in der Datei die Gäste der Serie zurück:
+  Jedes geänderte Vorkommen nennt nur seine eigenen, auch keine.
+- Ein Gast nur eines Vorkommens hätte die ganze Serie bekommen: Er bekommt
+  keine Mail mehr (eigene Datei nur mit dem Vorkommen: TODO).
+- Die Frage sagte „an 0 Teilnehmer“: Die Aktualisierung eines Vorkommens
+  trägt jetzt das Vorkommen, wie die Gäste es kennen.
+- Kleinere: eigener Satz, wenn die Serie nicht lesbar ist („nichts
+  verschickt“); ein herausgelöstes Vorkommen einer Serie, die der Anbieter
+  einlädt, bekommt trotzdem die Einladung zum neuen Termin; Kommentar der
+  Sync-Whitelist.
+
+Nicht geändert (Frage im Bericht): Entfernte Gäste bekommen beim Umstellen
+auf den Anbieter die Absage aus der Datei, auch wo Exchange oder Google
+selbst absagen könnten.
+
 ## Gemessen: Antworten über Aperios Adapter (2026-11-29, Runde 7)
 
 `icloud-invite antwort2`: eine selbst eingeladene Serie mit einem

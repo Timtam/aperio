@@ -2526,6 +2526,9 @@ export function EventDialog({
               // A series invited by file: its guests hear of the gap by an
               // update of the series, then of the occurrence by an invitation
               // to the appointment that now stands for it (review round 6).
+              // A series its provider invites to still leaves the new
+              // appointment to invite, where it went to a calendar that sends
+              // by file (review round 7).
               const carvedFollowUp: InvitationSendOffer<CalendarEvent> | null =
                 event.invites_by_file === true && event.attendees.length > 0
                   ? {
@@ -2533,7 +2536,7 @@ export function EventDialog({
                       offer: 'update',
                       then: sendsAfterSave(created, null),
                     }
-                  : null;
+                  : sendsAfterSave(created, null);
               if (
                 !(await offerToCarry(
                   event,
