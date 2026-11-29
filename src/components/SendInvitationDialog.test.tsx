@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 
@@ -214,8 +214,11 @@ describe('SendInvitationDialog', () => {
     await waitFor(() => expect(sentWith()).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /^später$|^later$/i }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    finish({ kind: 'handed' });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The late answer, and what the dialog still does with it, inside act.
+    await act(async () => {
+      finish({ kind: 'handed' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

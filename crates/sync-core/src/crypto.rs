@@ -140,7 +140,7 @@ impl EncryptionParams {
     /// random salt. Called once when the user enables E2E on a
     /// new dataset. `wrapped_data_key` is left empty here — the
     /// onboarding service either fills it in immediately for
-    /// fresh v2 datasets (via [`with_wrapped_key`]) or leaves it
+    /// fresh v2 datasets (via [`Self::with_wrapped_key`]) or leaves it
     /// `None` for the legacy v1 path.
     pub fn fresh() -> Self {
         let mut salt = [0u8; SALT_LEN];
@@ -218,7 +218,7 @@ pub fn encrypt(key: &[u8; KEY_LEN], plaintext: &[u8]) -> SyncResult<Vec<u8>> {
 /// Mint a fresh random 32-byte data-encryption key (DEK).
 /// OsRng — same entropy source used for salt + nonce minting.
 /// The DEK is opaque to the user; it lives long-term in the
-/// device keychain (under [`SyncEncryptionKey`]) and is the
+/// device keychain (under `SecretSlot::SyncEncryptionKey`) and is the
 /// invariant key all encrypted blobs decrypt with.
 pub fn fresh_data_key() -> [u8; KEY_LEN] {
     let mut out = [0u8; KEY_LEN];

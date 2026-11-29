@@ -548,13 +548,13 @@ fn action_is_read(action: &str) -> bool {
 }
 
 /// The reminder one raw VALARM block shows, read by the rule the READ uses
-/// ([`parse_valarms`]).
+/// (`parse_valarms`).
 ///
 /// A write that replaces an attendee's alarms has to decide, per alarm on the
 /// server, whether the user still wants it. It must decide it the way the
 /// user saw it: `ACTION:AUDIO` reaches the editor as a plain reminder, and
 /// `TRIGGER;RELATED=END` as one before the end, so a stricter rule (such as
-/// [`PriorAlarms::claim`]'s) would leave such an alarm in place *and* render
+/// `PriorAlarms::claim`'s) would leave such an alarm in place *and* render
 /// a second one beside it — a reminder that multiplies on every save.
 ///
 /// `None` for an alarm the read never showed either (no TRIGGER, a duration
@@ -595,7 +595,7 @@ END:VCALENDAR\r\n",
 /// account's default any more, and claiming otherwise would be a worse lie
 /// than losing the mark.
 ///
-/// An alarm the read never showed ([`parse_valarms`]) is nobody's to move or
+/// An alarm the read never showed (`parse_valarms`) is nobody's to move or
 /// remove here, so it goes back exactly as the server wrote it: Apple's silent
 /// `ACTION:NONE` alarm, an ACTION Aperio does not know, a trigger it cannot
 /// read (a duration in a shape the parser does not take). The silent alarm

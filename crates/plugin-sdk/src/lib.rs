@@ -86,7 +86,7 @@
 //! - [`runtime`] — current-thread tokio runtime the plugin uses
 //!   to `block_on` its async trait methods inside the
 //!   synchronous FFI fn bodies.
-//! - [`instance`] — `PluginInstance<T>` boxed handle the host
+//! - [`instance`](mod@instance) — `PluginInstance<T>` boxed handle the host
 //!   stores and threads back into every vtable method.
 //! - [`open_instance`] — helper that turns a typed open closure
 //!   into the [`plugin_core::OpenInstanceResult`] the C ABI

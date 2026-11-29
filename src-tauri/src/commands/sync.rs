@@ -229,7 +229,7 @@ pub enum SyncAdapterConfig {
     /// remote path.
     ///
     /// `auth_method` discriminates between password and SSH-key
-    /// auth. Same Option<String> reuse contract for `password`
+    /// auth. Same `Option<String>` reuse contract for `password`
     /// and `key_passphrase`: `None` or empty re-fetches the
     /// stored keychain secret so URL/user edits don't require
     /// re-typing.
@@ -2552,7 +2552,7 @@ pub async fn adopt_remote_encryption(
 /// The migration, the choice of reader and the log line are
 /// `host_core::sync_target`'s, shared with the mobile host and tested there;
 /// this host contributes the four arguments only it can produce — its database,
-/// its keyring, its host-key pin store, and [`HostSyncPlugins`].
+/// its keyring, its host-key pin store, and `HostSyncPlugins`.
 ///
 /// The returned adapter is already wrapped for encryption where this device
 /// encrypts, so the caller configures it exactly as it stands.

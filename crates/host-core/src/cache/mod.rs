@@ -606,7 +606,7 @@ impl CacheStore {
     /// copy an editor opened, rather than for one from before a save the user
     /// may be undoing.
     ///
-    /// The proof is a MARK, compared when asked: [`Self::event_proof_mark`] as
+    /// The proof is a MARK, compared when asked: `Self::event_proof_mark` as
     /// it stood when the last whole-calendar refresh began its fetch, against
     /// the mark now. The mark moves with every invalidation (the refresh
     /// generation) and with every event write's begin and end, however the
@@ -1621,7 +1621,7 @@ impl CacheStore {
     ///
     /// USE ONLY FOR UPDATES, not creates. The row must already exist in the
     /// snapshot under its READ id, because we key the replace on
-    /// [`native_id`] (the stable underlying identity — the CalDAV `href`,
+    /// `native_id` (the stable underlying identity — the CalDAV `href`,
     /// the EWS `ItemId`), NOT the full composite id. That matters for
     /// adapters that ROTATE the composite id on write: EWS rotates the
     /// ChangeKey suffix on every edit, so a plain upsert would leave the
@@ -2005,7 +2005,7 @@ impl CacheStore {
     /// error surface uses to CONFIRM a non-auth failure before showing it
     /// — a one-off blip's next attempt succeeds and resets the count, so
     /// it never surfaces. `forced` = the failure came from a user-driven
-    /// pass (manual refresh); bump straight to [`CONFIRM_THRESHOLD`] so
+    /// pass (manual refresh); bump straight to `CONFIRM_THRESHOLD` so
     /// the result of an explicit action shows at once instead of waiting
     /// for a second attempt.
     pub fn mark_error(

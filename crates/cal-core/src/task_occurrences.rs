@@ -33,7 +33,7 @@
 //! # One reading of a rule
 //!
 //! The spawner and the projector step the same way ([`crate::spawn::advance`],
-//! [`crate::spawn::next_trigger`]) and read a rule the same way: a fixed date
+//! `crate::spawn::next_trigger`) and read a rule the same way: a fixed date
 //! that names no calendar day (day 0 or 32, month 13) is dropped and, with none
 //! left, the frequency walks; a day of month outside 1..=31 is no day of month.
 //! That was the projector's reading from the start — the TypeScript sanitised

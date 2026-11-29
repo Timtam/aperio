@@ -38,7 +38,7 @@ pub struct FoldableEvent {
     pub start: Option<String>,
     #[serde(default)]
     pub all_day: bool,
-    /// Whether the user can ACT on this row — see [`actionable`].
+    /// Whether the user can ACT on this row — see `actionable`.
     ///
     /// Absent means "the core decides", which is the answer every caller
     /// wants: the only rows Aperio has that cannot be acted on are the

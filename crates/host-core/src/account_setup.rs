@@ -264,7 +264,7 @@ pub fn has_builtin_client(oauth: &AccountOauth) -> bool {
 /// browser dance produces, and the dance has not happened yet. Webex is exactly
 /// that shape, and the failure it produced named `client_id` — which is not a
 /// field the user fills at all but the built-in client this build carries and
-/// [`resolve_oauth_client`] deliberately never writes into the account.
+/// `resolve_oauth_client` deliberately never writes into the account.
 ///
 /// The test is "OAuth and nothing else", NOT "has a required secret". A public
 /// iCal feed declares no OAuth and its password is optional, yet testing it is

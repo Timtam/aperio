@@ -22,6 +22,9 @@
      used in (text-on-bg, focus-on-bg, danger-on-bg). */
   --color-bg: #ffffff;
   --color-bg-elevated: #f7f8fa;
+  /* A quiet fill one step beside the page: a hovered or chosen settings tab,
+     the log block, a badge. Used in several places before it was defined. */
+  --color-bg-subtle: #eef0f3;
   --color-bg-panel: #ffffff;
   --color-fg: #1f2329;
   --color-fg-muted: #5c6370;
@@ -88,6 +91,7 @@
   color-scheme: dark;
   --color-bg: #16191d;
   --color-bg-elevated: #1e2126;
+  --color-bg-subtle: #262a30;
   --color-bg-panel: #21252b;
   --color-fg: #e9ecef;
   --color-fg-muted: #9aa0a6;
@@ -111,6 +115,7 @@
   :root:root {
     --color-bg: Canvas;
     --color-bg-elevated: Canvas;
+    --color-bg-subtle: Canvas;
     --color-bg-panel: Canvas;
     --color-fg: CanvasText;
     --color-fg-muted: GrayText;

@@ -7,9 +7,9 @@
 //!
 //! EWS namespaces (per Microsoft's WSDL):
 //!
-//!   soap: http://schemas.xmlsoap.org/soap/envelope/
-//!   t:    http://schemas.microsoft.com/exchange/services/2006/types
-//!   m:    http://schemas.microsoft.com/exchange/services/2006/messages
+//!   soap: `http://schemas.xmlsoap.org/soap/envelope/`
+//!   t:    `http://schemas.microsoft.com/exchange/services/2006/types`
+//!   m:    `http://schemas.microsoft.com/exchange/services/2006/messages`
 //!
 //! The body builders below stamp the same envelope skeleton with
 //! different operation payloads. Response parsing happens in

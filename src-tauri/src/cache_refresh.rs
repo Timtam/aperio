@@ -2,7 +2,7 @@
 //!
 //! The refresher logic now lives in `host-core`
 //! ([`host_core::cache::CacheRefresher`]) behind the
-//! [`CacheObserver`](crate::cache::CacheObserver) seam, so the mobile
+//! [`CacheObserver`] seam, so the mobile
 //! UniFFI host can reuse it without a scheduler. This module just builds
 //! the desktop observer and, once the caller has installed what passes report
 //! to, starts the periodic loop on Tauri's runtime.
@@ -20,7 +20,7 @@ use crate::registry::AdapterRegistry;
 // references (lib.rs, commands/cache.rs) keep resolving unchanged.
 pub use crate::cache::{CacheRefreshStatus, CacheRefresher};
 
-/// Build the desktop [`CacheRefresher`], wired to a [`TauriCacheObserver`]
+/// Build the desktop [`CacheRefresher`], wired to a `TauriCacheObserver`
 /// so refresh progress reaches the existing `cache-updated` /
 /// `cache-refresh-status` events. Not started yet: the caller installs what
 /// every pass reports to (the contact sync) first, then calls [`start`].

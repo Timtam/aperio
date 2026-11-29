@@ -12,7 +12,7 @@
 //! `TryFrom` conversions to and from the core types. Where a core type carries
 //! a `chrono::NaiveDate` (which UniFFI has no built-in mapping for), the mirror
 //! represents it as an ISO `YYYY-MM-DD` string and parses it back in the
-//! conversion — surfacing a [`RecurrenceError`] to the foreign side on bad
+//! conversion — surfacing a [`StoreError::InvalidField`] to the foreign side on bad
 //! input rather than panicking.
 
 uniffi::setup_scaffolding!();

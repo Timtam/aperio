@@ -145,7 +145,7 @@ pub enum Repair {
 /// quietly reclassifying it as a whole-series binding.
 ///
 /// An ALL-DAY candidate answers on the day, a timed one on the instant — see
-/// [`starts_the_same`].
+/// `starts_the_same`.
 pub fn plan_repairs(
     rows: &[Anchored],
     calendar_id: &str,

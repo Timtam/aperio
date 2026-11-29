@@ -63,7 +63,7 @@ pub struct ResolvedScope {
     /// what a freshly re-registered one just persisted.
     pub generation: u64,
     /// False once the instance was closed. Still resolvable for a while — see
-    /// [`CLOSED_GRACE`] — because a late report is usually the important one.
+    /// `CLOSED_GRACE` — because a late report is usually the important one.
     pub live: bool,
 }
 

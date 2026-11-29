@@ -96,7 +96,7 @@ pub const SYNC_OWN_NEWEST_LOG_PREF_KEY: &str = "sync.cursor.ownNewestLog";
 /// recorded applied length, instead of those events staying invisible
 /// until the peer rotates its session. Persisted (not in-memory) so
 /// appends that landed while this device was OFFLINE are detected on the
-/// next launch. Capped to the newest [`APPLIED_LOG_LENGTHS_CAP`] files.
+/// next launch. Capped to the newest `APPLIED_LOG_LENGTHS_CAP` files.
 pub const SYNC_APPLIED_LOG_LENGTHS_PREF_KEY: &str = "sync.cursor.appliedLogLengths";
 
 /// Cap for [`SYNC_APPLIED_LOG_LENGTHS_PREF_KEY`], the newest files by name.
@@ -399,7 +399,7 @@ pub trait SyncRoundHooks: Send + Sync {
         ))
     }
     /// Cache the device names announced in `meta.json` locally so a UI
-    /// (the §20.8 Plugins panel's "Used on: <Name>") can render them
+    /// (the §20.8 Plugins panel's "Used on: `<Name>`") can render them
     /// without a round-trip. Best-effort; default no-op.
     fn cache_device_names(&self, _meta: &sync_core::MetaJson) {}
     /// Record a compaction outcome in the platform's sync audit log so the
