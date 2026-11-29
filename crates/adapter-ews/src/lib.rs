@@ -29,6 +29,13 @@
 //!     mirroring CalDAV / Google / Graph
 
 pub mod api;
+
+/// A bundled tzdata zone by name, for tests: cal-zone's zones are no
+/// constants.
+#[cfg(test)]
+pub(crate) fn test_zone(name: &str) -> cal_core::Zone {
+    cal_core::Zone::named(name).unwrap_or_else(|| panic!("{name} is a bundled zone"))
+}
 pub mod auth;
 pub mod autodiscover;
 pub mod contacts;
@@ -1011,7 +1018,10 @@ impl CalendarFeature for EwsAdapter {
     }
 
     async fn update_event(&self, event: Event) -> CoreResult<Event> {
-        let zones = if Self::writes_a_zone(event.recurrence.as_ref(), event.all_day) {
+        // Every timed series asks, not only one with a zone: a series switched
+        // to UTC writes Exchange's own `UTC` zone (decision 99a), which a
+        // server may not list.
+        let zones = if event.recurrence.is_some() && !event.all_day {
             self.server_zones().await
         } else {
             None
@@ -1023,6 +1033,34 @@ impl CalendarFeature for EwsAdapter {
 
     async fn delete_event(&self, event_id: &str, send_cancellations: bool) -> CoreResult<()> {
         api::delete_event(&self.client, event_id, send_cancellations)
+            .await
+            .map_err(to_core_error)
+    }
+
+    async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
+        let item = api::series_item(&self.client, &master.id)
+            .await
+            .map_err(to_core_error)?;
+        // Every row, whatever its date: the whole series is asked for.
+        let everywhere = DateRange::new(
+            chrono::DateTime::<chrono::Utc>::MIN_UTC,
+            chrono::DateTime::<chrono::Utc>::MAX_UTC,
+        );
+        let mut rows = Vec::new();
+        emit_item_events(&item, &master.calendar_id, everywhere, &mut rows)
+            .map_err(to_core_error)?;
+        Ok(rows)
+    }
+
+    async fn move_event(
+        &self,
+        event_id: &str,
+        _from_calendar_id: &str,
+        to_calendar_id: &str,
+    ) -> CoreResult<cal_core::MovedEvent> {
+        // The item id alone says where the item is; only the target folder
+        // matters to `MoveItem`.
+        api::move_event(&self.client, event_id, to_calendar_id)
             .await
             .map_err(to_core_error)
     }
@@ -2266,6 +2304,13 @@ mod delta_read_tests {
     #[tokio::test]
     async fn a_token_from_another_zone_translation_emits_every_cached_item() {
         use mockito::Matcher;
+        // READ_RULE 7 respells a series' EndDate (107b): every cached item is
+        // translated again under it.
+        assert!(
+            crate::windows_tz::translation_id().ends_with(".7"),
+            "{}",
+            crate::windows_tz::translation_id()
+        );
         let mut server = Server::new_async().await;
         let update = r#"<t:Update><t:CalendarItem>
                  <t:ItemId Id="A" ChangeKey="CKA2"/>
@@ -2951,7 +2996,7 @@ mod occurrence_cancellation_tests {
 mod server_zone_tests {
     //! Decision 41a through the adapter: the server is asked once which
     //! Windows zones it knows, only when a series with a zone is written, and
-    //! an id it does not know goes out without a zone.
+    //! an id it does not know refuses the write by name (decision 98a).
     use super::*;
     use cal_core::EventRecurrence;
     use chrono::{DateTime, Utc};
@@ -3008,11 +3053,15 @@ mod server_zone_tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
+    /// The server is asked once, before the first series with a zone, and
+    /// an id it does not know refuses that create by name (decision 98a):
+    /// nothing goes out for it.
     #[tokio::test]
-    async fn the_server_is_asked_once_and_unknown_ids_go_out_without_a_zone() {
+    async fn the_server_is_asked_once_and_an_unknown_id_refuses_the_create() {
         let mut server = Server::new_async().await;
         let requests = Arc::new(StdMutex::new(Vec::<String>::new()));
         let seen = Arc::clone(&requests);
@@ -3045,10 +3094,17 @@ mod server_zone_tests {
             ("Sao Tome", Some("Africa/Sao_Tome")),
             ("Berlin again", Some("Europe/Berlin")),
         ] {
-            adapter
-                .create_event("FA|FCK", event(title, tzid))
-                .await
-                .unwrap_or_else(|err| panic!("create {title}: {err:?}"));
+            let created = adapter.create_event("FA|FCK", event(title, tzid)).await;
+            if title == "Sao Tome" {
+                let err = created.expect_err("Sao Tome is refused");
+                assert!(
+                    err.to_string()
+                        .contains("series-zone-not-storable: Africa/Sao_Tome not-on-server"),
+                    "{err}"
+                );
+            } else {
+                created.unwrap_or_else(|err| panic!("create {title}: {err:?}"));
+            }
         }
 
         let requests = requests.lock().unwrap();
@@ -3070,17 +3126,12 @@ mod server_zone_tests {
             .collect();
         assert_eq!(
             kinds,
-            ["Single", "zones", "Berlin", "Sao Tome", "Berlin again"],
-            "asked once, before the first series with a zone"
+            ["Single", "zones", "Berlin", "Berlin again"],
+            "asked once, before the first series with a zone; Sao Tome not sent"
         );
         let start = r#"<t:StartTimeZone Id="W. Europe Standard Time"/>"#;
         assert!(requests[2].contains(start), "Berlin: {}", requests[2]);
-        assert!(requests[4].contains(start), "Berlin again: {}", requests[4]);
-        assert!(
-            !requests[3].contains("TimeZone"),
-            "Sao Tome goes out without a zone: {}",
-            requests[3]
-        );
+        assert!(requests[3].contains(start), "Berlin again: {}", requests[3]);
     }
 
     /// Serves each zone request from `zones(how many were asked before)` and
@@ -3147,7 +3198,8 @@ mod server_zone_tests {
     }
 
     /// A zone request that fails is not kept: the save writes CLDR's id, and
-    /// the next save asks again and follows the answer.
+    /// the next save asks again and follows the answer, which here refuses
+    /// it (decision 98a) and keeps refusing without asking a third time.
     #[tokio::test]
     async fn a_failed_zone_request_is_asked_again_on_the_next_save() {
         let mut server = Server::new_async().await;
@@ -3165,15 +3217,19 @@ mod server_zone_tests {
         })
         .await;
         let adapter = EwsAdapter::new(server.url(), alice());
+        let mut refused = Vec::new();
         for _ in 0..3 {
-            adapter
-                .create_event("FA|FCK", event("Sao Tome", Some("Africa/Sao_Tome")))
-                .await
-                .expect("create");
+            refused.push(
+                adapter
+                    .create_event("FA|FCK", event("Sao Tome", Some("Africa/Sao_Tome")))
+                    .await
+                    .is_err(),
+            );
         }
+        assert_eq!(refused, [false, true, true]);
         assert_eq!(
             shapes(&requests.lock().unwrap()),
-            ["zones", "with id", "zones", "no zone", "no zone"]
+            ["zones", "with id", "zones"]
         );
     }
 
@@ -3296,6 +3352,7 @@ mod server_zone_tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: stamp,
             updated_at: stamp,
@@ -3304,6 +3361,7 @@ mod server_zone_tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         adapter.update_event(series).await.expect("update");
@@ -3387,6 +3445,7 @@ mod server_zone_tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: stamp,
             updated_at: stamp,
@@ -3395,6 +3454,7 @@ mod server_zone_tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -3816,6 +3876,60 @@ mod server_zone_tests {
             .expect("the third deleted again");
         assert!(
             delete.contains(r#"SendMeetingCancellations="SendToAllAndSaveCopy""#),
+            "{delete}"
+        );
+    }
+
+    /// A meeting whose invitations the user sends as a file: its change tells
+    /// nobody whatever the send flag says, nor does deleting the occurrence
+    /// it brought back, and Aperio's marker goes on with it (X1).
+    #[tokio::test]
+    async fn a_change_to_a_meeting_invited_by_file_tells_nobody() {
+        let stored = stored_with_occurrences(false, true);
+        let after = STORED_WEEKLY_W_EUROPE
+            .replace("2026-11-02T09:00:00Z", "2026-11-02T11:00:00Z")
+            .replace("2026-11-02T10:00:00Z", "2026-11-02T12:00:00Z");
+        let mut server = Server::new_async().await;
+        let (stored_answer, after_answer) = (stored.clone(), after.clone());
+        let requests = serve_routed(&mut server, move |body, was_updated| {
+            if body.contains("<m:UpdateItem") {
+                updated("CK2")
+            } else if body.contains("<m:DeleteItem") {
+                deleted_answer()
+            } else if let Some(index) = instance_index(body) {
+                occurrence(&format!("2026-11-{:02}T11:00:00Z", 2 + 7 * (index - 1)))
+            } else if was_updated {
+                after_answer.clone()
+            } else {
+                stored_answer.clone()
+            }
+        })
+        .await;
+        let adapter = EwsAdapter::new(server.url(), alice());
+        let edit = opened_and_edited(&stored, |e| {
+            e.start += chrono::Duration::hours(2);
+            e.end += chrono::Duration::hours(2);
+            e.attendees = vec!["bob@example.com".into()];
+            e.send_invitations = true;
+            e.invites_by_file = true;
+        });
+        adapter.update_event(edit).await.expect("update");
+        let requests = requests.lock().unwrap();
+        let update = requests
+            .iter()
+            .find(|b| b.contains("<m:UpdateItem"))
+            .expect("the update");
+        assert!(
+            update.contains(r#"SendMeetingInvitationsOrCancellations="SendToNone""#),
+            "{update}"
+        );
+        assert!(update.contains("AperioInvitesByFile"), "{update}");
+        let delete = requests
+            .iter()
+            .find(|b| b.contains("<m:DeleteItem"))
+            .expect("the third deleted again");
+        assert!(
+            delete.contains(r#"SendMeetingCancellations="SendToNone""#),
             "{delete}"
         );
     }
@@ -4286,7 +4400,7 @@ mod server_zone_tests {
         // The instant of `local` on day `index` (1 = 22 March) in Berlin, as
         // Exchange places it: a skipped wall time an hour later.
         fn on_day(index: u32, local: &str) -> DateTime<Utc> {
-            let berlin = chrono_tz::Europe::Berlin;
+            let berlin = crate::test_zone("Europe/Berlin");
             let day = chrono::NaiveDate::from_ymd_opt(2027, 3, 22).unwrap()
                 + chrono::Duration::days(i64::from(index) - 1);
             let naive = day.and_time(chrono::NaiveTime::parse_from_str(local, "%H:%M").unwrap());

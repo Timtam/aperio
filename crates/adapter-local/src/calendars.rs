@@ -73,6 +73,9 @@ impl LocalAdapter {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            // Nothing here tells anyone: invitations go out as a file, or not
+            // at all (DESIGN-invitation-file.md).
+            invites_by_file: true,
             // Nothing here tells anyone: an invitation from a file is kept as
             // it is (I6).
             invitation_import: InvitationImport::Kept,
@@ -158,6 +161,30 @@ impl LocalAdapter {
         })
     }
 
+    /// Every event whose iCalendar UID is `uid`: what a guest's answer from a
+    /// reply file finds its meeting by (DESIGN-invitation-file.md, stage 6).
+    pub fn events_by_ical_uid(&self, uid: &str) -> cal_core::Result<Vec<Event>> {
+        self.read(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, calendar_id, title, description, location,
+                            start_utc, end_utc, all_day, rrule, rrule_exceptions,
+                            color_label_id, reminders, sound, attendees,
+                            created_at, updated_at, etag, rrule_tzid, ical_uid, organizer
+                       FROM events WHERE ical_uid = ? ORDER BY start_utc",
+                )
+                .map_err(map_sql_err)?;
+            let rows = stmt
+                .query_map(params![uid], |r| Ok(row_to_event(r)))
+                .map_err(map_sql_err)?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(map_sql_err)??);
+            }
+            Ok(out)
+        })
+    }
+
     /// Read one calendar row by id, returning `None` if it doesn't
     /// exist. Used by the conflict-detection path so it can compare
     /// the proposed patch against the live row.
@@ -200,6 +227,9 @@ impl LocalAdapter {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            // Nothing here tells anyone: invitations go out as a file, or not
+            // at all (DESIGN-invitation-file.md).
+            invites_by_file: true,
             // Nothing here tells anyone: an invitation from a file is kept as
             // it is (I6).
             invitation_import: InvitationImport::Kept,
@@ -299,6 +329,9 @@ impl CalendarFeature for LocalAdapter {
                     invitations_reply_only: false,
                     stores_occurrence_exceptions: false,
                     notifier_name: None,
+                    // Nothing here tells anyone: invitations go out as a file, or not
+                    // at all (DESIGN-invitation-file.md).
+                    invites_by_file: true,
                     id: id?,
                     name: name?,
                     color: color?,
@@ -361,6 +394,16 @@ impl CalendarFeature for LocalAdapter {
         let attendees_json = encode_json(&event.attendees)?;
         let sound_json = write_sound(&event.sound)?;
         let (rrule, exceptions, rrule_tzid) = split_recurrence(&event.recurrence)?;
+        // The account's own meeting here goes out as a file, which needs the
+        // meeting's UID: one that gets its guests now, or was stored before
+        // Aperio gave one, gets it here. A stored UID is never replaced.
+        let by_file = event.organizer.is_none() && !event.attendees.is_empty();
+        let minted = (by_file
+            && event
+                .ical_uid
+                .as_deref()
+                .is_none_or(|uid| uid.trim().is_empty()))
+        .then(minted_uid);
 
         let changed = conn
             .execute(
@@ -369,7 +412,7 @@ impl CalendarFeature for LocalAdapter {
                         start_utc = ?, end_utc = ?, all_day = ?, rrule = ?,
                         rrule_exceptions = ?, rrule_tzid = ?, color_label_id = ?,
                         reminders = ?, sound = ?, attendees = ?,
-                        updated_at = ?, etag = ?
+                        updated_at = ?, etag = ?, ical_uid = COALESCE(ical_uid, ?)
                   WHERE id = ?",
                 params![
                     event.calendar_id,
@@ -388,6 +431,7 @@ impl CalendarFeature for LocalAdapter {
                     attendees_json,
                     fmt_utc(&event.updated_at),
                     event.etag,
+                    minted,
                     event.id,
                 ],
             )
@@ -399,6 +443,17 @@ impl CalendarFeature for LocalAdapter {
                 event.id
             )));
         }
+        if minted.is_some() {
+            // The one stored, which may be older than this edit's copy.
+            event.ical_uid = conn
+                .query_row(
+                    "SELECT ical_uid FROM events WHERE id = ?",
+                    params![event.id],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .map_err(map_sql_err)?;
+        }
+        event.invites_by_file = by_file;
         Ok(event)
     }
 
@@ -552,6 +607,15 @@ fn persist_new_event(
         .then(|| event.organizer.clone())
         .flatten();
 
+    // The account's own meeting here: its invitations go out as a file, and
+    // the file carries the meeting's UID from the first invitation on. A
+    // create that brings none gets one now (DESIGN-invitation-file.md).
+    let by_file = organizer.is_none() && !event.attendees.is_empty();
+    let uid = event
+        .uid_to_keep
+        .clone()
+        .filter(|uid| !uid.trim().is_empty())
+        .or_else(|| by_file.then(minted_uid));
     let now_s = fmt_utc(&now);
     adapter
         .db()
@@ -582,7 +646,7 @@ fn persist_new_event(
                 attendees_json,
                 now_s,
                 now_s,
-                event.uid_to_keep,
+                uid,
                 organizer,
             ],
         )
@@ -597,6 +661,7 @@ fn persist_new_event(
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
+        occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
         id: id.to_string(),
         calendar_id: calendar_id.to_string(),
@@ -622,8 +687,15 @@ fn persist_new_event(
         attendee_responses: Vec::new(),
         cancelled: false,
         scheduling_silenced: false,
-        ical_uid: event.uid_to_keep,
+        invites_by_file: by_file,
+        ical_uid: uid,
     })
+}
+
+/// A UID for the account's own meeting here, which a file invitation
+/// carries.
+fn minted_uid() -> String {
+    format!("{}@aperio", Uuid::new_v4())
 }
 
 fn row_to_event_result(row: &rusqlite::Row<'_>) -> rusqlite::Result<cal_core::Result<Event>> {
@@ -652,6 +724,9 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
     let ical_uid = opt_text(row, 18)?;
     let organizer = opt_text(row, 19)?;
     let recurrence = combine_recurrence(rrule, exceptions, rrule_tzid)?;
+    // The account's own meeting here is one whose invitations go out as a
+    // file: nothing in a local calendar mails anyone.
+    let by_file = organizer.is_none() && !attendees.is_empty();
 
     Ok(Event {
         original_left_in: None,
@@ -665,6 +740,7 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
+        occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
         id,
         calendar_id,
@@ -691,6 +767,7 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
         attendee_responses: Vec::new(),
         cancelled: false,
         scheduling_silenced: false,
+        invites_by_file: by_file,
         ical_uid,
     })
 }
@@ -740,6 +817,46 @@ mod tests {
         assert_eq!(cals[0].name, "Office");
     }
 
+    /// A local calendar mails nobody: an own meeting here is one whose
+    /// invitations go out as a file, on the create and on every read; the
+    /// calendar offers it (DESIGN-invitation-file.md).
+    #[tokio::test]
+    async fn an_own_meeting_here_is_invited_by_file() {
+        let a = make_adapter();
+        let cal = a.create_calendar("Work", None, None, None).unwrap();
+        assert!(a.list_calendars().await.unwrap()[0].invites_by_file);
+        let start = Utc::now();
+        let created = a
+            .create_event(
+                &cal.id,
+                NewEvent {
+                    organized_elsewhere: false,
+                    organizer: None,
+                    title: "Planning".into(),
+                    description: None,
+                    location: None,
+                    start,
+                    end: start + Duration::minutes(30),
+                    all_day: false,
+                    recurrence: None,
+                    color_label: None,
+                    color_hex: None,
+                    reminders: vec![],
+                    sound: None,
+                    attendees: vec!["ana@example.net".into()],
+                    send_invitations: false,
+                    uid_to_keep: None,
+                    keeps_invitation: false,
+                    invites_by_file: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(created.invites_by_file);
+        let read = a.get_event_by_id(&created.id).unwrap().unwrap();
+        assert!(read.invites_by_file);
+    }
+
     #[tokio::test]
     async fn delete_calendar_cascades_events() {
         let a = make_adapter();
@@ -765,6 +882,7 @@ mod tests {
                 send_invitations: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             },
         )
         .await
@@ -835,6 +953,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         for h in [0, 5, 24] {
             a.create_event(&cal.id, mk(h)).await.unwrap();
@@ -880,6 +999,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: Some("imported-1@example.test".into()),
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await
@@ -955,6 +1075,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation,
+            invites_by_file: false,
         };
         let created = a.create_event(&cal.id, new(true)).await.unwrap();
         assert_eq!(created.organizer.as_deref(), Some("boss@example.org"));
@@ -1021,6 +1142,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await
@@ -1071,6 +1193,7 @@ mod tests {
                 send_invitations: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             },
         )
         .await
@@ -1097,6 +1220,7 @@ mod tests {
                 send_invitations: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             },
         )
         .await
@@ -1115,6 +1239,73 @@ mod tests {
             "recurring master must survive, one-off must not"
         );
         assert_eq!(evs[0].title, "Weekly");
+    }
+
+    /// The account's own meeting here carries a UID for its invitation file:
+    /// made with guests, or given them later, and one it has stays
+    /// (DESIGN-invitation-file.md; review round 1, finding 8).
+    #[tokio::test]
+    async fn an_own_meeting_here_gets_a_uid_for_its_invitation_file() {
+        let a = make_adapter();
+        let cal = a.create_calendar("Work", None, None, None).unwrap();
+        let at = Utc::now();
+        let new = |attendees: Vec<String>| NewEvent {
+            organized_elsewhere: false,
+            organizer: None,
+            title: "Planning".into(),
+            description: None,
+            location: None,
+            start: at,
+            end: at + chrono::Duration::hours(1),
+            all_day: false,
+            recurrence: None,
+            color_label: None,
+            color_hex: None,
+            reminders: vec![],
+            sound: None,
+            attendees,
+            send_invitations: false,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: false,
+        };
+        let meeting = a
+            .create_event(&cal.id, new(vec!["ana@example.org".into()]))
+            .await
+            .unwrap();
+        let uid = meeting.ical_uid.clone().expect("a UID from the start");
+        assert!(meeting.invites_by_file);
+
+        let plain = a.create_event(&cal.id, new(vec![])).await.unwrap();
+        assert_eq!(plain.ical_uid, None, "no meeting, no UID");
+        let mut first_guest = plain.clone();
+        first_guest.attendees = vec!["bo@example.org".into()];
+        let updated = a.update_event(first_guest).await.unwrap();
+        let later = updated
+            .ical_uid
+            .clone()
+            .expect("a UID with the first guest");
+        assert!(updated.invites_by_file);
+        assert_ne!(later, uid);
+
+        // Saved again, from a copy that never heard of the UID: it stays.
+        let mut stale = updated.clone();
+        stale.ical_uid = None;
+        stale.title = "Planning, moved".into();
+        let again = a.update_event(stale).await.unwrap();
+        assert_eq!(again.ical_uid.as_deref(), Some(later.as_str()));
+
+        // A guest's answer finds each meeting by its UID (stage 6).
+        let found = a.events_by_ical_uid(&uid).unwrap();
+        assert_eq!(
+            found.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            [meeting.id.as_str()]
+        );
+        assert_eq!(
+            a.events_by_ical_uid(&later).unwrap()[0].title,
+            "Planning, moved"
+        );
+        assert!(a.events_by_ical_uid("nobody@aperio").unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1143,6 +1334,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await
@@ -1196,6 +1388,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await
@@ -1243,6 +1436,7 @@ mod tests {
                     send_invitations: false,
                     uid_to_keep: None,
                     keeps_invitation: false,
+                    invites_by_file: false,
                 },
             )
             .await

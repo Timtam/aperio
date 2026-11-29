@@ -56,6 +56,11 @@ import uniffi.cal_ffi.dayStart as uniffiDayStart
 import uniffi.cal_ffi.taskSettings as uniffiTaskSettings
 import uniffi.cal_ffi.recurrenceSummary as uniffiRecurrenceSummary
 import uniffi.cal_ffi.calendarWeeks as uniffiCalendarWeeks
+import uniffi.cal_ffi.dayParts as uniffiDayParts
+import uniffi.cal_ffi.wallClock as uniffiWallClock
+import uniffi.cal_ffi.seriesClockChange as uniffiSeriesClockChange
+import uniffi.cal_ffi.movedSlots as uniffiMovedSlots
+import uniffi.cal_ffi.zoneCarry as uniffiZoneCarry
 import uniffi.cal_ffi.seriesShift as uniffiSeriesShift
 import uniffi.cal_ffi.tailExceptions as uniffiTailExceptions
 import uniffi.cal_ffi.collapseEventGroups as uniffiCollapseEventGroups
@@ -68,6 +73,7 @@ import uniffi.cal_ffi.expansionClock as uniffiExpansionClock
 import uniffi.cal_ffi.zoneLabels as uniffiZoneLabels
 import uniffi.cal_ffi.zoneSearch as uniffiZoneSearch
 import uniffi.cal_ffi.zoneChoice as uniffiZoneChoice
+import uniffi.cal_ffi.zoneGroups as uniffiZoneGroups
 import uniffi.cal_ffi.zoneOffsets as uniffiZoneOffsets
 import uniffi.cal_ffi.occurrenceCarryFields as uniffiOccurrenceCarryFields
 import uniffi.cal_ffi.planCarry as uniffiPlanCarry
@@ -545,6 +551,10 @@ class CalFfiModule : Module() {
       uniffiZoneOffsets(inputJson)
     }
 
+    Function("zoneGroups") { inputJson: String ->
+      uniffiZoneGroups(inputJson)
+    }
+
     // Folding a group into one row — what a day actually looks like.
     Function("collapseEventGroups") { inputJson: String ->
       uniffiCollapseEventGroups(inputJson)
@@ -674,6 +684,30 @@ class CalFfiModule : Module() {
     // A repeat rule in words: keys and values the surface renders.
     Function("recurrenceSummary") { inputJson: String ->
       uniffiRecurrenceSummary(inputJson)
+    }
+
+    // Dates and times on a series' clock: wallOf, instantOf, untilOn.
+    Function("seriesClockChange") { questionJson: String ->
+      uniffiSeriesClockChange(questionJson)
+    }
+
+    // Where a series' changed occurrences stand on its new clock.
+    Function("movedSlots") { questionJson: String ->
+      uniffiMovedSlots(questionJson)
+    }
+
+    // What a copy gets when its series' zone change is carried to it.
+    Function("zoneCarry") { questionJson: String ->
+      uniffiZoneCarry(questionJson)
+    }
+
+    Function("wallClock") { questionJson: String ->
+      uniffiWallClock(questionJson)
+    }
+
+    // The parts a repeat rule takes from a day: weekday, nth weekday, month.
+    Function("dayParts") { dayKey: String ->
+      uniffiDayParts(dayKey)
     }
 
     // The calendar week each day is shown in, with its ISO number.
@@ -911,6 +945,30 @@ class CalFfiModule : Module() {
         host.queryFreeBusyJson(requestJson)
       }
     }.runOnQueue(slowScope)
+
+    // An invitation sent as a file (DESIGN-invitation-file.md, stage 5): the
+    // core writes it under the app's cache folder, which expo-mail-composer's
+    // file provider can hand to a mail app. Slow: a Google series may be
+    // loaded first.
+    AsyncFunction("invitationMailJson") { requestJson: String ->
+      hostCoded {
+        val context = appContext.reactContext?.applicationContext
+          ?: throw CodedException("internal", "no app context for the cache folder", null)
+        host.invitationMailJson(requestJson, context.cacheDir.absolutePath)
+      }
+    }.runOnQueue(slowScope)
+
+    // The guests' answers a reply file brought, entered at their meetings
+    // (stage 6). Slow: an answer may be written to the provider.
+    AsyncFunction("applyInvitationRepliesJson") { repliesJson: String ->
+      hostCoded { host.applyInvitationRepliesJson(repliesJson) }
+    }.runOnQueue(slowScope)
+
+    // The answers a meeting invited by file shows for its guests: a
+    // preference read, no provider.
+    AsyncFunction("invitationGuestAnswersJson") { eventJson: String, occurrence: String? ->
+      hostCoded { host.invitationGuestAnswersJson(eventJson, occurrence) }
+    }
 
     AsyncFunction("createEventJson") { requestJson: String ->
       hostCoded { host.createEventJson(requestJson) }

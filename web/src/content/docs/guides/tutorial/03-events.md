@@ -221,6 +221,90 @@ names your choice, such as **Edit this occurrence only**, and is read out when
 the editor opens. On the desktop the form repeats it as the read-only field
 **Apply to**, which `Tab` reaches like every other field.
 
+### A series' time zone
+
+A series repeats in its own time zone: a series at 9:00 in New York stays at
+9:00 New York time, even when the clocks change there. So the editor shows a
+series' date and time in its time zone:
+
+- Where it differs from your device's time zone, the fields name it, such as
+  **Start time (New York)**. After the end time, the read-only field **On this
+  device (Berlin)** gives the same times on your clock.
+- The end of a repeat is always a day in the series' time zone, and its field
+  names it, such as **Repeat until (New York)**. That holds also where the
+  other fields are on your device's clock or in UTC. A series until 10
+  November has its last appointment on 10 November in New York, even where
+  that is already 11 November on your device. Exchange and Microsoft 365 store
+  exactly that date as the series' end.
+- A series without a time zone repeats on UTC. Its fields then read, for
+  example, **Start time (UTC)**.
+- A new series gets your device's time zone. Where the calendar cannot store
+  that time zone, the series is on UTC, and a read-only field after the end
+  time says so.
+- After the repeat comes the button **Series time zone** with the time zone in
+  effect, such as "Series time zone: Berlin, Europe, UTC+01:00". It opens a
+  list with the search field **Search time zones**. Without a search it shows
+  the current time zone, your device's and UTC at the top, then groups of time
+  zones with the same rules, such as "UTC+01:00, daylight saving time
+  UTC+02:00: Berlin, Paris, Rome and 13 more". A city name finds the city, an offset like
+  "+2" the groups. Where a calendar cannot store a time zone, the list says
+  so.
+- For a new appointment the typed times stay and now apply on the new clock.
+  For a stored series the moment stays, and the fields show it on the new
+  clock. Aperio then says once what applies.
+- Where the start falls on another day on the new clock, and the rule names
+  other days than the start's or the series cannot keep its days on the new
+  clock (monthly on the 31st, for example), Aperio asks **Which weekday should
+  apply?**. The buttons: **Don't change the time zone**, the days as the rule
+  says (where the appointments move to another day, "events move one day
+  earlier" or "later" follows), and the days where the appointments fall now.
+  On the desktop **Don't change the time zone** has the focus, and Escape does
+  the same; on the phone the screen reader reads the title first, and Back, a
+  tap outside and VoiceOver's escape gesture change nothing. Where an answer
+  cannot be carried out, its button is missing, and the question says why.
+- If you changed the start of a stored series, or a stored all-day series got
+  times here, save first; then the time zone can be chosen. The other way
+  round works in one go: the time zone first, then the date. Where the start
+  or the end has no valid time, the button says so instead of opening the
+  list.
+- In iCloud and other CalDAV calendars, occurrences changed on their own move
+  along when you change a series' time zone: each keeps its time and goes on
+  replacing the occurrence of the series it was changed for. If you also move
+  the series to another date, the box below applies.
+- If the series is in an event group, Aperio asks after saving, as for any
+  change, whether the other copies should take it; the time zone is then
+  listed first among the changes. Every copy that is a series moves to the
+  new time zone and afterwards lies like the series: at the same time of day
+  and moved by the same days, even if it starts in the other half of the
+  year. If it was at a different time before, it keeps that distance. A copy
+  that already lies that way keeps its times and gets only a changed title,
+  location or description. If a copy cannot take the time
+  zone, its times stay; title, location and description still go along, and
+  Aperio says why. A copy that is not a series there gets the title, location
+  and description; the series' time zone, start and end do not apply to it.
+- Where a time you typed does not exist on that day in the series' time zone,
+  because the clocks go forward, Aperio says so at the field. It saves only
+  with another time.
+- When you switch the repeat off, the fields are back on your device's clock,
+  at the same moment. On the desktop Aperio says so once when you leave the
+  repeat field, on the phone when its choice closes.
+- **This occurrence only** and single appointments always stand on your
+  device's clock. **This and all following** stands in the series' time zone;
+  a read-only field names it, and you can change it when you edit the whole
+  series. Where Aperio cannot load the series for it,
+  the editor says so and does not save. Try again, or edit this occurrence
+  only.
+- When you choose the scope in the editor itself, in the **Apply to** field
+  (after a reminder, for example), the fields stand on your device's clock,
+  for the whole series too. So does an occurrence another app changed on its
+  own, when you open it as **This and all following**.
+- When you give a series a calendar that cannot store its time zone, a
+  read-only field after the end time says so, and it saves only with another
+  time zone or another calendar.
+- Where your device cannot use a series' time zone (older Android versions
+  do not know some names), the times are in UTC, and changed times or a
+  changed repeat can be saved only once another time zone is chosen.
+
 > **Single changed or deleted occurrences:** When a whole series moves to
 > another day or time, by dragging it or in the dialog, some single occurrences
 > stay tied to their old date: occurrences changed on their own in an external

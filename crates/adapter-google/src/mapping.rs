@@ -18,11 +18,8 @@ use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
 use cal_core::event_diff::EventField;
-use chrono::{
-    DateTime, Duration, Local, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeZone,
-    Utc,
-};
-use chrono_tz::Tz;
+use cal_core::Zone;
+use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
@@ -74,7 +71,12 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         always_notifies_attendees: false,
         invitations_reply_only: false,
         stores_occurrence_exceptions: true,
-        notifier_name: None,
+        // The editors name it: "Invitation by Google" (E5).
+        notifier_name: Some("Google".into()),
+        // `sendUpdates=none` stores the attendees and mails nobody, on a
+        // create, a change and a delete (Google's documentation; not
+        // measured): the invitations can go out as a file.
+        invites_by_file: true,
         color_label: None,
         id: entry.id,
         name: entry.summary,
@@ -163,11 +165,11 @@ fn recurrence_line(line: &str) -> Option<RecurrenceLine<'_>> {
 /// The zone a series' wall clocks are read in: none for a series of days or
 /// one on UTC, its zone, or the reason it has none Aperio can use — a name
 /// tzdata does not know, which costs a wall clock that needs it.
-type SeriesZone = Result<Option<Tz>, &'static str>;
+type SeriesZone = Result<Option<Zone>, &'static str>;
 
 /// The zone tzdata names `name`, in any ASCII case and by any of its links.
-fn zone_named(name: &str) -> Option<Tz> {
-    cal_core::canonical_zone(name)?.parse().ok()
+fn zone_named(name: &str) -> Option<Zone> {
+    cal_core::zone_of(name)
 }
 
 /// The instant a wall-clock time names in `tz`, as RFC 5545 reads one
@@ -176,16 +178,11 @@ fn zone_named(name: &str) -> Option<Tz> {
 /// reading; a time a clock change skips is read with the offset from before
 /// the change. A timed deletion has to land on the occurrence's instant
 /// exactly, or it cancels nothing.
-pub(crate) fn wall_clock_in(tz: Tz, wall: NaiveDateTime) -> DateTime<Utc> {
-    match tz.from_local_datetime(&wall) {
-        LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => at.with_timezone(&Utc),
-        LocalResult::None => {
-            let before = tz
-                .offset_from_utc_datetime(&(wall - Duration::days(1)))
-                .fix();
-            Utc.from_utc_datetime(&(wall - Duration::seconds(before.local_minus_utc().into())))
-        }
-    }
+///
+/// That rule is cal-core's `WallPolicy::Rfc5545`; it names an instant for
+/// every wall time but the first day of chrono's range.
+pub(crate) fn wall_clock_in(tz: Zone, wall: NaiveDateTime) -> Option<DateTime<Utc>> {
+    tz.to_utc(wall, cal_core::WallPolicy::Rfc5545)
 }
 
 /// A date as Aperio anchors every all-day boundary: the instant of its LOCAL
@@ -271,7 +268,10 @@ fn exdates_of_line(
         } else if let Ok(wall) = NaiveDateTime::parse_from_str(raw, "%Y%m%dT%H%M%S") {
             match zone {
                 _ if all_day => read.push(local_midnight(wall.date())),
-                Ok(Some(tz)) => read.push(wall_clock_in(tz, wall)),
+                Ok(Some(tz)) => match wall_clock_in(tz, wall) {
+                    Some(at) => read.push(at),
+                    None => problem = Some("a wall clock outside the years a zone can read"),
+                },
                 Ok(None) => read.push(Utc.from_utc_datetime(&wall)),
                 Err(why) => problem = Some(why),
             }
@@ -371,12 +371,10 @@ fn recurrence_to_lines(rec: &EventRecurrence, all_day: bool, zone: Option<&str>)
             )
         } else {
             match zone {
-                Some((name, tz))
-                    if wall_clock_in(tz, deleted.with_timezone(&tz).naive_local()) == deleted =>
-                {
+                Some((name, tz)) if wall_clock_in(tz, tz.wall(deleted)) == Some(deleted) => {
                     format!(
                         "EXDATE;TZID={name}:{}",
-                        deleted.with_timezone(&tz).format("%Y%m%dT%H%M%S")
+                        tz.wall(deleted).format("%Y%m%dT%H%M%S")
                     )
                 }
                 _ => format!("EXDATE:{}", deleted.format("%Y%m%dT%H%M%SZ")),
@@ -482,6 +480,37 @@ pub struct EventEntry {
     /// sends it by default; Aperio asks for no field list.
     #[serde(default, rename = "iCalUID")]
     pub ical_uid: Option<String>,
+    /// Properties clients keep on the event. Aperio reads its own
+    /// invitations-by-file marker from the private ones
+    /// ([`INVITES_BY_FILE_KEY`]).
+    #[serde(default, rename = "extendedProperties")]
+    pub extended_properties: Option<ExtendedPropertiesRead>,
+}
+
+/// The key of Aperio's private marker of a meeting whose invitations the user
+/// sends as a file (DESIGN-invitation-file.md). Its value is `"true"` or
+/// `"false"`.
+pub(crate) const INVITES_BY_FILE_KEY: &str = "aperioInvitesByFile";
+
+/// `event.extendedProperties` as read: only the private ones matter here.
+#[derive(Debug, Default, Deserialize)]
+pub struct ExtendedPropertiesRead {
+    #[serde(default)]
+    pub private: std::collections::HashMap<String, String>,
+}
+
+/// `event.extendedProperties` as written: Aperio's own private key alone. A
+/// PATCH merges it into what the event holds.
+#[derive(Debug, Serialize)]
+pub struct ExtendedPropertiesWrite {
+    pub private: std::collections::BTreeMap<String, String>,
+}
+
+/// Aperio's marker, saying whether the user sends the invitations as a file.
+fn invites_by_file_marker(by_file: bool) -> ExtendedPropertiesWrite {
+    ExtendedPropertiesWrite {
+        private: [(INVITES_BY_FILE_KEY.to_string(), by_file.to_string())].into(),
+    }
 }
 
 /// One attendee row on a read Google event (`event.attendees[]`).
@@ -719,6 +748,14 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
         debug!(id = %id, start = %start, "google cancelled-instance override mapped");
     }
 
+    // Aperio's marker and someone to invite: a meeting whose invitations the
+    // user sends as a file.
+    let invites_by_file = entry
+        .extended_properties
+        .as_ref()
+        .and_then(|p| p.private.get(INVITES_BY_FILE_KEY))
+        .is_some_and(|value| value == "true")
+        && !people.attendees.is_empty();
     Ok(Some(Event {
         original_left_in: None,
         keep_attendees: false,
@@ -729,6 +766,7 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
+        occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
         id,
         calendar_id: calendar_id.to_string(),
@@ -755,6 +793,7 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
         // `None` above).
         cancelled,
         scheduling_silenced: false,
+        invites_by_file,
         ical_uid: entry.ical_uid.filter(|uid| !uid.trim().is_empty()),
     }))
 }
@@ -820,6 +859,9 @@ pub struct EventWriteBody {
     /// host-confirmed removal of every invitee asks for (decision 74a).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attendees: Option<Vec<EventAttendeeWrite>>,
+    /// Aperio's invitations-by-file marker. `None` leaves the event's own.
+    #[serde(rename = "extendedProperties", skip_serializing_if = "Option::is_none")]
+    pub extended_properties: Option<ExtendedPropertiesWrite>,
 }
 
 /// JSON payload for `POST /events/import`: a create's fields with the two an
@@ -927,6 +969,9 @@ pub fn new_event_to_body(new: &NewEvent) -> EventWriteBody {
             .map(|r| Some(recurrence_to_lines(r, new.all_day, tzid))),
         reminders: reminders_to_write(&new.reminders),
         attendees: Some(attendees_to_write(&new.attendees)).filter(|list| !list.is_empty()),
+        // A meeting whose invitations the user sends as a file says so.
+        extended_properties: (new.invites_by_file && written_attendees(new))
+            .then(|| invites_by_file_marker(true)),
     }
 }
 
@@ -1016,7 +1061,20 @@ pub fn event_to_body(ev: &Event) -> EventWriteBody {
         } else {
             Some(attendees_to_write(&ev.attendees)).filter(|list| !list.is_empty())
         },
+        extended_properties: marker_to_write(ev),
     }
+}
+
+/// Aperio's marker on a PATCH: on a meeting, or one whose last invitee goes,
+/// it follows the user's choice of who invites (E1). Left alone on anything
+/// else, and on an occurrence, which its series' marker covers.
+fn marker_to_write(ev: &Event) -> Option<ExtendedPropertiesWrite> {
+    let on_occurrence = !matches!(cal_core::split_override_id(&ev.id), Ok(None));
+    let invitees = !ev.clear_attendees && !attendees_to_write(&ev.attendees).is_empty();
+    if on_occurrence || !(invitees || ev.clear_attendees) {
+        return None;
+    }
+    Some(invites_by_file_marker(ev.invites_by_file && invitees))
 }
 
 /// Whether a PATCH of `ev` takes its repeat away: the host's signal, on a
@@ -1173,6 +1231,9 @@ mod tests {
         assert_eq!(cal.name, "My Calendar");
         assert!(!cal.read_only);
         assert_eq!(cal.color.as_ref().unwrap().hex, "#1e88e5");
+        // Both ways to invite, the provider's named (DESIGN-invitation-file.md).
+        assert!(cal.supports_scheduling && cal.invites_by_file);
+        assert_eq!(cal.notifier_name.as_deref(), Some("Google"));
     }
 
     #[test]
@@ -1237,6 +1298,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: Some("jf-1@example.net".into()),
             keeps_invitation: true,
+            invites_by_file: false,
         };
         let body = invitation_import_body(
             &new,
@@ -1395,6 +1457,119 @@ mod tests {
         assert_eq!(ev.attendee_responses[0].name.as_deref(), Some("Me"));
         // The boss organizes it, not the account (decision 70a).
         assert!(ev.organized_elsewhere);
+    }
+
+    /// A meeting whose invitations the user sends as a file: Aperio's private
+    /// marker says `"true"`, and someone is invited (DESIGN-invitation-file.md).
+    #[test]
+    fn the_invitations_by_file_marker_reads_as_such() {
+        let raw = |marker: &str, attendees: &str| {
+            format!(
+                r#"{{
+            "id": "ev-file",
+            "summary": "Planning",
+            "start": {{ "dateTime": "2026-12-14T09:00:00Z" }},
+            "end":   {{ "dateTime": "2026-12-14T10:00:00Z" }},
+            "organizer": {{ "email": "me@example.com", "self": true }},
+            "attendees": [{attendees}],
+            "extendedProperties": {{ "private": {{ {marker} }} }}
+        }}"#
+            )
+        };
+        let read = |marker: &str, attendees: &str| {
+            let entry: EventEntry = serde_json::from_str(&raw(marker, attendees)).unwrap();
+            map_event(entry, "primary").unwrap().unwrap()
+        };
+        let ana = r#"{ "email": "ana@example.org", "responseStatus": "needsAction" }"#;
+        let on = r#""aperioInvitesByFile": "true""#;
+        let event = read(on, ana);
+        assert!(event.invites_by_file);
+        assert_eq!(event.attendees, ["ana@example.org"]);
+        for (marker, attendees) in [
+            (r#""aperioInvitesByFile": "false""#, ana),
+            (r#""other": "true""#, ana),
+            ("", ana),
+            (on, ""),
+        ] {
+            assert!(
+                !read(marker, attendees).invites_by_file,
+                "{marker} / {attendees}"
+            );
+        }
+    }
+
+    /// The marker goes out with a meeting whose invitations the user sends
+    /// as a file; a PATCH of a meeting says the choice either way, of a
+    /// meeting losing its last invitee says `"false"`, and of anything else,
+    /// or of an occurrence, leaves it alone.
+    #[test]
+    fn the_invitations_by_file_marker_is_written_with_the_choice() {
+        let marker = |body: &EventWriteBody| {
+            let json = serde_json::to_value(body).unwrap();
+            json.get("extendedProperties").map(|p| {
+                p["private"][INVITES_BY_FILE_KEY]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+        };
+        let entry: EventEntry = serde_json::from_str(
+            r#"{ "id": "ev-1", "summary": "Planning",
+                 "start": { "dateTime": "2026-12-14T09:00:00Z" },
+                 "end":   { "dateTime": "2026-12-14T10:00:00Z" },
+                 "attendees": [{ "email": "ana@example.org" }] }"#,
+        )
+        .unwrap();
+        let meeting = map_event(entry, "primary").unwrap().unwrap();
+        let by_file = Event {
+            invites_by_file: true,
+            ..meeting.clone()
+        };
+        assert_eq!(marker(&event_to_body(&by_file)).as_deref(), Some("true"));
+        assert_eq!(marker(&event_to_body(&meeting)).as_deref(), Some("false"));
+        let nobody = Event {
+            attendees: Vec::new(),
+            clear_attendees: true,
+            ..by_file.clone()
+        };
+        assert_eq!(marker(&event_to_body(&nobody)).as_deref(), Some("false"));
+        let alone = Event {
+            attendees: Vec::new(),
+            ..by_file.clone()
+        };
+        assert_eq!(marker(&event_to_body(&alone)), None);
+        let occurrence = Event {
+            id: "ev-1::rid::2026-12-14T09:00:00Z".into(),
+            ..by_file.clone()
+        };
+        assert_eq!(marker(&event_to_body(&occurrence)), None);
+
+        let mut new = NewEvent {
+            organized_elsewhere: false,
+            organizer: None,
+            title: "Planning".into(),
+            description: None,
+            location: None,
+            start: meeting.start,
+            end: meeting.end,
+            all_day: false,
+            recurrence: None,
+            color_label: None,
+            color_hex: None,
+            reminders: Vec::new(),
+            sound: None,
+            attendees: vec!["ana@example.org".into()],
+            send_invitations: true,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: true,
+        };
+        assert_eq!(marker(&new_event_to_body(&new)).as_deref(), Some("true"));
+        new.invites_by_file = false;
+        assert_eq!(marker(&new_event_to_body(&new)), None);
+        new.invites_by_file = true;
+        new.attendees.clear();
+        assert_eq!(marker(&new_event_to_body(&new)), None);
     }
 
     /// Google flags the organizer's row, and the flag wins over the address:
@@ -1653,9 +1828,11 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let json = serde_json::to_value(event_to_body(&ev)).unwrap();
@@ -1701,9 +1878,11 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let json = serde_json::to_value(event_to_body(&ev)).unwrap();
@@ -1822,6 +2001,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();
@@ -1868,6 +2048,7 @@ mod tests {
             send_invitations: true,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -1962,6 +2143,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();
@@ -2002,6 +2184,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: Utc::now(),
             updated_at: Utc::now(),
@@ -2010,6 +2193,7 @@ mod tests {
             attendee_responses: vec![],
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let body = event_to_body(&ev);
@@ -2053,6 +2237,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_body(&new);
         let json = serde_json::to_value(&body).unwrap();

@@ -17,7 +17,7 @@ import type { Calendar } from '../api/types';
  * pulled into it.
  */
 
-const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy } = vi.hoisted(() => {
+const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, savedId, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy } = vi.hoisted(() => {
   /** The copy's own provider-kept rows, as `get_series_rows` answers. */
   const rowsOnFile: { current: unknown[] } = { current: [] };
   /** What the dialog announced, in order. */
@@ -29,6 +29,9 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, loss
   const truncateFails: { current: unknown } = { current: null };
   // Deleted occurrences the cut brought back and could not delete again.
   const truncateBack: { current: string[] | null } = { current: null };
+  /** The id an update comes back under, where it is a new one (Exchange
+   *  folds its ChangeKey into the id). */
+  const savedId: { current: string | null } = { current: null };
   /** A series write refused as one that would lose occurrences, with this
    *  detail, unless it carries the user's yes. */
   const lossUnlessConsent: { current: string | null } = { current: null };
@@ -70,7 +73,8 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, loss
     }
     if (command === 'update_event') {
       if (truncateFails.current != null) return Promise.reject(truncateFails.current);
-      const event = (payload as { event: Record<string, unknown> }).event;
+      const sent = (payload as { event: Record<string, unknown> }).event;
+      const event = savedId.current ? { ...sent, id: savedId.current } : sent;
       if (otherCopy.current && event.calendar_id === otherCopy.current.event.calendar_id) {
         return Promise.reject(otherCopy.current.fails);
       }
@@ -92,7 +96,7 @@ const { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, loss
     }
     return Promise.resolve(null);
   });
-  return { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy };
+  return { invokeMock, groupOfAnchor, copyOnFile, truncateFails, truncateBack, savedId, lossUnlessConsent, deleteFails, createFails, readGate, announced, rowsOnFile, otherCopy };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -172,6 +176,16 @@ const SUCCESSOR = { ...ANCHOR, title: 'Wochenplanung', starts_at: MOVED.start };
 
 const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
 
+/**
+ * The day `iso` is on by this machine's clock, as the dialog names it in
+ * either language. The instants named here are 08:00 UTC in mid-August: still
+ * the day before in Honolulu, that day from Anchorage east to Kiritimati.
+ */
+const augustDay = (iso: string) => {
+  const day = new Date(iso).getDate();
+  return new RegExp(`\\b${day}\\. August 2026|August ${day}, 2026`);
+};
+
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
@@ -179,6 +193,7 @@ afterEach(() => {
   copyOnFile.current = null;
   truncateFails.current = null;
   truncateBack.current = null;
+  savedId.current = null;
   lossUnlessConsent.current = null;
   deleteFails.current = null;
   createFails.current = null;
@@ -227,6 +242,27 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
     ]);
     const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
     expect(members.map((m) => m.event_id)).toEqual(['ev-a', 'ev-b']);
+  });
+
+  it('moves the copy under the id its save came back with', async () => {
+    // Exchange folds its ChangeKey into the id, and the host moves the copy's
+    // membership onto the new one: taken out and grouped under the old id,
+    // the copy stayed among the heads and the new group held an id that no
+    // longer exists (review of the group fix, 2026-11-28).
+    groupOfAnchor.current = [GROUP];
+    savedId.current = 'ev-b|ck2';
+    try {
+      await carry();
+      expect(calls('ungroup_event').map((call) => call[1])).toContainEqual({
+        calendarId: 'private',
+        eventId: 'ev-b|ck2',
+        bookkeeping: true,
+      });
+      const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
+      expect(members.map((m) => m.event_id)).toEqual(['ev-a', 'ev-b|ck2']);
+    } finally {
+      savedId.current = null;
+    }
   });
 
   it('rewrites a copy whose earlier occurrences were all deleted from its cut on', async () => {
@@ -348,7 +384,7 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
     const said = await screen.findByText(/möglicherweise doppelt|may show twice/);
 
     expect(said.textContent).toMatch(/Privat/);
-    expect(said.textContent).toMatch(/24\. August 2026|August 24, 2026/);
+    expect(said.textContent).toMatch(augustDay(CUT));
     expect(calls('delete_event')).toHaveLength(0);
     // Written: its new part joins the new group, and nothing offers to write
     // it again — that would put the new series there twice.
@@ -369,11 +405,12 @@ describe('EventGroupCarryDialog → a copy whose split fails half way', () => {
 
   it("names a copy's deleted occurrences its cut brought back and could not delete again (253)", async () => {
     copyOnFile.current = SPLIT_COPY;
-    truncateBack.current = ['2026-08-17T08:00:00Z'];
+    const back = '2026-08-17T08:00:00Z';
+    truncateBack.current = [back];
     await carry();
     const said = await screen.findByText(/zurückgebracht|brought back/);
     expect(said.textContent).toMatch(/Privat/);
-    expect(said.textContent).toMatch(/17\. August 2026|August 17, 2026/);
+    expect(said.textContent).toMatch(augustDay(back));
   });
 
   it('does not offer a copy again whose new part could not be deleted', async () => {

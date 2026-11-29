@@ -317,6 +317,17 @@ pub fn zone_offsets(input_json: String) -> Result<String, StoreError> {
     })
 }
 
+/// The world zone list as groups of zones with the same rules from today on
+/// (decision 118a), the rows above it and every zone's marks, as JSON. See
+/// cal_core::zone_groups.
+#[uniffi::export]
+pub fn zone_groups(input_json: String) -> Result<String, StoreError> {
+    cal_core::zone_groups_json(&input_json).map_err(|e| StoreError::InvalidField {
+        field: "zone groups question".into(),
+        detail: e.to_string(),
+    })
+}
+
 /// Fold each group's members into a single row, as JSON.
 ///
 /// `input_json` is `{events[], groups[]}`; the answer is one row per surviving
@@ -570,6 +581,60 @@ pub fn recurrence_summary(input_json: String) -> Result<String, StoreError> {
         field: "recurrence summary question".into(),
         detail: e.to_string(),
     })
+}
+
+/// A question about a series' clock as JSON, its answer as JSON, `null` for
+/// text that names no instant, date or time (cal_core::wall_clock): the
+/// desktop asks the same rule through WebAssembly.
+#[uniffi::export]
+pub fn wall_clock(question_json: String) -> Result<String, StoreError> {
+    cal_core::wall_clock_json(&question_json).map_err(|e| StoreError::InvalidField {
+        field: "wall clock question".into(),
+        detail: e.to_string(),
+    })
+}
+
+/// Changing the clock a series repeats on, as JSON, `null` for a start that
+/// names no instant (cal_core::series_clock_change): the desktop asks the
+/// same rule through WebAssembly.
+#[uniffi::export]
+pub fn series_clock_change(question_json: String) -> Result<String, StoreError> {
+    cal_core::series_clock_change_json(&question_json).map_err(|e| StoreError::InvalidField {
+        field: "series clock change question".into(),
+        detail: e.to_string(),
+    })
+}
+
+/// Where the changed occurrences (`RECURRENCE-ID`s) of a series moved onto a
+/// new clock now stand, as JSON, `null` for a start that names no instant
+/// (cal_core::moved_slots): the desktop asks the same rule through
+/// WebAssembly.
+#[uniffi::export]
+pub fn moved_slots(question_json: String) -> Result<String, StoreError> {
+    cal_core::moved_slots_json(&question_json).map_err(|e| StoreError::InvalidField {
+        field: "moved slots question".into(),
+        detail: e.to_string(),
+    })
+}
+
+/// What one copy of a series gets when the series' zone change is carried to
+/// it, as JSON: unchanged, the copy as written on its new clock, or refused
+/// with a reason (cal_core::zone_carry): the desktop asks the same rule
+/// through WebAssembly.
+#[uniffi::export]
+pub fn zone_carry(question_json: String) -> Result<String, StoreError> {
+    cal_core::zone_carry_json(&question_json).map_err(|e| StoreError::InvalidField {
+        field: "zone carry question".into(),
+        detail: e.to_string(),
+    })
+}
+
+/// The parts a repeat rule takes from the day a series starts on, as JSON,
+/// and JSON `null` for a key that names no day (cal_core::day_parts): the
+/// desktop asks the same rule through WebAssembly.
+#[uniffi::export]
+pub fn day_parts(day_key: String) -> String {
+    cal_core::day_parts_json(&day_key)
 }
 
 /// The calendar week each day is shown in, with its ISO number (DESIGN §5.2):
@@ -878,6 +943,129 @@ mod tests {
         }
     }
 
+    /// Every row of the core's wall-clock table through the phone's door; JSON
+    /// that is no question at all is the field error the bridge throws.
+    #[test]
+    fn wall_clock_door_answers_every_contract_row() {
+        const CONTRACT: &str = include_str!("../../cal-core/tests/fixtures/wallClock.json");
+        let doc: serde_json::Value = serde_json::from_str(CONTRACT).expect("the contract parses");
+        let rows = doc["rows"].as_array().expect("rows");
+        assert!(rows.len() > 20, "the contract lost rows");
+        for row in rows {
+            let answer: serde_json::Value =
+                serde_json::from_str(&wall_clock(row["question"].to_string()).expect("a question"))
+                    .expect("json");
+            assert_eq!(answer, row["expect"], "{}", row["name"]);
+        }
+        match wall_clock("{\"op\":\"teleport\"}".to_string()) {
+            Err(StoreError::InvalidField { field, .. }) => assert_eq!(field, "wall clock question"),
+            other => panic!("expected an invalid-field error, got {other:?}"),
+        }
+    }
+
+    /// Every row of the core's clock-change table through the phone's door;
+    /// JSON that is no question at all is the field error the bridge throws.
+    #[test]
+    fn series_clock_change_door_answers_every_contract_row() {
+        const CONTRACT: &str = include_str!("../../cal-core/tests/fixtures/seriesClockChange.json");
+        let doc: serde_json::Value = serde_json::from_str(CONTRACT).expect("the contract parses");
+        let rows = doc["rows"].as_array().expect("rows");
+        assert!(rows.len() > 10, "the contract lost rows");
+        for row in rows {
+            let answer: serde_json::Value = serde_json::from_str(
+                &series_clock_change(row["question"].to_string()).expect("a question"),
+            )
+            .expect("json");
+            assert_eq!(answer, row["expect"], "{}", row["name"]);
+        }
+        match series_clock_change("not json".to_string()) {
+            Err(StoreError::InvalidField { field, .. }) => {
+                assert_eq!(field, "series clock change question")
+            }
+            other => panic!("expected an invalid-field error, got {other:?}"),
+        }
+    }
+
+    /// Every row of the core's moved-slots table through the phone's door;
+    /// JSON that is no question at all is the field error the bridge throws.
+    #[test]
+    fn moved_slots_door_answers_every_contract_row() {
+        const CONTRACT: &str = include_str!("../../cal-core/tests/fixtures/movedSlots.json");
+        let doc: serde_json::Value = serde_json::from_str(CONTRACT).expect("the contract parses");
+        let rows = doc["rows"].as_array().expect("rows");
+        assert!(
+            rows.iter()
+                .any(|r| r["name"] == "lost-berlin-zone-monday-rule-as-the-rule-says"),
+            "the contract lost its rows"
+        );
+        for row in rows {
+            let answer: serde_json::Value = serde_json::from_str(
+                &moved_slots(row["question"].to_string()).expect("a question"),
+            )
+            .expect("json");
+            assert_eq!(answer, row["expect"], "{}", row["name"]);
+        }
+        match moved_slots("not json".to_string()) {
+            Err(StoreError::InvalidField { field, .. }) => {
+                assert_eq!(field, "moved slots question")
+            }
+            other => panic!("expected an invalid-field error, got {other:?}"),
+        }
+    }
+
+    /// Every row of the core's zone-carry table through the phone's door;
+    /// JSON that is no question at all is the field error the bridge throws.
+    #[test]
+    fn zone_carry_door_answers_every_contract_row() {
+        const CONTRACT: &str = include_str!("../../cal-core/tests/fixtures/groupZoneCarry.json");
+        let doc: serde_json::Value = serde_json::from_str(CONTRACT).expect("the contract parses");
+        let rows = doc["rows"].as_array().expect("rows");
+        for needed in [
+            "a-true-copy-as-the-rule-says",
+            "copy-in-june-anchor-in-january-as-they-fall-now",
+            "a-copy-an-hour-later-keeps-its-distance",
+            "a-copy-in-vienna-keeps-vienna",
+            "troll-on-a-calendar-that-cannot-store-it",
+        ] {
+            assert!(
+                rows.iter().any(|r| r["name"] == needed),
+                "the contract lost {needed}"
+            );
+        }
+        for row in rows {
+            let answer: serde_json::Value =
+                serde_json::from_str(&zone_carry(row["question"].to_string()).expect("a question"))
+                    .expect("json");
+            assert_eq!(answer, row["expect"], "{}", row["name"]);
+        }
+        match zone_carry("not json".to_string()) {
+            Err(StoreError::InvalidField { field, .. }) => {
+                assert_eq!(field, "zone carry question")
+            }
+            other => panic!("expected an invalid-field error, got {other:?}"),
+        }
+    }
+
+    /// Every row of the core's day-parts table through the phone's door, and
+    /// a key that names no day as JSON null, never an error.
+    #[test]
+    fn day_parts_door_answers_every_contract_row() {
+        const CONTRACT: &str = include_str!("../../cal-core/tests/fixtures/dayParts.json");
+        let doc: serde_json::Value = serde_json::from_str(CONTRACT).expect("the contract parses");
+        let rows = doc["rows"].as_array().expect("rows");
+        assert!(!rows.is_empty(), "the contract lost its rows");
+        for row in rows {
+            let key = row["day"].as_str().expect("a day");
+            let answer: serde_json::Value =
+                serde_json::from_str(&day_parts(key.to_string())).expect("json");
+            assert_eq!(answer, row["expect"], "{key}");
+        }
+        for key in doc["refused"].as_array().expect("refused") {
+            let key = key.as_str().expect("a string");
+            assert_eq!(day_parts(key.to_string()), "null", "{key:?}");
+        }
+    }
+
     /// Every row of the core's series-clock table, through the phone's doors,
     /// which write "none" as "" and could get that wrong where the core cannot.
     #[test]
@@ -939,6 +1127,209 @@ mod tests {
                 want,
                 "all_day={all_day} {tzid:?}",
             );
+        }
+    }
+
+    /// The zone list's groups (decision 118a) through the phone's doors: every
+    /// group, search and head row, as the JSON the doors read and write.
+    #[test]
+    fn zone_groups_door_answers_every_group_row() {
+        use serde_json::{json, Value};
+
+        const CONTRACT: &str = include_str!("../../cal-core/tests/fixtures/timeZoneFilter.json");
+        let doc: Value = serde_json::from_str(CONTRACT).expect("the contract parses");
+        let labels: Vec<Value> =
+            serde_json::from_str(&zone_labels().expect("the labels")).expect("a list");
+        let name = |position: &Value| -> String {
+            labels[position.as_u64().expect("a position") as usize]["zone"]
+                .as_str()
+                .expect("a zone")
+                .to_string()
+        };
+        let question = |row: &Value| -> Value {
+            let calendar = match row.get("calendar") {
+                None => json!("all"),
+                Some(Value::Object(written)) => {
+                    let except = written["except"].as_array().expect("except");
+                    Value::Array(
+                        labels
+                            .iter()
+                            .map(|label| label["zone"].clone())
+                            .filter(|zone| !except.contains(zone))
+                            .collect(),
+                    )
+                }
+                Some(word) => word.clone(),
+            };
+            json!({
+                "today": row.get("today").cloned().unwrap_or(json!("2026-11-22T12:00:00Z")),
+                "stored": row.get("stored").cloned().unwrap_or(Value::Null),
+                "device": row.get("device").cloned().unwrap_or(Value::Null),
+                "calendar_zones": calendar,
+                "unusable": row.get("unusable").cloned().unwrap_or(json!([])),
+            })
+        };
+        let groups_for = |row: &Value| -> Value {
+            serde_json::from_str(&zone_groups(question(row).to_string()).expect("the groups"))
+                .expect("groups JSON")
+        };
+        let main_of = |groups: &Value, entry: &Value| -> String {
+            match entry["kind"].as_str() {
+                Some("group") => format!(
+                    "group:{}",
+                    name(
+                        &groups["groups"][entry["group"].as_u64().expect("a group") as usize]
+                            ["members"][0]
+                    )
+                ),
+                Some("zone") => name(&entry["position"]),
+                _ => "utc".to_string(),
+            }
+        };
+
+        let group_rows = doc["groups"].as_array().expect("group rows");
+        // Anti-silence: the rows the rules turn on, by name.
+        for note in [
+            "120a",
+            "Exchange cannot store Troll",
+            "This device refuses America/Nuuk",
+        ] {
+            assert!(
+                group_rows
+                    .iter()
+                    .any(|row| row["note"].as_str().is_some_and(|n| n.contains(note))),
+                "the contract lost the {note:?} group row"
+            );
+        }
+        for row in group_rows {
+            let note = row["note"].as_str().unwrap_or("");
+            let groups = groups_for(row);
+            let of = row["of"].as_str().expect("of");
+            let group = groups["groups"]
+                .as_array()
+                .expect("groups")
+                .iter()
+                .find(|group| {
+                    group["members"]
+                        .as_array()
+                        .expect("members")
+                        .iter()
+                        .any(|m| name(m) == of)
+                })
+                .unwrap_or_else(|| panic!("{of} is in no group"));
+            if let Some(main) = row.get("main") {
+                assert_eq!(name(&group["members"][0]), *main, "{of} ({note}): main");
+            }
+            if let Some(named) = row.get("named") {
+                let got: Vec<String> = group["named"]
+                    .as_array()
+                    .expect("named")
+                    .iter()
+                    .map(name)
+                    .collect();
+                assert_eq!(json!(got), *named, "{of} ({note}): named");
+            }
+            if let Some(more) = row.get("more") {
+                assert_eq!(group["more"], *more, "{of} ({note}): more");
+            }
+            if let Some(pick) = row.get("pick") {
+                let got = match &group["pick"] {
+                    Value::Null => Value::Null,
+                    pick => json!({ "zone": name(&pick["position"]), "source": pick["source"] }),
+                };
+                assert_eq!(got, *pick, "{of} ({note}): pick");
+            }
+            if let Some(refusal) = row.get("refusal") {
+                assert_eq!(group["refusal"], *refusal, "{of} ({note}): refusal");
+            }
+            if let Some(standard) = row.get("standard") {
+                assert_eq!(
+                    group["standard"]["seconds"], *standard,
+                    "{of} ({note}): standard"
+                );
+            }
+        }
+
+        for row in doc["groupMains"].as_array().expect("main rows") {
+            let groups = groups_for(row);
+            let mains: Vec<String> = groups["groups"]
+                .as_array()
+                .expect("groups")
+                .iter()
+                .filter(|group| group["members"].as_array().expect("members").len() > 1)
+                .map(|group| name(&group["members"][0]))
+                .collect();
+            assert_eq!(json!(mains), row["mains"]);
+        }
+
+        let regions: Vec<Value> = doc["regions"]["en"]
+            .as_object()
+            .expect("region names")
+            .iter()
+            .map(|(region, name)| json!({ "region": region, "name": name }))
+            .collect();
+        let search_rows = doc["groupSearch"].as_array().expect("group search rows");
+        for query in ["+2", "+0", "-4", "   ", "Vienna"] {
+            assert!(
+                search_rows.iter().any(|row| row["query"] == query),
+                "the contract lost the {query:?} group search row"
+            );
+        }
+        for row in search_rows {
+            let query = row["query"].as_str().expect("a query");
+            let groups = groups_for(row);
+            let offsets = match row.get("offsets") {
+                Some(asked) => serde_json::from_str::<Value>(
+                    &zone_offsets(asked.to_string()).expect("the offsets"),
+                )
+                .expect("offsets JSON"),
+                None => Value::Null,
+            };
+            let asked = json!({
+                "query": query, "region_names": regions, "offsets": offsets, "groups": groups
+            });
+            let answer: Value =
+                serde_json::from_str(&zone_search(asked.to_string()).expect("a search"))
+                    .expect("an answer");
+            assert_eq!(answer["kind"], row["kind"], "{query:?}: kind");
+            let hits = answer["hits"].as_array().expect("hits");
+            if let Some(want) = row.get("hits") {
+                let got: Vec<Value> = hits
+                    .iter()
+                    .map(|hit| json!(main_of(&groups, &hit["entry"])))
+                    .collect();
+                let want: Vec<Value> = want
+                    .as_array()
+                    .expect("hits")
+                    .iter()
+                    .map(|want| match want {
+                        Value::String(_) => want.clone(),
+                        _ => want["zone"].clone(),
+                    })
+                    .collect();
+                assert_eq!(hits.len(), want.len(), "{query:?}: {hits:?}");
+                assert_eq!(got, want, "{query:?}");
+            }
+            if let Some(count) = row.get("count") {
+                assert_eq!(json!(hits.len()), *count, "{query:?}: count");
+            }
+        }
+
+        for row in doc["head"].as_array().expect("head rows") {
+            let groups = groups_for(row);
+            let got: Vec<Value> = groups["head"]
+                .as_array()
+                .expect("head")
+                .iter()
+                .map(|entry| entry["kind"].clone())
+                .collect();
+            let want: Vec<Value> = row["expect"]
+                .as_array()
+                .expect("expect")
+                .iter()
+                .map(|entry| entry["kind"].clone())
+                .collect();
+            assert_eq!(got, want, "{}", row["note"]);
         }
     }
 

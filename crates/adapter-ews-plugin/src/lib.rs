@@ -621,6 +621,44 @@ unsafe extern "C" fn ffi_respond_to_event(
     })
 }
 
+#[derive(Debug, Deserialize)]
+struct GetSeriesRowsArgs {
+    master: plugin_sdk::cal_core::Event,
+}
+
+unsafe extern "C" fn ffi_get_series_rows(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: GetSeriesRowsArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(
+        h,
+        move |p| async move { p.get_series_rows(&args.master).await },
+    )
+}
+
+#[derive(Debug, Deserialize)]
+struct MoveEventArgs {
+    event_id: String,
+    from_calendar_id: String,
+    to_calendar_id: String,
+}
+
+unsafe extern "C" fn ffi_move_event(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
+    let args: MoveEventArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(h, move |p| async move {
+        p.move_event(&args.event_id, &args.from_calendar_id, &args.to_calendar_id)
+            .await
+    })
+}
+
 // ── Vtables ────────────────────────────────────────────────
 
 pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
@@ -638,6 +676,8 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     get_events_delta: Some(ffi_get_events_delta),
     current_user_email: Some(ffi_current_user_email),
     respond_to_event: Some(ffi_respond_to_event),
+    move_event: Some(ffi_move_event),
+    get_series_rows: Some(ffi_get_series_rows),
     ..CalendarVtable::empty()
 };
 
@@ -725,6 +765,15 @@ plugin_sdk::declare_discover! {
 
 #[cfg(test)]
 mod tests {
+    /// The two reads and writes an invitation sent as a file leans on are in
+    /// the calendar vtable: without them the host refuses to send a series
+    /// right after a save and re-creates a meeting it moves (review round 3).
+    #[test]
+    fn the_calendar_vtable_reads_a_series_and_moves_an_event() {
+        assert!(crate::CALENDAR_VTABLE.get_series_rows.is_some());
+        assert!(crate::CALENDAR_VTABLE.move_event.is_some());
+    }
+
     use plugin_sdk::plugin_core::account_schema::{AccountFieldKind, AccountSecretSlot};
 
     /// The manifest ships beside this crate and is the ONLY thing that tells
@@ -733,6 +782,66 @@ mod tests {
     fn manifest() -> plugin_sdk::plugin_core::manifest::PluginManifest {
         plugin_sdk::plugin_core::manifest::PluginManifest::from_bytes(crate::MANIFEST)
             .expect("plugin.json parses and its account schema validates")
+    }
+
+    /// Decision 97a: the zones the manifest says Exchange stores for a series
+    /// are exactly the zones the adapter writes with a Windows id, over every
+    /// zone tzdata names; `cargo xtask windows-zones` writes both. Of the
+    /// listed zones, the four the design names are left out (22a).
+    #[test]
+    fn the_manifest_lists_the_zones_the_adapter_writes() {
+        use adapter_ews::windows_tz::{windows_zone_for, WindowsZoneWrite};
+        use plugin_sdk::cal_core;
+        use plugin_sdk::plugin_core::SeriesTimeZones;
+        use std::collections::BTreeSet;
+
+        let manifest = manifest();
+        let SeriesTimeZones::Only(listed) = &manifest.recurrence.time_zones else {
+            panic!("Exchange stores only some zones");
+        };
+        let listed: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
+        let written: BTreeSet<&str> = cal_core::Zone::all()
+            .filter_map(|zone| cal_core::canonical_zone(zone.name()))
+            .filter(|zone| matches!(windows_zone_for(Some(zone), None), WindowsZoneWrite::Id(_)))
+            .collect();
+        assert_eq!(listed, written);
+        for zone in &listed {
+            assert_eq!(
+                cal_core::canonical_zone(zone),
+                Some(*zone),
+                "{zone} is canonical"
+            );
+        }
+        let left_out: BTreeSet<&str> = cal_core::listed_zones()
+            .iter()
+            .copied()
+            .filter(|zone| !manifest.recurrence.time_zones.stores(zone))
+            .collect();
+        assert_eq!(
+            left_out,
+            BTreeSet::from([
+                "America/Scoresbysund",
+                "Antarctica/Casey",
+                "Antarctica/Troll",
+                "Antarctica/Vostok"
+            ])
+        );
+        assert_eq!(
+            manifest.tasks.recurrence.time_zones,
+            SeriesTimeZones::Every,
+            "a task's repeat names no zone"
+        );
+    }
+
+    #[test]
+    fn the_manifest_says_exchange_stores_a_series_end_as_a_date() {
+        // Exchange keeps a series' end as an EndDate, counted whole on the
+        // series' clock (live round 10a): the core then counts an unflagged
+        // end of a UTC day through its own date (140a).
+        let manifest = manifest();
+        assert!(manifest.recurrence.ends_by_date);
+        assert!(manifest.recurrence.deletions_in_steps);
+        assert!(!manifest.tasks.recurrence.ends_by_date);
     }
 
     #[test]

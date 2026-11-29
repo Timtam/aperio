@@ -5,7 +5,8 @@ import * as Linking from 'expo-linking';
 import { errorMessageText, importFailureSentence } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
-import { listCalendars } from '../api/calendar';
+import i18n from '../../i18n';
+import { applyInvitationReplies, listCalendars } from '../api/calendar';
 import { readImportFile } from '../api/fileImport';
 import { logLine } from '../api/logs';
 import { navigateNested, whenNavigationReady } from '../navigation/navigationRef';
@@ -13,6 +14,7 @@ import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from './calendarVisibility';
 import { importTarget, incomingFileOfUrl, readAndPresent } from './fileImportFlow';
 import { newImportToken } from './importProgress';
+import { formatLongDateTime } from '../intl/dateFormat';
 import { readLastUsedCalendar } from './lastUsedCalendar';
 
 /**
@@ -75,6 +77,8 @@ export function IncomingFileImport() {
           }),
         say,
         log: (message) => void logLine('warn', message),
+        answer: applyInvitationReplies,
+        when: (iso) => formatLongDateTime(new Date(iso), i18n.language),
       });
     };
 

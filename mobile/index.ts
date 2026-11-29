@@ -18,11 +18,12 @@ import {
   installTaskSettingsRules,
   installRecurrenceSummaryRules,
   installCalendarWeekRules,
+  installDayPartsRules,
+  installWallClockRules,
   installSeriesShiftRules,
   installTailExceptionsRules,
   installSeriesClockRules,
   installZoneListRules,
-  type ZoneOffsets,
   installTaskPriorityRules,
   installTextCollation,
   type TaskPriority,
@@ -111,6 +112,7 @@ installGroupCarryRules({
   occurrenceCarryFieldsJson: (inputJson) => CalFfi.occurrenceCarryFields(inputJson),
   futureCarryFieldsJson: (inputJson) => CalFfi.futureCarryFields(inputJson),
   carryOntoFieldsJson: (inputJson) => CalFfi.carryOntoFields(inputJson),
+  zoneCarryJson: (questionJson) => CalFfi.zoneCarry(questionJson),
 });
 
 // Grouping the task view. Synchronous: the screen asks inside `useMemo`
@@ -202,6 +204,18 @@ installCalendarWeekRules({
   calendarWeeksJson: (inputJson: string) => CalFfi.calendarWeeks(inputJson),
 });
 
+// The parts a repeat rule takes from the day a series starts on: the same
+// rule the desktop asks through WebAssembly.
+installDayPartsRules({
+  dayPartsJson: (dayKey: string) => CalFfi.dayParts(dayKey),
+});
+
+// Dates and times on a series' clock: the same rule the desktop asks
+// through WebAssembly, on the zones this native library carries.
+installWallClockRules({
+  wallClockJson: (questionJson: string) => CalFfi.wallClock(questionJson),
+});
+
 // The clock a series repeats on: which stored zone names are a zone. Every
 // expansion of a series asks, and so do the reminder and widget passes, so it
 // is installed before anything can render or run in the background.
@@ -209,17 +223,18 @@ installSeriesClockRules({
   seriesClockZone: (tzid) => CalFfi.seriesClockZone(tzid),
   expansionClock: (allDay, tzid) => CalFfi.expansionClock(allDay, tzid),
   canonicalZone: (name) => CalFfi.canonicalZone(name),
+  seriesClockChangeJson: (questionJson) => CalFfi.seriesClockChange(questionJson),
+  movedSlotsJson: (questionJson) => CalFfi.movedSlots(questionJson),
 });
 
-// The world zone list a series' zone is chosen from. The offsets answer
-// synchronously here; the shell takes a Promise because the desktop asks its
-// host for them.
+// The world zone list a series' zone is chosen from: names, search, offsets
+// and groups, all synchronous.
 installZoneListRules({
   zoneLabelsJson: () => CalFfi.zoneLabels(),
   zoneSearchJson: (inputJson) => CalFfi.zoneSearch(inputJson),
   zoneChoiceJson: (inputJson) => CalFfi.zoneChoice(inputJson),
-  zoneOffsets: async (question) =>
-    JSON.parse(CalFfi.zoneOffsets(JSON.stringify(question))) as ZoneOffsets,
+  zoneOffsetsJson: (inputJson) => CalFfi.zoneOffsets(inputJson),
+  zoneGroupsJson: (inputJson) => CalFfi.zoneGroups(inputJson),
 });
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

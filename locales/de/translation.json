@@ -497,6 +497,55 @@
     "clientSecretHint": "Derselbe Wert wie beim ersten Verbinden des Kontos — aus der Konsole deines Anbieters, z. B. in der Google Cloud Console direkt unter der Client-ID."
   },
   "dialogs": {
+    "sendInvitation": {
+      "title": "Einladung verschicken",
+      "updateTitle": "Aktualisierung verschicken",
+      "ask_one": "Einladung zu „{{title}}“ jetzt an einen Teilnehmer verschicken?",
+      "ask_other": "Einladung zu „{{title}}“ jetzt an {{count}} Teilnehmer verschicken?",
+      "askUpdate_one": "Aktualisierung zu „{{title}}“ jetzt an einen Teilnehmer verschicken?",
+      "askUpdate_other": "Aktualisierung zu „{{title}}“ jetzt an {{count}} Teilnehmer verschicken?",
+      "how": "Aperio öffnet in deinem Mailprogramm eine neue Mail an die Teilnehmer, mit der Einladung als Anhang. Den Text schreibst du selbst, in der Sprache deiner Gäste.",
+      "replyTo": "Antworten an",
+      "knownAddresses": "Bekannte Adressen",
+      "knownCount_one": "Eine bekannte Adresse, mit den Pfeiltasten erreichbar.",
+      "knownCount_other": "{{count}} bekannte Adressen, mit den Pfeiltasten erreichbar.",
+      "addressTaken": "{{address}} übernommen.",
+      "replyToInvalid": "Bitte eine Mail-Adresse eingeben, an die die Antworten gehen.",
+      "send": "Verschicken",
+      "later": "Später",
+      "menu": "Einladung verschicken …",
+      "saveFirst": "Speichere zuerst. Danach bietet Aperio an, die Einladung mit dem neuen Stand zu verschicken.",
+      "saveFirstOnly": "Speichere zuerst. Danach verschickst du die Einladung mit „Einladung verschicken …“.",
+      "handed": "Die Einladung ist an dein Mailprogramm übergeben.",
+      "abandoned": "Die Mail wurde nicht verschickt.",
+      "saved": "Kein Mailprogramm hat die Einladung angenommen. Die Datei liegt unter {{path}}.",
+      "noUid": "Dieser Termin hat noch keine Kennung, die die Einladung tragen könnte. Aktualisiere den Kalender und versuche es dann noch einmal.",
+      "noAttendees": "Dieser Termin hat keine Teilnehmer mit Mail-Adresse.",
+      "failed": "Die Einladung konnte nicht verschickt werden: {{message}}",
+      "sent": "Die Einladung ist verschickt.",
+      "draft": "Die Mail liegt als Entwurf in deinem Mailprogramm.",
+      "shared": "Die Einladung ist weitergegeben.",
+      "offered": "Die Einladung ist ans Teilen-Menü übergeben.",
+      "noMail": "Auf diesem Gerät ist kein Mailprogramm eingerichtet. Richte eines ein, oder verschicke die Einladung am Desktop.",
+      "knownBelow_one": "Eine bekannte Adresse unter dem Feld.",
+      "knownBelow_other": "{{count}} bekannte Adressen unter dem Feld.",
+      "addressHint": "Übernimmt diese Adresse",
+      "cancelTitle": "Absage verschicken",
+      "askCancel_one": "„{{title}}“ ist gelöscht. Dem Teilnehmer eine Absage verschicken?",
+      "askCancel_other": "„{{title}}“ ist gelöscht. Den {{count}} Teilnehmern eine Absage verschicken?",
+      "askCancelRemoved_one": "Ein Teilnehmer ist nicht mehr zu „{{title}}“ eingeladen. Ihm eine Absage verschicken?",
+      "askCancelRemoved_other": "{{count}} Teilnehmer sind nicht mehr zu „{{title}}“ eingeladen. Ihnen eine Absage verschicken?",
+      "howCancel": "Aperio öffnet in deinem Mailprogramm eine neue Mail an diese Teilnehmer, mit der Absage als Anhang. Den Text schreibst du selbst.",
+      "sendCancel": "Absage verschicken",
+      "skip": "Nicht verschicken",
+      "handedCancel": "Die Absage ist an dein Mailprogramm übergeben.",
+      "savedCancel": "Kein Mailprogramm hat die Absage angenommen. Die Datei liegt unter {{path}}.",
+      "sentCancel": "Die Absage ist verschickt.",
+      "sharedCancel": "Die Absage ist weitergegeben.",
+      "offeredCancel": "Die Absage ist ans Teilen-Menü übergeben.",
+      "failedCancel": "Die Absage konnte nicht verschickt werden: {{message}}",
+      "seriesUnreadable": "Die Serie „{{title}}“ ließ sich nicht lesen; es wurde nichts verschickt. Versuch es noch einmal."
+    },
     "stepWrite": {
       "failedTitle": "Nicht abgeschlossen",
       "title": "Vorgang läuft, bitte warten …",
@@ -815,6 +864,11 @@
         },
         "hint": "Standard-Erinnerungen für diesen Kalender. Ein Eintrag auf „Nur in Aperio“ erinnert dich hier an jeden Termin des Kalenders, zusätzlich zu dessen eigenen Erinnerungen, und wird nie in einen Termin geschrieben.",
         "hintPlacement": "„Gilt“ wählt, wo ein Eintrag lebt. „Neuen Terminen angehängt“ schreibt ihn in jeden Termin, den du hier anlegst und ohne eigene Erinnerungen lässt, als dessen eigene Erinnerung – so erinnern auch andere Apps, die denselben Kalender lesen, etwa die iOS-Kalender-App oder ein Sprachassistent. Ein Termin, der keine eigenen Erinnerungen mitbringt, bekommt ihn hier weiterhin. Exchange und Outlook speichern eine einzige „Minuten vorher“-Erinnerung, dort kommt nur der erste angehängte Eintrag an.",
+        "replyTo": "Antworten an (Einladungen als Datei)",
+        "replyToHint": "Leer lassen, dann gehen die Antworten an {{address}}.",
+        "replyToHintNoAccount": "Die Adresse, an die Zu- und Absagen auf Einladungen aus diesem Kalender gehen.",
+        "replyToAccount": "die Adresse des Kontos",
+        "replyToSaved": "Antworten gehen jetzt an {{address}}.",
         "empty": "Noch keine Kalender — füge zuerst ein Konto hinzu.",
         "localAccount": "Lokal",
         "selectorLabel": "Kalender auswählen",
@@ -1243,7 +1297,8 @@
         "title": "Titel",
         "notes": "Notizen",
         "priority": "Priorität",
-        "recurrence": "Wiederholung"
+        "recurrence": "Wiederholung",
+        "seriesZone": "Zeitzone der Serie"
       },
       "listLabel": "Offene Sync-Konflikte",
       "resolved": "Konflikt gelöst.",
@@ -1482,7 +1537,8 @@
         "end": "Ende",
         "all_day": "ganztägig",
         "location": "Ort",
-        "description": "Beschreibung"
+        "description": "Beschreibung",
+        "zone": "Zeitzone: {{zone}}"
       },
       "carry": "Mitziehen",
       "keep": "Andere unverändert lassen",
@@ -1504,7 +1560,26 @@
       "standaloneMayStand": "In {{calendar}} steht der Termin am {{date}} möglicherweise doppelt: Ob seine Einzelkopie angelegt wurde, ist unklar ({{reason}}). Bitte dort prüfen.",
       "shiftRefused": "In {{calendar}} kann die Wiederholung nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}.",
       "unsureCut": "In {{calendar}} steht die Serie ab {{date}} möglicherweise doppelt: Ihr neuer Teil ist angelegt, aber ob der alte jetzt davor endet, ist unklar. Bitte dort prüfen.",
-      "skippedInvitation": "Die Kopie in {{calendar}} wurde nicht geändert – sie organisiert jemand anderes."
+      "skippedInvitation": "Die Kopie in {{calendar}} wurde nicht geändert – sie organisiert jemand anderes.",
+      "zoneDaysEarlier_one": "Bei einer Kopie rücken die Termine dabei {{days}} vor.",
+      "zoneDaysEarlier_other": "Bei {{count}} Kopien rücken die Termine dabei {{days}} vor.",
+      "zoneDaysLater_one": "Bei einer Kopie rücken die Termine dabei {{days}} zurück.",
+      "zoneDaysLater_other": "Bei {{count}} Kopien rücken die Termine dabei {{days}} zurück.",
+      "dayCount_one": "einen Tag",
+      "dayCount_other": "{{count}} Tage",
+      "zoneRefusedCount_one": "Eine Kopie bekommt die Zeitzone nicht.",
+      "zoneRefusedCount_other": "{{count}} Kopien bekommen die Zeitzone nicht.",
+      "zoneRefused": "Die Kopie in {{calendar}} bekommt die Zeitzone nicht: {{reason}}. Ihre Zeiten bleiben.",
+      "zoneNotASeries": "Die Kopie in {{calendar}} ist dort keine Serie; die Zeitzone gilt für sie nicht.",
+      "zoneNotASeriesTimes": "Die Kopie in {{calendar}} ist dort keine Serie; Zeitzone, Beginn und Ende der Serie gelten für sie nicht.",
+      "zoneRefusal": {
+        "zone_not_storable": "dieser Kalender kann die Zeitzone {{zone}} nicht speichern",
+        "off_pattern": "ihre Termine liegen nicht an den Tagen der Serie",
+        "all_day": "sie ist dort ganztägig"
+      },
+      "nothingToCarry": "Keine Kopie kann die Änderung bekommen.",
+      "changedWithoutZone": "Die Kopie in {{calendar}} wurde ohne die Zeitzone geändert: {{reason}}.",
+      "notChangedReason": "Die Kopie in {{calendar}} wurde nicht geändert: {{reason}}."
     },
     "eventGroup": {
       "title": "Derselbe Termin",
@@ -1569,7 +1644,8 @@
         "month_end": "Monate sind unterschiedlich lang, ihre Tage würden sich nicht alle gleich verschieben",
         "limited_months": "sie wiederholt sich nur in bestimmten Monaten oder Jahren, und manche Tage würden aus ihnen herausrutschen",
         "leap_day": "die Verschiebung würde über das Februarende gehen, wo Schaltjahre abweichen",
-        "unknown_part": "ihre Wiederholungsregel enthält einen Teil, den Aperio nicht verschieben kann"
+        "unknown_part": "ihre Wiederholungsregel enthält einen Teil, den Aperio nicht verschieben kann",
+        "skipped_time": "der Beginn oder ein gelöschter Termin fiele in die Stunde, die die Uhren in {{clock}} überspringen"
       }
     },
     "editScope": {
@@ -1665,6 +1741,7 @@
       "thisAndFutureNewMayStand": "„{{title}}\" steht ab {{date}} möglicherweise doppelt: Die neue Serie ließ sich weder fertigstellen noch wieder löschen, und die alte läuft weiter. Bitte prüfe den Kalender.",
       "thisAndFutureUpdatedMaybeTwice": "„{{title}}\" wurde ab diesem Termin geändert. Ob die alte Serie jetzt davor endet, ist aber unklar ({{detail}}): Ab {{date}} steht sie möglicherweise doppelt. Bitte prüfen.",
       "seriesLoadFailed": "Die Serie „{{title}}\" konnte nicht geladen werden; es wurde nichts geändert.",
+      "seriesLoadFailedOpen": "Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.",
       "cancelChoice": {
         "title": "Besprechung absagen?",
         "message": "Du organisierst „{{title}}\". Absagen und die Teilnehmer benachrichtigen – oder nur aus deinem Kalender entfernen, ohne sie zu benachrichtigen?",
@@ -1696,6 +1773,10 @@
         "startTime": "Startzeit",
         "endDate": "Enddatum",
         "endTime": "Endzeit",
+        "startDateWithClock": "Startdatum ({{clock}})",
+        "startTimeWithClock": "Startzeit ({{clock}})",
+        "endDateWithClock": "Enddatum ({{clock}})",
+        "endTimeWithClock": "Endzeit ({{clock}})",
         "location": "Ort",
         "description": "Beschreibung",
         "attendees": "Teilnehmer",
@@ -1705,6 +1786,28 @@
         "notifySilent": "Dieser Termin wird nicht über den Kalenderserver verschickt — die Teilnehmer erfahren von Änderungen nichts.",
         "notifySilentNamed": "Dieser Termin wird nicht über {{service}} verschickt — die Teilnehmer erfahren von Änderungen nichts.",
         "colorLabel": "Farb-Label"
+      },
+      "invitationWay": {
+        "legend": "Einladung",
+        "byProvider": "Einladung durch den Kalenderserver",
+        "byProviderNamed": "Einladung durch {{service}}",
+        "byFile": "Einladung selbst verschicken",
+        "confirmTitle": "Einladung selbst verschicken?",
+        "confirmCancel": "Der Kalenderserver schickt den Gästen beim Umstellen eine Absage. Deine Einladung als Datei lädt sie danach neu ein. Trotzdem umstellen?",
+        "confirmCancelNamed": "{{service}} schickt den Gästen beim Umstellen eine Absage. Deine Einladung als Datei lädt sie danach neu ein. Trotzdem umstellen?",
+        "confirmYes": "Ja, umstellen",
+        "confirmNo": "Nein"
+      },
+      "guestAnswers": {
+        "legend": "Antworten der Gäste",
+        "row": "{{guest}}: {{status}}",
+        "status": {
+          "needs-action": "noch keine Antwort",
+          "accepted": "zugesagt",
+          "declined": "abgesagt",
+          "tentative": "vorläufig zugesagt"
+        },
+        "loadFailed": "Die Antworten der Gäste ließen sich nicht laden."
       },
       "attendees": {
         "inputLabel": "Neuer Teilnehmer, Name oder E-Mail",
@@ -1781,6 +1884,8 @@
         },
         "countLabel": "Anzahl Vorkommen",
         "untilLabel": "Ende-Datum",
+        "untilLabelWithClock": "Ende-Datum ({{clock}})",
+        "untilUnavailable": "Das Ende-Datum lässt sich auf diesem Gerät nicht schreiben. Aktualisiere Aperio und versuche es noch einmal.",
         "by": {
           "label": "Wiederholen am",
           "monthlyOnDay": "am {{day}}.",
@@ -1804,6 +1909,20 @@
         "movedLabel": "Wiederholung ab hier",
         "cannotMove": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu, oder bearbeite nur diesen Termin.",
         "cannotMoveSeries": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu."
+      },
+      "zone": {
+        "deviceHintLabel": "Auf diesem Gerät ({{clock}})",
+        "deviceHintLabelPlain": "Auf diesem Gerät",
+        "unusable": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden; die Zeiten stehen in UTC.",
+        "unusableSave": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. Wähle eine andere Zeitzone.",
+        "calendarRefuses": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern; die Serie steht auf UTC.",
+        "notStorable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.",
+        "following": "{{clock}}. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.",
+        "gap": "{{time}} gibt es am {{date}} in {{clock}} nicht: Die Uhren werden vorgestellt. Wähle eine andere Uhrzeit.",
+        "repeatOff": "Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts: {{times}}.",
+        "repeatOffTyped": "Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts.",
+        "repeatOn": "Zeitzone der Serie: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr: {{times}}.",
+        "repeatOnTyped": "Zeitzone der Serie: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr."
       },
       "prefillCalendarReadOnly": "Der frühere Termin liegt in „{{calendar}}\", und dorthin lassen sich keine neuen Termine schreiben. Der Kalender unten bleibt, wie er ist.",
       "prefillCalendarUnknown": "Der Kalender des früheren Termins steht hier nicht zur Verfügung. Der Kalender unten bleibt, wie er ist.",
@@ -1857,6 +1976,7 @@
         "deletionsNotKept": "Der Kalender hat die neue Serie nicht mit ihren gelöschten Terminen übernommen, deshalb hat Aperio sie wieder entfernt. Es wurde nichts geändert.",
         "deletionsNotKeptTime": "Die gelöschten Termine der neuen Serie einzeln wieder zu löschen, hat zu lange gedauert, deshalb hat Aperio die Serie wieder entfernt. Es wurde nichts geändert.",
         "uidTaken": "Dieser Termin steht schon in diesem Kalender. Es wurde nichts angelegt.",
+        "seriesZoneNotStorable": "Dieser Kalender kann die Zeitzone {{city}} für eine Serie nicht speichern. Ohne sie würde die Serie bei der Zeitumstellung verrutschen, deshalb wurde nichts gespeichert.",
         "invitationsCancelledToo": "Falls Einladungen verschickt wurden, haben die Eingeladenen auch die Absage bekommen.",
         "createdMayStand": "Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio konnte sie nicht wieder entfernen. Sie steht dort möglicherweise zusätzlich. Bitte prüfe den Kalender.",
         "invitationsMayHaveGone": "Möglicherweise haben die Eingeladenen eine Einladung bekommen.",
@@ -1878,6 +1998,7 @@
           "deletionsNotKeptTime": "die gelöschten Termine der neuen Serie einzeln wieder zu löschen, hat zu lange gedauert",
           "deletionsNotKept": "der Kalender hat die gelöschten Termine der neuen Serie nicht übernommen",
           "uidTaken": "er steht schon in diesem Kalender",
+          "seriesZoneNotStorable": "dieser Kalender kann die Zeitzone {{city}} für eine Serie nicht speichern",
           "createdMayStand": "eine neue Serie wurde angelegt, ließ sich aber weder fertigstellen noch wieder entfernen",
           "providerBusy": "der Anbieter ist gerade ausgelastet",
           "deletionsNotKeptBusy": "der Anbieter war ausgelastet, deshalb ließ sich die neue Serie nicht rechtzeitig fertigstellen",
@@ -2355,6 +2476,21 @@
       "calendarHint": "Neue Termine in diesem Kalender tragen sie automatisch. Im Editor kannst du trotzdem eine andere wählen oder keine."
     },
     "seriesTimeZone": {
+      "title": "Zeitzone der Serie",
+      "searchLabel": "Zeitzone suchen",
+      "listLabel": "Zeitzonen",
+      "headCurrent": "Aktuell: {{entry}}",
+      "headDevice": "Dieses Gerät: {{entry}}",
+      "notListed": "{{name}} (nicht in Aperios Liste)",
+      "unreadable": "{{name}} (Aperio kann diese Zeitzone nicht lesen; die Serie wiederholt sich nach UTC)",
+      "mark": {
+        "calendar": "{{entry}} (dieser Kalender kann diese Zeitzone nicht speichern)",
+        "device": "{{entry}} (dieses Gerät kann die Zeitzone nicht verwenden)"
+      },
+      "markGroup": {
+        "calendar": "{{entry}} (dieser Kalender kann keine dieser Zeitzonen speichern)",
+        "device": "{{entry}} (dieses Gerät kann keine dieser Zeitzonen verwenden)"
+      },
       "entry": "{{city}}, {{region}}, {{offset}}",
       "entryWithArea": "{{city}} ({{area}}), {{region}}, {{offset}}",
       "entryNoOffset": "{{city}}, {{region}}",
@@ -2369,6 +2505,17 @@
       "count_one": "Eine Zeitzone",
       "count_other": "{{count}} Zeitzonen",
       "noMatch": "Keine Zeitzone passt zu „{{query}}“.",
+      "clockFixed": "{{offset}}, ohne Sommerzeit",
+      "clockSeasonal": "{{standard}}, Sommerzeit {{summer}}",
+      "clockChanging": "{{now}}, ab {{day}} {{next}}",
+      "groupEntry": "{{clock}}: {{cities}}",
+      "groupEntryOneCity": "{{clock}}: {{city}}, {{region}}",
+      "groupCitiesMore_one": "{{cities}} und eine weitere",
+      "groupCitiesMore_other": "{{cities}} und {{count}} weitere",
+      "groupCount_one": "Eine Gruppe",
+      "groupCount_other": "{{count}} Gruppen",
+      "groupCountWithUtc_one": "UTC und eine Gruppe",
+      "groupCountWithUtc_other": "UTC und {{count}} Gruppen",
       "region": {
         "africa": "Afrika",
         "america": "Amerika",
@@ -2379,6 +2526,34 @@
         "europe": "Europa",
         "indian": "Indischer Ozean",
         "pacific": "Pazifik"
+      },
+      "button": "Zeitzone der Serie: {{entry}}",
+      "question": {
+        "title": "Welcher Wochentag soll gelten?",
+        "message": "In {{clock}} fällt der Beginn auf {{start}}; die Regel sagt {{days}}.",
+        "ownDays": "ihre eigenen Tage",
+        "keep": "Zeitzone nicht ändern",
+        "asRule": "{{days}}, wie die Regel sagt",
+        "asRuleEarlier_one": "{{days}}, wie die Regel sagt (Termine rücken einen Tag vor)",
+        "asRuleEarlier_other": "{{days}}, wie die Regel sagt (Termine rücken {{count}} Tage vor)",
+        "asRuleLater_one": "{{days}}, wie die Regel sagt (Termine rücken einen Tag zurück)",
+        "asRuleLater_other": "{{days}}, wie die Regel sagt (Termine rücken {{count}} Tage zurück)",
+        "asNow": "{{days}}, wo die Termine jetzt liegen",
+        "refused": {
+          "rule": "{{days}}, wie die Regel sagt, geht nicht: {{reason}}.",
+          "now": "Die Tage, wo die Termine jetzt liegen, gehen nicht: {{reason}}."
+        }
+      },
+      "announce": {
+        "typed": "Zeitzone der Serie: {{clock}}. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: {{times}}.",
+        "typedNoTimes": "Zeitzone der Serie: {{clock}}. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr.",
+        "sameInstant": "Zeitzone der Serie: {{clock}}. Die Serie beginnt zum selben Zeitpunkt: {{times}} auf dieser Uhr.",
+        "startMoved": "Zeitzone der Serie: {{clock}}. Die Serie beginnt jetzt am {{start}} auf dieser Uhr.",
+        "repeats": "Wiederholt sich {{days}}.",
+        "unchanged": "Zeitzone der Serie nicht geändert: {{entry}}",
+        "refused": "Zeitzone der Serie nicht geändert: {{reason}}.",
+        "saveStartFirst": "Zeitzone der Serie nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.",
+        "validTimesFirst": "Zeitzone der Serie nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein."
       }
     },
     "readOnlyField": "{{label}}: {{value}}",
@@ -2826,6 +3001,26 @@
       "notOpened": "Die Datei ließ sich nicht öffnen. Einzelheiten stehen im Protokoll."
     },
     "nothing": "In „{{file}}“ steht kein Termin, der sich importieren lässt.",
+    "replies": {
+      "untitled": "Termin ohne Titel",
+      "recorded": {
+        "accepted": "Zusage von {{guest}} eingetragen: {{title}}.",
+        "declined": "Absage von {{guest}} eingetragen: {{title}}.",
+        "tentative": "Vorläufige Zusage von {{guest}} eingetragen: {{title}}."
+      },
+      "recordedOccurrence": {
+        "accepted": "Zusage von {{guest}} für {{when}} eingetragen: {{title}}.",
+        "declined": "Absage von {{guest}} für {{when}} eingetragen: {{title}}.",
+        "tentative": "Vorläufige Zusage von {{guest}} für {{when}} eingetragen: {{title}}."
+      },
+      "noMeeting": "Zur Antwort von {{guest}} steht kein Termin in den Kalendern, die Aperio geladen hat. Nichts geändert.",
+      "noMeetingTitled": "Zur Antwort von {{guest}} („{{title}}“) steht kein Termin in den Kalendern, die Aperio geladen hat. Nichts geändert.",
+      "notInvited": "{{guest}} ist zu „{{title}}“ nicht eingeladen. Die Antwort ist nicht eingetragen.",
+      "notInvitedFrom": "{{guest}} hat von {{address}} geantwortet; diese Adresse ist zu „{{title}}“ nicht eingeladen. Die Antwort ist nicht eingetragen.",
+      "providerInvites": "Die Einladungen zu „{{title}}“ verschickt der Kalenderserver. Er trägt die Antwort von {{guest}} selbst ein; hier ist nichts geändert.",
+      "failed": "Die Antwort von {{guest}} zu „{{title}}“ ließ sich nicht eintragen: {{message}}",
+      "applyFailed": "Die Antworten in „{{file}}“ ließen sich nicht eintragen. Versuch es später noch einmal."
+    },
     "invitation": {
       "kept": "Eine Einladung von {{organizer}}: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt.",
       "keptTentative": "Eine Einladung von {{organizer}}: Organisator und Teilnehmer bleiben, und niemand wird benachrichtigt. Deine Antwort steht danach auf „Mit Vorbehalt“; zu- oder absagen kannst du wie bei jeder Einladung.",

@@ -57,6 +57,8 @@ import {
   installTextCollation,
   installRecurrenceSummaryRules,
   installCalendarWeekRules,
+  installDayPartsRules,
+  installWallClockRules,
   installSeriesShiftRules,
   installTailExceptionsRules,
   installSeriesClockRules,
@@ -78,6 +80,7 @@ import {
   occurrenceCarryFieldsJson,
   futureCarryFieldsJson,
   carryOntoFieldsJson,
+  zoneCarryJson,
   groupTasksJson,
   tasksOnDaysJson,
   backlogWeeksJson,
@@ -104,14 +107,20 @@ import {
   priorityRank,
   recurrenceSummaryJson,
   calendarWeeksJson,
+  dayPartsJson,
+  wallClockJson,
   seriesShiftJson,
   tailExceptionsJson,
   seriesClockZoneThroughCore,
   canonicalZoneThroughCore,
   expansionClockThroughCore,
+  seriesClockChangeJson,
+  movedSlotsJson,
   zoneLabelsJson,
   zoneSearchJson,
   zoneChoiceJson,
+  zoneOffsetsJson,
+  zoneGroupsJson,
 } from './wasm/coreRules';
 
 initSync({
@@ -150,6 +159,7 @@ installGroupCarryRules({
   occurrenceCarryFieldsJson,
   futureCarryFieldsJson,
   carryOntoFieldsJson,
+  zoneCarryJson,
 });
 installTaskGroupingRules({ groupTasksJson, languageTag: () => 'de' });
 installTaskDayRules({
@@ -181,17 +191,19 @@ installSeriesShiftRules({ seriesShiftJson });
 installTailExceptionsRules({ tailExceptionsJson });
 installRecurrenceSummaryRules({ recurrenceSummaryJson });
 installCalendarWeekRules({ calendarWeeksJson });
+installDayPartsRules({ dayPartsJson });
+installWallClockRules({ wallClockJson });
 installSeriesClockRules({
   seriesClockZone: seriesClockZoneThroughCore,
   canonicalZone: canonicalZoneThroughCore,
   expansionClock: expansionClockThroughCore,
+  seriesClockChangeJson,
+  movedSlotsJson,
 });
 installZoneListRules({
   zoneLabelsJson,
   zoneSearchJson,
   zoneChoiceJson,
-  // The offsets come from the desktop host, which the tests do not run; a test
-  // that needs them installs its own.
-  zoneOffsets: () =>
-    Promise.reject(new Error('zone offsets come from the desktop host, which tests do not run')),
+  zoneOffsetsJson,
+  zoneGroupsJson,
 });

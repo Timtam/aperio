@@ -21,13 +21,15 @@ import {
   installTextCollation,
   installRecurrenceSummaryRules,
   installCalendarWeekRules,
+  installDayPartsRules,
+  installWallClockRules,
   installSeriesShiftRules,
   installTailExceptionsRules,
   installSeriesClockRules,
   installZoneListRules,
 } from '@aperio/shared';
 
-import { zoneOffsets } from './api/client';
+import { hostTzdataVersion } from './api/client';
 import { App } from './App';
 import { installConsoleBridge } from './dev/consoleBridge';
 import { applyThemeMode, readThemeMode } from './state/themeMode';
@@ -46,6 +48,7 @@ import {
   occurrenceCarryFieldsJson,
   futureCarryFieldsJson,
   carryOntoFieldsJson,
+  zoneCarryJson,
   groupTasksJson,
   tasksOnDaysJson,
   backlogWeeksJson,
@@ -72,14 +75,21 @@ import {
   priorityRank,
   recurrenceSummaryJson,
   calendarWeeksJson,
+  dayPartsJson,
+  wallClockJson,
+  moduleTzdataVersion,
   seriesShiftJson,
   tailExceptionsJson,
   seriesClockZoneThroughCore,
   canonicalZoneThroughCore,
   expansionClockThroughCore,
+  seriesClockChangeJson,
+  movedSlotsJson,
   zoneLabelsJson,
   zoneSearchJson,
   zoneChoiceJson,
+  zoneOffsetsJson,
+  zoneGroupsJson,
 } from './wasm/coreRules';
 import i18n from './i18n';
 import './styles.css';
@@ -108,7 +118,19 @@ applyThemeMode(readThemeMode());
 // a second implementation are the thing this exists to remove, and a blank
 // window would tell a screen-reader user nothing at all.
 initCoreRules()
-  .then(() => {
+  .then(async () => {
+    // One tzdata source for the host and this module, built into both
+    // (decision 104a). A module built from another release, a stale
+    // package in development, must not start: the form would read a
+    // series' times on other rules than the adapters write them with.
+    const hostTzdata = await hostTzdataVersion();
+    const moduleTzdata = moduleTzdataVersion();
+    if (hostTzdata !== moduleTzdata) {
+      throw new Error(
+        `die Zeitzonendaten des Programms (${hostTzdata}) und seines WebAssembly-Moduls (${moduleTzdata}) unterscheiden sich`,
+      );
+    }
+
     // The core's ordering rule, bound to the language the USER chose — not the
     // one the operating system reports, which is what `localeCompare` followed
     // before. Re-bound on every language change, so a switch reorders the
@@ -156,6 +178,7 @@ initCoreRules()
       occurrenceCarryFieldsJson,
       futureCarryFieldsJson,
       carryOntoFieldsJson,
+      zoneCarryJson,
     });
 
     // Grouping the task view.
@@ -216,16 +239,30 @@ initCoreRules()
     // the week and month views and, later, every place that names a week.
     installCalendarWeekRules({ calendarWeeksJson });
 
+    // The parts a repeat rule takes from the day a series starts on.
+    installDayPartsRules({ dayPartsJson });
+
+    // Dates and times on a series' clock, with the zones this module carries.
+    installWallClockRules({ wallClockJson });
+
     // The clock a series repeats on: which stored zone names are a zone.
     installSeriesClockRules({
       seriesClockZone: seriesClockZoneThroughCore,
       canonicalZone: canonicalZoneThroughCore,
       expansionClock: expansionClockThroughCore,
+      seriesClockChangeJson,
+      movedSlotsJson,
     });
 
-    // The world zone list: its names and search from the core in WebAssembly,
-    // its offsets from the host.
-    installZoneListRules({ zoneLabelsJson, zoneSearchJson, zoneChoiceJson, zoneOffsets });
+    // The world zone list from the core in WebAssembly: names, search,
+    // offsets and groups, from the zones the module carries since stage 8.
+    installZoneListRules({
+      zoneLabelsJson,
+      zoneSearchJson,
+      zoneChoiceJson,
+      zoneOffsetsJson,
+      zoneGroupsJson,
+    });
 
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <React.StrictMode>

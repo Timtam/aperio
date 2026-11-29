@@ -226,7 +226,8 @@ pub(crate) fn forget_event_grouping(
     }
 }
 
-/// Follow a moved event, and tell the other devices.
+/// Follow a moved event, and tell the other devices. `true` when a
+/// membership moved.
 ///
 /// Best-effort like `forget_event_grouping`: the move has already happened.
 pub(crate) fn relocate_event_grouping(
@@ -236,7 +237,7 @@ pub(crate) fn relocate_event_grouping(
     old_event_id: &str,
     new_calendar_id: &str,
     new_event_id: &str,
-) {
+) -> bool {
     let shared = db.shared();
     match EventGroupsRepo::new(&shared).relocate(
         old_calendar_id,
@@ -248,9 +249,36 @@ pub(crate) fn relocate_event_grouping(
             emit_group(event_log, &moved.group);
             // The marks moved with the member; they have to travel too.
             emit_declines(event_log, &moved.carried);
+            true
         }
-        Ok(None) => {}
-        Err(err) => tracing::warn!(?err, "could not follow the moved event's grouping"),
+        Ok(None) => false,
+        Err(err) => {
+            tracing::warn!(?err, "could not follow the moved event's grouping");
+            false
+        }
+    }
+}
+
+/// Follow an event whose save in place gave it a new id (Exchange folds its
+/// ChangeKey into the id). Local and silent, like the healing it anticipates:
+/// see `EventGroupsRepo::follow_saved_event`.
+///
+/// Best-effort like `relocate_event_grouping`: the save has already happened.
+pub(crate) fn follow_saved_event_grouping(
+    db: &DbHandle,
+    calendar_id: &str,
+    sent_event_id: &str,
+    held_event_id: Option<&str>,
+    saved: &cal_core::Event,
+) {
+    let shared = db.shared();
+    if let Err(err) = EventGroupsRepo::new(&shared).follow_saved_event(
+        calendar_id,
+        sent_event_id,
+        held_event_id,
+        saved,
+    ) {
+        tracing::warn!(?err, "could not follow the saved event's grouping");
     }
 }
 

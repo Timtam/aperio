@@ -275,6 +275,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: Some("jf-1@example.net".into()),
             keeps_invitation: true,
+            invites_by_file: false,
         }
     }
 

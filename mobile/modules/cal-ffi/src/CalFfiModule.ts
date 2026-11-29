@@ -94,6 +94,11 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** Every listed zone's offsets and the list's order, as JSON. Synchronous. */
   zoneOffsets(inputJson: string): string;
 
+  /** The world zone list as groups of zones with the same rules from today on
+   *  (decision 118a), the rows above it and every zone's marks, as JSON.
+   *  Synchronous. */
+  zoneGroups(inputJson: string): string;
+
   /** Fold each group's members into a single row. `{events[], groups[]}` in,
    *  one row per surviving slot out. Synchronous. See
    *  `cal_core::event_group_fold`. */
@@ -192,6 +197,31 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
   /** The calendar week each day is shown in, with its ISO number: one
    *  question for many days. */
   calendarWeeks(inputJson: string): string;
+
+  /** A question about a series' clock as JSON (`wallOf`, `instantOf`,
+   *  `untilOn`), its answer as JSON, `null` for text that names no instant,
+   *  date or time (`cal_core::wall_clock`). Synchronous. */
+  wallClock(questionJson: string): string;
+
+  /** Changing the clock a series repeats on, as JSON: whether the editors
+   *  ask which days to keep, and both answers; `null` for a start that names
+   *  no instant (`cal_core::series_clock_change`). Synchronous. */
+  seriesClockChange(questionJson: string): string;
+
+  /** Where the changed occurrences (`RECURRENCE-ID`s) of a series moved onto
+   *  a new clock now stand, as JSON: the slots that move, from and to; `null`
+   *  for a start that names no instant (`cal_core::moved_slots`).
+   *  Synchronous. */
+  movedSlots(questionJson: string): string;
+
+  /** What one copy of a series gets when the series' zone change is carried
+   *  to it, as JSON: unchanged, the copy as written on its new clock, or
+   *  refused with a reason (`cal_core::zone_carry`). Synchronous. */
+  zoneCarry(questionJson: string): string;
+
+  /** The parts a repeat rule takes from a `YYYY-MM-DD` day, as JSON, or
+   *  `null` for a key that names no day (`cal_core::day_parts`). Synchronous. */
+  dayParts(dayKey: string): string;
 
   // ── Tasks / lists / sections (JSON bridge, sync-logged) ──
   // The full task / list / section domain crosses as a JSON string in the
@@ -336,6 +366,20 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  range_end}`; best-effort → `[]` for local/unroutable/can't-answer, a
    *  rejection for a busy provider (decision 270). */
   queryFreeBusyJson(requestJson: string): Promise<string>;
+  /** Write the invitation (or cancellation) for `{event, reply_to, to?,
+   *  cancel?}` as a file under the app's cache folder; returns a JSON
+   *  `InvitationMailFile` (`{path, file_name, mime_type, recipients}`) for the
+   *  mail composer. Rejects with the desktop's codes (`invitation_no_uid`, …)
+   *  for a file the event cannot carry (DESIGN-invitation-file.md, stage 5). */
+  invitationMailJson(requestJson: string): Promise<string>;
+  /** Enter the guests' answers a reply file brought (a JSON
+   *  `InvitationReply[]`) at their meetings; what became of each as a JSON
+   *  `ReplyOutcome[]`, in order (DESIGN-invitation-file.md, stage 6). */
+  applyInvitationRepliesJson(repliesJson: string): Promise<string>;
+  /** The answers of a meeting's guests (a JSON `Event`) as a JSON
+   *  `GuestAnswer[]`: only for a meeting invited by file, else `[]`.
+   *  `occurrence` is the slot of an occurrence expanded from its series. */
+  invitationGuestAnswersJson(eventJson: string, occurrence: string | null): Promise<string>;
   /** The formats the enabled plugins read, named in `lang`, as a JSON
    *  `ImportFormat[]`: the document picker's filter (DESIGN-file-import.md). */
   fileImportFormatsJson(lang: string): Promise<string>;

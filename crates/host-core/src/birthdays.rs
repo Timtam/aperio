@@ -72,6 +72,7 @@ pub fn synthesise_calendar(contact_list_id: &str, list_name: &str) -> Calendar {
         invitations_reply_only: false,
         stores_occurrence_exceptions: false,
         notifier_name: None,
+        invites_by_file: false,
         id: birthday_calendar_id(contact_list_id),
         // The list's own name, nothing else. What a frontend shows —
         // "Geburtstage – Familie" — it builds on its side from the row's
@@ -185,6 +186,7 @@ pub fn events_for_contacts(
                 send_invitations: false,
                 truncate_tail_overrides: false,
                 accepts_exception_loss: false,
+                occurrence_shift_minutes: None,
                 deletions_not_restored: Vec::new(),
                 id: format!("{BIRTHDAY_EVENT_PREFIX}{}:{}", contact.id, year),
                 calendar_id: calendar_id.to_string(),
@@ -216,6 +218,7 @@ pub fn events_for_contacts(
                 attendee_responses: Vec::new(),
                 cancelled: false,
                 scheduling_silenced: false,
+                invites_by_file: false,
                 ical_uid: None,
             });
         }

@@ -16,6 +16,7 @@ import { QuickAddTaskDialog } from './QuickAddTaskDialog';
 import { RemindersDialog } from './RemindersDialog';
 import { SearchDialog } from './SearchDialog';
 import { SectionDialog } from './SectionDialog';
+import { SendInvitationDialog } from './SendInvitationDialog';
 import { SettingsDialog } from './SettingsDialog';
 import { StepWriteDialog } from './StepWriteWait';
 import { SyncAccountsConnectDialog } from './SyncAccountsConnectDialog';
@@ -25,13 +26,27 @@ import { SyncStaleResumeDialog } from './SyncStaleResumeDialog';
 import { TaskDialog } from './TaskDialog';
 import { TaskMembersDialog } from './TaskMembersDialog';
 
+/** A key per dialog frame, by the frame's identity: the stack keeps each
+ *  frame object for as long as it stands. */
+const frameKeys = new WeakMap<object, number>();
+let lastFrameKey = 0;
+function frameKey(frame: object): number {
+  let key = frameKeys.get(frame);
+  if (key === undefined) {
+    lastFrameKey += 1;
+    key = lastFrameKey;
+    frameKeys.set(frame, key);
+  }
+  return key;
+}
+
 /**
  * Single host component that renders whichever dialog is currently
  * active. Sits at the app root so dialogs survive view switches and
  * always portal into the same place.
  */
 export function DialogHost() {
-  const { mode, close, invalidateData, chooseEventEditScope } =
+  const { mode, close, invalidateData, chooseEventEditScope, openSendInvitation } =
     useDialogState();
 
   switch (mode.kind) {
@@ -136,11 +151,39 @@ export function DialogHost() {
           onChanged={invalidateData}
         />
       );
+    case 'sendInvitation':
+      return (
+        <SendInvitationDialog
+          // A fresh dialog for every frame: the update after a cancellation
+          // takes the cancellation's place in the same render, and a kept
+          // instance would neither move focus nor speak its question, and
+          // would keep the cancellation's busy and left state (review round
+          // 6).
+          key={frameKey(mode)}
+          isOpen
+          event={mode.event}
+          offer={mode.offer}
+          to={mode.to}
+          onClose={() => {
+            // The update after a cancellation to removed guests (stage 7),
+            // whether the cancellation went out or not.
+            const then = mode.then ?? null;
+            close();
+            if (then) openSendInvitation(then);
+          }}
+        />
+      );
     case 'eventGroupCarry':
       return (
         <EventGroupCarryDialog
           isOpen
-          onClose={close}
+          onClose={() => {
+            // Then the invitation file, where the save had something to tell
+            // the guests (E11; review round 1, finding 17).
+            const followUp = mode.followUp;
+            close();
+            if (followUp) openSendInvitation(followUp);
+          }}
           group={mode.group}
           anchor={mode.anchor}
           before={mode.before}
@@ -148,6 +191,8 @@ export function DialogHost() {
           scope={mode.scope}
           occurrence={mode.occurrence}
           successor={mode.successor}
+          zoneMove={mode.zoneMove ?? null}
+          zoneVerdicts={mode.zoneVerdicts ?? null}
           onChanged={invalidateData}
         />
       );

@@ -419,7 +419,13 @@ pub fn heal_event_meeting_anchors(
             starts_at: row.starts_at.clone(),
         })
         .collect();
-    for repair in cal_core::event_anchor::plan_repairs(&anchored, calendar_id, events, range) {
+    for repair in cal_core::event_anchor::plan_repairs_with(
+        &anchored,
+        calendar_id,
+        events,
+        range,
+        &crate::cache::item_key,
+    ) {
         let outcome = match repair {
             cal_core::event_anchor::Repair::Refresh {
                 event_id,
@@ -476,6 +482,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: start,
             updated_at: start,
@@ -484,6 +491,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }

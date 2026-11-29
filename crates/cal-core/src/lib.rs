@@ -14,6 +14,7 @@ pub mod collation;
 pub mod color;
 pub mod conferencing;
 pub mod day_marker;
+pub mod day_parts;
 pub mod day_start;
 pub mod error;
 pub mod event_anchor;
@@ -25,6 +26,10 @@ pub mod extras;
 pub mod file_import;
 pub mod group_carry;
 pub mod group_suggestion;
+// Carrying a series' zone change to its copies (stage 13): moves series on
+// tzdata's clocks, so behind `zones` with cal-zone.
+#[cfg(feature = "zones")]
+pub mod group_zone_carry;
 pub mod invitation;
 pub mod live_activity;
 pub mod meeting_events;
@@ -64,8 +69,13 @@ mod task_grouping_gate {
 }
 pub mod read_refusal;
 pub mod series_clock;
+// Changing the clock a series repeats on (stage 9): reads tzdata, so behind
+// `zones` with cal-zone.
+#[cfg(feature = "zones")]
+pub mod series_clock_change;
 pub mod series_end;
 pub mod series_shift;
+mod series_time_zones;
 pub mod step_write;
 pub mod tail_exceptions;
 pub mod task_occurrences;
@@ -74,14 +84,18 @@ pub mod task_settings;
 pub mod task_status;
 pub mod types;
 pub mod windows_zone;
+// Dates and times on a series' clock (stage 8): reads tzdata, so behind
+// `zones` with cal-zone.
+#[cfg(feature = "zones")]
+pub mod wall_clock;
 pub mod write_leftover;
 pub mod write_refusal;
 // Which tzdata zone runs a clock a provider defines by its rules; it reads
-// offsets, so it is behind the `zones` feature with chrono-tz.
+// offsets, so it is behind the `zones` feature with cal-zone.
 #[cfg(feature = "zones")]
 pub mod zone_clock;
 // The names and the search are in every build; the offsets are behind the
-// `zones` feature, which pulls in chrono-tz.
+// `zones` feature, which pulls in cal-zone (jiff and the bundled tzdata).
 pub mod zone_list;
 // Anti-silence, as for `collation` above: without the feature the offsets and
 // their fixture rows are compiled out, and a green run would have run none.
@@ -100,7 +114,7 @@ mod zone_offsets_gate {
 
 pub use adapter::{
     Adapter, AdapterSource, AuthToken, CalendarFeature, Capability, ChangeSet, ContactsFeature,
-    Container, Credentials, Reminderable, TasksFeature,
+    Container, Credentials, MovedEvent, Reminderable, TasksFeature,
 };
 pub use calendar_week::{
     calendar_week, calendar_weeks, calendar_weeks_json, first_day_of_week, CalendarWeek,
@@ -110,14 +124,15 @@ pub use calendar_week::{
 pub use collation::{compare_names, compare_titles, CollationLanguage};
 pub use color::{ColorLabel, ColorLabelId, ColorSource, ContainerColor};
 pub use day_marker::{DayLog, DayMarker};
+pub use day_parts::{day_parts, day_parts_json, parse_day_key, DayParts, DayPartsError};
 pub use day_start::{
     day_start_json, CarryOverDefault, DayStartIdentity, DayStartListSettings, DayStartMoved,
     DayStartPlan, DayStartQuestion, DayStartReminderGroups, DayStartReminderSettings, DayStartTask,
 };
 pub use error::{is_auth_shaped, Error, Result, STATUS_STEP};
 pub use event_anchor::{
-    all_day_slot_day, plan_repairs, series_master_id, split_override_id, Anchored, Repair,
-    OVERRIDE_ID_MARKER,
+    all_day_slot_day, plan_repairs, plan_repairs_with, series_master_id, split_override_id,
+    Anchored, Repair, OVERRIDE_ID_MARKER,
 };
 pub use event_group::{normalized_title, EventGroup, EventGroupMember};
 pub use event_group_fold::{
@@ -128,15 +143,20 @@ pub use extras::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, recurrence_needs_extras,
     AperioExtras,
 };
-pub use file_import::{FileImport, ImportedEvent, SkippedKind, SkippedPart};
+pub use file_import::{FileImport, ImportedEvent, InvitationReply, SkippedKind, SkippedPart};
 pub use group_carry::{
     carry_onto, carry_onto_json, future_carry_fields, future_carry_fields_json,
-    occurrence_carry_fields, occurrence_carry_fields_json, plan_carry, plan_carry_json, CarryField,
-    CarryPlan, CarryTarget, CarryableFields,
+    occurrence_carry_fields, occurrence_carry_fields_json, plan_carry, plan_carry_json,
+    CarriedZone, CarryField, CarryPlan, CarryTarget, CarryableFields,
 };
 pub use group_suggestion::{
     find_group_suggestions, find_group_suggestions_json, is_meeting_calendar, suggest_group_mate,
     suggest_group_mate_json, GroupSuggestion, SuggestibleEvent, MEETINGS_CALENDAR_SUFFIX,
+};
+#[cfg(feature = "zones")]
+pub use group_zone_carry::{
+    zone_carry, zone_carry_json, CopyFacts, SeriesFacts, ZoneCarry, ZoneCarryQuestion,
+    ZoneCarryRefusal,
 };
 pub use invitation::{reply_only_change, reply_only_verdict, ReplyOnlyVerdict};
 pub use meeting_events::{
@@ -154,11 +174,21 @@ pub use recurrence_summary::{
     RecurrenceSummaryQuestion, RepeatUnit, UndescribedReason, SUMMARY_KEYS,
 };
 pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
+pub use rrule_parts::{rule_until_text, with_until};
 pub use series_clock::{
     canonical_zone, expansion_clock, listed_zones, series_clock_zone, written_series_zone,
     ExpansionClock, NameKind, TZDATA_VERSION,
 };
-pub use series_end::{last_day_through, utc_until};
+#[cfg(feature = "zones")]
+pub use series_clock_change::{
+    moved_slots, moved_slots_json, rule_names_day, series_clock_change, series_clock_change_json,
+    ClockChangeAnswer, ClockChangeQuestion, ClockChangeRefusal, RuleFit, SeriesClockChange,
+    SlotMove, SlotMoveQuestion,
+};
+pub use series_end::{
+    cut_before, last_day_through, read_series_end, utc_until, written_end_day, EndReading,
+    SeriesEnd,
+};
 pub use series_shift::{
     series_shift_json, shift_series, SeriesShift, SeriesShiftQuestion, ShiftRefusal,
 };
@@ -226,19 +256,34 @@ pub use types::{
     TaskEffort, TaskList, TaskListShare, TaskPriority, TaskRecurrence, TaskStatus, TaskUser,
     Weekday,
 };
+#[cfg(feature = "zones")]
+pub use wall_clock::{
+    instant_of, series_end_instant, series_end_on_clock, until_on, until_through, wall_clock,
+    wall_clock_json, wall_of, WallClockAnswer, WallClockQuestion, WallReading,
+};
 pub use write_leftover::WriteLeftover;
 pub use write_refusal::{BusyDetail, SeriesRewrite, WriteRefusal};
 #[cfg(feature = "zones")]
 pub use zone_clock::{
-    clock_window, first_clock_difference, zone_with_clock, Clock, ClockDifference, ClockMatch,
-    TzClock, CLOCK_WINDOW_MONTHS,
+    clock_window, first_clock_difference, zone_of, zone_with_clock, Clock, ClockDifference,
+    ClockMatch, TzClock, CLOCK_WINDOW_MONTHS,
 };
+// The zones themselves, for every crate that reads one: one door, so adapters
+// ask only for the core. cal_zone::ZonedOffset (the chrono offset of a Zone)
+// is not re-exported under its name: `ZoneOffset` here is the zone list's.
+#[cfg(feature = "zones")]
+pub use cal_zone::{
+    tzdata_version, OffsetChange, OffsetInfo, Reading, UnknownZone, WallPolicy, Zone, COVERED_YEARS,
+};
+pub use series_time_zones::SeriesTimeZones;
 pub use zone_list::{
     listed_zone_labels, zone_choice, zone_choice_json, zone_labels_json, zone_search,
-    zone_search_json, ListedOffset, ListedZone, MatchField, OffsetSign, RegionName, ZoneAlias,
-    ZoneChoice, ZoneChoiceAnswer, ZoneChoiceQuestion, ZoneHit, ZoneOffset, ZoneOffsets,
-    ZoneOffsetsQuestion, ZoneRef, ZoneRegion, ZoneSearchAnswer, ZoneSearchError,
-    ZoneSearchQuestion,
+    zone_search_json, GroupClock, GroupPick, HeadEntry, HeadKind, ListedOffset, ListedZone,
+    ListingKind, MatchField, OffsetSign, PickSource, RegionName, ZoneAlias, ZoneChoice,
+    ZoneChoiceAnswer, ZoneChoiceQuestion, ZoneGroup, ZoneGroups, ZoneGroupsQuestion, ZoneHit,
+    ZoneOffset, ZoneOffsets, ZoneOffsetsQuestion, ZoneRef, ZoneRefusal, ZoneRegion,
+    ZoneSearchAnswer, ZoneSearchError, ZoneSearchQuestion, GROUP_HORIZON_DAYS, NAMED_CITIES,
+    STANDARD_YEAR_DAYS,
 };
 #[cfg(feature = "zones")]
-pub use zone_list::{zone_offsets, zone_offsets_json};
+pub use zone_list::{zone_groups, zone_groups_json, zone_offsets, zone_offsets_json};

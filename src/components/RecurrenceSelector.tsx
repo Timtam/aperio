@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
 
+import { FocusableNote } from '../a11y/FocusableNote';
 import type { RecurrenceCapabilities, RecurrenceFreq } from '../api/types';
 import {
   buildRRule,
+  dayParts,
   deriveMonthlyOptions,
-  JS_DAY_TO_RRULE,
-  nthWeekdayOfMonth,
+  localDateKey,
   parseRRule,
+  recurrenceStartDate,
+  resolveAgainstDay,
+  UntilNotSpelledError,
+  withEndMode,
 } from './rrule';
-import type { EndMode, Freq, MonthlyOption, ParsedRule } from './rrule';
+import type { EndMode, FieldEndFacts, Freq, MonthlyOption, ParsedRule } from './rrule';
 
 /**
  * Recurrence editor for the event dialog.
@@ -35,11 +41,12 @@ import type { EndMode, Freq, MonthlyOption, ParsedRule } from './rrule';
 export interface RecurrenceSelectorProps {
   value: string | null;
   onChange: (rrule: string | null) => void;
-  /** Event start date — drives the derived monthly/yearly options.
-   *  Optional so non-event callers / older tests still work; falls
-   *  back to "today" when omitted (only matters for the derived
+  /** The day the series starts on, `YYYY-MM-DD` as the form holds it —
+   *  drives the derived monthly/yearly options, read off the key by the
+   *  core (`cal_core::day_parts`). Optional so non-event callers still
+   *  work; today when omitted or not a day (only matters for the derived
    *  defaults, never for an explicit rule). */
-  start?: Date;
+  startDay?: string;
   /** Recurrence shapes the target calendar's adapter can store.
    *  Unsupported options are rendered disabled with a hint rather
    *  than hidden, so the user can see the option exists but isn't
@@ -47,22 +54,20 @@ export interface RecurrenceSelectorProps {
    *  Absent → full RFC-5545 support (the local store + most
    *  adapters). */
   capabilities?: RecurrenceCapabilities;
+  /** For a STORED series' rule only: the facts its end field reads and
+   *  writes its day on, the series' zone as it is saved
+   *  (DESIGN-series-time-zone.md, stage 12, part 3). Absent, a typed end
+   *  stays the day it names, `{D}T235959Z`, which the save spells
+   *  (`settledEnd`). */
+  endFacts?: FieldEndFacts | null;
+  /** The name of the clock the end field reads its day on, the series' zone
+   *  as it is saved (`seriesEndClockName`), for its label; `null` where it is
+   *  the device's own. It may differ from the other fields' clock. */
+  clockName?: string | null;
+  /** The editor's announcer: a refused end is said once, where the focus
+   *  is, as the phone says it. */
+  announce?: (message: string) => void;
 }
-
-/** Permissive fallback when no `capabilities` prop is supplied —
- *  every axis fully supported. Mirrors
- *  `plugin_core::RecurrenceCapabilities::default`. */
-const FULL_CAPS: RecurrenceCapabilities = {
-  frequencies: ['daily', 'weekly', 'monthly', 'yearly'],
-  interval_frequencies: ['daily', 'weekly', 'monthly', 'yearly'],
-  relative_monthly: true,
-  relative_yearly: true,
-  weekly_byday: true,
-  monthly_day_of_month: true,
-  count: true,
-  until: true,
-  deletions_in_steps: false,
-};
 
 /** Lowercase the selector's `Freq` to the wire `RecurrenceFreq`.
  *  `NONE` has no capability axis and returns null. */
@@ -93,19 +98,26 @@ const WEEKDAYS: { iso: number; rrule: string; key: string }[] = [
 export function RecurrenceSelector({
   value,
   onChange,
-  start,
+  startDay: startDayProp,
   capabilities,
+  endFacts,
+  clockName,
+  announce,
 }: RecurrenceSelectorProps) {
   const { t, i18n } = useTranslation();
-  const caps = capabilities ?? FULL_CAPS;
-  // Stabilise the fallback Date so the memos below don't re-run every
-  // render when `start` is omitted (a fresh `new Date()` each render
-  // would otherwise bust their dependency arrays). Keyed on the start
-  // day so a real date change still flows through.
-  const startKey = start ? start.toDateString() : '';
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const startDate = useMemo(() => start ?? new Date(), [startKey]);
-  const parsed = useMemo(() => parseRRule(value), [value]);
+  const caps = capabilities ?? DEFAULT_RECURRENCE_CAPABILITIES;
+  // The day the derived options come from: the form's, or today where it
+  // has none yet (a key the core refuses falls back too). The Date is for
+  // naming the month only.
+  const startDay = useMemo(
+    () =>
+      startDayProp && dayParts(startDayProp) !== null
+        ? startDayProp
+        : localDateKey(new Date()),
+    [startDayProp],
+  );
+  const startDate = useMemo(() => recurrenceStartDate(startDay), [startDay]);
+  const parsed = useMemo(() => parseRRule(value, endFacts ?? undefined), [value, endFacts]);
   // Resolve start-derived defaults so the monthly/yearly controls
   // always have concrete values to show even for a legacy
   // `FREQ=MONTHLY` rule that carried no day specifier. Then clamp
@@ -114,7 +126,7 @@ export function RecurrenceSelector({
   // and the disabled input showing the value that'll actually
   // round-trip.
   const rule = useMemo(() => {
-    const resolved = resolveAgainstStart(parsed, startDate);
+    const resolved = resolveAgainstDay(parsed, startDay);
     if (
       resolved.freq !== 'NONE' &&
       !intervalSupported(resolved.freq, caps) &&
@@ -123,9 +135,28 @@ export function RecurrenceSelector({
       return { ...resolved, interval: 1 };
     }
     return resolved;
-  }, [parsed, startDate, caps]);
+  }, [parsed, startDay, caps]);
 
-  const update = (next: ParsedRule) => onChange(buildRRule(next));
+  // A typed end the core gave no spelling for on the series' facts is not
+  // written (D6): the field shows the end it had and says why, aloud too —
+  // the note is no live region, and the focus stays where it was.
+  const [untilRefused, setUntilRefused] = useState(false);
+  const update = (next: ParsedRule) => {
+    let built: string | null;
+    try {
+      built = buildRRule(next, endFacts ?? undefined);
+    } catch (e) {
+      if (e instanceof UntilNotSpelledError) {
+        setUntilRefused(true);
+        setUntilDraft(rule.until);
+        announce?.(t('dialogs.event.recurrence.untilUnavailable'));
+        return;
+      }
+      throw e;
+    }
+    setUntilRefused(false);
+    onChange(built);
+  };
 
   const isMonthlyish = rule.freq === 'MONTHLY' || rule.freq === 'YEARLY';
   // Relative ("third Wednesday") options are gated per-frequency:
@@ -135,7 +166,7 @@ export function RecurrenceSelector({
   const monthlyOptions = useMemo(
     () =>
       isMonthlyish
-        ? deriveMonthlyOptions(startDate, {
+        ? deriveMonthlyOptions(startDay, {
             relative: relativeAllowed,
             // Its own axis, and it was never asked: a source that repeats on
             // the item's own day and cannot take a separate day number still
@@ -144,7 +175,7 @@ export function RecurrenceSelector({
             dayOfMonth: caps.monthly_day_of_month,
           })
         : [],
-    [isMonthlyish, startDate, relativeAllowed, caps.monthly_day_of_month],
+    [isMonthlyish, startDay, relativeAllowed, caps.monthly_day_of_month],
   );
   const selectedOptionKey = monthlyOptionKey(rule);
   const intervalEnabled = intervalSupported(rule.freq, caps);
@@ -166,6 +197,23 @@ export function RecurrenceSelector({
     const n = Number.parseInt(text, 10);
     if (Number.isFinite(n) && n >= 1) {
       update({ ...rule, interval: Math.min(365, n) });
+    }
+  };
+
+  // The end date keeps its own draft for the same reason. WebView2 reports
+  // `''` while a date input's segments name no date: a segment cleared, or
+  // the 31st typed over 30 November on the way to 31 December. Bound to the
+  // rule, that wrote no end at all: the control read "never", and the field
+  // vanished under the keyboard focus. Only a whole date goes up to the
+  // rule; on blur an unfinished one shows the rule's date again.
+  const [untilDraft, setUntilDraft] = useState(rule.until);
+  useEffect(() => {
+    setUntilDraft(rule.until);
+  }, [rule.until]);
+  const commitUntil = (text: string) => {
+    setUntilDraft(text);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+      update({ ...rule, until: text });
     }
   };
 
@@ -338,9 +386,7 @@ export function RecurrenceSelector({
             </span>
             <select
               value={rule.endMode}
-              onChange={(e) =>
-                update({ ...rule, endMode: e.target.value as EndMode })
-              }
+              onChange={(e) => update(withEndMode(rule, e.target.value as EndMode, startDay))}
             >
               <option value="NEVER">
                 {t('dialogs.event.recurrence.end.never')}
@@ -377,14 +423,24 @@ export function RecurrenceSelector({
           {rule.endMode === 'UNTIL' && (
             <label className="form__field">
               <span className="form__label">
-                {t('dialogs.event.recurrence.untilLabel')}
+                {clockName
+                  ? t('dialogs.event.recurrence.untilLabelWithClock', { clock: clockName })
+                  : t('dialogs.event.recurrence.untilLabel')}
               </span>
               <input
                 type="date"
-                value={rule.until}
-                onChange={(e) => update({ ...rule, until: e.target.value })}
+                value={untilDraft}
+                onChange={(e) => commitUntil(e.target.value)}
+                onBlur={() => setUntilDraft(rule.until)}
               />
             </label>
+          )}
+          {/* Also after "Bis Datum" was refused in the end select, which
+              then still reads the end it had. */}
+          {untilRefused && (
+            <FocusableNote className="form__hint">
+              {t('dialogs.event.recurrence.untilUnavailable')}
+            </FocusableNote>
           )}
         </>
       )}
@@ -408,20 +464,6 @@ function applyMonthlyOption(rule: ParsedRule, opt: MonthlyOption): ParsedRule {
     monthlyMode: 'WEEKDAY',
     relOrdinal: opt.ordinal,
     relWeekday: opt.weekday,
-  };
-}
-
-/** Fill start-derived defaults for any monthly/yearly field a parsed
- *  rule left unspecified (0 / ''), so the controls always render
- *  concrete values and `buildRRule` emits a complete rule. */
-function resolveAgainstStart(parsed: ParsedRule, start: Date): ParsedRule {
-  if (parsed.freq !== 'MONTHLY' && parsed.freq !== 'YEARLY') return parsed;
-  return {
-    ...parsed,
-    byMonthDay: parsed.byMonthDay || start.getDate(),
-    relOrdinal: parsed.relOrdinal || nthWeekdayOfMonth(start),
-    relWeekday: parsed.relWeekday || JS_DAY_TO_RRULE[start.getDay()],
-    byMonth: parsed.byMonth || start.getMonth() + 1,
   };
 }
 

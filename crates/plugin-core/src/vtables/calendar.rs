@@ -21,6 +21,11 @@
 //!   - `delete_event` / `add_event_exdate` / `rename_calendar` →
 //!     `null` (empty payload also accepted).
 //!   - `get_free_busy` → `Vec<FreeBusy>`.
+//!   - `get_series_rows` → `Vec<Event>`; args `{ "master": Event }`.
+//!   - `move_event` → `MovedEvent`; args `{ "event_id",
+//!     "from_calendar_id", "to_calendar_id" }`.
+//!   - `record_guest_answer` → `bool`; args `{ "meeting": Event,
+//!     "address", "status", "occurrence"? }`.
 //!   - `calendar_color` is SYNCHRONOUS — it just looks up a value
 //!     the plugin already has in memory — and so it stays out of
 //!     the JSON path: response is the JSON-encoded
@@ -119,6 +124,21 @@ pub struct CalendarVtable {
     /// `respond_to_event(event_id, status, send_response)` (RSVP).
     /// `None` ⇒ the shim inherits the trait default (`Unsupported`).
     pub respond_to_event: Option<VtableMethodFn>,
+    /// `get_series_rows(master) -> Vec<Event>`: every stored event of the
+    /// series as the provider holds it now, head and changed and cancelled
+    /// occurrences. `None` ⇒ the trait default (`Unsupported`), and the host
+    /// refuses to send the series as a file where its cache is not current.
+    pub get_series_rows: Option<VtableMethodFn>,
+    /// `move_event(event_id, from_calendar_id, to_calendar_id) -> MovedEvent`:
+    /// into another calendar of the same account as the provider moves it,
+    /// keeping the UID. `None` ⇒ the trait default (`Unsupported`), and the
+    /// host creates at the target and deletes at the source.
+    pub move_event: Option<VtableMethodFn>,
+    /// `record_guest_answer(meeting, address, status, occurrence) -> bool`:
+    /// a guest's answer from a reply file entered where the provider keeps
+    /// it, silently. `None` ⇒ the trait default (`Unsupported`), and the host
+    /// keeps the answer itself.
+    pub record_guest_answer: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -165,6 +185,9 @@ impl CalendarVtable {
             get_events_delta: None,
             current_user_email: None,
             respond_to_event: None,
+            get_series_rows: None,
+            move_event: None,
+            record_guest_answer: None,
         }
     }
 
@@ -215,6 +238,9 @@ mod tests {
         assert!(v.get_events_delta.is_none());
         assert!(v.current_user_email.is_none());
         assert!(v.respond_to_event.is_none());
+        assert!(v.get_series_rows.is_none());
+        assert!(v.move_event.is_none());
+        assert!(v.record_guest_answer.is_none());
         assert_eq!(v.vtable_version, crate::ABI_VERSION);
     }
 

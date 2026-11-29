@@ -603,11 +603,13 @@ pub fn get_calendar_items_with_recurrence(ids: &[(String, Option<String>)]) -> S
           <t:FieldURI FieldURI="calendar:RequiredAttendees"/>
           <t:FieldURI FieldURI="calendar:OptionalAttendees"/>
           <t:FieldURI FieldURI="calendar:UID"/>
+          {marker}
         </t:AdditionalProperties>
       </m:ItemShape>
       <m:ItemIds>
 {item_ids_xml}      </m:ItemIds>
     </m:GetItem>"#,
+        marker = crate::mapping::invites_by_file_field_uri(),
     );
     wrap(&body)
 }

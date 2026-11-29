@@ -215,6 +215,16 @@ pub fn zone_choice(input_json: &str) -> Result<String, WireError> {
     cal_core::zone_choice_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
+/// See [`crate::zoneOffsets`].
+pub fn zone_offsets(input_json: &str) -> Result<String, WireError> {
+    cal_core::zone_offsets_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
+/// See [`crate::zoneGroups`].
+pub fn zone_groups(input_json: &str) -> Result<String, WireError> {
+    cal_core::zone_groups_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
 /// See [`crate::collapseEventGroups`].
 pub fn collapse_event_groups(input_json: &str) -> Result<String, WireError> {
     cal_core::collapse_event_groups_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
@@ -355,6 +365,32 @@ pub fn tail_exceptions(input_json: &str) -> Result<String, WireError> {
 /// See [`crate::recurrenceSummary`].
 pub fn recurrence_summary(input_json: &str) -> Result<String, WireError> {
     cal_core::recurrence_summary_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
+/// See [`crate::dayParts`].
+/// JSON `null` for a key that names no day.
+pub fn day_parts(day_key: &str) -> String {
+    cal_core::day_parts_json(day_key)
+}
+
+/// See [`crate::wallClock`].
+pub fn wall_clock(question_json: &str) -> Result<String, WireError> {
+    cal_core::wall_clock_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
+/// See [`crate::seriesClockChange`].
+pub fn series_clock_change(question_json: &str) -> Result<String, WireError> {
+    cal_core::series_clock_change_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
+/// See [`crate::movedSlots`].
+pub fn moved_slots(question_json: &str) -> Result<String, WireError> {
+    cal_core::moved_slots_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
+/// See [`crate::zoneCarry`].
+pub fn zone_carry(question_json: &str) -> Result<String, WireError> {
+    cal_core::zone_carry_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
 /// See [`crate::calendarWeeks`].

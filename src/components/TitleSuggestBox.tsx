@@ -50,6 +50,14 @@ export interface TitleSuggestBoxProps {
   onAccept: (id: string) => string | null | void;
   inputRef?: React.RefObject<HTMLInputElement>;
   required?: boolean;
+  /** What the box says, where it offers something other than earlier items
+   *  by their title: the popup's name, the count, and the sentence after an
+   *  offer is taken. Defaults to the title's. */
+  speech?: {
+    popupLabel: string;
+    count: (count: number) => string;
+    applied: (title: string) => string;
+  };
 }
 
 export function TitleSuggestBox({
@@ -60,6 +68,7 @@ export function TitleSuggestBox({
   onAccept,
   inputRef,
   required,
+  speech,
 }: TitleSuggestBoxProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
@@ -93,8 +102,10 @@ export function TitleSuggestBox({
   useEffect(() => {
     if (!showPopup || options.length === spoken.current) return;
     spoken.current = options.length;
-    announce(t('suggestions.count', { count: options.length }));
-  }, [showPopup, options.length, announce, t]);
+    announce(
+      speech ? speech.count(options.length) : t('suggestions.count', { count: options.length }),
+    );
+  }, [showPopup, options.length, announce, t, speech]);
   useEffect(() => {
     if (!showPopup) spoken.current = 0;
   }, [showPopup]);
@@ -107,11 +118,13 @@ export function TitleSuggestBox({
       setHighlighted(-1);
       typed.current = false;
       const note = onAccept(option.id);
-      const applied = t('suggestions.applied', { title: option.title });
+      const applied = speech
+        ? speech.applied(option.title)
+        : t('suggestions.applied', { title: option.title });
       announce(note ? `${applied} ${note}` : applied);
       ref.current?.focus();
     },
-    [options, onAccept, announce, t, ref],
+    [options, onAccept, announce, t, ref, speech],
   );
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -177,7 +190,7 @@ export function TitleSuggestBox({
           id={popupId}
           role="listbox"
           className="title-suggest__popup"
-          aria-label={t('suggestions.popupLabel')}
+          aria-label={speech?.popupLabel ?? t('suggestions.popupLabel')}
         >
           {options.map((option, i) => (
             <li

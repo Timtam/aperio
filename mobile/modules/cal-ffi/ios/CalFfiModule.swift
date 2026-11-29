@@ -409,6 +409,10 @@ public class CalFfiModule: Module {
       try zoneOffsets(inputJson: inputJson)
     }
 
+    Function("zoneGroups") { (inputJson: String) -> String in
+      try zoneGroups(inputJson: inputJson)
+    }
+
     // Folding a group into one row — what a day actually looks like.
     Function("collapseEventGroups") { (inputJson: String) -> String in
       try collapseEventGroups(inputJson: inputJson)
@@ -537,6 +541,31 @@ public class CalFfiModule: Module {
     // A repeat rule in words: keys and values the surface renders.
     Function("recurrenceSummary") { (inputJson: String) -> String in
       try recurrenceSummary(inputJson: inputJson)
+    }
+
+    // Changing the clock a series repeats on: the question and both answers.
+    Function("seriesClockChange") { (questionJson: String) -> String in
+      try seriesClockChange(questionJson: questionJson)
+    }
+
+    // Where a series' changed occurrences stand on its new clock.
+    Function("movedSlots") { (questionJson: String) -> String in
+      try movedSlots(questionJson: questionJson)
+    }
+
+    // What a copy gets when its series' zone change is carried to it.
+    Function("zoneCarry") { (questionJson: String) -> String in
+      try zoneCarry(questionJson: questionJson)
+    }
+
+    // Dates and times on a series' clock: wallOf, instantOf, untilOn.
+    Function("wallClock") { (questionJson: String) -> String in
+      try wallClock(questionJson: questionJson)
+    }
+
+    // The parts a repeat rule takes from a day: weekday, nth weekday, month.
+    Function("dayParts") { (dayKey: String) -> String in
+      dayParts(dayKey: dayKey)
     }
 
     // The calendar week each day is shown in, with its ISO number.
@@ -755,6 +784,30 @@ public class CalFfiModule: Module {
         try self.host.queryFreeBusyJson(requestJson: requestJson)
       }
     }.runOnQueue(slowQueue)
+
+    // An invitation sent as a file (DESIGN-invitation-file.md, stage 5): the
+    // core writes it under the app's caches folder, which the mail composer
+    // attaches from. Slow: a Google series may be loaded first.
+    AsyncFunction("invitationMailJson") { (requestJson: String) -> String in
+      try self.hostCoded { () -> String in
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return try self.host.invitationMailJson(requestJson: requestJson, dir: caches.path)
+      }
+    }.runOnQueue(slowQueue)
+
+    // The guests' answers a reply file brought, entered at their meetings
+    // (stage 6). Slow: an answer may be written to the provider.
+    AsyncFunction("applyInvitationRepliesJson") { (repliesJson: String) -> String in
+      try self.hostCoded { try self.host.applyInvitationRepliesJson(repliesJson: repliesJson) }
+    }.runOnQueue(slowQueue)
+
+    // The answers a meeting invited by file shows for its guests: a
+    // preference read, no provider.
+    AsyncFunction("invitationGuestAnswersJson") { (eventJson: String, occurrence: String?) -> String in
+      try self.hostCoded {
+        try self.host.invitationGuestAnswersJson(eventJson: eventJson, occurrence: occurrence)
+      }
+    }
 
     AsyncFunction("createEventJson") { (requestJson: String) -> String in
       try self.inBackgroundTask("createEventJson") {

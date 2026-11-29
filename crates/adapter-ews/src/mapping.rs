@@ -170,7 +170,12 @@ pub fn to_calendar(folder: ParsedFolder, read_only: bool) -> Calendar {
         // door in `delete_series_occurrence`, verified per index against the
         // server, and TODO says so).
         stores_occurrence_exceptions: false,
-        notifier_name: None,
+        // The editors name it: "Invitation by Exchange" (E5).
+        notifier_name: Some("Exchange".into()),
+        // A meeting saved with `SendToNone` keeps its attendees and nobody is
+        // told, on a create, a change or a delete (live test ews-invite, X1,
+        // 2026-11-28): its invitations can go out as a file.
+        invites_by_file: true,
         color_label: None,
         id: folder.folder_id,
         name: if folder.display_name.is_empty() {
@@ -508,6 +513,11 @@ pub struct ParsedItem {
     /// enrichment asks for it, and a changed occurrence takes its series'.
     #[serde(default)]
     pub uid: Option<String>,
+    /// Aperio's marker of a meeting whose invitations the user sends as a
+    /// file ([`invites_by_file_field_uri`]). Same detail-fetch caveat as
+    /// `organizer`.
+    #[serde(default)]
+    pub invites_by_file: bool,
     /// `<t:RequiredAttendees>` + `<t:OptionalAttendees>` — the invitees
     /// with their `<t:ResponseType>`. Same detail-fetch caveat as
     /// `organizer`.
@@ -1292,6 +1302,10 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
     let mut inside_organizer = false;
     let mut inside_mailbox = false;
     let mut current_attendee = EwsAttendee::default();
+    // Inside an `<t:ExtendedProperty>`, and whether its field is the
+    // invitations-by-file marker.
+    let mut inside_extended = false;
+    let mut extended_is_marker = false;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -1420,6 +1434,16 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
                     b"uid" if inside_item && !inside_modified_occurrence => {
                         text_target = Some("uid");
                     }
+                    b"extendedproperty" if inside_item && !inside_modified_occurrence => {
+                        inside_extended = true;
+                        extended_is_marker = false;
+                    }
+                    b"extendedfielduri" if inside_extended => {
+                        extended_is_marker = names_invites_by_file(&e);
+                    }
+                    b"value" if inside_extended && extended_is_marker => {
+                        text_target = Some("invites_by_file");
+                    }
                     b"requiredattendees" | b"optionalattendees" if inside_item => {
                         inside_attendees = true;
                     }
@@ -1516,6 +1540,10 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
                     b"mailbox" => inside_mailbox = false,
                     b"requiredattendees" | b"optionalattendees" => inside_attendees = false,
                     b"organizer" => inside_organizer = false,
+                    b"extendedproperty" => {
+                        inside_extended = false;
+                        extended_is_marker = false;
+                    }
                     b"calendaritem" => {
                         if !current.item_id.is_empty() {
                             items.push(std::mem::take(&mut current));
@@ -1573,6 +1601,9 @@ pub fn parse_get_calendar_items_response(xml: &str) -> EwsResult<Vec<ParsedItem>
                             .push_str(s);
                     }
                     Some("uid") => current.uid.get_or_insert_with(String::new).push_str(s),
+                    Some("invites_by_file") => {
+                        current.invites_by_file = s.eq_ignore_ascii_case("true");
+                    }
                     Some("subject") => current.subject.push_str(s),
                     Some("body") => {
                         let acc = current.body.get_or_insert_with(String::new);
@@ -1884,11 +1915,11 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         for o in &item.modified_occurrences {
             exceptions.push(anchor(o.original_start));
         }
+        let tzid = series_zone(&item, start, || iana_time_zone::get_timezone().ok());
         EventRecurrence {
-            rrule: r.to_rrule(),
+            rrule: spelled_end(r.to_rrule(), &r.range, start, item.is_all_day, tzid),
             exceptions,
-            tzid: series_zone(&item, start, || iana_time_zone::get_timezone().ok())
-                .map(str::to_string),
+            tzid: tzid.map(str::to_string),
         }
     });
 
@@ -1922,6 +1953,12 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         }),
     );
 
+    // Aperio's marker: a meeting whose invitations the user sends as a file.
+    // Nothing else on the item says so — `IsMeeting` is false for any
+    // appointment saved without sending (X1). Read as the item holds it, guests
+    // or not, so an update compares with what is stored; the surfaces ask for
+    // guests themselves.
+    let invites_by_file = item.invites_by_file;
     Ok(Event {
         original_left_in: None,
         keep_attendees: false,
@@ -1932,6 +1969,7 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
+        occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
         id,
         calendar_id: calendar_id.to_string(),
@@ -1955,11 +1993,47 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         attendee_responses: people.attendee_responses,
         cancelled,
         scheduling_silenced: false,
+        invites_by_file,
         ical_uid: item
             .uid
             .map(|uid| uid.trim().to_string())
             .filter(|uid| !uid.is_empty()),
     })
+}
+
+/// A series' rule with its `EndDate` spelled as the end of that day on the
+/// series' clock (READ_RULE 7, DESIGN-series-time-zone.md 107b):
+/// `cal_core::until_through`, so no reader needs the 105a guard for it.
+///
+/// [`EwsRecurrence::to_rrule`] spells an `EndDate` D as `DT235959Z`. On a
+/// zone's clock that text reads as a cut wherever the second after it is the
+/// series' time of day: west of UTC at 24:00 less the zone's offset (New York
+/// 19:00, 20:00 in summer; Los Angeles 16:00, 17:00), east of UTC at the
+/// hour UTC's midnight falls on (Berlin 01:00 in winter, 02:00 in summer).
+/// There the end is respelled as the last instant of D on the series' clock
+/// (`…T045959Z` in New York, `…T225959Z` of D in Berlin), which every reader
+/// counts through D. Everywhere else, and for an all-day series, a series
+/// without a zone, a count or no end, the rule stays as built.
+fn spelled_end(
+    rrule: String,
+    range: &EwsRecurrenceRange,
+    start: DateTime<Utc>,
+    all_day: bool,
+    tzid: Option<&str>,
+) -> String {
+    let EwsRecurrenceRange::EndDate { end } = range else {
+        return rrule;
+    };
+    if all_day || tzid.is_none() {
+        return rrule;
+    }
+    let Ok(day) = chrono::NaiveDate::parse_from_str(range_date(end), "%Y-%m-%d") else {
+        return rrule;
+    };
+    cal_core::with_until(
+        &rrule,
+        &cal_core::rule_until_text(cal_core::until_through(day, &rrule, start, false, tzid)),
+    )
 }
 
 /// Whether a parsed calendar item is cancelled, from the two authoritative EWS
@@ -2044,8 +2118,8 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     device: &D,
 ) -> EwsResult<String> {
     // The zone is looked up once: it decides the rule's first day as well as
-    // what is written, and a zone Exchange cannot store is logged once.
-    let written = series_windows_zone(event.all_day, event.recurrence.as_ref(), server_zones);
+    // what is written, and a zone Exchange cannot store refuses the create.
+    let written = series_windows_zone(event.all_day, event.recurrence.as_ref(), server_zones)?;
     let mut out = String::new();
     out.push_str("        <t:CalendarItem>\n");
     out.push_str(&format!(
@@ -2070,6 +2144,14 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     } else {
         out.push_str("          <t:ReminderIsSet>false</t:ReminderIsSet>\n");
     }
+    // A meeting whose invitations the user sends as a file carries Aperio's
+    // marker. An item field, so its place is after the reminder and before
+    // the calendar fields.
+    if event.invites_by_file && !event.attendees.is_empty() {
+        out.push_str("          ");
+        out.push_str(&invites_by_file_property_xml());
+        out.push('\n');
+    }
     // An imported appointment keeps its file's UID (I4); Exchange keeps one
     // given on create (live round ICS, ICS-6). Its place is the first of the
     // calendar fields, before Start.
@@ -2085,7 +2167,7 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     // creates it without a zone, so Exchange stores it in UTC
     // ([`all_day_boundary`] in UTC). Timed events write the instant verbatim.
     let (wire_start, wire_end) = if event.all_day {
-        let utc = DayZone::Tz(chrono_tz::UTC);
+        let utc = DayZone::Tz(cal_core::Zone::UTC);
         (
             all_day_boundary(event.start, Some(&utc), device)?,
             all_day_boundary(event.end, Some(&utc), device)?,
@@ -2119,7 +2201,21 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     if let Some(rec) = &event.recurrence {
         let clock = written_clock(event.all_day, Some(rec), written);
         let first_day = rule_first_day(event.start, event.all_day, clock.as_ref(), device);
-        let rec_xml = rrule_to_ews_recurrence(&rec.rrule, first_day)?;
+        // Aperio creates a series in UTC where it writes no zone, so its end
+        // is counted on UTC's clock there.
+        let end_clock =
+            clock.or_else(|| (!event.all_day).then_some(DayZone::Tz(cal_core::Zone::UTC)));
+        let rec_xml = rrule_to_ews_recurrence_ending(
+            &rec.rrule,
+            first_day,
+            end_date_on(
+                &rec.rrule,
+                event.start,
+                event.all_day,
+                end_clock.as_ref(),
+                false,
+            )?,
+        )?;
         out.push_str("          ");
         out.push_str(&rec_xml);
         out.push('\n');
@@ -2142,29 +2238,45 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     Ok(out)
 }
 
-/// The Windows id a series is written with, by `windows_tz`'s rule; `None`
-/// writes no zone. An all-day series writes none (the core's
-/// `written_series_zone`, decision 46a): Exchange would move it to the zone's
-/// midnights and stretch it over more days. A zone Exchange cannot store —
-/// here, or on this server — is logged by name, once per write.
+/// The canonical zone a series repeats on, or `None` for UTC, none, or a
+/// name tzdata does not know (`cal_core::series_clock_zone`).
+fn series_zone_of(event: &Event) -> Option<&'static str> {
+    cal_core::series_clock_zone(event.recurrence.as_ref().and_then(|r| r.tzid.as_deref()))
+        .and_then(cal_core::canonical_zone)
+}
+
+/// Exchange's own UTC zone, written where a series that repeated on a zone is
+/// switched to UTC (decision 99a). The read side takes it for no zone.
+const UTC_WINDOWS_ZONE: &str = "UTC";
+
+/// What Exchange gets for a series' zone, by `windows_tz`'s rule. An all-day
+/// series writes none (the core's `written_series_zone`, decision 46a):
+/// Exchange would move it to the zone's midnights and stretch it over more
+/// days.
+fn series_zone_write(
+    all_day: bool,
+    recurrence: Option<&EventRecurrence>,
+    server_zones: Option<&ServerTimeZones>,
+) -> crate::windows_tz::WindowsZoneWrite {
+    let tzid = cal_core::written_series_zone(recurrence.and_then(|r| r.tzid.as_deref()), all_day);
+    crate::windows_tz::windows_zone_for(tzid, server_zones)
+}
+
+/// The Windows id a series is written with ([`series_zone_write`]); `None`
+/// writes no zone. A zone Exchange cannot store — here, or on this server —
+/// refuses the write by name (decision 98a): written without one, the series
+/// would stand on UTC and slide by the zone's daylight saving.
 fn series_windows_zone(
     all_day: bool,
     recurrence: Option<&EventRecurrence>,
     server_zones: Option<&ServerTimeZones>,
-) -> Option<&'static str> {
-    use crate::windows_tz::{windows_zone_for, WindowsZoneWrite};
-    let tzid = cal_core::written_series_zone(recurrence.and_then(|r| r.tzid.as_deref()), all_day);
-    match windows_zone_for(tzid, server_zones) {
-        WindowsZoneWrite::Id(windows) => Some(windows),
-        WindowsZoneWrite::NoZone => None,
+) -> EwsResult<Option<&'static str>> {
+    use crate::windows_tz::WindowsZoneWrite;
+    match series_zone_write(all_day, recurrence, server_zones) {
+        WindowsZoneWrite::Id(windows) => Ok(Some(windows)),
+        WindowsZoneWrite::NoZone => Ok(None),
         WindowsZoneWrite::NotStorable { zone, reason } => {
-            tracing::warn!(
-                target: "adapter_ews::zones",
-                zone,
-                ?reason,
-                "Exchange cannot store this series time zone; the series is written without one",
-            );
-            None
+            Err(EwsError::Protocol(reason.refusal(zone)))
         }
     }
 }
@@ -2315,6 +2427,10 @@ pub(crate) struct UpdatePlan {
     /// on them when the series cannot be read again.
     pub(crate) written_all_day: bool,
     pub(crate) written_clock: Option<DayZone>,
+    /// Whether the item repeats once the update has landed, where the update
+    /// writes its rule (`Some(true)`) or deletes it (`Some(false)`); `None`
+    /// where the rule is left as it was.
+    pub(crate) recurs: Option<bool>,
 }
 
 /// Where a deleted occurrence of a series stands after an update that made
@@ -2517,10 +2633,10 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         _ => event,
     };
     // The zone a zoned recurring master is written with, by the same rule as a
-    // create, looked up once: a zone Exchange cannot store is logged once per
-    // write. It goes out when the series' zone, its all-day flag or its slot
-    // may change. `series_windows_zone` is a pure function of (all_day,
-    // recurrence), so those are the exact gate; the slot rides along as
+    // create, looked up once: a zone Exchange cannot store refuses the update
+    // where the zone would go out (98a), below. It goes out when the series'
+    // zone, its all-day flag or its slot may change. `series_zone_write` is a
+    // pure function of (all_day, recurrence), so those are the exact gate; the slot rides along as
     // insurance for the unmeasured claim that a server-side edit can drop the
     // zone. A time-only gate would drop it on a rule-only change — weekly to
     // daily without moving the series. The rule itself never opens the gate:
@@ -2529,7 +2645,11 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // wait on the clock the zone decides. The all-day flag it reads is the
     // one the server keeps after this update (`landed`): a kept all-day flag
     // stays, and an all-day item never gets a zone (46a).
-    let written = series_windows_zone(landed.all_day, rule_of.recurrence.as_ref(), server_zones);
+    let zone_write = series_zone_write(landed.all_day, rule_of.recurrence.as_ref(), server_zones);
+    let written = match zone_write {
+        crate::windows_tz::WindowsZoneWrite::Id(windows) => Some(windows),
+        _ => None,
+    };
     // A series whose start zone Exchange defines in full (232) reads as the
     // zone that runs that clock, and keeps its zones while the zone written
     // would run the same clock (Toni, 2026-11-09): the clock does not change,
@@ -2537,9 +2657,50 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // may drop the series' exceptions (unmeasured for this case, 245).
     let keeps_definition =
         written.is_some_and(|windows| keeps_its_definition(stored, windows, landed.start));
-    let zone_written = !keeps_definition
-        && written.is_some()
-        && (rule_changed || touches(EventField::AllDay) || slot_changed);
+    let zone_goes_out =
+        !keeps_definition && (rule_changed || touches(EventField::AllDay) || slot_changed);
+    // A zone Exchange cannot store, where it would go out, refuses the whole
+    // update (decision 98a) instead of leaving the series on the zone the
+    // server holds or on UTC. Not where the server's copy already repeats on
+    // that zone: Exchange holds it in its own form (an id this server does
+    // not list, a definition, 232, or tzdata's name, 236), nothing goes out
+    // for it, and Exchange keeps it, as before. An edit that writes no zone —
+    // the title, a reminder — saves anyway.
+    if zone_goes_out {
+        if let crate::windows_tz::WindowsZoneWrite::NotStorable { zone, reason } = zone_write {
+            if !before.is_some_and(|server| series_zone_of(server) == Some(zone)) {
+                return Err(EwsError::Protocol(reason.refusal(zone)));
+            }
+        }
+    }
+    // A series that repeated on a zone and is switched to UTC gets Exchange's
+    // own `UTC` zone (decision 99a): an update without a zone leaves the old
+    // one standing (live round 1, B3), so the series would go on repeating on
+    // it. Only on a series master whose server copy repeats on a named zone,
+    // and that stays a series; a new series in UTC still writes none (26a),
+    // and an edit without the server's copy writes as before.
+    let to_utc = zone_goes_out
+        && target == EventIdKind::RecurringMaster
+        && matches!(zone_write, crate::windows_tz::WindowsZoneWrite::NoZone)
+        && !landed.all_day
+        && rule_of.recurrence.is_some()
+        && before.is_some_and(|server| !server.all_day && series_zone_of(server).is_some());
+    if to_utc
+        && server_zones.is_some_and(|known| !known.is_empty() && !known.knows(UTC_WINDOWS_ZONE))
+    {
+        return Err(EwsError::Protocol(
+            crate::windows_tz::NotStorable::NotOnServer {
+                windows: UTC_WINDOWS_ZONE,
+            }
+            .refusal("UTC"),
+        ));
+    }
+    let written = if to_utc {
+        Some(UTC_WINDOWS_ZONE)
+    } else {
+        written
+    };
+    let zone_written = zone_goes_out && written.is_some();
     // An update that writes a NEW zone keeps the item's stored wall clock and
     // relabels it in that zone, so the item moves by the offset (live round 1,
     // B2; the 8a live test, step 9). The zone therefore goes first, and when
@@ -2641,6 +2802,39 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         del.push_str(delete_item_field_xml("calendar:RequiredAttendees").as_str());
         del.push_str(delete_item_field_xml("calendar:OptionalAttendees").as_str());
     }
+    // Aperio's marker follows the user's choice of who invites (E1): set where
+    // the edit makes the meeting one whose invitations go out as a file,
+    // removed where it stops being one, and left alone where the item holds
+    // it already (`before.invites_by_file` is the stored marker itself). Not
+    // on an occurrence: the series carries it.
+    if matches!(target, EventIdKind::Single | EventIdKind::RecurringMaster) {
+        // The guests the item keeps: the edit's, or the copy's where the edit
+        // left them alone with a list read without them.
+        let guests = if event.keep_attendees && event.attendees.is_empty() {
+            before.map_or(0, |b| b.attendees.len())
+        } else {
+            event.attendees.len()
+        };
+        let by_file = event.invites_by_file && guests > 0;
+        let was = before.map(|b| b.invites_by_file);
+        if by_file && was != Some(true) {
+            set.push_str(&format!(
+                "            <t:SetItemField>\n              {uri}\n              <t:CalendarItem>\n                {property}\n              </t:CalendarItem>\n            </t:SetItemField>\n",
+                uri = invites_by_file_field_uri(),
+                property = invites_by_file_property_xml(),
+            ));
+        } else if !by_file
+            && (was == Some(true) || (was.is_none() && matches!(target, EventIdKind::Single)))
+        {
+            // Without the copy the marker may be there: it goes, which is no
+            // harm where it is not (review round 2, finding 6). A series head
+            // is never written without its copy.
+            del.push_str(&format!(
+                "            <t:DeleteItemField>\n              {}\n            </t:DeleteItemField>\n",
+                invites_by_file_field_uri(),
+            ));
+        }
+    }
     // The rule Exchange stores is the BUILT one, and that depends on the start
     // as well: the range's StartDate is the start's first day
     // ([`rule_first_day`]), and a rule without BYDAY, BYMONTHDAY or BYMONTH
@@ -2676,16 +2870,31 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     };
     let first_day_before = |ev: &Event| rule_first_day(ev.start, ev.all_day, old_clock, device);
     let first_day_written = |ev: &Event| rule_first_day(ev.start, ev.all_day, rule_clock, device);
+    // The server's rule as it was built, its end on the clock it is stored
+    // on, and the edit's as it is written, its end on the clock the rule is
+    // written on (decisions 235, 241; `end_date_on`): an end read back as the
+    // end of its day compares equal to itself.
     let built_rule = |ev: &Event| {
-        ev.recurrence
-            .as_ref()
-            .map(|rec| rrule_to_ews_recurrence(&rec.rrule, first_day_before(ev)).ok())
+        ev.recurrence.as_ref().map(|rec| {
+            end_date_on(&rec.rrule, ev.start, ev.all_day, old_clock, false)
+                .ok()
+                .and_then(|end| {
+                    rrule_to_ews_recurrence_ending(&rec.rrule, first_day_before(ev), end).ok()
+                })
+        })
     };
-    // The day a cut ends the old series on, on the clock the rule is written
-    // on (decision 235).
-    let cut_end = cut_end_day(event, rule_of, landed, rule_clock)?;
+    let written_end = match rule_of.recurrence.as_ref() {
+        Some(rec) => end_date_on(
+            &rec.rrule,
+            landed.start,
+            landed.all_day,
+            rule_clock,
+            event.truncate_tail_overrides,
+        )?,
+        None => None,
+    };
     let written_rule = rule_of.recurrence.as_ref().map(|rec| {
-        rrule_to_ews_recurrence_ending(&rec.rrule, first_day_written(landed), cut_end).ok()
+        rrule_to_ews_recurrence_ending(&rec.rrule, first_day_written(landed), written_end).ok()
     });
     // A written slot takes a kept rule along when it moves the rule's first
     // day: when the start moves, and also when only the all-day flag flips
@@ -2705,10 +2914,12 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // the other, and it is the one that still holds when there is no `before`.
     // Together they also stop an ordinary single's save from carrying a
     // pointless `DeleteItemField calendar:Recurrence` every time.
+    let mut recurs = None;
     if rule_written {
         if let Some(rec) = &rule_of.recurrence {
+            recurs = Some(true);
             let rec_xml =
-                rrule_to_ews_recurrence_ending(&rec.rrule, first_day_written(landed), cut_end)?;
+                rrule_to_ews_recurrence_ending(&rec.rrule, first_day_written(landed), written_end)?;
             // Wrap the recurrence element in a SetItemField against
             // calendar:Recurrence. EWS expects the body's inner shape to
             // start with `<t:CalendarItem>` containing the recurrence.
@@ -2720,6 +2931,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
             // delete one there (`ErrorInvalidPropertyDelete`, live test round 3),
             // and the whole update fails with it.
             del.push_str(delete_item_field_xml("calendar:Recurrence").as_str());
+            recurs = Some(false);
         }
     }
     // The zone goes FIRST: Exchange applies an update's fields in order, and a
@@ -2839,54 +3051,72 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         written_start,
         written_all_day: landed.all_day,
         written_clock: rule_clock.cloned(),
+        recurs,
     })
 }
 
-/// The day a cut ends the old series on (decision 235), or `None` where the
-/// rule's own `UNTIL` date stands.
+/// The `EndDate` a series' rule is written with (decisions 235, 140a), or
+/// `None` where the `UNTIL`'s own date stands (`parse_until_date`): an
+/// all-day series, whose end and cut already name a date (round 10a, M6), a
+/// rule without an `UNTIL`, and where no clock can say for an end that is no
+/// cut.
+///
+/// Exchange counts a series' `EndDate` as a whole day on the series' clock
+/// (live round 10a, M1, M2). Every end of a timed series is therefore written
+/// as the day `cal_core::written_end_day` gives on `clock`, the clock the rule
+/// is written on: the last day whose occurrence, at the series' wall time,
+/// starts at or before the `UNTIL`. That is what the views read, with one
+/// exception: an unflagged `…T235959Z` counts as its own date, as the repeat
+/// field has always written it for one (the manifest's
+/// `recurrence.ends_by_date`), even where the 105a guard reads it as a cut.
 ///
 /// A cut — "this and all following", in the editors, the carry dialogs and a
 /// delete from one occurrence on, all of which set `truncate_tail_overrides`
-/// — ends the old series with an `UNTIL` one second before the occurrence it
-/// is cut at. Exchange counts a series' `EndDate` as a whole day on the
-/// series' clock (live round 10a, M1, M2), so the `UNTIL`'s UTC date mostly
-/// kept the cut's own day: it stood in both series (the 8a live test, step
-/// 8), and a delete from one occurrence on left it standing (round 10a, M5).
-/// A timed series therefore ends on the last day
-/// whose occurrence, at the master's wall time on `clock`, starts at or before
-/// the `UNTIL` ([`cal_core::last_day_through`]). An all-day cut already names
-/// the day before as a date (round 10a, M6), and an end the user typed keeps
-/// the day typed: neither is a cut of a timed series. A clock that cannot say
-/// refuses the cut (237), rather than keep the day twice.
-fn cut_end_day(
-    event: &Event,
-    rule_of: &Event,
-    landed: &Event,
+/// (`cut`) — ends the old series with an `UNTIL` before the occurrence it is
+/// cut at. Its `UTC` date mostly kept the cut's own day: it stood in both
+/// series (the 8a live test, step 8), and a delete from one occurrence on
+/// left it standing (round 10a, M5). A cut counted on a clock that cannot
+/// say is refused (237), rather than keep the day twice.
+fn end_date_on(
+    rrule: &str,
+    start: DateTime<Utc>,
+    all_day: bool,
     clock: Option<&DayZone>,
+    cut: bool,
 ) -> EwsResult<Option<chrono::NaiveDate>> {
-    if !event.truncate_tail_overrides || landed.all_day {
+    if all_day || !rrule_has_until(rrule) {
         return Ok(None);
     }
-    let Some(until) = rule_of
-        .recurrence
-        .as_ref()
-        .and_then(|rec| cal_core::utc_until(&rec.rrule))
-    else {
-        return Ok(None);
+    let cut_needs_a_clock = cut && cal_core::utc_until(rrule).is_some();
+    let refuse_or_digits = |detail: &str| {
+        if cut_needs_a_clock {
+            Err(day_zone_refusal(detail))
+        } else {
+            Ok(None)
+        }
     };
-    let clock = clock.ok_or_else(|| day_zone_refusal("no-zone"))?;
-    let time = clock
-        .wall(landed.start)
-        .ok_or_else(|| day_zone_refusal("no-wall"))?
-        .time();
-    cal_core::last_day_through(
-        until,
-        time,
+    let Some(clock) = clock else {
+        return refuse_or_digits("no-zone");
+    };
+    let Some(wall) = clock.wall(start) else {
+        return refuse_or_digits("no-wall");
+    };
+    match cal_core::written_end_day(
+        rrule,
+        wall.time(),
+        cut,
         |when| clock.wall(when),
-        |wall| clock.instant_of(wall),
-    )
-    .map(Some)
-    .ok_or_else(|| day_zone_refusal("no-wall"))
+        |local| clock.instant_of(local),
+    ) {
+        Some(day) => Ok(Some(day)),
+        None => refuse_or_digits("no-wall"),
+    }
+}
+
+/// Whether a rule names an `UNTIL`, by the same reading as
+/// [`rrule_to_ews_recurrence_ending`].
+fn rrule_has_until(rrule: &str) -> bool {
+    parse_rrule(rrule).contains_key("UNTIL")
 }
 
 /// The one reminder Exchange keeps: the first relative one BEFORE the start.
@@ -2997,7 +3227,17 @@ fn id_names_a_clock(id: Option<&str>) -> bool {
     };
     id.eq_ignore_ascii_case("tzone://Microsoft/Utc")
         || !matches!(read_windows_zone(id), WindowsZoneRead::Unknown)
-        || id.parse::<chrono_tz::Tz>().is_ok()
+        || tzdata_own_zone(id).is_some()
+}
+
+/// An id that is tzdata's own name (236): exact case, links kept as
+/// themselves, the id trimmed. ONE predicate for [`id_names_a_clock`] and
+/// [`boundary_zone`]: if they differed, a definition would be dropped while
+/// the name beside it could not be read. Never `cal_core::zone_of`, which
+/// folds case and follows links and would change which items keep Exchange's
+/// own definition.
+fn tzdata_own_zone(id: &str) -> Option<cal_core::Zone> {
+    cal_core::Zone::named(id.trim())
 }
 
 /// Re-anchor an all-day boundary read from EWS at LOCAL midnight of the
@@ -3051,6 +3291,8 @@ pub fn override_event(
     row.color_label = master_ev.color_label.clone();
     row.color_hex = master_ev.color_hex.clone();
     row.scheduling_silenced = master_ev.scheduling_silenced;
+    // Whose invitations go out as a file is the series' choice.
+    row.invites_by_file = master_ev.invites_by_file;
     // `to_event` falls back to "now" for a missing timestamp, which would make
     // an occurrence's `updated_at` churn on every read and beat the cache. A
     // timestamp the server did not give is the master's.
@@ -3133,7 +3375,7 @@ pub(crate) fn names_override(
 /// custom zone such as `Customized Time Zone`, decision 232).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DayZone {
-    Tz(chrono_tz::Tz),
+    Tz(cal_core::Zone),
     Rules(std::sync::Arc<crate::zone_definition::ZoneRules>),
 }
 
@@ -3141,7 +3383,7 @@ impl DayZone {
     /// The wall time at an instant; `None` where a definition cannot say.
     pub(crate) fn wall(&self, when: DateTime<Utc>) -> Option<NaiveDateTime> {
         match self {
-            Self::Tz(tz) => Some(when.with_timezone(tz).naive_local()),
+            Self::Tz(tz) => Some(tz.wall(when)),
             Self::Rules(rules) => rules.wall(when),
         }
     }
@@ -3159,31 +3401,22 @@ impl DayZone {
     /// reaches it twice, and an hour later where a change skips it, as a
     /// series' occurrence is pushed past the gap.
     pub(crate) fn instant_of(&self, local: NaiveDateTime) -> Option<DateTime<Utc>> {
-        let at = |local: NaiveDateTime| match self {
-            Self::Tz(tz) => tz
-                .from_local_datetime(&local)
-                .earliest()
-                .map(|l| l.with_timezone(&Utc)),
-            Self::Rules(rules) => rules.instant_of(local),
-        };
-        at(local).or_else(|| at(local + chrono::Duration::hours(1)))
+        match self {
+            Self::Tz(tz) => tz.to_utc(local, cal_core::WallPolicy::EarlierElseHourLater),
+            Self::Rules(rules) => rules.instant_of(local).or_else(|| {
+                rules.instant_of(local.checked_add_signed(chrono::Duration::hours(1))?)
+            }),
+        }
     }
 }
 
 /// Midnight on `day` in a chrono zone, the first hour after it where a
-/// change skips it.
+/// change skips it: cal-core's `WallPolicy::EarlierElseHourLater`.
 pub(crate) fn local_midnight_in<Z: TimeZone>(
     day: chrono::NaiveDate,
     zone: &Z,
 ) -> Option<DateTime<Utc>> {
-    let midnight = day.and_hms_opt(0, 0, 0)?;
-    zone.from_local_datetime(&midnight)
-        .earliest()
-        .or_else(|| {
-            zone.from_local_datetime(&(midnight + chrono::Duration::hours(1)))
-                .earliest()
-        })
-        .map(|l| l.with_timezone(&Utc))
+    cal_core::WallPolicy::EarlierElseHourLater.resolve(zone, day.and_hms_opt(0, 0, 0)?)
 }
 
 /// One boundary's zone from its id and definition: the CLDR table first (as
@@ -3196,11 +3429,11 @@ fn boundary_zone(
 ) -> Option<DayZone> {
     use crate::windows_tz::{read_windows_zone, WindowsZoneRead};
     match id.map(read_windows_zone) {
-        Some(WindowsZoneRead::Zone(zone)) => return zone.parse().ok().map(DayZone::Tz),
-        Some(WindowsZoneRead::Utc) => return Some(DayZone::Tz(chrono_tz::UTC)),
+        Some(WindowsZoneRead::Zone(zone)) => return cal_core::Zone::named(zone).map(DayZone::Tz),
+        Some(WindowsZoneRead::Utc) => return Some(DayZone::Tz(cal_core::Zone::UTC)),
         Some(WindowsZoneRead::Unknown) | None => {}
     }
-    if let Some(tz) = id.and_then(|id| id.trim().parse::<chrono_tz::Tz>().ok()) {
+    if let Some(tz) = id.and_then(tzdata_own_zone) {
         return Some(DayZone::Tz(tz));
     }
     let definition = definition?;
@@ -3258,7 +3491,7 @@ fn made_without_zone(item: &ParsedItem) -> bool {
 /// `None` where Exchange names none Aperio can read.
 pub(crate) fn all_day_zone(item: &ParsedItem) -> Option<DayZone> {
     if made_without_zone(item) {
-        return Some(DayZone::Tz(chrono_tz::UTC));
+        return Some(DayZone::Tz(cal_core::Zone::UTC));
     }
     boundary_zone(
         item.start_time_zone.as_deref(),
@@ -3271,7 +3504,7 @@ pub(crate) fn all_day_zone(item: &ParsedItem) -> Option<DayZone> {
 /// boundary in its own, decision 233), else the start's.
 pub(crate) fn all_day_end_zone(item: &ParsedItem) -> Option<DayZone> {
     if made_without_zone(item) {
-        return Some(DayZone::Tz(chrono_tz::UTC));
+        return Some(DayZone::Tz(cal_core::Zone::UTC));
     }
     if item.end_time_zone.is_none() && item.end_zone_definition.is_none() {
         return all_day_zone(item);
@@ -3303,8 +3536,8 @@ impl StoredZones {
     /// An item Exchange stores in UTC, as Aperio creates every item.
     pub(crate) fn utc() -> Self {
         Self {
-            start: Some(DayZone::Tz(chrono_tz::UTC)),
-            end: Some(DayZone::Tz(chrono_tz::UTC)),
+            start: Some(DayZone::Tz(cal_core::Zone::UTC)),
+            end: Some(DayZone::Tz(cal_core::Zone::UTC)),
         }
     }
 }
@@ -3368,8 +3601,7 @@ fn written_clock(
     written?;
     let tzid = cal_core::written_series_zone(recurrence.and_then(|r| r.tzid.as_deref()), all_day);
     cal_core::series_clock_zone(tzid)
-        .and_then(cal_core::canonical_zone)
-        .and_then(|zone| zone.parse::<chrono_tz::Tz>().ok())
+        .and_then(cal_core::zone_of)
         .map(DayZone::Tz)
 }
 
@@ -3436,6 +3668,48 @@ fn push_set_body(out: &mut String, value: &str) {
     ));
 }
 
+/// Aperio's marker of a meeting whose invitations the user sends as a file
+/// (DESIGN-invitation-file.md, E10): a named property in Aperio's own
+/// property set. Exchange keeps it, and with `SendToNone` nobody is told of
+/// a create, a change or a delete (live test ews-invite, X1, 2026-11-28).
+const INVITES_BY_FILE_PROPNAME: &str = "AperioInvitesByFile";
+
+/// The `<t:ExtendedFieldURI>` naming that marker — shared by the read shape,
+/// the create body and the update.
+pub(crate) fn invites_by_file_field_uri() -> String {
+    format!(
+        r#"<t:ExtendedFieldURI PropertySetId="{}" PropertyName="{INVITES_BY_FILE_PROPNAME}" PropertyType="Boolean"/>"#,
+        crate::tasks::APERIO_EXTRAS_PROPSET,
+    )
+}
+
+/// The marker as an item carries it.
+fn invites_by_file_property_xml() -> String {
+    format!(
+        "<t:ExtendedProperty>{}<t:Value>true</t:Value></t:ExtendedProperty>",
+        invites_by_file_field_uri()
+    )
+}
+
+/// Whether an `<t:ExtendedFieldURI>` names the marker. Exchange answers with
+/// the set id in its own spelling, so case and braces do not count.
+fn names_invites_by_file(e: &quick_xml::events::BytesStart<'_>) -> bool {
+    let mut set = false;
+    let mut name = false;
+    for a in e.attributes().flatten() {
+        let key = a.key.as_ref();
+        let value = String::from_utf8_lossy(&a.value);
+        if key.eq_ignore_ascii_case(b"PropertySetId") {
+            set = value
+                .trim_matches(['{', '}'])
+                .eq_ignore_ascii_case(crate::tasks::APERIO_EXTRAS_PROPSET);
+        } else if key.eq_ignore_ascii_case(b"PropertyName") {
+            name = value == INVITES_BY_FILE_PROPNAME;
+        }
+    }
+    set && name
+}
+
 fn delete_item_field_xml(field_uri: &str) -> String {
     format!(
         "            <t:DeleteItemField>\n              <t:FieldURI FieldURI=\"{field_uri}\"/>\n            </t:DeleteItemField>\n",
@@ -3482,8 +3756,8 @@ pub fn rrule_to_ews_recurrence(rrule: &str, first_day: chrono::NaiveDate) -> Ews
 }
 
 /// [`rrule_to_ews_recurrence`], ending on `end` where the rule has an `UNTIL`:
-/// the day a cut ends on ([`cut_end_day`], decision 235). Without one the
-/// `EndDate` is the `UNTIL`'s own date.
+/// the day the end is counted through on the series' clock ([`end_date_on`],
+/// decisions 235, 140a). Without one the `EndDate` is the `UNTIL`'s own date.
 fn rrule_to_ews_recurrence_ending(
     rrule: &str,
     first_day: chrono::NaiveDate,
@@ -3859,8 +4133,8 @@ fn month_number_to_name(n: u32) -> Option<&'static str> {
 /// RRULE UNTIL comes in three shapes: `YYYYMMDD`, `YYYYMMDDTHHMMSS`,
 /// `YYYYMMDDTHHMMSSZ`. EWS's EndDate wants `YYYY-MM-DD` — we trim
 /// time/timezone and reformat: the day an end the user typed names, and
-/// the one the reader's `…T235959Z` names. A cut's `UNTIL` is an instant,
-/// read on the series' clock instead ([`cut_end_day`]).
+/// the one the reader's `…T235959Z` names. Where the series' clock is known,
+/// every end of a timed series is counted on it instead ([`end_date_on`]).
 fn parse_until_date(until: &str) -> Option<String> {
     let trimmed = until.trim().trim_end_matches('Z');
     let date_part = trimmed.split('T').next()?;
@@ -5026,6 +5300,9 @@ mod tests {
         assert_eq!(cal.id, "FID");
         assert_eq!(cal.name, "Work");
         assert!(!cal.read_only);
+        // Both ways to invite, the provider's named (DESIGN-invitation-file.md).
+        assert!(cal.supports_scheduling && cal.invites_by_file);
+        assert_eq!(cal.notifier_name.as_deref(), Some("Exchange"));
     }
 
     #[test]
@@ -5120,6 +5397,7 @@ mod tests {
         let item = ParsedItem {
             my_response_type: None,
             uid: None,
+            invites_by_file: false,
             item_id: "IID".into(),
             change_key: Some("ICK".into()),
             subject: "Lunch".into(),
@@ -5268,6 +5546,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -5375,6 +5654,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
@@ -5383,22 +5663,41 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
 
     /// A create and an update write the zone by `windows_tz`'s one rule: a
     /// device spelling resolves first, a merged place writes its target's id,
-    /// the ids the hand table got wrong are CLDR's, and a zone Exchange cannot
-    /// store or a UTC name writes none.
+    /// the ids the hand table got wrong are CLDR's, and a UTC name writes none.
+    /// A zone Exchange cannot store refuses both by name (decision 98a).
     #[test]
     fn create_and_update_write_the_zone_by_the_one_rule() {
+        for (tzid, detail) in [
+            ("Antarctica/Troll", "Antarctica/Troll no-windows-zone"),
+            ("America/Scoresbysund", "America/Scoresbysund other-clock"),
+        ] {
+            let mut create = new_event_min("Zoned");
+            create.recurrence = Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+                tzid: Some(tzid.into()),
+            });
+            let want = cal_core::WriteRefusal::SeriesZoneNotStorable.message(detail);
+            match new_event_to_calendar_item_xml(&create) {
+                Err(EwsError::Protocol(message)) => assert_eq!(message, want, "create {tzid}"),
+                other => panic!("create {tzid}: {other:?}"),
+            }
+            match event_to_update_field_xml(&zoned_master(Some(tzid))) {
+                Err(EwsError::Protocol(message)) => assert_eq!(message, want, "update {tzid}"),
+                other => panic!("update {tzid}: {other:?}"),
+            }
+        }
         let cases = [
             ("Asia/Calcutta", Some("India Standard Time")),
             ("Asia/Beirut", Some("Middle East Standard Time")),
             ("Europe/Amsterdam", Some("Romance Standard Time")),
-            ("Antarctica/Troll", None),
-            ("America/Scoresbysund", None),
             ("UTC", None),
             ("Etc/UTC", None),
         ];
@@ -5476,12 +5775,14 @@ mod tests {
         }
     }
 
-    /// Decision 41a: an id the server does not know goes out without a zone,
-    /// because Exchange 2019 refuses the whole save over it (live test A9).
-    /// The ids it knows are written, in the server's case or not; a server
+    /// Decision 41a: the server is asked which ids it knows, because Exchange
+    /// 2019 refuses the whole save over one it does not (live test A9). The
+    /// ids it knows are written, in the server's case or not. One it does not
+    /// know refuses the create and an update that writes the zone, by name
+    /// (decision 98a); an update that writes no zone still saves. A server
     /// that could not be asked, or knows none, gets the CLDR ids.
     #[test]
-    fn a_zone_the_server_does_not_know_is_written_without_a_zone() {
+    fn a_zone_the_server_does_not_know_refuses_the_write() {
         let server = ServerTimeZones::new(["w. europe standard time", "UTC"]);
         let written = |tzid: &str, zones: Option<&ServerTimeZones>| {
             let mut create = new_event_min("Zoned");
@@ -5490,28 +5791,37 @@ mod tests {
                 exceptions: Vec::new(),
                 tzid: Some(tzid.into()),
             });
-            let xml = new_event_to_calendar_item_xml_on(&create, zones).unwrap();
-            let (set, _) = event_to_update_field_xml_on(
+            let xml = new_event_to_calendar_item_xml_on(&create, zones);
+            let set = event_to_update_field_xml_on(
                 &zoned_master(Some(tzid)),
                 None,
                 zones,
                 EventIdKind::RecurringMaster,
             )
-            .unwrap();
+            .map(|(set, _)| set);
             (xml, set)
         };
 
         let (xml, set) = written("Europe/Berlin", Some(&server));
+        let (xml, set) = (xml.unwrap(), set.unwrap());
         let start = r#"<t:StartTimeZone Id="W. Europe Standard Time"/>"#;
         assert!(xml.contains(start), "create Berlin: {xml}");
         assert!(set.contains(start), "update Berlin: {set}");
 
+        let want =
+            cal_core::WriteRefusal::SeriesZoneNotStorable.message("Africa/Sao_Tome not-on-server");
         let (xml, set) = written("Africa/Sao_Tome", Some(&server));
-        assert!(!xml.contains("TimeZone"), "create Sao Tome: {xml}");
-        assert!(!set.contains("TimeZone"), "update Sao Tome: {set}");
+        match (xml, set) {
+            (Err(EwsError::Protocol(create)), Err(EwsError::Protocol(update))) => {
+                assert_eq!(create, want, "create Sao Tome");
+                assert_eq!(update, want, "update Sao Tome");
+            }
+            other => panic!("Sao Tome: {other:?}"),
+        }
 
         for zones in [None, Some(&ServerTimeZones::default())] {
             let (xml, _) = written("Africa/Sao_Tome", zones);
+            let xml = xml.unwrap();
             assert!(
                 xml.contains(r#"<t:StartTimeZone Id="Sao Tome Standard Time"/>"#),
                 "create Sao Tome, server list {zones:?}: {xml}"
@@ -6023,7 +6333,7 @@ mod tests {
                 let today = format!(
                     "<t:{tag}>{}</t:{tag}>",
                     format_ews_datetime(
-                        local_midnight_in(device_day(when, &Local), &chrono_tz::UTC).unwrap()
+                        local_midnight_in(device_day(when, &Local), &cal_core::Zone::UTC).unwrap()
                     )
                 );
                 let prototype = format!("<t:{tag}>{}</t:{tag}>", format_ews_datetime(when));
@@ -6245,6 +6555,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
@@ -6253,6 +6564,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let (set, _del) = event_to_update_field_xml(&ev).unwrap();
@@ -6340,6 +6652,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         })
         .unwrap();
         assert!(
@@ -6356,6 +6669,31 @@ mod tests {
         let xml = new_event_to_calendar_item_xml(&ev).unwrap();
         assert!(xml.contains("Sync &amp; lunch"));
         assert!(xml.contains("Room &lt;A&gt;"));
+    }
+
+    /// The marker goes on a meeting whose invitations the user sends as a
+    /// file, after the reminder and before the calendar fields, and on
+    /// nothing else.
+    #[test]
+    fn a_meeting_invited_by_file_is_created_with_the_marker() {
+        let mut ev = new_event_min("Planning");
+        ev.attendees = vec!["ana@example.org".into()];
+        ev.invites_by_file = true;
+        let xml = new_event_to_calendar_item_xml(&ev).unwrap();
+        let marker = xml
+            .find(r#"PropertyName="AperioInvitesByFile""#)
+            .expect("the marker");
+        assert!(xml.find("<t:ReminderIsSet>").unwrap() < marker, "{xml}");
+        assert!(marker < xml.find("<t:Start>").unwrap(), "{xml}");
+        assert!(xml.contains("<t:Value>true</t:Value>"), "{xml}");
+        // Nobody to invite, or the provider invites: no marker.
+        ev.attendees.clear();
+        let xml = new_event_to_calendar_item_xml(&ev).unwrap();
+        assert!(!xml.contains("AperioInvitesByFile"), "{xml}");
+        ev.attendees = vec!["ana@example.org".into()];
+        ev.invites_by_file = false;
+        let xml = new_event_to_calendar_item_xml(&ev).unwrap();
+        assert!(!xml.contains("AperioInvitesByFile"), "{xml}");
     }
 
     #[test]
@@ -6530,6 +6868,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
@@ -6538,6 +6877,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let (set, del) = event_to_update_field_xml(&ev).unwrap();
@@ -6612,6 +6952,74 @@ mod tests {
             "the slot, and only the slot: {set}",
         );
         assert!(del.is_empty(), "and nothing is deleted: {del}");
+    }
+
+    /// The marker follows the user's choice of who invites (E1): set where an
+    /// edit makes the meeting one whose invitations go out as a file, removed
+    /// where it stops being one, untouched where nothing changes, and never on
+    /// an occurrence, as the series carries it.
+    #[test]
+    fn an_update_sets_or_removes_the_invitations_by_file_marker() {
+        const MARKER: &str = r#"PropertyName="AperioInvitesByFile""#;
+        let provider = Event {
+            attendees: vec!["ana@example.org".into()],
+            ..saved_single("Planning")
+        };
+        let by_file = Event {
+            invites_by_file: true,
+            ..provider.clone()
+        };
+        let plan = |edit: &Event, before: Option<&Event>, kind| {
+            event_to_update_field_xml_on(edit, before, None, kind).unwrap()
+        };
+
+        for before in [Some(&provider), None] {
+            let (set, del) = plan(&by_file, before, EventIdKind::Single);
+            assert!(set.contains(MARKER), "{set}");
+            assert!(set.contains("<t:Value>true</t:Value>"), "{set}");
+            assert!(!del.contains(MARKER), "{del}");
+        }
+
+        let (set, del) = plan(&provider, Some(&by_file), EventIdKind::Single);
+        assert!(!set.contains(MARKER), "{set}");
+        assert!(del.contains(MARKER), "{del}");
+        // Every invitee removed: no meeting left to mark.
+        let nobody = Event {
+            attendees: Vec::new(),
+            clear_attendees: true,
+            ..by_file.clone()
+        };
+        let (set, del) = plan(&nobody, Some(&by_file), EventIdKind::Single);
+        assert!(!set.contains(MARKER), "{set}");
+        assert!(del.contains(MARKER), "{del}");
+
+        let (set, del) = plan(&by_file, Some(&by_file), EventIdKind::Single);
+        assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
+        // Without the copy, the provider's way removes a marker that may be
+        // there (review round 2, finding 6).
+        let (set, del) = plan(&provider, None, EventIdKind::Single);
+        assert!(!set.contains(MARKER) && del.contains(MARKER), "{set}{del}");
+        let (set, del) = plan(&by_file, Some(&provider), EventIdKind::Exception);
+        assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
+
+        // A stale marker on an item without guests goes once the provider's
+        // way gets guests (review round 1, finding 5).
+        let stale = Event {
+            attendees: Vec::new(),
+            invites_by_file: true,
+            ..provider.clone()
+        };
+        let (_, del) = plan(&provider, Some(&stale), EventIdKind::Single);
+        assert!(del.contains(MARKER), "{del}");
+        // An edit that left the guests alone, read without them, keeps the
+        // marker the item holds.
+        let untouched = Event {
+            attendees: Vec::new(),
+            keep_attendees: true,
+            ..by_file.clone()
+        };
+        let (set, del) = plan(&untouched, Some(&by_file), EventIdKind::Single);
+        assert!(!set.contains(MARKER) && !del.contains(MARKER), "{set}{del}");
     }
 
     /// Clearing a location still clears it: "not changed" and "emptied" are
@@ -6824,7 +7232,7 @@ mod tests {
                 },
             ),
         ];
-        let server = ServerTimeZones::new(["w. europe standard time"]);
+        let server = ServerTimeZones::new(["w. europe standard time", "UTC"]);
         // What the host may mark kept (decision 106): nothing, some, all.
         let keeps: [Vec<EventField>; 5] = [
             Vec::new(),
@@ -6868,15 +7276,39 @@ mod tests {
                         // `_on` stores every item in UTC, so a written W. Europe
                         // zone moves the clock: the rule is then built on
                         // Berlin's (decision 241).
-                        let clock_moved = with
-                            .iter()
-                            .any(|b| b.contains(r#"FieldURI="calendar:StartTimeZone""#));
+                        let clock_moved = with.iter().any(|b| {
+                            b.contains(r#"FieldURI="calendar:StartTimeZone""#)
+                                && !b.contains(r#"<t:StartTimeZone Id="UTC"/>"#)
+                        });
                         let rule_clock = if clock_moved {
-                            DayZone::Tz(chrono_tz::Europe::Berlin)
+                            DayZone::Tz(crate::test_zone("Europe/Berlin"))
                         } else {
-                            DayZone::Tz(chrono_tz::UTC)
+                            DayZone::Tz(cal_core::Zone::UTC)
                         };
+                        // A series the server holds on a named zone and this
+                        // edit puts on UTC (or on none).
+                        let switched_to_utc = kind == EventIdKind::RecurringMaster
+                            && !before.all_day
+                            && !edit.all_day
+                            && edit.recurrence.is_some()
+                            && cal_core::series_clock_zone(
+                                before.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
+                            )
+                            .is_some()
+                            && cal_core::series_clock_zone(
+                                edit.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
+                            )
+                            .is_none();
                         for block in with {
+                            // The fifth exception, on purpose: Exchange's own
+                            // UTC zone, which only the server's copy can ask
+                            // for — it says the series repeated on a zone the
+                            // edit leaves (decision 99a).
+                            let zone_field = block.contains(r#"FieldURI="calendar:StartTimeZone""#)
+                                || block.contains(r#"FieldURI="calendar:EndTimeZone""#);
+                            if zone_field && switched_to_utc && block.contains(r#"Id="UTC""#) {
+                                continue;
+                            }
                             // The second exception, on purpose: a slot written
                             // only because the clock moves is the SERVER's
                             // (decisions 106, 240), not this device's kept one.
@@ -6938,7 +7370,8 @@ mod tests {
                             let zone_field = block.contains(r#"FieldURI="calendar:StartTimeZone""#)
                                 || block.contains(r#"FieldURI="calendar:EndTimeZone""#);
                             let timed_servers_zone =
-                                series_windows_zone(false, edit.recurrence.as_ref(), Some(&server));
+                                series_windows_zone(false, edit.recurrence.as_ref(), Some(&server))
+                                    .unwrap();
                             if zone_field
                                 && keep.contains(&EventField::AllDay)
                                 && !before.all_day
@@ -6974,7 +7407,8 @@ mod tests {
                                     edit.all_day,
                                     before.recurrence.as_ref(),
                                     Some(&server),
-                                );
+                                )
+                                .unwrap();
                                 assert!(
                                     rule.is_some_and(|rule| block.contains(&rule))
                                         || zone.is_some_and(|zone| block.contains(zone)),
@@ -7003,6 +7437,7 @@ mod tests {
                                             edit.recurrence.as_ref(),
                                             Some(&server),
                                         )
+                                        .unwrap()
                                         .is_none();
                                 let servers_rule_only = uri.as_deref()
                                     == Some("calendar:Recurrence")
@@ -7152,7 +7587,7 @@ mod tests {
                 &w_europe_zones(),
                 None,
                 EventIdKind::RecurringMaster,
-                &chrono_tz::Europe::Berlin,
+                &crate::test_zone("Europe/Berlin"),
             )
             .unwrap();
             let written: Vec<String> = field_uris(&set)
@@ -7417,7 +7852,9 @@ mod tests {
             ["calendar:Start", "calendar:End", "calendar:IsAllDayEvent"],
             "{set}"
         );
-        assert!(del.is_empty(), "no rule is deleted: {del}");
+        // No field is deleted; Aperio's marker may be, as the copy is unknown
+        // (review round 2, finding 6).
+        assert!(field_uris(&del).is_empty(), "no rule is deleted: {del}");
     }
 
     /// A kept rule that must go along with a moved start is the SERVER's rule,
@@ -7587,7 +8024,7 @@ mod tests {
             &w_europe_zones(),
             None,
             EventIdKind::RecurringMaster,
-            &chrono_tz::Europe::Berlin,
+            &crate::test_zone("Europe/Berlin"),
         )
         .unwrap();
         assert_eq!(
@@ -7723,6 +8160,7 @@ mod tests {
         let mk = |item_type: Option<&str>| ParsedItem {
             my_response_type: None,
             uid: None,
+            invites_by_file: false,
             item_id: "IID".into(),
             change_key: Some("ICK".into()),
             subject: "X".into(),
@@ -8568,6 +9006,47 @@ mod tests {
         parse_get_calendar_items_response(&xml).unwrap().remove(0)
     }
 
+    /// A meeting whose invitations the user sends as a file: Aperio's marker
+    /// on the item and someone to invite (DESIGN-invitation-file.md, X1).
+    /// Exchange answers with the set id in its own spelling.
+    #[test]
+    fn the_invitations_by_file_marker_reads_as_such() {
+        let item = |marker: &str, attendees: &str| {
+            format!(
+                r#"<t:CalendarItem>
+        <t:ItemId Id="IID" ChangeKey="ICK"/>
+        <t:Subject>Planning</t:Subject>
+        {marker}
+        <t:Start>2026-12-14T09:00:00Z</t:Start>
+        <t:End>2026-12-14T10:00:00Z</t:End>
+        <t:CalendarItemType>Single</t:CalendarItemType>
+        <t:MyResponseType>Organizer</t:MyResponseType>
+        {attendees}
+      </t:CalendarItem>"#
+            )
+        };
+        let marker = r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertySetId="{1a9b2c8d-4e6f-4a7b-8c9d-0e1f2a3b4c5d}" PropertyName="AperioInvitesByFile" PropertyType="Boolean"/><t:Value>true</t:Value></t:ExtendedProperty>"#;
+        let other = r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertySetId="1a9b2c8d-4e6f-4a7b-8c9d-0e1f2a3b4c5d" PropertyName="Other" PropertyType="Boolean"/><t:Value>true</t:Value></t:ExtendedProperty>"#;
+        let ana = r#"<t:RequiredAttendees><t:Attendee><t:Mailbox><t:Name>Ana</t:Name><t:EmailAddress>ana@example.org</t:EmailAddress></t:Mailbox><t:ResponseType>Unknown</t:ResponseType></t:Attendee></t:RequiredAttendees>"#;
+
+        let parsed = in_get_item_response(&item(marker, ana));
+        assert!(parsed.invites_by_file);
+        let event = to_event(parsed, "cal").unwrap();
+        assert!(event.invites_by_file);
+        assert_eq!(event.attendees.len(), 1);
+
+        // Another property, or no marker: not one.
+        for (m, a) in [(other, ana), ("", ana)] {
+            let event = to_event(in_get_item_response(&item(m, a)), "cal").unwrap();
+            assert!(!event.invites_by_file, "{m} / {a}");
+        }
+        // The marker as the item holds it, guests or not: an update compares
+        // with what is stored (review round 1, finding 5).
+        let bare = to_event(in_get_item_response(&item(marker, "")), "cal").unwrap();
+        assert!(bare.invites_by_file);
+        assert!(bare.attendees.is_empty());
+    }
+
     /// Both item parsers put a zone's definition on its own boundary, after a
     /// self-closing zone on the other one. The flag the walker replaced stayed
     /// set after a self-closing start zone; it fed only a nested definition's
@@ -8965,9 +9444,9 @@ mod tests {
                 device.map(str::to_string)
             })
         };
-        let runs_the_clock_of = |zone: &str, other: chrono_tz::Tz| {
+        let runs_the_clock_of = |zone: &str, other: cal_core::Zone| {
             cal_core::first_clock_difference(
-                &cal_core::TzClock(zone.parse().unwrap()),
+                &cal_core::TzClock(crate::test_zone(zone)),
                 &cal_core::TzClock(other),
                 cal_core::clock_window(start),
             )
@@ -8995,13 +9474,28 @@ mod tests {
         // The custom zone measured on Exchange 2019: UTC+03:00 all year.
         let plus_three = zone(Some(fixed("-PT3H")), None).expect("+03:00 is a zone's clock");
         assert!(
-            runs_the_clock_of(plus_three, chrono_tz::Europe::Moscow),
+            runs_the_clock_of(plus_three, crate::test_zone("Europe/Moscow")),
             "{plus_three}"
         );
         assert_eq!(
             zone(Some(fixed("-PT14H")), None),
             Some("Pacific/Kiritimati")
         );
+
+        // The series' own first start decides too (decision 232 with tzdata
+        // 2026f): a fixed -06:00 or -07:00 clock first used in December 2025
+        // is Regina's or Mazatlan's, not Edmonton's or Vancouver's, which ran
+        // another offset then.
+        let winter = utc("2025-12-01T15:00:00Z");
+        let fixed_since_winter = |bias: &str| {
+            series_zone(
+                &master(Some(fixed(bias)), "Customized Time Zone"),
+                winter,
+                || None,
+            )
+        };
+        assert_eq!(fixed_since_winter("PT6H"), Some("America/Regina"));
+        assert_eq!(fixed_since_winter("PT7H"), Some("America/Mazatlan"));
 
         // +00:00 throughout is no zone, whatever the device runs.
         assert_eq!(zone(Some(fixed("PT0S")), Some("Africa/Abidjan")), None);
@@ -9028,7 +9522,7 @@ mod tests {
             .tzid
             .expect("a zone runs the definition's clock");
         assert!(
-            runs_the_clock_of(&tzid, chrono_tz::Europe::Berlin),
+            runs_the_clock_of(&tzid, crate::test_zone("Europe/Berlin")),
             "{tzid}"
         );
     }
@@ -9270,12 +9764,12 @@ mod tests {
     fn an_all_day_item_in_a_zone_named_by_tzdata_reads_its_day() {
         let item = all_day_item(Some("Europe/Berlin"), Some("Europe/Berlin"));
         let zone = all_day_zone(&item);
-        assert_eq!(zone, Some(DayZone::Tz(chrono_tz::Europe::Berlin)));
+        assert_eq!(zone, Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))));
         // Berlin's midnight of 12 October reads as that day on any device.
         for device in [
-            chrono_tz::Europe::Berlin,
-            chrono_tz::Asia::Tokyo,
-            chrono_tz::Pacific::Honolulu,
+            crate::test_zone("Europe/Berlin"),
+            crate::test_zone("Asia/Tokyo"),
+            crate::test_zone("Pacific/Honolulu"),
         ] {
             let anchored = all_day_anchor_in(utc("2026-10-11T22:00:00Z"), zone.as_ref(), &device);
             assert_eq!(
@@ -9308,7 +9802,7 @@ mod tests {
         assert!(matches!(zone, Some(DayZone::Rules(_))));
         // The end has no zone of its own and reads in the start's.
         assert_eq!(all_day_end_zone(&item), zone);
-        let device = chrono_tz::Europe::Berlin;
+        let device = crate::test_zone("Europe/Berlin");
         let day = |d: &str| local_midnight_in(d.parse().unwrap(), &device).unwrap();
         // Midnight of 12 October at +14 is 10:00Z on the 11th.
         assert_eq!(
@@ -9339,13 +9833,13 @@ mod tests {
         let item = all_day_item(Some("Tokyo Standard Time"), Some("Hawaiian Standard Time"));
         assert_eq!(
             all_day_zone(&item),
-            Some(DayZone::Tz(chrono_tz::Asia::Tokyo))
+            Some(DayZone::Tz(crate::test_zone("Asia/Tokyo")))
         );
         assert_eq!(
             all_day_end_zone(&item),
-            Some(DayZone::Tz(chrono_tz::Pacific::Honolulu))
+            Some(DayZone::Tz(crate::test_zone("Pacific/Honolulu")))
         );
-        let device = chrono_tz::Europe::Berlin;
+        let device = crate::test_zone("Europe/Berlin");
         // Honolulu's midnight of 20 October: read in Tokyo it is the 21st.
         let end = utc("2026-10-20T10:00:00Z");
         assert_eq!(
@@ -9363,7 +9857,7 @@ mod tests {
         );
         assert_eq!(
             all_day_end_zone(&made_without),
-            Some(DayZone::Tz(chrono_tz::UTC))
+            Some(DayZone::Tz(cal_core::Zone::UTC))
         );
     }
 
@@ -9436,7 +9930,7 @@ mod tests {
     /// single changes' ids now name the day itself.
     #[test]
     fn an_all_day_series_is_read_in_its_own_zone() {
-        let auckland = chrono_tz::Pacific::Auckland;
+        let auckland = crate::test_zone("Pacific/Auckland");
         let slot: DateTime<Utc> = "2027-01-14T11:00:00Z".parse().unwrap();
         let day = chrono::NaiveDate::from_ymd_opt(2027, 1, 15).unwrap();
         let local_midnight = Local
@@ -9486,7 +9980,7 @@ mod tests {
         // A series made without a zone reads its UTC midnights in UTC.
         item.start_time_zone = Some("Greenwich Standard Time".into());
         item.end_time_zone = Some("tzone://Microsoft/Utc".into());
-        assert_eq!(all_day_zone(&item), Some(DayZone::Tz(chrono_tz::UTC)));
+        assert_eq!(all_day_zone(&item), Some(DayZone::Tz(cal_core::Zone::UTC)));
         // No zone Aperio can read: the day is sampled, as before.
         item.start_time_zone = None;
         item.end_time_zone = None;
@@ -10049,6 +10543,7 @@ mod tests {
             organized_elsewhere: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let xml = new_event_to_calendar_item_xml(&new).unwrap();
         assert!(!xml.contains("<t:RequiredAttendees>"), "{xml}");
@@ -10369,7 +10864,7 @@ mod tests {
         &xml[start..end]
     }
 
-    fn all_day_new(device: &chrono_tz::Tz, rrule: &str) -> NewEvent {
+    fn all_day_new(device: &cal_core::Zone, rrule: &str) -> NewEvent {
         let mut ev = new_event_min("Monday");
         ev.all_day = true;
         ev.start = midnight_on("2026-10-19", device);
@@ -10387,13 +10882,12 @@ mod tests {
     /// the series started there (live round 3, R3-6).
     #[test]
     fn an_all_day_series_starts_on_the_day_it_names() {
-        use chrono_tz::{America, Asia, Europe, Pacific};
         for device in [
-            Europe::Berlin,
-            Asia::Tokyo,
-            Pacific::Auckland,
-            Pacific::Honolulu,
-            America::New_York,
+            crate::test_zone("Europe/Berlin"),
+            crate::test_zone("Asia/Tokyo"),
+            crate::test_zone("Pacific/Auckland"),
+            crate::test_zone("Pacific/Honolulu"),
+            crate::test_zone("America/New_York"),
         ] {
             let create = |rrule: &str| {
                 new_event_to_calendar_item_xml_in(&all_day_new(&device, rrule), None, &device)
@@ -10424,7 +10918,7 @@ mod tests {
     /// Berlin is Sunday in UTC, Monday 20:00 in New York is Tuesday in UTC.
     #[test]
     fn a_zoned_series_starts_on_its_wall_clock_day() {
-        let device = chrono_tz::Europe::Berlin;
+        let device = crate::test_zone("Europe/Berlin");
         for (tzid, start) in [
             ("Europe/Berlin", "2026-10-18T22:30:00Z"),
             ("America/New_York", "2026-10-20T00:00:00Z"),
@@ -10458,17 +10952,131 @@ mod tests {
             exceptions: Vec::new(),
             tzid: None,
         });
-        let xml = new_event_to_calendar_item_xml_in(&ev, None, &chrono_tz::Europe::Berlin).unwrap();
+        let xml = new_event_to_calendar_item_xml_in(&ev, None, &crate::test_zone("Europe/Berlin"))
+            .unwrap();
         assert_eq!(element(&xml, "StartDate"), "2026-10-18");
         assert_eq!(element(&xml, "DaysOfWeek"), "Sunday");
         assert!(!xml.contains("TimeZone"), "{xml}");
     }
 
-    /// A zone this server cannot store goes out without one, so the series
-    /// repeats on UTC and starts on the UTC day: Tokyo's Monday 08:00 is
-    /// Sunday 23:00 in UTC.
+    /// Decision 98a refuses only a zone that would go out new: an edit of a
+    /// series whose server copy already repeats on a zone Exchange cannot
+    /// store saves, a new title or a move alike, and writes no zone, so
+    /// Exchange keeps its own (as before). Switching a series to such a zone,
+    /// or moving one without the server's copy, is refused by name.
     #[test]
-    fn a_zone_the_server_cannot_store_starts_on_the_utc_day() {
+    fn only_a_new_unstorable_zone_is_refused() {
+        let troll = zoned_master(Some("Antarctica/Troll"));
+        let refusal = cal_core::WriteRefusal::SeriesZoneNotStorable
+            .message("Antarctica/Troll no-windows-zone");
+        let update = |edit: &Event, before: Option<&Event>| {
+            event_to_update_field_xml_on(edit, before, None, EventIdKind::RecurringMaster)
+        };
+
+        let mut renamed = troll.clone();
+        renamed.title = "Renamed".into();
+        let (set, _) = update(&renamed, Some(&troll)).expect("a title alone saves");
+        assert!(set.contains("Renamed"), "{set}");
+        assert!(!set.contains("TimeZone"), "{set}");
+
+        let mut moved = troll.clone();
+        moved.start += chrono::Duration::hours(1);
+        moved.end += chrono::Duration::hours(1);
+        let (set, _) = update(&moved, Some(&troll)).expect("a move saves");
+        assert!(set.contains("calendar:Start\""), "{set}");
+        assert!(!set.contains("TimeZone"), "{set}");
+
+        // Without the server's copy nothing says the zone is the server's.
+        match update(&moved, None) {
+            Err(EwsError::Protocol(message)) => assert_eq!(message, refusal),
+            other => panic!("blind move: {other:?}"),
+        }
+        // A series switched to the zone is refused.
+        let berlin = zoned_master(Some("Europe/Berlin"));
+        match update(&troll, Some(&berlin)) {
+            Err(EwsError::Protocol(message)) => assert_eq!(message, refusal),
+            other => panic!("switch: {other:?}"),
+        }
+    }
+
+    /// Decision 99a: a series Exchange holds on a zone and an edit puts on UTC
+    /// gets Exchange's own `UTC` zone, first, and its slot on the new clock
+    /// after it (240): an update without a zone leaves the old zone standing
+    /// (live round 1, B3). Without the server's copy, or where the series
+    /// already repeated on UTC, no zone is written, as before.
+    #[test]
+    fn a_series_switched_to_utc_gets_exchanges_utc_zone() {
+        let server = ServerTimeZones::new(["W. Europe Standard Time", "UTC"]);
+        let before = zoned_master(Some("Europe/Berlin"));
+        let update = |edit: &Event, before: Option<&Event>, zones: Option<&ServerTimeZones>| {
+            event_to_update_field_xml_in(
+                edit,
+                before,
+                &w_europe_zones(),
+                zones,
+                EventIdKind::RecurringMaster,
+                &crate::test_zone("Europe/Berlin"),
+            )
+        };
+        for tzid in [Some("UTC"), Some("Etc/UTC"), None] {
+            let edit = zoned_master(tzid);
+            let (set, _) = update(&edit, Some(&before), Some(&server)).expect("switches");
+            assert!(
+                set.trim_start().starts_with(
+                    "<t:SetItemField>\n              <t:FieldURI FieldURI=\"calendar:StartTimeZone\"/>"
+                ),
+                "{tzid:?}: the zone goes first: {set}"
+            );
+            assert!(
+                set.contains(r#"<t:StartTimeZone Id="UTC"/>"#),
+                "{tzid:?}: {set}"
+            );
+            assert!(
+                set.contains(r#"<t:EndTimeZone Id="UTC"/>"#),
+                "{tzid:?}: {set}"
+            );
+            // Berlin's clock to UTC's: the slot follows the zone (240).
+            assert!(set.contains("calendar:Start\""), "{tzid:?}: {set}");
+
+            // Without the server's copy nothing says the series had a zone.
+            let (blind, _) = update(&edit, None, Some(&server)).expect("writes");
+            assert!(
+                !blind.contains("TimeZone"),
+                "{tzid:?} without a copy: {blind}"
+            );
+        }
+        // A series that already repeated on UTC writes no zone.
+        let utc_before = zoned_master(Some("UTC"));
+        let mut moved = zoned_master(None);
+        moved.start += chrono::Duration::hours(1);
+        moved.end += chrono::Duration::hours(1);
+        let (set, _) = update(&moved, Some(&utc_before), Some(&server)).expect("moves");
+        assert!(!set.contains("TimeZone"), "{set}");
+        // A server that does not know `UTC` refuses the switch by name.
+        let without_utc = ServerTimeZones::new(["W. Europe Standard Time"]);
+        match update(
+            &zoned_master(Some("UTC")),
+            Some(&before),
+            Some(&without_utc),
+        ) {
+            Err(EwsError::Protocol(message)) => assert_eq!(
+                message,
+                cal_core::WriteRefusal::SeriesZoneNotStorable.message("UTC not-on-server")
+            ),
+            other => panic!("{other:?}"),
+        }
+        // A new series in UTC still writes none (26a).
+        let mut create = new_event_min("UTC series");
+        create.recurrence = zoned_master(Some("UTC")).recurrence;
+        let xml = new_event_to_calendar_item_xml_on(&create, Some(&server)).unwrap();
+        assert!(!xml.contains("TimeZone"), "{xml}");
+    }
+
+    /// A zone this server cannot store refuses the create (decision 98a).
+    /// Written without one, as before, the series repeated on UTC and started
+    /// on the UTC day: Tokyo's Monday 08:00 stood on Sunday 23:00.
+    #[test]
+    fn a_zone_the_server_cannot_store_refuses_the_create() {
         let server = ServerTimeZones::new(["W. Europe Standard Time"]);
         let mut ev = new_event_min("Weekly");
         ev.start = "2026-10-18T23:00:00Z".parse().unwrap();
@@ -10478,17 +11086,23 @@ mod tests {
             exceptions: Vec::new(),
             tzid: Some("Asia/Tokyo".into()),
         });
-        let xml = new_event_to_calendar_item_xml_in(&ev, Some(&server), &chrono_tz::Europe::Berlin)
-            .unwrap();
-        assert!(!xml.contains("TimeZone"), "{xml}");
-        assert_eq!(element(&xml, "StartDate"), "2026-10-18");
-        assert_eq!(element(&xml, "DaysOfWeek"), "Sunday");
+        match new_event_to_calendar_item_xml_in(
+            &ev,
+            Some(&server),
+            &crate::test_zone("Europe/Berlin"),
+        ) {
+            Err(EwsError::Protocol(message)) => assert_eq!(
+                message,
+                cal_core::WriteRefusal::SeriesZoneNotStorable.message("Asia/Tokyo not-on-server")
+            ),
+            other => panic!("{other:?}"),
+        }
     }
 
     fn w_europe_zones() -> StoredZones {
         StoredZones {
-            start: Some(DayZone::Tz(chrono_tz::Europe::Berlin)),
-            end: Some(DayZone::Tz(chrono_tz::Europe::Berlin)),
+            start: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
+            end: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
         }
     }
 
@@ -10505,7 +11119,7 @@ mod tests {
         }
     }
 
-    fn all_day_master(device: &chrono_tz::Tz, rrule: &str) -> Event {
+    fn all_day_master(device: &cal_core::Zone, rrule: &str) -> Event {
         let mut ev = zoned_master(None);
         ev.all_day = true;
         ev.start = midnight_on("2026-10-19", device);
@@ -10523,8 +11137,11 @@ mod tests {
     /// the right StartDate.
     #[test]
     fn a_rule_only_edit_of_an_all_day_series_starts_on_its_day() {
-        use chrono_tz::{Asia, Europe, Pacific};
-        for device in [Europe::Berlin, Asia::Tokyo, Pacific::Auckland] {
+        for device in [
+            crate::test_zone("Europe/Berlin"),
+            crate::test_zone("Asia/Tokyo"),
+            crate::test_zone("Pacific/Auckland"),
+        ] {
             let before = all_day_master(&device, "FREQ=WEEKLY;BYDAY=MO");
             let mut edit = before.clone();
             edit.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;COUNT=4".into();
@@ -10550,7 +11167,7 @@ mod tests {
     /// Berlin is Sunday in UTC.
     #[test]
     fn a_rule_only_edit_of_a_zoned_series_starts_on_the_stored_zones_day() {
-        let device = chrono_tz::Asia::Tokyo;
+        let device = crate::test_zone("Asia/Tokyo");
         let mut before = zoned_master(Some("Europe/Berlin"));
         before.start = "2026-10-18T22:30:00Z".parse().unwrap();
         before.end = "2026-10-18T23:00:00Z".parse().unwrap();
@@ -10575,7 +11192,7 @@ mod tests {
     /// too. A series without a zone keeps the UTC day.
     #[test]
     fn a_blind_update_of_a_zoned_series_starts_on_its_written_zones_day() {
-        let device = chrono_tz::Pacific::Honolulu;
+        let device = crate::test_zone("Pacific/Honolulu");
         for (tzid, day, weekday) in [
             (Some("Europe/Berlin"), "2026-10-19", "Monday"),
             (None, "2026-10-18", "Sunday"),
@@ -10607,12 +11224,11 @@ mod tests {
     /// the comparison build the rule on the same first day.
     #[test]
     fn a_title_only_save_of_an_all_day_series_writes_no_rule() {
-        use chrono_tz::{Asia, Europe, Pacific};
         for device in [
-            Europe::Berlin,
-            Asia::Tokyo,
-            Pacific::Auckland,
-            Pacific::Honolulu,
+            crate::test_zone("Europe/Berlin"),
+            crate::test_zone("Asia/Tokyo"),
+            crate::test_zone("Pacific/Auckland"),
+            crate::test_zone("Pacific/Honolulu"),
         ] {
             for stored in [w_europe_zones(), StoredZones::utc()] {
                 let before = all_day_master(&device, "FREQ=WEEKLY");
@@ -10642,7 +11258,7 @@ mod tests {
     /// day: Sunday for an all-day series on Monday 2 November.
     #[test]
     fn flipping_all_day_takes_a_kept_rule_to_the_new_first_day() {
-        let device = chrono_tz::Europe::Berlin;
+        let device = crate::test_zone("Europe/Berlin");
         let monday = midnight_on("2026-11-02", &device);
         let mut timed = zoned_master(None);
         timed.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY".into();
@@ -10669,7 +11285,7 @@ mod tests {
         }
     }
 
-    fn moved_single(device: &chrono_tz::Tz) -> (Event, Event) {
+    fn moved_single(device: &cal_core::Zone) -> (Event, Event) {
         let mut before = zoned_master(None);
         before.recurrence = None;
         before.all_day = true;
@@ -10690,49 +11306,63 @@ mod tests {
     /// zone (233). Stored in UTC, the bytes are what Aperio always wrote.
     #[test]
     fn an_all_day_day_moves_on_the_stored_zones_midnights() {
-        use chrono_tz::{Asia, Europe, Pacific};
-        let zones = |start: chrono_tz::Tz, end: chrono_tz::Tz| StoredZones {
+        let zones = |start: cal_core::Zone, end: cal_core::Zone| StoredZones {
             start: Some(DayZone::Tz(start)),
             end: Some(DayZone::Tz(end)),
         };
         let cases = [
             // Measured good live (R3-3): W. Europe, Berlin device.
             (
-                Europe::Berlin,
-                zones(Europe::Berlin, Europe::Berlin),
+                crate::test_zone("Europe/Berlin"),
+                zones(
+                    crate::test_zone("Europe/Berlin"),
+                    crate::test_zone("Europe/Berlin"),
+                ),
                 "2026-10-19T22:00:00Z",
                 "2026-10-20T22:00:00Z",
             ),
             // The Tokyo item edited in Berlin.
             (
-                Europe::Berlin,
-                zones(Asia::Tokyo, Asia::Tokyo),
+                crate::test_zone("Europe/Berlin"),
+                zones(
+                    crate::test_zone("Asia/Tokyo"),
+                    crate::test_zone("Asia/Tokyo"),
+                ),
                 "2026-10-19T15:00:00Z",
                 "2026-10-20T15:00:00Z",
             ),
             // Devices far from the stored zone.
             (
-                Pacific::Auckland,
-                zones(Europe::Berlin, Europe::Berlin),
+                crate::test_zone("Pacific/Auckland"),
+                zones(
+                    crate::test_zone("Europe/Berlin"),
+                    crate::test_zone("Europe/Berlin"),
+                ),
                 "2026-10-19T22:00:00Z",
                 "2026-10-20T22:00:00Z",
             ),
             (
-                Pacific::Honolulu,
-                zones(Europe::Berlin, Europe::Berlin),
+                crate::test_zone("Pacific/Honolulu"),
+                zones(
+                    crate::test_zone("Europe/Berlin"),
+                    crate::test_zone("Europe/Berlin"),
+                ),
                 "2026-10-19T22:00:00Z",
                 "2026-10-20T22:00:00Z",
             ),
             // Two zones: each boundary on its own (233).
             (
-                Europe::Berlin,
-                zones(Asia::Tokyo, Pacific::Honolulu),
+                crate::test_zone("Europe/Berlin"),
+                zones(
+                    crate::test_zone("Asia/Tokyo"),
+                    crate::test_zone("Pacific/Honolulu"),
+                ),
                 "2026-10-19T15:00:00Z",
                 "2026-10-21T10:00:00Z",
             ),
             // Stored in UTC: unchanged bytes.
             (
-                Europe::Berlin,
+                crate::test_zone("Europe/Berlin"),
                 StoredZones::utc(),
                 "2026-10-20T00:00:00Z",
                 "2026-10-21T00:00:00Z",
@@ -10757,7 +11387,7 @@ mod tests {
     /// A zone Exchange defines in full moves the day as its named twin does.
     #[test]
     fn an_all_day_day_in_a_custom_zone_moves_on_its_definitions_midnights() {
-        let device = chrono_tz::Europe::Berlin;
+        let device = crate::test_zone("Europe/Berlin");
         let rules =
             crate::zone_definition::ZoneRules::try_from(&crate::zone_definition::tests::w_europe())
                 .unwrap();
@@ -10787,7 +11417,7 @@ mod tests {
     /// midnights too (decision 235).
     #[test]
     fn a_timed_appointment_made_all_day_lands_on_the_stored_zones_midnights() {
-        let device = chrono_tz::Europe::Berlin;
+        let device = crate::test_zone("Europe/Berlin");
         let mut before = zoned_master(None);
         before.recurrence = None;
         before.start = "2026-10-19T08:00:00Z".parse().unwrap();
@@ -10816,7 +11446,7 @@ mod tests {
     /// by name; a save that leaves the day alone still goes out.
     #[test]
     fn an_all_day_day_in_an_unknown_zone_is_refused_and_a_title_is_not() {
-        let device = chrono_tz::Europe::Berlin;
+        let device = crate::test_zone("Europe/Berlin");
         let unknown = StoredZones::default();
         let (before, edit) = moved_single(&device);
         let err = event_to_update_field_xml_in(
@@ -10880,7 +11510,7 @@ mod tests {
             stored,
             None,
             kind,
-            &chrono_tz::Europe::Berlin,
+            &crate::test_zone("Europe/Berlin"),
         )
         .unwrap()
     }
@@ -10979,6 +11609,37 @@ mod tests {
         assert_eq!(element(&set, "NumberOfOccurrences"), "3", "{set}");
     }
 
+    /// The plan says whether the item repeats once it has landed, so the id
+    /// it comes back under names what the next read mints: a single given a
+    /// rule is a series, a series whose rule went a single (Toni's manual
+    /// round, 2026-11-28: a group followed an id no read produced).
+    #[test]
+    fn the_plan_says_whether_the_item_repeats_after_the_update() {
+        let series = timed_series(
+            "2026-11-02T09:00:00Z",
+            "FREQ=WEEKLY;BYDAY=MO;COUNT=4",
+            "Europe/Berlin",
+        );
+        let stored = w_europe_zones();
+        let mut single = series.clone();
+        single.recurrence = None;
+
+        let mut given_a_rule = single.clone();
+        given_a_rule.recurrence = series.recurrence.clone();
+        let plan = planned(&given_a_rule, &single, &stored, EventIdKind::Single);
+        assert_eq!(plan.recurs, Some(true), "{}", plan.set);
+
+        let mut rule_gone = series.clone();
+        rule_gone.recurrence = None;
+        let plan = planned(&rule_gone, &series, &stored, EventIdKind::RecurringMaster);
+        assert_eq!(plan.recurs, Some(false), "{}", plan.del);
+
+        let mut renamed = series.clone();
+        renamed.title = "Renamed".into();
+        let plan = planned(&renamed, &series, &stored, EventIdKind::RecurringMaster);
+        assert_eq!(plan.recurs, None, "{}", plan.set);
+    }
+
     /// A series Exchange stores on a zone it defines in full reads as the zone
     /// that runs that clock, and keeps its definition while what is written
     /// runs the same clock (Toni, 2026-11-09): no zone goes out, so nothing
@@ -11049,7 +11710,7 @@ mod tests {
         // `a_zone_definition_lands_on_its_own_boundary` parses), or beside an
         // end that cannot be read: still only the rule.
         let start = defined.start.clone();
-        for end in [Some(DayZone::Tz(chrono_tz::Europe::Berlin)), None] {
+        for end in [Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))), None] {
             let mixed = StoredZones {
                 start: start.clone(),
                 end: end.clone(),
@@ -11061,7 +11722,7 @@ mod tests {
         // An end on another clock is not kept: the zone goes out.
         let far_end = StoredZones {
             start,
-            end: Some(DayZone::Tz(chrono_tz::Asia::Tokyo)),
+            end: Some(DayZone::Tz(crate::test_zone("Asia/Tokyo"))),
         };
         let plan = planned(&longer, &before, &far_end, EventIdKind::RecurringMaster);
         assert_eq!(zone_fields(&plan.set), 2, "{}", plan.set);
@@ -11154,7 +11815,7 @@ mod tests {
             stored,
             None,
             kind,
-            &chrono_tz::Europe::Berlin,
+            &crate::test_zone("Europe/Berlin"),
         )
         .unwrap()
     }
@@ -11176,8 +11837,8 @@ mod tests {
 
     fn new_york_zones() -> StoredZones {
         StoredZones {
-            start: Some(DayZone::Tz(chrono_tz::America::New_York)),
-            end: Some(DayZone::Tz(chrono_tz::America::New_York)),
+            start: Some(DayZone::Tz(crate::test_zone("America/New_York"))),
+            end: Some(DayZone::Tz(crate::test_zone("America/New_York"))),
         }
     }
 
@@ -11341,7 +12002,7 @@ mod tests {
             let (set, _) = saved(&edit, &before, stored, EventIdKind::RecurringMaster);
             assert_eq!(element(&set, "EndDate"), "2026-11-04", "{label}: {set}");
         }
-        let device = chrono_tz::Europe::Berlin;
+        let device = crate::test_zone("Europe/Berlin");
         let before = all_day_master(&device, "FREQ=DAILY;COUNT=6");
         let edit = ended(&before, "20261021", true);
         let (set, _) = saved(&edit, &before, &berlin, EventIdKind::RecurringMaster);
@@ -11390,7 +12051,7 @@ mod tests {
             &StoredZones::default(),
             None,
             EventIdKind::RecurringMaster,
-            &chrono_tz::Europe::Berlin,
+            &crate::test_zone("Europe/Berlin"),
         )
         .unwrap_err();
         let EwsError::Protocol(message) = err else {
@@ -11400,6 +12061,533 @@ mod tests {
             cal_core::WriteRefusal::parse(&message),
             Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone"))
         );
+    }
+
+    /// A raw master as Exchange sends it: daily at `start`, an hour long, on
+    /// `start_zone`/`end_zone`, with `range`.
+    fn daily_master(
+        start: &str,
+        start_zone: &str,
+        end_zone: &str,
+        all_day: bool,
+        range: EwsRecurrenceRange,
+    ) -> ParsedItem {
+        let start: DateTime<Utc> = start.parse().unwrap();
+        ParsedItem {
+            item_id: "M".into(),
+            change_key: Some("CK".into()),
+            subject: "Daily".into(),
+            start: Some(start),
+            end: Some(start + chrono::Duration::hours(if all_day { 24 } else { 1 })),
+            is_all_day: all_day,
+            is_recurring: true,
+            item_type: Some("RecurringMaster".into()),
+            start_time_zone: Some(start_zone.into()),
+            end_time_zone: Some(end_zone.into()),
+            recurrence: Some(EwsRecurrence {
+                pattern: EwsRecurrencePattern::Daily { interval: 1 },
+                range,
+            }),
+            ..ParsedItem::default()
+        }
+    }
+
+    fn read_rule(item: ParsedItem) -> String {
+        to_event(item, "FID|CK")
+            .unwrap()
+            .recurrence
+            .expect("a master keeps its rule")
+            .rrule
+    }
+
+    fn end_date(day: &str) -> EwsRecurrenceRange {
+        EwsRecurrenceRange::EndDate { end: day.into() }
+    }
+
+    /// READ_RULE 7 (107b): an EndDate reads back as the end of that day on
+    /// the series' clock, so no reader needs the 105a guard for it. That
+    /// changes the text only where `…T235959Z` would read as a cut: west of
+    /// UTC at 24:00 less the zone's offset, east of it at the hour UTC's
+    /// midnight falls on (D8).
+    #[test]
+    fn an_end_date_reads_back_as_the_end_of_that_day_on_the_series_clock() {
+        const EASTERN: &str = "Eastern Standard Time";
+        const W_EUROPE: &str = "W. Europe Standard Time";
+        let cases = [
+            (
+                "19:00 New York",
+                "2026-11-03T00:00:00Z",
+                EASTERN,
+                EASTERN,
+                false,
+                "20261111T045959Z",
+            ),
+            (
+                "18:00 New York",
+                "2026-11-02T23:00:00Z",
+                EASTERN,
+                EASTERN,
+                false,
+                "20261110T235959Z",
+            ),
+            (
+                "10:00 Berlin",
+                "2026-11-03T09:00:00Z",
+                W_EUROPE,
+                W_EUROPE,
+                false,
+                "20261110T235959Z",
+            ),
+            (
+                "00:30 Berlin",
+                "2026-11-02T23:30:00Z",
+                W_EUROPE,
+                W_EUROPE,
+                false,
+                "20261110T235959Z",
+            ),
+            (
+                "01:00 Berlin, east of UTC",
+                "2026-11-03T00:00:00Z",
+                W_EUROPE,
+                W_EUROPE,
+                false,
+                "20261110T225959Z",
+            ),
+            (
+                "all-day",
+                "2026-11-02T00:00:00Z",
+                "UTC",
+                "UTC",
+                true,
+                "20261110T235959Z",
+            ),
+            (
+                "no zone",
+                "2026-11-03T00:00:00Z",
+                "Greenwich Standard Time",
+                "tzone://Microsoft/Utc",
+                false,
+                "20261110T235959Z",
+            ),
+            (
+                "a zone Aperio cannot read",
+                "2026-11-03T00:00:00Z",
+                "Mars Standard Time",
+                "Mars Standard Time",
+                false,
+                "20261110T235959Z",
+            ),
+        ];
+        for (label, start, start_zone, end_zone, all_day, until) in cases {
+            let rule = read_rule(daily_master(
+                start,
+                start_zone,
+                end_zone,
+                all_day,
+                end_date("2026-11-10+01:00"),
+            ));
+            assert_eq!(rule, format!("FREQ=DAILY;UNTIL={until}"), "{label}");
+        }
+    }
+
+    #[test]
+    fn a_summer_end_date_at_20_00_new_york_reads_back_on_the_day() {
+        let rule = read_rule(daily_master(
+            "2026-10-20T00:00:00Z",
+            "Eastern Standard Time",
+            "Eastern Standard Time",
+            false,
+            end_date("2026-10-27-04:00"),
+        ));
+        assert_eq!(rule, "FREQ=DAILY;UNTIL=20261028T035959Z");
+    }
+
+    #[test]
+    fn a_series_without_end_or_with_a_count_reads_as_before() {
+        for (range, rule) in [
+            (EwsRecurrenceRange::NoEnd, "FREQ=DAILY"),
+            (
+                EwsRecurrenceRange::Numbered { occurrences: 5 },
+                "FREQ=DAILY;COUNT=5",
+            ),
+        ] {
+            assert_eq!(
+                read_rule(daily_master(
+                    "2026-11-03T00:00:00Z",
+                    "Eastern Standard Time",
+                    "Eastern Standard Time",
+                    false,
+                    range,
+                )),
+                rule
+            );
+        }
+    }
+
+    /// Daily 19:00 New York ending through 10 November, as READ_RULE 7 reads
+    /// it back.
+    fn read_back_at_the_blind_spot() -> Event {
+        timed_series(
+            "2026-11-03T00:00:00Z",
+            "FREQ=DAILY;UNTIL=20261111T045959Z",
+            "America/New_York",
+        )
+    }
+
+    /// `edit` planned against `before` with nothing known of the copy the
+    /// editor opened (`keep_fields` empty, as after a write with no refresh
+    /// since), on a Berlin device: the rule is written only where the edit's
+    /// differs from the server's as built (`built_rule`, `written_rule`).
+    fn planned_unproven(edit: &Event, before: &Event, stored: &StoredZones) -> UpdatePlan {
+        let mut edit = edit.clone();
+        edit.keep_fields.clear();
+        plan_update_in(
+            &edit,
+            Some(before),
+            stored,
+            None,
+            EventIdKind::RecurringMaster,
+            &crate::test_zone("Europe/Berlin"),
+        )
+        .unwrap()
+    }
+
+    /// A title-only save at the blind spot sends no rule because both ends
+    /// are 10 November, not because the rule was kept: with nothing known of
+    /// the opened copy the comparison decides. The editor's copy that still
+    /// holds the end typed before READ_RULE 7 (`…T235959Z`, its own date,
+    /// 140a) names the same day, so it sends no rule either (its differing
+    /// text writes the zone along, as any changed rule text does). A server
+    /// copy through the 9th is not the edit's, and the rule goes out.
+    #[test]
+    fn a_title_only_save_at_the_blind_spot_sends_no_recurrence() {
+        let before = read_back_at_the_blind_spot();
+        let mut edit = before.clone();
+        edit.title = "Renamed".into();
+        let plan = planned_unproven(&edit, &before, &new_york_zones());
+        assert_eq!(field_uris(&plan.set), ["item:Subject"], "{}", plan.set);
+        assert_eq!(plan.rewrite, None);
+
+        edit.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;UNTIL=20261110T235959Z".into();
+        let plan = planned_unproven(&edit, &before, &new_york_zones());
+        assert!(
+            !field_uris(&plan.set).contains(&"calendar:Recurrence".to_string()),
+            "{}",
+            plan.set
+        );
+        assert_eq!(plan.rewrite, None);
+        // The comparison runs: the same save against a server copy that ends
+        // a day earlier writes the edit's end.
+        let server = timed_series(
+            "2026-11-03T00:00:00Z",
+            "FREQ=DAILY;UNTIL=20261110T045959Z",
+            "America/New_York",
+        );
+        let mut edit = before.clone();
+        edit.title = "Renamed".into();
+        let plan = planned_unproven(&edit, &server, &new_york_zones());
+        assert!(
+            field_uris(&plan.set).contains(&"calendar:Recurrence".to_string()),
+            "{}",
+            plan.set
+        );
+        assert_eq!(element(&plan.set, "EndDate"), "2026-11-10", "{}", plan.set);
+    }
+
+    #[test]
+    fn an_interval_change_at_the_blind_spot_keeps_end_date_2026_11_10() {
+        let before = read_back_at_the_blind_spot();
+        let mut edit = before.clone();
+        edit.recurrence.as_mut().unwrap().rrule =
+            "FREQ=DAILY;INTERVAL=2;UNTIL=20261111T045959Z".into();
+        let (set, _) = saved(
+            &edit,
+            &before,
+            &new_york_zones(),
+            EventIdKind::RecurringMaster,
+        );
+        assert_eq!(element(&set, "EndDate"), "2026-11-10", "{set}");
+    }
+
+    /// An end typed for 10 November before READ_RULE 7 (`…T235959Z`,
+    /// unflagged) keeps its own date (140a), even at 19:00 New York, where
+    /// the 105a guard reads the text as a cut.
+    #[test]
+    fn a_stale_end_of_utc_day_keeps_its_own_date() {
+        let before = read_back_at_the_blind_spot();
+        let mut edit = before.clone();
+        edit.recurrence.as_mut().unwrap().rrule =
+            "FREQ=DAILY;INTERVAL=2;UNTIL=20261110T235959Z".into();
+        let (set, _) = saved(
+            &edit,
+            &before,
+            &new_york_zones(),
+            EventIdKind::RecurringMaster,
+        );
+        assert_eq!(element(&set, "EndDate"), "2026-11-10", "{set}");
+    }
+
+    /// The rule built from a read-back end is the rule written for it: a save
+    /// that changes the series elsewhere (here its location) sends no rule,
+    /// with nothing known of the opened copy, so the comparison decides. The
+    /// end is the one READ_RULE 7 reads Exchange's EndDate 10 November back
+    /// as; the editor's copy holds it or the end typed for that day before
+    /// READ_RULE 7 (`…T235959Z`, its own date, 140a). A server copy through
+    /// the 9th is not the edit's, and the rule goes out ending on the 10th.
+    #[test]
+    fn an_end_read_back_compares_equal_to_itself() {
+        for (start, windows_zone, until, day_before, zones, tzid) in [
+            (
+                "2026-11-03T00:00:00Z",
+                "Eastern Standard Time",
+                "20261111T045959Z",
+                "20261110T045959Z",
+                new_york_zones(),
+                "America/New_York",
+            ),
+            (
+                "2026-11-03T00:00:00Z",
+                "W. Europe Standard Time",
+                "20261110T225959Z",
+                "20261109T225959Z",
+                w_europe_zones(),
+                "Europe/Berlin",
+            ),
+            (
+                "2026-11-03T09:00:00Z",
+                "W. Europe Standard Time",
+                "20261110T235959Z",
+                "20261109T235959Z",
+                w_europe_zones(),
+                "Europe/Berlin",
+            ),
+        ] {
+            let rule = format!("FREQ=DAILY;UNTIL={until}");
+            assert_eq!(
+                read_rule(daily_master(
+                    start,
+                    windows_zone,
+                    windows_zone,
+                    false,
+                    end_date("2026-11-10+01:00"),
+                )),
+                rule,
+                "{tzid} {until}: read back"
+            );
+            let before = timed_series(start, &rule, tzid);
+            for copy in [until, "20261110T235959Z"] {
+                let mut edit = before.clone();
+                edit.location = Some("Room 2".into());
+                edit.recurrence.as_mut().unwrap().rrule = format!("FREQ=DAILY;UNTIL={copy}");
+                let plan = planned_unproven(&edit, &before, &zones);
+                assert!(
+                    !field_uris(&plan.set).contains(&"calendar:Recurrence".to_string()),
+                    "{tzid} {until} {copy}: {}",
+                    plan.set
+                );
+                assert_eq!(plan.rewrite, None, "{tzid} {until} {copy}");
+            }
+            let server = timed_series(start, &format!("FREQ=DAILY;UNTIL={day_before}"), tzid);
+            let mut edit = before.clone();
+            edit.location = Some("Room 2".into());
+            let plan = planned_unproven(&edit, &server, &zones);
+            assert!(
+                field_uris(&plan.set).contains(&"calendar:Recurrence".to_string()),
+                "{tzid} {until}: {}",
+                plan.set
+            );
+            assert_eq!(
+                element(&plan.set, "EndDate"),
+                "2026-11-10",
+                "{tzid} {until}: {}",
+                plan.set
+            );
+        }
+    }
+
+    /// Decision 241: a series moved from Berlin to New York at the same
+    /// instant (01:00 Berlin, 19:00 New York) writes its end on the new
+    /// clock: the end of 10 November in New York is 11 November in Berlin.
+    #[test]
+    fn a_moving_clock_writes_the_end_on_the_new_clock() {
+        let before = timed_series(
+            "2026-11-03T00:00:00Z",
+            "FREQ=DAILY;UNTIL=20261111T045959Z",
+            "Europe/Berlin",
+        );
+        let mut edit = before.clone();
+        edit.recurrence.as_mut().unwrap().tzid = Some("America/New_York".into());
+        let plan = planned(
+            &edit,
+            &before,
+            &w_europe_zones(),
+            EventIdKind::RecurringMaster,
+        );
+        assert_eq!(element(&plan.set, "EndDate"), "2026-11-10", "{}", plan.set);
+    }
+
+    /// The 106a cut before 8 November's occurrence at 19:00 New York is two
+    /// seconds before it, and ends the series on the 6th.
+    #[test]
+    fn a_cut_two_seconds_before_the_blind_spot_ends_the_day_before() {
+        let before = timed_series(
+            "2026-11-03T00:00:00Z",
+            "FREQ=DAILY;COUNT=10",
+            "America/New_York",
+        );
+        let edit = ended(&before, "20261107T235958Z", true);
+        let (set, _) = saved(
+            &edit,
+            &before,
+            &new_york_zones(),
+            EventIdKind::RecurringMaster,
+        );
+        assert_eq!(element(&set, "EndDate"), "2026-11-06", "{set}");
+    }
+
+    /// The own-date rule never reaches a flagged cut: without a clock it is
+    /// still refused (237), whether it spells the end of a UTC day or not.
+    /// An unflagged end on that clock keeps its digits.
+    #[test]
+    fn a_flagged_cut_without_a_clock_still_refuses() {
+        let before = timed_series(
+            "2026-11-02T07:00:00Z",
+            "FREQ=DAILY;COUNT=10",
+            "Mars/Olympus",
+        );
+        let write = |until: &str, cut: bool| {
+            let mut edit = ended(&before, until, cut);
+            edit.keep_fields = cal_core::event_diff::kept_fields(&edit, Some(&before), true);
+            event_to_update_field_xml_in(
+                &edit,
+                Some(&before),
+                &StoredZones::default(),
+                None,
+                EventIdKind::RecurringMaster,
+                &crate::test_zone("Europe/Berlin"),
+            )
+        };
+        for until in ["20261105T065959Z", "20261104T235959Z"] {
+            let err = write(until, true).unwrap_err();
+            let EwsError::Protocol(message) = err else {
+                panic!("{until}: expected a refusal, got {err:?}");
+            };
+            assert_eq!(
+                cal_core::WriteRefusal::parse(&message),
+                Some((cal_core::WriteRefusal::DayZoneUnreadable, "no-zone")),
+                "{until}"
+            );
+        }
+        let (set, _) = write("20261105T065959Z", false).unwrap();
+        assert_eq!(element(&set, "EndDate"), "2026-11-05", "{set}");
+    }
+
+    /// A series created with an `UNTIL`, written by `rrule` at `start` on
+    /// `tzid` (none: UTC), its EndDate.
+    fn created_end_date(start: &str, rrule: &str, tzid: Option<&str>) -> String {
+        let mut ev = new_event_min("Daily");
+        ev.start = start.parse().unwrap();
+        ev.end = ev.start + chrono::Duration::hours(1);
+        ev.recurrence = Some(EventRecurrence {
+            rrule: rrule.into(),
+            exceptions: Vec::new(),
+            tzid: tzid.map(str::to_string),
+        });
+        let xml = new_event_to_calendar_item_xml_in(&ev, None, &crate::test_zone("Europe/Berlin"))
+            .unwrap();
+        element(&xml, "EndDate").to_string()
+    }
+
+    /// Every end a create writes is the day it reaches on the clock the
+    /// series is written on: a read-back end, keepingLength's instant, a
+    /// copy of a cut series.
+    #[test]
+    fn a_created_series_writes_an_instant_end_as_its_day_on_the_written_clock() {
+        let new_york = Some("America/New_York");
+        let berlin = Some("Europe/Berlin");
+        for (label, start, until, tzid, day) in [
+            (
+                "19:00 New York, read back",
+                "2026-11-03T00:00:00Z",
+                "20261111T045959Z",
+                new_york,
+                "2026-11-10",
+            ),
+            (
+                "20:00 New York, a cut",
+                "2026-11-03T01:00:00Z",
+                "20261117T005959Z",
+                new_york,
+                "2026-11-15",
+            ),
+            (
+                "19:00 New York, keepingLength",
+                "2026-11-03T00:00:00Z",
+                "20261111T000000Z",
+                new_york,
+                "2026-11-10",
+            ),
+            (
+                "00:30 Berlin",
+                "2026-11-02T23:30:00Z",
+                "20261109T233000Z",
+                berlin,
+                "2026-11-10",
+            ),
+            (
+                "10:00 Berlin, a cut",
+                "2026-11-03T09:00:00Z",
+                "20261116T085959Z",
+                berlin,
+                "2026-11-15",
+            ),
+        ] {
+            assert_eq!(
+                created_end_date(start, &format!("FREQ=DAILY;UNTIL={until}"), tzid),
+                day,
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_created_series_keeps_the_own_date_of_an_end_of_utc_day() {
+        assert_eq!(
+            created_end_date(
+                "2026-11-03T00:00:00Z",
+                "FREQ=DAILY;UNTIL=20261110T235959Z",
+                Some("America/New_York"),
+            ),
+            "2026-11-10"
+        );
+    }
+
+    /// Aperio creates a series without a zone in UTC, so its end is counted
+    /// on UTC's clock.
+    #[test]
+    fn a_created_series_without_a_zone_writes_its_day_on_utc() {
+        let start = "2026-11-03T07:00:00Z";
+        assert_eq!(
+            created_end_date(start, "FREQ=DAILY;UNTIL=20261110T065959Z", None),
+            "2026-11-09"
+        );
+        assert_eq!(
+            created_end_date(start, "FREQ=DAILY;UNTIL=20261110T235959Z", None),
+            "2026-11-10"
+        );
+    }
+
+    #[test]
+    fn an_all_day_series_keeps_its_digits() {
+        let device = crate::test_zone("Europe/Berlin");
+        let xml = new_event_to_calendar_item_xml_in(
+            &all_day_new(&device, "FREQ=DAILY;UNTIL=20261110"),
+            None,
+            &device,
+        )
+        .unwrap();
+        assert_eq!(element(&xml, "EndDate"), "2026-11-10", "{xml}");
     }
 
     /// What each kind of save rewrites that makes Exchange drop a series'
@@ -11575,8 +12763,8 @@ mod tests {
         // another zone (the zone-rewrite shape) and a zone Aperio cannot read.
         // The rule is unchanged, so nothing is written but the title.
         let end_in_utc = StoredZones {
-            start: Some(DayZone::Tz(chrono_tz::Europe::Berlin)),
-            end: Some(DayZone::Tz(chrono_tz::UTC)),
+            start: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
+            end: Some(DayZone::Tz(cal_core::Zone::UTC)),
         };
         for zones in [w_europe_zones(), end_in_utc, StoredZones::default()] {
             let mut renamed = reordered.clone();
@@ -11780,7 +12968,7 @@ mod tests {
                     &stored,
                     None,
                     EventIdKind::RecurringMaster,
-                    &chrono_tz::Europe::Berlin,
+                    &crate::test_zone("Europe/Berlin"),
                 )
                 .unwrap();
                 assert_eq!(
@@ -11815,7 +13003,7 @@ mod tests {
             &w_europe_zones(),
             None,
             EventIdKind::RecurringMaster,
-            &chrono_tz::Europe::Berlin,
+            &crate::test_zone("Europe/Berlin"),
         )
         .unwrap();
         assert_eq!(field_uris(&set), [&ZONE[..], &SLOT[..]].concat(), "{set}");
@@ -11838,7 +13026,7 @@ mod tests {
             &StoredZones::default(),
             None,
             EventIdKind::RecurringMaster,
-            &chrono_tz::Pacific::Honolulu,
+            &crate::test_zone("Pacific/Honolulu"),
         )
         .unwrap();
         let uris = field_uris(&set);
@@ -11870,7 +13058,7 @@ mod tests {
                     &w_europe_zones(),
                     None,
                     EventIdKind::RecurringMaster,
-                    &chrono_tz::Europe::Berlin,
+                    &crate::test_zone("Europe/Berlin"),
                 )
                 .is_err(),
                 "{server_rule}"
@@ -11891,7 +13079,7 @@ mod tests {
         let mut daily = before.clone();
         daily.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;COUNT=4".into();
         let stored = StoredZones {
-            end: Some(DayZone::Tz(chrono_tz::UTC)),
+            end: Some(DayZone::Tz(cal_core::Zone::UTC)),
             ..w_europe_zones()
         };
         let (set, _) = saved(&daily, &before, &stored, EventIdKind::RecurringMaster);
@@ -11938,7 +13126,7 @@ mod tests {
         for stored in [
             w_europe_zones(),
             StoredZones {
-                end: Some(DayZone::Tz(chrono_tz::UTC)),
+                end: Some(DayZone::Tz(cal_core::Zone::UTC)),
                 ..w_europe_zones()
             },
         ] {
@@ -11948,7 +13136,7 @@ mod tests {
                 &stored,
                 None,
                 EventIdKind::RecurringMaster,
-                &chrono_tz::Europe::Berlin,
+                &crate::test_zone("Europe/Berlin"),
             )
             .unwrap();
             assert_eq!(field_uris(&set), ["item:Subject"], "{stored:?}: {set}");
@@ -12022,7 +13210,7 @@ mod tests {
             &StoredZones::utc(),
             None,
             EventIdKind::RecurringMaster,
-            &chrono_tz::Europe::Berlin,
+            &crate::test_zone("Europe/Berlin"),
         )
         .unwrap();
         assert_eq!(
@@ -12066,7 +13254,7 @@ mod tests {
             &StoredZones::utc(),
             None,
             EventIdKind::RecurringMaster,
-            &chrono_tz::Europe::Berlin,
+            &crate::test_zone("Europe/Berlin"),
         )
         .unwrap();
         assert!(!set.contains("TimeZone"), "{set}");

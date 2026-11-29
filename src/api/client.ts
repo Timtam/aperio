@@ -7,11 +7,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
   localizeBirthdayCalendarName,
+  noteSavedEvent,
+  type GuestAnswer,
+  type InvitationReply,
+  type ReplyOutcome,
   type SeriesRows,
   type SeriesRowsRequest,
   type TapData,
-  type ZoneOffsets,
-  type ZoneOffsetsQuestion,
 } from '@aperio/shared';
 import i18n from '../i18n';
 import { withCreatedRecurrenceZone } from '../intl/recurrence';
@@ -176,14 +178,20 @@ export const createEvent = (
  *  event; MoveCopyDialog has it explicitly). Omit it for true
  *  in-place updates where there's no candidate "previous" — the
  *  AgendaView drag handlers, recurrence-occurrence edits, etc. */
-export const updateEvent = (
+export const updateEvent = async (
   event: CalendarEvent,
   previousCalendarId?: string,
-) =>
-  invoke<CalendarEvent>('update_event', {
+): Promise<CalendarEvent> => {
+  const saved = await invoke<CalendarEvent>('update_event', {
     event,
     previousCalendarId: previousCalendarId ?? null,
   });
+  // A provider may hand the event back under a new id (Exchange folds its
+  // ChangeKey into it), a move under a new calendar: whoever holds it by id
+  // follows.
+  noteSavedEvent(event, saved, previousCalendarId);
+  return saved;
+};
 
 /** Delete an event. `calendarId` is optional but recommended — the
  *  backend uses it to route the delete to the right adapter when the
@@ -229,6 +237,42 @@ export const queryFreeBusy = (
       range_end: rangeEnd,
     },
   });
+
+/** What became of an invitation sent as a file (`send_invitation_mail`). */
+export type InvitationSent =
+  | { kind: 'handed' }
+  | { kind: 'abandoned' }
+  | { kind: 'saved'; path: string };
+
+/** Hand an invitation for `event` to the default mail program
+ *  (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
+ *  answers going to `replyTo`. Where no mail program takes it, the host saves
+ *  the file and says where. */
+export const sendInvitationMail = (args: {
+  event: CalendarEvent;
+  replyTo: string;
+  subject: string;
+  to?: string[];
+  cancel?: boolean;
+}) =>
+  invoke<InvitationSent>('send_invitation_mail', {
+    event: args.event,
+    replyTo: args.replyTo,
+    subject: args.subject,
+    to: args.to ?? null,
+    cancel: args.cancel ?? null,
+  });
+
+/** Enter the guests' answers a reply file brought, each at its meeting
+ *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */
+export const applyInvitationReplies = (replies: InvitationReply[]) =>
+  invoke<ReplyOutcome[]>('apply_invitation_replies', { replies });
+
+/** The answers of a meeting's guests, for a meeting invited by file; none
+ *  for any other. `occurrence` is the slot of an occurrence expanded from
+ *  its series, whose own kept answers then count. */
+export const invitationGuestAnswers = (event: CalendarEvent, occurrence: string | null) =>
+  invoke<GuestAnswer[]>('invitation_guest_answers', { event, occurrence });
 
 /** The connected account's email for `calendarId`, or null when the
  *  provider can't report one (local/iCal, or an identity lookup that
@@ -889,7 +933,7 @@ export interface EventMeetingBinding {
 /** Create a meeting for an event, write its link into the event, and record the
  *  binding — one call, because doing the three separately is how an event ends
  *  up linking a meeting nobody can delete. Returns the event as saved. */
-export const attachMeeting = (request: {
+export const attachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
   account_id: string;
@@ -900,14 +944,28 @@ export const attachMeeting = (request: {
    * is decided per meeting rather than followed from the UI.
    */
   invitation_lang?: string;
-}) => invoke<{ event: CalendarEvent; meeting: Meeting }>('attach_meeting', { request });
+}): Promise<{ event: CalendarEvent; meeting: Meeting }> => {
+  const attached = await invoke<{ event: CalendarEvent; meeting: Meeting }>('attach_meeting', {
+    request,
+  });
+  // Writing the link is a save, and it may hand the event back under a new id
+  // (Exchange's ChangeKey): whoever holds it by id follows, as after
+  // `updateEvent`.
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, attached?.event);
+  return attached;
+};
 
 /** Delete the meeting Aperio created for an event and take its link back out.
  *  `null` when the event had no meeting of ours. */
-export const detachMeeting = (request: {
+export const detachMeeting = async (request: {
   event_id: string;
   calendar_id: string;
-}) => invoke<CalendarEvent | null>('detach_meeting', { request });
+}): Promise<CalendarEvent | null> => {
+  const saved = await invoke<CalendarEvent | null>('detach_meeting', { request });
+  // Taking the link out is a save too; see `attachMeeting`.
+  noteSavedEvent({ id: request.event_id, calendar_id: request.calendar_id }, saved);
+  return saved;
+};
 
 /** The meeting Aperio created for this event — or for any copy of it.
  *
@@ -2385,9 +2443,5 @@ export const listRemotePlugins = () =>
 export const listFailedPlugins = () =>
   invoke<FailedPluginInfo[]>('list_failed_plugins');
 
-/** Every listed zone's offset at a series' start and its standard offset as of
- *  today, and the order of the world zone list. A host command rather than a
- *  WebAssembly door: the offsets need chrono-tz, which the module leaves out
- *  (src-tauri/src/commands/time_zones.rs). */
-export const zoneOffsets = (question: ZoneOffsetsQuestion) =>
-  invoke<ZoneOffsets>('zone_offsets', { question });
+/** The tzdata release the host's zones were built from (decision 104a). */
+export const hostTzdataVersion = () => invoke<string>('tzdata_version');

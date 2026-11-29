@@ -67,4 +67,26 @@ until: boolean,
  * a shape the source restricts, and a provider that takes every deletion
  * with the series itself — RFC 5545 — writes it in one request.
  */
-deletions_in_steps: boolean, };
+deletions_in_steps: boolean, 
+/**
+ * The calendar stores a series' end as a date, counted whole on the
+ * series' clock (Exchange: live round 10a). Aperio then counts an
+ * unflagged `…T235959Z`, which the 105a guard would read as a cut,
+ * through its own date, and settles such an end on this fact before it
+ * is moved or carried (DESIGN-series-time-zone.md, 140a;
+ * `cal_core::written_end_day`).
+ *
+ * Defaults to `false`, as `deletions_in_steps`: it says how the store
+ * counts, not a shape the source restricts.
+ */
+ends_by_date: boolean, 
+/**
+ * The time zones a series in this calendar can repeat on
+ * (DESIGN-series-time-zone.md, stage 6, decision 97a): every zone, none
+ * (the calendar stores no zone, as the phone's own calendars), or only
+ * the listed ones. UTC is no zone and is in no list: a calendar that
+ * stores a repeat rule stores a series in UTC (26a). The zone picker of
+ * stage 11 is to mark the others and not offer them (22a). Every zone by
+ * default, as the other axes.
+ */
+time_zones: "all" | "none" | Array<string>, };

@@ -131,6 +131,7 @@ mod tests {
                         kind: SkippedKind::Task,
                         title: None,
                     }],
+                    replies: Vec::new(),
                 })
             },
         );

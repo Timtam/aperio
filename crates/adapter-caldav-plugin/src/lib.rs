@@ -344,6 +344,68 @@ unsafe extern "C" fn ffi_respond_to_event(
     })
 }
 
+#[derive(Debug, Deserialize)]
+struct GetSeriesRowsArgs {
+    master: plugin_sdk::cal_core::Event,
+}
+
+unsafe extern "C" fn ffi_get_series_rows(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: GetSeriesRowsArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(
+        h,
+        move |p| async move { p.get_series_rows(&args.master).await },
+    )
+}
+
+#[derive(Debug, Deserialize)]
+struct MoveEventArgs {
+    event_id: String,
+    from_calendar_id: String,
+    to_calendar_id: String,
+}
+
+unsafe extern "C" fn ffi_move_event(h: *mut c_void, a: *const u8, l: usize) -> PluginCallResult {
+    let args: MoveEventArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(h, move |p| async move {
+        p.move_event(&args.event_id, &args.from_calendar_id, &args.to_calendar_id)
+            .await
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct RecordGuestAnswerArgs {
+    meeting: plugin_sdk::cal_core::Event,
+    address: String,
+    status: AttendeeStatus,
+    #[serde(default)]
+    occurrence: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+unsafe extern "C" fn ffi_record_guest_answer(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: RecordGuestAnswerArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(h, move |p| async move {
+        p.record_guest_answer(&args.meeting, &args.address, args.status, args.occurrence)
+            .await
+    })
+}
+
 // ─────────────────────────────────────────────────────────────
 // TasksFeature
 // ─────────────────────────────────────────────────────────────
@@ -669,6 +731,9 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     get_events_delta: Some(ffi_get_events_delta),
     current_user_email: Some(ffi_current_user_email),
     respond_to_event: Some(ffi_respond_to_event),
+    move_event: Some(ffi_move_event),
+    get_series_rows: Some(ffi_get_series_rows),
+    record_guest_answer: Some(ffi_record_guest_answer),
     ..CalendarVtable::empty()
 };
 
@@ -724,6 +789,22 @@ plugin_sdk::declare_lifecycle! {
 
 #[cfg(test)]
 mod tests {
+    /// The two reads and writes an invitation sent as a file leans on are in
+    /// the calendar vtable: without them the host refuses to send a series
+    /// right after a save and re-creates a meeting it moves (review round 3).
+    #[test]
+    fn the_calendar_vtable_reads_a_series_and_moves_an_event() {
+        assert!(crate::CALENDAR_VTABLE.get_series_rows.is_some());
+        assert!(crate::CALENDAR_VTABLE.move_event.is_some());
+    }
+
+    /// A guest's answer from a reply file is entered at the server, which
+    /// keeps it (stage 6): without the slot the host would keep it itself.
+    #[test]
+    fn the_calendar_vtable_enters_a_guests_answer() {
+        assert!(crate::CALENDAR_VTABLE.record_guest_answer.is_some());
+    }
+
     use super::*;
 
     /// The manifest ships beside this crate and is the ONLY thing that tells

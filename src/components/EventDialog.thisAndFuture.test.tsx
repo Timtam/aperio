@@ -2,8 +2,6 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { dateInput } from '@aperio/shared';
-
 import type { Calendar, CalendarEvent } from '../api/types';
 
 /**
@@ -34,6 +32,8 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     deleteFails: unknown;
     createFails: unknown;
     createGate: Promise<void> | null;
+    /** The id an update comes back under, where it is a new one. */
+    savedId: string | null;
   } = {
     series: null,
     groups: [],
@@ -42,6 +42,7 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
     deleteFails: null,
     createFails: null,
     createGate: null,
+    savedId: null,
   };
   const openEventGroupCarry = vi.fn();
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
@@ -49,7 +50,9 @@ const { invokeMock, onFile, announced, announce, openEventGroupCarry } = vi.hois
       // The truncate of a split: the only update these tests make after a
       // create.
       if (onFile.truncateFails != null) return Promise.reject(onFile.truncateFails);
-      const event = (payload as { event: Record<string, unknown> }).event;
+      const sent = (payload as { event: Record<string, unknown> }).event;
+      // A provider that folds a version into the id (Exchange's ChangeKey).
+      const event = onFile.savedId ? { ...sent, id: onFile.savedId } : sent;
       // Deleted occurrences the cut brought back and could not delete again.
       return Promise.resolve(
         onFile.truncateBack ? { ...event, deletions_not_restored: onFile.truncateBack } : event,
@@ -96,6 +99,16 @@ const CALENDARS: Calendar[] = [
     account_id: 'acc-exchange',
     supports_scheduling: true,
     always_notifies_attendees: true,
+  } as unknown as Calendar,
+  // A calendar whose provider can keep quiet, and offers the file's way.
+  {
+    id: 'cal-ex',
+    name: 'Exchange',
+    read_only: false,
+    account_id: 'acc-ews',
+    supports_scheduling: true,
+    always_notifies_attendees: false,
+    invites_by_file: true,
   } as unknown as Calendar,
 ];
 
@@ -186,6 +199,7 @@ afterEach(() => {
   onFile.deleteFails = null;
   onFile.createFails = null;
   onFile.createGate = null;
+  onFile.savedId = null;
   delete (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities;
   openEventGroupCarry.mockClear();
   announced.length = 0;
@@ -218,8 +232,16 @@ const setStartTime = (value: string) =>
 
 const save = () => fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
 
-/** The day the form shows for an instant, `days` on: it reads this machine's clock. */
-const dayOn = (iso: string, days = 0) => dateInput(new Date(Date.parse(iso) + days * 86_400_000));
+/** The day the form shows for an instant, `days` on: "this and all following"
+ *  stands on the series' clock (21a), Berlin here, whatever clock this
+ *  machine runs on. */
+const dayOn = (iso: string, days = 0) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Berlin',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(Date.parse(iso) + days * 86_400_000));
 
 const WHOLE = /Davor war kein Termin mehr übrig|No earlier occurrence was left/;
 
@@ -271,10 +293,11 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
 
-    // The time field is read on this machine's clock: the series' own day at
-    // 10:30 there, and the excluded Monday moved by as much.
+    // The time field is read on the series' clock (21a): its first day at
+    // 10:30 in Berlin, whatever clock this machine runs on, and the excluded
+    // Monday moved by as much.
     const sent = (calls('update_event')[0][1] as { event: CalendarEvent }).event;
-    expect(sent.start).toBe(new Date(2026, 5, 15, 10, 30).toISOString());
+    expect(sent.start).toBe('2026-06-15T08:30:00.000Z');
     const moved = Date.parse(sent.start) - Date.parse(SERIES.start);
     expect(sent.recurrence?.exceptions).toEqual([
       new Date(Date.parse('2026-07-13T07:00:00.000Z') + moved).toISOString(),
@@ -315,6 +338,45 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
     expect(offer.after.start).toBe(SERIES.start);
     expect(offer.after.title).toBe('Teamrunde neu');
     expect(offer.successor?.event_id).toBe('ev-series');
+  });
+
+  it('names the series by the id its save came back with, as anchor and successor', async () => {
+    // Exchange folds its ChangeKey into the id, and the host moves the
+    // membership onto the new one. Named by the old id, the successor was
+    // not found in the heads' group, and the new group got an id that no
+    // longer exists (review of the group fix, 2026-11-28).
+    deviceInBerlin();
+    onFile.series = SERIES;
+    onFile.groups = [
+      {
+        id: 'g1',
+        created_at: '2026-06-01T00:00:00Z',
+        updated_at: '2026-06-01T00:00:00Z',
+        members: [
+          { calendar_id: 'cal-work', event_id: 'ev-series|ck2', title: 'Teamrunde', starts_at: SERIES.start, added_at: '2026-06-01T00:00:00Z' },
+          { calendar_id: 'cal-work', event_id: 'ev-copy', title: 'Teamrunde', starts_at: SERIES.start, added_at: '2026-06-01T00:00:01Z' },
+        ],
+      },
+    ];
+    onFile.savedId = 'ev-series|ck2';
+    try {
+      await open(FIRST);
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$|^title$/i }), {
+        target: { value: 'Teamrunde neu' },
+      });
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const offer = openEventGroupCarry.mock.calls[0][0] as {
+        anchor: { event_id: string };
+        successor: { event_id: string } | null;
+        after: { title: string };
+      };
+      expect(offer.anchor.event_id).toBe('ev-series|ck2');
+      expect(offer.successor?.event_id).toBe('ev-series|ck2');
+      expect(offer.after.title).toBe('Teamrunde neu');
+    } finally {
+      onFile.savedId = null;
+    }
   });
 
   it('deletes the whole series, and says why', async () => {
@@ -467,7 +529,10 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     const said = await screen.findByText(/möglicherweise doppelt|may show twice/);
 
     expect(said.textContent).toMatch(/Teamrunde/);
-    expect(said.textContent).toMatch(/6\. Juli 2026|July 6, 2026/);
+    // The cut's day as the views show it, on this machine's clock: 5 July
+    // west of UTC-7.
+    const cutDay = new Date(JULY.start).getDate();
+    expect(said.textContent).toMatch(new RegExp(`(^| )${cutDay}[.] Juli 2026|July ${cutDay}, 2026`));
     expect(said.textContent).toMatch(/network: connection reset/);
     await waitFor(() => expect(document.activeElement).toBe(said));
     expect(calls('delete_event')).toHaveLength(0);
@@ -499,7 +564,10 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     save();
     const said = await screen.findByText(/zurückgebracht|brought back/);
     expect(said.textContent).toMatch(/Teamrunde/);
-    expect(said.textContent).toMatch(/22\. Juni 2026|June 22, 2026/);
+    // The day as the views show it, on this machine's clock: 21 June west of
+    // UTC-7.
+    const backDay = new Date('2026-06-22T07:00:00Z').getDate();
+    expect(said.textContent).toMatch(new RegExp(`(^| )${backDay}[.] Juni 2026|June ${backDay}, 2026`));
     await waitFor(() => expect(document.activeElement).toBe(said));
     expect(onClose).not.toHaveBeenCalled();
 
@@ -561,6 +629,33 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
       calendarId: 'cal-meet',
       sendCancellations: true,
     });
+  });
+
+  it('tells the old part’s guests it ends early when the new part goes to the file', async () => {
+    // Review round 2, finding 12: the head keeps the series' guests and way.
+    deviceInBerlin();
+    const meeting = { ...SERIES, calendar_id: 'cal-ex', attendees: ['a@example.org'] };
+    onFile.series = meeting;
+    await open({ ...JULY, calendar_id: 'cal-ex', attendees: ['a@example.org'] } as CalendarEvent);
+    fireEvent.click(
+      await screen.findByRole('radio', { name: /selbst verschicken|send the invitation myself/i }),
+    );
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const head = (
+      calls('update_event')[0][1] as {
+        event: { send_invitations?: boolean; invites_by_file?: boolean };
+      }
+    ).event;
+    expect(head.send_invitations).toBe(true);
+    expect(head.invites_by_file).toBe(false);
+    const tail = (
+      calls('create_event')[0][1] as {
+        request: { send_invitations?: boolean; invites_by_file?: boolean };
+      }
+    ).request;
+    expect(tail.invites_by_file).toBe(true);
+    expect(tail.send_invitations).toBe(false);
   });
 
   it('says the series may show twice when the new one cannot be deleted again', async () => {
@@ -681,9 +776,10 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     save();
     await waitFor(() => expect(calls('create_event')).toHaveLength(1));
 
-    // Read on this machine's clock, as the field is.
+    // Read on the series' clock, as the field is (21a): the occurrence's day
+    // at 10:30 in Berlin.
     const tail = (calls('create_event')[0][1] as { request: CalendarEvent }).request;
-    expect(tail.start).toBe(new Date(2026, 6, 6, 10, 30).toISOString());
+    expect(tail.start).toBe('2026-07-06T08:30:00.000Z');
     const moved = Date.parse(tail.start) - Date.parse(JULY.start);
     expect(moved).not.toBe(0);
     expect(tail.recurrence?.exceptions).toEqual([
@@ -724,7 +820,7 @@ describe('EventDialog → deleted occurrences follow "this and all following" (1
     onFile.series = series;
     await open(occurrenceOf(series, '2026-07-06T07:00:00.000Z'));
     fireEvent.change(screen.getByLabelText(/^beginnt am$|^start date$|^startdatum$/i), {
-      target: { value: '2026-07-07' },
+      target: { value: dayOn('2026-07-06T07:00:00.000Z', 1) },
     });
     save();
     await waitFor(() => expect(calls('create_event')).toHaveLength(1));

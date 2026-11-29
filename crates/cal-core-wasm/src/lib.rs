@@ -236,17 +236,56 @@ pub fn expansion_clock(all_day: bool, tzid: &str) -> String {
     rules::expansion_clock(all_day, tzid)
 }
 
+/// A question about a series' clock as JSON (`wallOf`, `instantOf`,
+/// `untilOn`), its answer as JSON, `null` for text that names no instant,
+/// date or time. See `cal_core::wall_clock`.
+#[wasm_bindgen(js_name = wallClock)]
+pub fn wall_clock(question_json: &str) -> Result<String, JsValue> {
+    rules::wall_clock(question_json).map_err(to_js)
+}
+
+/// Changing the clock a series repeats on, as JSON: whether the editors ask
+/// which days to keep, and the two answers; `null` for a start that names no
+/// instant. See `cal_core::series_clock_change`.
+#[wasm_bindgen(js_name = seriesClockChange)]
+pub fn series_clock_change(question_json: &str) -> Result<String, JsValue> {
+    rules::series_clock_change(question_json).map_err(to_js)
+}
+
+/// Where the changed occurrences (`RECURRENCE-ID`s) of a series moved onto a
+/// new clock now stand, as JSON: the slots that move, from and to; `null` for
+/// a start that names no instant. See `cal_core::moved_slots`.
+#[wasm_bindgen(js_name = movedSlots)]
+pub fn moved_slots(question_json: &str) -> Result<String, JsValue> {
+    rules::moved_slots(question_json).map_err(to_js)
+}
+
+/// What one copy of a series gets when the series' zone change is carried to
+/// it, as JSON: unchanged, the copy as written on its new clock, or refused
+/// with a reason. See `cal_core::zone_carry`.
+#[wasm_bindgen(js_name = zoneCarry)]
+pub fn zone_carry(question_json: &str) -> Result<String, JsValue> {
+    rules::zone_carry(question_json).map_err(to_js)
+}
+
+/// The IANA tzdata release this module's zones were built from, which the
+/// desktop compares with its host's at startup (decision 104a).
+#[wasm_bindgen(js_name = tzdataVersion)]
+pub fn tzdata_version() -> String {
+    cal_core::tzdata_version().to_string()
+}
+
 /// The world zone list's names: every listed zone's id, city, area and region,
-/// by position. See `cal_core::zone_list`. The offsets are not here: they need
-/// chrono-tz, which this module leaves out, and the desktop asks its host.
+/// by position. See `cal_core::zone_list`.
 #[wasm_bindgen(js_name = zoneLabels)]
 pub fn zone_labels() -> Result<String, JsValue> {
     rules::zone_labels().map_err(to_js)
 }
 
-/// A search over the world zone list: `{query, region_names, offsets}` in, the
-/// hits out — in list order when offsets are given, else the UTC entry first
-/// and then by position.
+/// A search over the world zone list: `{query, region_names, offsets, groups}`
+/// in, the hits out — in list order when offsets are given, else the UTC entry
+/// first and then by position; groups for a query of offsets alone when groups
+/// are given (decision 121a).
 #[wasm_bindgen(js_name = zoneSearch)]
 pub fn zone_search(input_json: &str) -> Result<String, JsValue> {
     rules::zone_search(input_json).map_err(to_js)
@@ -256,6 +295,21 @@ pub fn zone_search(input_json: &str) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = zoneChoice)]
 pub fn zone_choice(input_json: &str) -> Result<String, JsValue> {
     rules::zone_choice(input_json).map_err(to_js)
+}
+
+/// Every listed zone's offset at `at` and standard offset as of `today`, and
+/// the list's order: `{at, today}` in. See `cal_core::zone_offsets`.
+#[wasm_bindgen(js_name = zoneOffsets)]
+pub fn zone_offsets(input_json: &str) -> Result<String, JsValue> {
+    rules::zone_offsets(input_json).map_err(to_js)
+}
+
+/// The list as groups of zones with the same rules from today on (decision
+/// 118a), the rows above it and every zone's marks: `{today, stored, device,
+/// calendar_zones, unusable}` in. See `cal_core::zone_groups`.
+#[wasm_bindgen(js_name = zoneGroups)]
+pub fn zone_groups(input_json: &str) -> Result<String, JsValue> {
+    rules::zone_groups(input_json).map_err(to_js)
 }
 
 /// Fold each group's members into a single row, keeping the input order.
@@ -438,6 +492,13 @@ pub fn tail_exceptions(input_json: &str) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = recurrenceSummary)]
 pub fn recurrence_summary(input_json: &str) -> Result<String, JsValue> {
     rules::recurrence_summary(input_json).map_err(to_js)
+}
+
+/// The parts a repeat rule takes from the day a series starts on: weekday,
+/// day of the month, nth weekday, last week, month (cal_core::day_parts).
+#[wasm_bindgen(js_name = dayParts)]
+pub fn day_parts(day_key: &str) -> String {
+    rules::day_parts(day_key)
 }
 
 /// The calendar week each day is shown in, with its ISO number (DESIGN §5.2).

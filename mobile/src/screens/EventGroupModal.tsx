@@ -11,10 +11,14 @@ import {
 } from 'react-native';
 
 import {
+  currentSeriesId,
+  groupHolding,
   type EventGroup,
   eventGroupMemberKey,
   expandAll,
+  followSavedEventId,
   memberFromEvent,
+  onSavedEventIdChange,
   readErrorMessage,
   seriesIdOf,
   suggestGroupMate,
@@ -22,7 +26,13 @@ import {
   writeErrorMessage,
 } from '@aperio/shared';
 
-import { getEvents, listCalendars, type Calendar, type CalendarEvent } from '../api/calendar';
+import {
+  getEventById,
+  getEvents,
+  listCalendars,
+  type Calendar,
+  type CalendarEvent,
+} from '../api/calendar';
 import {
   dissolveEventGroup,
   eventGroupsForEvents,
@@ -33,6 +43,7 @@ import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
+import { useCacheReload } from '../state/cacheObserver';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -62,6 +73,35 @@ export default function EventGroupModal({
   navigation,
 }: RootStackScreenProps<'EventGroup'>) {
   const { event } = route.params;
+  // A save can hand the event back under a new id (Exchange's ChangeKey):
+  // the screen follows, so it does not look the old id up and call the
+  // event ungrouped. Mirrors the desktop's dialog stack.
+  useEffect(
+    () =>
+      onSavedEventIdChange((change) => {
+        const next = followSavedEventId(event, change);
+        if (next !== event) navigation.setParams({ event: next });
+      }),
+    [event, navigation],
+  );
+  // Read again when the screen is back in front: an editor opened from here
+  // may have given a copy a new id, and a row held under the old one opened
+  // an editor that could not find it (Toni's manual round, 2026-11-28).
+  const [reread, setReread] = useState(0);
+  useEffect(() => {
+    let first = true;
+    return navigation.addListener('focus', () => {
+      if (first) {
+        first = false;
+        return;
+      }
+      setReread((n) => n + 1);
+    });
+  }, [navigation]);
+  // And when a background refresh lands, as the desktop dialog does: a heal
+  // may have moved a member onto the id its event has now.
+  const readAgain = useCallback(() => setReread((n) => n + 1), []);
+  useCacheReload('calendar', readAgain);
   const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { hidden: hiddenCalendars } = useCalendarVisibility();
@@ -157,18 +197,55 @@ export default function EventGroupModal({
     [dayEvents],
   );
 
+  // Every id the anchor had while this screen is open: see `loadGroup`.
+  // Mirrors the desktop.
+  const heldIds = useRef<string[]>([anchorId]);
+  const loadTurn = useRef(0);
+  const anchorKeys = useCallback(
+    (current: string) =>
+      [current, ...[...heldIds.current].reverse()]
+        .filter((one, at, all) => all.indexOf(one) === at)
+        .map((event_id) => ({ calendar_id: event.calendar_id, event_id })),
+    [event.calendar_id],
+  );
+  // The id the group holds the anchor by NOW, asked at the moment of an
+  // action: a heal may have moved the member since the last load (the day
+  // read heals), and a snapshot then named an id that no longer exists —
+  // "take this event out" did nothing and said it had (review of the A9
+  // gaps, 2026-11-28). `null` when no group holds it under any id it had.
+  const memberIdNow = useCallback(async () => {
+    const keys = anchorKeys(anchorId);
+    return groupHolding(await eventGroupsForEvents(keys), keys)?.anchor.event_id ?? null;
+  }, [anchorKeys, anchorId]);
+
   const loadGroup = useCallback(async () => {
     try {
-      const groups = await eventGroupsForEvents([
-        { calendar_id: event.calendar_id, event_id: anchorId },
-      ]);
-      setGroup(groups[0] ?? null);
+      // Under the id the event has now: a provider may have re-minted it
+      // (Exchange's ChangeKey) since this screen opened, and the group member
+      // followed. A newer id is reported, so the route follows too. Mirrors
+      // the desktop.
+      const turn = ++loadTurn.current;
+      if (!heldIds.current.includes(anchorId)) heldIds.current.push(anchorId);
+      const id = await currentSeriesId(
+        { id: anchorId, calendar_id: event.calendar_id },
+        (held, calendarId) => getEventById(held, calendarId),
+      );
+      // Under every id the event had while this screen was open, the newest
+      // first: the member follows its event only once the healing has seen
+      // the calendar under the new id, and following the new id here (the
+      // route does) must not lose the group found under an older one.
+      // Mirrors the desktop.
+      const keys = anchorKeys(id);
+      const held = groupHolding(await eventGroupsForEvents(keys), keys);
+      // A later load answers for the anchor as it is now.
+      if (turn !== loadTurn.current) return;
+      setGroup(held?.group ?? null);
     } catch {
       // A failed lookup reads as "not grouped" rather than as a blank screen:
       // the picker below still works, and grouping is idempotent.
       setGroup(null);
     }
-  }, [event.calendar_id, anchorId]);
+  }, [event.calendar_id, anchorId, anchorKeys]);
 
   useEffect(() => {
     let cancelled = false;
@@ -211,7 +288,7 @@ export default function EventGroupModal({
     return () => {
       cancelled = true;
     };
-  }, [event, loadGroup, t]);
+  }, [event, loadGroup, t, reread]);
 
   /**
    * The events that can be named as "the same appointment".
@@ -255,7 +332,10 @@ export default function EventGroupModal({
   useEffect(() => {
     if (suggestionOffered.current || suggested == null) return;
     suggestionOffered.current = true;
-    setPicked(eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested)));
+    // Only into an empty choice: the day is read again after a change, so a
+    // suggestion can arrive after the user has chosen. Mirrors the desktop.
+    const key = eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested));
+    setPicked((current) => (current === '' ? key : current));
   }, [suggested]);
 
   const options = useMemo(
@@ -323,8 +403,12 @@ export default function EventGroupModal({
     setBusy(true);
     setError(null);
     try {
+      // Joined under the id its group holds it by: under the new one, the
+      // group would be a second one, and the old membership could never heal.
+      // Mirrors the desktop.
+      const anchorNow = (await memberIdNow()) ?? anchorId;
       const next = await groupEvents([
-        memberFromEvent({ ...event, id: anchorId }),
+        memberFromEvent({ ...event, id: anchorNow }),
         memberFromEvent({ ...other, id: seriesIdOf(other) }),
       ]);
       setGroup(next);
@@ -337,14 +421,15 @@ export default function EventGroupModal({
     } finally {
       setBusy(false);
     }
-  }, [busy, picked, candidates, event, anchorId, t, fail]);
+  }, [busy, picked, candidates, event, anchorId, memberIdNow, t, fail]);
 
   const removeSelf = useCallback(async () => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      await ungroupEvent(event.calendar_id, anchorId);
+      // Under the id the group holds it by, which may still be an older one.
+      await ungroupEvent(event.calendar_id, (await memberIdNow()) ?? anchorId);
       // `null`, not the group that came back: the call returns what is LEFT of
       // the group, which — with three or more members — still exists without
       // this event in it. Storing that made the dialog go on claiming this
@@ -361,7 +446,7 @@ export default function EventGroupModal({
     } finally {
       setBusy(false);
     }
-  }, [busy, event, anchorId, t, fail, reparkFocus]);
+  }, [busy, event, anchorId, memberIdNow, t, fail, reparkFocus]);
 
   const dissolve = useCallback(async () => {
     if (busy || !group) return;

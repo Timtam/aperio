@@ -140,6 +140,7 @@ impl VcCalendar {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: start,
             updated_at: start,
@@ -148,6 +149,7 @@ impl VcCalendar {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         })
     }
@@ -186,6 +188,7 @@ impl CalendarFeature for VcCalendar {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            invites_by_file: false,
             invitation_import: Default::default(),
             keeps_uid: false,
         }])
@@ -335,6 +338,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: start,
             updated_at: start,
@@ -343,6 +347,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }

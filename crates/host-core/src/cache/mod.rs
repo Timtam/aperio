@@ -85,7 +85,11 @@ mod tests;
 ///    (review round 1 of #129), which the import's editor and list read. A
 ///    listing stored under 8 has neither and would read every calendar as one
 ///    that keeps no invitation and no file's UID until the next re-bootstrap.
-pub const CACHE_GENERATION: u32 = 9;
+/// 10: a series' end reads on the clock it repeats on (DESIGN-series-time-zone.md,
+///    101b): "through 5 November" on a New York series at 20:00 reaches
+///    6 November 01:00 UTC, past the end of the UTC day a row's reach stood
+///    at, and a range starting in between dropped that last occurrence.
+pub const CACHE_GENERATION: u32 = 10;
 
 /// `user_prefs` key holding the cache generation last applied on this device.
 pub const CACHE_GENERATION_KEY: &str = "cache.generation";
@@ -719,6 +723,22 @@ impl CacheStore {
             );
         }
         Ok(events)
+    }
+
+    /// Every cached event, in any account and calendar, whose iCalendar UID
+    /// is `uid`: what a guest's answer from a reply file finds its meeting by
+    /// (DESIGN-invitation-file.md, stage 6). Only what the cache holds — a
+    /// meeting outside every window read so far is not found.
+    pub fn read_events_by_uid(&self, uid: &str) -> DbResult<Vec<Event>> {
+        self.db.with_read_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT payload FROM cache_events
+                 WHERE json_extract(payload, '$.ical_uid') = ?1
+                 ORDER BY start_utc",
+            )?;
+            let rows = stmt.query_map(params![uid], |r| r.get::<_, String>(0))?;
+            rows_to_structs(rows, "cache_events")
+        })
     }
 
     /// Cached rows for `calendar` whose provider-native id is in
@@ -1440,12 +1460,145 @@ impl CacheStore {
         })
     }
 
+    /// The row `id` names among `rows`, a calendar's cached events as a
+    /// by-id lookup read them (colours resolved): the exact id, or else the
+    /// row [`Self::read_event`] resolves — the one of the same item whose id
+    /// differs only by the version a provider folds into it (Exchange's
+    /// ChangeKey).
+    ///
+    /// An editor, a group dialog or a meeting command still holding the id
+    /// from before a save or a refresh re-minted it finds its event: the
+    /// write-through of a renamed series replaces the old row at once
+    /// ([`Self::write_through_renamed_series`]), so an exact match alone
+    /// found nothing, and "remove meeting" right after "create meeting"
+    /// deleted the meeting but left its link in the event (review of the
+    /// group fix, 2026-11-28).
+    pub fn pick_event(
+        &self,
+        account: &str,
+        calendar: &str,
+        id: &str,
+        rows: Vec<Event>,
+    ) -> Option<Event> {
+        if let Some(at) = rows.iter().position(|ev| ev.id == id) {
+            return rows.into_iter().nth(at);
+        }
+        let resolved = match self.read_event(account, calendar, id) {
+            Ok(found) => found?,
+            Err(err) => {
+                tracing::warn!(?err, "reading a cached event by its id failed");
+                return None;
+            }
+        };
+        let resolved_id = resolved.id.clone();
+        rows.into_iter()
+            .find(|ev| ev.id == resolved_id)
+            .or(Some(resolved))
+    }
+
     pub fn remove_event(&self, account: &str, calendar: &str, id: &str) -> DbResult<()> {
         self.db.with_conn(|c| {
             c.execute(
                 "DELETE FROM cache_events WHERE account_id = ?1 AND calendar_id = ?2 AND id = ?3",
                 params![account, calendar, id],
             )?;
+            Ok(())
+        })
+    }
+
+    /// Write a saved series (or single) through under the id its provider
+    /// handed back.
+    ///
+    /// A save in place can mint the event a new id: Exchange folds the item's
+    /// ChangeKey into it, and into the ids of the series' occurrences it keeps
+    /// apart (`M:item|ck::rid::…`). The snapshot still held the series under
+    /// the old id, so the next read served it under an id that no longer
+    /// existed, and the healing that keeps group members on their event took
+    /// the member back to it (Toni's manual round, 2026-11-28). The saved row
+    /// replaces the series' own, and the occurrences kept apart move under the
+    /// new id unchanged, so none of them stands next to the series as an
+    /// orphan. The next refresh brings what the provider holds; freshness
+    /// and window stay as they were.
+    ///
+    /// `sent_id` is the id the save was sent under, `held_id` the id of the
+    /// row the cache held for it when the write began (the write ticket's
+    /// [`crate::event_write::EventWriteTicket::held_id`]): an editor opened
+    /// before a refresh re-minted the id still sends the old one, and the
+    /// series then stands in the cache under the newer, which would otherwise
+    /// stay next to the saved row and show the series twice. Nothing happens
+    /// for a save that kept its id, or for one occurrence saved or detached:
+    /// the series' own row is not what came back. Rows of any other series
+    /// are left alone; a snapshot that never held the series gets the saved
+    /// row.
+    ///
+    /// The saved row is stored as a read carries it ([`Event::as_read`]): it
+    /// is the event as sent, and a later write built from it must not carry
+    /// this one's signals on. Where the save took the repeat away, the
+    /// occurrences kept apart go with it instead of standing as orphans.
+    pub fn write_through_renamed_series(
+        &self,
+        account: &str,
+        calendar: &str,
+        sent_id: &str,
+        held_id: Option<&str>,
+        saved: &Event,
+    ) -> DbResult<()> {
+        let marker = cal_core::OVERRIDE_ID_MARKER;
+        if sent_id == saved.id || sent_id.contains(marker) || saved.id.contains(marker) {
+            return Ok(());
+        }
+        let mut series = vec![sent_id];
+        if let Some(held) = held_id.filter(|held| !held.contains(marker) && *held != sent_id) {
+            series.push(held);
+        }
+        let saved = saved.as_read();
+        let repeats = saved.recurrence.is_some();
+        let now = now_ts();
+        self.db.with_tx(|tx| {
+            let mut rows: Vec<(String, String)> = Vec::new();
+            for native in series.iter().map(|id| native_id(id)) {
+                let mut stmt = tx.prepare(
+                    "SELECT id, payload FROM cache_events
+                      WHERE account_id = ?1 AND calendar_id = ?2 AND native_id = ?3",
+                )?;
+                let found = stmt.query_map(params![account, calendar, native], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?;
+                for row in found {
+                    let row = row?;
+                    if !rows.iter().any(|(id, _)| *id == row.0) {
+                        rows.push(row);
+                    }
+                }
+            }
+            for (id, payload) in rows {
+                let slot = if series.contains(&id.as_str()) {
+                    None
+                } else if let Some(slot) = series.iter().find_map(|s| {
+                    id.strip_prefix(*s)
+                        .and_then(|rest| rest.strip_prefix(marker))
+                }) {
+                    Some(slot.to_string())
+                } else {
+                    continue;
+                };
+                tx.execute(
+                    "DELETE FROM cache_events
+                      WHERE account_id = ?1 AND calendar_id = ?2 AND id = ?3",
+                    params![account, calendar, id],
+                )?;
+                let Some(slot) = slot.filter(|_| repeats) else {
+                    continue;
+                };
+                // An occurrence whose payload will not read is dropped with
+                // the old id rather than kept under it; the refresh brings it.
+                let Ok(mut occurrence) = serde_json::from_str::<Event>(&payload) else {
+                    continue;
+                };
+                occurrence.id = format!("{}{marker}{slot}", saved.id);
+                insert_event(tx, account, calendar, &occurrence, &now)?;
+            }
+            insert_event(tx, account, calendar, &saved, &now)?;
             Ok(())
         })
     }
@@ -2471,8 +2624,28 @@ fn range_end_utc(ev: &Event) -> DateTime<Utc> {
     let Some(recurrence) = &ev.recurrence else {
         return ev.end;
     };
-    recurrence_until(&recurrence.rrule)
-        .unwrap_or_else(far_future_utc)
+    let Some(until) = recurrence_until(&recurrence.rrule) else {
+        return far_future_utc();
+    };
+    // The end as the views read it, on the series' clock
+    // (`cal_core::read_series_end`, 101b): "through 5 November" in New York
+    // lasts until 6 November 04:59:59 UTC. A series of days reads its digits on
+    // the device's days, which this store does not know, so its last day may
+    // begin up to fourteen hours after them (UTC+14); the last occurrence then
+    // lasts as long as the series' own. Generous on purpose: a reach too short
+    // drops an occurrence from every range that starts after it.
+    let on_clock = cal_core::series_end_on_clock(
+        &recurrence.rrule,
+        ev.start,
+        ev.all_day,
+        recurrence.tzid.as_deref(),
+        None,
+    )
+    .end
+    .and_then(|end| end.at)
+    .and_then(|at| at.parse::<DateTime<Utc>>().ok());
+    let length = (ev.end - ev.start).max(chrono::Duration::zero());
+    (until.max(on_clock.unwrap_or(until)) + chrono::Duration::hours(14) + length)
         // Guard against a degenerate `UNTIL` before the first occurrence.
         .max(ev.end)
 }
@@ -2518,6 +2691,41 @@ fn far_future_utc() -> DateTime<Utc> {
 /// (CalDAV `href|uid`, EWS `item_id|change_key`). Adapters whose id is
 /// already the native resource id (Google, Graph, Vikunja, local) have
 /// neither marker, so the id passes through unchanged.
+/// The provider item an event id names, without the version a provider folds
+/// into its ids. Only an Exchange id carries one (`S:ItemId|ChangeKey`, the
+/// kind `S`, `M`, `O` or `E`): its ChangeKey comes off, its kind stays, and an
+/// override keeps its slot. Any other id is its own key. A CalDAV `href|uid`
+/// or an iCal UID may hold a `|` that folds no version, and two such ids are
+/// two appointments.
+///
+/// The rule [`CacheStore::read_event`] falls back on (`without_change_key`),
+/// kind included, so the healing and the surfaces' lookups agree on which ids
+/// are one item. Handed to the anchors' healing (`cal_core::plan_repairs_with`)
+/// so a group member, a colour, a meeting or a private reminder follows its
+/// item when the same change renamed or moved the appointment (TODO A9,
+/// 2026-11-28). A single that became a series changed its kind: its
+/// signature finds it, as before.
+pub fn item_key(id: &str) -> String {
+    let head = id
+        .find(cal_core::OVERRIDE_ID_MARKER)
+        .map_or(id, |at| &id[..at]);
+    if is_exchange_id(head) {
+        without_change_key(id)
+    } else {
+        id.to_string()
+    }
+}
+
+/// Whether `id` has the shape the Exchange adapter mints: a kind letter, a
+/// colon, the ItemId, a `|` and the ChangeKey.
+fn is_exchange_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    bytes.len() > 3
+        && matches!(bytes[0], b'S' | b'M' | b'O' | b'E')
+        && bytes[1] == b':'
+        && id[2..].contains('|')
+}
+
 fn native_id(id: &str) -> &str {
     let bytes = id.as_bytes();
     let stripped = if bytes.len() >= 2 && bytes[1] == b':' {

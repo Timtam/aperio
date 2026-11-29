@@ -661,13 +661,20 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
     const occ = occurrenceOf(master, '2026-07-06T07:00:00.000Z');
     expect(await moveEventToSlot(occ, localKey(occ.start), 10 * 60 + 30, 'series')).toBe(true);
     const row = written();
-    // Same weekday; the UTC end bound moves by as much as the start did.
+    // The same day on the device. The series has no zone, so its rule is read
+    // on UTC, and takes the UTC weekday of 10:30 on that day: Monday 07:00 UTC
+    // is Sunday evening in Anchorage and Honolulu, and 10:30 on a Monday in
+    // Auckland or Kiritimati is still Sunday in UTC. The UTC end bound moves by
+    // as much as the start did.
+    const dropped = new Date(occ.start);
+    dropped.setHours(10, 30, 0, 0);
+    const weekday = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][dropped.getUTCDay()];
     const moved = Date.parse(row.start) - Date.parse(master.start);
     const until = new Date(Date.parse('2026-08-31T23:59:59.000Z') + moved)
       .toISOString()
       .replace(/[-:]/g, '')
       .replace(/\.\d{3}/, '');
-    expect(row.recurrence.rrule).toBe(`FREQ=WEEKLY;BYDAY=MO;UNTIL=${until}`);
+    expect(row.recurrence.rrule).toBe(`FREQ=WEEKLY;BYDAY=${weekday};UNTIL=${until}`);
     expect(localKey(row.start)).toBe(localKey(master.start));
     expect([new Date(row.start).getHours(), new Date(row.start).getMinutes()]).toEqual([10, 30]);
     const exception = new Date(row.recurrence.exceptions[0]);
@@ -744,9 +751,11 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
     } as unknown as CalendarEvent;
     serving(bounded);
     const occ = occurrenceOf(bounded, '2026-07-06T07:00:00.000Z');
+    // An hour later, on the day the device shows that hour on: in Anchorage
+    // 07:00 UTC is 23:00 on Sunday and 08:00 UTC is midnight on Monday.
     const dropped = new Date('2026-07-06T08:00:00.000Z');
     const minute = dropped.getHours() * 60 + dropped.getMinutes();
-    expect(await moveEventToSlot(occ, localKey(occ.start), minute, 'series')).toBe(true);
+    expect(await moveEventToSlot(occ, localKey(dropped.toISOString()), minute, 'series')).toBe(true);
     // The last Monday stays in: the bound moved by the same hour.
     expect(written().recurrence.rrule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20260831T080000Z');
   });
@@ -873,5 +882,62 @@ describe('moveEventToSlot (dropping an event in the hour grid)', () => {
     // to survive the generalisation.
     const ev = eventAt('2026-06-15T09:00:00.000Z', '2026-06-15T10:00:00.000Z');
     expect(await moveEventToSlot(ev, localKey(ev.start), null)).toBe(false);
+  });
+});
+
+// Stage 12, part 3 (DESIGN-series-time-zone.md, 140a, D1, D4): a legacy end
+// `…T235959Z` at New York's blind spot (19:00 in winter) is settled on the
+// calendar the series is stored in before it moves or is carried.
+describe('a legacy end at the blind spot moves as its calendar reads it', () => {
+  const legacy = {
+    id: 'ny',
+    calendar_id: 'c1',
+    title: 'Evening',
+    description: null,
+    location: null,
+    start: '2026-11-03T00:00:00.000Z',
+    end: '2026-11-03T01:00:00.000Z',
+    all_day: false,
+    recurrence: { rrule: 'FREQ=DAILY;UNTIL=20261110T235959Z', exceptions: [], tzid: 'America/New_York' },
+    color_label: null,
+    reminders: [],
+    sound: null,
+    attendees: [],
+  } as unknown as CalendarEvent;
+  const endsByDate = { recurrence_capabilities: { ends_by_date: true } };
+  const localKey = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const callsTo = (cmd: string) => invokeMock.mock.calls.filter((call) => call[0] === cmd);
+
+  beforeEach(() => {
+    invokeMock.mockReset();
+    invokeMock.mockImplementation((cmd: string, payload?: { event?: object }) => {
+      if (cmd === 'get_event_by_id') return Promise.resolve(legacy);
+      if (cmd === 'get_series_rows') return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+      if (cmd === 'update_event') return Promise.resolve(payload?.event ?? {});
+      return Promise.resolve({});
+    });
+  });
+
+  const dropAt1800 = (calendar?: typeof endsByDate) => {
+    // 18:00 New York the same evening.
+    const dropped = new Date('2026-11-02T23:00:00.000Z');
+    const minute = dropped.getHours() * 60 + dropped.getMinutes();
+    return moveEventToSlot(legacy, localKey(dropped), minute, 'series', null, { calendar });
+  };
+
+  it('keeps the real last day when dragged on an ends-by-date calendar', async () => {
+    expect(await dropAt1800(endsByDate)).toBe(true);
+    expect(callsTo('update_event')[0][1].event.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261111T035959Z');
+  });
+
+  it('keeps the cut 105a reads without the capability', async () => {
+    expect(await dropAt1800()).toBe(true);
+    expect(callsTo('update_event')[0][1].event.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261110T225958Z');
+  });
+
+  it('copies it from an ends-by-date calendar through its own date', async () => {
+    await moveOrCopyEvent(legacy, 'c2', 'copy', 'series', { source: endsByDate });
+    expect(callsTo('create_event')[0][1].request.recurrence.rrule).toBe('FREQ=DAILY;UNTIL=20261111T045959Z');
   });
 });

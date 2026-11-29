@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { FileImport, ImportedEvent } from '@aperio/shared';
+import type { FileImport, ImportedEvent, InvitationReply, ReplyOutcome } from '@aperio/shared';
 
 import i18n from '../i18n';
 
@@ -28,6 +28,8 @@ interface Presenter {
   openList: (fileName: string, read: FileImport) => void;
   say: (sentence: string) => void;
   log: (message: string) => void;
+  answer: (replies: InvitationReply[]) => Promise<ReplyOutcome[]>;
+  when: (iso: string) => string;
 }
 
 interface Flow {
@@ -78,9 +80,72 @@ function presenter(read: Presenter['read'], target: string | null = 'cal-1') {
     },
     say: (sentence) => said.push(sentence),
     log: (message) => logged.push(message),
+    answer: vi.fn(async () => []),
+    when: (iso) => `am ${iso.slice(0, 10)}`,
   };
   return { p, opened, said, logged };
 }
+
+describe('readAndPresent, a reply file', () => {
+  const reply: InvitationReply = {
+    uid: 'jf-1@aperio',
+    address: 'lea@example.org',
+    name: 'Lea Beispiel',
+    status: 'tentative',
+    occurrence: '2026-12-08T09:00:00Z',
+  };
+
+  it('enters the answers at their meetings and says each', async () => {
+    const { readAndPresent } = await flow();
+    const { p, opened, said } = presenter(async () => ({
+      events: [],
+      skipped: [],
+      replies: [reply, { ...reply, address: 'eve@example.org', name: 'Eve', occurrence: undefined }],
+    }));
+    p.answer = vi.fn(async () => [
+      {
+        guest: 'Lea Beispiel',
+        address: 'lea@example.org',
+        status: 'tentative',
+        occurrence: '2026-12-08T09:00:00Z',
+        title: 'Jour fixe',
+        result: { kind: 'in_aperio' },
+      },
+      {
+        guest: 'Eve',
+        address: 'eve@example.org',
+        status: 'tentative',
+        title: 'Jour fixe',
+        result: { kind: 'not_invited' },
+      },
+    ] satisfies ReplyOutcome[]);
+    await readAndPresent('Antwort.ics', '/tmp/Antwort.ics', p);
+    expect(p.answer).toHaveBeenCalledTimes(1);
+    expect(said).toEqual([
+      'Vorläufige Zusage von Lea Beispiel für am 2026-12-08 eingetragen: Jour fixe. ' +
+        'Eve hat von eve@example.org geantwortet; diese Adresse ist zu „Jour fixe“ nicht ' +
+        'eingeladen. Die Antwort ist nicht eingetragen.',
+    ]);
+    expect(opened).toEqual({});
+  });
+
+  it('says when the answers could not be entered, and logs why', async () => {
+    const { readAndPresent } = await flow();
+    const { p, said, logged } = presenter(async () => ({
+      events: [],
+      skipped: [],
+      replies: [reply],
+    }));
+    p.answer = vi.fn(async () => {
+      throw new Error('database is locked');
+    });
+    await readAndPresent('Antwort.ics', '/tmp/Antwort.ics', p);
+    expect(said).toEqual([
+      'Die Antworten in „Antwort.ics“ ließen sich nicht eintragen. Versuch es später noch einmal.',
+    ]);
+    expect(logged[0]).toContain('database is locked');
+  });
+});
 
 describe('readAndPresent', () => {
   it('opens one appointment in the editor, in the calendar it goes to first', async () => {
@@ -89,6 +154,7 @@ describe('readAndPresent', () => {
     const { p, opened, said } = presenter(async () => ({
       events: [jour],
       skipped: [{ kind: 'task', title: 'Geschenke besorgen' }],
+      replies: [],
     }));
     await readAndPresent('jour.ics', '/cache/jour.ics', p);
     expect(opened.editor).toEqual([
@@ -102,7 +168,7 @@ describe('readAndPresent', () => {
 
   it('opens several in the list, without asking for a calendar', async () => {
     const { readAndPresent } = await flow();
-    const read: FileImport = { events: [event('A'), event('B')], skipped: [] };
+    const read: FileImport = { events: [event('A'), event('B')], skipped: [], replies: [] };
     const { p, opened } = presenter(async () => read);
     await readAndPresent('export.ics', '/cache/export.ics', p);
     expect(opened.list).toEqual(['export.ics', read]);
@@ -111,7 +177,11 @@ describe('readAndPresent', () => {
 
   it('says what a file without an appointment held, and why one failed', async () => {
     const { readAndPresent } = await flow();
-    const empty = presenter(async () => ({ events: [], skipped: [{ kind: 'journal' }] }));
+    const empty = presenter(async () => ({
+      events: [],
+      skipped: [{ kind: 'journal' }],
+      replies: [],
+    }));
     await readAndPresent('notes.ics', '/cache/notes.ics', empty.p);
     expect(empty.said).toEqual([
       'In „notes.ics“ steht kein Termin, der sich importieren lässt. ' +
@@ -131,7 +201,10 @@ describe('readAndPresent', () => {
 
   it('says so when no calendar takes the one appointment', async () => {
     const { readAndPresent } = await flow();
-    const { p, opened, said } = presenter(async () => ({ events: [event('A')], skipped: [] }), null);
+    const { p, opened, said } = presenter(
+      async () => ({ events: [event('A')], skipped: [], replies: [] }),
+      null,
+    );
     await readAndPresent('a.ics', '/cache/a.ics', p);
     expect(opened.editor).toBeUndefined();
     expect(said).toEqual(['Es gibt keinen Kalender, in den Aperio Termine schreiben kann.']);

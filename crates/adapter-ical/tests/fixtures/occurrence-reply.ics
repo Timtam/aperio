@@ -1,0 +1,16 @@
+BEGIN:VCALENDAR
+METHOD:REPLY
+PRODID:Microsoft Exchange Server 2010
+VERSION:2.0
+BEGIN:VEVENT
+ORGANIZER;CN=Erika Mustermann:mailto:erika.mustermann@example.org
+ATTENDEE;PARTSTAT=TENTATIVE;CN=Lea Beispiel:mailto:lea.beispiel@example.org
+SUMMARY;LANGUAGE=de-DE:Mit Vorbehalt angenommen: Jour fixe
+RECURRENCE-ID;TZID=Europe/Berlin:20261124T100000
+DTSTART;TZID=Europe/Berlin:20261124T100000
+DTEND;TZID=Europe/Berlin:20261124T110000
+UID:jour-fixe-0001@example.org
+DTSTAMP:20261120T101500Z
+SEQUENCE:0
+END:VEVENT
+END:VCALENDAR

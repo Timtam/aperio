@@ -86,9 +86,9 @@ import { BacklogRail } from '../BacklogRail';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import {
-  addEventExdate,
-  deleteEventById,
-} from '../../api/client';
+  deleteEventByUser,
+  skipOccurrenceByUser,
+} from '../../state/invitationSendOffers';
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 import {
   EVENT_DND_TYPE,
@@ -459,7 +459,7 @@ export function MonthView() {
       try {
         const occIso = occurrenceIsoOf(ev);
         if (scope === 'occurrence' && occIso) {
-          await addEventExdate(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
+          await skipOccurrenceByUser(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
           announce(
             t(
               sendCancellations
@@ -488,7 +488,7 @@ export function MonthView() {
             ),
           );
         } else {
-          await deleteEventById(seriesIdOf(ev), ev.calendar_id, sendCancellations);
+          await deleteEventByUser(seriesIdOf(ev), ev.calendar_id, sendCancellations);
           announce(
             t(
               sendCancellations
@@ -566,6 +566,7 @@ export function MonthView() {
               back = saved.deletions_not_restored;
             },
             acceptsLoss,
+            calendar: calendarById.get(ev.calendar_id),
           },
         );
         if (!moved) return; // same-day drop — nothing to announce

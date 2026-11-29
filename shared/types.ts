@@ -163,6 +163,16 @@ export type { ZoneRef } from './generated/ZoneRef';
 export type { ZoneRegion } from './generated/ZoneRegion';
 export type { ZoneSearchAnswer } from './generated/ZoneSearchAnswer';
 export type { ZoneSearchQuestion } from './generated/ZoneSearchQuestion';
+export type { GroupClock } from './generated/GroupClock';
+export type { GroupPick } from './generated/GroupPick';
+export type { HeadEntry } from './generated/HeadEntry';
+export type { HeadKind } from './generated/HeadKind';
+export type { ListingKind } from './generated/ListingKind';
+export type { PickSource } from './generated/PickSource';
+export type { ZoneGroup } from './generated/ZoneGroup';
+export type { ZoneGroups } from './generated/ZoneGroups';
+export type { ZoneGroupsQuestion } from './generated/ZoneGroupsQuestion';
+export type { ZoneRefusal } from './generated/ZoneRefusal';
 
 /**
  * A calendar as the frontends receive it when they LIST them: the
@@ -208,6 +218,12 @@ export type { TaskList as TaskListCore } from './generated/TaskList';
 export type { FileImport } from './generated/FileImport';
 export type { ImportedEvent } from './generated/ImportedEvent';
 export type { SkippedPart } from './generated/SkippedPart';
+// The guests' answers a reply file brings, what became of each, and those a
+// meeting invited by file shows (DESIGN-invitation-file.md, stage 6).
+export type { InvitationReply } from './generated/InvitationReply';
+export type { ReplyOutcome } from './generated/ReplyOutcome';
+export type { ReplyResult } from './generated/ReplyResult';
+export type { GuestAnswer } from './generated/GuestAnswer';
 // What creating an invitation someone else organizes does in a calendar (I6).
 export type { InvitationImport } from './generated/InvitationImport';
 export type { SkippedKind } from './generated/SkippedKind';

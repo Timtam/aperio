@@ -62,8 +62,9 @@ tracing-appender.workspace = true
 anyhow.workspace = true
 
 # `zones` on: the world zone list's offsets are a command here
-# (src/commands/time_zones.rs), because the WebAssembly door leaves chrono-tz
-# out and this binary links it already through host-core.
+# (src/commands/time_zones.rs), and so is the tzdata release the desktop
+# compares with its WebAssembly door's at startup (decision 104a); this
+# binary links the zones already through host-core.
 cal-core = { workspace = true, features = ["zones"] }
 adapter-local.workspace = true
 host-core.workspace = true
@@ -108,6 +109,7 @@ rodio = { version = "0.19", default-features = false, features = ["symphonia-all
 
 chrono.workspace = true
 uuid.workspace = true
+dirs.workspace = true
 keyring.workspace = true
 [target.'cfg(windows)'.dependencies]
 # Pinning the identifier to the process (taskbar grouping, see
@@ -122,6 +124,10 @@ windows = { version = "0.61", features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  # Handing an invitation to the mail program (mail_handoff.rs): Simple
+  # MAPI's types, and MAPISendMailW looked up in MAPI32.DLL at run time.
+  "Win32_System_Mapi",
+  "Win32_System_LibraryLoader",
   "Win32_System_Variant",
   "Win32_Storage_FileSystem",
   "Win32_Storage_EnhancedStorage",

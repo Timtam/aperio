@@ -1,0 +1,226 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  isMailAddress,
+  isSeriesOccurrence,
+  replyAddressOffers,
+  seriesIdOf,
+  type InvitationOffer,
+} from '@aperio/shared';
+
+import { useAnnouncer } from '../a11y/announcerContext';
+import { FocusableNote } from '../a11y/FocusableNote';
+import { getEventById, sendInvitationMail } from '../api/client';
+import type { CalendarEvent } from '../api/types';
+import { useReplyAddress } from '../state/useReplyAddress';
+import { Modal } from './Modal';
+import { TitleSuggestBox } from './TitleSuggestBox';
+
+/**
+ * Sending an invitation as a file (DESIGN-invitation-file.md, E2, E9, E11):
+ * after a save that has something to tell the guests (`offer`), or from the
+ * editor and the context menu (`'menu'`). The file goes to the mail program
+ * as a new mail, with the guests as recipients and the title as subject; the
+ * user writes the text there. "Reply to" is the address the answers come
+ * back to: the calendar's own setting, changeable for this one mail.
+ *
+ * A cancellation (stage 7) goes to `to` — the guests a save removed — or to
+ * all of a deleted meeting's guests. The meeting may be gone by then: the
+ * file is made from the row read before the delete.
+ */
+export function SendInvitationDialog({
+  isOpen,
+  onClose,
+  event,
+  offer,
+  to,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  event: CalendarEvent;
+  offer: InvitationOffer | 'menu';
+  to?: string[];
+}) {
+  const { t } = useTranslation();
+  const announce = useAnnouncer();
+  const messageId = useId();
+  const sendRef = useRef<HTMLButtonElement>(null);
+  const { initial, known, rememberUsed } = useReplyAddress(event.calendar_id);
+  const [replyTo, setReplyTo] = useState('');
+  const [touched, setTouched] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Whether this dialog is still the one on screen. Some mail programs keep
+  // the hand-off open until their compose window closes; an answer that
+  // comes back after the user left must close nothing, or it would close
+  // whatever dialog is on top by then (review round 1, finding 10).
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
+  const leave = () => {
+    live.current = false;
+    onClose();
+  };
+
+  useEffect(() => {
+    if (initial != null && !touched) setReplyTo(initial);
+  }, [initial, touched]);
+  useEffect(() => {
+    if (!isOpen) return;
+    queueMicrotask(() => sendRef.current?.focus());
+  }, [isOpen]);
+
+  const cancel = offer === 'cancel';
+  const count = (to ?? event.attendees).length;
+  const update = offer === 'update';
+  const message = t(
+    cancel
+      ? to
+        ? 'dialogs.sendInvitation.askCancelRemoved'
+        : 'dialogs.sendInvitation.askCancel'
+      : update
+        ? 'dialogs.sendInvitation.askUpdate'
+        : 'dialogs.sendInvitation.ask',
+    { title: event.title, count },
+  );
+
+  const send = async () => {
+    if (busy) return;
+    const address = replyTo.trim();
+    if (!isMailAddress(address)) {
+      setError(t('dialogs.sendInvitation.replyToInvalid'));
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      // An occurrence stands for its series: the file invites to the whole
+      // of it, under the series' UID. A cancellation is made from the row it
+      // was offered with: a deleted meeting cannot be read again.
+      // A series is sent as offered: the row a save returned, which the
+      // cache may not hold yet (review round 8 — reading it again sent the
+      // guests from before the save). An occurrence is read as its series,
+      // and never sent as itself: it would become the whole series in the
+      // guests' calendars (round 6).
+      const whole =
+        !cancel && isSeriesOccurrence(event)
+          ? await getEventById(seriesIdOf(event), event.calendar_id)
+          : event;
+      if (whole == null) {
+        setError(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
+        return;
+      }
+      const sent = await sendInvitationMail({
+        event: whole,
+        replyTo: address,
+        subject: whole.title,
+        to,
+        cancel,
+      });
+      await rememberUsed(address);
+      announce(
+        sent.kind === 'handed'
+          ? t(cancel ? 'dialogs.sendInvitation.handedCancel' : 'dialogs.sendInvitation.handed')
+          : sent.kind === 'abandoned'
+            ? t('dialogs.sendInvitation.abandoned')
+            : t(cancel ? 'dialogs.sendInvitation.savedCancel' : 'dialogs.sendInvitation.saved', {
+                path: sent.path,
+              }),
+      );
+      if (live.current) onClose();
+    } catch (err) {
+      if (!live.current) return;
+      const code = (err as { code?: string } | null)?.code;
+      setError(
+        code === 'invitation_no_uid'
+          ? t('dialogs.sendInvitation.noUid')
+          : code === 'invitation_no_attendees'
+            ? t('dialogs.sendInvitation.noAttendees')
+            : t(cancel ? 'dialogs.sendInvitation.failedCancel' : 'dialogs.sendInvitation.failed', {
+                message: (err as { message?: string } | null)?.message ?? String(err),
+              }),
+      );
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  };
+
+  const offers = replyAddressOffers(known, replyTo).map((address) => ({
+    id: address,
+    title: address,
+  }));
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={leave}
+      title={t(
+        cancel
+          ? 'dialogs.sendInvitation.cancelTitle'
+          : update
+            ? 'dialogs.sendInvitation.updateTitle'
+            : 'dialogs.sendInvitation.title',
+      )}
+      className="modal--confirm"
+      dismissOnBackdrop={false}
+    >
+      <p id={messageId} className="form__message">
+        {message}
+      </p>
+      <FocusableNote className="form__hint">
+        {t(cancel ? 'dialogs.sendInvitation.howCancel' : 'dialogs.sendInvitation.how')}
+      </FocusableNote>
+      <TitleSuggestBox
+        label={t('dialogs.sendInvitation.replyTo')}
+        value={replyTo}
+        onChange={(next) => {
+          setTouched(true);
+          setReplyTo(next);
+        }}
+        options={offers}
+        onAccept={(id) => {
+          setTouched(true);
+          setReplyTo(id);
+        }}
+        speech={{
+          popupLabel: t('dialogs.sendInvitation.knownAddresses'),
+          count: (n) => t('dialogs.sendInvitation.knownCount', { count: n }),
+          applied: (address) => t('dialogs.sendInvitation.addressTaken', { address }),
+        }}
+      />
+      {error && (
+        <p className="form__error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="form__actions">
+        <button
+          type="button"
+          onClick={leave}
+          className="form__action"
+          aria-describedby={messageId}
+        >
+          {offer === 'menu'
+            ? t('dialogs.confirm.cancel')
+            : cancel
+              ? t('dialogs.sendInvitation.skip')
+              : t('dialogs.sendInvitation.later')}
+        </button>
+        <button
+          ref={sendRef}
+          type="button"
+          onClick={() => void send()}
+          className="form__action form__action--primary"
+          aria-describedby={messageId}
+          aria-disabled={busy || undefined}
+        >
+          {t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send')}
+        </button>
+      </div>
+    </Modal>
+  );
+}

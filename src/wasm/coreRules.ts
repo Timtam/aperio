@@ -36,6 +36,7 @@ import init, {
   occurrenceCarryFields as wasmOccurrenceCarryFields,
   futureCarryFields as wasmFutureCarryFields,
   carryOntoFields as wasmCarryOntoFields,
+  zoneCarry as wasmZoneCarry,
   groupTasks as wasmGroupTasks,
   tasksOnDays as wasmTasksOnDays,
   backlogWeeks as wasmBacklogWeeks,
@@ -60,12 +61,19 @@ import init, {
   tailExceptions as wasmTailExceptions,
   recurrenceSummary as wasmRecurrenceSummary,
   calendarWeeks as wasmCalendarWeeks,
+  dayParts as wasmDayParts,
+  wallClock as wasmWallClock,
+  tzdataVersion as wasmTzdataVersion,
   seriesClockZone as wasmSeriesClockZone,
   canonicalZone as wasmCanonicalZone,
   expansionClock as wasmExpansionClock,
+  seriesClockChange as wasmSeriesClockChange,
+  movedSlots as wasmMovedSlots,
   zoneLabels as wasmZoneLabels,
   zoneSearch as wasmZoneSearch,
   zoneChoice as wasmZoneChoice,
+  zoneOffsets as wasmZoneOffsets,
+  zoneGroups as wasmZoneGroups,
   compareTitles as wasmCompareTitles,
   isImportantPriority as wasmIsImportantPriority,
   normalPriority as wasmNormalPriority,
@@ -211,6 +219,12 @@ export function carryOntoFieldsJson(inputJson: string): string {
   return wasmCarryOntoFields(inputJson);
 }
 
+/** See `cal_core::group_zone_carry::zone_carry_json`. */
+export function zoneCarryJson(questionJson: string): string {
+  assertReady();
+  return wasmZoneCarry(questionJson);
+}
+
 /** See `cal_core::task_grouping::group_tasks_json`. */
 export function groupTasksJson(inputJson: string): string {
   assertReady();
@@ -347,6 +361,24 @@ export function recurrenceSummaryJson(inputJson: string): string {
   return wasmRecurrenceSummary(inputJson);
 }
 
+/** See `cal_core::wall_clock::wall_clock_json`. */
+export function wallClockJson(questionJson: string): string {
+  assertReady();
+  return wasmWallClock(questionJson);
+}
+
+/** The tzdata release this module's zones were built from (104a). */
+export function moduleTzdataVersion(): string {
+  assertReady();
+  return wasmTzdataVersion();
+}
+
+/** See `cal_core::day_parts::day_parts_json`. */
+export function dayPartsJson(dayKey: string): string {
+  assertReady();
+  return wasmDayParts(dayKey);
+}
+
 /** See `cal_core::calendar_week::calendar_weeks_json`. */
 export function calendarWeeksJson(inputJson: string): string {
   assertReady();
@@ -363,6 +395,18 @@ export function seriesClockZoneThroughCore(tzid: string): string {
 export function canonicalZoneThroughCore(name: string): string {
   assertReady();
   return wasmCanonicalZone(name);
+}
+
+/** See `cal_core::series_clock_change_json`. */
+export function seriesClockChangeJson(questionJson: string): string {
+  assertReady();
+  return wasmSeriesClockChange(questionJson);
+}
+
+/** See `cal_core::moved_slots_json`. */
+export function movedSlotsJson(questionJson: string): string {
+  assertReady();
+  return wasmMovedSlots(questionJson);
 }
 
 /** See `cal_core::expansion_clock`: `device-days`, `zone` or `utc`. */
@@ -387,4 +431,16 @@ export function zoneSearchJson(inputJson: string): string {
 export function zoneChoiceJson(inputJson: string): string {
   assertReady();
   return wasmZoneChoice(inputJson);
+}
+
+/** See `cal_core::zone_offsets_json`. */
+export function zoneOffsetsJson(inputJson: string): string {
+  assertReady();
+  return wasmZoneOffsets(inputJson);
+}
+
+/** See `cal_core::zone_groups_json`. */
+export function zoneGroupsJson(inputJson: string): string {
+  assertReady();
+  return wasmZoneGroups(inputJson);
 }

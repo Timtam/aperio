@@ -105,6 +105,24 @@ pub fn parse_calendar_data_as(
             }
         }
     }
+    // A changed occurrence follows its series' way of inviting: one without
+    // guests of its own in a series invited by file is invited by file too
+    // (review round 2, finding 3).
+    let by_file: Vec<String> = out
+        .iter()
+        .filter(|e| e.invites_by_file && !e.id.contains(cal_core::OVERRIDE_ID_MARKER))
+        .map(|e| e.id.clone())
+        .collect();
+    for event in &mut out {
+        if event.invites_by_file || event.organizer.is_some() {
+            continue;
+        }
+        if let Ok(Some((series, _))) = cal_core::split_override_id(&event.id) {
+            if by_file.iter().any(|id| id == series) {
+                event.invites_by_file = true;
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -379,6 +397,7 @@ fn map_event(
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
+        occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
         id,
         calendar_id: calendar_id.to_string(),
@@ -393,7 +412,7 @@ fn map_event(
         color_hex,
         reminders,
         sound: None,
-        attendees: people.attendees,
+        attendees: people.attendees.clone(),
         created_at: created,
         updated_at: updated,
         etag: None,
@@ -401,6 +420,11 @@ fn map_event(
         attendee_responses: people.attendee_responses,
         cancelled,
         scheduling_silenced,
+        // Attendees and no organizer: a meeting whose invitations the user
+        // sends as a file. iCloud schedules an own meeting whatever
+        // SCHEDULE-AGENT says, and stays silent only without an ORGANIZER
+        // (DESIGN-invitation-file.md, M1).
+        invites_by_file: organizer_prop.is_none() && !people.attendees.is_empty(),
         ical_uid: Some(uid.to_string()),
     })
 }
@@ -951,7 +975,7 @@ fn parse_iso_duration_to_minutes_before(raw: &str) -> Option<i64> {
 
 /// Pull DTSTART and DTEND into UTC. Several shapes are possible:
 ///   - DATE-TIME with explicit UTC ("Z" suffix) — most common
-///   - DATE-TIME with a TZID — converted to UTC via chrono-tz
+///   - DATE-TIME with a TZID — converted to UTC via cal_core::Zone
 ///     (icalendar already does this when it can; we accept naive
 ///     and assume UTC as a last-resort fallback)
 ///   - DATE without time — all-day event; we anchor at 00:00 UTC
@@ -999,13 +1023,15 @@ fn datetime_to_utc(
             match dt {
                 icalendar::CalendarDateTime::Utc(u) => (u, false, None),
                 icalendar::CalendarDateTime::WithTimezone { date_time, tzid } => {
-                    let resolved = resolve_with_tzid(date_time, &tzid, zones)
-                        .unwrap_or_else(|| Utc.from_utc_datetime(&date_time));
-                    let named = match tzid.parse::<chrono_tz::Tz>() {
-                        Ok(_) => tzid,
-                        Err(_) => cal_core::windows_zone::tzdata_for_windows(&tzid)
+                    let resolved =
+                        resolve_with_tzid(date_time, &tzid, zones, cal_core::WallPolicy::Rfc5545)
+                            .unwrap_or_else(|| Utc.from_utc_datetime(&date_time));
+                    let named = if cal_core::Zone::named(&tzid).is_some() {
+                        tzid
+                    } else {
+                        cal_core::windows_zone::tzdata_for_windows(&tzid)
                             .map(str::to_string)
-                            .unwrap_or(tzid),
+                            .unwrap_or(tzid)
                     };
                     (resolved, false, Some(named))
                 }
@@ -1081,24 +1107,23 @@ fn naive_date_to_utc(d: NaiveDate) -> DateTime<Utc> {
         .unwrap_or_else(|| Utc.from_utc_datetime(&midnight))
 }
 
-/// The instant a wall-clock time names in the zone `tzid`: a tzdata name, a
-/// Windows id through the CLDR table, or else a zone the body defines.
+/// The instant a wall-clock time names in the zone `tzid`: a tzdata name in
+/// exact case, a Windows id through the CLDR table, or else a zone the body
+/// defines. A wall time the zone skips or shows twice is read by `policy`:
+/// the readers take RFC 5545's (section 3.3.5: a repeated time's first
+/// instant, a skipped one with the offset from before the change);
+/// [`mint_recurrence_id`] takes `Strict`, so a slot it cannot name exactly
+/// is refused.
 fn resolve_with_tzid(
     naive: NaiveDateTime,
     tzid: &str,
     zones: &ZoneDefinitions,
+    policy: cal_core::WallPolicy,
 ) -> Option<DateTime<Utc>> {
-    use chrono_tz::Tz;
-    let tz: Option<Tz> = tzid.parse().ok().or_else(|| {
-        cal_core::windows_zone::tzdata_for_windows(tzid)?
-            .parse()
-            .ok()
-    });
+    let tz = cal_core::Zone::named(tzid)
+        .or_else(|| cal_core::Zone::named(cal_core::windows_zone::tzdata_for_windows(tzid)?));
     match tz {
-        Some(tz) => {
-            let local = tz.from_local_datetime(&naive).single()?;
-            Some(local.with_timezone(&Utc))
-        }
+        Some(tz) => tz.to_utc(naive, policy),
         None => zones.resolve(tzid, naive),
     }
 }
@@ -1148,8 +1173,10 @@ fn collect_exdates(ev: &icalendar::Event, zones: &ZoneDefinitions) -> Vec<DateTi
                 // Naive date-time: resolve in the EXDATE's TZID when present,
                 // else read as UTC (the floating-DTSTART convention).
                 out.push(
-                    tzid.and_then(|tz| resolve_with_tzid(naive, tz, zones))
-                        .unwrap_or_else(|| Utc.from_utc_datetime(&naive)),
+                    tzid.and_then(|tz| {
+                        resolve_with_tzid(naive, tz, zones, cal_core::WallPolicy::Rfc5545)
+                    })
+                    .unwrap_or_else(|| Utc.from_utc_datetime(&naive)),
                 );
             } else if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y%m%d") {
                 out.push(naive_date_to_utc(d));
@@ -1286,6 +1313,7 @@ pub fn event_to_ical_preserving(event: &Event, mut prior: PriorAlarms) -> String
         // Only the rendering reads this; the UID comes from the id below.
         uid_to_keep: None,
         keeps_invitation: false,
+        invites_by_file: false,
     };
     // The iCalendar `UID` must be the bare provider UID — NOT our composite
     // `{href}|{uid}` row id. Writing the composite changes the event's UID
@@ -1398,9 +1426,10 @@ fn apply_common(
         // it takes the bare-UTC `else` branch: `vtimezone_for` emits no VTIMEZONE
         // for UTC, so writing `DTSTART;TZID=UTC` would be an undefined reference
         // (the very RFC 5545 §3.6.5 violation this path exists to avoid).
+        let ref_year = event.start.year();
         match (
-            zoned_datetime(event.start, tzid),
-            zoned_datetime(event.end, tzid),
+            zoned_datetime(event.start, tzid, ref_year),
+            zoned_datetime(event.end, tzid, ref_year),
         ) {
             (Some(start), Some(end)) => {
                 ical_ev.starts(start);
@@ -1630,11 +1659,11 @@ pub fn mint_recurrence_id(
             format!("RECURRENCE-ID;VALUE=DATE:{}", day.format("%Y%m%d"))
         }
         SlotForm::Zoned(tzid) => {
-            let tz: chrono_tz::Tz = tzid
-                .parse()
-                .map_err(|_| SlotRefusal::UnknownZone(tzid.clone()))?;
-            let naive = slot.with_timezone(&tz).naive_local();
-            if resolve_with_tzid(naive, &tzid, &ZoneDefinitions::default()) != Some(slot) {
+            let tz = cal_core::Zone::named(&tzid)
+                .ok_or_else(|| SlotRefusal::UnknownZone(tzid.clone()))?;
+            let naive = tz.wall(slot);
+            let strict = cal_core::WallPolicy::Strict;
+            if resolve_with_tzid(naive, &tzid, &ZoneDefinitions::default(), strict) != Some(slot) {
                 return Err(SlotRefusal::AmbiguousLocalTime);
             }
             format!(
@@ -1655,13 +1684,14 @@ pub fn format_utc_compact(dt: DateTime<Utc>) -> String {
 
 /// A `DTSTART`/`DTEND` value carrying its IANA zone (`;TZID=<zone>:<local
 /// wall-clock>`), so a zoned recurring master round-trips with its zone intact.
-/// Returns `None` for a zone `chrono-tz` can't resolve, so the caller can fall
-/// back to a plain UTC instant rather than emit a broken property.
-fn zoned_datetime(instant: DateTime<Utc>, tzid: &str) -> Option<DatePerhapsTime> {
-    let tz: chrono_tz::Tz = tzid.parse().ok()?;
+/// Returns `None` for a zone [`crate::vtimezone::writable_zone`] refuses — the
+/// same zones `vtimezone_for` writes no definition for — so the caller falls
+/// back to a plain UTC instant rather than emit a TZID nothing defines.
+fn zoned_datetime(instant: DateTime<Utc>, tzid: &str, ref_year: i32) -> Option<DatePerhapsTime> {
+    let tz = crate::vtimezone::writable_zone(tzid, ref_year)?;
     Some(DatePerhapsTime::DateTime(
         icalendar::CalendarDateTime::WithTimezone {
-            date_time: instant.with_timezone(&tz).naive_local(),
+            date_time: tz.wall(instant),
             tzid: tzid.to_string(),
         },
     ))
@@ -1752,6 +1782,55 @@ fn css3_name_to_hex(name: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::fixtures::*;
+
+    /// A changed occurrence without guests of its own follows a series
+    /// invited by file (review round 2, finding 3).
+    #[test]
+    fn an_occurrence_follows_its_series_invited_by_file() {
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:s-1\r\nSUMMARY:Weekly\r\nDTSTART:20261207T090000Z\r\nDTEND:20261207T100000Z\r\n\
+RRULE:FREQ=WEEKLY;COUNT=4\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:ana@example.org\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:s-1\r\nRECURRENCE-ID:20261214T090000Z\r\nSUMMARY:Weekly, later\r\n\
+DTSTART:20261214T110000Z\r\nDTEND:20261214T120000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let events = parse_calendar_data(body, "cal-1").unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|e| e.invites_by_file), "{events:?}");
+        // A plain series leaves its occurrences alone.
+        let plain = body.replace(
+            "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:ana@example.org\r\n",
+            "",
+        );
+        let events = parse_calendar_data(&plain, "cal-1").unwrap();
+        assert!(events.iter().all(|e| !e.invites_by_file), "{events:?}");
+    }
+
+    /// Attendees and no ORGANIZER: a meeting whose invitations the user
+    /// sends as a file (DESIGN-invitation-file.md, M1). An organizer, or no
+    /// attendees, is anything but.
+    #[test]
+    fn attendees_without_an_organizer_read_as_invited_by_file() {
+        let block = |people: &str| {
+            format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\n\
+                 UID:f-1\r\nSUMMARY:Planning\r\nDTSTART:20261214T090000Z\r\n\
+                 DTEND:20261214T100000Z\r\n{people}END:VEVENT\r\nEND:VCALENDAR\r\n"
+            )
+        };
+        let rows = "ATTENDEE;CN=Ana;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:ana@example.org\r\n";
+        let by_file = parse_calendar_data(&block(rows), "cal-1").unwrap();
+        assert!(by_file[0].invites_by_file);
+        assert!(by_file[0].organizer.is_none());
+        assert_eq!(by_file[0].attendees.len(), 1);
+
+        let meeting = parse_calendar_data(
+            &block(&format!("ORGANIZER:mailto:boss@example.com\r\n{rows}")),
+            "cal-1",
+        )
+        .unwrap();
+        assert!(!meeting[0].invites_by_file);
+        let plain = parse_calendar_data(&block(""), "cal-1").unwrap();
+        assert!(!plain[0].invites_by_file);
+    }
 
     #[test]
     fn maps_organizer_and_attendee_partstats() {
@@ -2089,6 +2168,7 @@ END:VCALENDAR\r
             organized_elsewhere: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let text = invitation_request(
             "jf-1@example.net",
@@ -2416,6 +2496,80 @@ END:VCALENDAR\r
         assert!(ical.contains("DTSTART;VALUE=DATE:"), "DATE start:\n{ical}");
     }
 
+    /// RFC 5545 section 3.3.5: a wall time the clock skips is read with the
+    /// offset from before the change, one it shows twice as its first
+    /// instant. Read as UTC, as before, the spring event ended before it
+    /// began and the autumn one had no length.
+    #[test]
+    fn a_wall_time_in_a_clock_change_reads_as_rfc_5545_says() {
+        let event = |start: &str, end: &str| {
+            format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\n\
+                 UID:gap@aperio\r\nSUMMARY:Change\r\n\
+                 DTSTART;TZID=Europe/Berlin:{start}\r\nDTEND;TZID=Europe/Berlin:{end}\r\n\
+                 RRULE:FREQ=DAILY;COUNT=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            )
+        };
+        let utc = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
+        let spring = parse_calendar_data(&event("20260329T023000", "20260329T033000"), "c")
+            .unwrap()
+            .remove(0);
+        assert_eq!(spring.start, utc("2026-03-29T01:30:00Z"));
+        assert_eq!(spring.end, utc("2026-03-29T01:30:00Z"));
+        let autumn = parse_calendar_data(&event("20261025T023000", "20261025T033000"), "c")
+            .unwrap()
+            .remove(0);
+        assert_eq!(autumn.start, utc("2026-10-25T00:30:00Z"));
+        assert_eq!(autumn.end, utc("2026-10-25T02:30:00Z"));
+        // Written back by Aperio and read again, both stay where they are.
+        for ev in [spring, autumn] {
+            let again = parse_calendar_data(&event_to_ical(&ev), "c")
+                .unwrap()
+                .remove(0);
+            assert_eq!(
+                (again.start, again.end),
+                (ev.start, ev.end),
+                "{}",
+                event_to_ical(&ev)
+            );
+        }
+    }
+
+    #[test]
+    fn a_series_beyond_the_bundled_years_writes_bare_utc() {
+        // Near the end of the years the bundled tzdata covers, no VTIMEZONE
+        // can be written, so no TZID is either: the bare-UTC path.
+        let body = "BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//test//EN
+BEGIN:VEVENT
+UID:far@aperio
+SUMMARY:Far
+DTSTART;TZID=Europe/Berlin:99950520T170000
+DTEND;TZID=Europe/Berlin:99950520T173000
+RRULE:FREQ=DAILY;COUNT=2
+END:VEVENT
+END:VCALENDAR
+";
+        let ev = parse_calendar_data(body, "cal-1").unwrap().remove(0);
+        assert_eq!(
+            ev.recurrence.as_ref().unwrap().tzid.as_deref(),
+            Some("Europe/Berlin")
+        );
+        let ical = event_to_ical(&ev);
+        assert!(
+            !ical.contains("VTIMEZONE"),
+            "no VTIMEZONE:
+{ical}"
+        );
+        assert!(
+            !ical.contains("TZID="),
+            "no TZID:
+{ical}"
+        );
+        assert!(ical.contains("DTSTART:99950520T150000Z"), "{ical}");
+    }
+
     #[test]
     fn literal_tzid_utc_recurring_writes_bare_utc_not_an_undefined_tzid() {
         // A server can round-trip a recurring master with a literal TZID=UTC. We
@@ -2599,6 +2753,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let uid = "abcdef-12345@aperio";
         let body = new_event_to_ical(uid, &event);
@@ -2647,6 +2802,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_ical("bday-uid", &event);
         assert!(
@@ -2683,6 +2839,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_ical("conf-uid", &event);
         assert!(body.contains("DTSTART;VALUE=DATE:20260610"), "{body}");
@@ -2714,6 +2871,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -2869,6 +3027,7 @@ END:VCALENDAR\r
             send_invitations: true,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_ical("uid-1", &event);
         assert!(!body.contains("ORGANIZER"), "{body}");
@@ -3042,6 +3201,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         };
         let body = new_event_to_ical("round-trip-uid", &event);
         let parsed = parse_calendar_data(&body, "cal-1").unwrap();
@@ -3857,6 +4017,7 @@ END:VCALENDAR\r
                 send_invitations: false,
                 uid_to_keep: None,
                 keeps_invitation: false,
+                invites_by_file: false,
             }
         }
 
@@ -3936,6 +4097,7 @@ END:VCALENDAR\r
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 

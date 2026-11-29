@@ -85,7 +85,7 @@ use crate::soap::{delete_task_item, escape_xml};
 /// property (a custom named property — `PropertySetId` + `PropertyName`),
 /// so nothing leaks into the user-facing body. The GUID is arbitrary but
 /// stable, so every Aperio client reads/writes the same property.
-const APERIO_EXTRAS_PROPSET: &str = "1A9B2C8D-4E6F-4A7B-8C9D-0E1F2A3B4C5D";
+pub(crate) const APERIO_EXTRAS_PROPSET: &str = "1A9B2C8D-4E6F-4A7B-8C9D-0E1F2A3B4C5D";
 const APERIO_EXTRAS_PROPNAME: &str = "AperioExtras";
 
 /// The `<t:ExtendedFieldURI>` that names the Aperio-Extras property — shared

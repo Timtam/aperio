@@ -782,6 +782,26 @@ unsafe extern "C" fn ffi_respond_to_event(
     })
 }
 
+#[derive(Debug, Deserialize)]
+struct GetSeriesRowsArgs {
+    master: plugin_sdk::cal_core::Event,
+}
+
+unsafe extern "C" fn ffi_get_series_rows(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: GetSeriesRowsArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch(
+        h,
+        move |p| async move { p.get_series_rows(&args.master).await },
+    )
+}
+
 pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     authenticate: Some(ffi_authenticate),
     capabilities: Some(ffi_capabilities),
@@ -797,6 +817,7 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     get_events_delta: Some(ffi_get_events_delta),
     current_user_email: Some(ffi_current_user_email),
     respond_to_event: Some(ffi_respond_to_event),
+    get_series_rows: Some(ffi_get_series_rows),
     ..CalendarVtable::empty()
 };
 

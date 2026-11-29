@@ -256,7 +256,10 @@ pub struct SyncedFolderState {
 /// 7: a zone with an empty id is named by its `Name` (`element_zone_id`),
 ///    where Exchange keeps an imported file's TZID (I6); a parser-6 row holds
 ///    the empty id, and its series repeats in UTC.
-pub const ITEM_PARSER: u32 = 7;
+/// 8: items carry Aperio's invitations-by-file marker (`invites_by_file`,
+///    DESIGN-invitation-file.md), which only the detail enrichment reads; a
+///    parser-7 row is enriched already and would never be asked again.
+pub const ITEM_PARSER: u32 = 8;
 
 /// How many changes to ask for per `SyncFolderItems` request.
 /// Exchange Online caps at 512 per call; smaller is fine but means
@@ -571,6 +574,8 @@ async fn enrich_item_details(client: &EwsClient, state: &mut SyncedFolderState) 
             // The iCalendar UID, by which an import finds what is already
             // here: detail-only as well.
             cached.uid = fresh.uid;
+            // Aperio's invitations-by-file marker: detail-only too.
+            cached.invites_by_file = fresh.invites_by_file;
             cached.detail_fetched = true;
             // Refresh the ChangeKey if GetItem returned a newer one
             // — detail reads don't bump it server-side typically,
@@ -767,6 +772,19 @@ pub async fn create_event(
         )
         .await;
     }
+    // A meeting whose invitations the user sends as a file needs its UID at
+    // once, for the first file: Exchange keeps one given on create (ICS-6)
+    // and hands back none of its own until the next read.
+    let mut event = event;
+    if event.invites_by_file
+        && !event.attendees.is_empty()
+        && event
+            .uid_to_keep
+            .as_deref()
+            .is_none_or(|uid| uid.trim().is_empty())
+    {
+        event.uid_to_keep = Some(format!("{}@aperio", uuid::Uuid::new_v4()));
+    }
     // Exchange takes a series' rule but not its deleted occurrences: such a
     // series is created bare and they are deleted again one by one (decisions
     // 202-213, 225, 263-266).
@@ -794,8 +812,10 @@ pub async fn create_event(
     let item_xml = new_event_to_calendar_item_xml_on(&event, server_zones)?;
     // Only ask Exchange to send when the user opted in AND there are
     // attendees to notify — `SendToAllAndSaveCopy` on an attendee-less item
-    // would still drop a stray copy into Sent Items for nothing.
-    let notify = event.send_invitations && !event.attendees.is_empty();
+    // would still drop a stray copy into Sent Items for nothing. Never for a
+    // meeting whose invitations the user sends as a file: `SendToNone` keeps
+    // it silent (X1).
+    let notify = event.send_invitations && !event.attendees.is_empty() && !event.invites_by_file;
     let envelope =
         create_calendar_item(&folder_id, folder_change_key.as_deref(), &item_xml, notify);
     let response = client.post_soap(envelope).await?;
@@ -847,6 +867,28 @@ pub fn own_address(client: &EwsClient) -> Option<String> {
 /// of its series (`ErrorOccurrenceCrossingBoundary`; Outlook has the same rule).
 /// Such an exception is detached instead, see [`detach_exception`], the way
 /// Aperio moves every unchanged occurrence on its own.
+/// The kind of id an updated item comes back under: what the update left it,
+/// as the next read mints it from its `CalendarItemType`. A single stays a
+/// single and a series-wide write (a master, or a master resolved from an
+/// occurrence) ends on the master — unless the update gave the item a rule or
+/// deleted its rule: then it is a series, or a single, now. Minting the kind
+/// the id was sent with handed back an id no read produces, and whatever
+/// followed it (a group's member, a group dialog) looked for nothing (Toni's
+/// manual round, 2026-11-28).
+///
+/// An exception keeps the override id it was written through: that id names
+/// the occurrence, and its own ItemId is looked up live on every write
+/// (`resolve_override_target`). Minting a new id from the exception's ItemId
+/// would turn it into a series head for the next edit.
+fn saved_kind(sent: EventIdKind, recurs: Option<bool>) -> EventIdKind {
+    match (sent, recurs) {
+        (EventIdKind::Exception, _) => EventIdKind::Exception,
+        (_, Some(true)) => EventIdKind::RecurringMaster,
+        (_, Some(false)) | (EventIdKind::Single, None) => EventIdKind::Single,
+        (_, None) => EventIdKind::RecurringMaster,
+    }
+}
+
 pub async fn update_event(
     client: &EwsClient,
     event: &Event,
@@ -996,6 +1038,7 @@ pub async fn update_event(
                 .or_else(|| event.etag.clone()),
             updated_at: Utc::now(),
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             ..event.clone()
         });
     }
@@ -1043,7 +1086,10 @@ pub async fn update_event(
     }
     // Removed invitees count too: with every one removed (`clear_attendees`)
     // they may still get a cancellation (decision 74a).
-    let notify = event.send_invitations && (!event.attendees.is_empty() || event.clear_attendees);
+    // Never for a meeting whose invitations the user sends as a file (X1).
+    let notify = event.send_invitations
+        && (!event.attendees.is_empty() || event.clear_attendees)
+        && !event.invites_by_file;
     // The version the update is applied to is the one the read answered with,
     // not the one the id was minted with (decision 58a). The set is a delta
     // against THAT copy, so that copy is what it belongs on, and a server that
@@ -1106,24 +1152,9 @@ pub async fn update_event(
             item_ref.change_key = Some(change_key);
         }
     }
-    // A single stays a single; a series-wide write (a master, or a master
-    // resolved from an occurrence) ends on the master. An exception keeps the
-    // override id it was written through: that id names the occurrence, and its
-    // own ItemId is looked up live on every write (`resolve_override_target`).
-    // Minting a new id from the exception's ItemId would turn it into a series
-    // head for the next edit.
-    let new_id = match target.kind {
+    let new_id = match saved_kind(target.kind, plan.recurs) {
         EventIdKind::Exception => event.id.clone(),
-        EventIdKind::Single => encode_event_id(
-            EventIdKind::Single,
-            &item_ref.id,
-            item_ref.change_key.as_deref(),
-        ),
-        _ => encode_event_id(
-            EventIdKind::RecurringMaster,
-            &item_ref.id,
-            item_ref.change_key.as_deref(),
-        ),
+        kind => encode_event_id(kind, &item_ref.id, item_ref.change_key.as_deref()),
     };
     Ok(Event {
         id: new_id,
@@ -1132,6 +1163,7 @@ pub async fn update_event(
         // The consent was for this write; the event that comes back is reused
         // for later ones (the carry offer), which must ask again.
         accepts_exception_loss: false,
+        occurrence_shift_minutes: None,
         deletions_not_restored,
         ..event.clone()
     })
@@ -1468,6 +1500,8 @@ async fn detach_exception(
         send_invitations: event.send_invitations,
         uid_to_keep: None,
         keeps_invitation: false,
+        // Who invites stays the user's choice for the detached single.
+        invites_by_file: event.invites_by_file,
     };
     cal_core::attendee::guard_create(&mut single);
     let created = create_event(client, &event.calendar_id, single, server_zones).await?;
@@ -1497,6 +1531,86 @@ async fn detach_exception(
 /// Per-occurrence skip (the EXDATE-equivalent) goes through
 /// `add_event_exdate` instead, which always targets the raw
 /// occurrence id.
+/// The series head `master_id` names as Exchange holds it now, read by its
+/// item id alone (a ChangeKey the caller holds may be stale), with each
+/// changed occurrence's own item read the way a sync reads it
+/// ([`enrich_occurrence_details`]). Its deleted occurrences are on the head's
+/// list, as a sync reads them (`CalendarFeature::get_series_rows`).
+pub async fn series_item(client: &EwsClient, master_id: &str) -> EwsResult<ParsedItem> {
+    let decoded = decode_event_id(master_id);
+    let xml = client
+        .post_soap(crate::soap::get_calendar_items_with_recurrence(&[(
+            decoded.item_id.clone(),
+            None,
+        )]))
+        .await?;
+    let item = crate::mapping::parse_get_calendar_items_response(&xml)?
+        .into_iter()
+        .find(|item| item.item_id == decoded.item_id)
+        .ok_or_else(|| EwsError::Protocol(format!("series {master_id} could not be read")))?;
+    let id = item.item_id.clone();
+    let mut state = SyncedFolderState::default();
+    state.items.insert(id.clone(), item);
+    enrich_occurrence_details(client, &mut state, &[(id.clone(), None)]).await?;
+    state
+        .items
+        .remove(&id)
+        .ok_or_else(|| EwsError::Protocol(format!("series {master_id} could not be read")))
+}
+
+/// Move a series or single into another calendar folder of the mailbox with
+/// `MoveItem`: the item keeps its UID, its changed occurrences and Aperio's
+/// marker, and Exchange sends nothing (measured 2026-11-29,
+/// `ews-invite verschieben`). The moved item has a new ItemId, which the
+/// answer names; it is then read back under `to_calendar_id`. A read that
+/// fails leaves the move standing and is said in the result (review round 4,
+/// finding 1). An occurrence is refused: a move takes the whole series.
+pub async fn move_event(
+    client: &EwsClient,
+    event_id: &str,
+    to_calendar_id: &str,
+) -> EwsResult<cal_core::MovedEvent> {
+    let decoded = decode_event_id(event_id);
+    if decoded.recurrence_id.is_some() || decoded.kind.is_occurrence_like() {
+        return Err(EwsError::Config(format!(
+            "'{event_id}' names one occurrence; a move takes its whole series"
+        )));
+    }
+    let (folder_id, _) = split_calendar_id(to_calendar_id);
+    let answer = client
+        .post_soap(crate::soap::move_item(&decoded.item_id, &folder_id))
+        .await?;
+    let moved = parse_first_item_id(&answer)?;
+    let id = encode_event_id(decoded.kind, &moved.id, moved.change_key.as_deref());
+    let read = async {
+        let detail = client
+            .post_soap(crate::soap::get_calendar_items_with_recurrence(&[(
+                moved.id.clone(),
+                moved.change_key.clone(),
+            )]))
+            .await?;
+        let item = crate::mapping::parse_get_calendar_items_response(&detail)?
+            .into_iter()
+            .find(|item| item.item_id == moved.id)
+            .ok_or_else(|| EwsError::Protocol("the moved item could not be read back".into()))?;
+        crate::mapping::to_event(item, to_calendar_id)
+    };
+    Ok(match read.await {
+        Ok(event) => cal_core::MovedEvent {
+            id: event.id.clone(),
+            calendar_id: to_calendar_id.to_string(),
+            event: Some(event),
+            read_error: None,
+        },
+        Err(err) => cal_core::MovedEvent {
+            id,
+            calendar_id: to_calendar_id.to_string(),
+            event: None,
+            read_error: Some(err.to_string()),
+        },
+    })
+}
+
 pub async fn delete_event(
     client: &EwsClient,
     event_id: &str,
@@ -2111,6 +2225,7 @@ pub(crate) fn build_event_from_new(
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
+        occurrence_shift_minutes: None,
         deletions_not_restored: Vec::new(),
         id: aperio_id,
         calendar_id: calendar_id.to_string(),
@@ -2136,6 +2251,7 @@ pub(crate) fn build_event_from_new(
         // Freshly created/updated by us — never a cancellation.
         cancelled: false,
         scheduling_silenced: false,
+        invites_by_file: new.invites_by_file && !new.attendees.is_empty(),
         // The UID a create wrote (`new_event_to_calendar_item_xml_in`); a
         // minted one comes with the next read.
         ical_uid: new
@@ -2149,6 +2265,20 @@ pub(crate) fn build_event_from_new(
 
 #[cfg(test)]
 mod tests {
+    /// An updated item comes back under the kind it is now, as the next read
+    /// mints it (Toni's manual round, 2026-11-28).
+    #[test]
+    fn an_updated_item_comes_back_under_the_kind_it_is_now() {
+        use super::saved_kind;
+        use crate::mapping::EventIdKind::{Exception, Occurrence, RecurringMaster, Single};
+        assert_eq!(saved_kind(Single, None), Single);
+        assert_eq!(saved_kind(Single, Some(true)), RecurringMaster);
+        assert_eq!(saved_kind(RecurringMaster, None), RecurringMaster);
+        assert_eq!(saved_kind(RecurringMaster, Some(false)), Single);
+        assert_eq!(saved_kind(Occurrence, None), RecurringMaster);
+        assert_eq!(saved_kind(Exception, Some(false)), Exception);
+    }
+
     /// The back-off an `ErrorServerBusy` names, for the log (decision 278).
     #[test]
     fn a_busy_server_names_its_back_off() {
@@ -2168,6 +2298,191 @@ mod tests {
             username: "alice".into(),
             password: "pw".into(),
         }
+    }
+
+    /// A series is read whole for an invitation: the head by its item id
+    /// alone, whatever ChangeKey the caller holds, and its changed occurrence
+    /// with its own item (review round 3, findings 6 and 7).
+    #[tokio::test]
+    async fn a_series_is_read_with_its_occurrences_own_items() {
+        let mut server = Server::new_async().await;
+        let master_detail = r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <s:Body><m:GetItemResponse><m:ResponseMessages>
+    <m:GetItemResponseMessage ResponseClass="Success">
+      <m:Items><t:CalendarItem>
+        <t:ItemId Id="MASTER" ChangeKey="MCK"/>
+        <t:Subject>Austausch</t:Subject>
+        <t:Location>Raum 1</t:Location>
+        <t:Start>2026-07-23T12:00:00Z</t:Start>
+        <t:End>2026-07-23T12:30:00Z</t:End>
+        <t:CalendarItemType>RecurringMaster</t:CalendarItemType>
+        <t:Recurrence>
+          <t:DailyRecurrence><t:Interval>14</t:Interval></t:DailyRecurrence>
+          <t:NoEndRecurrence><t:StartDate>2026-07-23Z</t:StartDate></t:NoEndRecurrence>
+        </t:Recurrence>
+        <t:ModifiedOccurrences><t:Occurrence>
+          <t:ItemId Id="OCC" ChangeKey="OCK"/>
+          <t:Start>2026-08-20T15:00:00Z</t:Start>
+          <t:End>2026-08-20T15:30:00Z</t:End>
+          <t:OriginalStart>2026-08-20T12:00:00Z</t:OriginalStart>
+        </t:Occurrence></t:ModifiedOccurrences>
+      </t:CalendarItem></m:Items>
+    </m:GetItemResponseMessage>
+  </m:ResponseMessages></m:GetItemResponse></s:Body>
+</s:Envelope>"#;
+        let occurrence_detail = r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <s:Body><m:GetItemResponse><m:ResponseMessages>
+    <m:GetItemResponseMessage ResponseClass="Success">
+      <m:Items><t:CalendarItem>
+        <t:ItemId Id="OCC" ChangeKey="OCK"/>
+        <t:Subject>Nur dieser Termin</t:Subject>
+        <t:Location>Raum 2</t:Location>
+        <t:Start>2026-08-20T15:00:00Z</t:Start>
+        <t:End>2026-08-20T15:30:00Z</t:End>
+        <t:OriginalStart>2026-08-20T12:00:00Z</t:OriginalStart>
+        <t:CalendarItemType>Exception</t:CalendarItemType>
+      </t:CalendarItem></m:Items>
+    </m:GetItemResponseMessage>
+  </m:ResponseMessages></m:GetItemResponse></s:Body>
+</s:Envelope>"#;
+        let occurrence = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex(
+                r#"(?s)GetItem.*calendar:OriginalStart"#.into(),
+            ))
+            .with_status(200)
+            .with_body(occurrence_detail)
+            .expect(1)
+            .create_async()
+            .await;
+        let master = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex(
+                r#"(?s)GetItem.*calendar:ModifiedOccurrences"#.into(),
+            ))
+            .with_status(200)
+            .with_body(master_detail)
+            .expect(1)
+            .create_async()
+            .await;
+        let item = series_item(&client_for(&server), "M:MASTER|STALE")
+            .await
+            .unwrap();
+        master.assert_async().await;
+        occurrence.assert_async().await;
+        assert_eq!(item.item_id, "MASTER");
+        let own = item.modified_occurrences[0]
+            .own
+            .as_deref()
+            .expect("the occurrence's own item");
+        assert_eq!(own.subject, "Nur dieser Termin");
+    }
+
+    /// A meeting invited by file moves into another folder with `MoveItem`
+    /// and comes back as it stands there: under its new ItemId and the target
+    /// folder, with its UID and the marker (measured 2026-11-29). An
+    /// occurrence is refused, the series moves whole.
+    #[tokio::test]
+    async fn a_move_keeps_the_uid_and_the_marker() {
+        let mut server = Server::new_async().await;
+        const MOVED: &str = r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><m:MoveItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages><m:MoveItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:CalendarItem><t:ItemId Id="MOVED" ChangeKey="CK2"/></t:CalendarItem></m:Items></m:MoveItemResponseMessage></m:ResponseMessages></m:MoveItemResponse></s:Body></s:Envelope>"#;
+        const READ: &str = r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <s:Body><m:GetItemResponse><m:ResponseMessages>
+    <m:GetItemResponseMessage ResponseClass="Success">
+      <m:Items>
+        <t:CalendarItem>
+          <t:ItemId Id="MOVED" ChangeKey="CK2"/>
+          <t:Subject>Planning</t:Subject>
+          <t:ExtendedProperty><t:ExtendedFieldURI PropertySetId="{1a9b2c8d-4e6f-4a7b-8c9d-0e1f2a3b4c5d}" PropertyName="AperioInvitesByFile" PropertyType="Boolean"/><t:Value>true</t:Value></t:ExtendedProperty>
+          <t:Start>2026-12-14T09:00:00Z</t:Start>
+          <t:End>2026-12-14T10:00:00Z</t:End>
+          <t:CalendarItemType>Single</t:CalendarItemType>
+          <t:MyResponseType>Organizer</t:MyResponseType>
+          <t:RequiredAttendees><t:Attendee><t:Mailbox><t:Name>Ana</t:Name><t:EmailAddress>ana@example.org</t:EmailAddress></t:Mailbox><t:ResponseType>Unknown</t:ResponseType></t:Attendee></t:RequiredAttendees>
+          <t:UID>planning-1@aperio</t:UID>
+        </t:CalendarItem>
+      </m:Items>
+    </m:GetItemResponseMessage>
+  </m:ResponseMessages></m:GetItemResponse></s:Body>
+</s:Envelope>"#;
+        let moved = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("<m:MoveItem>".into()),
+                mockito::Matcher::Regex(r#"<t:FolderId Id="FOLDER-B"/>"#.into()),
+                mockito::Matcher::Regex(r#"<t:ItemId Id="ITEM-1"/>"#.into()),
+            ]))
+            .with_status(200)
+            .with_body(MOVED)
+            .expect(1)
+            .create_async()
+            .await;
+        let read = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("<m:GetItem>".into()),
+                mockito::Matcher::Regex("MOVED".into()),
+            ]))
+            .with_status(200)
+            .with_body(READ)
+            .expect(1)
+            .create_async()
+            .await;
+        let client = client_for(&server);
+        let landed = move_event(&client, "S:ITEM-1|CK1", "FOLDER-B|FCK")
+            .await
+            .unwrap();
+        moved.assert_async().await;
+        read.assert_async().await;
+        assert_eq!(landed.id, "S:MOVED|CK2");
+        assert_eq!(landed.calendar_id, "FOLDER-B|FCK");
+        let event = landed.event.expect("read back");
+        assert_eq!(event.calendar_id, "FOLDER-B|FCK");
+        assert!(event.id.contains("MOVED"), "{}", event.id);
+        assert_eq!(event.ical_uid.as_deref(), Some("planning-1@aperio"));
+        assert!(event.invites_by_file, "{event:?}");
+
+        let occurrence = "M:ITEM-1|CK1::rid::2026-12-14T09:00:00+00:00";
+        assert!(move_event(&client, occurrence, "FOLDER-B").await.is_err());
+    }
+
+    /// A move whose read back fails still says where the item lies: the
+    /// host carries its grouping and private reminders there (review round 4,
+    /// finding 1).
+    #[tokio::test]
+    async fn a_move_whose_read_back_fails_still_names_the_new_item() {
+        let mut server = Server::new_async().await;
+        const MOVED: &str = r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><m:MoveItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages><m:MoveItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:CalendarItem><t:ItemId Id="MOVED" ChangeKey="CK2"/></t:CalendarItem></m:Items></m:MoveItemResponseMessage></m:ResponseMessages></m:MoveItemResponse></s:Body></s:Envelope>"#;
+        let _moved = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("<m:MoveItem>".into()))
+            .with_status(200)
+            .with_body(MOVED)
+            .create_async()
+            .await;
+        let _read = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("<m:GetItem>".into()))
+            .with_status(500)
+            .with_body("down")
+            .create_async()
+            .await;
+        let landed = move_event(&client_for(&server), "S:ITEM-1|CK1", "FOLDER-B")
+            .await
+            .unwrap();
+        assert_eq!(landed.id, "S:MOVED|CK2");
+        assert_eq!(landed.calendar_id, "FOLDER-B");
+        assert!(landed.event.is_none());
+        assert!(landed.read_error.is_some());
     }
 
     fn client_for(server: &Server) -> EwsClient {
@@ -2581,6 +2896,7 @@ mod tests {
             send_invitations: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 
@@ -2640,6 +2956,7 @@ mod tests {
             organized_elsewhere: true,
             uid_to_keep: Some("jf-1@example.net".into()),
             keeps_invitation: true,
+            invites_by_file: false,
             ..new_event("Jour fixe")
         };
         create_event(&client, "FOLDER-ID|FCK", own_meeting, None)
@@ -2647,6 +2964,38 @@ mod tests {
             .unwrap();
         request.assert_async().await;
         ordinary.assert_async().await;
+    }
+
+    /// A meeting whose invitations the user sends as a file is saved without
+    /// a word to anyone, whatever the send flag says: `SendToNone`, with
+    /// Aperio's marker (DESIGN-invitation-file.md, X1). The event that comes
+    /// back says so.
+    #[tokio::test]
+    async fn a_meeting_invited_by_file_is_created_silently() {
+        let mut server = Server::new_async().await;
+        let silent = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex(r#"SendMeetingInvitations="SendToNone""#.into()),
+                mockito::Matcher::Regex("AperioInvitesByFile".into()),
+            ]))
+            .with_status(200)
+            .with_body(create_item_success_body())
+            .expect(1)
+            .create_async()
+            .await;
+        let client = client_for(&server);
+        let meeting = NewEvent {
+            attendees: vec!["ana@example.org".into()],
+            send_invitations: true,
+            invites_by_file: true,
+            ..new_event("Planning")
+        };
+        let created = create_event(&client, "FOLDER-ID|FCK", meeting, None)
+            .await
+            .unwrap();
+        silent.assert_async().await;
+        assert!(created.invites_by_file);
     }
 
     #[tokio::test]
@@ -2739,6 +3088,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
@@ -2747,6 +3097,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let updated = update_event(&client_for(&server), &starting, None)
@@ -3221,7 +3572,13 @@ mod tests {
             start: "2026-05-20T08:00:00Z".parse().unwrap(),
             end: "2026-05-20T09:00:00Z".parse().unwrap(),
             all_day: false,
-            recurrence: None,
+            // The series' own rule, so the write keeps it: a series-wide
+            // write that deleted the rule would end on a single (`saved_kind`).
+            recurrence: Some(cal_core::EventRecurrence {
+                rrule: "FREQ=WEEKLY;BYDAY=WE".into(),
+                exceptions: Vec::new(),
+                tzid: None,
+            }),
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -3230,6 +3587,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
@@ -3238,6 +3596,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let updated = update_event(&client_for(&server), &starting, None)
@@ -3360,6 +3719,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
@@ -3368,6 +3728,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         let updated = update_event(&client_for(&server), &edit, None)
@@ -3546,6 +3907,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
@@ -3554,6 +3916,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         update_event(&client_for(&server), &edit, None)
@@ -3581,7 +3944,7 @@ mod tests {
     #[tokio::test]
     async fn an_all_day_exception_renamed_in_auckland_keeps_its_slot() {
         use std::sync::{Arc, Mutex};
-        let auckland = chrono_tz::Pacific::Auckland;
+        let auckland = crate::test_zone("Pacific/Auckland");
         let mut server = Server::new_async().await;
         let series = r#"<?xml version="1.0"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
@@ -3686,6 +4049,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
@@ -3694,6 +4058,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         update_event(&client_for(&server), &edit, None)
@@ -3855,6 +4220,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-09-18T00:00:00Z".parse().unwrap(),
             updated_at: "2026-09-18T00:00:00Z".parse().unwrap(),
@@ -3863,6 +4229,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -4076,6 +4443,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: "2026-05-19T00:00:00Z".parse().unwrap(),
             updated_at: "2026-05-19T00:00:00Z".parse().unwrap(),
@@ -4084,6 +4452,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -4892,7 +5261,9 @@ mod tests {
         // The day as this device names it: its local midnight of July 20.
         let day = crate::mapping::all_day_anchor(
             "2026-07-20T10:00:00Z".parse().unwrap(),
-            Some(&crate::mapping::DayZone::Tz(chrono_tz::Pacific::Honolulu)),
+            Some(&crate::mapping::DayZone::Tz(crate::test_zone(
+                "Pacific/Honolulu",
+            ))),
         );
         delete_series_occurrence(&client_for(&server), "MASTER", Some("CK"), day, false)
             .await
@@ -4908,7 +5279,7 @@ mod tests {
     #[tokio::test]
     async fn an_all_day_day_in_auckland_s_summer_is_the_day_itself() {
         use chrono::TimeZone;
-        let auckland = chrono_tz::Pacific::Auckland;
+        let auckland = crate::test_zone("Pacific/Auckland");
         let midnight = |index: i64| -> DateTime<Utc> {
             let day = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap()
                 + chrono::Duration::days(index - 1);

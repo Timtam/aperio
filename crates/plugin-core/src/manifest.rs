@@ -158,6 +158,27 @@ pub struct RecurrenceCapabilities {
     /// with the series itself — RFC 5545 — writes it in one request.
     #[serde(default)]
     pub deletions_in_steps: bool,
+    /// The calendar stores a series' end as a date, counted whole on the
+    /// series' clock (Exchange: live round 10a). Aperio then counts an
+    /// unflagged `…T235959Z`, which the 105a guard would read as a cut,
+    /// through its own date, and settles such an end on this fact before it
+    /// is moved or carried (DESIGN-series-time-zone.md, 140a;
+    /// `cal_core::written_end_day`).
+    ///
+    /// Defaults to `false`, as `deletions_in_steps`: it says how the store
+    /// counts, not a shape the source restricts.
+    #[serde(default)]
+    pub ends_by_date: bool,
+    /// The time zones a series in this calendar can repeat on
+    /// (DESIGN-series-time-zone.md, stage 6, decision 97a): every zone, none
+    /// (the calendar stores no zone, as the phone's own calendars), or only
+    /// the listed ones. UTC is no zone and is in no list: a calendar that
+    /// stores a repeat rule stores a series in UTC (26a). The zone picker of
+    /// stage 11 is to mark the others and not offer them (22a). Every zone by
+    /// default, as the other axes.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"all\" | \"none\" | Array<string>"))]
+    pub time_zones: SeriesTimeZones,
 }
 
 impl Default for RecurrenceCapabilities {
@@ -172,9 +193,17 @@ impl Default for RecurrenceCapabilities {
             count: true,
             until: true,
             deletions_in_steps: false,
+            ends_by_date: false,
+            time_zones: SeriesTimeZones::Every,
         }
     }
 }
+
+/// Which time zones a calendar stores for a series
+/// ([`RecurrenceCapabilities::time_zones`]). It lives in cal-core, which
+/// reads it for the zone list's groups (decision 118a), and stays here
+/// under its old path.
+pub use cal_core::SeriesTimeZones;
 
 /// Which task-organisation features a `tasks`-capable adapter can
 /// faithfully round-trip. Declared (optionally) in `plugin.json` so
@@ -1410,6 +1439,95 @@ mod tests {
         assert!(m.recurrence.deletions_in_steps);
         // The task block's recurrence is its own and says nothing of it.
         assert!(!m.tasks.recurrence.deletions_in_steps);
+    }
+
+    #[test]
+    fn recurrence_ends_by_date_defaults_false_and_reads_true() {
+        let m = PluginManifest::from_bytes(sample_manifest_json().as_bytes()).expect("parses");
+        assert!(!m.recurrence.ends_by_date);
+        let json = format!(
+            r#"{{
+                "id": "x.y",
+                "name": "X",
+                "version": "1.0.0",
+                "plugin_type": "adapter",
+                "capabilities": ["calendar"],
+                "abi_version": {ABI_VERSION},
+                "min_app_version": "1.0.0",
+                "recurrence": {{ "ends_by_date": true }}
+            }}"#
+        );
+        let m = PluginManifest::from_bytes(json.as_bytes()).expect("parses");
+        assert!(m.recurrence.ends_by_date);
+        // Every other axis stays at its default.
+        assert_eq!(
+            m.recurrence,
+            RecurrenceCapabilities {
+                ends_by_date: true,
+                ..RecurrenceCapabilities::default()
+            }
+        );
+    }
+
+    /// Decision 97a: `recurrence.time_zones` is `"all"`, `"none"` or a list,
+    /// every zone where it is missing, and a word it does not know refuses the
+    /// manifest rather than read as a guess.
+    #[test]
+    fn series_time_zones_read_all_none_or_a_list() {
+        let manifest = |time_zones: &str| {
+            let block = if time_zones.is_empty() {
+                String::new()
+            } else {
+                format!(r#", "recurrence": {{ "time_zones": {time_zones} }}"#)
+            };
+            let json = format!(
+                r#"{{
+                    "id": "x.y",
+                    "name": "X",
+                    "version": "1.0.0",
+                    "plugin_type": "adapter",
+                    "capabilities": ["calendar"],
+                    "abi_version": {ABI_VERSION},
+                    "min_app_version": "1.0.0"{block}
+                }}"#
+            );
+            PluginManifest::from_bytes(json.as_bytes())
+        };
+        let zones = |time_zones: &str| manifest(time_zones).expect("parses").recurrence.time_zones;
+
+        assert_eq!(zones(""), SeriesTimeZones::Every);
+        assert_eq!(zones(r#""all""#), SeriesTimeZones::Every);
+        assert_eq!(zones(r#""none""#), SeriesTimeZones::NoZone);
+        assert_eq!(
+            zones(r#"["Europe/Berlin", "Asia/Tokyo"]"#),
+            SeriesTimeZones::Only(vec!["Europe/Berlin".into(), "Asia/Tokyo".into()])
+        );
+        assert!(manifest(r#""some""#).is_err());
+        assert!(manifest("true").is_err());
+
+        let only = zones(r#"["Europe/Berlin"]"#);
+        assert!(only.stores("Europe/Berlin"));
+        assert!(
+            !only.stores("europe/berlin"),
+            "exact case: the caller canonicalizes"
+        );
+        assert!(!only.stores("Asia/Tokyo"));
+        assert!(SeriesTimeZones::Every.stores("Asia/Tokyo"));
+        assert!(!SeriesTimeZones::NoZone.stores("Asia/Tokyo"));
+
+        // Written back the way it is read.
+        for written in [r#""all""#, r#""none""#, r#"["Europe/Berlin"]"#] {
+            let read = zones(written);
+            assert_eq!(
+                serde_json::to_string(&read).unwrap(),
+                written.replace(' ', "")
+            );
+        }
+        // The task block's recurrence is its own.
+        assert_eq!(
+            manifest(r#""none""#).unwrap().tasks.recurrence.time_zones,
+            SeriesTimeZones::Every
+        );
     }
 
     #[test]

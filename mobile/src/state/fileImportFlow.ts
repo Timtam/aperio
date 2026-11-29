@@ -1,17 +1,22 @@
 // What a calendar file opens on the phone (DESIGN-file-import.md, I5): its
 // path read through the plugin for its format, then one appointment in the
 // editor, several in the import list, or a sentence for a file that failed or
-// held nothing to import. No React and no native module here, so the rule is
+// held nothing to import — or, for a reply file, the guests' answers entered
+// at their meetings and a sentence for each (DESIGN-invitation-file.md,
+// stage 6). No React and no native module here, so the rule is
 // tested as it stands (src/state/fileImportFlow.phone.test.ts); the screens
 // and, later, a shared or opened file hand in what it needs.
 
 import {
   errorMessageText,
   importFailureSentence,
+  replyOutcomesSentence,
   selectableEventCalendars,
   skippedSentence,
   type FileImport,
   type ImportedEvent,
+  type InvitationReply,
+  type ReplyOutcome,
 } from '@aperio/shared';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -29,6 +34,11 @@ export interface ImportPresenter {
   say: (sentence: string) => void;
   /** A line for the app's log (`logLine`): what the person is not shown. */
   log: (message: string) => void;
+  /** Enter a reply file's answers at their meetings
+   *  (`applyInvitationReplies`). */
+  answer: (replies: InvitationReply[]) => Promise<ReplyOutcome[]>;
+  /** An occurrence's slot (an RFC 3339 instant) in the reader's words. */
+  when: (iso: string) => string;
 }
 
 /** Read `path` (the file the person knows as `fileName`) and open what it
@@ -46,6 +56,19 @@ export async function readAndPresent(
     // parser's English, belong in the log.
     p.log(`reading a file for an import failed: ${errorMessageText(err)}`);
     p.say(importFailureSentence(fileName, err, p.t));
+    return;
+  }
+  if (read.replies.length > 0) {
+    // A reply file holds answers and no appointment: each is entered at its
+    // meeting first, then said, as on the desktop.
+    let sentence: string;
+    try {
+      sentence = replyOutcomesSentence(await p.answer(read.replies), p.t, p.when);
+    } catch (err) {
+      p.log(`entering the answers of a reply file failed: ${errorMessageText(err)}`);
+      sentence = p.t('fileImport.replies.applyFailed', { file: fileName });
+    }
+    p.say([sentence, skippedSentence(read.skipped, p.t)].filter(Boolean).join(' '));
     return;
   }
   if (read.events.length === 0) {

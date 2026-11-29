@@ -108,6 +108,54 @@ niemand gebeten hat.
 Die Reparatur läuft **still**: dieselben Termine meinen davor wie danach
 dieselbe Verabredung, es gibt dem Nutzer nichts zu melden.
 
+**Zuerst das Element, dann die Signatur** (2026-11-28): Exchange erneuert die
+Kennung bei jeder Änderung, auch bei einer Einladungsantwort, beim Löschen
+eines Vorkommens, in Outlook oder auf einem anderen Gerät. Hat dieselbe
+Änderung den Termin umbenannt oder verschoben, findet die Signatur nichts
+mehr. Darum fragt die Reparatur zuerst, ob genau ein Termin des Abrufs
+dasselbe Element ist, nur unter neuer Kennung
+(`cal_core::plan_repairs_with`). Welche Kennungen dasselbe Element meinen,
+sagt der Host, nicht der Kern (`host_core::cache::item_key`). Nur eine
+Exchange-Kennung trägt eine Version: Ihr ChangeKey fällt weg, die Art (Einzel-
+oder Serientermin) bleibt, ein einzeln gehaltenes Vorkommen behält seinen
+Platz. Jede andere Kennung ist ihr eigenes Element, auch eine CalDAV- oder
+iCal-Kennung mit „|“. Das ist dieselbe Regel, nach der der Zwischenspeicher
+eine Zeile unter alter Kennung findet; ein Einzeltermin, der zur Serie wurde,
+hat seine Art gewechselt und wird wie bisher über die Signatur gefunden. Jedes Gerät heilt so aus eigenem Wissen, ohne dass eine
+Umbenennung reisen müsste. Dasselbe gilt für Farben, Meetings und private
+Erinnerungen.
+
+**Nach dem eigenen Speichern** (Handtest 2026-11-28): Bei Exchange vergibt
+jedes Speichern einer Serie oder eines Einzeltermins eine neue Kennung, weil
+der ChangeKey in ihr steckt. Bis zum nächsten Abruf stand das Mitglied auf der
+alten, und eine offene Gruppen-Ansicht fand den Termin nicht und nannte ihn
+dann ungruppiert. Jetzt hängt der Host das Mitglied gleich beim Speichern um
+(`EventGroupsRepo::follow_saved_event`), mit der Signatur des gespeicherten
+Termins. Das ist dieselbe Reparatur wie die Heilung, nur früher, und darum
+genauso still und lokal: Die Gruppe bekommt keinen neuen Zeitstempel und
+reist nicht, sonst überstimmte sie ein Auflösen, das ein anderes Gerät gerade
+gemacht hat. Die anderen Geräte heilen nach ihrem eigenen Abruf. Der
+Zwischenspeicher bekommt die gespeicherte Zeile sofort unter der neuen
+Kennung, samt den einzeln gehaltenen Vorkommen
+(`CacheStore::write_through_renamed_series`). Sonst lieferte das nächste
+Lesen den alten Stand, und die Heilung hängte das Mitglied auf die alte
+Kennung zurück. Die Zeile wird so abgelegt, wie ein Lesen sie liefert
+(`Event::as_read`): ohne die Schreibsignale des Speicherns, sonst schickte ein
+späteres Ziehen erneut Einladungen. Hatte ein Abruf die Kennung schon vor dem
+Speichern erneuert, kennt der Host beide (`EventWriteTicket::held_id`), und
+Mitglied wie Zwischenspeicher folgen auch von dort. Wer den Termin noch unter
+der alten Kennung sucht, ein Editor oder ein Meeting-Befehl, findet ihn über
+dieselbe Regel wie der Schreibschutz (`CacheStore::pick_event`). Auch das
+Erzeugen und Entfernen eines Meetings ist ein Speichern und wird gemeldet. Ein Vorkommen, das Exchange als eigenen Termin ablöst, weil
+es nicht über einen Nachbarn verschoben werden darf, ist ein neuer Termin; die
+Serie bleibt Mitglied. Die Oberfläche hört über `noteSavedEvent` davon: Die
+wartende Gruppen-Ansicht folgt der neuen Kennung, und die Mitzieh-Frage sucht
+die Gruppe dort, wo das Speichern die Serie hingelegt hat. Erneuert ein
+Anbieter die Kennung ohne Speichern in Aperio, fragt die Gruppen-Ansicht beim
+Neulesen unter der Kennung, die der Termin jetzt hat (`currentSeriesId`), und
+meldet sie ebenso. Ein Kalenderwechsel nimmt Gruppe und private Erinnerungen
+auch von der Kennung des gehaltenen Stands mit.
+
 Sie läuft **im Host**, gleich neben den drei Schwestertabellen, die auf
 denselben Kennungen hängen: Farb-Überschreibungen (0026/0044), private
 Erinnerungen (0043) und Meeting-Bindungen (0034/0045). Alle vier teilen sich
@@ -169,9 +217,17 @@ genannt, nicht still übersprungen.
 Die Regel liegt seit 2026-09-10 in `cal_core::group_carry` — erreicht über die
 synchrone Tür, weil der Editor beim Speichern entscheidet, ob die Frage
 überhaupt gestellt wird. Der Kern antwortet mit FELDWERTEN, nie mit fertigen
-Zeilen: die Zeile einer Kopie trägt weit mehr als die sechs Felder, und was der
+Zeilen: die Zeile einer Kopie trägt weit mehr als diese Felder, und was der
 Kern nicht kennt, kann er auch nicht überschreiben — das ist zugleich, was die
 Erinnerung einer Kopie unangetastet lässt.
+
+Seit der Zeitzonen-Stufe 13 (Kern 2026-11-28, DESIGN-series-time-zone.md,
+23b, 143a bis 146a) kennt die Mitnahme auch die Zeitzone einer Serie mit
+Uhrzeit: Sie steht zuerst in der Liste der Änderungen und wird nie auf eine
+Kopie kopiert. Jede Kopie wird einzeln gefragt, wie sie die Zone bekommt
+(`cal_core::zone_carry`), mit ihrer eigenen Regel und ihren eigenen Zeiten.
+Eine reine Zonenänderung ist auch dann ein Angebot wert, wenn jede andere
+Kopie nur lesbar ist: Sie werden genannt. Die Dialoge folgen mit Teil 4.
 
 Und ein Schnittpunkt, der sich nicht lesen lässt, trägt jetzt NICHTS statt zu
 werfen: die betroffene Kopie wird gemeldet wie eine, die nach dem Schnitt nichts

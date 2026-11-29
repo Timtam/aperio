@@ -15,6 +15,7 @@ pub mod error;
 pub mod fixtures;
 pub mod ical_raw;
 pub mod identity;
+pub mod invitation_file;
 pub mod mapping;
 pub mod people;
 pub mod vtimezone;

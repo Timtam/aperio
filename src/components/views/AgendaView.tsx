@@ -50,9 +50,9 @@ import {
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import {
-  addEventExdate,
-  deleteEventById,
-} from '../../api/client';
+  deleteEventByUser,
+  skipOccurrenceByUser,
+} from '../../state/invitationSendOffers';
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 
 /**
@@ -224,7 +224,7 @@ export function AgendaView() {
       try {
         const occIso = occurrenceIsoOf(ev);
         if (scope === 'occurrence' && occIso) {
-          await addEventExdate(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
+          await skipOccurrenceByUser(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
           announce(
             t(
               sendCancellations
@@ -253,7 +253,7 @@ export function AgendaView() {
             ),
           );
         } else {
-          await deleteEventById(seriesIdOf(ev), ev.calendar_id, sendCancellations);
+          await deleteEventByUser(seriesIdOf(ev), ev.calendar_id, sendCancellations);
           announce(
             t(
               sendCancellations
@@ -308,6 +308,7 @@ export function AgendaView() {
             void duplicateEvent(ev, {
               wait: stepWriteWait((err) => duplicateFailedSentence(err, ev.title, t)),
               target: calendars.find((c) => c.id === ev.calendar_id),
+              source: calendars.find((c) => c.id === ev.calendar_id),
             })
               .then(
                 (source) => {

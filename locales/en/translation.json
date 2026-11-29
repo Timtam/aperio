@@ -497,6 +497,55 @@
     "clientSecretHint": "The same value you entered when the account was first connected — from your provider's console, e.g. the Google Cloud Console entry right under the client ID."
   },
   "dialogs": {
+    "sendInvitation": {
+      "title": "Send invitation",
+      "updateTitle": "Send update",
+      "ask_one": "Send the invitation to “{{title}}” to one attendee now?",
+      "ask_other": "Send the invitation to “{{title}}” to {{count}} attendees now?",
+      "askUpdate_one": "Send the update to “{{title}}” to one attendee now?",
+      "askUpdate_other": "Send the update to “{{title}}” to {{count}} attendees now?",
+      "how": "Aperio opens a new mail to the attendees in your mail program, with the invitation attached. You write the text yourself, in your guests' language.",
+      "replyTo": "Reply to",
+      "knownAddresses": "Known addresses",
+      "knownCount_one": "One known address, reachable with the arrow keys.",
+      "knownCount_other": "{{count}} known addresses, reachable with the arrow keys.",
+      "addressTaken": "{{address}} taken.",
+      "replyToInvalid": "Please enter a mail address for the replies.",
+      "send": "Send",
+      "later": "Later",
+      "menu": "Send invitation…",
+      "saveFirst": "Save first. Aperio then offers to send the invitation as it now stands.",
+      "saveFirstOnly": "Save first. Then send the invitation with “Send invitation…”.",
+      "handed": "The invitation is handed to your mail program.",
+      "abandoned": "The mail was not sent.",
+      "saved": "No mail program took the invitation. The file is at {{path}}.",
+      "noUid": "This meeting has no identifier yet that the invitation could carry. Refresh the calendar, then try again.",
+      "noAttendees": "This meeting has no attendees with a mail address.",
+      "failed": "The invitation could not be sent: {{message}}",
+      "sent": "The invitation has been sent.",
+      "draft": "The mail is saved as a draft in your mail app.",
+      "shared": "The invitation has been passed on.",
+      "offered": "The invitation was handed to the share menu.",
+      "noMail": "No mail app is set up on this device. Set one up, or send the invitation from the desktop.",
+      "knownBelow_one": "One known address below the field.",
+      "knownBelow_other": "{{count}} known addresses below the field.",
+      "addressHint": "Uses this address",
+      "cancelTitle": "Send cancellation",
+      "askCancel_one": "“{{title}}” is deleted. Send the attendee a cancellation?",
+      "askCancel_other": "“{{title}}” is deleted. Send the {{count}} attendees a cancellation?",
+      "askCancelRemoved_one": "One attendee is no longer invited to “{{title}}”. Send them a cancellation?",
+      "askCancelRemoved_other": "{{count}} attendees are no longer invited to “{{title}}”. Send them a cancellation?",
+      "howCancel": "Aperio opens a new mail to these attendees in your mail program, with the cancellation attached. You write the text yourself.",
+      "sendCancel": "Send cancellation",
+      "skip": "Don't send",
+      "handedCancel": "The cancellation was handed to your mail program.",
+      "savedCancel": "No mail program took the cancellation. The file is at {{path}}.",
+      "sentCancel": "The cancellation was sent.",
+      "sharedCancel": "The cancellation was shared.",
+      "offeredCancel": "The cancellation was handed to the share menu.",
+      "failedCancel": "The cancellation could not be sent: {{message}}",
+      "seriesUnreadable": "The series “{{title}}” could not be read, so nothing was sent. Try again."
+    },
     "stepWrite": {
       "failedTitle": "Not completed",
       "title": "Working, please wait …",
@@ -818,6 +867,11 @@
         },
         "hint": "Default reminders for this calendar. An entry set to \"Only in Aperio\" reminds you here of every event in the calendar, in addition to the event's own reminders, and is never written into an event.",
         "hintPlacement": "\"Applies\" chooses where an entry lives. \"Attached to new events\" writes it into every appointment you create here and leave without reminders of your own, as the appointment's own reminder – so other apps reading the same calendar remind you too, such as the iOS Calendar app or a voice assistant. An event that carries no reminders of its own still gets it here. Exchange and Outlook store a single \"minutes before\" reminder, so only the first attached entry reaches them.",
+        "replyTo": "Reply to (invitations sent as a file)",
+        "replyToHint": "Leave it empty and the replies go to {{address}}.",
+        "replyToHintNoAccount": "The address the acceptances and declines of this calendar's invitations go to.",
+        "replyToAccount": "the account's address",
+        "replyToSaved": "Replies now go to {{address}}.",
         "empty": "No calendars yet — add an account first.",
         "localAccount": "Local",
         "selectorLabel": "Choose calendar",
@@ -1246,7 +1300,8 @@
         "title": "Title",
         "notes": "Notes",
         "priority": "Priority",
-        "recurrence": "Recurrence"
+        "recurrence": "Recurrence",
+        "seriesZone": "Series time zone"
       },
       "listLabel": "Open sync conflicts",
       "resolved": "Conflict resolved.",
@@ -1485,7 +1540,8 @@
         "end": "end",
         "all_day": "all-day",
         "location": "location",
-        "description": "description"
+        "description": "description",
+        "zone": "time zone: {{zone}}"
       },
       "carry": "Carry over",
       "keep": "Leave the others",
@@ -1507,7 +1563,26 @@
       "standaloneMayStand": "In {{calendar}}, the appointment may now show twice on {{date}}: whether its single copy was created is unclear ({{reason}}). Please check it there.",
       "shiftRefused": "In {{calendar}}, the repeat cannot move with the new date or time: {{reason}}.",
       "unsureCut": "In {{calendar}}, the series may show twice from {{date}}: its new part was created, but whether the old one now ends before it is unclear. Please check it there.",
-      "skippedInvitation": "The copy in {{calendar}} was not changed — someone else organizes it."
+      "skippedInvitation": "The copy in {{calendar}} was not changed — someone else organizes it.",
+      "zoneDaysEarlier_one": "For one copy, the occurrences move {{days}} earlier.",
+      "zoneDaysEarlier_other": "For {{count}} copies, the occurrences move {{days}} earlier.",
+      "zoneDaysLater_one": "For one copy, the occurrences move {{days}} later.",
+      "zoneDaysLater_other": "For {{count}} copies, the occurrences move {{days}} later.",
+      "dayCount_one": "one day",
+      "dayCount_other": "{{count}} days",
+      "zoneRefusedCount_one": "One copy will not get the time zone.",
+      "zoneRefusedCount_other": "{{count}} copies will not get the time zone.",
+      "zoneRefused": "The copy in {{calendar}} will not get the time zone: {{reason}}. Its times stay as they are.",
+      "zoneNotASeries": "The copy in {{calendar}} is not a series there; the time zone does not apply to it.",
+      "zoneNotASeriesTimes": "The copy in {{calendar}} is not a series there; the series' time zone, start and end do not apply to it.",
+      "zoneRefusal": {
+        "zone_not_storable": "that calendar cannot store the time zone {{zone}}",
+        "off_pattern": "its occurrences are not on the series' days",
+        "all_day": "it is all-day there"
+      },
+      "nothingToCarry": "No copy can take the change.",
+      "changedWithoutZone": "The copy in {{calendar}} was changed without the time zone: {{reason}}.",
+      "notChangedReason": "The copy in {{calendar}} was not changed: {{reason}}."
     },
     "eventGroup": {
       "title": "Same appointment",
@@ -1572,7 +1647,8 @@
         "month_end": "months differ in length, so its days would not all move by the same amount",
         "limited_months": "it repeats only in certain months or years, and some days would move out of them",
         "leap_day": "the move would cross the end of February, where leap years differ",
-        "unknown_part": "its repeat rule has a part Aperio cannot move"
+        "unknown_part": "its repeat rule has a part Aperio cannot move",
+        "skipped_time": "the start or a deleted occurrence would fall in the hour the clocks skip in {{clock}}"
       }
     },
     "editScope": {
@@ -1665,6 +1741,7 @@
       "thisAndFutureNewMayStand": "\"{{title}}\" may now show twice from {{date}}: the new series could neither be completed nor deleted again, and the old one still runs on. Please check the calendar.",
       "thisAndFutureUpdatedMaybeTwice": "\"{{title}}\" was changed from this occurrence on. But whether the old series now ends before it is unclear ({{detail}}): from {{date}} it may show twice. Please check it.",
       "seriesLoadFailed": "Could not load the series \"{{title}}\"; no changes were made.",
+      "seriesLoadFailedOpen": "The series could not be loaded. Try again, or edit only this event.",
       "cancelChoice": {
         "title": "Cancel meeting?",
         "message": "You organize \"{{title}}\". Cancel it and notify the attendees, or just remove it from your calendar without telling them?",
@@ -1696,6 +1773,10 @@
         "startTime": "Start time",
         "endDate": "End date",
         "endTime": "End time",
+        "startDateWithClock": "Start date ({{clock}})",
+        "startTimeWithClock": "Start time ({{clock}})",
+        "endDateWithClock": "End date ({{clock}})",
+        "endTimeWithClock": "End time ({{clock}})",
         "location": "Location",
         "description": "Description",
         "attendees": "Attendees",
@@ -1705,6 +1786,28 @@
         "notifySilent": "This meeting is not sent through the calendar server — attendees are not told about changes.",
         "notifySilentNamed": "This meeting is not sent through {{service}} — attendees are not told about changes.",
         "colorLabel": "Color label"
+      },
+      "invitationWay": {
+        "legend": "Invitation",
+        "byProvider": "Invitation by the calendar server",
+        "byProviderNamed": "Invitation by {{service}}",
+        "byFile": "Send the invitation myself",
+        "confirmTitle": "Send the invitation yourself?",
+        "confirmCancel": "The calendar server sends the guests a cancellation when you switch. Your invitation as a file invites them again afterwards. Switch anyway?",
+        "confirmCancelNamed": "{{service}} sends the guests a cancellation when you switch. Your invitation as a file invites them again afterwards. Switch anyway?",
+        "confirmYes": "Yes, switch",
+        "confirmNo": "No"
+      },
+      "guestAnswers": {
+        "legend": "Guests' answers",
+        "row": "{{guest}}: {{status}}",
+        "status": {
+          "needs-action": "no answer yet",
+          "accepted": "accepted",
+          "declined": "declined",
+          "tentative": "tentatively accepted"
+        },
+        "loadFailed": "The guests' answers could not be loaded."
       },
       "attendees": {
         "inputLabel": "New attendee, name or email",
@@ -1781,6 +1884,8 @@
         },
         "countLabel": "Number of occurrences",
         "untilLabel": "End date",
+        "untilLabelWithClock": "Repeat until ({{clock}})",
+        "untilUnavailable": "The repeat end date can't be written on this device. Update Aperio and try again.",
         "by": {
           "label": "Repeat on",
           "monthlyOnDay": "on day {{day}}",
@@ -1804,6 +1909,20 @@
         "movedLabel": "Repeat from here on",
         "cannotMove": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself, or edit just this occurrence.",
         "cannotMoveSeries": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself."
+      },
+      "zone": {
+        "deviceHintLabel": "On this device ({{clock}})",
+        "deviceHintLabelPlain": "On this device",
+        "unusable": "This device cannot use the time zone {{clock}}; the times are in UTC.",
+        "unusableSave": "This device cannot use the time zone {{clock}}, so changed times or a changed repeat cannot be saved. Choose another time zone.",
+        "calendarRefuses": "This calendar cannot store the time zone {{clock}}; the series is on UTC.",
+        "notStorable": "This calendar cannot store the time zone {{clock}}. Choose another time zone or another calendar.",
+        "following": "{{clock}}. You can change it when you edit the whole series.",
+        "gap": "{{time}} does not exist on {{date}} in {{clock}}: the clocks go forward. Choose another time.",
+        "repeatOff": "No repeat. The times are now on this device's clock: {{times}}.",
+        "repeatOffTyped": "No repeat. The times are now on this device's clock.",
+        "repeatOn": "Series time zone: {{clock}}. The times are now on this clock: {{times}}.",
+        "repeatOnTyped": "Series time zone: {{clock}}. The times are now on this clock."
       },
       "prefillCalendarReadOnly": "The earlier appointment is in \"{{calendar}}\", which cannot take new appointments. The calendar below stays as it is.",
       "prefillCalendarUnknown": "The calendar the earlier appointment is in is not available here. The calendar below stays as it is.",
@@ -1857,6 +1976,7 @@
         "deletionsNotKept": "The calendar did not take the new series together with its deleted occurrences, so Aperio removed it again. Nothing was changed.",
         "deletionsNotKeptTime": "Deleting the new series' deleted occurrences again one by one took too long, so Aperio removed the series again. Nothing was changed.",
         "uidTaken": "This appointment is already in this calendar. Nothing was created.",
+        "seriesZoneNotStorable": "This calendar cannot store the time zone {{city}} for a series. Without it the series would slide when the clocks change, so nothing was saved.",
         "invitationsCancelledToo": "If invitations were sent, the invitees also received its cancellation.",
         "createdMayStand": "A new series was created in the calendar but could not be completed, and Aperio could not remove it again. It may now stand there as well. Please check the calendar.",
         "invitationsMayHaveGone": "The invitees may have received an invitation.",
@@ -1878,6 +1998,7 @@
           "deletionsNotKeptTime": "deleting the new series' deleted occurrences again one by one took too long",
           "deletionsNotKept": "the calendar did not take the new series' deleted occurrences",
           "uidTaken": "it is already in this calendar",
+          "seriesZoneNotStorable": "this calendar cannot store the time zone {{city}} for a series",
           "createdMayStand": "a new series was created but could neither be completed nor removed again",
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",
@@ -2355,6 +2476,21 @@
       "calendarHint": "New appointments in this calendar carry it automatically. You can still pick a different one, or none, in the editor."
     },
     "seriesTimeZone": {
+      "title": "Series time zone",
+      "searchLabel": "Search time zones",
+      "listLabel": "Time zones",
+      "headCurrent": "Current: {{entry}}",
+      "headDevice": "This device: {{entry}}",
+      "notListed": "{{name}} (not in Aperio's list)",
+      "unreadable": "{{name}} (Aperio cannot read this time zone; the series repeats on UTC)",
+      "mark": {
+        "calendar": "{{entry}} (this calendar cannot store this time zone)",
+        "device": "{{entry}} (this device cannot use this time zone)"
+      },
+      "markGroup": {
+        "calendar": "{{entry}} (this calendar can store none of these time zones)",
+        "device": "{{entry}} (this device can use none of these time zones)"
+      },
       "entry": "{{city}}, {{region}}, {{offset}}",
       "entryWithArea": "{{city}} ({{area}}), {{region}}, {{offset}}",
       "entryNoOffset": "{{city}}, {{region}}",
@@ -2369,6 +2505,17 @@
       "count_one": "One time zone",
       "count_other": "{{count}} time zones",
       "noMatch": "No time zone matches “{{query}}”.",
+      "clockFixed": "{{offset}}, no daylight saving time",
+      "clockSeasonal": "{{standard}}, daylight saving time {{summer}}",
+      "clockChanging": "{{now}}, from {{day}} {{next}}",
+      "groupEntry": "{{clock}}: {{cities}}",
+      "groupEntryOneCity": "{{clock}}: {{city}}, {{region}}",
+      "groupCitiesMore_one": "{{cities}} and one more",
+      "groupCitiesMore_other": "{{cities}} and {{count}} more",
+      "groupCount_one": "One group",
+      "groupCount_other": "{{count}} groups",
+      "groupCountWithUtc_one": "UTC and one group",
+      "groupCountWithUtc_other": "UTC and {{count}} groups",
       "region": {
         "africa": "Africa",
         "america": "America",
@@ -2379,6 +2526,34 @@
         "europe": "Europe",
         "indian": "Indian Ocean",
         "pacific": "Pacific"
+      },
+      "button": "Series time zone: {{entry}}",
+      "question": {
+        "title": "Which weekday should apply?",
+        "message": "In {{clock}} the start falls on {{start}}; the rule says {{days}}.",
+        "ownDays": "its own days",
+        "keep": "Don't change the time zone",
+        "asRule": "{{days}}, as the rule says",
+        "asRuleEarlier_one": "{{days}}, as the rule says (events move one day earlier)",
+        "asRuleEarlier_other": "{{days}}, as the rule says (events move {{count}} days earlier)",
+        "asRuleLater_one": "{{days}}, as the rule says (events move one day later)",
+        "asRuleLater_other": "{{days}}, as the rule says (events move {{count}} days later)",
+        "asNow": "{{days}}, where the events fall now",
+        "refused": {
+          "rule": "{{days}}, as the rule says, is not possible: {{reason}}.",
+          "now": "The days where the events fall now are not possible: {{reason}}."
+        }
+      },
+      "announce": {
+        "typed": "Series time zone: {{clock}}. The times stay as typed and now apply on this clock: {{times}}.",
+        "typedNoTimes": "Series time zone: {{clock}}. The times stay as typed and now apply on this clock.",
+        "sameInstant": "Series time zone: {{clock}}. The series starts at the same moment: {{times}} on this clock.",
+        "startMoved": "Series time zone: {{clock}}. The series now starts on {{start}} on this clock.",
+        "repeats": "Repeats {{days}}.",
+        "unchanged": "Series time zone not changed: {{entry}}",
+        "refused": "Series time zone not changed: {{reason}}.",
+        "saveStartFirst": "Series time zone not changed: save the changed start first, then choose the time zone.",
+        "validTimesFirst": "Series time zone not changed: enter a valid start and end first."
       }
     },
     "readOnlyField": "{{label}}: {{value}}",
@@ -2826,6 +3001,26 @@
       "notOpened": "The file could not be opened. The log has the details."
     },
     "nothing": "“{{file}}” holds no appointment that can be imported.",
+    "replies": {
+      "untitled": "Untitled appointment",
+      "recorded": {
+        "accepted": "Acceptance from {{guest}} entered: {{title}}.",
+        "declined": "Decline from {{guest}} entered: {{title}}.",
+        "tentative": "Tentative acceptance from {{guest}} entered: {{title}}."
+      },
+      "recordedOccurrence": {
+        "accepted": "Acceptance from {{guest}} for {{when}} entered: {{title}}.",
+        "declined": "Decline from {{guest}} for {{when}} entered: {{title}}.",
+        "tentative": "Tentative acceptance from {{guest}} for {{when}} entered: {{title}}."
+      },
+      "noMeeting": "No appointment in the calendars Aperio has loaded matches the reply from {{guest}}. Nothing changed.",
+      "noMeetingTitled": "No appointment in the calendars Aperio has loaded matches the reply from {{guest}} (“{{title}}”). Nothing changed.",
+      "notInvited": "{{guest}} is not invited to “{{title}}”. The reply was not entered.",
+      "notInvitedFrom": "{{guest}} answered from {{address}}; that address is not invited to “{{title}}”. The reply was not entered.",
+      "providerInvites": "The calendar server sends the invitations to “{{title}}”. It enters the reply from {{guest}} itself; nothing changed here.",
+      "failed": "The reply from {{guest}} to “{{title}}” could not be entered: {{message}}",
+      "applyFailed": "The replies in “{{file}}” could not be entered. Try again later."
+    },
     "invitation": {
       "kept": "An invitation from {{organizer}}: the organizer and the attendees stay, and nobody is notified.",
       "keptTentative": "An invitation from {{organizer}}: the organizer and the attendees stay, and nobody is notified. Your answer then reads “tentative”; you can accept or decline as with any invitation.",

@@ -611,7 +611,13 @@ pub fn heal_event_color_anchors(
             starts_at: row.starts_at.clone(),
         })
         .collect();
-    for repair in cal_core::event_anchor::plan_repairs(&anchored, calendar_id, events, range) {
+    for repair in cal_core::event_anchor::plan_repairs_with(
+        &anchored,
+        calendar_id,
+        events,
+        range,
+        &crate::cache::item_key,
+    ) {
         let outcome = match repair {
             cal_core::event_anchor::Repair::Refresh {
                 event_id,
@@ -753,6 +759,7 @@ mod tests {
                 invitations_reply_only: false,
                 stores_occurrence_exceptions: false,
                 notifier_name: None,
+                invites_by_file: false,
                 id: "ical:42".into(),
                 name: "schulferien-sachsen-anhalt".into(),
                 color: None,
@@ -769,6 +776,7 @@ mod tests {
                 invitations_reply_only: false,
                 stores_occurrence_exceptions: false,
                 notifier_name: None,
+                invites_by_file: false,
                 id: "local-1".into(),
                 name: "Persönlich".into(),
                 color: None,
@@ -815,6 +823,7 @@ mod tests {
                 invitations_reply_only: false,
                 stores_occurrence_exceptions: false,
                 notifier_name: None,
+                invites_by_file: false,
                 id: "google:work".into(),
                 name: "Work".into(),
                 color: Some(cal_core::ContainerColor::native("#4285f4")),
@@ -831,6 +840,7 @@ mod tests {
                 invitations_reply_only: false,
                 stores_occurrence_exceptions: false,
                 notifier_name: None,
+                invites_by_file: false,
                 id: "google:other".into(),
                 name: "Other".into(),
                 color: None,
@@ -932,6 +942,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: start,
             updated_at: start,
@@ -940,6 +951,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -988,6 +1000,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: Utc.with_ymd_and_hms(2026, 6, 1, 9, 0, 0).unwrap(),
             updated_at: Utc.with_ymd_and_hms(2026, 6, 1, 9, 0, 0).unwrap(),
@@ -996,6 +1009,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         };
         // Apply stamps the binding onto the matching external event only.
@@ -1283,6 +1297,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: Utc.with_ymd_and_hms(2026, 6, 1, 9, 0, 0).unwrap(),
             updated_at: Utc.with_ymd_and_hms(2026, 6, 1, 9, 0, 0).unwrap(),
@@ -1291,6 +1306,7 @@ mod tests {
             attendee_responses: Vec::new(),
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }];
         apply_color_to_events(&repo, &mut events);

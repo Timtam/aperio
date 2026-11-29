@@ -202,6 +202,8 @@ impl LocalAdapter {
                 invitations_reply_only: false,
                 stores_occurrence_exceptions: false,
                 notifier_name: None,
+                // As `list_calendars` says it: nothing here tells anyone.
+                invites_by_file: true,
                 color_label: color_label?.map(ColorLabelId),
                 id: id?,
                 name: name?,
@@ -809,6 +811,7 @@ mod tests {
             send_invitations: false,
             truncate_tail_overrides: false,
             accepts_exception_loss: false,
+            occurrence_shift_minutes: None,
             deletions_not_restored: Vec::new(),
             created_at: now,
             updated_at: now,
@@ -817,6 +820,7 @@ mod tests {
             attendee_responses: vec![],
             cancelled: false,
             scheduling_silenced: false,
+            invites_by_file: false,
             ical_uid: None,
         }
     }
@@ -863,6 +867,7 @@ mod tests {
             invitations_reply_only: false,
             stores_occurrence_exceptions: false,
             notifier_name: None,
+            invites_by_file: false,
             id: id.into(),
             name: name.into(),
             color: Some(container("#112233")),

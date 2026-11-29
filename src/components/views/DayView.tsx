@@ -79,15 +79,15 @@ import {
 } from '../duplicateActions';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { getDayLog } from '../../api/client';
+import {
+  deleteEventByUser,
+  skipOccurrenceByUser,
+} from '../../state/invitationSendOffers';
 import { useDayMarkers } from '../../state/useDayMarkers';
 import { useDayMarkersChanged } from '../../state/dayMarkersChanged';
 import { DayLogDialog } from '../DayLogDialog';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import { GroupSuggestionNotice } from '../GroupSuggestionNotice';
-import {
-  addEventExdate,
-  deleteEventById,
-} from '../../api/client';
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 import type {
   CalendarEvent,
@@ -882,6 +882,7 @@ export function DayView() {
             back = saved.deletions_not_restored;
           },
           acceptsLoss,
+          calendar: calendarById.get(ev.calendar_id),
         },
       );
       if (!moved) return; // dropped back on its own time — nothing happened
@@ -1067,7 +1068,7 @@ export function DayView() {
       try {
         const occIso = occurrenceIsoOf(ev);
         if (scope === 'occurrence' && occIso) {
-          await addEventExdate(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
+          await skipOccurrenceByUser(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
           announce(
             t(
               sendCancellations
@@ -1096,7 +1097,7 @@ export function DayView() {
             ),
           );
         } else {
-          await deleteEventById(seriesIdOf(ev), ev.calendar_id, sendCancellations);
+          await deleteEventByUser(seriesIdOf(ev), ev.calendar_id, sendCancellations);
           announce(
             t(
               sendCancellations
@@ -1168,6 +1169,7 @@ export function DayView() {
             void duplicateEvent(ev, {
               wait: stepWriteWait((err) => duplicateFailedSentence(err, ev.title, t)),
               target: calendars.find((c) => c.id === ev.calendar_id),
+              source: calendars.find((c) => c.id === ev.calendar_id),
             })
               .then(
                 (source) => {

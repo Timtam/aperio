@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 
 import {
+  currentSeriesId,
+  groupHolding,
   type EventGroup,
   memberFromEvent,
   eventGroupMemberKey,
@@ -14,6 +16,7 @@ import { FocusableNote } from '../a11y/FocusableNote';
 import {
   dissolveEventGroup,
   eventGroupsForEvents,
+  getEventById,
   getEvents,
   groupEvents,
   isCommandError,
@@ -79,7 +82,7 @@ export function EventGroupDialog({
   const fmt = useDateFormat();
   const announce = useAnnouncer();
   const { calendars, selectedCalendarIds } = useCalendarStore();
-  const { openEventDialog } = useDialogState();
+  const { openEventDialog, dataVersion } = useDialogState();
   const calendarName = useCallback(
     (id: string) => calendars.find((c) => c.id === id)?.name ?? id,
     [calendars],
@@ -144,7 +147,11 @@ export function EventGroupDialog({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, range, calendarIdsKey]);
+    // `dataVersion`: read again after a save or a background refresh, as every
+    // view does. A save can hand a copy back under a new id (Exchange's
+    // ChangeKey), and a row still held under the old one opened an editor
+    // that could not find it (Toni's manual round, 2026-11-28).
+  }, [isOpen, range, calendarIdsKey, dataVersion]);
 
   // `undefined` while the lookup is in flight — distinct from `null`, which is
   // the answer "not grouped". Without the distinction the dialog would claim
@@ -156,26 +163,84 @@ export function EventGroupDialog({
   const closeRef = useRef<HTMLButtonElement>(null);
   const messageId = useId();
 
+  // Every id the anchor had while this dialog is open: see `load`.
+  const heldIds = useRef<string[]>([anchorId]);
+  const loadTurn = useRef(0);
+  const anchorKeys = useCallback(
+    (current: string) =>
+      [current, ...[...heldIds.current].reverse()]
+        .filter((one, at, all) => all.indexOf(one) === at)
+        .map((event_id) => ({ calendar_id: event.calendar_id, event_id })),
+    [event.calendar_id],
+  );
+  // The id the group holds the anchor by NOW, asked at the moment of an
+  // action: a heal may have moved the member since the last load (the day
+  // read heals), and a snapshot then named an id that no longer exists —
+  // "take this event out" did nothing and said it had (review of the A9
+  // gaps, 2026-11-28). `null` when no group holds it under any id it had.
+  const memberIdNow = useCallback(async () => {
+    const keys = anchorKeys(anchorId);
+    return groupHolding(await eventGroupsForEvents(keys), keys)?.anchor.event_id ?? null;
+  }, [anchorKeys, anchorId]);
+
   const load = useCallback(async () => {
     try {
-      const groups = await eventGroupsForEvents([
-        { calendar_id: event.calendar_id, event_id: anchorId },
-      ]);
-      setGroup(groups[0] ?? null);
+      // Under the id the event has now: a provider may have re-minted it
+      // (Exchange's ChangeKey) since this dialog was opened, and the group
+      // member followed. A newer id is reported, so the frame follows too.
+      const turn = ++loadTurn.current;
+      if (!heldIds.current.includes(anchorId)) heldIds.current.push(anchorId);
+      const id = await currentSeriesId(
+        { id: anchorId, calendar_id: event.calendar_id },
+        (held, calendarId) => getEventById(held, calendarId),
+      );
+      // Under every id the event had while this dialog was open, the newest
+      // first: the member follows its event only once the healing has seen
+      // the calendar under the new id, and following the new id here (the
+      // frame does) must not lose the group found under an older one.
+      const keys = anchorKeys(id);
+      const held = groupHolding(await eventGroupsForEvents(keys), keys);
+      // A later load answers for the anchor as it is now.
+      if (turn !== loadTurn.current) return;
+      setGroup(held?.group ?? null);
     } catch {
       // A failed lookup reads as "not grouped" rather than as a blank dialog:
       // the picker below still works, and grouping is idempotent.
       setGroup(null);
     }
-  }, [event.calendar_id, anchorId]);
+  }, [event.calendar_id, anchorId, anchorKeys]);
 
+  // Reset when the dialog opens, and only then: the anchor may follow a new
+  // id while it is open (a refresh re-minted it), and resetting there took
+  // away the user's pick and the control they were on.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const seenAnchor = useRef(anchorId);
   useEffect(() => {
     if (!isOpen) return;
+    seenAnchor.current = anchorId;
+    heldIds.current = [anchorId];
     setPicked('');
     setError(null);
     setGroup(undefined);
+    void loadRef.current();
+    // Only on opening; see above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen || seenAnchor.current === anchorId) return;
+    seenAnchor.current = anchorId;
     void load();
-  }, [isOpen, load]);
+  }, [isOpen, anchorId, load]);
+
+  // The group again after a change, without resetting what the user is
+  // doing here: a member's id may have moved with a save.
+  const seenVersion = useRef(dataVersion);
+  useEffect(() => {
+    if (!isOpen || seenVersion.current === dataVersion) return;
+    seenVersion.current = dataVersion;
+    void load();
+  }, [isOpen, dataVersion, load]);
 
   // Focus Close on open: everything else here changes data.
   useEffect(() => {
@@ -303,7 +368,10 @@ export function EventGroupDialog({
   useEffect(() => {
     if (!isOpen || suggestionOffered.current || suggested == null) return;
     suggestionOffered.current = true;
-    setPicked(eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested)));
+    // Only into an empty picker: the day is read again after every change,
+    // so a suggestion can arrive after the user has chosen.
+    const key = eventGroupMemberKey(suggested.calendar_id, seriesIdOf(suggested));
+    setPicked((current) => (current === '' ? key : current));
   }, [isOpen, suggested]);
 
   const describeEvent = useCallback(
@@ -351,8 +419,11 @@ export function EventGroupDialog({
     setBusy(true);
     setError(null);
     try {
+      // Joined under the id its group holds it by: under the new one, the
+      // group would be a second one, and the old membership could never heal.
+      const anchorNow = (await memberIdNow()) ?? anchorId;
       const next = await groupEvents([
-        memberFromEvent({ ...event, id: anchorId }),
+        memberFromEvent({ ...event, id: anchorNow }),
         memberFromEvent({ ...other, id: seriesIdOf(other) }),
       ]);
       setGroup(next);
@@ -376,7 +447,8 @@ export function EventGroupDialog({
     setBusy(true);
     setError(null);
     try {
-      await ungroupEvent(event.calendar_id, anchorId);
+      // Under the id the group holds it by, which may still be an older one.
+      await ungroupEvent(event.calendar_id, (await memberIdNow()) ?? anchorId);
       // `null`, not the group that came back: the call returns what is LEFT of
       // the group, which — with three or more members — still exists without
       // this event in it. Storing that made the dialog go on claiming this

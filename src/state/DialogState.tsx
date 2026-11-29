@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -7,13 +8,24 @@ import {
 } from 'react';
 
 import {
+  followSavedEventId,
   invitationLocked,
   isSeriesOccurrence,
   markShownInNotice,
+  onSavedEventIdChange,
   seriesIdOf,
   type StepWriteWait,
 } from '@aperio/shared';
-import type { CarryableFields, CarryScope, EventGroup } from '@aperio/shared';
+import type {
+  CarryableFields,
+  CarryScope,
+  EventGroup,
+  InvitationOffer,
+  InvitationSendOffer,
+  ReplyOutcome,
+  ZoneCarry,
+  ZoneMove,
+} from '@aperio/shared';
 
 import { getEventById, type NewGroupMember } from '../api/client';
 import type {
@@ -28,6 +40,7 @@ import type {
 } from '../api/types';
 import { focusActiveView } from '../a11y/focusView';
 import { DialogStateContext } from './dialogStateContext';
+import { onInvitationSendOffer } from './invitationSendOffers';
 import { useCalendarStore } from './calendarStoreContext';
 import {
   isProviderOverride,
@@ -145,6 +158,18 @@ export type DialogMode =
       event: CalendarEvent;
     }
   | {
+      // "Send the invitation now?" — a meeting whose invitations the user
+      // sends as a file, after a save or from a menu
+      // (DESIGN-invitation-file.md, E11).
+      kind: 'sendInvitation';
+      event: CalendarEvent;
+      offer: InvitationOffer | 'menu';
+      /** A cancellation to these guests only (stage 7). */
+      to?: string[];
+      /** The send to offer once this one is sent or left. */
+      then?: InvitationSendOffer<CalendarEvent> | null;
+    }
+  | {
       // "Carry this change to the other copies?" — asked AFTER an edit to a
       // grouped event was saved (DESIGN-event-groups.md, Stufe 2).
       kind: 'eventGroupCarry';
@@ -165,6 +190,14 @@ export type DialogMode =
        * other once the carry is done, and this is the anchor's half of it.
        */
       successor?: NewGroupMember | null;
+      /** A whole-series save that moved the series onto another zone (stage
+       *  13), and each copy's verdict as read before the offer opened, keyed
+       *  by `carryTargetKey`. Both or neither. */
+      zoneMove?: ZoneMove | null;
+      zoneVerdicts?: Record<string, ZoneCarry> | null;
+      /** "Send the invitation now?", asked once the carry question is
+       *  answered (E11). */
+      followUp?: InvitationSendOffer<CalendarEvent> | null;
     }
   | { kind: 'planTask'; task: Task }
   | { kind: 'sectionEdit'; listId: string; section: Section | null }
@@ -212,8 +245,13 @@ export type DialogMode =
    *  when it holds more than one appointment, or what went wrong. */
   | { kind: 'fileImport'; fileName: string; outcome: FileImportOutcome };
 
-/** What reading a file for an import came to. */
-export type FileImportOutcome = { read: FileImport } | { failed: unknown };
+/** What reading a file for an import came to. A reply file's answers are
+ *  entered before the dialog opens: `answered` says what became of each, or
+ *  `answerFailed` why none could be entered (DESIGN-invitation-file.md,
+ *  stage 6). */
+export type FileImportOutcome =
+  | { read: FileImport; answered?: ReplyOutcome[]; answerFailed?: unknown }
+  | { failed: unknown };
 
 /**
  * Optional context the caller can pass when opening a *create* dialog
@@ -345,6 +383,11 @@ export interface DialogStateValue {
   openMoveCopy: (target: MoveCopyTarget) => void;
   /** Open the event-group dialog for one event. */
   openEventGroup: (event: CalendarEvent) => void;
+  /** Offer to send a meeting's invitation as a file (E11), an update, or a
+   *  cancellation (stage 7). */
+  openSendInvitation: (
+    payload: InvitationSendOffer<CalendarEvent> | { event: CalendarEvent; offer: 'menu' },
+  ) => void;
   /** Ask whether a just-saved edit should travel to the group's other copies. */
   openEventGroupCarry: (payload: {
     group: EventGroup;
@@ -355,6 +398,10 @@ export interface DialogStateValue {
     occurrence?: string | null;
     /** The anchor's new row, when the edit made one — see the frame type. */
     successor?: NewGroupMember | null;
+    /** A zone move and the copies' verdicts — see the frame type. */
+    zoneMove?: ZoneMove | null;
+    zoneVerdicts?: Record<string, ZoneCarry> | null;
+    followUp?: InvitationSendOffer<CalendarEvent> | null;
   }) => void;
   openPlanTask: (task: Task) => void;
   /** Open the create/rename section dialog. Pass `section=null` (or omit)
@@ -470,6 +517,27 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   const { calendars } = useCalendarStore();
   const [stack, setStack] = useState<DialogMode[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
+  // A group dialog waits under the editor it opened. When the save hands the
+  // event back under a new id (Exchange's ChangeKey), the frame follows, so
+  // the dialog does not look its event up by the old id and call it
+  // ungrouped (Toni's manual round, 2026-11-28).
+  useEffect(
+    () =>
+      onSavedEventIdChange((change) => {
+        setStack((frames) => {
+          let changed = false;
+          const next = frames.map((frame) => {
+            if (frame.kind !== 'eventGroup') return frame;
+            const event = followSavedEventId(frame.event, change);
+            if (event === frame.event) return frame;
+            changed = true;
+            return { ...frame, event };
+          });
+          return changed ? next : frames;
+        });
+      }),
+    [],
+  );
   // `close`, for the wait above it to call once it is defined.
   const closeRef = useRef<() => void>(() => {});
   // The last id a wait's frame was given.
@@ -740,6 +808,14 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     (event: CalendarEvent) => push({ kind: 'eventGroup', event }),
     [push],
   );
+  const openSendInvitation = useCallback(
+    (payload: InvitationSendOffer<CalendarEvent> | { event: CalendarEvent; offer: 'menu' }) =>
+      push({ kind: 'sendInvitation', ...payload }),
+    [push],
+  );
+  // A delete the user asked for offers the cancellation of a meeting invited
+  // by file once it landed, from wherever it was started (stage 7).
+  useEffect(() => onInvitationSendOffer(openSendInvitation), [openSendInvitation]);
   const openEventGroupCarry = useCallback(
     (payload: {
       group: EventGroup;
@@ -750,6 +826,9 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       occurrence?: string | null;
       /** The anchor's new row, when the edit made one — see the frame type. */
       successor?: NewGroupMember | null;
+      zoneMove?: ZoneMove | null;
+      zoneVerdicts?: Record<string, ZoneCarry> | null;
+      followUp?: InvitationSendOffer<CalendarEvent> | null;
     }) => push({ kind: 'eventGroupCarry', ...payload }),
     [push],
   );
@@ -922,6 +1001,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openFileImport,
       openMoveCopy,
       openEventGroup,
+      openSendInvitation,
       openEventGroupCarry,
       openPlanTask,
       openSectionDialog,
@@ -957,6 +1037,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       openFileImport,
       openMoveCopy,
       openEventGroup,
+      openSendInvitation,
       openEventGroupCarry,
       openPlanTask,
       openSectionDialog,

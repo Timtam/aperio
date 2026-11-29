@@ -89,7 +89,12 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   rename_calendar → null; get_free_busy → Vec<FreeBusy>;
  *   calendar_color → Option<ContainerColor> (synchronous);
  *   get_events_delta → ChangeSet<Event>;
- *   current_user_email → Option<String>; respond_to_event → null.
+ *   current_user_email → Option<String>; respond_to_event → null;
+ *   get_series_rows → Vec<Event> (args { "master": Event });
+ *   move_event → MovedEvent (args { "event_id", "from_calendar_id",
+ *   "to_calendar_id" });
+ *   record_guest_answer → bool (args { "meeting": Event, "address",
+ *   "status", "occurrence"? }).
  */
 typedef struct AperioCalendarVtable {
     uint32_t vtable_version;
@@ -125,6 +130,23 @@ typedef struct AperioCalendarVtable {
     /* respond_to_event(event_id, status, send_response) (RSVP).
        NULL ⇒ default-Unsupported. */
     AperioVtableMethodFn respond_to_event;
+    /* get_series_rows(master) -> Vec<Event>: every stored event of the
+       series as the provider holds it now, head and changed and cancelled
+       occurrences, wherever they lie. NULL ⇒ default-Unsupported; the host
+       then refuses to send the series as a file where its cache is not
+       current. */
+    AperioVtableMethodFn get_series_rows;
+    /* move_event(event_id, from_calendar_id, to_calendar_id) -> MovedEvent
+       (the id and calendar it has there, the event read back or why not): into
+       another calendar of the same account as the provider moves it,
+       keeping the UID. NULL ⇒ default-Unsupported; the host creates at the
+       target and deletes at the source. */
+    AperioVtableMethodFn move_event;
+    /* record_guest_answer(meeting, address, status, occurrence) -> bool: a
+       guest's answer from a reply file entered where the provider keeps it,
+       silently; false when it holds no row to keep it at. NULL ⇒
+       default-Unsupported; the host keeps the answer itself. */
+    AperioVtableMethodFn record_guest_answer;
 } AperioCalendarVtable;
 
 /*

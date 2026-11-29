@@ -18,7 +18,6 @@ import { isImportantPriority, normalPriority } from '../intl/taskStatus';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import {
-  deleteEventById,
   eventGroupsForEvents,
   isCommandError,
   openExternalUrl,
@@ -27,13 +26,14 @@ import {
   updateEvent as apiUpdateEvent,
   type ContextMenuItemRequest,
 } from '../api/client';
+import { deleteEventByUser } from './invitationSendOffers';
 import type {
   CalendarEvent,
   Task,
   TaskPriority,
   TaskStatus,
 } from '../api/types';
-import { cancellationNotice } from '@aperio/shared';
+import { cancellationNotice, sendsByFile } from '@aperio/shared';
 import { duplicateTaskAndSay } from '../components/duplicateActions';
 import { seriesIdOf } from '../intl/recurrence';
 import { useCalendarStore } from './calendarStoreContext';
@@ -142,6 +142,7 @@ export function useChipContextMenu(
     openTaskDialog,
     openMoveCopy,
     openEventGroup,
+    openSendInvitation,
     openPlanTask,
     invalidateData,
   } = useDialogState();
@@ -243,6 +244,11 @@ export function useChipContextMenu(
           id: 'group',
           label: t(grouped ? 'chipMenu.manageGroup' : 'chipMenu.groupWith'),
         },
+        // A meeting whose invitations the user sends as a file: the same
+        // entry as the editor's button (DESIGN-invitation-file.md, E11).
+        ...(sendsByFile(event, calById.get(event.calendar_id))
+          ? [{ id: 'send-invitation', label: t('dialogs.sendInvitation.menu') }]
+          : []),
         colorSubmenu,
         { kind: 'separator' },
         ...(cancellation === 'offer'
@@ -272,6 +278,8 @@ export function useChipContextMenu(
         openEventDialog(event);
       } else if (selected === 'group') {
         openEventGroup(event);
+      } else if (selected === 'send-invitation') {
+        openSendInvitation({ event, offer: 'menu' });
       } else if (selected === 'move') {
         openMoveCopy({ kind: 'event', event, defaultMode: 'move' });
       } else if (selected === 'copy') {
@@ -297,14 +305,16 @@ export function useChipContextMenu(
         // plain `delete` keeps the prior rule (notify iff attendees — the
         // adapters tolerate that from a non-organizer, falling back to a plain
         // delete).
+        // A meeting invited by file is cancelled by Aperio's own file,
+        // offered after the delete; never by its provider (review round 6).
         const send =
           selected === 'cancel-notify'
             ? true
             : selected === 'cancel-silent'
               ? false
-              : event.attendees.length > 0;
+              : event.invites_by_file !== true && event.attendees.length > 0;
         try {
-          await deleteEventById(id, event.calendar_id, send);
+          await deleteEventByUser(id, event.calendar_id, send);
           announce(
             selected === 'cancel-notify'
               ? t('dialogs.event.meetingCancelled', { title: event.title })
@@ -352,6 +362,7 @@ export function useChipContextMenu(
       openEventDialog,
       openMoveCopy,
       openEventGroup,
+      openSendInvitation,
       invalidateData,
       colorLabels,
       calById,

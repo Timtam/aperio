@@ -20,7 +20,7 @@
 //! occurrence (269): a deleted slot with no occurrence there, after a second
 //! listing, is skipped and logged (207, 266). An occurrence counts as the one
 //! at a slot when it starts there, or at most an hour off — what an outdated
-//! zone table can put between Aperio's slot and Google's (tzdata 2025b) — and
+//! zone table can put between Aperio's slot and Google's — and
 //! never past half the way to its neighbours.
 
 use std::collections::HashSet;
@@ -139,7 +139,8 @@ where
         .collect();
     wanted.sort_by_key(|w| w.slot);
     wanted.dedup_by_key(|w| w.slot);
-    let invite = event.send_invitations && written_attendees(&event);
+    // Never where the user sends the invitations as a file.
+    let invite = event.send_invitations && written_attendees(&event) && !event.invites_by_file;
 
     let mut run = Run::new(
         cal,
@@ -1729,6 +1730,7 @@ mod tests {
             organized_elsewhere: false,
             uid_to_keep: None,
             keeps_invitation: false,
+            invites_by_file: false,
         }
     }
 

@@ -65,6 +65,12 @@ export interface CalendarEvent {
    *  delete again afterwards (decisions 243, 246, 252, 253). Set only on the
    *  write sent again after the question; never on a row that is kept. */
   accepts_exception_loss?: boolean;
+  /** Transient signal on one update of a series: every occurrence moved by
+   *  this many wall minutes because the user chose another zone for it
+   *  (stage 13, 95a; the zone answers' `movedMinutes`). CalDAV moves the
+   *  series' changed occurrences with it; other providers ignore it. Set
+   *  only on the editor's whole-series write; never on a row that is kept. */
+  occurrence_shift_minutes?: number;
   /** Transient result of an update: deleted occurrences of the series that
    *  came back and could not be deleted again (decision 253), as instants. */
   deletions_not_restored?: string[];
@@ -98,6 +104,11 @@ export interface CalendarEvent {
    *  this is the one fact about the event that can contradict it, so a dialog
    *  promises a message only where one is sent (live round 6). */
   scheduling_silenced?: boolean;
+  /** The user sends this meeting's invitations as a file from their own mail
+   *  program; the provider keeps the attendees and tells nobody
+   *  (DESIGN-invitation-file.md). Read from the provider; absent/false
+   *  otherwise. */
+  invites_by_file?: boolean;
   /** The meeting is cancelled (RFC 5545 STATUS:CANCELLED / EWS IsCancelled /
    *  Graph isCancelled). Read-only. Cancelled events never fire reminders and
    *  are hidden when the user turns off "show cancelled events". Absent/false
@@ -149,6 +160,9 @@ export interface NewEvent {
    *  invitations (`Calendar.invitation_import`); the host drops the people
    *  elsewhere. */
   keeps_invitation?: boolean;
+  /** The user sends the invitations as a file: the provider tells nobody,
+   *  whatever `send_invitations` says (DESIGN-invitation-file.md). */
+  invites_by_file?: boolean;
 }
 
 /** One busy time block (ISO 8601 timestamps) from a free/busy query. */

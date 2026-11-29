@@ -43,6 +43,7 @@ import { readWeekNumbers } from './settings/weekNumbers';
 import { readWeekStart } from './settings/weekStart';
 import { navigationRef } from './navigation/navigationRef';
 import { IncomingFileImport } from './state/IncomingFileImport';
+import { InvitationSendOfferHost } from './state/InvitationSendOfferHost';
 import type { RootStackParamList, RootTabParamList } from './navigation/types';
 import { useReminderTriggers } from './reminders/scheduler';
 import { useAppBadge } from './state/useAppBadge';
@@ -81,6 +82,7 @@ import PlanTaskModal from './screens/PlanTaskModal';
 import QuickAddEventModal from './screens/QuickAddEventModal';
 import QuickAddTaskModal from './screens/QuickAddTaskModal';
 import RemindersScreen from './screens/RemindersScreen';
+import SendInvitationModal from './screens/SendInvitationModal';
 import SearchScreen from './screens/SearchScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import SyncScreen from './screens/SyncScreen';
@@ -291,6 +293,11 @@ function TasksStackNav() {
         options={{ presentation: 'modal', title: t('dialogs.event.newTitle') }}
         getId={importRouteId}
       />
+      <TasksStack.Screen
+        name="SendInvitation"
+        component={SendInvitationModal}
+        options={{ presentation: 'modal', title: t('dialogs.sendInvitation.title') }}
+      />
     </TasksStack.Navigator>
   );
 }
@@ -346,6 +353,11 @@ function CalendarStackNav() {
         component={EventEditorModal}
         options={{ presentation: 'modal', title: t('dialogs.event.newTitle') }}
         getId={importRouteId}
+      />
+      <CalendarStack.Screen
+        name="SendInvitation"
+        component={SendInvitationModal}
+        options={{ presentation: 'modal', title: t('dialogs.sendInvitation.title') }}
       />
       {/* Quick-adds reachable from the calendar create affordances (header
           "New Event", per-day "+ new event / + new task", day activation) so
@@ -469,6 +481,11 @@ function SettingsStackNav() {
         component={EventEditorModal}
         options={{ presentation: 'modal', title: t('dialogs.event.newTitle') }}
         getId={importRouteId}
+      />
+      <SettingsStack.Screen
+        name="SendInvitation"
+        component={SendInvitationModal}
+        options={{ presentation: 'modal', title: t('dialogs.sendInvitation.title') }}
       />
       <SettingsStack.Screen
         name="ColorLabels"
@@ -794,6 +811,7 @@ function AppContent() {
               app (DESIGN-file-import.md, I5): opens the editor or the import
               list in the calendar tab, over whatever is focused. */}
           <IncomingFileImport />
+          <InvitationSendOfferHost />
           {/* The root sync-status poll feeds the per-screen header indicator
               (the native tab bar has no slot for an extra custom control). */}
           <SyncStatusContext.Provider value={sync}>{tabs}</SyncStatusContext.Provider>

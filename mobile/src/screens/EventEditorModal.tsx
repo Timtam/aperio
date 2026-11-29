@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
+  Alert,
   findNodeHandle,
+  Platform,
   Pressable,
   StyleSheet,
   Switch,
@@ -10,17 +12,71 @@ import {
   TextInput,
   View,
   type TextInstance,
+  type ViewInstance,
 } from 'react-native';
 
 import type {
+  ClockChangeAnswer,
+  ClockField,
+  ClockFieldKey,
+  ClockFields,
   ColorLabel,
   EventTimes,
   ExpandedOccurrence,
   ImportedEvent,
   ImportInto,
   Reminder,
+  SeriesZoneForm,
+  WeekdayQuestionText,
+  ZoneAnswer,
+  ZoneChoiceResult,
+  ZoneEditing,
+  ZoneFormFacts,
+  ZoneFormView,
+  ZonePick,
 } from '@aperio/shared';
 import {
+  answerMovesStart,
+  applyClockChange,
+  calendarZonesOf,
+  changeClockField,
+  chooseZone,
+  clockFieldGaps,
+  clockFieldLabel,
+  DEVICE_CLOCK,
+  deviceHint,
+  deviceZoneName,
+  fieldAt,
+  fieldInstant,
+  fieldsAt,
+  fieldsOnView,
+  followingHint,
+  openZoneForm,
+  repeatClockAnnouncement,
+  savedRecurrence,
+  withAllDay,
+  zoneEditingFor,
+  zoneFacts,
+  zoneFormView,
+  DEVICE_ZONE_VIEW,
+  calendarMoveMode,
+  prefillMoveMode,
+  storedZoneOf,
+  zoneChoiceWait,
+  answeredZone,
+  zoneSaveRefusal,
+  zoneSentences,
+  zoneToSave,
+  weekdayQuestion,
+  zoneAppliedSeries,
+  zoneSlotMoves,
+  rowsWithMovedSlots,
+  nextZoneAnswer,
+  zoneChoiceAnnouncement,
+  zoneChoiceEntry,
+  zoneOffsets,
+  zoneRefusedAnnouncement,
+  zoneUnchangedAnnouncement,
   importEditorPeople,
   importInto,
   importIntoSentence,
@@ -38,7 +94,6 @@ import {
   defaultNewEventTimes,
   deletionsNotRestoredSentence,
   describeRecurrence,
-  editedRecurrence,
   eventPrefillFrom,
   eventWriteErrorMessage,
   eventWriteFailureReason,
@@ -51,6 +106,12 @@ import {
   lastOccurrenceDayKey,
   madeNoReminderChoice,
   movedTailRule,
+  asTypedEnd,
+  endsByDateOf,
+  importedRule,
+  seriesEndClockName,
+  settledEnd,
+  type FieldEndFacts,
   newSeriesRecurrence,
   notifierSentence,
   offerOptions,
@@ -62,10 +123,16 @@ import {
   prefillTarget,
   readErrorMessage,
   readSeriesRows,
-  recurrenceStartDate,
   recurrenceSummaryText,
   selectableEventCalendars,
   sendsInvitations as sendsInvitationsFor,
+  providerWayLabel,
+  savesInvitesByFile,
+  switchConfirmation,
+  invitationOffer,
+  occurrenceUpdateOffer,
+  sendsAfterSave,
+  sendsByFile,
   seriesDayKey,
   seriesFromCut,
   seriesMaybeShownTwice,
@@ -98,12 +165,15 @@ import { MeetingControls } from '../components/MeetingControls';
 import { DateTimeFieldButton } from '../components/DateTimeFieldButton';
 import { QuickTimeButton } from '../components/QuickTimeButton';
 import { DescriptionLinks } from '../components/DescriptionLinks';
+import { GuestAnswers } from '../components/GuestAnswers';
 import { ReadOnlyField } from '../components/ReadOnlyField';
 import { SignatureButton } from '../components/SignatureButton';
 import {
   signatureForCalendar,
   useSignatures,
 } from '../state/useSignatures';
+import { useInvitationWay } from '../state/useInvitationWay';
+import { RadioGroup } from '../components/RadioGroup';
 import { EventRsvp } from '../components/EventRsvp';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
@@ -123,6 +193,9 @@ import {
 } from '../components/RemindersEditor';
 import { SoundSelect } from '../components/SoundSelect';
 import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
+import { ExceptionsLossDialog } from '../components/ExceptionsLossDialog';
+import { WeekdayQuestionDialog, type WeekdayAnswer } from '../components/WeekdayQuestionDialog';
+import { ZonePickerDialog } from '../components/ZonePickerDialog';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
 import {
@@ -140,13 +213,25 @@ import { listColorLabels } from '../api/colorLabels';
 import { setEventColor } from '../api/containerColor';
 import {
   isProviderOverride,
+  isSeriesOccurrence,
   occurrenceWrite,
   planCarry,
+  groupHolding,
+  onSavedEventIdChange,
+  savedSeriesKeys,
+  type SavedEventIdChange,
   privateReminderWrites,
   seriesIdOf,
   worthCarrying,
+  carryTargetKey,
+  seriesZoneChanged,
+  zoneMoveOf,
+  zoneOffer,
+  zoneVerdictFor,
   type CarryableFields,
   type CarryScope,
+  type ZoneCarry,
+  type ZoneMove,
   createRunsInSteps,
   createsInSteps,
   eventWriteLeftover,
@@ -157,11 +242,10 @@ import {
   carvedOccurrenceKeptSentence,
 } from '@aperio/shared';
 import { eventGroupsForEvents } from '../api/eventGroups';
-import type { RootStackScreenProps } from '../navigation/types';
+import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
 import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { confirmDeleteEvent } from '../state/eventDeleteScope';
-import { showEventScopeDialog } from '../state/eventScopeDialog';
 import { stepWriteWait } from '../state/stepWriteWait';
 import { writeLastUsedCalendar } from '../state/lastUsedCalendar';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
@@ -183,6 +267,82 @@ function isoToLocalParts(iso: string): { date: string; time: string } {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { date: '', time: '' };
   return { date: dateInput(d), time: timeInput(d) };
+}
+
+const NO_FIELD: ClockField = { date: '', time: '', at: null };
+
+/**
+ * The form's date and time state: the four fields on one clock, all-day, the
+ * series' zone part, and the exceptions a zone change moved (`null`: the
+ * stored ones). They live in ONE state object because they are coupled:
+ * moving the start slides the end along, the end never precedes the start
+ * (`changeClockField`, `applyDateTimeChange`), and switching repeat, all-day
+ * or the calendar moves the fields to another clock. Mirrors the desktop.
+ */
+interface EditorTimes {
+  fields: ClockFields;
+  allDay: boolean;
+  /** The zone part; its `editing` is read again on every render
+   *  (`zoneEditingOf`), the rest is what the editor opened. */
+  zone: SeriesZoneForm;
+  exceptions: string[] | null;
+}
+
+/**
+ * The row of the table in "Wo die Auswahl erscheint" the phone editor stands
+ * on. An occurrence opened from a series that lost its rule on another device
+ * reads as the plain event it degrades to (the load below); a provider
+ * override opened in place stays an occurrence.
+ */
+function zoneEditingOf(args: {
+  editing: boolean;
+  ev: CalendarEvent | null;
+  isOccurrence: boolean;
+  scope: 'occurrence' | 'series' | 'this_and_future' | null | undefined;
+  imported: ImportedEvent | null;
+  readOnly: boolean;
+}): ZoneEditing | null {
+  const { ev, imported } = args;
+  return zoneEditingFor({
+    isEdit: args.editing,
+    isOccurrence:
+      args.isOccurrence && ev != null && (ev.recurrence != null || isProviderOverride(ev)),
+    repeats: !!(ev?.recurrence?.rrule ?? imported?.recurrence?.rrule)?.trim(),
+    scope: args.scope ?? null,
+    imported: imported != null,
+    readOnly: args.readOnly,
+  });
+}
+
+/**
+ * Fields showing a stored start and end: on `clock` for a timed event, holding
+ * both instants; as the device's days for an all-day one, the end as the last
+ * day it covers (`allDayFormEndDate`), typed.
+ */
+function seededFields(
+  start: string,
+  end: string,
+  allDay: boolean,
+  clock: ClockFields['clock'],
+): ClockFields {
+  if (!allDay) return fieldsAt(start, end, clock);
+  const s = isoToLocalParts(start);
+  const e = isoToLocalParts(end);
+  return {
+    clock: DEVICE_CLOCK,
+    start: { date: s.date, time: s.time, at: null },
+    end: {
+      date: e.date === '' ? '' : allDayFormEndDate(new Date(start), new Date(end)),
+      time: e.time,
+      at: null,
+    },
+  };
+}
+
+/** The instant a timed field names, `null` where it names none. */
+function instantOrNull(field: ClockField, clock: ClockFields['clock']): string | null {
+  const named = fieldInstant(field, clock);
+  return named.kind === 'at' ? named.at : null;
 }
 
 /** The rows that ride ON the event — a real alarm the provider stores and
@@ -207,6 +367,11 @@ const SCOPE_TITLE_KEY = {
   this_and_future: 'dialogs.event.editTitleScope.thisAndFuture',
   series: 'dialogs.event.editTitleScope.series',
 } as const;
+
+/** How long after the zone picker or the weekday question is gone what the
+ *  choice did is said: once VoiceOver and TalkBack have begun reading the
+ *  zone button the focus moved back to. */
+const ZONE_SAY_DELAY_MS = 400;
 
 /**
  * A failure that is said on screen, focused, with only Close (decision 210):
@@ -262,6 +427,9 @@ function EventEditorScreen({
   // A single occurrence of a recurring series was opened (occurrence = its
   // instant) — offer the edit scope + seed the dates from the occurrence.
   const isOccurrence = occurrence != null;
+  // "This and all following", asked before the editor opened: its fields
+  // stand on the series' clock, so the series has to load (21a, 135a).
+  const opensFollowing = editing && isOccurrence && initialScope === 'this_and_future';
   // Seeded from the up-front "this occurrence vs whole series" prompt
   // (eventEditScope). When the prompt set it, the control below is read-only.
   const [editScope, setEditScope] = useState<
@@ -329,6 +497,13 @@ function EventEditorScreen({
   // The save the question was asked about, as it went out: the yes answers
   // that save and no other (the fields stay editable while it is on its way).
   const askedSaveRef = useRef<string | null>(null);
+  // The question itself, shown in this screen (question 15 of stage 12): the
+  // root `EventScopeDialogHost` cannot present over the editor sheet on iOS.
+  const [lossQuestion, setLossQuestion] = useState<{
+    title: string;
+    message: string;
+    confirm: string;
+  } | null>(null);
   const closeNotice = useCallback(() => {
     if (splitNotice == null || leavingNotice.current) return;
     leavingNotice.current = true;
@@ -367,26 +542,27 @@ function EventEditorScreen({
 
   const [title, setTitle] = useState('');
   const [calId, setCalId] = useState(calendarId);
-  // The four date/time fields + all-day live in ONE state object because they
-  // are COUPLED: moving the start slides the end along (duration preserved),
-  // and the end is clamped so it can never precede the start. That maths needs
-  // all four values at once, which separate setters can't give atomically —
-  // it's delegated to the shared, unit-tested `applyDateTimeChange` the desktop
-  // EventDialog uses, so both platforms behave identically (Outlook/Google).
-  const [times, setTimes] = useState<EventTimes>({
-    startDate: '',
-    startTime: '',
-    endDate: '',
-    endTime: '',
+  // The four date/time fields + all-day + the series' zone live in ONE state
+  // object (`EditorTimes`): see there. The maths is the shared, unit-tested
+  // `changeClockField` / `applyDateTimeChange` the desktop EventDialog uses, so
+  // both platforms behave identically (Outlook/Google).
+  const [times, setTimes] = useState<EditorTimes>(() => ({
+    fields: { clock: DEVICE_CLOCK, start: NO_FIELD, end: NO_FIELD },
     allDay: false,
-  });
-  const { startDate, startTime, endDate, endTime, allDay } = times;
-  const setDateTime = useCallback(
-    (key: 'startDate' | 'startTime' | 'endDate' | 'endTime', value: string) => {
-      setTimes((prev) => applyDateTimeChange(prev, key, value));
-    },
-    [],
-  );
+    zone: openZoneForm(editing ? 'single' : 'new', undefined, false),
+    exceptions: null,
+  }));
+  const { allDay } = times;
+  // The device's zone as its runtime reports it, read once per opening: the
+  // labels, the hint and a new series' default compare against it.
+  const deviceZone = useMemo(() => deviceZoneName(), []);
+  // The RRULE body (without "RRULE:"), or null = non-recurring. The series'
+  // EXDATE exceptions are preserved from the original on save.
+  const [recurrence, setRecurrence] = useState<string | null>(null);
+  // 135a: "this and all following" whose series could not be loaded opens with
+  // that said, and refuses to save; its fields never fall back to the device's
+  // clock.
+  const [seriesLoadFailed, setSeriesLoadFailed] = useState(false);
   const [location, setLocation] = useState('');
   /**
    * Earlier appointments with this name, offered while a NEW one is typed.
@@ -405,6 +581,172 @@ function EventEditorScreen({
       ),
     [titleMatches, title, calendars, t],
   );
+  // 77a: someone else's meeting, on a provider that takes only this account's
+  // own reply and reminders. From the calendar the row came FROM — a locked
+  // invitation has no calendar picker to change.
+  const locked = invitationLocked(
+    calendars.find((c) => c.id === original?.calendar_id),
+    original ?? null,
+  );
+  // Whether the calendar picked holds the imported appointment already (I4),
+  // asked again whenever the pick changes: then it is created as a copy.
+  const importedAlone = useMemo(() => (imported ? [imported] : []), [imported]);
+  const importCalendar = calendars.find((c) => c.id === calId);
+  // Not known before the calendars are: asked once they load.
+  const importHeld = useHeldOnImport(
+    imported ? calId : '',
+    importedAlone,
+    calendars.length === 0 ? undefined : importCalendar?.keeps_uid,
+  );
+  const importIsHeld = importHeld.status === 'known' && importHeld.held.has(0);
+  const importCalendarName = importCalendar?.name ?? '';
+  const importHeldNote = !imported
+    ? null
+    : importIsHeld
+      ? t('fileImport.held.editor', { calendar: importCalendarName })
+      : importHeld.status === 'failed'
+        ? t('fileImport.held.editorFailed', { calendar: importCalendarName })
+        : importHeld.status === 'unknowable'
+          ? t('fileImport.held.editorUnknowable', { calendar: importCalendarName })
+          : null;
+  // Whose the imported appointment is, as the calendar picked tells (I6): the
+  // account's own meeting is a new appointment; someone else's an invitation
+  // the calendar keeps — shown as the file has it, locked like a received one,
+  // and locked too while it is still asked — or sets aside, the account's own
+  // without its people.
+  const importOwn = useCalendarOwnAddress(calId, !!imported?.organizer?.trim());
+  const importAs = useMemo((): ImportInto | null => {
+    if (!imported) return null;
+    // Not known before the calendars are: until they load, a calendar that
+    // keeps invitations would read as one that does not, and its sentence
+    // would be said first.
+    if (calendars.length === 0) return { kind: 'checking' };
+    return importInto(importOwner(imported, importOwn), importCalendar);
+  }, [imported, importOwn, importCalendar, calendars.length]);
+  const importLocked = importAs?.kind === 'invitation' || importAs?.kind === 'checking';
+  // The content as it came: the invitation lock adds to the provider's own.
+  // The calendar, the reminders and the colour stay the person's to choose.
+  const fieldsLocked = locked || importLocked;
+
+  // The series' clock (DESIGN-series-time-zone.md, stage 12): the row of the
+  // table in "Wo die Auswahl erscheint" the editor stands on, the facts of the
+  // form, what it shows of the zone and the clock its fields stand on. Read on
+  // every render, as a lock or an import's way in can settle after the load.
+  // A form that only shows the event stays on the device's clock; its save
+  // still writes the zone the series has (`zoneToSave`).
+  const zoneEditing =
+    zoneEditingOf({
+      editing,
+      ev: original,
+      isOccurrence,
+      scope: initialScope,
+      imported,
+      readOnly: false,
+    }) ?? 'new';
+  const zoneForm = useMemo(
+    (): SeriesZoneForm => ({ ...times.zone, editing: zoneEditing }),
+    [times.zone, zoneEditing],
+  );
+  /** The facts of the form, with what a transition is about to change. */
+  const factsWith = useCallback(
+    (change: { rrule?: string | null; allDay?: boolean; calendarId?: string } = {}) => {
+      const calendarId = change.calendarId ?? calId;
+      return zoneFacts({
+        rrule: change.rrule !== undefined ? change.rrule : recurrence,
+        allDay: change.allDay ?? allDay,
+        calendar: calendars.find((c) => c.id === calendarId),
+        deviceZone,
+        // Another calendar than the one the event opened in; an appointment
+        // from a file comes from none, so its zone counts as moved (136a).
+        calendarMoved:
+          imported != null || (original != null && calendarId !== original.calendar_id),
+      });
+    },
+    [calId, recurrence, allDay, calendars, deviceZone, imported, original],
+  );
+  const viewWith = useCallback(
+    (form: SeriesZoneForm, formFacts: ZoneFormFacts): ZoneFormView =>
+      fieldsLocked ? DEVICE_ZONE_VIEW : zoneFormView(form, formFacts),
+    [fieldsLocked],
+  );
+  const facts = useMemo(() => factsWith(), [factsWith]);
+  const view = useMemo(() => viewWith(zoneForm, facts), [viewWith, zoneForm, facts]);
+  // The fields on the view's clock. A transition that decides how they move
+  // (repeat, all-day, the calendar, a prefill) moves them in the state itself;
+  // anything else that moves the clock, an import's lock settling, keeps the
+  // instants.
+  const fields = useMemo(() => fieldsOnView(times.fields, view, 'instants'), [times.fields, view]);
+  const startDate = fields.start.date;
+  const startTime = fields.start.time;
+  const endDate = fields.end.date;
+  const endTime = fields.end.time;
+  // The instants the form names: the device's days for an all-day event (the
+  // end exclusive, see allDayWireEnd), the fields' own on their clock
+  // otherwise; `null` where a field names none (a gap, half a value).
+  const formInstants = useMemo((): { start: string | null; end: string | null } => {
+    if (allDay) {
+      return {
+        start: toIso(fields.start.date, fields.start.time, true),
+        end: allDayWireEnd(fields.end.date),
+      };
+    }
+    return {
+      start: instantOrNull(fields.start, fields.clock),
+      end: instantOrNull(fields.end, fields.clock),
+    };
+  }, [allDay, fields]);
+  // The zone the series repeats on as the form stands, for its rule moved with
+  // a new date: the view's where the fields stand on the series' clock, the
+  // stored one elsewhere. And the zones the target calendar stores, for a
+  // series that gets a time of day here.
+  const seriesZone = view.choice !== 'none' ? view.zone : (original?.recurrence?.tzid ?? null);
+  const targetZones = calendarZonesOf(calendars.find((c) => c.id === calId));
+  // The message of a typed time the series' clock skips, under its field.
+  const gaps = useMemo(
+    () => clockFieldGaps(fields, i18n.language, t),
+    [fields, i18n.language, t],
+  );
+  /** A typed or picked date or time: on the fields' clock for a timed event,
+   *  on the device's days for an all-day one. A time the series' clock skips
+   *  is said once it appears, under its field and, on iOS, aloud. */
+  const setDateTime = (key: ClockFieldKey, value: string) => {
+    if (allDay) {
+      const before: EventTimes = { startDate, startTime, endDate, endTime, allDay: true };
+      const after = applyDateTimeChange(before, key, value);
+      const typed = (date: string, time: string, was: ClockField): ClockField =>
+        date === was.date && time === was.time ? was : { date, time, at: null };
+      setTimes({
+        ...times,
+        fields: {
+          clock: fields.clock,
+          start: typed(after.startDate, after.startTime, fields.start),
+          end: typed(after.endDate, after.endTime, fields.end),
+        },
+      });
+      return;
+    }
+    const next = changeClockField(fields, key, value);
+    if (next === fields) return;
+    setTimes({ ...times, fields: next });
+    sayNewGaps(next);
+  };
+  /** Says a gap message that `next` shows and the fields do not yet, queued
+   *  behind VoiceOver's reading of the control just used. Android reads it
+   *  from the message's live region. */
+  const sayNewGaps = (next: ClockFields) => {
+    if (Platform.OS !== 'ios') return;
+    const nextGaps = clockFieldGaps(next, i18n.language, t);
+    const appeared = [
+      nextGaps.start !== gaps.start ? nextGaps.start : null,
+      nextGaps.end !== gaps.end ? nextGaps.end : null,
+    ].filter((message): message is string => message !== null);
+    if (appeared.length > 0) {
+      AccessibilityInfo.announceForAccessibilityWithOptions(appeared.join(' '), {
+        queue: true,
+      });
+    }
+  };
+
   /** Said under the calendar picker when an accepted offer's calendar could
    *  not be used — the same note the desktop shows (decision 161). */
   const [prefillNote, setPrefillNote] = useState<string | null>(null);
@@ -421,7 +763,20 @@ function EventEditorScreen({
       setTitle(fill.title);
       setDescription(fill.description ?? '');
       setLocation(fill.location ?? '');
-      setRecurrence(fill.rrule);
+      // A new event's end is the day it reaches on the earlier one's clock,
+      // settled on its calendar, and spelled when it is saved (`asTypedEnd`,
+      // `settledEnd`; DESIGN-series-time-zone.md, 141a). Mirrors the desktop.
+      setRecurrence(
+        asTypedEnd(
+          fill.rrule,
+          {
+            start: source.start,
+            allDay: source.all_day,
+            tzid: source.recurrence?.tzid ?? null,
+          },
+          endsByDateOf(calendars.find((c) => c.id === source.calendar_id)),
+        ),
+      );
       setColorLabel(fill.color_label ?? '');
       setReminders((fill.reminders as Reminder[]).map((r) => ({ ...r, attach: true })));
       setAttendees(fill.attendees);
@@ -442,19 +797,44 @@ function EventEditorScreen({
       );
       if (target.kind === 'offer') setCalId(target.id);
       // The DAY stays exactly as it is — only the LENGTH travels, laid onto
-      // whatever day the editor was opened on.
-      setTimes((prev) => {
-        if (fill.all_day) return { ...prev, allDay: true };
-        const start = new Date(`${prev.startDate}T${prev.startTime || '00:00'}`);
-        if (!Number.isFinite(start.getTime())) return prev;
-        const end = new Date(start.getTime() + fill.durationMinutes * 60_000);
-        return {
-          ...prev,
-          allDay: false,
-          endDate: dateInput(end),
-          endTime: timeInput(end),
-        };
-      });
+      // whatever day the editor was opened on, on the clock the fields stand
+      // on once the rule, all-day and the calendar are filled in. The series'
+      // zone stays as it is: a title fills the rule, not the zone.
+      const nextAllDay = fill.all_day === true;
+      const zone = nextAllDay !== allDay ? withAllDay(zoneForm, nextAllDay) : zoneForm;
+      const nextView = viewWith(
+        zone,
+        factsWith({
+          rrule: fill.rrule,
+          allDay: nextAllDay,
+          calendarId: target.kind === 'offer' ? target.id : calId,
+        }),
+      );
+      const moved = fieldsOnView(
+        fields,
+        nextView,
+        prefillMoveMode(zone, nextView, {
+          allDay: nextAllDay !== allDay,
+          repeatedBefore: !!recurrence?.trim(),
+        }),
+      );
+      if (nextAllDay) {
+        setTimes({ ...times, allDay: true, zone, fields: moved });
+      } else {
+        // A start that names no instant (a gap, half a value) gets no length,
+        // and the form stays as it is, as before.
+        const start = instantOrNull(moved.start, moved.clock);
+        const end =
+          start === null ? Number.NaN : Date.parse(start) + fill.durationMinutes * 60_000;
+        if (Number.isFinite(end)) {
+          setTimes({
+            ...times,
+            allDay: false,
+            zone,
+            fields: { ...moved, end: fieldAt(new Date(end).toISOString(), moved.clock) },
+          });
+        }
+      }
       // Refused: the offer named one calendar and this one stays — said, and
       // shown under the picker, naming both (as on the desktop).
       const kept = calendars.find((c) => c.id === calId)?.name;
@@ -474,7 +854,7 @@ function EventEditorScreen({
       setPrefillNote(note);
       return note;
     },
-    [calendars, calId, t],
+    [calendars, calId, t, allDay, zoneForm, recurrence, viewWith, factsWith, fields, times],
   );
 
   /**
@@ -482,23 +862,52 @@ function EventEditorScreen({
    * all but the calendar and the reminders: its day and time, its series'
    * rule (the gaps and zone travel with `importFrom` to the save), and its
    * invitees. Mirrors the desktop's `formFromImport`.
+   *
+   * The file's appointment counts as a stored one (136a): its zone is the
+   * series', and its fields show its instants on that clock. Kept as the file
+   * has it (`readOnly`, someone else's invitation), they show them on the
+   * device's clock, as a locked invitation does.
    */
-  const seedFromImport = useCallback((from: ImportedEvent) => {
-    const start = new Date(from.start);
-    const end = new Date(from.end);
+  const seedFromImport = useCallback((from: ImportedEvent, readOnly: boolean) => {
+    const zone = openZoneForm(
+      zoneEditingOf({
+        editing: false,
+        ev: null,
+        isOccurrence: false,
+        scope: null,
+        imported: from,
+        readOnly: false,
+      }) ?? 'single',
+      storedZoneOf(from.recurrence),
+      from.all_day,
+    );
+    const clock = readOnly
+      ? DEVICE_CLOCK
+      : zoneFormView(
+          zone,
+          zoneFacts({
+            rrule: from.recurrence?.rrule,
+            allDay: from.all_day,
+            // Not known yet at the load: the fields follow the calendar once
+            // it is (they keep their instants).
+            calendar: undefined,
+            deviceZone,
+          }),
+        ).clock;
     setTimes({
-      startDate: dateInput(start),
-      startTime: timeInput(start),
-      endDate: from.all_day ? allDayFormEndDate(start, end) : dateInput(end),
-      endTime: timeInput(end),
+      fields: seededFields(from.start, from.end, from.all_day, clock),
       allDay: from.all_day,
+      zone,
+      exceptions: null,
     });
     setTitle(from.title);
     setLocation(from.location ?? '');
     setDescription(from.description ?? '');
-    setRecurrence(from.recurrence?.rrule ?? null);
+    // Its end read once as a day on the file's facts, then a typed day as a
+    // new series' (`importedRule`). Mirrors the desktop.
+    setRecurrence(importedRule(from));
     setAttendees(from.attendees);
-  }, []);
+  }, [deviceZone]);
 
   const acceptTitleSuggestion = useCallback(
     (key: string) => {
@@ -559,12 +968,16 @@ function EventEditorScreen({
   // silently promoted to a per-event VALARM on the server. Mirrors the desktop
   // EventDialog's keepRemindersAsDefault.
   const [keepRemindersAsDefault, setKeepRemindersAsDefault] = useState(false);
-  // The RRULE body (without "RRULE:"), or null = non-recurring. The series'
-  // EXDATE exceptions are preserved from the original on save.
-  const [recurrence, setRecurrence] = useState<string | null>(null);
   /** The start the user set the repeat rule at, once they changed it in the
    *  field; `null` while it is the rule the editor was filled with. */
   const [ruleSetAt, setRuleSetAt] = useState<string | null>(null);
+  /** The core's answers the zone choices applied in this session, as one
+   *  (`nextZoneAnswer`, question 12 of stage 12): the whole-series save
+   *  measures the edit against the series as the answer left it
+   *  (`zoneAppliedSeries`), so the answer is never applied a second time,
+   *  and sends how far it moved the occurrences (95a). `null` while no
+   *  answer was applied here. */
+  const [zoneAnswer, setZoneAnswer] = useState<ZoneAnswer | null>(null);
   // Free-form attendee strings ("Name <email>" / bare email) + whether to send
   // invitations (only meaningful on an external calendar with attendees).
   const [attendees, setAttendees] = useState<string[]>([]);
@@ -596,6 +1009,11 @@ function EventEditorScreen({
    *  swap them and anything the user changed is left alone. */
   const offeredRemindersRef = useRef<EditableReminder[]>([]);
   const remindersTouchedRef = useRef(false);
+  // The form as it stood once the meeting was loaded and the form now, as
+  // JSON of one object: the editor's "Send the invitation …" compares them
+  // (`sendFromEditor`).
+  const loadedForm = useRef<string | null>(null);
+  const formNowRef = useRef<string | null>(null);
   // Which account the appointment is heading for, and whether saying "attached"
   // there would mean anything: a LOCAL calendar has no other client to tell,
   // and the DEVICE calendar's alarms are the OS's and are never written by
@@ -750,35 +1168,49 @@ function EventEditorScreen({
               )
                 ? shownOccurrence
                 : null);
+            // The fields stand on the clock the table gives what was opened:
+            // the series' own for a whole series or "this and all following"
+            // (21a), the device's for "only this one", a single event and a
+            // locked invitation (DESIGN-series-time-zone.md, stage 12).
+            const evCalendar = cals.find((c) => c.id === ev.calendar_id);
+            const zone = openZoneForm(
+              zoneEditingOf({
+                editing: true,
+                ev,
+                isOccurrence,
+                scope: initialScope,
+                imported: null,
+                readOnly: false,
+              }) ?? 'single',
+              storedZoneOf(ev.recurrence),
+              ev.all_day,
+            );
+            const clock = invitationLocked(evCalendar, ev)
+              ? DEVICE_CLOCK
+              : zoneFormView(
+                  zone,
+                  zoneFacts({
+                    rrule: ev.recurrence?.rrule,
+                    allDay: ev.all_day,
+                    calendar: evCalendar,
+                    deviceZone,
+                  }),
+                ).clock;
+            let seeded: ClockFields;
             if (seedFrom != null && ev.recurrence != null) {
               const occStart = new Date(seedFrom);
               const dur = new Date(ev.end).getTime() - new Date(ev.start).getTime();
               const occEnd = new Date(occStart.getTime() + (Number.isFinite(dur) ? dur : 0));
-              const so = isoToLocalParts(occStart.toISOString());
-              const eo = isoToLocalParts(occEnd.toISOString());
-              setTimes({
-                startDate: so.date,
-                startTime: so.time,
-                // All-day: map the (exclusive) end back to the last inclusive
-                // day, else the editor shows one day too many (see the shared
-                // allDayFormEndDate).
-                endDate: ev.all_day ? allDayFormEndDate(occStart, occEnd) : eo.date,
-                endTime: eo.time,
-                allDay: ev.all_day,
-              });
+              // All-day: the (exclusive) end maps back to the last inclusive
+              // day, else the editor shows one day too many (see the shared
+              // allDayFormEndDate).
+              seeded = Number.isNaN(occStart.getTime())
+                ? { clock, start: NO_FIELD, end: NO_FIELD }
+                : seededFields(occStart.toISOString(), occEnd.toISOString(), ev.all_day, clock);
             } else {
-              const s = isoToLocalParts(ev.start);
-              const e = isoToLocalParts(ev.end);
-              setTimes({
-                startDate: s.date,
-                startTime: s.time,
-                endDate: ev.all_day
-                  ? allDayFormEndDate(new Date(ev.start), new Date(ev.end))
-                  : e.date,
-                endTime: e.time,
-                allDay: ev.all_day,
-              });
+              seeded = seededFields(ev.start, ev.end, ev.all_day, clock);
             }
+            setTimes({ fields: seeded, allDay: ev.all_day, zone, exceptions: null });
             setLocation(ev.location ?? '');
             setDescription(ev.description ?? '');
             setColorLabel(ev.color_label ?? '');
@@ -804,10 +1236,19 @@ function EventEditorScreen({
                   landed: true,
                 };
                 if (!row || row.reminders.length === 0) return;
-                setReminders((prev) => [
-                  ...prev,
-                  ...row.reminders.map((r) => ({ ...r, attach: false })),
-                ]);
+                const late = row.reminders.map((r) => ({ ...r, attach: false }));
+                // Into an untouched form the late rows join what it opened
+                // with, by exactly those rows, as the desktop's pristine reset
+                // does: an edit rendered together with them still differs
+                // (review round 4, finding 4; round 5, finding 2).
+                if (loadedForm.current != null && loadedForm.current === formNowRef.current) {
+                  const base = JSON.parse(loadedForm.current) as { reminders: unknown[] };
+                  loadedForm.current = JSON.stringify({
+                    ...base,
+                    reminders: [...base.reminders, ...late],
+                  });
+                }
+                setReminders((prev) => [...prev, ...late]);
               })
               .catch(() => {
                 // Host unreachable: the event's own reminders still show, and
@@ -815,11 +1256,17 @@ function EventEditorScreen({
               });
             setRecurrence(ev.recurrence?.rrule ?? null);
             setAttendees(ev.attendees ?? []);
+          } else if (opensFollowing) {
+            // 135a: the series is not there to stand the fields on.
+            const message = t('dialogs.event.seriesLoadFailedOpen');
+            setSeriesLoadFailed(true);
+            setError(message);
+            AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
           }
         } else if (imported) {
           // An appointment from a file is the form, all but the calendar; its
           // alarms are the user's own choice, as on the desktop.
-          seedFromImport(imported);
+          seedFromImport(imported, false);
           setReminders(imported.reminders.map((r) => ({ ...r, attach: true })));
         } else {
           // New event: a ONE-HOUR slot whose time-of-day adapts to context —
@@ -838,12 +1285,12 @@ function EventEditorScreen({
             start = picked;
             end = new Date(picked.getTime() + 60 * 60 * 1000);
           }
+          // A new event does not repeat yet: the device's clock.
           setTimes({
-            startDate: dateInput(start),
-            startTime: timeInput(start),
-            endDate: dateInput(end),
-            endTime: timeInput(end),
+            fields: fieldsAt(start.toISOString(), end.toISOString(), DEVICE_CLOCK),
             allDay: false,
+            zone: openZoneForm('new', undefined, false),
+            exceptions: null,
           });
           // `initialTitle` carries the title typed into the event quick-add
           // before "More details …".
@@ -851,7 +1298,12 @@ function EventEditorScreen({
         }
       } catch (err) {
         // A load: a busy provider says so, never that nothing was changed.
-        const message = readErrorMessage(err, t);
+        // "This and all following" says that the series is missing (135a),
+        // and refuses to save.
+        const message = opensFollowing
+          ? t('dialogs.event.seriesLoadFailedOpen')
+          : readErrorMessage(err, t);
+        if (opensFollowing) setSeriesLoadFailed(true);
         setError(message);
         AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
       } finally {
@@ -870,6 +1322,10 @@ function EventEditorScreen({
     imported,
     seedFromImport,
     t,
+    deviceZone,
+    initialScope,
+    isOccurrence,
+    opensFollowing,
   ]);
 
   /**
@@ -910,6 +1366,17 @@ function EventEditorScreen({
     [],
   );
 
+  // The series this editor's saves renamed or moved, so the offer to carry
+  // looks the group up where the save left it. Mirrors the desktop.
+  const savedIdChanges = useRef<SavedEventIdChange[]>([]);
+  useEffect(
+    () =>
+      onSavedEventIdChange((change) => {
+        savedIdChanges.current.push(change);
+      }),
+    [],
+  );
+
   const offerToCarry = useCallback(
     async (
       saved: CalendarEvent,
@@ -921,6 +1388,14 @@ function EventEditorScreen({
       // touch from its own copy (decision 106), and that is not a change of
       // theirs to offer the other copies.
       edited: CalendarEvent = next,
+      // A whole-series save that moved the series onto another zone (stage
+      // 13): the zone is named first among the changes (143a), and each copy
+      // is asked of the core how it takes it before the offer opens. Mirrors
+      // the desktop.
+      zoneMove: ZoneMove | null = null,
+      // The invitation offer that comes after the carry, as on the desktop:
+      // the carry screen opens it when it closes (E11).
+      followUp: InvitationFollowUp | null = null,
     ): Promise<boolean> => {
       const fieldsOf = (ev: CalendarEvent): CarryableFields => ({
         title: ev.title,
@@ -931,18 +1406,33 @@ function EventEditorScreen({
         description: ev.description,
       });
       try {
-        const groups = await eventGroupsForEvents([
-          { calendar_id: saved.calendar_id, event_id: seriesIdOf(saved) },
-        ]);
-        const group = groups[0];
-        if (!group) return false;
+        // Where the save left the series: a provider may hand it back under a
+        // new id (Exchange's ChangeKey), and the hosts move its membership
+        // there at once. Asked under the old id, a grouped Exchange event was
+        // never offered the carry (Toni's manual round, 2026-11-28).
+        const keys = savedSeriesKeys(saved, savedIdChanges.current);
+        const held = groupHolding(await eventGroupsForEvents(keys), keys);
+        if (!held) return false;
+        const { group, anchor } = held;
         const cals = await listCalendars();
-        const anchor = {
-          calendar_id: saved.calendar_id,
-          event_id: seriesIdOf(saved),
-        };
-        const before = fieldsOf(saved);
-        const after = fieldsOf(edited);
+        // After a zone move the edit is measured against the series as its
+        // zone answers left it, as the save measured it: a start the answer
+        // moved is no change of the user's, and the copies take it with the
+        // zone. Only a move made after the choice is named as Start.
+        const before: CarryableFields = zoneMove
+          ? {
+              ...fieldsOf(saved),
+              start: zoneMove.appliedStart,
+              end: new Date(
+                Date.parse(zoneMove.appliedStart) +
+                  (Date.parse(saved.end) - Date.parse(saved.start)),
+              ).toISOString(),
+              zone: { tzid: zoneMove.anchorBefore.tzid },
+            }
+          : fieldsOf(saved);
+        const after: CarryableFields = zoneMove
+          ? { ...fieldsOf(edited), zone: { tzid: zoneMove.anchorAfter.tzid } }
+          : fieldsOf(edited);
         const plan = planCarry(
           group,
           anchor,
@@ -955,6 +1445,36 @@ function EventEditorScreen({
           (_cal, ev) => ev,
         );
         if (!worthCarrying(plan)) return false;
+        // Each copy as it is now, asked how it takes the zone, before the
+        // offer opens: the offer leaves out the copies already right and names
+        // the ones that cannot take it (146a). A copy whose read fails has no
+        // verdict and counts as one to write; the carry reads it again.
+        let zoneVerdicts: Record<string, ZoneCarry> | null = null;
+        if (zoneMove && plan.changed.includes('zone')) {
+          const today = new Date().toISOString();
+          const verdicts = new Map<string, ZoneCarry>();
+          for (const target of plan.targets) {
+            try {
+              const copy = await getEventById(target.event_id, target.calendar_id);
+              if (copy == null) continue;
+              verdicts.set(
+                carryTargetKey(target),
+                zoneVerdictFor(
+                  zoneMove,
+                  copy,
+                  cals.find((c) => c.id === target.calendar_id),
+                  today,
+                ),
+              );
+            } catch {
+              // No verdict: the carry reads this copy again.
+            }
+          }
+          // Every copy already stands as the series does and nothing else
+          // changed: there is nothing to ask.
+          if (zoneOffer(plan, verdicts).silent) return false;
+          zoneVerdicts = Object.fromEntries(verdicts);
+        }
         // The carry screen lives on the CALENDAR stack only. The editor is
         // also reachable from Tasks and Settings (search results, a task's
         // linked event), and replacing with a route this navigator does not
@@ -990,6 +1510,9 @@ function EventEditorScreen({
                   title: next.title,
                   starts_at: next.start,
                 },
+          zoneMove: zoneVerdicts ? zoneMove : null,
+          zoneVerdicts,
+          followUp,
         });
         return true;
       } catch {
@@ -1002,52 +1525,6 @@ function EventEditorScreen({
   );
 
 
-  // 77a: someone else's meeting, on a provider that takes only this account's
-  // own reply and reminders. From the calendar the row came FROM — a locked
-  // invitation has no calendar picker to change.
-  const locked = invitationLocked(
-    calendars.find((c) => c.id === original?.calendar_id),
-    original ?? null,
-  );
-  // Whether the calendar picked holds the imported appointment already (I4),
-  // asked again whenever the pick changes: then it is created as a copy.
-  const importedAlone = useMemo(() => (imported ? [imported] : []), [imported]);
-  const importCalendar = calendars.find((c) => c.id === calId);
-  // Not known before the calendars are: asked once they load.
-  const importHeld = useHeldOnImport(
-    imported ? calId : '',
-    importedAlone,
-    calendars.length === 0 ? undefined : importCalendar?.keeps_uid,
-  );
-  const importIsHeld = importHeld.status === 'known' && importHeld.held.has(0);
-  const importCalendarName = importCalendar?.name ?? '';
-  const importHeldNote = !imported
-    ? null
-    : importIsHeld
-      ? t('fileImport.held.editor', { calendar: importCalendarName })
-      : importHeld.status === 'failed'
-        ? t('fileImport.held.editorFailed', { calendar: importCalendarName })
-        : importHeld.status === 'unknowable'
-          ? t('fileImport.held.editorUnknowable', { calendar: importCalendarName })
-          : null;
-  // Whose the imported appointment is, as the calendar picked tells (I6): the
-  // account's own meeting is a new appointment; someone else's an invitation
-  // the calendar keeps — shown as the file has it, locked like a received one,
-  // and locked too while it is still asked — or sets aside, the account's own
-  // without its people.
-  const importOwn = useCalendarOwnAddress(calId, !!imported?.organizer?.trim());
-  const importAs = useMemo((): ImportInto | null => {
-    if (!imported) return null;
-    // Not known before the calendars are: until they load, a calendar that
-    // keeps invitations would read as one that does not, and its sentence
-    // would be said first.
-    if (calendars.length === 0) return { kind: 'checking' };
-    return importInto(importOwner(imported, importOwn), importCalendar);
-  }, [imported, importOwn, importCalendar, calendars.length]);
-  const importLocked = importAs?.kind === 'invitation' || importAs?.kind === 'checking';
-  // The content as it came: the invitation lock adds to the provider's own.
-  // The calendar, the reminders and the colour stay the person's to choose.
-  const fieldsLocked = locked || importLocked;
   const importAsNote =
     imported && importAs ? importIntoSentence(imported, importAs, importCalendarName, t) : null;
   // Each said once when it appears: they come after the editor opened.
@@ -1073,6 +1550,79 @@ function EventEditorScreen({
     () => original ?? (importLocked ? { organized_elsewhere: true } : null),
     [original, importLocked],
   );
+  // Who sends the invitations: the provider, or the user as a file
+  // (DESIGN-invitation-file.md, E1, E5, E6). Mirrors the desktop.
+  const invitation = useInvitationWay({
+    calendarId: calId,
+    calendar: calendars.find((c) => c.id === calId),
+    original: noticeOriginal,
+    attendees,
+    onlyAnOccurrence: isOccurrence && editScope === 'occurrence',
+  });
+  const { byFile: invitesByFile, remember: rememberInvitationWay } = invitation;
+  // The form as it stood once the meeting was loaded: "Send the invitation
+  // …" sends the meeting as saved, so a form changed since is saved first —
+  // the save then offers the file itself. Mirrors the desktop (review round
+  // 1, finding 14).
+  // The private reminders arrive after the load; into an untouched form they
+  // move the baseline along rather than read as a change nobody made (review
+  // round 3, finding 12; round 4, finding 4).
+  // What the invitation file carries, apart from the rest the form holds:
+  // a change only outside it saves without anything to tell the guests
+  // (review round 5, finding 3).
+  const fileForm = JSON.stringify({
+    title,
+    fields: times.fields,
+    allDay: times.allDay,
+    recurrence,
+    location,
+    description,
+    attendees,
+    way: invitation.way,
+  });
+  const formNow = JSON.stringify({ file: fileForm, calId, colorLabel, reminders });
+  useEffect(() => {
+    formNowRef.current = formNow;
+  }, [formNow]);
+  useEffect(() => {
+    if (!loading && original != null && loadedForm.current == null) {
+      loadedForm.current = formNow;
+    }
+  }, [loading, original, formNow]);
+  const sendFromEditor = useCallback(() => {
+    if (original == null) return;
+    if (loadedForm.current !== formNow) {
+      // The save offers the file only when the guests have something to
+      // hear; a change outside the file just asks to save first (review
+      // round 5, finding 3).
+      const loadedFile = (JSON.parse(loadedForm.current ?? '{}') as { file?: string }).file;
+      Alert.alert(
+        t('dialogs.sendInvitation.title'),
+        t(
+          loadedFile === fileForm
+            ? 'dialogs.sendInvitation.saveFirstOnly'
+            : 'dialogs.sendInvitation.saveFirst',
+        ),
+      );
+      return;
+    }
+    navigation.replace('SendInvitation', { event: original, offer: 'menu' });
+  }, [original, formNow, fileForm, navigation, t]);
+
+  // "Send the invitation now?" after a save that has something to tell the
+  // guests of a meeting invited by file (E11, stage 5): the send screen takes
+  // the editor's place, as the desktop's dialog does. Says whether it opened.
+  // Like the carry, only where this stack has the screen.
+  const offerInvitation = useCallback(
+    (followUp: InvitationFollowUp | null): boolean => {
+      if (!followUp) return false;
+      const reachable = navigation.getState()?.routeNames?.includes('SendInvitation');
+      if (!reachable) return false;
+      navigation.replace('SendInvitation', followUp);
+      return true;
+    },
+    [navigation],
+  );
   // The form follows the way an import goes in (I6): an invitation kept as the
   // file has it, one set aside without its people, a new appointment with
   // them. After the load, which seeds the form first.
@@ -1082,7 +1632,7 @@ function EventEditorScreen({
     if (!imported || loading || !importAsKind || importAsKind === 'checking') return;
     if (importAsApplied.current === importAsKind) return;
     importAsApplied.current = importAsKind;
-    if (importAsKind === 'invitation') seedFromImport(imported);
+    if (importAsKind === 'invitation') seedFromImport(imported, true);
     else if (importAsKind === 'set-aside') setAttendees([]);
     else setAttendees(imported.attendees);
   }, [imported, importAsKind, loading, seedFromImport]);
@@ -1138,8 +1688,7 @@ function EventEditorScreen({
   // (`seriesTimesFromOccurrenceEdit`). Mirrors the desktop.
   const ruleFrame = useMemo((): { from: string; written: string } | null => {
     if (!editing || !original?.recurrence?.rrule) return null;
-    const start = toIso(startDate, startTime, allDay);
-    const end = allDay ? allDayWireEnd(endDate) : toIso(endDate, endTime, false);
+    const { start, end } = formInstants;
     if (!start || Number.isNaN(Date.parse(start))) return null;
     if (isOccurrence && occurrence != null && editScope === 'this_and_future') {
       return { from: occurrence, written: start };
@@ -1158,6 +1707,7 @@ function EventEditorScreen({
         seeded,
         { start, end },
         allDay,
+        fields.clock,
       ).start;
       return { from: original.start, written };
     }
@@ -1168,17 +1718,20 @@ function EventEditorScreen({
     occurrence,
     isOccurrence,
     editScope,
-    startDate,
-    startTime,
-    endDate,
-    endTime,
+    formInstants,
     allDay,
+    fields.clock,
   ]);
   // The rule "this and all following" — or the whole series — writes, shown in
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
   // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
   // set the rule at. One that cannot move stays as it is, with the reason
   // (decision 193); saving then says it. Mirrors the desktop.
+  // Whether the series' own calendar stores its end as a date: an end the
+  // 105a guard alone reads as a cut is settled on that before it moves or is
+  // carried (`carriedEnd`, DESIGN-series-time-zone.md, 140a). Mirrors the
+  // desktop.
+  const seriesEndsByDate = endsByDateOf(calendars.find((c) => c.id === original?.calendar_id));
   const shownRule = useMemo((): {
     rrule: string | null;
     refused: ShiftRefusal | null;
@@ -1188,10 +1741,11 @@ function EventEditorScreen({
     try {
       const answer = movedTailRule({
         rrule: recurrence,
-        series: { tzid: original.recurrence.tzid, all_day: original.all_day },
+        series: { tzid: seriesZone, all_day: original.all_day, endsByDate: seriesEndsByDate },
         from: ruleSetAt ?? ruleFrame.from,
         opened: ruleSetAt ?? ruleFrame.from,
         tail: { start: ruleFrame.written, all_day: allDay },
+        calendarZones: targetZones,
       });
       return answer.outcome === 'shifted'
         ? { rrule: answer.rrule, refused: null }
@@ -1201,29 +1755,56 @@ function EventEditorScreen({
       // `tailRecurrenceFor`; the field keeps showing the rule meanwhile.
       return unmoved;
     }
-  }, [recurrence, allDay, original, ruleFrame, ruleSetAt]);
+  }, [recurrence, allDay, original, ruleFrame, ruleSetAt, seriesZone, targetZones, seriesEndsByDate]);
+  // A stored series' rule: its end field reads and writes its day as the form
+  // will save it (DESIGN-series-time-zone.md, stage 12, part 3), on the zone
+  // it is saved with — the stored or chosen one, which the views, the
+  // providers and every carry read its end on, also where the other fields
+  // stand on the device's clock or on UTC. The field's label names that zone
+  // (`seriesEndClockName`). Any other rule — a file's included
+  // (`importedRule`) — keeps the typed day until it is saved (`settledEnd`,
+  // 141a), on the zone the save writes. Never the digits of a UTC day for a
+  // timed series on a zone (D6): without a frame, the stored start. Mirrors
+  // the desktop.
+  const storedRule = !!original?.recurrence?.rrule;
+  const endFactsStart = storedRule ? (ruleFrame?.written ?? ruleSetAt ?? original?.start ?? null) : null;
+  const endZone = zoneToSave(zoneForm, facts);
+  const endFactsTzid = storedRule ? endZone : null;
+  const endFacts = useMemo(
+    (): FieldEndFacts | null =>
+      endFactsStart === null
+        ? null
+        : { start: endFactsStart, allDay, tzid: endFactsTzid, deviceZone },
+    [endFactsStart, allDay, endFactsTzid, deviceZone],
+  );
   // The repeat rule in words (84a), because there are no controls to read.
   // Moved with a new date, it is the rule the save writes, from the new start
   // (197).
   const repeatSentence = (() => {
     if (!original) return '';
     const moved = !locked && shownRule.rrule !== recurrence;
-    const rule = (moved ? shownRule.rrule : original.recurrence?.rrule)?.trim();
+    // A zone answer rewrote the rule the form holds: that is the one saved,
+    // as the desktop says it.
+    const answered = !locked && zoneAnswer !== null;
+    const rule = (
+      moved ? shownRule.rrule : answered ? recurrence : original.recurrence?.rrule
+    )?.trim();
     if (!rule) return locked ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored (87b): otherwise they say it themselves.
     if (!locked && !pickerMisreadsRule(rule)) return '';
-    const series = moved
-      ? {
-          ...original,
-          start: ruleFrame?.written ?? original.start,
-          recurrence: original.recurrence && { ...original.recurrence, rrule: rule },
-        }
-      : original;
+    const series =
+      moved || answered
+        ? {
+            ...original,
+            start: ruleFrame?.written ?? original.start,
+            recurrence: original.recurrence && { ...original.recurrence, rrule: rule },
+          }
+        : original;
     return recurrenceSummaryText(
       describeRecurrence({
         rrule: rule,
-        start: seriesDayKey(series.start, original.recurrence?.tzid, original.all_day),
+        start: seriesDayKey(series.start, seriesZone, original.all_day),
         last_day: lastOccurrenceDayKey(series),
       }),
       { t, language: i18n.language },
@@ -1259,6 +1840,16 @@ function EventEditorScreen({
   };
 
   const save = useCallback(async (acceptsLoss = false) => {
+    // 135a: without its series, "this and all following" has no clock to
+    // stand its fields on, so nothing is written. First, before the title:
+    // nothing was loaded, so the title is empty too, and asking for it would
+    // send the person the wrong way.
+    if (seriesLoadFailed) {
+      const message = t('dialogs.event.seriesLoadFailedOpen');
+      setError(message);
+      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+      return;
+    }
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0) {
       setError(t('dialogs.event.titleRequired'));
@@ -1280,11 +1871,35 @@ function EventEditorScreen({
         return;
       }
     }
+    // The series' clock: a typed time it skips, changed times of a series
+    // whose zone this device cannot use, a zone the calendar cannot store
+    // ("Prüfen und Speichern"). Never for a single event or "only this one",
+    // whose fields stand on the device's clock.
+    const zoneRefusal = zoneSaveRefusal({
+      fields,
+      view,
+      form: zoneForm,
+      changed: {
+        times:
+          allDay !== zoneForm.openedAllDay || fields.start.at === null || fields.end.at === null,
+        // A file's rule as the form was filled with it (`importedRule`).
+        rule:
+          (recurrence ?? null) !==
+          (imported ? importedRule(imported) : (original?.recurrence?.rrule ?? null)),
+      },
+      language: i18n.language,
+      t,
+    });
+    if (zoneRefusal !== null) {
+      setError(zoneRefusal);
+      AccessibilityInfo.announceForAccessibility(t('mobile.error', { message: zoneRefusal }));
+      return;
+    }
     // All-day: start = local midnight of the start day; end = local midnight of
     // the day AFTER the last picked day (END-EXCLUSIVE, the view convention —
-    // see allDayWireEnd). Timed: the entered times.
-    const start = toIso(startDate, startTime, allDay);
-    const end = allDay ? allDayWireEnd(endDate) : toIso(endDate, endTime, false);
+    // see allDayWireEnd). Timed: the instants the fields name on their clock,
+    // a stored one unchanged while nobody touched its field.
+    const { start, end } = formInstants;
     if (start == null || end == null) {
       setError(t('dialogs.event.dateInvalid'));
       return;
@@ -1314,9 +1929,12 @@ function EventEditorScreen({
     // (76a): `attendeeNotice`, the rule the desktop shares. The host applies
     // it again before it writes.
     const sendInvitations = sendsInvitationsFor(
-      attendeeNotice({ calendar: cal, attendees, original: noticeOriginal }),
+      attendeeNotice({ calendar: cal, attendees, original: noticeOriginal, byFile: invitesByFile }),
       notifyAttendees,
     );
+    // The way taken here is the one the calendar's next meeting opens with
+    // (E6).
+    void rememberInvitationWay();
     // Reminders for the wire: while `keepRemindersAsDefault` holds, the rows on
     // screen came from the CALENDAR default and were never touched — sending
     // them would promote the default into a per-event VALARM that then lives on
@@ -1376,14 +1994,20 @@ function EventEditorScreen({
         await setEventLocalReminders(write).catch(() => undefined);
       }
     };
-    // Keep the series' EXDATE exceptions and its zone when editing; an event
-    // that becomes a series here gets the device's zone, as a new one does.
-    // An imported series keeps the file's gaps and zone, as a series edited
-    // here keeps its own.
-    const recurrenceToSend = editedRecurrence(
-      recurrence,
-      original?.recurrence ?? imported?.recurrence,
-      allDay,
+    // Keep the series' EXDATE exceptions when editing, and write the zone the
+    // form stands on ("Prüfen und Speichern"): an untouched stored one as
+    // stored, a new series' default (the device's, canonically), none for a
+    // series made all-day here. An imported series keeps the file's gaps and
+    // zone, as a series edited here keeps its own (136a).
+    // A rule that is no stored series' own — a file's included, whose end was
+    // read once as a day (`importedRule`) — holds its end as the typed day
+    // until here: spelled through that day on the facts saved (141a, D3), the
+    // start saved and the zone saved. Mirrors the desktop.
+    const savedZone = zoneToSave(zoneForm, facts);
+    const recurrenceToSend = savedRecurrence(
+      storedRule ? recurrence : settledEnd(recurrence, { start, allDay, tzid: savedZone }),
+      times.exceptions ?? (original?.recurrence ?? imported?.recurrence)?.exceptions,
+      savedZone,
     );
     setError(null);
     setSaving(true);
@@ -1451,6 +2075,7 @@ function EventEditorScreen({
           reminders: remindersForWire,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
         };
         // What comes back is normally the override itself. Exchange may instead
         // detach it as a single of its own, when it will not move an exception
@@ -1479,19 +2104,39 @@ function EventEditorScreen({
         // occurrence edit looked like a move of the whole series — accepting
         // the carry moved every copy's series (review of #90). As the
         // carve-out branch below.
+        // One occurrence of a series invited by file, changed: the guests
+        // hear of it by an update of the series, whose file carries the
+        // changed occurrence (stage 7), after the carry question or alone. A
+        // guest taken off one occurrence keeps the others: no cancellation.
+        // Nothing where the change left the series (an occurrence Exchange
+        // detached is a meeting of its own). Mirrors the desktop.
+        const occurrenceRow = isProviderOverride(original)
+          ? original
+          : occurrenceBefore(original, occurrenceWriteKind.occurrence);
+        // The update carries a row the send screen reads as its series: the
+        // override itself, or the series row (`occurrenceRow` keeps the
+        // master's id with the slot's times, which would be sent as a series
+        // starting there; review round 8).
+        const followUp = occurrenceUpdateOffer(
+          updated,
+          occurrenceRow,
+          isSeriesOccurrence(updated),
+          original,
+        );
         if (
           await offerToCarry(
-            isProviderOverride(original)
-              ? original
-              : occurrenceBefore(original, occurrenceWriteKind.occurrence),
+            occurrenceRow,
             updated,
             'occurrence',
             occurrenceWriteKind.occurrence,
             overrideRow,
+            null,
+            followUp,
           )
         ) {
           return;
         }
+        if (offerInvitation(followUp)) return;
         navigation.goBack();
         return;
       }
@@ -1516,6 +2161,7 @@ function EventEditorScreen({
           sound: null,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
           // The occurrence's organizer, so it never becomes an invitee of the
           // standalone copy (decision 72a).
           ...organizerOf(original),
@@ -1556,6 +2202,25 @@ function EventEditorScreen({
         // the same occurrence out of them — not updating a row. An override
         // the provider already keeps (moved here to another calendar) is its
         // own "before"; the slot's time would offer a move the user never made.
+        // A series invited by file: its guests hear of the gap by an update
+        // of the series, then of the occurrence by an invitation to the
+        // appointment that now stands for it (review round 6). Mirrors the
+        // desktop.
+        // A series its provider invites to still leaves the new appointment
+        // to invite, where it went to a calendar that sends by file (review
+        // round 7).
+        // The series as it stands now, with its gap: `original` was read
+        // before it, and a local calendar's file is made from the row offered
+        // (review round 7).
+        const seriesNow =
+          original.invites_by_file === true && original.attendees.length > 0
+            ? ((await getEventById(seriesIdOf(original), original.calendar_id).catch(
+                () => null,
+              )) ?? original)
+            : null;
+        const carvedFollowUp: InvitationFollowUp | null = seriesNow
+          ? { event: seriesNow, offer: 'update', then: sendsAfterSave(created, null) }
+          : sendsAfterSave(created, null);
         if (
           await offerToCarry(
             isProviderOverride(original)
@@ -1564,10 +2229,14 @@ function EventEditorScreen({
             created,
             'occurrence',
             occurrenceWriteKind.occurrence,
+            undefined,
+            null,
+            carvedFollowUp,
           )
         ) {
           return;
         }
+        if (offerInvitation(carvedFollowUp)) return;
         navigation.goBack();
         return;
       }
@@ -1584,7 +2253,10 @@ function EventEditorScreen({
       // 193). Mirrors the desktop, also where a series rewritten whole from
       // its first occurrence keeps its own clock's time.
       const tailRecurrenceForEdit = (
-        args: Omit<Parameters<typeof tailRecurrenceFor>[0], 'opened' | 'rule' | 'whole'>,
+        args: Omit<
+          Parameters<typeof tailRecurrenceFor>[0],
+          'opened' | 'rule' | 'whole' | 'endsByDate' | 'intoAnotherCalendar'
+        >,
         opened: string,
         own: { from: string; refused: 'thisAndFuture' | 'series'; whole?: boolean },
       ) => {
@@ -1599,12 +2271,14 @@ function EventEditorScreen({
             const moved = movedTailRule({
               rrule: rule,
               series: {
-                tzid: args.master.recurrence?.tzid,
+                tzid: seriesZone,
                 all_day: args.master.all_day,
+                endsByDate: seriesEndsByDate,
               },
               from: ruleSetAt ?? own.from,
               opened: ruleSetAt ?? opened,
               tail: args.tail,
+              calendarZones: targetZones,
             });
             if (moved.outcome === 'refused') {
               throw new TailShiftRefusedError(moved.reason);
@@ -1616,6 +2290,11 @@ function EventEditorScreen({
             opened,
             rule: { form: rule, opened: openedRule, touched: set },
             whole: own.whole,
+            // A series that gets a time of day here starts on the zone the
+            // target calendar can store (22a).
+            calendarZones: targetZones,
+            endsByDate: seriesEndsByDate,
+            intoAnotherCalendar: original != null && calId !== original.calendar_id,
           });
         } catch (err) {
           if (err instanceof TailShiftRefusedError) {
@@ -1708,6 +2387,7 @@ function EventEditorScreen({
                       sound: null,
                       attendees,
                       send_invitations: sendInvitations,
+                      invites_by_file: invitesByFile,
                       ...organizerOf(original),
                     },
                     // Continuation of the master — keep its zone verbatim (incl.
@@ -1723,7 +2403,23 @@ function EventEditorScreen({
                     {
                       ...original,
                       recurrence: { ...masterRecurrence, rrule: headRule },
-                      send_invitations: sendInvitations,
+                      // The head keeps the series' guests and its way: they
+                      // hear that it ends early as that way tells them (review
+                      // round 2, finding 12). Mirrors the desktop.
+                      send_invitations: sendsInvitationsFor(
+                        attendeeNotice({
+                          calendar: cal,
+                          attendees: original.attendees ?? [],
+                          original,
+                          byFile: original.invites_by_file === true,
+                        }),
+                        invitesByFile && original.invites_by_file !== true
+                          ? true
+                          : notifyAttendees,
+                      ),
+                      // The head keeps the series' guests, and with them the
+                      // series' way (review round 1, finding 13). Mirrors the desktop.
+                      invites_by_file: original.invites_by_file === true,
                       truncate_tail_overrides: true,
                     },
                     original.calendar_id,
@@ -1857,7 +2553,17 @@ function EventEditorScreen({
         // untouched date leaves the series start where it is.
         // A series rewritten from a cut (decision 118) is read from there: its
         // start is the cut, its rule the one it has from the cut on.
-        const base = wholeFromCut ?? original;
+        // A stored series whose zone was chosen here is read as the core's
+        // answer left it (question 12 of stage 12): the answer's start, rule
+        // and exceptions, and the zone this save writes. A start the answer
+        // moved is the start the edit begins from, and a date moved after it
+        // counts on the new clock from there, so the answer is not applied a
+        // second time below.
+        const base =
+          wholeFromCut ??
+          (zoneAnswer !== null && original.recurrence?.rrule
+            ? zoneAppliedSeries(original, zoneAnswer, answeredZone(zoneForm))
+            : original);
         const seededOccurrence =
           isOccurrence && occurrence != null && base.recurrence != null
             ? {
@@ -1876,6 +2582,7 @@ function EventEditorScreen({
               seededOccurrence,
               { start, end },
               allDay,
+              fields.clock,
             )
           : { start, end };
         // The whole series moves as "this and all following" from its own
@@ -1896,15 +2603,46 @@ function EventEditorScreen({
           allDay !== base.all_day ||
           // A rule the user set at another start moves to this one.
           (ruleSetAt !== null && Date.parse(ruleSetAt) !== Date.parse(times.start));
-        const seriesRows =
+        // How far the zone answers moved every occurrence (95a), for a whole
+        // series whose zone was chosen here with an answer. Mirrors the
+        // desktop.
+        const zoneShift =
+          wholeFromCut === null &&
+          !isOccurrence &&
+          zoneAnswer !== null &&
+          original.recurrence?.rrule
+            ? zoneAnswer.movedMinutes
+            : null;
+        const storedRows =
           !wholeCut && base.recurrence?.rrule && (rewritesFromStart || movesCalendar)
             ? (await readSeriesRows(base, base.start, getSeriesRows)).rows
             : null;
+        // The rows name their slots on the stored clock, the series stands on
+        // the answered one ("Zone, dann Datum"): each changed occurrence is
+        // read at its occurrence's new slot, so the plan does not take it for
+        // a deletion.
+        const seriesRows =
+          storedRows && zoneShift !== null
+            ? rowsWithMovedSlots(
+                storedRows,
+                zoneSlotMoves(
+                  original,
+                  storedRows,
+                  answeredZone(zoneForm),
+                  zoneShift,
+                  seriesEndsByDate,
+                ),
+              )
+            : storedRows;
         const wholePlan =
           seriesRows && rewritesFromStart ? planSeriesSplit(base, base.start, seriesRows) : null;
         const keptRecurrence =
           movesCalendar && seriesRows
-            ? newSeriesRecurrence({ ...base, recurrence: recurrenceToSend }, seriesRows)
+            ? newSeriesRecurrence(
+                { ...base, recurrence: recurrenceToSend },
+                seriesRows,
+                endsByDateOf(calendars.find((c) => c.id === base.calendar_id)),
+              )
             : recurrenceToSend;
         // "This and all following" from the series' first occurrence on keeps
         // the rule the repeat field shows — its own from the cut on, moved
@@ -1961,6 +2699,7 @@ function EventEditorScreen({
           recurrence: seriesRecurrence,
           attendees,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
         };
         // The consent the question gave (decisions 243-253) rides this one
         // write and nothing else; what comes back never carries it.
@@ -1971,6 +2710,18 @@ function EventEditorScreen({
         consentSent = acceptsLoss && sentSave === askedSaveRef.current;
         // Another calendar creates the series anew there: in steps where the
         // target writes its deletions so (decisions 227, 265).
+        // The zone answers' shift rides this one write too, for a series
+        // timed before and after, written in place (95a): CalDAV moves its
+        // changed occurrences by it. A date moved after the answer is not in
+        // it; those occurrences stay where a date move leaves them (TODO.md).
+        const shiftSent =
+          zoneShift !== null &&
+          !movesCalendar &&
+          !allDay &&
+          !original.all_day &&
+          !!sent.recurrence?.rrule
+            ? { occurrence_shift_minutes: zoneShift }
+            : {};
         const updated = await stepWriteWait(
           calId !== original.calendar_id &&
             createsInSteps(
@@ -1979,7 +2730,10 @@ function EventEditorScreen({
             ),
           () =>
             updateEvent(
-              consentSent ? { ...sent, accepts_exception_loss: true } : sent,
+              {
+                ...(consentSent ? { ...sent, accepts_exception_loss: true } : sent),
+                ...shiftSent,
+              },
               original.calendar_id,
             ),
         );
@@ -1997,16 +2751,35 @@ function EventEditorScreen({
         // all following" that rewrote the whole series asks as what the user
         // chose: each copy is cut at the same point, and one with earlier
         // occurrences keeps them.
+        // A save that moved the series onto another zone carries the zone to
+        // the copies in the one question (stage 13, 143a; it replaces 137a):
+        // each copy is asked of the core how it takes it. A zone change the
+        // core was never asked about (no answer), or one made in a "this and
+        // all following" save, still offers no carry: the carry would write
+        // start and end without zone and rule, and the copies could slip by an
+        // hour or a day. Mirrors the desktop.
+        const zoneMove =
+          wholeFromCut === null && !isOccurrence
+            ? zoneMoveOf(original, sent, zoneAnswer)
+            : null;
+        const zoneChanged = seriesZoneChanged(original, sent);
+        // A cancellation to the guests the save removed comes first, then the
+        // update (stage 7). Mirrors the desktop.
+        const followUp = sendsAfterSave(updated, wholeFromCut ?? original);
         const carry = () =>
-          wholeFromCut && occurrence != null
-            ? offerToCarry(
-                occurrenceBefore(original, occurrence),
-                updated,
-                'future',
-                occurrence,
-                sent,
-              )
-            : offerToCarry(original, updated, 'series', null, sent);
+          zoneChanged && zoneMove === null
+            ? Promise.resolve(false)
+            : wholeFromCut && occurrence != null
+              ? offerToCarry(
+                  occurrenceBefore(original, occurrence),
+                  updated,
+                  'future',
+                  occurrence,
+                  sent,
+                  null,
+                  followUp,
+                )
+              : offerToCarry(original, updated, 'series', null, sent, zoneMove, followUp);
         // Deleted occurrences the provider brought back and Aperio could not
         // delete again (253): the save stands, and the days are said on screen,
         // focused, before the editor goes on. Mirrors the desktop.
@@ -2033,7 +2806,7 @@ function EventEditorScreen({
           setSplitNotice({
             sentence: left,
             proceed: async () => {
-              if (!(await carry())) navigation.goBack();
+              if (!(await carry()) && !offerInvitation(followUp)) navigation.goBack();
             },
           });
           return;
@@ -2046,7 +2819,7 @@ function EventEditorScreen({
             { title: updated.title },
           ),
         );
-        if (await carry()) {
+        if ((await carry()) || offerInvitation(followUp)) {
           return;
         }
       } else {
@@ -2067,6 +2840,7 @@ function EventEditorScreen({
           sound: null,
           ...people,
           send_invitations: sendInvitations,
+          invites_by_file: invitesByFile,
           // An untouched editor made no reminder choice: the calendar's
           // "attach" mode may then write its defaults into the new event.
           use_calendar_defaults: madeNoReminderChoice(
@@ -2079,16 +2853,18 @@ function EventEditorScreen({
           uid_to_keep: importIsHeld ? null : (imported?.uid ?? null),
         };
         // An imported series keeps the file's zone, or none, as a copy does
-        // (decision 262). One whose calendar writes its deletions one by one is
-        // created in steps (decisions 227, 265), unless it goes in as someone
-        // else's meeting (I6).
+        // (decision 262), and a new one gets the form's. One whose calendar
+        // writes its deletions one by one is created in steps (decisions 227,
+        // 265), unless it goes in as someone else's meeting (I6).
         const created = await stepWriteWait(
           createRunsInSteps(
             calendars.find((c) => c.id === calId),
             request,
             importOwn,
           ),
-          () => createEvent(request, { preserveRecurrenceZone: imported != null }),
+          // The zone is the form's (`zoneToSave`), never a device stamp over a
+          // chosen UTC.
+          () => createEvent(request, { preserveRecurrenceZone: true }),
         );
         await savePrivate(created);
         if (!isLocalCal) {
@@ -2105,6 +2881,8 @@ function EventEditorScreen({
         AccessibilityInfo.announceForAccessibility(
           t('dialogs.event.created', { title: created.title }),
         );
+        const offer = invitationOffer(created, null);
+        if (offerInvitation(offer ? { event: created, offer } : null)) return;
       }
       navigation.goBack();
     } catch (err) {
@@ -2143,26 +2921,12 @@ function EventEditorScreen({
         return;
       }
       // A save that would drop occurrences of the series asks first
-      // (decisions 243-253); nothing was sent.
+      // (decisions 243-253), in this screen; nothing was sent. A zone change
+      // on Exchange comes here too (247).
       const loss = exceptionsLossOf(err);
       if (loss != null && lossAskable && !consentSent && shown.current) {
         askedSaveRef.current = sentSave;
-        const question = exceptionsLossQuestion(loss, trimmedTitle, t);
-        showEventScopeDialog({
-          title: question.title,
-          message: question.message,
-          cancelLabel: t('dialogs.cancel'),
-          options: [
-            {
-              key: 'saveAnyway',
-              label: question.confirm,
-              destructive: true,
-              run: () => {
-                void saveRef.current(true);
-              },
-            },
-          ],
-        });
+        setLossQuestion(exceptionsLossQuestion(loss, trimmedTitle, t));
         return;
       }
       const message = eventWriteErrorMessage(err, t);
@@ -2181,13 +2945,14 @@ function EventEditorScreen({
     description,
     editScope,
     editing,
-    endDate,
-    endTime,
     isOccurrence,
     keepRemindersAsDefault,
     location,
     navigation,
     notifyAttendees,
+    invitesByFile,
+    rememberInvitationWay,
+    offerInvitation,
     occurrence,
     occurrenceBefore,
     offerToCarry,
@@ -2195,8 +2960,6 @@ function EventEditorScreen({
     recurrence,
     reminders,
     ruleSetAt,
-    startDate,
-    startTime,
     t,
     i18n.language,
     title,
@@ -2209,6 +2972,18 @@ function EventEditorScreen({
     importToken,
     importIndex,
     noticeOriginal,
+    seriesLoadFailed,
+    fields,
+    view,
+    zoneForm,
+    facts,
+    formInstants,
+    times.exceptions,
+    seriesZone,
+    targetZones,
+    zoneAnswer,
+    storedRule,
+    seriesEndsByDate,
   ]);
   // The question's yes saves again through the save of the latest render.
   saveRef.current = save;
@@ -2252,7 +3027,8 @@ function EventEditorScreen({
   // the desktop shares (decisions 70a, 74a, 76a).
   const noticeFor = (calendarId: string, people: string[]) => {
     const calendar = calendars.find((c) => c.id === calendarId);
-    const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal });
+    const byFile = savesInvitesByFile(invitation.wayFor(calendar, calendarId), people, noticeOriginal);
+    const notice = attendeeNotice({ calendar, attendees: people, original: noticeOriginal, byFile });
     // Two sentences, one place they can appear: who informs the attendees, or
     // that nobody will (`scheduling_silenced`, decision 98).
     const spec =
@@ -2277,6 +3053,11 @@ function EventEditorScreen({
     // The user has answered the question the note asked.
     setPrefillNote(null);
     setCalId(next);
+    // The series' clock follows the calendar, silently (question 8 of stage
+    // 12): the sentences after the end time say what it means.
+    const nextView = viewWith(zoneForm, factsWith({ calendarId: next }));
+    const moved = fieldsOnView(fields, nextView, calendarMoveMode(zoneForm, nextView));
+    if (moved !== times.fields) setTimes({ ...times, fields: moved });
     const after = noticeFor(next, attendees);
     if (
       saysASentence(after.notice) &&
@@ -2284,6 +3065,225 @@ function EventEditorScreen({
     ) {
       AccessibilityInfo.announceForAccessibilityWithOptions(after.sentence, { queue: true });
     }
+  };
+  /** A date or time field's name, naming the clock where it is not the
+   *  device's: „Startzeit (New York)“. */
+  const fieldLabel = (key: ClockFieldKey) => clockFieldLabel(key, fields.clock, deviceZone, t);
+  // The sentences after the end time, and the hint in the choice's place.
+  const shownDeviceHint = deviceHint(fields, deviceZone, i18n.language, t);
+  const afterEndSentences = [
+    ...(shownDeviceHint !== null ? [shownDeviceHint] : []),
+    ...zoneSentences(view, t),
+  ];
+  const seriesHint = followingHint(view, t);
+  // All-day on: the dates stay on the device's days and a series made all-day
+  // here writes no zone; off: the times come back as typed on the clock the
+  // form stands on then ("Wiederholung, Ganztägig, Umfänge").
+  const toggleAllDay = () => {
+    const nextAllDay = !allDay;
+    const zone = withAllDay(zoneForm, nextAllDay);
+    const nextView = viewWith(zone, factsWith({ allDay: nextAllDay }));
+    const moved = fieldsOnView(fields, nextView, 'values');
+    setTimes({ ...times, allDay: nextAllDay, zone, fields: moved });
+    // Times typed back onto a clock that skips them say so (all-day has none).
+    if (!nextAllDay) sayNewGaps(moved);
+  };
+  // The repeat field: switching repeat on or off moves the fields to the
+  // series' clock or the device's, keeping the instants (Wiederholung aus,
+  // wieder an). A tap commits once on the phone, so once its choice closed it
+  // is said once, queued behind VoiceOver's reading of the field, where the
+  // clock the labels name changed (134a).
+  const changeRecurrence = (next: string | null) => {
+    // The user's rule from here on, at the start it was set at — as it would
+    // be written: a later new date moves it from there (197).
+    setRuleSetAt(ruleFrame?.written ?? occurrence ?? original?.start ?? null);
+    setRecurrence(next);
+    const nextView = viewWith(zoneForm, factsWith({ rrule: next }));
+    const moved = fieldsOnView(fields, nextView, 'instants');
+    if (moved !== times.fields) setTimes({ ...times, fields: moved });
+    const said = repeatClockAnnouncement(fields.clock, moved, deviceZone, i18n.language, t);
+    if (said !== null) {
+      AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
+    }
+  };
+
+  // The series' zone (stage 12, "Die Zone wechseln"): the button after the
+  // repeat block names the zone in effect with its offset at the series'
+  // start; it opens the picker, and a choice the core asks about opens the
+  // weekday question once the picker is gone. Both are rendered in this
+  // screen: a dialog at the app root does not appear over the editor sheet
+  // on iOS. Mirrors the desktop.
+  const showsZoneButton = !fieldsLocked && view.choice === 'picker';
+  // Today from the phone's clock, once per opening: the picker's order and
+  // the offsets read the year from it.
+  const zoneToday = useMemo(() => new Date().toISOString(), []);
+  // The instant the entry shows its offset at: the series' start as the form
+  // names it, else the stored one.
+  const zoneStartAt = formInstants.start ?? original?.start ?? zoneToday;
+  // Read once per start instant: a synchronous call into the core.
+  const zoneEntryOffsets = useMemo(
+    () => (showsZoneButton ? zoneOffsets(zoneStartAt, zoneToday) : null),
+    [showsZoneButton, zoneStartAt, zoneToday],
+  );
+  const zoneEntry =
+    zoneEntryOffsets === null ? '' : zoneChoiceEntry(view.zone, zoneEntryOffsets, t);
+  const zoneButtonRef = useRef<ViewInstance | null>(null);
+  const [zonePickerOpen, setZonePickerOpen] = useState(false);
+  /** The weekday question while it is open, with the choice it asks about. */
+  const [weekdayAsk, setWeekdayAsk] = useState<{
+    question: WeekdayQuestionText;
+    result: ZoneChoiceResult;
+    zone: string | null;
+    rule: string;
+    start: string;
+    /** The zone in effect before, as the button named it. */
+    entry: string;
+  } | null>(null);
+  const zoneSayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (zoneSayTimer.current !== null) clearTimeout(zoneSayTimer.current);
+    },
+    [],
+  );
+  /** Once the picker or the question is gone: the focus back on the zone
+   *  button, after the render that relabelled it, and what the choice did,
+   *  said once, queued behind VoiceOver's reading of the button. */
+  const afterZoneDialog = (said: string | null) => {
+    requestAnimationFrame(() => {
+      const tag = findNodeHandle(zoneButtonRef.current);
+      if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+    });
+    if (zoneSayTimer.current !== null) clearTimeout(zoneSayTimer.current);
+    zoneSayTimer.current = null;
+    if (said === null) return;
+    zoneSayTimer.current = setTimeout(() => {
+      zoneSayTimer.current = null;
+      AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
+    }, ZONE_SAY_DELAY_MS);
+  };
+  /** An answer of the core carried out: the fields with its start, its rule
+   *  and its exceptions, the zone chosen, and the answer kept as the series
+   *  the whole-series save measures against, from its start (question 12). */
+  const applyZoneAnswer = (
+    result: ZoneChoiceResult,
+    answer: ClockChangeAnswer,
+    asked: { zone: string | null; rule: string; start: string; entry: string },
+  ) => {
+    const applied = applyClockChange(result.fields, answer);
+    if (applied === null || answer.outcome !== 'changed') {
+      // Never offered: a refused answer has no button.
+      afterZoneDialog(zoneUnchangedAnnouncement(asked.entry, t));
+      return;
+    }
+    setTimes({
+      ...times,
+      zone: result.form,
+      fields: applied.fields,
+      exceptions: applied.exceptions,
+    });
+    if (applied.rrule !== recurrence) setRecurrence(applied.rrule);
+    setRuleSetAt(answer.start);
+    setZoneAnswer((prev) => nextZoneAnswer(prev, answer));
+    afterZoneDialog(
+      zoneChoiceAnnouncement({
+        kind: answerMovesStart(answer, asked.start) ? 'startMoved' : 'sameInstant',
+        zone: asked.zone,
+        fields: applied.fields,
+        rewritten: applied.rrule !== asked.rule ? applied.rrule : null,
+        language: i18n.language,
+        t,
+      }),
+    );
+  };
+  /** The picker's choice, once it is gone. */
+  const pickZone = (pick: ZonePick | null) => {
+    setZonePickerOpen(false);
+    if (pick === null) {
+      afterZoneDialog(null);
+      return;
+    }
+    // The zone in effect chosen again changes nothing, not even its spelling
+    // (120a, question 2).
+    if (pick.kind === 'unchanged') {
+      afterZoneDialog(zoneUnchangedAnnouncement(zoneEntry, t));
+      return;
+    }
+    // Asked against the rule, the zone and the exceptions as the form holds
+    // them. The start is the one the series opened with or the last answer
+    // gave (`zoneChoiceWaitsForSave`), so the rule is the form's own, as the
+    // desktop asks.
+    const rule = recurrence ?? '';
+    const exceptions =
+      times.exceptions ??
+      (original?.recurrence ?? imported?.recurrence)?.exceptions ??
+      [];
+    const result = chooseZone(zoneForm, facts, fields, pick.zone, {
+      rrule: rule,
+      exceptions,
+      endsByDate: seriesEndsByDate,
+      // A file's end is a typed day too (`importedRule`). Mirrors the desktop.
+      typedEnd: !storedRule,
+    });
+    if (result.refused !== null) {
+      afterZoneDialog(zoneRefusedAnnouncement(result.refused, pick.zone, t));
+      return;
+    }
+    const change = result.change;
+    if (change === null) {
+      // A new event keeps its typed times; fields that name no instant move
+      // as typed.
+      setTimes({ ...times, zone: result.form, fields: result.fields });
+      afterZoneDialog(
+        zoneChoiceAnnouncement({
+          kind: zoneForm.editing === 'new' ? 'typed' : 'sameInstant',
+          zone: pick.zone,
+          fields: result.fields,
+          rewritten: null,
+          language: i18n.language,
+          t,
+        }),
+      );
+      return;
+    }
+    // The core asks only where it read an instant from the fields.
+    const start = formInstants.start ?? '';
+    const asked = { zone: pick.zone, rule, start, entry: zoneEntry };
+    if (!change.asks) {
+      applyZoneAnswer(result, change.asNow, asked);
+      return;
+    }
+    setWeekdayAsk({
+      ...asked,
+      result,
+      question: weekdayQuestion({
+        change,
+        start,
+        rrule: rule,
+        zone: pick.zone,
+        language: i18n.language,
+        t,
+      }),
+    });
+  };
+  /** The weekday question's answer, once it is gone: keeping the zone, the
+   *  back button and a tap outside change nothing. */
+  const answerWeekday = (answer: WeekdayAnswer) => {
+    const asked = weekdayAsk;
+    setWeekdayAsk(null);
+    if (asked === null) return;
+    const change = asked.result.change;
+    if (answer === null || change === null) {
+      afterZoneDialog(zoneUnchangedAnnouncement(asked.entry, t));
+      return;
+    }
+    applyZoneAnswer(asked.result, answer === 'rule' ? change.asRule : change.asNow, asked);
+  };
+  /** The loss question's answer, once it is gone: yes saves the same form
+   *  again with the consent (decisions 243-253). */
+  const answerLoss = (saveAnyway: boolean) => {
+    setLossQuestion(null);
+    if (saveAnyway) void saveRef.current(true);
   };
 
   // Save in the header, always on screen: below the fold, with the keyboard
@@ -2448,23 +3448,30 @@ function EventEditorScreen({
           {/* The same labels as the editable editor, and an all-day
               invitation has no times, exactly as there. */}
           <ReadOnlyField
-            label={t('dialogs.event.fields.startDate')}
+            label={fieldLabel('startDate')}
             value={readOnlyDay(startDate)}
           />
           {!allDay && (
             <ReadOnlyField
-              label={t('dialogs.event.fields.startTime')}
+              label={fieldLabel('startTime')}
               value={startTime}
             />
           )}
           <ReadOnlyField
-            label={t('dialogs.event.fields.endDate')}
+            label={fieldLabel('endDate')}
             value={readOnlyDay(endDate)}
           />
           {!allDay && (
-            <ReadOnlyField label={t('dialogs.event.fields.endTime')} value={endTime} />
+            <ReadOnlyField label={fieldLabel('endTime')} value={endTime} />
           )}
         </>
+      ) : seriesLoadFailed ? (
+        // 135a: the times have no clock to stand on; this says why they are
+        // missing, where they would be, for as long as the editor is open.
+        <ReadOnlyField
+          label={t('dialogs.seriesTimeZone.title')}
+          value={t('dialogs.event.seriesLoadFailedOpen')}
+        />
       ) : (
         <>
       {/* One switch node for SR (the Pressable carries role + checked + label and
@@ -2475,7 +3482,7 @@ function EventEditorScreen({
         accessibilityRole="switch"
         accessibilityState={{ checked: allDay }}
         accessibilityLabel={t('dialogs.event.fields.allDay')}
-        onPress={() => setTimes((p) => ({ ...p, allDay: !p.allDay }))}
+        onPress={toggleAllDay}
         style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}
       >
         <Text style={styles.switchLabel} importantForAccessibility="no">
@@ -2505,10 +3512,10 @@ function EventEditorScreen({
           accessibilityElementsHidden
           importantForAccessibility="no"
         >
-          {t('dialogs.event.fields.startDate')}
+          {fieldLabel('startDate')}
         </Text>
         <DateTimeFieldButton
-          label={t('dialogs.event.fields.startDate')}
+          label={fieldLabel('startDate')}
           mode="date"
           value={startDate}
           onChange={(next) => setDateTime('startDate', next)}
@@ -2521,14 +3528,21 @@ function EventEditorScreen({
             accessibilityElementsHidden
             importantForAccessibility="no"
           >
-            {t('dialogs.event.fields.startTime')}
+            {fieldLabel('startTime')}
           </Text>
           <DateTimeFieldButton
-            label={t('dialogs.event.fields.startTime')}
+            label={fieldLabel('startTime')}
             mode="time"
             value={startTime}
             onChange={(next) => setDateTime('startTime', next)}
           />
+          {gaps.start !== null && (
+            // Under its field, read on the way past it; a save is refused
+            // until another time is picked.
+            <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="polite">
+              {gaps.start}
+            </Text>
+          )}
           <QuickTimeButton value={startTime} onPick={(next) => setDateTime('startTime', next)} />
         </View>
       )}
@@ -2539,10 +3553,10 @@ function EventEditorScreen({
           accessibilityElementsHidden
           importantForAccessibility="no"
         >
-          {t('dialogs.event.fields.endDate')}
+          {fieldLabel('endDate')}
         </Text>
         <DateTimeFieldButton
-          label={t('dialogs.event.fields.endDate')}
+          label={fieldLabel('endDate')}
           mode="date"
           value={endDate}
           onChange={(next) => setDateTime('endDate', next)}
@@ -2555,17 +3569,34 @@ function EventEditorScreen({
             accessibilityElementsHidden
             importantForAccessibility="no"
           >
-            {t('dialogs.event.fields.endTime')}
+            {fieldLabel('endTime')}
           </Text>
           <DateTimeFieldButton
-            label={t('dialogs.event.fields.endTime')}
+            label={fieldLabel('endTime')}
             mode="time"
             value={endTime}
             onChange={(next) => setDateTime('endTime', next)}
           />
+          {gaps.end !== null && (
+            <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="polite">
+              {gaps.end}
+            </Text>
+          )}
           <QuickTimeButton value={endTime} onPick={(next) => setDateTime('endTime', next)} />
         </View>
       )}
+      {/* After the end time, each sentence about the clock its own field, one
+          swipe stop that reads its label and its value: the times on this
+          device where the fields stand on another clock, then the series'
+          zone where this device cannot use it, the calendar cannot store the
+          device's zone (22a) or the zone chosen (139a). */}
+      {afterEndSentences.map((sentence) => (
+        <ReadOnlyField
+          key={sentence.value}
+          label={sentence.label}
+          value={sentence.value}
+        />
+      ))}
         </>
       )}
 
@@ -2715,7 +3746,7 @@ function EventEditorScreen({
             // Its own label: the controls below carry `recurrence.label`.
             <ReadOnlyField
               label={t(
-                shownRule.rrule !== recurrence
+                shownRule.rrule !== recurrence || zoneAnswer !== null
                   ? 'dialogs.event.recurrence.movedLabel'
                   : 'dialogs.event.recurrence.storedLabel',
               )}
@@ -2736,17 +3767,84 @@ function EventEditorScreen({
           )}
           <RecurrenceSelector
             value={shownRule.rrule}
-            onChange={(next) => {
-              // The user's rule from here on, at the start it was set at — as
-              // it would be written: a later new date moves it from there (197).
-              setRuleSetAt(ruleFrame?.written ?? occurrence ?? original?.start ?? null);
-              setRecurrence(next);
-            }}
-            start={recurrenceStartDate(startDate)}
+            onChange={changeRecurrence}
+            startDay={startDate}
             capabilities={calendars.find((c) => c.id === calId)?.recurrence_capabilities}
+            endFacts={endFacts}
+            clockName={seriesEndClockName(endZone, allDay, deviceZone)}
           />
           </>
         )
+      )}
+
+      {/* "This and all following" names the series' zone where the choice
+          stands for a whole series (21a), after the repeat block and before
+          the reminders. */}
+      {!fieldsLocked && seriesHint !== null && (
+        <ReadOnlyField label={seriesHint.label} value={seriesHint.value} />
+      )}
+
+      {/* The series' zone, where the choice stands (stage 12): a button like
+          the other select fields, after the repeat block and before the
+          reminders. */}
+      {showsZoneButton && (
+        <View style={styles.field}>
+          {/* Shown; the button says it itself. */}
+          <Text
+            style={styles.label}
+            importantForAccessibility="no"
+            accessibilityElementsHidden
+          >
+            {t('dialogs.seriesTimeZone.title')}
+          </Text>
+          <Pressable
+            ref={zoneButtonRef}
+            accessibilityRole="button"
+            accessibilityLabel={t('dialogs.seriesTimeZone.button', { entry: zoneEntry })}
+            accessibilityHint={t('mobile.selectFieldHint')}
+            onPress={() => {
+              // A start changed before the choice would be lost between the
+              // answer and the save, and times without an instant give the
+              // core nothing to answer: say so instead (`zoneChoiceWait`).
+              // Only a stored series waits; an import is created as it stands.
+              const baseline =
+                editing && original != null && !isOccurrence
+                  ? (zoneAnswer?.start ?? original.start)
+                  : null;
+              const wait = zoneChoiceWait(zoneForm, fields, baseline);
+              if (wait !== null) {
+                afterZoneDialog(
+                  t(
+                    wait === 'start'
+                      ? 'dialogs.seriesTimeZone.announce.saveStartFirst'
+                      : 'dialogs.seriesTimeZone.announce.validTimesFirst',
+                  ),
+                );
+                return;
+              }
+              setZonePickerOpen(true);
+            }}
+            style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.selectButtonText}>{zoneEntry}</Text>
+          </Pressable>
+        </View>
+      )}
+      {zonePickerOpen && (
+        <ZonePickerDialog
+          startAt={zoneStartAt}
+          today={zoneToday}
+          stored={view.zone}
+          deviceZone={deviceZone}
+          calendarZones={targetZones}
+          onDone={pickZone}
+        />
+      )}
+      {weekdayAsk !== null && (
+        <WeekdayQuestionDialog question={weekdayAsk.question} onDone={answerWeekday} />
+      )}
+      {lossQuestion !== null && (
+        <ExceptionsLossDialog question={lossQuestion} onDone={answerLoss} />
       )}
 
       {/* Reminders — relative-to-start / absolute / app-start, the same editor
@@ -2811,7 +3909,71 @@ function EventEditorScreen({
         notice={notice}
         noticeSentence={noticeSentence}
         addedNote={noticeAfterAdding}
+        wayChoice={
+          invitation.asks ? (
+            <RadioGroup<'provider' | 'file'>
+              label={t('dialogs.event.invitationWay.legend')}
+              value={invitation.way ?? 'provider'}
+              options={[
+                {
+                  value: 'provider',
+                  label: (() => {
+                    const label = providerWayLabel(calendars.find((c) => c.id === calId));
+                    return t(label.key, label.values);
+                  })(),
+                },
+                { value: 'file', label: t('dialogs.event.invitationWay.byFile') },
+              ]}
+              onChange={(way) => {
+                // A switch the provider answers with a cancellation is asked
+                // first, as a question one cannot read past. Mirrors the
+                // desktop.
+                const ask =
+                  way === 'file'
+                    ? switchConfirmation(
+                        calendars.find((c) => c.id === original?.calendar_id),
+                        noticeOriginal,
+                        'file',
+                      )
+                    : null;
+                if (!ask) {
+                  invitation.choose(way);
+                  return;
+                }
+                Alert.alert(t('dialogs.event.invitationWay.confirmTitle'), t(ask.key, ask.values), [
+                  { text: t('dialogs.event.invitationWay.confirmNo'), style: 'cancel' },
+                  {
+                    text: t('dialogs.event.invitationWay.confirmYes'),
+                    style: 'destructive',
+                    onPress: () => invitation.choose('file'),
+                  },
+                ]);
+              }}
+              disabled={saving}
+            />
+          ) : undefined
+        }
       />
+      {original != null && (
+        <GuestAnswers
+          event={original}
+          occurrence={occurrence ?? null}
+        />
+      )}
+      {original != null &&
+        sendsByFile(original, calendars.find((c) => c.id === original.calendar_id)) &&
+        !fieldsLocked && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('dialogs.sendInvitation.menu')}
+            accessibilityState={{ disabled: saving }}
+            disabled={saving}
+            onPress={sendFromEditor}
+            style={({ pressed }) => [styles.selectButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.selectButtonText}>{t('dialogs.sendInvitation.menu')}</Text>
+          </Pressable>
+        )}
 
       {/* Free/busy — attendee availability over the entered window. Shown only
           when there are attendees AND the target calendar advertises scheduling
@@ -2822,8 +3984,8 @@ function EventEditorScreen({
           <AvailabilityChecker
             calendarId={calId}
             attendees={attendees}
-            start={toIso(startDate, startTime, allDay)}
-            end={allDay ? allDayWireEnd(endDate) : toIso(endDate, endTime, false)}
+            start={formInstants.start}
+            end={formInstants.end}
           />
         )}
 
@@ -2934,4 +4096,18 @@ const makeStyles = (c: ThemeColors) =>
       backgroundColor: c.surfaceSubtle,
     },
     error: { fontSize: 15, fontWeight: '600', color: c.danger },
+    // The select fields' button (`SelectFieldButton`), for the zone button.
+    selectButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surfaceAlt,
+    },
+    selectButtonText: { fontSize: 16, fontWeight: '600', color: c.link },
   });

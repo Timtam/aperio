@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "dev-secret-export"
 path = "src/main.rs"
@@ -15,6 +18,3 @@ keyring = { workspace = true }
 rusqlite = { workspace = true }
 serde_json = { workspace = true }
 sync-engine = { path = "../sync-engine" }
-
-[lints]
-workspace = true

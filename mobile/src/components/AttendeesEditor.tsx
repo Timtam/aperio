@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -55,6 +55,7 @@ export function AttendeesEditor({
   noticeSentence,
   addedNote,
   readOnly = false,
+  wayChoice,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
@@ -75,6 +76,9 @@ export function AttendeesEditor({
    *  (decision 77a). The list stays readable; nothing that would write it
    *  is rendered. */
   readOnly?: boolean;
+  /** Who sends the invitations (DESIGN-invitation-file.md, E5): shown under
+   *  the guests and before the notice, as on the desktop. */
+  wayChoice?: ReactNode;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -305,6 +309,8 @@ export function AttendeesEditor({
           {error}
         </Text>
       )}
+
+      {wayChoice}
 
       {(notice === 'always' || notice === 'silent') && (
         <Text style={styles.switchLabel} accessible accessibilityRole="text">
