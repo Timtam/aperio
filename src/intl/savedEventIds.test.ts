@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import {
+  currentSeriesId,
   followSavedEventId,
   groupHolding,
   noteSavedEvent,
@@ -106,6 +107,35 @@ describe('followSavedEventId', () => {
     const elsewhere = { id: 'M:A|ck1', calendar_id: 'private' };
     expect(followSavedEventId(other, change)).toBe(other);
     expect(followSavedEventId(elsewhere, change)).toBe(elsewhere);
+  });
+});
+
+describe('currentSeriesId', () => {
+  const held = { id: 'M:A|ck1', calendar_id: 'work' };
+
+  it('asks under the id the lookup answers with, and reports a newer one', async () => {
+    const id = await currentSeriesId(held, async (asked, calendarId) => {
+      expect([asked, calendarId]).toEqual(['M:A|ck1', 'work']);
+      return { id: 'M:A|ck2', calendar_id: 'work' };
+    });
+    expect(id).toBe('M:A|ck2');
+    expect(heard).toEqual([
+      { fromCalendar: 'work', from: 'M:A|ck1', toCalendar: 'work', to: 'M:A|ck2' },
+    ]);
+  });
+
+  it('keeps the id held when the lookup finds nothing, fails, or finds it unchanged', async () => {
+    expect(await currentSeriesId(held, async () => null)).toBe('M:A|ck1');
+    expect(
+      await currentSeriesId(held, async () => {
+        throw new Error('offline');
+      }),
+    ).toBe('M:A|ck1');
+    expect(await currentSeriesId(held, async () => held)).toBe('M:A|ck1');
+    expect(
+      await currentSeriesId(held, async () => ({ id: 'M:A|ck2', calendar_id: 'private' })),
+    ).toBe('M:A|ck1');
+    expect(heard).toEqual([]);
   });
 });
 

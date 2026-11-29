@@ -131,8 +131,8 @@ pub use day_start::{
 };
 pub use error::{is_auth_shaped, Error, Result, STATUS_STEP};
 pub use event_anchor::{
-    all_day_slot_day, plan_repairs, series_master_id, split_override_id, Anchored, Repair,
-    OVERRIDE_ID_MARKER,
+    all_day_slot_day, plan_repairs, plan_repairs_with, series_master_id, split_override_id,
+    Anchored, Repair, OVERRIDE_ID_MARKER,
 };
 pub use event_group::{normalized_title, EventGroup, EventGroupMember};
 pub use event_group_fold::{

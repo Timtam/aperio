@@ -138,7 +138,7 @@ pub(crate) fn relocate_event_local_reminders(
     old_event_id: &str,
     new_calendar_id: &str,
     new_event_id: &str,
-) {
+) -> bool {
     let now = chrono::Utc::now().to_rfc3339();
     match host_core::event_reminders::EventRemindersRepo::new(&db.shared()).relocate(
         old_calendar_id,
@@ -156,9 +156,13 @@ pub(crate) fn relocate_event_local_reminders(
                     }));
                 }
             }
+            true
         }
-        Ok(None) => {}
-        Err(err) => tracing::warn!(?err, "couldn't carry the private reminders across the move",),
+        Ok(None) => false,
+        Err(err) => {
+            tracing::warn!(?err, "couldn't carry the private reminders across the move",);
+            false
+        }
     }
 }
 

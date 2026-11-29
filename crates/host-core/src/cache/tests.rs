@@ -592,6 +592,29 @@ fn a_lookup_by_an_older_id_finds_the_row_under_its_new_one() {
     assert!(store.pick_event(ACC, CAL, "S:C|ck1", rows).is_none());
 }
 
+/// The item an id names: an Exchange id without its ChangeKey, kind and slot
+/// kept; every other id unchanged, `|` or not.
+#[test]
+fn the_item_of_an_id_drops_only_an_exchange_version() {
+    use super::item_key;
+    let marker = cal_core::OVERRIDE_ID_MARKER;
+    assert_eq!(item_key("M:AAMk1|ck1"), "M:AAMk1");
+    assert_eq!(item_key("M:AAMk1|ck2"), item_key("M:AAMk1|ck1"));
+    assert_ne!(item_key("S:AAMk1|ck2"), item_key("M:AAMk1|ck1"));
+    assert_eq!(
+        item_key(&format!("M:AAMk1|ck2{marker}2026-06-10T09:00:00+00:00")),
+        format!("M:AAMk1{marker}2026-06-10T09:00:00+00:00")
+    );
+    // CalDAV and iCal ids fold no version, `|` or not.
+    assert_eq!(
+        item_key("https://dav/e.ics|uid-1"),
+        "https://dav/e.ics|uid-1"
+    );
+    assert_eq!(item_key("fixture|1001"), "fixture|1001");
+    assert_eq!(item_key("x:feed|7"), "x:feed|7");
+    assert_eq!(item_key("abc123"), "abc123");
+}
+
 #[test]
 fn prune_events_outside_drops_only_out_of_window_rows() {
     let store = setup();

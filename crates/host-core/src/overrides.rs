@@ -611,7 +611,13 @@ pub fn heal_event_color_anchors(
             starts_at: row.starts_at.clone(),
         })
         .collect();
-    for repair in cal_core::event_anchor::plan_repairs(&anchored, calendar_id, events, range) {
+    for repair in cal_core::event_anchor::plan_repairs_with(
+        &anchored,
+        calendar_id,
+        events,
+        range,
+        &crate::cache::item_key,
+    ) {
         let outcome = match repair {
             cal_core::event_anchor::Repair::Refresh {
                 event_id,

@@ -152,6 +152,35 @@ pub fn plan_repairs(
     events: &[Event],
     range: (DateTime<Utc>, DateTime<Utc>),
 ) -> Vec<Repair> {
+    plan_repairs_with(rows, calendar_id, events, range, &|id: &str| id.to_string())
+}
+
+/// [`plan_repairs`], told which ids name the same item.
+///
+/// `item_of` maps an event id to the provider item it names, as the host
+/// knows its providers' ids. Exchange folds a version (its ChangeKey) and a
+/// kind into every id it hands out, so one appointment answers to a new id
+/// after every change: a save here, a save on another device, an answer to
+/// its invitation, one occurrence deleted, an edit in Outlook. When such a
+/// change also renamed or moved the appointment, its signature found nothing
+/// any more, and the row stayed on an id that no longer exists (TODO A9,
+/// 2026-11-28).
+///
+/// So a row whose id is gone and whose item answers to exactly ONE event of
+/// the batch under another id is repointed there, before the signature is
+/// asked: the item is the stronger evidence, and it needs no window, since
+/// the event is in hand. Anything else goes on to the signature as before: an
+/// item two events claim, a row whose `item_of` is its own id (a provider
+/// whose ids carry no version), another calendar's row. A row without a
+/// signature repairs nothing by its item either: a key retired on purpose
+/// carries none.
+pub fn plan_repairs_with(
+    rows: &[Anchored],
+    calendar_id: &str,
+    events: &[Event],
+    range: (DateTime<Utc>, DateTime<Utc>),
+    item_of: &dyn Fn(&str) -> String,
+) -> Vec<Repair> {
     if rows.is_empty() || events.is_empty() {
         return Vec::new();
     }
@@ -209,8 +238,31 @@ pub fn plan_repairs(
         let wanted_title = normalize(&row.title);
         if wanted_title.is_empty() {
             // No signature at all (a row from before its table had one, or an
-            // appointment with no title): nothing to match on.
+            // appointment with no title): nothing to match on. A key retired
+            // on purpose carries none either (`EventRemindersRepo::retire`),
+            // and must never be taken for its item's: it would empty the
+            // reminders the event took over under its new id.
             continue;
+        }
+        // The same item under a new id (see `plan_repairs_with`). An override
+        // keeps its slot in the item, so a row bound to one occurrence only
+        // ever finds that occurrence again.
+        let item = item_of(&row.event_id);
+        if item != row.event_id {
+            let mut same: Vec<&str> = events
+                .iter()
+                .map(|ev| ev.id.as_str())
+                .filter(|id| *id != row.event_id && item_of(id) == item)
+                .collect();
+            same.sort_unstable();
+            same.dedup();
+            if let [found] = same.as_slice() {
+                out.push(Repair::Repoint {
+                    event_id: row.event_id.clone(),
+                    to: (*found).to_string(),
+                });
+                continue;
+            }
         }
         let Ok(wanted_start) = row.starts_at.parse::<DateTime<Utc>>() else {
             continue;
@@ -364,6 +416,92 @@ mod tests {
 
     fn week_of(day: u32) -> (DateTime<Utc>, DateTime<Utc>) {
         (at(day) - Duration::days(1), at(day) + Duration::days(1))
+    }
+
+    /// The item an id names, Exchange-style: the version after `|` comes
+    /// off, the kind stays, an override keeps its slot.
+    fn item_of(id: &str) -> String {
+        let (head, slot) = match id.find(OVERRIDE_ID_MARKER) {
+            Some(at) => id.split_at(at),
+            None => (id, ""),
+        };
+        let head = head.split_once('|').map_or(head, |(item, _)| item);
+        format!("{head}{slot}")
+    }
+
+    /// A row whose id a change re-minted, and whose appointment was renamed
+    /// and moved by the same change, follows its item: the signature alone
+    /// could not find it (TODO A9, 2026-11-28).
+    #[test]
+    fn a_row_follows_its_item_to_a_new_id_whatever_its_signature_says() {
+        let rows = [row("M:A|ck1", "cal", "Old name", at(10))];
+        let events = [event("M:A|ck2", "cal", "New name", at(12))];
+        assert_eq!(
+            plan_repairs_with(&rows, "cal", &events, week_of(12), &item_of),
+            vec![Repair::Repoint {
+                event_id: "M:A|ck1".into(),
+                to: "M:A|ck2".into(),
+            }]
+        );
+        // A single that became a series changed its kind, which the item
+        // keeps (as the host's lookups do): only its signature can find it.
+        let events = [event("S:A|ck2", "cal", "New name", at(12))];
+        assert!(plan_repairs_with(&rows, "cal", &events, week_of(12), &item_of).is_empty());
+        // Without the host's knowledge, the signature decides, and finds
+        // nothing.
+        let events = [event("M:A|ck2", "cal", "New name", at(12))];
+        assert!(plan_repairs(&rows, "cal", &events, week_of(12)).is_empty());
+    }
+
+    /// Two events claiming the item, another calendar's row, and an override
+    /// of another slot repair nothing by the item.
+    #[test]
+    fn the_item_repairs_only_what_it_proves() {
+        let rows = [row("M:A|ck1", "cal", "Old name", at(10))];
+        let two = [
+            event("M:A|ck2", "cal", "New name", at(12)),
+            event("M:A|ck3", "cal", "New name", at(12)),
+        ];
+        assert!(plan_repairs_with(&rows, "cal", &two, week_of(12), &item_of).is_empty());
+
+        // A key retired on purpose carries no signature, and stays retired.
+        let retired = [Anchored {
+            event_id: "M:A|ck1".into(),
+            calendar_id: "cal".into(),
+            title: String::new(),
+            starts_at: String::new(),
+        }];
+        let events = [event("M:A|ck2", "cal", "New name", at(12))];
+        assert!(plan_repairs_with(&retired, "cal", &events, week_of(12), &item_of).is_empty());
+
+        let elsewhere = [row("M:A|ck1", "other", "Old name", at(10))];
+        let events = [event("M:A|ck2", "cal", "New name", at(12))];
+        assert!(plan_repairs_with(&elsewhere, "cal", &events, week_of(12), &item_of).is_empty());
+
+        let marker = OVERRIDE_ID_MARKER;
+        let bound = [row(
+            &format!("M:A|ck1{marker}2026-06-10T09:00:00+00:00"),
+            "cal",
+            "Old name",
+            at(10),
+        )];
+        let other_slot = [event(
+            &format!("M:A|ck2{marker}2026-06-17T09:00:00+00:00"),
+            "cal",
+            "New name",
+            at(17),
+        )];
+        assert!(plan_repairs_with(&bound, "cal", &other_slot, week_of(17), &item_of).is_empty());
+        let same_slot = [event(
+            &format!("M:A|ck2{marker}2026-06-10T09:00:00+00:00"),
+            "cal",
+            "New name",
+            at(11),
+        )];
+        assert_eq!(
+            plan_repairs_with(&bound, "cal", &same_slot, week_of(11), &item_of).len(),
+            1
+        );
     }
 
     /// Everything keyed per event is keyed by the SERIES: a provider-sent

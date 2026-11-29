@@ -1641,27 +1641,28 @@ wartende Gruppen-Ansicht und die Mitzieh-Frage folgen der neuen Kennung
 (`noteSavedEvent`), die Ansicht liest nach jeder Änderung neu. Exchange
 vergibt nach dem Hinzufügen oder Entfernen einer Wiederholung jetzt die Art
 von Kennung, die das nächste Lesen liefert (`saved_kind`).
-- [ ] 🚩 Vorkommen-Schreibwege bei Exchange: „Nur dieses Vorkommen löschen",
-  das Herauslösen eines unveränderten Vorkommens (beides `add_event_exdate`)
-  und die Antwort auf eine Einladung vergeben der Serie ebenfalls eine neue
-  Kennung, ohne dass Gruppe oder Gruppen-Ansicht davon erfahren. Die Heilung
-  holt das Mitglied nach dem nächsten Abruf; eine offene Gruppen-Ansicht hält
-  bis dahin die alte Kennung und nennt den Termin ungruppiert. Weg: die
-  Schreibwege geben die neue Kennung der Serie zurück, oder die Ansicht löst
-  ihren Anker beim Neulesen über die Tageszeilen neu auf.
-- [ ] 🚩 Kalenderwechsel mit veralteter Kennung: Hat ein Abruf die Kennung
-  eines gruppierten Exchange-Termins erneuert, während der Editor offen war,
-  sucht das Verschieben in einen anderen Kalender das Mitglied nur unter der
-  alten (`relocate_event_grouping` mit `event.id`, Desktop und Handy). Es
-  bleibt auf dem gelöschten Original stehen, die Kopie am Ziel ist
-  ungruppiert. Die Kennung des gehaltenen Stands kennt der Host schon
-  (`EventWriteTicket::held_id`); der Verschiebeweg nutzt sie noch nicht.
-- [ ] 🚩 Andere Geräte: Sie heilen ein umbenanntes Exchange-Mitglied erst
-  nach ihrem eigenen Abruf, über die Signatur, die sie haben. Hat das
-  Speichern Titel oder Beginn geändert, passt die nicht mehr, und das
-  Mitglied bleibt dort auf der alten Kennung stehen (nicht gemessen). Ein
-  Senden der Umbenennung müsste ohne neuen Zeitstempel reisen, sonst
-  überstimmt es ein Auflösen auf dem anderen Gerät.
+↳ Auch behoben (2026-11-28): Die Heilung, die Mitglieder nach einem Abruf
+wiederfindet, fragt zuerst nach dem Element und erst dann nach der Signatur
+(`cal_core::plan_repairs_with` mit `host_core::cache::item_key`). Ein
+Exchange-Termin, dessen Kennung eine Änderung erneuert hat, wird damit auf
+jedem Gerät wiedergefunden, auch wenn dieselbe Änderung Titel oder Beginn
+geändert hat: nach einer Einladungsantwort, „nur dieses Vorkommen löschen",
+einer Änderung in Outlook oder auf einem anderen Gerät. Das gilt für Gruppen,
+Farben, Meetings und private Erinnerungen. Die Gruppen-Ansicht fragt unter der
+Kennung, die der Termin jetzt hat (`currentSeriesId`), Desktop und Handy. Ein
+Kalenderwechsel aus einem Editor mit veralteter Kennung nimmt Gruppe und
+private Erinnerungen auch von der Kennung des gehaltenen Stands mit
+(`EventWriteTicket::held_id`).
+
+- [ ] 🚩 Gruppen-Ansicht, verschobener Termin (Prüfrunde 3, 2026-11-28):
+  Verschiebt jemand einen gruppierten Exchange-Termin auf einen anderen Tag,
+  folgt die Ansicht der neuen Kennung, liest aber den alten Tag; dort heilt
+  nichts, und das Mitglied bleibt bis zum nächsten passenden Abruf auf der
+  alten Kennung. Die Ansicht findet die Gruppe trotzdem, weil sie sich alle
+  Kennungen merkt. Auf dem Desktop vergisst sie diese aber, sobald ein
+  Editor sie verdeckt (DialogHost zeigt nur den obersten Rahmen und baut sie
+  danach neu). Weg: die früheren Kennungen am Rahmen halten, oder die
+  Ansicht liest den Termin so, wie er jetzt ist (neuer Tag).
 
 Als **Entwurf** liegt daneben Stufe 4: die Meeting-Kalender als echte Kalender
 sichtbar machen und ihre Zeilen automatisch mit dem Termin gruppieren, zu dem
