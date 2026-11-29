@@ -534,9 +534,11 @@ ein Paritätstest Rust und TypeScript über den **vollständigen** Eingaberaum
 vorher"). Seit es nur noch die Rust-Regel gibt, ist er gelöscht:
 `src/test-setup.ts` setzt das frisch gebaute Modul ein, und
 `src/intl/taskPriority.test.ts` geht dieselbe ganze Domäne mit ausgeschriebenen
-Werten durch, `src/intl/collation.test.ts` die Sortierung — keine Stichprobe,
-und das ist nur möglich, weil die drei Regeln bewusst ohne Politik gewählt
-wurden.
+Werten durch — keine Stichprobe, und das ist nur möglich, weil die drei Regeln
+bewusst ohne Politik gewählt wurden — samt der Ablehnung eines unbekannten
+Werts. `src/intl/collation.test.ts` prüft an Beispielen, dass die Sortierung
+des Desktops durch den Kern geht; ihre Regeln selbst stehen in
+`crates/cal-core/src/collation.rs` fest.
 
 **Und eine Vorarbeit, die die Frage kleiner macht: Maschinen-Zeichenketten
 sind kein Text.** Von einundzwanzig `localeCompare`-Aufrufen in dieser App

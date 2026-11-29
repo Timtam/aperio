@@ -79,9 +79,9 @@ export function TitleSuggestBox({
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
   // The highlight as last rendered, so a fresh list that finds nothing
-  // highlighted sets no state: the editor hands a new (often empty) list on
-  // every render of its own, and an update for each one is a render for
-  // nothing.
+  // highlighted sets no state: the editors hand a fresh (often empty) list
+  // whenever the title or its matches change, the reply-to field on every
+  // render, and an update for each one is a render for nothing.
   const highlightedNow = useRef(highlighted);
   highlightedNow.current = highlighted;
   const showPopup = open && options.length > 0;
