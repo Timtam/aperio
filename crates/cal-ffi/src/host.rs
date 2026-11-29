@@ -595,7 +595,7 @@ struct InvitationMailFile {
     mime_type: String,
     recipients: Vec<host_core::invitation_mail::MailRecipient>,
     /// The occurrences it is limited to; empty for the whole appointment.
-    occurrences: Vec<chrono::DateTime<chrono::Utc>>,
+    occurrences: Vec<host_core::invitation_mail::MailOccurrence>,
 }
 
 /// The desktop's codes for a file an event cannot carry, through the coded

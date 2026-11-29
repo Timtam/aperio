@@ -51,7 +51,8 @@ pub struct Invitation<'a> {
     pub overrides: &'a [Event],
     /// Only these occurrences, without the series head: the file for the
     /// guests of single changed occurrences, or the cancellation of one
-    /// occurrence (RFC 5546 §3.2.2.3, §3.2.5). Each by the slot it stands in
+    /// occurrence (RFC 5546 §3.2.2 and §3.2.5; §4.4.2 and §4.4.3 show both).
+    /// Each by the slot it stands in
     /// and the row it is written from — a changed occurrence's own row, or
     /// the series at that slot — with that row's own guests. `None` for the
     /// whole appointment, when `overrides` applies instead.

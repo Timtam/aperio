@@ -1,4 +1,8 @@
-import { occurrenceOfSeries, type InvitationSendOffer } from '@aperio/shared';
+import {
+  isProviderOverride,
+  occurrenceOfSeries,
+  type InvitationSendOffer,
+} from '@aperio/shared';
 
 import { addEventExdate, deleteEvent, getEventById, type CalendarEvent } from '../api/calendar';
 import { logLine } from '../api/logs';
@@ -6,7 +10,7 @@ import { logLine } from '../api/logs';
 /**
  * The sends a delete of a meeting invited by file offers once it landed
  * (DESIGN-invitation-file.md, stage 7): the cancellation of a deleted
- * meeting, the update of a series one occurrence was taken out of. Every
+ * meeting, or of the one occurrence taken out of a series. Every
  * delete on the phone goes through `confirmDeleteEvent` and
  * `deleteThisAndFuture`, which call the wrappers below; `InvitationSendOfferHost`
  * listens once and opens the send screen. The desktop's twin is
@@ -78,9 +82,16 @@ export async function skipOccurrenceByUser(
   const meeting = await byFileMeeting(seriesId, calendarId);
   await addEventExdate(seriesId, occurrence, calendarId, sendCancellations);
   if (!meeting) return;
+  // A changed occurrence's own row, with its own guests and times; any other
+  // row the user acted on may be the series itself (the phone's editor
+  // holds it), whose start is not this occurrence's (review round 1).
+  const cancelled =
+    row != null && isProviderOverride(row) ? row : occurrenceOfSeries(meeting, occurrence);
+  // Nobody with an address to tell: nothing to offer (review round 1).
+  if (!cancelled.attendees.some((entry) => entry.includes('@'))) return;
   offerInvitationSend({
     event: meeting,
     offer: 'cancel',
-    occurrence: { slot: occurrence, row: row ?? occurrenceOfSeries(meeting, occurrence) },
+    occurrence: { slot: occurrence, row: cancelled },
   });
 }

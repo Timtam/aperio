@@ -1286,11 +1286,18 @@ Vorschläge sind nicht aufgenommen.
   Gästeliste (beim Anbieter gespeichert) dessen Gäste; die Mail geht an die
   der Serie (Prüfrunde 8, niedrig).
 - [ ] Einladung per Datei: Die Absage einer gelöschten Serie erreicht Gäste
-  nur einzelner Vorkommen nicht, die seit Paket 4 eine eigene Einladung
-  bekommen: Die Serie ist nach dem Löschen nicht mehr lesbar, das Angebot
+  nur einzelner Vorkommen nicht, die seit 2026-11-29 eine eigene Einladung
+  bekommen (DESIGN-invitation-file.md, „Dateien für einzelne Vorkommen“): Die Serie ist nach dem Löschen nicht mehr lesbar, das Angebot
   liest vorher nur den Serienkopf. Vor dem Löschen auch die geänderten
   Vorkommen lesen (wie `invitation_plan`) und ihre Gäste in die Absage
   nehmen.
+- [ ] Einladung per Datei: „Dieses und alle folgenden löschen“ bietet nur
+  die Aktualisierung der Serie an (`deleteThisAndFuture`); Gäste nur eines
+  geänderten Vorkommens im abgeschnittenen Teil erfahren nichts, und ihr
+  Termin bleibt in ihrem Kalender. Vor dem Schnitt die Vorkommen des Rests
+  lesen und ihren Gästen je eine Absage dieses Vorkommens anbieten
+  (`MailSend::CancelOccurrence`, über `then`). Aus Prüfrunde 1 der Dateien
+  für einzelne Vorkommen (2026-11-29).
 - [ ] Einladung per Datei: Wer nur aus einem geänderten Vorkommen entfernt
   wird, bekommt keine Absage (`removedGuests` vergleicht nur die Gäste der
   Serie). Eine Absage dieses Vorkommens an ihn anbieten.

@@ -102,13 +102,16 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
       { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [] },
       {
         recipients: [{ name: null, address: 'bo@example.org' }],
-        occurrences: ['2026-12-21T09:00:00Z'],
+        // Moved from the 21st to the 22nd: named where it is now.
+        occurrences: [
+          { slot: '2026-12-21T09:00:00Z', start: '2026-12-22T13:00:00Z', all_day: false },
+        ],
       },
     ];
     const { field, onClose } = await open('update');
     await waitFor(() =>
       expect(document.body.textContent).toMatch(
-        /Dazu eine eigene Aktualisierung an bo@example\.org, nur für .*21.*Dezember/,
+        /Dazu eine eigene Aktualisierung an bo@example\.org, nur für den Termin am 22\. Dezember/,
       ),
     );
     await waitFor(() => expect(field.value).toBe('me@example.com'));
@@ -116,10 +119,17 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
       { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [], sent: { kind: 'handed' } },
       {
         recipients: [{ name: null, address: 'bo@example.org' }],
-        occurrences: ['2026-12-21T09:00:00Z'],
+        occurrences: [
+          { slot: '2026-12-21T09:00:00Z', start: '2026-12-22T13:00:00Z', all_day: false },
+        ],
         sent: { kind: 'abandoned' },
       },
     ];
+    // The first press names them and sends nothing: the button was read
+    // before the plan was there (review round 1).
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(said.at(-1)).toMatch(/Drück noch einmal „Verschicken“/));
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
     fireEvent.click(sendButton());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(said.at(-1)).toBe(
@@ -130,10 +140,11 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
   it('cancels one occurrence, to its guests, from the series', async () => {
     const { SendInvitationDialog } = await import('./SendInvitationDialog');
     const onClose = vi.fn();
+    // Moved from the 21st, 09:00 to the 22nd: named where it is now.
     const row = {
       ...MEETING,
-      start: '2026-12-21T09:00:00.000Z',
-      end: '2026-12-21T10:00:00.000Z',
+      start: '2026-12-22T13:00:00.000Z',
+      end: '2026-12-22T14:00:00.000Z',
       attendees: ['Ana <ana@example.org>', 'carl@example.org'],
     } as CalendarEvent;
     render(
@@ -146,7 +157,7 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
       />,
     );
     expect(document.body.textContent).toMatch(
-      /„Planning“ am .*21.*Dezember.* ist abgesagt\. Den 2 Teilnehmern eine Absage verschicken\?/,
+      /„Planning“ am 22\. Dezember 2026 um 14:00 ist abgesagt\. Den 2 Teilnehmern eine Absage verschicken\?/,
     );
     const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
     await waitFor(() => expect(field.value).toBe('me@example.com'));

@@ -120,7 +120,7 @@ fn mail_send(cancel: bool, occurrence: Option<&OccurrenceCancel>) -> MailSend<'_
 pub struct SentMail {
     pub recipients: Vec<host_core::invitation_mail::MailRecipient>,
     /// The occurrences it was limited to; empty for the whole appointment.
-    pub occurrences: Vec<chrono::DateTime<Utc>>,
+    pub occurrences: Vec<host_core::invitation_mail::MailOccurrence>,
     pub sent: InvitationSent,
 }
 

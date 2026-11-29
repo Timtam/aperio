@@ -204,16 +204,24 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
     key: string,
     vars?: Record<string, unknown>,
   ) => string;
-  const when = (iso: string) => `[${iso.slice(0, 10)}]`;
+  // Where the occurrence is now, as the surfaces word it.
+  const when = (o: { start: string; all_day: boolean }) =>
+    `[${o.start.slice(0, 10)}${o.all_day ? '' : ' ' + o.start.slice(11, 16)}]`;
   const series = { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [] };
   const bo = {
     recipients: [{ name: null, address: 'bo@example.org' }, { name: 'Carl', address: 'c@x.org' }],
-    occurrences: ['2026-12-21T09:00:00Z', '2026-12-28T09:00:00Z'],
+    // Moved from the 21st to the 22nd: named where it is now.
+    occurrences: [{ slot: '2026-12-21T09:00:00Z', start: '2026-12-22T14:00:00Z', all_day: false }],
+  };
+  const dora = {
+    recipients: [{ name: 'Dora', address: 'd@x.org' }],
+    occurrences: [{ slot: '2026-12-28T00:00:00Z', start: '2026-12-28T00:00:00Z', all_day: true }],
   };
 
-  it('names each guest of single occurrences and what for', () => {
-    expect(ownMailsSentence([series, bo], false, de, when)).toBe(
-      'Dazu eine eigene Einladung an bo@example.org und Carl, nur für [2026-12-21] und [2026-12-28].',
+  it('names the guests of each single occurrence and where it is now', () => {
+    expect(ownMailsSentence([series, bo, dora], false, de, when)).toBe(
+      'Dazu eine eigene Einladung an bo@example.org und Carl, nur für den Termin am [2026-12-22 14:00]. ' +
+        'Dazu eine eigene Einladung an Dora, nur für den Termin am [2026-12-28].',
     );
     expect(ownMailsSentence([series, bo], true, de, when)).toMatch(/^Dazu eine eigene Aktualisierung/);
     expect(ownMailsSentence([series], false, de, when)).toBe('');

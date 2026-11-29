@@ -5,6 +5,8 @@ import {
   isMailAddress,
   isSeriesOccurrence,
   ownMailsSentence,
+  recipientNames,
+  joinNames,
   replyAddressOffers,
   sentMailsSentence,
   seriesIdOf,
@@ -12,7 +14,7 @@ import {
 } from '@aperio/shared';
 
 import { getEventById, invitationMail, invitationMailPlan } from '../api/calendar';
-import { formatLongDateTime } from '../intl/dateFormat';
+import { formatLongDate, formatLongDateTime } from '../intl/dateFormat';
 import { FormScrollView } from '../components/FormScrollView';
 import { TitleSuggestions, type SuggestionSpeech } from '../components/TitleSuggestions';
 import { useCancelHeader } from '../components/useCancelHeader';
@@ -67,8 +69,14 @@ export default function SendInvitationModal({
 }: RootStackScreenProps<'SendInvitation'>) {
   const { event, offer, to, occurrence, then } = route.params;
   const { t, i18n } = useTranslation();
+  // An occurrence where it is now: a moved one by its new time, an all-day
+  // one by its day alone (review round 1). Mirrors the desktop.
   const when = useCallback(
-    (iso: string) => formatLongDateTime(new Date(iso), i18n.language),
+    (occurrence: { start: string; all_day: boolean }) =>
+      (occurrence.all_day ? formatLongDate : formatLongDateTime)(
+        new Date(occurrence.start),
+        i18n.language,
+      ),
     [i18n.language],
   );
   const styles = useThemedStyles(makeStyles);
@@ -78,12 +86,14 @@ export default function SendInvitationModal({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Again on a remount: StrictMode runs the cleanup once in development
+    // (review round 1). Mirrors the desktop.
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
 
   const update = offer === 'update';
@@ -136,32 +146,34 @@ export default function SendInvitationModal({
   // named before anything is sent. The plan reads the series as the send
   // will; until it is there, and where it fails, the question stands alone.
   const [plan, setPlan] = useState<MailPlan[]>([]);
+  // The plan as it will be, for a press of Send before it is there: the send
+  // waits for it. The first press names those guests, the second sends
+  // (review round 1). Mirrors the desktop.
+  const planned = useRef<Promise<MailPlan[]>>(Promise.resolve([]));
+  const named = useRef(false);
   useEffect(() => {
     if (cancel) return;
     let current = true;
-    void (async () => {
+    const loading = (async () => {
       try {
         const whole = isSeriesOccurrence(event)
           ? await getEventById(seriesIdOf(event), event.calendar_id)
           : event;
-        if (whole == null) return;
-        const planned = await invitationMailPlan({ event: whole, to });
-        if (!current || !live.current) return;
-        setPlan(planned);
-        // Said where it came after the screen was read.
-        const extra = ownMailsSentence(planned, update, t, when);
-        if (extra) AccessibilityInfo.announceForAccessibility(extra);
+        return whole == null ? [] : await invitationMailPlan({ event: whole, to });
       } catch (err) {
         // eslint-disable-next-line no-console
         console.warn('invitation mail plan failed', err);
+        return [];
       }
     })();
+    planned.current = loading;
+    void loading.then((ready) => {
+      if (current && live.current) setPlan(ready);
+    });
     return () => {
       current = false;
     };
-    // The plan of the meeting as offered; `when` and `t` only word it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cancel, event, to, update]);
+  }, [cancel, event, to]);
 
   const fail = useCallback((message: string) => {
     setError(message);
@@ -178,6 +190,18 @@ export default function SendInvitationModal({
     setError(null);
     setBusy(true);
     try {
+      if (!cancel && !named.current) {
+        const ahead = ownMailsSentence(await planned.current, update, t, when);
+        if (ahead) {
+          named.current = true;
+          if (live.current) {
+            AccessibilityInfo.announceForAccessibility(
+              t('dialogs.sendInvitation.ownMailsFirst', { sentence: ahead }),
+            );
+          }
+          return;
+        }
+      }
       // An occurrence stands for its series: the file invites to the whole
       // of it, under the series' UID. A cancellation is made from the row it
       // was offered with: a deleted meeting cannot be read again. Mirrors the
@@ -197,8 +221,23 @@ export default function SendInvitationModal({
       // occurrences, handed one after the other: the composer answers once
       // it has closed, so the next opens on a free screen.
       const files = await invitationMail({ event: whole, replyTo: address, to, cancel, occurrence });
-      const sent: { recipients: MailPlan['recipients']; occurrences: string[]; sent: Exclude<InvitationHanded, 'noMail'> }[] = [];
-      for (const file of files) {
+      const sent: {
+        recipients: MailPlan['recipients'];
+        occurrences: readonly unknown[];
+        sent: Exclude<InvitationHanded, 'noMail'>;
+      }[] = [];
+      for (const [index, file] of files.entries()) {
+        // Which mail opens: the share sheet carries no recipients, and the
+        // files share a name (review round 1).
+        if (files.length > 1) {
+          AccessibilityInfo.announceForAccessibility(
+            t('dialogs.sendInvitation.nextMail', {
+              n: index + 1,
+              total: files.length,
+              guests: joinNames(recipientNames(file.recipients), t),
+            }),
+          );
+        }
         const handed = await handInvitation(file, whole.title);
         if (!live.current) return;
         if (handed === 'noMail') {
@@ -231,7 +270,7 @@ export default function SendInvitationModal({
     } finally {
       if (live.current) setBusy(false);
     }
-  }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel, occurrence]);
+  }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel, occurrence, update, when]);
 
   const offers = useMemo(
     () => replyAddressOffers(known, replyTo).map((address) => ({ id: address, title: address })),
@@ -260,7 +299,7 @@ export default function SendInvitationModal({
         {occurrence
           ? t('dialogs.sendInvitation.askCancelOccurrence', {
               title: event.title,
-              when: when(occurrence.slot),
+              when: when(occurrence.row),
               count: occurrence.row.attendees.length,
             })
           : t(

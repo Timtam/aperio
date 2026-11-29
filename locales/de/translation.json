@@ -545,11 +545,13 @@
       "offeredCancel": "Die Absage ist ans Teilen-Menü übergeben.",
       "failedCancel": "Die Absage konnte nicht verschickt werden: {{message}}",
       "seriesUnreadable": "Die Serie „{{title}}“ ließ sich nicht lesen; es wurde nichts verschickt. Versuch es noch einmal.",
-      "ownMail": "Dazu eine eigene Einladung an {{guests}}, nur für {{when}}.",
-      "ownMailUpdate": "Dazu eine eigene Aktualisierung an {{guests}}, nur für {{when}}.",
+      "ownMail": "Dazu eine eigene Einladung an {{guests}}, nur für den Termin am {{when}}.",
+      "ownMailUpdate": "Dazu eine eigene Aktualisierung an {{guests}}, nur für den Termin am {{when}}.",
       "toGuests": "An {{guests}}: {{sentence}}",
       "askCancelOccurrence_one": "„{{title}}“ am {{when}} ist abgesagt. Dem Teilnehmer eine Absage verschicken?",
-      "askCancelOccurrence_other": "„{{title}}“ am {{when}} ist abgesagt. Den {{count}} Teilnehmern eine Absage verschicken?"
+      "askCancelOccurrence_other": "„{{title}}“ am {{when}} ist abgesagt. Den {{count}} Teilnehmern eine Absage verschicken?",
+      "ownMailsFirst": "{{sentence}} Drück noch einmal „Verschicken“, dann gehen die Mails nacheinander raus.",
+      "nextMail": "Mail {{n}} von {{total}}: an {{guests}}."
     },
     "stepWrite": {
       "failedTitle": "Nicht abgeschlossen",

@@ -42,33 +42,43 @@ export interface MailRecipient {
   address: string;
 }
 
+/** One occurrence a mail is limited to: the slot it stands in, and where it
+ *  is now — a moved occurrence is named by its new time, an all-day one by
+ *  its day (`host_core::invitation_mail::MailOccurrence`). */
+export interface MailOccurrence {
+  slot: string;
+  start: string;
+  all_day: boolean;
+}
+
 /** Who one mail of a send goes to, and the occurrences it is limited to
  *  (`host_core::invitation_mail::MailPlan`): empty for the whole
- *  appointment, else the file for guests of single changed occurrences, or
- *  the cancellation of one. */
+ *  appointment, else the file for the guests of a single changed
+ *  occurrence, or the cancellation of one. */
 export interface MailPlan {
   recipients: MailRecipient[];
-  occurrences: string[];
+  occurrences: MailOccurrence[];
 }
 
 /** The names a mail's recipients go by: the name an entry carries, else
  *  the address. */
-function recipientNames(recipients: readonly MailRecipient[]): string[] {
+export function recipientNames(recipients: readonly MailRecipient[]): string[] {
   return recipients.map((r) => r.name?.trim() || r.address);
 }
 
 /**
- * The sentence the send dialog adds for each guest of single changed
- * occurrences who gets a mail of their own, after the series' guests
- * (Toni, 2026-11-29: "Zweite Mail im selben Versand"): "Dazu eine eigene
- * Einladung an Bo, nur für den 8. Dezember." Empty where every mail is for
- * the whole appointment. `when` names an occurrence by its slot.
+ * The sentence the send dialog adds for the guests of each single changed
+ * occurrence who get a mail of their own, after the series' guests (Toni,
+ * 2026-11-29: "Zweite Mail im selben Versand"): "Dazu eine eigene Einladung
+ * an Bo, nur für den Termin am 8. Dezember 2026 um 10:00." Empty where every
+ * mail is for the whole appointment. `when` names an occurrence where it is
+ * now (`MailOccurrence`).
  */
 export function ownMailsSentence(
   plan: readonly MailPlan[],
   update: boolean,
   t: Translate,
-  when: (iso: string) => string,
+  when: (occurrence: MailOccurrence) => string,
 ): string {
   return plan
     .filter((mail) => mail.occurrences.length > 0)
@@ -87,7 +97,7 @@ export function ownMailsSentence(
  * after it named by its guests ("An Bo: …").
  */
 export function sentMailsSentence<S>(
-  mails: readonly { recipients: MailRecipient[]; occurrences: string[]; sent: S }[],
+  mails: readonly { recipients: MailRecipient[]; occurrences: readonly unknown[]; sent: S }[],
   sentence: (sent: S) => string,
   t: Translate,
 ): string {

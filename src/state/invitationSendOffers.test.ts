@@ -98,6 +98,25 @@ describe('skipOccurrenceByUser', () => {
     ]);
   });
 
+  it('offers nothing where that occurrence has nobody with an address', async () => {
+    stored.event = meeting();
+    const row = meeting({ id: 'series-1::rid::2026-12-08T09:00:00Z', attendees: ['Nobody'] });
+    const seen = await offersOf((m) =>
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, row),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('takes the series at that slot for a row that is not the occurrence', async () => {
+    // The phone's editor holds the series itself (review round 1).
+    stored.event = meeting();
+    const seen = await offersOf((m) =>
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, meeting()),
+    );
+    const offered = seen[0] as { occurrence: { row: { start?: string } } };
+    expect(offered.occurrence.row.start).not.toBe(meeting().start);
+  });
+
   it('takes the series at that slot where no row is given', async () => {
     stored.event = meeting();
     const seen = await offersOf((m) =>

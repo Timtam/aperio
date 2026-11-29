@@ -537,11 +537,13 @@ editor then.
 
 When you invite a guest to a single occurrence only, they get a mail of their
 own with just that occurrence, as the series' invitation would put every
-appointment of the series into their calendar. The send dialog names them
-first ("Also an invitation of their own to Bo, for December 8 only"), and
-after the mail to the series' guests Aperio opens the one to them. Guests of
-the same occurrences share one mail. Afterwards Aperio says what became of
-each mail.
+appointment of the series into their calendar. The send dialog names them,
+for example "Also an invitation of their own to Bo, for the appointment on
+December 8, 2026 at 10:00 AM only"; the first press of **Send** says so,
+the second sends. After the mail to the series' guests Aperio opens the one
+to them. Each occurrence gets one mail, shared by its guests; someone invited
+to two occurrences gets two. Afterwards Aperio says what became of each
+mail. On the phone Aperio says before each mail whom it goes to.
 
 **Replies.** Guests reply by mail to the address under **Reply to**, with a
 reply file attached. Open it in Aperio like any calendar file (see

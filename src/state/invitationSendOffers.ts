@@ -1,4 +1,8 @@
-import { occurrenceOfSeries, type InvitationSendOffer } from '@aperio/shared';
+import {
+  isProviderOverride,
+  occurrenceOfSeries,
+  type InvitationSendOffer,
+} from '@aperio/shared';
 
 import { addEventExdate, deleteEventById, getEventById } from '../api/client';
 import type { CalendarEvent } from '../api/types';
@@ -84,9 +88,16 @@ export async function skipOccurrenceByUser(
   const meeting = await byFileMeeting(seriesId, calendarId);
   await addEventExdate(seriesId, occurrence, calendarId, sendCancellations);
   if (!meeting) return;
+  // A changed occurrence's own row, with its own guests and times; any other
+  // row the user acted on may be the series itself (the phone's editor
+  // holds it), whose start is not this occurrence's (review round 1).
+  const cancelled =
+    row != null && isProviderOverride(row) ? row : occurrenceOfSeries(meeting, occurrence);
+  // Nobody with an address to tell: nothing to offer (review round 1).
+  if (!cancelled.attendees.some((entry) => entry.includes('@'))) return;
   offerInvitationSend({
     event: meeting,
     offer: 'cancel',
-    occurrence: { slot: occurrence, row: row ?? occurrenceOfSeries(meeting, occurrence) },
+    occurrence: { slot: occurrence, row: cancelled },
   });
 }
