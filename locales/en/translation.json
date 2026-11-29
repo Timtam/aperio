@@ -529,7 +529,21 @@
       "noMail": "No mail app is set up on this device. Set one up, or send the invitation from the desktop.",
       "knownBelow_one": "One known address below the field.",
       "knownBelow_other": "{{count}} known addresses below the field.",
-      "addressHint": "Uses this address"
+      "addressHint": "Uses this address",
+      "cancelTitle": "Send cancellation",
+      "askCancel_one": "“{{title}}” is deleted. Send the attendee a cancellation?",
+      "askCancel_other": "“{{title}}” is deleted. Send the {{count}} attendees a cancellation?",
+      "askCancelRemoved_one": "One attendee is no longer invited to “{{title}}”. Send them a cancellation?",
+      "askCancelRemoved_other": "{{count}} attendees are no longer invited to “{{title}}”. Send them a cancellation?",
+      "howCancel": "Aperio opens a new mail to these attendees in your mail program, with the cancellation attached. You write the text yourself.",
+      "sendCancel": "Send cancellation",
+      "skip": "Don't send",
+      "handedCancel": "The cancellation was handed to your mail program.",
+      "savedCancel": "No mail program took the cancellation. The file is at {{path}}.",
+      "sentCancel": "The cancellation was sent.",
+      "sharedCancel": "The cancellation was shared.",
+      "offeredCancel": "The cancellation was handed to the share menu.",
+      "failedCancel": "The cancellation could not be sent: {{message}}"
     },
     "stepWrite": {
       "failedTitle": "Not completed",

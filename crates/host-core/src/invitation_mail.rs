@@ -90,6 +90,23 @@ pub async fn series_for_invitation(
     Ok((head, occurrences))
 }
 
+/// The rows a file for `event` carries: [`series_for_invitation`], except
+/// for a cancellation, which carries the meeting alone. A cancellation
+/// cancels the whole and takes no changed occurrence along, and it is made
+/// after the meeting was deleted (stage 7), when no series can be read any
+/// more: the row read before the delete is all there is.
+pub async fn rows_for_invitation(
+    registry: &AdapterRegistry,
+    cache: &CacheStore,
+    event: Event,
+    cancel: bool,
+) -> cal_core::Result<(Event, Vec<Event>)> {
+    if cancel {
+        return Ok((event, Vec::new()));
+    }
+    series_for_invitation(registry, cache, event).await
+}
+
 /// One recipient of the mail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MailRecipient {

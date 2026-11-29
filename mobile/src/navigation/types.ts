@@ -5,6 +5,7 @@ import type {
   CarryScope,
   EventGroup,
   InvitationOffer,
+  InvitationSendOffer,
   ZoneCarry,
   ZoneMove,
 } from '@aperio/shared';
@@ -13,8 +14,9 @@ import type { CalendarEvent } from '../api/calendar';
 import type { NewGroupMember } from '../api/eventGroups';
 
 /** The invitation offer that follows a save (E11): opened after the group
- *  carry where one is asked first, as on the desktop. */
-export type InvitationFollowUp = { event: CalendarEvent; offer: InvitationOffer };
+ *  carry where one is asked first, as on the desktop. A cancellation to
+ *  removed guests carries the update after it (stage 7). */
+export type InvitationFollowUp = InvitationSendOffer<CalendarEvent>;
 
 /**
  * The root native-stack route table. Must be a `type` alias (React Navigation
@@ -84,7 +86,14 @@ export type RootStackParamList = {
   // save that has something to tell the guests (`offer`), or from the editor
   // and the event's actions (`'menu'`). The saved event rides in whole, as
   // the desktop's dialog gets it.
-  SendInvitation: { event: CalendarEvent; offer: InvitationOffer | 'menu' };
+  // A cancellation (stage 7) goes to `to` where given — the guests a save
+  // removed — and `then` is the send offered once this one is sent or left.
+  SendInvitation: {
+    event: CalendarEvent;
+    offer: InvitationOffer | 'menu';
+    to?: string[];
+    then?: InvitationFollowUp | null;
+  };
   // "Carry this change to the other copies?" — asked AFTER an edit to a
   // grouped event was saved (DESIGN-event-groups.md, Stufe 2). Everything it
   // needs rides in: re-reading would risk a different answer than the one the

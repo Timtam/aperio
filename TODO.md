@@ -1278,6 +1278,15 @@ Vorschläge sind nicht aufgenommen.
   ohne Organisator-Zeile gespeichert ist.
 - [ ] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
   Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
+- [ ] Einladung per Datei, Stufe 7, Lücken: „dieses und alle folgenden
+  ändern“ teilt die Serie, der neue Teil ist ein neuer Termin mit neuer UID
+  (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
+  das Exchange als eigenen Termin herauslöst; Verschieben eines Vorkommens
+  per Ziehen (`moveActions`). Heute bietet Aperio dort nichts an.
+- [ ] Einladung per Datei: Absage nur eines Vorkommens als eigene Datei
+  (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
+  „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie
+  mit dem `EXDATE`.
 - [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
   und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
   Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre

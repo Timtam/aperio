@@ -95,16 +95,18 @@ pub async fn send_invitation_mail(
     cancel: Option<bool>,
 ) -> CommandResult<InvitationSent> {
     let to = to.unwrap_or_else(|| event.attendees.clone());
+    let cancel = cancel.unwrap_or(false);
     // The series as it stands now, and its changed occurrences, which go
-    // along: from the provider where the cache may miss some.
+    // along: from the provider where the cache may miss some. A cancellation
+    // is the row it was offered with (the meeting may be deleted).
     let (event, overrides) =
-        host_core::invitation_mail::series_for_invitation(&registry, &cache, event).await?;
+        host_core::invitation_mail::rows_for_invitation(&registry, &cache, event, cancel).await?;
     let mail = host_core::invitation_mail::invitation_mail(
         &event,
         &reply_to,
         &to,
         &overrides,
-        cancel.unwrap_or(false),
+        cancel,
         Utc::now(),
     )
     .map_err(invitation_error)?;

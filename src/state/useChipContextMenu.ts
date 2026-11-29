@@ -18,7 +18,6 @@ import { isImportantPriority, normalPriority } from '../intl/taskStatus';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import {
-  deleteEventById,
   eventGroupsForEvents,
   isCommandError,
   openExternalUrl,
@@ -27,6 +26,7 @@ import {
   updateEvent as apiUpdateEvent,
   type ContextMenuItemRequest,
 } from '../api/client';
+import { deleteEventByUser } from './invitationSendOffers';
 import type {
   CalendarEvent,
   Task,
@@ -312,7 +312,7 @@ export function useChipContextMenu(
               ? false
               : event.attendees.length > 0;
         try {
-          await deleteEventById(id, event.calendar_id, send);
+          await deleteEventByUser(id, event.calendar_id, send);
           announce(
             selected === 'cancel-notify'
               ? t('dialogs.event.meetingCancelled', { title: event.title })

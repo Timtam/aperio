@@ -128,6 +128,7 @@ import {
   savesInvitesByFile,
   switchConfirmation,
   invitationOffer,
+  sendsAfterSave,
   sendsByFile,
   seriesDayKey,
   seriesFromCut,
@@ -208,6 +209,7 @@ import { listColorLabels } from '../api/colorLabels';
 import { setEventColor } from '../api/containerColor';
 import {
   isProviderOverride,
+  isSeriesOccurrence,
   occurrenceWrite,
   planCarry,
   groupHolding,
@@ -2098,19 +2100,39 @@ function EventEditorScreen({
         // occurrence edit looked like a move of the whole series — accepting
         // the carry moved every copy's series (review of #90). As the
         // carve-out branch below.
+        // One occurrence of a series invited by file, changed: the guests
+        // hear of it by an update of the series, whose file carries the
+        // changed occurrence (stage 7), after the carry question or alone. A
+        // guest taken off one occurrence keeps the others: no cancellation.
+        // Nothing where the change left the series (an occurrence Exchange
+        // detached is a meeting of its own). Mirrors the desktop.
+        const occurrenceRow = isProviderOverride(original)
+          ? original
+          : occurrenceBefore(original, occurrenceWriteKind.occurrence);
+        const byFile = original.invites_by_file === true || updated.invites_by_file === true;
+        const followUp =
+          byFile &&
+          isSeriesOccurrence(updated) &&
+          invitationOffer(
+            { ...updated, invites_by_file: true },
+            { ...occurrenceRow, invites_by_file: true },
+          )
+            ? { event: updated, offer: 'update' as const }
+            : null;
         if (
           await offerToCarry(
-            isProviderOverride(original)
-              ? original
-              : occurrenceBefore(original, occurrenceWriteKind.occurrence),
+            occurrenceRow,
             updated,
             'occurrence',
             occurrenceWriteKind.occurrence,
             overrideRow,
+            null,
+            followUp,
           )
         ) {
           return;
         }
+        if (offerInvitation(followUp)) return;
         navigation.goBack();
         return;
       }
@@ -2714,8 +2736,9 @@ function EventEditorScreen({
             ? zoneMoveOf(original, sent, zoneAnswer)
             : null;
         const zoneChanged = seriesZoneChanged(original, sent);
-        const offer = invitationOffer(updated, wholeFromCut ?? original);
-        const followUp = offer ? { event: updated, offer } : null;
+        // A cancellation to the guests the save removed comes first, then the
+        // update (stage 7). Mirrors the desktop.
+        const followUp = sendsAfterSave(updated, wholeFromCut ?? original);
         const carry = () =>
           zoneChanged && zoneMove === null
             ? Promise.resolve(false)

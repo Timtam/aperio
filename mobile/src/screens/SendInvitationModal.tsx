@@ -22,6 +22,16 @@ const HANDED_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string> = {
   offered: 'dialogs.sendInvitation.offered',
 };
 
+/** The same for a cancellation (stage 7). */
+const HANDED_CANCEL_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string> = {
+  sent: 'dialogs.sendInvitation.sentCancel',
+  draft: 'dialogs.sendInvitation.draft',
+  cancelled: 'dialogs.sendInvitation.abandoned',
+  handed: 'dialogs.sendInvitation.handedCancel',
+  shared: 'dialogs.sendInvitation.sharedCancel',
+  offered: 'dialogs.sendInvitation.offeredCancel',
+};
+
 /**
  * Sending an invitation as a file from the phone (DESIGN-invitation-file.md,
  * E2, E9, stage 5) — the twin of the desktop `SendInvitationDialog`: after a
@@ -31,12 +41,17 @@ const HANDED_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string> = {
  * subject, and the user writes the text there. "Reply to" is where the
  * answers go: the calendar's own setting, changeable for this one mail, with
  * the known addresses under the field (E9).
+ *
+ * A cancellation (stage 7) goes to `to` — the guests a save removed — or to
+ * all of a deleted meeting's guests, made from the row read before the
+ * delete. `then` (the update after it) takes this screen's place once it is
+ * sent or left.
  */
 export default function SendInvitationModal({
   route,
   navigation,
 }: RootStackScreenProps<'SendInvitation'>) {
-  const { event, offer } = route.params;
+  const { event, offer, to, then } = route.params;
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { initial, known, rememberUsed } = useReplyAddress(event.calendar_id);
@@ -54,11 +69,24 @@ export default function SendInvitationModal({
   useCancelHeader(navigation, 'mobile.cancel', { writing: busy });
 
   const update = offer === 'update';
+  const cancel = offer === 'cancel';
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: t(update ? 'dialogs.sendInvitation.updateTitle' : 'dialogs.sendInvitation.title'),
+      title: t(
+        cancel
+          ? 'dialogs.sendInvitation.cancelTitle'
+          : update
+            ? 'dialogs.sendInvitation.updateTitle'
+            : 'dialogs.sendInvitation.title',
+      ),
     });
-  }, [navigation, t, update]);
+  }, [navigation, t, update, cancel]);
+
+  // Sent or left: the next send takes this screen's place, else back.
+  const leave = useCallback(() => {
+    if (then) navigation.replace('SendInvitation', { ...then });
+    else navigation.goBack();
+  }, [navigation, then]);
 
   useEffect(() => {
     if (initial != null && !touched) setReplyTo(initial);
@@ -80,11 +108,14 @@ export default function SendInvitationModal({
     setBusy(true);
     try {
       // An occurrence stands for its series: the file invites to the whole
-      // of it, under the series' UID. Mirrors the desktop.
-      const whole = isSeriesOccurrence(event)
-        ? ((await getEventById(seriesIdOf(event), event.calendar_id)) ?? event)
-        : event;
-      const file = await invitationMail({ event: whole, replyTo: address });
+      // of it, under the series' UID. A cancellation is made from the row it
+      // was offered with: a deleted meeting cannot be read again. Mirrors the
+      // desktop.
+      const whole =
+        !cancel && isSeriesOccurrence(event)
+          ? ((await getEventById(seriesIdOf(event), event.calendar_id)) ?? event)
+          : event;
+      const file = await invitationMail({ event: whole, replyTo: address, to, cancel });
       const handed = await handInvitation(file, whole.title);
       if (!live.current) return;
       if (handed === 'noMail') {
@@ -92,8 +123,10 @@ export default function SendInvitationModal({
         return;
       }
       await rememberUsed(address);
-      AccessibilityInfo.announceForAccessibility(t(HANDED_SENTENCE[handed]));
-      navigation.goBack();
+      AccessibilityInfo.announceForAccessibility(
+        t((cancel ? HANDED_CANCEL_SENTENCE : HANDED_SENTENCE)[handed]),
+      );
+      leave();
     } catch (err) {
       if (!live.current) return;
       const code = (err as { code?: string } | null)?.code;
@@ -102,14 +135,14 @@ export default function SendInvitationModal({
           ? t('dialogs.sendInvitation.noUid')
           : code === 'invitation_no_attendees'
             ? t('dialogs.sendInvitation.noAttendees')
-            : t('dialogs.sendInvitation.failed', {
+            : t(cancel ? 'dialogs.sendInvitation.failedCancel' : 'dialogs.sendInvitation.failed', {
                 message: (err as { message?: string } | null)?.message ?? String(err),
               }),
       );
     } finally {
       if (live.current) setBusy(false);
     }
-  }, [busy, replyTo, event, fail, navigation, rememberUsed, t]);
+  }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel]);
 
   const offers = useMemo(
     () => replyAddressOffers(known, replyTo).map((address) => ({ id: address, title: address })),
@@ -135,13 +168,19 @@ export default function SendInvitationModal({
       accessibilityViewIsModal
     >
       <Text style={styles.heading} accessibilityRole="header">
-        {t(update ? 'dialogs.sendInvitation.askUpdate' : 'dialogs.sendInvitation.ask', {
-          title: event.title,
-          count: event.attendees.length,
-        })}
+        {t(
+          cancel
+            ? to
+              ? 'dialogs.sendInvitation.askCancelRemoved'
+              : 'dialogs.sendInvitation.askCancel'
+            : update
+              ? 'dialogs.sendInvitation.askUpdate'
+              : 'dialogs.sendInvitation.ask',
+          { title: event.title, count: (to ?? event.attendees).length },
+        )}
       </Text>
       <Text style={styles.hint} accessibilityRole="text">
-        {t('dialogs.sendInvitation.how')}
+        {t(cancel ? 'dialogs.sendInvitation.howCancel' : 'dialogs.sendInvitation.how')}
       </Text>
       {error != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">
@@ -175,7 +214,9 @@ export default function SendInvitationModal({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t('dialogs.sendInvitation.send')}
+        accessibilityLabel={t(
+          cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send',
+        )}
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => void send()}
@@ -185,20 +226,30 @@ export default function SendInvitationModal({
           busy && styles.buttonDisabled,
         ]}
       >
-        <Text style={styles.buttonText}>{t('dialogs.sendInvitation.send')}</Text>
+        <Text style={styles.buttonText}>
+          {t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send')}
+        </Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
-          offer === 'menu' ? t('dialogs.confirm.cancel') : t('dialogs.sendInvitation.later')
+          offer === 'menu'
+            ? t('dialogs.confirm.cancel')
+            : cancel
+              ? t('dialogs.sendInvitation.skip')
+              : t('dialogs.sendInvitation.later')
         }
         accessibilityState={{ disabled: busy }}
         disabled={busy}
-        onPress={() => navigation.goBack()}
+        onPress={leave}
         style={({ pressed }) => [styles.ghostButton, pressed && styles.ghostPressed]}
       >
         <Text style={styles.ghostButtonText}>
-          {offer === 'menu' ? t('dialogs.confirm.cancel') : t('dialogs.sendInvitation.later')}
+          {offer === 'menu'
+            ? t('dialogs.confirm.cancel')
+            : cancel
+              ? t('dialogs.sendInvitation.skip')
+              : t('dialogs.sendInvitation.later')}
         </Text>
       </Pressable>
     </FormScrollView>

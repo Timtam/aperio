@@ -23,17 +23,23 @@ import { TitleSuggestBox } from './TitleSuggestBox';
  * as a new mail, with the guests as recipients and the title as subject; the
  * user writes the text there. "Reply to" is the address the answers come
  * back to: the calendar's own setting, changeable for this one mail.
+ *
+ * A cancellation (stage 7) goes to `to` — the guests a save removed — or to
+ * all of a deleted meeting's guests. The meeting may be gone by then: the
+ * file is made from the row read before the delete.
  */
 export function SendInvitationDialog({
   isOpen,
   onClose,
   event,
   offer,
+  to,
 }: {
   isOpen: boolean;
   onClose: () => void;
   event: CalendarEvent;
   offer: InvitationOffer | 'menu';
+  to?: string[];
 }) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
@@ -68,10 +74,17 @@ export function SendInvitationDialog({
     queueMicrotask(() => sendRef.current?.focus());
   }, [isOpen]);
 
-  const count = event.attendees.length;
+  const cancel = offer === 'cancel';
+  const count = (to ?? event.attendees).length;
   const update = offer === 'update';
   const message = t(
-    update ? 'dialogs.sendInvitation.askUpdate' : 'dialogs.sendInvitation.ask',
+    cancel
+      ? to
+        ? 'dialogs.sendInvitation.askCancelRemoved'
+        : 'dialogs.sendInvitation.askCancel'
+      : update
+        ? 'dialogs.sendInvitation.askUpdate'
+        : 'dialogs.sendInvitation.ask',
     { title: event.title, count },
   );
 
@@ -86,22 +99,28 @@ export function SendInvitationDialog({
     setBusy(true);
     try {
       // An occurrence stands for its series: the file invites to the whole
-      // of it, under the series' UID.
-      const whole = isSeriesOccurrence(event)
-        ? ((await getEventById(seriesIdOf(event), event.calendar_id)) ?? event)
-        : event;
+      // of it, under the series' UID. A cancellation is made from the row it
+      // was offered with: a deleted meeting cannot be read again.
+      const whole =
+        !cancel && isSeriesOccurrence(event)
+          ? ((await getEventById(seriesIdOf(event), event.calendar_id)) ?? event)
+          : event;
       const sent = await sendInvitationMail({
         event: whole,
         replyTo: address,
         subject: whole.title,
+        to,
+        cancel,
       });
       await rememberUsed(address);
       announce(
         sent.kind === 'handed'
-          ? t('dialogs.sendInvitation.handed')
+          ? t(cancel ? 'dialogs.sendInvitation.handedCancel' : 'dialogs.sendInvitation.handed')
           : sent.kind === 'abandoned'
             ? t('dialogs.sendInvitation.abandoned')
-            : t('dialogs.sendInvitation.saved', { path: sent.path }),
+            : t(cancel ? 'dialogs.sendInvitation.savedCancel' : 'dialogs.sendInvitation.saved', {
+                path: sent.path,
+              }),
       );
       if (live.current) onClose();
     } catch (err) {
@@ -112,7 +131,7 @@ export function SendInvitationDialog({
           ? t('dialogs.sendInvitation.noUid')
           : code === 'invitation_no_attendees'
             ? t('dialogs.sendInvitation.noAttendees')
-            : t('dialogs.sendInvitation.failed', {
+            : t(cancel ? 'dialogs.sendInvitation.failedCancel' : 'dialogs.sendInvitation.failed', {
                 message: (err as { message?: string } | null)?.message ?? String(err),
               }),
       );
@@ -130,14 +149,22 @@ export function SendInvitationDialog({
     <Modal
       isOpen={isOpen}
       onClose={leave}
-      title={t(update ? 'dialogs.sendInvitation.updateTitle' : 'dialogs.sendInvitation.title')}
+      title={t(
+        cancel
+          ? 'dialogs.sendInvitation.cancelTitle'
+          : update
+            ? 'dialogs.sendInvitation.updateTitle'
+            : 'dialogs.sendInvitation.title',
+      )}
       className="modal--confirm"
       dismissOnBackdrop={false}
     >
       <p id={messageId} className="form__message">
         {message}
       </p>
-      <FocusableNote className="form__hint">{t('dialogs.sendInvitation.how')}</FocusableNote>
+      <FocusableNote className="form__hint">
+        {t(cancel ? 'dialogs.sendInvitation.howCancel' : 'dialogs.sendInvitation.how')}
+      </FocusableNote>
       <TitleSuggestBox
         label={t('dialogs.sendInvitation.replyTo')}
         value={replyTo}
@@ -168,7 +195,11 @@ export function SendInvitationDialog({
           className="form__action"
           aria-describedby={messageId}
         >
-          {offer === 'menu' ? t('dialogs.confirm.cancel') : t('dialogs.sendInvitation.later')}
+          {offer === 'menu'
+            ? t('dialogs.confirm.cancel')
+            : cancel
+              ? t('dialogs.sendInvitation.skip')
+              : t('dialogs.sendInvitation.later')}
         </button>
         <button
           ref={sendRef}
@@ -178,7 +209,7 @@ export function SendInvitationDialog({
           aria-describedby={messageId}
           aria-disabled={busy || undefined}
         >
-          {t('dialogs.sendInvitation.send')}
+          {t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send')}
         </button>
       </div>
     </Modal>

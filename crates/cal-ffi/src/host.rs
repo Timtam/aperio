@@ -7478,12 +7478,15 @@ impl Host {
     ) -> Result<String, StoreError> {
         let req: InvitationMailRequest = from_json("request", &request_json)?;
         let to = req.to.unwrap_or_else(|| req.event.attendees.clone());
+        // A cancellation is the row it was offered with: the meeting may be
+        // deleted by then (stage 7).
         let (event, overrides) = self
             .runtime
-            .block_on(host_core::invitation_mail::series_for_invitation(
+            .block_on(host_core::invitation_mail::rows_for_invitation(
                 &self.registry,
                 &self.cache,
                 req.event,
+                req.cancel,
             ))
             .map_err(map_store_err)?;
         let mail = host_core::invitation_mail::invitation_mail(

@@ -41,6 +41,7 @@ import { readWeekNumbers } from './settings/weekNumbers';
 import { readWeekStart } from './settings/weekStart';
 import { navigationRef } from './navigation/navigationRef';
 import { IncomingFileImport } from './state/IncomingFileImport';
+import { InvitationSendOfferHost } from './state/InvitationSendOfferHost';
 import type { RootStackParamList, RootTabParamList } from './navigation/types';
 import { useReminderTriggers } from './reminders/scheduler';
 import { useAppBadge } from './state/useAppBadge';
@@ -808,6 +809,7 @@ function AppContent() {
               app (DESIGN-file-import.md, I5): opens the editor or the import
               list in the calendar tab, over whatever is focused. */}
           <IncomingFileImport />
+          <InvitationSendOfferHost />
           {/* The root sync-status poll feeds the per-screen header indicator
               (the native tab bar has no slot for an extra custom control). */}
           <SyncStatusContext.Provider value={sync}>{tabs}</SyncStatusContext.Provider>

@@ -141,9 +141,16 @@ export function DialogHost() {
       return (
         <SendInvitationDialog
           isOpen
-          onClose={close}
           event={mode.event}
           offer={mode.offer}
+          to={mode.to}
+          onClose={() => {
+            // The update after a cancellation to removed guests (stage 7),
+            // whether the cancellation went out or not.
+            const then = mode.then ?? null;
+            close();
+            if (then) openSendInvitation(then);
+          }}
         />
       );
     case 'eventGroupCarry':

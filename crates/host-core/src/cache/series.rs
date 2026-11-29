@@ -692,6 +692,31 @@ mod tests {
         assert!(matches!(err, cal_core::Error::Unsupported(_)), "{err:?}");
     }
 
+    /// A cancellation is made from the row read before the delete: the
+    /// series is gone by then, and a cancellation carries no changed
+    /// occurrence anyway (stage 7). An invitation still reads it.
+    #[tokio::test]
+    async fn a_cancellation_reads_no_series() {
+        let cache = setup();
+        let reg = registry();
+        reg.register_host_adapter(ACC, Some(Arc::new(NeverAsked)), None);
+        reg.note_calendar_route(CAL, ACC);
+        let (head, overrides) =
+            crate::invitation_mail::rows_for_invitation(&reg, &cache, weekly("ev-1"), true)
+                .await
+                .unwrap();
+        assert_eq!(head.id, "ev-1");
+        assert!(overrides.is_empty());
+        let unread = Arc::new(SeriesFromProvider(None));
+        let reg = registry();
+        reg.register_host_adapter(ACC, Some(unread), None);
+        reg.note_calendar_route(CAL, ACC);
+        let err = crate::invitation_mail::rows_for_invitation(&reg, &cache, weekly("ev-1"), false)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, cal_core::Error::Network(_)), "{err:?}");
+    }
+
     /// Right after a write the cache still shows the series as it was, even
     /// where it holds the whole calendar: the series comes from the provider
     /// (review round 3, findings 1, 6 and 7).

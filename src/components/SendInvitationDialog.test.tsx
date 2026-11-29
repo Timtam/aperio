@@ -84,6 +84,44 @@ const sentWith = () =>
     | undefined;
 
 describe('SendInvitationDialog', () => {
+  it('sends a cancellation to the removed guests only, from the row it was offered with', async () => {
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const onClose = vi.fn();
+    const occurrence = { ...MEETING, id: 'S:IID|CK::rid::2026-12-21T09:00:00Z' } as CalendarEvent;
+    render(
+      <SendInvitationDialog
+        isOpen
+        onClose={onClose}
+        event={occurrence}
+        offer="cancel"
+        to={['bo@example.org']}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Ein Teilnehmer ist nicht mehr zu „Planning“ eingeladen. Ihm eine Absage verschicken?',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Nicht verschicken' })).toBeTruthy();
+    const field = (await screen.findByRole('combobox', {
+      name: /antworten an/i,
+    })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const sent = sentWith() as unknown as {
+      event: CalendarEvent;
+      to: string[];
+      cancel: boolean;
+    };
+    expect(sent.cancel).toBe(true);
+    expect(sent.to).toEqual(['bo@example.org']);
+    // Not looked up as its series: a deleted meeting cannot be read again.
+    expect(sent.event.id).toBe(occurrence.id);
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'get_event_by_id')).toBe(false);
+    expect(said).toContain('Die Absage ist an dein Mailprogramm übergeben.');
+  });
+
   it('asks, with the account’s address for the answers, and hands the file over', async () => {
     const { field, onClose } = await open();
     expect(screen.getByText(/einladung zu „planning“ jetzt an einen teilnehmer/i)).toBeTruthy();

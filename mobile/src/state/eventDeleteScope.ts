@@ -15,7 +15,8 @@ import {
 } from '@aperio/shared';
 
 import { showEventScopeDialog } from './eventScopeDialog';
-import { addEventExdate, CalendarEvent, deleteEvent } from '../api/calendar';
+import { CalendarEvent } from '../api/calendar';
+import { deleteEventByUser, skipOccurrenceByUser } from './invitationSendOffers';
 import { deleteThisAndFuture } from './deleteSeriesFromOccurrence';
 
 // Shared event-delete confirmation with recurrence scope — the mobile analogue
@@ -77,7 +78,7 @@ export function confirmDeleteEvent(
   // attendees. Deleting a single occurrence (EXDATE) never notifies.
   const deleteWith = (sendCancellations: boolean) =>
     run(
-      () => deleteEvent(series, ev.calendar_id, sendCancellations),
+      () => deleteEventByUser(series, ev.calendar_id, sendCancellations),
       sendCancellations
         ? t('dialogs.event.meetingCancelled', { title: ev.title })
         : t('dialogs.event.deleted', { title: ev.title }),
@@ -88,7 +89,7 @@ export function confirmDeleteEvent(
   const removeOccurrence = (sendCancellations: boolean) =>
     run(
       () =>
-        addEventExdate(series, occurrence!, ev.calendar_id, sendCancellations),
+        skipOccurrenceByUser(series, occurrence!, ev.calendar_id, sendCancellations),
       sendCancellations
         ? t('dialogs.event.occurrenceCancelled', { title: ev.title })
         : t('dialogs.event.occurrenceDeleted', { title: ev.title }),

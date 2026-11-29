@@ -5,8 +5,21 @@
  * Typed structurally, so the desktop and the mobile shapes both fit.
  */
 
-/** What a save of a meeting invited by file offers to send. */
-export type InvitationOffer = 'invite' | 'update';
+/** What a save or a delete of a meeting invited by file offers to send: the
+ *  invitation, an update, or a cancellation (stage 7) — to the guests a save
+ *  removed, or to all of a deleted meeting's. */
+export type InvitationOffer = 'invite' | 'update' | 'cancel';
+
+/** One send a surface offers: the meeting, what to send, to whom where not
+ *  to all its guests (a cancellation to removed guests), and the send to
+ *  offer once this one is sent or left (the update after that
+ *  cancellation). */
+export interface InvitationSendOffer<E> {
+  event: E;
+  offer: InvitationOffer;
+  to?: string[];
+  then?: InvitationSendOffer<E> | null;
+}
 
 /** The parts of an event these rules read. */
 export interface OfferEvent {
@@ -48,6 +61,55 @@ export function invitationOffer(
     JSON.stringify(saved.recurrence ?? null) !== JSON.stringify(before.recurrence ?? null) ||
     !sameList(guests, before.attendees ?? []);
   return changed ? 'update' : null;
+}
+
+/** The address of one attendee entry (`Name <address>` or an address),
+ *  lower-cased, as `cal_core::attendee::parse` reads it. */
+function addressOf(entry: string): string {
+  const trimmed = entry.trim();
+  const open = trimmed.lastIndexOf('<');
+  if (open >= 0) {
+    const close = trimmed.indexOf('>', open + 1);
+    const inner = close > open ? trimmed.slice(open + 1, close).trim() : '';
+    if (inner) return inner.replace(/^mailto:/i, '').toLowerCase();
+  }
+  return trimmed.replace(/^mailto:/i, '').toLowerCase();
+}
+
+/**
+ * The guests a save took off a meeting invited by file: entries of
+ * `before` whose address `saved` no longer names. They had the invitation
+ * and get a cancellation of their own (stage 7). None where the meeting was
+ * not invited by file before, or is not after while it still has guests — a
+ * meeting switched to its provider's invitations is the provider's to
+ * cancel.
+ */
+export function removedGuests(saved: OfferEvent, before: OfferEvent | null): string[] {
+  if (before == null || before.invites_by_file !== true) return [];
+  const now = saved.attendees ?? [];
+  // A meeting with no guest left reads as not invited by file any more; its
+  // last guests still had the file.
+  if (now.length > 0 && saved.invites_by_file !== true) return [];
+  const kept = new Set(now.map(addressOf));
+  return (before.attendees ?? []).filter(
+    (entry) => entry.includes('@') && !kept.has(addressOf(entry)),
+  );
+}
+
+/**
+ * What to offer after a save of a meeting invited by file: a cancellation
+ * to the guests it removed, then — or alone — the invitation or update
+ * [`invitationOffer`] names. `null` for nothing.
+ */
+export function sendsAfterSave<E extends OfferEvent>(
+  saved: E,
+  before: OfferEvent | null,
+): InvitationSendOffer<E> | null {
+  const offer = invitationOffer(saved, before);
+  const next: InvitationSendOffer<E> | null = offer ? { event: saved, offer } : null;
+  const removed = removedGuests(saved, before);
+  if (removed.length === 0) return next;
+  return { event: saved, offer: 'cancel', to: removed, then: next };
 }
 
 /** Whether an event can be sent as a file now: invited by file, with guests,

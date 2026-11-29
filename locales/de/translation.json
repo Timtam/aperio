@@ -529,7 +529,21 @@
       "noMail": "Auf diesem Gerät ist kein Mailprogramm eingerichtet. Richte eines ein, oder verschicke die Einladung am Desktop.",
       "knownBelow_one": "Eine bekannte Adresse unter dem Feld.",
       "knownBelow_other": "{{count}} bekannte Adressen unter dem Feld.",
-      "addressHint": "Übernimmt diese Adresse"
+      "addressHint": "Übernimmt diese Adresse",
+      "cancelTitle": "Absage verschicken",
+      "askCancel_one": "„{{title}}“ ist gelöscht. Dem Teilnehmer eine Absage verschicken?",
+      "askCancel_other": "„{{title}}“ ist gelöscht. Den {{count}} Teilnehmern eine Absage verschicken?",
+      "askCancelRemoved_one": "Ein Teilnehmer ist nicht mehr zu „{{title}}“ eingeladen. Ihm eine Absage verschicken?",
+      "askCancelRemoved_other": "{{count}} Teilnehmer sind nicht mehr zu „{{title}}“ eingeladen. Ihnen eine Absage verschicken?",
+      "howCancel": "Aperio öffnet in deinem Mailprogramm eine neue Mail an diese Teilnehmer, mit der Absage als Anhang. Den Text schreibst du selbst.",
+      "sendCancel": "Absage verschicken",
+      "skip": "Nicht verschicken",
+      "handedCancel": "Die Absage ist an dein Mailprogramm übergeben.",
+      "savedCancel": "Kein Mailprogramm hat die Absage angenommen. Die Datei liegt unter {{path}}.",
+      "sentCancel": "Die Absage ist verschickt.",
+      "sharedCancel": "Die Absage ist weitergegeben.",
+      "offeredCancel": "Die Absage ist ans Teilen-Menü übergeben.",
+      "failedCancel": "Die Absage konnte nicht verschickt werden: {{message}}"
     },
     "stepWrite": {
       "failedTitle": "Nicht abgeschlossen",

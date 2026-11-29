@@ -299,7 +299,39 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      `invitation_guest_answers`.
    - Import am Desktop (Dialog) und am Handy (Hinweis bzw. System-Pop-up):
      je Antwort ein Satz, „Zusage von … eingetragen: …“, oder warum nicht.
-7. **Aktualisieren und Absagen.**
+7. **Aktualisieren und Absagen.** Gebaut (Nachtauftrag 2026-11-29,
+   Entscheidungen meine, im Bericht genannt):
+   - **Entfernte Gäste:** Nimmt ein Speichern einem selbst eingeladenen
+     Termin Gäste weg (nach Adresse), bietet der Editor zuerst eine Absage nur
+     an sie an (`METHOD:CANCEL`, die Datei nennt nur sie), danach die
+     Aktualisierung an die übrigen (`sendsAfterSave`). Auch wenn der letzte
+     Gast geht. Ein Gast, der nur aus einem Vorkommen entfernt wird, bekommt
+     keine Absage: Er bleibt zu den anderen eingeladen.
+   - **Löschen:** Jedes Löschen, das der Nutzer auslöst (Editor,
+     Kontextmenüs der Ansichten, Termin-Chip, „dieses und alle folgenden“,
+     am Handy `confirmDeleteEvent`), liest einen selbst eingeladenen Termin
+     vorher und bietet nach dem Löschen „Absage verschicken“ an
+     (`deleteEventByUser`). Erst löschen, dann fragen: Das Löschen ist die
+     Handlung, die der Nutzer bestätigt hat; die Absage wird aus der vorher
+     gelesenen Zeile gemacht, denn danach gibt es weder Cache noch Anbieter
+     mehr. Eine Absage liest darum auch keine Serie mehr
+     (`rows_for_invitation`); sie trägt ohnehin kein geändertes Vorkommen.
+     „Nicht verschicken“ lässt es.
+   - **Ein Vorkommen** ändern oder löschen, oder „dieses und alle folgenden“
+     löschen: Aperio bietet die Aktualisierung der ganzen Serie an. Ihre
+     Datei trägt das geänderte Vorkommen als eigenen Block mit
+     `RECURRENCE-ID` und ein gelöschtes als `EXDATE`, die Kalender der Gäste
+     ersetzen die Serie damit. Eine Datei nur für das eine Vorkommen (ein
+     `REQUEST` oder `CANCEL` mit nur dessen `RECURRENCE-ID`) ist nicht
+     gebaut: Eine Dateiart weniger, und die ganze Serie kann nicht falsch
+     verstanden werden. Offen (TODO): Outlook zeigt bei einer Absage nur
+     eines Vorkommens einen eigenen Hinweis, den die Serien-Aktualisierung
+     nicht auslöst.
+   - Nicht gebaut (TODO): „dieses und alle folgende ändern“, das die Serie
+     teilt (der neue Teil ist ein neuer Termin mit neuer UID und bräuchte eine
+     Einladung, der alte eine Aktualisierung), ein Vorkommen, das Exchange
+     als eigenen Termin herauslöst, und das Verschieben einzelner Vorkommen
+     per Ziehen.
 
 ## Offen
 

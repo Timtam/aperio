@@ -315,6 +315,25 @@ describe('EventDialog → who sends the invitations', () => {
     expect(prefs['calendar.cal-ex.invitationWay']).toBeUndefined();
   });
 
+  it('offers a cancellation to a removed guest, then the update to the others', async () => {
+    // Stage 7.
+    await openSaved({
+      ...MEETING,
+      attendees: ['ana@example.org', 'Bo <bo@example.org>'],
+      invites_by_file: true,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Bo <bo@example.org> entfernen' }));
+    fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
+    await waitFor(() => expect(openSendInvitation).toHaveBeenCalledTimes(1));
+    const [send] = openSendInvitation.mock.calls[0] as [
+      { event: CalendarEvent; offer: string; to: string[]; then: { offer: string } | null },
+    ];
+    expect(send.offer).toBe('cancel');
+    expect(send.to).toEqual(['Bo <bo@example.org>']);
+    expect(send.event.attendees).toEqual(['ana@example.org']);
+    expect(send.then?.offer).toBe('update');
+  });
+
   it('opens a meeting invited by file with that way, and offers to send it', async () => {
     await openSaved({ ...MEETING, invites_by_file: true });
     expect((byFileRadio() as HTMLInputElement).checked).toBe(true);

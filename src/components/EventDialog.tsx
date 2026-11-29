@@ -27,7 +27,8 @@ import {
   savesInvitesByFile,
   switchConfirmation,
   invitationOffer,
-  type InvitationOffer,
+  type InvitationSendOffer,
+  sendsAfterSave,
   sendsByFile,
   organizerOf,
   signatureIn,
@@ -41,6 +42,7 @@ import { timeInputStep } from '../state/timeStep';
 import { useSignatures } from '../state/useSignatures';
 import { useInvitationWay } from '../state/useInvitationWay';
 import { GuestAnswers } from './GuestAnswers';
+import { deleteEventByUser, skipOccurrenceByUser } from '../state/invitationSendOffers';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { DescriptionLinks } from './DescriptionLinks';
 import { SignatureButton } from './SignatureButton';
@@ -692,17 +694,35 @@ export function EventDialog({
    * came from is how focus ends up somewhere nobody asked for.
    */
   // "Send the invitation now?" after a save that has something to tell the
-  // guests of a meeting invited by file (E11). Closes the editor first, as
-  // the carry does, and says whether it asked.
+  // guests of a meeting invited by file (E11), and first a cancellation to
+  // the guests it removed (stage 7). Closes the editor first, as the carry
+  // does, and says whether it asked.
   const offerInvitation = useCallback(
     (before: CalendarEvent | null, landed: CalendarEvent): boolean => {
-      const offer = invitationOffer(landed, before);
-      if (!offer) return false;
+      const send = sendsAfterSave(landed, before);
+      if (!send) return false;
       onClose();
-      openSendInvitation({ event: landed, offer });
+      openSendInvitation(send);
       return true;
     },
     [onClose, openSendInvitation],
+  );
+  // One occurrence of a series invited by file, changed: the guests hear of
+  // it by an update of the series, whose file carries the changed occurrence
+  // (stage 7). A guest taken off one occurrence still has the others, so no
+  // cancellation goes to them. Nothing where the change left the series (an
+  // occurrence Exchange detached is a meeting of its own).
+  const occurrenceUpdate = useCallback(
+    (before: CalendarEvent, landed: CalendarEvent): InvitationSendOffer<CalendarEvent> | null => {
+      const byFile = before.invites_by_file === true || landed.invites_by_file === true;
+      if (!byFile || !isSeriesOccurrence(landed)) return null;
+      const changed = invitationOffer(
+        { ...landed, invites_by_file: true },
+        { ...before, invites_by_file: true },
+      );
+      return changed ? { event: landed, offer: 'update' } : null;
+    },
+    [],
   );
   const offerToCarry = useCallback(
     async (
@@ -721,7 +741,7 @@ export function EventDialog({
       zoneMove: ZoneMove | null = null,
       // "Send the invitation now?", asked once the carry question is answered
       // (E11; review round 1, finding 17).
-      followUp: { event: CalendarEvent; offer: InvitationOffer } | null = null,
+      followUp: InvitationSendOffer<CalendarEvent> | null = null,
     ): Promise<boolean> => {
       const fieldsOf = (ev: CalendarEvent): CarryableFields => ({
         title: ev.title,
@@ -2433,7 +2453,9 @@ export function EventDialog({
             // The other copies have a series each, so carrying this means
             // carving the same occurrence out of them — not updating a row.
             // `offerToCarry` closes the editor itself when it asks; when it
-            // stays silent nothing has closed yet.
+            // stays silent nothing has closed yet. The update of a series
+            // invited by file comes after the carry question, or alone.
+            const followUp = occurrenceUpdate(event, landed);
             if (
               !(await offerToCarry(
                 event,
@@ -2441,9 +2463,12 @@ export function EventDialog({
                 'occurrence',
                 occurrenceIsoOf(event),
                 overrideRow,
+                null,
+                followUp,
               ))
             ) {
               onClose();
+              if (followUp) openSendInvitation(followUp);
             }
             return;
           }
@@ -3134,8 +3159,7 @@ export function EventDialog({
           // own. "This and all following" from the first occurrence rewrites
           // the same series, so it counts too (review round 1, finding 17).
           const seriesBefore = wholeFromCut ? wholeFromCut.series : loadedSeries;
-          const offer = invitationOffer(landed, seriesBefore);
-          const followUp = offer ? { event: landed, offer } : null;
+          const followUp = sendsAfterSave(landed, seriesBefore);
           const carryOnly = async () =>
             zoneChanged && zoneMove === null
               ? false
@@ -3354,6 +3378,8 @@ export function EventDialog({
       invitesByFile,
       rememberInvitationWay,
       offerInvitation,
+      occurrenceUpdate,
+      openSendInvitation,
       announce,
       offerToCarry,
       onClose,
@@ -3398,7 +3424,7 @@ export function EventDialog({
       setSubmitting(true);
       try {
         const seriesId = seriesIdOf(event);
-        await deleteEventById(seriesId, event.calendar_id, sendCancellations);
+        await deleteEventByUser(seriesId, event.calendar_id, sendCancellations);
         announce(
           sendCancellations
             ? t('dialogs.event.meetingCancelled', { title: event.title })
@@ -3427,7 +3453,7 @@ export function EventDialog({
       setError(null);
       setSubmitting(true);
       try {
-        await addEventExdate(
+        await skipOccurrenceByUser(
           seriesIdOf(event),
           occIso,
           event.calendar_id,

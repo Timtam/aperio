@@ -6,10 +6,64 @@ import {
   parseAddressList,
   REPLY_ADDRESSES_KEPT,
   replyAddressOffers,
+  removedGuests,
   replyToPrefKey,
+  sendsAfterSave,
   sendsByFile,
   withUsedAddress,
 } from '@aperio/shared';
+
+// Cancellations to removed guests (DESIGN-invitation-file.md, stage 7).
+describe('removedGuests and sendsAfterSave', () => {
+  const meeting = {
+    title: 'Planning',
+    start: '2026-12-14T09:00:00Z',
+    end: '2026-12-14T10:00:00Z',
+    attendees: ['Ana <ana@example.org>', 'bo@example.org'],
+    invites_by_file: true,
+  };
+
+  it('names the guests a save took off, by address', () => {
+    const saved = { ...meeting, attendees: ['ANA@example.org'] };
+    expect(removedGuests(saved, meeting)).toEqual(['bo@example.org']);
+    // The same address under a new name is the same guest.
+    const renamed = { ...meeting, attendees: ['Ana B. <ana@example.org>', 'bo@example.org'] };
+    expect(removedGuests(renamed, meeting)).toEqual([]);
+    // The last guests removed: the meeting reads as not invited by file now,
+    // but they had the file.
+    expect(removedGuests({ ...meeting, attendees: [], invites_by_file: false }, meeting)).toEqual([
+      'Ana <ana@example.org>',
+      'bo@example.org',
+    ]);
+  });
+
+  it('names nobody where the provider invited, or invites now', () => {
+    const saved = { ...meeting, attendees: ['ana@example.org'] };
+    expect(removedGuests(saved, { ...meeting, invites_by_file: false })).toEqual([]);
+    expect(removedGuests({ ...saved, invites_by_file: false }, meeting)).toEqual([]);
+    expect(removedGuests(saved, null)).toEqual([]);
+  });
+
+  it('offers the cancellation first, then the update', () => {
+    const saved = { ...meeting, attendees: ['Ana <ana@example.org>'] };
+    expect(sendsAfterSave(saved, meeting)).toEqual({
+      event: saved,
+      offer: 'cancel',
+      to: ['bo@example.org'],
+      then: { event: saved, offer: 'update' },
+    });
+    const empty = { ...meeting, attendees: [], invites_by_file: false };
+    expect(sendsAfterSave(empty, meeting)).toEqual({
+      event: empty,
+      offer: 'cancel',
+      to: meeting.attendees,
+      then: null,
+    });
+    const moved = { ...meeting, start: '2026-12-14T10:00:00Z', end: '2026-12-14T11:00:00Z' };
+    expect(sendsAfterSave(moved, meeting)).toEqual({ event: moved, offer: 'update' });
+    expect(sendsAfterSave({ ...meeting }, meeting)).toBeNull();
+  });
+});
 
 // Sending an invitation as a file (DESIGN-invitation-file.md, E9, E11).
 describe('invitationOffer', () => {
