@@ -32,6 +32,14 @@
 //! itself, or alone where the provider keeps the answer — and an older one
 //! is said and not entered (review round 6 of stage 6).
 //!
+//! An answer for the whole meeting covers its occurrences too. An answer for
+//! one occurrence older than the guest's answer for the whole meeting is
+//! older; an answer for one occurrence given after the one for the whole
+//! meeting stands beside it, also at a provider that writes the whole
+//! meeting's answer into every occurrence (iCloud, CalDAV), where it is
+//! entered again; one given before is replaced (review round 1 of the
+//! order).
+//!
 //! [`CalendarFeature::record_guest_answer`]: cal_core::CalendarFeature::record_guest_answer
 
 use adapter_local::LocalAdapter;
@@ -148,15 +156,26 @@ impl HeldAnswers {
     }
 }
 
-/// Whether `reply` is older than the answer entered last, `last` (RFC 5546
-/// §2.1.5): it answers an older version of the invitation, or the same one
-/// and was written earlier. Without both stamps nothing tells them apart, and
-/// the answer opened last counts, as it always did.
-fn older_than(reply: &InvitationReply, last: &HeldAnswer) -> bool {
-    if reply.sequence != last.sequence {
-        return reply.sequence < last.sequence;
+/// An answer's place in the order a guest gave them: the version of the
+/// invitation it answers (`SEQUENCE`) and when it was written (`DTSTAMP`).
+type Revision = (u32, Option<DateTime<Utc>>);
+
+impl HeldAnswer {
+    fn revision(&self) -> Revision {
+        (self.sequence, self.stamp)
     }
-    matches!((reply.stamp, last.stamp), (Some(new), Some(old)) if new < old)
+}
+
+/// Whether the answer at `earlier` was given before the one at `later` (RFC
+/// 5546 §2.1.5): it answers an older version of the invitation, or the same
+/// one and was written earlier. Without both stamps nothing tells two answers
+/// to one version apart, and the answer opened last counts, as it always
+/// did.
+fn given_before(earlier: Revision, later: Revision) -> bool {
+    if earlier.0 != later.0 {
+        return earlier.0 < later.0;
+    }
+    matches!((earlier.1, later.1), (Some(a), Some(b)) if a < b)
 }
 
 /// Where Aperio keeps the answers no provider keeps. The hosts use
@@ -300,7 +319,17 @@ pub async fn apply_invitation_replies(
     replies: Vec<InvitationReply>,
 ) -> AppliedReplies {
     let mut applied = AppliedReplies::default();
-    for reply in replies {
+    // A guest's answers for the whole meeting before those for single
+    // occurrences: one file gives both at the same moment, and the
+    // occurrence's is the more specific. Said in the file's order.
+    let mut order: Vec<usize> = (0..replies.len()).collect();
+    order.sort_by_key(|&i| replies[i].occurrence.is_some());
+    let mut pending: Vec<Option<InvitationReply>> = replies.into_iter().map(Some).collect();
+    let mut outcomes: Vec<Option<ReplyOutcome>> = vec![None; pending.len()];
+    for i in order {
+        let Some(reply) = pending[i].take() else {
+            continue;
+        };
         let found = find_meeting(cache, local, &reply.uid);
         let (outcome, written) = apply_one(registry, store, reply, found).await;
         if let Some(calendar) = written {
@@ -311,8 +340,9 @@ pub async fn apply_invitation_replies(
                 applied.written_calendars.push(calendar);
             }
         }
-        applied.outcomes.push(outcome);
+        outcomes[i] = Some(outcome);
     }
+    applied.outcomes = outcomes.into_iter().flatten().collect();
     applied
 }
 
@@ -428,9 +458,17 @@ async fn apply_one(
         tracing::warn!(%message, "invitation reply: the answers entered before cannot be read");
         HeldAnswers::default()
     });
-    if held
-        .last_entered(&reply.address, reply.occurrence)
-        .is_some_and(|last| older_than(&reply, last))
+    // For one occurrence, the guest's answer for the whole meeting counts as
+    // well: it covers this occurrence too.
+    let revision: Revision = (reply.sequence, reply.stamp);
+    let mut against = vec![held.last_entered(&reply.address, reply.occurrence)];
+    if reply.occurrence.is_some() {
+        against.push(held.last_entered(&reply.address, None));
+    }
+    if against
+        .into_iter()
+        .flatten()
+        .any(|last| given_before(revision, last.revision()))
     {
         return (outcome(title, ReplyResult::Older), None);
     }
@@ -439,7 +477,7 @@ async fn apply_one(
         .account_for_calendar(&meeting.calendar_id)
         .and_then(|account| registry.calendar_adapter(&account));
     let mut written = None;
-    let at_provider = match adapter {
+    let at_provider = match adapter.as_ref() {
         None => false,
         Some(adapter) => {
             let recorded = adapter
@@ -495,6 +533,44 @@ async fn apply_one(
     } else {
         stored
     };
+    // An answer for the whole meeting, entered: the guest's answers for
+    // single occurrences given before it are replaced by it, and those given
+    // after it stand — where the provider wrote it into every occurrence,
+    // entered there again.
+    if reply.occurrence.is_none() && kept_here.is_ok() {
+        let for_occurrences = held
+            .answers
+            .iter()
+            .chain(&held.at_provider)
+            .filter(|entry| {
+                entry.occurrence.is_some() && same_address(&entry.address, &reply.address)
+            });
+        for entry in for_occurrences {
+            if given_before(revision, entry.revision()) {
+                if let (true, true, Some(adapter)) =
+                    (entry.at_provider, at_provider, adapter.as_ref())
+                {
+                    if let Err(err) = adapter
+                        .record_guest_answer(
+                            meeting,
+                            &entry.address,
+                            entry.status,
+                            entry.occurrence,
+                        )
+                        .await
+                    {
+                        tracing::warn!(%err, "invitation reply: a newer answer for one occurrence could not be entered again");
+                    }
+                }
+            } else if let Err(message) = store.remove(&answer_key(
+                reply.uid.trim(),
+                &entry.address,
+                entry.occurrence,
+            )) {
+                tracing::warn!(%message, "invitation reply: an older answer for one occurrence could not be cleared");
+            }
+        }
+    }
     let result = match kept_here {
         Err(message) => ReplyResult::Failed { message },
         Ok(()) if at_provider => ReplyResult::AtProvider,
@@ -530,7 +606,8 @@ pub struct GuestAnswer {
 /// provider's row, else no answer yet. What Aperio keeps comes first because
 /// it is kept only where the provider could not keep it — Exchange, for one,
 /// reports no answer for every guest of a meeting it does not send the
-/// invitations of — and is removed when the provider later keeps one.
+/// invitations of — and is replaced by a record that shows nothing when the
+/// provider later keeps one.
 pub fn guest_answers(
     meeting: &Event,
     held: &HeldAnswers,
@@ -841,8 +918,9 @@ mod tests {
 
     /// A provider without the write, or without a row to keep the answer at,
     /// leaves it to Aperio, one key per guest and occurrence; a later answer
-    /// of the same guest replaces theirs, and one the provider keeps removes
-    /// it — the key is gone, no `null` is left behind (review round 6).
+    /// of the same guest replaces theirs, and one the provider keeps replaces
+    /// it with a record that shows nothing — no `null` is left behind (review
+    /// round 6).
     #[tokio::test]
     async fn aperio_keeps_what_no_provider_keeps_and_the_last_answer_counts() {
         let cache = cache_with(&series_rows());
@@ -1033,6 +1111,182 @@ mod tests {
         assert_eq!(
             guest_answers(&head, &held, None)[0].status,
             AttendeeStatus::NeedsAction
+        );
+    }
+
+    /// `stamped`, for the changed occurrence of `series_rows` on 8 December.
+    fn on_the_8th(
+        address: &str,
+        status: AttendeeStatus,
+        sequence: u32,
+        stamp: &str,
+    ) -> InvitationReply {
+        InvitationReply {
+            occurrence: at("2026-12-08T09:00:00Z"),
+            ..stamped(address, status, sequence, stamp)
+        }
+    }
+
+    /// Where the provider writes an answer for the whole meeting into every
+    /// occurrence (iCloud, CalDAV), a newer answer for one occurrence stands:
+    /// it is entered there again. An older answer for one occurrence than the
+    /// whole meeting's is older (review round 1 of the order).
+    #[tokio::test]
+    async fn an_answer_for_one_occurrence_and_one_for_the_whole_meeting_keep_their_order() {
+        let cache = cache_with(&series_rows());
+        let store = MapStore::default();
+        let provider = Arc::new(Keeps(Mutex::default(), Ok(true)));
+        let keeps = routed(provider.clone());
+        let local = local();
+        let enter = |replies: Vec<InvitationReply>| {
+            apply_invitation_replies(&keeps, &cache, &local, &store, replies)
+        };
+        // The decline of the 8th, given after the acceptance of the whole
+        // meeting, opened before it.
+        let got = enter(vec![on_the_8th(
+            "lea@example.org",
+            AttendeeStatus::Declined,
+            0,
+            "2026-12-02T10:00:00Z",
+        )])
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::AtProvider);
+        let got = enter(vec![stamped(
+            "lea@example.org",
+            AttendeeStatus::Accepted,
+            0,
+            "2026-11-30T10:00:00Z",
+        )])
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::AtProvider);
+        let eighth = at("2026-12-08T09:00:00Z");
+        assert_eq!(
+            *provider.0.lock().unwrap(),
+            [
+                ("lea@example.org".to_string(), eighth),
+                ("lea@example.org".to_string(), None),
+                // The decline of the 8th, entered again.
+                ("lea@example.org".to_string(), eighth),
+            ]
+        );
+
+        // An answer for the 8th older than the whole meeting's now.
+        let got = enter(vec![stamped(
+            "lea@example.org",
+            AttendeeStatus::Tentative,
+            0,
+            "2026-12-03T10:00:00Z",
+        )])
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::AtProvider);
+        let got = enter(vec![on_the_8th(
+            "lea@example.org",
+            AttendeeStatus::Accepted,
+            0,
+            "2026-12-02T12:00:00Z",
+        )])
+        .await;
+        assert_eq!(got.outcomes[0].result, ReplyResult::Older);
+        assert_eq!(
+            provider.0.lock().unwrap().len(),
+            4,
+            "nothing written for it"
+        );
+    }
+
+    /// Where Aperio keeps the answers, a newer one for the whole meeting
+    /// replaces an older one for a single occurrence, which would otherwise
+    /// still be shown there.
+    #[tokio::test]
+    async fn a_newer_answer_for_the_whole_meeting_replaces_an_older_one_for_an_occurrence() {
+        let rows = series_rows();
+        let cache = cache_with(&rows);
+        let store = MapStore::default();
+        let keeps_none = routed(Arc::new(Keeps(Mutex::default(), Ok(false))));
+        apply_invitation_replies(
+            &keeps_none,
+            &cache,
+            &local(),
+            &store,
+            vec![on_the_8th(
+                "lea@example.org",
+                AttendeeStatus::Declined,
+                0,
+                "2026-11-30T10:00:00Z",
+            )],
+        )
+        .await;
+        apply_invitation_replies(
+            &keeps_none,
+            &cache,
+            &local(),
+            &store,
+            vec![stamped(
+                "lea@example.org",
+                AttendeeStatus::Accepted,
+                0,
+                "2026-12-02T10:00:00Z",
+            )],
+        )
+        .await;
+        let held = store.held("jf-1@aperio");
+        assert!(held
+            .find("lea@example.org", at("2026-12-08T09:00:00Z"))
+            .is_none());
+        let eighth = &rows[0];
+        assert_eq!(
+            guest_answers(eighth, &held, None)[0].status,
+            AttendeeStatus::Accepted
+        );
+    }
+
+    /// One file answering the whole meeting and one occurrence: the whole
+    /// meeting's first, so the occurrence's stands; said in the file's order.
+    #[tokio::test]
+    async fn one_file_enters_the_whole_meeting_first_and_says_it_in_order() {
+        let cache = cache_with(&series_rows());
+        let store = MapStore::default();
+        let provider = Arc::new(Keeps(Mutex::default(), Ok(true)));
+        let got = apply_invitation_replies(
+            &routed(provider.clone()),
+            &cache,
+            &local(),
+            &store,
+            vec![
+                on_the_8th(
+                    "lea@example.org",
+                    AttendeeStatus::Declined,
+                    0,
+                    "2026-12-02T10:00:00Z",
+                ),
+                stamped(
+                    "lea@example.org",
+                    AttendeeStatus::Accepted,
+                    0,
+                    "2026-12-02T10:00:00Z",
+                ),
+            ],
+        )
+        .await;
+        let said: Vec<_> = got
+            .outcomes
+            .iter()
+            .map(|o| (o.occurrence, o.status))
+            .collect();
+        let eighth = at("2026-12-08T09:00:00Z");
+        assert_eq!(
+            said,
+            [
+                (eighth, AttendeeStatus::Declined),
+                (None, AttendeeStatus::Accepted)
+            ]
+        );
+        assert_eq!(
+            *provider.0.lock().unwrap(),
+            [
+                ("lea@example.org".to_string(), None),
+                ("lea@example.org".to_string(), eighth),
+            ]
         );
     }
 

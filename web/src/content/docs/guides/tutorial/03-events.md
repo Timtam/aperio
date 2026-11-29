@@ -88,6 +88,11 @@ In the event dialog you can also set:
 > cancellation, so there is no radio group: the dialog says who informs the
 > attendees, and every scope cancels. A meeting you were only invited to, or
 > an event with no attendees, is deleted without asking.
+>
+> When you send the invitation yourself (see "Sending invitations
+> yourself"), the calendar server notifies nobody, iCloud neither, and not
+> when you delete either. Neither the checkbox nor the sentence appears;
+> Aperio offers the update or the cancellation instead.
 
 > **An invitation somebody else organizes:** On iCloud — and on any calendar
 > server that schedules for you — the server takes only your own answer and
@@ -486,18 +491,26 @@ own language.
 **Invitation** field asks who invites: the calendar server ("Invitation by
 iCloud", by Google, Exchange …) or you ("Send the invitation myself"). It
 starts with what you last chose in that calendar. The choice is offered in
-iCloud and other CalDAV calendars, in Exchange, Google and local calendars.
-Microsoft 365 always sends invitations itself, so it does not offer it. An
+iCloud and other CalDAV calendars whose server sends invitations, in
+Exchange and Google. In local calendars, and on CalDAV servers that send no
+invitations, there is nothing to choose: you invite to every appointment with
+attendees yourself, and Aperio offers to send it after you save. Microsoft
+365 always sends invitations itself, so it does not offer the choice. An
 appointment the calendar server has already invited people to can be
-switched; Aperio asks first, because the server sends the guests a
-cancellation when you switch, and your invitation then invites them again.
+switched. In iCloud and other CalDAV calendars Aperio asks first, because the
+server sends the guests a cancellation when you switch, and your invitation
+then invites them again; Exchange and Google switch silently, without the
+guests getting anything.
 
 **Sending.** After you create the appointment, Aperio asks: "Send the
 invitation to “…” to 3 attendees now?" The **Reply to** field names the
-address the guests reply to; your known addresses are listed below it to pick
-from. It starts with what you set for the calendar under **Reply to
-(invitations sent as a file)** (on the desktop in Settings, Calendars, on the
-phone in the calendar editor), otherwise the account's address. **Send** opens a new mail in your mail program to the guests, with the
+address the guests reply to. It starts with what you set for the calendar
+under **Reply to (invitations sent as a file)** (on the desktop in Settings,
+Calendars, on the phone in the calendar editor), otherwise the account's
+address; a local calendar has none, so the field stays empty until you set
+one. Clear the field or type the start of an address, and Aperio offers
+matching known addresses: on the desktop with the arrow keys from the field,
+on the phone below the field. **Send** opens a new mail in your mail program to the guests, with the
 title as the subject and the invitation attached; you write the text
 yourself. With **Later**, you send it afterwards with the **Send
 invitation…** button in the editor. If you have changed something there,
@@ -517,7 +530,8 @@ the series with the gap goes to everyone. Aperio does not offer anything yet
 in a few cases: when "this and all following" splits the series, when
 Exchange turns an occurrence into an appointment of its own, and when you
 move an appointment by dragging it. Send it with **Send invitation…** in the
-editor then.
+editor then. A guest you invite to a single occurrence only is not reached
+by the series' invitation for now; invite them some other way.
 
 **Replies.** Guests reply by mail to the address under **Reply to**, with a
 reply file attached. Open it in Aperio like any calendar file (see
@@ -530,7 +544,9 @@ answers**, each guest with their answer.
 
 What counts is the answer a guest gave last, not the one you opened last: an
 answer to a newer version of the invitation counts over one to an older
-version, and for the same version the one written later. If you open an older
+version, and for the same version the one written later. An answer for the
+whole series counts for each occurrence too; a later one for a single
+occurrence stands beside it. If you open an older
 answer after a newer one, Aperio says: "… has already sent a newer reply to
 …. This older one was not entered." If someone who is not invited answers, or
 answers from another address, or Aperio cannot find the appointment in the
@@ -567,7 +583,8 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   imported as its own appointment has none: those are not recognised, come
   in again, and the list and the editor say so for such a calendar.
 - **What the file holds besides appointments** — tasks, notes, a
-  cancellation — is named and left out. An answer to an invitation is
+  cancellation, a counter-proposal to an invitation, a reply that neither
+  accepts nor declines — is named and left out. An acceptance or decline is
   entered at the appointment when you sent the invitation yourself (see
   "Sending invitations yourself"); otherwise Aperio says why not and changes
   nothing.

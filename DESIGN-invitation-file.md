@@ -289,11 +289,12 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Sonst (Exchange, Google, lokal, oder `false`) hält Aperio die Antwort in
      synchronisierten Einstellungen, eine je Termin, Gast und Vorkommen
      (`invitations.replies.<uid>.<adresse>.<slot>`, jeder Teil hex-kodiert):
-     die zuletzt gelesene Antwort. Eine Liste je Termin hätte zwei Geräte,
-     die vor dem Abgleich je eine andere Antwort eintragen, eine davon
-     verlieren lassen (Prüfrunde 6). Behält der Anbieter später eine Antwort
-     desselben Gastes, wird Aperios ältere entfernt (auch auf den anderen
-     Geräten), sonst würde sie die des Anbieters verdecken.
+     die zuletzt gegebene Antwort (siehe „Reihenfolge der Antworten“). Eine
+     Liste je Termin hätte zwei Geräte, die vor dem Abgleich je eine andere
+     Antwort eintragen, eine davon verlieren lassen (Prüfrunde 6). Behält
+     der Anbieter später eine Antwort desselben Gastes, ersetzt ein Vermerk
+     ohne Anzeige Aperios Antwort (auch auf den anderen Geräten), sonst
+     würde sie die des Anbieters verdecken.
    - „Antworten der Gäste“ im Editor (Desktop eine fokussierbare Notiz, Handy
      ein Lesefeld, beide ein Halt): je Gast zuerst Aperios Antwort für das
      Vorkommen, dann für den ganzen Termin, dann die Zeile des Anbieters,
@@ -580,6 +581,7 @@ hoher Fund, etwa zwölf mittlere (mehrere doppelt), einige niedrige. Behoben:
 
 Nicht behoben (Entscheidung, siehe Bericht): Antworten zählen in der
 Reihenfolge, in der sie gelesen werden, ohne `DTSTAMP`/`SEQUENCE` (TODO).
+Behoben am 2026-11-29, siehe „Reihenfolge der Antworten“.
 
 ## Prüfrunde 7 (2026-11-29, nur über die Fixes aus Runde 6)
 
@@ -670,6 +672,15 @@ geantwortet hat (RFC 5546 §2.1.5), nicht die, in der Toni die Dateien öffnet:
   hat zu … schon eine neuere Antwort gegeben. Diese ältere ist nicht
   eingetragen.“). Ohne beide Stempel lässt sich nichts entscheiden; dann zählt
   wie bisher die zuletzt geöffnete.
+- Eine Antwort für den ganzen Termin gilt auch für seine Vorkommen. Eine
+  Antwort für ein Vorkommen, die älter ist als die des Gastes für den ganzen
+  Termin, ist älter. Eine, die danach gegeben wurde, bleibt neben ihr
+  stehen: Bei iCloud und CalDAV, die eine Antwort für den ganzen Termin in
+  jedes Vorkommen schreiben, trägt Aperio sie dort danach wieder ein. Eine
+  vorher gegebene ersetzt die neuere Antwort für den ganzen Termin. Aus einer
+  Datei kommen Antworten für den ganzen Termin vor denen für einzelne
+  Vorkommen; gesagt wird in der Reihenfolge der Datei (Prüfrunde 1 der
+  Reihenfolge).
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 
