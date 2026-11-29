@@ -298,7 +298,9 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - „Antworten der Gäste“ im Editor (Desktop eine fokussierbare Notiz, Handy
      ein Lesefeld, beide ein Halt): je Gast zuerst Aperios Antwort für das
      Vorkommen, dann für den ganzen Termin, dann die Zeile des Anbieters,
-     sonst „noch keine Antwort“. Die Regel lebt im Kern
+     sonst „noch keine Antwort“. Aperios Antwort für den ganzen Termin zählt
+     nicht für ein Vorkommen, dessen Antwort der Anbieter behält und die
+     nicht vor ihr gegeben wurde. Die Regel lebt im Kern
      (`guest_answers`), die Oberflächen fragen über
      `invitation_guest_answers`.
    - Import am Desktop (Dialog) und am Handy (Hinweis bzw. System-Pop-up):

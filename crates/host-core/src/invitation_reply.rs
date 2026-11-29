@@ -653,7 +653,10 @@ pub struct GuestAnswer {
 /// it is kept only where the provider could not keep it — Exchange, for one,
 /// reports no answer for every guest of a meeting it does not send the
 /// invitations of — and is replaced by a record that shows nothing when the
-/// provider later keeps one.
+/// provider later keeps one. Aperio's answer for the whole meeting does not
+/// count for an occurrence whose answer the provider keeps and that was not
+/// given before it: entering the whole meeting's answer removed every older
+/// one, so a record still there came after it (review rounds 2 and 3).
 pub fn guest_answers(
     meeting: &Event,
     held: &HeldAnswers,
@@ -665,14 +668,15 @@ pub fn guest_answers(
         .iter()
         .map(|entry| {
             let (name, address) = parse(entry);
-            // Aperio's answer for the whole meeting gives way to a newer one
-            // for this occurrence that the provider keeps (review round 2).
+            // Aperio's answer for the whole meeting gives way to one for this
+            // occurrence that the provider keeps and that was not given
+            // before it (review rounds 2 and 3).
             let newer_at_provider = |whole: &HeldAnswer| {
                 occurrence.is_some_and(|slot| {
                     held.at_provider.iter().any(|record| {
                         record.occurrence == Some(slot)
                             && same_address(&record.address, &address)
-                            && given_before(whole.revision(), record.revision())
+                            && !given_before(record.revision(), whole.revision())
                     })
                 })
             };
@@ -1428,6 +1432,30 @@ mod tests {
         assert_eq!(
             guest_answers(&rows[1], &held, None)[0].status,
             AttendeeStatus::Accepted
+        );
+        // Without stamps the record still came after Aperio's answer: that
+        // answer removed every one older than itself (review round 3).
+        let unstamped = HeldAnswers {
+            answers: held
+                .answers
+                .iter()
+                .map(|a| HeldAnswer {
+                    stamp: None,
+                    ..a.clone()
+                })
+                .collect(),
+            at_provider: held
+                .at_provider
+                .iter()
+                .map(|a| HeldAnswer {
+                    stamp: None,
+                    ..a.clone()
+                })
+                .collect(),
+        };
+        assert_eq!(
+            guest_answers(&eighth, &unstamped, None)[0].status,
+            AttendeeStatus::Declined
         );
     }
 

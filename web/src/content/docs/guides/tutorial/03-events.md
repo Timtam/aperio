@@ -508,8 +508,9 @@ address the guests reply to. It starts with what you set for the calendar
 under **Reply to (invitations sent as a file)** (on the desktop in Settings,
 Calendars, on the phone in the calendar editor), otherwise the account's
 address. A local calendar has none, and often neither does a CalDAV account
-whose server sends no invitations; there the field stays empty until you set
-one. Clear the field or type the start of an address, and Aperio offers
+whose server sends no invitations, or an Exchange account that signs in with
+a user name instead of an address (DOMAIN\user); there the field stays empty
+until you set one. Clear the field or type the start of an address, and Aperio offers
 matching known addresses: on the desktop with the arrow keys from the field,
 on the phone below the field. **Send** opens a new mail in your mail program to the guests, with the
 title as the subject and the invitation attached; you write the text

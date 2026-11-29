@@ -549,7 +549,9 @@ die Gäste antworten. Vorbelegt ist, was du beim Kalender unter **Antworten an
 (Einladungen als Datei)** eingestellt hast (am Desktop unter Einstellungen,
 Kalender, am Handy im Kalender-Editor), sonst die Adresse des Kontos. Ein
 lokaler Kalender hat keine, oft auch ein CalDAV-Konto, dessen Server nicht
-selbst einlädt; dort bleibt das Feld leer, bis du eine einstellst.
+selbst einlädt, und ein Exchange-Konto, das sich mit einem Benutzernamen
+statt einer Adresse anmeldet (DOMÄNE\benutzer); dort bleibt das Feld leer,
+bis du eine einstellst.
 Leerst du das Feld oder tippst den Anfang einer Adresse, bietet Aperio
 passende bekannte Adressen an: am Desktop mit den Pfeiltasten aus dem Feld,
 am Handy unter dem Feld.
