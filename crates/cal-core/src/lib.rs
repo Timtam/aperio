@@ -114,7 +114,7 @@ mod zone_offsets_gate {
 
 pub use adapter::{
     Adapter, AdapterSource, AuthToken, CalendarFeature, Capability, ChangeSet, ContactsFeature,
-    Container, Credentials, Reminderable, TasksFeature,
+    Container, Credentials, MovedEvent, Reminderable, TasksFeature,
 };
 pub use calendar_week::{
     calendar_week, calendar_weeks, calendar_weeks_json, first_day_of_week, CalendarWeek,

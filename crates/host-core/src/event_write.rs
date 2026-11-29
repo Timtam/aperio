@@ -147,18 +147,27 @@ pub fn guard_invitation_import(event: &mut NewEvent, calendars: &[Calendar], cal
 /// (DESIGN-invitation-file.md; measured 2026-11-29, iCloud refuses a second
 /// resource under the same UID).
 ///
+/// Such a meeting is one invited by file as the save asks, or as it is stored
+/// (`stored_by_file`): a save that switches it back to the provider moves it
+/// all the same, and the switch is written onto the moved event, under the
+/// UID the guests know (review round 4, finding 2).
+///
 /// `Ok(None)`: not such a move, or the provider cannot move; the caller
 /// creates at the target and deletes at the source, as for any other move.
-/// `Ok(Some(moved))`: the event lies at its new place under `moved`'s id. The
-/// caller carries what it keys by the old id across at once, then writes the
-/// rest of the save with [`write_edit_after_move`]: a failure there leaves the
-/// move standing (review round 3, findings 3 and 8).
+/// `Ok(Some(moved))`: the event lies at its new place under `moved`'s id,
+/// whether or not it could be read back there. The caller carries what it
+/// keys by the old id across at once, then writes the rest of the save with
+/// [`write_edit_after_move`]: a failure there leaves the move standing
+/// (review round 3, findings 3 and 8; round 4, finding 1).
 pub async fn move_by_provider(
     adapter: &dyn cal_core::CalendarFeature,
     event: &Event,
     from_calendar_id: &str,
-) -> cal_core::Result<Option<Event>> {
-    if !event.invites_by_file || cal_core::split_override_id(&event.id)?.is_some() {
+    stored_by_file: bool,
+) -> cal_core::Result<Option<cal_core::MovedEvent>> {
+    if !(event.invites_by_file || stored_by_file)
+        || cal_core::split_override_id(&event.id)?.is_some()
+    {
         return Ok(None);
     }
     match adapter
@@ -290,7 +299,12 @@ mod tests {
         fn calendar_color(&self, _calendar: &str) -> Option<cal_core::ContainerColor> {
             None
         }
-        async fn move_event(&self, id: &str, from: &str, to: &str) -> cal_core::Result<Event> {
+        async fn move_event(
+            &self,
+            id: &str,
+            from: &str,
+            to: &str,
+        ) -> cal_core::Result<cal_core::MovedEvent> {
             self.calls
                 .lock()
                 .unwrap()
@@ -300,15 +314,22 @@ mod tests {
             }
             let mut moved = meeting("moved-1", to, "Planning");
             moved.etag = Some("e2".into());
-            Ok(moved)
+            Ok(cal_core::MovedEvent {
+                id: moved.id.clone(),
+                calendar_id: to.to_string(),
+                event: Some(moved),
+                read_error: None,
+            })
         }
     }
 
     async fn moved(mover: &Mover, event: &Event) -> Event {
-        move_by_provider(mover, event, "cal-a")
+        move_by_provider(mover, event, "cal-a", false)
             .await
             .unwrap()
             .expect("moved")
+            .event
+            .expect("read back")
     }
 
     /// A meeting invited by file moves as the provider moves it, keeping the
@@ -367,12 +388,12 @@ mod tests {
         let mover = Mover::new(true, false);
         let mut plain = meeting("ev-1", "cal-b", "Planning");
         plain.invites_by_file = false;
-        assert!(move_by_provider(&mover, &plain, "cal-a")
+        assert!(move_by_provider(&mover, &plain, "cal-a", false)
             .await
             .unwrap()
             .is_none());
         let occurrence = meeting("ev-1::rid::2026-12-14T09:00:00Z", "cal-b", "Planning");
-        assert!(move_by_provider(&mover, &occurrence, "cal-a")
+        assert!(move_by_provider(&mover, &occurrence, "cal-a", true)
             .await
             .unwrap()
             .is_none());
@@ -380,10 +401,36 @@ mod tests {
 
         let cannot = Mover::new(false, false);
         let event = meeting("ev-1", "cal-b", "Planning");
-        assert!(move_by_provider(&cannot, &event, "cal-a")
+        assert!(move_by_provider(&cannot, &event, "cal-a", false)
             .await
             .unwrap()
             .is_none());
+    }
+
+    /// A meeting stored as invited by file moves as the provider moves it
+    /// though the save switches it back to the provider: the switch is
+    /// written onto the moved event, under the UID the guests know (review
+    /// round 4, finding 2).
+    #[tokio::test]
+    async fn a_switch_back_to_the_provider_still_moves_by_the_provider() {
+        let mover = Mover::new(true, false);
+        let mut back = meeting("ev-1", "cal-b", "Planning");
+        back.invites_by_file = false;
+        let landed = move_by_provider(&mover, &back, "cal-a", true)
+            .await
+            .unwrap()
+            .expect("moved")
+            .event
+            .expect("read back");
+        let written = write_edit_after_move(&mover, &back, landed).await.unwrap();
+        assert!(!written.invites_by_file);
+        assert_eq!(
+            mover.calls(),
+            [
+                "move ev-1 cal-a cal-b",
+                "update moved-1 cal-b Planning Some(\"e2\")"
+            ]
+        );
     }
 
     /// An edit that fails after the move landed says the save stands in part.

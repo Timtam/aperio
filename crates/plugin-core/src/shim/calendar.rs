@@ -477,7 +477,7 @@ impl CalendarFeature for FfiCalendarAdapter {
         event_id: &str,
         from_calendar_id: &str,
         to_calendar_id: &str,
-    ) -> Result<Event> {
+    ) -> Result<cal_core::MovedEvent> {
         // Null slot → Unsupported via `call_method`; the host creates at the
         // target and deletes at the source.
         let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
@@ -634,17 +634,26 @@ mod tests {
         // SAFETY: the shim hands over its own JSON buffer for the call.
         let args = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
         let value: serde_json::Value = serde_json::from_slice(args).expect("args are JSON");
+        let id = format!(
+            "{}@{}",
+            value["event_id"].as_str().unwrap(),
+            value["from_calendar_id"].as_str().unwrap()
+        );
         let moved = serde_json::json!({
-            "id": format!("{}@{}", value["event_id"].as_str().unwrap(), value["from_calendar_id"].as_str().unwrap()),
+            "id": id,
             "calendar_id": value["to_calendar_id"],
-            "title": "Jour fixe",
-            "start": "2026-06-01T07:00:00Z",
-            "end": "2026-06-01T08:00:00Z",
-            "all_day": false,
-            "reminders": [],
-            "attendees": [],
-            "created_at": "2026-01-01T00:00:00Z",
-            "updated_at": "2026-01-01T00:00:00Z"
+            "event": {
+                "id": id,
+                "calendar_id": value["to_calendar_id"],
+                "title": "Jour fixe",
+                "start": "2026-06-01T07:00:00Z",
+                "end": "2026-06-01T08:00:00Z",
+                "all_day": false,
+                "reminders": [],
+                "attendees": [],
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z"
+            }
         });
         let json = serde_json::to_vec(&moved).expect("serialise");
         let mut boxed = json.into_boxed_slice();
@@ -811,6 +820,7 @@ mod tests {
             .expect("ok");
         assert_eq!(moved.id, "ev-1@cal-a");
         assert_eq!(moved.calendar_id, "cal-b");
+        assert_eq!(moved.event.expect("read back").title, "Jour fixe");
         let without = make_fake_adapter(Some(fake_list_calendars), None);
         let err = without
             .move_event("ev-1", "cal-a", "cal-b")

@@ -734,13 +734,18 @@ pub async fn update_event(
             return Ok(updated);
         }
 
-        // Within one account a meeting invited by file moves as the
-        // provider moves it, keeping the UID its guests know it by
-        // (DESIGN-invitation-file.md, measured 2026-11-29). A provider that
-        // cannot move goes the way below.
+        // Within one account a meeting invited by file — as the save asks
+        // or as it is stored — moves as the provider moves it, keeping the
+        // UID its guests know it by (DESIGN-invitation-file.md, measured
+        // 2026-11-29). A provider that cannot move goes the way below.
         if source_account == target_account && source_account != LOCAL_ID {
             if let Some(ext) = registry.calendar_adapter(&source_account) {
                 let mut event = event.clone();
+                let stored_by_file = cache
+                    .read_event(&source_account, &previous, &event.id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|stored| stored.invites_by_file);
                 let capable =
                     calendar_supports_event_color(&cache, &target_account, &event.calendar_id);
                 if capable {
@@ -753,23 +758,28 @@ pub async fn update_event(
                     let _ = cache.invalidate(&source_account, SyncScope::Events, calendar);
                     scheduler.external_calendar_written(calendar);
                 };
-                let landed =
-                    match host_core::event_write::move_by_provider(ext.as_ref(), &event, &previous)
-                        .await
-                    {
-                        Ok(landed) => landed,
-                        Err(err) => {
-                            // A move may have landed in part.
-                            written(&previous);
-                            written(&event.calendar_id);
-                            scheduler.invalidate();
-                            return Err(err.into());
-                        }
-                    };
+                let landed = match host_core::event_write::move_by_provider(
+                    ext.as_ref(),
+                    &event,
+                    &previous,
+                    stored_by_file,
+                )
+                .await
+                {
+                    Ok(landed) => landed,
+                    Err(err) => {
+                        // A move may have landed in part.
+                        written(&previous);
+                        written(&event.calendar_id);
+                        scheduler.invalidate();
+                        return Err(err.into());
+                    }
+                };
                 if let Some(landed) = landed {
-                    // What is keyed by the old id follows at once, before the
-                    // rest of the save: the move stands whatever comes next
-                    // (review round 3, findings 3 and 8).
+                    // What is keyed by the old id follows at once, to where
+                    // the event now lies, whether or not it could be read
+                    // back there: the move stands whatever comes next
+                    // (review round 3, findings 3 and 8; round 4, finding 1).
                     super::relocate_event_grouping(
                         &db,
                         &event_log,
@@ -786,13 +796,48 @@ pub async fn update_event(
                         &landed.calendar_id,
                         &landed.id,
                     );
-                    let saved =
-                        host_core::event_write::write_edit_after_move(ext.as_ref(), &event, landed)
-                            .await;
+                    let saved = match landed.event {
+                        Some(read) => {
+                            host_core::event_write::write_edit_after_move(
+                                ext.as_ref(),
+                                &event,
+                                read,
+                            )
+                            .await
+                        }
+                        None => {
+                            tracing::warn!(
+                                error = landed.read_error.as_deref().unwrap_or(""),
+                                "the moved event could not be read back"
+                            );
+                            Err(cal_core::Error::partly_saved("read-back"))
+                        }
+                    };
                     written(&previous);
                     written(&event.calendar_id);
                     scheduler.invalidate();
                     let saved = saved?;
+                    if saved.id != landed.id {
+                        // The edit re-minted the id (Exchange's ChangeKey):
+                        // the membership and the private reminders follow it
+                        // there, the membership with the saved title and
+                        // start (review round 4, finding 3).
+                        super::follow_saved_event_grouping(
+                            &db,
+                            &saved.calendar_id,
+                            &landed.id,
+                            None,
+                            &saved,
+                        );
+                        super::relocate_event_local_reminders(
+                            &db,
+                            &event_log,
+                            &landed.calendar_id,
+                            &landed.id,
+                            &saved.calendar_id,
+                            &saved.id,
+                        );
+                    }
                     if capable {
                         // The provider's COLOR is authoritative now, as after
                         // an in-place save.

@@ -1057,7 +1057,7 @@ impl CalendarFeature for EwsAdapter {
         event_id: &str,
         _from_calendar_id: &str,
         to_calendar_id: &str,
-    ) -> CoreResult<Event> {
+    ) -> CoreResult<cal_core::MovedEvent> {
         // The item id alone says where the item is; only the target folder
         // matters to `MoveItem`.
         api::move_event(&self.client, event_id, to_calendar_id)

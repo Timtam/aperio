@@ -228,8 +228,11 @@ pub trait CalendarFeature: Adapter {
     /// calendar of the same account, as the provider moves it: one step that
     /// keeps the UID and everything the provider keeps on the event, a
     /// series its changed occurrences (WebDAV `MOVE`, EWS `MoveItem`).
-    /// Returns the event as it stands at its new place, under the id it has
-    /// there. An override id is refused: a move takes the whole series.
+    /// Returns where it now lies and the event as read back there
+    /// ([`MovedEvent`]); a read that fails after the move landed is said in
+    /// it, never as an error, so the host can carry what it keys by the old
+    /// id across all the same. An override id is refused: a move takes the
+    /// whole series.
     ///
     /// The host moves a meeting invited by file this way, whose guests know
     /// it by its UID (DESIGN-invitation-file.md). Default `Unsupported`: the
@@ -240,11 +243,27 @@ pub trait CalendarFeature: Adapter {
         _event_id: &str,
         _from_calendar_id: &str,
         _to_calendar_id: &str,
-    ) -> Result<Event> {
+    ) -> Result<MovedEvent> {
         Err(Error::Unsupported(
             "move_event is not supported on this adapter".into(),
         ))
     }
+}
+
+/// Where [`CalendarFeature::move_event`] put an event: the id and calendar it
+/// has there, which hold as soon as the provider moved it, and the event as
+/// read back at that place. The read can fail after the move landed; the move
+/// stands all the same (review round 4, finding 1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MovedEvent {
+    pub id: String,
+    pub calendar_id: String,
+    /// The event read back at its new place; `None` when that read failed.
+    #[serde(default)]
+    pub event: Option<Event>,
+    /// Why the read back failed, for the log.
+    #[serde(default)]
+    pub read_error: Option<String>,
 }
 
 /// Result of an incremental ("delta") fetch.

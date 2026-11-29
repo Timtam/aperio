@@ -1774,6 +1774,14 @@ pub async fn move_resource(
     Ok(destination)
 }
 
+/// The id the series or single of `event_id` has at `destination`, as a
+/// read of that resource names it (`{href}|{uid}`): known as soon as the
+/// MOVE landed, whether or not the read back succeeds.
+pub fn moved_event_id(event_id: &str, destination: &Url) -> String {
+    let (_, uid) = ical_mapping::mapping::decode_event_id(cal_core::series_master_id(event_id));
+    format!("{}|{uid}", destination.path())
+}
+
 /// The series or single a [`move_resource`] put at `destination`, read back
 /// under `to_calendar_id`.
 pub async fn read_moved(
@@ -5769,6 +5777,8 @@ ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\
             "{}",
             event.id
         );
+        // The id known before the read is the one the read gives.
+        assert_eq!(event.id, moved_event_id(&id, &destination));
 
         let occurrence = format!("{id}::rid::2026-12-21T09:00:00Z");
         assert!(
@@ -5776,6 +5786,22 @@ ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net\r\nEND:VEVENT\r\
                 .await
                 .is_err()
         );
+    }
+
+    /// Where a moved event lies is known from the MOVE alone, under the id a
+    /// read of the new resource gives it: the host carries its grouping and
+    /// private reminders there even when the read back fails (review round
+    /// 4, finding 1).
+    #[test]
+    fn a_moved_event_has_its_new_id_before_any_read() {
+        let to = Url::parse("https://dav.example.org/calendars/alice/home/series.ics").unwrap();
+        for id in ["/calendars/alice/work/series.ics|series-1", "series-1"] {
+            assert_eq!(
+                moved_event_id(id, &to),
+                "/calendars/alice/home/series.ics|series-1",
+                "{id}"
+            );
+        }
     }
 
     /// A resource another client named `urn:uuid:…` keeps that name at its

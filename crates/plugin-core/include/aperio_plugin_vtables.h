@@ -91,7 +91,7 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   get_events_delta → ChangeSet<Event>;
  *   current_user_email → Option<String>; respond_to_event → null;
  *   get_series_rows → Vec<Event> (args { "master": Event });
- *   move_event → Event (args { "event_id", "from_calendar_id",
+ *   move_event → MovedEvent (args { "event_id", "from_calendar_id",
  *   "to_calendar_id" }).
  */
 typedef struct AperioCalendarVtable {
@@ -134,7 +134,8 @@ typedef struct AperioCalendarVtable {
        then refuses to send the series as a file where its cache is not
        current. */
     AperioVtableMethodFn get_series_rows;
-    /* move_event(event_id, from_calendar_id, to_calendar_id) -> Event: into
+    /* move_event(event_id, from_calendar_id, to_calendar_id) -> MovedEvent
+       (the id and calendar it has there, the event read back or why not): into
        another calendar of the same account as the provider moves it,
        keeping the UID. NULL ⇒ default-Unsupported; the host creates at the
        target and deletes at the source. */

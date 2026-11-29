@@ -237,9 +237,12 @@ when caching:
 > from_calendar_id, to_calendar_id)`: the provider's own move, which keeps
 > the UID and everything else it stores on the event, a series its changed
 > occurrences. CalDAV sends WebDAV `MOVE` (`Overwrite: F`, the resource
-> keeps its name), EWS `MoveItem`; both return the event read back at its
-> new place. The host uses it for a meeting whose invitations go out as a
-> file, where the guests know it by its UID; iCloud refuses a second
+> keeps its name), EWS `MoveItem`. Both answer with a `MovedEvent`: the id
+> and calendar the event has at its new place, which hold as soon as the
+> provider moved it, and the event read back there, or why that read
+> failed; the host carries its groupings and private reminders to the new
+> id either way. The host uses it for a meeting whose invitations go out as
+> a file, where the guests know it by its UID; iCloud refuses a second
 > resource under the same UID, so creating at the target before deleting at
 > the source cannot keep it. The default is `Unsupported`, and the host then
 > creates at the target and deletes at the source, as for every other move.

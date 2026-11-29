@@ -1002,6 +1002,12 @@ function EventEditorScreen({
    *  swap them and anything the user changed is left alone. */
   const offeredRemindersRef = useRef<EditableReminder[]>([]);
   const remindersTouchedRef = useRef(false);
+  // The form as it stood once the meeting was loaded, the form now, and
+  // whether late rows join what it opened with: the editor's "Send the
+  // invitation …" compares them (`sendFromEditor`).
+  const loadedForm = useRef<string | null>(null);
+  const formNowRef = useRef<string | null>(null);
+  const rebaselineRef = useRef(false);
   // Which account the appointment is heading for, and whether saying "attached"
   // there would mean anything: a LOCAL calendar has no other client to tell,
   // and the DEVICE calendar's alarms are the OS's and are never written by
@@ -1224,6 +1230,11 @@ function EventEditorScreen({
                   landed: true,
                 };
                 if (!row || row.reminders.length === 0) return;
+                // Into an untouched form the late rows join what it opened
+                // with, as the desktop's pristine reset does (review round 4,
+                // finding 4).
+                rebaselineRef.current =
+                  loadedForm.current != null && loadedForm.current === formNowRef.current;
                 setReminders((prev) => [
                   ...prev,
                   ...row.reminders.map((r) => ({ ...r, attach: false })),
@@ -1543,9 +1554,9 @@ function EventEditorScreen({
   // …" sends the meeting as saved, so a form changed since is saved first —
   // the save then offers the file itself. Mirrors the desktop (review round
   // 1, finding 14).
-  // Only what the file carries: reminders and the colour are not in it, and
-  // the private reminders arrive after the load, which would read as a
-  // change nobody made (review round 3, finding 12).
+  // The private reminders arrive after the load; into an untouched form they
+  // move the baseline along rather than read as a change nobody made (review
+  // round 3, finding 12; round 4, finding 4).
   const formNow = JSON.stringify([
     title,
     calId,
@@ -1554,10 +1565,18 @@ function EventEditorScreen({
     recurrence,
     location,
     description,
+    colorLabel,
+    reminders,
     attendees,
     invitation.way,
   ]);
-  const loadedForm = useRef<string | null>(null);
+  useEffect(() => {
+    formNowRef.current = formNow;
+    if (rebaselineRef.current) {
+      rebaselineRef.current = false;
+      loadedForm.current = formNow;
+    }
+  }, [formNow]);
   useEffect(() => {
     if (!loading && original != null && loadedForm.current == null) {
       loadedForm.current = formNow;

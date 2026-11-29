@@ -435,6 +435,24 @@ dazukam (Verschieben, Stufe 5, Nachladen). Behoben:
 - **Desktop:** Ein umgestellter Weg zählt beim Knopf im Editor als
   ungespeicherte Änderung.
 
+## Prüfrunde 4 (2026-11-29)
+
+Kleiner, nur über die Korrekturen aus Runde 3 (Toni): 4 Funde bestätigt,
+2 widerlegt; drei davon Folgen der Runde-3-Korrekturen. Behoben:
+
+- Das Verschieben beim Anbieter sagt, wo der Termin danach liegt
+  (`cal_core::MovedEvent`: Id und Kalender, dazu der zurückgelesene Termin
+  oder warum er nicht zu lesen war). Gruppe und private Erinnerungen ziehen
+  dorthin, auch wenn das Zurücklesen scheitert; ändert das Speichern danach
+  die Id noch einmal (Exchanges ChangeKey), folgen sie auch dorthin, die
+  Gruppe mit dem neuen Titel und Beginn.
+- Ein Termin, der per Datei eingeladen gespeichert ist, wird auch dann beim
+  Anbieter verschoben, wenn dasselbe Speichern zurück auf den Anbieter
+  stellt: Die UID bleibt, und die Umstellung wird danach geschrieben.
+- Handy: Der Knopf im Editor vergleicht wieder auch Erinnerungen und Farbe;
+  die spät eintreffenden privaten Erinnerungen rücken den Vergleichsstand
+  nach, solange das Formular unberührt ist, wie am Desktop.
+
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 
 - **E5, Editor:** zwei Optionsfelder unter den Teilnehmern, „Einladung durch

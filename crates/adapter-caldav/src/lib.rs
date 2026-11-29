@@ -47,8 +47,8 @@ use async_trait::async_trait;
 use cal_core::{
     Adapter, AttendeeStatus, AuthToken, Calendar, CalendarFeature, Capability, ChangeSet, Contact,
     ContactList, ContactsFeature, ContainerColor, Credentials as CoreCredentials, DateRange,
-    Error as CoreError, Event, FreeBusy, NewContact, NewEvent, NewTask, Result as CoreResult, Task,
-    TaskList, TasksFeature,
+    Error as CoreError, Event, FreeBusy, MovedEvent, NewContact, NewEvent, NewTask,
+    Result as CoreResult, Task, TaskList, TasksFeature,
 };
 use reqwest::Client;
 use url::Url;
@@ -1003,13 +1003,6 @@ pub(crate) fn may_have_landed(err: &CaldavError) -> bool {
     busy_detail(err).is_none() && !to_core_error(err.clone()).never_landed()
 }
 
-/// An error reading back an event a move already put in place: the move
-/// stands, so it is never said as "nothing was saved" (review round 3,
-/// finding 4).
-fn landed_read_error(err: CaldavError) -> CoreError {
-    to_core_error(err).after_landed("read-back")
-}
-
 /// Translate a CalDAV-specific error into the shared `cal_core::Error`
 /// shape so the rest of the app can pattern-match it uniformly.
 fn to_core_error(err: CaldavError) -> CoreError {
@@ -1179,7 +1172,7 @@ impl CalendarFeature for CaldavAdapter {
         event_id: &str,
         from_calendar_id: &str,
         to_calendar_id: &str,
-    ) -> CoreResult<Event> {
+    ) -> CoreResult<MovedEvent> {
         let from =
             Url::parse(from_calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
         let to =
@@ -1189,18 +1182,33 @@ impl CalendarFeature for CaldavAdapter {
             events::move_resource(&self.http, &from, event_id, &to, &self.credentials)
                 .await
                 .map_err(to_core_error)?;
-        // The move has landed: whatever goes wrong now, the event lies at
-        // its new place (review round 3, finding 4).
+        // The move has landed: where the event now lies holds whatever the
+        // read back says (review round 4, finding 1).
         let own = ctx.identity.clone().unwrap_or_default();
-        events::read_moved(
-            &self.http,
-            &destination,
-            to_calendar_id,
-            &self.credentials,
-            &own,
+        Ok(
+            match events::read_moved(
+                &self.http,
+                &destination,
+                to_calendar_id,
+                &self.credentials,
+                &own,
+            )
+            .await
+            {
+                Ok(event) => MovedEvent {
+                    id: event.id.clone(),
+                    calendar_id: to_calendar_id.to_string(),
+                    event: Some(event),
+                    read_error: None,
+                },
+                Err(err) => MovedEvent {
+                    id: events::moved_event_id(event_id, &destination),
+                    calendar_id: to_calendar_id.to_string(),
+                    event: None,
+                    read_error: Some(err.to_string()),
+                },
+            },
         )
-        .await
-        .map_err(landed_read_error)
     }
 
     async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
@@ -1900,26 +1908,6 @@ mod tests {
     use super::*;
     use crate::config::{AuthKind, CaldavAccountConfig};
     use mockito::Server;
-
-    /// A read-back that fails after the move landed is said as a save that
-    /// stands in part, never as "nothing was saved" (review round 3,
-    /// finding 4).
-    #[test]
-    fn a_failed_read_after_a_landed_move_is_never_nothing_saved() {
-        for err in [
-            CaldavError::Http {
-                status: 503,
-                message: "busy".into(),
-            },
-            CaldavError::Http {
-                status: 404,
-                message: "gone".into(),
-            },
-        ] {
-            let said = landed_read_error(err);
-            assert!(!said.never_landed(), "{said:?}");
-        }
-    }
 
     const PRINCIPAL_RESPONSE: &str = r#"<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:">

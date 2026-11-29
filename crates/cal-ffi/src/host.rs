@@ -3649,18 +3649,30 @@ impl Host {
                 return to_json(&updated);
             }
 
-            // Within one account a meeting invited by file moves as the
-            // provider moves it, keeping the UID its guests know it by
-            // (DESIGN-invitation-file.md, measured 2026-11-29). A provider
-            // that cannot move goes the way below. Mirrors the desktop.
+            // Within one account a meeting invited by file — as the save asks
+            // or as it is stored — moves as the provider moves it, keeping the
+            // UID its guests know it by (DESIGN-invitation-file.md, measured
+            // 2026-11-29). A provider that cannot move goes the way below.
+            // Mirrors the desktop.
             if !source_local && !self.other_account(&previous, &event.calendar_id) {
                 if let Some(ext) = self.route(&previous)? {
+                    let stored_by_file = self
+                        .registry
+                        .account_for_calendar(&previous)
+                        .and_then(|account| {
+                            self.cache
+                                .read_event(&account, &previous, &event.id)
+                                .ok()
+                                .flatten()
+                        })
+                        .is_some_and(|stored| stored.invites_by_file);
                     let landed = self
                         .runtime
                         .block_on(host_core::event_write::move_by_provider(
                             ext.as_ref(),
                             &event,
                             &previous,
+                            stored_by_file,
                         ));
                     let landed = match landed {
                         Ok(landed) => landed,
@@ -3672,9 +3684,10 @@ impl Host {
                         }
                     };
                     if let Some(landed) = landed {
-                        // What is keyed by the old id follows at once, before
-                        // the rest of the save: the move stands whatever comes
-                        // next (review round 3, findings 3 and 8).
+                        // What is keyed by the old id follows at once, to
+                        // where the event now lies, whether or not it could be
+                        // read back there (review round 3, findings 3 and 8;
+                        // round 4, finding 1).
                         self.relocate_event_grouping(
                             &previous,
                             &event.id,
@@ -3687,16 +3700,43 @@ impl Host {
                             &landed.calendar_id,
                             &landed.id,
                         );
-                        let saved =
-                            self.runtime
-                                .block_on(host_core::event_write::write_edit_after_move(
+                        let saved = match landed.event {
+                            Some(read) => self.runtime.block_on(
+                                host_core::event_write::write_edit_after_move(
                                     ext.as_ref(),
                                     &event,
-                                    landed,
-                                ));
+                                    read,
+                                ),
+                            ),
+                            None => {
+                                tracing::warn!(
+                                    error = landed.read_error.as_deref().unwrap_or(""),
+                                    "the moved event could not be read back"
+                                );
+                                Err(cal_core::Error::partly_saved("read-back"))
+                            }
+                        };
                         self.invalidate_events_cache(&previous);
                         self.invalidate_events_cache(&event.calendar_id);
-                        return to_json(&saved.map_err(map_store_err)?);
+                        let saved = saved.map_err(map_store_err)?;
+                        if saved.id != landed.id {
+                            // The edit re-minted the id (Exchange's
+                            // ChangeKey): membership and private reminders
+                            // follow it (review round 4, finding 3).
+                            self.follow_saved_event_grouping(
+                                &saved.calendar_id,
+                                &landed.id,
+                                None,
+                                &saved,
+                            );
+                            self.relocate_event_local_reminders(
+                                &landed.calendar_id,
+                                &landed.id,
+                                &saved.calendar_id,
+                                &saved.id,
+                            );
+                        }
+                        return to_json(&saved);
                     }
                 }
             }

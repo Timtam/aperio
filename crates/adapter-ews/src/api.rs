@@ -1561,14 +1561,15 @@ pub async fn series_item(client: &EwsClient, master_id: &str) -> EwsResult<Parse
 /// Move a series or single into another calendar folder of the mailbox with
 /// `MoveItem`: the item keeps its UID, its changed occurrences and Aperio's
 /// marker, and Exchange sends nothing (measured 2026-11-29,
-/// `ews-invite verschieben`). The moved item has a new ItemId; it is read
-/// back and mapped under `to_calendar_id`. An occurrence is refused: a move
-/// takes the whole series.
+/// `ews-invite verschieben`). The moved item has a new ItemId, which the
+/// answer names; it is then read back under `to_calendar_id`. A read that
+/// fails leaves the move standing and is said in the result (review round 4,
+/// finding 1). An occurrence is refused: a move takes the whole series.
 pub async fn move_event(
     client: &EwsClient,
     event_id: &str,
     to_calendar_id: &str,
-) -> EwsResult<Event> {
+) -> EwsResult<cal_core::MovedEvent> {
     let decoded = decode_event_id(event_id);
     if decoded.recurrence_id.is_some() || decoded.kind.is_occurrence_like() {
         return Err(EwsError::Config(format!(
@@ -1580,22 +1581,34 @@ pub async fn move_event(
         .post_soap(crate::soap::move_item(&decoded.item_id, &folder_id))
         .await?;
     let moved = parse_first_item_id(&answer)?;
-    let detail = client
-        .post_soap(crate::soap::get_calendar_items_with_recurrence(&[(
-            moved.id.clone(),
-            moved.change_key.clone(),
-        )]))
-        .await
-        .map_err(|err| err.after_landed("read-back"))?;
-    let item = crate::mapping::parse_get_calendar_items_response(&detail)
-        .map_err(|err| err.after_landed("read-back"))?
-        .into_iter()
-        .find(|item| item.item_id == moved.id)
-        .ok_or_else(|| {
-            EwsError::Protocol("the moved item could not be read back".into())
-                .after_landed("read-back")
-        })?;
-    crate::mapping::to_event(item, to_calendar_id).map_err(|err| err.after_landed("read-back"))
+    let id = encode_event_id(decoded.kind, &moved.id, moved.change_key.as_deref());
+    let read = async {
+        let detail = client
+            .post_soap(crate::soap::get_calendar_items_with_recurrence(&[(
+                moved.id.clone(),
+                moved.change_key.clone(),
+            )]))
+            .await?;
+        let item = crate::mapping::parse_get_calendar_items_response(&detail)?
+            .into_iter()
+            .find(|item| item.item_id == moved.id)
+            .ok_or_else(|| EwsError::Protocol("the moved item could not be read back".into()))?;
+        crate::mapping::to_event(item, to_calendar_id)
+    };
+    Ok(match read.await {
+        Ok(event) => cal_core::MovedEvent {
+            id: event.id.clone(),
+            calendar_id: to_calendar_id.to_string(),
+            event: Some(event),
+            read_error: None,
+        },
+        Err(err) => cal_core::MovedEvent {
+            id,
+            calendar_id: to_calendar_id.to_string(),
+            event: None,
+            read_error: Some(err.to_string()),
+        },
+    })
 }
 
 pub async fn delete_event(
@@ -2425,11 +2438,14 @@ mod tests {
             .create_async()
             .await;
         let client = client_for(&server);
-        let event = move_event(&client, "S:ITEM-1|CK1", "FOLDER-B|FCK")
+        let landed = move_event(&client, "S:ITEM-1|CK1", "FOLDER-B|FCK")
             .await
             .unwrap();
         moved.assert_async().await;
         read.assert_async().await;
+        assert_eq!(landed.id, "S:MOVED|CK2");
+        assert_eq!(landed.calendar_id, "FOLDER-B|FCK");
+        let event = landed.event.expect("read back");
         assert_eq!(event.calendar_id, "FOLDER-B|FCK");
         assert!(event.id.contains("MOVED"), "{}", event.id);
         assert_eq!(event.ical_uid.as_deref(), Some("planning-1@aperio"));
@@ -2437,6 +2453,36 @@ mod tests {
 
         let occurrence = "M:ITEM-1|CK1::rid::2026-12-14T09:00:00+00:00";
         assert!(move_event(&client, occurrence, "FOLDER-B").await.is_err());
+    }
+
+    /// A move whose read back fails still says where the item lies: the
+    /// host carries its grouping and private reminders there (review round 4,
+    /// finding 1).
+    #[tokio::test]
+    async fn a_move_whose_read_back_fails_still_names_the_new_item() {
+        let mut server = Server::new_async().await;
+        const MOVED: &str = r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><m:MoveItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages><m:MoveItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:CalendarItem><t:ItemId Id="MOVED" ChangeKey="CK2"/></t:CalendarItem></m:Items></m:MoveItemResponseMessage></m:ResponseMessages></m:MoveItemResponse></s:Body></s:Envelope>"#;
+        let _moved = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("<m:MoveItem>".into()))
+            .with_status(200)
+            .with_body(MOVED)
+            .create_async()
+            .await;
+        let _read = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("<m:GetItem>".into()))
+            .with_status(500)
+            .with_body("down")
+            .create_async()
+            .await;
+        let landed = move_event(&client_for(&server), "S:ITEM-1|CK1", "FOLDER-B")
+            .await
+            .unwrap();
+        assert_eq!(landed.id, "S:MOVED|CK2");
+        assert_eq!(landed.calendar_id, "FOLDER-B");
+        assert!(landed.event.is_none());
+        assert!(landed.read_error.is_some());
     }
 
     fn client_for(server: &Server) -> EwsClient {
