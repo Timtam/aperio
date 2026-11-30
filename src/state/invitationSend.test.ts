@@ -321,6 +321,20 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
     expect(ownMailsSentence([leftOut], true, de, when)).toBe(
       'Die Serie geht ohne den Termin am [2026-12-22 14:00] hinaus.',
     );
+    // Two left out: plural (review round 3).
+    const twice = {
+      ...leftOut,
+      left_out: [
+        ...leftOut.left_out,
+        { slot: '2026-12-28T09:00:00Z', start: '2026-12-28T09:00:00Z', all_day: false },
+      ],
+    };
+    expect(ownMailsSentence([series, twice], true, de, when)).toBe(
+      'Lea bekommt eine eigene Fassung der Serie, ohne die Termine am [2026-12-22 14:00] und [2026-12-28 09:00].',
+    );
+    expect(mailAddressee(twice, de, when)).toBe(
+      'An Lea, ohne die Termine am [2026-12-22 14:00] und [2026-12-28 09:00]',
+    );
     expect(mailAddressee(leftOut, de, when)).toBe(
       'An Lea, ohne den Termin am [2026-12-22 14:00]',
     );

@@ -767,6 +767,10 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   ohne den Termin am …“; lassen alle Gäste denselben Termin aus: „Die Serie
   geht ohne den Termin am … hinaus.“) und danach („An Ana, ohne den Termin am
   …: …“). Ohne Fassung, die nichts auslässt, nennt er jede (Prüfrunde 2).
+  Mehrere ausgelassene Termine heißen „ohne die Termine am … und …“; bei nur
+  einer Mail sagt der erste Druck „um zu verschicken“, nicht „die Mails
+  nacheinander“ (Prüfrunde 3). Nach Runde 3 Schluss nach der Abbruchregel:
+  Runden 2 und 3 brachten nur Folgen der Runde davor.
 - **Hinweis vor dem zweiten Druck:** Er nennt den Knopf, wie er heißt
   („Absage verschicken“ bei einer Absage).
 - **Zahl in der Frage:** Bei der Aktualisierung eines Vorkommens zählt die

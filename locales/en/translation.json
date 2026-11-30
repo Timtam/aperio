@@ -584,12 +584,14 @@
       "askCancelRemovedOccurrence_one": "One attendee is no longer invited to “{{title}}” on {{when}}. Send them a cancellation for this appointment?",
       "askCancelRemovedOccurrence_other": "{{count}} attendees are no longer invited to “{{title}}” on {{when}}. Send them a cancellation for this appointment?",
       "restated": "{{sentence}} Press “{{button}}” again to send.",
-      "toGuestsWithout": "To {{guests}}, without the appointment on {{when}}",
+      "toGuestsWithout": "To {{guests}}, {{without}}",
       "nextMailCancel": "Mail {{n}} of {{total}}, a cancellation. {{addressee}}.",
       "goneUnread": "The series' changed single appointments could not be read. Anyone invited to only one of them gets no cancellation with this send.",
-      "ownMailLeftOut_one": "{{guests}} gets a version of the series of their own, without the appointment on {{when}}.",
-      "ownMailLeftOut_other": "{{guests}} get a version of the series of their own, without the appointment on {{when}}.",
-      "seriesWithout": "The series goes out without the appointment on {{when}}."
+      "ownMailLeftOut_one": "{{guests}} gets their own version of the series, {{without}}.",
+      "ownMailLeftOut_other": "{{guests}} get their own version of the series, {{without}}.",
+      "seriesWithout": "The series goes out {{without}}.",
+      "withoutAppointments_one": "without the appointment on {{when}}",
+      "withoutAppointments_other": "without the appointments on {{when}}"
     },
     "stepWrite": {
       "failedTitle": "Not completed",

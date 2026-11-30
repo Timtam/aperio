@@ -88,6 +88,19 @@ export function recipientNames(recipients: readonly MailRecipient[]): string[] {
  * several series versions each leave something out, so that each is named
  * (review round 2).
  */
+/** "ohne den Termin am …", or "ohne die Termine am … und …" for several
+ *  (review round 3). */
+function withoutPhrase(
+  leftOut: readonly MailOccurrence[],
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  return t('dialogs.sendInvitation.withoutAppointments', {
+    count: leftOut.length,
+    when: joinNames(leftOut.map(when), t),
+  });
+}
+
 function mainMail(
   mails: readonly { occurrences: readonly MailOccurrence[]; left_out?: readonly MailOccurrence[] }[],
 ): number {
@@ -100,15 +113,16 @@ function mainMail(
 }
 
 /**
- * The sentences the send dialog adds to its question for every mail beyond
- * the one the question names: for the guests of each single changed
+ * The sentences the send dialog adds to its question: for the mail the
+ * question names, where its series leaves changed occurrences out (every
+ * guest of the series is off them), "Die Serie geht ohne den Termin am …
+ * hinaus."; and for every other mail — the guests of each single changed
  * occurrence, who get a mail of their own (Toni, 2026-11-29: "Zweite Mail im
  * selben Versand"): "Dazu eine eigene Einladung an Bo, nur für den Termin am
- * 8. Dezember 2026 um 10:00."; for guests of the series taken off a changed
+ * 8. Dezember 2026 um 10:00."; guests of the series taken off a changed
  * occurrence, whose series leaves it out (Toni, 2026-11-30: "Eigene
  * Serienfassung"): "Ana bekommt eine eigene Fassung der Serie, ohne den
- * Termin am …"; and where every guest of the series is off it, "Die Serie
- * geht ohne den Termin am … hinaus." Empty where the question says it all.
+ * Termin am …". Empty where the question says it all.
  * `when` names an occurrence where it is now (`MailOccurrence`).
  */
 export function ownMailsSentence(
@@ -136,13 +150,13 @@ export function ownMailsSentence(
       // names them. They are counted in the question already, so no "Dazu".
       const leftOut = mail.left_out ?? [];
       if (leftOut.length === 0) return '';
-      const without = joinNames(leftOut.map(when), t);
+      const without = withoutPhrase(leftOut, t, when);
       return index === main
-        ? t('dialogs.sendInvitation.seriesWithout', { when: without })
+        ? t('dialogs.sendInvitation.seriesWithout', { without })
         : t('dialogs.sendInvitation.ownMailLeftOut', {
             count: mail.recipients.length,
             guests,
-            when: without,
+            without,
           });
     })
     .filter((sentence) => sentence.length > 0)
@@ -176,7 +190,7 @@ export function mailAddressee(
   return leftOut.length > 0
     ? t('dialogs.sendInvitation.toGuestsWithout', {
         guests,
-        when: joinNames(leftOut.map(when), t),
+        without: withoutPhrase(leftOut, t, when),
       })
     : t('dialogs.sendInvitation.toGuests', { guests });
 }

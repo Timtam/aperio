@@ -308,6 +308,29 @@ describe('SendInvitationDialog → the rest of a series invited by file (2026-11
     );
   });
 
+  it('says one mail as one: a series without a date for everyone (review round 3)', async () => {
+    const slot = '2026-12-21T09:00:00Z';
+    answer.plan = [
+      {
+        recipients: [{ name: 'Ana', address: 'ana@example.org' }],
+        occurrences: [],
+        left_out: [{ slot, start: slot, all_day: false }],
+      },
+    ];
+    const { field } = await open('update');
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(/Die Serie geht ohne den Termin am 21\. Dezember 2026/),
+    );
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(said.at(-1)).toMatch(/Die Serie geht ohne den Termin am 21\. Dezember 2026/));
+    expect(said.at(-1)).toMatch(/Drück noch einmal „Verschicken“, um zu verschicken\.$/);
+    expect(said.at(-1)).not.toMatch(/nacheinander/);
+    expect(sentWith()).toBeUndefined();
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(sentWith()).toBeDefined());
+  });
+
   it("counts the series' guests the update of an occurrence goes to, and says it again if it changed", async () => {
     // The occurrence keeps a guest list of its own; the mail goes to the
     // series' three guests.

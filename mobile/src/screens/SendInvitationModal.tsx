@@ -295,7 +295,9 @@ export default function SendInvitationModal({
         setPlan(ready);
         const sentence = [restate ? question : '', ahead].filter(Boolean).join(' ');
         AccessibilityInfo.announceForAccessibility(
-          t(ahead ? 'dialogs.sendInvitation.ownMailsFirst' : 'dialogs.sendInvitation.restated', {
+          // "Die Mails nacheinander" only where there are several (review
+          // round 3).
+          t(ahead && ready.length > 1 ? 'dialogs.sendInvitation.ownMailsFirst' : 'dialogs.sendInvitation.restated', {
             sentence,
             button: sendLabel,
           }),
