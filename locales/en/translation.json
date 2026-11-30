@@ -1606,6 +1606,7 @@
       "done_one": "One copy updated.",
       "done_other": "{{count}} copies updated.",
       "partly": "{{done}} updated. Not changed: {{failed}}.",
+      "carrying": "Carrying the change to the copies …",
       "retry": "Try the rest again",
       "lossMessage_one": "For one copy, Exchange would drop occurrences. {{copies}} Carry it over anyway?",
       "lossMessage_other": "For {{count}} copies, Exchange would drop occurrences. {{copies}} Carry them over anyway?",

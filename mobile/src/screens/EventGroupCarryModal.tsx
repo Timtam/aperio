@@ -38,12 +38,9 @@ import {
   createsInSteps,
   writeSeriesSplit,
   textFields,
-  zoneCityName,
-  zoneOffer,
   zoneRefusalText,
   zoneVerdictFor,
   type CarryableFields,
-  type CarryField,
   type ZoneSeriesRefused,
 } from '@aperio/shared';
 
@@ -68,7 +65,8 @@ import { FormScrollView } from '../components/FormScrollView';
 import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
-import { showEventScopeDialog } from '../state/eventScopeDialog';
+import { askNative } from '../components/askNative';
+import { carryOfferOf, carryOfferText } from '../state/carryOffer';
 import { holdStepWriteWait, stepWriteWait } from '../state/stepWriteWait';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -259,87 +257,22 @@ function EventGroupCarryScreen({
   );
 
   // A series' zone carried to its copies (stage 13): the offer from each
-  // copy's verdict as read before the screen opened. Mirrors the desktop.
+  // copy's verdict as read before the question. Mirrors the desktop.
   const zoneTo = zoneMove?.anchorAfter.tzid ?? null;
   const offer = useMemo(
     () =>
-      calendars != null &&
-      scope === 'series' &&
-      zoneMove &&
-      zoneVerdicts &&
-      plan.changed.includes('zone')
-        ? zoneOffer(plan, new Map(Object.entries(zoneVerdicts)))
-        : null,
+      calendars != null ? carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts) : null,
     [calendars, scope, zoneMove, zoneVerdicts, plan],
   );
-  /** A changed field as the message names it: the zone by the city of the
-   *  series' new zone, first (143a). */
-  const fieldName = useCallback(
-    (field: CarryField) =>
-      field === 'zone'
-        ? t('dialogs.eventGroupCarry.field.zone', { zone: zoneCityName(zoneTo) })
-        : t(`dialogs.eventGroupCarry.field.${field}`),
-    [t, zoneTo],
+  /** Why each copy that does not get the zone does not, as the question
+   *  said it (`carryOfferText`, shared with the editor's question). */
+  const { zoneReasons } = useMemo(
+    () => carryOfferText({ plan, offer, zoneTo, calendarName, t }),
+    [plan, offer, zoneTo, calendarName, t],
   );
-  /** Why each copy that does not get the zone does not, as the offer says it
-   *  before the carry: the series refused with their reason, then the copies
-   *  that are no series there. */
-  const zoneReasons = useMemo(
-    () =>
-      offer
-        ? [
-            ...offer.refused.map(({ target, verdict }) =>
-              t('dialogs.eventGroupCarry.zoneRefused', {
-                calendar: calendarName(target.calendar_id),
-                reason: zoneRefusalText(verdict, zoneTo, t),
-              }),
-            ),
-            // Where the save also changed the series' times, the sentence says
-            // the copy does not get them: a single event elsewhere keeps its
-            // own (146a).
-            ...offer.notASeries.map((target) =>
-              t(
-                plan.changed.some((field) => TIME_FIELDS.includes(field))
-                  ? 'dialogs.eventGroupCarry.zoneNotASeriesTimes'
-                  : 'dialogs.eventGroupCarry.zoneNotASeries',
-                { calendar: calendarName(target.calendar_id) },
-              ),
-            ),
-          ]
-        : [],
-    [offer, plan.changed, t, calendarName, zoneTo],
-  );
-  /** The offer's message: the question, then how far the copies move and how
-   *  many do not get the zone. */
-  const offerMessage = useMemo(() => {
-    const question = t('dialogs.eventGroupCarry.message', {
-      count: offer ? offer.targets.length : plan.targets.length,
-      fields: plan.changed.map(fieldName).join(', '),
-    });
-    if (!offer) return question;
-    const days = offer.days.map(({ days: moved, count }) =>
-      t(
-        moved < 0
-          ? 'dialogs.eventGroupCarry.zoneDaysEarlier'
-          : 'dialogs.eventGroupCarry.zoneDaysLater',
-        {
-          count,
-          days: t('dialogs.eventGroupCarry.dayCount', { count: Math.abs(moved) }),
-        },
-      ),
-    );
-    const refusedCount = offer.refused.length + plan.skipped.length;
-    const refused =
-      refusedCount > 0
-        ? [t('dialogs.eventGroupCarry.zoneRefusedCount', { count: refusedCount })]
-        : [];
-    return [question, ...days, ...refused].join(' ');
-  }, [offer, plan, fieldName, t]);
 
   // After a partial carry, only what is still outstanding.
   const targets = pending ?? offer?.targets ?? plan.targets;
-  /** No copy can take the change (stage 13): the screen can only close. */
-  const nothingToCarry = !outcome && offer !== null && offer.nothingToCarry;
   // A regroup that failed is retried on its own — there are no copies left to
   // write, and the button must not announce itself disabled when it is the only
   // way to put the appointment back together.
@@ -994,33 +927,30 @@ function EventGroupCarryScreen({
       if (asked.length > 0) {
         const rest = `${earlier}${failure}${doubtful}`;
         setAsking(true);
-        showEventScopeDialog({
-          title: t('dialogs.event.exceptionsLoss.title'),
-          message: t('dialogs.eventGroupCarry.lossMessage', {
-            count: asked.length,
-            copies: asked
-              .map(({ target, loss }) => {
-                const { what, lost } = exceptionsLossSentences(loss, t);
-                return `${calendarName(target.calendar_id)}: ${what} ${lost}`;
-              })
-              .join(' '),
-          }),
-          cancelLabel: t('dialogs.cancel'),
-          onCancel: () => setAsking(false),
-          options: [
-            {
-              key: 'carryAnyway',
-              label: t('dialogs.eventGroupCarry.lossConfirm'),
-              destructive: true,
-              run: () => {
-                // Only these copies, now with the consent for each — through
-                // the carry of the latest render, which knows what is pending.
-                const these = asked.map(({ target }) => target);
-                setAsking(false);
-                void carryRef.current(these, new Set(these.map(targetKey)), rest);
-              },
-            },
-          ],
+        // A native alert (Toni, 2026-11-30), above this sheet.
+        void askNative(
+          {
+            title: t('dialogs.event.exceptionsLoss.title'),
+            message: t('dialogs.eventGroupCarry.lossMessage', {
+              count: asked.length,
+              copies: asked
+                .map(({ target, loss }) => {
+                  const { what, lost } = exceptionsLossSentences(loss, t);
+                  return `${calendarName(target.calendar_id)}: ${what} ${lost}`;
+                })
+                .join(' '),
+            }),
+            confirm: t('dialogs.eventGroupCarry.lossConfirm'),
+          },
+          t('dialogs.cancel'),
+          true,
+        ).then((yes) => {
+          setAsking(false);
+          if (!yes) return;
+          // Only these copies, now with the consent for each — through the
+          // carry of the latest render, which knows what is pending.
+          const these = asked.map(({ target }) => target);
+          void carryRef.current(these, new Set(these.map(targetKey)), rest);
         });
         return;
       }
@@ -1093,6 +1023,16 @@ function EventGroupCarryScreen({
     });
   }, [outcome, asking, busy]);
 
+  // The editor asked the question before this screen opened (Toni,
+  // 2026-11-30: the question native, this screen only for the report): the
+  // carry starts as soon as the calendars are known, once.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || calendars == null) return;
+    started.current = true;
+    void carry();
+  }, [calendars, carry]);
+
   return (
     <FormScrollView
       style={styles.screen}
@@ -1105,7 +1045,8 @@ function EventGroupCarryScreen({
 
       {/* Not a live region: every outcome is announced as it is set, doubts
           included, and on Android a live region's own reading of just this
-          line cut that announcement off. */}
+          line cut that announcement off. Before an outcome it says the carry
+          is under way. */}
       <Text
         ref={outcomeRef}
         style={outcome ? styles.warning : styles.intro}
@@ -1123,66 +1064,18 @@ function EventGroupCarryScreen({
                     .map((target) => calendarName(target.calendar_id))
                     .join(', '),
                 })
-          : calendars == null
-            ? t('dialogs.eventGroup.loading')
-            : nothingToCarry
-              ? // No copy can take the change: the screen can only close, and
-                // says why in one line, each copy's reason included.
-                [
-                  t('dialogs.eventGroupCarry.nothingToCarry'),
-                  ...zoneReasons,
-                  ...plan.skipped.map((target) =>
-                    t('dialogs.eventGroupCarry.skipped', {
-                      calendar: calendarName(target.calendar_id),
-                    }),
-                  ),
-                ].join(' ')
-              : offerMessage}
+          : t('dialogs.eventGroupCarry.carrying')}
       </Text>
 
-      {/* Which occurrences this is about. Without it the question reads the
-          same whether it will touch one appointment or a hundred. */}
-      {!outcome && scope !== 'series' && (
-        <Text style={styles.member} accessibilityRole="text">
-          {t(
-            scope === 'future'
-              ? 'dialogs.eventGroupCarry.scopeFuture'
-              : 'dialogs.eventGroupCarry.scopeOccurrence',
-          )}
-        </Text>
-      )}
-
-      {/* Named by their calendar. The title is the same on every copy — that
-          is what made them a group — and the stored one is the title the copy
-          had when it JOINED, which an edit since then has already outdated. */}
-      {calendars != null &&
-        !nothingToCarry &&
-        targets.map((target) => (
-          <Text
-            key={`${target.calendar_id} ${target.event_id}`}
-            style={styles.member}
-            accessibilityRole="text"
-          >
-            {t('dialogs.eventGroupCarry.target', {
-              calendar: calendarName(target.calendar_id),
-            })}
-          </Text>
-        ))}
-
-      {/* The copies it may not write — said BEFORE the user decides, because
-          "carry to all" that silently means "to some" is the contradiction
-          this feature exists to prevent. */}
-      {/* The copies that will not get the zone, each with its reason (146a),
-          before the user decides. Mirrors the desktop. */}
-      {!outcome &&
-        !nothingToCarry &&
+      {/* The copies it could not write, by their calendar, and the reasons
+          the question named: the report keeps them in words. */}
+      {outcome != null &&
         zoneReasons.map((reason) => (
           <Text key={reason} style={styles.warning} accessibilityRole="text">
             {reason}
           </Text>
         ))}
-
-      {!nothingToCarry &&
+      {outcome != null &&
         plan.skipped.map((target) => (
           <Text
             key={`skip ${target.calendar_id} ${target.event_id}`}
@@ -1218,53 +1111,36 @@ function EventGroupCarryScreen({
         </Text>
       )}
 
-      {/* Nothing is left to try once no copy is outstanding, and nothing to
-          carry where no copy can take the change. */}
-      {outcome?.kind !== 'written' && !nothingToCarry && (
+      {/* The rest, tried again; nothing is left to try once no copy is
+          outstanding. */}
+      {outcome != null && outcome.kind !== 'written' && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t(
-            outcome ? 'dialogs.eventGroupCarry.retry' : 'dialogs.eventGroupCarry.carry',
-          )}
+          accessibilityLabel={t('dialogs.eventGroupCarry.retry')}
           accessibilityState={{ disabled: busy || !canRetry }}
           onPress={() => void carry()}
           style={styles.action}
         >
-          <Text
-            style={[styles.actionText, (busy || !canRetry) && styles.disabled]}
-          >
-            {t(
-              outcome ? 'dialogs.eventGroupCarry.retry' : 'dialogs.eventGroupCarry.carry',
-            )}
+          <Text style={[styles.actionText, (busy || !canRetry) && styles.disabled]}>
+            {t('dialogs.eventGroupCarry.retry')}
           </Text>
         </Pressable>
       )}
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t(
-          outcome || nothingToCarry
-            ? 'dialogs.eventGroupCarry.dismiss'
-            : 'dialogs.eventGroupCarry.keep',
-        )}
-        onPress={leave}
-        style={styles.action}
-      >
-        <Text style={styles.actionText}>
-          {t(
-            outcome || nothingToCarry
-              ? 'dialogs.eventGroupCarry.dismiss'
-              : 'dialogs.eventGroupCarry.keep',
-          )}
-        </Text>
-      </Pressable>
+      {outcome != null && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('dialogs.eventGroupCarry.dismiss')}
+          onPress={leave}
+          style={styles.action}
+        >
+          <Text style={styles.actionText}>{t('dialogs.eventGroupCarry.dismiss')}</Text>
+        </Pressable>
+      )}
     </FormScrollView>
   );
 }
 
-/** The changed fields that are the series' times: a copy that is no series
- *  there does not get them. Mirrors the desktop. */
-const TIME_FIELDS: readonly CarryField[] = ['start', 'end', 'all_day'];
 
 /** One copy, as a key: its calendar and its id. */
 function targetKey(target: CarryTarget): string {

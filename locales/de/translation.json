@@ -1603,6 +1603,7 @@
       "done_one": "Eine Kopie aktualisiert.",
       "done_other": "{{count}} Kopien aktualisiert.",
       "partly": "{{done}} aktualisiert. Nicht geändert: {{failed}}.",
+      "carrying": "Die Änderung wird auf die Kopien übertragen …",
       "retry": "Rest erneut versuchen",
       "lossMessage_one": "Bei einer Kopie würde Exchange Vorkommen verwerfen. {{copies}} Trotzdem übertragen?",
       "lossMessage_other": "Bei {{count}} Kopien würde Exchange Vorkommen verwerfen. {{copies}} Trotzdem übertragen?",

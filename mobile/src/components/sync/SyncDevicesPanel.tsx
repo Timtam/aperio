@@ -26,7 +26,7 @@ import {
 import { useSyncErrorMessage } from '../../api/syncErrorMessage';
 import { formatLongDateTime } from '../../intl/dateFormat';
 import { useThemedStyles, type ThemeColors } from '../../theme';
-import { AppDialog } from '../AppDialog';
+import { askNative } from '../askNative';
 
 /**
  * Settings → Sync, the devices half: what this phone calls itself, and who else
@@ -109,7 +109,6 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [forgetFor, setForgetFor] = useState<SyncDeviceSummary | null>(null);
 
   const statusRef = useRef<Text>(null);
   const errorRef = useRef<Text>(null);
@@ -270,10 +269,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
     [nameLoaded, savedName, t],
   );
 
-  const runForget = useCallback(async () => {
-    const device = forgetFor;
-    setForgetFor(null);
-    if (!device) return;
+  const runForget = useCallback(async (device: SyncDeviceSummary) => {
     setBusyId(device.id);
     setError(null);
     try {
@@ -294,12 +290,29 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
     announce,
     displayName,
     focusOn,
-    forgetFor,
     loadDevices,
     messageForError,
     showError,
     t,
   ]);
+
+  // States what goes AND what stays (see the component doc), in a native
+  // alert (Toni, 2026-11-30: native pop-ups for decisions).
+  const askForget = useCallback(
+    async (device: SyncDeviceSummary) => {
+      const yes = await askNative(
+        {
+          title: t('dialogs.settings.sync.deviceForgetTitle'),
+          message: t('dialogs.settings.sync.deviceForgetConfirm', { name: displayName(device) }),
+          confirm: t('dialogs.settings.sync.deviceForgetConfirmLabel'),
+        },
+        t('mobile.cancel'),
+        true,
+      );
+      if (yes) await runForget(device);
+    },
+    [displayName, runForget, t],
+  );
 
   const otherCount = devices.filter((d) => !d.is_this_device).length;
   const nameDirty = name.trim() !== (savedName ?? '');
@@ -414,7 +427,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
                 }
                 onAccessibilityAction={(e) => {
                   if (e.nativeEvent.actionName === 'forget' && !blocked) {
-                    setForgetFor(device);
+                    void askForget(device);
                   }
                 }}
                 style={[styles.row, device.is_this_device && styles.rowSelf]}
@@ -444,7 +457,7 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
                     accessibilityState={{ disabled: blocked }}
                     accessibilityLabel={forgetLabel}
                     disabled={blocked}
-                    onPress={() => setForgetFor(device)}
+                    onPress={() => void askForget(device)}
                     style={({ pressed }) => [
                       styles.smallButton,
                       pressed && styles.pressed,
@@ -459,19 +472,6 @@ export function SyncDevicesPanel({ configured }: SyncDevicesPanelProps) {
         </View>
       )}
 
-      {/* States what goes AND what stays. See the component doc. */}
-      <AppDialog
-        visible={forgetFor != null}
-        title={t('dialogs.settings.sync.deviceForgetTitle')}
-        message={t('dialogs.settings.sync.deviceForgetConfirm', {
-          name: forgetFor ? displayName(forgetFor) : '',
-        })}
-        confirmLabel={t('dialogs.settings.sync.deviceForgetConfirmLabel')}
-        cancelLabel={t('mobile.cancel')}
-        destructive
-        onConfirm={() => void runForget()}
-        onCancel={() => setForgetFor(null)}
-      />
     </>
   );
 }

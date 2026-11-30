@@ -37,7 +37,7 @@ import { formatLongDateTime } from '../../intl/dateFormat';
 import { useThemedStyles, type ThemeColors } from '../../theme';
 import { AccountSchemaForm } from '../AccountSchemaForm';
 import { askNative } from '../askNative';
-import { AppDialog } from '../AppDialog';
+import { askHostKeyTrust } from './askHostKeyTrust';
 import { RadioGroup } from '../RadioGroup';
 
 /** The snapshot's date in the user's own format, falling back to the raw
@@ -125,10 +125,11 @@ export function SyncTargetSchemaForm({
   const [preview, setPreview] = useState<SyncPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [trust, setTrust] = useState<{
-    hostPort: string;
-    preview: HostKeyPreview;
-  } | null>(null);
+  // The fingerprint question (`askTrust`, set below; a ref, as the connect it
+  // follows comes first and the trust's yes connects again).
+  const trustRef = useRef<(hostPort: string, preview: HostKeyPreview) => Promise<void>>(
+    async () => {},
+  );
 
   const errorRef = useRef<Text>(null);
   const passphraseRef = useRef<TextInput>(null);
@@ -229,7 +230,7 @@ export function SyncTargetSchemaForm({
       setError(null);
       try {
         const p = await previewSftpHostKey(host, Number(port) || 22);
-        setTrust({ hostPort, preview: p });
+        await trustRef.current(hostPort, p);
       } catch (err) {
         showError(messageForError(err));
       }
@@ -330,18 +331,17 @@ export function SyncTargetSchemaForm({
     values,
   ]);
 
-  const acceptTrust = useCallback(() => {
-    const pending = trust;
-    setTrust(null);
-    if (pending == null) return;
-    void trustSftpHostKey(pending.hostPort, pending.preview.fingerprint).then(
-      () => connect(),
-      (err) => showError(messageForError(err)),
-    );
-  }, [connect, messageForError, showError, trust]);
+  const acceptTrust = useCallback(
+    (hostPort: string, preview: HostKeyPreview) => {
+      void trustSftpHostKey(hostPort, preview.fingerprint).then(
+        () => connect(),
+        (err) => showError(messageForError(err)),
+      );
+    },
+    [connect, messageForError, showError],
+  );
 
   const cancelTrust = useCallback(() => {
-    setTrust(null);
     // Declining the fingerprint means the target still cannot be reached, and
     // the dialog that said so is gone — so say it on the screen, in ONE
     // sentence carrying both halves (two racing announcements lose one).
@@ -351,6 +351,19 @@ export function SyncTargetSchemaForm({
       )}`,
     );
   }, [showError, t]);
+
+  // The fingerprint question, natively (Toni, 2026-11-30): shared with the
+  // account picker (`askHostKeyTrust`); no app dialog inside the wizard's.
+  const askTrust = useCallback(
+    async (hostPort: string, preview: HostKeyPreview) => {
+      if (await askHostKeyTrust(hostPort, preview, t)) acceptTrust(hostPort, preview);
+      else cancelTrust();
+    },
+    [acceptTrust, cancelTrust, t],
+  );
+  useEffect(() => {
+    trustRef.current = askTrust;
+  }, [askTrust]);
 
   const connectLabel = busy
     ? t('dialogs.settings.sync.adapterConnecting')
@@ -450,46 +463,6 @@ export function SyncTargetSchemaForm({
           the numbers cannot be confirmed by a stray tap on the screen behind.
           Same pin store as the account picker's, keyed by host:port, so a
           fingerprint confirmed on either path is confirmed for both. */}
-      <AppDialog
-        visible={trust != null}
-        title={
-          trust?.preview.status.kind === 'changed'
-            ? t('dialogs.settings.sync.sftpTrustChangedTitle')
-            : t('dialogs.settings.sync.sftpTrustNewTitle')
-        }
-        message={
-          trust?.preview.status.kind === 'changed'
-            ? t('dialogs.settings.sync.sftpTrustChangedBody')
-            : t('dialogs.settings.sync.sftpTrustNewBody')
-        }
-        confirmLabel={
-          trust?.preview.status.kind === 'changed'
-            ? t('dialogs.settings.sync.sftpTrustAcceptChanged')
-            : t('dialogs.settings.sync.sftpTrustAcceptNew')
-        }
-        cancelLabel={t('dialogs.settings.sync.sftpTrustCancel')}
-        destructive={trust?.preview.status.kind === 'changed'}
-        onConfirm={acceptTrust}
-        onCancel={cancelTrust}
-      >
-        <Text style={styles.trustField}>
-          {t('dialogs.settings.sync.sftpTrustHostLabel')}:{' '}
-          {trust?.hostPort ?? ''}
-        </Text>
-        {trust?.preview.status.kind === 'changed' && (
-          <Text style={styles.trustField}>
-            {t('dialogs.settings.sync.sftpTrustStoredLabel')}:{' '}
-            {trust.preview.status.stored}
-          </Text>
-        )}
-        <Text style={styles.trustField}>
-          {t('dialogs.settings.sync.sftpTrustPresentedLabel')}:{' '}
-          {trust?.preview.fingerprint ?? ''}
-        </Text>
-        <Text style={styles.hint}>
-          {t('dialogs.settings.sync.sftpTrustVerifyHint')}
-        </Text>
-      </AppDialog>
     </View>
   );
 }
@@ -521,7 +494,6 @@ const makeStyles = (c: ThemeColors) =>
       fontWeight: '700',
       color: c.textOnAccent,
     },
-    trustField: { fontSize: 14, color: c.textPrimary, fontFamily: 'monospace' },
     error: { fontSize: 15, fontWeight: '600', color: c.danger },
     pressed: { opacity: 0.7 },
   });

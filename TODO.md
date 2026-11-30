@@ -782,23 +782,23 @@ Vorschläge sind nicht aufgenommen.
       Stunde versetzt. Abhilfe: der Definition eine tzdata-Zone mit denselben
       Regeln zuordnen, vorhersagbar statt geraten. Aus I2b des Datei-Imports
       (2026-10-26).
-- [ ] **iPhone: Dialoge an der App-Wurzel über einem Blatt.** Ein RN-Modal
+- [ ] **iPhone: Deckblatt der App-Sperre über einem Blatt.** Ein RN-Modal
       erscheint auf iOS über dem Bildschirm, in dem es steht
       (`reactViewController`). Die Editoren, Verschieben/Kopieren und das
       Mitziehen sind Blätter (`presentation: 'modal'`), die die Wurzel
       bereits zeigt. Ein Modal an der Wurzel erscheint darüber vermutlich
-      gar nicht: UIKit lehnt ein zweites Zeigen ab. Betroffen sind zwei
-      Stellen. `EventScopeDialogHost` (mobile/src/App.tsx) stellt die
-      Bereichsfrage beim Löschen im Termin-Editor (seit 16928a03) und die
-      Verlust-Frage beim Teilen und Mitziehen (251, #123, #124). Und das
-      Deckblatt der App-Sperre (`AppLockGate`) erscheint dann nicht über
-      einem offenen Editor, sodass dessen Inhalt sichtbar bliebe. Zuerst am
-      Gerät prüfen: Erscheint im Editor eines Serientermins beim Löschen die
-      Frage „Nur dieses / dieses und alle folgenden / alle“? Wenn nicht, wie
-      den Wartedialog in #127 im Bildschirm selbst zeigen (ein Host je
-      Bildschirm, der oberste gewinnt); für das Deckblatt vom obersten
-      gezeigten Controller aus. Gefunden in der sechsten Prüfrunde von #127
-      (2026-10-18), älter als #127.
+      gar nicht: UIKit lehnt ein zweites Zeigen ab. Das Deckblatt der
+      App-Sperre (`AppLockGate`) erscheint dann nicht über einem offenen
+      Editor, sodass dessen Inhalt sichtbar bliebe. Zuerst am Gerät prüfen;
+      wenn es fehlt, das Deckblatt vom obersten gezeigten Controller aus
+      zeigen. Gefunden in der sechsten Prüfrunde von #127 (2026-10-18),
+      älter als #127.
+      ↳ Die andere betroffene Stelle, `EventScopeDialogHost` an der Wurzel,
+      ist seit 2026-11-30 gelöst: Die Bereichsfrage beim Löschen im Editor
+      und die Verlust-Frage beim Teilen und Mitziehen sind auf dem iPhone
+      Pop-ups des Systems (`showEventScopeDialog`, `askNative`), die in einem
+      eigenen Fenster über jedem Blatt stehen. Der Host fragt nur noch auf
+      Android, wo ein Modal ein eigenes Fenster ist.
 - [ ] **Verfügbarkeit: jeder andere Fehler heißt „alle frei“.** Seit PR 7
       sagt eine Verfügbarkeitsprüfung, die ein ausgelasteter Anbieter
       abweist, das in Worten (`host_core::free_busy::query_free_busy`, beide
@@ -1198,10 +1198,6 @@ Vorschläge sind nicht aufgenommen.
   Besser: Die Vorschau (`preview_sync_account`, `preview_sync_account_json`)
   sagt, ob ein gespeicherter Schlüssel passt; fehlt er, fragt dieselbe
   Rückfrage gleich nach der Passphrase, statt nach dem Ja abzulehnen.
-- [ ] Handy: Entscheidungsdialoge als native System-Pop-ups (`Alert.alert`,
-  iOS `UIAlertController` mit eigenem VoiceOver-Ton) statt eigener Modals
-  (Toni, 2026-11-28). Bestandsaufnahme der eigenen Entscheidungs-Modals (etwa
-  `EventScopeDialogHost` mit Optionsfeldern) und je Fall in Knöpfe auflösen.
 - [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
   Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender?
   (Dieselbe Frage gilt für Kopieren, Verschieben und Duplizieren eines
@@ -5495,6 +5491,31 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
 - [x] EWS: Schreiben pinnt All-Day-Grenzen auf UTC-Mitternacht des lokalen Tages (Create + Update); Lesen rekonstruiert den gemeinten Tag per **+12 h-Sampling** (robust für jede Zonen-Offset-Quelle in (−12 h, +12 h]) und verankert lokal; Schreib- + Round-Trip-Tests.
 
 ### ⚪ D. Geplant / Optional (DESIGN.md §25) — erledigt
+
+- [x] Handy: Entscheidungsdialoge als native System-Pop-ups (`Alert.alert`,
+  iOS `UIAlertController` mit eigenem VoiceOver-Ton) statt eigener Modals
+  (Toni, 2026-11-28).
+  ↳ Erledigt (2026-11-30): Die Frage nach dem Teil einer Serie
+  (`showEventScopeDialog`) ist auf dem iPhone ein Pop-up des Systems; Android
+  behält den Dialog der App, weil das System dort höchstens drei Knöpfe
+  zeigt. Die Benachrichtigen-Auswahl ist aus ihr heraus: Löscht ein
+  Organisator ein Vorkommen, fragt Aperio erst den Umfang, dann „Ohne
+  Benachrichtigung entfernen“ oder „… absagen & benachrichtigen“ (drei
+  Knöpfe, auf beiden Geräten nativ). Das Löschen im Editor eines Vorkommens
+  übernimmt dessen Umfang und fragt ihn nicht noch einmal. Auf beiden Geräten
+  nativ (`askNative`, `showNativeChoice`): der Umfang beim Löschen einer
+  wiederkehrenden Geräte-Erinnerung, der Verlust geänderter Vorkommen
+  (Editor, Mitziehen), die Wochentag-Frage einer Zone („Zeitzone nicht
+  ändern“ als Abbrechen), der Server-Fingerabdruck (ein geänderter als
+  destruktive Frage, `askHostKeyTrust`), Gerät und Sync-Ziel vergessen, der
+  Zugriff auf den Gerätekalender (erteilen, Einstellungen öffnen, gesperrt)
+  und der Hinweis nach dem Datei-Import. Die Mitzieh-Frage stellt der Editor
+  als Pop-up (`carryQuestion`); der Mitzieh-Bildschirm beginnt danach sofort
+  und ist nur noch Bericht (DESIGN-event-groups.md, Stufe 2). Eine Aktion aus
+  dem Aktionsmenü läuft erst, wenn das Menü zu ist (`ActionsMenu`), damit ihr
+  Pop-up nicht mit ihm verschwindet. Formulare und Menüs bleiben eigene
+  Dialoge: Einplanen, Einladung verschicken, Sync-Konflikte, Langdruck-Menü,
+  Kontoart, Gruppenvorschlag.
 
 - [x] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
   der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener

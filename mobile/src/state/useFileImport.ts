@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Alert } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { importFailureSentence, type ImportFormat } from '@aperio/shared';
 
@@ -20,14 +21,13 @@ type Navigation = RootStackScreenProps<'Calendars'>['navigation'];
  * Bring a calendar file in from the document picker (DESIGN-file-import.md,
  * I5): the calendar list's "Import appointments …". What the plugin read
  * decides what opens (`readAndPresent`); a sentence — a file that failed, or
- * held nothing — is `notice`, until `clearNotice`. Mirrors the desktop's
- * `useFileImport`.
+ * held nothing — is a native notice with one button (Toni, 2026-11-30), as
+ * for a file shared from another app (`IncomingFileImport`). Mirrors the
+ * desktop's `useFileImport`.
  */
 export function useFileImport(navigation: Navigation): {
   importFromPicker: () => Promise<void>;
   busy: boolean;
-  notice: string | null;
-  clearNotice: () => void;
 } {
   const { t, i18n } = useTranslation();
   const { hidden } = useCalendarVisibility();
@@ -36,13 +36,16 @@ export function useFileImport(navigation: Navigation): {
   // A second tap before the render that disables the button opens no second
   // picker.
   const busyRef = useRef(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const say = useCallback(
+    (sentence: string) =>
+      Alert.alert(t('fileImport.dialogTitle'), sentence, [{ text: t('dialogs.close') }]),
+    [t],
+  );
 
   const importFromPicker = useCallback(async () => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    setNotice(null);
     try {
       let formats: ImportFormat[] = [];
       try {
@@ -79,20 +82,19 @@ export function useFileImport(navigation: Navigation): {
           }),
         openList: (fileName, read) =>
           navigation.navigate('FileImport', { fileName, read, token: newImportToken() }),
-        say: setNotice,
+        say,
         log: (message) => void logLine('warn', message),
         answer: applyInvitationReplies,
         when: (iso) => formatLongDateTime(new Date(iso), i18n.language),
       });
     } catch (err) {
       // The picker itself failed: no file to name, as on the desktop.
-      setNotice(importFailureSentence('', err, t));
+      say(importFailureSentence('', err, t));
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
-  }, [i18n.language, t, hidden, includeHidden, navigation]);
+  }, [i18n.language, t, hidden, includeHidden, navigation, say]);
 
-  const clearNotice = useCallback(() => setNotice(null), []);
-  return { importFromPicker, busy, notice, clearNotice };
+  return { importFromPicker, busy };
 }

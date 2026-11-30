@@ -89,7 +89,10 @@ In the event dialog you can also set:
 > notify/silent choice. On iCloud and Microsoft 365 deleting always sends the
 > cancellation, so there is no radio group: the dialog says who informs the
 > attendees, and every scope cancels. A meeting you were only invited to, or
-> an event with no attendees, is deleted without asking.
+> an event with no attendees, is deleted without asking. On the phone a
+> recurring meeting asks two questions in turn: the scope first, then whether
+> to notify the attendees. Deleting from an occurrence's editor takes the
+> scope the editor already names.
 >
 > When you send the invitation yourself (see "Sending invitations
 > yourself"), the calendar server notifies nobody, iCloud neither, and not
@@ -465,6 +468,10 @@ names each one it may not. A colleague's calendar is read-only, and skipping it
 quietly is how a group ends up meaning two different times. The copies are
 named by their **calendar**: the title is the same on all of them — that is
 what makes them a group.
+
+On the phone the question is a system pop-up saying the same; only after
+**Carry over** does a screen open, which starts at once and reports what was
+written.
 
 If something goes wrong along the way, the dialog stays open and says which
 calendars could not be written; **Try the rest again** retries exactly those.

@@ -97,7 +97,10 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > Löschen die Absage immer. Dort gibt es keine Auswahlgruppe: Der Dialog sagt,
 > wer die Teilnehmer informiert, und jeder Umfang sagt ab. Bei einer
 > Besprechung, zu der du nur eingeladen bist, oder einem Termin ohne
-> Teilnehmer wird ohne Rückfrage gelöscht.
+> Teilnehmer wird ohne Rückfrage gelöscht. Am Handy sind es bei einem
+> Serientermin zwei Fragen nacheinander: erst der Umfang, dann, ob die
+> Teilnehmer benachrichtigt werden. Löschst du im Editor eines Vorkommens,
+> gilt der Umfang, den der Editor schon nennt.
 >
 > Verschickst du die Einladung selbst (siehe „Einladungen selbst
 > verschicken“), benachrichtigt der Kalenderserver niemanden, auch iCloud
@@ -506,6 +509,10 @@ Kollegenkalender ist nur lesbar, und ihn still zu überspringen ist der Weg, auf
 dem eine Gruppe am Ende zwei verschiedene Zeiten meint. Die Kopien werden nach
 ihrem **Kalender** benannt: Der Titel ist auf allen derselbe — das macht sie ja
 zur Gruppe.
+
+Am Handy ist die Frage ein Pop-up des Systems und sagt dasselbe; erst nach
+**Mitziehen** öffnet ein Bildschirm, der gleich beginnt und berichtet, was
+geschrieben ist.
 
 Geht dabei etwas schief, bleibt der Dialog offen und sagt, welche Kalender
 nicht geschrieben werden konnten; **Rest erneut versuchen** nimmt genau die noch

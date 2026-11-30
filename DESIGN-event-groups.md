@@ -270,6 +270,19 @@ war, wäre wieder vier. Am Ende des Mitziehens werden die neuen Zeilen darum zu
 einer eigenen Gruppe zusammengefasst (die alte behält die Köpfe). Scheitert
 das, sagt der Dialog genau das — geschrieben ist trotzdem alles.
 
+**Am Handy fragt der Editor selbst** (Toni, 2026-11-30: die Frage nativ, der
+Bildschirm nur als Bericht). Die Mitzieh-Frage ist ein Pop-up des Systems
+(`Alert.alert`), dessen Text alles sagt, was der Dialog vor der Entscheidung
+sagt: die Frage mit Zone, Tagen und der Zahl der Kopien ohne Zone, welche
+Vorkommen sie betrifft, die Kopien je Kalender, warum eine Kopie die Zone
+nicht bekommt, und die nur lesbaren (`mobile/src/state/carryOffer.ts`,
+`carryQuestion`; der Bericht nimmt dieselben Gründe aus `carryOfferText`).
+Erst nach dem Ja öffnet der Mitzieh-Bildschirm; er beginnt sofort und
+berichtet, was geschrieben ist, mit „Rest erneut versuchen". Kann keine Kopie
+die Änderung bekommen, sagt ein Pop-up mit einem Knopf genau das, und nichts
+öffnet. Die Verlust-Frage bei Exchange ist ebenfalls ein Pop-up. Der Desktop
+behält seinen Dialog.
+
 **Stufe 3** — Erkennung und Vorschlag; das Meeting wandert an die Gruppe, die
 heutige Verknüpfungs-Rückfrage entfällt.
 

@@ -8,17 +8,15 @@ import {
   type EventScopeOption,
 } from '../state/eventScopeDialog';
 import { AppDialog } from './AppDialog';
-import { RadioGroup } from './RadioGroup';
 
-// Shared event-scope chooser — the accessible in-app replacement for a
-// multi-button Alert. React Native's Android Alert silently keeps only the first
-// three buttons (buttons.slice(0, 3)), so an organizer delete (notify/silent ×
-// this-occurrence/this-and-following/whole-series) or even a plain 4-way scope
-// prompt would drop options and make "whole series" unreachable. This renders
-// every option as a real button inside the focus-trapping AppDialog, and folds
-// the notify/silent choice into a radio group above the scope buttons (the same
-// shape as the desktop DeleteEventScopeDialog) so the notify decision is made
-// once and each scope button applies it. The imperative opener lives in
+// Shared event-scope chooser on Android — the accessible in-app replacement
+// for a multi-button Alert. React Native's Android Alert silently keeps only
+// the first three buttons (buttons.slice(0, 3)), so a 4-way scope prompt
+// (this occurrence / this and following / whole series / cancel) would make
+// "whole series" unreachable. This renders every option as a real button
+// inside the focus-trapping AppDialog. iOS asks the same in a native alert
+// (Toni, 2026-11-30); an organizer's notify choice is a second, native
+// question after the scope. The imperative opener lives in
 // ../state/eventScopeDialog (showEventScopeDialog); this is the render host.
 
 export function EventScopeDialogHost() {
@@ -27,8 +25,6 @@ export function EventScopeDialogHost() {
   // Split "mounted" (config) from "shown" (visible) so the dismiss animation can
   // play and the chosen action runs only AFTER the modal is gone — see below.
   const [visible, setVisible] = useState(false);
-  // Notify default = on (the common intent when cancelling a meeting you own).
-  const [notify, setNotify] = useState(true);
   // The action to run once the dialog has fully dismissed. Deferring it is what
   // avoids an iOS "present while a presentation is in progress" crash: an option
   // often navigates (present another native modal) or goBack (dismiss the
@@ -40,7 +36,6 @@ export function EventScopeDialogHost() {
     () =>
       registerEventScopeDialog((cfg) => {
         pending.current = null;
-        setNotify(true);
         setConfig(cfg);
         setVisible(true);
       }),
@@ -69,7 +64,7 @@ export function EventScopeDialogHost() {
     dismiss();
   };
   const select = (opt: EventScopeOption) => {
-    pending.current = () => opt.run(cfg.notify != null ? notify : false);
+    pending.current = opt.run;
     dismiss();
   };
 
@@ -82,17 +77,6 @@ export function EventScopeDialogHost() {
       onCancel={cancel}
       onDismiss={Platform.OS === 'ios' ? finish : undefined}
     >
-      {config.notify != null && (
-        <RadioGroup<'notify' | 'silent'>
-          label={config.notify.legend}
-          value={notify ? 'notify' : 'silent'}
-          options={[
-            { value: 'notify', label: config.notify.notifyLabel },
-            { value: 'silent', label: config.notify.silentLabel },
-          ]}
-          onChange={(v) => setNotify(v === 'notify')}
-        />
-      )}
       <View style={styles.options}>
         {config.options.map((opt) => (
           <Pressable

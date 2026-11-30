@@ -1,0 +1,193 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import i18n from '../i18n';
+
+/**
+ * Decisions on the phone as native alerts (Toni, 2026-11-30): the scope
+ * question is a native alert on iOS and the app's own dialog on Android
+ * (which shows only three buttons natively); an organizer's delete of an
+ * occurrence asks the scope, then whether to notify; the editor's delete
+ * takes its scope instead of asking it again. The phone has no test runner of
+ * its own, so its modules run here, with React Native's Alert and Platform
+ * replaced.
+ */
+
+const { alert, platform, sends } = vi.hoisted(() => ({
+  alert: vi.fn(),
+  platform: { OS: 'ios' as 'ios' | 'android' },
+  sends: {
+    deleteEventByUser: vi.fn((..._args: unknown[]) => Promise.resolve()),
+    skipOccurrenceByUser: vi.fn((..._args: unknown[]) => Promise.resolve()),
+    deleteThisAndFuture: vi.fn((..._args: unknown[]) => Promise.resolve({ kind: 'cut' })),
+  },
+}));
+vi.mock('../../mobile/node_modules/react-native', () => ({ Alert: { alert }, Platform: platform }));
+vi.mock('../../mobile/src/api/calendar', () => ({}));
+vi.mock('../../mobile/src/state/invitationSendOffers', () => ({
+  deleteEventByUser: sends.deleteEventByUser,
+  skipOccurrenceByUser: sends.skipOccurrenceByUser,
+}));
+vi.mock('../../mobile/src/state/deleteSeriesFromOccurrence', () => ({
+  deleteThisAndFuture: sends.deleteThisAndFuture,
+}));
+
+/** The phone's modules, through paths the type checker does not follow (see
+ *  `moveActions.parity.test.ts`). */
+const SCOPE = '../../mobile/src/state/eventScopeDialog';
+const DELETE = '../../mobile/src/state/eventDeleteScope';
+
+type Button = { text: string; style?: string; onPress?: () => void };
+type Config = {
+  title: string;
+  message?: string;
+  options: { key: string; label: string; destructive?: boolean; run: () => void }[];
+  cancelLabel: string;
+  onCancel?: () => void;
+};
+type ScopeModule = {
+  showEventScopeDialog: (cfg: Config) => void;
+  registerEventScopeDialog: (fn: (cfg: Config) => void) => () => void;
+};
+type DeleteModule = {
+  confirmDeleteEvent: (
+    ev: unknown,
+    t: (key: string, values?: Record<string, unknown>) => string,
+    onSuccess: (message: string) => void,
+    onError: (message: string) => void,
+    opts?: { calendar?: unknown; language?: string; scope?: 'occurrence' | 'thisAndFuture' | 'series' },
+  ) => void;
+};
+
+const de = i18n.getFixedT('de') as unknown as (key: string, values?: Record<string, unknown>) => string;
+
+/** The buttons of the n-th native alert, by their text. */
+const buttons = (n = 0): Button[] => alert.mock.calls[n][2] as Button[];
+const press = (n: number, text: string) => {
+  const button = buttons(n).find((b) => b.text === text);
+  if (!button) throw new Error(`no button "${text}" in ${buttons(n).map((b) => b.text).join(', ')}`);
+  button.onPress?.();
+};
+
+/** An occurrence of a series one organizes, with a guest, on a calendar that
+ *  schedules and lets the organizer choose whether guests hear of it. */
+const OCCURRENCE = {
+  id: 'ev-1',
+  series_id: 'ev-1',
+  occurrence_start: '2026-12-14T09:00:00.000Z',
+  calendar_id: 'cal-1',
+  title: 'Teamrunde',
+  start: '2026-12-14T09:00:00.000Z',
+  end: '2026-12-14T10:00:00.000Z',
+  all_day: false,
+  recurrence: { rrule: 'FREQ=WEEKLY' },
+  attendees: ['gast@example.org'],
+  reminders: [],
+};
+const SCHEDULING = { id: 'cal-1', supports_scheduling: true, always_notifies_attendees: false };
+const PLAIN = { id: 'cal-1', supports_scheduling: false };
+
+beforeEach(() => {
+  alert.mockReset();
+  platform.OS = 'ios';
+  Object.values(sends).forEach((fn) => fn.mockClear());
+});
+
+describe('the scope question', () => {
+  it('is a native alert on iOS, Cancel first, one answer only', async () => {
+    const { showEventScopeDialog } = (await import(/* @vite-ignore */ SCOPE)) as ScopeModule;
+    const run = vi.fn();
+    const cancel = vi.fn();
+    showEventScopeDialog({
+      title: 'Serie',
+      message: 'Welcher Teil?',
+      cancelLabel: 'Abbrechen',
+      onCancel: cancel,
+      options: [
+        { key: 'occurrence', label: 'Nur diesen Termin', run },
+        { key: 'series', label: 'Ganze Serie', destructive: true, run: vi.fn() },
+      ],
+    });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(buttons().map((b) => [b.text, b.style])).toEqual([
+      ['Abbrechen', 'cancel'],
+      ['Nur diesen Termin', 'default'],
+      ['Ganze Serie', 'destructive'],
+    ]);
+    press(0, 'Nur diesen Termin');
+    // A dismissal after the choice runs nothing more.
+    (alert.mock.calls[0][3] as { onDismiss: () => void }).onDismiss();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("stays the app's own dialog on Android", async () => {
+    platform.OS = 'android';
+    const { showEventScopeDialog, registerEventScopeDialog } = (await import(
+      /* @vite-ignore */ SCOPE
+    )) as ScopeModule;
+    const host = vi.fn();
+    const off = registerEventScopeDialog(host);
+    showEventScopeDialog({ title: 'Serie', cancelLabel: 'Abbrechen', options: [] });
+    off();
+    expect(alert).not.toHaveBeenCalled();
+    expect(host).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('deleting an occurrence', () => {
+  it("asks an organizer the scope, then whether to notify, and cancels for the guests on yes", async () => {
+    const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
+    confirmDeleteEvent(OCCURRENCE, de, vi.fn(), vi.fn(), { calendar: SCHEDULING, language: 'de' });
+    // First the scope: no notify choice in it any more.
+    expect(buttons(0).map((b) => b.text)).toEqual([
+      'Abbrechen',
+      'Nur diesen Termin',
+      'Diesen und alle folgenden',
+      'Ganze Serie',
+    ]);
+    press(0, 'Nur diesen Termin');
+    // Then the notify question, three buttons, which fits Android too.
+    expect(alert.mock.calls[1][0]).toBe('Besprechung absagen?');
+    expect(buttons(1).map((b) => b.text)).toEqual([
+      'Abbrechen',
+      'Ohne Benachrichtigung entfernen',
+      'Diesen Einzeltermin absagen & Teilnehmer benachrichtigen',
+    ]);
+    press(1, 'Diesen Einzeltermin absagen & Teilnehmer benachrichtigen');
+    await vi.waitFor(() => expect(sends.skipOccurrenceByUser).toHaveBeenCalledTimes(1));
+    expect(sends.skipOccurrenceByUser.mock.calls[0][3]).toBe(true);
+  });
+
+  it("takes the editor's scope: an organizer is only asked whether to notify", async () => {
+    const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
+    confirmDeleteEvent(OCCURRENCE, de, vi.fn(), vi.fn(), {
+      calendar: SCHEDULING,
+      language: 'de',
+      scope: 'thisAndFuture',
+    });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(buttons(0).map((b) => b.text)).toEqual([
+      'Abbrechen',
+      'Ohne Benachrichtigung entfernen',
+      'Diesen und alle folgenden absagen & benachrichtigen',
+    ]);
+    press(0, 'Ohne Benachrichtigung entfernen');
+    await vi.waitFor(() => expect(sends.deleteThisAndFuture).toHaveBeenCalledTimes(1));
+    expect(sends.deleteThisAndFuture.mock.calls[0][2]).toBe(false);
+  });
+
+  it("takes the editor's scope: anyone else confirms that scope's delete", async () => {
+    const { confirmDeleteEvent } = (await import(/* @vite-ignore */ DELETE)) as DeleteModule;
+    confirmDeleteEvent(OCCURRENCE, de, vi.fn(), vi.fn(), {
+      calendar: PLAIN,
+      language: 'de',
+      scope: 'occurrence',
+    });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0][1]).toMatch(/Anwenden auf: Nur diesen Termin\./);
+    expect(buttons(0).map((b) => b.text)).toEqual(['Abbrechen', 'Löschen']);
+    press(0, 'Löschen');
+    await vi.waitFor(() => expect(sends.skipOccurrenceByUser).toHaveBeenCalledTimes(1));
+    expect(sends.skipOccurrenceByUser.mock.calls[0][3]).toBe(false);
+  });
+});
