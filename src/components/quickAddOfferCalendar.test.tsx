@@ -2,6 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
+import { DialogStateProvider } from '../state/DialogState';
+import { useDialogState } from '../state/dialogStateContext';
+
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { DialogHost } from './DialogHost';
 
 /**
  * Toni's report: in the quick-add, the offer named the right calendar, and
@@ -85,10 +93,6 @@ afterEach(() => {
 });
 
 async function mount(open: 'quickAdd' | 'editor') {
-  const { DialogStateProvider } = await import('../state/DialogState');
-  const { useDialogState } = await import('../state/dialogStateContext');
-  const { DialogHost } = await import('./DialogHost');
-
   function Opener() {
     const { openQuickAdd, openEventDialog } = useDialogState();
     return (
@@ -141,7 +145,7 @@ describe('quick-add → accept an offer → the editor', () => {
     const { offered, picker } = await acceptFirstOffer();
     expect(offered).toContain('Arbeit');
     expect(picker.value).toBe('cal-work');
-  }, 15_000);
+  });
 
   it('takes the copy the offer named when the same id sits in two calendars', async () => {
     // Google keeps an event's id across calendars; a copy keeps its UID. The
@@ -154,7 +158,7 @@ describe('quick-add → accept an offer → the editor', () => {
     const { offered, picker } = await acceptFirstOffer();
     expect(offered).toContain('Arbeit');
     expect(picker.value).toBe('cal-work');
-  }, 15_000);
+  });
 
   it('does not count arrowing through the picker and back as a choice', async () => {
     STATE.matches = [ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z')];
@@ -166,7 +170,7 @@ describe('quick-add → accept an offer → the editor', () => {
       fireEvent.change(select, { target: { value: 'cal-local' } });
     });
     expect(picker.value).toBe('cal-work');
-  }, 15_000);
+  });
 
   it('keeps a calendar the user left the picker on', async () => {
     STATE.matches = [ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z')];
@@ -176,7 +180,7 @@ describe('quick-add → accept an offer → the editor', () => {
       fireEvent.change(select, { target: { value: 'cal-home' } });
     });
     expect(picker.value).toBe('cal-home');
-  }, 15_000);
+  });
 
   it('offers a writable copy before a newer one in a read-only calendar', async () => {
     STATE.calendars = [LOCAL, WORK, HOME, FEED];
@@ -188,7 +192,7 @@ describe('quick-add → accept an offer → the editor', () => {
     const { offered, picker } = await acceptFirstOffer();
     expect(offered).toContain('Arbeit');
     expect(picker.value).toBe('cal-work');
-  }, 15_000);
+  });
 
   it('says which calendar it takes when the offer can only come from a read-only one', async () => {
     STATE.calendars = [LOCAL, WORK, HOME, FEED];
@@ -203,7 +207,7 @@ describe('quick-add → accept an offer → the editor', () => {
       'Aus „Thomas Meeting" übernommen. Der Tag bleibt, wie er war. ' +
         '„Abo“ nimmt keine neuen Termine an. Der Termin kommt in „Kalender“.',
     );
-  }, 15_000);
+  });
 
   it('says the refusal once, however often the catalog refreshes', async () => {
     // A bare hour with nothing else: filled from it, the editor's form equals
@@ -224,7 +228,7 @@ describe('quick-add → accept an offer → the editor', () => {
     rerender();
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(refusals()).toBe(1);
-  }, 15_000);
+  });
 });
 
 describe("the editor's own title field", () => {
@@ -240,7 +244,7 @@ describe("the editor's own title field", () => {
       'Aus „Thomas Meeting" übernommen. Der Tag bleibt, wie er war. ' +
         '„Abo“ nimmt keine neuen Termine an. Der Termin kommt in „Kalender“.',
     ]);
-  }, 15_000);
+  });
 
   it('takes the named copy when the same id sits in two calendars', async () => {
     STATE.matches = [
@@ -250,7 +254,7 @@ describe("the editor's own title field", () => {
     await mount('editor');
     const { picker } = await acceptFirstOffer();
     expect(picker.value).toBe('cal-work');
-  }, 15_000);
+  });
 
   it('does not offer the same entries again after one was taken', async () => {
     STATE.matches = [ev('ev-1', 'cal-work', '2026-06-15T09:00:00.000Z')];
@@ -266,5 +270,5 @@ describe("the editor's own title field", () => {
       spoken().findIndex((s) => s.includes('übernommen')),
     );
     expect(afterFill.some((s) => s.includes('frühere'))).toBe(false);
-  }, 15_000);
+  });
 });

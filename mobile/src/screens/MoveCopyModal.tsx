@@ -4,6 +4,7 @@ import {
   type MovedRow,
   originalKeptSentence,
   readErrorMessage,
+  eventWriteErrorMessage,
   writeErrorMessage,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
@@ -90,7 +91,7 @@ function MoveCopyScreen({
   const [task, setTask] = useState<Task | null>(null);
   const [children, setChildren] = useState<Task[]>([]);
   const [calendars, setCalendars] = useState<Calendar[]>([]);
-  const [mode, setMode] = useState<MoveCopyMode>('move');
+  const [chosenMode, setMode] = useState<MoveCopyMode>('move');
   const [scope, setScope] = useState<MoveCopyScope>('occurrence');
   // What a move or a copy left that doing it again would write twice: a new
   // series that may stand (210), a task without one of its follow-up steps
@@ -101,7 +102,7 @@ function MoveCopyScreen({
   // button says Close, not Cancel — nothing is cancelled any more — and the
   // swipe is off (set with the header, below).
   const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
-  const [targetContainerId, setTargetContainerId] = useState(
+  const [pickedContainerId, setTargetContainerId] = useState(
     params.kind === 'task' ? params.listId : params.event.calendar_id,
   );
   /** The section inside the target list; `''` is "no section". */
@@ -164,8 +165,8 @@ function MoveCopyScreen({
   // Sections belong to the TARGET list: what is being chosen is where the
   // task lands, not where it came from.
   const targetList = useMemo(
-    () => taskLists.find((l) => l.id === targetContainerId),
-    [taskLists, targetContainerId],
+    () => taskLists.find((l) => l.id === pickedContainerId),
+    [taskLists, pickedContainerId],
   );
   const sectionsEnabled =
     params.kind === 'task' && canAssignSection(targetList);
@@ -188,7 +189,7 @@ function MoveCopyScreen({
     // Through the store, as every other section picker: a section written
     // here or in the list editor shows over the host's rows from before until
     // its refresh lands (review round 18 of #128). Mirrors the desktop.
-    void loadSections(targetContainerId)
+    void loadSections(pickedContainerId)
       .then((rows) => {
         if (!cancelled) setSections(rows);
       })
@@ -199,7 +200,7 @@ function MoveCopyScreen({
     return () => {
       cancelled = true;
     };
-  }, [targetContainerId, sectionsEnabled, loadSections]);
+  }, [pickedContainerId, sectionsEnabled, loadSections]);
 
   /**
    * Make a section in the target list and select it.
@@ -221,7 +222,7 @@ function MoveCopyScreen({
     setSectionError(null);
     try {
       const created = await createSection({
-        list_id: targetContainerId,
+        list_id: pickedContainerId,
         name,
         position: 0,
       });
@@ -229,7 +230,7 @@ function MoveCopyScreen({
       // rows until its refresh lands, or fails: the store lays it over them,
       // there and on every other screen. Offered at the top where it was
       // made, and selected.
-      const rows = await loadSections(targetContainerId, { upsert: created }).catch(
+      const rows = await loadSections(pickedContainerId, { upsert: created }).catch(
         () => null,
       );
       setSections((prev) => [
@@ -248,7 +249,7 @@ function MoveCopyScreen({
     } finally {
       sectionBusy.current = false;
     }
-  }, [sectionDraft, targetContainerId, t, loadSections]);
+  }, [sectionDraft, pickedContainerId, t, loadSections]);
 
   const sectionOptions = useMemo(
     () => [
@@ -294,6 +295,20 @@ function MoveCopyScreen({
     t,
   ]);
 
+  // From a calendar Aperio cannot write to, a copy only, into a calendar that
+  // takes it: the first such stands chosen until the user picks another (as
+  // on the desktop).
+  const sourceReadOnly =
+    params.kind === 'event' &&
+    calendars.find((c) => c.id === params.event.calendar_id)?.read_only === true;
+  const mode: MoveCopyMode = sourceReadOnly ? 'copy' : chosenMode;
+  const targetContainerId =
+    sourceReadOnly && !containerOptions.some((o) => o.value === pickedContainerId)
+      ? (containerOptions[0]?.value ?? '')
+      : pickedContainerId;
+  // Nowhere to put the copy: no calendar Aperio can write to is offered.
+  const noTarget = sourceReadOnly && containerOptions.length === 0;
+
   const itemTitle = params.kind === 'task' ? (task?.title ?? '') : params.event.title;
 
   const modeOptions = useMemo(
@@ -317,8 +332,9 @@ function MoveCopyScreen({
     if (submitting) return;
     setError(null);
     if (!targetContainerId) {
-      setError(t('dialogs.moveCopy.targetRequired'));
-      AccessibilityInfo.announceForAccessibility(t('dialogs.moveCopy.targetRequired'));
+      const message = t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired');
+      setError(message);
+      AccessibilityInfo.announceForAccessibility(message);
       return;
     }
     if (mode === 'move' && targetContainerId === initialContainerId) {
@@ -370,7 +386,10 @@ function MoveCopyScreen({
       const message =
         err instanceof SeriesNotLoadedError
           ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
-          : writeErrorMessage(err, t);
+          : // In words, a provider's refusal included, as on the desktop.
+            params.kind === 'event'
+            ? eventWriteErrorMessage(err, t)
+            : writeErrorMessage(err, t);
       // Something stands — a new series (210), a task without one of its
       // steps (273): said in place of the form and only closed.
       if (eventWriteLeftover(err)) {
@@ -384,6 +403,7 @@ function MoveCopyScreen({
     }
   }, [
     targetContainerId,
+    noTarget,
     mode,
     scope,
     initialContainerId,
@@ -430,12 +450,18 @@ function MoveCopyScreen({
         </Text>
       )}
 
-      <SegmentedSelect<MoveCopyMode>
-        label={t('dialogs.moveCopy.modeLabel')}
-        value={mode}
-        options={modeOptions}
-        onChange={setMode}
-      />
+      {sourceReadOnly ? (
+        <Text style={styles.hint} accessibilityRole="text">
+          {t('dialogs.moveCopy.copyOnly')}
+        </Text>
+      ) : (
+        <SegmentedSelect<MoveCopyMode>
+          label={t('dialogs.moveCopy.modeLabel')}
+          value={mode}
+          options={modeOptions}
+          onChange={setMode}
+        />
+      )}
 
       {isRecurringOccurrence && (
         <SegmentedSelect<MoveCopyScope>
@@ -446,7 +472,11 @@ function MoveCopyScreen({
         />
       )}
 
-      {containerOptions.length > 0 ? (
+      {noTarget ? (
+        <Text style={styles.hint} accessibilityRole="text">
+          {t('dialogs.moveCopy.noTarget')}
+        </Text>
+      ) : containerOptions.length > 0 ? (
         <SelectFieldButton<string>
           label={t(
             params.kind === 'event'
