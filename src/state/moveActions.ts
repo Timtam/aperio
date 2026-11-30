@@ -446,7 +446,7 @@ export async function moveEventToDay(
   event: CalendarEvent,
   targetDayKey: string,
   scope: MoveCopyScope = 'series',
-  sourceCalendar?: (NoticeCalendar & ExceptionCalendar) | null,
+  sourceCalendar?: (NoticeCalendar & ExceptionCalendar & { read_only?: boolean }) | null,
   options: MoveOptions = {},
 ): Promise<boolean> {
   return moveEventToSlot(event, targetDayKey, null, scope, sourceCalendar, options);
@@ -490,7 +490,7 @@ export async function moveEventToSlot(
   targetDayKey: string,
   minuteOfDay: number | null,
   scope: MoveCopyScope = 'series',
-  sourceCalendar?: (NoticeCalendar & ExceptionCalendar) | null,
+  sourceCalendar?: (NoticeCalendar & ExceptionCalendar & { read_only?: boolean }) | null,
   options: MoveOptions = {},
 ): Promise<boolean> {
   // 77a: only the organizer moves their meeting. This is the only place that
@@ -499,6 +499,10 @@ export async function moveEventToSlot(
   // refuse, and the organizer would get a decline for a drag.
   if (invitationLocked(sourceCalendar, event)) {
     throw new InvitationLockedError(event.title);
+  }
+  // A calendar Aperio cannot write to keeps its appointments where they are.
+  if (sourceCalendar?.read_only === true) {
+    throw new CalendarReadOnlyError(event.title);
   }
   const [y, m, d] = targetDayKey.split('-').map(Number);
   if (!y || !m || !d) return false;
@@ -624,6 +628,18 @@ export class OriginalKeptError extends Error {
     this.name = 'OriginalKeptError';
     this.title = title;
     this.calendarId = calendarId;
+  }
+}
+
+/** A drag of an appointment in a calendar Aperio cannot write to (an iCal
+ *  subscription, a read-only share): nothing was moved. */
+export class CalendarReadOnlyError extends Error {
+  readonly title: string;
+
+  constructor(title: string) {
+    super(`"${title}" is in a calendar Aperio cannot write to; nothing was moved`);
+    this.name = 'CalendarReadOnlyError';
+    this.title = title;
   }
 }
 

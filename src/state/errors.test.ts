@@ -118,6 +118,19 @@ describe('meetingFailureSentence', () => {
     }
   });
 
+  it("keeps the provider's explanation of what it cannot do", () => {
+    // Webex without a personal room: the instruction is the useful part, and
+    // the meeting is no calendar (review round 1 of the read-only package).
+    const err = {
+      code: 'unsupported',
+      message: 'This Webex account has no Personal Meeting Room link.',
+    };
+    expect(meetingFailureSentence(err, t)).toBe(
+      'Das Meeting konnte nicht bearbeitet werden: der Anbieter unterstützt es nicht ' +
+        '(This Webex account has no Personal Meeting Room link.)',
+    );
+  });
+
   it('keeps what the host said for anything else', () => {
     expect(meetingFailureSentence({ code: 'network', message: 'offline' }, t)).toBe(
       'Das Meeting konnte nicht bearbeitet werden: network: offline',

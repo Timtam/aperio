@@ -54,6 +54,17 @@ describe("a refusal on the phone, behind Expo's wrapper", () => {
 });
 
 describe('eventWriteErrorMessage', () => {
+  it("says a provider's \"unsupported\" in words, with its explanation", () => {
+    const err = command('unsupported', 'iCal feed accounts are read-only');
+    expect(eventWriteErrorMessage(err, t)).toBe(
+      'Der Anbieter unterstützt diese Änderung nicht (iCal feed accounts are read-only). ' +
+        'Es wurde nichts geändert.',
+    );
+    expect(eventWriteFailureReason(err, t)).toBe(
+      'der Anbieter unterstützt es nicht (iCal feed accounts are read-only)',
+    );
+  });
+
   it('says that an imported appointment is already in the calendar (I4)', () => {
     // CalDAV answers a kept UID that is taken with a conflict, carrying the
     // token; the conflict's own sentence ("changed on the server") is wrong.
