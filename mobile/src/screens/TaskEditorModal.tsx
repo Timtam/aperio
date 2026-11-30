@@ -349,6 +349,8 @@ export default function TaskEditorModal({
   const itemSound = useSoundPref(loaded ? `sound.item.${loaded.id}` : null);
 
   const titleRef = useRef<TextInput | null>(null);
+  // The list picker, where a No to "Ohne Uhrzeit speichern?" lands.
+  const listButtonRef = useRef<View | null>(null);
   const scheduledDateRef = useRef<View | null>(null);
   const deadlineDateRef = useRef<View | null>(null);
 
@@ -931,6 +933,14 @@ export default function TaskEditorModal({
           t('dialogs.confirm.cancel'),
         );
         if (yes) await save(true);
+        else {
+          // No: the time controls are hidden in such a list, and the way to
+          // keep the time is another list (as the desktop lands there).
+          requestAnimationFrame(() => {
+            const tag = findNodeHandle(listButtonRef.current);
+            if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+          });
+        }
         return;
       }
     }
@@ -1391,6 +1401,7 @@ export default function TaskEditorModal({
         label={t('dialogs.task.fields.list')}
         value={form.listId}
         options={listOptions}
+        buttonRef={listButtonRef}
         onChange={(next) => {
           // The user has answered the question the note asked.
           setPrefillNote(null);

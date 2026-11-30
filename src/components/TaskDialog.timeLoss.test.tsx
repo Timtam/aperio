@@ -131,9 +131,12 @@ describe('TaskDialog → a time into a list that keeps whole days', () => {
   });
 
   it('saves without the time once the answer is yes', async () => {
-    const { question } = await openInDaysList();
+    const { picker, question } = await openInDaysList();
     fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit speichern' }));
     await waitFor(() => expect(updates()).toHaveLength(1));
+    // Yes does not send the focus to the list: that is the way back after No.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).not.toBe(picker);
     const sent = (updates()[0][1] as { task: Record<string, unknown> }).task;
     expect(sent.scheduled_date).toBe('2026-12-14');
     expect(sent.scheduled_time).toBeNull();

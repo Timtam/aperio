@@ -171,6 +171,8 @@ export function SyncTargetAccountPicker({
   // the state. See the component doc.
   const statusNoteRef = useRef<HTMLParagraphElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  // Each account's "use" button, for the way back after a No.
+  const useButtons = useRef(new Map<string, HTMLButtonElement>());
 
   const reload = useCallback(async () => {
     try {
@@ -417,7 +419,17 @@ export function SyncTargetAccountPicker({
         // Not busy while the question is open: the button the focus returns
         // to must not read "wird geprüft".
         setBusyId(null);
-        if (!(await askMerge(question))) return;
+        if (!(await askMerge(question))) {
+          // No. From the fingerprint gesture the question had nothing to
+          // give the focus back to (that button is gone with the refusal):
+          // land on this account's button, after the question's own restore.
+          requestAnimationFrame(() => {
+            const active = document.activeElement;
+            if (active !== null && active !== document.body && active.isConnected) return;
+            (useButtons.current.get(account.id) ?? statusNoteRef.current)?.focus();
+          });
+          return;
+        }
       }
       await runSelect(account, undefined, question == null);
     },
@@ -697,6 +709,10 @@ export function SyncTargetAccountPicker({
                   <div className="sync-panel__actions">
                     <button
                       type="button"
+                      ref={(el) => {
+                        if (el) useButtons.current.set(account.id, el);
+                        else useButtons.current.delete(account.id);
+                      }}
                       // aria-disabled, not native `disabled`: a button that
                       // disables itself mid-round-trip loses focus to
                       // <body>, which drops NVDA out of the dialog for the

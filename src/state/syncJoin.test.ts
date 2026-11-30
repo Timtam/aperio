@@ -25,8 +25,8 @@ describe('joinDatasetQuestion', () => {
     expect(q).toEqual({
       title: 'Diesem Datensatz beitreten?',
       message:
-        'Hier liegt bereits ein Aperio-Datensatz (Stand vom [2026-11-20]; Geräte: Laptop und bbbbbbbb). ' +
-        'Beim Beitreten übernimmt dieses Gerät, was er enthält. Beitreten?',
+        'Hier liegt bereits ein Aperio-Datensatz (Snapshot vom [2026-11-20]; Geräte: Laptop und bbbbbbbb). ' +
+        'Beim Beitreten übernimmt dieses Gerät, was der Datensatz enthält. Beitreten?',
       confirm: 'Beitreten',
     });
   });
@@ -38,7 +38,7 @@ describe('joinDatasetQuestion', () => {
     );
     expect(q?.title).toBe('Mit diesem Datensatz zusammenführen?');
     expect(q?.message).toBe(
-      'Über Nextcloud liegt bereits ein Aperio-Datensatz (noch nie zusammengefasst; Gerät: iPhone). ' +
+      'Über Nextcloud liegt bereits ein Aperio-Datensatz (noch nicht kompaktiert; Gerät: iPhone). ' +
         'Dieses Gerät führt seine Daten beim nächsten Abgleich mit ihm zusammen; die anderen Geräte bekommen sie auch. ' +
         'Trotzdem verbinden?',
     );

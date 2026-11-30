@@ -96,7 +96,7 @@ describe('defaultsQuestion', () => {
       { calendar: 'Exchange', prev: [before(true), before(false)], next: [before(true), before(true)], kept },
       de,
     );
-    expect(q?.message).toMatch(/speichert nur eine „Minuten vorher“-Erinnerung je Termin/);
+    expect(q?.message).toMatch(/speichert nur eine Erinnerung vor oder zu Beginn je Termin/);
   });
 
   it('asks nothing for a change that loses nothing new, or a row that stays in Aperio', () => {

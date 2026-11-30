@@ -189,9 +189,14 @@ export function importIntoSentence(
  * else's invitation the calendar cannot keep, which becomes the person's own
  * without its people; an appointment the calendar holds already, imported as
  * a copy; and a calendar that cannot tell what it holds (it keeps no file's
- * UID, or the check failed), where what is there would come twice. All
- * reasons in one question — the list never chains dialogs. `rows` are the
- * rows written, by their place in `events`; the editor passes its one.
+ * UID, or the check failed), where what is there would come twice. A kept
+ * invitation keeps its UID wherever it is kept (Google's primary calendar
+ * imports it by it), so a second one is refused as `uid-taken` and comes
+ * nowhere twice: such rows ask nothing. After a failed check the calendar
+ * keeps the UID, and whether it refuses a second one is its own (CalDAV
+ * does): what is there "might" come twice. All reasons in one question — the
+ * list never chains dialogs. `rows` are the rows written, by their place in
+ * `events`; the editor passes its one.
  */
 export function importConfirmation(
   input: {
@@ -244,17 +249,20 @@ export function importConfirmation(
     }
   } else if (
     (held.status === 'unknowable' || held.status === 'failed') &&
-    rows.some((index) => events[index].uid?.trim())
+    rows.some((index) => events[index].uid?.trim() && into(index).kind !== 'invitation')
   ) {
-    const key =
-      held.status === 'failed'
-        ? editor
-          ? 'fileImport.held.editorFailed'
-          : 'fileImport.held.checkFailed'
-        : editor
-          ? 'fileImport.held.editorUnknowable'
-          : 'fileImport.held.unknowable';
-    reasons.push(t(key, { calendar }), t('fileImport.confirm.doubled'));
+    const failed = held.status === 'failed';
+    const key = failed
+      ? editor
+        ? 'fileImport.held.editorFailed'
+        : 'fileImport.held.checkFailed'
+      : editor
+        ? 'fileImport.held.editorUnknowable'
+        : 'fileImport.held.unknowable';
+    reasons.push(
+      t(key, { calendar }),
+      t(failed ? 'fileImport.confirm.mayDouble' : 'fileImport.confirm.doubled'),
+    );
   }
   if (reasons.length === 0) return null;
   const ask = t(editor ? 'fileImport.confirm.askEditor' : 'fileImport.confirm.askList');

@@ -153,8 +153,8 @@ describe('RemindersEditor — a reminder at the start', () => {
 
 /**
  * A reminder after the start (TODO B7 222): its own kind, offered only where
- * it arrives — the calendar keeps it, or the row stays in Aperio — and a row
- * that has it elsewhere says it will not arrive.
+ * it arrives — the calendar keeps it, or the row stays in Aperio. A row that
+ * has it elsewhere is asked about on save, not marked here.
  */
 describe('RemindersEditor — a reminder after the start', () => {
   const AFTER: EditableReminder = { kind: { type: 'relative', minutes_before: -10 }, sound: null };
@@ -372,8 +372,8 @@ describe('RemindersEditor — editing an all-day row by keyboard', () => {
 /**
  * A reminder counted from the end (CalDAV `TRIGGER;RELATED=END`, decided
  * 2026-11-09): its own kinds, offered only where they arrive — the calendar
- * keeps them, or the row stays in Aperio — and a row that has one elsewhere
- * says it will not arrive. A task has no end.
+ * keeps them, or the row stays in Aperio. A row that has one elsewhere is
+ * asked about on save, not marked here. A task has no end.
  */
 describe('RemindersEditor — a reminder counted from the end', () => {
   const BEFORE_END: EditableReminder = {

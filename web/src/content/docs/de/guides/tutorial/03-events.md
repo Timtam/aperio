@@ -294,8 +294,10 @@ Zeitzone:
 - Eine Serie ohne Zeitzone wiederholt sich nach UTC. Ihre Felder heißen dann
   etwa **Startzeit (UTC)**.
 - Eine neue Serie bekommt die Zeitzone deines Geräts. Kann der Kalender diese
-  Zeitzone nicht speichern, steht die Serie auf UTC, und ein Lesefeld nach der
-  Endzeit sagt es.
+  Zeitzone nicht speichern, steht die Serie auf UTC, und Aperio fragt beim
+  Speichern, ob sie so gespeichert werden soll („Trotzdem speichern?“); Nein
+  führt zu **Zeitzone der Serie**, um eine Zeitzone zu wählen, die der
+  Kalender speichert.
 - Nach der Wiederholung steht der Knopf **Zeitzone der Serie** mit der
   Zeitzone, die gerade gilt, etwa „Zeitzone der Serie: Berlin, Europa,
   UTC+01:00“. Er öffnet eine Liste mit dem Suchfeld **Zeitzone suchen**. Ohne

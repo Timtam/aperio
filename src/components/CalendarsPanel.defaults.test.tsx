@@ -87,7 +87,7 @@ describe('CalendarsPanel → defaults the calendar does not keep', () => {
   it('asks before attaching a second "minutes before" default, and saves nothing on Abbrechen', async () => {
     twoBefore();
     const question = await attachSecond();
-    expect(question.textContent).toMatch(/speichert nur eine „Minuten vorher“-Erinnerung je Termin/);
+    expect(question.textContent).toMatch(/speichert nur eine Erinnerung vor oder zu Beginn je Termin/);
     expect(DEFAULTS.saved).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

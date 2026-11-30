@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -30,6 +30,7 @@ export function SelectFieldButton<T extends string | number>({
   disabled,
   labelAsHeading,
   swatchFor,
+  buttonRef,
 }: {
   label: string;
   value: T;
@@ -42,6 +43,9 @@ export function SelectFieldButton<T extends string | number>({
   /** Colour swatch per option (the colour-label picker): a hex renders a
    *  filled box, `null` an outlined "no colour" box; omit for no swatches. */
   swatchFor?: (value: T) => string | null;
+  /** The collapsed button, for a caller that puts the screen reader's
+   *  focus back on it (after a question answered No). */
+  buttonRef?: Ref<View>;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -61,6 +65,7 @@ export function SelectFieldButton<T extends string | number>({
         {label}
       </Text>
       <Pressable
+        ref={buttonRef}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${display}`}
         accessibilityHint={t('mobile.selectFieldHint')}

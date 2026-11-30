@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { DEFAULT_RECURRENCE_CAPABILITIES, wallOf } from '@aperio/shared';
 
@@ -348,7 +348,15 @@ describe('EventDialog → a new series', () => {
     );
     expect(calls('create_event')).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
+    // Not in the same click: the save starts once the question has handed
+    // the focus back, so a "please wait" never opens while it closes.
+    expect(calls('create_event')).toHaveLength(0);
     await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    // Yes does not send the focus to the zone: that is the way back after No.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).not.toBe(
+      screen.queryByRole('button', { name: /^Zeitzone der Serie/ }),
+    );
     const request = (calls('create_event')[0][1] as {
       request: { recurrence: Record<string, unknown> };
     }).request;
@@ -374,6 +382,12 @@ describe('EventDialog → a new series', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull(),
     );
+    // No lands on the zone button, the way to a zone the calendar stores —
+    // after the question's own focus restore, not before it.
+    const zone = screen.getByRole('button', { name: /^Zeitzone der Serie/ });
+    await waitFor(() => expect(document.activeElement).toBe(zone));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).toBe(zone);
     expect(calls('create_event')).toHaveLength(0);
   });
 

@@ -13,7 +13,10 @@ import { SyncTargetAccountPicker } from './SyncTargetAccountPicker';
  */
 
 const { invokeMock, target } = vi.hoisted(() => {
-  const target: { preview: unknown } = { preview: { kind: 'empty' } };
+  const target: { preview: unknown; untrusted: boolean } = {
+    preview: { kind: 'empty' },
+    untrusted: false,
+  };
   const invokeMock = vi.fn((command: string, _payload?: unknown) => {
     void _payload;
     switch (command) {
@@ -26,7 +29,14 @@ const { invokeMock, target } = vi.hoisted(() => {
           { kind: 'webdav', label: 'WebDAV', offered: true, implicit: false, can_sync: true },
         ]);
       case 'preview_sync_account':
+        // An SFTP key not confirmed yet refuses the first preview.
+        if (target.untrusted) {
+          target.untrusted = false;
+          return Promise.reject({ code: 'host_key_not_trusted', message: 'not trusted' });
+        }
         return Promise.resolve(target.preview);
+      case 'preview_sync_account_host_key':
+        return Promise.resolve({ host_port: 'nc.example:22', status: { kind: 'unchanged' } });
       case 'select_sync_account':
         return Promise.resolve(null);
       default:
@@ -74,6 +84,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   target.preview = { kind: 'empty' };
+  target.untrusted = false;
 });
 
 describe('SyncTargetAccountPicker → a dataset already on the target', () => {
@@ -102,6 +113,27 @@ describe('SyncTargetAccountPicker → a dataset already on the target', () => {
     fireEvent.click(within(question).getByRole('button', { name: 'Verbinden' }));
     await waitFor(() => expect(called('select_sync_account')).toHaveLength(1));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it('lands on the account after a No that came from the fingerprint gesture', async () => {
+    // The refusal offers the fingerprint check; its return asks, and the
+    // check's button is gone by then: No must not leave the focus nowhere.
+    target.preview = EXISTING;
+    target.untrusted = true;
+    const { use } = await show();
+    fireEvent.click(use);
+    const check = await screen.findByRole('button', { name: 'Fingerabdruck von Nextcloud prüfen' });
+    check.focus();
+    fireEvent.click(check);
+    const question = await screen.findByRole('dialog', {
+      name: 'Mit diesem Datensatz zusammenführen?',
+    });
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: /Nextcloud/ })),
+    );
+    expect(called('select_sync_account')).toHaveLength(0);
   });
 
   it('chooses an empty target without asking', async () => {

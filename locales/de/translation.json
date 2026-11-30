@@ -112,7 +112,6 @@
     "noCalendars": "Noch keine Kalender. Lege oben einen an.",
     "renameCalendarLabel": "Kalender umbenennen",
     "calendarRenamed": "Kalender umbenannt in „{{name}}“.",
-    "deleteCalendarMessage": "„{{name}}“ löschen? Die zugehörigen Termine werden ebenfalls entfernt.",
     "manageCalendar": "Verwalten",
     "birthdayCalendarReminders": "Erinnerungen",
     "birthdayCalendarRemindersHint": "Standard-Erinnerungen für diesen Geburtstagskalender – zum Beispiel eine Woche vorher um 9 Uhr. Geburtstage sind ganztägig: Jede Erinnerung ist ein Tag (der Geburtstag selbst, Tage vorher oder danach) und eine Uhrzeit. Ohne eigene Uhrzeit gilt die des Tagesstarts.",
@@ -907,7 +906,7 @@
           "afterStart_other": "{{count}} angehängte Erinnerungen nach Beginn kämen in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender speichert keine.",
           "fromEnd_one": "Eine angehängte Erinnerung ab dem Ende käme in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
           "fromEnd_other": "{{count}} angehängte Erinnerungen ab dem Ende kämen in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
-          "beyondFirst": "„{{calendar}}“ speichert nur eine „Minuten vorher“-Erinnerung je Termin: In neuen Terminen käme nur die erste angehängte an.",
+          "beyondFirst": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: In neuen Terminen käme nur die erste angehängte an.",
           "ask": "Trotzdem so einstellen?",
           "yes": "Trotzdem anhängen"
         }
@@ -1235,13 +1234,13 @@
         "intervalMoved": "Wie oft dieses Gerät synchronisiert, legt das Aktualisierungs-Intervall unter Allgemein fest. Es gilt auch für Kalender, Aufgaben und Kontakte, mit und ohne Synchronisation.",
         "joinAsk": {
           "title": "Diesem Datensatz beitreten?",
-          "message": "Hier liegt bereits ein Aperio-Datensatz ({{details}}). Beim Beitreten übernimmt dieses Gerät, was er enthält. Beitreten?",
+          "message": "Hier liegt bereits ein Aperio-Datensatz ({{details}}). Beim Beitreten übernimmt dieses Gerät, was der Datensatz enthält. Beitreten?",
           "yes": "Beitreten",
           "mergeTitle": "Mit diesem Datensatz zusammenführen?",
           "mergeMessage": "Über {{account}} liegt bereits ein Aperio-Datensatz ({{details}}). Dieses Gerät führt seine Daten beim nächsten Abgleich mit ihm zusammen; die anderen Geräte bekommen sie auch. Trotzdem verbinden?",
           "mergeYes": "Verbinden",
-          "snapshot": "Stand vom {{time}}",
-          "neverCompacted": "noch nie zusammengefasst",
+          "snapshot": "Snapshot vom {{time}}",
+          "neverCompacted": "noch nicht kompaktiert",
           "devices_one": "Gerät: {{names}}",
           "devices_other": "Geräte: {{names}}"
         }
@@ -2070,8 +2069,8 @@
         "keepInAperio_other": "Mit „Nur in Aperio“ blieben sie erhalten.",
         "ask": "Trotzdem so speichern?",
         "yes": "Trotzdem speichern",
-        "beyondFirst_one": "„{{calendar}}“ speichert nur eine „Minuten vorher“-Erinnerung je Termin: Eine weitere käme nicht an.",
-        "beyondFirst_other": "„{{calendar}}“ speichert nur eine „Minuten vorher“-Erinnerung je Termin: {{count}} weitere kämen nicht an."
+        "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste in der Liste kommt an, eine weitere nicht.",
+        "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste in der Liste kommt an, {{count}} weitere nicht."
       }
     },
     "task": {
@@ -3192,6 +3191,7 @@
       "yesEditor": "Anlegen",
       "yesList": "Importieren",
       "doubled": "Was schon dort steht, käme doppelt.",
+      "mayDouble": "Was schon dort steht, käme womöglich doppelt.",
       "setAside_one": "„{{calendar}}“ kann Organisator und Teilnehmer einer Einladung nicht übernehmen, ohne dass jemand benachrichtigt wird: {{titles}} wird dein eigener Termin, ohne Teilnehmer.",
       "setAside_other": "„{{calendar}}“ kann Organisator und Teilnehmer von Einladungen nicht übernehmen, ohne dass jemand benachrichtigt wird: {{titles}} werden deine eigenen Termine, ohne Teilnehmer.",
       "copies_one": "{{titles}} steht schon in „{{calendar}}“ und wird als Kopie importiert.",

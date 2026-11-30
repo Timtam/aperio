@@ -18,6 +18,12 @@ export interface ConfirmDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  /**
+   * What only "No" does, before `onClose`: the cancel button, Escape and the
+   * close button run it; the confirm button never does (it runs `onConfirm`,
+   * then `onClose`). For where the focus goes after a No.
+   */
+  onCancel?: () => void;
   title: string;
   /** Body text shown above the action row. */
   message: string;
@@ -39,6 +45,7 @@ export function ConfirmDialog({
   isOpen,
   onClose,
   onConfirm,
+  onCancel,
   title,
   message,
   confirmLabel,
@@ -58,6 +65,10 @@ export function ConfirmDialog({
   // user Tabs to the danger/extra buttons). Merge any caller-supplied hint.
   const describedBy =
     [messageId, describedById].filter(Boolean).join(' ') || undefined;
+  const cancel = () => {
+    onCancel?.();
+    onClose();
+  };
 
   // Focus the cancel button first — see component docstring for why.
   useEffect(() => {
@@ -68,7 +79,7 @@ export function ConfirmDialog({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={cancel}
       title={title}
       className="modal--confirm"
       dismissOnBackdrop={false}
@@ -80,7 +91,7 @@ export function ConfirmDialog({
         <button
           ref={cancelRef}
           type="button"
-          onClick={onClose}
+          onClick={cancel}
           className="form__action"
           aria-describedby={describedBy}
         >

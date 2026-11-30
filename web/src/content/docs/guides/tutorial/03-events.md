@@ -269,8 +269,9 @@ series' date and time in its time zone:
 - A series without a time zone repeats on UTC. Its fields then read, for
   example, **Start time (UTC)**.
 - A new series gets your device's time zone. Where the calendar cannot store
-  that time zone, the series is on UTC, and a read-only field after the end
-  time says so.
+  that time zone, the series is on UTC, and Aperio asks on save whether to
+  save it like that ("Save anyway?"); No takes you to **Series time zone**,
+  to choose a time zone the calendar stores.
 - After the repeat comes the button **Series time zone** with the time zone in
   effect, such as "Series time zone: Berlin, Europe, UTC+01:00". It opens a
   list with the search field **Search time zones**. Without a search it shows

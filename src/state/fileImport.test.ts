@@ -433,6 +433,36 @@ describe('importConfirmation', () => {
     expect(unknowable([0], [event('Ohne', null)])).toBeNull();
   });
 
+  it('asks nothing for an invitation the calendar keeps, which keeps its UID (review round 1)', () => {
+    // Google keeps no file's UID on an ordinary create, but imports an
+    // invitation it keeps by its UID and refuses a second one.
+    const kept = (status: 'unknowable' | 'failed') =>
+      importConfirmation(
+        {
+          events,
+          rows: [0],
+          into: () => ({ kind: 'invitation', tentative: false }),
+          held: { status },
+          calendar: 'Google',
+          surface: 'editor',
+        },
+        t,
+      );
+    expect(kept('unknowable')).toBeNull();
+    expect(kept('failed')).toBeNull();
+  });
+
+  it('says after a failed check that what is there might come twice, not that it would', () => {
+    const q = importConfirmation(
+      { events, rows: [0], into: () => ({ kind: 'new' }), held: { status: 'failed' }, calendar: 'Arbeit', surface: 'list' },
+      t,
+    );
+    expect(q?.message).toBe(
+      'Aperio konnte nicht prüfen, was davon schon in „Arbeit“ steht. ' +
+        'Was schon dort steht, käme womöglich doppelt. Trotzdem importieren?',
+    );
+  });
+
   it('asks nothing where nothing surprises', () => {
     expect(
       importConfirmation(

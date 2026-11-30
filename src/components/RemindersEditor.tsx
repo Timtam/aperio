@@ -91,15 +91,15 @@ export interface RemindersEditorProps {
   /**
    * The calendar keeps a reminder after the start
    * (`CalendarRow.reminder_capabilities.after_start`). Where it does not, "after
-   * the start" is offered only for a row that stays in Aperio, and a row that
-   * has it anyway says it will not arrive.
+   * the start" is offered only for a row that stays in Aperio; a row that has
+   * it anyway is asked about on save ("Trotzdem speichern?").
    */
   afterStartKept?: boolean;
   /**
    * The calendar keeps a reminder counted from the end
    * (`CalendarRow.reminder_capabilities.before_end`). Where it does not,
    * "before the end" and "at the end" are offered only for a row that stays
-   * in Aperio, and a row that has one anyway says it will not arrive.
+   * in Aperio; a row that has one anyway is asked about on save.
    */
   beforeEndKept?: boolean;
   /**

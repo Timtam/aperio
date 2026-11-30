@@ -4752,19 +4752,24 @@ export function EventDialog({
     {saveAsk && (
       <ConfirmDialog
         isOpen
-        onClose={() => {
-          const backToZone = saveAsk.zone;
-          setSaveAsk(null);
+        onClose={() => setSaveAsk(null)}
+        onCancel={() => {
           // No: where the zone was the reason, land on its button, the way to
           // choose one the calendar stores (the button is there for a series
-          // made here; elsewhere the focus stays on Save).
-          if (backToZone) {
-            queueMicrotask(() => zoneButtonRef.current?.focus({ preventScroll: true }));
-          }
+          // made here; elsewhere the focus stays on Save). A frame later: the
+          // question's Modal gives the focus back to Save in a microtask
+          // after its commit, which would otherwise come last.
+          if (!saveAsk.zone) return;
+          requestAnimationFrame(() => zoneButtonRef.current?.focus({ preventScroll: true }));
         }}
         onConfirm={() => {
           setSaveAsk(null);
-          void submitRef.current(null, { ...lastConsentRef.current, savesAnyway: true });
+          const consent = { ...lastConsentRef.current, savesAnyway: true };
+          // Once the question has handed the focus back: the save may open
+          // "please wait" at once, and must not open while this one closes.
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => void submitRef.current(null, consent)),
+          );
         }}
         title={saveAsk.title}
         message={saveAsk.message}

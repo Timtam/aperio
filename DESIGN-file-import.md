@@ -542,8 +542,12 @@ Terminen eine Frage oder `null`; Desktop (`ConfirmDialog`, Fokus auf
   gewählte Kalender nicht behalten kann (wird der eigene Termin, ohne
   Teilnehmer; je Titel, `setAside_one/_other`); Termine, die der Kalender
   schon hält (`copies_one/_other`, kommen als Kopie); ein Kalender, der die
-  Kennung nicht behält oder dessen Abfrage scheiterte (`doubled`: was schon
-  dort steht, käme doppelt).
+  Kennung nicht behält (`doubled`: was schon dort steht, käme doppelt) oder
+  dessen Abfrage scheiterte (`mayDouble`: käme womöglich doppelt; er behält
+  die Kennung, und ob er ein Doppel ablehnt, ist seine Sache, CalDAV tut es).
+  Eine Einladung, die der Kalender behält, fragt dafür nie: Sie behält ihre
+  Kennung überall (Google importiert sie im Hauptkalender danach), ein
+  Doppel lehnt der Kalender als `uid-taken` ab (Prüfrunde 1, 2026-11-30).
 - **Editor**: „Termin anlegen?“ mit „Anlegen“; trifft dort auch die Frage
   „Trotzdem speichern?“ (Erinnerungen, die nicht ankommen; Serie in UTC) zu,
   fasst `oneQuestion` beide in einen Dialog, nie zwei hintereinander.

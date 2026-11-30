@@ -1102,6 +1102,11 @@ export function Sidebar({
 
   const onTreeKey = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
+      // Only the tree's own keys: a dialog opened from a row (the question
+      // before a dropped meeting moves) is portalled out of the tree, but
+      // React still bubbles its keys here. Enter on its buttons must press
+      // them, not toggle the focused row.
+      if (!e.currentTarget.contains(e.target as Node)) return;
       if (focusedKey === null || visible.length === 0) return;
       const idx = visible.findIndex((v) => v.key === focusedKey);
       if (idx < 0) return;

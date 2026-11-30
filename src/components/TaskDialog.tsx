@@ -2708,10 +2708,11 @@ export function TaskDialog({
     {timeLossAsk && (
       <ConfirmDialog
         isOpen
-        onClose={() => {
-          setTimeLossAsk(null);
-          // The time controls are hidden in such a list: the way to keep the
-          // time is another list.
+        onClose={() => setTimeLossAsk(null)}
+        onCancel={() => {
+          // No: the time controls are hidden in such a list, and the way to
+          // keep the time is another list. A frame later, after the
+          // question's Modal has given the focus back to Save.
           requestAnimationFrame(() => listSelectRef.current?.focus());
         }}
         onConfirm={() => {

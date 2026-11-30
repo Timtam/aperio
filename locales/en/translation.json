@@ -112,7 +112,6 @@
     "noCalendars": "No calendars yet. Add one above.",
     "renameCalendarLabel": "Rename calendar",
     "calendarRenamed": "Calendar renamed to \"{{name}}\".",
-    "deleteCalendarMessage": "Delete \"{{name}}\"? Its events are removed too.",
     "manageCalendar": "Manage",
     "birthdayCalendarReminders": "Reminders",
     "birthdayCalendarRemindersHint": "Default reminders for this birthday calendar — for example one week before at 9 AM. Birthdays are all-day: each reminder is a day (the birthday itself, days before or after) and a time. Without a time of its own, it rings at the day-start time.",
@@ -910,7 +909,7 @@
           "afterStart_other": "{{count}} attached reminders after the start would not arrive in new appointments of “{{calendar}}”: the calendar keeps none.",
           "fromEnd_one": "An attached reminder from the end would not arrive in new appointments of “{{calendar}}”: the calendar counts only from the start.",
           "fromEnd_other": "{{count}} attached reminders from the end would not arrive in new appointments of “{{calendar}}”: the calendar counts only from the start.",
-          "beyondFirst": "“{{calendar}}” keeps only one “minutes before” reminder per appointment: in new appointments only the first attached one would arrive.",
+          "beyondFirst": "“{{calendar}}” keeps only one reminder before or at the start per appointment: in new appointments only the first attached one would arrive.",
           "ask": "Set it like this anyway?",
           "yes": "Attach anyway"
         }
@@ -1238,12 +1237,12 @@
         "intervalMoved": "How often this device syncs is set by the refresh interval under General. It also covers calendars, tasks and contacts, with or without sync.",
         "joinAsk": {
           "title": "Join this dataset?",
-          "message": "There is already an Aperio dataset here ({{details}}). Joining it, this device takes over what it holds. Join it?",
+          "message": "There is already an Aperio dataset here ({{details}}). Joining it, this device takes over what the dataset holds. Join it?",
           "yes": "Join",
           "mergeTitle": "Merge with this dataset?",
           "mergeMessage": "There is already an Aperio dataset through {{account}} ({{details}}). This device merges its data with it on the next sync; the other devices get it too. Connect anyway?",
           "mergeYes": "Connect",
-          "snapshot": "as of {{time}}",
+          "snapshot": "snapshot from {{time}}",
           "neverCompacted": "never compacted",
           "devices_one": "device: {{names}}",
           "devices_other": "devices: {{names}}"
@@ -1473,7 +1472,7 @@
       "deleteCalendarTitle": "Delete calendar",
       "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone.",
       "deleteCalendarMessageExternal": "Delete “{{name}}” and all its appointments from {{account}}? The calendar is removed at the source for every device and cannot be restored.",
-      "deleteContactListMessageExternal": "Delete “{{name}}” and all its contacts from {{account}}? The contact book is removed at the source for every device and cannot be restored."
+      "deleteContactListMessageExternal": "Delete “{{name}}” and all its contacts from {{account}}? The address book is removed at the source for every device and cannot be restored."
     },
     "plan": {
       "title": "Schedule \"{{title}}\"",
@@ -2070,8 +2069,8 @@
         "keepInAperio_other": "With “Only in Aperio” they would be kept.",
         "ask": "Save it like this anyway?",
         "yes": "Save anyway",
-        "beyondFirst_one": "“{{calendar}}” keeps only one “minutes before” reminder per appointment: one more would not arrive.",
-        "beyondFirst_other": "“{{calendar}}” keeps only one “minutes before” reminder per appointment: {{count}} more would not arrive."
+        "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first in the list arrives, one more does not.",
+        "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first in the list arrives, {{count}} more do not."
       }
     },
     "task": {
@@ -3192,6 +3191,7 @@
       "yesEditor": "Create",
       "yesList": "Import",
       "doubled": "What is there already would come twice.",
+      "mayDouble": "What is there already might come twice.",
       "setAside_one": "“{{calendar}}” cannot keep the organizer and attendees of an invitation without telling someone: {{titles}} becomes your own appointment, without attendees.",
       "setAside_other": "“{{calendar}}” cannot keep the organizer and attendees of invitations without telling someone: {{titles}} become your own appointments, without attendees.",
       "copies_one": "{{titles}} is in “{{calendar}}” already and is imported as a copy.",
