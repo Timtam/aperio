@@ -2002,15 +2002,9 @@ mod tests {
         assert_eq!(report.deleted_logs, 0);
     }
 
-    /// Put a pending file on the remote as the round's push does, once the
-    /// writer has written to it: only a file pushed whole is swept.
-    async fn pushed_by_the_round(adapter: &FakeAdapter, path: &Path) {
-        for _ in 0..50 {
-            if std::fs::metadata(path).is_ok_and(|meta| meta.len() > 0) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+    /// Put a pending file on the remote as the round's push does. The caller
+    /// flushes the writer first: only a file pushed whole is swept.
+    fn pushed_by_the_round(adapter: &FakeAdapter, path: &Path) {
         let name =
             LogFileName::from_filename(&path.file_name().unwrap().to_string_lossy()).unwrap();
         adapter.logs.lock().unwrap().push(LogFile {
@@ -2441,12 +2435,7 @@ mod tests {
 
         let pending = dir.path().join("sync").join("log").join("pending");
         let pre_path = pending.join(LogFileName::new(session_at, device.clone()).to_filename());
-        for _ in 0..50 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            if pre_path.exists() {
-                break;
-            }
-        }
+        assert!(writer.flush().await, "the drain task stopped");
         assert!(
             pre_path.exists(),
             "pre-compaction session file should exist"
@@ -2461,7 +2450,7 @@ mod tests {
             Some(pending.clone()),
         );
         let adapter = FakeAdapter::new();
-        pushed_by_the_round(&adapter, &pre_path).await;
+        pushed_by_the_round(&adapter, &pre_path);
         compactor.compact_now(&adapter).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
@@ -2533,7 +2522,7 @@ mod tests {
         writer.append(sync_core::SyncEvent::EventDeleted(sync_core::IdPayload {
             id: "y".into(),
         }));
-        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        assert!(writer.flush().await, "the drain task stopped");
 
         let compactor = Compactor::new(
             Arc::clone(&store),
@@ -2544,12 +2533,11 @@ mod tests {
             Some(pending.clone()),
         );
         let adapter = FakeAdapter::new();
-        pushed_by_the_round(&adapter, &leftover).await;
+        pushed_by_the_round(&adapter, &leftover);
         pushed_by_the_round(
             &adapter,
             &pending.join(LogFileName::new(session_at, device.clone()).to_filename()),
-        )
-        .await;
+        );
         compactor.compact_now(&adapter).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 

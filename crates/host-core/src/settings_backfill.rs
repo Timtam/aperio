@@ -144,13 +144,8 @@ mod tests {
     use super::*;
     use crate::db::DbHandle;
     use std::sync::Arc;
-    use sync_core::{DeviceId, IdPayload};
+    use sync_core::DeviceId;
     use tempfile::TempDir;
-
-    /// Appended last by [`flush_and_read`] — the writer drains asynchronously,
-    /// so "the backfill emitted nothing" is only assertable once a LATER
-    /// append is known to be on disk.
-    const SENTINEL: &str = "sentinel-after-the-backfill";
 
     fn device() -> (TempDir, DbHandle) {
         let dir = TempDir::new().unwrap();
@@ -168,29 +163,17 @@ mod tests {
             .unwrap()
     }
 
+    /// Everything the writer put on disk, once it has written all it was
+    /// given: "nothing was emitted" holds only then.
     async fn flush_and_read(tmp: &TempDir, writer: Arc<EventLogWriter>) -> String {
-        writer.append(SyncEvent::EventDeleted(IdPayload {
-            id: SENTINEL.to_string(),
-        }));
-        drop(writer);
+        assert!(writer.flush().await, "the event-log writer stopped");
         let pending = tmp.path().join("sync").join("log").join("pending");
-        for _ in 0..100 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            let Ok(mut entries) = tokio::fs::read_dir(&pending).await else {
-                continue;
-            };
-            let Ok(Some(entry)) = entries.next_entry().await else {
-                continue;
-            };
-            let Ok(bytes) = tokio::fs::read(entry.path()).await else {
-                continue;
-            };
-            let text = String::from_utf8_lossy(&bytes).into_owned();
-            if text.contains(SENTINEL) {
-                return text;
-            }
-        }
-        panic!("the event-log writer never flushed the sentinel within 2 s");
+        let file = std::fs::read_dir(&pending)
+            .unwrap()
+            .next()
+            .expect("the writer's session file")
+            .unwrap();
+        std::fs::read_to_string(file.path()).unwrap()
     }
 
     #[tokio::test]

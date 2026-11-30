@@ -3,6 +3,12 @@ import { render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { EventDialog } from './EventDialog';
+
 /**
  * The prefill has to survive a RELEASE build, where React does not
  * double-invoke effects.
@@ -98,7 +104,6 @@ vi.mock('../state/useTitleSuggestions', async () => {
 
 describe('EventDialog prefill → calendar, without StrictMode', () => {
   it("keeps the earlier appointment's calendar when a read resolves late", async () => {
-    const { EventDialog } = await import('./EventDialog');
     render(
       <EventDialog
         isOpen
@@ -134,7 +139,6 @@ describe('EventDialog prefill → calendar, without StrictMode', () => {
     const previous = STORE.calendars;
     STORE.calendars = [];
     try {
-      const { EventDialog } = await import('./EventDialog');
       const dialog = (
         <EventDialog
           isOpen
@@ -172,7 +176,6 @@ describe('EventDialog prefill → calendar, without StrictMode', () => {
     const previous = STORE.calendars;
     STORE.calendars = [];
     try {
-      const { EventDialog } = await import('./EventDialog');
       const dialog = (
         <EventDialog
           isOpen
