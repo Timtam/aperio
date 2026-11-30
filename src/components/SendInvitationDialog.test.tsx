@@ -146,9 +146,13 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
     expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
     fireEvent.click(sendButton());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(said.at(-1)).toBe(
-      'Die Einladung ist an dein Mailprogramm übergeben. ' +
-        'An bo@example.org, für den Termin am 22. Dezember 2026 um 14:00: Die Mail wurde nicht verschickt.',
+    // The clock time is the device's; CI runs in UTC.
+    expect(said.at(-1)).toMatch(
+      new RegExp(
+        '^Die Einladung ist an dein Mailprogramm übergeben\\. ' +
+          'An bo@example\\.org, für den Termin am 22\\. Dezember 2026 um \\d{2}:00: ' +
+          'Die Mail wurde nicht verschickt\\.$',
+      ),
     );
   });
 
@@ -191,7 +195,7 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
       />,
     );
     expect(document.body.textContent).toMatch(
-      /„Planning“ am 22\. Dezember 2026 um 14:00 ist abgesagt\. Den 2 Teilnehmern eine Absage verschicken\?/,
+      /„Planning“ am 22\. Dezember 2026 um \d{2}:00 ist abgesagt\. Den 2 Teilnehmern eine Absage verschicken\?/,
     );
     const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
     await waitFor(() => expect(field.value).toBe('me@example.com'));
