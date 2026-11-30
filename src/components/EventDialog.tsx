@@ -193,6 +193,8 @@ import {
   answeredZone,
   zoneSaveRefusal,
   zoneSentences,
+  remindersNotArriving,
+  saveAnywayQuestion,
   zoneToSave,
   zoneAppliedSeries,
   zoneSlotMoves,
@@ -476,6 +478,13 @@ function withFieldsMoved(
  * event (edit) or simply skips that date (delete).
  */
 type EditScope = 'series' | 'occurrence' | 'this_and_future';
+
+/** The answers a save carries into the submit it starts: the loss question's
+ *  yes, and the yes to "Trotzdem speichern?". */
+interface SaveConsent {
+  acceptsLoss?: boolean;
+  savesAnyway?: boolean;
+}
 
 /** How each scope is named in the form, and in the dialog's title. */
 const SCOPE_LABEL_KEY = {
@@ -1137,6 +1146,16 @@ export function EventDialog({
    * form again with the consent, handed to that one submit only.
    */
   const [lossAsk, setLossAsk] = useState<ExceptionsLoss | null>(null);
+  // "Trotzdem speichern?": what the calendar cannot store, asked before the
+  // save (`saveAnywayQuestion`); the consents of the submit that asked are
+  // carried on by the loss question's yes.
+  const [saveAsk, setSaveAsk] = useState<{
+    title: string;
+    message: string;
+    confirm: string;
+    zone: boolean;
+  } | null>(null);
+  const lastConsentRef = useRef<SaveConsent>({});
   /** The question before a switch the provider answers with a cancellation
    *  (`switchConfirmation`), while it is open. */
   const [wayConfirm, setWayConfirm] = useState<{
@@ -2143,11 +2162,41 @@ export function EventDialog({
 
   // `acceptsLoss` is the loss question's yes, handed to the one submit it
   // starts (decisions 243-253); the form's own submit never carries it, so no
-  // later save can.
+  // later save can. `savesAnyway` is the yes to "Trotzdem speichern?" (a new
+  // series on UTC, reminders the calendar does not keep), carried on to the
+  // loss question's submit so it is not asked twice.
   const onSubmit = useCallback(
-    async (e: FormEvent | null, acceptsLoss = false) => {
+    async (e: FormEvent | null, consent: SaveConsent = {}) => {
       e?.preventDefault();
       if (submitting) return; // re-entry guard while a slow PUT is in flight
+      const acceptsLoss = consent.acceptsLoss === true;
+      lastConsentRef.current = consent;
+      // What the calendar cannot store, asked once before anything is written
+      // (Toni, 2026-11-30: "Erinnerung kommt nicht an", "Serie auf UTC"):
+      // `true` where the question is now open and the save waits for it.
+      const askSaveAnyway = (utcClock: string | null): boolean => {
+        if (consent.savesAnyway === true) return false;
+        const target = calendars.find((c) => c.id === form.calendarId);
+        const rows = keepRemindersAsDefault ? [] : attachedRows(form.reminders);
+        const lost = viewOnly
+          ? { afterStart: 0, fromEnd: 0 }
+          : remindersNotArriving(rows, {
+              afterStart: target?.reminder_capabilities?.after_start ?? false,
+              beforeEnd: target?.reminder_capabilities?.before_end ?? false,
+            });
+        const question = saveAnywayQuestion(
+          {
+            calendar: target?.name ?? '',
+            utcClock,
+            lost,
+            placement: !targetIsLocal && !viewOnly,
+          },
+          t,
+        );
+        if (question === null) return false;
+        setSaveAsk(question);
+        return true;
+      };
       // Saving from the repeat field counts as leaving it (134a).
       sayRepeatClock();
       setError(null);
@@ -2234,6 +2283,8 @@ export function EventDialog({
       // free/busy share, must not stop a reminder being set (review of the
       // read-only view, 2026-11-29).
       if (asReceived && event) {
+        // A locked invitation writes its own reminders to the calendar.
+        if (locked && askSaveAnyway(null)) return;
         setSubmitting(true);
         try {
           // The row Aperio keys its own things by. On a calendar Aperio cannot
@@ -2331,6 +2382,7 @@ export function EventDialog({
         setError(t('dialogs.event.endBeforeStart'));
         return;
       }
+      if (askSaveAnyway(view.calendarRefuses)) return;
 
       // The series keeps its exceptions; its zone is the one the form holds
       // (`zoneToSave`): the stored one as it is written while untouched, and
@@ -3398,6 +3450,7 @@ export function EventDialog({
       form,
       fields,
       view,
+      targetIsLocal,
       zoneEditing,
       seriesLoad,
       zoneFormOf,
@@ -4675,6 +4728,28 @@ export function EventDialog({
         onConfirm={() => invitation.choose('file')}
       />
     )}
+    {saveAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => {
+          const backToZone = saveAsk.zone;
+          setSaveAsk(null);
+          // No: where the zone was the reason, land on its button, the way to
+          // choose one the calendar stores (the button is there for a series
+          // made here; elsewhere the focus stays on Save).
+          if (backToZone) {
+            queueMicrotask(() => zoneButtonRef.current?.focus({ preventScroll: true }));
+          }
+        }}
+        onConfirm={() => {
+          setSaveAsk(null);
+          void submitRef.current(null, { ...lastConsentRef.current, savesAnyway: true });
+        }}
+        title={saveAsk.title}
+        message={saveAsk.message}
+        confirmLabel={saveAsk.confirm}
+      />
+    )}
     {lossQuestion && (
       <ConfirmDialog
         isOpen
@@ -4687,7 +4762,7 @@ export function EventDialog({
           // was when the question came. Called directly, not through the
           // form's submit: the consent goes to this one submit and nowhere
           // else, and no web view API it may lack stands in between.
-          void submitRef.current(null, true);
+          void submitRef.current(null, { ...lastConsentRef.current, acceptsLoss: true });
         }}
       />
     )}

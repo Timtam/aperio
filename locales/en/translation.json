@@ -308,9 +308,6 @@
     "daysLabel": "Number of days",
     "timeLabel": "Time",
     "clockLabel": "Own time",
-    "afterStartNotKept": "This calendar keeps no reminder after the start, so it will not arrive there.",
-    "afterStartKeptInAperio": "With “Only in Aperio” it is kept.",
-    "fromEndNotKept": "This calendar counts reminders only from the start, so one from the end will not arrive there.",
     "time": {
       "dayStart": "At the day-start time",
       "clock": "At a time of its own"
@@ -1956,7 +1953,6 @@
         "deviceHintLabelPlain": "On this device",
         "unusable": "This device cannot use the time zone {{clock}}; the times are in UTC.",
         "unusableSave": "This device cannot use the time zone {{clock}}, so changed times or a changed repeat cannot be saved. Choose another time zone.",
-        "calendarRefuses": "This calendar cannot store the time zone {{clock}}; the series is on UTC.",
         "notStorable": "This calendar cannot store the time zone {{clock}}. Choose another time zone or another calendar.",
         "following": "{{clock}}. You can change it when you edit the whole series.",
         "gap": "{{time}} does not exist on {{date}} in {{clock}}: the clocks go forward. Choose another time.",
@@ -2052,7 +2048,19 @@
         },
         "unsupported": "The provider does not support this change ({{detail}}). Nothing was changed."
       },
-      "deleteAndDecline": "Delete and decline"
+      "deleteAndDecline": "Delete and decline",
+      "saveAnyway": {
+        "title": "Save anyway?",
+        "utc": "“{{calendar}}” cannot store the time zone {{clock}}: the series is then on UTC, its times are UTC times and shift when the clocks change.",
+        "afterStart_one": "A reminder after the start would not arrive in “{{calendar}}”: the calendar keeps none.",
+        "afterStart_other": "{{count}} reminders after the start would not arrive in “{{calendar}}”: the calendar keeps none.",
+        "fromEnd_one": "A reminder from the end would not arrive in “{{calendar}}”: the calendar counts only from the start.",
+        "fromEnd_other": "{{count}} reminders from the end would not arrive in “{{calendar}}”: the calendar counts only from the start.",
+        "keepInAperio_one": "With “Only in Aperio” it would be kept.",
+        "keepInAperio_other": "With “Only in Aperio” they would be kept.",
+        "ask": "Save it like this anyway?",
+        "yes": "Save anyway"
+      }
     },
     "task": {
       "newTitle": "New task",

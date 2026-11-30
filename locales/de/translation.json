@@ -308,9 +308,6 @@
     "daysLabel": "Anzahl Tage",
     "timeLabel": "Uhrzeit",
     "clockLabel": "Eigene Uhrzeit",
-    "afterStartNotKept": "Dieser Kalender speichert keine Erinnerung nach Beginn, sie kommt dort nicht an.",
-    "afterStartKeptInAperio": "Mit „Nur in Aperio“ bleibt sie erhalten.",
-    "fromEndNotKept": "Dieser Kalender zählt Erinnerungen nur ab dem Beginn, eine ab dem Ende kommt dort nicht an.",
     "time": {
       "dayStart": "Zur Tagesstart-Uhrzeit",
       "clock": "Zu einer eigenen Uhrzeit"
@@ -1956,7 +1953,6 @@
         "deviceHintLabelPlain": "Auf diesem Gerät",
         "unusable": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden; die Zeiten stehen in UTC.",
         "unusableSave": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. Wähle eine andere Zeitzone.",
-        "calendarRefuses": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern; die Serie steht auf UTC.",
         "notStorable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.",
         "following": "{{clock}}. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.",
         "gap": "{{time}} gibt es am {{date}} in {{clock}} nicht: Die Uhren werden vorgestellt. Wähle eine andere Uhrzeit.",
@@ -2052,7 +2048,19 @@
         },
         "unsupported": "Der Anbieter unterstützt diese Änderung nicht ({{detail}}). Es wurde nichts geändert."
       },
-      "deleteAndDecline": "Löschen und absagen"
+      "deleteAndDecline": "Löschen und absagen",
+      "saveAnyway": {
+        "title": "Trotzdem speichern?",
+        "utc": "„{{calendar}}“ kann die Zeitzone {{clock}} nicht speichern: Die Serie steht dann auf UTC, ihre Zeiten gelten in UTC und verrutschen bei der Zeitumstellung.",
+        "afterStart_one": "Eine Erinnerung nach Beginn käme in „{{calendar}}“ nicht an: Der Kalender speichert keine.",
+        "afterStart_other": "{{count}} Erinnerungen nach Beginn kämen in „{{calendar}}“ nicht an: Der Kalender speichert keine.",
+        "fromEnd_one": "Eine Erinnerung ab dem Ende käme in „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
+        "fromEnd_other": "{{count}} Erinnerungen ab dem Ende kämen in „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
+        "keepInAperio_one": "Mit „Nur in Aperio“ bliebe sie erhalten.",
+        "keepInAperio_other": "Mit „Nur in Aperio“ blieben sie erhalten.",
+        "ask": "Trotzdem so speichern?",
+        "yes": "Trotzdem speichern"
+      }
     },
     "task": {
       "newTitle": "Neue Aufgabe",
