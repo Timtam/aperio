@@ -728,12 +728,13 @@ export function EventDialog({
   );
   // One occurrence of a series invited by file, changed: the guests hear of
   // it by an update of the series, whose file carries the changed occurrence
-  // (stage 7). A guest taken off one occurrence still has the others, so no
-  // cancellation goes to them. Nothing where the change left the series (an
-  // occurrence Exchange detached is a meeting of its own).
+  // (stage 7). A guest taken off it gets its cancellation first, and a
+  // series without it in the update. Nothing where the change left the
+  // series (an occurrence Exchange detached is a meeting of its own).
   const occurrenceUpdate = useCallback(
     (before: CalendarEvent, landed: CalendarEvent): InvitationSendOffer<CalendarEvent> | null =>
-      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed)),
+      // A guest taken off this occurrence alone gets its cancellation first.
+      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed), before, occurrenceIsoOf(before)),
     [],
   );
   const offerToCarry = useCallback(
@@ -3890,6 +3891,9 @@ export function EventDialog({
         {isEdit && event && !viewOnly && (
           <EventRsvp
             event={event}
+            // The answer goes where the editor was opened: one occurrence or
+            // the series (Toni, 2026-11-30).
+            scope={isOccurrence ? editScope : null}
             // Answering leaves a locked invitation open: the reminders are
             // the only thing left to save here, and closing would throw them
             // away. The views still refresh.

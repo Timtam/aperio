@@ -1,8 +1,8 @@
 import { eventWriteErrorMessage } from '@aperio/shared';
-import { seriesIdOf } from '@aperio/shared';
+import { answerTargetId, occurrenceIsoOf } from '@aperio/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   AttendeeStatus,
@@ -11,6 +11,7 @@ import {
 } from '../api/calendar';
 import { resolveCalendarUserEmail } from '../state/currentUserEmail';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // RSVP affordance for an existing meeting (DESIGN §7.3) — the mobile twin of the
 // desktop EventRsvp. Shown only when the event carries per-attendee response
@@ -35,9 +36,16 @@ function normalizeEmail(value: string | null | undefined): string {
 
 export function EventRsvp({
   event,
+  scope,
+  occurrence,
   onResponded,
 }: {
   event: CalendarEvent;
+  /** The scope the editor was opened on: an answer goes to that one
+   *  occurrence or to the series, never to the series for one occurrence. */
+  scope?: 'series' | 'occurrence' | 'this_and_future' | null;
+  /** The occurrence's slot, where `event` is the series the editor holds. */
+  occurrence?: string | null;
   /** Called after a successful response so the host can refresh + close. */
   onResponded: () => void;
 }) {
@@ -111,14 +119,26 @@ export function EventRsvp({
   // Only a (non-organizer) attendee can respond.
   if (!myResponse) return null;
 
+  // What the answer goes to: the one occurrence or the series, as opened.
+  // Mirrors the desktop EventRsvp.
+  const target = answerTargetId(event, scope, occurrence ?? occurrenceIsoOf(event));
+  if (target == null) {
+    return (
+      <View style={styles.field}>
+        <Text style={styles.label}>{t('dialogs.event.rsvp.yourResponseLabel')}</Text>
+        <Text style={styles.hint} accessibilityRole="text">
+          {t('dialogs.event.rsvp.followingNotAnswerable')}
+        </Text>
+      </View>
+    );
+  }
+  const oneOccurrence = target !== answerTargetId(event, 'series');
+
   const respond = async (status: AttendeeStatus) => {
     setPending(status);
     setError(null);
     try {
-      // Respond against the series id. The editor may have loaded a provider
-      // override (`…::rid::…`), an id the adapter minted and the provider does
-      // not know. Mirrors the desktop EventRsvp.
-      await respondToEvent(event.calendar_id, seriesIdOf(event), status, true);
+      await respondToEvent(event.calendar_id, target, status, true);
       setAnswered(status);
       AccessibilityInfo.announceForAccessibility(
         t('dialogs.event.rsvp.responded', {
@@ -128,15 +148,14 @@ export function EventRsvp({
       onResponded();
     } catch (err) {
       // In words, and said: the error line below is a live region on Android
-      // only, so VoiceOver heard nothing at all.
-      const message = eventWriteErrorMessage(err, t);
-      setError(message);
-      // Android reads the line below as a live region; iOS has none, so it is
-      // announced only there — saying it twice on TalkBack is worse than
-      // saying it once.
-      if (Platform.OS === 'ios') {
-        AccessibilityInfo.announceForAccessibility(message);
-      }
+      // only, so VoiceOver heard nothing at all. A calendar that cannot
+      // answer one occurrence refuses; the series is never answered instead.
+      const unsupported = (err as { code?: string } | null)?.code === 'unsupported';
+      const message =
+        oneOccurrence && unsupported
+          ? t('dialogs.event.rsvp.occurrenceUnsupported')
+          : eventWriteErrorMessage(err, t);
+      showSaid(setError, message);
     } finally {
       setPending(null);
     }
@@ -189,6 +208,7 @@ const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
     field: { gap: 8 },
     label: { fontSize: 15, fontWeight: '600', color: c.textLabel },
+    hint: { fontSize: 15, color: c.textSecondary },
     list: { gap: 8 },
     row: {
       paddingVertical: 8,

@@ -3,6 +3,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { AnnouncerProvider } from '../a11y/Announcer';
+import { DialogStateProvider } from '../state/DialogState';
+import { useDialogState } from '../state/dialogStateContext';
+import { DialogHost } from './DialogHost';
+
 /**
  * What the screen reader is actually left with after the quick-add hands an
  * offer to the editor — through the REAL announcer, whose live region keeps
@@ -68,11 +77,6 @@ afterEach(() => {
 
 describe('quick-add → editor, through the real announcer', () => {
   it('leaves the fill AND the refusal in the live region', async () => {
-    const { AnnouncerProvider } = await import('../a11y/Announcer');
-    const { DialogStateProvider } = await import('../state/DialogState');
-    const { useDialogState } = await import('../state/dialogStateContext');
-    const { DialogHost } = await import('./DialogHost');
-
     function Opener() {
       const { openQuickAdd } = useDialogState();
       return (
@@ -103,5 +107,5 @@ describe('quick-add → editor, through the real announcer', () => {
       'Aus „Thomas Meeting" übernommen. Der Tag bleibt, wie er war. ' +
         '„Abo“ nimmt keine neuen Termine an. Der Termin kommt in „Kalender“.',
     );
-  }, 15_000);
+  });
 });

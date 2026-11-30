@@ -96,7 +96,10 @@ use cal_core::windows_zone::{
 /// clock (DESIGN-series-time-zone.md 107b), which changes the UNTIL of every
 /// series ending at the hour the 105a guard reads as a cut: New York 19:00
 /// (20:00 in summer), Berlin 01:00 (02:00).
-pub const READ_RULE: u32 = 7;
+/// 8: a series' start and end zone ids are trimmed, as every other reader
+/// trims them. Before, a padded Windows id read as no zone, and the series
+/// repeated in UTC.
+pub const READ_RULE: u32 = 8;
 
 /// The end zone Exchange stores for a series created without a zone.
 const NO_ZONE_END: &str = "tzone://Microsoft/Utc";
@@ -218,10 +221,13 @@ pub fn read_windows_zone(id: &str) -> WindowsZoneRead {
 /// as Exchange keeps the TZID of an imported file's series (I6) — and `None`
 /// means Exchange reported no start zone.
 pub fn read_series_zone(start: Option<&str>, end: Option<&str>) -> Option<WindowsZoneRead> {
-    if end.is_some_and(|end| end.eq_ignore_ascii_case(NO_ZONE_END)) {
+    // Trimmed, as `id_names_a_clock` and `made_without_zone` read them: a
+    // padded id must not lose its definition there and find no zone here
+    // (review round 1).
+    if end.is_some_and(|end| end.trim().eq_ignore_ascii_case(NO_ZONE_END)) {
         return Some(WindowsZoneRead::Utc);
     }
-    start.map(|id| match read_windows_zone(id) {
+    start.map(str::trim).map(|id| match read_windows_zone(id) {
         WindowsZoneRead::Unknown => read_tzdata_name(id),
         read => read,
     })
@@ -435,6 +441,27 @@ mod tests {
                 "{name} is not in MUST_RUN: name it there, so losing it is loud"
             );
         }
+    }
+
+    /// A padded id reads as the zone it names, and a padded end marker as no
+    /// zone, as every other reader trims them (review round 1).
+    #[test]
+    fn padded_ids_read_as_their_zone() {
+        assert_eq!(
+            read_series_zone(Some(" W. Europe Standard Time "), None),
+            Some(WindowsZoneRead::Zone("Europe/Berlin"))
+        );
+        assert_eq!(
+            read_series_zone(Some(" europe/berlin "), None),
+            Some(WindowsZoneRead::Zone("Europe/Berlin"))
+        );
+        assert_eq!(
+            read_series_zone(
+                Some("W. Europe Standard Time"),
+                Some(" tzone://Microsoft/Utc ")
+            ),
+            Some(WindowsZoneRead::Utc)
+        );
     }
 
     #[test]

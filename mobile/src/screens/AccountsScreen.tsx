@@ -69,6 +69,7 @@ const TEST_ACTION_KEY = '__test__';
 import { AppDialog } from '../components/AppDialog';
 import ContactsPrivacyNoticeModal from '../components/ContactsPrivacyNoticeModal';
 import { FormScrollView } from '../components/FormScrollView';
+import { showSaid } from '../a11y/said';
 
 // Accounts management — list + add (credential kinds) + connect (OAuth kinds via
 // the browser sign-in flow) + delete, over the Rust Host (statically-embedded
@@ -391,11 +392,11 @@ export default function AccountsScreen() {
             // No declaration means no plugin serves this kind, so there is
             // nothing to connect to. Say so rather than opening a form that
             // would fail on submit.
-            setError(t('dialogs.accounts.kindUnavailable'));
+            showSaid(setError, t('dialogs.accounts.kindUnavailable'));
           }
         })
         .catch((err) => {
-          setError(readErrorMessage(err, t));
+          showSaid(setError, readErrorMessage(err, t));
         });
     },
     [i18n.language, t],
@@ -415,7 +416,7 @@ export default function AccountsScreen() {
         .then(async (spec) => {
           if (editRequest.current !== token) return;
           if (!spec) {
-            setError(t('dialogs.accounts.pluginMissing'));
+            showSaid(setError, t('dialogs.accounts.pluginMissing'));
             return;
           }
           const oauthKeys = new Set(
@@ -472,7 +473,7 @@ export default function AccountsScreen() {
           setMode('schema');
         })
         .catch((err) => {
-          if (editRequest.current === token) setError(readErrorMessage(err, t));
+          if (editRequest.current === token) showSaid(setError, readErrorMessage(err, t));
         });
     },
     [i18n.language, t],

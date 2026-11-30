@@ -3,6 +3,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { DialogStateProvider } from '../state/DialogState';
+import { useDialogState } from '../state/dialogStateContext';
+import { DialogHost } from './DialogHost';
+
 /**
  * The same hand-off as `quickAddToEditor.e2e.test.tsx`, but in a RELEASE
  * build: no StrictMode, and the hooks the editor hangs off resolve
@@ -91,10 +99,6 @@ afterEach(() => {
 });
 
 async function handOff() {
-  const { DialogStateProvider } = await import('../state/DialogState');
-  const { useDialogState } = await import('../state/dialogStateContext');
-  const { DialogHost } = await import('./DialogHost');
-
   function OpenQuickAdd() {
     const { openQuickAdd } = useDialogState();
     return (
@@ -131,5 +135,5 @@ describe('quick-add → accept an offer → editor, release build', () => {
     // reads as pristine would silently put 'cal-local' back.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(picker.value).toBe('cal-work');
-  }, 15_000);
+  });
 });

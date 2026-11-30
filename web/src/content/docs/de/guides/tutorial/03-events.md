@@ -176,7 +176,12 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > eingeladen wurdest (iCloud, Google, Exchange/Outlook), erscheint oben im
 > Dialog **Deine Antwort** mit den Schaltflächen **Zusagen**, **Vorläufig**
 > und **Absagen** – die aktuelle Antwort ist hervorgehoben. Deine Antwort
-> geht automatisch an den Organisator. Bist du selbst der Organisator,
+> geht automatisch an den Organisator. Bei einer Serie gilt sie für das, was
+> du geöffnet hast: **Nur diesen Termin** antwortet nur diesem einen Termin,
+> **Ganze Serie** der ganzen Serie. Bei **Diesen und alle folgenden** gibt es
+> keine Antwort, denn Kalender nehmen eine Antwort nur für einen Termin oder
+> die ganze Serie an. Kann ein Kalender einem einzelnen Termin nicht
+> antworten, sagt Aperio das und antwortet nicht der Serie. Bist du selbst der Organisator,
 > siehst du stattdessen den Antwortstatus aller Teilnehmer; der Organisator
 > ist nicht darunter.
 
@@ -622,6 +627,15 @@ eingeladen ist, bekommt zwei. Danach sagt Aperio zu jeder Mail, was aus ihr
 wurde. Am Handy nennt Aperio vor jeder dieser Mails in einem Hinweis, an wen
 sie geht und, bei einem einzelnen Vorkommen, für welchen Termin; du öffnest
 sie oder überspringst sie.
+
+Nimmst du einen Gast der Serie aus einem einzelnen Vorkommen heraus, bekommt
+er zuerst die Absage dieses Termins und mit der Aktualisierung eine eigene
+Fassung der Serie, in der dieser Termin fehlt. So bringt ihn auch keine
+spätere Aktualisierung zurück. Der Dialog nennt sie vorher, etwa „Ana
+bekommt eine eigene Fassung der Serie, ohne den Termin am 21. Dezember 2026
+um 10:00“. Löschst du die Serie oder „dieses und alle folgenden“, bekommen
+Gäste nur einzelner Vorkommen im selben Versand deren Absage; lassen sich
+diese Vorkommen vorher nicht lesen, sagt der Dialog das.
 
 **Antworten.** Die Gäste antworten per Mail an die Adresse unter **Antworten
 an**, mit einer Antwortdatei im Anhang. Öffne sie in Aperio wie jede

@@ -4,6 +4,12 @@ import { render } from '@testing-library/react';
 
 import type { CalendarEvent } from '../api/types';
 
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { DialogHost } from './DialogHost';
+
 /**
  * "Send the invitation now?" follows the carry question once it is answered,
  * where the save had something to tell the guests (DESIGN-invitation-file.md,
@@ -54,7 +60,6 @@ describe('DialogHost → the carry question', () => {
       after: {},
       followUp: { event: LANDED, offer: 'update' },
     };
-    const { DialogHost } = await import('./DialogHost');
     render(<DialogHost />);
     expect(state.close).toHaveBeenCalledTimes(1);
     expect(state.openSendInvitation).toHaveBeenCalledWith({ event: LANDED, offer: 'update' });
@@ -69,7 +74,6 @@ describe('DialogHost → the carry question', () => {
       after: {},
       followUp: null,
     };
-    const { DialogHost } = await import('./DialogHost');
     render(<DialogHost />);
     expect(state.close).toHaveBeenCalledTimes(1);
     expect(state.openSendInvitation).not.toHaveBeenCalled();

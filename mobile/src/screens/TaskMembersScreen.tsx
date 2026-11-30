@@ -25,6 +25,8 @@ import { RadioGroup } from '../components/RadioGroup';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { sayAfterFocusMove, showSaid } from '../a11y/said';
+import { SaidText } from '../components/SaidText';
 
 // Manage one task list's membership / sharing (DESIGN §9.7) — the mobile twin of
 // the desktop TaskMembersDialog. Reachable only for lists whose adapter declares
@@ -68,6 +70,8 @@ export default function TaskMembersScreen({
   const [searchState, setSearchState] = useState<'idle' | 'loading' | 'done' | 'error'>(
     'idle',
   );
+  /** The query the last answer was for. */
+  const [searchedFor, setSearchedFor] = useState('');
   const [searchError, setSearchError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -91,7 +95,7 @@ export default function TaskMembersScreen({
         setError(null);
         return rows;
       } catch (err) {
-        setError(readErrorMessage(err, t));
+        showSaid(setError, readErrorMessage(err, t));
         return null;
       } finally {
         if (!quiet) setLoading(false);
@@ -103,11 +107,14 @@ export default function TaskMembersScreen({
   // The add field is always there: where a write took the pressed control
   // away, the screen reader's focus goes to it, as on the desktop.
   const inputRef = useRef<TextInput>(null);
-  const focusAddField = useCallback(() => {
+  // `said`: a sentence to say once the field is focused, queued behind its
+  // read-out (VoiceOver; TalkBack hears the error line's live region).
+  const focusAddField = useCallback((said?: string) => {
     // After the render that took the control away.
     requestAnimationFrame(() => {
       const tag = findNodeHandle(inputRef.current);
       if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+      if (said != null) sayAfterFocusMove(said);
     });
   }, []);
 
@@ -132,12 +139,14 @@ export default function TaskMembersScreen({
         .then((r) => {
           if (cancelled) return;
           setResults(r);
+          setSearchedFor(q);
           setSearchState('done');
         })
         .catch((err) => {
           if (cancelled) return;
           setResults([]);
           setSearchError(readErrorMessage(err, t));
+          setSearchedFor(q);
           setSearchState('error');
         });
     }, 250);
@@ -161,8 +170,14 @@ export default function TaskMembersScreen({
         // 21 and 22 of #128); its sentence comes after, since a read clears
         // the one before.
         const rows = writeNeverLanded(err) ? null : await reload(true);
-        setError(writeErrorMessage(err, t));
-        if (rows && gone?.(rows)) focusAddField();
+        const message = writeErrorMessage(err, t);
+        if (rows && gone?.(rows)) {
+          // Said after the focus move, which would cut it off.
+          setError(message);
+          focusAddField(message);
+        } else {
+          showSaid(setError, message);
+        }
       } finally {
         setBusy(false);
       }
@@ -226,7 +241,7 @@ export default function TaskMembersScreen({
         } else {
           await reload(true);
         }
-        setError(writeErrorMessage(err, t));
+        showSaid(setError, writeErrorMessage(err, t));
       });
   };
 
@@ -237,15 +252,25 @@ export default function TaskMembersScreen({
   // Single status line for the search area (search-mode adapters only). Never
   // silent: loading, failure, no-match (with the Vikunja exact-username caveat),
   // and the all-already-members case.
+  // What the line may say: an answer only for the query it was searched for.
+  // A query typed since, or emptied by an add, reads as searching until its
+  // own answer is there (else VoiceOver said a stale "no matches").
+  const typed = query.trim();
+  const shownState =
+    typed.length < 2
+      ? 'idle'
+      : (searchState === 'done' || searchState === 'error') && searchedFor !== typed
+        ? 'loading'
+        : searchState;
   let searchStatus = '';
   let searchStatusError = false;
   if (!addByEmail) {
-    if (searchState === 'loading') {
+    if (shownState === 'loading') {
       searchStatus = t('dialogs.taskMembers.searching');
-    } else if (searchState === 'error') {
+    } else if (shownState === 'error') {
       searchStatus = t('dialogs.taskMembers.searchError', { error: searchError });
       searchStatusError = true;
-    } else if (searchState === 'done') {
+    } else if (shownState === 'done') {
       if (results.length === 0) {
         searchStatus = t('dialogs.taskMembers.noResults', { query: query.trim() });
       } else if (addable.length === 0) {
@@ -351,13 +376,13 @@ export default function TaskMembersScreen({
         {!addByEmail && (
           <>
             {searchStatus !== '' && (
-              <Text
+              <SaidText
                 style={searchStatusError ? styles.error : styles.muted}
-                accessibilityRole="text"
-                accessibilityLiveRegion="polite"
+                sayFirst
+                quiet={shownState === 'loading'}
               >
                 {searchStatus}
-              </Text>
+              </SaidText>
             )}
             {addable.length > 0 && (
               <View accessibilityRole="list" style={styles.list}>

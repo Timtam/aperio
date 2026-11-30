@@ -1224,6 +1224,29 @@ export function overrideIdFor(seriesId: string, occurrenceIso: string): string {
 }
 
 /**
+ * The id an answer to a meeting (accept, tentative, decline) addresses, by the
+ * scope the editor was opened on. One occurrence of a series — opened as
+ * "only this occurrence", or a row that is one occurrence and was opened
+ * without a scope — is `{series}::rid::{slot}` ({@link overrideIdFor}): the
+ * host answers that occurrence alone, or refuses, and never the series (Toni,
+ * 2026-11-30: one occurrence declined from Aperio declined the whole series).
+ * The series is answered by its own id. "This and all following" is `null`:
+ * no provider answers a run of occurrences.
+ *
+ * `slot` is the occurrence's slot where the row does not name it itself (the
+ * phone's editor holds the series and the slot apart).
+ */
+export function answerTargetId<E extends RecurringEventLike>(
+  event: E,
+  scope: 'series' | 'occurrence' | 'this_and_future' | null | undefined,
+  slot: string | null = occurrenceIsoOf(event),
+): string | null {
+  if (scope === 'this_and_future') return null;
+  if (scope === 'series' || slot == null) return seriesIdOf(event);
+  return overrideIdFor(seriesIdOf(event), slot);
+}
+
+/**
  * The series (master) id a RECURRENCE-ID override belongs to, or `null` for a
  * master / plain event.
  */

@@ -574,12 +574,24 @@
       "toGuests": "An {{guests}}",
       "askCancelOccurrence_one": "„{{title}}“ am {{when}} ist abgesagt. Dem Teilnehmer eine Absage verschicken?",
       "askCancelOccurrence_other": "„{{title}}“ am {{when}} ist abgesagt. Den {{count}} Teilnehmern eine Absage verschicken?",
-      "ownMailsFirst": "{{sentence}} Drück noch einmal „Verschicken“, dann gehen die Mails nacheinander raus.",
+      "ownMailsFirst": "{{sentence}} Drück noch einmal „{{button}}“, dann gehen die Mails nacheinander raus.",
       "nextMail": "Mail {{n}} von {{total}}. {{addressee}}.",
       "toGuestsFor": "An {{guests}}, für den Termin am {{when}}",
       "toMail": "{{addressee}}: {{sentence}}",
       "openMail": "Öffnen",
-      "skipMail": "Überspringen"
+      "skipMail": "Überspringen",
+      "ownMailCancel": "Dazu eine eigene Absage an {{guests}}, nur für den Termin am {{when}}.",
+      "askCancelRemovedOccurrence_one": "Ein Teilnehmer ist nicht mehr zu „{{title}}“ am {{when}} eingeladen. Ihm eine Absage für diesen Termin verschicken?",
+      "askCancelRemovedOccurrence_other": "{{count}} Teilnehmer sind nicht mehr zu „{{title}}“ am {{when}} eingeladen. Ihnen eine Absage für diesen Termin verschicken?",
+      "restated": "{{sentence}} Drück noch einmal „{{button}}“, um zu verschicken.",
+      "toGuestsWithout": "An {{guests}}, {{without}}",
+      "nextMailCancel": "Mail {{n}} von {{total}}, eine Absage. {{addressee}}.",
+      "goneUnread": "Die geänderten einzelnen Termine der Serie ließen sich nicht lesen. Wer nur zu einem davon eingeladen war, bekommt mit diesem Versand keine Absage.",
+      "ownMailLeftOut_one": "{{guests}} bekommt eine eigene Fassung der Serie, {{without}}.",
+      "ownMailLeftOut_other": "{{guests}} bekommen eine eigene Fassung der Serie, {{without}}.",
+      "seriesWithout": "Die Serie geht {{without}} hinaus.",
+      "withoutAppointments_one": "ohne den Termin am {{when}}",
+      "withoutAppointments_other": "ohne die Termine am {{when}}"
     },
     "stepWrite": {
       "failedTitle": "Nicht abgeschlossen",
@@ -1895,7 +1907,9 @@
           "accepted": "Zugesagt",
           "tentative": "Vorläufig",
           "declined": "Abgesagt"
-        }
+        },
+        "followingNotAnswerable": "Eine Antwort geht an einen einzelnen Termin oder an die ganze Serie, nicht an alle folgenden. Öffne dafür den Termin oder die Serie.",
+        "occurrenceUnsupported": "Diesem einzelnen Termin kann Aperio in diesem Kalender nicht antworten. Es wurde nichts geantwortet. Öffne die Serie, um ihr als Ganzes zu antworten."
       },
       "noColorLabel": "(Kein Label)",
       "recurrence": {

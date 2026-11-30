@@ -572,10 +572,20 @@ struct InvitationMailRequest {
     /// The one occurrence a cancellation is for, where it is one.
     #[serde(default)]
     occurrence: Option<OccurrenceCancel>,
+    /// The changed occurrences a delete or a cut took, read before it: their
+    /// own guests get their cancellation in the same send.
+    #[serde(default)]
+    gone: Vec<cal_core::Event>,
     /// Only who each mail goes to, no file: for the send screen to name a
     /// guest of single occurrences (`invitation_plan`).
     #[serde(default)]
     plan_only: bool,
+    /// Only the series' changed occurrences, as a send reads them
+    /// (`series_for_invitation`), a JSON `Event[]`: a delete or a cut reads
+    /// them before it, for `gone`. Mirrors the desktop
+    /// `invitation_series_rows`.
+    #[serde(default)]
+    rows_only: bool,
 }
 
 /// One occurrence a cancellation is for: its slot, and the occurrence as it
@@ -596,6 +606,12 @@ struct InvitationMailFile {
     recipients: Vec<host_core::invitation_mail::MailRecipient>,
     /// The occurrences it is limited to; empty for the whole appointment.
     occurrences: Vec<host_core::invitation_mail::MailOccurrence>,
+    /// Whether it is a cancellation: an update also cancels what it cut off
+    /// to its own guests.
+    cancel: bool,
+    /// The changed occurrences its series leaves out: its guests were taken
+    /// off them.
+    left_out: Vec<host_core::invitation_mail::MailOccurrence>,
 }
 
 /// The desktop's codes for a file an event cannot carry, through the coded
@@ -7532,7 +7548,14 @@ impl Host {
             detail: "RSVP is only available on external calendar accounts".to_string(),
         })?;
         self.runtime
-            .block_on(async { ext.respond_to_event(&event_id, status, send_response).await })
+            // One occurrence where the id names one (`{series}::rid::{slot}`),
+            // never widened to the series. Mirrors the desktop.
+            .block_on(host_core::rsvp::respond(
+                &*ext,
+                &event_id,
+                status,
+                send_response,
+            ))
             .map_err(map_store_err)?;
         self.invalidate_events_cache(&calendar_id);
         Ok(())
@@ -7582,6 +7605,17 @@ impl Host {
     ) -> Result<String, StoreError> {
         use host_core::invitation_mail::MailSend;
         let req: InvitationMailRequest = from_json("request", &request_json)?;
+        if req.rows_only {
+            let (_, rows) = self
+                .runtime
+                .block_on(host_core::invitation_mail::series_for_invitation(
+                    &self.registry,
+                    &self.cache,
+                    req.event,
+                ))
+                .map_err(map_store_err)?;
+            return to_json(&rows);
+        }
         let to = req.to.unwrap_or_else(|| req.event.attendees.clone());
         // A cancellation is the row it was offered with: the meeting may be
         // deleted by then (stage 7).
@@ -7599,8 +7633,8 @@ impl Host {
                 slot: one.slot,
                 row: &one.row,
             },
-            (true, None) => MailSend::Cancel,
-            (false, _) => MailSend::Invite,
+            (true, None) => MailSend::Cancel { gone: &req.gone },
+            (false, _) => MailSend::Invite { gone: &req.gone },
         };
         if req.plan_only {
             return to_json(&host_core::invitation_mail::invitation_plan(
@@ -7634,6 +7668,8 @@ impl Host {
                 mime_type: mail.mime_type,
                 recipients: mail.recipients,
                 occurrences: mail.occurrences,
+                cancel: mail.cancel,
+                left_out: mail.left_out,
             });
         }
         to_json(&files)
@@ -11430,9 +11466,24 @@ mod tests {
             plan,
             serde_json::json!([{
                 "recipients": [{ "name": "Ana", "address": "ana@example.org" }],
-                "occurrences": []
+                "occurrences": [],
+                "cancel": false,
+                "left_out": []
             }])
         );
+        // The series' changed occurrences as a send reads them, for a delete
+        // or a cut to read before it: none for a single meeting.
+        let rows_request = serde_json::json!({ "event": created, "rows_only": true });
+        let rows: serde_json::Value = serde_json::from_str(
+            &host
+                .invitation_mail_json(
+                    rows_request.to_string(),
+                    cache.to_string_lossy().into_owned(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rows, serde_json::json!([]));
 
         let without = serde_json::json!({ "event": created, "reply_to": " " });
         let err = host

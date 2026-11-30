@@ -160,7 +160,12 @@ In the event dialog you can also set:
 > invited to (iCloud, Google, Exchange/Outlook), **Your response** appears
 > at the top of the dialog with **Accept**, **Tentative** and **Decline**
 > buttons — your current reply is highlighted. Your answer is sent to the
-> organizer automatically. If you are the organizer, you instead see each
+> organizer automatically. In a series it holds for what you opened: **This
+> occurrence only** answers that one appointment, **Whole series** the whole
+> series. **This and all following** offers no answer, as calendars take an
+> answer only for one appointment or the whole series. Where a calendar cannot
+> answer a single appointment, Aperio says so and does not answer the series
+> instead. If you are the organizer, you instead see each
 > attendee's response status; the organizer is not among them.
 
 ## Editing, moving and deleting events
@@ -571,6 +576,16 @@ to them. Each occurrence gets one mail, shared by its guests; someone invited
 to two occurrences gets two. Afterwards Aperio says what became of each
 mail. On the phone, an alert before each of these mails says whom it goes to
 and, for a single occurrence, which appointment; you open it or skip it.
+
+When you take a guest of the series off a single occurrence, they first get
+the cancellation of that appointment, and with the update their own version
+of the series, in which that appointment is missing. So no later update
+brings it back either. The dialog names it beforehand, for example "Ana
+gets their own version of the series, without the appointment on
+December 21, 2026 at 10:00 AM". When you delete the series or "this and all
+following", guests of single occurrences only get their cancellation in the
+same send; if those occurrences cannot be read beforehand, the dialog says
+so.
 
 **Replies.** Guests reply by mail to the address under **Reply to**, with a
 reply file attached. Open it in Aperio like any calendar file (see

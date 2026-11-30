@@ -32,6 +32,7 @@ import { useContactVisibility } from '../state/contactVisibility';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { SaidText } from '../components/SaidText';
 
 // Accessible address-book view — a linear, screen-reader-first list of every
 // contact across all address books (local + external providers), grouped under
@@ -75,6 +76,9 @@ export default function ContactsScreen({
   // Host search results (flat Contact[]) while a query is active; null = not
   // searching (browse the loaded groups).
   const [searchResults, setSearchResults] = useState<Contact[] | null>(null);
+  /** The query `searchResults` answer. A query typed since reads as pending:
+   *  its old answer named the old query (VoiceOver said a stale "none"). */
+  const [searchedQuery, setSearchedQuery] = useState('');
   // Bumped to re-run an active search after a mutation (delete) or on focus
   // (the editor returned) — the search effect keys on it, so the overlay never
   // shows a stale/deleted row.
@@ -101,9 +105,15 @@ export default function ContactsScreen({
       void (async () => {
         try {
           const hits = await searchContacts(trimmedQuery);
-          if (searchToken.current === token) setSearchResults(hits);
+          if (searchToken.current === token) {
+            setSearchResults(hits);
+            setSearchedQuery(trimmedQuery);
+          }
         } catch {
-          if (searchToken.current === token) setSearchResults([]);
+          if (searchToken.current === token) {
+            setSearchResults([]);
+            setSearchedQuery(trimmedQuery);
+          }
         }
       })();
     }, SEARCH_DEBOUNCE_MS);
@@ -318,7 +328,8 @@ export default function ContactsScreen({
   // last-synced line are meaningless and hidden.
   const hasSyncable = groups.some((g) => g.list.account_id !== 'local');
   // Search is in flight until the debounced call resolves (results still null).
-  const searchPending = searching && searchResults == null;
+  const searchPending =
+    searching && (searchResults == null || searchedQuery !== trimmedQuery);
   const searchTotal = searchResults?.length ?? 0;
 
   // Address books are collapsible and COLLAPSED BY DEFAULT (browse): you get a
@@ -452,15 +463,11 @@ export default function ContactsScreen({
           {/* Announce "searching"/"N results" — but NOT "0 results" (the empty
               placeholder below is the single polite announcer for no hits). */}
           {searching && (searchPending || searchTotal > 0) && (
-            <Text
-              style={styles.searchCount}
-              accessibilityRole="text"
-              accessibilityLiveRegion="polite"
-            >
+            <SaidText style={styles.searchCount} sayFirst quiet={searchPending}>
               {searchPending
                 ? t('views.contacts.searching')
                 : t('views.contacts.searchResults', { count: searchTotal })}
-            </Text>
+            </SaidText>
           )}
         </View>
       )}
@@ -483,13 +490,9 @@ export default function ContactsScreen({
       ) : !searching && total === 0 ? (
         <Text style={styles.muted}>{t('mobile.noContacts')}</Text>
       ) : searching && !searchPending && searchTotal === 0 ? (
-        <Text
-          style={styles.muted}
-          accessibilityRole="text"
-          accessibilityLiveRegion="polite"
-        >
+        <SaidText style={styles.muted} sayFirst>
           {t('views.contacts.searchEmpty', { query: query.trim() })}
-        </Text>
+        </SaidText>
       ) : (
         <SectionList
           accessibilityRole="list"

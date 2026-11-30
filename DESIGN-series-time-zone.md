@@ -2174,15 +2174,24 @@ Handy im selben PR.
   - „ Europe/Berlin “ mit Leerzeichen erinnert nach UTC statt nach Berlin.
 
   Beides zeigen die Ansichten schon so.
-- **Adapter lesen Zonennamen in exakter Schreibweise.** CalDAV und Microsoft 365
-  geben den gespeicherten Namen direkt an `cal_core::Zone::named`, das wie
-  zuvor chrono-tz Groß- und Kleinschreibung unterscheidet (jiffs eigene
-  Suche täte das nicht, kennte aber `Factory` und `Etc/Unknown`; deshalb
-  fragt Aperio sie nie). Eine Serie mit „europe/berlin“ wiederholt sich
-  in Ansichten und Erinnerungen nach Berlin. CalDAV liest und schreibt ihren
-  Beginn aber als UTC-Zeit, und Microsoft 365 schreibt sie als UTC. Das war
-  schon vor Stufe 2 so. Behoben ist es erst, wenn die Adapter die Kern-Regel
-  fragen.
+- **Adapter lesen Zonennamen über den Kern (gelöst 2026-11-30).** CalDAV, die
+  iCal-Abbildung und Microsoft 365 fragen `cal_core::zone_of` (jede
+  Schreibweise, Verweise aufgelöst), nie jiffs eigene Suche (sie kennte
+  `Factory` und `Etc/Unknown`). Eine Serie mit „europe/berlin“ wird dort als
+  Berlin gelesen und geschrieben. In iCal behalten `TZID` und `VTIMEZONE` die
+  gespeicherte Schreibweise (`writable_zone` bleibt die EINE Regel für
+  `zoned_datetime` und `vtimezone_for`); Microsoft 365 bekommt den Namen, wie
+  tzdata ihn schreibt (`cal_core::tzdata_spelling`, „Europe/Berlin“; ein
+  Verweis bleibt ein Verweis), weil ungemessen ist, ob es Namen in jeder
+  Schreibweise annimmt. Eine `RECURRENCE-ID` nimmt eine
+  Windows-Kennung wie der Leser über die CLDR-Tabelle. Microsoft 365 liest eine
+  Wanduhrzeit in einer Umstellung nach RFC 5545 (die erste einer doppelten
+  Stunde, eine übersprungene mit dem Versatz davor), statt den Termin aus dem
+  Abruf fallen zu lassen. Exchange liest tzdatas eigenen Namen an den Grenzen
+  eines Termins in exakter Schreibweise (236, `tzdata_own_zone`), im
+  Serienleser in jeder Schreibweise (`read_tzdata_name`, Lese-Regel 5), und
+  trimmt die Kennung jetzt überall gleich, auch im Serienleser
+  (`read_series_zone`, Lese-Regel 8).
 - **Versatz-Ansagen.** Toni hat die Form „UTC−04:00“ mit echtem Minuszeichen
   gewählt (Vorlese-Vergleich mit NVDA und VoiceOver, 15. September 2026). Mit
   NVDA ist die Liste der Gruppen gemessen (2026-11-22, „Gemessen“); mit
