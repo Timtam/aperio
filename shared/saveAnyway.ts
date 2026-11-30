@@ -15,15 +15,61 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  */
 export function remindersNotArriving(
   rows: readonly { kind: ReminderKind }[],
-  kept: { afterStart: boolean; beforeEnd: boolean },
-): { afterStart: number; fromEnd: number } {
+  kept: { afterStart: boolean; beforeEnd: boolean; oneBeforeStart?: boolean },
+): { afterStart: number; fromEnd: number; beyondFirst: number } {
   let afterStart = 0;
   let fromEnd = 0;
+  // Exchange and Outlook keep ONE "minutes before" reminder: the adapter
+  // writes the first such row and leaves out the rest (`one_before_start`).
+  let beforeStart = 0;
   for (const row of rows) {
     if (isAfterStart(row.kind) && !kept.afterStart) afterStart += 1;
     else if (isFromEnd(row.kind) && !kept.beforeEnd) fromEnd += 1;
+    else if (row.kind.type === 'relative' && row.kind.minutes_before >= 0) beforeStart += 1;
   }
-  return { afterStart, fromEnd };
+  const beyondFirst = kept.oneBeforeStart === true ? Math.max(0, beforeStart - 1) : 0;
+  return { afterStart, fromEnd, beyondFirst };
+}
+
+/**
+ * The question before a change of a calendar's default reminders that makes
+ * an attached default one the calendar does not keep, or `null` (Toni,
+ * 2026-11-30: "Erinnerung kommt nicht an", "Zweite Exchange-Erinnerung"). The
+ * defaults save as they change, so it is asked at the change, and only for
+ * what the change newly loses: `prev` and `next` are the whole lists, of
+ * which only the attached rows (`attach === true`) go into new events.
+ */
+export function defaultsQuestion(
+  input: {
+    calendar: string;
+    prev: readonly { kind: ReminderKind; attach?: boolean }[];
+    next: readonly { kind: ReminderKind; attach?: boolean }[];
+    kept: { afterStart: boolean; beforeEnd: boolean; oneBeforeStart?: boolean };
+  },
+  t: Translate,
+): { title: string; message: string; confirm: string } | null {
+  const attached = (rows: readonly { kind: ReminderKind; attach?: boolean }[]) =>
+    rows.filter((row) => row.attach === true);
+  const before = remindersNotArriving(attached(input.prev), input.kept);
+  const after = remindersNotArriving(attached(input.next), input.kept);
+  const { calendar } = input;
+  const sentences: string[] = [];
+  if (after.afterStart > before.afterStart) {
+    sentences.push(t('dialogs.settings.calendars.defaultsAsk.afterStart', { calendar, count: after.afterStart }));
+  }
+  if (after.fromEnd > before.fromEnd) {
+    sentences.push(t('dialogs.settings.calendars.defaultsAsk.fromEnd', { calendar, count: after.fromEnd }));
+  }
+  if (after.beyondFirst > before.beyondFirst) {
+    sentences.push(t('dialogs.settings.calendars.defaultsAsk.beyondFirst', { calendar }));
+  }
+  if (sentences.length === 0) return null;
+  sentences.push(t('dialogs.settings.calendars.defaultsAsk.ask'));
+  return {
+    title: t('dialogs.settings.calendars.defaultsAsk.title'),
+    message: sentences.join(' '),
+    confirm: t('dialogs.settings.calendars.defaultsAsk.yes'),
+  };
 }
 
 /**
@@ -40,7 +86,7 @@ export function saveAnywayQuestion(
   input: {
     calendar: string;
     utcClock: string | null;
-    lost: { afterStart: number; fromEnd: number };
+    lost: { afterStart: number; fromEnd: number; beyondFirst?: number };
     placement: boolean;
   },
   t: Translate,
@@ -58,7 +104,11 @@ export function saveAnywayQuestion(
   if (lost.fromEnd > 0) {
     sentences.push(t('dialogs.event.saveAnyway.fromEnd', { calendar, count: lost.fromEnd }));
   }
-  const reminders = lost.afterStart + lost.fromEnd;
+  const beyondFirst = lost.beyondFirst ?? 0;
+  if (beyondFirst > 0) {
+    sentences.push(t('dialogs.event.saveAnyway.beyondFirst', { calendar, count: beyondFirst }));
+  }
+  const reminders = lost.afterStart + lost.fromEnd + beyondFirst;
   if (reminders > 0 && placement) {
     sentences.push(t('dialogs.event.saveAnyway.keepInAperio', { count: reminders }));
   }

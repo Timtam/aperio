@@ -713,6 +713,17 @@ mod tests {
             .expect("plugin.json parses and its account schema validates")
     }
 
+    /// Outlook keeps one "minutes before" reminder per event, and nothing
+    /// after the start or from the end: the editors ask before a second one
+    /// is attached (Toni, 2026-11-30).
+    #[test]
+    fn the_manifest_says_outlook_keeps_one_reminder_before_the_start() {
+        let reminders = manifest().reminders;
+        assert!(reminders.one_before_start);
+        assert!(!reminders.after_start);
+        assert!(!reminders.before_end);
+    }
+
     #[test]
     fn the_manifest_says_microsoft_365_stores_a_series_end_as_a_date() {
         // Microsoft 365 keeps a series' end as a range's endDate, as Exchange

@@ -26,4 +26,13 @@ after_start: boolean,
  * store; Google, Exchange and Outlook count every reminder from the
  * start, and the phone's calendar keeps no reminders at all.
  */
-before_end: boolean, };
+before_end: boolean, 
+/**
+ * Keeps only ONE reminder before the start of an event — Exchange and
+ * Outlook store a single "minutes before" reminder, and the adapter
+ * writes the first such one it is handed and leaves out the rest. The
+ * editors and the calendar settings ask before a second one is written
+ * (Toni, 2026-11-30: "Zweite Exchange-Erinnerung"). `false` where the
+ * manifest says nothing: an unknown adapter is never asked about.
+ */
+one_before_start: boolean, };

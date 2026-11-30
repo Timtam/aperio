@@ -18,6 +18,9 @@
     }
   },
   "signed": false,
+  "reminders": {
+    "one_before_start": true
+  },
   "recurrence": {
     "ends_by_date": true
   },

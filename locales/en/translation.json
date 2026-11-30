@@ -890,7 +890,7 @@
           "endAdjusted": "End time adjusted to {{time}}"
         },
         "hint": "Default reminders for this calendar. An entry set to \"Only in Aperio\" reminds you here of every event in the calendar, in addition to the event's own reminders, and is never written into an event.",
-        "hintPlacement": "\"Applies\" chooses where an entry lives. \"Attached to new events\" writes it into every appointment you create here and leave without reminders of your own, as the appointment's own reminder – so other apps reading the same calendar remind you too, such as the iOS Calendar app or a voice assistant. An event that carries no reminders of its own still gets it here. Exchange and Outlook store a single \"minutes before\" reminder, so only the first attached entry reaches them.",
+        "hintPlacement": "\"Applies\" chooses where an entry lives. \"Attached to new events\" writes it into every appointment you create here and leave without reminders of your own, as the appointment's own reminder – so other apps reading the same calendar remind you too, such as the iOS Calendar app or a voice assistant. An event that carries no reminders of its own still gets it here.",
         "replyTo": "Reply to (invitations sent as a file)",
         "replyToHint": "Leave it empty and the replies go to {{address}}.",
         "replyToHintNoAccount": "The address the acceptances and declines of this calendar's invitations go to.",
@@ -903,7 +903,17 @@
         "reminderSummaryNone": "no default reminder",
         "reminderSummaryOne": "1 default reminder",
         "reminderSummaryOther": "{{count}} default reminders",
-        "detailHeading": "Reminders – {{account}} › {{calendar}}"
+        "detailHeading": "Reminders – {{account}} › {{calendar}}",
+        "defaultsAsk": {
+          "title": "Attach the reminder like this?",
+          "afterStart_one": "An attached reminder after the start would not arrive in new appointments of “{{calendar}}”: the calendar keeps none.",
+          "afterStart_other": "{{count}} attached reminders after the start would not arrive in new appointments of “{{calendar}}”: the calendar keeps none.",
+          "fromEnd_one": "An attached reminder from the end would not arrive in new appointments of “{{calendar}}”: the calendar counts only from the start.",
+          "fromEnd_other": "{{count}} attached reminders from the end would not arrive in new appointments of “{{calendar}}”: the calendar counts only from the start.",
+          "beyondFirst": "“{{calendar}}” keeps only one “minutes before” reminder per appointment: in new appointments only the first attached one would arrive.",
+          "ask": "Set it like this anyway?",
+          "yes": "Attach anyway"
+        }
       },
       "notifications": {
         "heading": "Notification sounds",
@@ -2059,7 +2069,9 @@
         "keepInAperio_one": "With “Only in Aperio” it would be kept.",
         "keepInAperio_other": "With “Only in Aperio” they would be kept.",
         "ask": "Save it like this anyway?",
-        "yes": "Save anyway"
+        "yes": "Save anyway",
+        "beyondFirst_one": "“{{calendar}}” keeps only one “minutes before” reminder per appointment: one more would not arrive.",
+        "beyondFirst_other": "“{{calendar}}” keeps only one “minutes before” reminder per appointment: {{count}} more would not arrive."
       }
     },
     "task": {

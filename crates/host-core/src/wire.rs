@@ -87,6 +87,7 @@ impl CalendarRow {
             ReminderCapabilities {
                 after_start: true,
                 before_end: false,
+                one_before_start: false,
             }
         } else {
             reminder_capabilities

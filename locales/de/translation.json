@@ -887,7 +887,7 @@
           "endAdjusted": "Endzeit auf {{time}} angepasst"
         },
         "hint": "Standard-Erinnerungen für diesen Kalender. Ein Eintrag auf „Nur in Aperio“ erinnert dich hier an jeden Termin des Kalenders, zusätzlich zu dessen eigenen Erinnerungen, und wird nie in einen Termin geschrieben.",
-        "hintPlacement": "„Gilt“ wählt, wo ein Eintrag lebt. „Neuen Terminen angehängt“ schreibt ihn in jeden Termin, den du hier anlegst und ohne eigene Erinnerungen lässt, als dessen eigene Erinnerung – so erinnern auch andere Apps, die denselben Kalender lesen, etwa die iOS-Kalender-App oder ein Sprachassistent. Ein Termin, der keine eigenen Erinnerungen mitbringt, bekommt ihn hier weiterhin. Exchange und Outlook speichern eine einzige „Minuten vorher“-Erinnerung, dort kommt nur der erste angehängte Eintrag an.",
+        "hintPlacement": "„Gilt“ wählt, wo ein Eintrag lebt. „Neuen Terminen angehängt“ schreibt ihn in jeden Termin, den du hier anlegst und ohne eigene Erinnerungen lässt, als dessen eigene Erinnerung – so erinnern auch andere Apps, die denselben Kalender lesen, etwa die iOS-Kalender-App oder ein Sprachassistent. Ein Termin, der keine eigenen Erinnerungen mitbringt, bekommt ihn hier weiterhin.",
         "replyTo": "Antworten an (Einladungen als Datei)",
         "replyToHint": "Leer lassen, dann gehen die Antworten an {{address}}.",
         "replyToHintNoAccount": "Die Adresse, an die Zu- und Absagen auf Einladungen aus diesem Kalender gehen.",
@@ -900,7 +900,17 @@
         "reminderSummaryNone": "keine Standard-Erinnerung",
         "reminderSummaryOne": "1 Standard-Erinnerung",
         "reminderSummaryOther": "{{count}} Standard-Erinnerungen",
-        "detailHeading": "Erinnerungen – {{account}} › {{calendar}}"
+        "detailHeading": "Erinnerungen – {{account}} › {{calendar}}",
+        "defaultsAsk": {
+          "title": "Erinnerung so anhängen?",
+          "afterStart_one": "Eine angehängte Erinnerung nach Beginn käme in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender speichert keine.",
+          "afterStart_other": "{{count}} angehängte Erinnerungen nach Beginn kämen in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender speichert keine.",
+          "fromEnd_one": "Eine angehängte Erinnerung ab dem Ende käme in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
+          "fromEnd_other": "{{count}} angehängte Erinnerungen ab dem Ende kämen in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
+          "beyondFirst": "„{{calendar}}“ speichert nur eine „Minuten vorher“-Erinnerung je Termin: In neuen Terminen käme nur die erste angehängte an.",
+          "ask": "Trotzdem so einstellen?",
+          "yes": "Trotzdem anhängen"
+        }
       },
       "notifications": {
         "heading": "Benachrichtigungstöne",
@@ -2059,7 +2069,9 @@
         "keepInAperio_one": "Mit „Nur in Aperio“ bliebe sie erhalten.",
         "keepInAperio_other": "Mit „Nur in Aperio“ blieben sie erhalten.",
         "ask": "Trotzdem so speichern?",
-        "yes": "Trotzdem speichern"
+        "yes": "Trotzdem speichern",
+        "beyondFirst_one": "„{{calendar}}“ speichert nur eine „Minuten vorher“-Erinnerung je Termin: Eine weitere käme nicht an.",
+        "beyondFirst_other": "„{{calendar}}“ speichert nur eine „Minuten vorher“-Erinnerung je Termin: {{count}} weitere kämen nicht an."
       }
     },
     "task": {

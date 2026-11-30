@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 /**
  * A yes/no question in a native system alert, answered as a promise: `true`
@@ -34,4 +34,19 @@ export function askNative(
       { cancelable: true, onDismiss: () => answer(false) },
     );
   });
+}
+
+/** How long an alert raised from inside a closing app dialog waits on iOS:
+ *  until the dialog's modal has dismissed. A UIAlertController presented
+ *  from a modal that is being dismissed is dismissed with it. */
+export const AFTER_MODAL_MS = 500;
+
+/**
+ * Run `ask` once a dialog that is closing in the same press has gone — a
+ * picker's option that both answers and closes its sheet (`SelectFieldButton`)
+ * raising a question. Android presents over a closing dialog without harm.
+ * Check on the device; the delay is the modal's dismissal, not a measurement.
+ */
+export function afterModalClosed(ask: () => void): void {
+  setTimeout(ask, Platform.OS === 'ios' ? AFTER_MODAL_MS : 0);
 }

@@ -22,6 +22,9 @@
     }
   },
   "signed": false,
+  "reminders": {
+    "one_before_start": true
+  },
   "recurrence": {
     "interval_frequencies": [
       "daily",

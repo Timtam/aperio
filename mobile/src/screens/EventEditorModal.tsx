@@ -1887,10 +1887,11 @@ function EventEditorScreen({
       const target = calendars.find((c) => c.id === calId);
       const rows = keepRemindersAsDefault ? [] : attachedRows(reminders);
       const lost = viewOnly
-        ? { afterStart: 0, fromEnd: 0 }
+        ? { afterStart: 0, fromEnd: 0, beyondFirst: 0 }
         : remindersNotArriving(rows, {
             afterStart: target?.reminder_capabilities?.after_start ?? false,
             beforeEnd: target?.reminder_capabilities?.before_end ?? false,
+            oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
           });
       const question = saveAnywayQuestion(
         {
