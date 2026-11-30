@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnnouncerProvider } from '../a11y/Announcer';
@@ -81,6 +81,9 @@ describe('the Windows notifications section', () => {
     setUp.focus();
     fireEvent.click(setUp);
     fireEvent.click(setUp);
+    // The status is read again first; still one set-up for two presses.
+    await waitFor(() => expect(calls('notification_shortcut_create')).toBe(1));
+    fireEvent.click(setUp);
     expect(calls('notification_shortcut_create')).toBe(1);
     await act(async () => finish(SET_UP));
     await settle();
@@ -106,7 +109,46 @@ describe('the Windows notifications section', () => {
     expect(line.getAttribute('role')).toBe('alert');
     await settle();
     expect(screen.getByTestId('announcer-polite').textContent).toBe('');
-    await waitFor(() => expect(calls('notification_shortcut_status')).toBe(2));
+    // On open, before setting up (an entry may have appeared), and after the
+    // failure.
+    await waitFor(() => expect(calls('notification_shortcut_status')).toBe(3));
+  });
+
+  // Setting up over an entry Aperio did not make replaces it: asked first
+  // (Toni, 2026-11-30: "Startmenü-Eintrag ersetzen").
+  it('asks before replacing an entry Aperio did not make, and does nothing on Abbrechen', async () => {
+    backend({
+      notification_shortcut_status: { kind: 'foreign', needs_set_up: true },
+      notification_shortcut_create: SET_UP,
+    });
+    show();
+    expect(await screen.findByText(/nicht für Benachrichtigungen angelegt wurde/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Einrichten ersetzt diesen Eintrag/);
+    fireEvent.click(screen.getByRole('button', { name: 'Benachrichtigungen einrichten' }));
+    const question = await screen.findByRole('dialog', { name: 'Startmenü-Eintrag ersetzen?' });
+    const cancel = within(question).getByRole('button', { name: 'Abbrechen' });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    fireEvent.click(cancel);
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Startmenü-Eintrag ersetzen?' })).toBeNull();
+    expect(calls('notification_shortcut_create')).toBe(0);
+    expect(screen.getByTestId('announcer-polite').textContent).toBe('');
+  });
+
+  it('replaces it once the answer is yes', async () => {
+    backend({
+      notification_shortcut_status: { kind: 'foreign', needs_set_up: true },
+      notification_shortcut_create: SET_UP,
+    });
+    show('wizard');
+    fireEvent.click(await screen.findByRole('button', { name: 'Benachrichtigungen einrichten' }));
+    const question = await screen.findByRole('dialog', { name: 'Startmenü-Eintrag ersetzen?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Ersetzen' }));
+    await waitFor(() => expect(calls('notification_shortcut_create')).toBe(1));
+    await settle();
+    expect(screen.getByTestId('announcer-polite').textContent).toBe(
+      'Benachrichtigungen eingerichtet. Windows kann die Erinnerungen von Aperio jetzt anzeigen.',
+    );
   });
 
   it('does not offer to remove an entry Aperio did not make', async () => {

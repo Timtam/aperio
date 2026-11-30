@@ -2603,7 +2603,7 @@
       "intro": "Windows shows notifications only from programs that have an entry in the Start menu. Aperio runs without an installer, so it adds this entry only when you ask: a shortcut named Aperio in your own Start menu folder.",
       "statusSetUp": "Set up. Windows can show Aperio's reminders; whether it does also depends on Windows' own notification settings.",
       "statusNotSetUp": "Not set up. Windows does not show Aperio's reminders, neither as a banner nor in the notification center.",
-      "statusForeign": "Not set up. A Start menu entry named Aperio exists, but it was not made for notifications, so Windows does not show Aperio's reminders. Setting up replaces this entry.",
+      "statusForeign": "Not set up. A Start menu entry named Aperio exists, but it was not made for notifications, so Windows does not show Aperio's reminders.",
       "statusPointsElsewhere": "Set up for another copy of Aperio: {{target}}. At start, Aperio points the entry at itself; set it up again to point it at this copy now.",
       "statusDevBuild": "This is a development build started from a build folder. Windows shows its notifications under Windows PowerShell, so there is nothing to set up.",
       "statusUnknown": "Aperio could not check the Start menu entry: {{error}}",
@@ -2615,7 +2615,10 @@
       "failed": "The Start menu entry could not be changed: {{error}}",
       "hintTitle": "Reminders are not showing",
       "hintBody": "A reminder came due, but Windows did not show it, because Aperio has no Start menu entry for notifications yet. Aperio can add one now. You can also do this later under Settings, General, Windows notifications. Aperio does not ask again until it is started again.",
-      "hintLater": "Not now"
+      "hintLater": "Not now",
+      "replaceTitle": "Replace the Start menu entry?",
+      "replaceQuestion": "The Start menu already has an entry called Aperio that Aperio did not make for notifications. Setting up replaces it. Replace it?",
+      "replaceYes": "Replace"
     }
   },
   "sidebar": {

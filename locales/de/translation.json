@@ -2603,7 +2603,7 @@
       "intro": "Windows zeigt Benachrichtigungen nur von Programmen, die einen Eintrag im Startmenü haben. Aperio läuft ohne Installation und legt diesen Eintrag deshalb nur an, wenn du es möchtest: eine Verknüpfung namens Aperio in deinem eigenen Startmenü-Ordner.",
       "statusSetUp": "Eingerichtet. Windows kann die Erinnerungen von Aperio anzeigen; ob es das tut, bestimmen auch die Benachrichtigungseinstellungen von Windows.",
       "statusNotSetUp": "Nicht eingerichtet. Windows zeigt die Erinnerungen von Aperio nicht an, weder als Banner noch im Benachrichtigungscenter.",
-      "statusForeign": "Nicht eingerichtet. Im Startmenü gibt es einen Eintrag namens Aperio, der nicht für Benachrichtigungen angelegt wurde, daher zeigt Windows die Erinnerungen von Aperio nicht an. Einrichten ersetzt diesen Eintrag.",
+      "statusForeign": "Nicht eingerichtet. Im Startmenü gibt es einen Eintrag namens Aperio, der nicht für Benachrichtigungen angelegt wurde, daher zeigt Windows die Erinnerungen von Aperio nicht an.",
       "statusPointsElsewhere": "Für eine andere Kopie von Aperio eingerichtet: {{target}}. Beim Start richtet Aperio den Eintrag auf sich selbst; richte ihn erneut ein, damit er jetzt auf diese Kopie zeigt.",
       "statusDevBuild": "Das ist eine Entwicklungsversion aus einem Build-Ordner. Windows zeigt ihre Benachrichtigungen unter Windows PowerShell an, daher gibt es nichts einzurichten.",
       "statusUnknown": "Aperio konnte den Startmenü-Eintrag nicht prüfen: {{error}}",
@@ -2615,7 +2615,10 @@
       "failed": "Der Startmenü-Eintrag konnte nicht geändert werden: {{error}}",
       "hintTitle": "Erinnerungen werden nicht angezeigt",
       "hintBody": "Eine Erinnerung ist fällig geworden, aber Windows hat sie nicht angezeigt, weil Aperio noch keinen Startmenü-Eintrag für Benachrichtigungen hat. Aperio kann ihn jetzt anlegen. Das geht auch später unter Einstellungen, Allgemein, Windows-Benachrichtigungen. Bis zum nächsten Start fragt Aperio nicht noch einmal.",
-      "hintLater": "Nicht jetzt"
+      "hintLater": "Nicht jetzt",
+      "replaceTitle": "Startmenü-Eintrag ersetzen?",
+      "replaceQuestion": "Im Startmenü gibt es schon einen Eintrag namens Aperio, den Aperio nicht für Benachrichtigungen angelegt hat. Einrichten ersetzt ihn. Ersetzen?",
+      "replaceYes": "Ersetzen"
     }
   },
   "sidebar": {
