@@ -272,7 +272,9 @@ reading your account out loud, and anyone else you share the calendar with.
 Exchange and Outlook calendars store a single "before start" or "at start"
 reminder per appointment, so only the first attached one survives there; a
 second, or one at
-a fixed time, is better set to **Only in Aperio**.
+a fixed time, is better set to **Only in Aperio**. Attach a second one there
+anyway and Aperio asks on save ("Save anyway?"), as it does when you move or
+copy an appointment into such a calendar.
 
 **Only in Aperio** keeps it here. The appointment on the server stays untouched,
 so nobody sharing the calendar sees it and no other app announces it – but your

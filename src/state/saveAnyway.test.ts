@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { defaultsQuestion, remindersNotArriving, saveAnywayQuestion } from '@aperio/shared';
+import {
+  defaultsQuestion,
+  eventMoveQuestion,
+  remindersNotArriving,
+  remindersQuestion,
+  saveAnywayQuestion,
+} from '@aperio/shared';
 
 import i18n from '../i18n';
 
@@ -106,5 +112,70 @@ describe('defaultsQuestion', () => {
     expect(
       defaultsQuestion({ calendar: 'Exchange', prev: [], next: [after(false)], kept }, de),
     ).toBeNull();
+  });
+});
+
+// Moving, copying and importing write an appointment's reminders as they
+// are: what the target does not keep is asked first, in the action's own
+// words (review round 5; Toni: "gleich mit ins Paket").
+describe('eventMoveQuestion and remindersQuestion', () => {
+  const after = { kind: { type: 'relative' as const, minutes_before: -10 } };
+  const google = { name: 'Google', reminder_capabilities: { after_start: false, before_end: false } };
+  const icloud = { name: 'iCloud', reminder_capabilities: { after_start: true, before_end: true } };
+
+  it('asks a move into a calendar that does not keep a reminder, as a move', () => {
+    expect(
+      eventMoveQuestion({ target: google, reminders: [after], mode: 'move', invitation: null }, de),
+    ).toEqual({
+      title: 'Trotzdem verschieben?',
+      message:
+        'Eine Erinnerung nach Beginn käme in „Google“ nicht an: Der Kalender speichert keine. Trotzdem so verschieben?',
+      confirm: 'Trotzdem verschieben',
+    });
+    expect(
+      eventMoveQuestion({ target: google, reminders: [after], mode: 'copy', invitation: null }, de)
+        ?.title,
+    ).toBe('Trotzdem kopieren?');
+  });
+
+  it('asks nothing where the target keeps them, and nothing without reminders', () => {
+    expect(
+      eventMoveQuestion({ target: icloud, reminders: [after], mode: 'move', invitation: null }, de),
+    ).toBeNull();
+    expect(
+      eventMoveQuestion({ target: google, reminders: [], mode: 'move', invitation: null }, de),
+    ).toBeNull();
+  });
+
+  it("folds the reminders into the invitation question, reasons first, under the invitation's title", () => {
+    const q = eventMoveQuestion(
+      {
+        target: google,
+        reminders: [after],
+        mode: 'move',
+        invitation: { key: 'dialogs.moveCopy.invitationMoveQuestion', values: { title: 'Quartalsrunde' } },
+      },
+      de,
+    );
+    expect(q?.title).toBe('Einladung verschieben?');
+    expect(q?.confirm).toBe('Verschieben');
+    expect(q?.message).toMatch(
+      /^Eine Erinnerung nach Beginn käme in „Google“ nicht an: Der Kalender speichert keine\. „Quartalsrunde“ organisiert jemand anderes\. .*Trotzdem verschieben\?$/,
+    );
+  });
+
+  it('sums the rows of an import list, as an import', () => {
+    expect(
+      remindersQuestion(
+        {
+          calendar: google,
+          appointments: [{ reminders: [after] }, { reminders: [after] }, { reminders: [] }],
+          action: 'import',
+        },
+        de,
+      )?.message,
+    ).toBe(
+      '2 Erinnerungen nach Beginn kämen in „Google“ nicht an: Der Kalender speichert keine. Trotzdem so importieren?',
+    );
   });
 });

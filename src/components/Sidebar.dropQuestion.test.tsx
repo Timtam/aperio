@@ -33,6 +33,7 @@ const CALENDARS = [
     invitations_reply_only: true,
     color: null,
     color_label: null,
+    reminder_capabilities: { after_start: false, before_end: false },
   },
   {
     id: 'cal-home',
@@ -260,5 +261,46 @@ describe('Sidebar → dropping a task with a time on a list that keeps whole day
     expect(sent.list_id).toBe('L2');
     expect(sent.scheduled_date).toBe('2026-12-14');
     expect(sent.scheduled_time).toBeNull();
+  });
+});
+
+describe('Sidebar → dropping an appointment whose reminder the calendar does not keep', () => {
+  it('asks before moving it, and moves it once the answer is yes', async () => {
+    invokeMock.mockImplementation(() => new Promise(() => {}));
+    const { Sidebar } = await import('./Sidebar');
+    render(<Sidebar collapsed={false} />);
+    const row = (await screen.findAllByRole('treeitem')).find((el) =>
+      (el.textContent ?? '').includes('Arbeit'),
+    );
+    expect(row).toBeTruthy();
+    // One's own appointment in iCloud, 10 minutes after the start.
+    const own = {
+      ...INVITATION,
+      id: 'ev-own',
+      calendar_id: 'cal-home',
+      title: 'Zahnarzt',
+      attendees: [],
+      organized_elsewhere: false,
+      reminders: [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }],
+    };
+    const payload = JSON.stringify(own);
+    const dataTransfer = {
+      types: ['application/aperio-event'],
+      getData: (type: string) => (type === 'application/aperio-event' ? payload : ''),
+    };
+    await act(async () => {
+      fireEvent.drop(row!, { dataTransfer });
+    });
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+    expect(question.textContent).toMatch(/Eine Erinnerung nach Beginn käme in „Arbeit“ nicht an/);
+    expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem verschieben' }));
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.some(([command]) =>
+          ['create_event', 'move_event', 'update_event'].includes(command as string),
+        ),
+      ).toBe(true),
+    );
   });
 });

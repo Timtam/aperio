@@ -3417,7 +3417,7 @@ Der Zustand auf der Platte ist die **alleinige Quelle der Wahrheit**, wie beim A
 | Zustand | Bedeutung | Einrichten | Entfernen |
 |---|---|---|---|
 | Nicht eingerichtet | keine Verknüpfung | aktiv | inaktiv |
-| Fremd | eine Verknüpfung namens Aperio ohne unsere Id | aktiv (ersetzt sie) | inaktiv (die fremde bleibt; der Befehl antwortet `conflict`) |
+| Fremd | eine Verknüpfung namens Aperio ohne unsere Id | aktiv (fragt erst, ob sie ersetzt werden soll; Ja ersetzt sie, Nein lässt sie stehen; Toni, 2026-11-30) | inaktiv (die fremde bleibt; der Befehl antwortet `conflict`) |
 | Eingerichtet | unsere, zeigt auf diese exe | inaktiv | aktiv |
 | Zeigt woanders hin | unsere, zeigt auf eine andere Kopie (Pfad wird genannt) | aktiv (richtet sie auf diese Kopie) | aktiv |
 | Entwicklungs-Build | exe in `target\debug` oder `target\release`; Toasts erscheinen als „Windows PowerShell“ | keine Knöpfe | keine Knöpfe |

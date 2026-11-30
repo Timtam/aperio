@@ -43,11 +43,18 @@ const CALENDARS = [
     invitations_reply_only: true,
   },
   { id: 'cal-home', name: 'Privat', read_only: false, account_id: 'acc-icloud' },
+  {
+    id: 'cal-google',
+    name: 'Google',
+    read_only: false,
+    account_id: 'acc-google',
+    reminder_capabilities: { after_start: false, before_end: false },
+  },
 ] as unknown as Calendar[];
 const STORE = {
   calendars: CALENDARS,
   taskLists: [],
-  selectedCalendarIds: new Set(['cal-work', 'cal-home']),
+  selectedCalendarIds: new Set(['cal-work', 'cal-home', 'cal-google']),
   selectedTaskListIds: new Set<string>(),
   sectionsByList: {},
   sectionsWritten: {},
@@ -148,5 +155,48 @@ describe('MoveCopyDialog → someone else’s meeting', () => {
     fireEvent.click(screen.getByRole('button', { name: /^kopieren$/i }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(screen.queryByRole('dialog', { name: 'Einladung verschieben?' })).toBeNull();
+  });
+});
+
+/** An appointment of one's own with a reminder 10 minutes after the start,
+ *  which Google does not keep (review round 5). */
+const WITH_AFTER_START = {
+  ...INVITATION,
+  id: 'ev-own',
+  calendar_id: 'cal-home',
+  title: 'Zahnarzt',
+  attendees: [],
+  organized_elsewhere: false,
+  reminders: [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }],
+} as unknown as CalendarEvent;
+
+describe('MoveCopyDialog → reminders the target calendar does not keep', () => {
+  it('asks on Move, writes nothing on Abbrechen, and moves on yes', async () => {
+    open(WITH_AFTER_START);
+    const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: 'cal-google' } });
+    fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+    let question = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+    expect(question.textContent).toMatch(/Eine Erinnerung nach Beginn käme in „Google“ nicht an/);
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Trotzdem verschieben?' })).toBeNull(),
+    );
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+    question = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem verschieben' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+  });
+
+  it('asks on Copy as a copy', async () => {
+    open(WITH_AFTER_START, 'copy');
+    const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: 'cal-google' } });
+    fireEvent.click(screen.getByRole('button', { name: /^kopieren$/i }));
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem kopieren?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem kopieren' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
   });
 });

@@ -4,6 +4,59 @@ import { zoneCityName } from './zoneFormText';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
+/** How the appointment reaches the calendar: saved by an editor, moved or
+ *  copied there (dialog, menu, drag), or imported from a file's list. Each
+ *  asks in its own words (review round 5; Toni: "gleich mit ins Paket"). */
+export type LossAction = 'save' | 'move' | 'copy' | 'import';
+
+const FRAME: Record<LossAction, { title: string; ask: string; yes: string }> = {
+  save: {
+    title: 'dialogs.event.saveAnyway.title',
+    ask: 'dialogs.event.saveAnyway.ask',
+    yes: 'dialogs.event.saveAnyway.yes',
+  },
+  move: {
+    title: 'dialogs.event.saveAnyway.titleMove',
+    ask: 'dialogs.event.saveAnyway.askMove',
+    yes: 'dialogs.event.saveAnyway.yesMove',
+  },
+  copy: {
+    title: 'dialogs.event.saveAnyway.titleCopy',
+    ask: 'dialogs.event.saveAnyway.askCopy',
+    yes: 'dialogs.event.saveAnyway.yesCopy',
+  },
+  import: {
+    title: 'dialogs.event.saveAnyway.titleImport',
+    ask: 'dialogs.event.saveAnyway.askImport',
+    yes: 'dialogs.event.saveAnyway.yesImport',
+  },
+};
+
+/** What a calendar keeps of reminders, as its row says
+ *  (`reminder_capabilities`), in the shape `remindersNotArriving` reads. */
+export function reminderKeeps(
+  calendar: { reminder_capabilities?: { after_start?: boolean; before_end?: boolean; one_before_start?: boolean } | null } | null | undefined,
+): { afterStart: boolean; beforeEnd: boolean; oneBeforeStart: boolean } {
+  const caps = calendar?.reminder_capabilities;
+  return {
+    afterStart: caps?.after_start ?? false,
+    beforeEnd: caps?.before_end ?? false,
+    oneBeforeStart: caps?.one_before_start ?? false,
+  };
+}
+
+/** The sum of what several appointments lose (an import list's rows). */
+export function addLost(
+  a: { afterStart: number; fromEnd: number; beyondFirst: number },
+  b: { afterStart: number; fromEnd: number; beyondFirst: number },
+): { afterStart: number; fromEnd: number; beyondFirst: number } {
+  return {
+    afterStart: a.afterStart + b.afterStart,
+    fromEnd: a.fromEnd + b.fromEnd,
+    beyondFirst: a.beyondFirst + b.beyondFirst,
+  };
+}
+
 /**
  * The reminders a save hands to a calendar that does not keep them: "after
  * the start" where the calendar keeps none (Google, Exchange, Outlook), and
@@ -80,7 +133,9 @@ export function defaultsQuestion(
  * is that zone, `view.calendarRefuses`), and reminders that would not arrive
  * there. Both in one question, so a save never chains two dialogs. `placement`
  * says whether the editor offers "Nur in Aperio", which keeps such a
- * reminder.
+ * reminder. `action` words the question for a move, a copy or an import
+ * list, which write the appointment's reminders as they are (review round
+ * 5).
  */
 export function saveAnywayQuestion(
   input: {
@@ -88,10 +143,12 @@ export function saveAnywayQuestion(
     utcClock: string | null;
     lost: { afterStart: number; fromEnd: number; beyondFirst?: number };
     placement: boolean;
+    action?: LossAction;
   },
   t: Translate,
 ): Question & { zone: boolean } | null {
   const { calendar, utcClock, lost, placement } = input;
+  const frame = FRAME[input.action ?? 'save'];
   const sentences: string[] = [];
   if (utcClock !== null) {
     sentences.push(
@@ -113,14 +170,91 @@ export function saveAnywayQuestion(
     sentences.push(t('dialogs.event.saveAnyway.keepInAperio', { count: reminders }));
   }
   if (sentences.length === 0) return null;
-  const ask = t('dialogs.event.saveAnyway.ask');
+  const ask = t(frame.ask);
   return {
-    title: t('dialogs.event.saveAnyway.title'),
+    title: t(frame.title),
     message: [...sentences, ask].join(' '),
-    confirm: t('dialogs.event.saveAnyway.yes'),
+    confirm: t(frame.yes),
     reasons: sentences,
     ask,
     zone: utcClock !== null,
+  };
+}
+
+type ReminderCalendar =
+  | {
+      name: string;
+      reminder_capabilities?: {
+        after_start?: boolean;
+        before_end?: boolean;
+        one_before_start?: boolean;
+      } | null;
+    }
+  | undefined;
+
+/**
+ * The question about reminders that appointments written to `calendar` as
+ * they are would lose there, summed over all of them, or `null` (review
+ * round 5): a move, a copy, an import list. No "Nur in Aperio" sentence:
+ * these ways have no row to set it on.
+ */
+export function remindersQuestion(
+  input: {
+    calendar: ReminderCalendar;
+    appointments: readonly { reminders?: readonly { kind: ReminderKind }[] | null }[];
+    action: Exclude<LossAction, 'save'>;
+  },
+  t: Translate,
+): (Question & { zone: boolean }) | null {
+  const kept = reminderKeeps(input.calendar);
+  const lost = input.appointments.reduce(
+    (sum, appointment) => addLost(sum, remindersNotArriving(appointment.reminders ?? [], kept)),
+    { afterStart: 0, fromEnd: 0, beyondFirst: 0 },
+  );
+  return saveAnywayQuestion(
+    {
+      calendar: input.calendar?.name ?? '',
+      utcClock: null,
+      lost,
+      placement: false,
+      action: input.action,
+    },
+    t,
+  );
+}
+
+/**
+ * The one question before an appointment is moved or copied to another
+ * calendar (dialog, menu, sidebar drag), or `null`: reminders the target
+ * does not keep (review round 5), and for a move of someone else's meeting
+ * the invitation question (`invitationMoveQuestion`, Toni: "Einladung
+ * verschieben"). Both in one dialog: the reminders' reasons first, then the
+ * invitation's own text, which ends with its question, under its title and
+ * button.
+ */
+export function eventMoveQuestion(
+  input: {
+    /** The target calendar, by its row. */
+    target: ReminderCalendar;
+    /** The appointment's reminders, as the move writes them. */
+    reminders: readonly { kind: ReminderKind }[] | null | undefined;
+    mode: 'move' | 'copy';
+    /** The invitation question for a move of someone else's meeting. */
+    invitation: { key: string; values: Record<string, string> } | null;
+  },
+  t: Translate,
+): { title: string; message: string; confirm: string } | null {
+  const reminders = remindersQuestion(
+    { calendar: input.target, appointments: [{ reminders: input.reminders }], action: input.mode },
+    t,
+  );
+  if (input.invitation === null) {
+    return reminders && { title: reminders.title, message: reminders.message, confirm: reminders.confirm };
+  }
+  return {
+    title: t('dialogs.moveCopy.invitationMoveTitle'),
+    message: [...(reminders?.reasons ?? []), t(input.invitation.key, input.invitation.values)].join(' '),
+    confirm: t('dialogs.moveCopy.invitationMoveYes'),
   };
 }
 

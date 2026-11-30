@@ -1482,9 +1482,7 @@
       "deleteContactListTitle": "Delete address book",
       "deleteContactListMessage": "Delete \"{{name}}\" and all of its contacts? This cannot be undone.",
       "deleteCalendarTitle": "Delete calendar",
-      "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone.",
-      "deleteCalendarMessageExternal": "Delete “{{name}}” and all its appointments from {{account}}? The calendar is removed at the source for every device and cannot be restored.",
-      "deleteContactListMessageExternal": "Delete “{{name}}” and all its contacts from {{account}}? The address book is removed at the source for every device and cannot be restored."
+      "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone."
     },
     "plan": {
       "title": "Schedule \"{{title}}\"",
@@ -2083,6 +2081,15 @@
         "keepInAperio_other": "With “Only in Aperio” they would be kept.",
         "ask": "Save it like this anyway?",
         "yes": "Save anyway",
+        "titleMove": "Move anyway?",
+        "askMove": "Move it like this anyway?",
+        "yesMove": "Move anyway",
+        "titleCopy": "Copy anyway?",
+        "askCopy": "Copy it like this anyway?",
+        "yesCopy": "Copy anyway",
+        "titleImport": "Import anyway?",
+        "askImport": "Import like this anyway?",
+        "yesImport": "Import anyway",
         "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first attached one arrives, one more does not.",
         "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first attached one arrives, {{count}} more do not."
       }
@@ -2295,11 +2302,12 @@
         "yesMove_other": "Move without times",
         "yesCopy_one": "Copy without a time",
         "yesCopy_other": "Copy without times",
-        "lost": "“{{list}}” keeps whole days only: the task’s time would be lost there.",
-        "lostSubtasks_one": "“{{list}}” keeps whole days only: the time of one subtask would be lost there.",
-        "lostSubtasks_other": "“{{list}}” keeps whole days only: the times of {{count}} subtasks would be lost there.",
-        "lostBoth_one": "“{{list}}” keeps whole days only: the times of the task and of one subtask would be lost there.",
-        "lostBoth_other": "“{{list}}” keeps whole days only: the times of the task and of {{count}} subtasks would be lost there."
+        "lost_one": "“{{list}}” stores whole days only: the task’s time would be lost there.",
+        "lost_other": "“{{list}}” stores whole days only: the task’s times would be lost there.",
+        "lostSubtasks_one": "“{{list}}” stores whole days only: the time of one subtask would be lost there.",
+        "lostSubtasks_other": "“{{list}}” stores whole days only: the times of {{count}} subtasks would be lost there.",
+        "lostBoth_one": "“{{list}}” stores whole days only: the times of the task and of one subtask would be lost there.",
+        "lostBoth_other": "“{{list}}” stores whole days only: the times of the task and of {{count}} subtasks would be lost there."
       }
     },
     "taskMembers": {

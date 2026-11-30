@@ -131,8 +131,10 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > nicht, und Aperio sagt das. In einen anderen Kalender verschieben geht
 > weiter, im Dialog **Verschieben oder kopieren** wie durch Ziehen auf einen
 > Kalender in der Seitenleiste; vorher fragt Aperio, denn deine Kopie wird
-> dabei gelöscht, der Organisator bekommt eine Absage, und die verschobene
-> Kopie hat keine Teilnehmer.
+> dabei gelöscht, und die verschobene Kopie hat keine Teilnehmer. Der
+> Organisator bekommt eine Absage – außer bei einer Einladung, von der dein
+> Kalender ihm nichts sagt (etwa einer aus einer Datei importierten); dann
+> erfährt er nichts, und die Frage sagt das.
 >
 > Die Wiederholung steht als Satz da – „jeden Montag, 5 Mal“ –, weil es keine
 > Bedienelemente zu lesen gibt. Kann Aperio eine Regel nicht in Worte fassen,
@@ -195,7 +197,10 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
   dann bleiben Uhrzeit und Dauer erhalten, oder in das Stundenraster der
   Tages- oder Wochenansicht, dann bekommt er die Uhrzeit, an der du ihn
   loslässt. Auf einen **Kalender in der Seitenleiste** gezogen, wandert er in
-  diesen Kalender. Bei Serienterminen fragt Aperio, ob nur dieser Termin oder
+  diesen Kalender. Behält der Zielkalender einige seiner Erinnerungen nicht
+  (etwa eine nach Beginn bei Google oder eine zweite bei Exchange), fragt
+  Aperio vorher, beim Ziehen wie im Dialog **Verschieben oder kopieren**
+  („Trotzdem verschieben?“ bzw. „Trotzdem kopieren?“). Bei Serienterminen fragt Aperio, ob nur dieser Termin oder
   die ganze Serie verschoben werden soll. Die ganze Serie verschiebt jeden
   Termin um dieselbe Zahl von Tagen: Aus „jeden Montag“ wird „jeden
   Dienstag“, und das Enddatum wandert mit. Manche Regeln lassen sich so nicht
@@ -677,7 +682,9 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   auslässt. Das Feld **Kalender** sagt, wohin er geht; geschrieben wird erst
   mit **Anlegen**.
 - **Mehrere** öffnen eine Liste. Jeder lässt sich im Editor öffnen, oder alle
-  angehakten auf einmal in einen Kalender schreiben.
+  angehakten auf einmal in einen Kalender schreiben. Erinnerungen aus der
+  Datei, die der gewählte Kalender nicht behält, nennt Aperio vor dem
+  Importieren in derselben Frage wie die übrigen Gründe.
 - **Ein Termin, der schon im Kalender steht** — derselbe, früher importiert
   oder doppelt geschickt —, wird an der Kennung erkannt, die ihm die Datei
   gibt, in einem lokalen, iCloud-, anderen CalDAV- oder Exchange-Kalender.

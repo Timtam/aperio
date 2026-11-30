@@ -108,6 +108,7 @@ afterEach(() => {
   for (const calendar of CALENDARS) {
     delete (calendar as { invitation_import?: string }).invitation_import;
     delete (calendar as { recurrence_capabilities?: unknown }).recurrence_capabilities;
+    delete (calendar as { reminder_capabilities?: unknown }).reminder_capabilities;
     (calendar as { keeps_uid?: boolean }).keeps_uid = true;
   }
   localStorage.clear();
@@ -700,6 +701,34 @@ describe('ImportDialog → invitations, as the calendar takes them (I6)', () => 
     fireEvent.click(within(question).getByRole('button', { name: 'Importieren' }));
     await waitFor(() => expect(createRequests().length).toBeGreaterThan(0));
     expect(createRequests().every((request) => request.calendar_id === 'cal-home')).toBe(true);
+  });
+
+  it("asks about the file's reminders the calendar does not keep, as an import (review round 5)", async () => {
+    for (const calendar of CALENDARS) {
+      (calendar as { reminder_capabilities?: unknown }).reminder_capabilities = {
+        after_start: false,
+        before_end: false,
+      };
+    }
+    const after = [{ kind: { type: 'relative' as const, minutes_before: -10 }, sound: null }];
+    await open({
+      read: {
+        events: [
+          event('Chorprobe', { reminders: after }),
+          event('Sommerfest', { reminders: after }),
+        ],
+        skipped: [],
+        replies: [],
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem importieren?' });
+    expect(question.textContent).toMatch(
+      /2 Erinnerungen nach Beginn kämen in „Privat“ nicht an: Der Kalender speichert keine\. Trotzdem so importieren\?/,
+    );
+    expect(createRequests()).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem importieren' }));
+    await waitFor(() => expect(createRequests()).toHaveLength(2));
   });
 
   it('imports nothing while it still asks whose they are', async () => {

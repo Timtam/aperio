@@ -5,6 +5,8 @@ import {
   heldSentence,
   heldStatusSentence,
   importConfirmation,
+  oneQuestion,
+  remindersQuestion,
   importedCreate,
   importFailureSentence,
   importInto,
@@ -391,16 +393,28 @@ function ImportList({
       return;
     }
     if (!confirmed) {
-      const question = importConfirmation(
-        {
-          events,
-          rows: toImport.map(({ index }) => index),
-          into: (index) => intoOf(events[index]),
-          held,
-          calendar: calendarName,
-          surface: 'list',
-        },
-        t,
+      // And the file's reminders the calendar does not keep, in the same
+      // question (review round 5), as the editor asks them for one.
+      const question = oneQuestion(
+        importConfirmation(
+          {
+            events,
+            rows: toImport.map(({ index }) => index),
+            into: (index) => intoOf(events[index]),
+            held,
+            calendar: calendarName,
+            surface: 'list',
+          },
+          t,
+        ),
+        remindersQuestion(
+          {
+            calendar: calendars.find((c) => c.id === calendarId),
+            appointments: toImport.map(({ index }) => events[index]),
+            action: 'import',
+          },
+          t,
+        ),
       );
       if (question) {
         setImportAsk({ ...question, run: () => importChosen(true) });

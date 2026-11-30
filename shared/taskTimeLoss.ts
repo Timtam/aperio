@@ -8,13 +8,18 @@ export interface TimedTask {
   deadline_time?: string | null;
 }
 
-/** Whether a task has a time of day: a time counts only with its date, as
- *  the save sends it. */
-export function hasTimeOfDay(task: TimedTask): boolean {
+/** How many times of day a task has: its planned time and its deadline
+ *  time, each counting only with its date, as the save sends them. */
+export function timesOfDay(task: TimedTask): number {
   return (
-    (!!task.scheduled_date && !!task.scheduled_time) ||
-    (!!task.deadline_date && !!task.deadline_time)
+    (task.scheduled_date && task.scheduled_time ? 1 : 0) +
+    (task.deadline_date && task.deadline_time ? 1 : 0)
   );
+}
+
+/** Whether a task has a time of day at all. */
+export function hasTimeOfDay(task: TimedTask): boolean {
+  return timesOfDay(task) > 0;
 }
 
 /** The time fields a task is written without, once the user answered
@@ -63,20 +68,23 @@ export function taskTimeLossQuestion(
   t: Translate,
 ): { title: string; message: string; confirm: string } | null {
   if (input.storable) return null;
-  const own = hasTimeOfDay(input.task);
-  const subtasks = (input.moved ?? []).filter(hasTimeOfDay).length;
+  const ownTimes = timesOfDay(input.task);
+  const own = ownTimes > 0;
+  const timedSubtasks = (input.moved ?? []).filter(hasTimeOfDay);
+  const subtasks = timedSubtasks.length;
   if (!own && subtasks === 0) return null;
   const action = input.action ?? 'save';
   const list = input.listName;
   const reason =
     subtasks === 0
-      ? t('dialogs.task.timeLoss.lost', { list })
+      ? t('dialogs.task.timeLoss.lost', { list, count: ownTimes })
       : t(own ? 'dialogs.task.timeLoss.lostBoth' : 'dialogs.task.timeLoss.lostSubtasks', {
           list,
           count: subtasks,
         });
-  // "Ohne Uhrzeiten …" / "without times" where more than one is lost.
-  const times = (own ? 1 : 0) + subtasks;
+  // "Ohne Uhrzeiten …" / "without times" where more than one is lost: a
+  // planned time and a deadline time are two (review round 5).
+  const times = ownTimes + timedSubtasks.reduce((sum, task) => sum + timesOfDay(task), 0);
   const title = t(TITLE[action], { count: times });
   return { title, message: `${reason} ${title}`, confirm: t(YES[action], { count: times }) };
 }

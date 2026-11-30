@@ -5571,7 +5571,9 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   ohne Uhrzeiten (auch beim Verschieben und Kopieren, ob über den Dialog
   oder durch Ziehen, samt mitwandernder Unteraufgaben; Toni: „gleich mit ins
   Paket“), Speichern mit Erinnerungen, die nicht ankommen, oder einer
-  Serie in UTC („Trotzdem speichern?“), Standard-Erinnerungen, die der
+  Serie in UTC („Trotzdem speichern?“; Erinnerungen auch beim Verschieben,
+  Kopieren, Ziehen und Listen-Import, Toni: „gleich mit ins Paket“),
+  Standard-Erinnerungen, die der
   Kalender nicht behält (neu: Fähigkeit `reminders.one_before_start` für
   Exchange und Outlook), Import einer fremden Einladung ohne Teilnehmer,
   eines vorhandenen Termins als Kopie und in einen Kalender, der Doppelte

@@ -15,6 +15,8 @@ import {
   heldSentence,
   heldStatusSentence,
   importConfirmation,
+  oneQuestion,
+  remindersQuestion,
   importedCreate,
   importInto,
   importOwner,
@@ -295,16 +297,24 @@ function FileImportList({
     // calendar holds already, a calendar that cannot tell. Mirrors the
     // desktop.
     if (!confirmed) {
-      const question = importConfirmation(
-        {
-          events,
-          rows: toImport.map(({ index }) => index),
-          into: (index) => intoOf(events[index]),
-          held,
-          calendar: calendarName,
-          surface: 'list',
-        },
-        t,
+      // And the file's reminders the calendar does not keep, in the same
+      // question (review round 5). Mirrors the desktop.
+      const question = oneQuestion(
+        importConfirmation(
+          {
+            events,
+            rows: toImport.map(({ index }) => index),
+            into: (index) => intoOf(events[index]),
+            held,
+            calendar: calendarName,
+            surface: 'list',
+          },
+          t,
+        ),
+        remindersQuestion(
+          { calendar, appointments: toImport.map(({ index }) => events[index]), action: 'import' },
+          t,
+        ),
       );
       if (question) {
         asking.current = true;

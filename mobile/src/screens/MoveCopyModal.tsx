@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  eventMoveQuestion,
   eventWriteLeftover,
   invitationMoveQuestion,
   type MovedRow,
@@ -12,7 +13,6 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -347,37 +347,32 @@ function MoveCopyScreen({
       navigation.goBack(); // same container — a confirmable no-op
       return;
     }
-    // Moving someone else's meeting declines it for the organizer: asked
-    // first in a native alert, before anything is written (Toni,
-    // 2026-11-30). The move it asks about is this press's. Mirrors the
-    // desktop.
+    // Moving someone else's meeting declines it for the organizer, and
+    // reminders the target calendar does not keep would not arrive there:
+    // one question in a native alert, before anything is written (Toni,
+    // 2026-11-30; review round 5). The move it asks about is this press's.
+    // Mirrors the desktop.
     if (!confirmed && params.kind === 'event') {
-      const ask = invitationMoveQuestion(
+      const invitation = invitationMoveQuestion(
         calendars.find((c) => c.id === params.event.calendar_id),
         params.event,
         mode,
       );
+      const ask = eventMoveQuestion(
+        {
+          target: calendars.find((c) => c.id === targetContainerId),
+          reminders: params.event.reminders,
+          mode,
+          invitation,
+        },
+        t,
+      );
       if (ask) {
         asking.current = true;
-        const settle = () => {
-          asking.current = false;
-        };
-        Alert.alert(
-          t('dialogs.moveCopy.invitationMoveTitle'),
-          t(ask.key, ask.values),
-          [
-            { text: t('dialogs.confirm.cancel'), style: 'cancel', onPress: settle },
-            {
-              text: t('dialogs.moveCopy.invitationMoveYes'),
-              style: 'destructive',
-              onPress: () => {
-                settle();
-                void submit(true);
-              },
-            },
-          ],
-          { cancelable: true, onDismiss: settle },
-        );
+        // Declining someone's meeting is the destructive answer.
+        const yes = await askNative(ask, t('dialogs.confirm.cancel'), invitation !== null);
+        asking.current = false;
+        if (yes) await submit(true);
         return;
       }
     }

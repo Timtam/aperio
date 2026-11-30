@@ -1479,9 +1479,7 @@
       "deleteContactListTitle": "Kontaktbuch löschen",
       "deleteContactListMessage": "„{{name}}“ und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden.",
       "deleteCalendarTitle": "Kalender löschen",
-      "deleteCalendarMessage": "„{{name}}“ und alle enthaltenen Termine wirklich löschen? Das kann nicht rückgängig gemacht werden.",
-      "deleteCalendarMessageExternal": "„{{name}}“ und alle enthaltenen Termine aus {{account}} löschen? Der Kalender wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
-      "deleteContactListMessageExternal": "„{{name}}“ und alle enthaltenen Kontakte aus {{account}} löschen? Das Kontaktbuch wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden."
+      "deleteCalendarMessage": "„{{name}}“ und alle enthaltenen Termine wirklich löschen? Das kann nicht rückgängig gemacht werden."
     },
     "plan": {
       "title": "„{{title}}\" einplanen",
@@ -2083,6 +2081,15 @@
         "keepInAperio_other": "Mit „Nur in Aperio“ blieben sie erhalten.",
         "ask": "Trotzdem so speichern?",
         "yes": "Trotzdem speichern",
+        "titleMove": "Trotzdem verschieben?",
+        "askMove": "Trotzdem so verschieben?",
+        "yesMove": "Trotzdem verschieben",
+        "titleCopy": "Trotzdem kopieren?",
+        "askCopy": "Trotzdem so kopieren?",
+        "yesCopy": "Trotzdem kopieren",
+        "titleImport": "Trotzdem importieren?",
+        "askImport": "Trotzdem so importieren?",
+        "yesImport": "Trotzdem importieren",
         "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste angehängte kommt an, eine weitere nicht.",
         "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste angehängte kommt an, {{count}} weitere nicht."
       }
@@ -2295,7 +2302,8 @@
         "yesMove_other": "Ohne Uhrzeiten verschieben",
         "yesCopy_one": "Ohne Uhrzeit kopieren",
         "yesCopy_other": "Ohne Uhrzeiten kopieren",
-        "lost": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeit der Aufgabe ginge dort verloren.",
+        "lost_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeit der Aufgabe ginge dort verloren.",
+        "lost_other": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe gingen dort verloren.",
         "lostSubtasks_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeit einer Unteraufgabe ginge dort verloren.",
         "lostSubtasks_other": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten von {{count}} Unteraufgaben gingen dort verloren.",
         "lostBoth_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und einer Unteraufgabe gingen dort verloren.",

@@ -13,6 +13,7 @@ import {
   afterLanded,
   eventWriteErrorMessage,
   eventWriteLeftover,
+  eventMoveQuestion,
   invitationMoveQuestion,
   type MovedRow,
   originalKeptSentence,
@@ -277,11 +278,16 @@ export function MoveCopyDialog({
   const itemTitle =
     target.kind === 'event' ? target.event.title : target.task.title;
 
-  // Moving someone else's meeting declines it for the organizer: asked on
-  // submit, before anything is written (Toni, 2026-11-30).
+  // Moving someone else's meeting declines it for the organizer, and
+  // reminders the target calendar does not keep would not arrive there: one
+  // question on submit, before anything is written (Toni, 2026-11-30; review
+  // round 5: "gleich mit ins Paket").
   const [moveAsk, setMoveAsk] = useState<{
-    key: string;
-    values: Record<string, string>;
+    title: string;
+    message: string;
+    confirm: string;
+    /** The move as asked: this press's own, never a later render's. */
+    run: () => Promise<void>;
   } | null>(null);
   // A task with a time moved or copied into a list that keeps whole days
   // loses it: asked first, as the editor does (review round 3, Toni:
@@ -318,13 +324,21 @@ export function MoveCopyDialog({
       }
 
       if (!confirmed && target.kind === 'event') {
-        const ask = invitationMoveQuestion(
-          calendars.find((c) => c.id === target.event.calendar_id),
-          target.event,
-          mode,
+        const ask = eventMoveQuestion(
+          {
+            target: calendars.find((c) => c.id === targetContainerId),
+            reminders: target.event.reminders,
+            mode,
+            invitation: invitationMoveQuestion(
+              calendars.find((c) => c.id === target.event.calendar_id),
+              target.event,
+              mode,
+            ),
+          },
+          t,
         );
         if (ask) {
-          setMoveAsk(ask);
+          setMoveAsk({ ...ask, run: () => onSubmit(e, true) });
           return;
         }
       }
@@ -688,19 +702,16 @@ export function MoveCopyDialog({
         isOpen
         onClose={() => setMoveAsk(null)}
         onConfirm={() => {
+          // The move as it was asked about: this press's mode, scope and
+          // target. Once the question has handed the focus back: a move may
+          // open "please wait".
+          const { run } = moveAsk;
           setMoveAsk(null);
-          // The move as it was asked about: the form's mode, scope and
-          // target, unchanged under the modal question. Once the question
-          // has handed the focus back: a move may open "please wait".
-          requestAnimationFrame(() =>
-            requestAnimationFrame(
-              () => void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true),
-            ),
-          );
+          requestAnimationFrame(() => requestAnimationFrame(() => void run()));
         }}
-        title={t('dialogs.moveCopy.invitationMoveTitle')}
-        message={t(moveAsk.key, moveAsk.values)}
-        confirmLabel={t('dialogs.moveCopy.invitationMoveYes')}
+        title={moveAsk.title}
+        message={moveAsk.message}
+        confirmLabel={moveAsk.confirm}
       />
     )}
     {timeAsk && (

@@ -18,18 +18,29 @@ function lookup(file: unknown, key: string): unknown {
 describe('containerDeleteKeys', () => {
   const kinds: ContainerKind[] = ['tasks', 'calendars', 'contacts'];
 
-  it('names a title, a local and an account message for every kind, in both languages', () => {
+  it('names a title and a local message for every kind, in both languages', () => {
     for (const kind of kinds) {
       const keys = containerDeleteKeys(kind);
-      for (const key of [keys.title, keys.local, keys.external]) {
+      for (const key of [keys.title, keys.local]) {
         expect(typeof lookup(de, key), `${kind}: ${key} (de)`).toBe('string');
         expect(typeof lookup(en, key), `${kind}: ${key} (en)`).toBe('string');
       }
       for (const file of [de, en]) {
-        expect(lookup(file, keys.external) as string).toContain('{{account}}');
         expect(lookup(file, keys.local) as string).toContain('{{name}}');
       }
     }
+  });
+
+  it("names the account only for an account's task list, the one kind deleted at the source", () => {
+    const external = containerDeleteKeys('tasks').external;
+    expect(external).not.toBeNull();
+    for (const file of [de, en]) {
+      expect(lookup(file, external!) as string).toContain('{{account}}');
+    }
+    // Neither surface offers deleting an account's calendar or contact book
+    // (review round 5).
+    expect(containerDeleteKeys('calendars').external).toBeNull();
+    expect(containerDeleteKeys('contacts').external).toBeNull();
   });
 
   it('asks about a calendar as a calendar, not as a task list', () => {

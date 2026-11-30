@@ -71,6 +71,7 @@ import { useRefreshErrors } from '../state/useRefreshErrors';
 import {
   containerDeleteKeys,
   eventWriteErrorMessage,
+  eventMoveQuestion,
   invitationMoveQuestion,
   isBirthdayCalendarId,
   eventWriteLeftover,
@@ -1497,16 +1498,15 @@ export function Sidebar({
           setRestoreFocusToTree(true);
         }}
         title={t(containerDeleteKeys(pendingListDelete?.kind ?? 'tasks').title)}
-        message={
-          pendingListDelete?.accountName
-            ? t(containerDeleteKeys(pendingListDelete.kind).external, {
+        message={(() => {
+          const keys = containerDeleteKeys(pendingListDelete?.kind ?? 'tasks');
+          return pendingListDelete?.accountName && keys.external
+            ? t(keys.external, {
                 name: pendingListDelete.name,
                 account: pendingListDelete.accountName,
               })
-            : t(containerDeleteKeys(pendingListDelete?.kind ?? 'tasks').local, {
-                name: pendingListDelete?.name ?? '',
-              })
-        }
+            : t(keys.local, { name: pendingListDelete?.name ?? '' });
+        })()}
       />
       <PromptDialog
         isOpen={createPrompt !== null}
@@ -2006,13 +2006,15 @@ function LeafRow({
     },
     [invalidateData, announce, t, taskLists],
   );
-  // Someone else's meeting dropped here declines it for the organizer:
-  // asked first, as in the move dialog (Toni, 2026-11-30).
+  // Someone else's meeting dropped here declines it for the organizer, and
+  // reminders this calendar does not keep would not arrive: asked first, as
+  // in the move dialog (Toni, 2026-11-30; review round 5).
   const [dropAsk, setDropAsk] = useState<{
     event: CalendarEvent;
     calendarId: string;
-    key: string;
-    values: Record<string, string>;
+    title: string;
+    message: string;
+    confirm: string;
   } | null>(null);
   const handleEventDrop = useCallback(
     async (event: CalendarEvent, calendarId: string, confirmed = false) => {
@@ -2035,9 +2037,17 @@ function LeafRow({
         return;
       }
       if (!confirmed) {
-        const ask = invitationMoveQuestion(
-          calendars.find((c) => c.id === event.calendar_id),
-          event,
+        const ask = eventMoveQuestion(
+          {
+            target: destination,
+            reminders: event.reminders,
+            mode: 'move',
+            invitation: invitationMoveQuestion(
+              calendars.find((c) => c.id === event.calendar_id),
+              event,
+            ),
+          },
+          t,
         );
         if (ask) {
           setDropAsk({ event, calendarId, ...ask });
@@ -2276,9 +2286,9 @@ function LeafRow({
             setDropAsk(null);
             void handleEventDrop(event, calendarId, true);
           }}
-          title={t('dialogs.moveCopy.invitationMoveTitle')}
-          message={t(dropAsk.key, dropAsk.values)}
-          confirmLabel={t('dialogs.moveCopy.invitationMoveYes')}
+          title={dropAsk.title}
+          message={dropAsk.message}
+          confirmLabel={dropAsk.confirm}
         />
       )}
     </>

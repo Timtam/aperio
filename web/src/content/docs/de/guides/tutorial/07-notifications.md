@@ -293,7 +293,10 @@ diesen Kalender liest, erinnert ebenfalls – die Kalender-App deines Telefons,
 ein Sprachassistent, der dein Konto vorliest, und jeder, mit dem du den Kalender
 teilst. Exchange- und Outlook-Kalender speichern eine einzige Erinnerung „Vor
 Beginn" oder „Zu Beginn" pro Termin; dort überlebt nur die erste angehängte, eine
-zweite oder eine zu fester Uhrzeit setzt du besser auf **Nur in Aperio**.
+zweite oder eine zu fester Uhrzeit setzt du besser auf **Nur in Aperio**. Hängst
+du dort doch eine zweite an, fragt Aperio beim Speichern („Trotzdem
+speichern?“), ebenso beim Verschieben oder Kopieren eines Termins in einen
+solchen Kalender.
 
 **Nur in Aperio** behält sie hier. Der Termin auf dem Server bleibt unberührt,
 niemand, der den Kalender mitliest, sieht sie, und keine andere App sagt sie an

@@ -120,8 +120,10 @@ In the event dialog you can also set:
 > because the server would refuse it. Dragging such a meeting to another day
 > or time is refused too, and Aperio says so. Moving it to another calendar
 > still works, in the **Move or copy** dialog as by dragging it onto a
-> calendar in the sidebar; Aperio asks first, as your copy is deleted, the
-> organizer gets a decline, and the moved copy has no attendees.
+> calendar in the sidebar; Aperio asks first, as your copy is deleted and the
+> moved copy has no attendees. The organizer gets a decline – except for an
+> invitation your calendar tells them nothing about (one imported from a
+> file, say); then they hear nothing, and the question says so.
 >
 > The repeat rule is read out as a sentence — "every Monday, 5 times" — since
 > there are no controls to read. Aperio says plainly when a rule is one it
@@ -177,7 +179,10 @@ In the event dialog you can also set:
   **different day** in the week or month view, which keeps its time of day
   and duration, or into the hour grid of the day or week view, which gives it
   the time you drop it on. Dragged onto a **calendar in the sidebar**, it moves
-  to that calendar. For recurring events Aperio asks whether to move just this
+  to that calendar. Where the target calendar does not keep some of its
+  reminders (one after the start in Google, a second one in Exchange), Aperio
+  asks first, when dragging as in the **Move or copy** dialog ("Move
+  anyway?" or "Copy anyway?"). For recurring events Aperio asks whether to move just this
   occurrence or the whole series. The whole series moves every occurrence by
   the same number of days, so "every Monday" becomes "every Tuesday" and the
   end date moves along. Some rules cannot move that way, such as "the second
@@ -625,7 +630,9 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   occurrences it skips. The **Calendar** field is where it goes; nothing is
   written until you press **Create**.
 - **Several** open a list. Each one can be opened in the editor, or every
-  checked one written to one calendar at once.
+  checked one written to one calendar at once. Reminders from the file that
+  the chosen calendar does not keep are named before the import, in the same
+  question as the other reasons.
 - **An appointment the calendar already holds** — the same one, imported
   before or sent twice — is found by the identity the file gives it, in a
   local, iCloud or other CalDAV, or Exchange calendar. The list names it and

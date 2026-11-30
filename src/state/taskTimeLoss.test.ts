@@ -59,7 +59,7 @@ describe('taskTimeLossQuestion', () => {
     );
     expect(copy?.title).toBe('Copy without a time?');
     expect(copy?.message).toBe(
-      '“Google” keeps whole days only: the task’s time would be lost there. Copy without a time?',
+      '“Google” stores whole days only: the task’s time would be lost there. Copy without a time?',
     );
   });
 
@@ -74,6 +74,21 @@ describe('taskTimeLossQuestion', () => {
       taskTimeLossQuestion({ storable: false, listName: 'Exchange', task: timed, action: 'move' }, en)
         ?.title,
     ).toBe('Move without a time?');
+  });
+
+  it("counts a task's planned time and its deadline time as two (review round 5)", () => {
+    const both = taskTimeLossQuestion(
+      {
+        storable: false,
+        listName: 'Google',
+        task: { ...timed, deadline_date: '2026-12-14', deadline_time: '18:00:00' },
+      },
+      de,
+    );
+    expect(both?.message).toBe(
+      '„Google“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe gingen dort verloren. Ohne Uhrzeiten speichern?',
+    );
+    expect(both?.confirm).toBe('Ohne Uhrzeiten speichern');
   });
 
   it('counts a deadline time, and a time only with its date', () => {
