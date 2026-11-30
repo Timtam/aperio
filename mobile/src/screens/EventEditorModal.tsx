@@ -585,6 +585,18 @@ function EventEditorScreen({
     calendars.find((c) => c.id === original?.calendar_id),
     original ?? null,
   );
+  // An appointment on a calendar Aperio cannot write to (an iCal
+  // subscription, a share read-only to this account) opens to be read, like
+  // someone else's invitation: its fields as the provider has them, and only
+  // what Aperio keeps itself — the private reminders and the colour — to
+  // change. Nothing is written to the provider (Toni, 2026-11-23). Mirrors
+  // the desktop.
+  const viewOnly =
+    !locked &&
+    original != null &&
+    calendars.find((c) => c.id === original.calendar_id)?.read_only === true;
+  // Either way the form is the provider's row, shown and not edited.
+  const asReceived = locked || viewOnly;
   // Whether the calendar picked holds the imported appointment already (I4),
   // asked again whenever the pick changes: then it is created as a copy.
   const importedAlone = useMemo(() => (imported ? [imported] : []), [imported]);
@@ -623,7 +635,7 @@ function EventEditorScreen({
   const importLocked = importAs?.kind === 'invitation' || importAs?.kind === 'checking';
   // The content as it came: the invitation lock adds to the provider's own.
   // The calendar, the reminders and the colour stay the person's to choose.
-  const fieldsLocked = locked || importLocked;
+  const fieldsLocked = asReceived || importLocked;
 
   // The series' clock (DESIGN-series-time-zone.md, stage 12): the row of the
   // table in "Wo die Auswahl erscheint" the editor stands on, the facts of the
@@ -1019,6 +1031,11 @@ function EventEditorScreen({
     calendars.find((c) => c.id === calId)?.account_id ?? 'local';
   const placementOffered =
     targetAccountId !== 'local' && !deviceAccountIds.has(targetAccountId);
+  // A read-only calendar of the phone's own (holidays, birthdays, a
+  // subscription the OS keeps): Aperio rings nothing for it, so a reminder of
+  // Aperio's own would never arrive, nor a sound chosen for one. Its
+  // reminders are set in the phone's Calendar app (Toni, 2026-11-29).
+  const viewOnDevice = viewOnly && deviceAccountIds.has(targetAccountId);
   /**
    * The calendar's ATTACHED defaults, offered on a NEW appointment.
    *
@@ -1156,13 +1173,12 @@ function EventEditorScreen({
             // row with its reminders and nothing else, so the times shown can
             // move nothing. An editable series seeded this way and saved as
             // the series would be moved to that occurrence.
+            // A calendar Aperio cannot write to is read-only the same way.
+            const shownCalendar = cals.find((c) => c.id === ev.calendar_id);
             const seedFrom =
               occurrence ??
               (shownOccurrence != null &&
-              invitationLocked(
-                cals.find((c) => c.id === ev.calendar_id),
-                ev,
-              )
+              (invitationLocked(shownCalendar, ev) || shownCalendar?.read_only === true)
                 ? shownOccurrence
                 : null);
             // The fields stand on the clock the table gives what was opened:
@@ -1542,10 +1558,20 @@ function EventEditorScreen({
     saidImportNotes.current.held = importHeldNote;
   }, [importHeldNote]);
   // Someone else's meeting, as the notice rules read it: nobody to offer to
-  // tell, as for a received invitation.
+  // tell, as for a received invitation. An appointment on a calendar Aperio
+  // cannot write to reads the same: nothing saved there reaches anyone, so
+  // neither "Notify attendees" nor the way the invitations go is offered.
+  // Mirrors the desktop.
   const noticeOriginal = useMemo(
-    () => original ?? (importLocked ? { organized_elsewhere: true } : null),
-    [original, importLocked],
+    () =>
+      original
+        ? viewOnly
+          ? { ...original, organized_elsewhere: true }
+          : original
+        : importLocked
+          ? { organized_elsewhere: true }
+          : null,
+    [original, importLocked, viewOnly],
   );
   // Who sends the invitations: the provider, or the user as a file
   // (DESIGN-invitation-file.md, E1, E5, E6). Mirrors the desktop.
@@ -1779,17 +1805,17 @@ function EventEditorScreen({
   // (197).
   const repeatSentence = (() => {
     if (!original) return '';
-    const moved = !locked && shownRule.rrule !== recurrence;
+    const moved = !asReceived && shownRule.rrule !== recurrence;
     // A zone answer rewrote the rule the form holds: that is the one saved,
     // as the desktop says it.
-    const answered = !locked && zoneAnswer !== null;
+    const answered = !asReceived && zoneAnswer !== null;
     const rule = (
       moved ? shownRule.rrule : answered ? recurrence : original.recurrence?.rrule
     )?.trim();
-    if (!rule) return locked ? t('dialogs.event.recurrence.none') : '';
+    if (!rule) return asReceived ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored (87b): otherwise they say it themselves.
-    if (!locked && !pickerMisreadsRule(rule)) return '';
+    if (!asReceived && !pickerMisreadsRule(rule)) return '';
     const series =
       moved || answered
         ? {
@@ -1845,6 +1871,104 @@ function EventEditorScreen({
       const message = t('dialogs.event.seriesLoadFailedOpen');
       setError(message);
       AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+      return;
+    }
+    // The rows marked "only in Aperio" never go to the provider; they are
+    // written to Aperio's own store after the save, against whatever id the
+    // appointment ends up with. The signature travels with them so the row can
+    // find its event again after the provider remints the id.
+    // `keepRemindersAsDefault` is about the CALENDAR's defaults, which are
+    // attached rows by construction. A private row was never a default — it
+    // came out of the store — so the gate must not empty it, or an unrelated
+    // save would delete the user's private reminder here and on every device.
+    const privateReminders = privateRows(reminders);
+    // An emptied list is still written when there WAS a row — that is the
+    // record of the decision. A failure never fails the save: the appointment
+    // is already stored, and a lost private reminder is worth less than an
+    // error the user cannot act on.
+    //
+    // `oldKeyLivesOn` is for a save that leaves the event the editor opened
+    // where it was — an occurrence carved out of its series, the tail of a
+    // split, an occurrence written into its series. Its row is that event's and
+    // stays; only a save of the SAME event under another key clears the old one
+    // (`privateReminderWrites`). Mirrors the desktop EventDialog.
+    const savePrivate = async (
+      saved: CalendarEvent,
+      { oldKeyLivesOn = false }: { oldKeyLivesOn?: boolean } = {},
+    ) => {
+      const seed = privateSeedRef.current;
+      const hadSomethingToLose = seed.reminders.length > 0 && seed.landed;
+      if (privateReminders.length === 0 && !hadSomethingToLose) return;
+      const seriesId = seriesIdOf(saved);
+      // The SIGNATURE has to describe the event the row is keyed by. A save
+      // that carved one occurrence out of a series describes that occurrence,
+      // not the series the row names — so only a save of the series itself
+      // refreshes it; otherwise whatever was stored stands.
+      const describesTheKeyedEvent = saved.id === seriesId;
+      const oldEvent = original ? seriesIdOf(original) : null;
+      const writes = privateReminderWrites({
+        to: {
+          calendar_id: saved.calendar_id,
+          event_id: seriesId,
+          reminders: privateReminders,
+          title: describesTheKeyedEvent ? saved.title : seed.title || saved.title,
+          starts_at: describesTheKeyedEvent ? saved.start : seed.startsAt || saved.start,
+        },
+        from:
+          !oldKeyLivesOn &&
+          seed.landed &&
+          seed.hadRow &&
+          original != null &&
+          oldEvent != null
+            ? { calendar_id: original.calendar_id, event_id: oldEvent }
+            : null,
+      });
+      for (const write of writes) {
+        await setEventLocalReminders(write).catch(() => undefined);
+      }
+    };
+    // A form shown as received writes only what Aperio keeps itself (and, for
+    // a locked invitation, its own reminders), none of the fields: so none of
+    // them is checked. A title the provider left empty, as on a free/busy
+    // share, must not stop a reminder being set. Mirrors the desktop.
+    if (asReceived && original != null) {
+      setError(null);
+      setSaving(true);
+      try {
+        // 77a: a locked invitation writes its own reminders and nothing else.
+        // The row goes back as the provider has it, so no form value — and no
+        // re-stamped rule or re-trimmed text — can reach the wire, and the
+        // adapter decides against the server's copy whether anything is sent.
+        if (locked) {
+          await updateEvent(
+            {
+              ...original,
+              reminders: keepRemindersAsDefault ? [] : attachedRows(reminders),
+              send_invitations: false,
+            },
+            original.calendar_id,
+          );
+        }
+        await savePrivate(original);
+        // The colour only when it was changed, and under the row's own id: a
+        // single change of a series wears its own (colours are looked up by
+        // exact id), and a save that only added a reminder must not clear
+        // the series' colour. No colour is null, never an empty id.
+        const colorNow = colorLabel || null;
+        if (colorNow !== (original.color_label ?? null)) {
+          await setEventColor(original.id, original.calendar_id, colorNow);
+        }
+        AccessibilityInfo.announceForAccessibility(
+          t('dialogs.event.updated', { title: original.title }),
+        );
+        navigation.goBack();
+      } catch (err) {
+        const message = eventWriteErrorMessage(err, t);
+        setError(message);
+        AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
+      } finally {
+        setSaving(false);
+      }
       return;
     }
     const trimmedTitle = title.trim();
@@ -1937,60 +2061,6 @@ function EventEditorScreen({
     // them would promote the default into a per-event VALARM that then lives on
     // independently of it. Send `[]` instead (same rule as the desktop).
     const remindersForWire = keepRemindersAsDefault ? [] : attachedRows(reminders);
-    // The rows marked "only in Aperio" never go to the provider; they are
-    // written to Aperio's own store after the save, against whatever id the
-    // appointment ends up with. The signature travels with them so the row can
-    // find its event again after the provider remints the id.
-    // `keepRemindersAsDefault` is about the CALENDAR's defaults, which are
-    // attached rows by construction. A private row was never a default — it
-    // came out of the store — so the gate must not empty it, or an unrelated
-    // save would delete the user's private reminder here and on every device.
-    const privateReminders = privateRows(reminders);
-    // An emptied list is still written when there WAS a row — that is the
-    // record of the decision. A failure never fails the save: the appointment
-    // is already stored, and a lost private reminder is worth less than an
-    // error the user cannot act on.
-    //
-    // `oldKeyLivesOn` is for a save that leaves the event the editor opened
-    // where it was — an occurrence carved out of its series, the tail of a
-    // split, an occurrence written into its series. Its row is that event's and
-    // stays; only a save of the SAME event under another key clears the old one
-    // (`privateReminderWrites`). Mirrors the desktop EventDialog.
-    const savePrivate = async (
-      saved: CalendarEvent,
-      { oldKeyLivesOn = false }: { oldKeyLivesOn?: boolean } = {},
-    ) => {
-      const seed = privateSeedRef.current;
-      const hadSomethingToLose = seed.reminders.length > 0 && seed.landed;
-      if (privateReminders.length === 0 && !hadSomethingToLose) return;
-      const seriesId = seriesIdOf(saved);
-      // The SIGNATURE has to describe the event the row is keyed by. A save
-      // that carved one occurrence out of a series describes that occurrence,
-      // not the series the row names — so only a save of the series itself
-      // refreshes it; otherwise whatever was stored stands.
-      const describesTheKeyedEvent = saved.id === seriesId;
-      const oldEvent = original ? seriesIdOf(original) : null;
-      const writes = privateReminderWrites({
-        to: {
-          calendar_id: saved.calendar_id,
-          event_id: seriesId,
-          reminders: privateReminders,
-          title: describesTheKeyedEvent ? saved.title : seed.title || saved.title,
-          starts_at: describesTheKeyedEvent ? saved.start : seed.startsAt || saved.start,
-        },
-        from:
-          !oldKeyLivesOn &&
-          seed.landed &&
-          seed.hadRow &&
-          original != null &&
-          oldEvent != null
-            ? { calendar_id: original.calendar_id, event_id: oldEvent }
-            : null,
-      });
-      for (const write of writes) {
-        await setEventLocalReminders(write).catch(() => undefined);
-      }
-    };
     // Keep the series' EXDATE exceptions when editing, and write the zone the
     // form stands on ("Prüfen und Speichern"): an untouched stored one as
     // stored, a new series' default (the device's, canonically), none for a
@@ -2015,27 +2085,6 @@ function EventEditorScreen({
     let sentSave: string | null = null;
     let consentSent = false;
     try {
-      // 77a: a locked invitation writes its own reminders and nothing else.
-      // The row goes back as the provider has it, so no form value — and no
-      // re-stamped rule or re-trimmed text — can reach the wire, and the
-      // adapter decides against the server's copy whether anything is sent.
-      if (locked && original != null) {
-        await updateEvent(
-          {
-            ...original,
-            reminders: keepRemindersAsDefault ? [] : attachedRows(reminders),
-            send_invitations: false,
-          },
-          original.calendar_id,
-        );
-        await savePrivate(original);
-        await setEventColor(seriesIdOf(original), original.calendar_id, colorLabel);
-        AccessibilityInfo.announceForAccessibility(
-          t('dialogs.event.updated', { title: original.title }),
-        );
-        navigation.goBack();
-        return;
-      }
       // What "only this occurrence" does to the series it belongs to: write
       // the occurrence itself where the provider can hold an exception, carve
       // it out where it cannot (decision 79b, the rule the desktop shares).
@@ -2937,6 +2986,7 @@ function EventEditorScreen({
     attendees,
     calId,
     locked,
+    asReceived,
     calendars,
     colorLabel,
     description,
@@ -3375,6 +3425,15 @@ function EventEditorScreen({
           {t('dialogs.event.invitation.hint')}
         </Text>
       )}
+      {viewOnly && (
+        <Text style={styles.invitationHint} accessibilityRole="text">
+          {t(
+            viewOnDevice
+              ? 'dialogs.event.readOnlyCalendar.hintDevice'
+              : 'dialogs.event.readOnlyCalendar.hint',
+          )}
+        </Text>
+      )}
 
       {fieldsLocked ? (
         <ReadOnlyField label={t('dialogs.event.fields.title')} value={title} />
@@ -3395,7 +3454,7 @@ function EventEditorScreen({
         </View>
       )}
 
-      {locked ? (
+      {asReceived ? (
         <ReadOnlyField
           label={t('dialogs.event.fields.calendar')}
           value={calendars.find((c) => c.id === calId)?.name ?? ''}
@@ -3654,7 +3713,7 @@ function EventEditorScreen({
           keeps it as a host-local override (setEventColor on save). Real
           swatches for sighted users + the label name for SR. Not where the
           provider stores it and an attendee may not write one (77a). */}
-      {(!locked ||
+      {(!asReceived ||
         calendars.find((c) => c.id === calId)?.supports_event_color !== true) && (
       <ColorLabelSelect
         value={colorLabel}
@@ -3690,7 +3749,7 @@ function EventEditorScreen({
           )}
         </Text>
       )}
-      {isOccurrence && original?.recurrence != null && initialScope == null && (
+      {isOccurrence && original?.recurrence != null && initialScope == null && !asReceived && (
         <SelectFieldButton<'occurrence' | 'series' | 'this_and_future'>
           label={t('dialogs.event.scope.label')}
           value={editScope}
@@ -3721,7 +3780,7 @@ function EventEditorScreen({
       {fieldsLocked ? (
         <ReadOnlyField
           label={t('dialogs.event.recurrence.label')}
-          value={locked ? repeatSentence : importRepeatSentence}
+          value={asReceived ? repeatSentence : importRepeatSentence}
         />
       ) : (
         !(isOccurrence && editScope === 'occurrence') && (
@@ -3835,14 +3894,23 @@ function EventEditorScreen({
           as tasks (mode="event" labels the relative kind "Before start"). */}
       <RemindersEditor
         mode="event"
-        value={reminders}
+        // On a calendar Aperio cannot write to, the rows the calendar brought
+        // are read, not edited: a change could never be saved there (Toni,
+        // 2026-11-29). The editable rows are Aperio's own; on a calendar of
+        // the phone's own there are none, as Aperio rings nothing for it:
+        // its reminders are set in the phone's Calendar app.
+        value={viewOnly ? reminders.filter((r) => r.attach === false) : reminders}
+        fixed={viewOnly ? reminders.filter((r) => r.attach !== false) : undefined}
+        lockedNote={viewOnDevice ? t('reminders.deviceCalendarNoReminders') : undefined}
         // Where each reminder lives is a real choice on a calendar somebody
         // else can read: attached, the provider stores it and every client of
         // the calendar rings; only in Aperio, it stays here. A LOCAL calendar
         // has no such audience, so the choice would be one without a
         // difference and is not offered.
-        placement={placementOffered}
-        placementSurface="event"
+        // A calendar Aperio cannot write to keeps no reminder of Aperio's:
+        // every one added there is Aperio's own. Mirrors the desktop.
+        placement={placementOffered && !viewOnly}
+        placementSurface={viewOnly ? 'calendar' : 'event'}
         // The app-start collector reads an entry's own reminders from the
         // LOCAL store, and no wire format carries the kind — so anywhere else
         // it could never fire, attached or private. Same rule as the calendar
@@ -3852,14 +3920,20 @@ function EventEditorScreen({
         // Whether "after the start" reaches this calendar: its adapter's
         // manifest says (TODO B7 222). A calendar not yet listed keeps nothing
         // more.
+        // On a calendar Aperio cannot write to every row is Aperio's own and
+        // rings here, as the calendar editor says for it.
         afterStartKept={
-          calendars.find((c) => c.id === calId)?.reminder_capabilities?.after_start ?? false
+          viewOnly ||
+          (calendars.find((c) => c.id === calId)?.reminder_capabilities?.after_start ?? false)
         }
         beforeEndKept={
-          calendars.find((c) => c.id === calId)?.reminder_capabilities?.before_end ?? false
+          viewOnly ||
+          (calendars.find((c) => c.id === calId)?.reminder_capabilities?.before_end ?? false)
         }
         onChange={(next) => {
-          setReminders(next);
+          setReminders(
+            viewOnly ? [...reminders.filter((r) => r.attach !== false), ...next] : next,
+          );
           // The moment the user touches the editor the rows become REAL
           // per-event reminders — drop the "keep as default" gate so the save
           // actually sends them, and block a late-resolving overlay.
@@ -3870,7 +3944,7 @@ function EventEditorScreen({
 
       {/* Per-event sound override (§14.4 item level) — edit-only (a new event has
           no id to key the pref on yet; it inherits until re-edited). */}
-      {editing && original != null && !itemSound.loading && (
+      {editing && original != null && !viewOnDevice && !itemSound.loading && (
         <SoundSelect
           label={t('reminders.sound.label')}
           value={itemSound.value}
@@ -3977,7 +4051,9 @@ function EventEditorScreen({
           response data (external, scheduling-capable providers); renders nothing
           otherwise. A successful response closes the editor so the list refetches
           the new status. */}
-      {editing && original != null && (
+      {/* Not on a calendar Aperio cannot write to: the answer would be written
+          to it. Mirrors the desktop. */}
+      {editing && original != null && !viewOnly && (
         <EventRsvp
           event={original}
           // Answering leaves a locked invitation open: the reminders are the

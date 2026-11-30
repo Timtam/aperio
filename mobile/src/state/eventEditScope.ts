@@ -29,6 +29,8 @@ export interface EditEventParams {
    *  fetchable row behind it, so the editor's read-only birthday summary has no
    *  other way to name the person. */
   initialTitle?: string;
+  /** The occurrence a read-only form shows the times of. */
+  shownOccurrence?: string;
 }
 
 /** Open the event editor for `ev`. For a recurring OCCURRENCE, first pops the
@@ -39,7 +41,7 @@ export function editEventWithScope(
   ev: CalendarEvent,
   t: Tr,
   navigate: (params: EditEventParams) => void,
-  opts: { calendar?: NoticeCalendar | null } = {},
+  opts: { calendar?: (NoticeCalendar & { read_only?: boolean }) | null } = {},
 ): void {
   const occurrence = occurrenceIsoOf(ev);
   /** Without `scoped` the editor opens the series itself. `eventId` is the row
@@ -79,6 +81,23 @@ export function editEventWithScope(
         : { initialScope: 'series' },
       isProviderOverride(ev) ? ev.id : seriesIdOf(ev),
     );
+    return;
+  }
+
+  // A calendar Aperio cannot write to opens to be read (Toni, 2026-11-23):
+  // nothing is saved to the provider, so there is no scope to choose. The
+  // series shows the occurrence that was tapped.
+  if (opts.calendar?.read_only === true) {
+    if (isProviderOverride(ev)) {
+      open({ occurrence, initialScope: 'occurrence' }, ev.id);
+      return;
+    }
+    navigate({
+      eventId: seriesIdOf(ev),
+      calendarId: ev.calendar_id,
+      initialScope: 'series',
+      shownOccurrence: occurrence,
+    });
     return;
   }
 

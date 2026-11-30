@@ -21,6 +21,7 @@ import {
   reminderKindFor,
   reminderKindOption,
   relativeAmount,
+  reminderPhrase,
   splitRelativeMinutes,
   type AllDayKindOption,
   type AllDayReminder,
@@ -32,6 +33,7 @@ import {
 import { announceAround } from '../a11y/speechHold';
 import { useListFocusManager, type RowRefCallback } from '../a11y/useListFocusManager';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { ReadOnlyField } from './ReadOnlyField';
 import { SelectFieldButton } from './SelectFieldButton';
 
 // Mobile reminders editor — faithful RN port of the desktop RemindersEditor.
@@ -94,6 +96,8 @@ export function RemindersEditor({
   placement = false,
   placementSurface = 'calendar',
   allowAppStart = true,
+  fixed = [],
+  lockedNote,
 }: {
   value: EditableReminder[];
   onChange: (next: EditableReminder[]) => void;
@@ -130,8 +134,16 @@ export function RemindersEditor({
    *  external calendars the defaults exist for. A row that already carries the
    *  kind keeps it on the list, so an older list still reads truthfully. */
   allowAppStart?: boolean;
+  /** Rows the calendar brought with the appointment, shown to read before the
+   *  editable ones: a calendar Aperio cannot write to keeps them as they are,
+   *  so they are not offered for change (Toni, 2026-11-29). */
+  fixed?: readonly EditableReminder[];
+  /** Said instead of the editable rows and the Add button where Aperio rings
+   *  nothing for the appointment: a calendar of the phone's own, whose
+   *  reminders are set in the phone's Calendar app (Toni, 2026-11-29). */
+  lockedNote?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const allDayRows = mode === 'event' && allDay;
   // Move SR focus to the new/sibling row after add/remove (RN won't on its own).
@@ -167,7 +179,22 @@ export function RemindersEditor({
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{t('reminders.label')}</Text>
-      {value.length === 0 ? (
+      {fixed.map((reminder, i) => (
+        <ReadOnlyField
+          key={`fixed-${i}`}
+          label={t('reminders.fromCalendarLabel', { n: i + 1 })}
+          value={reminderPhrase(reminder.kind, {
+            allDay: allDayRows,
+            t,
+            language: i18n.language,
+          })}
+        />
+      ))}
+      {lockedNote != null ? (
+        <Text style={styles.hint} accessibilityRole="text">
+          {lockedNote}
+        </Text>
+      ) : value.length === 0 && fixed.length > 0 ? null : value.length === 0 ? (
         <Text style={styles.hint} accessibilityRole="text">
           {t('reminders.empty')}
         </Text>
@@ -191,15 +218,17 @@ export function RemindersEditor({
           />
         ))
       )}
-      <Pressable
-        ref={registerAdd}
-        accessibilityRole="button"
-        accessibilityLabel={t('reminders.add')}
-        onPress={add}
-        style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.ghostButtonText}>{t('reminders.add')}</Text>
-      </Pressable>
+      {lockedNote == null && (
+        <Pressable
+          ref={registerAdd}
+          accessibilityRole="button"
+          accessibilityLabel={t('reminders.add')}
+          onPress={add}
+          style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.ghostButtonText}>{t('reminders.add')}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }

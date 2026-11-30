@@ -53,6 +53,7 @@ export * from './reminderTap';
 export * from './liveActivityIos';
 export * from './liveActivityAndroid';
 export * from './reminderKinds';
+export * from './reminderPhrase';
 export * from './contactChannels';
 export * from './dayMarkers';
 export * from './quickDates';

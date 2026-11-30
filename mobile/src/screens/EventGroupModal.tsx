@@ -44,6 +44,7 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
 import { useCalendarVisibility } from '../state/calendarVisibility';
+import { editEventWithScope } from '../state/eventEditScope';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 // "These events mean the same appointment" (DESIGN-event-groups.md) — the RN
@@ -527,12 +528,22 @@ export default function EventGroupModal({
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityHint={t('dialogs.eventGroup.memberHint')}
-            onPress={() =>
+            onPress={() => {
+              const calendar = calendars.find((c) => c.id === live.calendar_id) ?? null;
+              // A calendar Aperio cannot write to: the series showing this
+              // occurrence, as from the calendar (review of the read-only
+              // view, 2026-11-29).
+              if (calendar?.read_only === true) {
+                editEventWithScope(live, t, (params) => navigation.navigate('EventEditor', params), {
+                  calendar,
+                });
+                return;
+              }
               navigation.navigate('EventEditor', {
                 eventId: seriesIdOf(live),
                 calendarId: live.calendar_id,
-              })
-            }
+              });
+            }}
             style={({ pressed }) => [styles.memberRow, pressed && styles.memberPressed]}
           >
             <Text style={styles.member}>{label}</Text>
