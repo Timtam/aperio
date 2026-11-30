@@ -1088,41 +1088,6 @@ Vorschläge sind nicht aufgenommen.
       Sync und Cache tragen und von jedem Schreiber zurückschicken. Ein
       zurückgelesenes UTC gilt dabei nicht als Absicht, und ganztägige Termine
       bekommen keine Zone.
-- [ ] **Zonennamen in CalDAV und Microsoft 365 über den Kern auflösen.**
-      CalDAV und Microsoft 365 geben gespeicherte Zonennamen weiter direkt an
-      `cal_core::Zone::named`, das wie zuvor chrono-tz Groß- und
-      Kleinschreibung unterscheidet. Betroffen sind
-      crates/ical-mapping/src/mapping.rs (resolve_with_tzid,
-      mint_recurrence_id, zoned_datetime über `vtimezone::writable_zone`),
-      crates/adapter-caldav/src/tasks.rs (resolve_in_zone),
-      crates/ical-mapping/src/vtimezone.rs (writable_zone) und
-      crates/adapter-microsoft-graph/src/mapping.rs (to_utc, write_datetime).
-      Eine Serie mit „europe/berlin“ wiederholt sich in Aperio nach Berlin,
-      wird aber als UTC gelesen bzw. geschrieben. Wie bei Google und EWS über
-      `cal_core::zone_of` (bzw. `series_clock_zone`/`canonical_zone`)
-      auflösen, mit der kanonischen Zone rechnen und die gespeicherte
-      Schreibweise senden; zoned_datetime und vtimezone_for müssen dabei EINE
-      Regel behalten. Nie jiffs eigene Suche nehmen: sie kennt `Factory` und
-      `Etc/Unknown`. Dazu Tests mit Kleinschreibung, dann
-      DESIGN-series-time-zone.md („Risiken“) nachziehen.
-- [ ] **iCal: RECURRENCE-ID mit Windows-TZID wird abgelehnt.**
-      `mint_recurrence_id` (crates/ical-mapping/src/mapping.rs) verlangt einen
-      tzdata-Namen und lehnt eine Windows-Kennung mit `UnknownZone` ab,
-      obwohl der Leser sie über die CLDR-Tabelle auflöst. Beim Wechsel auf
-      jiff bewusst so gelassen (Parität).
-- [ ] **Microsoft 365: eine Zeit in einer Umstellungslücke lässt den ganzen
-      Termin scheitern.** `GraphDateTime::to_utc`
-      (crates/adapter-microsoft-graph/src/mapping.rs) meldet für eine Wanduhr
-      in einer Lücke oder Überlappung einen Protokollfehler („ambiguous local
-      time“), und der ganze Termin fällt aus dem Abruf. Beim Wechsel auf jiff
-      bewusst so gelassen (Parität).
-- [ ] **EWS: Zonenkennung einmal getrimmt, einmal nicht.** `boundary_zone`
-      (crates/adapter-ews/src/mapping.rs) gibt die ungetrimmte Kennung an die
-      CLDR-Tabelle (`read_windows_zone`), die getrimmte an tzdata
-      (`tzdata_own_zone`); `id_names_a_clock` trimmt für beide. Eine Kennung
-      mit Leerzeichen kann so die Definition daneben verlieren, ohne dass der
-      Leser sie über die Tabelle findet. Beim Wechsel auf jiff bewusst so
-      gelassen (Parität).
 - [ ] **EWS-Ordnerzustand bei einem Fehler behalten.** In
       crates/adapter-ews/src/lib.rs nehmen `refresh_and_read_events` (~410)
       und `refresh_events_delta` (~610) den Ordnerzustand mit
@@ -5022,6 +4987,48 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Zonennamen in CalDAV und Microsoft 365 über den Kern auflösen.**
+      CalDAV und Microsoft 365 geben gespeicherte Zonennamen weiter direkt an
+      `cal_core::Zone::named`, das wie zuvor chrono-tz Groß- und
+      Kleinschreibung unterscheidet. Betroffen sind
+      crates/ical-mapping/src/mapping.rs (resolve_with_tzid,
+      mint_recurrence_id, zoned_datetime über `vtimezone::writable_zone`),
+      crates/adapter-caldav/src/tasks.rs (resolve_in_zone),
+      crates/ical-mapping/src/vtimezone.rs (writable_zone) und
+      crates/adapter-microsoft-graph/src/mapping.rs (to_utc, write_datetime).
+      Eine Serie mit „europe/berlin“ wiederholt sich in Aperio nach Berlin,
+      wird aber als UTC gelesen bzw. geschrieben. Wie bei Google und EWS über
+      `cal_core::zone_of` (bzw. `series_clock_zone`/`canonical_zone`)
+      auflösen, mit der kanonischen Zone rechnen und die gespeicherte
+      Schreibweise senden; zoned_datetime und vtimezone_for müssen dabei EINE
+      Regel behalten. Nie jiffs eigene Suche nehmen: sie kennt `Factory` und
+      `Etc/Unknown`. Dazu Tests mit Kleinschreibung, dann
+      DESIGN-series-time-zone.md („Risiken“) nachziehen.
+- [x] **iCal: RECURRENCE-ID mit Windows-TZID wird abgelehnt.**
+      `mint_recurrence_id` (crates/ical-mapping/src/mapping.rs) verlangt einen
+      tzdata-Namen und lehnt eine Windows-Kennung mit `UnknownZone` ab,
+      obwohl der Leser sie über die CLDR-Tabelle auflöst. Beim Wechsel auf
+      jiff bewusst so gelassen (Parität).
+- [x] **Microsoft 365: eine Zeit in einer Umstellungslücke lässt den ganzen
+      Termin scheitern.** `GraphDateTime::to_utc`
+      (crates/adapter-microsoft-graph/src/mapping.rs) meldet für eine Wanduhr
+      in einer Lücke oder Überlappung einen Protokollfehler („ambiguous local
+      time“), und der ganze Termin fällt aus dem Abruf. Beim Wechsel auf jiff
+      bewusst so gelassen (Parität).
+- [x] **EWS: Zonenkennung einmal getrimmt, einmal nicht.** `boundary_zone`
+      (crates/adapter-ews/src/mapping.rs) gibt die ungetrimmte Kennung an die
+      CLDR-Tabelle (`read_windows_zone`), die getrimmte an tzdata
+      (`tzdata_own_zone`); `id_names_a_clock` trimmt für beide. Eine Kennung
+      mit Leerzeichen kann so die Definition daneben verlieren, ohne dass der
+      Leser sie über die Tabelle findet. Beim Wechsel auf jiff bewusst so
+      gelassen (Parität).
+      ↳ Erledigt (2026-11-30, alle vier): iCal-Abbildung (`named_zone` für
+      Leser und `mint_recurrence_id`, `writable_zone`), CalDAV-Aufgaben und
+      Microsoft 365 fragen `cal_core::zone_of`; gesendet wird die
+      gespeicherte Schreibweise. `mint_recurrence_id` nimmt Windows-Kennungen
+      wie der Leser. Microsoft 365 liest Lücke und Überlappung nach RFC 5545.
+      `boundary_zone` trimmt die Kennung auch für die CLDR-Tabelle. Je ein
+      Test mit Gegenprobe; DESIGN-series-time-zone.md („Risiken“) nachgezogen.
 - [x] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
       crates/host-core verlinkt weiter auf private Elemente:
       account_setup.rs:237 → `resolve_oauth_client`, cache/swr.rs:48 →

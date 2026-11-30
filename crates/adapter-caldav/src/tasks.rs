@@ -1082,7 +1082,7 @@ fn raw_local_time(value: Option<DatePerhapsTime>) -> Option<NaiveTime> {
 /// invention) and for a local time the zone skips or shows twice
 /// (`WallPolicy::Strict`).
 fn resolve_in_zone(naive: NaiveDateTime, tzid: &str) -> Option<DateTime<Utc>> {
-    cal_core::Zone::named(tzid)?.to_utc(naive, cal_core::WallPolicy::Strict)
+    cal_core::zone_of(tzid)?.to_utc(naive, cal_core::WallPolicy::Strict)
 }
 
 fn parse_compact_utc(s: &str) -> Option<DateTime<Utc>> {

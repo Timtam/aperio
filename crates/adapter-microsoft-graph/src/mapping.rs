@@ -458,15 +458,19 @@ impl GraphDateTime {
                 .parse::<DateTime<Utc>>()
                 .map_err(|e| GraphError::Protocol(format!("graph datetime: {e}: {with_z}")));
         }
-        let tz = cal_core::Zone::named(&self.time_zone).ok_or_else(|| {
+        let tz = cal_core::zone_of(&self.time_zone).ok_or_else(|| {
             GraphError::Protocol(format!("unknown timezone '{}'", self.time_zone))
         })?;
         let naive = chrono::NaiveDateTime::parse_from_str(&trimmed, "%Y-%m-%dT%H:%M:%S")
             .map_err(|e| GraphError::Protocol(format!("graph naive datetime: {e}")))?;
-        tz.to_utc(naive, cal_core::WallPolicy::Strict)
+        // A wall time a change skips or shows twice is read as RFC 5545 reads
+        // it (the first of a repeated hour, a skipped one with the offset from
+        // before), not refused: refused, the whole appointment fell out of
+        // the read.
+        tz.to_utc(naive, cal_core::WallPolicy::Rfc5545)
             .ok_or_else(|| {
                 GraphError::Protocol(format!(
-                    "ambiguous local time {naive} in {}",
+                    "local time {naive} cannot be read in {}",
                     self.time_zone
                 ))
             })
@@ -572,10 +576,9 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
     };
     // Graph attaches the IANA zone to start/end (it speaks IANA natively);
     // carry it for a timed recurring master so the frontend expands
-    // DST-correctly. All-day + plain UTC stay on the UTC path. A zone
-    // `Zone::named` does not know in exact case was already refused by
-    // `start.to_utc()` above (as before); only POST/PATCH responses carry
-    // masters.
+    // DST-correctly. All-day + plain UTC stay on the UTC path. A zone the
+    // core does not know (`cal_core::zone_of`, any case) was already refused
+    // by `start.to_utc()` above; only POST/PATCH responses carry masters.
     let tzid = (!entry.is_all_day)
         .then(|| entry.start.time_zone.clone())
         .filter(|t| !t.is_empty() && t != "UTC");
@@ -1133,15 +1136,15 @@ fn event_to_body_in<D: TimeZone>(ev: &Event, device: &D) -> GraphResult<EventWri
 }
 
 /// The zone a timed series' boundaries and repeat range are written in: its
-/// stored zone where tzdata names it in exact case, sent as the IANA name
-/// (Graph accepts those). `None` for an all-day series (decision 46a; its
+/// stored zone where the core knows it (`cal_core::zone_of`, any case), sent
+/// as the series spells it (Graph accepts IANA names). `None` for an all-day series (decision 46a; its
 /// `tzid` is `None` already) and where there is no such zone: that series is
 /// written in UTC.
 fn written_zone(all_day: bool, tzid: Option<&str>) -> Option<(&str, cal_core::Zone)> {
     if all_day {
         return None;
     }
-    tzid.and_then(|name| cal_core::Zone::named(name).map(|zone| (name, zone)))
+    tzid.and_then(|name| cal_core::zone_of(name).map(|zone| (name, zone)))
 }
 
 /// The calendar day an all-day boundary names: Aperio keeps it as the
@@ -2178,11 +2181,11 @@ mod series_clock_tests {
         }
     }
 
-    /// A timed series without a zone tzdata names in exact case is written in
-    /// UTC, and its range reads the UTC day, as before.
+    /// A timed series without a zone the core knows is written in UTC, and
+    /// its range reads the UTC day, as before.
     #[test]
     fn a_series_without_a_zone_stays_on_utc() {
-        for tzid in [None, Some("UTC"), Some("europe/berlin")] {
+        for tzid in [None, Some("UTC"), Some("Not/AZone")] {
             let json = written(
                 &series("2026-11-01T23:30:00Z", false, "FREQ=WEEKLY", tzid),
                 2,
@@ -2191,6 +2194,26 @@ mod series_clock_tests {
             assert_eq!(json["recurrence"]["range"]["startDate"], "2026-11-01");
             assert_eq!(json["recurrence"]["pattern"]["daysOfWeek"][0], "sunday");
         }
+    }
+
+    /// A zone stored in another case is the zone it names, sent as stored:
+    /// 23:30 UTC on Sunday is Monday 00:30 in Berlin (TODO: „Zonennamen in
+    /// CalDAV und Microsoft 365 über den Kern auflösen“).
+    #[test]
+    fn a_zone_in_another_case_writes_its_own_clock() {
+        let json = written(
+            &series(
+                "2026-11-01T23:30:00Z",
+                false,
+                "FREQ=WEEKLY",
+                Some("europe/berlin"),
+            ),
+            2,
+        );
+        assert_eq!(json["start"]["timeZone"], "europe/berlin");
+        assert_eq!(json["start"]["dateTime"], "2026-11-02T00:30:00");
+        assert_eq!(json["recurrence"]["range"]["startDate"], "2026-11-02");
+        assert_eq!(json["recurrence"]["pattern"]["daysOfWeek"][0], "monday");
     }
 
     /// A cut at Monday 16 November, 10:00 in Berlin (09:00 UTC), ends the old
@@ -2407,5 +2430,30 @@ mod series_clock_tests {
         let mut ev = cut("2026-11-02T00:00:00Z", "FREQ=DAILY;UNTIL=20261115", None);
         ev.all_day = true;
         assert_eq!(end_date(&ev), "2026-11-15");
+    }
+
+    /// A wall time a change skips is read, not refused: refused, the whole
+    /// appointment fell out of the read (TODO: „Microsoft 365: eine Zeit in
+    /// einer Umstellungslücke lässt den ganzen Termin scheitern“). A zone in
+    /// another case is still its zone.
+    #[test]
+    fn a_time_in_a_change_and_a_zone_in_another_case_are_read() {
+        let raw = r#"{
+            "id": "ev-gap",
+            "subject": "Umstellung",
+            "start": { "dateTime": "2026-03-29T02:30:00.0000000", "timeZone": "europe/berlin" },
+            "end":   { "dateTime": "2026-03-29T03:30:00.0000000", "timeZone": "europe/berlin" },
+            "isAllDay": false
+        }"#;
+        let entry: EventEntry = serde_json::from_str(raw).unwrap();
+        let ev = map_event(entry, "primary").unwrap().unwrap();
+        // 02:30 is skipped; RFC 5545 reads it with the offset from before
+        // the change (+01:00).
+        assert_eq!(
+            ev.start,
+            Utc.with_ymd_and_hms(2026, 3, 29, 1, 30, 0).unwrap()
+        );
+        assert_eq!(ev.end, Utc.with_ymd_and_hms(2026, 3, 29, 1, 30, 0).unwrap());
+        assert!(written_zone(false, Some("europe/berlin")).is_some());
     }
 }
