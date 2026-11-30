@@ -42,6 +42,7 @@ import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { SectionWrite } from '../state/taskStore';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 /** Tri-state mapping for a per-list boolean override: undefined = inherit the
  *  global, true = on, false = off. */
@@ -144,7 +145,7 @@ export default function ListEditorModal({
 
   // Load (refresh) this list's sections into the shared store on open.
   useEffect(() => {
-    void loadSections(listId).catch((err) => setError(readErrorMessage(err, t)));
+    void loadSections(listId).catch((err) => showSaid(setError, readErrorMessage(err, t)));
   }, [listId, loadSections, t]);
 
   // Load the per-list task-behaviour override map on open.

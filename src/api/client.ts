@@ -253,6 +253,12 @@ export interface SentMail {
   recipients: MailRecipient[];
   /** The occurrences it was limited to; empty for the whole appointment. */
   occurrences: MailOccurrence[];
+  /** Whether it cancelled: an update also cancels what it cut off to its
+   *  own guests. */
+  cancel?: boolean;
+  /** The changed occurrences its series left out: its guests were taken
+   *  off them. */
+  left_out?: MailOccurrence[];
   sent: InvitationSent;
 }
 
@@ -269,6 +275,8 @@ export const sendInvitationMail = (args: {
   to?: string[];
   cancel?: boolean;
   occurrence?: OccurrenceCancel<CalendarEvent>;
+  /** Changed occurrences a delete or a cut took, read before it. */
+  gone?: CalendarEvent[];
 }) =>
   invoke<SentMail[]>('send_invitation_mail', {
     event: args.event,
@@ -277,6 +285,7 @@ export const sendInvitationMail = (args: {
     to: args.to ?? null,
     cancel: args.cancel ?? null,
     occurrence: args.occurrence ?? null,
+    gone: args.gone ?? null,
   });
 
 /** Who each mail of a send goes to, before anything is written: for the
@@ -286,13 +295,21 @@ export const invitationMailPlan = (args: {
   to?: string[];
   cancel?: boolean;
   occurrence?: OccurrenceCancel<CalendarEvent>;
+  gone?: CalendarEvent[];
 }) =>
   invoke<MailPlan[]>('invitation_mail_plan', {
     event: args.event,
     to: args.to ?? null,
     cancel: args.cancel ?? null,
     occurrence: args.occurrence ?? null,
+    gone: args.gone ?? null,
   });
+
+/** The changed occurrences of the series `event`, read as a send reads
+ *  them: from the provider wherever the cache is not known to be whole. A
+ *  delete or a cut reads them before it (`gone`). */
+export const invitationSeriesRows = (event: CalendarEvent) =>
+  invoke<CalendarEvent[]>('invitation_series_rows', { event });
 
 /** Enter the guests' answers a reply file brought, each at its meeting
  *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */

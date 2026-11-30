@@ -26,6 +26,7 @@ import { useCalendarVisibility } from '../state/calendarVisibility';
 import { useFileImport } from '../state/useFileImport';
 import { refreshBannerKey, useRefreshErrors } from '../state/useRefreshErrors';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Calendar catalog: read the calendars (local + external), create a local one,
 // and open the editor to rename / recolour / delete a LOCAL calendar. External
@@ -102,7 +103,7 @@ export default function CalendarsScreen({
       setColorLabels(labels);
       setAccountNames(new Map(accounts.map((a) => [a.id, a.display_name])));
     } catch (err) {
-      setError(readErrorMessage(err, t));
+      showSaid(setError, readErrorMessage(err, t));
     }
   }, [t]);
 

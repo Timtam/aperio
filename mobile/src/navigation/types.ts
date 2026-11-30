@@ -95,6 +95,10 @@ export type RootStackParamList = {
     to?: string[];
     /** A cancellation of this one occurrence alone (Toni, 2026-11-29). */
     occurrence?: OccurrenceCancel<CalendarEvent>;
+    /** Changed occurrences a delete or a cut took, read before it. */
+    gone?: CalendarEvent[];
+    /** Those could not be read: their own guests get no cancellation. */
+    goneUnread?: boolean;
     then?: InvitationFollowUp | null;
   };
   // "Carry this change to the other copies?" — asked AFTER an edit to a

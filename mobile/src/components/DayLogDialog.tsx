@@ -15,6 +15,7 @@ import { selectableRole } from '../a11y/roles';
 import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
+import { sayAfterFocusMove, showSaid } from '../a11y/said';
 
 // Tick a day with the user's own markers. Twin of the desktop DayLogDialog.
 //
@@ -45,12 +46,21 @@ export function DayLogDialog({
   // See the desktop twin: a tick's own write raises the same signal a foreign
   // one does, and re-reading mid-burst would paint the state we just left.
   const writesInFlight = useRef(0);
+  // Whether the dialog has shown and moved the focus, and a load failure that
+  // came before: said after the focus move, which would cut it off.
+  const shown = useRef(false);
+  const pendingSay = useRef<string | null>(null);
+  const dropSay = useRef<() => void>(() => {});
   const writeSeq = useRef(0);
 
   // Load each time it opens, not once per mount: the same dialog serves
   // whichever day the user is standing on.
   useEffect(() => {
     if (!visible) return;
+    // A new opening: its focus move is still to come.
+    shown.current = false;
+    pendingSay.current = null;
+    dropSay.current();
     let cancelled = false;
     setLoading(true);
     setLog(emptyDayLog(day));
@@ -65,7 +75,17 @@ export function DayLogDialog({
         setMarkers(sortDayMarkers(vocabulary));
         setLog(loaded);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        // Said after the dialog's own focus move, which comes once it has
+        // faded in: a read that fails sooner waits for it.
+        if (!cancelled) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (shown.current) {
+            showSaid(setError, message, message, true);
+          } else {
+            setError(message);
+            pendingSay.current = message;
+          }
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -121,6 +141,12 @@ export function DayLogDialog({
   return (
     <AppDialog
       visible
+      onShown={() => {
+        shown.current = true;
+        const say = pendingSay.current;
+        pendingSay.current = null;
+        if (say != null) dropSay.current = sayAfterFocusMove(say);
+      }}
       title={t('dialogs.dayLog.title', { day: dayLabel })}
       // One way out, not two. Every tick already saved, so there is nothing
       // for a Cancel to undo — offering one would promise an undo that does

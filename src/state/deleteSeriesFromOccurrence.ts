@@ -1,5 +1,6 @@
 import type { CalendarEvent } from '../api/types';
-import { getEventById, getSeriesRows, updateEvent } from '../api/client';
+import { getEventById, getSeriesRows, invitationSeriesRows, updateEvent } from '../api/client';
+import { goneFields, readGoneOccurrences } from '@aperio/shared';
 import {
   planSeriesSplit,
   readSeriesRows,
@@ -79,6 +80,20 @@ export async function deleteThisAndFuture(
     await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations);
     return 'deleted';
   }
+  // A series invited by file: the changed occurrences the cut takes, read
+  // before it as a send reads them (review round 1), for their own guests.
+  const byFile = master.invites_by_file === true && master.attendees.length > 0;
+  const gone = byFile
+    ? await readGoneOccurrences(
+        master,
+        occurrenceIso,
+        () => invitationSeriesRows(master),
+        (err) => {
+          // eslint-disable-next-line no-console
+          console.warn("reading a series' occurrences before its cut failed", err);
+        },
+      )
+    : null;
   const saved = await updateEvent({
     ...master,
     recurrence: { ...master.recurrence, rrule: plan.headRule },
@@ -91,9 +106,11 @@ export async function deleteThisAndFuture(
   // could not delete again ride on it (decision 253), for the caller to say.
   onSeriesSaved?.(saved);
   // A series invited by file: the guests hear of the shorter series by an
-  // update, whose file ends it where it now ends (stage 7).
-  if (master.invites_by_file === true && master.attendees.length > 0) {
-    offerInvitationSend({ event: saved, offer: 'update' });
+  // update, whose file ends it where it now ends (stage 7); the guests of a
+  // changed occurrence the cut took, who never had the series' file, get
+  // its cancellation in the same send.
+  if (gone) {
+    offerInvitationSend({ event: saved, offer: 'update', ...goneFields(gone) });
   }
   return 'truncated';
 }

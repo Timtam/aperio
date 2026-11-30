@@ -9,6 +9,7 @@ import type { CustomSound } from '../api/sounds';
 import { useCustomSounds } from '../state/useCustomSounds';
 import { SelectFieldButton } from './SelectFieldButton';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Accessible notification-sound picker (DESIGN §14.4) — the mobile twin of the
 // desktop SoundPicker. Offers System / Silent / (for a container) "Use default"
@@ -155,7 +156,7 @@ export function SoundSelect({
       onChange(allowInherit ? null : { source: { type: 'system' }, volume });
       AccessibilityInfo.announceForAccessibility(t('mobile.deleted', { title: name }));
     } catch {
-      setError(t('reminders.sound.importError'));
+      showSaid(setError, t('reminders.sound.importError'));
     } finally {
       setBusy(false);
     }

@@ -248,6 +248,7 @@ import { writeLastUsedCalendar } from '../state/lastUsedCalendar';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { useSoundPref } from '../state/useSoundPref';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Create / edit a calendar event. Screen-reader-first: every control is an
 // addressable element with an explicit label; the calendar picker is a
@@ -1973,22 +1974,22 @@ function EventEditorScreen({
     }
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0) {
-      setError(t('dialogs.event.titleRequired'));
+      showSaid(setError, t('dialogs.event.titleRequired'));
       return;
     }
     if (calId.trim().length === 0) {
-      setError(t('dialogs.event.calendarRequired'));
+      showSaid(setError, t('dialogs.event.calendarRequired'));
       return;
     }
     if (imported) {
       // Whether the calendar holds it already decides whether it keeps its
       // UID (I4); whose it is decides what it keeps (I6).
       if (importHeld.status === 'checking') {
-        setError(t('fileImport.held.editorStillChecking', { calendar: importCalendarName }));
+        showSaid(setError, t('fileImport.held.editorStillChecking', { calendar: importCalendarName }));
         return;
       }
       if (importAs?.kind === 'checking') {
-        setError(t('fileImport.invitation.stillChecking'));
+        showSaid(setError, t('fileImport.invitation.stillChecking'));
         return;
       }
     }
@@ -2022,7 +2023,7 @@ function EventEditorScreen({
     // a stored one unchanged while nobody touched its field.
     const { start, end } = formInstants;
     if (start == null || end == null) {
-      setError(t('dialogs.event.dateInvalid'));
+      showSaid(setError, t('dialogs.event.dateInvalid'));
       return;
     }
     // Reject only an end BEFORE the start — a zero-length event is legal (and
@@ -2030,7 +2031,7 @@ function EventEditorScreen({
     // but compare as instants so a differing sub-second/offset shape can't
     // flip the verdict.
     if (new Date(end).getTime() < new Date(start).getTime()) {
-      setError(t('dialogs.event.endBeforeStart'));
+      showSaid(setError, t('dialogs.event.endBeforeStart'));
       return;
     }
     // Colour: the event carries the chosen label on the event itself — for a
@@ -2153,9 +2154,10 @@ function EventEditorScreen({
         // One occurrence of a series invited by file, changed: the guests
         // hear of it by an update of the series, whose file carries the
         // changed occurrence (stage 7), after the carry question or alone. A
-        // guest taken off one occurrence keeps the others: no cancellation.
-        // Nothing where the change left the series (an occurrence Exchange
-        // detached is a meeting of its own). Mirrors the desktop.
+        // guest taken off it gets its cancellation first, and a series
+        // without it in the update. Nothing where the change left the series
+        // (an occurrence Exchange detached is a meeting of its own). Mirrors
+        // the desktop.
         const occurrenceRow = isProviderOverride(original)
           ? original
           : occurrenceBefore(original, occurrenceWriteKind.occurrence);
@@ -2163,11 +2165,14 @@ function EventEditorScreen({
         // override itself, or the series row (`occurrenceRow` keeps the
         // master's id with the slot's times, which would be sent as a series
         // starting there; review round 8).
+        // A guest taken off this occurrence alone gets its cancellation
+        // first. Mirrors the desktop.
         const followUp = occurrenceUpdateOffer(
           updated,
           occurrenceRow,
           isSeriesOccurrence(updated),
           original,
+          occurrenceWriteKind.occurrence,
         );
         if (
           await offerToCarry(

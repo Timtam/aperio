@@ -89,6 +89,7 @@ import { TitleField } from '../components/TitleField';
 import { SwitchRow } from '../components/SwitchRow';
 import { TaskRecurrenceSelector } from '../components/TaskRecurrenceSelector';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
+import { sayAfterFocusMove } from '../a11y/said';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
 import { useShowHiddenTaskListTargets } from '../settings/hiddenTargets';
@@ -372,6 +373,8 @@ export default function TaskEditorModal({
 
   // Edit mode: load the task and prefill. Create mode starts blank, and a task
   // it created is already loaded: read again, it would reset what was typed.
+  /** Why the task did not load, to say once the title has the focus. */
+  const pendingLoadSay = useRef<string | null>(null);
   useEffect(() => {
     if (taskIdParam == null) return;
     let cancelled = false;
@@ -381,13 +384,16 @@ export default function TaskEditorModal({
         if (cancelled) return;
         if (task == null) {
           setError(t('mobile.taskMissing'));
-          AccessibilityInfo.announceForAccessibility(t('mobile.taskMissing'));
+          pendingLoadSay.current = t('mobile.taskMissing');
           return;
         }
         setLoaded(task);
         setForm(buildInitialState(task, listId));
       } catch (err) {
-        if (!cancelled) setError(readErrorMessage(err, t));
+        if (cancelled) return;
+        const message = readErrorMessage(err, t);
+        setError(message);
+        pendingLoadSay.current = message;
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -403,6 +409,11 @@ export default function TaskEditorModal({
     if (loading) return;
     const tag = findNodeHandle(titleRef.current);
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+    // A failed load, said behind the title's read-out: said before it, the
+    // focus move cut it off. TalkBack hears the error line's live region.
+    const say = pendingLoadSay.current;
+    pendingLoadSay.current = null;
+    if (say != null) return sayAfterFocusMove(say);
     // New task: also open the keyboard on the title so the user can start
     // typing immediately (the desktop autofocuses the title). Keyed on the
     // route's task: turning into the edit of a task it created must not pull

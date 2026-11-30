@@ -312,7 +312,8 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      an sie an (`METHOD:CANCEL`, die Datei nennt nur sie), danach die
      Aktualisierung an die übrigen (`sendsAfterSave`). Auch wenn der letzte
      Gast geht. Ein Gast, der nur aus einem Vorkommen entfernt wird, bekommt
-     keine Absage: Er bleibt zu den anderen eingeladen.
+     seit 2026-11-30 die Absage dieses Vorkommens und eine eigene Fassung der
+     Serie ohne es: siehe „Restlücken (2026-11-30)“.
    - **Löschen:** Jedes Löschen, das der Nutzer auslöst (Editor,
      Kontextmenüs der Ansichten, Termin-Chip, „dieses und alle folgenden“,
      am Handy `confirmDeleteEvent`), liest einen selbst eingeladenen Termin
@@ -321,7 +322,9 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      Handlung, die der Nutzer bestätigt hat; die Absage wird aus der vorher
      gelesenen Zeile gemacht, denn danach gibt es weder Cache noch Anbieter
      mehr. Eine Absage liest darum auch keine Serie mehr
-     (`rows_for_invitation`); sie trägt ohnehin kein geändertes Vorkommen.
+     (`rows_for_invitation`). Die geänderten Vorkommen liest die Oberfläche
+     vorher wie der Versand und gibt sie als `gone` mit; deren eigene Gäste
+     bekommen die Absage ihres Vorkommens (siehe „Restlücken (2026-11-30)“).
      „Nicht verschicken“ lässt es.
    - **Ein Vorkommen** ändern, oder „dieses und alle folgenden“ löschen:
      Aperio bietet die Aktualisierung der ganzen Serie an. Ihre Datei trägt
@@ -715,9 +718,65 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   die Gäste dieses Vorkommens: die eigene Zeile eines geänderten Vorkommens,
   sonst die Serie an dieser Stelle (nie der Serienkopf selbst, den der
   Editor am Handy hält). Ohne Gast mit Adresse bietet Aperio nichts an.
-- **Offen:** Die Absage einer gelöschten Serie erreicht Gäste nur einzelner
-  Vorkommen nicht (die Serie ist dann nicht mehr lesbar), und wer nur aus
-  einem Vorkommen entfernt wird, bekommt keine eigene Absage (TODO).
+- **Restlücken geschlossen (2026-11-30):** siehe den Abschnitt danach.
+
+## Restlücken (2026-11-30)
+
+- **Gelöschte Serie:** Vor dem Löschen liest die Oberfläche die geänderten
+  Vorkommen der Serie und gibt sie der Absage als `gone` mit; nach dem
+  Löschen ist die Serie nicht mehr lesbar. Gelesen wird wie beim Versand
+  (`series_for_invitation` über `invitation_series_rows`, am Handy
+  `invitation_mail_json` mit `rows_only`): beim Anbieter, wo der
+  Zwischenspeicher nicht nachweislich ganz ist (Googles Fenster, gleich nach
+  einem Schreiben; Prüfrunde 1). Scheitert das Lesen, geht die Absage
+  trotzdem hinaus, und der Dialog sagt, dass Gäste nur einzelner Vorkommen
+  keine bekommen (`goneUnread`). Der Kern (`MailSend::Cancel { gone }`) schickt die Absage an die
+  Gäste der Serie und, im selben Versand, jedem Gast nur eines solchen
+  Vorkommens eine eigene Absage dieses Vorkommens (`METHOD:CANCEL` mit
+  `RECURRENCE-ID`), eine Mail je Vorkommen wie bei den Einladungen. Der
+  Dialog nennt sie vorher („Dazu eine eigene Absage an …“), der erste Druck
+  sagt sie, der zweite verschickt.
+- **„Dieses und alle folgenden löschen“:** Die Aktualisierung der gekürzten
+  Serie trägt die geänderten Vorkommen ab dem Schnitt als `gone`
+  (`MailSend::Invite { gone }`), vor dem Schnitt gelesen wie oben: Ihre
+  eigenen Gäste bekommen im selben Versand die Absage ihres Vorkommens;
+  eines, das die Serie noch hält, nicht. Jede Mail trägt nun selbst, ob sie
+  absagt (`cancel` in Plan und Ergebnis), und wird so angesagt; am Handy
+  heißt der Hinweis vor einer solchen Mail „Absage verschicken“ und nennt
+  sie als Absage.
+- **Gast nur aus einem Vorkommen entfernt:** `occurrenceUpdateOffer` bietet
+  ihm zuerst die Absage dieses Vorkommens an („Ein Teilnehmer ist nicht mehr
+  zu „…“ am … eingeladen. Ihm eine Absage für diesen Termin verschicken?“),
+  danach die Aktualisierung der Serie. Die Absage geht unter der Serie
+  hinaus, auch wenn sie mit dem Vorkommen angeboten wurde.
+- **Eigene Serienfassung (Toni, 2026-11-30):** Die Aktualisierung danach
+  brächte ihm das Vorkommen zurück: Sie ersetzt die Serie samt Block, und
+  ohne Block erzeugte die Regel es wieder. Darum bekommt ein Gast der Serie,
+  den ein geändertes Vorkommen nicht nennt, im selben Versand eine eigene
+  Fassung der Serie, in der dieses Vorkommen gelöscht ist (`EXDATE`, kein
+  Block; `Invitation::leave_out`), wie RFC-6638-Server jedem Gast seine
+  Kopie schreiben. Gäste mit denselben ausgelassenen Vorkommen teilen sich
+  eine Mail (`MailPlan.left_out`); auch jede spätere Aktualisierung lässt es
+  für ihn weg. Jede Fassung nennt in der Serie alle ihre Gäste, wie jene
+  Server die Teilnehmer der Serie behalten und nur die Vorkommen löschen, zu
+  denen ein Gast nicht gehört (Prüfrunde 2). Die Zeile eines Vorkommens nennt seine Gäste, wie der Anbieter
+  sie hält (Exchange liest sie aus dem eigenen Element, Google und CalDAV je
+  Vorkommen; ein unlesbares Element trägt die der Serie): Eines ohne Gäste
+  lassen alle aus, wie sein Block niemanden nennt (Prüfrunde 7). Der Dialog
+  nennt jede Fassung vorher („Ana bekommt eine eigene Fassung der Serie,
+  ohne den Termin am …“; lassen alle Gäste denselben Termin aus: „Die Serie
+  geht ohne den Termin am … hinaus.“) und danach („An Ana, ohne den Termin am
+  …: …“). Ohne Fassung, die nichts auslässt, nennt er jede (Prüfrunde 2).
+  Mehrere ausgelassene Termine heißen „ohne die Termine am … und …“; bei nur
+  einer Mail sagt der erste Druck „um zu verschicken“, nicht „die Mails
+  nacheinander“ (Prüfrunde 3). Nach Runde 3 Schluss nach der Abbruchregel:
+  Runden 2 und 3 brachten nur Folgen der Runde davor.
+- **Hinweis vor dem zweiten Druck:** Er nennt den Knopf, wie er heißt
+  („Absage verschicken“ bei einer Absage).
+- **Zahl in der Frage:** Bei der Aktualisierung eines Vorkommens zählt die
+  Frage die Gäste der Serie, an die die Mail geht; der Dialog liest die Serie
+  mit dem Plan. Hat sich die Frage dadurch seit dem Öffnen geändert, sagt der
+  erste Druck sie neu, erst der zweite verschickt.
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

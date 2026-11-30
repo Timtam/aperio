@@ -875,17 +875,6 @@ Vorschläge sind nicht aufgenommen.
       (moveTaskToList.parity.test.ts) deckt nur eine übergeordnete Aufgabe
       ohne `original_left_in` ab. Gefunden in der fünften Prüfrunde von
       #128 (2026-10-24); auf Tonis Wunsch hier statt im PR.
-- [ ] **iPhone: Fehlerzeilen, die nur Android ansagt.** Das Handy zeigt
-      viele Fehler in einer Zeile mit `accessibilityLiveRegion="assertive"`.
-      Das gibt es nur auf Android; auf iOS sagt VoiceOver die Zeile nie an,
-      wenn nicht daneben `announceForAccessibility` steht (so schon in
-      EventGroupModal und EventRsvp). In PR 7 nachgezogen: die
-      Verfügbarkeitsprüfung, Erinnerungen und Suche. Offen: die übrigen 28
-      Dateien mit einer solchen Zeile (`git grep accessibilityLiveRegion`)
-      einzeln prüfen, ob jeder Weg, der die Zeile setzt, auf iOS auch
-      ansagt; am besten ein gemeinsamer Baustein (Zeile + iOS-Ansage), den
-      jede Fehlerzeile nimmt. Gefunden in der sechsten Prüfrunde von #128
-      (2026-10-24), älter als #128.
 - [ ] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
       den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
       (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
@@ -1183,26 +1172,6 @@ Vorschläge sind nicht aufgenommen.
   (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
   das Exchange als eigenen Termin herauslöst; Verschieben eines Vorkommens
   per Ziehen (`moveActions`). Heute bietet Aperio dort nichts an.
-- [ ] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
-  der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener
-  Gästeliste (beim Anbieter gespeichert) dessen Gäste; die Mail geht an die
-  der Serie (Prüfrunde 8, niedrig).
-- [ ] Einladung per Datei: Die Absage einer gelöschten Serie erreicht Gäste
-  nur einzelner Vorkommen nicht, die seit 2026-11-29 eine eigene Einladung
-  bekommen (DESIGN-invitation-file.md, „Dateien für einzelne Vorkommen“): Die Serie ist nach dem Löschen nicht mehr lesbar, das Angebot
-  liest vorher nur den Serienkopf. Vor dem Löschen auch die geänderten
-  Vorkommen lesen (wie `invitation_plan`) und ihre Gäste in die Absage
-  nehmen.
-- [ ] Einladung per Datei: „Dieses und alle folgenden löschen“ bietet nur
-  die Aktualisierung der Serie an (`deleteThisAndFuture`); Gäste nur eines
-  geänderten Vorkommens im abgeschnittenen Teil erfahren nichts, und ihr
-  Termin bleibt in ihrem Kalender. Vor dem Schnitt die Vorkommen des Rests
-  lesen und ihren Gästen je eine Absage dieses Vorkommens anbieten
-  (`MailSend::CancelOccurrence`, über `then`). Aus Prüfrunde 1 der Dateien
-  für einzelne Vorkommen (2026-11-29).
-- [ ] Einladung per Datei: Wer nur aus einem geänderten Vorkommen entfernt
-  wird, bekommt keine Absage (`removedGuests` vergleicht nur die Gäste der
-  Serie). Eine Absage dieses Vorkommens an ihn anbieten.
 - [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
   und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
   Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre
@@ -5015,6 +4984,34 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       an den Grenzen bleibt Exchange bei exakter Schreibweise (236), der
       Serienleser nimmt jede. Je ein
       Test mit Gegenprobe; DESIGN-series-time-zone.md („Risiken“) nachgezogen.
+- [x] **iPhone: Fehlerzeilen, die nur Android ansagt.** Das Handy zeigt
+      viele Fehler in einer Zeile mit `accessibilityLiveRegion="assertive"`.
+      Das gibt es nur auf Android; auf iOS sagt VoiceOver die Zeile nie an,
+      wenn nicht daneben `announceForAccessibility` steht (so schon in
+      EventGroupModal und EventRsvp). In PR 7 nachgezogen: die
+      Verfügbarkeitsprüfung, Erinnerungen und Suche. Offen: die übrigen 28
+      Dateien mit einer solchen Zeile (`git grep accessibilityLiveRegion`)
+      einzeln prüfen, ob jeder Weg, der die Zeile setzt, auf iOS auch
+      ansagt; am besten ein gemeinsamer Baustein (Zeile + iOS-Ansage), den
+      jede Fehlerzeile nimmt. Gefunden in der sechsten Prüfrunde von #128
+      (2026-10-24), älter als #128.
+      ↳ Erledigt (2026-11-30): Zwei Bausteine. `showSaid` (mobile/src/a11y/
+      said.ts) setzt eine Zeile und sagt sie auf iOS, jedes Mal; 33 Wege
+      gingen bisher still: Ladefehler beim Öffnen (Konten, Kalender, Farben,
+      Konflikte, Kontakt, Tagesmarken, Gruppe, Abschnitte, Verschieben,
+      Sync, Aufgabe, Mitglieder, Tageslog, Unteraufgaben), Tagesmarken
+      anlegen, umbenennen und löschen, einen Klang entfernen und die
+      Eingabeprüfungen im Termin-Editor (Titel, Kalender, Datum, Ende vor
+      Beginn, Import prüft noch). Folgt ein Fokuswechsel (Aufgaben-Editor
+      lädt nicht, Mitglied nach unsicherem Schreiben, Tageslog lädt nicht),
+      kommt der Satz 400 ms danach in die Warteschlange (`sayAfterFocusMove`). Suchzeilen sagen nur Ergebnisse für die Eingabe,
+      für die gesucht wurde. Die fünf iOS-Ansagen aus PR 7 nehmen ihn
+      auch. `SaidText` (mobile/src/components/SaidText.tsx) für abgeleitete
+      Zeilen: Trefferzahl der Suche und der Kontakte-Suche, „keine Treffer“,
+      Anzahl der Erinnerungen, Mitglieder-Suche, die beiden Sync-Warnungen;
+      „Suche läuft …“ bleibt still. Die Regel steht in
+      mobile/src/a11y/saidLine.ts mit Test. Statuszeilen, die sich im
+      Hintergrund ändern, bleiben auf iOS still (DESIGN 3.6).
 - [x] **Antwort auf einen einzelnen Termin einer Serie traf die ganze Serie.**
       Toni öffnete am 2026-11-30 einen Termin einer Exchange-Serie als „nur
       diesen Termin“ und sagte ab; Aperio schickte `DeclineItem` an den
@@ -5489,6 +5486,39 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
 
 ### ⚪ D. Geplant / Optional (DESIGN.md §25) — erledigt
 
+- [x] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
+  der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener
+  Gästeliste (beim Anbieter gespeichert) dessen Gäste; die Mail geht an die
+  der Serie (Prüfrunde 8, niedrig).
+- [x] Einladung per Datei: Die Absage einer gelöschten Serie erreicht Gäste
+  nur einzelner Vorkommen nicht, die seit 2026-11-29 eine eigene Einladung
+  bekommen (DESIGN-invitation-file.md, „Dateien für einzelne Vorkommen“): Die Serie ist nach dem Löschen nicht mehr lesbar, das Angebot
+  liest vorher nur den Serienkopf. Vor dem Löschen auch die geänderten
+  Vorkommen lesen (wie `invitation_plan`) und ihre Gäste in die Absage
+  nehmen.
+- [x] Einladung per Datei: „Dieses und alle folgenden löschen“ bietet nur
+  die Aktualisierung der Serie an (`deleteThisAndFuture`); Gäste nur eines
+  geänderten Vorkommens im abgeschnittenen Teil erfahren nichts, und ihr
+  Termin bleibt in ihrem Kalender. Vor dem Schnitt die Vorkommen des Rests
+  lesen und ihren Gästen je eine Absage dieses Vorkommens anbieten
+  (`MailSend::CancelOccurrence`, über `then`). Aus Prüfrunde 1 der Dateien
+  für einzelne Vorkommen (2026-11-29).
+- [x] Einladung per Datei: Wer nur aus einem geänderten Vorkommen entfernt
+  wird, bekommt keine Absage (`removedGuests` vergleicht nur die Gäste der
+  Serie). Eine Absage dieses Vorkommens an ihn anbieten.
+  ↳ Erledigt (2026-11-30, alle vier): Die Frage zählt die Gäste der Serie,
+  die der Sende-Dialog mit dem Plan liest; hat sich die Zahl seit dem Öffnen
+  geändert, sagt der erste Druck die Frage neu, erst der zweite verschickt.
+  Löschen einer Serie und „Dieses und alle folgenden“ lesen vorher die
+  geänderten Vorkommen wie der Versand (`series_for_invitation`, beim
+  Anbieter, wo der Zwischenspeicher nicht ganz ist) und geben sie als
+  `gone` mit; scheitert das, sagt der Dialog es (`goneUnread`). Der Kern
+  (`MailSend::Cancel/Invite { gone }`) schickt ihren eigenen Gästen im
+  selben Versand je eine Absage dieses Vorkommens. Wer nur aus einem
+  Vorkommen entfernt wird, bekommt zuerst dessen Absage
+  (`occurrenceUpdateOffer` mit Termin), dann die Aktualisierung als eigene
+  Fassung der Serie ohne dieses Vorkommen (Toni: „Eigene Serienfassung“,
+  `Invitation::leave_out`). Desktop und Handy.
 - [x] Einladung per Datei: ein Gast nur eines geänderten Vorkommens bekommt
   heute keine Mail (Prüfrunde 7; die Serien-Datei hätte ihm die ganze Serie
   eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen
