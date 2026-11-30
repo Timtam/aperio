@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import type { CalendarEvent } from '../api/types';
+import { EventRsvp } from './EventRsvp';
+
+/**
+ * The answer to a meeting goes where the editor was opened: one occurrence of
+ * a series alone, or the series (Toni, 2026-11-30: "only this occurrence"
+ * declined from Aperio declined the whole Exchange series).
+ */
+
+const { invokeMock, refusal } = vi.hoisted(() => {
+  const refusal: { next: unknown } = { next: null };
+  const invokeMock = vi.fn((command: string) => {
+    if (command === 'respond_to_event' && refusal.next != null) {
+      const err = refusal.next;
+      refusal.next = null;
+      return Promise.reject(err);
+    }
+    return Promise.resolve(null);
+  });
+  return { invokeMock, refusal };
+});
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('../state/currentUserEmail', () => ({
+  resolveCalendarUserEmail: () => Promise.resolve('me@example.org'),
+}));
+vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+
+const SERIES = {
+  id: 'M:series',
+  calendar_id: 'cal-ews',
+  title: 'PUM Runde',
+  start: '2026-12-07T09:00:00Z',
+  end: '2026-12-07T10:00:00Z',
+  all_day: false,
+  recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+  organizer: 'boss@example.org',
+  attendees: ['me@example.org'],
+  attendee_responses: [{ email: 'me@example.org', status: 'accepted' }],
+} as unknown as CalendarEvent;
+
+/** The occurrence on 14 December, as the views expand it. */
+const OCCURRENCE = {
+  ...SERIES,
+  id: 'M:series@2026-12-14T09:00:00.000Z',
+  start: '2026-12-14T09:00:00.000Z',
+  end: '2026-12-14T10:00:00.000Z',
+  series_id: 'M:series',
+  occurrence_start: '2026-12-14T09:00:00.000Z',
+} as unknown as CalendarEvent;
+
+const answered = () =>
+  invokeMock.mock.calls
+    .filter((call) => call[0] === 'respond_to_event')
+    .map((call) => (call[1] as { eventId: string }).eventId);
+
+afterEach(() => {
+  invokeMock.mockClear();
+  refusal.next = null;
+});
+
+describe('EventRsvp → the scope the editor was opened on', () => {
+  it('answers one occurrence alone, never the series', async () => {
+    render(<EventRsvp event={OCCURRENCE} scope="occurrence" onResponded={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Absagen' }));
+    await waitFor(() => expect(answered()).toEqual(['M:series::rid::2026-12-14T09:00:00Z']));
+  });
+
+  it('answers the series where the series was opened', async () => {
+    render(<EventRsvp event={SERIES} scope="series" onResponded={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Zusagen' }));
+    await waitFor(() => expect(answered()).toEqual(['M:series']));
+  });
+
+  it('offers no answer for "this and all following", and says why', async () => {
+    render(<EventRsvp event={OCCURRENCE} scope="this_and_future" onResponded={() => {}} />);
+    await screen.findByText(/nicht an alle folgenden/);
+    expect(screen.queryByRole('button', { name: 'Absagen' })).toBeNull();
+  });
+
+  it('says in words that a calendar cannot answer one occurrence, and answers nothing else', async () => {
+    refusal.next = { code: 'unsupported', message: 'answering a single occurrence is not supported' };
+    render(<EventRsvp event={OCCURRENCE} scope="occurrence" onResponded={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Absagen' }));
+    await screen.findByText(/Diesem einzelnen Termin kann Aperio in diesem Kalender nicht antworten/);
+    expect(answered()).toEqual(['M:series::rid::2026-12-14T09:00:00Z']);
+  });
+});

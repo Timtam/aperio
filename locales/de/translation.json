@@ -1870,7 +1870,9 @@
           "accepted": "Zugesagt",
           "tentative": "Vorläufig",
           "declined": "Abgesagt"
-        }
+        },
+        "followingNotAnswerable": "Eine Antwort geht an einen einzelnen Termin oder an die ganze Serie, nicht an alle folgenden. Öffne dafür den Termin oder die Serie.",
+        "occurrenceUnsupported": "Diesem einzelnen Termin kann Aperio in diesem Kalender nicht antworten. Es wurde nichts geantwortet. Öffne die Serie, um ihr als Ganzes zu antworten."
       },
       "noColorLabel": "(Kein Label)",
       "recurrence": {

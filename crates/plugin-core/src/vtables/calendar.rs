@@ -26,6 +26,8 @@
 //!     "from_calendar_id", "to_calendar_id" }`.
 //!   - `record_guest_answer` → `bool`; args `{ "meeting": Event,
 //!     "address", "status", "occurrence"? }`.
+//!   - `respond_to_occurrence` → `null`; args `{ "series_id",
+//!     "occurrence", "status", "send_response" }`.
 //!   - `calendar_color` is SYNCHRONOUS — it just looks up a value
 //!     the plugin already has in memory — and so it stays out of
 //!     the JSON path: response is the JSON-encoded
@@ -139,6 +141,11 @@ pub struct CalendarVtable {
     /// it, silently. `None` ⇒ the trait default (`Unsupported`), and the host
     /// keeps the answer itself.
     pub record_guest_answer: Option<VtableMethodFn>,
+    /// `respond_to_occurrence(series_id, occurrence, status, send_response)`:
+    /// RSVP to one occurrence of a series, by its slot. `None` ⇒ the trait
+    /// default (`Unsupported`): the answer is refused, never sent to the
+    /// whole series.
+    pub respond_to_occurrence: Option<VtableMethodFn>,
 }
 
 // SAFETY: `#[repr(C)]`, opens with `vtable_version` then `struct_size`, and
@@ -188,6 +195,7 @@ impl CalendarVtable {
             get_series_rows: None,
             move_event: None,
             record_guest_answer: None,
+            respond_to_occurrence: None,
         }
     }
 
@@ -241,6 +249,7 @@ mod tests {
         assert!(v.get_series_rows.is_none());
         assert!(v.move_event.is_none());
         assert!(v.record_guest_answer.is_none());
+        assert!(v.respond_to_occurrence.is_none());
         assert_eq!(v.vtable_version, crate::ABI_VERSION);
     }
 
