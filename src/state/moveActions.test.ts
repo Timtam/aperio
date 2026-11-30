@@ -501,6 +501,9 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
     const request = invokeMock.mock.calls[0][1].request;
     expect(request.organizer).toBe('boss@example.com');
     expect(request.organized_elsewhere).toBe(true);
+    // A copy never asks the provider to invite anyone (checked 2026-11-30:
+    // every adapter then stays silent).
+    expect(request.send_invitations).toBeUndefined();
   });
 
   it('occurrence scope moves a provider override in place, by its own id', async () => {
