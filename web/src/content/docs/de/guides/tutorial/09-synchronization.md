@@ -39,7 +39,10 @@ nur noch aus, welches deiner Konten den Datensatz hält.
    genau die Konten, die einen Datensatz halten können.
 4. Wähle das gewünschte Konto in der Liste und aktiviere
    **Über … synchronisieren**. Aperio prüft die Verbindung, bevor die Wahl
-   gespeichert wird – schlägt sie fehl, bleibt alles wie vorher.
+   gespeichert wird – schlägt sie fehl, bleibt alles wie vorher. Liegt dort
+   schon ein Datensatz anderer Geräte, fragt Aperio vorher: Dieses Gerät führt
+   seine Daten beim nächsten Abgleich mit ihm zusammen, und die anderen Geräte
+   bekommen sie auch.
 5. Richte denselben Speicher auf deinem zweiten Gerät ein. Beide Geräte
    teilen sich nun denselben Stand.
 

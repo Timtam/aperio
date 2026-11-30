@@ -6323,6 +6323,52 @@ impl Host {
         host_core::sync_target::select_account(&prefs, Some(&account.id)).map_err(storage_err)
     }
 
+    /// What is on the target `account_id` reaches, as a JSON `SyncPreview`,
+    /// before the user chooses it as the sync target: empty, or a dataset with
+    /// its snapshot time, its devices and whether this version can read it —
+    /// so the choice can ask before merging with a dataset that is already
+    /// there (Toni, 2026-11-30). Mirrors the desktop `preview_sync_account`.
+    ///
+    /// Writes nothing: no pointer, no orchestrator, not even the sound cache
+    /// [`Self::select_sync_account`] resets. Refuses the way the selection
+    /// would, so its repairs happen before the question.
+    pub fn preview_sync_account_json(&self, account_id: String) -> Result<String, StoreError> {
+        let account_id = account_id.trim().to_string();
+        if account_id.is_empty() {
+            return Err(StoreError::InvalidField {
+                field: "account_id".to_string(),
+                detail: "no account id supplied".to_string(),
+            });
+        }
+        let shared = self.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        let account = AccountsRepo::new(&shared)
+            .get(&account_id)
+            .map_err(storage_err)?
+            .ok_or(StoreError::NotFound)?;
+        let plugins = HostSyncPlugins(&self.plugin_manager);
+        if host_core::sync_target::SyncPlugins::resolve(&plugins, account.adapter_kind.as_str())
+            .is_none()
+        {
+            return Err(StoreError::Unsupported {
+                detail: format!("no loaded plugin serves `{}`", account.adapter_kind),
+            });
+        }
+        let adapter = host_core::sync_target::from_account(
+            &account,
+            &prefs,
+            self.secret_store.as_ref(),
+            &UserPrefsHostKeyVerifier::new(shared.clone()),
+            &plugins,
+        )
+        .map_err(unbuildable_err)?;
+        let preview = self
+            .runtime
+            .block_on(async { self.onboarding.preview(adapter.as_ref()).await })
+            .map_err(sync_err)?;
+        to_json(&preview)
+    }
+
     /// Disconnect the configured sync target: deconfigure the orchestrator and
     /// remove everything a restore path could act on — the account row, its
     /// credentials and device-local half, the pointer, and the legacy
@@ -12842,6 +12888,51 @@ mod tests {
         let again: serde_json::Value =
             serde_json::from_str(&host.get_sync_adapter_summary_json().unwrap()).unwrap();
         assert_eq!(again["account_id"], summary["account_id"]);
+    }
+
+    /// Looking at what an account's target holds writes nothing. It refuses
+    /// as the selection would — the built-in store without a folder, an
+    /// account that is not there — and leaves the device syncing nowhere; on
+    /// a target it already syncs through, it reports the dataset with this
+    /// device on it and changes nothing.
+    #[test]
+    fn previewing_an_account_writes_nothing() {
+        let remote = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let host = open_named(&dir, "preview");
+        assert!(matches!(
+            host.preview_sync_account_json("local".to_string()),
+            Err(StoreError::InvalidField { .. })
+        ));
+        assert!(matches!(
+            host.preview_sync_account_json("nope".to_string()),
+            Err(StoreError::NotFound)
+        ));
+        assert!(host.preview_sync_account_json("  ".to_string()).is_err());
+        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
+
+        host.adopt_local_dataset_values_json(
+            serde_json::json!({
+                "adapter_kind": "local",
+                "values": { "remote_root": remote.path().to_string_lossy() },
+            })
+            .to_string(),
+            Some("This device".to_string()),
+            None,
+        )
+        .unwrap();
+        let summary = host.get_sync_adapter_summary_json().unwrap();
+        let preview: serde_json::Value =
+            serde_json::from_str(&host.preview_sync_account_json("local".to_string()).unwrap())
+                .unwrap();
+        assert_eq!(preview["kind"], "existing", "{preview}");
+        assert!(
+            preview["devices"]
+                .as_array()
+                .is_some_and(|devices| devices.iter().any(|d| d["is_this_device"] == true)),
+            "{preview}"
+        );
+        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), summary);
     }
 
     /// A refusal must leave this device syncing exactly where it did, which for

@@ -875,6 +875,7 @@ pub fn run() {
             // already has. `configure_sync_adapter` still takes a form, for
             // the first-launch wizard.
             commands::select_sync_account,
+            commands::preview_sync_account,
             // §19.5 for that path — the trust gesture for an account whose
             // protocol pins host keys, which the account connect flow never
             // performs.

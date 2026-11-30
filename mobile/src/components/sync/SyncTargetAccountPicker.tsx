@@ -1,7 +1,7 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readErrorMessage } from '@aperio/shared';
+import { joinDatasetQuestion, readErrorMessage } from '@aperio/shared';
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -19,6 +19,7 @@ import {
 } from '../../api/accounts';
 import {
   forgetSftpHostKey,
+  previewSyncAccount,
   previewSyncAccountHostKey,
   selectSyncAccount,
   syncAccountHostKeyPin,
@@ -28,7 +29,9 @@ import {
 } from '../../api/sync';
 import { useSyncErrorMessage } from '../../api/syncErrorMessage';
 import { useThemedStyles, type ThemeColors } from '../../theme';
+import { formatLongDateTime } from '../../intl/dateFormat';
 import { AppDialog } from '../AppDialog';
+import { askNative } from '../askNative';
 
 /**
  * Settings → Sync, the target half: WHICH of the user's accounts holds the
@@ -270,6 +273,26 @@ export function SyncTargetAccountPicker({
         }),
       );
       try {
+        // Where the target already holds a dataset this device is not on,
+        // the next round merges this device's data with it, and the other
+        // devices get it too: asked first in a native alert (Toni,
+        // 2026-11-30: "Sync-Konto wechseln fragt", "Zusammenführen
+        // erfragen"). Every way into a choice comes here, the return from
+        // the fingerprint gesture included. Mirrors the desktop.
+        const preview = await previewSyncAccount(account.id);
+        const question = joinDatasetQuestion(preview, {
+          mode: 'merge',
+          account: account.display_name,
+          when: (iso) => {
+            try {
+              return formatLongDateTime(new Date(iso), i18n.language);
+            } catch {
+              return iso;
+            }
+          },
+          t,
+        });
+        if (question && !(await askNative(question, t('dialogs.confirm.cancel')))) return;
         await selectSyncAccount(account.id);
         await onChanged();
         announce(
@@ -306,7 +329,7 @@ export function SyncTargetAccountPicker({
         setBusyId(null);
       }
     },
-    [announce, focusOn, onChanged, showError, t, messageForError],
+    [announce, focusOn, i18n.language, onChanged, showError, t, messageForError],
   );
 
   const acceptTrust = useCallback(async () => {

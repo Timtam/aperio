@@ -1042,6 +1042,12 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  boundary with no error CODE answers "is there a fingerprint to check here
    *  at all". */
   previewSyncAccountHostKeyJson(accountId: string): Promise<string>;
+  /** What is on the target an account reaches, as a JSON `SyncPreview`
+   *  (empty, or a dataset with its snapshot time, devices and compatibility),
+   *  before the user chooses it: the sync screen asks before merging with a
+   *  dataset that is already there. Writes nothing; refuses as
+   *  `selectSyncAccount` would. Mirrors the desktop `preview_sync_account`. */
+  previewSyncAccountJson(accountId: string): Promise<string>;
   /** Pin a user-confirmed fingerprint for `hostPort` (first-use or key-change). */
   /** What this device has confirmed about an account's server, without
    *  touching the network: `null` when the adapter pins no host keys, otherwise
