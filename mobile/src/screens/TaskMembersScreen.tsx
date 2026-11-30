@@ -25,6 +25,8 @@ import { RadioGroup } from '../components/RadioGroup';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
+import { SaidText } from '../components/SaidText';
 
 // Manage one task list's membership / sharing (DESIGN §9.7) — the mobile twin of
 // the desktop TaskMembersDialog. Reachable only for lists whose adapter declares
@@ -91,7 +93,7 @@ export default function TaskMembersScreen({
         setError(null);
         return rows;
       } catch (err) {
-        setError(readErrorMessage(err, t));
+        showSaid(setError, readErrorMessage(err, t));
         return null;
       } finally {
         if (!quiet) setLoading(false);
@@ -161,7 +163,7 @@ export default function TaskMembersScreen({
         // 21 and 22 of #128); its sentence comes after, since a read clears
         // the one before.
         const rows = writeNeverLanded(err) ? null : await reload(true);
-        setError(writeErrorMessage(err, t));
+        showSaid(setError, writeErrorMessage(err, t));
         if (rows && gone?.(rows)) focusAddField();
       } finally {
         setBusy(false);
@@ -226,7 +228,7 @@ export default function TaskMembersScreen({
         } else {
           await reload(true);
         }
-        setError(writeErrorMessage(err, t));
+        showSaid(setError, writeErrorMessage(err, t));
       });
   };
 
@@ -351,13 +353,13 @@ export default function TaskMembersScreen({
         {!addByEmail && (
           <>
             {searchStatus !== '' && (
-              <Text
+              <SaidText
                 style={searchStatusError ? styles.error : styles.muted}
-                accessibilityRole="text"
-                accessibilityLiveRegion="polite"
+                sayFirst
+                quiet={searchState === 'loading'}
               >
                 {searchStatus}
-              </Text>
+              </SaidText>
             )}
             {addable.length > 0 && (
               <View accessibilityRole="list" style={styles.list}>

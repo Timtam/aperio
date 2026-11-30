@@ -32,6 +32,7 @@ import { useContactVisibility } from '../state/contactVisibility';
 import { usePullRefresh } from '../state/usePullRefresh';
 import { MagicTapView } from '../components/MagicTapView';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { SaidText } from '../components/SaidText';
 
 // Accessible address-book view — a linear, screen-reader-first list of every
 // contact across all address books (local + external providers), grouped under
@@ -452,15 +453,11 @@ export default function ContactsScreen({
           {/* Announce "searching"/"N results" — but NOT "0 results" (the empty
               placeholder below is the single polite announcer for no hits). */}
           {searching && (searchPending || searchTotal > 0) && (
-            <Text
-              style={styles.searchCount}
-              accessibilityRole="text"
-              accessibilityLiveRegion="polite"
-            >
+            <SaidText style={styles.searchCount} sayFirst quiet={searchPending}>
               {searchPending
                 ? t('views.contacts.searching')
                 : t('views.contacts.searchResults', { count: searchTotal })}
-            </Text>
+            </SaidText>
           )}
         </View>
       )}
@@ -483,13 +480,9 @@ export default function ContactsScreen({
       ) : !searching && total === 0 ? (
         <Text style={styles.muted}>{t('mobile.noContacts')}</Text>
       ) : searching && !searchPending && searchTotal === 0 ? (
-        <Text
-          style={styles.muted}
-          accessibilityRole="text"
-          accessibilityLiveRegion="polite"
-        >
+        <SaidText style={styles.muted} sayFirst>
           {t('views.contacts.searchEmpty', { query: query.trim() })}
-        </Text>
+        </SaidText>
       ) : (
         <SectionList
           accessibilityRole="list"

@@ -875,17 +875,6 @@ Vorschläge sind nicht aufgenommen.
       (moveTaskToList.parity.test.ts) deckt nur eine übergeordnete Aufgabe
       ohne `original_left_in` ab. Gefunden in der fünften Prüfrunde von
       #128 (2026-10-24); auf Tonis Wunsch hier statt im PR.
-- [ ] **iPhone: Fehlerzeilen, die nur Android ansagt.** Das Handy zeigt
-      viele Fehler in einer Zeile mit `accessibilityLiveRegion="assertive"`.
-      Das gibt es nur auf Android; auf iOS sagt VoiceOver die Zeile nie an,
-      wenn nicht daneben `announceForAccessibility` steht (so schon in
-      EventGroupModal und EventRsvp). In PR 7 nachgezogen: die
-      Verfügbarkeitsprüfung, Erinnerungen und Suche. Offen: die übrigen 28
-      Dateien mit einer solchen Zeile (`git grep accessibilityLiveRegion`)
-      einzeln prüfen, ob jeder Weg, der die Zeile setzt, auf iOS auch
-      ansagt; am besten ein gemeinsamer Baustein (Zeile + iOS-Ansage), den
-      jede Fehlerzeile nimmt. Gefunden in der sechsten Prüfrunde von #128
-      (2026-10-24), älter als #128.
 - [ ] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
       den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
       (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
@@ -5022,6 +5011,30 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **iPhone: Fehlerzeilen, die nur Android ansagt.** Das Handy zeigt
+      viele Fehler in einer Zeile mit `accessibilityLiveRegion="assertive"`.
+      Das gibt es nur auf Android; auf iOS sagt VoiceOver die Zeile nie an,
+      wenn nicht daneben `announceForAccessibility` steht (so schon in
+      EventGroupModal und EventRsvp). In PR 7 nachgezogen: die
+      Verfügbarkeitsprüfung, Erinnerungen und Suche. Offen: die übrigen 28
+      Dateien mit einer solchen Zeile (`git grep accessibilityLiveRegion`)
+      einzeln prüfen, ob jeder Weg, der die Zeile setzt, auf iOS auch
+      ansagt; am besten ein gemeinsamer Baustein (Zeile + iOS-Ansage), den
+      jede Fehlerzeile nimmt. Gefunden in der sechsten Prüfrunde von #128
+      (2026-10-24), älter als #128.
+      ↳ Erledigt (2026-11-30): Zwei Bausteine. `showSaid` (mobile/src/a11y/
+      said.ts) setzt eine Zeile und sagt sie auf iOS, jedes Mal; 29 Wege
+      gingen bisher still: Ladefehler beim Öffnen (Konten, Kalender, Farben,
+      Konflikte, Kontakt, Tagesmarken, Gruppe, Abschnitte, Verschieben,
+      Sync, Aufgabe, Mitglieder, Tageslog, Unteraufgaben) und die
+      Eingabeprüfungen im Termin-Editor (Titel, Kalender, Datum, Ende vor
+      Beginn, Import prüft noch). Die fünf iOS-Ansagen aus PR 7 nehmen ihn
+      auch. `SaidText` (mobile/src/components/SaidText.tsx) für abgeleitete
+      Zeilen: Trefferzahl der Suche und der Kontakte-Suche, „keine Treffer“,
+      Anzahl der Erinnerungen, Mitglieder-Suche, die beiden Sync-Warnungen;
+      „Suche läuft …“ bleibt still. Die Regel steht in
+      mobile/src/a11y/saidLine.ts mit Test. Statuszeilen, die sich im
+      Hintergrund ändern, bleiben auf iOS still (DESIGN 3.6).
 - [x] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
       crates/host-core verlinkt weiter auf private Elemente:
       account_setup.rs:237 → `resolve_oauth_client`, cache/swr.rs:48 →

@@ -106,6 +106,7 @@ import {
 } from '../state/taskToggle';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // The rich task editor — a faithful RN port of the desktop TaskDialog, sub-4
 // CORE: title, list, section, status, priority, scheduled + deadline date/time,
@@ -387,7 +388,7 @@ export default function TaskEditorModal({
         setLoaded(task);
         setForm(buildInitialState(task, listId));
       } catch (err) {
-        if (!cancelled) setError(readErrorMessage(err, t));
+        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
       } finally {
         if (!cancelled) setLoading(false);
       }

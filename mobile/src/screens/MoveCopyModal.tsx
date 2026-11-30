@@ -49,6 +49,7 @@ import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Move / copy a task to another list or an event to another calendar — the RN
 // port of the desktop MoveCopyDialog. Subtasks always travel with their parent
@@ -152,7 +153,7 @@ function MoveCopyScreen({
           if (!cancelled) setCalendars(cals);
         }
       } catch (err) {
-        if (!cancelled) setError(readErrorMessage(err, t));
+        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
       }
     })();
     return () => {

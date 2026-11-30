@@ -50,6 +50,7 @@ import {
   statusAnnounce,
 } from '../state/taskToggle';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // In-editor subtask management — the RN port of the desktop TaskDialog's
 // subtasks fieldset (edit mode). Mutations apply IMMEDIATELY (not staged with
@@ -166,7 +167,7 @@ export function SubtaskSection({
       return snap;
     } catch (err) {
       // A read: a busy provider says so, never that nothing was changed.
-      setError(readErrorMessage(err, t));
+      showSaid(setError, readErrorMessage(err, t));
       return null;
     }
   }, [parentTask.list_id, parentTask.id, onParentSync, t]);

@@ -15,6 +15,7 @@ import { selectableRole } from '../a11y/roles';
 import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
+import { showSaid } from '../a11y/said';
 
 // Tick a day with the user's own markers. Twin of the desktop DayLogDialog.
 //
@@ -65,7 +66,7 @@ export function DayLogDialog({
         setMarkers(sortDayMarkers(vocabulary));
         setLog(loaded);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) showSaid(setError, err instanceof Error ? err.message : String(err));
       } finally {
         if (!cancelled) setLoading(false);
       }

@@ -29,6 +29,7 @@ import {
   useDayMarkersChanged,
 } from '../state/dayMarkersChanged';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // The day-marker vocabulary, managed on the phone. Twin of the desktop
 // DayMarkersPanel — same rules, same wording, the platform's own widgets.
@@ -61,7 +62,7 @@ export default function DayMarkersScreen() {
     } catch (err) {
       // Keep what is on screen: an empty list would read as "you have none",
       // which is a different statement from "the read failed".
-      setError(err instanceof Error ? err.message : String(err));
+      showSaid(setError, err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -171,7 +172,7 @@ export default function DayMarkersScreen() {
           }),
         );
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        showSaid(setError, err instanceof Error ? err.message : String(err));
         await refresh();
       }
     },
