@@ -1976,6 +1976,17 @@ function LeafRow({
         announce(t('views.readOnlyCalendar.moveRefused', { title: event.title }));
         return;
       }
+      // Nor does one take an appointment dropped on it.
+      const destination = calendars.find((c) => c.id === calendarId);
+      if (destination?.read_only === true) {
+        announce(
+          t('views.readOnlyCalendar.dropRefused', {
+            title: event.title,
+            calendar: destination.name,
+          }),
+        );
+        return;
+      }
       if (dropping.current) return;
       dropping.current = true;
       // In words, a provider's refusal included; a new series that may stand

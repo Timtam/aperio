@@ -54,12 +54,15 @@ describe("a refusal on the phone, behind Expo's wrapper", () => {
 });
 
 describe('eventWriteErrorMessage', () => {
-  it("says a calendar's refusal in words, not as the adapter's English", () => {
+  it("says a provider's \"unsupported\" in words, with its explanation", () => {
     const err = command('unsupported', 'iCal feed accounts are read-only');
     expect(eventWriteErrorMessage(err, t)).toBe(
-      'Dieser Kalender lässt diese Änderung nicht zu. Es wurde nichts geändert.',
+      'Der Anbieter unterstützt diese Änderung nicht (iCal feed accounts are read-only). ' +
+        'Es wurde nichts geändert.',
     );
-    expect(eventWriteFailureReason(err, t)).toBe('der Kalender lässt diese Änderung nicht zu');
+    expect(eventWriteFailureReason(err, t)).toBe(
+      'der Anbieter unterstützt es nicht (iCal feed accounts are read-only)',
+    );
   });
 
   it('says that an imported appointment is already in the calendar (I4)', () => {

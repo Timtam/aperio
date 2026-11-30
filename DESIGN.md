@@ -1438,12 +1438,15 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   Aperios eigenes und darf auch „nach Beginn“ und „vor dem Ende“ sein.
   Antworten, „Teilnehmer benachrichtigen“, der Weg der Einladungen, Löschen
   und die Umfangswahl fehlen, im Editor wie im Kontextmenü des Termins
-  (dort auch Verschieben). In den Ansichten sagen die Entf-Taste und das
-  Ziehen (auch auf einen anderen Kalender in der Seitenleiste), dass sich
-  der Kalender nicht bearbeiten lässt, und schreiben nichts;
-  „Verschieben oder kopieren“ bietet nur Kopieren an. Lehnt ein Kalender
-  eine Änderung doch ab (`unsupported`), sagt Aperio das in Worten
-  (2026-11-30). Am Handy bietet ein Kalender des Telefons selbst
+  (dort auch Verschieben). In den Ansichten sagen die Entf-Taste, Strg+D und
+  das Ziehen (auch auf einen anderen Kalender in der Seitenleiste), dass sich
+  der Kalender nicht bearbeiten lässt, und schreiben nichts; ebenso ein
+  Termin, der in der Seitenleiste auf einem solchen Kalender abgelegt wird.
+  „Verschieben oder kopieren“ bietet nur Kopieren an, in einen Kalender, den
+  Aperio beschreiben kann; der erste davon ist vorgewählt. Am Handy bietet
+  die Zeile „Kopieren nach …“ mit derselben Maske. Lehnt ein Anbieter eine
+  Änderung doch ab (`unsupported`), sagt Aperio das in Worten und mit der
+  Erklärung des Anbieters, wie bei `forbidden` (2026-11-30). Am Handy bietet ein Kalender des Telefons selbst
   keine Erinnerungen und keinen Klang an: Aperio erinnert an Gerätekalender
   nicht, das stellt man in der Kalender-App des Telefons ein.
   - Das Schreiben ersetzt im Text des Servers nur die VALARMs

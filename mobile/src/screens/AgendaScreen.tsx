@@ -750,12 +750,14 @@ export default function AgendaScreen({
     // A read-only calendar's row opens the appointment to be read (Toni,
     // 2026-11-23: a tap did nothing at all), and keeps the join affordance
     // when the event carries a meeting. Everything else about the row stays
-    // read-only: no move, no delete.
+    // read-only: no move, no delete; a copy into one of the user's own
+    // calendars is offered, as on the desktop.
     const readOnlyJoin = readOnlyIds.has(ev.calendar_id) ? joinAction(ev, t) : null;
     if (readOnlyIds.has(ev.calendar_id)) {
       const readOnlyActions: MenuAction[] = [
         ...(readOnlyJoin ? [readOnlyJoin.action] : []),
         { name: 'activate', label: t('mobile.viewEvent') },
+        { name: 'copy', label: t('chipMenu.copyTo') },
         {
           name: 'group',
           // // "Belongs together with…" reads like nothing has been grouped yet. On an
@@ -768,6 +770,7 @@ export default function AgendaScreen({
       ];
       const runReadOnlyAction = (name: string) => {
         if (name === 'group') groupEvent(ev);
+        else if (name === 'copy') moveCopyEvent(ev);
         else if (name === 'join' && readOnlyJoin) void openConference(readOnlyJoin.conference, t);
         else editEvent(ev);
       };

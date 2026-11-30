@@ -5064,10 +5064,13 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       `unsupported` einen übersetzten Satz geben. Handy prüfen (Zeilen haben
       dort schon kein Löschen). Aus Prüfrunde 2 der Leseansicht (2026-11-29).
       ↳ Erledigt (2026-11-30): Entf-Taste in Tag, Woche, Monat und Agenda,
-      Ziehen im Raster und auf einen anderen Kalender in der Seitenleiste
-      sagen es und schreiben nichts; „Verschieben oder kopieren“ bietet nur
-      Kopieren an; `unsupported` hat einen eigenen Satz. Am Handy haben die
-      Zeilen weder Löschen noch Verschieben.
+      Strg+D, Ziehen im Raster und auf einen anderen Kalender in der
+      Seitenleiste sagen es und schreiben nichts, ebenso das Ablegen auf
+      einem solchen Kalender; „Verschieben oder kopieren“ bietet nur Kopieren
+      an, in einen beschreibbaren Kalender. Am Handy haben die Zeilen weder
+      Löschen noch Verschieben, bieten jetzt aber „Kopieren nach …“ wie der
+      Desktop. `unsupported` sagt „Der Anbieter unterstützt … nicht“ mit der
+      Erklärung des Anbieters, auch für Meetings (Webex) und Aufgaben.
 - [x] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
       2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
       iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar

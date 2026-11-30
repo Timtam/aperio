@@ -122,7 +122,7 @@ export function MoveCopyDialog({
   const isRecurringOccurrence =
     target.kind === 'event' && isSeriesOccurrence(target.event);
   const [scope, setScope] = useState<MoveCopyScope>('occurrence');
-  const [targetContainerId, setTargetContainerId] = useState(initialContainerId);
+  const [pickedContainerId, setTargetContainerId] = useState(initialContainerId);
   /** The section inside the target list; `''` is "no section". */
   const [targetSectionId, setTargetSectionId] = useState('');
   /** Non-null while the inline "new section" name box is open. */
@@ -159,7 +159,8 @@ export function MoveCopyDialog({
     if (target.kind === 'event') {
       return selectableEventCalendars(calendars, {
         selectedIds: selectedCalendarIds,
-        currentId: initialContainerId,
+        // Its own calendar is no target when Aperio cannot write to it.
+        currentId: sourceReadOnly ? undefined : initialContainerId,
         includeHidden: showHiddenCalendarTargets,
       }).map((c) => ({ id: c.id, name: c.name }));
     }
@@ -175,9 +176,16 @@ export function MoveCopyDialog({
     selectedCalendarIds,
     selectedTaskListIds,
     initialContainerId,
+    sourceReadOnly,
     showHiddenCalendarTargets,
     showHiddenTaskListTargets,
   ]);
+  // From a calendar Aperio cannot write to, a copy into a calendar that takes
+  // it: the first such stands chosen until the user picks another.
+  const targetContainerId =
+    sourceReadOnly && !containers.some((c) => c.id === pickedContainerId)
+      ? (containers[0]?.id ?? '')
+      : pickedContainerId;
 
   // Sections belong to the TARGET list, not the source: what the user is
   // choosing is where the task lands.

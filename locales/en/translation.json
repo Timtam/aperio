@@ -2029,9 +2029,9 @@
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",
           "partlySaved": "the change was only partly saved because the provider is busy right now",
-          "unsupported": "the calendar doesn't allow this change"
+          "unsupported": "the provider does not support it ({{detail}})"
         },
-        "unsupported": "This calendar doesn't allow this change. Nothing was changed."
+        "unsupported": "The provider does not support this change ({{detail}}). Nothing was changed."
       },
       "deleteAndDecline": "Delete and decline"
     },
@@ -2906,7 +2906,9 @@
     },
     "readOnlyCalendar": {
       "moveRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was moved.",
-      "deleteRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was deleted."
+      "deleteRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was deleted.",
+      "duplicateRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was duplicated.",
+      "dropRefused": "“{{title}}” was not moved: Aperio cannot edit “{{calendar}}”."
     }
   },
   "widgets": {

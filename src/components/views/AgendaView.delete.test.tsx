@@ -124,11 +124,31 @@ describe('AgendaView → the Delete key in a calendar Aperio cannot write to', (
       fireEvent.keyDown(list, { key: 'Delete' });
       await waitFor(() =>
         expect(announced).toContain(
-          '„Planung“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Nichts gelöscht.',
+          '„Planung“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts gelöscht.',
         ),
       );
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(invokeMock.mock.calls.some((call) => call[0] === 'delete_event')).toBe(false);
+    } finally {
+      (ICLOUD as unknown as { read_only: boolean }).read_only = before;
+    }
+  });
+
+  it('says so for Ctrl+D too, and writes no duplicate', async () => {
+    const before = ICLOUD.read_only;
+    (ICLOUD as unknown as { read_only: boolean }).read_only = true;
+    try {
+      const { AgendaView } = await import('./AgendaView');
+      render(<AgendaView />);
+      const list = await screen.findByRole('listbox');
+      await screen.findByText(/Planung/);
+      fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
+      await waitFor(() =>
+        expect(announced).toContain(
+          '„Planung“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts dupliziert.',
+        ),
+      );
+      expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(false);
     } finally {
       (ICLOUD as unknown as { read_only: boolean }).read_only = before;
     }

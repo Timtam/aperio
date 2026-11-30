@@ -1186,6 +1186,12 @@ export function DayView() {
           e.preventDefault();
           if (focusedItem?.kind === 'event') {
             const ev = focusedItem.event;
+            // A calendar Aperio cannot write to takes no copy of its own
+            // appointment either: said, and nothing written.
+            if (calendars.find((c) => c.id === ev.calendar_id)?.read_only === true) {
+              announce(t('views.readOnlyCalendar.duplicateRefused', { title: ev.title }));
+              return;
+            }
             // One at a time: a second Ctrl+D while the first still reads or
             // writes would write the series twice.
             if (duplicating.current) return;

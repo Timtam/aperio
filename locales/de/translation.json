@@ -2029,9 +2029,9 @@
           "providerBusy": "der Anbieter ist gerade ausgelastet",
           "deletionsNotKeptBusy": "der Anbieter war ausgelastet, deshalb ließ sich die neue Serie nicht rechtzeitig fertigstellen",
           "partlySaved": "die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist",
-          "unsupported": "der Kalender lässt diese Änderung nicht zu"
+          "unsupported": "der Anbieter unterstützt es nicht ({{detail}})"
         },
-        "unsupported": "Dieser Kalender lässt diese Änderung nicht zu. Es wurde nichts geändert."
+        "unsupported": "Der Anbieter unterstützt diese Änderung nicht ({{detail}}). Es wurde nichts geändert."
       },
       "deleteAndDecline": "Löschen und absagen"
     },
@@ -2905,8 +2905,10 @@
       "syncFailed": "Der Abgleich der Kontakte ließ sich nicht starten: {{reason}}"
     },
     "readOnlyCalendar": {
-      "moveRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Nichts verschoben.",
-      "deleteRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Nichts gelöscht."
+      "moveRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts verschoben.",
+      "deleteRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts gelöscht.",
+      "duplicateRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts dupliziert.",
+      "dropRefused": "„{{title}}“ wurde nicht verschoben: Aperio kann „{{calendar}}“ nicht bearbeiten."
     }
   },
   "widgets": {
