@@ -188,7 +188,7 @@ struct Pass {
 /// Onboarding helper. The Tauri commands hold one of these in State
 /// and dispatch the user-facing verbs through it.
 ///
-/// Independent of [`SyncOrchestrator`]: the orchestrator is the
+/// Independent of [`SyncOrchestrator`](sync_engine::SyncOrchestrator): the orchestrator is the
 /// "steady state" sync engine, the onboarding service is the
 /// "first connection" engine. They share the applier so an
 /// onboarded log isn't re-applied during the first scheduled
@@ -242,9 +242,8 @@ impl OnboardingService {
     }
 
     /// Borrow the device id this service tags meta.json entries
-    /// with. Used by [`SyncOrchestrator::heartbeat_meta`] so the
-    /// scheduler can refresh its own record without re-loading the
-    /// id from user_prefs.
+    /// with: the record [`Self::heartbeat_meta`] refreshes, without
+    /// re-loading the id from user_prefs.
     pub fn device_id(&self) -> &DeviceId {
         &self.local_device_id
     }
@@ -399,7 +398,7 @@ impl OnboardingService {
     }
 
     /// "Datensatz übernehmen" path. Applies the snapshot and every log
-    /// on top ([`Self::apply_every_log`]), registers this device in
+    /// on top (`Self::apply_every_log`), registers this device in
     /// meta.json, advances the local sync cursor; the device's applied
     /// record is exact from here on.
     ///
@@ -564,7 +563,7 @@ impl OnboardingService {
     ///    `SnapshotBuilder` (upserts rows from the snapshot
     ///    body; local-only rows untouched).
     /// 2. Every log file still present and our own pending ones, as one
-    ///    pass ([`Self::apply_every_log`]): a change wins only where it is
+    ///    pass (`Self::apply_every_log`): a change wins only where it is
     ///    newer than its row. That brings back what the snapshot apply
     ///    reverted — our offline edits, and changes this device applied
     ///    before — wherever the change is newer than the snapshot's row.
@@ -685,7 +684,7 @@ impl OnboardingService {
     /// not exact (DESIGN-sync-snapshot-coverage.md; Toni, 2026-10-30): it
     /// joined or resumed from a snapshot before this existed, so a file it
     /// skipped by name may hold events it never applied. One pass over every
-    /// log file ([`Self::apply_every_log`]); afterwards the record is exact.
+    /// log file (`Self::apply_every_log`); afterwards the record is exact.
     pub async fn catch_up(&self, adapter: &dyn SyncAdapter) -> SyncResult<OnboardingReport> {
         let mut report = OnboardingReport {
             remote_was_empty: false,

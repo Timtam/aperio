@@ -78,6 +78,12 @@ export function TitleSuggestBox({
   const optionIdBase = useId();
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
+  // The highlight as last rendered, so a fresh list that finds nothing
+  // highlighted sets no state: the editors hand a fresh (often empty) list
+  // whenever the title or its matches change, the reply-to field on every
+  // render, and an update for each one is a render for nothing.
+  const highlightedNow = useRef(highlighted);
+  highlightedNow.current = highlighted;
   const showPopup = open && options.length > 0;
   const optionId = (i: number) => `${optionIdBase}-${i}`;
 
@@ -91,7 +97,7 @@ export function TitleSuggestBox({
   // A fresh list is a fresh choice: an index left over from the previous one
   // would point at whatever now happens to sit there.
   useEffect(() => {
-    setHighlighted(-1);
+    if (highlightedNow.current !== -1) setHighlighted(-1);
     if (options.length > 0 && typed.current) setOpen(true);
   }, [options]);
 

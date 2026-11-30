@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 
@@ -198,7 +198,10 @@ describe('EventDialog → who sends the invitations', () => {
     await waitFor(() =>
       expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(true),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Time for a send dialog to come, and the save's last updates, inside act.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     expect(openSendInvitation).not.toHaveBeenCalled();
   });
 
@@ -226,7 +229,10 @@ describe('EventDialog → who sends the invitations', () => {
     // nothing, so the sentence promises no offer.
     await openSaved({ ...MEETING, invites_by_file: true });
     const picker = screen.getByRole('combobox', { name: /^kalender$|^calendar$/i });
-    fireEvent.change(picker, { target: { value: 'cal-icloud' } });
+    // The calendar's own reads (signatures, defaults) land inside act.
+    await act(async () => {
+      fireEvent.change(picker, { target: { value: 'cal-icloud' } });
+    });
     fireEvent.click(
       screen.getByRole('button', { name: /einladung verschicken|send invitation/i }),
     );

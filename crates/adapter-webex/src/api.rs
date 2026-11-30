@@ -1,6 +1,6 @@
 //! The Webex REST layer: one authenticated client over `https://webexapis.com/v1`.
 //!
-//! Everything the adapter does goes through [`ApiState::request`], which owns
+//! Everything the adapter does goes through `ApiState::request`, which owns
 //! the three concerns that would otherwise be repeated at every call site:
 //!
 //! **Tokens.** The access token lasts 14 days and the state refreshes it before

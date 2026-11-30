@@ -41,7 +41,7 @@ static LOG_FN: OnceLock<AperioLogFn> = OnceLock::new();
 /// overwrite an existing dispatcher.
 ///
 /// Storing the pointer is safe; the unsafety lives at the call site
-/// in [`ForwardSubscriber::event`], which trusts `cb` to be a valid
+/// in `ForwardSubscriber::event`, which trusts `cb` to be a valid
 /// `'static` host function (the install contract).
 pub fn install_log_forwarding(cb: AperioLogFn) {
     if LOG_FN.set(cb).is_err() {

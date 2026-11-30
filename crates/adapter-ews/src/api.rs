@@ -1534,7 +1534,7 @@ async fn detach_exception(
 /// The series head `master_id` names as Exchange holds it now, read by its
 /// item id alone (a ChangeKey the caller holds may be stale), with each
 /// changed occurrence's own item read the way a sync reads it
-/// ([`enrich_occurrence_details`]). Its deleted occurrences are on the head's
+/// (`enrich_occurrence_details`). Its deleted occurrences are on the head's
 /// list, as a sync reads them (`CalendarFeature::get_series_rows`).
 pub async fn series_item(client: &EwsClient, master_id: &str) -> EwsResult<ParsedItem> {
     let decoded = decode_event_id(master_id);
@@ -2130,7 +2130,7 @@ pub async fn respond_to_event(
 /// a mailbox we can't resolve or aren't permitted to see degrades to
 /// an empty slot list rather than failing the whole call (so adding
 /// one external attendee never blanks the availability of the rest).
-/// We send the body through [`EwsClient::post_soap_raw`] — bypassing
+/// We send the body through `EwsClient::post_soap_raw` — bypassing
 /// the per-message fault check — precisely so those partial errors
 /// survive into the tolerant parser.
 pub async fn query_free_busy(

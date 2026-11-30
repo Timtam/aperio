@@ -262,7 +262,7 @@ impl SnapshotBuilder {
     /// every section, returns a counter the caller can surface to the
     /// user.
     ///
-    /// Settings are written via [`SyncStore::set_setting`] directly so
+    /// Settings are written via [`SyncStore::set_pref`](crate::SyncStore::set_pref) directly so
     /// they don't loop back through the event-log writer (which would
     /// emit `settings.updated` events for each restore — not what we
     /// want during onboarding).

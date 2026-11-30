@@ -37,7 +37,7 @@ pub const MAX_LOG_AGE_DAYS: u64 = 14;
 pub const LOG_FILE_PREFIX: &str = "aperio.log";
 
 /// Crash file name (`aperio.log.crash`). Shares the `aperio.log` prefix so
-/// [`log_files`] picks it up — a crash therefore rides the normal log export
+/// `log_files` picks it up — a crash therefore rides the normal log export
 /// the user sends, no special-casing needed.
 pub const CRASH_FILE: &str = "aperio.log.crash";
 

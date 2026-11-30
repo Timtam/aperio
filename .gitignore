@@ -58,6 +58,11 @@ desktop.ini
 
 # Aperio mobile — generated UniFFI bindings (regenerated from cal-ffi)
 /crates/cal-ffi/bindings/
+# ts-rs writes here when its export tests run without `cargo xtask ts-types`,
+# which points them at a staging folder and writes shared/generated/.
+/crates/cal-core/bindings/
+/crates/host-core/bindings/
+/crates/plugin-core/bindings/
 
 # Credential dumps from dev-secret-export. Never commit these.
 aperio-credentials*.txt
@@ -66,6 +71,8 @@ aperio-credentials*.txt
 # binary whose bytes are only reproducible on one machine, so a committed copy
 # could not be checked against its source across platforms — and a stale one
 # would mean the app runs an old rule with nothing to notice. It is built where
-# it is needed instead, and `src/wasm/coreRules.parity.test.ts` proves the
-# freshly built module answers what the TypeScript answers.
+# it is needed instead, and the desktop tests run the freshly built module:
+# `src/test-setup.ts` installs it, so `src/intl/taskPriority.test.ts`,
+# `src/intl/collation.test.ts` and the `src/intl/*.contract.test.ts` exercise
+# the core itself.
 crates/cal-core-wasm/pkg/

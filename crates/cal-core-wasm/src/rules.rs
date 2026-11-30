@@ -152,47 +152,47 @@ pub fn detect_conference(sources_json: &str) -> Result<String, WireError> {
         .map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::findGroupSuggestions`].
+/// See [`findGroupSuggestions`](crate::find_group_suggestions).
 pub fn find_group_suggestions(input_json: &str) -> Result<String, WireError> {
     cal_core::find_group_suggestions_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::suggestGroupMate`].
+/// See [`suggestGroupMate`](crate::suggest_group_mate).
 pub fn suggest_group_mate(input_json: &str) -> Result<String, WireError> {
     cal_core::suggest_group_mate_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::withoutDuplicateMeetings`].
+/// See [`withoutDuplicateMeetings`](crate::without_duplicate_meetings).
 pub fn without_duplicate_meetings(events_json: &str) -> Result<String, WireError> {
     cal_core::without_duplicate_meetings_json(events_json)
         .map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::findMeetingLinkPairs`].
+/// See [`findMeetingLinkPairs`](crate::find_meeting_link_pairs).
 pub fn find_meeting_link_pairs(input_json: &str) -> Result<String, WireError> {
     cal_core::find_meeting_link_pairs_json(input_json)
         .map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::normalizeJoinUrl`]. Infallible — an unparseable string comes
+/// See [`normalizeJoinUrl`](crate::normalize_join_url). Infallible — an unparseable string comes
 /// back trimmed rather than mangled.
 pub fn normalize_join_url(url: &str) -> String {
     cal_core::normalize_join_url(url)
 }
 
-/// See [`crate::seriesClockZone`]. Infallible; `""` means UTC, both ways.
+/// See [`seriesClockZone`](crate::series_clock_zone). Infallible; `""` means UTC, both ways.
 pub fn series_clock_zone(tzid: &str) -> String {
     cal_core::series_clock_zone(Some(tzid))
         .unwrap_or("")
         .to_string()
 }
 
-/// See [`crate::canonicalZone`]. Infallible; `""` for a name tzdata does not know.
+/// See [`canonicalZone`](crate::canonical_zone). Infallible; `""` for a name tzdata does not know.
 pub fn canonical_zone(name: &str) -> String {
     cal_core::canonical_zone(name).unwrap_or("").to_string()
 }
 
-/// See [`crate::expansionClock`]. Infallible; `""` for the tzid means none.
+/// See [`expansionClock`](crate::expansion_clock). Infallible; `""` for the tzid means none.
 pub fn expansion_clock(all_day: bool, tzid: &str) -> String {
     let tzid = if tzid.is_empty() { None } else { Some(tzid) };
     cal_core::expansion_clock(all_day, tzid)
@@ -200,200 +200,200 @@ pub fn expansion_clock(all_day: bool, tzid: &str) -> String {
         .to_string()
 }
 
-/// See [`crate::zoneLabels`].
+/// See [`zoneLabels`](crate::zone_labels).
 pub fn zone_labels() -> Result<String, WireError> {
     cal_core::zone_labels_json().map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::zoneSearch`].
+/// See [`zoneSearch`](crate::zone_search).
 pub fn zone_search(input_json: &str) -> Result<String, WireError> {
     cal_core::zone_search_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::zoneChoice`].
+/// See [`zoneChoice`](crate::zone_choice).
 pub fn zone_choice(input_json: &str) -> Result<String, WireError> {
     cal_core::zone_choice_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::zoneOffsets`].
+/// See [`zoneOffsets`](crate::zone_offsets).
 pub fn zone_offsets(input_json: &str) -> Result<String, WireError> {
     cal_core::zone_offsets_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::zoneGroups`].
+/// See [`zoneGroups`](crate::zone_groups).
 pub fn zone_groups(input_json: &str) -> Result<String, WireError> {
     cal_core::zone_groups_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::collapseEventGroups`].
+/// See [`collapseEventGroups`](crate::collapse_event_groups).
 pub fn collapse_event_groups(input_json: &str) -> Result<String, WireError> {
     cal_core::collapse_event_groups_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::planCarry`].
+/// See [`planCarry`](crate::plan_carry).
 pub fn plan_carry(input_json: &str) -> Result<String, WireError> {
     cal_core::plan_carry_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::occurrenceCarryFields`].
+/// See [`occurrenceCarryFields`](crate::occurrence_carry_fields).
 pub fn occurrence_carry_fields(input_json: &str) -> Result<String, WireError> {
     cal_core::occurrence_carry_fields_json(input_json)
         .map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::futureCarryFields`].
+/// See [`futureCarryFields`](crate::future_carry_fields).
 pub fn future_carry_fields(input_json: &str) -> Result<String, WireError> {
     cal_core::future_carry_fields_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::carryOntoFields`].
+/// See [`carryOntoFields`](crate::carry_onto).
 pub fn carry_onto(input_json: &str) -> Result<String, WireError> {
     cal_core::carry_onto_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::groupTasks`].
+/// See [`groupTasks`](crate::group_tasks).
 pub fn group_tasks(input_json: &str) -> Result<String, WireError> {
     cal_core::group_tasks_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::tasksOnDays`].
+/// See [`tasksOnDays`](crate::tasks_on_days).
 pub fn tasks_on_days(input_json: &str) -> Result<String, WireError> {
     cal_core::tasks_on_days_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
-/// See [`crate::backlogWeeks`].
+/// See [`backlogWeeks`](crate::backlog_weeks).
 pub fn backlog_weeks(input_json: &str) -> Result<String, WireError> {
     cal_core::backlog_weeks_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
-/// See [`crate::splitDeadlinesByWeek`].
+/// See [`splitDeadlinesByWeek`](crate::split_deadlines_by_week).
 pub fn split_deadlines_by_week(input_json: &str) -> Result<String, WireError> {
     cal_core::split_deadlines_by_week_json(input_json)
         .map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::taskI18nKeys`].
+/// See [`taskI18nKeys`](crate::task_i18n_keys).
 pub fn task_i18n_keys() -> String {
     cal_core::task_i18n_keys_json()
 }
 
-/// See [`crate::subtaskProgress`].
+/// See [`subtaskProgress`](crate::subtask_progress).
 pub fn subtask_progress(input_json: &str) -> Result<String, WireError> {
     cal_core::subtask_progress_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::planStatusCascade`].
+/// See [`planStatusCascade`](crate::plan_status_cascade).
 pub fn plan_status_cascade(input_json: &str) -> Result<String, WireError> {
     cal_core::plan_status_cascade_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::planAncestorRecompute`].
+/// See [`planAncestorRecompute`](crate::plan_ancestor_recompute).
 pub fn plan_ancestor_recompute(input_json: &str) -> Result<String, WireError> {
     cal_core::plan_ancestor_recompute_json(input_json)
         .map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::autoDateOnStart`].
+/// See [`autoDateOnStart`](crate::auto_date_on_start).
 pub fn auto_date_on_start(input_json: &str) -> Result<String, WireError> {
     cal_core::auto_date_on_start_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::expandTaskOccurrences`].
+/// See [`expandTaskOccurrences`](crate::expand_task_occurrences).
 pub fn expand_task_occurrences(input_json: &str) -> Result<String, WireError> {
     cal_core::expand_task_occurrences_json(input_json)
         .map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::nextTaskOccurrence`].
+/// See [`nextTaskOccurrence`](crate::next_task_occurrence).
 pub fn next_task_occurrence(input_json: &str) -> Result<String, WireError> {
     cal_core::next_task_occurrence_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::occurrenceMoveTarget`].
+/// See [`occurrenceMoveTarget`](crate::occurrence_move_target).
 pub fn occurrence_move_target(input_json: &str) -> Result<String, WireError> {
     cal_core::occurrence_move_target_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::selfAssignOnStatusChange`].
+/// See [`selfAssignOnStatusChange`](crate::self_assign_on_status_change).
 pub fn self_assign_on_status_change(input_json: &str) -> Result<String, WireError> {
     cal_core::self_assign_on_status_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::taskAssignmentMode`].
+/// See [`taskAssignmentMode`](crate::task_assignment_mode).
 pub fn task_assignment_mode(input_json: &str) -> Result<String, WireError> {
     cal_core::task_assignment_mode_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::clampAssignees`].
+/// See [`clampAssignees`](crate::clamp_assignees).
 pub fn clamp_assignees(input_json: &str) -> Result<String, WireError> {
     cal_core::clamp_assignees_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::signatureIn`].
+/// See [`signatureIn`](crate::signature_in).
 pub fn signature_in(input_json: &str) -> Result<String, WireError> {
     cal_core::signature_in_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::stripSignature`].
+/// See [`stripSignature`](crate::strip_signature).
 pub fn strip_signature(input_json: &str) -> Result<String, WireError> {
     cal_core::strip_signature_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::applySignature`].
+/// See [`applySignature`](crate::apply_signature).
 pub fn apply_signature(input_json: &str) -> Result<String, WireError> {
     cal_core::apply_signature_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::dayStart`].
+/// See [`dayStart`](crate::day_start).
 pub fn day_start(input_json: &str) -> Result<String, WireError> {
     cal_core::day_start_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::taskSettings`].
+/// See [`taskSettings`](crate::task_settings).
 pub fn task_settings(input_json: &str) -> Result<String, WireError> {
     cal_core::task_settings_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::seriesShift`].
+/// See [`seriesShift`](crate::series_shift).
 pub fn series_shift(input_json: &str) -> Result<String, WireError> {
     cal_core::series_shift_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::tailExceptions`].
+/// See [`tailExceptions`](crate::tail_exceptions).
 pub fn tail_exceptions(input_json: &str) -> Result<String, WireError> {
     cal_core::tail_exceptions_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::recurrenceSummary`].
+/// See [`recurrenceSummary`](crate::recurrence_summary).
 pub fn recurrence_summary(input_json: &str) -> Result<String, WireError> {
     cal_core::recurrence_summary_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::dayParts`].
+/// See [`dayParts`](crate::day_parts).
 /// JSON `null` for a key that names no day.
 pub fn day_parts(day_key: &str) -> String {
     cal_core::day_parts_json(day_key)
 }
 
-/// See [`crate::wallClock`].
+/// See [`wallClock`](crate::wall_clock).
 pub fn wall_clock(question_json: &str) -> Result<String, WireError> {
     cal_core::wall_clock_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::seriesClockChange`].
+/// See [`seriesClockChange`](crate::series_clock_change).
 pub fn series_clock_change(question_json: &str) -> Result<String, WireError> {
     cal_core::series_clock_change_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::movedSlots`].
+/// See [`movedSlots`](crate::moved_slots).
 pub fn moved_slots(question_json: &str) -> Result<String, WireError> {
     cal_core::moved_slots_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::zoneCarry`].
+/// See [`zoneCarry`](crate::zone_carry).
 pub fn zone_carry(question_json: &str) -> Result<String, WireError> {
     cal_core::zone_carry_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
-/// See [`crate::calendarWeeks`].
+/// See [`calendarWeeks`](crate::calendar_weeks).
 pub fn calendar_weeks(input_json: &str) -> Result<String, WireError> {
     cal_core::calendar_weeks_json(input_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
@@ -404,8 +404,9 @@ mod tests {
 
     // These run on the HOST, and can, because nothing here touches `JsValue`.
     // What they cannot check is the JavaScript side of the boundary — that is
-    // `src/wasm/coreRules.parity.test.ts`, which runs the real module and
-    // compares it against the TypeScript for every input there is.
+    // the desktop tests, which run the real module (`src/test-setup.ts`
+    // installs it; `src/intl/taskPriority.test.ts` goes through every input
+    // there is).
 
     #[test]
     fn the_rank_matches_what_typescript_answers_today() {
