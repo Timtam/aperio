@@ -101,10 +101,11 @@ export function editEventWithScope(
     return;
   }
 
-  // In-app dialog (NOT Alert): three scope buttons don't fit a native Android
-  // Alert once Cancel is included (it keeps only the first three buttons), so
-  // "whole series" would be dropped. Editing isn't destructive, so no notify
-  // radio and no danger styling — mirrors the desktop EditEventScopeDialog.
+  // The shared scope chooser: a native alert on iOS, where every option
+  // shows (Toni, 2026-11-30); the app's own dialog on Android, whose native
+  // alert keeps only three buttons, so "whole series" would be dropped once
+  // Cancel is included. Editing isn't destructive, so no danger styling —
+  // mirrors the desktop EditEventScopeDialog.
   showEventScopeDialog({
     title: t('dialogs.editScope.title'),
     message: t('dialogs.editScope.message', { title: ev.title }),

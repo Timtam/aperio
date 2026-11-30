@@ -794,11 +794,14 @@ Vorschläge sind nicht aufgenommen.
       zeigen. Gefunden in der sechsten Prüfrunde von #127 (2026-10-18),
       älter als #127.
       ↳ Die andere betroffene Stelle, `EventScopeDialogHost` an der Wurzel,
-      ist seit 2026-11-30 gelöst: Die Bereichsfrage beim Löschen im Editor
-      und die Verlust-Frage beim Teilen und Mitziehen sind auf dem iPhone
-      Pop-ups des Systems (`showEventScopeDialog`, `askNative`), die in einem
-      eigenen Fenster über jedem Blatt stehen. Der Host fragt nur noch auf
-      Android, wo ein Modal ein eigenes Fenster ist.
+      ist seit 2026-11-30 gelöst: Das Löschen im Editor eines Vorkommens
+      übernimmt dessen Umfang und fragt ihn nicht mehr; seine Bestätigung
+      oder die Benachrichtigen-Frage und die Verlust-Frage beim Teilen und
+      Mitziehen sind Pop-ups des Systems (`Alert.alert`, `askNative`), die in
+      einem eigenen Fenster über jedem Blatt stehen. Wo noch nach dem Umfang
+      gefragt wird, ist das auf dem iPhone ebenfalls ein Pop-up
+      (`showEventScopeDialog`). Der Host fragt nur noch auf Android, wo ein
+      Modal ein eigenes Fenster ist.
 - [ ] **Verfügbarkeit: jeder andere Fehler heißt „alle frei“.** Seit PR 7
       sagt eine Verfügbarkeitsprüfung, die ein ausgelasteter Anbieter
       abweist, das in Worten (`host_core::free_busy::query_free_busy`, beide

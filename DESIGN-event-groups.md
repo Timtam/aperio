@@ -276,9 +276,11 @@ Bildschirm nur als Bericht). Die Mitzieh-Frage ist ein Pop-up des Systems
 sagt: die Frage mit Zone, Tagen und der Zahl der Kopien ohne Zone, welche
 Vorkommen sie betrifft, die Kopien je Kalender, warum eine Kopie die Zone
 nicht bekommt, und die nur lesbaren (`mobile/src/state/carryOffer.ts`,
-`carryQuestion`; der Bericht nimmt dieselben Gründe aus `carryOfferText`).
-Erst nach dem Ja öffnet der Mitzieh-Bildschirm; er beginnt sofort und
-berichtet, was geschrieben ist, mit „Rest erneut versuchen". Kann keine Kopie
+`carryQuestion`). Erst nach dem Ja öffnet der Mitzieh-Bildschirm; er beginnt
+sofort und berichtet, was geschrieben ist, mit „Rest erneut versuchen". Der
+Bericht nennt das Ergebnis, die nur lesbaren Kopien und die Hinweise der
+Durchgänge (Zweifel, Zone), wie am Desktop; die Gründe der Frage wiederholt
+er nicht. Kann keine Kopie
 die Änderung bekommen, sagt ein Pop-up mit einem Knopf genau das, und nichts
 öffnet. Die Verlust-Frage bei Exchange ist ebenfalls ein Pop-up. Der Desktop
 behält seinen Dialog.

@@ -51,14 +51,13 @@ export function EventScopeDialogHost() {
   };
 
   if (config == null) return null;
-  const cfg = config;
 
   const dismiss = () => {
     setVisible(false);
     setTimeout(finish, 0);
   };
   const cancel = () => {
-    pending.current = cfg.onCancel ?? null;
+    pending.current = null;
     dismiss();
   };
   const select = (opt: EventScopeOption) => {

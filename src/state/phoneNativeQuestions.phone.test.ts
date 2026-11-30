@@ -42,7 +42,6 @@ type Config = {
   message?: string;
   options: { key: string; label: string; destructive?: boolean; run: () => void }[];
   cancelLabel: string;
-  onCancel?: () => void;
 };
 type ScopeModule = {
   showEventScopeDialog: (cfg: Config) => void;
@@ -93,18 +92,17 @@ beforeEach(() => {
 });
 
 describe('the scope question', () => {
-  it('is a native alert on iOS, Cancel first, one answer only', async () => {
+  it('is a native alert on iOS, Cancel first, each option its own run', async () => {
     const { showEventScopeDialog } = (await import(/* @vite-ignore */ SCOPE)) as ScopeModule;
-    const run = vi.fn();
-    const cancel = vi.fn();
+    const occurrence = vi.fn();
+    const series = vi.fn();
     showEventScopeDialog({
       title: 'Serie',
       message: 'Welcher Teil?',
       cancelLabel: 'Abbrechen',
-      onCancel: cancel,
       options: [
-        { key: 'occurrence', label: 'Nur diesen Termin', run },
-        { key: 'series', label: 'Ganze Serie', destructive: true, run: vi.fn() },
+        { key: 'occurrence', label: 'Nur diesen Termin', run: occurrence },
+        { key: 'series', label: 'Ganze Serie', destructive: true, run: series },
       ],
     });
     expect(alert).toHaveBeenCalledTimes(1);
@@ -113,11 +111,13 @@ describe('the scope question', () => {
       ['Nur diesen Termin', 'default'],
       ['Ganze Serie', 'destructive'],
     ]);
+    // Cancel runs nothing.
+    press(0, 'Abbrechen');
+    expect(occurrence).not.toHaveBeenCalled();
+    expect(series).not.toHaveBeenCalled();
     press(0, 'Nur diesen Termin');
-    // A dismissal after the choice runs nothing more.
-    (alert.mock.calls[0][3] as { onDismiss: () => void }).onDismiss();
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(cancel).not.toHaveBeenCalled();
+    expect(occurrence).toHaveBeenCalledTimes(1);
+    expect(series).not.toHaveBeenCalled();
   });
 
   it("stays the app's own dialog on Android", async () => {

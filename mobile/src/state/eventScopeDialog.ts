@@ -24,9 +24,6 @@ export interface EventScopeDialogConfig {
   message?: string;
   options: EventScopeOption[];
   cancelLabel: string;
-  /** Run once the dialog is gone after Cancel (or the system back), as an
-   *  option's run is: for a caller that puts the cursor somewhere then. */
-  onCancel?: () => void;
 }
 
 let emit: ((cfg: EventScopeDialogConfig) => void) | null = null;
@@ -42,16 +39,11 @@ export function showEventScopeDialog(cfg: EventScopeDialogConfig): void {
 }
 
 /** A choice as a native alert on both platforms: every option a button,
- *  Cancel at the bottom on iOS, at the left on Android. For a choice that fits Android's three buttons — at most two
- *  options and Cancel; more would be cut. One answer only: a dismissal after
- *  a choice runs nothing. */
+ *  Cancel at the bottom on iOS, and on Android at the left, or at the bottom
+ *  where long buttons stack. For a choice that fits Android's three buttons —
+ *  at most two options and Cancel; more would be cut. Cancel, a tap outside
+ *  and Android's back run nothing. */
 export function showNativeChoice(cfg: EventScopeDialogConfig): void {
-  let answered = false;
-  const once = (fn?: () => void) => () => {
-    if (answered) return;
-    answered = true;
-    fn?.();
-  };
   Alert.alert(
     cfg.title,
     cfg.message,
@@ -59,14 +51,14 @@ export function showNativeChoice(cfg: EventScopeDialogConfig): void {
       // Cancel first: Android lays the buttons out in this order (neutral,
       // negative, positive), so Cancel stands on its own at the left; iOS
       // puts a cancel button last whatever its place.
-      { text: cfg.cancelLabel, style: 'cancel' as const, onPress: once(cfg.onCancel) },
+      { text: cfg.cancelLabel, style: 'cancel' as const },
       ...cfg.options.map((option) => ({
         text: option.label,
         style: option.destructive ? ('destructive' as const) : ('default' as const),
-        onPress: once(option.run),
+        onPress: option.run,
       })),
     ],
-    { cancelable: true, onDismiss: once(cfg.onCancel) },
+    { cancelable: true },
   );
 }
 

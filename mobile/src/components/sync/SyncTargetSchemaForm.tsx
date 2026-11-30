@@ -134,6 +134,10 @@ export function SyncTargetSchemaForm({
   // probe before it, and a second question would stack on iOS and, on
   // Android, close the first, which answers it as Cancel.
   const trustOpen = useRef(false);
+  // The fingerprint probe before that question, shown as the connect still
+  // under way: the connect that led to it is no longer busy, and a Connect
+  // that read as ready but did nothing would leave the press unanswered.
+  const [probing, setProbing] = useState(false);
 
   const errorRef = useRef<Text>(null);
   const passphraseRef = useRef<TextInput>(null);
@@ -232,12 +236,17 @@ export function SyncTargetSchemaForm({
     async (hostPort: string) => {
       if (trustOpen.current) return;
       trustOpen.current = true;
+      // Before the first await: set with the connect's own `busy` going
+      // off, so the button never reads as ready in between.
+      setProbing(true);
       const [host, port] = hostPort.split(':');
       setError(null);
       try {
         const p = await previewSftpHostKey(host, Number(port) || 22);
+        setProbing(false);
         await trustRef.current(hostPort, p);
       } catch (err) {
+        setProbing(false);
         showError(messageForError(err));
       } finally {
         trustOpen.current = false;
@@ -375,7 +384,8 @@ export function SyncTargetSchemaForm({
     trustRef.current = askTrust;
   }, [askTrust]);
 
-  const connectLabel = busy
+  const shownBusy = busy || probing;
+  const connectLabel = shownBusy
     ? t('dialogs.settings.sync.adapterConnecting')
     : t('dialogs.settings.sync.targetConnect');
 
@@ -461,8 +471,8 @@ export function SyncTargetSchemaForm({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={connectLabel}
-        accessibilityState={{ disabled: busy || !spec, busy }}
-        disabled={busy || !spec}
+        accessibilityState={{ disabled: shownBusy || !spec, busy: shownBusy }}
+        disabled={shownBusy || !spec}
         onPress={() => void connect()}
         style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
       >
