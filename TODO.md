@@ -978,17 +978,6 @@ Vorschläge sind nicht aufgenommen.
       `forbidden` mit der Marke an, und `host_core::cache::failure_kind`
       erkennt den Zugriff nur am Fehlertyp, nicht an der Marke. Aus der
       Planung von PR 7 (2026-10-23).
-- [ ] **Ein Schnell-Hinzufügen-Test wackelt unter Last.** Der erste Test in
-      `src/components/quickAddOfferCalendar.test.tsx` lief in einem vollen
-      vitest-Lauf in seine 15 s, die übrigen neun scheiterten als Folge (die
-      Ansicht des ersten blieb stehen); allein und beim nächsten vollen Lauf
-      grün. Gesehen in der ersten Prüfrunde von #127 (2026-10-18), älter.
-      Wieder in der sechsten Prüfrunde von #128 (2026-10-24), als `cargo test
-      --workspace` gleichzeitig lief; dazu lief „says a busy provider in
-      words“ in `TaskDialog.writeError.test.tsx` in seine 20 s, und der
-      nächste Test fand zwei Titelfelder. Ohne Last beide grün. Abhilfe:
-      eine Ansicht, die ein abgebrochener Test stehen lässt, vor dem nächsten
-      abräumen, oder die Zeitgrenze an der Last ausrichten.
 - [ ] **Anlegen und Ändern halten die Handy-Warteschlange.** `createEventJson`
       und `updateEventJson` laufen auf beiden Plattformen auf Expos einer
       Standard-Warteschlange (`CalFfiModule.swift`, `CalFfiModule.kt`, kein
@@ -1041,17 +1030,6 @@ Vorschläge sind nicht aufgenommen.
       nur, die Teilzählung des Desktops beim Abhaken
       (`views.tasks.cascadePartial`: „2 von 3 weiteren Aufgaben mit
       aktualisiert“) auch mobil nachzuziehen. Vorschlag vom 2026-09-09.
-- [ ] **Schlüsselbund-Test gelegentlich rot (Ursache unklar).** Der Test
-      secrets::tests::round_trip_when_keychain_is_reachable
-      (src-tauri/src/secrets.rs:155-177) ist laut Meldung gelegentlich rot:
-      Nach dem Überschreiben liest er wieder 'hunter2' statt 'hunter3'. Die
-      vermutete Ursache (zwei Tests teilen einen Schlüssel) stimmt nicht:
-      Jeder Test nutzt schon eine eigene UUID. Prüfen, ob der Fehler noch
-      auftritt (cargo test -p aperio --lib secrets mehrfach unter Last). Wenn
-      ja, die echte Ursache in keyring 2.3.3 bzw. im Windows Credential
-      Manager suchen, also ein Lesen unmittelbar nach dem Schreiben, das noch
-      den alten Wert liefert. Vorschlag vom 2026-09-08; am 2026-10-15 als
-      erster aus der vollen Vorschlagsliste gefallen.
 - [ ] **YYYY-MM-DD-Schlüssel überall über parseDayKey.** Mehrere Stellen
       zerlegen YYYY-MM-DD-Schlüssel noch von Hand mit split('-').map(Number)
       und prüfen nicht: shared/eventDateTime.ts, multiDay.ts, taskDay.ts,
@@ -1065,17 +1043,6 @@ Vorschläge sind nicht aufgenommen.
       aus Daten, auf parseDayKey umstellen und null behandeln; kommt er aus
       localDateKey, begründet so lassen. Außerdem prüfen, ob parseDayKey in
       shared überhaupt noch einen Aufrufer hat.
-- [ ] **Sync-Engine-Tests warten nur eine Sekunde auf die Logdatei.** Der Test
-      filename_matches_sync_core_log_file_name_format in
-      crates/sync-engine/src/writer.rs:339 wartet nur 1 s (50 x 20 ms) auf die
-      Logdatei und war auf windows-latest in CI schon einmal rot. Dieselbe
-      1-s-Schleife steht in writer.rs:311, 389, 429 und compactor.rs:1224. Am
-      besten ein deterministisches Signal einbauen (EventLogWriter bekommt ein
-      awaitbares flush oder shutdown). Sonst die Frist auf mehrere Sekunden
-      anheben und den frühen Ausstieg behalten, an allen Stellen gleich. Am
-      2026-10-11 schlug compactor.rs:1230
-      (compact_now_rotates_writer_and_drops_the_pre_compaction_log) auf
-      windows-latest für #123 fehl (Lauf 38102479699).
 - [ ] **Eigene Zone eines Einzeltermins beim Speichern behalten.** Ein
       einmaliger Termin mit Uhrzeit verliert beim Speichern die Zeitzone, die
       der Kalenderdienst geschickt hat. Google schreibt `Etc/UTC`
@@ -1135,17 +1102,6 @@ Vorschläge sind nicht aufgenommen.
       verschoben wird) und die Erholung bei ungültigem Cookie behalten. Dazu
       mockito-Tests: Ein Serverfehler lässt den Zustand stehen, und der
       folgende Delta ist inkrementell.
-- [ ] **quickAddOfferCalendar-Test wackelt unter Last.** Der Test
-      src/components/quickAddOfferCalendar.test.tsx ist seit 15ebdff2
-      (2026-10-02) unverändert, ein Fix fehlt. Am 2026-10-03 schlugen 9 Tests
-      im Block „quick-add → accept an offer → the editor“ in zwei von drei
-      vollen vitest-Läufen fehl, einzeln liefen sie immer durch. Die Tests
-      warten nur mit findByRole (Standard-Timeout 1 s). Ursache unter Volllast
-      suchen (Timeouts, Timer, geteilter Mock- oder i18n-Zustand aus anderen
-      Dateien) und den Test deterministisch machen, ohne die Aussagen
-      abzuschwächen. Am 2026-10-11 wieder: neben einem laufenden cargo test 11
-      Fehlschläge in quickAddOfferCalendar, EventDialog.prefillRelease und
-      TaskDialog.assignees, einzeln alle grün.
 - [ ] **Microsoft 365 zeigt Serien nur als einzelne Vorkommen.** Der
       Graph-Adapter liest nur `/calendarView`, das jede Serie schon auf dem
       Server in Vorkommen auflöst, und nie den Serienkopf
@@ -1202,17 +1158,35 @@ Vorschläge sind nicht aufgenommen.
       sich ohne neue Zustimmung weiter an). Store-Einträge bei Google Play
       und App Store Connect (Beschreibung, Stichwörter, Neuigkeiten) sowie
       die GitHub-Beschreibung auf „To Do“ prüfen.
-- [ ] **Schreibgeschützte Kalender: Entf-Taste und Ziehen in den Ansichten.**
-      Editor und Kontextmenü bieten bei einem Kalender, den Aperio nicht
-      beschreiben kann, kein Löschen und kein Verschieben mehr. Die Entf-Taste
-      auf einem Termin (`requestDelete` in src/components/views/DayView.tsx,
-      WeekView.tsx, MonthView.tsx, AgendaView.tsx) und das Verschieben durch
-      Ziehen prüfen `read_only` nicht: Der Adapter lehnt ab, und
-      `eventWriteErrorMessage` sagt dann unübersetzt „unsupported: iCal feed
-      accounts are read-only“. Vorher sagen, dass sich der Kalender nicht
-      bearbeiten lässt, und nichts schreiben; dazu dem Fehlercode
-      `unsupported` einen übersetzten Satz geben. Handy prüfen (Zeilen haben
-      dort schon kein Löschen). Aus Prüfrunde 2 der Leseansicht (2026-11-29).
+- [ ] **Windows-Anmeldeinformationsspeicher verliert gleichzeitige
+      Schreibvorgänge.** Beim Reparieren der Schlüsselbund-Tests gemessen
+      (2026-11-30): Schreiben mehrere Prozesse zugleich, liest ein Prozess
+      nach dem Schreiben noch den alten Wert, und gelöschte Einträge kommen
+      zurück. `secrets::store` und `delete_all` (src-tauri/src/secrets.rs)
+      prüfen das nicht. Selten (Release- und Entwicklungs-App frischen zur
+      gleichen Zeit ein Token auf), aber dann ist ein neues Token verloren
+      oder ein gelöschtes Konto lässt Geheimnisse zurück. Prüfen, ob `store`
+      zurücklesen und einmal wiederholen soll; vorher klären, ob der Effekt
+      auch ohne künstliche Last auftritt.
+- [ ] **Handy-Brücke wartet in Tests geschätzt auf die Logdatei.**
+      `wait_for_pending` in crates/cal-ffi/src/host.rs (17 Aufrufer) wartet,
+      bis die Größe des Pending-Ordners einige Proben lang gleich bleibt; auf
+      einem langsamen Rechner kann der Schreiber dazwischen stehen, und der
+      Test schiebt ein halbes Log. Seit `EventLogWriter::flush` gibt es ein
+      sicheres Signal: den Host-Tests darauf warten lassen (der Host hält den
+      Schreiber in `writer`). Aus Prüfrunde 1 der wackligen Tests
+      (2026-11-30).
+- [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
+      Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
+      Worten, mit der Erklärung des Anbieters. Die allgemeinen
+      (`writeErrorMessage`, shared/errors.ts) enden in `errorMessage` und
+      sagen „unsupported: <Englisch des Adapters>“, am Handy nur das
+      Englisch: Aufgaben speichern, löschen und abhaken (TaskDialog,
+      TaskView, am Handy TaskEditorModal und taskToggle), eine Aufgabenliste
+      anlegen (CalDAV ohne Kalender-Home), Abschnitte, am Handy auch
+      Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
+      Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
+      2 der schreibgeschützten Kalender (2026-11-30).
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
@@ -5002,6 +4976,100 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Ein Schnell-Hinzufügen-Test wackelt unter Last.** Der erste Test in
+      `src/components/quickAddOfferCalendar.test.tsx` lief in einem vollen
+      vitest-Lauf in seine 15 s, die übrigen neun scheiterten als Folge (die
+      Ansicht des ersten blieb stehen); allein und beim nächsten vollen Lauf
+      grün. Gesehen in der ersten Prüfrunde von #127 (2026-10-18), älter.
+      Wieder in der sechsten Prüfrunde von #128 (2026-10-24), als `cargo test
+      --workspace` gleichzeitig lief; dazu lief „says a busy provider in
+      words“ in `TaskDialog.writeError.test.tsx` in seine 20 s, und der
+      nächste Test fand zwei Titelfelder. Ohne Last beide grün. Abhilfe:
+      eine Ansicht, die ein abgebrochener Test stehen lässt, vor dem nächsten
+      abräumen, oder die Zeitgrenze an der Last ausrichten.
+- [x] **quickAddOfferCalendar-Test wackelt unter Last.** Der Test
+      src/components/quickAddOfferCalendar.test.tsx ist seit 15ebdff2
+      (2026-10-02) unverändert, ein Fix fehlt. Am 2026-10-03 schlugen 9 Tests
+      im Block „quick-add → accept an offer → the editor“ in zwei von drei
+      vollen vitest-Läufen fehl, einzeln liefen sie immer durch. Die Tests
+      warten nur mit findByRole (Standard-Timeout 1 s). Ursache unter Volllast
+      suchen (Timeouts, Timer, geteilter Mock- oder i18n-Zustand aus anderen
+      Dateien) und den Test deterministisch machen, ohne die Aussagen
+      abzuschwächen. Am 2026-10-11 wieder: neben einem laufenden cargo test 11
+      Fehlschläge in quickAddOfferCalendar, EventDialog.prefillRelease und
+      TaskDialog.assignees, einzeln alle grün.
+      ↳ Erledigt (2026-11-30): Ursache war der erste Test jeder Datei. Er
+      lud den ganzen Dialog per `await import()` und zahlte dabei 1 bis 3 s
+      Kaltstart innerhalb seiner Zeitgrenze; unter Last lief er hinein, und
+      sein verspätetes Rendern landete im nächsten Test (zwei Titelfelder,
+      die übrigen neun rot). Gegenprobe: `DialogHost` 16 s langsamer
+      geladen, alte Datei „10 failed (10)“, neue grün. Jetzt laden
+      quickAddOfferCalendar, EventDialog.prefillRelease, TaskDialog.assignees,
+      TaskDialog.writeError, quickAddOfferAnnounce, quickAddToEditor.e2e und
+      .release sowie DialogHost.carryFollowUp und .sendChain ihren Dialog oben
+      in der Datei, in der Sammelphase ohne Zeitgrenze; der erste Test
+      braucht 0,5 statt 3,2 s. Gut 50 weitere Testdateien laden noch im Test;
+      wackelt eine davon, dort ebenso vorziehen.
+- [x] **Schlüsselbund-Test gelegentlich rot (Ursache unklar).** Der Test
+      secrets::tests::round_trip_when_keychain_is_reachable
+      (src-tauri/src/secrets.rs:155-177) ist laut Meldung gelegentlich rot:
+      Nach dem Überschreiben liest er wieder 'hunter2' statt 'hunter3'. Die
+      vermutete Ursache (zwei Tests teilen einen Schlüssel) stimmt nicht:
+      Jeder Test nutzt schon eine eigene UUID. Prüfen, ob der Fehler noch
+      auftritt (cargo test -p aperio --lib secrets mehrfach unter Last). Wenn
+      ja, die echte Ursache in keyring 2.3.3 bzw. im Windows Credential
+      Manager suchen, also ein Lesen unmittelbar nach dem Schreiben, das noch
+      den alten Wert liefert. Vorschlag vom 2026-09-08; am 2026-10-15 als
+      erster aus der vollen Vorschlagsliste gefallen.
+      ↳ Erledigt (2026-11-30): Gemessen: Ein Prozess allein 0 von 80 Läufen
+      rot, auch unter voller CPU-Last; schreiben mehrere Prozesse zugleich in
+      den Windows-Anmeldeinformationsspeicher, gehen Schreibvorgänge
+      verloren oder gelöschte Einträge kommen zurück (12 Ströme: 216 von 300
+      rot, dazu „Windows error code 8“). Im Gate ist der zweite Schreiber
+      vermutlich die laufende Aperio-App. Die Tests wiederholen jetzt jeden
+      Schritt, bis er wirkt (höchstens 10-mal), laufen nacheinander und
+      räumen ihr Testkonto auch beim Scheitern weg; vorher blieben aus jedem
+      roten Lauf Einträge im Speicher liegen (554 gefunden und entfernt).
+      Danach 0 von 180 rot; Gegenprobe mit kaputtem `store` rot.
+- [x] **Sync-Engine-Tests warten nur eine Sekunde auf die Logdatei.** Der Test
+      filename_matches_sync_core_log_file_name_format in
+      crates/sync-engine/src/writer.rs:339 wartet nur 1 s (50 x 20 ms) auf die
+      Logdatei und war auf windows-latest in CI schon einmal rot. Dieselbe
+      1-s-Schleife steht in writer.rs:311, 389, 429 und compactor.rs:1224. Am
+      besten ein deterministisches Signal einbauen (EventLogWriter bekommt ein
+      awaitbares flush oder shutdown). Sonst die Frist auf mehrere Sekunden
+      anheben und den frühen Ausstieg behalten, an allen Stellen gleich. Am
+      2026-10-11 schlug compactor.rs:1230
+      (compact_now_rotates_writer_and_drops_the_pre_compaction_log) auf
+      windows-latest für #123 fehl (Lauf 38102479699).
+      ↳ Erledigt (2026-11-30): `EventLogWriter::flush` antwortet über dieselbe
+      Warteschlange, sobald alles davor Eingereihte geschrieben ist (`false`,
+      wenn der Schreiber stand). Die Tests in writer.rs und compactor.rs und
+      `flush_and_read` in host-core (credential_sync, settings_backfill)
+      warten darauf statt auf eine Frist; der Merker-Eintrag dort entfällt.
+      Gegenprobe: ein `flush`, das nicht wartet, macht 8 Tests rot.
+- [x] **Schreibgeschützte Kalender: Entf-Taste und Ziehen in den Ansichten.**
+      Editor und Kontextmenü bieten bei einem Kalender, den Aperio nicht
+      beschreiben kann, kein Löschen und kein Verschieben mehr. Die Entf-Taste
+      auf einem Termin (`requestDelete` in src/components/views/DayView.tsx,
+      WeekView.tsx, MonthView.tsx, AgendaView.tsx) und das Verschieben durch
+      Ziehen prüfen `read_only` nicht: Der Adapter lehnt ab, und
+      `eventWriteErrorMessage` sagt dann unübersetzt „unsupported: iCal feed
+      accounts are read-only“. Vorher sagen, dass sich der Kalender nicht
+      bearbeiten lässt, und nichts schreiben; dazu dem Fehlercode
+      `unsupported` einen übersetzten Satz geben. Handy prüfen (Zeilen haben
+      dort schon kein Löschen). Aus Prüfrunde 2 der Leseansicht (2026-11-29).
+      ↳ Erledigt (2026-11-30): Entf-Taste in Tag, Woche, Monat und Agenda,
+      Strg+D, Ziehen im Raster und auf einen anderen Kalender in der
+      Seitenleiste sagen es und schreiben nichts, ebenso das Ablegen auf
+      einem solchen Kalender; „Verschieben oder kopieren“ bietet nur Kopieren
+      an, in einen beschreibbaren Kalender. Am Handy haben die Zeilen weder
+      Löschen noch Verschieben, bieten jetzt aber „Kopieren nach …“ wie der
+      Desktop; gibt es keinen beschreibbaren Kalender, sagt der Dialog das.
+      `unsupported` sagt in den Termin-Fehlersätzen „Der Anbieter unterstützt
+      … nicht“ mit der Erklärung des Anbieters, ebenso bei Meetings (Webex)
+      und wo Aufgaben diese Sätze nutzen (Rückgängig, Entwürfe); der Rest
+      steht als eigener Punkt offen.
 - [x] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
       crates/host-core verlinkt weiter auf private Elemente:
       account_setup.rs:237 → `resolve_oauth_client`, cache/swr.rs:48 →

@@ -4,6 +4,12 @@ import { render } from '@testing-library/react';
 
 import type { CalendarEvent } from '../api/types';
 
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { DialogHost } from './DialogHost';
+
 /**
  * A cancellation to removed guests is followed by the update to the others
  * (DESIGN-invitation-file.md, stage 7). The update takes the cancellation's
@@ -56,7 +62,6 @@ describe('DialogHost → the cancellation, then the update', () => {
   it('offers the update once the cancellation is sent or left', async () => {
     const then = { event: LANDED, offer: 'update' };
     state.mode = { kind: 'sendInvitation', event: LANDED, offer: 'cancel', to: ['bo@x.org'], then };
-    const { DialogHost } = await import('./DialogHost');
     render(<DialogHost />);
     closers[closers.length - 1]();
     expect(state.close).toHaveBeenCalledTimes(1);
@@ -65,7 +70,6 @@ describe('DialogHost → the cancellation, then the update', () => {
 
   it('mounts a fresh dialog for the next frame', async () => {
     state.mode = { kind: 'sendInvitation', event: LANDED, offer: 'cancel', to: ['bo@x.org'] };
-    const { DialogHost } = await import('./DialogHost');
     const view = render(<DialogHost />);
     state.mode = { kind: 'sendInvitation', event: LANDED, offer: 'update' };
     view.rerender(<DialogHost />);

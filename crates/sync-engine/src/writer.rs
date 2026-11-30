@@ -40,10 +40,11 @@ use tracing::{debug, warn};
 
 use crate::SyncStore;
 
-/// A message on the drain queue. Either an event to append or a request to
-/// roll over to a new session file. Routing the rotation through the same
-/// ordered queue as the events guarantees a clean cut: every event enqueued
-/// before a `Rotate` lands in the old file, everything after in the new one.
+/// A message on the drain queue: an event to append, a request to roll over
+/// to a new session file, or one to answer once everything before it is on
+/// disk. Routing the rotation through the same ordered queue as the events
+/// guarantees a clean cut: every event enqueued before a `Rotate` lands in
+/// the old file, everything after in the new one.
 enum DrainMsg {
     /// Boxed because `EventEnvelope` dwarfs the `Rotate` variant; an unboxed
     /// enum would pad every queued event to the larger size.
@@ -55,6 +56,9 @@ enum DrainMsg {
         /// `None` when no rotation happened.
         ack: oneshot::Sender<Option<PathBuf>>,
     },
+    /// Answered once every message queued before it is handled and the file
+    /// is flushed.
+    Flush { ack: oneshot::Sender<()> },
 }
 
 /// Handle to the per-process event-log writer.
@@ -223,6 +227,18 @@ impl EventLogWriter {
         }
         closed
     }
+
+    /// Wait until every event queued before this call is written (or, where
+    /// its write failed, dropped) and the file is flushed. Ordered through
+    /// the same queue as [`append`](Self::append). `false` when the drain
+    /// task has stopped, so nothing queued will be written.
+    pub async fn flush(&self) -> bool {
+        let (ack, rx) = oneshot::channel();
+        if self.sender.send(DrainMsg::Flush { ack }).is_err() {
+            return false;
+        }
+        rx.await.is_ok()
+    }
 }
 
 /// The drain task. Lives for the process lifetime — exits only when every
@@ -294,6 +310,12 @@ async fn drain_loop(
                         let _ = ack.send(None);
                     }
                 }
+            }
+            DrainMsg::Flush { ack } => {
+                if let Err(err) = file.flush().await {
+                    warn!(?err, "flush on request failed");
+                }
+                let _ = ack.send(());
             }
         }
     }
@@ -391,6 +413,17 @@ mod tests {
     use sync_core::{EventPayload, IdPayload};
     use tempfile::TempDir;
 
+    /// The one file the writer staged under `data_dir`.
+    fn the_pending_file(data_dir: &Path) -> PathBuf {
+        let pending = data_dir.join("sync").join("log").join("pending");
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&pending)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(files.len(), 1, "{files:?}");
+        files.pop().unwrap()
+    }
+
     #[tokio::test]
     async fn append_writes_one_jsonl_line_per_event() {
         let tmp = TempDir::new().unwrap();
@@ -405,32 +438,31 @@ mod tests {
         }));
         writer.append(SyncEvent::EventDeleted(IdPayload { id: "ev-1".into() }));
 
-        drop(writer);
-        for _ in 0..50 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            let pending = tmp.path().join("sync").join("log").join("pending");
-            if let Ok(mut entries) = tokio::fs::read_dir(&pending).await {
-                if let Ok(Some(entry)) = entries.next_entry().await {
-                    let bytes = tokio::fs::read(entry.path()).await.unwrap();
-                    let text = String::from_utf8_lossy(&bytes);
-                    let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
-                    if lines.len() >= 2 {
-                        assert!(
-                            lines[0].contains(r#""type":"event.created""#),
-                            "got: {}",
-                            lines[0]
-                        );
-                        assert!(
-                            lines[1].contains(r#""type":"event.deleted""#),
-                            "got: {}",
-                            lines[1]
-                        );
-                        return;
-                    }
-                }
-            }
-        }
-        panic!("drain loop didn't write the expected lines within 1 s");
+        assert!(writer.flush().await, "the drain task stopped");
+        let text = std::fs::read_to_string(the_pending_file(tmp.path())).unwrap();
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        assert_eq!(lines.len(), 2, "got: {text}");
+        assert!(
+            lines[0].contains(r#""type":"event.created""#),
+            "got: {}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains(r#""type":"event.deleted""#),
+            "got: {}",
+            lines[1]
+        );
+    }
+
+    #[tokio::test]
+    async fn flush_says_when_nothing_will_be_written() {
+        // A staging directory that cannot be made stops the drain task.
+        let tmp = TempDir::new().unwrap();
+        let blocker = tmp.path().join("not-a-dir");
+        std::fs::write(&blocker, b"x").unwrap();
+        let writer = EventLogWriter::spawn(blocker, DeviceId::from_string("dev-stopped".into()));
+        writer.append(SyncEvent::EventDeleted(IdPayload { id: "x".into() }));
+        assert!(!writer.flush().await);
     }
 
     #[tokio::test]
@@ -441,22 +473,11 @@ mod tests {
             DeviceId::from_string("dev-format".into()),
         );
         writer.append(SyncEvent::EventDeleted(IdPayload { id: "x".into() }));
-        drop(writer);
-
-        for _ in 0..50 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            let pending = tmp.path().join("sync").join("log").join("pending");
-            if let Ok(mut entries) = tokio::fs::read_dir(&pending).await {
-                if let Ok(Some(entry)) = entries.next_entry().await {
-                    let name = entry.file_name();
-                    let name_str = name.to_string_lossy();
-                    let parsed = LogFileName::from_filename(&name_str).expect("filename parseable");
-                    assert_eq!(parsed.device_id.as_str(), "dev-format");
-                    return;
-                }
-            }
-        }
-        panic!("no log file created");
+        assert!(writer.flush().await, "the drain task stopped");
+        let file = the_pending_file(tmp.path());
+        let name = file.file_name().unwrap().to_string_lossy();
+        let parsed = LogFileName::from_filename(&name).expect("filename parseable");
+        assert_eq!(parsed.device_id.as_str(), "dev-format");
     }
 
     #[tokio::test]
@@ -479,35 +500,23 @@ mod tests {
         writer.append(SyncEvent::EventDeleted(IdPayload {
             id: "evt-post-rotation".into(),
         }));
-        drop(writer);
+        assert!(writer.flush().await, "the drain task stopped");
 
         let pending = tmp.path().join("sync").join("log").join("pending");
         let new_path = pending.join(LogFileName::new(cut, device.clone()).to_filename());
-
-        for _ in 0..50 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            let (Ok(old_bytes), Ok(new_bytes)) = (
-                tokio::fs::read(&old_path).await,
-                tokio::fs::read(&new_path).await,
-            ) else {
-                continue;
-            };
-            let old = String::from_utf8_lossy(&old_bytes);
-            let new = String::from_utf8_lossy(&new_bytes);
-            if old.contains("evt-pre-rotation") && new.contains("evt-post-rotation") {
-                assert!(
-                    !old.contains("evt-post-rotation"),
-                    "old file leaked the post-rotation event: {old}",
-                );
-                assert!(
-                    !new.contains("evt-pre-rotation"),
-                    "new file leaked the pre-rotation event: {new}",
-                );
-                assert_ne!(old_path, new_path);
-                return;
-            }
-        }
-        panic!("rotation didn't split the events across the two files within 1 s");
+        let old = std::fs::read_to_string(&old_path).unwrap();
+        let new = std::fs::read_to_string(&new_path).unwrap();
+        assert!(old.contains("evt-pre-rotation"), "old file: {old}");
+        assert!(new.contains("evt-post-rotation"), "new file: {new}");
+        assert!(
+            !old.contains("evt-post-rotation"),
+            "old file leaked the post-rotation event: {old}",
+        );
+        assert!(
+            !new.contains("evt-pre-rotation"),
+            "new file leaked the pre-rotation event: {new}",
+        );
+        assert_ne!(old_path, new_path);
     }
 
     #[tokio::test]
@@ -565,21 +574,8 @@ mod tests {
         let clock = store.row_clocks.lock().unwrap().get(&key).copied().unwrap();
         assert_eq!(clock.changed, stamped);
         // And that is the time the peers read in the file.
-        let pending = tmp.path().join("sync").join("log").join("pending");
-        let mut written = Vec::new();
-        for _ in 0..50 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            if let Some(file) = std::fs::read_dir(&pending)
-                .ok()
-                .and_then(|mut entries| entries.next())
-                .and_then(|entry| entry.ok())
-            {
-                written = std::fs::read(file.path()).unwrap_or_default();
-                if !written.is_empty() {
-                    break;
-                }
-            }
-        }
+        assert!(writer.flush().await, "the drain task stopped");
+        let written = std::fs::read(the_pending_file(tmp.path())).unwrap();
         let line = String::from_utf8(written).unwrap();
         let envelope: EventEnvelope = serde_json::from_str(line.trim()).unwrap();
         assert_eq!(envelope.timestamp, stamped);
@@ -597,22 +593,11 @@ mod tests {
             boot,
         );
         writer.append(SyncEvent::EventDeleted(IdPayload { id: "x".into() }));
-        drop(writer);
-
-        for _ in 0..50 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            let pending = tmp.path().join("sync").join("log").join("pending");
-            if let Ok(mut entries) = tokio::fs::read_dir(&pending).await {
-                if let Ok(Some(entry)) = entries.next_entry().await {
-                    let name = entry.file_name();
-                    let parsed = LogFileName::from_filename(&name.to_string_lossy())
-                        .expect("filename parseable");
-                    assert_eq!(parsed.timestamp, boot);
-                    return;
-                }
-            }
-        }
-        panic!("no log file created");
+        assert!(writer.flush().await, "the drain task stopped");
+        let file = the_pending_file(tmp.path());
+        let parsed = LogFileName::from_filename(&file.file_name().unwrap().to_string_lossy())
+            .expect("filename parseable");
+        assert_eq!(parsed.timestamp, boot);
     }
 
     /// Takes `room` more bytes, then fails as a full disk does.

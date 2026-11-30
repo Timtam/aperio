@@ -136,9 +136,12 @@ In the event dialog you can also set:
 > even for an appointment without a title. An occurrence of a series opens
 > the series with that occurrence's times, without asking about the scope,
 > also from a reminder. Deleting, answering and notifying attendees are not
-> offered there.
+> offered there. In the views, the Delete key, Ctrl+D and dragging say that
+> the calendar cannot be edited. **Copy to …** in the context menu makes a
+> copy in one of your calendars; **Move or copy** offers copying only here.
 >
-> The same holds on the phone. Aperio does not remind you of appointments in
+> The same holds on the phone: the row offers viewing, grouping and
+> **Copy to …**, but no deleting or moving. Aperio does not remind you of appointments in
 > a read-only calendar of the phone itself (holidays, birthdays, a calendar
 > subscribed in the system), so it offers no reminders there; set them in the
 > phone's Calendar app. The color can be changed.

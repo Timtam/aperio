@@ -5,6 +5,12 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { Task, TaskList } from '../api/types';
 
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { TaskDialog } from './TaskDialog';
+
 /**
  * What the task editor says when a save fails (decision 273).
  *
@@ -125,7 +131,6 @@ const created = (id: string, title: string, parent: string | null = null): Task 
   }) as unknown as Task;
 
 async function openNew(onClose = () => {}) {
-  const { TaskDialog } = await import('./TaskDialog');
   render(<TaskDialog isOpen onClose={onClose} task={null} defaultListId="L1" />);
   fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
     target: { value: 'Einkaufen' },
@@ -305,7 +310,6 @@ describe('TaskDialog: a status change whose save stood in part', () => {
   async function completeParent() {
     CASCADE.enabled = true;
     TASKS.current = [parent, ...kids];
-    const { TaskDialog } = await import('./TaskDialog');
     render(<TaskDialog isOpen onClose={vi.fn()} task={parent} defaultListId="L1" />);
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), {
       target: { value: 'completed' },
@@ -376,7 +380,6 @@ describe('TaskDialog: a list change and a status change in one save', () => {
     TASKS.current = [parent, created('t-2', 'Kisten', 't-1'), created('t-3', 'Strom', 't-1')];
     answers.update_task = [(args) => Promise.resolve((args as { task: Task }).task)];
     const onClose = vi.fn();
-    const { TaskDialog } = await import('./TaskDialog');
     render(<TaskDialog isOpen onClose={onClose} task={parent} defaultListId="L1" />);
     fireEvent.change(screen.getByRole('combobox', { name: /^liste$/i }), {
       target: { value: 'L3' },
@@ -437,7 +440,6 @@ describe('TaskDialog: a subtask added before its parent met a busy provider', ()
     answers.update_task = [
       () => Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' }),
     ];
-    const { TaskDialog } = await import('./TaskDialog');
     render(<TaskDialog isOpen onClose={() => {}} task={parent} />);
     addDraft('Milch');
     await waitFor(() =>
@@ -459,7 +461,6 @@ describe('TaskDialog: a subtask added before its parent met a busy provider', ()
     answers.create_task = [
       () => Promise.reject({ code: 'network', message: 'partly-saved: parent' }),
     ];
-    const { TaskDialog } = await import('./TaskDialog');
     render(<TaskDialog isOpen onClose={() => {}} task={parent} />);
     addDraft('Milch');
     await waitFor(() =>
