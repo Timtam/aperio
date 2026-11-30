@@ -1307,8 +1307,9 @@ export function TaskDialog({
   // Saving a time into a list that keeps whole days loses it: asked first
   // (Toni, 2026-11-30: "Uhrzeit der Aufgabe"). The answer saves without it.
   const [timeLossAsk, setTimeLossAsk] = useState<{
-    key: string;
-    values: Record<string, string | number>;
+    title: string;
+    message: string;
+    confirm: string;
   } | null>(null);
   const listSelectRef = useRef<HTMLSelectElement>(null);
   const onSubmit = useCallback(
@@ -1337,19 +1338,24 @@ export function TaskDialog({
       }
 
       if (!withoutTimes) {
-        const ask = taskTimeLossQuestion({
-          storable: timeOfDayStorable,
-          listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
-          scheduledDate: form.scheduledDate,
-          scheduledTime: form.scheduledTime,
-          deadlineDate: form.deadlineDate,
-          deadlineTime: form.deadlineTime,
-          // A list change takes the subtasks along, and their times with them.
-          moved:
-            task !== null && !isSubtask && form.listId !== task.list_id
-              ? collectDescendants(task.id, tasks)
-              : [],
-        });
+        const ask = taskTimeLossQuestion(
+          {
+            storable: timeOfDayStorable,
+            listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
+            task: {
+              scheduled_date: form.scheduledDate,
+              scheduled_time: form.scheduledTime,
+              deadline_date: form.deadlineDate,
+              deadline_time: form.deadlineTime,
+            },
+            // A list change takes the subtasks along, and their times with them.
+            moved:
+              task !== null && !isSubtask && form.listId !== task.list_id
+                ? collectDescendants(task.id, tasks)
+                : [],
+          },
+          t,
+        );
         if (ask) {
           setTimeLossAsk(ask);
           return;
@@ -2727,9 +2733,9 @@ export function TaskDialog({
           setTimeLossAsk(null);
           void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true);
         }}
-        title={t('dialogs.task.timeLoss.title')}
-        message={t(timeLossAsk.key, timeLossAsk.values)}
-        confirmLabel={t('dialogs.task.timeLoss.yes')}
+        title={timeLossAsk.title}
+        message={timeLossAsk.message}
+        confirmLabel={timeLossAsk.confirm}
       />
     )}
     </>

@@ -257,7 +257,9 @@ check off a recurring task, Aperio automatically creates the next due date.
 > next refresh. In those lists the editor no longer offers a time at all, and
 > says why. If a task already has a time and you save it into such a list,
 > Aperio asks first whether to save it without the time; the same goes for
-> the times of its subtasks, which move along. Drag a task onto the
+> the times of its subtasks, which move along. Aperio asks the same when you
+> move or copy it there, with Move/Copy or by dragging it onto the list or
+> one of its sections. Drag a task onto the
 > hour grid there and the **day** is taken — and the announcement says so.
 >
 > **Recurrence & providers:** Whether — and how much of — a recurrence can be

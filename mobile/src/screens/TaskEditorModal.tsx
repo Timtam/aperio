@@ -933,24 +933,22 @@ export default function TaskEditorModal({
           moved = [];
         }
       }
-      const ask = taskTimeLossQuestion({
-        storable: canSetTime,
-        listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
-        scheduledDate: form.scheduledDate,
-        scheduledTime: form.scheduledTime,
-        deadlineDate: form.deadlineDate,
-        deadlineTime: form.deadlineTime,
-        moved,
-      });
-      if (ask) {
-        const yes = await askNative(
-          {
-            title: t('dialogs.task.timeLoss.title'),
-            message: t(ask.key, ask.values),
-            confirm: t('dialogs.task.timeLoss.yes'),
+      const ask = taskTimeLossQuestion(
+        {
+          storable: canSetTime,
+          listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
+          task: {
+            scheduled_date: form.scheduledDate,
+            scheduled_time: form.scheduledTime,
+            deadline_date: form.deadlineDate,
+            deadline_time: form.deadlineTime,
           },
-          t('dialogs.confirm.cancel'),
-        );
+          moved,
+        },
+        t,
+      );
+      if (ask) {
+        const yes = await askNative(ask, t('dialogs.confirm.cancel'));
         if (yes) await save(true);
         else {
           // No: the time controls are hidden in such a list, and the way to

@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { differenceInCalendarDays } from 'date-fns';
 
 import {
+  WITHOUT_TIMES,
   afterLanded,
   carriedEnd,
   endsByDateOf,
@@ -140,9 +141,14 @@ export async function moveTaskToList(
    * asks the user and passes what they chose.
    */
   sectionId: string | null,
+  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
+   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
+   *  subtask that goes along. */
+  options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
+  const times = options.withoutTimes ? WITHOUT_TIMES : {};
   const movedParent = await invoke<Task>('update_task', {
-    task: { ...task, list_id: targetListId, section_id: sectionId },
+    task: { ...task, list_id: targetListId, section_id: sectionId, ...times },
     previousListId: task.list_id,
   });
   const moved = [movedParent];
@@ -155,6 +161,7 @@ export async function moveTaskToList(
           parent_id: movedParent.id,
           // A family in two sections is the same surprise as one in two lists.
           section_id: sectionId,
+          ...times,
         },
         previousListId: child.list_id,
       });

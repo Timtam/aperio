@@ -148,7 +148,7 @@ describe('TaskDialog → a time into a list that keeps whole days', () => {
     FAMILY.tasks = [parent, CHILD];
     const { question } = await openInDaysList(parent);
     expect(question.textContent).toMatch(
-      /„Google“ speichert nur ganze Tage; die Uhrzeit einer Unteraufgabe geht beim Speichern verloren/,
+      /„Google“ speichert nur ganze Tage: Die Uhrzeit einer Unteraufgabe ginge dort verloren/,
     );
     expect(updates()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit speichern' }));

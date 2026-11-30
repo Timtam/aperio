@@ -58,6 +58,7 @@ import {
 } from '../state/sidebarTree';
 import {
   canReparentList,
+  canSetTaskTime,
   createCapableAccounts,
   reparentCandidates,
 } from '../state/taskMoves';
@@ -75,6 +76,7 @@ import {
   eventWriteLeftover,
   originalKeptSentence,
   shownInNotice,
+  taskTimeLossQuestion,
   writeErrorMessage,
 } from '@aperio/shared';
 import type { AccountRefreshErrors } from '../api/types';
@@ -1951,13 +1953,41 @@ function LeafRow({
   // Move a dropped task into this list / a dropped event onto this
   // calendar (mouse affordance; the keyboard/SR path is the Move/Copy
   // dialog). The backend decides whether a cross-provider move is allowed.
+  // A task with a time dropped on a list that keeps whole days loses it:
+  // asked first, as the editor and the move dialog do (review round 3).
+  const [dropTimeAsk, setDropTimeAsk] = useState<{
+    payload: TaskDragPayload;
+    listId: string;
+    title: string;
+    message: string;
+    confirm: string;
+  } | null>(null);
   const handleTaskDrop = useCallback(
-    async (payload: TaskDragPayload, listId: string) => {
+    async (payload: TaskDragPayload, listId: string, withoutTimes = false) => {
       if (payload.task.list_id === listId) return; // already in this list
+      if (!withoutTimes) {
+        const list = taskLists.find((l) => l.id === listId);
+        const ask = taskTimeLossQuestion(
+          {
+            storable: canSetTaskTime(list),
+            listName: list?.name ?? '',
+            task: payload.task,
+            moved: payload.children,
+            action: 'move',
+          },
+          t,
+        );
+        if (ask) {
+          setDropTimeAsk({ payload, listId, ...ask });
+          return;
+        }
+      }
       try {
         // No section: a drop onto a LIST names no place inside it, and
         // the section the task came from belongs to the list it left.
-        const moved = await moveTaskToList(payload.task, listId, payload.children, null);
+        const moved = await moveTaskToList(payload.task, listId, payload.children, null, {
+          withoutTimes,
+        });
         invalidateData();
         // An original the provider was too busy to delete is said (277).
         announce(
@@ -2223,6 +2253,20 @@ function LeafRow({
             accountIsLocal={accountIsLocal}
           />
         ))}
+      {dropTimeAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setDropTimeAsk(null)}
+          onConfirm={() => {
+            const { payload, listId } = dropTimeAsk;
+            setDropTimeAsk(null);
+            void handleTaskDrop(payload, listId, true);
+          }}
+          title={dropTimeAsk.title}
+          message={dropTimeAsk.message}
+          confirmLabel={dropTimeAsk.confirm}
+        />
+      )}
       {dropAsk && (
         <ConfirmDialog
           isOpen

@@ -2269,13 +2269,17 @@
         "fixedDateRemove": "Remove date"
       },
       "timeLoss": {
-        "title": "Save without a time?",
-        "question": "“{{list}}” keeps whole days only; the task’s time is lost when it is saved. Save it without a time?",
-        "questionSubtasks_one": "“{{list}}” keeps whole days only; the time of one subtask is lost on saving. Save without times?",
-        "questionSubtasks_other": "“{{list}}” keeps whole days only; the times of {{count}} subtasks are lost on saving. Save without times?",
-        "questionBoth_one": "“{{list}}” keeps whole days only; the times of the task and of one subtask are lost on saving. Save without times?",
-        "questionBoth_other": "“{{list}}” keeps whole days only; the times of the task and of {{count}} subtasks are lost on saving. Save without times?",
-        "yes": "Save without a time"
+        "titleSave": "Save without a time?",
+        "titleMove": "Move without a time?",
+        "titleCopy": "Copy without a time?",
+        "yesSave": "Save without a time",
+        "yesMove": "Move without a time",
+        "yesCopy": "Copy without a time",
+        "lost": "“{{list}}” keeps whole days only: the task’s time would be lost there.",
+        "lostSubtasks_one": "“{{list}}” keeps whole days only: the time of one subtask would be lost there.",
+        "lostSubtasks_other": "“{{list}}” keeps whole days only: the times of {{count}} subtasks would be lost there.",
+        "lostBoth_one": "“{{list}}” keeps whole days only: the times of the task and of one subtask would be lost there.",
+        "lostBoth_other": "“{{list}}” keeps whole days only: the times of the task and of {{count}} subtasks would be lost there."
       }
     },
     "taskMembers": {

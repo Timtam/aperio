@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import type { Account, Calendar, CalendarEvent } from '../api/types';
+import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
+
+import type { Account, Calendar, CalendarEvent, Task, TaskList } from '../api/types';
 
 /**
  * Someone else's meeting dropped on another calendar in the sidebar asks
@@ -42,6 +44,45 @@ const CALENDARS = [
   },
 ] as unknown as Calendar[];
 
+/** A list that keeps times, and one that keeps whole days only. */
+const TASK_LISTS = [
+  {
+    id: 'L1',
+    name: 'Erledigen',
+    read_only: false,
+    account_id: 'acc-icloud',
+    color: null,
+    color_label: null,
+    parent_id: null,
+    task_capabilities: DEFAULT_TASK_CAPABILITIES,
+  },
+  {
+    id: 'L2',
+    name: 'Exchange-Aufgaben',
+    read_only: false,
+    account_id: 'acc-ews',
+    color: null,
+    color_label: null,
+    parent_id: null,
+    task_capabilities: { ...DEFAULT_TASK_CAPABILITIES, task_time_of_day: false },
+  },
+] as unknown as TaskList[];
+
+/** A task at 10:00, in the list that keeps times. */
+const TIMED_TASK = {
+  id: 'task-1',
+  list_id: 'L1',
+  parent_id: null,
+  title: 'Arzt anrufen',
+  status: 'open',
+  section_id: null,
+  scheduled_date: '2026-12-14',
+  scheduled_time: '10:00:00',
+  scheduled_end_time: null,
+  deadline_date: null,
+  deadline_time: null,
+} as unknown as Task;
+
 /** Someone else's meeting, in the Exchange calendar. */
 const INVITATION = {
   id: 'ev-inv',
@@ -78,8 +119,8 @@ hooks.store = {
   calendars: CALENDARS,
   selectedCalendarIds: new Set(['cal-work', 'cal-home']),
   refreshCalendars: () => Promise.resolve(),
-  taskLists: [],
-  selectedTaskListIds: new Set(),
+  taskLists: TASK_LISTS,
+  selectedTaskListIds: new Set(['L1', 'L2']),
   refreshTaskLists: () => Promise.resolve(),
   contactLists: [],
   selectedContactListIds: new Set(),
@@ -172,5 +213,52 @@ describe('Sidebar → dropping someone else’s meeting on another calendar', ()
       expect(screen.queryByRole('dialog', { name: 'Einladung verschieben?' })).toBeNull(),
     );
     expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
+  });
+});
+
+describe('Sidebar → dropping a task with a time on a list that keeps whole days', () => {
+  async function dropOnExchangeList() {
+    invokeMock.mockImplementation((command: string, payload?: unknown) =>
+      command === 'update_task'
+        ? Promise.resolve((payload as { task: Record<string, unknown> }).task)
+        : new Promise(() => {}),
+    );
+    const { Sidebar } = await import('./Sidebar');
+    render(<Sidebar collapsed={false} />);
+    const row = (await screen.findAllByRole('treeitem')).find((el) =>
+      (el.textContent ?? '').includes('Exchange-Aufgaben'),
+    );
+    expect(row).toBeTruthy();
+    const payload = JSON.stringify({ task: TIMED_TASK, children: [] });
+    const dataTransfer = {
+      types: ['application/aperio-task'],
+      getData: (type: string) => (type === 'application/aperio-task' ? payload : ''),
+    };
+    await act(async () => {
+      fireEvent.drop(row!, { dataTransfer });
+    });
+    return screen.findByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' });
+  }
+  const moves = () => invokeMock.mock.calls.filter(([command]) => command === 'update_task');
+
+  it('asks before moving it, and moves nothing on Abbrechen', async () => {
+    const question = await dropOnExchangeList();
+    expect(question.textContent).toMatch(/„Exchange-Aufgaben“ speichert nur ganze Tage/);
+    expect(moves()).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' })).toBeNull(),
+    );
+    expect(moves()).toHaveLength(0);
+  });
+
+  it('moves it without its time once the answer is yes', async () => {
+    const question = await dropOnExchangeList();
+    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit verschieben' }));
+    await waitFor(() => expect(moves()).toHaveLength(1));
+    const sent = (moves()[0][1] as { task: Record<string, unknown> }).task;
+    expect(sent.list_id).toBe('L2');
+    expect(sent.scheduled_date).toBe('2026-12-14');
+    expect(sent.scheduled_time).toBeNull();
   });
 });

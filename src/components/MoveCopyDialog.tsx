@@ -20,6 +20,7 @@ import {
   selectableEventCalendars,
   selectableTaskLists,
   writeErrorMessage,
+  taskTimeLossQuestion,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -38,7 +39,7 @@ import {
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
-import { canAssignSection } from '../state/taskMoves';
+import { canAssignSection, canSetTaskTime } from '../state/taskMoves';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useTasks } from '../state/useTasks';
@@ -282,8 +283,17 @@ export function MoveCopyDialog({
     key: string;
     values: Record<string, string>;
   } | null>(null);
+  // A task with a time moved or copied into a list that keeps whole days
+  // loses it: asked first, as the editor does (review round 3, Toni:
+  // "gleich mit ins Paket"). The answer writes it, and its subtasks,
+  // without times.
+  const [timeAsk, setTimeAsk] = useState<{
+    title: string;
+    message: string;
+    confirm: string;
+  } | null>(null);
   const onSubmit = useCallback(
-    async (e: FormEvent, confirmed = false) => {
+    async (e: FormEvent, confirmed = false, withoutTimes = false) => {
       e.preventDefault();
       // One write at a time: a second Enter while a copy is on its way would
       // write it twice.
@@ -316,6 +326,23 @@ export function MoveCopyDialog({
         }
       }
 
+      if (!withoutTimes && target.kind === 'task') {
+        const ask = taskTimeLossQuestion(
+          {
+            storable: canSetTaskTime(targetList),
+            listName: targetList?.name ?? '',
+            task: target.task,
+            moved: children,
+            action: mode,
+          },
+          t,
+        );
+        if (ask) {
+          setTimeAsk(ask);
+          return;
+        }
+      }
+
       setSubmitting(true);
       try {
         let moved: MovedRow[];
@@ -333,6 +360,7 @@ export function MoveCopyDialog({
             mode,
             children,
             sectionsEnabled ? targetSectionId || null : null,
+            { withoutTimes },
           );
         }
         const kept = originalKeptSentence(
@@ -390,6 +418,7 @@ export function MoveCopyDialog({
       children,
       sectionsEnabled,
       targetSectionId,
+      targetList,
       submitting,
       wait,
       calendars,
@@ -658,12 +687,35 @@ export function MoveCopyDialog({
         onConfirm={() => {
           setMoveAsk(null);
           // The move as it was asked about: the form's mode, scope and
-          // target, unchanged under the modal question.
-          void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true);
+          // target, unchanged under the modal question. Once the question
+          // has handed the focus back: a move may open "please wait".
+          requestAnimationFrame(() =>
+            requestAnimationFrame(
+              () => void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true),
+            ),
+          );
         }}
         title={t('dialogs.moveCopy.invitationMoveTitle')}
         message={t(moveAsk.key, moveAsk.values)}
         confirmLabel={t('dialogs.moveCopy.invitationMoveYes')}
+      />
+    )}
+    {timeAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setTimeAsk(null)}
+        onConfirm={() => {
+          setTimeAsk(null);
+          requestAnimationFrame(() =>
+            requestAnimationFrame(
+              () =>
+                void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true, true),
+            ),
+          );
+        }}
+        title={timeAsk.title}
+        message={timeAsk.message}
+        confirmLabel={timeAsk.confirm}
       />
     )}
     </>
@@ -678,12 +730,17 @@ async function moveOrCopyTask(
   mode: Mode,
   children: Task[],
   sectionId: string | null,
+  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
+   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
+   *  subtask that goes along. */
+  options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
   if (mode === 'move') {
     // Reuses the shared move primitive (see moveActions.ts for the
     // move-hint + child-re-threading rationale).
-    return moveTaskToList(task, targetListId, children, sectionId);
+    return moveTaskToList(task, targetListId, children, sectionId, options);
   }
+  const bare = options.withoutTimes === true;
 
   // Copy: create a fresh parent row, then re-parent each child copy
   // onto the new id. The original parent and its children stay put.
@@ -695,9 +752,9 @@ async function moveOrCopyTask(
     priority: task.priority,
     effort: task.effort,
     scheduled_date: task.scheduled_date,
-    scheduled_time: task.scheduled_time,
+    scheduled_time: bare ? null : task.scheduled_time,
     deadline_date: task.deadline_date,
-    deadline_time: task.deadline_time,
+    deadline_time: bare ? null : task.deadline_time,
     deadline_reminder_days: task.deadline_reminder_days,
     recurrence: task.recurrence,
     parent_id: null,
@@ -723,9 +780,9 @@ async function moveOrCopyTask(
         priority: child.priority,
         effort: child.effort,
         scheduled_date: child.scheduled_date,
-        scheduled_time: child.scheduled_time,
+        scheduled_time: bare ? null : child.scheduled_time,
         deadline_date: child.deadline_date,
-        deadline_time: child.deadline_time,
+        deadline_time: bare ? null : child.deadline_time,
         deadline_reminder_days: child.deadline_reminder_days,
         recurrence: child.recurrence,
         parent_id: newParent.id,

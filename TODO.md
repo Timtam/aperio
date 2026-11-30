@@ -5462,7 +5462,9 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   in einen anderen Kalender verschieben, fremden Startmenü-Eintrag ersetzen,
   einem Sync-Datensatz beitreten, beim Wechsel des Sync-Kontos
   zusammenführen (neu: `preview_sync_account`), Aufgabenzeit in einer Liste
-  ohne Uhrzeiten, Speichern mit Erinnerungen, die nicht ankommen, oder einer
+  ohne Uhrzeiten (auch beim Verschieben und Kopieren, ob über den Dialog
+  oder durch Ziehen, samt mitwandernder Unteraufgaben; Toni: „gleich mit ins
+  Paket“), Speichern mit Erinnerungen, die nicht ankommen, oder einer
   Serie in UTC („Trotzdem speichern?“), Standard-Erinnerungen, die der
   Kalender nicht behält (neu: Fähigkeit `reminders.one_before_start` für
   Exchange und Outlook), Import einer fremden Einladung ohne Teilnehmer,
