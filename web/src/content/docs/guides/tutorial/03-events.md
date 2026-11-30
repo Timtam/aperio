@@ -569,8 +569,8 @@ and, for a single occurrence, which appointment; you open it or skip it.
 When you take a guest of the series off a single occurrence, they first get
 the cancellation of that appointment, and with the update a version of the
 series of their own in which that appointment is missing. So no later update
-brings it back either. The dialog names it beforehand, for example "Also an
-update of the series of their own to Ana, without the appointment on
+brings it back either. The dialog names it beforehand, for example "Ana
+gets a version of the series of their own, without the appointment on
 December 21, 2026 at 10:00 AM". When you delete the series or "this and all
 following", guests of single occurrences only get their cancellation in the
 same send; if those occurrences cannot be read beforehand, the dialog says

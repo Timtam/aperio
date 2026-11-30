@@ -308,16 +308,19 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
   };
 
   it('names a series of their own, without the occurrences they were taken off', () => {
+    // Lea is counted in the question already: her version replaces, not adds.
     expect(ownMailsSentence([series, leftOut, bo], true, de, when)).toBe(
-      'Dazu eine eigene Aktualisierung der Serie an Lea, ohne den Termin am [2026-12-22 14:00]. ' +
+      'Lea bekommt eine eigene Fassung der Serie, ohne den Termin am [2026-12-22 14:00]. ' +
         'Dazu eine eigene Aktualisierung an bo@example.org und Carl, nur für den Termin am [2026-12-22 14:00].',
     );
-    expect(ownMailsSentence([series, leftOut], false, de, when)).toBe(
-      'Dazu eine eigene Einladung zur Serie an Lea, ohne den Termin am [2026-12-22 14:00].',
+    const two = { ...leftOut, recipients: [...leftOut.recipients, { name: 'Max', address: 'max@example.org' }] };
+    expect(ownMailsSentence([series, two], false, de, when)).toBe(
+      'Lea und Max bekommen eine eigene Fassung der Serie, ohne den Termin am [2026-12-22 14:00].',
     );
-    // Every guest of the series left it out: the one series mail is the one
-    // the question names, no further mail.
-    expect(ownMailsSentence([leftOut], true, de, when)).toBe('');
+    // Every guest of the series is off it: the one series mail says so.
+    expect(ownMailsSentence([leftOut], true, de, when)).toBe(
+      'Die Serie geht ohne den Termin am [2026-12-22 14:00] hinaus.',
+    );
     expect(mailAddressee(leftOut, de, when)).toBe(
       'An Lea, ohne den Termin am [2026-12-22 14:00]',
     );
@@ -333,6 +336,39 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
         when,
       ),
     ).toBe('<handed> An Lea, ohne den Termin am [2026-12-22 14:00]: <handed>');
+  });
+
+  it('names every version where none leaves nothing out (review round 2)', () => {
+    const ana = {
+      recipients: [{ name: 'Ana', address: 'ana@example.org' }],
+      occurrences: [],
+      left_out: [{ slot: '2026-12-28T09:00:00Z', start: '2026-12-28T09:00:00Z', all_day: false }],
+    };
+    const bo = {
+      recipients: [{ name: 'Bo', address: 'bo@example.org' }],
+      occurrences: [],
+      left_out: [{ slot: '2026-12-21T09:00:00Z', start: '2026-12-21T09:00:00Z', all_day: false }],
+    };
+    // The core puts Bo's first (the earlier slot); both are named.
+    expect(ownMailsSentence([bo, ana], true, de, when)).toBe(
+      'Bo bekommt eine eigene Fassung der Serie, ohne den Termin am [2026-12-21 09:00]. ' +
+        'Ana bekommt eine eigene Fassung der Serie, ohne den Termin am [2026-12-28 09:00].',
+    );
+    const said = (kind: string) => `<${kind}>`;
+    expect(
+      sentMailsSentence(
+        [
+          { ...bo, sent: 'handed' },
+          { ...ana, sent: 'handed' },
+        ],
+        said,
+        de,
+        when,
+      ),
+    ).toBe(
+      'An Bo, ohne den Termin am [2026-12-21 09:00]: <handed> ' +
+        'An Ana, ohne den Termin am [2026-12-28 09:00]: <handed>',
+    );
   });
 });
 

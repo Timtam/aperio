@@ -322,7 +322,9 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      Handlung, die der Nutzer bestätigt hat; die Absage wird aus der vorher
      gelesenen Zeile gemacht, denn danach gibt es weder Cache noch Anbieter
      mehr. Eine Absage liest darum auch keine Serie mehr
-     (`rows_for_invitation`); sie trägt ohnehin kein geändertes Vorkommen.
+     (`rows_for_invitation`). Die geänderten Vorkommen liest die Oberfläche
+     vorher wie der Versand und gibt sie als `gone` mit; deren eigene Gäste
+     bekommen die Absage ihres Vorkommens (siehe „Restlücken (2026-11-30)“).
      „Nicht verschicken“ lässt es.
    - **Ein Vorkommen** ändern, oder „dieses und alle folgenden“ löschen:
      Aperio bietet die Aktualisierung der ganzen Serie an. Ihre Datei trägt
@@ -755,12 +757,16 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   Block; `Invitation::leave_out`), wie RFC-6638-Server jedem Gast seine
   Kopie schreiben. Gäste mit denselben ausgelassenen Vorkommen teilen sich
   eine Mail (`MailPlan.left_out`); auch jede spätere Aktualisierung lässt es
-  für ihn weg. Die Zeile eines Vorkommens nennt seine Gäste, wie der Anbieter
+  für ihn weg. Jede Fassung nennt in der Serie alle ihre Gäste, wie jene
+  Server die Teilnehmer der Serie behalten und nur die Vorkommen löschen, zu
+  denen ein Gast nicht gehört (Prüfrunde 2). Die Zeile eines Vorkommens nennt seine Gäste, wie der Anbieter
   sie hält (Exchange liest sie aus dem eigenen Element, Google und CalDAV je
   Vorkommen; ein unlesbares Element trägt die der Serie): Eines ohne Gäste
   lassen alle aus, wie sein Block niemanden nennt (Prüfrunde 7). Der Dialog
-  nennt die Fassung vorher („Dazu eine eigene Aktualisierung der Serie an
-  …, ohne den Termin am …“) und danach („An …, ohne den Termin am …: …“).
+  nennt jede Fassung vorher („Ana bekommt eine eigene Fassung der Serie,
+  ohne den Termin am …“; lassen alle Gäste denselben Termin aus: „Die Serie
+  geht ohne den Termin am … hinaus.“) und danach („An Ana, ohne den Termin am
+  …: …“). Ohne Fassung, die nichts auslässt, nennt er jede (Prüfrunde 2).
 - **Hinweis vor dem zweiten Druck:** Er nennt den Knopf, wie er heißt
   („Absage verschicken“ bei einer Absage).
 - **Zahl in der Frage:** Bei der Aktualisierung eines Vorkommens zählt die

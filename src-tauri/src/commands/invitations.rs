@@ -179,9 +179,10 @@ pub async fn invitation_series_rows(
 
 /// Hand the mails for `event` to the mail program, one after the other: to
 /// its attendees, or to `to` where given (a cancellation for removed
-/// attendees), with the answers going to `reply_to`; and for each changed
-/// occurrence, a mail of its own to its guests who are no guest of the
-/// series (Toni, 2026-11-29).
+/// attendees), with the answers going to `reply_to` — one mail per set of
+/// changed occurrences its guests are off (Toni, 2026-11-30); for each
+/// changed occurrence, a mail of its own to its guests who are no guest of
+/// the series (Toni, 2026-11-29); and the cancellations of what `gone` holds.
 /// `subject` is the frontend's, as it speaks the user's language; `cancel`
 /// makes it a cancellation, of `occurrence` alone where given. `gone` are
 /// the changed occurrences a delete or a cut took, read before it.

@@ -303,7 +303,7 @@ describe('SendInvitationDialog → the rest of a series invited by file (2026-11
     await open('update');
     await waitFor(() =>
       expect(document.body.textContent).toMatch(
-        /Dazu eine eigene Aktualisierung der Serie an Bo, ohne den Termin am 21\. Dezember 2026/,
+        /Bo bekommt eine eigene Fassung der Serie, ohne den Termin am 21\. Dezember 2026/,
       ),
     );
   });

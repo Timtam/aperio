@@ -243,6 +243,9 @@ struct Planned {
     cancel: bool,
     /// The changed occurrences its series leaves out, each with its row.
     leave_out: Vec<(DateTime<Utc>, Event)>,
+    /// The guests the file names where they are not the recipients: a
+    /// series version names every guest of the series (review round 2).
+    named: Option<Vec<String>>,
 }
 
 /// The entries of `entries` that carry a mail address (no `@` is bare text
@@ -311,6 +314,7 @@ fn per_occurrence(
                         only: Some(vec![(slot, row.clone())]),
                         cancel,
                         leave_out: Vec::new(),
+                        named: None,
                     },
                 )
             })
@@ -321,11 +325,12 @@ fn per_occurrence(
 }
 
 /// The mails one send makes (see [`MailSend`]). An invitation goes to the
-/// series' guests in one mail; a guest of single changed occurrences only
-/// gets the file of each such occurrence alone, as the whole-series file
-/// would put every occurrence into their calendar (review round 7; Toni,
-/// 2026-11-29: "Zweite Mail im selben Versand"). One mail per occurrence,
-/// shared by its guests. A changed occurrence that is gone — deleted with
+/// series' guests, one mail per set of changed occurrences they are not
+/// invited to ([`series_versions`]: the set that leaves nothing out first);
+/// a guest of single changed occurrences only gets the file of each such
+/// occurrence alone, as the whole-series file would put every occurrence into
+/// their calendar (review round 7; Toni, 2026-11-29: "Zweite Mail im selben
+/// Versand"). One mail per occurrence, shared by its guests. A changed occurrence that is gone — deleted with
 /// its series, cut off with "this and all following" — is cancelled to its
 /// own guests the same way: they never had the series' file, so neither its
 /// cancellation nor its shorter rule reaches them.
@@ -339,6 +344,7 @@ fn plan(event: &Event, to: &[String], overrides: &[Event], send: MailSend<'_>) -
                 only: None,
                 cancel: true,
                 leave_out: Vec::new(),
+                named: None,
             });
             planned.extend(per_occurrence(gone, &series, &[], true));
         }
@@ -347,6 +353,7 @@ fn plan(event: &Event, to: &[String], overrides: &[Event], send: MailSend<'_>) -
             only: Some(vec![(slot, row.clone())]),
             cancel: true,
             leave_out: Vec::new(),
+            named: None,
         }),
         MailSend::Invite { gone } => {
             planned.extend(series_versions(event, &series, overrides));
@@ -370,8 +377,11 @@ fn plan(event: &Event, to: &[String], overrides: &[Event], send: MailSend<'_>) -
 /// its guests are not invited to. A guest taken off a changed occurrence gets
 /// the series without it — its slot deleted (EXDATE) rather than its VEVENT,
 /// which would put it back into their calendar — as RFC 6638 servers write
-/// each guest's copy (Toni, 2026-11-30: "Eigene Serienfassung"). Everyone
-/// invited to all of them shares the first mail.
+/// each guest's copy (Toni, 2026-11-30: "Eigene Serienfassung"). Guests with
+/// the same set share a mail; a set that leaves nothing out, where there is
+/// one, comes first. Every file names all the series' guests, as those
+/// servers keep the series' attendees and delete only the occurrences a
+/// guest is not in (review round 2).
 ///
 /// A changed occurrence's row names its guests as the provider keeps them
 /// (Exchange reads them from the occurrence's own item, Google and CalDAV
@@ -416,6 +426,7 @@ fn series_versions(event: &Event, series: &[String], overrides: &[Event]) -> Vec
         .into_iter()
         .map(|(slots, to)| Planned {
             to,
+            named: Some(series.to_vec()),
             only: None,
             cancel: false,
             leave_out: slots
@@ -503,7 +514,7 @@ pub fn invitation_mails(
                     method,
                     organizer: reply_to,
                     organizer_name: None,
-                    attendees: &planned.to,
+                    attendees: planned.named.as_deref().unwrap_or(&planned.to),
                     sequence: invitation_sequence(now),
                     stamp: now,
                     overrides,
@@ -1008,6 +1019,20 @@ mod tests {
             bos.content
         );
         assert!(!bos.content.contains("RECURRENCE-ID"), "{}", bos.content);
+        // Each file names every guest of the series on the series itself;
+        // the changed occurrence names its own (review round 2).
+        let unfolded = |text: &str| text.replace("\r\n ", "").replace("\n ", "");
+        let (anas_head, anas_block) = {
+            let text = unfolded(&anas.content);
+            let at = text.find("RECURRENCE-ID").expect("a changed occurrence");
+            (text[..at].to_string(), text[at..].to_string())
+        };
+        assert!(anas_head.contains("mailto:bo@example.org"), "{anas_head}");
+        assert!(anas_head.contains("mailto:ana@example.org"), "{anas_head}");
+        assert!(!anas_block.contains("bo@example.org"), "{anas_block}");
+        let bos_text = unfolded(&bos.content);
+        assert!(bos_text.contains("mailto:ana@example.org"), "{bos_text}");
+        assert!(bos_text.contains("mailto:bo@example.org"), "{bos_text}");
         assert!(bos.content.contains("RRULE"), "{}", bos.content);
         assert!(
             bos.content

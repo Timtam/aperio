@@ -65,8 +65,9 @@ const HANDED_CANCEL_SENTENCE: Record<Exclude<InvitationHanded, 'noMail'>, string
  *
  * The guests of a changed occurrence who are no guests of the series get a
  * mail of their own with that occurrence alone, one mail per occurrence,
- * right after the series' mail; the screen names them before anything is
- * sent. Mirrors the desktop.
+ * after the series' mails; a guest of the series taken off a changed
+ * occurrence gets a series of their own without it (Toni, 2026-11-30). The
+ * screen names every such mail before anything is sent. Mirrors the desktop.
  */
 export default function SendInvitationModal({
   route,
@@ -148,8 +149,9 @@ export default function SendInvitationModal({
   }, [initial, touched]);
 
   // Who gets a mail of their own: the guests of single changed occurrences,
-  // named before anything is sent. The plan reads the series as the send
-  // will; until it is there, and where it fails, the question stands alone.
+  // and guests taken off one, named before anything is sent. The plan reads
+  // the series as the send will; until it is there, and where it fails, the
+  // question stands alone.
   const [plan, setPlan] = useState<MailPlan[]>([]);
   // The plan as it will be, for a press of Send before it is there: the send
   // waits for it. The first press names those guests, the second sends
@@ -213,7 +215,6 @@ export default function SendInvitationModal({
     };
   }, [plans, cancel, event, to, gone]);
 
-  // One mail of several: open it, or skip it.
   // The button a second press goes to, named in the sentence the first
   // says. Mirrors the desktop.
   const sendLabel = t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send');
@@ -221,8 +222,8 @@ export default function SendInvitationModal({
   // occurrences, and series of their own.
   const ownMails = ownMailsSentence(plan, update, t, when);
 
-  // A cancellation among an update's mails (what a cut took) is titled as
-  // one (review round 1).
+  // One mail of several: open it, or skip it. A cancellation among an
+  // update's mails (what a cut took) is titled as one (review round 1).
   const askNextMail = useCallback(
     (message: string, cancelling: boolean) =>
       new Promise<boolean>((resolve) => {
@@ -301,10 +302,11 @@ export default function SendInvitationModal({
         );
         return;
       }
-      // One mail, or the series' and then one per changed occurrence to its
-      // guests who are no guests of the series, handed one after the other:
-      // the composer answers once it has closed, so the next opens on a free
-      // screen.
+      // One mail, or several, handed one after the other: the series' (one
+      // per set of changed occurrences its guests are off), then one per
+      // changed occurrence to its guests who are no guests of the series,
+      // then the cancellations of what a delete or a cut took. The composer
+      // answers once it has closed, so the next opens on a free screen.
       const files = await invitationMail({
         event: whole,
         replyTo: address,

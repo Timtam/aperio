@@ -584,11 +584,12 @@
       "askCancelRemovedOccurrence_one": "Ein Teilnehmer ist nicht mehr zu „{{title}}“ am {{when}} eingeladen. Ihm eine Absage für diesen Termin verschicken?",
       "askCancelRemovedOccurrence_other": "{{count}} Teilnehmer sind nicht mehr zu „{{title}}“ am {{when}} eingeladen. Ihnen eine Absage für diesen Termin verschicken?",
       "restated": "{{sentence}} Drück noch einmal „{{button}}“, um zu verschicken.",
-      "ownMailLeftOut": "Dazu eine eigene Einladung zur Serie an {{guests}}, ohne den Termin am {{when}}.",
-      "ownMailLeftOutUpdate": "Dazu eine eigene Aktualisierung der Serie an {{guests}}, ohne den Termin am {{when}}.",
       "toGuestsWithout": "An {{guests}}, ohne den Termin am {{when}}",
       "nextMailCancel": "Mail {{n}} von {{total}}, eine Absage. {{addressee}}.",
-      "goneUnread": "Die geänderten einzelnen Termine der Serie ließen sich nicht lesen. Wer nur zu einem davon eingeladen war, bekommt mit diesem Versand keine Absage."
+      "goneUnread": "Die geänderten einzelnen Termine der Serie ließen sich nicht lesen. Wer nur zu einem davon eingeladen war, bekommt mit diesem Versand keine Absage.",
+      "ownMailLeftOut_one": "{{guests}} bekommt eine eigene Fassung der Serie, ohne den Termin am {{when}}.",
+      "ownMailLeftOut_other": "{{guests}} bekommen eine eigene Fassung der Serie, ohne den Termin am {{when}}.",
+      "seriesWithout": "Die Serie geht ohne den Termin am {{when}} hinaus."
     },
     "stepWrite": {
       "failedTitle": "Nicht abgeschlossen",

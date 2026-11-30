@@ -41,8 +41,9 @@ import { TitleSuggestBox } from './TitleSuggestBox';
  *
  * The guests of a changed occurrence who are no guests of the series get a
  * mail of their own with that occurrence alone, one mail per occurrence,
- * right after the series' mail; the dialog names them before anything is
- * sent.
+ * after the series' mails; a guest of the series taken off a changed
+ * occurrence gets a series of their own without it (Toni, 2026-11-30). The
+ * dialog names every such mail before anything is sent.
  */
 export function SendInvitationDialog({
   isOpen,
@@ -139,8 +140,9 @@ export function SendInvitationDialog({
       );
 
   // Who gets a mail of their own: the guests of single changed occurrences,
-  // named before anything is sent. The plan reads the series as the send
-  // will; until it is there, and where it fails, the question stands alone.
+  // and guests taken off one, named before anything is sent. The plan reads
+  // the series as the send will; until it is there, and where it fails, the
+  // question stands alone.
   const [plan, setPlan] = useState<MailPlan[]>([]);
   // The plan as it will be, for a press of Send before it is there: the send
   // waits for it.
@@ -246,8 +248,10 @@ export function SendInvitationDialog({
         );
         return;
       }
-      // One mail, or the series' and then one per changed occurrence to its
-      // guests who are no guests of the series, handed one after the other.
+      // One mail, or several, handed one after the other: the series' (one
+      // per set of changed occurrences its guests are off), then one per
+      // changed occurrence to its guests who are no guests of the series,
+      // then the cancellations of what a delete or a cut took.
       const sent = await sendInvitationMail({
         event: whole,
         replyTo: address,

@@ -616,8 +616,8 @@ sie oder überspringst sie.
 Nimmst du einen Gast der Serie aus einem einzelnen Vorkommen heraus, bekommt
 er zuerst die Absage dieses Termins und mit der Aktualisierung eine eigene
 Fassung der Serie, in der dieser Termin fehlt. So bringt ihn auch keine
-spätere Aktualisierung zurück. Der Dialog nennt sie vorher, etwa „Dazu eine
-eigene Aktualisierung der Serie an Ana, ohne den Termin am 21. Dezember 2026
+spätere Aktualisierung zurück. Der Dialog nennt sie vorher, etwa „Ana
+bekommt eine eigene Fassung der Serie, ohne den Termin am 21. Dezember 2026
 um 10:00“. Löschst du die Serie oder „dieses und alle folgenden“, bekommen
 Gäste nur einzelner Vorkommen im selben Versand deren Absage; lassen sich
 diese Vorkommen vorher nicht lesen, sagt der Dialog das.

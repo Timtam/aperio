@@ -82,12 +82,34 @@ export function recipientNames(recipients: readonly MailRecipient[]): string[] {
 }
 
 /**
- * The sentence the send dialog adds for the guests of each single changed
- * occurrence who get a mail of their own, after the series' guests (Toni,
- * 2026-11-29: "Zweite Mail im selben Versand"): "Dazu eine eigene Einladung
- * an Bo, nur für den Termin am 8. Dezember 2026 um 10:00." Empty where every
- * mail is for the whole appointment. `when` names an occurrence where it is
- * now (`MailOccurrence`).
+ * The mail of a send the question names: the first for the whole appointment
+ * whose series leaves nothing out, else the only one for the whole
+ * appointment (all its guests are off the same occurrences); `-1` where
+ * several series versions each leave something out, so that each is named
+ * (review round 2).
+ */
+function mainMail(
+  mails: readonly { occurrences: readonly MailOccurrence[]; left_out?: readonly MailOccurrence[] }[],
+): number {
+  const wholes = mails
+    .map((mail, index) => ({ mail, index }))
+    .filter(({ mail }) => mail.occurrences.length === 0);
+  const plain = wholes.find(({ mail }) => (mail.left_out ?? []).length === 0);
+  if (plain) return plain.index;
+  return wholes.length === 1 ? wholes[0].index : -1;
+}
+
+/**
+ * The sentences the send dialog adds to its question for every mail beyond
+ * the one the question names: for the guests of each single changed
+ * occurrence, who get a mail of their own (Toni, 2026-11-29: "Zweite Mail im
+ * selben Versand"): "Dazu eine eigene Einladung an Bo, nur für den Termin am
+ * 8. Dezember 2026 um 10:00."; for guests of the series taken off a changed
+ * occurrence, whose series leaves it out (Toni, 2026-11-30: "Eigene
+ * Serienfassung"): "Ana bekommt eine eigene Fassung der Serie, ohne den
+ * Termin am …"; and where every guest of the series is off it, "Die Serie
+ * geht ohne den Termin am … hinaus." Empty where the question says it all.
+ * `when` names an occurrence where it is now (`MailOccurrence`).
  */
 export function ownMailsSentence(
   plan: readonly MailPlan[],
@@ -95,8 +117,7 @@ export function ownMailsSentence(
   t: Translate,
   when: (occurrence: MailOccurrence) => string,
 ): string {
-  // The first mail for the whole appointment is the one the question names.
-  const main = plan.findIndex((mail) => mail.occurrences.length === 0);
+  const main = mainMail(plan);
   return plan
     .map((mail, index) => {
       const guests = joinNames(recipientNames(mail.recipients), t);
@@ -110,17 +131,19 @@ export function ownMailsSentence(
           { guests, when: joinNames(mail.occurrences.map(when), t) },
         );
       }
-      // A series of their own, for guests taken off a changed occurrence:
-      // "Dazu eine eigene Aktualisierung der Serie an Bo, ohne den Termin
-      // am …".
+      // A series that leaves changed occurrences out: the one the question
+      // names says so in a sentence of its own; a version for some guests
+      // names them. They are counted in the question already, so no "Dazu".
       const leftOut = mail.left_out ?? [];
-      if (index === main || leftOut.length === 0) return '';
-      return t(
-        update
-          ? 'dialogs.sendInvitation.ownMailLeftOutUpdate'
-          : 'dialogs.sendInvitation.ownMailLeftOut',
-        { guests, when: joinNames(leftOut.map(when), t) },
-      );
+      if (leftOut.length === 0) return '';
+      const without = joinNames(leftOut.map(when), t);
+      return index === main
+        ? t('dialogs.sendInvitation.seriesWithout', { when: without })
+        : t('dialogs.sendInvitation.ownMailLeftOut', {
+            count: mail.recipients.length,
+            guests,
+            when: without,
+          });
     })
     .filter((sentence) => sentence.length > 0)
     .join(' ');
@@ -160,8 +183,8 @@ export function mailAddressee(
 
 /**
  * What a send of several mails came to, one sentence each: a single mail, or
- * the first one for the whole appointment, as `sentence` says it; each
- * further mail named by its guests and its occurrence ("An Carl, für den
+ * the one the question names ({@link mainMail}), as `sentence` says it; each
+ * other mail named by its guests and its occurrence ("An Carl, für den
  * Termin am …: …"), or by the occurrences its series leaves out ("An Bo,
  * ohne den Termin am …: …").
  */
@@ -178,7 +201,7 @@ export function sentMailsSentence<S>(
   t: Translate,
   when: (occurrence: MailOccurrence) => string,
 ): string {
-  const main = mails.findIndex((mail) => mail.occurrences.length === 0);
+  const main = mainMail(mails);
   return mails
     .map((mail, index) =>
       mails.length === 1 || index === main
