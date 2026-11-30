@@ -1247,10 +1247,11 @@ Vorschläge sind nicht aufgenommen.
       Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
       Worten, mit der Erklärung des Anbieters. Die allgemeinen
       (`writeErrorMessage`, shared/errors.ts) enden in `errorMessage` und
-      sagen „unsupported: <Englisch des Adapters>“: Aufgaben speichern,
-      löschen und abhaken (TaskDialog, TaskView, am Handy TaskEditorModal und
-      taskToggle), eine Aufgabenliste anlegen (CalDAV ohne Kalender-Home),
-      Abschnitte, am Handy auch Verschieben/Kopieren von Terminen. Beide
+      sagen „unsupported: <Englisch des Adapters>“, am Handy nur das
+      Englisch: Aufgaben speichern, löschen und abhaken (TaskDialog,
+      TaskView, am Handy TaskEditorModal und taskToggle), eine Aufgabenliste
+      anlegen (CalDAV ohne Kalender-Home), Abschnitte, am Handy auch
+      Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
       Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
       2 der schreibgeschützten Kalender (2026-11-30).
 

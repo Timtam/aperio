@@ -4,6 +4,7 @@ import {
   type MovedRow,
   originalKeptSentence,
   readErrorMessage,
+  eventWriteErrorMessage,
   writeErrorMessage,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
@@ -384,7 +385,10 @@ function MoveCopyScreen({
       const message =
         err instanceof SeriesNotLoadedError
           ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
-          : writeErrorMessage(err, t);
+          : // In words, a provider's refusal included, as on the desktop.
+            params.kind === 'event'
+            ? eventWriteErrorMessage(err, t)
+            : writeErrorMessage(err, t);
       // Something stands — a new series (210), a task without one of its
       // steps (273): said in place of the form and only closed.
       if (eventWriteLeftover(err)) {
