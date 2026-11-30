@@ -4,7 +4,7 @@ import { fromBackend, nextTaskOccurrence } from '@aperio/shared';
 
 import { listAccounts } from '../api/accounts';
 import { deleteTask, updateTask } from '../api/client';
-import { showEventScopeDialog } from './eventScopeDialog';
+import { showNativeChoice } from './eventScopeDialog';
 
 // Recurrence-scoped delete for DEVICE reminders (iOS/Android EventKit /
 // CalendarProvider), the task twin of confirmDeleteEvent. A recurring device
@@ -118,7 +118,9 @@ export function confirmDeleteTask(
         ? nextTaskOccurrence(task.scheduled_date, rule)
         : null;
 
-    showEventScopeDialog({
+    // Two answers and Cancel: a native alert on both platforms (Toni,
+    // 2026-11-30: native pop-ups for decisions).
+    showNativeChoice({
       title: t('dialogs.taskDeleteScope.title'),
       message: t('dialogs.taskDeleteScope.message', { title: task.title }),
       cancelLabel: t('mobile.cancel'),

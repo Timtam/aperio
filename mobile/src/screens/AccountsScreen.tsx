@@ -68,6 +68,7 @@ import { AccountSchemaForm } from '../components/AccountSchemaForm';
 /// it shares the one busy slot with the declared ones.
 const TEST_ACTION_KEY = '__test__';
 import { AppDialog } from '../components/AppDialog';
+import { askNative } from '../components/askNative';
 import ContactsPrivacyNoticeModal from '../components/ContactsPrivacyNoticeModal';
 import { FormScrollView } from '../components/FormScrollView';
 import { showSaid } from '../a11y/said';
@@ -169,16 +170,16 @@ export default function AccountsScreen() {
   // What the OS allows the device account, for its "No access" badge and
   // the "Allow access…" repair.
   const deviceAccess = useDeviceAccessReport();
-  // The repair dialog's content is fixed when it opens and kept through the
-  // closing fade; `accessDialogOpen` alone shows and hides it.
-  const [accessDialog, setAccessDialog] = useState<{
-    kind: 'settings' | 'restricted';
-    title: string;
-    message: string;
-  } | null>(null);
-  const [accessDialogOpen, setAccessDialogOpen] = useState(false);
+  // The latest of it for an answer given later: a native alert stays up
+  // when access comes back meanwhile (it cannot be closed from code).
+  const deviceAccessRef = useRef(deviceAccess);
+  useEffect(() => {
+    deviceAccessRef.current = deviceAccess;
+  }, [deviceAccess]);
   const accessBusy = useRef(false);
-  const settingsAfterDismiss = useRef(false);
+  // The grant question, once the picker that offered "This device" is gone
+  // (`askGrant`, set below; a ref, as the pick that asks for it comes first).
+  const askGrantRef = useRef<() => Promise<void>>(async () => {});
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   // Ids of external accounts whose required keychain secret is absent — the
@@ -208,7 +209,7 @@ export default function AccountsScreen() {
   // 'picker' a provider menu; 'credential'/'oauth' the chosen provider's form —
   // replacing the old always-mounted credential + OAuth forms (one long view).
   const [mode, setMode] = useState<
-    'list' | 'picker' | 'credential' | 'device' | 'schema'
+    'list' | 'picker' | 'credential' | 'schema'
   >('list');
   // The connect form for a schema-declaring adapter, as that ADAPTER declares
   // it — plus the values collected for it. Nothing in this screen knows what
@@ -374,8 +375,12 @@ export default function AccountsScreen() {
     (picked: AdapterKind) => {
       setError(null);
       if (picked === 'device_calendar') {
-        // No credentials — the OS permission prompt IS the auth step.
-        setMode('device');
+        // No credentials — the OS permission prompt IS the auth step, after
+        // a native question that says what it asks for (Toni, 2026-11-30:
+        // native pop-ups for decisions), once the picker has gone: iOS from
+        // its onDismiss, Android after its fade (`runAfterPicker`).
+        afterPicker.current = () => void askGrantRef.current();
+        setMode('list');
         return;
       }
       // Does this adapter declare its own connect form? If so it is rendered
@@ -674,12 +679,14 @@ export default function AccountsScreen() {
         await new Promise((resolve) => setTimeout(resolve, AFTER_UNLOCK_SPEECH_MS));
       }
       if (!granted) {
-        // Android asks for the calendars only, and asks again on the next
-        // press; iOS sends to its settings for both stores.
+        // Android asks for the calendars only, and asks again when the
+        // device account is picked again (the question that led here closed
+        // with its answer); iOS sends to its settings for both stores.
         const message =
           Platform.OS === 'android'
             ? t('dialogs.accounts.deviceAccessDeniedAndroid', {
-                button: t('dialogs.accounts.deviceGrantButton'),
+                add: t('dialogs.accounts.addHeading'),
+                device: deviceKind?.name ?? t('dialogs.accounts.deviceDefaultName'),
               })
             : t('dialogs.accounts.deviceAccessDenied');
         setError(message);
@@ -707,7 +714,7 @@ export default function AccountsScreen() {
     } finally {
       setSubmitting(false);
     }
-  }, [announce, load, t]);
+  }, [announce, deviceKind, load, t]);
 
   // "Allow access…" on the device account: asks where the OS still asks (and
   // says what came of it), or offers the detour the core names.
@@ -719,12 +726,23 @@ export default function AccountsScreen() {
     try {
       const { step, report } = await repairDeviceAccess();
       if (step !== 'done') {
-        setAccessDialog({
-          kind: step,
-          title: t('mobile.deviceAccess.dialogTitle', { name: report.account_names[0] ?? '' }),
-          message: deviceAccessMessage(step, report, t),
-        });
-        setAccessDialogOpen(true);
+        // A native alert (Toni, 2026-11-30): the detour to the settings is
+        // asked; where access is restricted it is a notice with one button.
+        const title = t('mobile.deviceAccess.dialogTitle', { name: report.account_names[0] ?? '' });
+        const message = deviceAccessMessage(step, report, t);
+        if (step === 'settings') {
+          const yes = await askNative(
+            { title, message, confirm: t('mobile.deviceAccess.openSettings') },
+            t('mobile.cancel'),
+          );
+          // Access that came back while the question was up needs no
+          // detour; the foreground check has already said it.
+          if (yes && deviceAccessRef.current?.repair !== 'none') {
+            void openDeviceAccessSettings();
+          }
+        } else {
+          Alert.alert(title, message, [{ text: t('mobile.deviceAccess.close') }]);
+        }
       }
     } catch (err) {
       const message = readErrorMessage(err, t);
@@ -795,24 +813,28 @@ export default function AccountsScreen() {
     return () => clearTimeout(timer);
   }, [mode, runAfterPicker]);
 
-  const confirmAccessSettings = useCallback(() => {
-    setAccessDialogOpen(false);
-    // iOS will not open another app while the dialog is still dismissing.
-    if (Platform.OS === 'ios') settingsAfterDismiss.current = true;
-    else void openDeviceAccessSettings();
-  }, []);
-
-  const afterAccessDialog = useCallback(() => {
-    if (!settingsAfterDismiss.current) return;
-    settingsAfterDismiss.current = false;
-    void openDeviceAccessSettings();
-  }, []);
-
-  // Access came back while the dialog was up (the user went to the settings
-  // and returned on their own): it has nothing left to say.
+  // "Allow access to this device's calendars?" before the OS prompt, in a
+  // native alert; the platform's own wording says what it asks for. A refusal
+  // of the OS prompt is said on the screen's error line.
+  const askGrant = useCallback(async () => {
+    const yes = await askNative(
+      {
+        title: deviceKind?.name ?? '',
+        message: t(
+          Platform.OS === 'android'
+            ? 'dialogs.accounts.deviceGrantBodyAndroid'
+            : 'dialogs.accounts.deviceGrantBody',
+        ),
+        confirm: t('dialogs.accounts.deviceGrantButton'),
+      },
+      t('mobile.cancel'),
+    );
+    if (yes) await addDevice();
+    else cancelAdd();
+  }, [addDevice, cancelAdd, deviceKind, t]);
   useEffect(() => {
-    if (accessDialogOpen && deviceAccess?.repair === 'none') setAccessDialogOpen(false);
-  }, [accessDialogOpen, deviceAccess]);
+    askGrantRef.current = askGrant;
+  }, [askGrant]);
 
   const remove = useCallback(
     (account: Account) => {
@@ -1466,41 +1488,6 @@ export default function AccountsScreen() {
         {error != null && <Text style={styles.error}>{error}</Text>}
       </AppDialog>
 
-      <AppDialog
-        visible={mode === 'device'}
-        title={deviceKind?.name ?? ''}
-        confirmLabel={t('dialogs.accounts.deviceGrantButton')}
-        cancelLabel={t('mobile.cancel')}
-        onConfirm={() => void addDevice()}
-        onCancel={cancelAdd}
-        busy={submitting}
-      >
-        <Text style={styles.deviceGrantBody}>
-          {t(
-            Platform.OS === 'android'
-              ? 'dialogs.accounts.deviceGrantBodyAndroid'
-              : 'dialogs.accounts.deviceGrantBody',
-          )}
-        </Text>
-        {/* A refusal said while a prompt or cover was closing can be cut
-            off; here it can be found again. */}
-        {error != null && <Text style={styles.error}>{error}</Text>}
-      </AppDialog>
-
-      <AppDialog
-        visible={accessDialogOpen && accessDialog != null}
-        title={accessDialog?.title ?? ''}
-        message={accessDialog?.message}
-        confirmLabel={
-          accessDialog?.kind === 'settings' ? t('mobile.deviceAccess.openSettings') : undefined
-        }
-        cancelLabel={
-          accessDialog?.kind === 'settings' ? t('mobile.cancel') : t('mobile.deviceAccess.close')
-        }
-        onConfirm={accessDialog?.kind === 'settings' ? confirmAccessSettings : undefined}
-        onCancel={() => setAccessDialogOpen(false)}
-        onDismiss={Platform.OS === 'ios' ? afterAccessDialog : undefined}
-      />
     </FormScrollView>
     {/* One-shot contacts privacy notice (app-modal; overlays the screen). */}
     <ContactsPrivacyNoticeModal
@@ -1574,7 +1561,6 @@ const makeStyles = (c: ThemeColors) =>
     pressed: { opacity: 0.7 },
     field: { gap: 6 },
     label: { fontSize: 15, fontWeight: '600', color: c.textLabel },
-    deviceGrantBody: { fontSize: 15, lineHeight: 21, color: c.textPrimary },
     input: {
       fontSize: 17,
       color: c.textPrimary,

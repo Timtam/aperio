@@ -27,7 +27,6 @@ import type {
   ImportInto,
   Reminder,
   SeriesZoneForm,
-  WeekdayQuestionText,
   ZoneAnswer,
   ZoneChoiceResult,
   ZoneEditing,
@@ -198,8 +197,6 @@ import {
 } from '../components/RemindersEditor';
 import { SoundSelect } from '../components/SoundSelect';
 import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
-import { ExceptionsLossDialog } from '../components/ExceptionsLossDialog';
-import { WeekdayQuestionDialog, type WeekdayAnswer } from '../components/WeekdayQuestionDialog';
 import { ZonePickerDialog } from '../components/ZonePickerDialog';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
@@ -250,6 +247,7 @@ import { eventGroupsForEvents } from '../api/eventGroups';
 import type { InvitationFollowUp, RootStackScreenProps } from '../navigation/types';
 import { useShowHiddenCalendarTargets } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
+import { carryOfferOf, carryQuestion } from '../state/carryOffer';
 import { confirmDeleteEvent } from '../state/eventDeleteScope';
 import { stepWriteWait } from '../state/stepWriteWait';
 import { writeLastUsedCalendar } from '../state/lastUsedCalendar';
@@ -512,13 +510,6 @@ function EventEditorScreen({
   // The save the question was asked about, as it went out: the yes answers
   // that save and no other (the fields stay editable while it is on its way).
   const askedSaveRef = useRef<string | null>(null);
-  // The question itself, shown in this screen (question 15 of stage 12): the
-  // root `EventScopeDialogHost` cannot present over the editor sheet on iOS.
-  const [lossQuestion, setLossQuestion] = useState<{
-    title: string;
-    message: string;
-    confirm: string;
-  } | null>(null);
   const closeNotice = useCallback(() => {
     if (splitNotice == null || leavingNotice.current) return;
     leavingNotice.current = true;
@@ -1509,6 +1500,39 @@ function EventEditorScreen({
           .getState()
           ?.routeNames?.includes('EventGroupCarry');
         if (!reachable) return false;
+        // The question itself, in a native alert, before the carry screen
+        // opens (Toni, 2026-11-30: the question native, the screen only for
+        // the report). No: the save stands on its own, and the editor closes
+        // as it would without a group. Nothing any copy can take: said, and
+        // the same.
+        const question = carryQuestion({
+          plan,
+          offer: carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts),
+          scope,
+          zoneTo: zoneMove?.anchorAfter.tzid ?? null,
+          calendarName: (id) => cals.find((c) => c.id === id)?.name ?? id,
+          t,
+        });
+        if (question.nothingToCarry) {
+          await new Promise<void>((resolve) =>
+            Alert.alert(
+              t('dialogs.eventGroupCarry.title'),
+              question.message,
+              [{ text: t('dialogs.eventGroupCarry.dismiss'), onPress: () => resolve() }],
+              { cancelable: true, onDismiss: () => resolve() },
+            ),
+          );
+          return false;
+        }
+        const carryIt = await askNative(
+          {
+            title: t('dialogs.eventGroupCarry.title'),
+            message: question.message,
+            confirm: t('dialogs.eventGroupCarry.carry'),
+          },
+          t('dialogs.eventGroupCarry.keep'),
+        );
+        if (!carryIt) return false;
         navigation.replace('EventGroupCarry', {
           group,
           anchor,
@@ -1546,7 +1570,7 @@ function EventEditorScreen({
         return false;
       }
     },
-    [navigation],
+    [navigation, t],
   );
 
 
@@ -3040,7 +3064,16 @@ function EventEditorScreen({
       const loss = exceptionsLossOf(err);
       if (loss != null && lossAskable && !consentSent && shown.current) {
         askedSaveRef.current = sentSave;
-        setLossQuestion(exceptionsLossQuestion(loss, trimmedTitle, t));
+        // A native alert (Toni, 2026-11-30): it lies above the editor sheet,
+        // which the root dialog host could not (question 15 of stage 12).
+        // Yes saves the same form again with the consent.
+        void askNative(
+          exceptionsLossQuestion(loss, trimmedTitle, t),
+          t('dialogs.cancel'),
+          true,
+        ).then((saveAnyway) => {
+          if (saveAnyway) void saveRef.current({ ...lastConsentRef.current, acceptsLoss: true });
+        });
         return;
       }
       const message = eventWriteErrorMessage(err, t);
@@ -3136,9 +3169,19 @@ function EventEditorScreen({
         setError(message);
         AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
       },
-      { calendar: cal, language: i18n.language },
+      {
+        calendar: cal,
+        language: i18n.language,
+        // The scope this editor reaches, chosen when it opened: not asked
+        // again (Toni, 2026-11-30: "Umfang übernehmen", as the desktop).
+        scope: isOccurrence
+          ? editScope === 'this_and_future'
+            ? 'thisAndFuture'
+            : editScope
+          : undefined,
+      },
     );
-  }, [calendars, isOccurrence, navigation, occurrence, original, t, i18n.language]);
+  }, [calendars, editScope, isOccurrence, navigation, occurrence, original, t, i18n.language]);
 
   // "Notify attendees", or the sentence that says who informs them: the rule
   // the desktop shares (decisions 70a, 74a, 76a).
@@ -3246,16 +3289,6 @@ function EventEditorScreen({
     zoneEntryOffsets === null ? '' : zoneChoiceEntry(view.zone, zoneEntryOffsets, t);
   const zoneButtonRef = useRef<ViewInstance | null>(null);
   const [zonePickerOpen, setZonePickerOpen] = useState(false);
-  /** The weekday question while it is open, with the choice it asks about. */
-  const [weekdayAsk, setWeekdayAsk] = useState<{
-    question: WeekdayQuestionText;
-    result: ZoneChoiceResult;
-    zone: string | null;
-    rule: string;
-    start: string;
-    /** The zone in effect before, as the button named it. */
-    entry: string;
-  } | null>(null);
   const zoneSayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -3370,37 +3403,46 @@ function EventEditorScreen({
       applyZoneAnswer(result, change.asNow, asked);
       return;
     }
-    setWeekdayAsk({
-      ...asked,
-      result,
-      question: weekdayQuestion({
-        change,
-        start,
-        rrule: rule,
-        zone: pick.zone,
-        language: i18n.language,
-        t,
-      }),
+    // The weekday question (138a) in a native alert (Toni, 2026-11-30):
+    // „Zeitzone nicht ändern“ is its Cancel — at the bottom on iOS, chosen by
+    // the VoiceOver escape gesture, a tap outside and the back button — and
+    // at most two answers follow, which fits Android's three buttons. The
+    // answers are long, so Android stacks them, positive on top, which
+    // reverses the array: they go in reversed there, so both platforms read
+    // the rule's answer first.
+    const question = weekdayQuestion({
+      change,
+      start,
+      rrule: rule,
+      zone: pick.zone,
+      language: i18n.language,
+      t,
     });
-  };
-  /** The weekday question's answer, once it is gone: keeping the zone, the
-   *  back button and a tap outside change nothing. */
-  const answerWeekday = (answer: WeekdayAnswer) => {
-    const asked = weekdayAsk;
-    setWeekdayAsk(null);
-    if (asked === null) return;
-    const change = asked.result.change;
-    if (answer === null || change === null) {
-      afterZoneDialog(zoneUnchangedAnnouncement(asked.entry, t));
-      return;
-    }
-    applyZoneAnswer(asked.result, answer === 'rule' ? change.asRule : change.asNow, asked);
-  };
-  /** The loss question's answer, once it is gone: yes saves the same form
-   *  again with the consent (decisions 243-253). */
-  const answerLoss = (saveAnyway: boolean) => {
-    setLossQuestion(null);
-    if (saveAnyway) void saveRef.current({ ...lastConsentRef.current, acceptsLoss: true });
+    let answered = false;
+    const answerWeekday = (answer: 'rule' | 'now' | null) => {
+      if (answered) return;
+      answered = true;
+      if (answer === null) {
+        afterZoneDialog(zoneUnchangedAnnouncement(asked.entry, t));
+        return;
+      }
+      applyZoneAnswer(result, answer === 'rule' ? change.asRule : change.asNow, asked);
+    };
+    Alert.alert(
+      question.title,
+      question.message,
+      [
+        { text: question.keep, style: 'cancel', onPress: () => answerWeekday(null) },
+        ...(Platform.OS === 'android'
+          ? [...question.answers].reverse()
+          : question.answers
+        ).map((button) => ({
+          text: button.label,
+          onPress: () => answerWeekday(button.answer),
+        })),
+      ],
+      { cancelable: true, onDismiss: () => answerWeekday(null) },
+    );
   };
 
   // Save in the header, always on screen: below the fold, with the keyboard
@@ -3960,12 +4002,6 @@ function EventEditorScreen({
           calendarZones={targetZones}
           onDone={pickZone}
         />
-      )}
-      {weekdayAsk !== null && (
-        <WeekdayQuestionDialog question={weekdayAsk.question} onDone={answerWeekday} />
-      )}
-      {lossQuestion !== null && (
-        <ExceptionsLossDialog question={lossQuestion} onDone={answerLoss} />
       )}
 
       {/* Reminders — relative-to-start / absolute / app-start, the same editor

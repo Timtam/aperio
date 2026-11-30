@@ -101,10 +101,11 @@ export type RootStackParamList = {
     goneUnread?: boolean;
     then?: InvitationFollowUp | null;
   };
-  // "Carry this change to the other copies?" — asked AFTER an edit to a
-  // grouped event was saved (DESIGN-event-groups.md, Stufe 2). Everything it
-  // needs rides in: re-reading would risk a different answer than the one the
-  // question was asked about.
+  // Carrying an edit of a grouped event to the other copies
+  // (DESIGN-event-groups.md, Stufe 2): opened once the editor's question,
+  // asked AFTER the save, was answered yes; it carries at once and reports.
+  // Everything it needs rides in: re-reading would risk a different carry
+  // than the one the question was asked about.
   EventGroupCarry: {
     group: EventGroup;
     anchor: { calendar_id: string; event_id: string };

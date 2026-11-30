@@ -86,6 +86,11 @@ concepts), adapted to the way VoiceOver and TalkBack work:
   sound, weekday and similar pickers – are **collapsed**: one button announcing
   "field: current value", opening the options in a small dialog. An editor is a
   handful of swipes to walk through, not one per calendar you own.
+- **Decisions** – deleting, which part of a series, carrying a change to the
+  other copies, a new server fingerprint – come as the **system's own
+  pop-ups**, with the sound and gestures you know from other apps. On Android
+  the question which part of a series stays a dialog of the app, since the
+  system shows at most three buttons there.
 
 ## Mobile-specific settings
 

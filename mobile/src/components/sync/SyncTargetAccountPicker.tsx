@@ -31,7 +31,7 @@ import {
 import { useSyncErrorMessage } from '../../api/syncErrorMessage';
 import { useThemedStyles, type ThemeColors } from '../../theme';
 import { formatLongDateTime } from '../../intl/dateFormat';
-import { AppDialog } from '../AppDialog';
+import { askHostKeyTrust } from './askHostKeyTrust';
 import { askNative } from '../askNative';
 
 /**
@@ -142,18 +142,18 @@ export function SyncTargetAccountPicker({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** The account whose host key is being confirmed, with the freshly-probed
-   *  fingerprint — the §19.5 gesture, offered for exactly the account that was
-   *  refused instead of a message the user has no way to act on. */
-  const [trustFor, setTrustFor] = useState<Account | null>(null);
-  const [trustPreview, setTrustPreview] = useState<HostKeyPreview | null>(null);
+  /** The §19.5 gesture, offered for exactly the account that was refused
+   *  instead of a message the user has no way to act on: asks whether to
+   *  trust the freshly-probed fingerprint (`askTrust`, set below; a ref, as
+   *  the select it follows comes first and the trust's yes selects again). */
+  const trustRef = useRef<(account: Account, preview: HostKeyPreview) => Promise<void>>(
+    async () => {},
+  );
   /** Every listed account's host-key pin, keyed by account id. Absent = its
    *  adapter pins none, or the read has not answered yet. Read for the whole
    *  (short) list rather than per selection: this screen has no detail pane, so
    *  the fingerprint has to ride on the row itself. */
   const [pins, setPins] = useState<Record<string, HostKeyPinInfo>>({});
-  /** The account whose pin the user is about to drop. */
-  const [forgetFor, setForgetFor] = useState<Account | null>(null);
 
   // The one node that outlives every state change in here, and whose text IS
   // the state. See the component doc.
@@ -263,6 +263,7 @@ export function SyncTargetAccountPicker({
 
   const runSelect = useCallback(
     async (account: Account) => {
+      let trust: HostKeyPreview | null = null;
       setError(null);
       setBusyId(account.id);
       // Say that the probe STARTED — see the component doc. On iOS this is
@@ -317,28 +318,23 @@ export function SyncTargetAccountPicker({
           () => null,
         );
         if (preview != null && preview.status.kind !== 'unchanged') {
-          // No error text here on purpose: the dialog IS the message, it takes
-          // screen-reader focus onto its own title, and a second assertive
-          // announcement fired underneath it would talk over that. The
-          // sentence appears if the user declines — see `cancelTrust`.
-          setTrustFor(account);
-          setTrustPreview(preview);
-          return;
+          // No error text here on purpose: the question IS the message, and
+          // a second assertive announcement fired underneath it would talk
+          // over it. The sentence appears if the user declines — see
+          // `cancelTrust`.
+          trust = preview;
+        } else {
+          showError(messageForError(err));
         }
-        showError(messageForError(err));
       } finally {
         setBusyId(null);
       }
+      if (trust != null) await trustRef.current(account, trust);
     },
     [announce, focusOn, i18n.language, onChanged, showError, t, messageForError],
   );
 
-  const acceptTrust = useCallback(async () => {
-    const preview = trustPreview;
-    const account = trustFor;
-    setTrustPreview(null);
-    setTrustFor(null);
-    if (preview == null || account == null) return;
+  const acceptTrust = useCallback(async (account: Account, preview: HostKeyPreview) => {
     try {
       await trustSftpHostKey(preview.host_port, preview.fingerprint);
     } catch (err) {
@@ -350,15 +346,11 @@ export function SyncTargetAccountPicker({
     // select that follows succeeds.
     await reload();
     await runSelect(account);
-  }, [reload, runSelect, showError, trustFor, trustPreview, messageForError]);
+  }, [reload, runSelect, showError, messageForError]);
 
   /** Drop the pin, then say so and land on the status note — the pressed
    *  button is gone with the section it lived in. */
-  const runForget = useCallback(async () => {
-    const account = forgetFor;
-    const hostPort = account ? pins[account.id]?.host_port : null;
-    setForgetFor(null);
-    if (!account || !hostPort) return;
+  const runForget = useCallback(async (hostPort: string) => {
     try {
       await forgetSftpHostKey(hostPort);
       await reload();
@@ -367,20 +359,29 @@ export function SyncTargetAccountPicker({
     } catch (err) {
       showError(messageForError(err));
     }
-  }, [
-    announce,
-    focusOn,
-    forgetFor,
-    messageForError,
-    pins,
-    reload,
-    showError,
-    t,
-  ]);
+  }, [announce, focusOn, messageForError, reload, showError, t]);
+
+  /** Dropping a pin is a security decision, so it is confirmed, natively,
+   *  and the question NAMES the server it is about. */
+  const askForget = useCallback(
+    async (account: Account) => {
+      const hostPort = pins[account.id]?.host_port;
+      if (!hostPort) return;
+      const yes = await askNative(
+        {
+          title: t('dialogs.settings.sync.sftpForgetPin'),
+          message: t('dialogs.settings.sync.sftpForgetPinConfirm', { hostPort }),
+          confirm: t('dialogs.settings.sync.sftpForgetPin'),
+        },
+        t('mobile.cancel'),
+        true,
+      );
+      if (yes) await runForget(hostPort);
+    },
+    [pins, runForget, t],
+  );
 
   const cancelTrust = useCallback(() => {
-    setTrustPreview(null);
-    setTrustFor(null);
     // Declining the fingerprint means the account still cannot hold the
     // dataset, and the dialog that said so is gone — so say it on the screen,
     // where it stays re-readable and next to the button that retries.
@@ -396,6 +397,22 @@ export function SyncTargetAccountPicker({
       )}`,
     );
   }, [showError, t]);
+
+  // The fingerprint question, natively (Toni, 2026-11-30); the account
+  // picker and the connect form share it (`askHostKeyTrust`).
+  const askTrust = useCallback(
+    async (account: Account, preview: HostKeyPreview) => {
+      if (await askHostKeyTrust(preview.host_port, preview, t)) {
+        await acceptTrust(account, preview);
+      } else {
+        cancelTrust();
+      }
+    },
+    [acceptTrust, cancelTrust, t],
+  );
+  useEffect(() => {
+    trustRef.current = askTrust;
+  }, [askTrust]);
 
   // The accounts screen is a sibling route on the SAME settings stack as this
   // one, so the user lands where they add a target and comes straight back —
@@ -605,7 +622,7 @@ export function SyncTargetAccountPicker({
                           accessibilityLabel={`${t(
                             'dialogs.settings.sync.sftpForgetPin',
                           )}: ${pin.host_port ?? account.display_name}`}
-                          onPress={() => setForgetFor(account)}
+                          onPress={() => void askForget(account)}
                           style={({ pressed }) => [
                             styles.smallButton,
                             pressed && styles.pressed,
@@ -636,65 +653,6 @@ export function SyncTargetAccountPicker({
         </Text>
       </Pressable>
 
-      {/* §19.5 — the fingerprint decision, in the app's focus-trapping popup so
-          the numbers cannot be confirmed by a stray tap on the screen behind.
-          Same pin store as the connect form's trust panel, keyed by host:port,
-          so a fingerprint confirmed on either path is confirmed for both. */}
-      <AppDialog
-        visible={trustPreview != null}
-        title={
-          trustPreview?.status.kind === 'changed'
-            ? t('dialogs.settings.sync.sftpTrustChangedTitle')
-            : t('dialogs.settings.sync.sftpTrustNewTitle')
-        }
-        message={
-          trustPreview?.status.kind === 'changed'
-            ? t('dialogs.settings.sync.sftpTrustChangedBody')
-            : t('dialogs.settings.sync.sftpTrustNewBody')
-        }
-        confirmLabel={
-          trustPreview?.status.kind === 'changed'
-            ? t('dialogs.settings.sync.sftpTrustAcceptChanged')
-            : t('dialogs.settings.sync.sftpTrustAcceptNew')
-        }
-        cancelLabel={t('dialogs.settings.sync.sftpTrustCancel')}
-        destructive={trustPreview?.status.kind === 'changed'}
-        onConfirm={() => void acceptTrust()}
-        onCancel={cancelTrust}
-      >
-        <Text style={styles.trustField}>
-          {t('dialogs.settings.sync.sftpTrustHostLabel')}:{' '}
-          {trustPreview?.host_port ?? ''}
-        </Text>
-        {trustPreview?.status.kind === 'changed' && (
-          <Text style={styles.trustField}>
-            {t('dialogs.settings.sync.sftpTrustStoredLabel')}:{' '}
-            {trustPreview.status.stored}
-          </Text>
-        )}
-        <Text style={styles.trustField}>
-          {t('dialogs.settings.sync.sftpTrustPresentedLabel')}:{' '}
-          {trustPreview?.fingerprint ?? ''}
-        </Text>
-        <Text style={styles.hint}>
-          {t('dialogs.settings.sync.sftpTrustVerifyHint')}
-        </Text>
-      </AppDialog>
-
-      {/* Dropping a pin is a security decision, so it is confirmed and the
-          confirmation NAMES the server it is about. */}
-      <AppDialog
-        visible={forgetFor != null}
-        title={t('dialogs.settings.sync.sftpForgetPin')}
-        message={t('dialogs.settings.sync.sftpForgetPinConfirm', {
-          hostPort: forgetFor ? (pins[forgetFor.id]?.host_port ?? '') : '',
-        })}
-        confirmLabel={t('dialogs.settings.sync.sftpForgetPin')}
-        cancelLabel={t('mobile.cancel')}
-        destructive
-        onConfirm={() => void runForget()}
-        onCancel={() => setForgetFor(null)}
-      />
     </>
   );
 }
@@ -744,7 +702,6 @@ const makeStyles = (c: ThemeColors) =>
       alignItems: 'center',
     },
     ghostButtonText: { fontSize: 16, fontWeight: '600', color: c.link },
-    trustField: { fontSize: 14, color: c.textPrimary, fontFamily: 'monospace' },
     pressed: { opacity: 0.7 },
     error: { fontSize: 15, fontWeight: '600', color: c.danger },
   });

@@ -47,7 +47,6 @@ export function AppDialog({
   confirmDisabled = false,
   destructive = false,
   busy = false,
-  cancelFirst = false,
   input,
   children,
 }: {
@@ -75,11 +74,6 @@ export function AppDialog({
   destructive?: boolean;
   /** Disables every control + blocks dismissal while an action is in flight. */
   busy?: boolean;
-  /** Put Cancel first, after the message and before `children`, for a
-   *  question whose answers are the children and whose first answer is to
-   *  change nothing (the weekday question, 138a). The footer then holds only
-   *  Confirm, if any. */
-  cancelFirst?: boolean;
   /** Optional secure/plain field; when present, initial SR focus lands here. */
   input?: AppDialogInput;
   /** Escape hatch for richer bodies (e.g. a radio choice). */
@@ -97,19 +91,6 @@ export function AppDialog({
   };
 
   const blocked = confirmDisabled || busy;
-
-  const cancelButton = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={cancelLabel}
-      accessibilityState={{ disabled: busy }}
-      disabled={busy}
-      onPress={onCancel}
-      style={({ pressed }) => [styles.ghost, pressed && styles.ghostPressed]}
-    >
-      <Text style={styles.ghostText}>{cancelLabel}</Text>
-    </Pressable>
-  );
 
   return (
     <Modal
@@ -148,7 +129,6 @@ export function AppDialog({
                 {message}
               </Text>
             )}
-            {cancelFirst && cancelButton}
             {children}
             {input != null && (
               <TextInput
@@ -169,29 +149,36 @@ export function AppDialog({
               />
             )}
           </ScrollView>
-          {(!cancelFirst || confirmLabel != null) && (
-            <View style={styles.buttons}>
-              {!cancelFirst && cancelButton}
-              {confirmLabel != null && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={confirmLabel}
-                  accessibilityState={{ disabled: blocked, busy }}
-                  disabled={blocked}
-                  onPress={onConfirm}
-                  style={({ pressed }) => [
-                    destructive ? styles.danger : styles.primary,
-                    pressed && !blocked && styles.confirmPressed,
-                    blocked && styles.confirmDisabled,
-                  ]}
-                >
-                  <Text style={destructive ? styles.dangerText : styles.primaryText}>
-                    {confirmLabel}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-          )}
+          <View style={styles.buttons}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={cancelLabel}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={onCancel}
+              style={({ pressed }) => [styles.ghost, pressed && styles.ghostPressed]}
+            >
+              <Text style={styles.ghostText}>{cancelLabel}</Text>
+            </Pressable>
+            {confirmLabel != null && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={confirmLabel}
+                accessibilityState={{ disabled: blocked, busy }}
+                disabled={blocked}
+                onPress={onConfirm}
+                style={({ pressed }) => [
+                  destructive ? styles.danger : styles.primary,
+                  pressed && !blocked && styles.confirmPressed,
+                  blocked && styles.confirmDisabled,
+                ]}
+              >
+                <Text style={destructive ? styles.dangerText : styles.primaryText}>
+                  {confirmLabel}
+                </Text>
+              </Pressable>
+            )}
+          </View>
         </View>
       </View>
     </Modal>

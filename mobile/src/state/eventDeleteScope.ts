@@ -29,6 +29,16 @@ import { deleteThisAndFuture } from './deleteSeriesFromOccurrence';
 
 type Tr = (key: string, vars?: Record<string, unknown>) => string;
 
+/** Which part of a series a delete reaches: the editor knows it already (the
+ *  scope it was opened with), the calendar surfaces ask. */
+export type DeleteScope = 'occurrence' | 'thisAndFuture' | 'series';
+
+const SCOPE_LABEL: Record<DeleteScope, string> = {
+  occurrence: 'dialogs.event.scope.occurrence',
+  thisAndFuture: 'dialogs.event.scope.thisAndFuture',
+  series: 'dialogs.event.scope.series',
+};
+
 /** Pop the delete-confirm for `ev`; on a successful mutation calls
  *  `onSuccess(announceMessage)`, on failure `onError(message)`.
  *
@@ -44,13 +54,19 @@ type Tr = (key: string, vars?: Record<string, unknown>) => string;
  *  logic lives in one place.
  *
  *  `opts.language` names the days of deleted occurrences a delete from one
- *  occurrence on brought back and could not delete again (decision 253). */
+ *  occurrence on brought back and could not delete again (decision 253).
+ *
+ *  `opts.scope` is the part of a series the delete reaches where it is known
+ *  already: the editor's, chosen when it opened (Toni, 2026-11-30: "Umfang
+ *  übernehmen", as the desktop editor does). Then the scope is not asked
+ *  again; the delete is confirmed for that scope, and an organizer is asked
+ *  whether to notify. */
 export function confirmDeleteEvent(
   ev: CalendarEvent,
   t: Tr,
   onSuccess: (message: string) => void,
   onError: (message: string) => void,
-  opts: { calendar?: NoticeCalendar | null; language?: string } = {},
+  opts: { calendar?: NoticeCalendar | null; language?: string; scope?: DeleteScope } = {},
 ): void {
   const series = seriesIdOf(ev);
   // Non-null only for an expanded occurrence of a recurring series.
@@ -118,47 +134,94 @@ export function confirmDeleteEvent(
     );
   };
 
-  // Recurring-occurrence delete. Rendered as an in-app dialog (NOT Alert): the
-  // organizer form pairs a notify/silent radio (default: notify) with three scope
-  // buttons — this occurrence / this and all following / whole series — so the
-  // notify choice is made once and every scope applies it. Everyone else gets the
-  // three scope buttons alone (silent). A native Alert can't carry this many
-  // options — Android keeps only its first three buttons — so whole-series
-  // delete would be unreachable; the dialog renders them all, matching the
-  // desktop DeleteEventScopeDialog.
+  // One scope's delete, with or without the attendees told.
+  const removeBy = (scope: DeleteScope, send: boolean) =>
+    scope === 'occurrence'
+      ? removeOccurrence(send)
+      : scope === 'thisAndFuture'
+        ? removeThisAndFuture(send)
+        : deleteWith(send);
+
+  // An organizer's second question, once the scope is known (Toni,
+  // 2026-11-30: "zwei Fragen", as the desktop editor asks): keep, remove
+  // without telling anyone, or cancel for the attendees — three buttons, a
+  // native alert on both platforms.
+  const notifyQuestion = (scope: DeleteScope) =>
+    Alert.alert(
+      t('dialogs.event.cancelChoice.title'),
+      t(
+        scope === 'occurrence'
+          ? 'dialogs.event.cancelChoice.occurrenceMessage'
+          : scope === 'thisAndFuture'
+            ? 'dialogs.event.cancelChoice.thisAndFutureMessage'
+            : 'dialogs.event.cancelChoice.message',
+        { title: ev.title },
+      ),
+      [
+        { text: t('mobile.cancel'), style: 'cancel' },
+        {
+          text: t('dialogs.event.cancelChoice.removeSilently'),
+          style: 'destructive',
+          onPress: () => removeBy(scope, false),
+        },
+        {
+          text: t(
+            scope === 'occurrence'
+              ? 'dialogs.event.cancelChoice.cancelOccurrence'
+              : scope === 'thisAndFuture'
+                ? 'dialogs.event.cancelChoice.cancelThisAndFuture'
+                : 'dialogs.event.cancelChoice.cancelMeeting',
+          ),
+          style: 'destructive',
+          onPress: () => removeBy(scope, true),
+        },
+      ],
+      { cancelable: true },
+    );
+
+  // A delete whose scope is known (the editor's): confirmed for that scope
+  // alone, with the sentence about who is told where there is one.
+  const scopedConfirm = (scope: DeleteScope, extra: string, run: () => void) =>
+    Alert.alert(
+      t('dialogs.confirm.deleteEventTitle'),
+      `${t('dialogs.confirm.deleteEventMessage', { title: ev.title })} ${t(
+        'dialogs.event.scope.label',
+      )}: ${t(SCOPE_LABEL[scope])}.${extra ? ` ${extra}` : ''}`,
+      [
+        { text: t('mobile.cancel'), style: 'cancel' },
+        { text: t('dialogs.event.delete'), style: 'destructive', onPress: run },
+      ],
+      { cancelable: true },
+    );
+
+  // Recurring-occurrence delete: the scope first (the shared chooser — a
+  // native alert on iOS, the app's own dialog on Android, which shows only
+  // three buttons in a native one; Toni, 2026-11-30), then for an organizer
+  // whether to notify (`notifyQuestion`). Where the editor knows the scope,
+  // it is not asked again.
   const occurrenceAlert = (organizer: boolean) =>
     organizer
-      ? showEventScopeDialog({
-          title: t('dialogs.deleteScope.title'),
-          message: t('dialogs.deleteScope.organizerMessage', { title: ev.title }),
-          cancelLabel: t('dialogs.deleteScope.cancel'),
-          notify: {
-            legend: t('dialogs.deleteScope.notifyLegend'),
-            notifyLabel: t('dialogs.deleteScope.notifyAttendees'),
-            silentLabel: t('dialogs.deleteScope.notifySilent'),
-          },
-          options: [
-            {
-              key: 'occurrence',
-              label: t('dialogs.deleteScope.occurrence'),
-              destructive: true,
-              run: (send) => removeOccurrence(send),
-            },
-            {
-              key: 'thisAndFuture',
-              label: t('dialogs.deleteScope.thisAndFuture'),
-              destructive: true,
-              run: (send) => removeThisAndFuture(send),
-            },
-            {
-              key: 'series',
-              label: t('dialogs.deleteScope.series'),
-              destructive: true,
-              run: (send) => deleteWith(send),
-            },
-          ],
-        })
-      : showEventScopeDialog({
+      ? opts.scope
+        ? notifyQuestion(opts.scope)
+        : showEventScopeDialog({
+            title: t('dialogs.deleteScope.title'),
+            message: t('dialogs.deleteScope.message', { title: ev.title }),
+            cancelLabel: t('dialogs.deleteScope.cancel'),
+            options: (['occurrence', 'thisAndFuture', 'series'] as const).map((scope) => ({
+              key: scope,
+              label: t(`dialogs.deleteScope.${scope}`),
+              run: () => notifyQuestion(scope),
+            })),
+          })
+      : opts.scope
+        ? scopedConfirm(
+            opts.scope,
+            invitationLocked(opts.calendar, ev) || saysNobodyIsTold() ? deleteSentence() : '',
+            opts.scope === 'series'
+              ? () => deleteWith(notice !== 'byFile' && ev.attendees.length > 0)
+              : () => removeBy(opts.scope!, false),
+          )
+        : showEventScopeDialog({
           title: t('dialogs.confirm.deleteEventTitle'),
           message: `${t('dialogs.confirm.deleteEventMessage', { title: ev.title })}${
             invitationLocked(opts.calendar, ev) || saysNobodyIsTold()
@@ -195,24 +258,7 @@ export function confirmDeleteEvent(
           ],
         });
 
-  const choiceAlert = () =>
-    Alert.alert(
-      t('dialogs.event.cancelChoice.title'),
-      t('dialogs.event.cancelChoice.message', { title: ev.title }),
-      [
-        { text: t('mobile.cancel'), style: 'cancel' },
-        {
-          text: t('dialogs.event.cancelChoice.removeSilently'),
-          style: 'destructive',
-          onPress: () => deleteWith(false),
-        },
-        {
-          text: t('dialogs.event.cancelChoice.cancelMeeting'),
-          style: 'destructive',
-          onPress: () => deleteWith(true),
-        },
-      ],
-    );
+  const choiceAlert = () => notifyQuestion('series');
 
   // The PROVIDER decides, so no notify/silent choice it would not keep: the
   // sentence says what it will do, and every scope carries the same `send`.
@@ -221,7 +267,11 @@ export function confirmDeleteEvent(
   // out of its scheduling altogether (98) — asking it to send would ask for
   // what nobody does.
   const providerDecidesOccurrenceDialog = (sentence: string, send: boolean) =>
-    showEventScopeDialog({
+    opts.scope
+      ? send
+        ? scopedAlways(opts.scope, sentence)
+        : scopedConfirm(opts.scope, sentence, () => removeBy(opts.scope!, false))
+      : showEventScopeDialog({
       title: t('dialogs.deleteScope.title'),
       message: `${t('dialogs.deleteScope.message', { title: ev.title })} ${sentence}`,
       cancelLabel: t('dialogs.deleteScope.cancel'),
@@ -246,6 +296,36 @@ export function confirmDeleteEvent(
         },
       ],
     });
+
+  // The provider cancels for the attendees whatever it is asked (80a), for
+  // the scope the editor knows: one button that says so.
+  const scopedAlways = (scope: DeleteScope, sentence: string) =>
+    Alert.alert(
+      t('dialogs.event.cancelChoice.title'),
+      t(
+        scope === 'occurrence'
+          ? 'dialogs.event.cancelChoice.alwaysOccurrenceMessage'
+          : scope === 'thisAndFuture'
+            ? 'dialogs.event.cancelChoice.alwaysThisAndFutureMessage'
+            : 'dialogs.event.cancelChoice.alwaysMessage',
+        { title: ev.title, sentence },
+      ),
+      [
+        { text: t('mobile.cancel'), style: 'cancel' },
+        {
+          text: t(
+            scope === 'occurrence'
+              ? 'dialogs.event.cancelChoice.cancelOccurrence'
+              : scope === 'thisAndFuture'
+                ? 'dialogs.event.cancelChoice.cancelThisAndFuture'
+                : 'dialogs.event.cancelChoice.cancelMeeting',
+          ),
+          style: 'destructive',
+          onPress: () => removeBy(scope, true),
+        },
+      ],
+      { cancelable: true },
+    );
 
   const alwaysAlert = (sentence: string) =>
     Alert.alert(

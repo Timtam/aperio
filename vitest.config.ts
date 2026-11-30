@@ -50,6 +50,13 @@ export default defineConfig({
       '@aperio/shared': fileURLToPath(
         new URL('./shared/index.ts', import.meta.url),
       ),
+      // The phone modules a test loads import React Native, which only the
+      // mobile packages install, and CI's Frontend job does not: a stub,
+      // the same file locally and in CI, which a test mocks where it needs
+      // the calls.
+      'react-native': fileURLToPath(
+        new URL('./src/test-stubs/reactNative.ts', import.meta.url),
+      ),
     },
   },
   test: {

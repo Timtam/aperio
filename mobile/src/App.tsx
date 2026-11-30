@@ -804,9 +804,10 @@ function AppContent() {
           <AppBadge />
           <WidgetSnapshot />
           {/* Shared event-scope chooser (delete/edit "this occurrence / this and
-              all following / whole series"). App-global so the row handlers can
-              open it imperatively; overlays whatever tab/editor is focused. */}
-          <EventScopeDialogHost />
+              all following / whole series") on Android; iOS asks it in a native
+              alert. App-global so the row handlers can open it imperatively;
+              overlays whatever tab/editor is focused. */}
+          {Platform.OS === 'android' && <EventScopeDialogHost />}
           {/* A calendar file shared into Aperio or opened in it from another
               app (DESIGN-file-import.md, I5): opens the editor or the import
               list in the calendar tab, over whatever is focused. */}
