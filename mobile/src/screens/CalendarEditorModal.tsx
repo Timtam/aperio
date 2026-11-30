@@ -36,6 +36,7 @@ import {
 } from '../state/useSignatures';
 import { useSoundPref } from '../state/useSoundPref';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Manage a single calendar: rename it, bind a colour label, or (local only)
 // delete it. Mirrors ListEditorModal's interaction patterns (rename field +
@@ -112,7 +113,7 @@ export default function CalendarEditorModal({
       try {
         await reload();
       } catch (err) {
-        setError(readErrorMessage(err, t));
+        showSaid(setError, readErrorMessage(err, t));
       } finally {
         setLoading(false);
       }

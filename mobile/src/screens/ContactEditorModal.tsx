@@ -45,6 +45,7 @@ import { useListFocusManager } from '../a11y/useListFocusManager';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Create / edit a contact OR a distribution list (group). Screen-reader-first:
 // every field is a labelled stop; the address book is a radio group (no native
@@ -258,7 +259,7 @@ export default function ContactEditorModal({
           // A miss (e.g. a directory hit the re-enumeration didn't return) must
           // NOT leave a silent blank form that would save as a junk create.
           if (!found) {
-            setError(t('dialogs.contact.loadFailed'));
+            showSaid(setError, t('dialogs.contact.loadFailed'));
             return;
           }
           setOriginal(found);
@@ -292,7 +293,7 @@ export default function ContactEditorModal({
           }
         }
       } catch (err) {
-        if (!cancelled) setError(readErrorMessage(err, t));
+        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
       }
     })();
     return () => {
@@ -350,7 +351,7 @@ export default function ContactEditorModal({
         if (original == null) {
           // The contact never loaded (a missed directory hit) — refuse to save
           // (it would otherwise fall through to a junk create).
-          setError(t('dialogs.contact.loadFailed'));
+          showSaid(setError, t('dialogs.contact.loadFailed'));
           return;
         }
         await updateContact({

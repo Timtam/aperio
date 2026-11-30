@@ -2,7 +2,7 @@ import { eventWriteErrorMessage } from '@aperio/shared';
 import { answerTargetId, occurrenceIsoOf } from '@aperio/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   AttendeeStatus,
@@ -11,6 +11,7 @@ import {
 } from '../api/calendar';
 import { resolveCalendarUserEmail } from '../state/currentUserEmail';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // RSVP affordance for an existing meeting (DESIGN §7.3) — the mobile twin of the
 // desktop EventRsvp. Shown only when the event carries per-attendee response
@@ -154,13 +155,7 @@ export function EventRsvp({
         oneOccurrence && unsupported
           ? t('dialogs.event.rsvp.occurrenceUnsupported')
           : eventWriteErrorMessage(err, t);
-      setError(message);
-      // Android reads the line below as a live region; iOS has none, so it is
-      // announced only there — saying it twice on TalkBack is worse than
-      // saying it once.
-      if (Platform.OS === 'ios') {
-        AccessibilityInfo.announceForAccessibility(message);
-      }
+      showSaid(setError, message);
     } finally {
       setPending(null);
     }

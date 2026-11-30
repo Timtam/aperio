@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { readFailureSentence } from '@aperio/shared';
 
 import { FreeBusy, FreeBusySlot, queryFreeBusy } from '../api/calendar';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Attendee free/busy check for the event editor — the mobile twin of the
 // desktop EventDialog's "Check availability". On demand it queries the
@@ -66,13 +67,8 @@ export function AvailabilityChecker({
     setError(null);
   }, [attendeesKey, start, end, calendarId]);
 
-  // A failure shown in the line below and said. The line's live region is
-  // ANDROID ONLY (`accessibilityLiveRegion` does nothing on iOS), so VoiceOver
-  // is told here, as the group screen does; TalkBack hears the region.
-  const fail = useCallback((message: string) => {
-    setError(message);
-    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
-  }, []);
+  // A failure shown in the line below and said on both platforms.
+  const fail = useCallback((message: string) => showSaid(setError, message), []);
 
   const check = useCallback(async () => {
     // An unparseable/empty window: tell the user why nothing happened,
