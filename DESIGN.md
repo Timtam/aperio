@@ -1633,6 +1633,22 @@ E-Mail; EWS: Login). Antworten läuft über
 `CalendarFeature::respond_to_event(event_id, status, send_response)` + den
 Host-Befehl `respond_to_event`.
 
+**Die Antwort folgt dem Umfang, mit dem der Termin geöffnet wurde**
+(2026-11-30, nachdem „Nur diesen Termin“ abgesagt die ganze Exchange-Serie
+abgesagt hatte): Geöffnet als „Nur diesen Termin“ (oder ein Vorkommen ohne
+Umfang) schickt die Oberfläche `{Serie}::rid::{Termin}` (`answerTargetId`), der
+Host (`host_core::rsvp::respond`) ruft dann
+`respond_to_occurrence(series_id, occurrence, status, send_response)`. Kann ein
+Anbieter dem einen Termin nicht antworten, lehnt er ab, und die Oberfläche sagt
+das in Worten; nie geht die Antwort stattdessen an die Serie. Geöffnet als
+„Ganze Serie“ antwortet die Serie. „Diesen und alle folgenden“ zeigt statt der
+Knöpfe einen Hinweis: Kein Anbieter antwortet einer Reihe ab einem Datum.
+Exchange sucht das Vorkommen wie beim Löschen über `OccurrenceItemId` (Position
+aus der Regel, gegen den Server geprüft) und antwortet dessen eigener Kennung;
+Google patcht die Instanz (`instances?originalStart=`); CalDAV setzt `PARTSTAT`
+nur im eigenen Block des Vorkommens (ohne eigenen Block: abgelehnt, siehe
+TODO); Microsoft 365 liest ohnehin nur Einzelvorkommen.
+
 | Anbieter | Antwort-Mechanismus |
 |---|---|
 | **Exchange / EWS** | `AcceptItem` / `DeclineItem` / `TentativelyAcceptItem` (CreateItem, `SendAndSaveCopy` vs. `SaveOnly`) |

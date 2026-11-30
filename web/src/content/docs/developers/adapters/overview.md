@@ -260,6 +260,17 @@ when caching:
 > (Exchange) leaves the default `Unsupported`; on either, the host keeps the
 > answer itself, in a synced preference per meeting, guest and occurrence.
 
+> **The user's own answer to one occurrence of a series** goes through
+> `respond_to_occurrence(series_id, occurrence, status, send_response)`, by
+> the occurrence's slot: only that occurrence takes the answer. The host
+> calls it for an id of the form `{series}::rid::{slot}`, which the surfaces
+> send when the editor was opened on "only this occurrence". The default is
+> `Unsupported`, and it is never widened to the whole series:
+> `respond_to_event` on the series id answers every occurrence (on Exchange,
+> a decline takes the series out of the calendar). Exchange answers the
+> occurrence's own item, found by its `OccurrenceItemId`; Google patches the
+> instance; CalDAV sets `PARTSTAT` only in the occurrence's own block.
+
 ## Contact channels carry a label
 
 `Contact.emails`, `Contact.phone_numbers` and `Contact.urls` are lists of
