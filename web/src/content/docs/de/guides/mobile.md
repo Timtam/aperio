@@ -93,6 +93,11 @@ von VoiceOver und TalkBack:
   Knopf, der „Feld: aktueller Wert" ansagt und die Optionen in einem kleinen
   Dialog öffnet. Ein Editor ist damit eine Handvoll Wischer, nicht einer pro
   Kalender, den du besitzt.
+- **Entscheidungen** – Löschen, die Frage nach dem Teil einer Serie, das
+  Mitziehen bei den anderen Kopien, ein neuer Server-Fingerabdruck – stellt
+  das Handy als **Pop-up des Systems**, mit dem Ton und den Gesten, die du von
+  anderen Apps kennst. Auf Android bleibt die Frage nach dem Teil einer Serie
+  ein Dialog der App, weil das System dort höchstens drei Knöpfe zeigt.
 
 ## Einstellungen nur für Mobil
 

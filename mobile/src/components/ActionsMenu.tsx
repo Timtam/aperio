@@ -1,5 +1,6 @@
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
@@ -32,30 +33,56 @@ export function ActionsMenu({
   /** The item's title — names the menu for both audiences. */
   title: string;
   actions: readonly MenuAction[];
-  /** Called with the chosen action's `name` (the menu closes first). */
+  /** Called with the chosen action's `name`, once the menu is gone. */
   onAction: (name: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  if (!visible) return null;
+  // The chosen action runs once the menu has gone: on iOS when its modal has
+  // dismissed (onDismiss), as a native alert an action raises (the scope
+  // question, a delete's confirmation) would otherwise be presented over a
+  // modal still dismissing and go with it (Toni, 2026-11-30: native pop-ups
+  // for decisions); on Android right after the close. It also keeps a
+  // navigation the action starts from racing the menu's focus return.
+  const pending = useRef<(() => void) | null>(null);
+  const [closing, setClosing] = useState(false);
+  const finish = () => {
+    setClosing(false);
+    const run = pending.current;
+    pending.current = null;
+    run?.();
+  };
+  // What the menu showed while it was open: the parents empty the title and
+  // the actions as they close it, and the iOS modal fades out live, so
+  // without this it would fade as an empty card with only Cancel left, and
+  // VoiceOver could land on Cancel just before the action's question.
+  const shown = useRef({ title, actions });
+  if (visible) shown.current = { title, actions };
+  if (!visible && !closing) return null;
   return (
     <AppDialog
-      visible
-      title={title}
+      visible={visible}
+      title={shown.current.title}
       cancelLabel={t('mobile.cancel')}
       onCancel={onClose}
+      onDismiss={Platform.OS === 'ios' ? finish : undefined}
     >
-      {actions.map((a) => (
+      {shown.current.actions.map((a) => (
         <Pressable
           key={a.name}
           accessibilityRole="button"
           accessibilityLabel={a.label}
           onPress={() => {
-            // Close BEFORE dispatching so a navigation the action triggers
-            // isn't raced by the dialog's unmount focus-return.
-            onClose();
-            onAction(a.name);
+            if (pending.current != null) return;
+            pending.current = () => onAction(a.name);
+            if (Platform.OS === 'ios') {
+              setClosing(true);
+              onClose();
+            } else {
+              onClose();
+              setTimeout(finish, 0);
+            }
           }}
           style={({ pressed }) => [
             styles.action,

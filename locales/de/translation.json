@@ -1603,6 +1603,7 @@
       "done_one": "Eine Kopie aktualisiert.",
       "done_other": "{{count}} Kopien aktualisiert.",
       "partly": "{{done}} aktualisiert. Nicht geändert: {{failed}}.",
+      "carrying": "Die Änderung wird auf die Kopien übertragen …",
       "retry": "Rest erneut versuchen",
       "lossMessage_one": "Bei einer Kopie würde Exchange Vorkommen verwerfen. {{copies}} Trotzdem übertragen?",
       "lossMessage_other": "Bei {{count}} Kopien würde Exchange Vorkommen verwerfen. {{copies}} Trotzdem übertragen?",
@@ -2489,7 +2490,7 @@
       "deviceGrantBodyAndroid": "Aperio fragt die Berechtigung für die Kalender dieses Geräts an. Sie bleiben nur auf diesem Gerät — dieses Konto wird nie mit deinen anderen Geräten synchronisiert.",
       "deviceGrantButton": "Zugriff erlauben",
       "deviceAccessDenied": "Der Zugriff wurde nicht erteilt. Du kannst den Kalender- und Erinnerungszugriff für Aperio später in der App „Einstellungen“ aktivieren.",
-      "deviceAccessDeniedAndroid": "Der Zugriff auf die Kalender wurde nicht erteilt. Du kannst „{{button}}“ noch einmal wählen oder ihn später in den Android-Einstellungen bei Aperio unter „Berechtigungen“ erlauben.",
+      "deviceAccessDeniedAndroid": "Der Zugriff auf die Kalender wurde nicht erteilt. Du kannst unter „{{add}}“ mit „{{device}}“ noch einmal fragen lassen oder ihn später in den Android-Einstellungen bei Aperio unter „Berechtigungen“ erlauben.",
       "clientSecretNeeded": "Dieses Gerät kennt das OAuth-Client-Secret dieses Kontos nicht. Trage es ein und melde dich dann erneut an.",
       "clientSecretLabel": "OAuth-Client-Secret"
     },

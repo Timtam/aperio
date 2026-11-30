@@ -18,7 +18,6 @@ import type { ColorLabel } from '@aperio/shared';
 import { listAccounts, type Account } from '../api/accounts';
 import { Calendar, createCalendar, listCalendars } from '../api/calendar';
 import { listColorLabels } from '../api/colorLabels';
-import { AppDialog } from '../components/AppDialog';
 import type { RootStackScreenProps } from '../navigation/types';
 import { refreshRemindersSoon } from '../reminders/scheduler';
 import { useCacheReload } from '../state/cacheObserver';
@@ -185,13 +184,6 @@ export default function CalendarsScreen({
           <Text style={styles.manageButtonText}>{t('fileImport.calendarListButton')}</Text>
         </Pressable>
       </View>
-      <AppDialog
-        visible={fileImport.notice != null}
-        title={t('fileImport.dialogTitle')}
-        message={fileImport.notice ?? ''}
-        cancelLabel={t('dialogs.close')}
-        onCancel={fileImport.clearNotice}
-      />
 
       {bannerKey != null && (
         <Text style={styles.refreshWarning} accessibilityRole="text">
