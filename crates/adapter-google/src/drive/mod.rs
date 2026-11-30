@@ -7,7 +7,7 @@
 //!
 //! What it shares with the rest of the crate now that they are neighbours:
 //! Google's OAuth endpoints, which both halves had their own copy of. See
-//! [`oauth`]. (DESIGN.md §19.6.)
+//! [`oauth`](crate::drive::oauth). (DESIGN.md §19.6.)
 //!
 //! Pure-Rust HTTP client built on `reqwest` (rustls) +
 //! Google's OAuth 2.0 PKCE installed-app flow with the

@@ -5,7 +5,7 @@
 //! adapter. With CalDAV (and later Google / MS Graph) coming
 //! online we need a layer that:
 //!
-//!   1. Constructs one [`Adapter`] instance per persisted account
+//!   1. Constructs one [`Adapter`](cal_core::Adapter) instance per persisted account
 //!      and keeps it alive for the lifetime of the app.
 //!   2. Holds a reverse map `calendar_id → account_id` (and the
 //!      same for task lists) so a single string identifier on the

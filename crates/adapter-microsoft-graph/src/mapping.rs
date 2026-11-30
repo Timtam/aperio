@@ -798,10 +798,10 @@ pub(crate) fn read_back_rrule(
 /// represent — e.g. BYSETPOS without a known BYDAY pattern.
 ///
 /// `first_day` is the day the series starts on, on the clock Graph reads the
-/// range in ([`series_recurrence`]): the range's `startDate`, and the
+/// range in (`series_recurrence`): the range's `startDate`, and the
 /// weekday, day of the month and month a rule without BYDAY, BYMONTHDAY or
 /// BYMONTH takes. `end_day` is the day the end is counted through on the
-/// series' clock, where the rule has an `UNTIL` ([`series_recurrence`]);
+/// series' clock, where the rule has an `UNTIL` (`series_recurrence`);
 /// without one (an all-day series) the `endDate` is the `UNTIL`'s own date.
 pub fn rrule_to_recurrence(
     rrule: &str,

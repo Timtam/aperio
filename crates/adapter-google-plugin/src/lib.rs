@@ -27,7 +27,7 @@
 //! reaches the account row, which syncs unencrypted whenever end-to-end
 //! encryption is off), and `access_token` / `refresh_token` come from the slots
 //! the manifest's `oauth` block names. `expires_at` and `scope` are optional —
-//! see [`assume_expired`].
+//! see `assume_expired`.
 
 /// This plugin's manifest, embedded from the crate's own directory.
 ///

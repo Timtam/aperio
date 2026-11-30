@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// How large the zipped logs may be: as many of the newest lines go as fit in
-/// this (Toni, 2026-11-16), leaving the rest of [`REQUEST_MAX_BYTES`] for the
+/// this (Toni, 2026-11-16), leaving the rest of `REQUEST_MAX_BYTES` for the
 /// message and the framing. Logs zip to about a fifth or less, so this is some
 /// 20 MB of text and often all 14 days.
 pub const LOGS_ZIP_BUDGET: usize = 4_000_000;
@@ -167,7 +167,7 @@ pub fn info(details: &HostDetails) -> FeedbackInfo {
 /// The log text a message would carry: every log file, redacted, then as many
 /// of the newest whole lines as fit zipped in [`LOGS_ZIP_BUDGET`]. The form
 /// shows exactly this before sending, and sending leaves it as it is:
-/// redacting and fitting it again change nothing ([`prepare_logs`]).
+/// redacting and fitting it again change nothing (`prepare_logs`).
 ///
 /// Reads, redacts and zips up to [`LOGS_TEXT_CEILING`] of text: seconds on a
 /// phone, so a host calls it off its interface thread.

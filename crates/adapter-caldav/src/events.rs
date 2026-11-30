@@ -432,7 +432,7 @@ fn splice_into_vevent(vcal: &str, lines: &str) -> String {
 /// Every update reads the server's copy of the resource first and writes the
 /// whole resource back: the event rebuilt from core fields, with its alarms
 /// kept ([`PriorAlarms`]) and its meeting lines carried through as the
-/// server's own text ([`crate::scheduling`]), and every other component byte
+/// server's own text (`crate::scheduling`), and every other component byte
 /// for byte. A read that fails refuses the save: without the copy, the PUT
 /// would drop what it cannot see, a meeting's guests above all. A save that
 /// would change nothing the server stores is not sent: on a scheduling
@@ -442,7 +442,7 @@ fn splice_into_vevent(vcal: &str, lines: &str) -> String {
 /// whether anything changed since the user last saw it.
 ///
 /// An override id (`{href}|{uid}::rid::{slot}`) writes that one occurrence
-/// and nothing else, see [`update_override`]. "This and all following"
+/// and nothing else, see `update_override`. "This and all following"
 /// (`truncate_tail_overrides` on a timed series with an UNTIL) drops the
 /// overrides past the cutoff. An ALL-DAY series keeps them all: its DATE-only
 /// UNTIL and its local-midnight RECURRENCE-IDs cannot be compared exactly, so
@@ -450,7 +450,7 @@ fn splice_into_vevent(vcal: &str, lines: &str) -> String {
 /// made single ([`Event::clear_recurrence`], decision 280) drops every
 /// override. A series moved onto another zone
 /// ([`Event::occurrence_shift_minutes`], 95a) moves each override to its
-/// occurrence's new slot, see [`merge_with_overrides`].
+/// occurrence's new slot, see `merge_with_overrides`.
 pub async fn update_event(
     client: &Client,
     event: Event,
@@ -1543,7 +1543,7 @@ fn splice_overrides_before_end(vcal: &str, overrides: &[&str]) -> String {
 /// the row" from "the row wasn't here in the first place" so the
 /// home-set walkers in `lib.rs` know whether they've actually
 /// done the work or should keep looking in the next calendar
-/// ([`DeleteWalk`] holds their rule).
+/// (`DeleteWalk` holds their rule).
 ///
 /// The direct-API delete (single-calendar caller already knows
 /// the URL) treats both as success — idempotent semantics for

@@ -10,7 +10,7 @@ export type FoldableEvent = { calendar_id: string,
  */
 series_id: string, start: string | null, all_day: boolean, 
 /**
- * Whether the user can ACT on this row — see [`actionable`].
+ * Whether the user can ACT on this row — see `actionable`.
  *
  * Absent means "the core decides", which is the answer every caller
  * wants: the only rows Aperio has that cannot be acted on are the

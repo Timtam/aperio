@@ -482,7 +482,7 @@ pub struct EventEntry {
     pub ical_uid: Option<String>,
     /// Properties clients keep on the event. Aperio reads its own
     /// invitations-by-file marker from the private ones
-    /// ([`INVITES_BY_FILE_KEY`]).
+    /// (`INVITES_BY_FILE_KEY`).
     #[serde(default, rename = "extendedProperties")]
     pub extended_properties: Option<ExtendedPropertiesRead>,
 }

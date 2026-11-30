@@ -528,11 +528,17 @@ kompiliert statt in einem anderen Prozess. `crates/cal-core-wasm` ist diese Tür
   Quelle prüfen und könnte still veralten.
 
 **Der Wächter ist deshalb ein anderer als bei §4.2.** Nicht „ist das Artefakt
-aktuell?", sondern: **antwortet Rust dasselbe wie TypeScript?**
-`src/wasm/coreRules.parity.test.ts` vergleicht beide über den **vollständigen**
-Eingaberaum (drei Prioritäten × zwei Skalen, plus der ausgelassene Default und
-„nichts vorher") — keine Stichprobe, sondern die ganze Domäne, und das ist nur
-möglich, weil die drei Regeln bewusst ohne Politik gewählt wurden.
+aktuell?", sondern: **antwortet der Kern, was die Regel sagt?** Zuerst verglich
+ein Paritätstest Rust und TypeScript über den **vollständigen** Eingaberaum
+(drei Prioritäten × zwei Skalen, plus der ausgelassene Default und „nichts
+vorher"). Seit es nur noch die Rust-Regel gibt, ist er gelöscht:
+`src/test-setup.ts` setzt das frisch gebaute Modul ein, und
+`src/intl/taskPriority.test.ts` geht dieselbe ganze Domäne mit ausgeschriebenen
+Werten durch — keine Stichprobe, und das ist nur möglich, weil die drei Regeln
+bewusst ohne Politik gewählt wurden — samt der Ablehnung eines unbekannten
+Werts. `src/intl/collation.test.ts` prüft an Beispielen, dass die Sortierung
+des Desktops durch den Kern geht; ihre Regeln selbst stehen in
+`crates/cal-core/src/collation.rs` fest.
 
 **Und eine Vorarbeit, die die Frage kleiner macht: Maschinen-Zeichenketten
 sind kein Text.** Von einundzwanzig `localeCompare`-Aufrufen in dieser App

@@ -514,7 +514,7 @@ pub struct ParsedItem {
     #[serde(default)]
     pub uid: Option<String>,
     /// Aperio's marker of a meeting whose invitations the user sends as a
-    /// file ([`invites_by_file_field_uri`]). Same detail-fetch caveat as
+    /// file (`invites_by_file_field_uri`). Same detail-fetch caveat as
     /// `organizer`.
     #[serde(default)]
     pub invites_by_file: bool,
@@ -2359,7 +2359,7 @@ pub fn event_to_update_field_xml(event: &Event) -> EwsResult<(String, String)> {
 ///
 /// It takes every item as stored in UTC, as Aperio creates them, on this
 /// device's clock: the production path, `api::update_event`, calls
-/// [`event_to_update_field_xml_in`] with the zones the copy is stored in.
+/// `event_to_update_field_xml_in` with the zones the copy is stored in.
 pub fn event_to_update_field_xml_on(
     event: &Event,
     before: Option<&Event>,
@@ -3746,7 +3746,7 @@ fn delete_item_field_xml(field_uri: &str) -> String {
 
 /// Translate an RFC-5545 RRULE into an EWS `<t:Recurrence>` block.
 /// `first_day` is the day the series starts on, on the clock Exchange repeats
-/// it on ([`rule_first_day`]): the range's StartDate (EWS requires one on
+/// it on (`rule_first_day`): the range's StartDate (EWS requires one on
 /// every range type), and the weekday, day of the month and month a rule
 /// without BYDAY, BYMONTHDAY or BYMONTH takes. Read off a UTC instant, as
 /// before PR 8a, it named the day before for an all-day series east of UTC,
@@ -4597,7 +4597,7 @@ fn push_relative_byday(parts: &mut Vec<String>, days_of_week: &[EwsDay], index: 
 /// AbsoluteMonthly, AbsoluteYearly, RelativeMonthly, RelativeYearly
 /// — translate to valid RRULE on the read side.
 ///
-/// Shares its actual walking logic with [`RecurrenceWalker`] so the
+/// Shares its actual walking logic with `RecurrenceWalker` so the
 /// `SyncFolderItems` parser can re-use it inline (no XML-slicing
 /// gymnastics required to carve out the subtree).
 pub fn parse_ews_recurrence(xml: &str) -> EwsResult<EwsRecurrence> {

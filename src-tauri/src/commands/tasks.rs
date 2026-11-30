@@ -64,7 +64,7 @@ use crate::reminders::SchedulerHandle;
 const PREF_LOCAL_TASKS_BACKFILLED: &str = "sync.localTasks.eventBackfillDone.v4";
 
 /// Catch-up emit for local task lists + their tasks. Idempotent:
-/// gated by [`PREF_LOCAL_TASKS_BACKFILLED`], and receivers dedupe
+/// gated by `PREF_LOCAL_TASKS_BACKFILLED`, and receivers dedupe
 /// via the applier's `sync_applied_events` table, so a list/task
 /// that already made it across is a no-op on the peer. Best-effort —
 /// any read failure logs a `warn!` and leaves the pref unset so the
@@ -88,7 +88,7 @@ pub fn backfill_local_task_events(db: &DbHandle, event_log: &EventLogWriter) {
 }
 
 /// Force a one-time replay of local lists/tasks regardless of the
-/// [`PREF_LOCAL_TASKS_BACKFILLED`] gate.
+/// `PREF_LOCAL_TASKS_BACKFILLED` gate.
 ///
 /// Called when a device becomes the sync origin (`adopt_local_dataset`):
 /// adopting must onboard the device's EXISTING local lists/tasks onto the

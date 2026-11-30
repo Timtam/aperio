@@ -8,7 +8,7 @@
 //!
 //! Plugin authors construct one of these per FFI fn call. The
 //! response builders all use the same memory ownership trick:
-//! the Vec<u8> is converted to a Box<[u8]>, the box is leaked,
+//! the `Vec<u8>` is converted to a `Box<[u8]>`, the box is leaked,
 //! and a [`free_boxed_slice`] function pointer is attached to
 //! the [`PluginBytes`] so the host can hand the buffer back to
 //! the plugin's allocator when it's done with it.

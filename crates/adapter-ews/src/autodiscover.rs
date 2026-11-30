@@ -1,7 +1,7 @@
 //! POX (Plain Old XML) Autodiscover for EWS.
 //!
-//! Reference: <https://learn.microsoft.com/en-us/exchange/client-developer/
-//! exchange-web-services/pox-autodiscover-web-service-reference-for-exchange>.
+//! Reference:
+//! <https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/pox-autodiscover-web-service-reference-for-exchange>.
 //!
 //! Given an email address + password, walk Microsoft's URL cascade
 //! until one of them returns a parseable response containing an

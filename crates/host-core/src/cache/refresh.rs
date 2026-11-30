@@ -356,7 +356,7 @@ impl CacheRefresher {
         })
     }
 
-    /// Start the background worker: a warm pass after [`APP_START_DELAY`],
+    /// Start the background worker: a warm pass after `APP_START_DELAY`,
     /// then a `tokio::select!` loop that re-warms on the prefs-driven
     /// interval or whenever [`Self::trigger`] fires. Spawned onto `rt` so
     /// it never blocks a command.

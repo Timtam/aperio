@@ -98,3 +98,16 @@ describe('the priority ranking comes from the core', () => {
     expect(order('two')).toEqual(['Brot', 'Apfel', 'Zebra']);
   });
 });
+
+describe('the core refuses a value nobody wrote', () => {
+  // The other half of the wasm shell: an error the core gives crosses as a
+  // thrown JavaScript error (`to_js`, which aborts on the host and so runs
+  // only here), never as a quiet default. The case went with
+  // `coreRules.parity.test.ts` and is back (review round 2).
+  it('throws for an unknown priority and an unknown scale', () => {
+    expect(() => priorityRank('urgent' as TaskPriority, 'three')).toThrow(/unknown priority "urgent"/);
+    expect(() => priorityRank('high', 'four' as PriorityScale)).toThrow(
+      /unknown priority scale "four"/,
+    );
+  });
+});
