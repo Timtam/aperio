@@ -1447,7 +1447,11 @@
       "deleteTaskListMessage": "Delete \"{{name}}\" and all of its tasks? This cannot be undone.",
       "deleteTaskListMessageExternal": "Delete \"{{name}}\" and all of its tasks from {{account}}? The list is removed at the source for every device, and this cannot be undone.",
       "deleteContactListTitle": "Delete address book",
-      "deleteContactListMessage": "Delete \"{{name}}\" and all of its contacts? This cannot be undone."
+      "deleteContactListMessage": "Delete \"{{name}}\" and all of its contacts? This cannot be undone.",
+      "deleteCalendarTitle": "Delete calendar",
+      "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone.",
+      "deleteCalendarMessageExternal": "Delete “{{name}}” and all its appointments from {{account}}? The calendar is removed at the source for every device and cannot be restored.",
+      "deleteContactListMessageExternal": "Delete “{{name}}” and all its contacts from {{account}}? The contact book is removed at the source for every device and cannot be restored."
     },
     "plan": {
       "title": "Schedule \"{{title}}\"",

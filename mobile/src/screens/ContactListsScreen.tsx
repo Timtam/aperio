@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import { containerDeleteKeys, readErrorMessage, writeErrorMessage } from '@aperio/shared';
 import {
   AccessibilityInfo,
   Alert,
@@ -16,6 +16,7 @@ import {
 
 import type { ColorLabel } from '@aperio/shared';
 
+import { listAccounts, type Account } from '../api/accounts';
 import { listColorLabels } from '../api/colorLabels';
 import { renameContainer, setContainerColorLabel } from '../api/containerColor';
 import {
@@ -205,10 +206,21 @@ export default function ContactListsScreen({
   );
 
   const removeBook = useCallback(
-    (book: ContactList) => {
+    async (book: ContactList) => {
+      // The desktop's question, naming the account where the book is one's
+      // (containerDeleteKeys). Mirrors the desktop.
+      const keys = containerDeleteKeys('contacts');
+      const account =
+        book.account_id !== 'local'
+          ? ((await listAccounts().catch(() => [] as Account[])).find(
+              (a) => a.id === book.account_id,
+            )?.display_name ?? null)
+          : null;
       Alert.alert(
-        t('dialogs.confirm.deleteContactListTitle'),
-        t('dialogs.confirm.deleteContactListMessage', { name: book.name }),
+        t(keys.title),
+        account
+          ? t(keys.external, { name: book.name, account })
+          : t(keys.local, { name: book.name }),
         [
           { text: t('mobile.cancel'), style: 'cancel' },
           {
@@ -344,7 +356,7 @@ export default function ContactListsScreen({
                     if (action === 'edit') startEdit(book);
                     // Read-only books offer no delete action at all, so the
                     // guard is belt and braces against a stale action list.
-                    else if (action === 'delete' && !book.read_only) removeBook(book);
+                    else if (action === 'delete' && !book.read_only) void removeBook(book);
                   }}
                   onPress={() => toggleVisibility(book.id)}
                   style={({ pressed }) => [styles.rowToggle, pressed && styles.pressed]}
@@ -383,7 +395,7 @@ export default function ContactListsScreen({
                   <Pressable
                     accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
-                    onPress={() => removeBook(book)}
+                    onPress={() => void removeBook(book)}
                     style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
                   >
                     <Text style={styles.deleteButtonText}>{t('mobile.delete')}</Text>

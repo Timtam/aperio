@@ -12,6 +12,7 @@ import {
 
 import {
   type ColorLabel,
+  containerDeleteKeys,
   isBirthdayCalendarId,
   readErrorMessage,
   writeErrorMessage,
@@ -59,6 +60,7 @@ export default function CalendarEditorModal({
   const [renameText, setRenameText] = useState('');
   const [colorLabel, setColorLabel] = useState('');
   const [accountKind, setAccountKind] = useState<Account['adapter_kind'] | null>(null);
+  const [accountName, setAccountName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +102,12 @@ export default function CalendarEditorModal({
     // The owning account's kind decides whether a new appointment here can
     // carry reminders at all (the device calendar never writes them).
     setAccountKind(accounts.find((a) => a.id === cal?.account_id)?.adapter_kind ?? null);
+    // Named in the delete question, where the calendar is an account's.
+    setAccountName(
+      cal?.account_id !== 'local'
+        ? (accounts.find((a) => a.id === cal?.account_id)?.display_name ?? null)
+        : null,
+    );
     if (cal) {
       setRenameText(cal.name);
       setColorLabel(cal.color_label ?? '');
@@ -186,9 +194,13 @@ export default function CalendarEditorModal({
   const removeCalendar = useCallback(() => {
     if (calendar == null || busy) return;
     const name = calendar.name;
+    // The desktop's question (containerDeleteKeys). Mirrors the desktop.
+    const keys = containerDeleteKeys('calendars');
     Alert.alert(
-      t('sidebar.deleteCalendar', { name }),
-      t('mobile.deleteCalendarMessage', { name }),
+      t(keys.title),
+      accountName
+        ? t(keys.external, { name, account: accountName })
+        : t(keys.local, { name }),
       [
         { text: t('mobile.cancel'), style: 'cancel' },
         {
@@ -213,7 +225,7 @@ export default function CalendarEditorModal({
         },
       ],
     );
-  }, [announce, busy, calendar, calendarId, navigation, t]);
+  }, [accountName, announce, busy, calendar, calendarId, navigation, t]);
 
   if (loading) {
     return (

@@ -47,6 +47,7 @@ export * from './formatAttendee';
 export * from './derivedCreate';
 export * from './notifyAttendees';
 export * from './invitationWay';
+export * from './containerDelete';
 export * from './invitationSend';
 export * from './invitationReply';
 export * from './reminderTap';

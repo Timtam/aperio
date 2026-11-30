@@ -68,6 +68,7 @@ import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
 import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useRefreshErrors } from '../state/useRefreshErrors';
 import {
+  containerDeleteKeys,
   eventWriteErrorMessage,
   eventWriteLeftover,
   originalKeptSentence,
@@ -530,10 +531,13 @@ export function Sidebar({
   // (the backend command is local-store only); `canDropOn` enforces
   // the same capability / cycle / account rules the menu uses.
   const [draggingListId, setDraggingListId] = useState<string | null>(null);
-  // Pending task-list deletion awaiting confirmation. Deleting a list
-  // removes it + all its tasks; for external accounts that's an
-  // irreversible server-side delete, so the dialog spells that out.
+  // A container deletion awaiting confirmation: a task list, a calendar or a
+  // contact book takes everything in it along, and for external accounts
+  // that's an irreversible server-side delete, so the dialog spells that
+  // out. Calendars and contact books were deleted without asking; the phone
+  // asks for all three (Toni, 2026-11-30: "Kalender löschen fragt").
   const [pendingListDelete, setPendingListDelete] = useState<{
+    kind: 'tasks' | 'calendars' | 'contacts';
     id: string;
     name: string;
     accountName: string | null;
@@ -944,32 +948,28 @@ export function Sidebar({
               }),
         );
       } else if (selected === 'delete') {
-        if (leaf.kind === 'tasks') {
-          // Confirm first — deleting a list takes all its tasks with it,
-          // and for external accounts that's irreversible at the source.
-          // The dialog grabs focus, so don't restore tree-focus here.
-          let accountName: string | null = null;
-          if (!accountIsLocal) {
-            const list = taskLists.find((l) => l.id === leaf.containerId);
-            accountName =
-              accounts.find((a) => a.id === list?.account_id)?.display_name ??
-              null;
-          }
-          setPendingListDelete({
-            id: leaf.containerId,
-            name: leaf.name,
-            accountName,
-          });
-        } else {
-          // Calendars / contacts: existing direct delete. The row
-          // vanishes, so tree-focus is where keyboard nav should land.
-          setRestoreFocusToTree(true);
-          if (leaf.kind === 'calendars') {
-            void onDeleteCalendar(leaf.containerId, leaf.name);
-          } else {
-            void onDeleteContactListAction(leaf.containerId, leaf.name);
-          }
+        // Confirm first — deleting a list, a calendar or a contact book
+        // takes everything in it along, and for external accounts that's
+        // irreversible at the source. The dialog grabs focus, so don't
+        // restore tree-focus here.
+        let accountName: string | null = null;
+        if (!accountIsLocal) {
+          const container =
+            leaf.kind === 'tasks'
+              ? taskLists.find((l) => l.id === leaf.containerId)
+              : leaf.kind === 'calendars'
+                ? calendars.find((c) => c.id === leaf.containerId)
+                : contactLists.find((l) => l.id === leaf.containerId);
+          accountName =
+            accounts.find((a) => a.id === container?.account_id)?.display_name ??
+            null;
         }
+        setPendingListDelete({
+          kind: leaf.kind === 'calendars' || leaf.kind === 'tasks' ? leaf.kind : 'contacts',
+          id: leaf.containerId,
+          name: leaf.name,
+          accountName,
+        });
       } else if (selected?.startsWith('reparent:')) {
         setRestoreFocusToTree(true);
         const target = selected.slice('reparent:'.length);
@@ -1477,22 +1477,22 @@ export function Sidebar({
         }}
         onConfirm={() => {
           if (pendingListDelete) {
-            void onDeleteTaskListAction(
-              pendingListDelete.id,
-              pendingListDelete.name,
-            );
+            const { kind, id, name } = pendingListDelete;
+            if (kind === 'tasks') void onDeleteTaskListAction(id, name);
+            else if (kind === 'calendars') void onDeleteCalendar(id, name);
+            else void onDeleteContactListAction(id, name);
           }
           setPendingListDelete(null);
           setRestoreFocusToTree(true);
         }}
-        title={t('dialogs.confirm.deleteTaskListTitle')}
+        title={t(containerDeleteKeys(pendingListDelete?.kind ?? 'tasks').title)}
         message={
           pendingListDelete?.accountName
-            ? t('dialogs.confirm.deleteTaskListMessageExternal', {
+            ? t(containerDeleteKeys(pendingListDelete.kind).external, {
                 name: pendingListDelete.name,
                 account: pendingListDelete.accountName,
               })
-            : t('dialogs.confirm.deleteTaskListMessage', {
+            : t(containerDeleteKeys(pendingListDelete?.kind ?? 'tasks').local, {
                 name: pendingListDelete?.name ?? '',
               })
         }

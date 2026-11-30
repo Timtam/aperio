@@ -1444,7 +1444,11 @@
       "deleteTaskListMessage": "„{{name}}\" und alle enthaltenen Aufgaben wirklich löschen? Das kann nicht rückgängig gemacht werden.",
       "deleteTaskListMessageExternal": "„{{name}}\" und alle enthaltenen Aufgaben aus {{account}} löschen? Die Liste wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
       "deleteContactListTitle": "Kontaktbuch löschen",
-      "deleteContactListMessage": "„{{name}}\" und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden."
+      "deleteContactListMessage": "„{{name}}\" und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden.",
+      "deleteCalendarTitle": "Kalender löschen",
+      "deleteCalendarMessage": "„{{name}}“ und alle enthaltenen Termine wirklich löschen? Das kann nicht rückgängig gemacht werden.",
+      "deleteCalendarMessageExternal": "„{{name}}“ und alle enthaltenen Termine aus {{account}} löschen? Der Kalender wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
+      "deleteContactListMessageExternal": "„{{name}}“ und alle enthaltenen Kontakte aus {{account}} löschen? Das Kontaktbuch wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden."
     },
     "plan": {
       "title": "„{{title}}\" einplanen",
