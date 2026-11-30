@@ -1271,17 +1271,22 @@ Vorschläge sind nicht aufgenommen.
   sie, bekommt das Google-Plugin `record_guest_answer`.
 - [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
   speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
-- [ ] Warnsätze vor Sonderfällen durch Ja/Nein-Rückfragen ersetzen (Toni,
-  2026-11-28: "solche sätze übersieht man schnell"). Bestandsaufnahme auf
-  Desktop und Handy: jeder Hinweissatz, der vor einem Sonderfall warnt (nicht
-  reine Auskunft wie „iCloud informiert die Teilnehmer“), wird eine Frage im
-  Moment der Handlung. Das Umstellen der Einladung bei iCloud fragt schon so.
+- [ ] Sync-Konto wechseln, verschlüsselter Datensatz: Heute fragt Aperio
+  „Zusammenführen?“ und lehnt nach dem Ja ab, wenn der Schlüssel fehlt
+  (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).
+  Besser: Die Vorschau (`preview_sync_account`, `preview_sync_account_json`)
+  sagt, ob ein gespeicherter Schlüssel passt; fehlt er, fragt dieselbe
+  Rückfrage gleich nach der Passphrase, statt nach dem Ja abzulehnen.
 - [ ] Handy: Entscheidungsdialoge als native System-Pop-ups (`Alert.alert`,
   iOS `UIAlertController` mit eigenem VoiceOver-Ton) statt eigener Modals
   (Toni, 2026-11-28). Bestandsaufnahme der eigenen Entscheidungs-Modals (etwa
   `EventScopeDialogHost` mit Optionsfeldern) und je Fall in Knöpfe auflösen.
 - [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
-  Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender? Lässt
+  Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender?
+  (Dieselbe Frage gilt für Kopieren, Verschieben und Duplizieren eines
+  Termins mit Teilnehmern nach Google: Aperio schreibt mit
+  `sendUpdates=none` und behält die Teilnehmer; Prüfung 2026-11-30, kein
+  Anbieter verschickt dabei Einladungen.) Lässt
   ein PATCH der privaten Eigenschaft `aperioInvitesByFile` andere private
   Schlüssel stehen? Bringt ein geändertes Vorkommen die Markierung der Serie
   mit? (`DESIGN-invitation-file.md`, Offen)
@@ -5444,6 +5449,27 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   ↳ Erledigt (2026-11-29): wie vorgeschlagen; siehe „Reihenfolge der
   Antworten“ in DESIGN-invitation-file.md. Ohne beide Stempel zählt wie
   bisher die zuletzt geöffnete Antwort.
+- [x] Warnsätze vor Sonderfällen durch Ja/Nein-Rückfragen ersetzen (Toni,
+  2026-11-28: "solche sätze übersieht man schnell"). Bestandsaufnahme auf
+  Desktop und Handy: jeder Hinweissatz, der vor einem Sonderfall warnt (nicht
+  reine Auskunft wie „iCloud informiert die Teilnehmer“), wird eine Frage im
+  Moment der Handlung.
+  ↳ Erledigt (2026-11-30, Toni wählte alle Fälle der Bestandsaufnahme): Je
+  Fall eine reine Regel in `shared/` (Frage oder `null`), am Desktop ein
+  `ConfirmDialog` mit Fokus auf „Abbrechen“, am Handy ein natives Pop-up
+  (`askNative`). Fragen jetzt: Kalender oder Adressbuch löschen (Desktop),
+  Meeting entfernen, das auch beim Anbieter gelöscht wird, fremde Einladung
+  in einen anderen Kalender verschieben, fremden Startmenü-Eintrag ersetzen,
+  einem Sync-Datensatz beitreten, beim Wechsel des Sync-Kontos
+  zusammenführen (neu: `preview_sync_account`), Aufgabenzeit in einer Liste
+  ohne Uhrzeiten, Speichern mit Erinnerungen, die nicht ankommen, oder einer
+  Serie in UTC („Trotzdem speichern?“), Standard-Erinnerungen, die der
+  Kalender nicht behält (neu: Fähigkeit `reminders.one_before_start` für
+  Exchange und Outlook), Import einer fremden Einladung ohne Teilnehmer,
+  eines vorhandenen Termins als Kopie und in einen Kalender, der Doppelte
+  nicht erkennt. Die Warnsätze dazu sind entfernt. Kopieren, Verschieben und
+  Duplizieren verschicken bei keinem Anbieter Einladungen
+  (`send_invitations` aus), darum dort keine Frage; Tests halten das fest.
 - [x] iCloud sagt beim Löschen eigener Termine mit Teilnehmern ab:
   Runde 4 von `icloud-invite` (2026-11-28) brachte die Absage für V2 binnen
   Sekunden; in M1 kam sie vermutlich nur verspätet an (eM Client holte das

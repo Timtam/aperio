@@ -286,7 +286,9 @@ Aperio automatisch die nächste Fälligkeit.
 > kennen nur ganze Tage: eine Uhrzeit wurde bisher angenommen, vom Server
 > verworfen und war nach der nächsten Aktualisierung stillschweigend weg. In
 > solchen Listen bietet der Editor jetzt **gar keine Uhrzeit** mehr an und sagt
-> warum. Zieht man dort eine Aufgabe ins Stundenraster, wird der **Tag**
+> warum. Hat eine Aufgabe schon eine Uhrzeit und speicherst du sie in eine
+> solche Liste, fragt Aperio vorher, ob sie ohne Uhrzeit gespeichert werden
+> soll. Zieht man dort eine Aufgabe ins Stundenraster, wird der **Tag**
 > übernommen — und die Ansage nennt genau das.
 >
 > **Wiederholung & Anbieter:** Ob – und wie viel – von einer Wiederholung
