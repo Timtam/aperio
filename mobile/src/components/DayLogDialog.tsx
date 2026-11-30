@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   emptyDayLog,
@@ -46,12 +46,19 @@ export function DayLogDialog({
   // See the desktop twin: a tick's own write raises the same signal a foreign
   // one does, and re-reading mid-burst would paint the state we just left.
   const writesInFlight = useRef(0);
+  // Whether the dialog has shown and moved the focus, and a load failure that
+  // came before: said after the focus move, which would cut it off.
+  const shown = useRef(false);
+  const pendingSay = useRef<string | null>(null);
   const writeSeq = useRef(0);
 
   // Load each time it opens, not once per mount: the same dialog serves
   // whichever day the user is standing on.
   useEffect(() => {
     if (!visible) return;
+    // A new opening: its focus move is still to come.
+    shown.current = false;
+    pendingSay.current = null;
     let cancelled = false;
     setLoading(true);
     setLog(emptyDayLog(day));
@@ -66,10 +73,16 @@ export function DayLogDialog({
         setMarkers(sortDayMarkers(vocabulary));
         setLog(loaded);
       } catch (err) {
-        // Queued: the dialog moves the focus to its title as it opens.
+        // Said after the dialog's own focus move, which comes once it has
+        // faded in: a read that fails sooner waits for it.
         if (!cancelled) {
           const message = err instanceof Error ? err.message : String(err);
-          showSaid(setError, message, message, true);
+          if (shown.current) {
+            showSaid(setError, message, message, true);
+          } else {
+            setError(message);
+            pendingSay.current = message;
+          }
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -126,6 +139,14 @@ export function DayLogDialog({
   return (
     <AppDialog
       visible
+      onShown={() => {
+        shown.current = true;
+        const say = pendingSay.current;
+        pendingSay.current = null;
+        if (say != null && Platform.OS === 'ios') {
+          AccessibilityInfo.announceForAccessibilityWithOptions(say, { queue: true });
+        }
+      }}
       title={t('dialogs.dayLog.title', { day: dayLabel })}
       // One way out, not two. Every tick already saved, so there is nothing
       // for a Cancel to undo — offering one would promise an undo that does

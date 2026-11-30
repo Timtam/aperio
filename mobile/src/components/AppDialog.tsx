@@ -41,6 +41,7 @@ export function AppDialog({
   onConfirm,
   onCancel,
   onDismiss,
+  onShown,
   confirmDisabled = false,
   destructive = false,
   busy = false,
@@ -62,6 +63,9 @@ export function AppDialog({
    *  native modal / navigating, which iOS refuses while a dismissal is in
    *  progress. Not called on Android (no such presentation constraint there). */
   onDismiss?: () => void;
+  /** After the dialog has shown and moved the focus: a sentence said before
+   *  it would be cut off by the focus' read-out. */
+  onShown?: () => void;
   /** Greys + disables Confirm until the caller's validity gate passes. */
   confirmDisabled?: boolean;
   /** Confirm uses danger styling (irreversible action). */
@@ -86,6 +90,7 @@ export function AppDialog({
     const node = input ? inputRef.current : titleRef.current;
     const tag = findNodeHandle(node);
     if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+    onShown?.();
   };
 
   const blocked = confirmDisabled || busy;
