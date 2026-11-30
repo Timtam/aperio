@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { eventWriteLeftover, meetingFailureSentence } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
   adoptMeeting,
@@ -142,6 +143,9 @@ export function MeetingControls({
     [accountId, announce, event, lang, onEventChanged, t],
   );
 
+  // Removing deletes the meeting at the provider too: asked first, as a
+  // question one cannot read past (Toni, 2026-11-30: "Meeting entfernen").
+  const [askRemove, setAskRemove] = useState(false);
   const remove = useCallback(async () => {
     if (!event) return;
     setBusy(true);
@@ -240,11 +244,26 @@ export function MeetingControls({
           <button
             type="button"
             className="form__action"
-            onClick={() => void remove()}
+            onClick={() => {
+              if (!busy) setAskRemove(true);
+            }}
             aria-disabled={busy || undefined}
           >
             {t('conferencing.removeMeeting')}
           </button>
+          {askRemove && (
+            <ConfirmDialog
+              isOpen
+              onClose={() => setAskRemove(false)}
+              onConfirm={() => {
+                setAskRemove(false);
+                void remove();
+              }}
+              title={t('conferencing.removeMeetingTitle')}
+              message={t('conferencing.removeMeetingQuestion')}
+              confirmLabel={t('conferencing.removeMeetingYes')}
+            />
+          )}
         </>
       ) : found?.meeting ? (
         <>

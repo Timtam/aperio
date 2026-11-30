@@ -1,0 +1,82 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import type { CalendarEvent } from '../api/types';
+import { MeetingControls } from './MeetingControls';
+
+/**
+ * Removing a meeting Aperio created deletes it at the provider too: the
+ * button asks first, and nothing is removed before the answer (Toni,
+ * 2026-11-30: "Meeting entfernen").
+ */
+
+const { invokeMock } = vi.hoisted(() => ({
+  invokeMock: vi.fn((command: string, _payload?: unknown) => {
+    void _payload;
+    if (command === 'list_accounts') {
+      return Promise.resolve([{ id: 'webex-1', display_name: 'Webex', is_videoconference: true }]);
+    }
+    if (command === 'inspect_event_meeting') {
+      return Promise.resolve({
+        binding: {
+          event_id: 'ev-1',
+          account_id: 'webex-1',
+          meeting_id: 'm-1',
+          join_url: 'https://example.webex.com/meet/m-1',
+          created_at: '2026-11-30T09:00:00Z',
+        },
+        meeting: null,
+        account_id: 'webex-1',
+      });
+    }
+    if (command === 'detach_meeting') return Promise.resolve(null);
+    return Promise.resolve(null);
+  }),
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+
+const EVENT = {
+  id: 'ev-1',
+  calendar_id: 'cal-1',
+  title: 'Planning',
+  start: '2026-12-14T09:00:00.000Z',
+  end: '2026-12-14T10:00:00.000Z',
+  all_day: false,
+  attendees: [],
+} as unknown as CalendarEvent;
+
+const detached = () => invokeMock.mock.calls.filter((call) => call[0] === 'detach_meeting');
+
+afterEach(() => {
+  document.body.innerHTML = '';
+  invokeMock.mockClear();
+});
+
+describe('MeetingControls → removing a meeting asks first', () => {
+  it('asks before removing, and removes nothing on "Abbrechen"', async () => {
+    render(<MeetingControls event={EVENT} onEventChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
+    expect(dialog.textContent).toMatch(/auch beim Anbieter gelöscht/);
+    expect(detached()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(detached()).toHaveLength(0);
+  });
+
+  it('removes the meeting once the answer is yes', async () => {
+    render(<MeetingControls event={EVENT} onEventChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
+    await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
+    await waitFor(() => expect(detached()).toHaveLength(1));
+  });
+
+  it('no longer warns in a sentence before the button', async () => {
+    render(<MeetingControls event={EVENT} onEventChanged={() => {}} />);
+    await screen.findByRole('button', { name: 'Meeting entfernen' });
+    expect(document.body.textContent).toMatch(/Für diesen Termin wurde ein Meeting angelegt\./);
+    expect(document.body.textContent).not.toMatch(/Beim Entfernen/);
+  });
+});

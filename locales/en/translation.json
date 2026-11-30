@@ -188,7 +188,7 @@
     "personalRoomHint": "The personal room needs no scheduling licence and has no daily cap, but it is always the same room behind the same link — back-to-back events can walk into each other there.",
     "removeMeeting": "Remove the meeting",
     "meetingAccount": "Account for the meeting",
-    "meetingOwned": "A meeting was created for this event. Removing it deletes it at the provider too.",
+    "meetingOwned": "A meeting was created for this event.",
     "saveEventFirst": "Save the event, then you can create a meeting for it.",
     "meetingCreated": "Meeting created and attached to the event.",
     "meetingRemoved": "Meeting removed.",
@@ -215,7 +215,10 @@
       "dfnconf": "DFNconf",
       "whereby": "Whereby",
       "other": "Video meeting"
-    }
+    },
+    "removeMeetingTitle": "Remove the meeting?",
+    "removeMeetingQuestion": "The meeting is deleted at the provider too, not only removed from the event. Remove the meeting?",
+    "removeMeetingYes": "Remove"
   },
   "actions": {
     "duplicated": "\"{{title}}\" duplicated.",

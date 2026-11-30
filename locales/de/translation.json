@@ -188,7 +188,7 @@
     "personalRoomHint": "Der persönliche Raum braucht keine Planungslizenz und hat kein Tageslimit, ist aber immer derselbe Raum unter demselben Link — direkt aufeinander folgende Termine können sich dort begegnen.",
     "removeMeeting": "Meeting entfernen",
     "meetingAccount": "Konto für das Meeting",
-    "meetingOwned": "Für diesen Termin wurde ein Meeting angelegt. Beim Entfernen wird es auch beim Anbieter gelöscht.",
+    "meetingOwned": "Für diesen Termin wurde ein Meeting angelegt.",
     "saveEventFirst": "Speichere den Termin, dann kannst du ein Meeting dafür anlegen.",
     "meetingCreated": "Meeting angelegt und mit dem Termin verknüpft.",
     "meetingRemoved": "Meeting entfernt.",
@@ -215,7 +215,10 @@
       "dfnconf": "DFNconf",
       "whereby": "Whereby",
       "other": "Videokonferenz"
-    }
+    },
+    "removeMeetingTitle": "Meeting entfernen?",
+    "removeMeetingQuestion": "Das Meeting wird auch beim Anbieter gelöscht, nicht nur aus dem Termin entfernt. Meeting entfernen?",
+    "removeMeetingYes": "Entfernen"
   },
   "actions": {
     "duplicated": "„{{title}}\" wurde dupliziert.",
