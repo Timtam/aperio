@@ -1272,8 +1272,6 @@ Vorschläge sind nicht aufgenommen.
   ↳ In Arbeit als Einladung per Datei: `DESIGN-invitation-file.md`
   (Toni, 2026-11-28). M1 gemessen: iCloud bleibt still, wenn der Termin
   ohne Organisator-Zeile gespeichert ist.
-- [ ] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
-  Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
 - [ ] Einladung per Datei, Stufe 7, Lücken: „dieses und alle folgenden
   ändern“ teilt die Serie, der neue Teil ist ein neuer Termin mit neuer UID
   (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
@@ -1292,12 +1290,6 @@ Vorschläge sind nicht aufgenommen.
   (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
   „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie
   mit dem `EXDATE`.
-- [ ] Antworten auf Einladungen per Datei zählen in der Lesereihenfolge
-  (Prüfrunde 6): Eine ältere Antwortdatei, nach einer neueren geöffnet, oder
-  eine Antwort auf eine frühere Fassung (kleinere `SEQUENCE`) überschreibt
-  die aktuelle. Lösung: `DTSTAMP` und `SEQUENCE` in `InvitationReply`
-  mitführen, je Gast und Vorkommen den zuletzt eingetragenen Stempel halten
-  und Älteres als „ältere Antwort, nicht eingetragen“ ablehnen.
 - [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
   und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
   Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre
@@ -5370,6 +5362,22 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
 
 ### ⚪ D. Geplant / Optional (DESIGN.md §25) — erledigt
 
+- [x] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
+  Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
+  ↳ Erledigt (2026-11-29): „Einladungen selbst verschicken“ im Abschnitt
+  Termine der Anleitung (web/src/content/docs, de und en): die Wahl, das
+  Verschicken, Ändern und Löschen, die Antworten und ihre Reihenfolge, dazu
+  die Fälle, für die Aperio noch nichts anbietet. Der Import-Abschnitt sagt
+  nicht mehr, Antworten würden nur genannt.
+- [x] Antworten auf Einladungen per Datei zählen in der Lesereihenfolge
+  (Prüfrunde 6): Eine ältere Antwortdatei, nach einer neueren geöffnet, oder
+  eine Antwort auf eine frühere Fassung (kleinere `SEQUENCE`) überschreibt
+  die aktuelle. Lösung: `DTSTAMP` und `SEQUENCE` in `InvitationReply`
+  mitführen, je Gast und Vorkommen den zuletzt eingetragenen Stempel halten
+  und Älteres als „ältere Antwort, nicht eingetragen“ ablehnen.
+  ↳ Erledigt (2026-11-29): wie vorgeschlagen; siehe „Reihenfolge der
+  Antworten“ in DESIGN-invitation-file.md. Ohne beide Stempel zählt wie
+  bisher die zuletzt geöffnete Antwort.
 - [x] iCloud sagt beim Löschen eigener Termine mit Teilnehmern ab:
   Runde 4 von `icloud-invite` (2026-11-28) brachte die Absage für V2 binnen
   Sekunden; in M1 kam sie vermutlich nur verspätet an (eM Client holte das

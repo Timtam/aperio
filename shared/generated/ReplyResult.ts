@@ -3,4 +3,4 @@
 /**
  * Where an answer went, or why nowhere.
  */
-export type ReplyResult = { "kind": "at_provider" } | { "kind": "in_aperio" } | { "kind": "no_meeting" } | { "kind": "not_invited" } | { "kind": "provider_invites" } | { "kind": "failed", message: string, };
+export type ReplyResult = { "kind": "at_provider" } | { "kind": "in_aperio" } | { "kind": "no_meeting" } | { "kind": "not_invited" } | { "kind": "provider_invites" } | { "kind": "older" } | { "kind": "failed", message: string, };

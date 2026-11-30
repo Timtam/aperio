@@ -289,15 +289,18 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Sonst (Exchange, Google, lokal, oder `false`) hält Aperio die Antwort in
      synchronisierten Einstellungen, eine je Termin, Gast und Vorkommen
      (`invitations.replies.<uid>.<adresse>.<slot>`, jeder Teil hex-kodiert):
-     die zuletzt gelesene Antwort. Eine Liste je Termin hätte zwei Geräte,
-     die vor dem Abgleich je eine andere Antwort eintragen, eine davon
-     verlieren lassen (Prüfrunde 6). Behält der Anbieter später eine Antwort
-     desselben Gastes, wird Aperios ältere entfernt (auch auf den anderen
-     Geräten), sonst würde sie die des Anbieters verdecken.
+     die zuletzt gegebene Antwort (siehe „Reihenfolge der Antworten“). Eine
+     Liste je Termin hätte zwei Geräte, die vor dem Abgleich je eine andere
+     Antwort eintragen, eine davon verlieren lassen (Prüfrunde 6). Behält
+     der Anbieter später eine Antwort desselben Gastes, ersetzt ein Vermerk
+     ohne Anzeige Aperios Antwort (auch auf den anderen Geräten), sonst
+     würde sie die des Anbieters verdecken.
    - „Antworten der Gäste“ im Editor (Desktop eine fokussierbare Notiz, Handy
      ein Lesefeld, beide ein Halt): je Gast zuerst Aperios Antwort für das
      Vorkommen, dann für den ganzen Termin, dann die Zeile des Anbieters,
-     sonst „noch keine Antwort“. Die Regel lebt im Kern
+     sonst „noch keine Antwort“. Aperios Antwort für den ganzen Termin zählt
+     nicht für ein Vorkommen, dessen Antwort der Anbieter behält und die
+     nicht vor ihr gegeben wurde. Die Regel lebt im Kern
      (`guest_answers`), die Oberflächen fragen über
      `invitation_guest_answers`.
    - Import am Desktop (Dialog) und am Handy (Hinweis bzw. System-Pop-up):
@@ -580,6 +583,7 @@ hoher Fund, etwa zwölf mittlere (mehrere doppelt), einige niedrige. Behoben:
 
 Nicht behoben (Entscheidung, siehe Bericht): Antworten zählen in der
 Reihenfolge, in der sie gelesen werden, ohne `DTSTAMP`/`SEQUENCE` (TODO).
+Behoben am 2026-11-29, siehe „Reihenfolge der Antworten“.
 
 ## Prüfrunde 7 (2026-11-29, nur über die Fixes aus Runde 6)
 
@@ -651,6 +655,38 @@ blieb still.
 und CalDAV bekommen die Antwort am Gast; Exchange behält eine vom
 Organisator gesetzte Antwort nicht (E10-Messung), dort hält Aperio sie
 selbst, ebenso bei Google (ungemessen) und in lokalen Kalendern.
+
+## Reihenfolge der Antworten (2026-11-29)
+
+Aus Prüfrunde 6: Eine ältere Antwortdatei, nach einer neueren geöffnet,
+überschrieb die neuere. Jetzt zählt die Reihenfolge, in der der Gast
+geantwortet hat (RFC 5546 §2.1.5), nicht die, in der Toni die Dateien öffnet:
+
+- Der Leser gibt jeder Antwort `SEQUENCE` (fehlt sie, 0) und `DTSTAMP` mit
+  (`InvitationReply::sequence`, `stamp`; `ical_mapping::EventRevision`).
+- Je Gast und Vorkommen hält Aperio Fassung und Stempel der zuletzt
+  eingetragenen Antwort, im selben synchronisierten Schlüssel wie die Antwort.
+  Wo der Anbieter die Antwort behält (iCloud, CalDAV), steht dort nur noch
+  dieser Vermerk (`HeldAnswer::at_provider`); er zeigt keine Antwort an und
+  verdeckt die des Anbieters nicht.
+- Eine Antwort auf eine ältere Fassung, oder auf dieselbe und früher
+  geschrieben, wird nicht eingetragen und gesagt (`ReplyResult::Older`: „…
+  hat zu … schon eine neuere Antwort gegeben. Diese ältere ist nicht
+  eingetragen.“). Ohne beide Stempel lässt sich nichts entscheiden; dann zählt
+  wie bisher die zuletzt geöffnete.
+- Eine Antwort für den ganzen Termin gilt auch für seine Vorkommen. Eine
+  Antwort für ein Vorkommen, die älter ist als die des Gastes für den ganzen
+  Termin, ist älter. Eine, die danach gegeben wurde, bleibt neben ihr
+  stehen: Bei iCloud und CalDAV, die eine Antwort für den ganzen Termin in
+  jedes Vorkommen schreiben, trägt Aperio sie dort danach wieder ein. Eine
+  vorher gegebene wird durch die neuere Antwort für den ganzen Termin
+  ersetzt. Gelingt das Wiedereintragen nicht, behält Aperio die neuere
+  Antwort selbst. Die Antwort einer Datei für ein Vorkommen gilt als
+  mindestens so neu wie die Antwort derselben Datei und desselben Gastes für
+  den ganzen Termin, auch wenn ihr Block früher gestempelt ist. Aus einer
+  Datei kommen Antworten für den ganzen Termin vor denen für einzelne
+  Vorkommen; gesagt wird in der Reihenfolge der Datei (Prüfrunde 1 der
+  Reihenfolge).
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

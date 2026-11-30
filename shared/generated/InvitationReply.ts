@@ -30,4 +30,15 @@ status: AttendeeStatus,
  * The meeting's title as the reply repeats it, when it does: for the
  * sentence that names a reply no meeting was found for.
  */
-title?: string, };
+title?: string, 
+/**
+ * The version of the invitation it answers (`SEQUENCE`, 0 where the file
+ * gives none). An answer to a newer version counts over one to an older,
+ * in whatever order the files are opened (RFC 5546 §2.1.5).
+ */
+sequence: number, 
+/**
+ * When the guest's calendar wrote it (`DTSTAMP`): of two answers to the
+ * same version, the later counts.
+ */
+stamp?: string, };
