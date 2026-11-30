@@ -640,10 +640,11 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   the editor ask first whether to create it anyway; yes makes a copy. Aperio
   asks the calendar you picked, and asks again when you pick another. Google
   (except an invitation it keeps in your primary calendar), Microsoft 365 and
-  the phone's own calendars keep no such identity, and a changed occurrence
-  imported as its own appointment has none: those are not recognised and
-  would come in again, so the list and the editor ask before creating in such
-  a calendar.
+  the phone's own calendars keep no such identity: nothing is recognised
+  there, and what is there already would come in again, so the list and the
+  editor ask before creating in such a calendar. A changed occurrence of a
+  series, imported as its own appointment, has no identity; it is recognised
+  nowhere and comes in again on a second import, without a question.
 - **What the file holds besides appointments** — tasks, notes, a
   cancellation, a counter-proposal to an invitation, a reply that gives no
   answer — is named and left out. An acceptance, a decline or a tentative

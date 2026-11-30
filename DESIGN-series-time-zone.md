@@ -1310,7 +1310,7 @@ der Serie (21a), der Rest behält die Zone der ganzen Serie.
 
   Die erzeugte Tabelle nennt sie, und ein Test hält die Liste fest. Eine neue
   Serie mit so einer Gerätezone beginnt auf UTC; das Speichern fragt dann
-  „Trotzdem speichern?“ mit dem Grund „Exchange kann die Zeitzone {Stadt}
+  „Trotzdem speichern?“ mit dem Grund „„{Kalender}“ kann die Zeitzone {Stadt}
   nicht speichern: Die Serie steht dann auf UTC …“, und Nein führt zum Knopf
   „Zeitzone der Serie“ (seit 2026-11-30; vorher stand der Satz nach der
   Endzeit). Kopieren oder Verschieben nach Exchange wird mit der Zone im

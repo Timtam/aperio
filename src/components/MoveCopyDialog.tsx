@@ -328,14 +328,18 @@ export function MoveCopyDialog({
 
       if (!confirmed && target.kind === 'event') {
         // The reminders the write sends: the whole series' from a changed
-        // occurrence, not its own (review round 6). Read once at a time.
+        // occurrence, not its own (review round 6). Read once at a time, and
+        // held like a write: the dialog is not closed under a press that is
+        // still on its way (review round 7; decision 210).
         if (preparing.current) return;
         preparing.current = true;
+        setSubmitting(true);
         let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
         try {
           reminders = await remindersWrittenBy(target.event, scope);
         } finally {
           preparing.current = false;
+          setSubmitting(false);
         }
         const ask = eventMoveQuestion(
           {

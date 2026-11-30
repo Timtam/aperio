@@ -693,10 +693,11 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   soll; mit Ja legt Aperio eine Kopie an. Aperio fragt den gewählten
   Kalender, und wieder, wenn du einen anderen wählst. Google (außer bei einer
   Einladung, die es in deinem Hauptkalender behält), Microsoft 365 und die
-  Kalender des Handys behalten keine solche Kennung, und ein geänderter
-  Termin, der als eigener Termin kommt, hat keine: Die werden nicht erkannt
-  und kämen erneut, darum fragen Liste und Editor in einem solchen Kalender
-  vor dem Anlegen.
+  Kalender des Handys behalten keine solche Kennung: Dort wird nichts
+  erkannt, und was schon da ist, käme erneut, darum fragen Liste und Editor
+  in einem solchen Kalender vor dem Anlegen. Ein geänderter Termin einer
+  Serie, der als eigener Termin kommt, hat keine Kennung; er wird nirgends
+  erkannt und kommt bei einem zweiten Import erneut, ohne dass Aperio fragt.
 - **Was die Datei außer Terminen enthält** — Aufgaben, Notizen, eine
   Absage, ein Gegenvorschlag zu einer Einladung, eine Antwort, die nichts
   beantwortet —, wird genannt und nicht übernommen. Eine Zusage, Absage oder

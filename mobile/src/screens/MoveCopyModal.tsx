@@ -360,13 +360,17 @@ function MoveCopyScreen({
         mode,
       );
       // The reminders the write sends: the whole series' from a changed
-      // occurrence, not its own (review round 6). Mirrors the desktop.
+      // occurrence, not its own (review round 6). Held like a write: the
+      // screen is not left under a press still on its way (review round 7;
+      // decision 210). Mirrors the desktop.
       asking.current = true;
+      setSubmitting(true);
       let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
       try {
         reminders = await remindersWrittenBy(params.event, scope);
       } finally {
         asking.current = false;
+        setSubmitting(false);
       }
       const ask = eventMoveQuestion(
         {

@@ -1187,6 +1187,11 @@ Vorschläge sind nicht aufgenommen.
   sie, bekommt das Google-Plugin `record_guest_answer`.
 - [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
   speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
+- [ ] Datei-Import: Ein geänderter Termin einer Serie kommt als eigener
+  Termin ohne Kennung (`uid` leer, adapter-ical import.rs) und wird darum bei
+  einem zweiten Import nirgends erkannt; er kommt doppelt, ohne dass Aperio
+  fragt (Prüfrunde 7, 2026-11-30; die Anleitung sagt es). Erkennen über UID
+  der Serie + RECURRENCE-ID, oder in der Import-Frage nennen.
 - [ ] Sync-Konto wechseln, verschlüsselter Datensatz: Heute fragt Aperio
   „Zusammenführen?“ und lehnt nach dem Ja ab, wenn der Schlüssel fehlt
   (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).

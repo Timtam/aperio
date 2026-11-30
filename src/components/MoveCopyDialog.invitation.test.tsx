@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 import { MoveCopyDialog } from './MoveCopyDialog';
@@ -13,9 +13,9 @@ import { MoveCopyDialog } from './MoveCopyDialog';
 
 const { invokeMock, announced, master } = vi.hoisted(() => {
   const announced: string[] = [];
-  const master: { row: unknown } = { row: null };
+  const master: { row: unknown; wait: Promise<unknown> | null } = { row: null, wait: null };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'get_event_by_id') return Promise.resolve(master.row);
+    if (command === 'get_event_by_id') return master.wait ?? Promise.resolve(master.row);
     if (command === 'create_event') {
       const request = (payload as { request: Record<string, unknown> }).request;
       return Promise.resolve({ ...request, id: 'copy-1' });
@@ -247,6 +247,34 @@ describe('MoveCopyDialog → the whole series from a changed occurrence', () => 
       expect(screen.queryByRole('dialog', { name: 'Trotzdem verschieben?' })).toBeNull();
     } finally {
       master.row = null;
+    }
+  });
+
+  it('is not closed while it reads what the move writes (review round 7)', async () => {
+    let release: (row: unknown) => void = () => {};
+    master.wait = new Promise((resolve) => {
+      release = resolve;
+    });
+    const onClose = vi.fn();
+    try {
+      render(
+        <div id="app-root">
+          <MoveCopyDialog isOpen onClose={onClose} target={{ kind: 'event', event: CHANGED, defaultMode: 'move' }} />
+        </div>,
+      );
+      const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: 'cal-google' } });
+      fireEvent.click(screen.getByRole('radio', { name: 'Gesamte Serie' }));
+      fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+      // The series is still being read: Abbrechen and Escape wait for it.
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => release(SERIES));
+      await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+      expect(writes()).toHaveLength(0);
+    } finally {
+      master.wait = null;
     }
   });
 });
