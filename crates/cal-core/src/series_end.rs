@@ -171,7 +171,7 @@ fn spells_end_of_utc_day(value: &str) -> bool {
 /// `start` on `clock` (its wall time there), or `None` for a rule without an
 /// `UNTIL` and for one that cannot be read.
 ///
-/// - On a series of days ([`ExpansionClock::DeviceDays`]) the digits as
+/// - On a series of days ([`ExpansionClock::DeviceDays`](crate::series_clock::ExpansionClock::DeviceDays)) the digits as
 ///   written (decision 201): a date, or a date-time at 23:59:59, is through
 ///   that day; another date-time is that wall time.
 /// - On UTC a UTC date-time is an instant; there it means the same as

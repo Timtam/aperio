@@ -322,6 +322,23 @@ Alle Ansichten müssen vollständig per Tastatur navigierbar sein. Die vollstän
 </div>
 ```
 
+Am Handy gibt es Live-Regionen nur unter Android (`accessibilityLiveRegion`);
+VoiceOver hört eine solche Zeile nur über eine Ansage. Eine Zeile, die gesetzt
+wird, wenn etwas geschieht (ein Fehler nach einem Tippen, ein Ladefehler), geht
+über `showSaid` (mobile/src/a11y/said.ts) und wird auf iOS jedes Mal gesagt,
+auch mit denselben Worten wie zuvor. Eine Zeile, die aus dem Bildschirm folgt
+(eine Anzahl, ein Suchergebnis, eine Warnung), ist ein `SaidText`
+(mobile/src/components/SaidText.tsx): gesagt, wenn sich ihre Worte ändern;
+Zwischenstände wie „Suche läuft …“ bleiben still, und eine Suchzeile sagt nur
+das Ergebnis für die Eingabe, für die gesucht wurde. Bewegt der Bildschirm
+danach den Fokus, kommt der Satz 400 ms später in die Warteschlange
+(`sayAfterFocusMove`, wie beim Zonen-Dialog): `setAccessibilityFocus` bewegt
+den Fokus erst in einem späteren Durchlauf, und ein Satz im selben Takt wurde
+vom Vorlesen des Feldes abgeschnitten. Wege, die ihre Zeile schon
+auf beiden Plattformen selbst ansagen, bleiben dabei. Statuszeilen, die sich im
+Hintergrund ändern (zuletzt synchronisiert, Stand der externen Daten), sagt iOS
+nicht an (2026-11-30).
+
 ---
 
 ## 4. Architektur-Übersicht
@@ -528,11 +545,17 @@ kompiliert statt in einem anderen Prozess. `crates/cal-core-wasm` ist diese Tür
   Quelle prüfen und könnte still veralten.
 
 **Der Wächter ist deshalb ein anderer als bei §4.2.** Nicht „ist das Artefakt
-aktuell?", sondern: **antwortet Rust dasselbe wie TypeScript?**
-`src/wasm/coreRules.parity.test.ts` vergleicht beide über den **vollständigen**
-Eingaberaum (drei Prioritäten × zwei Skalen, plus der ausgelassene Default und
-„nichts vorher") — keine Stichprobe, sondern die ganze Domäne, und das ist nur
-möglich, weil die drei Regeln bewusst ohne Politik gewählt wurden.
+aktuell?", sondern: **antwortet der Kern, was die Regel sagt?** Zuerst verglich
+ein Paritätstest Rust und TypeScript über den **vollständigen** Eingaberaum
+(drei Prioritäten × zwei Skalen, plus der ausgelassene Default und „nichts
+vorher"). Seit es nur noch die Rust-Regel gibt, ist er gelöscht:
+`src/test-setup.ts` setzt das frisch gebaute Modul ein, und
+`src/intl/taskPriority.test.ts` geht dieselbe ganze Domäne mit ausgeschriebenen
+Werten durch — keine Stichprobe, und das ist nur möglich, weil die drei Regeln
+bewusst ohne Politik gewählt wurden — samt der Ablehnung eines unbekannten
+Werts. `src/intl/collation.test.ts` prüft an Beispielen, dass die Sortierung
+des Desktops durch den Kern geht; ihre Regeln selbst stehen in
+`crates/cal-core/src/collation.rs` fest.
 
 **Und eine Vorarbeit, die die Frage kleiner macht: Maschinen-Zeichenketten
 sind kein Text.** Von einundzwanzig `localeCompare`-Aufrufen in dieser App
@@ -1423,6 +1446,33 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   Wiederholung steht als Satz da, weil es keine Bedienelemente zu lesen gibt.
   Erlaubt bleiben Antworten, eigene Erinnerungen, Klang, Farbe (wo Aperio sie
   hält), Beitreten, Verfügbarkeit prüfen und Löschen.
+- **Kalender, die Aperio nicht beschreiben kann (`read_only`, Toni
+  2026-11-23 und 2026-11-29):** Ein iCal-Abo oder eine Freigabe nur zum Lesen
+  öffnet ihre Termine wie 77a zum Ansehen (`viewOnly`, mit 77a zusammen
+  `asReceived`), auf beiden Plattformen. Ein Vorkommen öffnet die Serie mit
+  `shownOccurrence`, auch aus einer Erinnerung (`eventTapParams`) und aus der
+  Gruppe. Speichern schreibt nichts zum Anbieter, nur Aperios eigene
+  Erinnerungen und die Farbe, und prüft deshalb keinen Inhalt (ein leerer
+  Titel einer Frei/Belegt-Freigabe hält es nicht auf). Die Farbe geht nur bei
+  einer Änderung und unter der Id der Zeile selbst: Farben werden nach
+  genauer Id gefunden, ein einzeln geändertes Vorkommen trägt seine eigene.
+  Die Erinnerungen des Kalenders stehen nur lesbar da (`reminderPhrase`),
+  weil eine Änderung dort nie gespeichert würde; was dort neu entsteht, ist
+  Aperios eigenes und darf auch „nach Beginn“ und „vor dem Ende“ sein.
+  Antworten, „Teilnehmer benachrichtigen“, der Weg der Einladungen, Löschen
+  und die Umfangswahl fehlen, im Editor wie im Kontextmenü des Termins
+  (dort auch Verschieben). In den Ansichten sagen die Entf-Taste, Strg+D und
+  das Ziehen (auch auf einen anderen Kalender in der Seitenleiste), dass sich
+  der Kalender nicht bearbeiten lässt, und schreiben nichts; ebenso ein
+  Termin, der in der Seitenleiste auf einem solchen Kalender abgelegt wird.
+  „Verschieben oder kopieren“ bietet nur Kopieren an, in einen Kalender, den
+  Aperio beschreiben kann; der erste davon ist vorgewählt, und gibt es
+  keinen, sagt der Dialog das. Am Handy bietet
+  die Zeile „Kopieren nach …“ mit derselben Maske. Lehnt ein Anbieter eine
+  Änderung doch ab (`unsupported`), sagt Aperio das in Worten und mit der
+  Erklärung des Anbieters, wie bei `forbidden` (2026-11-30). Am Handy bietet ein Kalender des Telefons selbst
+  keine Erinnerungen und keinen Klang an: Aperio erinnert an Gerätekalender
+  nicht, das stellt man in der Kalender-App des Telefons ein.
   - Das Schreiben ersetzt im Text des Servers nur die VALARMs
     (`adapter-caldav::write_attendee_copy`): Zone, `SEQUENCE`, `STATUS`, die
     Personen, Apples eigene Eigenschaften und jede Zeile, die Aperio nicht
@@ -1582,6 +1632,22 @@ befüllt. „Wer bin ich" liefert `CalendarFeature::current_user_email()`
 E-Mail; EWS: Login). Antworten läuft über
 `CalendarFeature::respond_to_event(event_id, status, send_response)` + den
 Host-Befehl `respond_to_event`.
+
+**Die Antwort folgt dem Umfang, mit dem der Termin geöffnet wurde**
+(2026-11-30, nachdem „Nur diesen Termin“ abgesagt die ganze Exchange-Serie
+abgesagt hatte): Geöffnet als „Nur diesen Termin“ (oder ein Vorkommen ohne
+Umfang) schickt die Oberfläche `{Serie}::rid::{Termin}` (`answerTargetId`), der
+Host (`host_core::rsvp::respond`) ruft dann
+`respond_to_occurrence(series_id, occurrence, status, send_response)`. Kann ein
+Anbieter dem einen Termin nicht antworten, lehnt er ab, und die Oberfläche sagt
+das in Worten; nie geht die Antwort stattdessen an die Serie. Geöffnet als
+„Ganze Serie“ antwortet die Serie. „Diesen und alle folgenden“ zeigt statt der
+Knöpfe einen Hinweis: Kein Anbieter antwortet einer Reihe ab einem Datum.
+Exchange sucht das Vorkommen wie beim Löschen über `OccurrenceItemId` (Position
+aus der Regel, gegen den Server geprüft) und antwortet dessen eigener Kennung;
+Google patcht die Instanz (`instances?originalStart=`); CalDAV setzt `PARTSTAT`
+nur im eigenen Block des Vorkommens (ohne eigenen Block: abgelehnt, siehe
+TODO); Microsoft 365 liest ohnehin nur Einzelvorkommen.
 
 | Anbieter | Antwort-Mechanismus |
 |---|---|
@@ -2641,14 +2707,14 @@ Eine Erinnerung kann vom **Ende** eines Termins zählen („5 Minuten vor dem En
 - **Wo sie ankommt**, sagt das Manifest (`reminders.before_end`): CalDAV und iCloud ja, Aperios eigener Speicher ja, Geburtstagskalender nein (ganztägig). Google, Exchange und Outlook zählen nur vom Beginn; ihre Adapter lassen sie weg und schreiben das ins Protokoll. Der Gerätekalender behält gar keine Erinnerungen.
 - **Ganztägige Termine:** Das Ende ist die Mitternacht nach dem letzten Tag; ein Termin, dessen Ende gleich dem Beginn gespeichert ist, deckt trotzdem seinen Tag. Ein **Kalender-Standard** ab dem Ende zählt dort in ganzen Tagen, aufgerundet und mindestens einem (`end_default_days`, in den Editoren `allDayEndDefaultMinutes`): „15 Minuten vor dem Ende“ und „Zum Ende“ klingeln am letzten Tag zur Tagesstart-Uhrzeit, nicht am Morgen danach; in einen neuen ganztägigen Termin geschrieben wird daraus „1 Tag vor dem Ende“. Die Editoren zeigen eine ganztägige Zeile ab dem Ende als das, was sie ist („Vor dem Ende“ mit Anzahl, „Zum Ende“, „Nach dem Ende“ mit Anzahl), bieten sie aber nicht neu an.
 - **Zwischenspeicher:** Migration 0052 verwirft die gespeicherten externen Termine einmal, weil der Leser `RELATED=END` und Wochen jetzt anders liest; ein Speichern aus dem alten Stand hätte Apples Wochen-Hinweis gelöscht und einen Hinweis vor dem Ende in einen vor Beginn verwandelt.
-- **Die Editoren** bieten „Vor dem Ende“ (mit Anzahl und Einheit) und „Zum Ende“ nur bei Terminen mit Uhrzeit an, und nur wo sie ankommen oder die Zeile „Nur in Aperio“ gilt (`beforeEndOffered`); sonst sagt ein Hinweis unter der Zeile, dass sie dort nicht ankommt. „Nach dem Ende“ und eine ganztägige Zeile ab dem Ende zeigen sie, wenn ein Termin eine hat, bieten sie aber nicht neu an.
+- **Die Editoren** bieten „Vor dem Ende“ (mit Anzahl und Einheit) und „Zum Ende“ nur bei Terminen mit Uhrzeit an, und nur wo sie ankommen oder die Zeile „Nur in Aperio“ gilt (`beforeEndOffered`). Hat eine angehängte Zeile sie dort trotzdem, fragt das Speichern, ebenso das Verschieben, Kopieren und der Listen-Import (Prüfrunde 5) („Trotzdem speichern?“, `shared/saveAnyway.ts`; Toni, 2026-11-30: Rückfragen statt Hinweissätzen). „Nach dem Ende“ und eine ganztägige Zeile ab dem Ende zeigen sie, wenn ein Termin eine hat, bieten sie aber nicht neu an.
 - **Der Planer** rechnet vom Ende jedes Vorkommens und klappt eine Serie weit genug auf, dass ein langes Vorkommen, das vor dem Fenster begann, seine Erinnerung im Fenster behält. Bei einem ganztägigen Termin ist das Ende die Mitternacht nach dem letzten Tag: „1 Stunde vor dem Ende“ klingelt dort um 23:00, „1 Tag vor dem Ende“ am letzten Tag zur Tagesstart-Uhrzeit. Eine Aufgabe hat kein Ende; eine solche Erinnerung klingelt dort nicht.
 
 #### Erinnerungen nach dem Beginn und ganztägige Uhrzeiten (TODO B7 222)
 
 Eine relative Erinnerung mit negativen Minuten liegt **nach** dem Beginn („10 Minuten nach Beginn“; RFC 5545 ein positiver `TRIGGER`). Entschieden mit Toni am 2026-11-07:
 
-- **Die Editoren** (beide Apps, Regeln in `shared/reminderKinds.ts`) bieten „Nach Beginn“ nur, wo es ankommt: der Kalender speichert es, oder die Zeile gilt „Nur in Aperio“ (`afterStartOffered`). Hat eine Zeile es woanders, etwa aus einem kopierten Termin, sagt ein Hinweis unter ihr, dass sie dort nicht ankommt, und ob „Nur in Aperio“ sie behält. Eine ganztägige Zeile (auch eines Geburtstagskalenders) ist ein Tag („Am Tag selbst“, „Tage vorher“, „Tage danach“) und eine Uhrzeit (Tagesstart-Uhrzeit oder eigene), so wie der Planer sie liest (`AllDayReminder`); eine Uhrzeit am Tag selbst und „Tage danach“ liegen nach Mitternacht und gelten wie „Nach Beginn“. Eine neue ganztägige Zeile beginnt mit „Am Tag selbst“ zur Tagesstart-Uhrzeit. Angehängte Standards stehen in einem ganztägigen Termin schon auf ganze Tage gerundet im Editor, wie der Kern sie beim Speichern schreibt.
+- **Die Editoren** (beide Apps, Regeln in `shared/reminderKinds.ts`) bieten „Nach Beginn“ nur, wo es ankommt: der Kalender speichert es, oder die Zeile gilt „Nur in Aperio“ (`afterStartOffered`). Hat eine angehängte Zeile es woanders, etwa aus einem kopierten Termin, fragt das Speichern (ebenso das Verschieben und Kopieren eines Termins, im Dialog wie durch Ziehen, und der Import mehrerer aus einer Datei, je mit „Trotzdem verschieben/kopieren/importieren?“; `eventMoveQuestion`, `remindersQuestion`, Prüfrunde 5), ob der Termin trotzdem so gespeichert werden soll („Trotzdem speichern?“; die Frage nennt, dass „Nur in Aperio“ sie behielte). Ebenso, wo ein Kalender nur eine Erinnerung vor oder zu Beginn behält (`reminders.one_before_start`, Exchange und Outlook): Eine zweite fragt beim Speichern, Verschieben, Kopieren und Listen-Import, ein solcher Standard in den Kalender-Einstellungen vor dem Anhängen. „Nur in Aperio“ nennt nur die Frage des Editors; die anderen Wege haben keine Zeile, an der es sich wählen ließe. Eine ganztägige Zeile (auch eines Geburtstagskalenders) ist ein Tag („Am Tag selbst“, „Tage vorher“, „Tage danach“) und eine Uhrzeit (Tagesstart-Uhrzeit oder eigene), so wie der Planer sie liest (`AllDayReminder`); eine Uhrzeit am Tag selbst und „Tage danach“ liegen nach Mitternacht und gelten wie „Nach Beginn“. Eine neue ganztägige Zeile beginnt mit „Am Tag selbst“ zur Tagesstart-Uhrzeit. Angehängte Standards stehen in einem ganztägigen Termin schon auf ganze Tage gerundet im Editor, wie der Kern sie beim Speichern schreibt.
 - **Wo sie ankommt**, sagt das Manifest des Adapters (`reminders.after_start`, standardmäßig `false`): CalDAV und iCloud ja, Aperios eigener Speicher ja, Geburtstagskalender immer (ihre Erinnerungen bleiben in Aperio). Google zählt nur 0 bis 40320 Minuten davor, Exchange und Outlook nichts unter 0; deren Adapter lassen eine solche Erinnerung weg und schreiben das ins Protokoll, statt den ganzen Schreibvorgang scheitern zu lassen. Die Kalenderzeile trägt die Fähigkeit (`CalendarRow.reminder_capabilities`), beide Hosts fragen dieselbe Funktion (`host_core::builtin_adapters::reminder_capabilities_for_account`).
 - **Nach dem Terminende** klingelt sie trotzdem, auf beiden Geräten gleich. Das Handy plant sie ohnehin beim System ein; der Desktop holt eine verpasste Erinnerung nach, solange ihr eigener Zeitpunkt (oder das Terminende, wenn es später liegt) höchstens 5 Minuten zurückliegt (`catchup_eligible`).
 - **Serien** klappt der Planer über jedes Vorkommen auf, dessen Erinnerung ins Fenster fällt, nicht nur über die, die darin beginnen: Ein schon laufendes Vorkommen behält seine Erinnerung nach Beginn, auch wenn das Handy während des Termins neu plant.
@@ -3351,7 +3417,7 @@ Der Zustand auf der Platte ist die **alleinige Quelle der Wahrheit**, wie beim A
 | Zustand | Bedeutung | Einrichten | Entfernen |
 |---|---|---|---|
 | Nicht eingerichtet | keine Verknüpfung | aktiv | inaktiv |
-| Fremd | eine Verknüpfung namens Aperio ohne unsere Id | aktiv (ersetzt sie) | inaktiv (die fremde bleibt; der Befehl antwortet `conflict`) |
+| Fremd | eine Verknüpfung namens Aperio ohne unsere Id | aktiv (fragt erst, ob sie ersetzt werden soll; Ja ersetzt sie, Nein lässt sie stehen; Toni, 2026-11-30) | inaktiv (die fremde bleibt; der Befehl antwortet `conflict`) |
 | Eingerichtet | unsere, zeigt auf diese exe | inaktiv | aktiv |
 | Zeigt woanders hin | unsere, zeigt auf eine andere Kopie (Pfad wird genannt) | aktiv (richtet sie auf diese Kopie) | aktiv |
 | Entwicklungs-Build | exe in `target\debug` oder `target\release`; Toasts erscheinen als „Windows PowerShell“ | keine Knöpfe | keine Knöpfe |
@@ -5136,6 +5202,19 @@ jobs:
       - npm run test
       - npm run lint
 ```
+
+#### Neustart bei fehlendem Runner (`ci-rerun.yml`)
+
+Bekommt ein CI-Job von GitHub keinen Runner, bricht GitHub ihn nach der
+Wartezeit ab: „cancelled“, kein Runner, kein Schritt gelaufen (am 2026-11-30
+zweimal hintereinander beim macOS-arm64-Job, „The job was not acquired by
+Runner of type hosted even after multiple attempts“). Das sagt nichts über
+den Code. `ci-rerun.yml` startet nach jedem roten CI-Lauf (`workflow_run`)
+die gescheiterten Jobs neu, wenn **nur** solche Jobs ohne Runner rot sind,
+höchstens fünfmal je Lauf (Toni, 2026-11-30), und verfolgt jeden Neustart
+bis zum Ende. Ein echter Fehler (gescheitert, Zeit überschritten, nach dem
+Start abgebrochen) bleibt rot. Wirkt erst von `main` aus, weil GitHub
+`workflow_run` immer aus dem Standard-Branch startet.
 
 #### Release-Workflow (bei neuem Tag `v*.*.*`)
 

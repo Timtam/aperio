@@ -9,8 +9,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AccessibilityInfo,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -41,6 +39,8 @@ import { RadioGroup } from '../components/RadioGroup';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { SaidText } from '../components/SaidText';
+import { showSaid } from '../a11y/said';
 
 /** The selectable task statuses, in the desktop's order. */
 const TASK_STATUSES: TaskStatus[] = ['open', 'in_progress', 'completed', 'cancelled'];
@@ -165,11 +165,9 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
         } catch (err) {
           if (reqToken.current !== token) return;
           const message = readErrorMessage(err, t);
-          setError(message);
+          // Heard on both platforms, a busy provider included (decision 272).
+          showSaid(setError, message);
           setResults(EMPTY);
-          // The line's live region is ANDROID ONLY: VoiceOver is told here,
-          // so a busy provider is heard on both (decision 272).
-          if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
         } finally {
           if (reqToken.current === token) setLoading(false);
         }
@@ -307,9 +305,9 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
       )}
 
       {hasQuery && (
-        <Text style={styles.status} accessibilityRole="text" accessibilityLiveRegion="polite">
+        <SaidText style={styles.status} quiet={loading}>
           {status}
-        </Text>
+        </SaidText>
       )}
       {error != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">

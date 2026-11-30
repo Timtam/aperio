@@ -10,6 +10,10 @@ import {
   noteSavedEvent,
   type GuestAnswer,
   type InvitationReply,
+  type MailOccurrence,
+  type MailPlan,
+  type MailRecipient,
+  type OccurrenceCancel,
   type ReplyOutcome,
   type SeriesRows,
   type SeriesRowsRequest,
@@ -244,24 +248,68 @@ export type InvitationSent =
   | { kind: 'abandoned' }
   | { kind: 'saved'; path: string };
 
-/** Hand an invitation for `event` to the default mail program
- *  (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
- *  answers going to `replyTo`. Where no mail program takes it, the host saves
- *  the file and says where. */
+/** One mail of a send, and what became of it. */
+export interface SentMail {
+  recipients: MailRecipient[];
+  /** The occurrences it was limited to; empty for the whole appointment. */
+  occurrences: MailOccurrence[];
+  /** Whether it cancelled: an update also cancels what it cut off to its
+   *  own guests. */
+  cancel?: boolean;
+  /** The changed occurrences its series left out: its guests were taken
+   *  off them. */
+  left_out?: MailOccurrence[];
+  sent: InvitationSent;
+}
+
+/** Hand the mails for `event` to the default mail program, one after the
+ *  other (DESIGN-invitation-file.md, E2): to its guests, or to `to`, with the
+ *  answers going to `replyTo`, and for each changed occurrence a mail of its
+ *  own to its guests who are no guest of the series. `occurrence` makes a cancellation one of
+ *  that occurrence alone. Where no mail program takes one, the host saves the
+ *  file and says where. */
 export const sendInvitationMail = (args: {
   event: CalendarEvent;
   replyTo: string;
   subject: string;
   to?: string[];
   cancel?: boolean;
+  occurrence?: OccurrenceCancel<CalendarEvent>;
+  /** Changed occurrences a delete or a cut took, read before it. */
+  gone?: CalendarEvent[];
 }) =>
-  invoke<InvitationSent>('send_invitation_mail', {
+  invoke<SentMail[]>('send_invitation_mail', {
     event: args.event,
     replyTo: args.replyTo,
     subject: args.subject,
     to: args.to ?? null,
     cancel: args.cancel ?? null,
+    occurrence: args.occurrence ?? null,
+    gone: args.gone ?? null,
   });
+
+/** Who each mail of a send goes to, before anything is written: for the
+ *  send dialog to name a guest of single occurrences. */
+export const invitationMailPlan = (args: {
+  event: CalendarEvent;
+  to?: string[];
+  cancel?: boolean;
+  occurrence?: OccurrenceCancel<CalendarEvent>;
+  gone?: CalendarEvent[];
+}) =>
+  invoke<MailPlan[]>('invitation_mail_plan', {
+    event: args.event,
+    to: args.to ?? null,
+    cancel: args.cancel ?? null,
+    occurrence: args.occurrence ?? null,
+    gone: args.gone ?? null,
+  });
+
+/** The changed occurrences of the series `event`, read as a send reads
+ *  them: from the provider wherever the cache is not known to be whole. A
+ *  delete or a cut reads them before it (`gone`). */
+export const invitationSeriesRows = (event: CalendarEvent) =>
+  invoke<CalendarEvent[]>('invitation_series_rows', { event });
 
 /** Enter the guests' answers a reply file brought, each at its meeting
  *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */
@@ -1989,6 +2037,12 @@ export const configureSyncAdapter = (config: SyncAdapterConfig) =>
  *     dataset either. */
 export const selectSyncAccount = (accountId: string, passphrase?: string) =>
   invoke<void>('select_sync_account', { accountId, passphrase: passphrase ?? null });
+
+/** What is on the target an account reaches, before it is chosen as the sync
+ *  target (`preview_sync_account`): empty, or a dataset with its snapshot
+ *  time and devices. Writes nothing; refuses as `selectSyncAccount` would. */
+export const previewSyncAccount = (accountId: string) =>
+  invoke<SyncPreview>('preview_sync_account', { accountId });
 
 /** Set the one refresh interval (in minutes; "Aktualisierungs-Intervall",
  *  Einstellungen → Allgemein): sync, external data, contacts and reminders,

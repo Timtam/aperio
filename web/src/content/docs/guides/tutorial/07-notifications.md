@@ -20,7 +20,8 @@ react to them.
      (iCloud and other CalDAV calendars, Aperio's own calendars), and for a
      reminder **Only in Aperio**. Google, Exchange and Outlook only know
      reminders before the start; a row there that has "After start" anyway,
-     say from a copied event, says that it will not arrive. It rings even if
+     say from a copied event, makes Aperio ask on save whether to save the
+     event like this, as the reminder would not arrive. It rings even if
      the event is over by then. For tasks it is called **After due**; Aperio
      shows it there but does not offer it anew.
    - **Before the end** and **At the end** (events only): how long before the
@@ -28,7 +29,8 @@ react to them.
      "After start", they are only there where they arrive: in iCloud and other
      CalDAV calendars, Aperio's own calendars, and for a reminder **Only in
      Aperio**. Google, Exchange and Outlook count every reminder from the
-     start; a row there that has one anyway says that it will not arrive. On
+     start; a row there that has one anyway makes Aperio ask on save, as it
+     would not arrive. On
      an all-day event the end is midnight after its last day.
    - **At fixed time**: on a date at a time.
    - **On next app start after due**: Aperio tells you once the moment has
@@ -157,7 +159,9 @@ appointment you gave reminders of your own, or deliberately none, keeps that
 choice, and an event without reminders of its own still gets the entry in
 Aperio. Exchange and Outlook calendars store a single "before start" or "at
 start" reminder, so only the first such entry is attached there; an entry at a
-fixed time does not reach those appointments.
+fixed time does not reach those appointments. Attach an entry that would not
+arrive like this — a second "before start", an "after start", or one from the
+end — and Aperio asks first whether to set it like this anyway.
 
 An attached entry is not a surprise at save time. Create an appointment in such
 a calendar and the editor already shows those rows, marked **on this event**:
@@ -268,7 +272,9 @@ reading your account out loud, and anyone else you share the calendar with.
 Exchange and Outlook calendars store a single "before start" or "at start"
 reminder per appointment, so only the first attached one survives there; a
 second, or one at
-a fixed time, is better set to **Only in Aperio**.
+a fixed time, is better set to **Only in Aperio**. Attach a second one there
+anyway and Aperio asks on save ("Save anyway?"), as it does when you move or
+copy an appointment into such a calendar.
 
 **Only in Aperio** keeps it here. The appointment on the server stays untouched,
 so nobody sharing the calendar sees it and no other app announces it – but your

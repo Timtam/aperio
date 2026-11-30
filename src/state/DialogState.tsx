@@ -22,6 +22,7 @@ import type {
   EventGroup,
   InvitationOffer,
   InvitationSendOffer,
+  OccurrenceCancel,
   ReplyOutcome,
   ZoneCarry,
   ZoneMove,
@@ -166,6 +167,12 @@ export type DialogMode =
       offer: InvitationOffer | 'menu';
       /** A cancellation to these guests only (stage 7). */
       to?: string[];
+      /** A cancellation of this one occurrence alone (Toni, 2026-11-29). */
+      occurrence?: OccurrenceCancel<CalendarEvent>;
+      /** Changed occurrences a delete or a cut took, read before it. */
+      gone?: CalendarEvent[];
+      /** Those could not be read: their own guests get no cancellation. */
+      goneUnread?: boolean;
       /** The send to offer once this one is sent or left. */
       then?: InvitationSendOffer<CalendarEvent> | null;
     }
@@ -609,6 +616,27 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
                 kind: 'event',
                 event: series ?? event,
                 initialScope: 'series',
+              });
+            });
+          return;
+        }
+        // A calendar Aperio cannot write to opens to be read: no scope to
+        // choose, as nothing is saved to the provider. The series shows the
+        // occurrence that was opened (Toni, 2026-11-23).
+        if (readCalendar?.read_only === true) {
+          if (isProviderOverride(event)) {
+            push({ kind: 'event', event, initialScope: 'occurrence' });
+            return;
+          }
+          const occurrence = occurrenceIsoOf(event) ?? undefined;
+          void getEventById(seriesIdOf(event), event.calendar_id)
+            .catch(() => null)
+            .then((series) => {
+              push({
+                kind: 'event',
+                event: series ?? event,
+                initialScope: 'series',
+                shownOccurrence: series ? occurrence : undefined,
               });
             });
           return;

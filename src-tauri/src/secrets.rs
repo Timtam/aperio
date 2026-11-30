@@ -151,29 +151,91 @@ mod tests {
         matches!(probe.get_password(), Err(keyring::Error::NoEntry) | Ok(_))
     }
 
+    /// The tests that write the platform store take turns.
+    static KEYCHAIN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A test's own account in the platform store. Its slots go when the test
+    /// ends, also when it fails half-way: a failed test used to leave them in
+    /// the user's credential store for good.
+    struct TestAccount(String);
+
+    impl TestAccount {
+        fn new() -> Self {
+            Self(format!("test-{}", uuid::Uuid::new_v4()))
+        }
+    }
+
+    impl Drop for TestAccount {
+        fn drop(&mut self) {
+            let _ = delete_all(&self.0);
+        }
+    }
+
+    fn not_found(account: &str, slot: SecretSlot) -> bool {
+        matches!(retrieve(account, slot), Err(SecretError::NotFound))
+    }
+
+    /// Make `write` until `holds` reads its effect. The Windows credential
+    /// store loses a write, or brings a deleted entry back, when another
+    /// process writes it at the same moment; the running Aperio refreshing a
+    /// token is such a process. Measured 2026-11-30: one process alone, 0 of
+    /// 80 runs failed; three at once, some runs read the old value or found a
+    /// deleted entry again. A write that never takes effect still fails.
+    fn until_it_holds(
+        what: &str,
+        write: impl Fn() -> Result<(), SecretError>,
+        holds: impl Fn() -> bool,
+    ) {
+        let mut last = None;
+        for _ in 0..10 {
+            match write() {
+                Ok(()) => {
+                    for _ in 0..10 {
+                        if holds() {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                }
+                Err(err) => last = Some(err),
+            }
+        }
+        panic!("{what} never took effect in the credential store (last error: {last:?})");
+    }
+
     #[test]
     fn round_trip_when_keychain_is_reachable() {
         if !keychain_reachable() {
             eprintln!("skipping: platform keychain not reachable");
             return;
         }
-        let account = format!("test-{}", uuid::Uuid::new_v4());
-        store(&account, SecretSlot::AccessToken, "hunter2").unwrap();
-        let read = retrieve(&account, SecretSlot::AccessToken).unwrap();
-        assert_eq!(read, "hunter2");
+        let _turn = KEYCHAIN
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let account = TestAccount::new();
+        let id = account.0.as_str();
+        let slot = SecretSlot::AccessToken;
+        let reads = |want: &str| retrieve(id, slot).is_ok_and(|read| read == want);
+        until_it_holds(
+            "storing",
+            || store(id, slot, "hunter2"),
+            || reads("hunter2"),
+        );
 
         // Overwrite works.
-        store(&account, SecretSlot::AccessToken, "hunter3").unwrap();
-        let read = retrieve(&account, SecretSlot::AccessToken).unwrap();
-        assert_eq!(read, "hunter3");
+        until_it_holds(
+            "overwriting",
+            || store(id, slot, "hunter3"),
+            || reads("hunter3"),
+        );
 
-        // Delete works and is idempotent.
-        delete(&account, SecretSlot::AccessToken).unwrap();
-        delete(&account, SecretSlot::AccessToken).unwrap();
-        assert!(matches!(
-            retrieve(&account, SecretSlot::AccessToken),
-            Err(SecretError::NotFound)
-        ));
+        // Delete works and is idempotent: deleting what is gone is no error.
+        until_it_holds("deleting", || delete(id, slot), || not_found(id, slot));
+        until_it_holds(
+            "deleting again",
+            || delete(id, slot),
+            || not_found(id, slot),
+        );
     }
 
     #[test]
@@ -214,22 +276,27 @@ mod tests {
             eprintln!("skipping: platform keychain not reachable");
             return;
         }
-        let account = format!("test-{}", uuid::Uuid::new_v4());
-        store(&account, SecretSlot::AccessToken, "a").unwrap();
-        store(&account, SecretSlot::RefreshToken, "r").unwrap();
-        store(&account, SecretSlot::Password, "p").unwrap();
-        delete_all(&account).unwrap();
-        assert!(matches!(
-            retrieve(&account, SecretSlot::AccessToken),
-            Err(SecretError::NotFound)
-        ));
-        assert!(matches!(
-            retrieve(&account, SecretSlot::RefreshToken),
-            Err(SecretError::NotFound)
-        ));
-        assert!(matches!(
-            retrieve(&account, SecretSlot::Password),
-            Err(SecretError::NotFound)
-        ));
+        let _turn = KEYCHAIN
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let account = TestAccount::new();
+        let id = account.0.as_str();
+        let slots = [
+            (SecretSlot::AccessToken, "a"),
+            (SecretSlot::RefreshToken, "r"),
+            (SecretSlot::Password, "p"),
+        ];
+        for (slot, value) in slots {
+            until_it_holds(
+                "storing",
+                || store(id, slot, value),
+                || retrieve(id, slot).is_ok_and(|read| read == value),
+            );
+        }
+        until_it_holds(
+            "deleting every slot",
+            || delete_all(id),
+            || slots.iter().all(|(slot, _)| not_found(id, *slot)),
+        );
     }
 }

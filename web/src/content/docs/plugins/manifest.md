@@ -83,13 +83,14 @@ cal-core-native default.
 
 ### `reminders`
 
-What your calendars keep of an event's reminders beyond those before the start,
-which every calendar backend keeps.
+What your calendars keep of an event's reminders beyond one before or at the
+start, which every calendar backend keeps.
 
 | Field | Meaning |
 |---|---|
 | `after_start` | The backend stores a reminder AFTER the start ("10 minutes after the start"; in iCalendar a positive `TRIGGER`), and with it an all-day reminder at a clock time on the day itself ("on the day, 09:00"). Default `false`. Set it only where such a reminder survives the round trip: the CalDAV adapter and the local store do; Google, Exchange and Outlook count only minutes before the start, and their adapters leave such a reminder out rather than fail the write. The reminder editors offer the kind only where this is `true`, or for a reminder that stays in Aperio. |
 | `before_end` | The backend stores a reminder counted from the END ("5 minutes before the end"; in iCalendar `TRIGGER;RELATED=END`). Default `false`. The CalDAV adapter and the local store do; Google, Exchange and Outlook count every reminder from the start, and their adapters leave such a reminder out rather than fail the write (the phone's calendar keeps no reminders at all). The reminder editors offer "before the end" and "at the end" only where this is `true`, or for a reminder that stays in Aperio. |
+| `one_before_start` | The backend keeps only ONE reminder before or at the start ("minutes before", 0 included) per event, and the adapter writes the first such reminder it is handed and leaves out the rest. Default `false`. Exchange and Outlook set it. The event editors, moving, copying and importing appointments, and the calendar settings ask before a second one is written, so nothing vanishes without a word. |
 
 ```json
 "reminders": { "after_start": true, "before_end": true }

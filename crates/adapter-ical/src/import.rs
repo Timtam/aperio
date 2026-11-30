@@ -27,7 +27,7 @@ use cal_core::{
     AttendeeStatus, Event, FileImport, ImportedEvent, InvitationReply, SkippedKind, SkippedPart,
 };
 use chrono::{DateTime, Utc};
-use ical_mapping::mapping;
+use ical_mapping::mapping::{self, EventRevision};
 
 /// Read `content`, the bytes of a calendar file. The `Err` is a sentence for
 /// a file that is no calendar at all.
@@ -64,10 +64,13 @@ pub fn import_ics(content: &[u8]) -> Result<FileImport, String> {
     }
 
     let mut events = Vec::new();
+    // One per event, in the same order.
+    let mut revisions = file.revisions.into_iter();
     for event in file.events {
+        let revision = revisions.next().unwrap_or_default();
         let title = (!event.title.trim().is_empty()).then(|| event.title.clone());
         if reply {
-            let read = replies_of(&event, title.clone());
+            let read = replies_of(&event, title.clone(), revision);
             if read.is_empty() {
                 skipped.push(SkippedPart {
                     kind: SkippedKind::Reply,
@@ -150,8 +153,13 @@ pub fn import_ics(content: &[u8]) -> Result<FileImport, String> {
 /// answer, for the meeting the event's UID names — or, for a changed
 /// occurrence (`RECURRENCE-ID`), for that occurrence of it. A row without an
 /// answer ("needs action") says nothing, and an event without a UID cannot
-/// be matched to any meeting.
-fn replies_of(event: &Event, title: Option<String>) -> Vec<InvitationReply> {
+/// be matched to any meeting. Each answer carries the version it answers and
+/// when it was written, `revision`: what orders two answers of one guest.
+fn replies_of(
+    event: &Event,
+    title: Option<String>,
+    revision: EventRevision,
+) -> Vec<InvitationReply> {
     let (uid, occurrence) = match cal_core::split_override_id(&event.id) {
         Ok(Some((series, slot))) => (series.to_string(), Some(slot)),
         Ok(None) => (event.id.clone(), None),
@@ -171,6 +179,8 @@ fn replies_of(event: &Event, title: Option<String>) -> Vec<InvitationReply> {
             name: row.name.clone(),
             status: row.status,
             title: title.clone(),
+            sequence: revision.sequence,
+            stamp: revision.stamp,
         })
         .collect()
 }
@@ -382,6 +392,9 @@ mod tests {
                 name: None,
                 status: AttendeeStatus::Accepted,
                 title: Some("Angenommen: Abstimmung Budget".to_string()),
+                // No SEQUENCE in the file: the first version.
+                sequence: 0,
+                stamp: Some(at("2026-10-26T08:15:00Z")),
             }]
         );
     }
@@ -398,6 +411,10 @@ mod tests {
         };
         assert_eq!(answer.uid, "jour-fixe-0001@example.org");
         assert_eq!(answer.occurrence, Some(at("2026-11-24T09:00:00Z")));
+        assert_eq!(
+            (answer.sequence, answer.stamp),
+            (0, Some(at("2026-11-20T10:15:00Z")))
+        );
         assert_eq!(answer.address, "lea.beispiel@example.org");
         assert_eq!(answer.name.as_deref(), Some("Lea Beispiel"));
         assert_eq!(answer.status, AttendeeStatus::Tentative);

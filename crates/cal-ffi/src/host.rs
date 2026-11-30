@@ -563,11 +563,37 @@ struct FreeBusyRequest {
 #[derive(serde::Deserialize)]
 struct InvitationMailRequest {
     event: cal_core::Event,
+    #[serde(default)]
     reply_to: String,
     #[serde(default)]
     to: Option<Vec<String>>,
     #[serde(default)]
     cancel: bool,
+    /// The one occurrence a cancellation is for, where it is one.
+    #[serde(default)]
+    occurrence: Option<OccurrenceCancel>,
+    /// The changed occurrences a delete or a cut took, read before it: their
+    /// own guests get their cancellation in the same send.
+    #[serde(default)]
+    gone: Vec<cal_core::Event>,
+    /// Only who each mail goes to, no file: for the send screen to name a
+    /// guest of single occurrences (`invitation_plan`).
+    #[serde(default)]
+    plan_only: bool,
+    /// Only the series' changed occurrences, as a send reads them
+    /// (`series_for_invitation`), a JSON `Event[]`: a delete or a cut reads
+    /// them before it, for `gone`. Mirrors the desktop
+    /// `invitation_series_rows`.
+    #[serde(default)]
+    rows_only: bool,
+}
+
+/// One occurrence a cancellation is for: its slot, and the occurrence as it
+/// stood, whose guests it goes to. Mirrors the desktop.
+#[derive(serde::Deserialize)]
+struct OccurrenceCancel {
+    slot: chrono::DateTime<chrono::Utc>,
+    row: cal_core::Event,
 }
 
 /// The file written for an invitation and who it goes to: what the phone
@@ -578,6 +604,14 @@ struct InvitationMailFile {
     file_name: String,
     mime_type: String,
     recipients: Vec<host_core::invitation_mail::MailRecipient>,
+    /// The occurrences it is limited to; empty for the whole appointment.
+    occurrences: Vec<host_core::invitation_mail::MailOccurrence>,
+    /// Whether it is a cancellation: an update also cancels what it cut off
+    /// to its own guests.
+    cancel: bool,
+    /// The changed occurrences its series leaves out: its guests were taken
+    /// off them.
+    left_out: Vec<host_core::invitation_mail::MailOccurrence>,
 }
 
 /// The desktop's codes for a file an event cannot carry, through the coded
@@ -6305,6 +6339,52 @@ impl Host {
         host_core::sync_target::select_account(&prefs, Some(&account.id)).map_err(storage_err)
     }
 
+    /// What is on the target `account_id` reaches, as a JSON `SyncPreview`,
+    /// before the user chooses it as the sync target: empty, or a dataset with
+    /// its snapshot time, its devices and whether this version can read it —
+    /// so the choice can ask before merging with a dataset that is already
+    /// there (Toni, 2026-11-30). Mirrors the desktop `preview_sync_account`.
+    ///
+    /// Writes nothing: no pointer, no orchestrator, not even the sound cache
+    /// [`Self::select_sync_account`] resets. Refuses the way the selection
+    /// would, so its repairs happen before the question.
+    pub fn preview_sync_account_json(&self, account_id: String) -> Result<String, StoreError> {
+        let account_id = account_id.trim().to_string();
+        if account_id.is_empty() {
+            return Err(StoreError::InvalidField {
+                field: "account_id".to_string(),
+                detail: "no account id supplied".to_string(),
+            });
+        }
+        let shared = self.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        let account = AccountsRepo::new(&shared)
+            .get(&account_id)
+            .map_err(storage_err)?
+            .ok_or(StoreError::NotFound)?;
+        let plugins = HostSyncPlugins(&self.plugin_manager);
+        if host_core::sync_target::SyncPlugins::resolve(&plugins, account.adapter_kind.as_str())
+            .is_none()
+        {
+            return Err(StoreError::Unsupported {
+                detail: format!("no loaded plugin serves `{}`", account.adapter_kind),
+            });
+        }
+        let adapter = host_core::sync_target::from_account(
+            &account,
+            &prefs,
+            self.secret_store.as_ref(),
+            &UserPrefsHostKeyVerifier::new(shared.clone()),
+            &plugins,
+        )
+        .map_err(unbuildable_err)?;
+        let preview = self
+            .runtime
+            .block_on(async { self.onboarding.preview(adapter.as_ref()).await })
+            .map_err(sync_err)?;
+        to_json(&preview)
+    }
+
     /// Disconnect the configured sync target: deconfigure the orchestrator and
     /// remove everything a restore path could act on — the account row, its
     /// credentials and device-local half, the pointer, and the legacy
@@ -7468,7 +7548,14 @@ impl Host {
             detail: "RSVP is only available on external calendar accounts".to_string(),
         })?;
         self.runtime
-            .block_on(async { ext.respond_to_event(&event_id, status, send_response).await })
+            // One occurrence where the id names one (`{series}::rid::{slot}`),
+            // never widened to the series. Mirrors the desktop.
+            .block_on(host_core::rsvp::respond(
+                &*ext,
+                &event_id,
+                status,
+                send_response,
+            ))
             .map_err(map_store_err)?;
         self.invalidate_events_cache(&calendar_id);
         Ok(())
@@ -7498,21 +7585,37 @@ impl Host {
         to_json(&fb)
     }
 
-    /// Write the invitation (or cancellation) for the request's event into a
-    /// fresh folder under `dir` — the app's cache folder, which the native
-    /// module names — and say where the file lies and who it goes to, as a
-    /// JSON `InvitationMailFile`. The series is the one the cache holds now,
-    /// with its changed occurrences, loaded from the provider where the cache
-    /// may miss some (`series_for_invitation`). A file the event cannot carry
-    /// fails with the desktop's code (`invitation_no_uid`, …). Mirrors the
-    /// desktop `send_invitation_mail` up to the hand-off, which is the mail
-    /// composer's (DESIGN-invitation-file.md, E2).
+    /// Write the invitation (or cancellation) for the request's event, each
+    /// mail's file into a fresh folder under `dir` — the app's cache folder,
+    /// which the native module names — and say where the files lie and who
+    /// each goes to, as a JSON `InvitationMailFile[]`: the series' guests
+    /// first, then one mail per changed occurrence to its guests who are no
+    /// guest of the series (Toni, 2026-11-29). With `plan_only`, nothing is written
+    /// and the answer is the plan, a JSON `MailPlan[]`. The series is the one
+    /// the cache holds now, with its changed occurrences, loaded from the
+    /// provider where the cache may miss some (`series_for_invitation`). A
+    /// file the event cannot carry fails with the desktop's code
+    /// (`invitation_no_uid`, …). Mirrors the desktop `send_invitation_mail`
+    /// up to the hand-off, which is the mail composer's
+    /// (DESIGN-invitation-file.md, E2).
     pub fn invitation_mail_json(
         &self,
         request_json: String,
         dir: String,
     ) -> Result<String, StoreError> {
+        use host_core::invitation_mail::MailSend;
         let req: InvitationMailRequest = from_json("request", &request_json)?;
+        if req.rows_only {
+            let (_, rows) = self
+                .runtime
+                .block_on(host_core::invitation_mail::series_for_invitation(
+                    &self.registry,
+                    &self.cache,
+                    req.event,
+                ))
+                .map_err(map_store_err)?;
+            return to_json(&rows);
+        }
         let to = req.to.unwrap_or_else(|| req.event.attendees.clone());
         // A cancellation is the row it was offered with: the meeting may be
         // deleted by then (stage 7).
@@ -7525,31 +7628,51 @@ impl Host {
                 req.cancel,
             ))
             .map_err(map_store_err)?;
-        let mail = host_core::invitation_mail::invitation_mail(
+        let send = match (req.cancel, req.occurrence.as_ref()) {
+            (true, Some(one)) => MailSend::CancelOccurrence {
+                slot: one.slot,
+                row: &one.row,
+            },
+            (true, None) => MailSend::Cancel { gone: &req.gone },
+            (false, _) => MailSend::Invite { gone: &req.gone },
+        };
+        if req.plan_only {
+            return to_json(&host_core::invitation_mail::invitation_plan(
+                &event, &to, &overrides, send,
+            ));
+        }
+        let mails = host_core::invitation_mail::invitation_mails(
             &event,
             &req.reply_to,
             &to,
             &overrides,
-            req.cancel,
+            send,
             chrono::Utc::now(),
         )
         .map_err(invitation_store_err)?;
         let root = std::path::Path::new(&dir).join("invitations");
-        let folder = host_core::invitation_mail::invitation_folder(&root).map_err(|err| {
-            StoreError::Storage {
-                detail: format!("could not create a folder under {}: {err}", root.display()),
-            }
-        })?;
-        let path = folder.join(&mail.file_name);
-        std::fs::write(&path, &mail.content).map_err(|err| StoreError::Storage {
-            detail: format!("could not write {}: {err}", path.display()),
-        })?;
-        to_json(&InvitationMailFile {
-            path: path.to_string_lossy().into_owned(),
-            file_name: mail.file_name,
-            mime_type: mail.mime_type,
-            recipients: mail.recipients,
-        })
+        let mut files = Vec::with_capacity(mails.len());
+        for mail in mails {
+            let folder = host_core::invitation_mail::invitation_folder(&root).map_err(|err| {
+                StoreError::Storage {
+                    detail: format!("could not create a folder under {}: {err}", root.display()),
+                }
+            })?;
+            let path = folder.join(&mail.file_name);
+            std::fs::write(&path, &mail.content).map_err(|err| StoreError::Storage {
+                detail: format!("could not write {}: {err}", path.display()),
+            })?;
+            files.push(InvitationMailFile {
+                path: path.to_string_lossy().into_owned(),
+                file_name: mail.file_name,
+                mime_type: mail.mime_type,
+                recipients: mail.recipients,
+                occurrences: mail.occurrences,
+                cancel: mail.cancel,
+                left_out: mail.left_out,
+            });
+        }
+        to_json(&files)
     }
 
     /// Enter the guests' answers a reply file brought (a JSON
@@ -11307,12 +11430,16 @@ mod tests {
             serde_json::from_str(&host.create_event_json(new_event.to_string()).unwrap()).unwrap();
         let cache = dir.path().join("cache");
         let request = serde_json::json!({ "event": created, "reply_to": "toni@example.org" });
-        let file: serde_json::Value = serde_json::from_str(
+        let files: serde_json::Value = serde_json::from_str(
             &host
                 .invitation_mail_json(request.to_string(), cache.to_string_lossy().into_owned())
                 .unwrap(),
         )
         .unwrap();
+        // One mail: no guest of single occurrences.
+        assert_eq!(files.as_array().map(Vec::len), Some(1), "{files}");
+        let file = &files[0];
+        assert_eq!(file["occurrences"], serde_json::json!([]));
         let path = std::path::PathBuf::from(file["path"].as_str().unwrap());
         assert!(path.starts_with(cache.join("invitations")), "{path:?}");
         assert_eq!(file["file_name"], "invite.ics");
@@ -11323,6 +11450,40 @@ mod tests {
             serde_json::json!([{ "name": "Ana", "address": "ana@example.org" }]),
             "only entries with a mail address"
         );
+
+        // The plan, without a file: who each mail goes to.
+        let plan_request = serde_json::json!({ "event": created, "plan_only": true });
+        let plan: serde_json::Value = serde_json::from_str(
+            &host
+                .invitation_mail_json(
+                    plan_request.to_string(),
+                    cache.to_string_lossy().into_owned(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            plan,
+            serde_json::json!([{
+                "recipients": [{ "name": "Ana", "address": "ana@example.org" }],
+                "occurrences": [],
+                "cancel": false,
+                "left_out": []
+            }])
+        );
+        // The series' changed occurrences as a send reads them, for a delete
+        // or a cut to read before it: none for a single meeting.
+        let rows_request = serde_json::json!({ "event": created, "rows_only": true });
+        let rows: serde_json::Value = serde_json::from_str(
+            &host
+                .invitation_mail_json(
+                    rows_request.to_string(),
+                    cache.to_string_lossy().into_owned(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rows, serde_json::json!([]));
 
         let without = serde_json::json!({ "event": created, "reply_to": " " });
         let err = host
@@ -12778,6 +12939,51 @@ mod tests {
         let again: serde_json::Value =
             serde_json::from_str(&host.get_sync_adapter_summary_json().unwrap()).unwrap();
         assert_eq!(again["account_id"], summary["account_id"]);
+    }
+
+    /// Looking at what an account's target holds writes nothing. It refuses
+    /// as the selection would — the built-in store without a folder, an
+    /// account that is not there — and leaves the device syncing nowhere; on
+    /// a target it already syncs through, it reports the dataset with this
+    /// device on it and changes nothing.
+    #[test]
+    fn previewing_an_account_writes_nothing() {
+        let remote = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let host = open_named(&dir, "preview");
+        assert!(matches!(
+            host.preview_sync_account_json("local".to_string()),
+            Err(StoreError::InvalidField { .. })
+        ));
+        assert!(matches!(
+            host.preview_sync_account_json("nope".to_string()),
+            Err(StoreError::NotFound)
+        ));
+        assert!(host.preview_sync_account_json("  ".to_string()).is_err());
+        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
+
+        host.adopt_local_dataset_values_json(
+            serde_json::json!({
+                "adapter_kind": "local",
+                "values": { "remote_root": remote.path().to_string_lossy() },
+            })
+            .to_string(),
+            Some("This device".to_string()),
+            None,
+        )
+        .unwrap();
+        let summary = host.get_sync_adapter_summary_json().unwrap();
+        let preview: serde_json::Value =
+            serde_json::from_str(&host.preview_sync_account_json("local".to_string()).unwrap())
+                .unwrap();
+        assert_eq!(preview["kind"], "existing", "{preview}");
+        assert!(
+            preview["devices"]
+                .as_array()
+                .is_some_and(|devices| devices.iter().any(|d| d["is_this_device"] == true)),
+            "{preview}"
+        );
+        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), summary);
     }
 
     /// A refusal must leave this device syncing exactly where it did, which for

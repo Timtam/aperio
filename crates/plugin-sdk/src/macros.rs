@@ -3,12 +3,12 @@
 //!
 //! ## What's here
 //!
-//! - [`declare_lifecycle!`] — emits the crate-mangled descriptor
+//! - [`declare_lifecycle!`](crate::declare_lifecycle) — emits the crate-mangled descriptor
 //!   accessors (`build_descriptor` + `DESTROY_FN`) over a
 //!   `static AperioPlugin` pointing at the user-supplied metadata
 //!   + vtable + open/close hooks. The `#[no_mangle]`
 //!   `aperio_plugin_create` / `_destroy` C-ABI exports are emitted
-//!   separately by [`declare_cdylib_exports!`] in the companion
+//!   separately by [`declare_cdylib_exports!`](crate::declare_cdylib_exports) in the companion
 //!   `*-cdylib` crate, so the `-plugin` rlibs can be statically
 //!   linked (the mobile path) without colliding.
 //!
@@ -35,7 +35,7 @@
 /// host's [`plugin_core::manager::PluginManager`] reads at load
 /// time. The `#[no_mangle]` `aperio_plugin_create` / `_destroy`
 /// C-ABI exports live in the companion `*-cdylib` crate (via
-/// [`declare_cdylib_exports!`]).
+/// [`declare_cdylib_exports!`](crate::declare_cdylib_exports)).
 ///
 /// Arguments (named-call shape — order doesn't matter):
 ///   - `id` — UTF-8 + NUL-terminated reverse-DNS id. Must match
@@ -227,7 +227,7 @@ macro_rules! declare_lifecycle {
 /// the raw FFI args + spins up the plugin's tokio runtime via
 /// [`crate::interactive_auth::interactive_auth_with`]. The
 /// matching `#[no_mangle] aperio_plugin_interactive_auth` C-ABI
-/// export is emitted by [`declare_cdylib_exports!`] in the
+/// export is emitted by [`declare_cdylib_exports!`](crate::declare_cdylib_exports) in the
 /// companion `*-cdylib` crate.
 ///
 /// At most one `declare_interactive_auth!` invocation per crate —
@@ -278,7 +278,7 @@ macro_rules! declare_interactive_auth {
 /// crate-mangled typed twin that bridges the raw FFI args to a
 /// fresh tokio runtime via [`crate::discover::discover_with`].
 /// The matching `#[no_mangle] aperio_plugin_discover` C-ABI
-/// export is emitted by [`declare_cdylib_exports!`] in the
+/// export is emitted by [`declare_cdylib_exports!`](crate::declare_cdylib_exports) in the
 /// companion `*-cdylib` crate.
 ///
 /// ```ignore
@@ -410,7 +410,7 @@ macro_rules! declare_strings {
 /// twin that bridges the raw FFI args to a fresh tokio runtime
 /// via [`crate::probe_host_key::probe_host_key_with`]. The
 /// matching `#[no_mangle] aperio_plugin_probe_host_key` C-ABI
-/// export is emitted by [`declare_cdylib_exports!`] in the
+/// export is emitted by [`declare_cdylib_exports!`](crate::declare_cdylib_exports) in the
 /// companion `*-cdylib` crate.
 ///
 /// ```ignore
@@ -449,7 +449,7 @@ macro_rules! declare_strings {
 /// byte-for-byte boilerplate, the only variation being the
 /// adapter type. The macro emits the same shape on demand,
 /// delegating each call to the matching plugin-sdk generic
-/// ([`crate::instance`], [`crate::cal_dispatch`],
+/// ([`crate::instance`](fn@crate::instance), [`crate::cal_dispatch`],
 /// [`crate::cal_dispatch_unit`]) so the per-call-site syntax in
 /// the plugin's `ffi_*` shims stays untouched (no turbofish
 /// noise — the wrappers pin the adapter type).

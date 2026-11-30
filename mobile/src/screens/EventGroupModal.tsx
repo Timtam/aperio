@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   findNodeHandle,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -45,7 +44,9 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useCacheReload } from '../state/cacheObserver';
 import { useCalendarVisibility } from '../state/calendarVisibility';
+import { editEventWithScope } from '../state/eventEditScope';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // "These events mean the same appointment" (DESIGN-event-groups.md) — the RN
 // twin of the desktop EventGroupDialog.
@@ -282,7 +283,7 @@ export default function EventGroupModal({
           );
         }
       } catch (err) {
-        if (!cancelled) setError(readErrorMessage(err, t));
+        if (!cancelled) showSaid(setError, readErrorMessage(err, t));
       }
     })();
     return () => {
@@ -380,16 +381,11 @@ export default function EventGroupModal({
         (err as { code?: string })?.code === 'event_group_conflict'
           ? t('dialogs.eventGroup.conflict')
           : writeErrorMessage(err, t);
-      setError(message);
-      // The live region below is ANDROID ONLY — `accessibilityLiveRegion` maps
-      // to the Android platform attribute and does nothing on iOS. Removing
-      // this announce to avoid a double utterance therefore left VoiceOver
-      // with no channel at all: the one refusal a user has to act on ("take
-      // one of them out first") was set into a Text near the top of the screen
-      // and never spoken, while the cursor sat on a button that sounded
-      // exactly as it had before the tap. So: announce where nothing else
-      // will, stay quiet where the live region already does.
-      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+      // Said on iOS too: the one refusal a user has to act on ("take one of
+      // them out first") was once set into a Text near the top of the screen
+      // and never spoken there, while the cursor sat on a button that sounded
+      // exactly as it had before the tap.
+      showSaid(setError, message);
     },
     [t],
   );
@@ -528,12 +524,22 @@ export default function EventGroupModal({
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityHint={t('dialogs.eventGroup.memberHint')}
-            onPress={() =>
+            onPress={() => {
+              const calendar = calendars.find((c) => c.id === live.calendar_id) ?? null;
+              // A calendar Aperio cannot write to: the series showing this
+              // occurrence, as from the calendar (review of the read-only
+              // view, 2026-11-29).
+              if (calendar?.read_only === true) {
+                editEventWithScope(live, t, (params) => navigation.navigate('EventEditor', params), {
+                  calendar,
+                });
+                return;
+              }
               navigation.navigate('EventEditor', {
                 eventId: seriesIdOf(live),
                 calendarId: live.calendar_id,
-              })
-            }
+              });
+            }}
             style={({ pressed }) => [styles.memberRow, pressed && styles.memberPressed]}
           >
             <Text style={styles.member}>{label}</Text>

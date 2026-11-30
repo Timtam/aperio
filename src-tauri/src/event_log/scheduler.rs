@@ -532,7 +532,7 @@ impl SyncScheduler {
         }
     }
 
-    /// Public counterpart of [`Self::write_sync_log`] for the
+    /// Public counterpart of `Self::write_sync_log` for the
     /// manual `sync_now` Tauri command + the app-exit push path.
     /// The scheduler loop uses `write_sync_log` directly; callers
     /// that don't go through the loop call this so their outcome

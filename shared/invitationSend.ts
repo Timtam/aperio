@@ -5,6 +5,11 @@
  * Typed structurally, so the desktop and the mobile shapes both fit.
  */
 
+import { joinNames } from './listWords';
+import { RECURRENCE_ID_MARKER } from './recurrence';
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
 /** What a save or a delete of a meeting invited by file offers to send: the
  *  invitation, an update, or a cancellation (stage 7) — to the guests a save
  *  removed, or to all of a deleted meeting's. */
@@ -18,7 +23,209 @@ export interface InvitationSendOffer<E> {
   event: E;
   offer: InvitationOffer;
   to?: string[];
+  /** A cancellation of this one occurrence alone, the user took out of the
+   *  series (Toni, 2026-11-29); `event` is then the series. */
+  occurrence?: OccurrenceCancel<E>;
+  /** Changed occurrences a delete or a cut took, read before it
+   *  ({@link goneOccurrences}): their own guests, who never had the series'
+   *  file, get their cancellation in the same send. */
+  gone?: E[];
+  /** Those changed occurrences could not be read before the delete or the
+   *  cut: the dialog says that their own guests get no cancellation. */
+  goneUnread?: boolean;
   then?: InvitationSendOffer<E> | null;
+}
+
+/** One occurrence a cancellation is for: its slot (an RFC 3339 instant), and
+ *  the occurrence as it stood — a changed occurrence's own row, or the
+ *  series at that slot — whose guests it goes to. */
+export interface OccurrenceCancel<E> {
+  slot: string;
+  row: E;
+}
+
+/** One recipient of a mail, as the core names it. */
+export interface MailRecipient {
+  name: string | null;
+  address: string;
+}
+
+/** One occurrence a mail is limited to: the slot it stands in, and where it
+ *  is now — a moved occurrence is named by its new time, an all-day one by
+ *  its day (`host_core::invitation_mail::MailOccurrence`). */
+export interface MailOccurrence {
+  slot: string;
+  start: string;
+  all_day: boolean;
+}
+
+/** Who one mail of a send goes to, and the occurrences it is limited to
+ *  (`host_core::invitation_mail::MailPlan`): empty for the whole
+ *  appointment, else the file for the guests of a single changed
+ *  occurrence, or the cancellation of one. */
+export interface MailPlan {
+  recipients: MailRecipient[];
+  occurrences: MailOccurrence[];
+  /** Whether the mail cancels: an update carries the cancellation of the
+   *  occurrences it cut off to their own guests. */
+  cancel?: boolean;
+  /** The changed occurrences its series leaves out: its guests were taken
+   *  off them, so their series deletes them (Toni, 2026-11-30: "Eigene
+   *  Serienfassung"). */
+  left_out?: MailOccurrence[];
+}
+
+/** The names a mail's recipients go by: the name an entry carries, else
+ *  the address. */
+export function recipientNames(recipients: readonly MailRecipient[]): string[] {
+  return recipients.map((r) => r.name?.trim() || r.address);
+}
+
+/**
+ * The mail of a send the question names: the first for the whole appointment
+ * whose series leaves nothing out, else the only one for the whole
+ * appointment (all its guests are off the same occurrences); `-1` where
+ * several series versions each leave something out, so that each is named
+ * (review round 2).
+ */
+/** "ohne den Termin am …", or "ohne die Termine am … und …" for several
+ *  (review round 3). */
+function withoutPhrase(
+  leftOut: readonly MailOccurrence[],
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  return t('dialogs.sendInvitation.withoutAppointments', {
+    count: leftOut.length,
+    when: joinNames(leftOut.map(when), t),
+  });
+}
+
+function mainMail(
+  mails: readonly { occurrences: readonly MailOccurrence[]; left_out?: readonly MailOccurrence[] }[],
+): number {
+  const wholes = mails
+    .map((mail, index) => ({ mail, index }))
+    .filter(({ mail }) => mail.occurrences.length === 0);
+  const plain = wholes.find(({ mail }) => (mail.left_out ?? []).length === 0);
+  if (plain) return plain.index;
+  return wholes.length === 1 ? wholes[0].index : -1;
+}
+
+/**
+ * The sentences the send dialog adds to its question: for the mail the
+ * question names, where its series leaves changed occurrences out (every
+ * guest of the series is off them), "Die Serie geht ohne den Termin am …
+ * hinaus."; and for every other mail — the guests of each single changed
+ * occurrence, who get a mail of their own (Toni, 2026-11-29: "Zweite Mail im
+ * selben Versand"): "Dazu eine eigene Einladung an Bo, nur für den Termin am
+ * 8. Dezember 2026 um 10:00."; guests of the series taken off a changed
+ * occurrence, whose series leaves it out (Toni, 2026-11-30: "Eigene
+ * Serienfassung"): "Ana bekommt eine eigene Fassung der Serie, ohne den
+ * Termin am …". Empty where the question says it all.
+ * `when` names an occurrence where it is now (`MailOccurrence`).
+ */
+export function ownMailsSentence(
+  plan: readonly MailPlan[],
+  update: boolean,
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  const main = mainMail(plan);
+  return plan
+    .map((mail, index) => {
+      const guests = joinNames(recipientNames(mail.recipients), t);
+      if (mail.occurrences.length > 0) {
+        return t(
+          mail.cancel === true
+            ? 'dialogs.sendInvitation.ownMailCancel'
+            : update
+              ? 'dialogs.sendInvitation.ownMailUpdate'
+              : 'dialogs.sendInvitation.ownMail',
+          { guests, when: joinNames(mail.occurrences.map(when), t) },
+        );
+      }
+      // A series that leaves changed occurrences out: the one the question
+      // names says so in a sentence of its own; a version for some guests
+      // names them. They are counted in the question already, so no "Dazu".
+      const leftOut = mail.left_out ?? [];
+      if (leftOut.length === 0) return '';
+      const without = withoutPhrase(leftOut, t, when);
+      return index === main
+        ? t('dialogs.sendInvitation.seriesWithout', { without })
+        : t('dialogs.sendInvitation.ownMailLeftOut', {
+            count: mail.recipients.length,
+            guests,
+            without,
+          });
+    })
+    .filter((sentence) => sentence.length > 0)
+    .join(' ');
+}
+
+/**
+ * Who one further mail of a send goes to and, for a mail limited to an
+ * occurrence, which one: a guest of two occurrences gets two mails, told
+ * apart only by this (review round 2). "An Carl, für den Termin am 28.
+ * Dezember 2026 um 10:00".
+ */
+export function mailAddressee(
+  mail: {
+    recipients: readonly MailRecipient[];
+    occurrences: readonly MailOccurrence[];
+    left_out?: readonly MailOccurrence[];
+  },
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  const guests = joinNames(recipientNames(mail.recipients), t);
+  if (mail.occurrences.length > 0) {
+    return t('dialogs.sendInvitation.toGuestsFor', {
+      guests,
+      when: joinNames(mail.occurrences.map(when), t),
+    });
+  }
+  // A series of their own, without the occurrences they were taken off.
+  const leftOut = mail.left_out ?? [];
+  return leftOut.length > 0
+    ? t('dialogs.sendInvitation.toGuestsWithout', {
+        guests,
+        without: withoutPhrase(leftOut, t, when),
+      })
+    : t('dialogs.sendInvitation.toGuests', { guests });
+}
+
+/**
+ * What a send of several mails came to, one sentence each: a single mail, or
+ * the one the question names ({@link mainMail}), as `sentence` says it; each
+ * other mail named by its guests and its occurrence ("An Carl, für den
+ * Termin am …: …"), or by the occurrences its series leaves out ("An Bo,
+ * ohne den Termin am …: …").
+ */
+export function sentMailsSentence<S>(
+  mails: readonly {
+    recipients: MailRecipient[];
+    occurrences: readonly MailOccurrence[];
+    /** Whether the mail cancelled: a send can hold both. */
+    cancel?: boolean;
+    left_out?: readonly MailOccurrence[];
+    sent: S;
+  }[],
+  sentence: (sent: S, cancel: boolean) => string,
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  const main = mainMail(mails);
+  return mails
+    .map((mail, index) =>
+      mails.length === 1 || index === main
+        ? sentence(mail.sent, mail.cancel === true)
+        : t('dialogs.sendInvitation.toMail', {
+            addressee: mailAddressee(mail, t, when),
+            sentence: sentence(mail.sent, mail.cancel === true),
+          }),
+    )
+    .join(' ');
 }
 
 /** The parts of an event these rules read. */
@@ -97,12 +304,71 @@ export function removedGuests(saved: OfferEvent, before: OfferEvent | null): str
 }
 
 /**
+ * The changed occurrences a delete or a cut takes from a series invited by
+ * file, as `gone` for the send after it ({@link InvitationSendOffer}): the
+ * provider's own rows for single occurrences, read before (`rows`), not
+ * cancelled, in the slot `fromIso` or later (the cut; every one for a
+ * delete), with a guest who has an address.
+ */
+export function goneOccurrences<
+  E extends { id: string; cancelled?: boolean; attendees?: readonly string[] | null },
+>(rows: readonly E[], fromIso?: string | null): E[] {
+  const from = fromIso != null ? Date.parse(fromIso) : null;
+  return rows.filter((row) => {
+    const at = row.id.indexOf(RECURRENCE_ID_MARKER);
+    const slot = at < 0 ? null : row.id.slice(at + RECURRENCE_ID_MARKER.length);
+    if (slot == null || row.cancelled === true) return false;
+    if (from != null && !(Date.parse(slot) >= from)) return false;
+    return (row.attendees ?? []).some((entry) => entry.includes('@'));
+  });
+}
+
+/**
+ * The changed occurrences a delete or a cut of `meeting` takes, read before
+ * it as a send reads the series (`read`: the host's
+ * `series_for_invitation`, from the provider wherever the cache is not known
+ * to be whole — a window cache, a cache right after a write; review round 1):
+ * `gone` for the send after it, from the slot `fromIso` on. A read that
+ * fails gives none and `unread`, for the dialog to say that their own guests
+ * get no cancellation; the delete goes on.
+ */
+export async function readGoneOccurrences<
+  E extends { id: string; cancelled?: boolean; attendees?: readonly string[] | null },
+>(
+  meeting: { recurrence?: { rrule?: string | null } | null },
+  fromIso: string | null,
+  read: () => Promise<E[]>,
+  warn: (err: unknown) => void,
+): Promise<{ gone: E[]; unread: boolean }> {
+  if (!meeting.recurrence?.rrule) return { gone: [], unread: false };
+  try {
+    return { gone: goneOccurrences(await read(), fromIso), unread: false };
+  } catch (err) {
+    warn(err);
+    return { gone: [], unread: true };
+  }
+}
+
+/** The fields an offer carries for {@link readGoneOccurrences}' answer. */
+export function goneFields<E>(read: { gone: E[]; unread: boolean }): {
+  gone?: E[];
+  goneUnread?: boolean;
+} {
+  return {
+    ...(read.gone.length > 0 ? { gone: read.gone } : {}),
+    ...(read.unread ? { goneUnread: true } : {}),
+  };
+}
+
+/**
  * The update to offer after one occurrence of a series invited by file was
  * changed in place, or `null`: offered where something the guests see
  * changed in it, its guests included (stage 7). An occurrence owns no rule,
- * so the rule the expanded row carries is no change; a guest taken off it
- * alone still has the other occurrences, so no cancellation goes to them —
- * but the update does, also when it lost its last guest.
+ * so the rule the expanded row carries is no change. The update goes out
+ * also when it lost its last guest. A guest taken off it (`slot` given) gets
+ * the cancellation of this occurrence first, then the update, whose series
+ * for them leaves it out (`MailPlan.left_out`; Toni, 2026-11-30: "Eigene
+ * Serienfassung"), so neither it nor a later update brings it back.
  *
  * The update carries `offered` — by default `before`, the occurrence as the
  * guests know it: the send reads its series again (with the change), and
@@ -116,17 +382,36 @@ export function occurrenceUpdateOffer<E extends OfferEvent>(
   before: E,
   stillOccurrence: boolean,
   offered: E = before,
+  slot: string | null = null,
 ): InvitationSendOffer<E> | null {
   const byFile = before.invites_by_file === true || landed.invites_by_file === true;
   if (!byFile || !stillOccurrence) return null;
-  if ((landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0) {
-    return { event: offered, offer: 'update' };
-  }
-  const changed = invitationOffer(
-    { ...landed, recurrence: null, invites_by_file: true },
-    { ...before, recurrence: null, invites_by_file: true },
+  const update: InvitationSendOffer<E> | null =
+    (landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0
+      ? { event: offered, offer: 'update' }
+      : invitationOffer(
+            { ...landed, recurrence: null, invites_by_file: true },
+            { ...before, recurrence: null, invites_by_file: true },
+          )
+        ? { event: offered, offer: 'update' }
+        : null;
+  // A guest taken off this occurrence alone keeps it in their calendar from
+  // the file they had: the cancellation of this occurrence goes to them
+  // first, then the update, which leaves it out of their series (TODO: „Wer
+  // nur aus einem geänderten Vorkommen entfernt wird, bekommt keine
+  // Absage“).
+  const removed = removedGuests(
+    { ...landed, invites_by_file: true },
+    { ...before, invites_by_file: true },
   );
-  return changed ? { event: offered, offer: 'update' } : null;
+  if (slot == null || removed.length === 0) return update;
+  return {
+    event: offered,
+    offer: 'cancel',
+    to: removed,
+    occurrence: { slot, row: { ...before, attendees: removed } as E },
+    then: update,
+  };
 }
 
 /**

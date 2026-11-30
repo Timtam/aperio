@@ -193,6 +193,10 @@ import {
   answeredZone,
   zoneSaveRefusal,
   zoneSentences,
+  remindersNotArriving,
+  saveAnywayQuestion,
+  oneQuestion,
+  importConfirmation,
   zoneToSave,
   zoneAppliedSeries,
   zoneSlotMoves,
@@ -477,6 +481,13 @@ function withFieldsMoved(
  */
 type EditScope = 'series' | 'occurrence' | 'this_and_future';
 
+/** The answers a save carries into the submit it starts: the loss question's
+ *  yes, and the yes to "Trotzdem speichern?". */
+interface SaveConsent {
+  acceptsLoss?: boolean;
+  savesAnyway?: boolean;
+}
+
 /** How each scope is named in the form, and in the dialog's title. */
 const SCOPE_LABEL_KEY = {
   occurrence: 'dialogs.event.scope.occurrence',
@@ -542,6 +553,14 @@ export function EventDialog({
   // the one the form points at: a locked invitation has no calendar picker.
   const readCalendar = calendars.find((c) => c.id === event?.calendar_id);
   const locked = isEdit && invitationLocked(readCalendar, event);
+  // An appointment on a calendar Aperio cannot write to (an iCal
+  // subscription, a share read-only to this account) opens to be read, like
+  // someone else's invitation: its fields as the provider has them, and only
+  // what Aperio keeps itself — the private reminders and the colour — to
+  // change. Nothing is written to the provider (Toni, 2026-11-23).
+  const viewOnly = isEdit && !locked && readCalendar?.read_only === true;
+  // Either way the form is the provider's row, shown and not edited.
+  const asReceived = locked || viewOnly;
   // Someone else's meeting opened from the reminder of one occurrence shows
   // that occurrence's times, as on the phone (EventEditorModal). Only while it
   // is locked: the form is read-only then, and the save writes the provider's
@@ -549,10 +568,10 @@ export function EventDialog({
   // An editable series seeded this way and saved would move to that day.
   const formSource = useMemo(
     () =>
-      locked && event?.recurrence != null && shownOccurrence != null
+      asReceived && event?.recurrence != null && shownOccurrence != null
         ? occurrenceOfSeries(event, shownOccurrence)
         : event,
-    [locked, event, shownOccurrence],
+    [asReceived, event, shownOccurrence],
   );
   // A day of a locked invitation, written out. The editable form shows a
   // date control; there is none here, so the value says the date in words.
@@ -709,12 +728,13 @@ export function EventDialog({
   );
   // One occurrence of a series invited by file, changed: the guests hear of
   // it by an update of the series, whose file carries the changed occurrence
-  // (stage 7). A guest taken off one occurrence still has the others, so no
-  // cancellation goes to them. Nothing where the change left the series (an
-  // occurrence Exchange detached is a meeting of its own).
+  // (stage 7). A guest taken off it gets its cancellation first, and a
+  // series without it in the update. Nothing where the change left the
+  // series (an occurrence Exchange detached is a meeting of its own).
   const occurrenceUpdate = useCallback(
     (before: CalendarEvent, landed: CalendarEvent): InvitationSendOffer<CalendarEvent> | null =>
-      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed)),
+      // A guest taken off this occurrence alone gets its cancellation first.
+      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed), before, occurrenceIsoOf(before)),
     [],
   );
   const offerToCarry = useCallback(
@@ -884,21 +904,8 @@ export function EventDialog({
   );
   const importIsHeld = importHeld.status === 'known' && importHeld.held.has(0);
   const importCalendarName = importCalendar?.name ?? '';
-  const importHeldNote = !imported
-    ? null
-    : importIsHeld
-      ? t('fileImport.held.editor', { calendar: importCalendarName })
-      : importHeld.status === 'failed'
-        ? t('fileImport.held.editorFailed', { calendar: importCalendarName })
-        : importHeld.status === 'unknowable'
-          ? t('fileImport.held.editorUnknowable', { calendar: importCalendarName })
-          : null;
-  // Said once when it appears: the note comes after the dialog opened.
-  const saidHeldNote = useRef<string | null>(null);
-  useEffect(() => {
-    if (importHeldNote && saidHeldNote.current !== importHeldNote) announce(importHeldNote);
-    saidHeldNote.current = importHeldNote;
-  }, [importHeldNote, announce]);
+  // That the calendar holds it already, or cannot tell, is asked on
+  // "Anlegen" (`importConfirmation`; Toni, 2026-11-30), not said here.
   // Whose the imported appointment is, as the calendar picked tells (I6): the
   // account's own meeting is a new appointment; someone else's an invitation
   // the calendar keeps — shown as the file has it, locked like a received one,
@@ -911,7 +918,7 @@ export function EventDialog({
   );
   const importLocked = importAs?.kind === 'invitation' || importAs?.kind === 'checking';
   // The content as it came: the invitation lock adds to the provider's own.
-  const fieldsLocked = locked || importLocked;
+  const fieldsLocked = asReceived || importLocked;
   const importAsNote =
     imported && importAs ? importIntoSentence(imported, importAs, importCalendarName, t) : null;
   const saidImportAsNote = useRef<string | null>(null);
@@ -937,10 +944,19 @@ export function EventDialog({
       ?.focus({ preventScroll: true });
   }, [fieldsLocked]);
   // Someone else's meeting, as the notice rules read it: nobody to offer to
-  // tell, as for a received invitation.
+  // tell, as for a received invitation. An appointment on a calendar Aperio
+  // cannot write to reads the same: nothing saved there reaches anyone, so
+  // neither "Notify attendees" nor the way the invitations go is offered.
   const noticeOriginal = useMemo(
-    () => event ?? (importLocked ? { organized_elsewhere: true } : null),
-    [event, importLocked],
+    () =>
+      event
+        ? viewOnly
+          ? { ...event, organized_elsewhere: true }
+          : event
+        : importLocked
+          ? { organized_elsewhere: true }
+          : null,
+    [event, importLocked, viewOnly],
   );
   /** The way in the form last followed (`importAs`). */
   const importAsApplied = useRef<string | null>(null);
@@ -1120,6 +1136,16 @@ export function EventDialog({
    * form again with the consent, handed to that one submit only.
    */
   const [lossAsk, setLossAsk] = useState<ExceptionsLoss | null>(null);
+  // "Trotzdem speichern?": what the calendar cannot store, asked before the
+  // save (`saveAnywayQuestion`); the consents of the submit that asked are
+  // carried on by the loss question's yes.
+  const [saveAsk, setSaveAsk] = useState<{
+    title: string;
+    message: string;
+    confirm: string;
+    zone: boolean;
+  } | null>(null);
+  const lastConsentRef = useRef<SaveConsent>({});
   /** The question before a switch the provider answers with a cancellation
    *  (`switchConfirmation`), while it is open. */
   const [wayConfirm, setWayConfirm] = useState<{
@@ -1467,16 +1493,16 @@ export function EventDialog({
   // with a new date, it is the rule the save writes, from the new start (197).
   const repeatSentence = useMemo(() => {
     if (!event) return '';
-    const moved = !locked && shownRule.rrule !== form.rrule;
+    const moved = !asReceived && shownRule.rrule !== form.rrule;
     // A zone answer rewrote the rule the form holds: that is the one saved.
-    const answered = !locked && form.zoneAnswer !== null;
+    const answered = !asReceived && form.zoneAnswer !== null;
     const rrule = (
       moved ? shownRule.rrule : answered ? form.rrule : event.recurrence?.rrule
     )?.trim();
-    if (!rrule) return locked ? t('dialogs.event.recurrence.none') : '';
+    if (!rrule) return asReceived ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored: otherwise they say it themselves.
-    if (!locked && !pickerMisreadsRule(rrule)) return '';
+    if (!asReceived && !pickerMisreadsRule(rrule)) return '';
     // Read on the zone the series repeats on as the form stands.
     const series =
       moved || answered
@@ -1495,7 +1521,7 @@ export function EventDialog({
       { t, language: i18n.language },
     );
   }, [
-    locked,
+    asReceived,
     event,
     shownRule.rrule,
     form.rrule,
@@ -2126,14 +2152,194 @@ export function EventDialog({
 
   // `acceptsLoss` is the loss question's yes, handed to the one submit it
   // starts (decisions 243-253); the form's own submit never carries it, so no
-  // later save can.
+  // later save can. `savesAnyway` is the yes to "Trotzdem speichern?" (a new
+  // series on UTC, reminders the calendar does not keep), carried on to the
+  // loss question's submit so it is not asked twice.
   const onSubmit = useCallback(
-    async (e: FormEvent | null, acceptsLoss = false) => {
+    async (e: FormEvent | null, consent: SaveConsent = {}) => {
       e?.preventDefault();
       if (submitting) return; // re-entry guard while a slow PUT is in flight
+      const acceptsLoss = consent.acceptsLoss === true;
+      lastConsentRef.current = consent;
+      // What the calendar cannot store, asked once before anything is written
+      // (Toni, 2026-11-30: "Erinnerung kommt nicht an", "Serie auf UTC"):
+      // `true` where the question is now open and the save waits for it.
+      const askSaveAnyway = (utcClock: string | null): boolean => {
+        if (consent.savesAnyway === true) return false;
+        // An appointment from a file: someone else's invitation set aside,
+        // one the calendar holds already, or a calendar that cannot tell —
+        // asked in the same question (Toni, 2026-11-30).
+        const importQuestion =
+          !isEdit && imported
+            ? importConfirmation(
+                {
+                  events: [imported],
+                  rows: [0],
+                  into: () => importAs ?? { kind: 'new' },
+                  held: importHeld,
+                  calendar: importCalendarName,
+                  surface: 'editor',
+                },
+                t,
+              )
+            : null;
+        const target = calendars.find((c) => c.id === form.calendarId);
+        const rows = keepRemindersAsDefault ? [] : attachedRows(form.reminders);
+        const lost = viewOnly
+          ? { afterStart: 0, fromEnd: 0, beyondFirst: 0 }
+          : remindersNotArriving(rows, {
+              afterStart: target?.reminder_capabilities?.after_start ?? false,
+              beforeEnd: target?.reminder_capabilities?.before_end ?? false,
+              oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
+            });
+        const question = oneQuestion(
+          importQuestion,
+          saveAnywayQuestion(
+            {
+              calendar: target?.name ?? '',
+              utcClock,
+              lost,
+              placement: !targetIsLocal && !viewOnly,
+            },
+            t,
+          ),
+        );
+        if (question === null) return false;
+        setSaveAsk(question);
+        return true;
+      };
       // Saving from the repeat field counts as leaving it (134a).
       sayRepeatClock();
       setError(null);
+
+      // The rows the user marked "only in Aperio" never go to the provider;
+      // they are written to Aperio's own store after the save, against
+      // whatever id the appointment ends up with.
+      // `keepRemindersAsDefault` is about the CALENDAR's defaults, which are
+      // attached rows by construction: it exists so an untouched default is
+      // not promoted into a per-event alarm. A private row is never a
+      // default — it came out of the store — so the gate must not empty it,
+      // or an unrelated save (change the location, press Save) would delete
+      // the user's private reminder here AND on every other device.
+      const privateReminders = privateRows(form.reminders);
+      // The stored rows arrive asynchronously and reach the form only while
+      // it is still pristine. If they never landed, their absence from the
+      // rows is ignorance, not a decision — and writing an empty list would
+      // destroy them. If they did, the user removing the last one IS a
+      // decision, and it must be written: judging by the rows still in the
+      // form mistook that for a seed that never arrived, and the removed
+      // reminder went on ringing on every device.
+      const privateSeedLanded =
+        privateSeed.reminders.length === 0 ||
+        landedPrivateSeedRef.current === privateSeed.reminders;
+      // Write them against whatever the appointment ended up being — a
+      // create mints an id, an occurrence override makes a new event, a
+      // series split makes a tail. The signature travels with them so the
+      // row can find its event again after the provider remints the id.
+      //
+      // An emptied list is still written when there WAS a row: that is the
+      // record of the decision, and a peer that has not heard yet must have
+      // something to lose against. A failure here never fails the save — the
+      // appointment is already stored, and a lost private reminder is worth
+      // less than an error the user cannot act on.
+      //
+      // `oldKeyLivesOn` is for a save that leaves the event the dialog opened
+      // where it was — an occurrence carved out of its series, the tail of a
+      // split, an occurrence written into its series. Its row is that
+      // event's and stays; only a save of the SAME event under another key
+      // clears the old one (`privateReminderWrites`).
+      const savePrivate = async (
+        saved: CalendarEvent,
+        { oldKeyLivesOn = false }: { oldKeyLivesOn?: boolean } = {},
+      ) => {
+        const hadSomethingToLose =
+          privateSeed.reminders.length > 0 && privateSeedLanded;
+        if (privateReminders.length === 0 && !hadSomethingToLose) return;
+        const seriesId = seriesIdOf(saved);
+        // The SIGNATURE has to describe the event the row is keyed by. A
+        // save that carved one occurrence out of a series describes that
+        // occurrence, not the series the row names — so only a save of the
+        // series itself refreshes it; otherwise whatever was stored stands.
+        const describesTheKeyedEvent = saved.id === seriesId;
+        const oldCalendar = dialogCalendarId;
+        const oldEvent = event ? seriesIdOf(event) : null;
+        const writes = privateReminderWrites({
+          to: {
+            calendar_id: saved.calendar_id,
+            event_id: seriesId,
+            reminders: privateReminders,
+            title: describesTheKeyedEvent
+              ? saved.title
+              : privateSeed.title || saved.title,
+            starts_at: describesTheKeyedEvent
+              ? saved.start
+              : privateSeed.startsAt || saved.start,
+          },
+          from:
+            !oldKeyLivesOn &&
+            privateSeed.hadRow &&
+            oldCalendar != null &&
+            oldEvent != null
+              ? { calendar_id: oldCalendar, event_id: oldEvent }
+              : null,
+        });
+        for (const write of writes) {
+          await setEventLocalReminders(write).catch(() => undefined);
+        }
+      };
+
+      // A form shown as received writes only what Aperio keeps itself (and,
+      // for a locked invitation, its own reminders), none of the fields: so
+      // none of them is checked. A title the provider left empty, as on a
+      // free/busy share, must not stop a reminder being set (review of the
+      // read-only view, 2026-11-29).
+      if (asReceived && event) {
+        // A locked invitation writes its own reminders to the calendar.
+        if (locked && askSaveAnyway(null)) return;
+        setSubmitting(true);
+        try {
+          // The row Aperio keys its own things by. On a calendar Aperio cannot
+          // write to: the series for an occurrence expanded from it, the row
+          // itself otherwise. 77a: a locked invitation goes back as the
+          // provider has it — the occurrence's own override by its id,
+          // otherwise the series, read fresh — so no form value can reach the
+          // wire, and the adapter decides against the server's copy whether
+          // anything is sent at all.
+          const loaded =
+            isProviderOverride(event) || (viewOnly && seriesIdOf(event) === event.id)
+              ? event
+              : await getEventById(seriesIdOf(event), event.calendar_id);
+          if (!loaded) {
+            throw new Error(
+              t('dialogs.event.seriesLoadFailed', { title: event.title }),
+            );
+          }
+          if (locked) {
+            const payload: CalendarEvent = {
+              ...loaded,
+              reminders: keepRemindersAsDefault ? [] : attachedRows(form.reminders),
+              send_invitations: false,
+            };
+            await apiUpdateEvent(payload, event.calendar_id);
+          }
+          await savePrivate(loaded);
+          // The colour only when it was changed, and under the row's own id:
+          // a single change of a series wears its own (colours are looked up
+          // by exact id), so writing the series' id there recoloured every
+          // other occurrence, and a save that only added a reminder cleared
+          // the series' colour.
+          if (form.colorLabel !== (event.color_label ?? null)) {
+            await setEventColor(loaded.id, loaded.calendar_id, form.colorLabel);
+          }
+          announce(t('dialogs.event.updated', { title: loaded.title }));
+          onClose();
+        } catch (err) {
+          setError(eventWriteErrorMessage(err, t));
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
 
       const trimmedTitle = form.title.trim();
       if (!trimmedTitle) {
@@ -2187,6 +2393,19 @@ export function EventDialog({
         setError(t('dialogs.event.endBeforeStart'));
         return;
       }
+      // A file's appointment is asked about only once what the calendar
+      // holds and whose it is are known.
+      if (!isEdit && imported) {
+        if (importHeld.status === 'checking') {
+          setError(t('fileImport.held.editorStillChecking', { calendar: importCalendarName }));
+          return;
+        }
+        if (importAs?.kind === 'checking') {
+          setError(t('fileImport.invitation.stillChecking'));
+          return;
+        }
+      }
+      if (askSaveAnyway(view.calendarRefuses)) return;
 
       // The series keeps its exceptions; its zone is the one the form holds
       // (`zoneToSave`): the stored one as it is written while untouched, and
@@ -2232,112 +2451,6 @@ export function EventDialog({
         const remindersForWire = keepRemindersAsDefault
           ? []
           : attachedRows(form.reminders);
-        // The rows the user marked "only in Aperio" never go to the provider;
-        // they are written to Aperio's own store after the save, against
-        // whatever id the appointment ends up with.
-        // `keepRemindersAsDefault` is about the CALENDAR's defaults, which are
-        // attached rows by construction: it exists so an untouched default is
-        // not promoted into a per-event alarm. A private row is never a
-        // default — it came out of the store — so the gate must not empty it,
-        // or an unrelated save (change the location, press Save) would delete
-        // the user's private reminder here AND on every other device.
-        const privateReminders = privateRows(form.reminders);
-        // The stored rows arrive asynchronously and reach the form only while
-        // it is still pristine. If they never landed, their absence from the
-        // rows is ignorance, not a decision — and writing an empty list would
-        // destroy them. If they did, the user removing the last one IS a
-        // decision, and it must be written: judging by the rows still in the
-        // form mistook that for a seed that never arrived, and the removed
-        // reminder went on ringing on every device.
-        const privateSeedLanded =
-          privateSeed.reminders.length === 0 ||
-          landedPrivateSeedRef.current === privateSeed.reminders;
-        // Write them against whatever the appointment ended up being — a
-        // create mints an id, an occurrence override makes a new event, a
-        // series split makes a tail. The signature travels with them so the
-        // row can find its event again after the provider remints the id.
-        //
-        // An emptied list is still written when there WAS a row: that is the
-        // record of the decision, and a peer that has not heard yet must have
-        // something to lose against. A failure here never fails the save — the
-        // appointment is already stored, and a lost private reminder is worth
-        // less than an error the user cannot act on.
-        //
-        // `oldKeyLivesOn` is for a save that leaves the event the dialog opened
-        // where it was — an occurrence carved out of its series, the tail of a
-        // split, an occurrence written into its series. Its row is that
-        // event's and stays; only a save of the SAME event under another key
-        // clears the old one (`privateReminderWrites`).
-        const savePrivate = async (
-          saved: CalendarEvent,
-          { oldKeyLivesOn = false }: { oldKeyLivesOn?: boolean } = {},
-        ) => {
-          const hadSomethingToLose =
-            privateSeed.reminders.length > 0 && privateSeedLanded;
-          if (privateReminders.length === 0 && !hadSomethingToLose) return;
-          const seriesId = seriesIdOf(saved);
-          // The SIGNATURE has to describe the event the row is keyed by. A
-          // save that carved one occurrence out of a series describes that
-          // occurrence, not the series the row names — so only a save of the
-          // series itself refreshes it; otherwise whatever was stored stands.
-          const describesTheKeyedEvent = saved.id === seriesId;
-          const oldCalendar = dialogCalendarId;
-          const oldEvent = event ? seriesIdOf(event) : null;
-          const writes = privateReminderWrites({
-            to: {
-              calendar_id: saved.calendar_id,
-              event_id: seriesId,
-              reminders: privateReminders,
-              title: describesTheKeyedEvent
-                ? saved.title
-                : privateSeed.title || saved.title,
-              starts_at: describesTheKeyedEvent
-                ? saved.start
-                : privateSeed.startsAt || saved.start,
-            },
-            from:
-              !oldKeyLivesOn &&
-              privateSeed.hadRow &&
-              oldCalendar != null &&
-              oldEvent != null
-                ? { calendar_id: oldCalendar, event_id: oldEvent }
-                : null,
-          });
-          for (const write of writes) {
-            await setEventLocalReminders(write).catch(() => undefined);
-          }
-        };
-
-        // 77a: a locked invitation writes its own reminders and nothing else.
-        // The row goes back as the provider has it — the occurrence's own
-        // override by its id, otherwise the series — so no form value can
-        // reach the wire, and the adapter decides against the server's fresh
-        // copy whether anything is sent at all.
-        if (locked && event) {
-          const loaded = isProviderOverride(event)
-            ? event
-            : await getEventById(seriesIdOf(event), event.calendar_id);
-          if (!loaded) {
-            throw new Error(
-              t('dialogs.event.seriesLoadFailed', { title: event.title }),
-            );
-          }
-          const payload: CalendarEvent = {
-            ...loaded,
-            reminders: keepRemindersAsDefault ? [] : attachedRows(form.reminders),
-            send_invitations: false,
-          };
-          await apiUpdateEvent(payload, event.calendar_id);
-          await savePrivate(loaded);
-          await setEventColor(
-            seriesIdOf(loaded),
-            loaded.calendar_id,
-            form.colorLabel,
-          );
-          announce(t('dialogs.event.updated', { title: loaded.title }));
-          onClose();
-          return;
-        }
 
         // Notify attendees: the rule the checkbox and the sentence show
         // (`attendeeNotice`, decisions 70a, 74a and 76a).
@@ -3360,6 +3473,8 @@ export function EventDialog({
       form,
       fields,
       view,
+      targetIsLocal,
+      importHeld,
       zoneEditing,
       seriesLoad,
       zoneFormOf,
@@ -3373,10 +3488,11 @@ export function EventDialog({
       importAs,
       importOwn,
       noticeOriginal,
-      importHeld.status,
       importCalendarName,
       onImported,
       locked,
+      viewOnly,
+      asReceived,
       isOccurrence,
       editScope,
       ruleSetAt,
@@ -3476,6 +3592,7 @@ export function EventDialog({
           occIso,
           event.calendar_id,
           sendCancellations,
+          event,
         );
         announce(
           sendCancellations
@@ -3758,16 +3875,25 @@ export function EventDialog({
             {t('dialogs.event.invitation.hint')}
           </FocusableNote>
         )}
+        {viewOnly && (
+          <FocusableNote className="form__hint form__hint--invitation">
+            {t('dialogs.event.readOnlyCalendar.hint')}
+          </FocusableNote>
+        )}
         {/* What the import left out, before the first field and the first
             stop in the dialog, so it is heard on open. */}
         {imported && importNote && (
           <FocusableNote className="form__hint">{importNote}</FocusableNote>
         )}
         {importAsNote && <FocusableNote className="form__hint">{importAsNote}</FocusableNote>}
-        {importHeldNote && <FocusableNote className="form__hint">{importHeldNote}</FocusableNote>}
-        {isEdit && event && (
+        {/* Not on a calendar Aperio cannot write to: the answer would be
+            written to it (review of the read-only view, 2026-11-29). */}
+        {isEdit && event && !viewOnly && (
           <EventRsvp
             event={event}
+            // The answer goes where the editor was opened: one occurrence or
+            // the series (Toni, 2026-11-30).
+            scope={isOccurrence ? editScope : null}
             // Answering leaves a locked invitation open: the reminders are
             // the only thing left to save here, and closing would throw them
             // away. The views still refresh.
@@ -3789,7 +3915,7 @@ export function EventDialog({
           )}
         </div>
 
-        {locked ? (
+        {asReceived ? (
           <ReadOnlyField
             label={t('dialogs.event.fields.calendar')}
             value={readCalendar?.name ?? ''}
@@ -4267,7 +4393,7 @@ export function EventDialog({
 
         {/* A colour is Aperio's own — except where the provider stores it,
             and there an attendee may not write one. */}
-        {(!locked || readCalendar?.supports_event_color !== true) && (
+        {(!asReceived || readCalendar?.supports_event_color !== true) && (
           <label className="form__field">
             <span className="form__label">
               {t('dialogs.event.fields.colorLabel')}
@@ -4284,7 +4410,7 @@ export function EventDialog({
         {fieldsLocked ? (
           <ReadOnlyField
             label={t('dialogs.event.recurrence.label')}
-            value={locked ? repeatSentence : importRepeatSentence}
+            value={asReceived ? repeatSentence : importRepeatSentence}
           />
         ) : (
           <>
@@ -4409,9 +4535,16 @@ export function EventDialog({
           ))}
 
         <RemindersEditor
-          value={form.reminders}
+          // On a calendar Aperio cannot write to, the rows the calendar
+          // brought are read, not edited: a change could never be saved
+          // there (Toni, 2026-11-29). The editable rows are Aperio's own.
+          value={viewOnly ? form.reminders.filter((r) => r.attach === false) : form.reminders}
+          fixed={viewOnly ? form.reminders.filter((r) => r.attach !== false) : undefined}
           onChange={(next) => {
-            update('reminders', next);
+            update(
+              'reminders',
+              viewOnly ? [...form.reminders.filter((r) => r.attach !== false), ...next] : next,
+            );
             // The moment the user touches the editor, the entries
             // become real per-event reminders — clear the
             // "keep as default" gate so submit actually sends them.
@@ -4424,8 +4557,10 @@ export function EventDialog({
           // of the calendar rings; only in Aperio, it stays here. A LOCAL
           // calendar has no such audience — its events are Aperio's own — so
           // the choice would be one without a difference and is not offered.
-          placement={!targetIsLocal}
-          placementSurface="event"
+          // A calendar Aperio cannot write to keeps no reminder of Aperio's:
+          // every one added there is Aperio's own.
+          placement={!targetIsLocal && !viewOnly}
+          placementSurface={viewOnly ? 'calendar' : 'event'}
           // The app-start collector reads an entry's own reminders from the
           // LOCAL store, and no wire format carries the kind — so on an
           // external calendar it could never fire, attached or private. Same
@@ -4434,14 +4569,19 @@ export function EventDialog({
           allDay={form.allDay}
           // Whether "after the start" reaches this calendar: its adapter's
           // manifest says (TODO B7 222). A calendar not yet listed keeps
-          // nothing more.
+          // nothing more. On a calendar Aperio cannot write to every row is
+          // Aperio's own and rings here, as the calendar defaults say.
           afterStartKept={
-            calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
-              ?.after_start ?? false
+            viewOnly ||
+            (calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
+              ?.after_start ??
+              false)
           }
           beforeEndKept={
-            calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
-              ?.before_end ?? false
+            viewOnly ||
+            (calendars.find((c) => c.id === form.calendarId)?.reminder_capabilities
+              ?.before_end ??
+              false)
           }
         />
 
@@ -4467,7 +4607,7 @@ export function EventDialog({
             <input type="text" readOnly value={chosenScope} />
           </label>
         )}
-        {isOccurrence && initialScope == null && (
+        {isOccurrence && initialScope == null && !asReceived && (
           <fieldset className="form__field">
             <legend className="form__label">
               {t('dialogs.event.scope.label')}
@@ -4516,7 +4656,8 @@ export function EventDialog({
         )}
 
         <div className="form__actions">
-          {isEdit && (
+          {/* Nothing to delete where Aperio cannot write. */}
+          {isEdit && !viewOnly && (
             <button
               type="button"
               onClick={onDelete}
@@ -4612,6 +4753,33 @@ export function EventDialog({
         onConfirm={() => invitation.choose('file')}
       />
     )}
+    {saveAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setSaveAsk(null)}
+        onCancel={() => {
+          // No: where the zone was the reason, land on its button, the way to
+          // choose one the calendar stores (the button is there for a series
+          // made here; elsewhere the focus stays on Save). A frame later: the
+          // question's Modal gives the focus back to Save in a microtask
+          // after its commit, which would otherwise come last.
+          if (!saveAsk.zone) return;
+          requestAnimationFrame(() => zoneButtonRef.current?.focus({ preventScroll: true }));
+        }}
+        onConfirm={() => {
+          setSaveAsk(null);
+          const consent = { ...lastConsentRef.current, savesAnyway: true };
+          // Once the question has handed the focus back: the save may open
+          // "please wait" at once, and must not open while this one closes.
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => void submitRef.current(null, consent)),
+          );
+        }}
+        title={saveAsk.title}
+        message={saveAsk.message}
+        confirmLabel={saveAsk.confirm}
+      />
+    )}
     {lossQuestion && (
       <ConfirmDialog
         isOpen
@@ -4624,7 +4792,7 @@ export function EventDialog({
           // was when the question came. Called directly, not through the
           // form's submit: the consent goes to this one submit and nowhere
           // else, and no web view API it may lack stands in between.
-          void submitRef.current(null, true);
+          void submitRef.current(null, { ...lastConsentRef.current, acceptsLoss: true });
         }}
       />
     )}

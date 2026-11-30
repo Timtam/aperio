@@ -5,7 +5,7 @@
 //! and after, the one carry question names the zone first among the changes
 //! (143a). Each writable copy that is a timed series then moves onto the new
 //! clock by ONE wall shift `S_C`, start, rule, cancelling exceptions and end
-//! together ([`crate::series_clock_change`]'s mover); a time the new clock
+//! together ([`crate::series_clock_change`](fn@crate::series_clock_change)'s mover); a time the new clock
 //! skips refuses the move. This rule answers, for one copy, what that write
 //! is, or why there is none.
 //!

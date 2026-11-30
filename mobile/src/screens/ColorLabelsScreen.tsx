@@ -21,6 +21,7 @@ import {
   updateColorLabel,
 } from '../api/colorLabels';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Manage the app-wide colour-label palette (§8). Colour labels are named hex
 // colours any event / task / calendar / list can bind to; they live in local
@@ -61,7 +62,7 @@ export default function ColorLabelsScreen() {
       // Hide ad-hoc one-off colours — they're composed inline, not managed here.
       setLabels((await listColorLabels()).filter((l) => !l.ad_hoc));
     } catch (err) {
-      setError(readErrorMessage(err, t));
+      showSaid(setError, readErrorMessage(err, t));
     }
   }, [t]);
 

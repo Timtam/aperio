@@ -44,6 +44,15 @@ export function replyOutcomeSentence(
         : t('fileImport.replies.notInvitedFrom', values);
     case 'provider_invites':
       return t('fileImport.replies.providerInvites', values);
+    case 'older':
+      // Answers count in the order the guest gave them, not the order the
+      // files are opened (`host_core::invitation_reply`).
+      return outcome.occurrence
+        ? t('fileImport.replies.olderOccurrence', {
+            ...values,
+            when: when(outcome.occurrence),
+          })
+        : t('fileImport.replies.older', values);
     case 'failed':
       return t('fileImport.replies.failed', { ...values, message: outcome.result.message });
   }

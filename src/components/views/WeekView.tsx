@@ -28,6 +28,7 @@ import { useCalendarStore } from '../../state/calendarStoreContext';
 import { canSetTaskTime } from '../../state/taskMoves';
 import {
   EVENT_DND_TYPE,
+  CalendarReadOnlyError,
   InvitationLockedError,
   moveEventToSlot,
   readEventDrag,
@@ -991,6 +992,10 @@ export function WeekView() {
         announce(backSentence ?? movedSentence);
         invalidateData();
       } catch (err) {
+        if (err instanceof CalendarReadOnlyError) {
+          announce(t('views.readOnlyCalendar.moveRefused', { title: ev.title }));
+          return;
+        }
         if (err instanceof InvitationLockedError) {
           // 77a: only the organizer moves their meeting. Said, not silently
           // swallowed, and nothing was written.
@@ -1057,7 +1062,14 @@ export function WeekView() {
    *  nothing could answer (77a). */
   const refuseLockedDrag = useCallback(
     (ev: CalendarEvent): boolean => {
-      if (!invitationLocked(calendarById.get(ev.calendar_id), ev)) return false;
+      const calendar = calendarById.get(ev.calendar_id);
+      // A calendar Aperio cannot write to keeps its appointments where they
+      // are: said before anything is asked or written.
+      if (calendar?.read_only === true) {
+        announce(t('views.readOnlyCalendar.moveRefused', { title: ev.title }));
+        return true;
+      }
+      if (!invitationLocked(calendar, ev)) return false;
       announce(t('dialogs.event.invitation.moveRefused', { title: ev.title }));
       return true;
     },
@@ -1108,7 +1120,13 @@ export function WeekView() {
           // Mark just this date with an EXDATE on the master so the
           // expansion engine skips it. The master row stays alive
           // and every other occurrence keeps appearing.
-          await skipOccurrenceByUser(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
+          await skipOccurrenceByUser(
+            seriesIdOf(ev),
+            occIso,
+            ev.calendar_id,
+            sendCancellations,
+            ev,
+          );
           announce(
             t(
               sendCancellations
@@ -1165,6 +1183,12 @@ export function WeekView() {
   );
 
   const requestDelete = useCallback((ev: CalendarEvent) => {
+    // A calendar Aperio cannot write to: said, and nothing asked (the Delete
+    // key; editor and menu offer no Delete there).
+    if (calendarById.get(ev.calendar_id)?.read_only === true) {
+      announce(t('views.readOnlyCalendar.deleteRefused', { title: ev.title }));
+      return;
+    }
     // Only an EXPANDED occurrence has a specific instance to delete, so only it
     // gets the occurrence-vs-series choice. A recurring MASTER row (e.g. an
     // unparseable RRULE that couldn't be expanded) has no single occurrence —
@@ -1175,7 +1199,7 @@ export function WeekView() {
     } else {
       setConfirmTarget(ev);
     }
-  }, []);
+  }, [calendarById, announce, t]);
   // The menu's hand-off points at this view's flow.
   requestDeleteRef.current = requestDelete;
 

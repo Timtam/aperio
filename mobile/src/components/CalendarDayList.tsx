@@ -1537,10 +1537,11 @@ export function CalendarDayList({
     // like two unrelated rows.
     const groupRow = groupRows.get(`${eventInstanceKey(ev)}@${localDateKey(day)}`);
     const group = groupRow ? groupBadge(groupRow) : null;
-    // Read-only calendars still get the join affordance when the event carries
-    // a meeting: these rows have no editor to open, so without it a meeting on
-    // a subscribed or shared calendar would be un-joinable from the app at all.
-    // Everything else about the row stays read-only.
+    // A read-only calendar's row opens the appointment to be read (Toni,
+    // 2026-11-23: a tap did nothing at all), and keeps the join affordance
+    // when the event carries a meeting. Everything else about the row stays
+    // read-only: no move, no delete; a copy into one of the user's own
+    // calendars is offered, as on the desktop.
     const readOnlyJoin = readOnlyIds.has(ev.calendar_id) ? joinAction(ev, t) : null;
     if (readOnlyIds.has(ev.calendar_id)) {
       // Grouping belongs here too, and read-only is exactly why: a colleague's
@@ -1550,6 +1551,8 @@ export function CalendarDayList({
       // there is nothing here that read-only should forbid.
       const readOnlyActions: MenuAction[] = [
         ...(readOnlyJoin ? [readOnlyJoin.action] : []),
+        { name: 'activate', label: t('mobile.viewEvent') },
+        { name: 'copy', label: t('chipMenu.copyTo') },
         {
           name: 'group',
           // // "Belongs together with…" reads like nothing has been grouped yet. On an
@@ -1562,14 +1565,17 @@ export function CalendarDayList({
       ];
       const runReadOnlyAction = (name: string) => {
         if (name === 'group') groupEvent(ev);
-        else if (readOnlyJoin) void openConference(readOnlyJoin.conference, t);
+        else if (name === 'copy') moveCopyEvent(ev);
+        else if (name === 'join' && readOnlyJoin) void openConference(readOnlyJoin.conference, t);
+        else editEvent(ev);
       };
       return (
         <View
           key={rowKey}
           accessible
-          accessibilityRole="text"
+          accessibilityRole="button"
           accessibilityLabel={eventLabel(ev, day, span)}
+          accessibilityHint={t('mobile.viewEventHint')}
           accessibilityActions={readOnlyActions}
           onAccessibilityAction={(e) => runReadOnlyAction(e.nativeEvent.actionName)}
           style={
@@ -1580,6 +1586,7 @@ export function CalendarDayList({
         >
           <Pressable
             accessible={false}
+            onPress={() => editEvent(ev)}
             onLongPress={() =>
               setMenu({
                 title: ev.title,

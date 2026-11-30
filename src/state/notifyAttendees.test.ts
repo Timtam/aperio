@@ -3,6 +3,7 @@ import {
   attendeeNotice,
   declineSentence,
   invitationLocked,
+  invitationMoveQuestion,
   cancellationNotice,
   notifierSentence,
   sendsInvitations,
@@ -106,6 +107,33 @@ describe('invitationLocked', () => {
     // may not make.
     expect(invitationLocked(null, invitation)).toBe(false);
     expect(invitationLocked({ invitations_reply_only: true }, null)).toBe(false);
+  });
+});
+
+describe('invitationMoveQuestion', () => {
+  const calendar = { invitations_reply_only: true };
+  const invitation = { organized_elsewhere: true, title: 'Quartalsrunde' };
+
+  // A move of someone else's meeting declines it: asked, not said (Toni,
+  // 2026-11-30: "Einladung verschieben").
+  it('asks before moving someone else’s meeting, naming it', () => {
+    expect(invitationMoveQuestion(calendar, invitation)).toEqual({
+      key: 'dialogs.moveCopy.invitationMoveQuestion',
+      values: { title: 'Quartalsrunde' },
+    });
+  });
+
+  it('says the organizer hears nothing where the server stays out (98)', () => {
+    expect(
+      invitationMoveQuestion(calendar, { ...invitation, scheduling_silenced: true })?.key,
+    ).toBe('dialogs.moveCopy.invitationMoveQuestionSilent');
+  });
+
+  it('asks nothing for a copy, an own meeting, or a provider that keeps edits', () => {
+    expect(invitationMoveQuestion(calendar, invitation, 'copy')).toBeNull();
+    expect(invitationMoveQuestion(calendar, { ...invitation, organized_elsewhere: false })).toBeNull();
+    expect(invitationMoveQuestion({}, invitation)).toBeNull();
+    expect(invitationMoveQuestion(null, invitation)).toBeNull();
   });
 });
 

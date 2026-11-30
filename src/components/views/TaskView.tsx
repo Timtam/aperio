@@ -8,7 +8,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { invoke } from '@tauri-apps/api/core';
-import { originalKeptSentence, writeErrorMessage } from '@aperio/shared';
+import { originalKeptSentence, taskTimeLossQuestion, writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
@@ -30,6 +30,7 @@ import {
 } from '../../intl/taskStatus';
 import { useCalendarStore } from '../../state/calendarStoreContext';
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
+import { canSetTaskTime } from '../../state/taskMoves';
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
@@ -60,6 +61,7 @@ import {
   readTaskDrag,
   setTaskDrag,
   TASK_DND_TYPE,
+  type TaskDragPayload,
 } from '../../state/moveActions';
 
 /**
@@ -390,15 +392,44 @@ export function TaskView() {
   const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(
     null,
   );
-  const dropTaskOnSection = useCallback(
-    async (sectionId: string, sectionListId: string, e: React.DragEvent) => {
-      e.preventDefault();
-      setDragOverSectionId(null);
-      const payload = readTaskDrag(e.dataTransfer);
-      if (!payload) return;
+  // A task with a time dropped into another list that keeps whole days
+  // loses it: asked first, as the editor and the move dialog do (review
+  // round 3).
+  const [dropTimeAsk, setDropTimeAsk] = useState<{
+    payload: TaskDragPayload;
+    sectionId: string;
+    sectionListId: string;
+    title: string;
+    message: string;
+    confirm: string;
+  } | null>(null);
+  const moveDroppedTask = useCallback(
+    async (
+      payload: TaskDragPayload,
+      sectionId: string,
+      sectionListId: string,
+      withoutTimes = false,
+    ) => {
       const { task, children } = payload;
       if (task.list_id === sectionListId && task.section_id === sectionId) {
         return; // already there
+      }
+      if (!withoutTimes && task.list_id !== sectionListId) {
+        const list = taskListById.get(sectionListId);
+        const ask = taskTimeLossQuestion(
+          {
+            storable: canSetTaskTime(list),
+            listName: list?.name ?? '',
+            task,
+            moved: children,
+            action: 'move',
+          },
+          t,
+        );
+        if (ask) {
+          setDropTimeAsk({ payload, sectionId, sectionListId, ...ask });
+          return;
+        }
       }
       try {
         let kept: string | null = null;
@@ -408,7 +439,9 @@ export function TaskView() {
           // The drop target IS a section, so the move files there
           // directly — no intermediate state where the task sits in the
           // new list under the old list's section id.
-          const moved = await moveTaskToList(task, sectionListId, children, sectionId);
+          const moved = await moveTaskToList(task, sectionListId, children, sectionId, {
+            withoutTimes,
+          });
           // An original the provider was too busy to delete is said (277).
           kept = originalKeptSentence(
             moved,
@@ -426,6 +459,16 @@ export function TaskView() {
       }
     },
     [invalidateData, announce, t, taskListById],
+  );
+  const dropTaskOnSection = useCallback(
+    (sectionId: string, sectionListId: string, e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOverSectionId(null);
+      const payload = readTaskDrag(e.dataTransfer);
+      if (!payload) return;
+      void moveDroppedTask(payload, sectionId, sectionListId);
+    },
+    [moveDroppedTask],
   );
 
   // Shared toggle: WeekView and DayView use the same hook so the
@@ -849,6 +892,20 @@ export function TaskView() {
         })}
       </ul>
 
+      {dropTimeAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setDropTimeAsk(null)}
+          onConfirm={() => {
+            const { payload, sectionId, sectionListId } = dropTimeAsk;
+            setDropTimeAsk(null);
+            void moveDroppedTask(payload, sectionId, sectionListId, true);
+          }}
+          title={dropTimeAsk.title}
+          message={dropTimeAsk.message}
+          confirmLabel={dropTimeAsk.confirm}
+        />
+      )}
       <ConfirmDialog
         isOpen={confirmTarget !== null}
         onClose={() => setConfirmTarget(null)}

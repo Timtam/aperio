@@ -163,6 +163,13 @@ export const getSyncAdapterSummary = async (): Promise<SyncAdapterSummary | null
 export const selectSyncAccount = (accountId: string): Promise<void> =>
   CalFfi.selectSyncAccount(accountId);
 
+/** What is on the target an account reaches, before it is chosen as the sync
+ *  target: empty, or a dataset with its snapshot time and devices. Writes
+ *  nothing; refuses as {@link selectSyncAccount} would. Mirrors the desktop
+ *  `previewSyncAccount`. */
+export const previewSyncAccount = async (accountId: string): Promise<SyncPreview> =>
+  JSON.parse(await CalFfi.previewSyncAccountJson(accountId)) as SyncPreview;
+
 /** The §19.5 probe for an account the user is about to sync through, for when
  *  {@link selectSyncAccount} refused.
  *

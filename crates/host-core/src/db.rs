@@ -128,7 +128,7 @@ impl ReadPool {
 
 /// Owned handle to the local database.
 ///
-/// Wraps the writer [`SharedConn`] plus a read-only [`ReadPool`], and adds
+/// Wraps the writer [`SharedConn`] plus a read-only `ReadPool`, and adds
 /// convenience methods for borrowing them. Migrations run once on
 /// construction.
 #[derive(Clone)]
@@ -224,7 +224,7 @@ impl DbHandle {
 
     /// Run a closure with a borrowed READ-ONLY connection.
     ///
-    /// Routes through the [`ReadPool`] (concurrent with the writer and
+    /// Routes through the `ReadPool` (concurrent with the writer and
     /// other readers under WAL) when present, falling back to the writer
     /// connection for in-memory databases. SELECT-only — writes must use
     /// [`Self::with_conn`] / [`Self::with_tx`].

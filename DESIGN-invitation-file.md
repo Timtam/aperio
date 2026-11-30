@@ -248,8 +248,8 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Noch nicht: Angebot nach dem Ändern eines einzelnen Vorkommens oder
      eines Teils einer Serie (Stufe 7).
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall. Gebaut:
-   - cal-ffi `invitation_mail_json` schreibt die Datei wie der Desktop
-     (`series_for_invitation`, `invitation_mail`) in einen eigenen Ordner
+   - cal-ffi `invitation_mail_json` schreibt die Dateien wie der Desktop
+     (`series_for_invitation`, `invitation_mails`), jede in einen eigenen Ordner
      unter dem Cache-Ordner der App (`invitation_folder`, gemeinsam mit dem
      Desktop: Ordner älter als eine Woche gehen). Den Ordner nennt das native
      Modul (Android `cacheDir`, iOS `cachesDirectory`); dort holt
@@ -291,15 +291,18 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Sonst (Exchange, Google, lokal, oder `false`) hält Aperio die Antwort in
      synchronisierten Einstellungen, eine je Termin, Gast und Vorkommen
      (`invitations.replies.<uid>.<adresse>.<slot>`, jeder Teil hex-kodiert):
-     die zuletzt gelesene Antwort. Eine Liste je Termin hätte zwei Geräte,
-     die vor dem Abgleich je eine andere Antwort eintragen, eine davon
-     verlieren lassen (Prüfrunde 6). Behält der Anbieter später eine Antwort
-     desselben Gastes, wird Aperios ältere entfernt (auch auf den anderen
-     Geräten), sonst würde sie die des Anbieters verdecken.
+     die zuletzt gegebene Antwort (siehe „Reihenfolge der Antworten“). Eine
+     Liste je Termin hätte zwei Geräte, die vor dem Abgleich je eine andere
+     Antwort eintragen, eine davon verlieren lassen (Prüfrunde 6). Behält
+     der Anbieter später eine Antwort desselben Gastes, ersetzt ein Vermerk
+     ohne Anzeige Aperios Antwort (auch auf den anderen Geräten), sonst
+     würde sie die des Anbieters verdecken.
    - „Antworten der Gäste“ im Editor (Desktop eine fokussierbare Notiz, Handy
      ein Lesefeld, beide ein Halt): je Gast zuerst Aperios Antwort für das
      Vorkommen, dann für den ganzen Termin, dann die Zeile des Anbieters,
-     sonst „noch keine Antwort“. Die Regel lebt im Kern
+     sonst „noch keine Antwort“. Aperios Antwort für den ganzen Termin zählt
+     nicht für ein Vorkommen, dessen Antwort der Anbieter behält und die
+     nicht vor ihr gegeben wurde. Die Regel lebt im Kern
      (`guest_answers`), die Oberflächen fragen über
      `invitation_guest_answers`.
    - Import am Desktop (Dialog) und am Handy (Hinweis bzw. System-Pop-up):
@@ -311,7 +314,8 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      an sie an (`METHOD:CANCEL`, die Datei nennt nur sie), danach die
      Aktualisierung an die übrigen (`sendsAfterSave`). Auch wenn der letzte
      Gast geht. Ein Gast, der nur aus einem Vorkommen entfernt wird, bekommt
-     keine Absage: Er bleibt zu den anderen eingeladen.
+     seit 2026-11-30 die Absage dieses Vorkommens und eine eigene Fassung der
+     Serie ohne es: siehe „Restlücken (2026-11-30)“.
    - **Löschen:** Jedes Löschen, das der Nutzer auslöst (Editor,
      Kontextmenüs der Ansichten, Termin-Chip, „dieses und alle folgenden“,
      am Handy `confirmDeleteEvent`), liest einen selbst eingeladenen Termin
@@ -320,18 +324,17 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      Handlung, die der Nutzer bestätigt hat; die Absage wird aus der vorher
      gelesenen Zeile gemacht, denn danach gibt es weder Cache noch Anbieter
      mehr. Eine Absage liest darum auch keine Serie mehr
-     (`rows_for_invitation`); sie trägt ohnehin kein geändertes Vorkommen.
+     (`rows_for_invitation`). Die geänderten Vorkommen liest die Oberfläche
+     vorher wie der Versand und gibt sie als `gone` mit; deren eigene Gäste
+     bekommen die Absage ihres Vorkommens (siehe „Restlücken (2026-11-30)“).
      „Nicht verschicken“ lässt es.
-   - **Ein Vorkommen** ändern oder löschen, oder „dieses und alle folgenden“
-     löschen: Aperio bietet die Aktualisierung der ganzen Serie an. Ihre
-     Datei trägt das geänderte Vorkommen als eigenen Block mit
-     `RECURRENCE-ID` und ein gelöschtes als `EXDATE`, die Kalender der Gäste
-     ersetzen die Serie damit. Eine Datei nur für das eine Vorkommen (ein
-     `REQUEST` oder `CANCEL` mit nur dessen `RECURRENCE-ID`) ist nicht
-     gebaut: Eine Dateiart weniger, und die ganze Serie kann nicht falsch
-     verstanden werden. Offen (TODO): Outlook zeigt bei einer Absage nur
-     eines Vorkommens einen eigenen Hinweis, den die Serien-Aktualisierung
-     nicht auslöst.
+   - **Ein Vorkommen** ändern, oder „dieses und alle folgenden“ löschen:
+     Aperio bietet die Aktualisierung der ganzen Serie an. Ihre Datei trägt
+     das geänderte Vorkommen als eigenen Block mit `RECURRENCE-ID` und ein
+     gelöschtes als `EXDATE`, die Kalender der Gäste ersetzen die Serie
+     damit. **Ein Vorkommen löschen** bietet seit 2026-11-29 die Absage nur
+     dieses Vorkommens an, und Gäste nur einzelner Vorkommen bekommen eigene
+     Dateien: siehe „Dateien für einzelne Vorkommen“.
    - Nicht gebaut (TODO): „dieses und alle folgende ändern“, das die Serie
      teilt (der neue Teil ist ein neuer Termin mit neuer UID und bräuchte eine
      Einladung, der alte eine Aktualisierung), ein Vorkommen, das Exchange
@@ -582,6 +585,7 @@ hoher Fund, etwa zwölf mittlere (mehrere doppelt), einige niedrige. Behoben:
 
 Nicht behoben (Entscheidung, siehe Bericht): Antworten zählen in der
 Reihenfolge, in der sie gelesen werden, ohne `DTSTAMP`/`SEQUENCE` (TODO).
+Behoben am 2026-11-29, siehe „Reihenfolge der Antworten“.
 
 ## Prüfrunde 7 (2026-11-29, nur über die Fixes aus Runde 6)
 
@@ -653,6 +657,128 @@ blieb still.
 und CalDAV bekommen die Antwort am Gast; Exchange behält eine vom
 Organisator gesetzte Antwort nicht (E10-Messung), dort hält Aperio sie
 selbst, ebenso bei Google (ungemessen) und in lokalen Kalendern.
+
+## Reihenfolge der Antworten (2026-11-29)
+
+Aus Prüfrunde 6: Eine ältere Antwortdatei, nach einer neueren geöffnet,
+überschrieb die neuere. Jetzt zählt die Reihenfolge, in der der Gast
+geantwortet hat (RFC 5546 §2.1.5), nicht die, in der Toni die Dateien öffnet:
+
+- Der Leser gibt jeder Antwort `SEQUENCE` (fehlt sie, 0) und `DTSTAMP` mit
+  (`InvitationReply::sequence`, `stamp`; `ical_mapping::EventRevision`).
+- Je Gast und Vorkommen hält Aperio Fassung und Stempel der zuletzt
+  eingetragenen Antwort, im selben synchronisierten Schlüssel wie die Antwort.
+  Wo der Anbieter die Antwort behält (iCloud, CalDAV), steht dort nur noch
+  dieser Vermerk (`HeldAnswer::at_provider`); er zeigt keine Antwort an und
+  verdeckt die des Anbieters nicht.
+- Eine Antwort auf eine ältere Fassung, oder auf dieselbe und früher
+  geschrieben, wird nicht eingetragen und gesagt (`ReplyResult::Older`: „…
+  hat zu … schon eine neuere Antwort gegeben. Diese ältere ist nicht
+  eingetragen.“). Ohne beide Stempel lässt sich nichts entscheiden; dann zählt
+  wie bisher die zuletzt geöffnete.
+- Eine Antwort für den ganzen Termin gilt auch für seine Vorkommen. Eine
+  Antwort für ein Vorkommen, die älter ist als die des Gastes für den ganzen
+  Termin, ist älter. Eine, die danach gegeben wurde, bleibt neben ihr
+  stehen: Bei iCloud und CalDAV, die eine Antwort für den ganzen Termin in
+  jedes Vorkommen schreiben, trägt Aperio sie dort danach wieder ein. Eine
+  vorher gegebene wird durch die neuere Antwort für den ganzen Termin
+  ersetzt. Gelingt das Wiedereintragen nicht, behält Aperio die neuere
+  Antwort selbst. Die Antwort einer Datei für ein Vorkommen gilt als
+  mindestens so neu wie die Antwort derselben Datei und desselben Gastes für
+  den ganzen Termin, auch wenn ihr Block früher gestempelt ist. Aus einer
+  Datei kommen Antworten für den ganzen Termin vor denen für einzelne
+  Vorkommen; gesagt wird in der Reihenfolge der Datei (Prüfrunde 1 der
+  Reihenfolge).
+
+## Dateien für einzelne Vorkommen (2026-11-29)
+
+Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“.
+
+- **Gast nur eines geänderten Vorkommens:** Die Datei der Serie trüge ihm
+  jeden Termin ein (Prüfrunde 7). Er bekommt eine eigene Datei nur mit
+  diesem Vorkommen (`METHOD:REQUEST`, ein Block mit `RECURRENCE-ID` und
+  dessen Gästen, kein Serienkopf; `Invitation::only`), in einer eigenen Mail
+  nach der an die Gäste der Serie: eine Mail je Vorkommen, die sich dessen
+  Gäste teilen (`host_core::invitation_mail::invitation_mails`). Ein Gast
+  zweier Vorkommen bekommt zwei Mails, denn Outlook legt aus einer Mail nur
+  einen Termin an, und ohne Serienkopf ginge der zweite verloren
+  (Prüfrunde 1). Der Sende-Dialog nennt sie vorher (`invitation_plan`, Satz
+  `ownMailsSentence`), das Vorkommen dort, wo es jetzt steht (verschoben mit
+  der neuen Zeit, ganztägig nur mit dem Tag; `MailOccurrence`). Weil der
+  Fokus auf „Verschicken“ liegt, bevor der Plan da ist, nennt der erste
+  Druck sie, erst der zweite verschickt. Danach sagt Aperio jede Mail
+  (`sentMailsSentence`). Der Desktop gibt die Mails nacheinander an das
+  Mailprogramm; das Handy öffnet den Mail-Verfasser nacheinander (iOS
+  meldet erst nach dem Schließen zurück) und nennt bei mehreren vor jeder in
+  einem nativen Hinweis, an wen und bei einem Vorkommen für welches sie
+  geht, mit „Öffnen“ und „Überspringen“: Das Teilen-Menü trägt keine Empfänger, und
+  eine bloße Ansage schnitt es ab (Prüfrunde 2). Danach nennt Aperio jede
+  weitere Mail mit Gästen und Vorkommen.
+- **Ein Vorkommen auslassen:** Statt der Aktualisierung der Serie mit der
+  Lücke bietet Aperio die Absage nur dieses Vorkommens an
+  (`METHOD:CANCEL` mit `RECURRENCE-ID`, `MailSend::CancelOccurrence`), an
+  die Gäste dieses Vorkommens: die eigene Zeile eines geänderten Vorkommens,
+  sonst die Serie an dieser Stelle (nie der Serienkopf selbst, den der
+  Editor am Handy hält). Ohne Gast mit Adresse bietet Aperio nichts an.
+- **Restlücken geschlossen (2026-11-30):** siehe den Abschnitt danach.
+
+## Restlücken (2026-11-30)
+
+- **Gelöschte Serie:** Vor dem Löschen liest die Oberfläche die geänderten
+  Vorkommen der Serie und gibt sie der Absage als `gone` mit; nach dem
+  Löschen ist die Serie nicht mehr lesbar. Gelesen wird wie beim Versand
+  (`series_for_invitation` über `invitation_series_rows`, am Handy
+  `invitation_mail_json` mit `rows_only`): beim Anbieter, wo der
+  Zwischenspeicher nicht nachweislich ganz ist (Googles Fenster, gleich nach
+  einem Schreiben; Prüfrunde 1). Scheitert das Lesen, geht die Absage
+  trotzdem hinaus, und der Dialog sagt, dass Gäste nur einzelner Vorkommen
+  keine bekommen (`goneUnread`). Der Kern (`MailSend::Cancel { gone }`) schickt die Absage an die
+  Gäste der Serie und, im selben Versand, jedem Gast nur eines solchen
+  Vorkommens eine eigene Absage dieses Vorkommens (`METHOD:CANCEL` mit
+  `RECURRENCE-ID`), eine Mail je Vorkommen wie bei den Einladungen. Der
+  Dialog nennt sie vorher („Dazu eine eigene Absage an …“), der erste Druck
+  sagt sie, der zweite verschickt.
+- **„Dieses und alle folgenden löschen“:** Die Aktualisierung der gekürzten
+  Serie trägt die geänderten Vorkommen ab dem Schnitt als `gone`
+  (`MailSend::Invite { gone }`), vor dem Schnitt gelesen wie oben: Ihre
+  eigenen Gäste bekommen im selben Versand die Absage ihres Vorkommens;
+  eines, das die Serie noch hält, nicht. Jede Mail trägt nun selbst, ob sie
+  absagt (`cancel` in Plan und Ergebnis), und wird so angesagt; am Handy
+  heißt der Hinweis vor einer solchen Mail „Absage verschicken“ und nennt
+  sie als Absage.
+- **Gast nur aus einem Vorkommen entfernt:** `occurrenceUpdateOffer` bietet
+  ihm zuerst die Absage dieses Vorkommens an („Ein Teilnehmer ist nicht mehr
+  zu „…“ am … eingeladen. Ihm eine Absage für diesen Termin verschicken?“),
+  danach die Aktualisierung der Serie. Die Absage geht unter der Serie
+  hinaus, auch wenn sie mit dem Vorkommen angeboten wurde.
+- **Eigene Serienfassung (Toni, 2026-11-30):** Die Aktualisierung danach
+  brächte ihm das Vorkommen zurück: Sie ersetzt die Serie samt Block, und
+  ohne Block erzeugte die Regel es wieder. Darum bekommt ein Gast der Serie,
+  den ein geändertes Vorkommen nicht nennt, im selben Versand eine eigene
+  Fassung der Serie, in der dieses Vorkommen gelöscht ist (`EXDATE`, kein
+  Block; `Invitation::leave_out`), wie RFC-6638-Server jedem Gast seine
+  Kopie schreiben. Gäste mit denselben ausgelassenen Vorkommen teilen sich
+  eine Mail (`MailPlan.left_out`); auch jede spätere Aktualisierung lässt es
+  für ihn weg. Jede Fassung nennt in der Serie alle ihre Gäste, wie jene
+  Server die Teilnehmer der Serie behalten und nur die Vorkommen löschen, zu
+  denen ein Gast nicht gehört (Prüfrunde 2). Die Zeile eines Vorkommens nennt seine Gäste, wie der Anbieter
+  sie hält (Exchange liest sie aus dem eigenen Element, Google und CalDAV je
+  Vorkommen; ein unlesbares Element trägt die der Serie): Eines ohne Gäste
+  lassen alle aus, wie sein Block niemanden nennt (Prüfrunde 7). Der Dialog
+  nennt jede Fassung vorher („Ana bekommt eine eigene Fassung der Serie,
+  ohne den Termin am …“; lassen alle Gäste denselben Termin aus: „Die Serie
+  geht ohne den Termin am … hinaus.“) und danach („An Ana, ohne den Termin am
+  …: …“). Ohne Fassung, die nichts auslässt, nennt er jede (Prüfrunde 2).
+  Mehrere ausgelassene Termine heißen „ohne die Termine am … und …“; bei nur
+  einer Mail sagt der erste Druck „um zu verschicken“, nicht „die Mails
+  nacheinander“ (Prüfrunde 3). Nach Runde 3 Schluss nach der Abbruchregel:
+  Runden 2 und 3 brachten nur Folgen der Runde davor.
+- **Hinweis vor dem zweiten Druck:** Er nennt den Knopf, wie er heißt
+  („Absage verschicken“ bei einer Absage).
+- **Zahl in der Frage:** Bei der Aktualisierung eines Vorkommens zählt die
+  Frage die Gäste der Serie, an die die Mail geht; der Dialog liest die Serie
+  mit dem Plan. Hat sich die Frage dadurch seit dem Öffnen geändert, sagt der
+  erste Druck sie neu, erst der zweite verschickt.
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

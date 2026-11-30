@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { useNotificationShortcut } from '../state/useNotificationShortcut';
 import { Modal } from './Modal';
+import { ShortcutReplaceQuestion } from './ShortcutReplaceQuestion';
 
 interface NotificationShortcutHintDialogProps {
   isOpen: boolean;
@@ -26,7 +27,8 @@ export function NotificationShortcutHintDialog({
 }: NotificationShortcutHintDialogProps) {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLParagraphElement>(null);
-  const { busy, error, setUp } = useNotificationShortcut({ onSetUp: onClose });
+  const { busy, error, setUp, asking, confirmReplace, dismissReplace } =
+    useNotificationShortcut({ onSetUp: onClose });
   const working = busy != null;
 
   return (
@@ -41,6 +43,11 @@ export function NotificationShortcutHintDialog({
     >
       <div className="form">
         <FocusableNote ref={bodyRef}>{t('dialogs.notificationShortcut.hintBody')}</FocusableNote>
+        <ShortcutReplaceQuestion
+          asking={asking}
+          onConfirm={confirmReplace}
+          onDismiss={dismissReplace}
+        />
         {error != null && (
           <p role="alert" className="form__error">
             {error}

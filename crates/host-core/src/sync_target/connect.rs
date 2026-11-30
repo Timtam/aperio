@@ -62,7 +62,7 @@ use crate::user_prefs::UserPrefsRepo;
 /// Why the choice could not be written down.
 ///
 /// Strings rather than the underlying error types, as in [`super::persist`] and
-/// [`super::migrate`]: both hosts turn this straight into their own wire error,
+/// `super::migrate`: both hosts turn this straight into their own wire error,
 /// and nothing downstream matches on the cause.
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {

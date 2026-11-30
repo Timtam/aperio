@@ -3,7 +3,6 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +17,8 @@ import { upcomingReminders, UpcomingReminder } from '../api/reminders';
 import { eventEditorParams } from '../reminders/tapParams';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { SaidText } from '../components/SaidText';
+import { showSaid } from '../a11y/said';
 
 // Overview of upcoming reminder triggers — the mobile twin of the desktop
 // "Reminders overview" dialog. Lists the same triggers the on-device scheduler
@@ -51,10 +52,8 @@ export default function RemindersScreen({
       setReminders(await upcomingReminders(HORIZON_MINUTES));
     } catch (err) {
       const message = readErrorMessage(err, t);
-      setError(message);
-      // The line's live region is ANDROID ONLY: VoiceOver is told here, so a
-      // busy provider is heard on both (decision 272).
-      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+      // Heard on both platforms, a busy provider included (decision 272).
+      showSaid(setError, message);
     } finally {
       setLoading(false);
     }
@@ -113,13 +112,9 @@ export default function RemindersScreen({
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text
-        style={styles.count}
-        accessibilityRole="text"
-        accessibilityLiveRegion="polite"
-      >
+      <SaidText style={styles.count}>
         {t('dialogs.reminders.count', { count: reminders.length })}
-      </Text>
+      </SaidText>
 
       {error != null && (
         <Text style={styles.error} accessibilityRole="text" accessibilityLiveRegion="assertive">

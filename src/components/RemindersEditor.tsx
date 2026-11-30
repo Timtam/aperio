@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -13,12 +13,11 @@ import {
   clockText,
   DEFAULT_ALL_DAY_CLOCK,
   DEFAULT_MINUTES_BEFORE,
-  isAfterStart,
-  isFromEnd,
   minutesBeforeOfAllDay,
   RELATIVE_UNIT_MINUTES,
   reminderKindFor,
   reminderKindOption,
+  reminderPhrase,
   relativeAmount,
   splitRelativeMinutes,
   type AllDayKindOption,
@@ -28,7 +27,6 @@ import {
 } from '@aperio/shared';
 
 import type { Reminder } from '../api/types';
-import { useAnnouncer } from '../a11y/announcerContext';
 import { SoundPicker } from './SoundPicker';
 
 /**
@@ -93,15 +91,15 @@ export interface RemindersEditorProps {
   /**
    * The calendar keeps a reminder after the start
    * (`CalendarRow.reminder_capabilities.after_start`). Where it does not, "after
-   * the start" is offered only for a row that stays in Aperio, and a row that
-   * has it anyway says it will not arrive.
+   * the start" is offered only for a row that stays in Aperio; a row that has
+   * it anyway is asked about on save ("Trotzdem speichern?").
    */
   afterStartKept?: boolean;
   /**
    * The calendar keeps a reminder counted from the end
    * (`CalendarRow.reminder_capabilities.before_end`). Where it does not,
    * "before the end" and "at the end" are offered only for a row that stays
-   * in Aperio, and a row that has one anyway says it will not arrive.
+   * in Aperio; a row that has one anyway is asked about on save.
    */
   beforeEndKept?: boolean;
   /**
@@ -129,6 +127,12 @@ export interface RemindersEditorProps {
    * list still reads truthfully and can be changed.
    */
   allowAppStart?: boolean;
+  /**
+   * Rows the calendar brought with the appointment, shown to read before the
+   * editable ones: a calendar Aperio cannot write to keeps them as they are,
+   * so they are not offered for change (Toni, 2026-11-29).
+   */
+  fixed?: readonly EditableReminder[];
 }
 
 export function RemindersEditor({
@@ -141,8 +145,9 @@ export function RemindersEditor({
   placement = false,
   placementSurface = 'calendar',
   allowAppStart = true,
+  fixed = [],
 }: RemindersEditorProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const allDayRows = mode === 'event' && allDay;
 
   const update = useCallback(
@@ -181,7 +186,25 @@ export function RemindersEditor({
     <fieldset className="form__field reminders">
       <legend className="form__label">{t('reminders.label')}</legend>
 
-      {value.length === 0 ? (
+      {fixed.map((reminder, i) => (
+        // A read-only input, as the other fields of a form shown as received:
+        // Tab reaches it, and the reading cursor does not skip it.
+        <label key={`fixed-${i}`} className="form__field">
+          <span className="form__label">
+            {t('reminders.fromCalendarLabel', { n: i + 1 })}
+          </span>
+          <input
+            type="text"
+            readOnly
+            value={reminderPhrase(reminder.kind, {
+              allDay: allDayRows,
+              t,
+              language: i18n.language,
+            })}
+          />
+        </label>
+      ))}
+      {value.length === 0 && fixed.length > 0 ? null : value.length === 0 ? (
         <p className="form__hint">{t('reminders.empty')}</p>
       ) : (
         <ul className="reminders__list" role="list">
@@ -258,25 +281,9 @@ function ReminderRow({
   // The same for counting from the end; a task has no end.
   const fromEnd =
     mode === 'event' && beforeEndOffered(value, { keptByCalendar: beforeEndKept, placement });
-  // A row that has it where it does not arrive says so, next to the kind.
-  const afterStartNotKept = mode === 'event' && isAfterStart(value.kind) && !afterStart;
-  const fromEndNotKept = isFromEnd(value.kind) && !fromEnd;
-  const notKept = afterStartNotKept || fromEndNotKept;
-  const notKeptText = `${t(
-    fromEndNotKept ? 'reminders.fromEndNotKept' : 'reminders.afterStartNotKept',
-  )}${placement ? ` ${t('reminders.afterStartKeptInAperio')}` : ''}`;
-  const hintId = useId();
-  // NVDA in focus mode never stops on a static paragraph inside the dialog's
-  // role=application: the hint describes the row's selects, and is said once
-  // when it appears (the placement just changed, another calendar was picked)
-  // — not on opening, where the selects' description carries it.
-  const announce = useAnnouncer();
-  const wasNotKept = useRef(notKept);
-  useEffect(() => {
-    if (notKept && !wasNotKept.current) announce(notKeptText);
-    wasNotKept.current = notKept;
-  }, [notKept, notKeptText, announce]);
-  const describedBy = notKept ? hintId : undefined;
+  // A row that has it where it does not arrive is no longer said here: the
+  // save asks first ("Trotzdem speichern?", `saveAnywayQuestion`; Toni,
+  // 2026-11-30), and a calendar's defaults ask at the change.
 
   return (
     <div
@@ -290,7 +297,6 @@ function ReminderRow({
           onChange={onChange}
           afterStart={afterStart}
           allowAppStart={allowAppStart}
-          describedBy={describedBy}
         />
       ) : (
         <TimedKindFields
@@ -300,14 +306,7 @@ function ReminderRow({
           afterStart={afterStart}
           fromEnd={fromEnd}
           allowAppStart={allowAppStart}
-          describedBy={describedBy}
         />
-      )}
-
-      {notKept && (
-        <p className="form__hint" id={hintId}>
-          {notKeptText}
-        </p>
       )}
 
       {value.kind.type === 'absolute' && (
@@ -350,7 +349,6 @@ function ReminderRow({
           <span className="form__label">{t('reminders.placement.label')}</span>
           <select
             value={value.attach ? 'attach' : 'local'}
-            aria-describedby={describedBy}
             onChange={(e) =>
               onChange(withPlacement(value, e.target.value === 'attach'))
             }
@@ -387,8 +385,6 @@ interface KindFieldsProps {
   /** "Before the end" and "at the end" may be chosen for this row. */
   fromEnd?: boolean;
   allowAppStart: boolean;
-  /** The id of the row's "will not arrive" hint, while it shows. */
-  describedBy?: string;
 }
 
 /** The kind of a row with a start time (or a task's due time), and its
@@ -400,7 +396,6 @@ function TimedKindFields({
   afterStart,
   fromEnd = false,
   allowAppStart,
-  describedBy,
 }: KindFieldsProps & { mode: 'event' | 'task' }) {
   const { t } = useTranslation();
   const option = reminderKindOption(value.kind);
@@ -429,7 +424,6 @@ function TimedKindFields({
         <span className="form__label">{t('reminders.kindLabel')}</span>
         <select
           value={option}
-          aria-describedby={describedBy}
           onChange={(e) => setKind(e.target.value as ReminderKindOption)}
         >
           <option value="relative">
@@ -488,7 +482,6 @@ function AllDayKindFields({
   onChange,
   afterStart,
   allowAppStart,
-  describedBy,
 }: KindFieldsProps) {
   const { t } = useTranslation();
   const option = allDayKindOption(value.kind);
@@ -512,7 +505,6 @@ function AllDayKindFields({
         <span className="form__label">{t('reminders.kindLabel')}</span>
         <select
           value={option}
-          aria-describedby={describedBy}
           onChange={(e) => setKind(e.target.value as AllDayKindOption)}
         >
           <option value="on_day">{t('reminders.kind.onTheDay')}</option>

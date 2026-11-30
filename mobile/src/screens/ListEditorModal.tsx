@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { afterLanded, readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import { afterLanded, containerDeleteKeys, readErrorMessage, writeErrorMessage } from '@aperio/shared';
 import {
   AccessibilityInfo,
   Alert,
@@ -42,6 +42,7 @@ import { useTaskListShowCompleted } from '../state/useTaskListShowCompleted';
 import { useTaskStore } from '../state/taskStoreContext';
 import type { SectionWrite } from '../state/taskStore';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 /** Tri-state mapping for a per-list boolean override: undefined = inherit the
  *  global, true = on, false = off. */
@@ -144,7 +145,7 @@ export default function ListEditorModal({
 
   // Load (refresh) this list's sections into the shared store on open.
   useEffect(() => {
-    void loadSections(listId).catch((err) => setError(readErrorMessage(err, t)));
+    void loadSections(listId).catch((err) => showSaid(setError, readErrorMessage(err, t)));
   }, [listId, loadSections, t]);
 
   // Load the per-list task-behaviour override map on open.
@@ -444,9 +445,11 @@ export default function ListEditorModal({
 
   const removeList = useCallback(() => {
     if (list == null || busy) return;
+    // The desktop's question (containerDeleteKeys). Mirrors the desktop.
+    const keys = containerDeleteKeys('tasks');
     Alert.alert(
-      t('dialogs.confirm.deleteTaskListTitle'),
-      t('dialogs.confirm.deleteTaskListMessage', { name: list.name }),
+      t(keys.title),
+      t(keys.local, { name: list.name }),
       [
         { text: t('dialogs.confirm.cancel'), style: 'cancel' },
         {

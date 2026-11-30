@@ -5,6 +5,12 @@ import { DEFAULT_TASK_CAPABILITIES } from '@aperio/shared';
 
 import type { TaskList } from '../api/types';
 
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { TaskDialog } from './TaskDialog';
+
 /**
  * The "Assigned to" field says what it knows (decision 130).
  *
@@ -105,7 +111,6 @@ afterEach(() => {
 });
 
 async function open(listId: string) {
-  const { TaskDialog } = await import('./TaskDialog');
   render(<TaskDialog isOpen onClose={() => {}} task={null} defaultListId={listId} />);
 }
 

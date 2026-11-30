@@ -17,7 +17,7 @@
 //! carried a `recurrence_capabilities` field the desktop's did not, so the two
 //! task editors gated recurrence on two DIFFERENT manifest fields — the desktop
 //! on [`TaskCapabilities::recurrence`], mobile on the plugin's top-level
-//! [`PluginManifest::recurrence`], which describes CALENDAR EVENT recurrence.
+//! [`PluginManifest::recurrence`](plugin_core::PluginManifest::recurrence), which describes CALENDAR EVENT recurrence.
 //! For eleven of twelve adapters those agree. For Vikunja they do not: it
 //! declares `tasks.recurrence` (no weekday picker, no day-of-month, no count,
 //! no until) and no top-level `recurrence` at all, so mobile fell back to full
@@ -87,6 +87,7 @@ impl CalendarRow {
             ReminderCapabilities {
                 after_start: true,
                 before_end: false,
+                one_before_start: false,
             }
         } else {
             reminder_capabilities

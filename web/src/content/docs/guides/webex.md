@@ -122,8 +122,9 @@ new app version. Anything the adapter has not translated falls back to English.
 Anyone you invite sees the link in a perfectly ordinary event, whatever calendar
 app they use.
 
-**Remove the meeting** appears once an event has one. It deletes the meeting at
-Webex and takes the link back out of the event.
+**Remove the meeting** appears once an event has one. It asks first
+("Remove the meeting?"), then deletes the meeting at Webex and takes the link
+back out of the event.
 
 You will see the remove button only for meetings **Aperio created**. An event
 carrying a colleague's Webex link gets a Join button and nothing else — that

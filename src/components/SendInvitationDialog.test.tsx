@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 
@@ -13,9 +13,21 @@ import type { Calendar, CalendarEvent } from '../api/types';
 const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
   const prefs: Record<string, string> = {};
   const said: string[] = [];
-  const answer: { sent: unknown; held?: Promise<unknown>; series?: unknown } = {
+  const answer: {
+    sent: unknown;
+    held?: Promise<unknown>;
+    series?: unknown;
+    plan: unknown[];
+    planFails: number;
+  } = {
     sent: { kind: 'handed' },
+    plan: [],
+    planFails: 0,
   };
+  // One mail, as the host answers for a meeting without guests of single
+  // occurrences; a list stands as it is.
+  const asMails = (sent: unknown) =>
+    Array.isArray(sent) ? sent : [{ recipients: [], occurrences: [], sent }];
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
     if (command === 'calendar_current_user_email') return Promise.resolve('me@example.com');
     if (command === 'get_user_pref') {
@@ -26,7 +38,16 @@ const { invokeMock, prefs, said, answer } = vi.hoisted(() => {
       prefs[key] = value;
       return Promise.resolve();
     }
-    if (command === 'send_invitation_mail') return answer.held ?? Promise.resolve(answer.sent);
+    if (command === 'send_invitation_mail') {
+      return (answer.held ?? Promise.resolve(answer.sent)).then(asMails);
+    }
+    if (command === 'invitation_mail_plan') {
+      if (answer.planFails > 0) {
+        answer.planFails -= 1;
+        return Promise.reject(new Error('offline'));
+      }
+      return Promise.resolve(answer.plan);
+    }
     if (command === 'get_event_by_id') return Promise.resolve(answer.series ?? null);
     return Promise.resolve([]);
   });
@@ -68,6 +89,8 @@ afterEach(() => {
   answer.sent = { kind: 'handed' };
   answer.held = undefined;
   answer.series = undefined;
+  answer.plan = [];
+  answer.planFails = 0;
   for (const key of Object.keys(prefs)) delete prefs[key];
 });
 
@@ -86,6 +109,292 @@ const sentWith = () =>
   invokeMock.mock.calls.filter((call) => call[0] === 'send_invitation_mail').pop()?.[1] as
     | { replyTo: string; subject: string; event: CalendarEvent }
     | undefined;
+
+describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () => {
+  it('names a guest of a single occurrence before sending, and says each mail', async () => {
+    answer.plan = [
+      { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [] },
+      {
+        recipients: [{ name: null, address: 'bo@example.org' }],
+        // Moved from the 21st to the 22nd: named where it is now.
+        occurrences: [
+          { slot: '2026-12-21T09:00:00Z', start: '2026-12-22T09:00:00Z', all_day: false },
+        ],
+      },
+    ];
+    const { field, onClose } = await open('update');
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(
+        /Dazu eine eigene Aktualisierung an bo@example\.org, nur für den Termin am 22\. Dezember/,
+      ),
+    );
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    answer.sent = [
+      { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [], sent: { kind: 'handed' } },
+      {
+        recipients: [{ name: null, address: 'bo@example.org' }],
+        occurrences: [
+          { slot: '2026-12-21T09:00:00Z', start: '2026-12-22T09:00:00Z', all_day: false },
+        ],
+        sent: { kind: 'abandoned' },
+      },
+    ];
+    // The first press names them and sends nothing: the button was read
+    // before the plan was there (review round 1).
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(said.at(-1)).toMatch(/Drück noch einmal „Verschicken“/));
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    // The clock time is the device's; CI runs in UTC, New York and Auckland,
+    // where 09:00 UTC is still the 22nd.
+    expect(said.at(-1)).toMatch(
+      new RegExp(
+        '^Die Einladung ist an dein Mailprogramm übergeben\\. ' +
+          'An bo@example\\.org, für den Termin am 22\\. Dezember 2026 um \\d{2}:00: ' +
+          'Die Mail wurde nicht verschickt\\.$',
+      ),
+    );
+  });
+
+  it('plans again on Send where the plan failed on open, and names them first', async () => {
+    // Review round 2: a failed plan let the own mails go out unnamed.
+    answer.planFails = 1;
+    answer.plan = [
+      { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [] },
+      {
+        recipients: [{ name: null, address: 'bo@example.org' }],
+        occurrences: [
+          { slot: '2026-12-21T09:00:00Z', start: '2026-12-21T09:00:00Z', all_day: false },
+        ],
+      },
+    ];
+    const { field } = await open('update');
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(said.at(-1)).toMatch(/bo@example\.org.*Drück noch einmal/));
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
+  });
+
+  it('cancels one occurrence, to its guests, from the series', async () => {
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const onClose = vi.fn();
+    // Moved from the 21st, 09:00 to the 22nd: named where it is now.
+    const row = {
+      ...MEETING,
+      start: '2026-12-22T09:00:00.000Z',
+      end: '2026-12-22T10:00:00.000Z',
+      attendees: ['Ana <ana@example.org>', 'carl@example.org'],
+    } as CalendarEvent;
+    render(
+      <SendInvitationDialog
+        isOpen
+        onClose={onClose}
+        event={MEETING}
+        offer="cancel"
+        occurrence={{ slot: '2026-12-21T09:00:00Z', row }}
+      />,
+    );
+    expect(document.body.textContent).toMatch(
+      /„Planning“ am 22\. Dezember 2026 um \d{2}:00 ist abgesagt\. Den 2 Teilnehmern eine Absage verschicken\?/,
+    );
+    const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const sent = sentWith() as unknown as {
+      event: CalendarEvent;
+      cancel: boolean;
+      occurrence: { slot: string; row: CalendarEvent };
+    };
+    expect(sent.cancel).toBe(true);
+    expect(sent.event.id).toBe(MEETING.id);
+    expect(sent.occurrence).toEqual({ slot: '2026-12-21T09:00:00Z', row });
+    // No plan for a cancellation: it goes to whom it names.
+    expect(invokeMock.mock.calls.some((call) => call[0] === 'invitation_mail_plan')).toBe(false);
+  });
+});
+
+describe('SendInvitationDialog → the rest of a series invited by file (2026-11-30)', () => {
+  it('cancels a deleted series to the guests of its changed occurrences too, in the same send', async () => {
+    const slot = '2026-12-21T09:00:00Z';
+    const occurrence = { slot, start: slot, all_day: false };
+    answer.plan = [
+      { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [], cancel: true },
+      {
+        recipients: [{ name: null, address: 'carl@example.org' }],
+        occurrences: [occurrence],
+        cancel: true,
+      },
+    ];
+    answer.sent = [
+      {
+        recipients: [{ name: 'Ana', address: 'ana@example.org' }],
+        occurrences: [],
+        cancel: true,
+        sent: { kind: 'handed' },
+      },
+      {
+        recipients: [{ name: null, address: 'carl@example.org' }],
+        occurrences: [occurrence],
+        cancel: true,
+        sent: { kind: 'handed' },
+      },
+    ];
+    const gone = [
+      { ...MEETING, id: `S:IID|CK::rid::${slot}`, attendees: ['carl@example.org'] },
+    ] as CalendarEvent[];
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const onClose = vi.fn();
+    render(
+      <SendInvitationDialog isOpen onClose={onClose} event={MEETING} offer="cancel" gone={gone} />,
+    );
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(
+        /Dazu eine eigene Absage an carl@example\.org, nur für den Termin am 21\. Dezember 2026/,
+      ),
+    );
+    const planned = invokeMock.mock.calls.find((call) => call[0] === 'invitation_mail_plan')?.[1] as {
+      cancel: boolean;
+      gone: CalendarEvent[];
+    };
+    expect(planned.cancel).toBe(true);
+    expect(planned.gone).toEqual(gone);
+    const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    // The first press names them, and the button as it is called; the
+    // second sends.
+    fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
+    await waitFor(() => expect(said.at(-1)).toMatch(/Dazu eine eigene Absage an carl@example\.org/));
+    expect(said.at(-1)).toMatch(/Drück noch einmal „Absage verschicken“/);
+    expect(sentWith()).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((sentWith() as unknown as { gone: CalendarEvent[] }).gone).toEqual(gone);
+    expect(said.at(-1)).toMatch(
+      /^Die Absage ist an dein Mailprogramm übergeben\. An carl@example\.org, für den Termin am 21\. Dezember 2026 um \d{2}:00: Die Absage ist an dein Mailprogramm übergeben\.$/,
+    );
+  });
+
+  it('says when the changed occurrences could not be read before the delete', async () => {
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    render(
+      <SendInvitationDialog isOpen onClose={vi.fn()} event={MEETING} offer="cancel" goneUnread />,
+    );
+    const button = await screen.findByRole('button', { name: 'Absage verschicken' });
+    // Part of the sentence the focused button is described by.
+    const message = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+    expect(message?.textContent).toMatch(
+      /ist gelöscht\. .* Die geänderten einzelnen Termine der Serie ließen sich nicht lesen\. Wer nur zu einem davon eingeladen war, bekommt mit diesem Versand keine Absage\.$/,
+    );
+  });
+
+  it('names a series of their own for a guest taken off an occurrence (Toni: "Eigene Serienfassung")', async () => {
+    const slot = '2026-12-21T09:00:00Z';
+    const occurrence = { slot, start: slot, all_day: false };
+    answer.plan = [
+      { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [], left_out: [] },
+      {
+        recipients: [{ name: 'Bo', address: 'bo@example.org' }],
+        occurrences: [],
+        left_out: [occurrence],
+      },
+    ];
+    await open('update');
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(
+        /Bo bekommt eine eigene Fassung der Serie, ohne den Termin am 21\. Dezember 2026/,
+      ),
+    );
+  });
+
+  it('says one mail as one: a series without a date for everyone (review round 3)', async () => {
+    const slot = '2026-12-21T09:00:00Z';
+    answer.plan = [
+      {
+        recipients: [{ name: 'Ana', address: 'ana@example.org' }],
+        occurrences: [],
+        left_out: [{ slot, start: slot, all_day: false }],
+      },
+    ];
+    const { field } = await open('update');
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(/Die Serie geht ohne den Termin am 21\. Dezember 2026/),
+    );
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(said.at(-1)).toMatch(/Die Serie geht ohne den Termin am 21\. Dezember 2026/));
+    expect(said.at(-1)).toMatch(/Drück noch einmal „Verschicken“, um zu verschicken\.$/);
+    expect(said.at(-1)).not.toMatch(/nacheinander/);
+    expect(sentWith()).toBeUndefined();
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(sentWith()).toBeDefined());
+  });
+
+  it("counts the series' guests the update of an occurrence goes to, and says it again if it changed", async () => {
+    // The occurrence keeps a guest list of its own; the mail goes to the
+    // series' three guests.
+    const occurrence = {
+      ...MEETING,
+      id: 'S:IID|CK::rid::2026-12-21T09:00:00Z',
+      attendees: ['Ana <ana@example.org>'],
+    } as CalendarEvent;
+    answer.series = {
+      ...MEETING,
+      attendees: ['Ana <ana@example.org>', 'bo@example.org', 'dora@example.org'],
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    };
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const onClose = vi.fn();
+    render(<SendInvitationDialog isOpen onClose={onClose} event={occurrence} offer="update" />);
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(
+        /Aktualisierung zu „Planning“ jetzt an 3 Teilnehmer verschicken\?/,
+      ),
+    );
+    const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    await waitFor(() =>
+      expect(said.at(-1)).toBe(
+        'Aktualisierung zu „Planning“ jetzt an 3 Teilnehmer verschicken? ' +
+          'Drück noch einmal „Verschicken“, um zu verschicken.',
+      ),
+    );
+    expect(sentWith()).toBeUndefined();
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('cancels one occurrence to a guest taken off it alone, under its series', async () => {
+    const slot = '2026-12-21T09:00:00Z';
+    const occurrence = { ...MEETING, id: `S:IID|CK::rid::${slot}` } as CalendarEvent;
+    const row = { ...occurrence, attendees: ['bo@example.org'] } as CalendarEvent;
+    answer.series = MEETING;
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const onClose = vi.fn();
+    render(
+      <SendInvitationDialog
+        isOpen
+        onClose={onClose}
+        event={occurrence}
+        offer="cancel"
+        to={['bo@example.org']}
+        occurrence={{ slot, row }}
+      />,
+    );
+    expect(document.body.textContent).toMatch(
+      /Ein Teilnehmer ist nicht mehr zu „Planning“ am 14\. Dezember 2026 um \d{2}:00 eingeladen\. Ihm eine Absage für diesen Termin verschicken\?/,
+    );
+    const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const sent = sentWith() as unknown as { event: CalendarEvent; occurrence: { row: CalendarEvent } };
+    expect(sent.event.id).toBe(MEETING.id);
+    expect(sent.occurrence.row.attendees).toEqual(['bo@example.org']);
+  });
+});
 
 describe('SendInvitationDialog', () => {
   it('sends a cancellation to the removed guests only, from the row it was offered with', async () => {
@@ -214,8 +523,11 @@ describe('SendInvitationDialog', () => {
     await waitFor(() => expect(sentWith()).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /^später$|^later$/i }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    finish({ kind: 'handed' });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The late answer, and what the dialog still does with it, inside act.
+    await act(async () => {
+      finish({ kind: 'handed' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

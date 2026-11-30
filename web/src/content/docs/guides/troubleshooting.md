@@ -147,7 +147,8 @@ The section says where the entry stands:
   check Windows itself (below).
 - **Not set up, although an entry named Aperio exists.** That entry was not
   made for notifications, for example one you made yourself. **Set up
-  notifications** replaces it. **Remove Start menu entry** never touches it.
+  notifications** asks whether Aperio should replace it, and replaces it only
+  after your yes. **Remove Start menu entry** never touches it.
 - **Set up for another copy of Aperio**, with the path of that copy. This
   happens after you moved Aperio's folder or started another copy. At the
   next start Aperio points the entry at itself; **Set up notifications** does

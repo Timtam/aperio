@@ -243,9 +243,9 @@ Siehe DESIGN §4.2.
   nicht und rollte in UTC aus, ab der Zeitumstellung am 25.10. eine Stunde zu
   früh; (2) der Bogen beginnt mit dem Ausrollen, der Motor (rrule-Kiste oder
   eigene Regel) wird erst nach dem Pin mit gemessener WASM-Größe gewählt.
-  - **Offen:** CalDAV und Graph geben den gespeicherten Namen weiter direkt an
-    `cal_core::Zone::named`, das nur die exakte Schreibweise kennt. Eine Serie
-    mit „europe/berlin“ schreiben sie als UTC-Zeit. Das bestand schon vorher.
+  - **Gelöst (2026-11-30):** CalDAV, die iCal-Abbildung und Microsoft 365
+    fragen `cal_core::zone_of`; eine Serie mit „europe/berlin“ wird als Berlin
+    gelesen und geschrieben. Siehe B14.
 
   ↳ **Aktualität der Zeitzonendaten** (32a): erledigt am 2026-11-21, jiff 1.0
   mit jiff-tzdb (tzdata 2026f), siehe B14 unter „✔ Erledigt“.
@@ -695,12 +695,6 @@ Vorschläge sind nicht aufgenommen.
       ↳ 🚩 Google ungemessen (246): Was der Server mit geänderten
       Einzelterminen macht, wenn sich die `timeZone` des Masters ändert. Der
       Google-Adapter übergeht `occurrence_shift_minutes`.
-- [ ] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
-      2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
-      iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar
-      nichts, auch keine Ansage. Er sollte sich zum Ansehen öffnen,
-      schreibgeschützt, wie eine fremde Einladung (77a). Android noch
-      prüfen.
 - [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
       Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
       `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine
@@ -904,17 +898,6 @@ Vorschläge sind nicht aufgenommen.
       (moveTaskToList.parity.test.ts) deckt nur eine übergeordnete Aufgabe
       ohne `original_left_in` ab. Gefunden in der fünften Prüfrunde von
       #128 (2026-10-24); auf Tonis Wunsch hier statt im PR.
-- [ ] **iPhone: Fehlerzeilen, die nur Android ansagt.** Das Handy zeigt
-      viele Fehler in einer Zeile mit `accessibilityLiveRegion="assertive"`.
-      Das gibt es nur auf Android; auf iOS sagt VoiceOver die Zeile nie an,
-      wenn nicht daneben `announceForAccessibility` steht (so schon in
-      EventGroupModal und EventRsvp). In PR 7 nachgezogen: die
-      Verfügbarkeitsprüfung, Erinnerungen und Suche. Offen: die übrigen 28
-      Dateien mit einer solchen Zeile (`git grep accessibilityLiveRegion`)
-      einzeln prüfen, ob jeder Weg, der die Zeile setzt, auf iOS auch
-      ansagt; am besten ein gemeinsamer Baustein (Zeile + iOS-Ansage), den
-      jede Fehlerzeile nimmt. Gefunden in der sechsten Prüfrunde von #128
-      (2026-10-24), älter als #128.
 - [ ] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
       den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
       (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
@@ -1007,17 +990,6 @@ Vorschläge sind nicht aufgenommen.
       `forbidden` mit der Marke an, und `host_core::cache::failure_kind`
       erkennt den Zugriff nur am Fehlertyp, nicht an der Marke. Aus der
       Planung von PR 7 (2026-10-23).
-- [ ] **Ein Schnell-Hinzufügen-Test wackelt unter Last.** Der erste Test in
-      `src/components/quickAddOfferCalendar.test.tsx` lief in einem vollen
-      vitest-Lauf in seine 15 s, die übrigen neun scheiterten als Folge (die
-      Ansicht des ersten blieb stehen); allein und beim nächsten vollen Lauf
-      grün. Gesehen in der ersten Prüfrunde von #127 (2026-10-18), älter.
-      Wieder in der sechsten Prüfrunde von #128 (2026-10-24), als `cargo test
-      --workspace` gleichzeitig lief; dazu lief „says a busy provider in
-      words“ in `TaskDialog.writeError.test.tsx` in seine 20 s, und der
-      nächste Test fand zwei Titelfelder. Ohne Last beide grün. Abhilfe:
-      eine Ansicht, die ein abgebrochener Test stehen lässt, vor dem nächsten
-      abräumen, oder die Zeitgrenze an der Last ausrichten.
 - [ ] **Anlegen und Ändern halten die Handy-Warteschlange.** `createEventJson`
       und `updateEventJson` laufen auf beiden Plattformen auf Expos einer
       Standard-Warteschlange (`CalFfiModule.swift`, `CalFfiModule.kt`, kein
@@ -1026,11 +998,6 @@ Vorschläge sind nicht aufgenommen.
       wartet. Eigene
       Warteschlange (nicht `slowQueue`, die die Abgleich-Runden teilen), wie
       218 für die Erinnerungen fordert. Aus der Planung von PR 8 (2026-10-18).
-- [ ] **Veraltete Kopien der erzeugten Typen.** `crates/cal-core/bindings`,
-      `crates/host-core/bindings` und `crates/plugin-core/bindings` liegen im
-      Repo, werden von `cargo xtask ts-types` nicht geschrieben und von der CI
-      nicht geprüft; 14 Typen fehlen dort schon. Entfernen oder in die Prüfung
-      nehmen. Gefunden bei der Planung von PR 8 (2026-10-18).
 - [ ] **Das Ablegen in der Seitenleiste hat keinen eigenen Test.** Es teilt
       den Warte-Dialog des Dialog-Stapels mit Strg+D und den Weg des
       Verschiebens einer ganzen Serie mit dem Verschieben-Dialog (beides
@@ -1075,17 +1042,6 @@ Vorschläge sind nicht aufgenommen.
       nur, die Teilzählung des Desktops beim Abhaken
       (`views.tasks.cascadePartial`: „2 von 3 weiteren Aufgaben mit
       aktualisiert“) auch mobil nachzuziehen. Vorschlag vom 2026-09-09.
-- [ ] **Schlüsselbund-Test gelegentlich rot (Ursache unklar).** Der Test
-      secrets::tests::round_trip_when_keychain_is_reachable
-      (src-tauri/src/secrets.rs:155-177) ist laut Meldung gelegentlich rot:
-      Nach dem Überschreiben liest er wieder 'hunter2' statt 'hunter3'. Die
-      vermutete Ursache (zwei Tests teilen einen Schlüssel) stimmt nicht:
-      Jeder Test nutzt schon eine eigene UUID. Prüfen, ob der Fehler noch
-      auftritt (cargo test -p aperio --lib secrets mehrfach unter Last). Wenn
-      ja, die echte Ursache in keyring 2.3.3 bzw. im Windows Credential
-      Manager suchen, also ein Lesen unmittelbar nach dem Schreiben, das noch
-      den alten Wert liefert. Vorschlag vom 2026-09-08; am 2026-10-15 als
-      erster aus der vollen Vorschlagsliste gefallen.
 - [ ] **YYYY-MM-DD-Schlüssel überall über parseDayKey.** Mehrere Stellen
       zerlegen YYYY-MM-DD-Schlüssel noch von Hand mit split('-').map(Number)
       und prüfen nicht: shared/eventDateTime.ts, multiDay.ts, taskDay.ts,
@@ -1099,26 +1055,6 @@ Vorschläge sind nicht aufgenommen.
       aus Daten, auf parseDayKey umstellen und null behandeln; kommt er aus
       localDateKey, begründet so lassen. Außerdem prüfen, ob parseDayKey in
       shared überhaupt noch einen Aufrufer hat.
-- [ ] **Sync-Engine-Tests warten nur eine Sekunde auf die Logdatei.** Der Test
-      filename_matches_sync_core_log_file_name_format in
-      crates/sync-engine/src/writer.rs:339 wartet nur 1 s (50 x 20 ms) auf die
-      Logdatei und war auf windows-latest in CI schon einmal rot. Dieselbe
-      1-s-Schleife steht in writer.rs:311, 389, 429 und compactor.rs:1224. Am
-      besten ein deterministisches Signal einbauen (EventLogWriter bekommt ein
-      awaitbares flush oder shutdown). Sonst die Frist auf mehrere Sekunden
-      anheben und den frühen Ausstieg behalten, an allen Stellen gleich. Am
-      2026-10-11 schlug compactor.rs:1230
-      (compact_now_rotates_writer_and_drops_the_pre_compaction_log) auf
-      windows-latest für #123 fehl (Lauf 38102479699).
-- [ ] **act()-Warnungen in Dialogtests.** Der volle Desktop-Lauf (npx vitest
-      run) gab auf d92649c1 sechs Warnungen 'not wrapped in act(...)' aus (5x
-      EventDialog, 1x QuickAddDialog), und seither hat sie niemand behoben.
-      Wahrscheinliche Quelle sind nackte .click()-Aufrufe in
-      src/components/EventDialog.reminderDefaults.test.tsx (inzwischen 12) und
-      QuickAddDialog.defaults.test.tsx:67. Durch fireEvent.click ersetzen und
-      asynchrone Updates mit findBy oder waitFor abwarten, ohne das Verhalten
-      der Komponenten zu ändern. Danach mit 'npx vitest run 2>&1 | grep -c
-      "not wrapped in act"' belegen, dass die Zahl 0 ist.
 - [ ] **Eigene Zone eines Einzeltermins beim Speichern behalten.** Ein
       einmaliger Termin mit Uhrzeit verliert beim Speichern die Zeitzone, die
       der Kalenderdienst geschickt hat. Google schreibt `Etc/UTC`
@@ -1131,50 +1067,6 @@ Vorschläge sind nicht aufgenommen.
       Sync und Cache tragen und von jedem Schreiber zurückschicken. Ein
       zurückgelesenes UTC gilt dabei nicht als Absicht, und ganztägige Termine
       bekommen keine Zone.
-- [ ] **Veraltete Verweise auf coreRules.parity.test.ts.** Vier Stellen
-      verweisen noch auf das gelöschte `src/wasm/coreRules.parity.test.ts`:
-      crates/cal-core-wasm/src/lib.rs:39,
-      crates/cal-core-wasm/src/rules.rs:366, .gitignore:69 und DESIGN.md:538.
-      Ersetzt wurde der Test durch src/intl/taskPriority.test.ts,
-      src/intl/collation.test.ts und die src/intl/*.contract.test.ts. Jeden
-      Kommentar so umschreiben, dass er den echten Wächter nennt, oder den
-      veralteten Satz streichen. Die Verlaufseinträge in TODO.md bleiben
-      stehen.
-- [ ] **Zonennamen in CalDAV und Microsoft 365 über den Kern auflösen.**
-      CalDAV und Microsoft 365 geben gespeicherte Zonennamen weiter direkt an
-      `cal_core::Zone::named`, das wie zuvor chrono-tz Groß- und
-      Kleinschreibung unterscheidet. Betroffen sind
-      crates/ical-mapping/src/mapping.rs (resolve_with_tzid,
-      mint_recurrence_id, zoned_datetime über `vtimezone::writable_zone`),
-      crates/adapter-caldav/src/tasks.rs (resolve_in_zone),
-      crates/ical-mapping/src/vtimezone.rs (writable_zone) und
-      crates/adapter-microsoft-graph/src/mapping.rs (to_utc, write_datetime).
-      Eine Serie mit „europe/berlin“ wiederholt sich in Aperio nach Berlin,
-      wird aber als UTC gelesen bzw. geschrieben. Wie bei Google und EWS über
-      `cal_core::zone_of` (bzw. `series_clock_zone`/`canonical_zone`)
-      auflösen, mit der kanonischen Zone rechnen und die gespeicherte
-      Schreibweise senden; zoned_datetime und vtimezone_for müssen dabei EINE
-      Regel behalten. Nie jiffs eigene Suche nehmen: sie kennt `Factory` und
-      `Etc/Unknown`. Dazu Tests mit Kleinschreibung, dann
-      DESIGN-series-time-zone.md („Risiken“) nachziehen.
-- [ ] **iCal: RECURRENCE-ID mit Windows-TZID wird abgelehnt.**
-      `mint_recurrence_id` (crates/ical-mapping/src/mapping.rs) verlangt einen
-      tzdata-Namen und lehnt eine Windows-Kennung mit `UnknownZone` ab,
-      obwohl der Leser sie über die CLDR-Tabelle auflöst. Beim Wechsel auf
-      jiff bewusst so gelassen (Parität).
-- [ ] **Microsoft 365: eine Zeit in einer Umstellungslücke lässt den ganzen
-      Termin scheitern.** `GraphDateTime::to_utc`
-      (crates/adapter-microsoft-graph/src/mapping.rs) meldet für eine Wanduhr
-      in einer Lücke oder Überlappung einen Protokollfehler („ambiguous local
-      time“), und der ganze Termin fällt aus dem Abruf. Beim Wechsel auf jiff
-      bewusst so gelassen (Parität).
-- [ ] **EWS: Zonenkennung einmal getrimmt, einmal nicht.** `boundary_zone`
-      (crates/adapter-ews/src/mapping.rs) gibt die ungetrimmte Kennung an die
-      CLDR-Tabelle (`read_windows_zone`), die getrimmte an tzdata
-      (`tzdata_own_zone`); `id_names_a_clock` trimmt für beide. Eine Kennung
-      mit Leerzeichen kann so die Definition daneben verlieren, ohne dass der
-      Leser sie über die Tabelle findet. Beim Wechsel auf jiff bewusst so
-      gelassen (Parität).
 - [ ] **EWS-Ordnerzustand bei einem Fehler behalten.** In
       crates/adapter-ews/src/lib.rs nehmen `refresh_and_read_events` (~410)
       und `refresh_events_delta` (~610) den Ordnerzustand mit
@@ -1187,35 +1079,6 @@ Vorschläge sind nicht aufgenommen.
       verschoben wird) und die Erholung bei ungültigem Cookie behalten. Dazu
       mockito-Tests: Ein Serverfehler lässt den Zustand stehen, und der
       folgende Delta ist inkrementell.
-- [ ] **Undefiniertes --color-bg-subtle in styles.css.** `--color-bg-subtle`
-      ist in src/styles.css weder im hellen noch im dunklen Themenblock
-      definiert. Ohne Fallback benutzt wird es in den Zeilen 573 und 577
-      (.settings__tab Hover/aktiv), 812 (Log-Block) und 5253
-      (.contacts-list__group-badge), mit `transparent` in 2305 und 2462. Diese
-      Flächen haben deshalb keinen Hintergrund. Das Token in beiden Themen
-      definieren (eine Stufe neben --color-bg, passend zu elevated/panel) oder
-      die Stellen auf `--color-bg-elevated` umstellen.
-- [ ] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
-      crates/host-core verlinkt weiter auf private Elemente:
-      account_setup.rs:237 → `resolve_oauth_client`, cache/swr.rs:48 →
-      `COVERAGE_REFRESH_COOLDOWN_SECS`, logging.rs:40 → `log_files`, db.rs:131
-      → `ReadPool` und settings_backfill.rs:14 → `SETTINGS_BACKFILL_VERSION`.
-      Dazu kommen ungeklärte Links wie wire.rs:20
-      (`PluginManifest::recurrence`) und registry.rs:8 (`Adapter`). Zuletzt
-      meldete `cargo doc -p host-core --no-deps` 18 Warnungen. Links auf
-      private Ziele zu Codetext machen und ungeklärte Pfade qualifizieren,
-      danach die übrigen Crates einzeln mit `cargo doc` prüfen.
-- [ ] **quickAddOfferCalendar-Test wackelt unter Last.** Der Test
-      src/components/quickAddOfferCalendar.test.tsx ist seit 15ebdff2
-      (2026-10-02) unverändert, ein Fix fehlt. Am 2026-10-03 schlugen 9 Tests
-      im Block „quick-add → accept an offer → the editor“ in zwei von drei
-      vollen vitest-Läufen fehl, einzeln liefen sie immer durch. Die Tests
-      warten nur mit findByRole (Standard-Timeout 1 s). Ursache unter Volllast
-      suchen (Timeouts, Timer, geteilter Mock- oder i18n-Zustand aus anderen
-      Dateien) und den Test deterministisch machen, ohne die Aussagen
-      abzuschwächen. Am 2026-10-11 wieder: neben einem laufenden cargo test 11
-      Fehlschläge in quickAddOfferCalendar, EventDialog.prefillRelease und
-      TaskDialog.assignees, einzeln alle grün.
 - [ ] **Microsoft 365 zeigt Serien nur als einzelne Vorkommen.** Der
       Graph-Adapter liest nur `/calendarView`, das jede Serie schon auf dem
       Server in Vorkommen auflöst, und nie den Serienkopf
@@ -1245,15 +1108,6 @@ Vorschläge sind nicht aufgenommen.
       anwendet (moveSeriesInstant / cal_core::tail_exceptions). Fremde
       iCal-Teile bleiben ganz. Ob auch DTSTART/DTEND mitwandern, mit Toni
       klären.
-- [ ] **Farbmenü am Termin-Chip bei einem Vorkommen.** Das Farbmenü am
-      Termin-Chip (src/state/useChipContextMenu.ts ~319-336) schreibt bei
-      einem Serienvorkommen dessen Zeile samt Beginn und Ende unter der Id des
-      Masters. Bei lokalen und farbfähigen CalDAV-Kalendern verschiebt eine
-      Farbwahl so die ganze Serie auf das Vorkommen. Korrigieren, sodass nur
-      die Farbe geschrieben wird: den Master laden und dessen eigenen Platz
-      senden, oder Start/End/AllDay/Recurrence als behalten markieren. Dazu
-      ein Vitest, dass eine Farbänderung am Vorkommen den Beginn des Masters
-      sendet.
 - [ ] **Eine nie gesetzte Aufgabenpriorität bleibt ungesetzt.** Zwei Adapter
       ändern eine nie gesetzte Aufgabenpriorität.
       crates/adapter-caldav/src/tasks.rs (~672-679) liest PRIORITY:0 (laut RFC
@@ -1281,6 +1135,43 @@ Vorschläge sind nicht aufgenommen.
       sich ohne neue Zustimmung weiter an). Store-Einträge bei Google Play
       und App Store Connect (Beschreibung, Stichwörter, Neuigkeiten) sowie
       die GitHub-Beschreibung auf „To Do“ prüfen.
+- [ ] **CalDAV: einem Vorkommen ohne eigenen Block antworten.** Seit
+      2026-11-30 antwortet Aperio einem einzelnen Termin einer Serie nur noch
+      diesem. CalDAV kann das nur, wenn der Server für das Vorkommen schon
+      einen eigenen VEVENT-Block (RECURRENCE-ID) hält; sonst lehnt Aperio ab
+      und sagt es. Für die anderen einen Block anlegen (Kopie des
+      Serienkopfs an diesem Termin mit eigener PARTSTAT, wie `mint_override`
+      bei einer Änderung) und bei iCloud messen, ob der REPLY nur für dieses
+      Vorkommen ankommt.
+- [ ] **Windows-Anmeldeinformationsspeicher verliert gleichzeitige
+      Schreibvorgänge.** Beim Reparieren der Schlüsselbund-Tests gemessen
+      (2026-11-30): Schreiben mehrere Prozesse zugleich, liest ein Prozess
+      nach dem Schreiben noch den alten Wert, und gelöschte Einträge kommen
+      zurück. `secrets::store` und `delete_all` (src-tauri/src/secrets.rs)
+      prüfen das nicht. Selten (Release- und Entwicklungs-App frischen zur
+      gleichen Zeit ein Token auf), aber dann ist ein neues Token verloren
+      oder ein gelöschtes Konto lässt Geheimnisse zurück. Prüfen, ob `store`
+      zurücklesen und einmal wiederholen soll; vorher klären, ob der Effekt
+      auch ohne künstliche Last auftritt.
+- [ ] **Handy-Brücke wartet in Tests geschätzt auf die Logdatei.**
+      `wait_for_pending` in crates/cal-ffi/src/host.rs (17 Aufrufer) wartet,
+      bis die Größe des Pending-Ordners einige Proben lang gleich bleibt; auf
+      einem langsamen Rechner kann der Schreiber dazwischen stehen, und der
+      Test schiebt ein halbes Log. Seit `EventLogWriter::flush` gibt es ein
+      sicheres Signal: den Host-Tests darauf warten lassen (der Host hält den
+      Schreiber in `writer`). Aus Prüfrunde 1 der wackligen Tests
+      (2026-11-30).
+- [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
+      Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
+      Worten, mit der Erklärung des Anbieters. Die allgemeinen
+      (`writeErrorMessage`, shared/errors.ts) enden in `errorMessage` und
+      sagen „unsupported: <Englisch des Adapters>“, am Handy nur das
+      Englisch: Aufgaben speichern, löschen und abhaken (TaskDialog,
+      TaskView, am Handy TaskEditorModal und taskToggle), eine Aufgabenliste
+      anlegen (CalDAV ohne Kalender-Home), Abschnitte, am Handy auch
+      Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
+      Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
+      2 der schreibgeschützten Kalender (2026-11-30).
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
@@ -1299,32 +1190,11 @@ Vorschläge sind nicht aufgenommen.
   ↳ In Arbeit als Einladung per Datei: `DESIGN-invitation-file.md`
   (Toni, 2026-11-28). M1 gemessen: iCloud bleibt still, wenn der Termin
   ohne Organisator-Zeile gespeichert ist.
-- [ ] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
-  Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
 - [ ] Einladung per Datei, Stufe 7, Lücken: „dieses und alle folgenden
   ändern“ teilt die Serie, der neue Teil ist ein neuer Termin mit neuer UID
   (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
   das Exchange als eigenen Termin herauslöst; Verschieben eines Vorkommens
   per Ziehen (`moveActions`). Heute bietet Aperio dort nichts an.
-- [ ] Einladung per Datei: ein Gast nur eines geänderten Vorkommens bekommt
-  heute keine Mail (Prüfrunde 7; die Serien-Datei hätte ihm die ganze Serie
-  eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen
-  (`REQUEST` mit `RECURRENCE-ID`, ohne Serienkopf), und der Sende-Dialog
-  sollte ihn nennen.
-- [ ] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
-  der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener
-  Gästeliste (beim Anbieter gespeichert) dessen Gäste; die Mail geht an die
-  der Serie (Prüfrunde 8, niedrig).
-- [ ] Einladung per Datei: Absage nur eines Vorkommens als eigene Datei
-  (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
-  „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie
-  mit dem `EXDATE`.
-- [ ] Antworten auf Einladungen per Datei zählen in der Lesereihenfolge
-  (Prüfrunde 6): Eine ältere Antwortdatei, nach einer neueren geöffnet, oder
-  eine Antwort auf eine frühere Fassung (kleinere `SEQUENCE`) überschreibt
-  die aktuelle. Lösung: `DTSTAMP` und `SEQUENCE` in `InvitationReply`
-  mitführen, je Gast und Vorkommen den zuletzt eingetragenen Stempel halten
-  und Älteres als „ältere Antwort, nicht eingetragen“ ablehnen.
 - [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
   und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
   Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre
@@ -1340,17 +1210,27 @@ Vorschläge sind nicht aufgenommen.
   sie, bekommt das Google-Plugin `record_guest_answer`.
 - [ ] Einladung per Datei auf macOS: Mail.app mit Anhang öffnen; bis dahin
   speichert der Mac die Datei in „Downloads“ (`src-tauri/src/mail_handoff.rs`).
-- [ ] Warnsätze vor Sonderfällen durch Ja/Nein-Rückfragen ersetzen (Toni,
-  2026-11-28: "solche sätze übersieht man schnell"). Bestandsaufnahme auf
-  Desktop und Handy: jeder Hinweissatz, der vor einem Sonderfall warnt (nicht
-  reine Auskunft wie „iCloud informiert die Teilnehmer“), wird eine Frage im
-  Moment der Handlung. Das Umstellen der Einladung bei iCloud fragt schon so.
+- [ ] Datei-Import: Ein geänderter Termin einer Serie kommt als eigener
+  Termin ohne Kennung (`uid` leer, adapter-ical import.rs) und wird darum bei
+  einem zweiten Import nirgends erkannt; er kommt doppelt, ohne dass Aperio
+  fragt (Prüfrunde 7, 2026-11-30; die Anleitung sagt es). Erkennen über UID
+  der Serie + RECURRENCE-ID, oder in der Import-Frage nennen.
+- [ ] Sync-Konto wechseln, verschlüsselter Datensatz: Heute fragt Aperio
+  „Zusammenführen?“ und lehnt nach dem Ja ab, wenn der Schlüssel fehlt
+  (Toni, 2026-11-30: „Erst fragen, dann ablehnen“, bessere Lösung später).
+  Besser: Die Vorschau (`preview_sync_account`, `preview_sync_account_json`)
+  sagt, ob ein gespeicherter Schlüssel passt; fehlt er, fragt dieselbe
+  Rückfrage gleich nach der Passphrase, statt nach dem Ja abzulehnen.
 - [ ] Handy: Entscheidungsdialoge als native System-Pop-ups (`Alert.alert`,
   iOS `UIAlertController` mit eigenem VoiceOver-Ton) statt eigener Modals
   (Toni, 2026-11-28). Bestandsaufnahme der eigenen Entscheidungs-Modals (etwa
   `EventScopeDialogHost` mit Optionsfeldern) und je Fall in Knöpfe auflösen.
 - [ ] 🚩 Einladung per Datei bei Google ungemessen: Sieht ein Gast mit
-  Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender? Lässt
+  Google-Konto den Termin trotz `sendUpdates=none` in seinem Kalender?
+  (Dieselbe Frage gilt für Kopieren, Verschieben und Duplizieren eines
+  Termins mit Teilnehmern nach Google: Aperio schreibt mit
+  `sendUpdates=none` und behält die Teilnehmer; Prüfung 2026-11-30, kein
+  Anbieter verschickt dabei Einladungen.) Lässt
   ein PATCH der privaten Eigenschaft `aperioInvitesByFile` andere private
   Schlüssel stehen? Bringt ein geändertes Vorkommen die Markierung der Serie
   mit? (`DESIGN-invitation-file.md`, Offen)
@@ -5135,6 +5015,285 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       0.89-Schutz gegen unterbrochene VoiceOver-Ansagen als Patch, R8 aus,
       Push-Berechtigung über expo-notifications.
       Einzelheiten in mobile/README.md („What the move to SDK 58 brought“).
+- [x] **Zonennamen in CalDAV und Microsoft 365 über den Kern auflösen.**
+      CalDAV und Microsoft 365 geben gespeicherte Zonennamen weiter direkt an
+      `cal_core::Zone::named`, das wie zuvor chrono-tz Groß- und
+      Kleinschreibung unterscheidet. Betroffen sind
+      crates/ical-mapping/src/mapping.rs (resolve_with_tzid,
+      mint_recurrence_id, zoned_datetime über `vtimezone::writable_zone`),
+      crates/adapter-caldav/src/tasks.rs (resolve_in_zone),
+      crates/ical-mapping/src/vtimezone.rs (writable_zone) und
+      crates/adapter-microsoft-graph/src/mapping.rs (to_utc, write_datetime).
+      Eine Serie mit „europe/berlin“ wiederholt sich in Aperio nach Berlin,
+      wird aber als UTC gelesen bzw. geschrieben. Wie bei Google und EWS über
+      `cal_core::zone_of` (bzw. `series_clock_zone`/`canonical_zone`)
+      auflösen, mit der kanonischen Zone rechnen und die gespeicherte
+      Schreibweise senden; zoned_datetime und vtimezone_for müssen dabei EINE
+      Regel behalten. Nie jiffs eigene Suche nehmen: sie kennt `Factory` und
+      `Etc/Unknown`. Dazu Tests mit Kleinschreibung, dann
+      DESIGN-series-time-zone.md („Risiken“) nachziehen.
+- [x] **iCal: RECURRENCE-ID mit Windows-TZID wird abgelehnt.**
+      `mint_recurrence_id` (crates/ical-mapping/src/mapping.rs) verlangt einen
+      tzdata-Namen und lehnt eine Windows-Kennung mit `UnknownZone` ab,
+      obwohl der Leser sie über die CLDR-Tabelle auflöst. Beim Wechsel auf
+      jiff bewusst so gelassen (Parität).
+- [x] **Microsoft 365: eine Zeit in einer Umstellungslücke lässt den ganzen
+      Termin scheitern.** `GraphDateTime::to_utc`
+      (crates/adapter-microsoft-graph/src/mapping.rs) meldet für eine Wanduhr
+      in einer Lücke oder Überlappung einen Protokollfehler („ambiguous local
+      time“), und der ganze Termin fällt aus dem Abruf. Beim Wechsel auf jiff
+      bewusst so gelassen (Parität).
+- [x] **EWS: Zonenkennung einmal getrimmt, einmal nicht.** `boundary_zone`
+      (crates/adapter-ews/src/mapping.rs) gibt die ungetrimmte Kennung an die
+      CLDR-Tabelle (`read_windows_zone`), die getrimmte an tzdata
+      (`tzdata_own_zone`); `id_names_a_clock` trimmt für beide. Eine Kennung
+      mit Leerzeichen kann so die Definition daneben verlieren, ohne dass der
+      Leser sie über die Tabelle findet. Beim Wechsel auf jiff bewusst so
+      gelassen (Parität).
+      ↳ Erledigt (2026-11-30, alle vier): iCal-Abbildung (`named_zone` für
+      Leser und `mint_recurrence_id`, `writable_zone`), CalDAV-Aufgaben und
+      Microsoft 365 fragen `cal_core::zone_of`; gesendet wird die
+      gespeicherte Schreibweise, an Microsoft 365 die von tzdata
+      (`cal_core::tzdata_spelling`). `mint_recurrence_id` nimmt
+      Windows-Kennungen wie der Leser. Microsoft 365 liest Lücke und
+      Überlappung nach RFC 5545. `boundary_zone` und der Serienleser
+      (`read_series_zone`, Lese-Regel 8) trimmen die Kennung wie die übrigen;
+      an den Grenzen bleibt Exchange bei exakter Schreibweise (236), der
+      Serienleser nimmt jede. Je ein
+      Test mit Gegenprobe; DESIGN-series-time-zone.md („Risiken“) nachgezogen.
+- [x] **iPhone: Fehlerzeilen, die nur Android ansagt.** Das Handy zeigt
+      viele Fehler in einer Zeile mit `accessibilityLiveRegion="assertive"`.
+      Das gibt es nur auf Android; auf iOS sagt VoiceOver die Zeile nie an,
+      wenn nicht daneben `announceForAccessibility` steht (so schon in
+      EventGroupModal und EventRsvp). In PR 7 nachgezogen: die
+      Verfügbarkeitsprüfung, Erinnerungen und Suche. Offen: die übrigen 28
+      Dateien mit einer solchen Zeile (`git grep accessibilityLiveRegion`)
+      einzeln prüfen, ob jeder Weg, der die Zeile setzt, auf iOS auch
+      ansagt; am besten ein gemeinsamer Baustein (Zeile + iOS-Ansage), den
+      jede Fehlerzeile nimmt. Gefunden in der sechsten Prüfrunde von #128
+      (2026-10-24), älter als #128.
+      ↳ Erledigt (2026-11-30): Zwei Bausteine. `showSaid` (mobile/src/a11y/
+      said.ts) setzt eine Zeile und sagt sie auf iOS, jedes Mal; 33 Wege
+      gingen bisher still: Ladefehler beim Öffnen (Konten, Kalender, Farben,
+      Konflikte, Kontakt, Tagesmarken, Gruppe, Abschnitte, Verschieben,
+      Sync, Aufgabe, Mitglieder, Tageslog, Unteraufgaben), Tagesmarken
+      anlegen, umbenennen und löschen, einen Klang entfernen und die
+      Eingabeprüfungen im Termin-Editor (Titel, Kalender, Datum, Ende vor
+      Beginn, Import prüft noch). Folgt ein Fokuswechsel (Aufgaben-Editor
+      lädt nicht, Mitglied nach unsicherem Schreiben, Tageslog lädt nicht),
+      kommt der Satz 400 ms danach in die Warteschlange (`sayAfterFocusMove`). Suchzeilen sagen nur Ergebnisse für die Eingabe,
+      für die gesucht wurde. Die fünf iOS-Ansagen aus PR 7 nehmen ihn
+      auch. `SaidText` (mobile/src/components/SaidText.tsx) für abgeleitete
+      Zeilen: Trefferzahl der Suche und der Kontakte-Suche, „keine Treffer“,
+      Anzahl der Erinnerungen, Mitglieder-Suche, die beiden Sync-Warnungen;
+      „Suche läuft …“ bleibt still. Die Regel steht in
+      mobile/src/a11y/saidLine.ts mit Test. Statuszeilen, die sich im
+      Hintergrund ändern, bleiben auf iOS still (DESIGN 3.6).
+- [x] **Antwort auf einen einzelnen Termin einer Serie traf die ganze Serie.**
+      Toni öffnete am 2026-11-30 einen Termin einer Exchange-Serie als „nur
+      diesen Termin“ und sagte ab; Aperio schickte `DeclineItem` an den
+      Serienkopf (die Antwort-Knöpfe nahmen immer `seriesIdOf(event)`),
+      Exchange sagte die ganze Serie ab und nahm sie aus dem Kalender.
+      ↳ Erledigt (2026-11-30): Die Antwort folgt dem Umfang beim Öffnen
+      (`answerTargetId`, `host_core::rsvp::respond`, neuer Plugin-Eintrag
+      `respond_to_occurrence`, Standard „nicht unterstützt“, nie die Serie).
+      Exchange, Google und CalDAV (mit eigenem Block) antworten dem einen
+      Vorkommen; „Diesen und alle folgenden“ zeigt einen Hinweis statt der
+      Knöpfe. Desktop und Handy.
+- [x] **Ein Schnell-Hinzufügen-Test wackelt unter Last.** Der erste Test in
+      `src/components/quickAddOfferCalendar.test.tsx` lief in einem vollen
+      vitest-Lauf in seine 15 s, die übrigen neun scheiterten als Folge (die
+      Ansicht des ersten blieb stehen); allein und beim nächsten vollen Lauf
+      grün. Gesehen in der ersten Prüfrunde von #127 (2026-10-18), älter.
+      Wieder in der sechsten Prüfrunde von #128 (2026-10-24), als `cargo test
+      --workspace` gleichzeitig lief; dazu lief „says a busy provider in
+      words“ in `TaskDialog.writeError.test.tsx` in seine 20 s, und der
+      nächste Test fand zwei Titelfelder. Ohne Last beide grün. Abhilfe:
+      eine Ansicht, die ein abgebrochener Test stehen lässt, vor dem nächsten
+      abräumen, oder die Zeitgrenze an der Last ausrichten.
+- [x] **quickAddOfferCalendar-Test wackelt unter Last.** Der Test
+      src/components/quickAddOfferCalendar.test.tsx ist seit 15ebdff2
+      (2026-10-02) unverändert, ein Fix fehlt. Am 2026-10-03 schlugen 9 Tests
+      im Block „quick-add → accept an offer → the editor“ in zwei von drei
+      vollen vitest-Läufen fehl, einzeln liefen sie immer durch. Die Tests
+      warten nur mit findByRole (Standard-Timeout 1 s). Ursache unter Volllast
+      suchen (Timeouts, Timer, geteilter Mock- oder i18n-Zustand aus anderen
+      Dateien) und den Test deterministisch machen, ohne die Aussagen
+      abzuschwächen. Am 2026-10-11 wieder: neben einem laufenden cargo test 11
+      Fehlschläge in quickAddOfferCalendar, EventDialog.prefillRelease und
+      TaskDialog.assignees, einzeln alle grün.
+      ↳ Erledigt (2026-11-30): Ursache war der erste Test jeder Datei. Er
+      lud den ganzen Dialog per `await import()` und zahlte dabei 1 bis 3 s
+      Kaltstart innerhalb seiner Zeitgrenze; unter Last lief er hinein, und
+      sein verspätetes Rendern landete im nächsten Test (zwei Titelfelder,
+      die übrigen neun rot). Gegenprobe: `DialogHost` 16 s langsamer
+      geladen, alte Datei „10 failed (10)“, neue grün. Jetzt laden
+      quickAddOfferCalendar, EventDialog.prefillRelease, TaskDialog.assignees,
+      TaskDialog.writeError, quickAddOfferAnnounce, quickAddToEditor.e2e und
+      .release sowie DialogHost.carryFollowUp und .sendChain ihren Dialog oben
+      in der Datei, in der Sammelphase ohne Zeitgrenze; der erste Test
+      braucht 0,5 statt 3,2 s. Gut 50 weitere Testdateien laden noch im Test;
+      wackelt eine davon, dort ebenso vorziehen.
+- [x] **Schlüsselbund-Test gelegentlich rot (Ursache unklar).** Der Test
+      secrets::tests::round_trip_when_keychain_is_reachable
+      (src-tauri/src/secrets.rs:155-177) ist laut Meldung gelegentlich rot:
+      Nach dem Überschreiben liest er wieder 'hunter2' statt 'hunter3'. Die
+      vermutete Ursache (zwei Tests teilen einen Schlüssel) stimmt nicht:
+      Jeder Test nutzt schon eine eigene UUID. Prüfen, ob der Fehler noch
+      auftritt (cargo test -p aperio --lib secrets mehrfach unter Last). Wenn
+      ja, die echte Ursache in keyring 2.3.3 bzw. im Windows Credential
+      Manager suchen, also ein Lesen unmittelbar nach dem Schreiben, das noch
+      den alten Wert liefert. Vorschlag vom 2026-09-08; am 2026-10-15 als
+      erster aus der vollen Vorschlagsliste gefallen.
+      ↳ Erledigt (2026-11-30): Gemessen: Ein Prozess allein 0 von 80 Läufen
+      rot, auch unter voller CPU-Last; schreiben mehrere Prozesse zugleich in
+      den Windows-Anmeldeinformationsspeicher, gehen Schreibvorgänge
+      verloren oder gelöschte Einträge kommen zurück (12 Ströme: 216 von 300
+      rot, dazu „Windows error code 8“). Im Gate ist der zweite Schreiber
+      vermutlich die laufende Aperio-App. Die Tests wiederholen jetzt jeden
+      Schritt, bis er wirkt (höchstens 10-mal), laufen nacheinander und
+      räumen ihr Testkonto auch beim Scheitern weg; vorher blieben aus jedem
+      roten Lauf Einträge im Speicher liegen (554 gefunden und entfernt).
+      Danach 0 von 180 rot; Gegenprobe mit kaputtem `store` rot.
+- [x] **Sync-Engine-Tests warten nur eine Sekunde auf die Logdatei.** Der Test
+      filename_matches_sync_core_log_file_name_format in
+      crates/sync-engine/src/writer.rs:339 wartet nur 1 s (50 x 20 ms) auf die
+      Logdatei und war auf windows-latest in CI schon einmal rot. Dieselbe
+      1-s-Schleife steht in writer.rs:311, 389, 429 und compactor.rs:1224. Am
+      besten ein deterministisches Signal einbauen (EventLogWriter bekommt ein
+      awaitbares flush oder shutdown). Sonst die Frist auf mehrere Sekunden
+      anheben und den frühen Ausstieg behalten, an allen Stellen gleich. Am
+      2026-10-11 schlug compactor.rs:1230
+      (compact_now_rotates_writer_and_drops_the_pre_compaction_log) auf
+      windows-latest für #123 fehl (Lauf 38102479699).
+      ↳ Erledigt (2026-11-30): `EventLogWriter::flush` antwortet über dieselbe
+      Warteschlange, sobald alles davor Eingereihte geschrieben ist (`false`,
+      wenn der Schreiber stand). Die Tests in writer.rs und compactor.rs und
+      `flush_and_read` in host-core (credential_sync, settings_backfill)
+      warten darauf statt auf eine Frist; der Merker-Eintrag dort entfällt.
+      Gegenprobe: ein `flush`, das nicht wartet, macht 8 Tests rot.
+- [x] **Schreibgeschützte Kalender: Entf-Taste und Ziehen in den Ansichten.**
+      Editor und Kontextmenü bieten bei einem Kalender, den Aperio nicht
+      beschreiben kann, kein Löschen und kein Verschieben mehr. Die Entf-Taste
+      auf einem Termin (`requestDelete` in src/components/views/DayView.tsx,
+      WeekView.tsx, MonthView.tsx, AgendaView.tsx) und das Verschieben durch
+      Ziehen prüfen `read_only` nicht: Der Adapter lehnt ab, und
+      `eventWriteErrorMessage` sagt dann unübersetzt „unsupported: iCal feed
+      accounts are read-only“. Vorher sagen, dass sich der Kalender nicht
+      bearbeiten lässt, und nichts schreiben; dazu dem Fehlercode
+      `unsupported` einen übersetzten Satz geben. Handy prüfen (Zeilen haben
+      dort schon kein Löschen). Aus Prüfrunde 2 der Leseansicht (2026-11-29).
+      ↳ Erledigt (2026-11-30): Entf-Taste in Tag, Woche, Monat und Agenda,
+      Strg+D, Ziehen im Raster und auf einen anderen Kalender in der
+      Seitenleiste sagen es und schreiben nichts, ebenso das Ablegen auf
+      einem solchen Kalender; „Verschieben oder kopieren“ bietet nur Kopieren
+      an, in einen beschreibbaren Kalender. Am Handy haben die Zeilen weder
+      Löschen noch Verschieben, bieten jetzt aber „Kopieren nach …“ wie der
+      Desktop; gibt es keinen beschreibbaren Kalender, sagt der Dialog das.
+      `unsupported` sagt in den Termin-Fehlersätzen „Der Anbieter unterstützt
+      … nicht“ mit der Erklärung des Anbieters, ebenso bei Meetings (Webex)
+      und wo Aufgaben diese Sätze nutzen (Rückgängig, Entwürfe); der Rest
+      steht als eigener Punkt offen.
+- [x] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
+      crates/host-core verlinkt weiter auf private Elemente:
+      account_setup.rs:237 → `resolve_oauth_client`, cache/swr.rs:48 →
+      `COVERAGE_REFRESH_COOLDOWN_SECS`, logging.rs:40 → `log_files`, db.rs:131
+      → `ReadPool` und settings_backfill.rs:14 → `SETTINGS_BACKFILL_VERSION`.
+      Dazu kommen ungeklärte Links wie wire.rs:20
+      (`PluginManifest::recurrence`) und registry.rs:8 (`Adapter`). Zuletzt
+      meldete `cargo doc -p host-core --no-deps` 18 Warnungen. Links auf
+      private Ziele zu Codetext machen und ungeklärte Pfade qualifizieren,
+      danach die übrigen Crates einzeln mit `cargo doc` prüfen.
+      ↳ Erledigt (2026-11-29): `cargo doc --workspace --no-deps` meldet
+      0 Warnungen, vorher 158 in 30 Crates. Links auf private Ziele sind
+      Codetext, ungeklärte Pfade nennen ihren Crate, veraltete Ziele sind
+      berichtigt (etwa `SyncStore::set_pref` statt eines nie vorhandenen
+      `set_setting`, `StoreError::InvalidField` statt `RecurrenceError`),
+      URLs und spitze Klammern stehen in Codetext. Die CI baut die Doku
+      nicht, neue Warnungen fallen also erst beim nächsten `cargo doc` auf.
+- [x] **Veraltete Kopien der erzeugten Typen.** `crates/cal-core/bindings`,
+      `crates/host-core/bindings` und `crates/plugin-core/bindings` liegen im
+      Repo, werden von `cargo xtask ts-types` nicht geschrieben und von der CI
+      nicht geprüft; 14 Typen fehlen dort schon. Entfernen oder in die Prüfung
+      nehmen. Gefunden bei der Planung von PR 8 (2026-10-18).
+      ↳ Erledigt (2026-11-29): die drei Ordner sind gelöscht und in
+      .gitignore eingetragen, damit ein lokaler ts-rs-Lauf sie nicht
+      zurückbringt. Die geprüften Typen liegen nur in
+      shared/generated.
+- [x] **act()-Warnungen in Dialogtests.** Der volle Desktop-Lauf (npx vitest
+      run) gab auf d92649c1 sechs Warnungen 'not wrapped in act(...)' aus (5x
+      EventDialog, 1x QuickAddDialog), und seither hat sie niemand behoben.
+      Wahrscheinliche Quelle sind nackte .click()-Aufrufe in
+      src/components/EventDialog.reminderDefaults.test.tsx (inzwischen 12) und
+      QuickAddDialog.defaults.test.tsx:67. Durch fireEvent.click ersetzen und
+      asynchrone Updates mit findBy oder waitFor abwarten, ohne das Verhalten
+      der Komponenten zu ändern. Danach mit 'npx vitest run 2>&1 | grep -c
+      "not wrapped in act"' belegen, dass die Zahl 0 ist.
+      ↳ Erledigt (2026-11-29): der volle Lauf meldet 0. Die meisten
+      Warnungen kamen aus TitleSuggestBox: jede neue (oft leere)
+      Vorschlagsliste setzte die Markierung auf -1, auch wenn sie dort
+      schon stand, und React plante dafür ein Update. Jetzt setzt der
+      Effekt sie nur, wenn etwas markiert ist. Dazu drei Tests, die nach
+      dem Ende noch warteten (SendInvitationDialog, zweimal
+      EventDialog.inviteByFile), warten jetzt in act.
+- [x] **Veraltete Verweise auf coreRules.parity.test.ts.** Vier Stellen
+      verweisen noch auf das gelöschte `src/wasm/coreRules.parity.test.ts`:
+      crates/cal-core-wasm/src/lib.rs:39,
+      crates/cal-core-wasm/src/rules.rs:366, .gitignore:69 und DESIGN.md:538.
+      Ersetzt wurde der Test durch src/intl/taskPriority.test.ts,
+      src/intl/collation.test.ts und die src/intl/*.contract.test.ts. Jeden
+      Kommentar so umschreiben, dass er den echten Wächter nennt, oder den
+      veralteten Satz streichen. Die Verlaufseinträge in TODO.md bleiben
+      stehen.
+      ↳ Erledigt (2026-11-29): alle vier Stellen nennen jetzt
+      src/test-setup.ts und die Tests in src/intl.
+- [x] **Undefiniertes --color-bg-subtle in styles.css.** `--color-bg-subtle`
+      ist in src/styles.css weder im hellen noch im dunklen Themenblock
+      definiert. Ohne Fallback benutzt wird es in den Zeilen 573 und 577
+      (.settings__tab Hover/aktiv), 812 (Log-Block) und 5253
+      (.contacts-list__group-badge), mit `transparent` in 2305 und 2462. Diese
+      Flächen haben deshalb keinen Hintergrund. Das Token in beiden Themen
+      definieren (eine Stufe neben --color-bg, passend zu elevated/panel) oder
+      die Stellen auf `--color-bg-elevated` umstellen.
+      ↳ Erledigt (2026-11-29): das Token ist in beiden Themen definiert
+      (hell #eef0f3, dunkel #262a30) und unter forced-colors `Canvas`.
+- [x] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
+      2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
+      iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar
+      nichts, auch keine Ansage. Er sollte sich zum Ansehen öffnen,
+      schreibgeschützt, wie eine fremde Einladung (77a). Android noch
+      prüfen.
+      ↳ Gebaut (2026-11-29): Die Zeilen in Tagesliste und Agenda öffnen
+      den Termin (auch Android, dort war es dasselbe), am Desktop ohne Frage
+      nach dem Umfang. Beide Editoren zeigen ihn wie eine fremde Einladung:
+      Felder nur lesbar, ein Hinweis als erster Halt, kein Löschen; eigene
+      Erinnerungen und Farbe bleiben änderbar, Speichern schreibt nichts zum
+      Anbieter. Ein Vorkommen öffnet die Serie mit seinen Zeiten.
+      ↳ Nach der Prüfung (2026-11-29, Toni: Kalender-Erinnerungen „Nur
+      lesbar zeigen“, Gerätekalender „Keine Erinnerungen anbieten“): Die
+      Erinnerungen des Kalenders stehen nur lesbar da, eigene sind
+      änderbar und dürfen „nach Beginn“ und „vor dem Ende“ sein. Speichern
+      prüft keinen Inhalt mehr (Termin ohne Titel), schreibt die Farbe nur
+      bei einer Änderung und unter der Id der Zeile, am Handy nie als leere
+      Id. Antworten, „Teilnehmer benachrichtigen“, der Einladungsweg und die
+      Umfangswahl fehlen. Aus einer Erinnerung und aus der Gruppe (Handy)
+      öffnet ein Vorkommen ebenfalls die Serie mit seinen Zeiten. Ein
+      Gerätekalender am Handy bietet keine eigenen Erinnerungen an.
+- [x] **Farbmenü am Termin-Chip bei einem Vorkommen.** Das Farbmenü am
+      Termin-Chip (src/state/useChipContextMenu.ts ~319-336) schreibt bei
+      einem Serienvorkommen dessen Zeile samt Beginn und Ende unter der Id des
+      Masters. Bei lokalen und farbfähigen CalDAV-Kalendern verschiebt eine
+      Farbwahl so die ganze Serie auf das Vorkommen. Korrigieren, sodass nur
+      die Farbe geschrieben wird: den Master laden und dessen eigenen Platz
+      senden, oder Start/End/AllDay/Recurrence als behalten markieren. Dazu
+      ein Vitest, dass eine Farbänderung am Vorkommen den Beginn des Masters
+      sendet.
+      ↳ Gebaut (2026-11-29): Das Menü lädt die Serie und schreibt sie mit
+      nur der neuen Farbe; ist sie nicht lesbar, schreibt es nichts und sagt
+      es. Test in useChipContextMenu.writeError.test.tsx.
+      ↳ Nach der Prüfung (2026-11-29, Toni: „Serie und dieses Vorkommen“):
+      Ein einzeln geändertes Vorkommen bekommt die Farbe zusätzlich selbst,
+      damit der benutzte Chip sie zeigt.
 - [x] **Zeitzonendaten (tzdata) aktuell halten.** Erledigt am 2026-11-21
       (Toni: „Gleich auf jiff“, „Nur mitgeliefert“, „rrule abzweigen“, POSIX
       „Wie tzdata“, CLDR 49 „Ja, mit Live-Test“). Alle Zonen kommen aus
@@ -5404,6 +5563,95 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
 
 ### ⚪ D. Geplant / Optional (DESIGN.md §25) — erledigt
 
+- [x] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
+  der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener
+  Gästeliste (beim Anbieter gespeichert) dessen Gäste; die Mail geht an die
+  der Serie (Prüfrunde 8, niedrig).
+- [x] Einladung per Datei: Die Absage einer gelöschten Serie erreicht Gäste
+  nur einzelner Vorkommen nicht, die seit 2026-11-29 eine eigene Einladung
+  bekommen (DESIGN-invitation-file.md, „Dateien für einzelne Vorkommen“): Die Serie ist nach dem Löschen nicht mehr lesbar, das Angebot
+  liest vorher nur den Serienkopf. Vor dem Löschen auch die geänderten
+  Vorkommen lesen (wie `invitation_plan`) und ihre Gäste in die Absage
+  nehmen.
+- [x] Einladung per Datei: „Dieses und alle folgenden löschen“ bietet nur
+  die Aktualisierung der Serie an (`deleteThisAndFuture`); Gäste nur eines
+  geänderten Vorkommens im abgeschnittenen Teil erfahren nichts, und ihr
+  Termin bleibt in ihrem Kalender. Vor dem Schnitt die Vorkommen des Rests
+  lesen und ihren Gästen je eine Absage dieses Vorkommens anbieten
+  (`MailSend::CancelOccurrence`, über `then`). Aus Prüfrunde 1 der Dateien
+  für einzelne Vorkommen (2026-11-29).
+- [x] Einladung per Datei: Wer nur aus einem geänderten Vorkommen entfernt
+  wird, bekommt keine Absage (`removedGuests` vergleicht nur die Gäste der
+  Serie). Eine Absage dieses Vorkommens an ihn anbieten.
+  ↳ Erledigt (2026-11-30, alle vier): Die Frage zählt die Gäste der Serie,
+  die der Sende-Dialog mit dem Plan liest; hat sich die Zahl seit dem Öffnen
+  geändert, sagt der erste Druck die Frage neu, erst der zweite verschickt.
+  Löschen einer Serie und „Dieses und alle folgenden“ lesen vorher die
+  geänderten Vorkommen wie der Versand (`series_for_invitation`, beim
+  Anbieter, wo der Zwischenspeicher nicht ganz ist) und geben sie als
+  `gone` mit; scheitert das, sagt der Dialog es (`goneUnread`). Der Kern
+  (`MailSend::Cancel/Invite { gone }`) schickt ihren eigenen Gästen im
+  selben Versand je eine Absage dieses Vorkommens. Wer nur aus einem
+  Vorkommen entfernt wird, bekommt zuerst dessen Absage
+  (`occurrenceUpdateOffer` mit Termin), dann die Aktualisierung als eigene
+  Fassung der Serie ohne dieses Vorkommen (Toni: „Eigene Serienfassung“,
+  `Invitation::leave_out`). Desktop und Handy.
+- [x] Einladung per Datei: ein Gast nur eines geänderten Vorkommens bekommt
+  heute keine Mail (Prüfrunde 7; die Serien-Datei hätte ihm die ganze Serie
+  eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen
+  (`REQUEST` mit `RECURRENCE-ID`, ohne Serienkopf), und der Sende-Dialog
+  sollte ihn nennen.
+  ↳ Erledigt (2026-11-29, Toni: „Zweite Mail im selben Versand“): je
+  Vorkommen eine eigene Datei und Mail nach der an die Serie; der
+  Sende-Dialog nennt ihn vorher. Siehe „Dateien für einzelne Vorkommen“ in
+  DESIGN-invitation-file.md.
+- [x] Einladung per Datei: Absage nur eines Vorkommens als eigene Datei
+  (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
+  „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie
+  mit dem `EXDATE`.
+  ↳ Erledigt (2026-11-29, Toni: „Absage nur dieses Vorkommens“): statt der
+  Aktualisierung der Serie die Absage dieses Vorkommens an seine Gäste.
+- [x] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
+  Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
+  ↳ Erledigt (2026-11-29): „Einladungen selbst verschicken“ im Abschnitt
+  Termine der Anleitung (web/src/content/docs, de und en): die Wahl, das
+  Verschicken, Ändern und Löschen, die Antworten und ihre Reihenfolge, dazu
+  die Fälle, für die Aperio noch nichts anbietet. Der Import-Abschnitt sagt
+  nicht mehr, Antworten würden nur genannt.
+- [x] Antworten auf Einladungen per Datei zählen in der Lesereihenfolge
+  (Prüfrunde 6): Eine ältere Antwortdatei, nach einer neueren geöffnet, oder
+  eine Antwort auf eine frühere Fassung (kleinere `SEQUENCE`) überschreibt
+  die aktuelle. Lösung: `DTSTAMP` und `SEQUENCE` in `InvitationReply`
+  mitführen, je Gast und Vorkommen den zuletzt eingetragenen Stempel halten
+  und Älteres als „ältere Antwort, nicht eingetragen“ ablehnen.
+  ↳ Erledigt (2026-11-29): wie vorgeschlagen; siehe „Reihenfolge der
+  Antworten“ in DESIGN-invitation-file.md. Ohne beide Stempel zählt wie
+  bisher die zuletzt geöffnete Antwort.
+- [x] Warnsätze vor Sonderfällen durch Ja/Nein-Rückfragen ersetzen (Toni,
+  2026-11-28: "solche sätze übersieht man schnell"). Bestandsaufnahme auf
+  Desktop und Handy: jeder Hinweissatz, der vor einem Sonderfall warnt (nicht
+  reine Auskunft wie „iCloud informiert die Teilnehmer“), wird eine Frage im
+  Moment der Handlung.
+  ↳ Erledigt (2026-11-30, Toni wählte alle Fälle der Bestandsaufnahme): Je
+  Fall eine reine Regel in `shared/` (Frage oder `null`), am Desktop ein
+  `ConfirmDialog` mit Fokus auf „Abbrechen“, am Handy ein natives Pop-up
+  (`askNative`). Fragen jetzt: Kalender oder Adressbuch löschen (Desktop),
+  Meeting entfernen, das auch beim Anbieter gelöscht wird, fremde Einladung
+  in einen anderen Kalender verschieben, fremden Startmenü-Eintrag ersetzen,
+  einem Sync-Datensatz beitreten, beim Wechsel des Sync-Kontos
+  zusammenführen (neu: `preview_sync_account`), Aufgabenzeit in einer Liste
+  ohne Uhrzeiten (auch beim Verschieben und Kopieren, ob über den Dialog
+  oder durch Ziehen, samt mitwandernder Unteraufgaben; Toni: „gleich mit ins
+  Paket“), Speichern mit Erinnerungen, die nicht ankommen, oder einer
+  Serie in UTC („Trotzdem speichern?“; Erinnerungen auch beim Verschieben,
+  Kopieren, Ziehen und Listen-Import, Toni: „gleich mit ins Paket“),
+  Standard-Erinnerungen, die der
+  Kalender nicht behält (neu: Fähigkeit `reminders.one_before_start` für
+  Exchange und Outlook), Import einer fremden Einladung ohne Teilnehmer,
+  eines vorhandenen Termins als Kopie und in einen Kalender, der Doppelte
+  nicht erkennt. Die Warnsätze dazu sind entfernt. Kopieren, Verschieben und
+  Duplizieren verschicken bei keinem Anbieter Einladungen
+  (`send_invitations` aus), darum dort keine Frage; Tests halten das fest.
 - [x] iCloud sagt beim Löschen eigener Termine mit Teilnehmern ab:
   Runde 4 von `icloud-invite` (2026-11-28) brachte die Absage für V2 binnen
   Sekunden; in M1 kam sie vermutlich nur verspätet an (eM Client holte das

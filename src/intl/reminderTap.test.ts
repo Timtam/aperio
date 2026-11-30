@@ -93,6 +93,17 @@ describe('eventTapParams — a tap opens the occurrence, without asking', () => 
     });
   });
 
+  it('opens an occurrence on a calendar Aperio cannot write to as the series, showing it', () => {
+    // Its save has no scope, so none is asked (review of the read-only view,
+    // 2026-11-29), as from the calendar.
+    expect(eventTapParams(tap, series, { read_only: true })).toEqual({
+      eventId: 'ev-1',
+      calendarId: 'work',
+      initialScope: 'series',
+      shownOccurrence: '2026-11-09T09:00:00.000Z',
+    });
+  });
+
   it('opens a birthday with its name, which it has no row to read from', () => {
     const birthday = { ...tap, eventId: 'aperio-birthday:c1:2026', title: 'Kim' };
     expect(eventTapParams(birthday, null, null)).toEqual({

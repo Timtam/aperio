@@ -47,7 +47,7 @@ pub enum GraphError {
 
     /// Graph turned the request away for throttling and did nothing
     /// (decision 270): 429, or 503 with `Retry-After` on a request that
-    /// writes nothing ([`crate::api::answer_error`]). `retry_after` is what it
+    /// writes nothing (`crate::api::answer_error`). `retry_after` is what it
     /// asked to wait, where it said: only logged (decision 278).
     #[error("graph is busy ({})", detail.word())]
     Busy {

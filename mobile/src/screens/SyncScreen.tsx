@@ -44,6 +44,8 @@ import { refreshErrorRowText, withheldPhrase, withheldSince } from '@aperio/shar
 import { clampErrorText, useRefreshErrors } from '../state/useRefreshErrors';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import CalFfi from '../../modules/cal-ffi';
+import { showSaid } from '../a11y/said';
+import { SaidText } from '../components/SaidText';
 
 // Cross-device sync — a full desktop peer (same engine, statically-embedded
 // adapters). This screen keeps the status display, a pointer to the one
@@ -143,7 +145,7 @@ export default function SyncScreen() {
       setHasExternalAccounts(accounts.some((a) => a.adapter_kind !== 'local'));
       setAccountNameById(new Map(accounts.map((a) => [a.id, a.display_name])));
     } catch (err) {
-      setError(errorMessage(err));
+      showSaid(setError, errorMessage(err));
     }
   }, [errorMessage]);
 
@@ -515,13 +517,9 @@ export default function SyncScreen() {
       )}
 
       {status?.configured && status?.sustained_failure === true && (
-        <Text
-          style={styles.warning}
-          accessibilityRole="text"
-          accessibilityLiveRegion="assertive"
-        >
+        <SaidText style={styles.warning} live="assertive" sayFirst>
           {t('mobile.syncSustainedFailure')}
-        </Text>
+        </SaidText>
       )}
 
       {/* §19.9 — the dataset was written by a newer Aperio; this build can't apply it. */}
@@ -530,15 +528,11 @@ export default function SyncScreen() {
           <Text style={styles.label} accessibilityRole="header">
             {t('syncStatus.schemaTooOld')}
           </Text>
-          <Text
-            style={styles.warning}
-            accessibilityRole="text"
-            accessibilityLiveRegion="assertive"
-          >
+          <SaidText style={styles.warning} live="assertive" sayFirst>
             {status.min_app_version_required != null
               ? `${t('syncStatus.announceSchemaTooOld')} (${status.min_app_version_required})`
               : t('syncStatus.announceSchemaTooOld')}
-          </Text>
+          </SaidText>
         </View>
       )}
 

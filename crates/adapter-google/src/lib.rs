@@ -450,6 +450,21 @@ impl CalendarFeature for GoogleAdapter {
             .map_err(to_write_error)
     }
 
+    /// One occurrence of a series, by the series' id and the occurrence's
+    /// slot: its instance is answered ([`api::respond_to_occurrence`]),
+    /// never the series.
+    async fn respond_to_occurrence(
+        &self,
+        series_id: &str,
+        occurrence: chrono::DateTime<chrono::Utc>,
+        status: AttendeeStatus,
+        send_response: bool,
+    ) -> CoreResult<()> {
+        api::respond_to_occurrence(&self.state, series_id, occurrence, status, send_response)
+            .await
+            .map_err(to_write_error)
+    }
+
     async fn get_series_rows(&self, master: &Event) -> CoreResult<Vec<Event>> {
         // The host's cache holds a window around today; this read has none.
         api::series_rows(

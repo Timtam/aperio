@@ -622,6 +622,34 @@ unsafe extern "C" fn ffi_respond_to_event(
 }
 
 #[derive(Debug, Deserialize)]
+struct RespondToOccurrenceArgs {
+    series_id: String,
+    occurrence: chrono::DateTime<chrono::Utc>,
+    status: AttendeeStatus,
+    send_response: bool,
+}
+
+unsafe extern "C" fn ffi_respond_to_occurrence(
+    h: *mut c_void,
+    a: *const u8,
+    l: usize,
+) -> PluginCallResult {
+    let args: RespondToOccurrenceArgs = match decode_args(a, l) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    dispatch_unit(h, move |p| async move {
+        p.respond_to_occurrence(
+            &args.series_id,
+            args.occurrence,
+            args.status,
+            args.send_response,
+        )
+        .await
+    })
+}
+
+#[derive(Debug, Deserialize)]
 struct GetSeriesRowsArgs {
     master: plugin_sdk::cal_core::Event,
 }
@@ -676,6 +704,7 @@ pub static CALENDAR_VTABLE: CalendarVtable = CalendarVtable {
     get_events_delta: Some(ffi_get_events_delta),
     current_user_email: Some(ffi_current_user_email),
     respond_to_event: Some(ffi_respond_to_event),
+    respond_to_occurrence: Some(ffi_respond_to_occurrence),
     move_event: Some(ffi_move_event),
     get_series_rows: Some(ffi_get_series_rows),
     ..CalendarVtable::empty()
@@ -782,6 +811,17 @@ mod tests {
     fn manifest() -> plugin_sdk::plugin_core::manifest::PluginManifest {
         plugin_sdk::plugin_core::manifest::PluginManifest::from_bytes(crate::MANIFEST)
             .expect("plugin.json parses and its account schema validates")
+    }
+
+    /// Exchange keeps one "minutes before" reminder per event, and nothing
+    /// after the start or from the end: the editors ask before a second one
+    /// is attached (Toni, 2026-11-30).
+    #[test]
+    fn the_manifest_says_exchange_keeps_one_reminder_before_the_start() {
+        let reminders = manifest().reminders;
+        assert!(reminders.one_before_start);
+        assert!(!reminders.after_start);
+        assert!(!reminders.before_end);
     }
 
     /// Decision 97a: the zones the manifest says Exchange stores for a series

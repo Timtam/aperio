@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { differenceInCalendarDays } from 'date-fns';
 
 import {
+  WITHOUT_TIMES,
   afterLanded,
   carriedEnd,
   endsByDateOf,
@@ -140,9 +141,14 @@ export async function moveTaskToList(
    * asks the user and passes what they chose.
    */
   sectionId: string | null,
+  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
+   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
+   *  subtask that goes along. */
+  options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
+  const times = options.withoutTimes ? WITHOUT_TIMES : {};
   const movedParent = await invoke<Task>('update_task', {
-    task: { ...task, list_id: targetListId, section_id: sectionId },
+    task: { ...task, list_id: targetListId, section_id: sectionId, ...times },
     previousListId: task.list_id,
   });
   const moved = [movedParent];
@@ -155,6 +161,7 @@ export async function moveTaskToList(
           parent_id: movedParent.id,
           // A family in two sections is the same surprise as one in two lists.
           section_id: sectionId,
+          ...times,
         },
         previousListId: child.list_id,
       });
@@ -341,6 +348,25 @@ async function seriesRowOf(event: CalendarEvent): Promise<CalendarEvent> {
   return master;
 }
 
+/**
+ * The reminders a move or copy of `event` writes, for the question before it
+ * (review round 6): one occurrence's own where only it goes, else the series
+ * row's — the loaded master, as the write loads it, never a changed
+ * occurrence's own. A master that cannot be loaded gives the event's: the
+ * write itself then refuses, writing nothing.
+ */
+export async function remindersWrittenBy(
+  event: CalendarEvent,
+  scope: MoveCopyScope = 'series',
+): Promise<CalendarEvent['reminders']> {
+  if (scope === 'occurrence' && isSeriesOccurrence(event)) return event.reminders;
+  try {
+    return (await seriesRowOf(event)).reminders;
+  } catch {
+    return event.reminders;
+  }
+}
+
 export type MoveCopyMode = 'move' | 'copy';
 /** For a recurring event: act on just the focused occurrence, or the whole
  *  series. Ignored for non-recurring events. */
@@ -446,7 +472,7 @@ export async function moveEventToDay(
   event: CalendarEvent,
   targetDayKey: string,
   scope: MoveCopyScope = 'series',
-  sourceCalendar?: (NoticeCalendar & ExceptionCalendar) | null,
+  sourceCalendar?: (NoticeCalendar & ExceptionCalendar & { read_only?: boolean }) | null,
   options: MoveOptions = {},
 ): Promise<boolean> {
   return moveEventToSlot(event, targetDayKey, null, scope, sourceCalendar, options);
@@ -490,7 +516,7 @@ export async function moveEventToSlot(
   targetDayKey: string,
   minuteOfDay: number | null,
   scope: MoveCopyScope = 'series',
-  sourceCalendar?: (NoticeCalendar & ExceptionCalendar) | null,
+  sourceCalendar?: (NoticeCalendar & ExceptionCalendar & { read_only?: boolean }) | null,
   options: MoveOptions = {},
 ): Promise<boolean> {
   // 77a: only the organizer moves their meeting. This is the only place that
@@ -499,6 +525,10 @@ export async function moveEventToSlot(
   // refuse, and the organizer would get a decline for a drag.
   if (invitationLocked(sourceCalendar, event)) {
     throw new InvitationLockedError(event.title);
+  }
+  // A calendar Aperio cannot write to keeps its appointments where they are.
+  if (sourceCalendar?.read_only === true) {
+    throw new CalendarReadOnlyError(event.title);
   }
   const [y, m, d] = targetDayKey.split('-').map(Number);
   if (!y || !m || !d) return false;
@@ -624,6 +654,18 @@ export class OriginalKeptError extends Error {
     this.name = 'OriginalKeptError';
     this.title = title;
     this.calendarId = calendarId;
+  }
+}
+
+/** A drag of an appointment in a calendar Aperio cannot write to (an iCal
+ *  subscription, a read-only share): nothing was moved. */
+export class CalendarReadOnlyError extends Error {
+  readonly title: string;
+
+  constructor(title: string) {
+    super(`"${title}" is in a calendar Aperio cannot write to; nothing was moved`);
+    this.name = 'CalendarReadOnlyError';
+    this.title = title;
   }
 }
 

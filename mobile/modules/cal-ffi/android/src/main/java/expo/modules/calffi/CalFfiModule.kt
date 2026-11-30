@@ -2047,6 +2047,12 @@ class CalFfiModule : Module() {
       hostCoded { host.previewSyncAccountHostKeyJson(accountId) }
     }.runOnQueue(slowScope)
 
+    // What is on the target an account reaches (network, writes nothing):
+    // the sync screen asks before merging with a dataset already there.
+    AsyncFunction("previewSyncAccountJson") { accountId: String ->
+      hostCoded { host.previewSyncAccountJson(accountId) }
+    }.runOnQueue(slowScope)
+
     // Read-only, and no network: what this device already confirmed.
     AsyncFunction("syncAccountHostKeyPinJson") { accountId: String ->
       hostCoded { host.syncAccountHostKeyPinJson(accountId) }

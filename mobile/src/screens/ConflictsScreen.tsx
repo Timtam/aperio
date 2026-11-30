@@ -29,6 +29,7 @@ import {
 import { formatLongDateTime } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { showSaid } from '../a11y/said';
 
 // Sync-conflict resolution — an RN port of the reworked desktop
 // SyncConflictsDialog (DESIGN §19.3). The applier records ONE conflict per
@@ -115,7 +116,7 @@ export default function ConflictsScreen({ navigation }: RootStackScreenProps<'Co
       setConflicts(await listSyncConflicts());
       setError(null);
     } catch (err) {
-      setError(readErrorMessage(err, t));
+      showSaid(setError, readErrorMessage(err, t));
     } finally {
       setLoading(false);
     }

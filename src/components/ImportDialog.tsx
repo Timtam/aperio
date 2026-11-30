@@ -4,6 +4,9 @@ import {
   createRunsInSteps,
   heldSentence,
   heldStatusSentence,
+  importConfirmation,
+  oneQuestion,
+  remindersQuestion,
   importedCreate,
   importFailureSentence,
   importInto,
@@ -20,6 +23,7 @@ import {
 } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { createEvent as apiCreateEvent } from '../api/client';
 import type { FileImport, ImportedEvent } from '../api/types';
@@ -356,7 +360,19 @@ function ImportList({
     });
   };
 
-  const importChosen = async () => {
+  // The one question before the import writes (Toni, 2026-11-30): someone
+  // else's invitations set aside, appointments the calendar holds already,
+  // a calendar that cannot tell (`importConfirmation`).
+  const [importAsk, setImportAsk] = useState<{
+    title: string;
+    message: string;
+    confirm: string;
+    /** The import as asked: the press's calendar, rows and answers, never a
+     *  later render's (review round 2; the phone awaits its alert the same
+     *  way). */
+    run: () => Promise<void>;
+  } | null>(null);
+  const importChosen = async (confirmed = false) => {
     if (busy) return;
     if (!calendarId) {
       setNotice(t('fileImport.noCalendar'));
@@ -375,6 +391,35 @@ function ImportList({
     if (toImport.some(({ event }) => intoOf(event).kind === 'checking')) {
       setNotice(t('fileImport.invitation.listStillChecking'));
       return;
+    }
+    if (!confirmed) {
+      // And the file's reminders the calendar does not keep, in the same
+      // question (review round 5), as the editor asks them for one.
+      const question = oneQuestion(
+        importConfirmation(
+          {
+            events,
+            rows: toImport.map(({ index }) => index),
+            into: (index) => intoOf(events[index]),
+            held,
+            calendar: calendarName,
+            surface: 'list',
+          },
+          t,
+        ),
+        remindersQuestion(
+          {
+            calendar: calendars.find((c) => c.id === calendarId),
+            appointments: toImport.map(({ index }) => events[index]),
+            action: 'import',
+          },
+          t,
+        ),
+      );
+      if (question) {
+        setImportAsk({ ...question, run: () => importChosen(true) });
+        return;
+      }
     }
     setBusy(true);
     setNotice(null);
@@ -549,6 +594,22 @@ function ImportList({
       </div>
     </Modal>
     {waitDialog}
+    {importAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setImportAsk(null)}
+        onConfirm={() => {
+          setImportAsk(null);
+          // After the question is gone: the "please wait" dialog may open at
+          // once, and must not open while this one hands the focus back.
+          const { run } = importAsk;
+          requestAnimationFrame(() => requestAnimationFrame(() => void run()));
+        }}
+        title={importAsk.title}
+        message={importAsk.message}
+        confirmLabel={importAsk.confirm}
+      />
+    )}
     </>
   );
 }

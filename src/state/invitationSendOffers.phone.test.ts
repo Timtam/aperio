@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 /**
  * What a delete of a meeting invited by file offers on the phone
  * (DESIGN-invitation-file.md, stage 7), run here because the phone has no
- * test runner: the cancellation once a meeting is deleted, the update of a
- * series an occurrence left, nothing for any other meeting or a failed
- * delete. Mirrors `invitationSendOffers.test.ts`.
+ * test runner: the cancellation once a meeting is deleted, the cancellation
+ * of an occurrence taken out of a series, nothing for any other meeting or a
+ * failed delete. Mirrors `invitationSendOffers.test.ts`.
  *
  * Loaded through a path the type checker does not follow: the desktop's tsc
  * must not pull the phone's module graph in (CI has no mobile packages).
@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   calls: [] as string[],
   event: null as unknown,
   deleteFails: false,
+  rows: [] as unknown[],
+  rowsFail: false,
 }));
 vi.mock('../../mobile/src/api/calendar', () => ({
   getEventById: async () => {
@@ -29,6 +31,11 @@ vi.mock('../../mobile/src/api/calendar', () => ({
   addEventExdate: async () => {
     api.calls.push('skip');
   },
+  invitationSeriesRows: async () => {
+    api.calls.push('rows');
+    if (api.rowsFail) throw new Error('offline');
+    return api.rows;
+  },
 }));
 vi.mock('../../mobile/src/api/logs', () => ({ logLine: async () => undefined }));
 
@@ -40,6 +47,7 @@ interface Offers {
     occurrence: string,
     calendarId: string,
     notify: boolean,
+    row?: unknown,
   ) => Promise<void>;
 }
 
@@ -47,6 +55,8 @@ afterEach(() => {
   api.calls.length = 0;
   api.event = null;
   api.deleteFails = false;
+  api.rows = [];
+  api.rowsFail = false;
 });
 
 const meeting = (extra: Record<string, unknown> = {}) => ({
@@ -79,6 +89,21 @@ describe('phone: deleteEventByUser', () => {
     expect(seen).toEqual([{ event: meeting(), offer: 'cancel' }]);
   });
 
+  it("reads a series' changed occurrences as a send does, and says a read that failed", async () => {
+    const series = meeting({ recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] } });
+    api.event = series;
+    const own = meeting({ id: 'series-1::rid::2026-12-08T09:00:00Z', attendees: ['carl@example.org'] });
+    api.rows = [own];
+    let seen = await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false));
+    expect(api.calls).toEqual(['read', 'rows', 'delete']);
+    expect(seen).toEqual([{ event: series, offer: 'cancel', gone: [own] }]);
+    api.calls.length = 0;
+    api.rowsFail = true;
+    seen = await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false));
+    expect(api.calls).toEqual(['read', 'rows', 'delete']);
+    expect(seen).toEqual([{ event: series, offer: 'cancel', goneUnread: true }]);
+  });
+
   it('offers nothing for another meeting, or when the delete failed', async () => {
     api.event = meeting({ invites_by_file: false });
     expect(await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', true))).toEqual([]);
@@ -89,12 +114,19 @@ describe('phone: deleteEventByUser', () => {
 });
 
 describe('phone: skipOccurrenceByUser', () => {
-  it('offers the update of the series once the gap is written', async () => {
+  it('offers the cancellation of that occurrence alone once the gap is written', async () => {
     api.event = meeting();
+    // A changed occurrence's own row, with its own guests.
+    const row = meeting({
+      id: 'series-1::rid::2026-12-08T09:00:00Z',
+      attendees: ['carl@example.org'],
+    });
     const seen = await offersOf((m) =>
-      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false),
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, row),
     );
-    expect(api.calls).toEqual(['read', 'skip', 'read']);
-    expect(seen).toEqual([{ event: meeting(), offer: 'update' }]);
+    expect(api.calls).toEqual(['read', 'skip']);
+    expect(seen).toEqual([
+      { event: meeting(), offer: 'cancel', occurrence: { slot: '2026-12-08T09:00:00Z', row } },
+    ]);
   });
 });

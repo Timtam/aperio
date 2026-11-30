@@ -31,6 +31,7 @@ type MoveTaskToList = (
   targetListId: string,
   children: Task[],
   sectionId: string | null,
+  options?: { withoutTimes?: boolean },
 ) => Promise<Task[]>;
 async function phoneMoveTaskToList(...args: Parameters<MoveTaskToList>): Promise<Task[]> {
   const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
@@ -86,5 +87,46 @@ describe('moveTaskToList: a subtask turned away after its parent moved (277)', (
       code: 'forbidden',
       message: 'provider-busy: http-429',
     });
+  });
+});
+
+describe('moveTaskToList: without times, as answered for a list that keeps whole days', () => {
+  const timed = (id: string, parent: string | null = null) =>
+    ({
+      ...task(id, parent),
+      scheduled_date: '2026-12-14',
+      scheduled_time: '10:00:00',
+      scheduled_end_time: '11:00:00',
+      deadline_date: '2026-12-15',
+      deadline_time: '18:00:00',
+    }) as unknown as Task;
+  const sent = () => [
+    ...invokeMock.mock.calls.map(([, args]) => (args as { task: Task }).task),
+    ...phoneUpdateTask.mock.calls.map(([moved]) => moved as Task),
+  ];
+
+  it.each(surfaces)('%s: the task and its subtask keep their days, not their times', async (_n, move) => {
+    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) =>
+      Promise.resolve({ ...args.task, id: `${args.task.id}-new` }),
+    );
+    phoneUpdateTask.mockImplementation((moved: Task) => Promise.resolve({ ...moved, id: `${moved.id}-new` }));
+    await move(timed('p'), 'L2', [timed('c', 'p')], null, { withoutTimes: true });
+    const rows = sent();
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.list_id).toBe('L2');
+      expect(row.scheduled_date).toBe('2026-12-14');
+      expect(row.deadline_date).toBe('2026-12-15');
+      expect(row.scheduled_time).toBeNull();
+      expect(row.scheduled_end_time).toBeNull();
+      expect(row.deadline_time).toBeNull();
+    }
+  });
+
+  it.each(surfaces)('%s: without the answer the times go along', async (_n, move) => {
+    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => Promise.resolve(args.task));
+    phoneUpdateTask.mockImplementation((moved: Task) => Promise.resolve(moved));
+    await move(timed('p'), 'L2', [], null);
+    expect(sent()[0].scheduled_time).toBe('10:00:00');
   });
 });

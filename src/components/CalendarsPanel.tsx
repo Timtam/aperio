@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { FocusableNote } from '../a11y/FocusableNote';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { useTranslation } from 'react-i18next';
@@ -6,9 +6,11 @@ import { useTranslation } from 'react-i18next';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { useTaskCascadeEnabled } from '../state/taskCascadeContext';
 import type { CalendarDayViewMode } from '../state/TaskCascadeProvider';
-import { isBirthdayCalendarId } from '@aperio/shared';
+import { defaultsQuestion, isBirthdayCalendarId } from '@aperio/shared';
 import { useCalendarDefaultReminders } from '../state/useCalendarDefaultReminders';
 import { RemindersEditor } from './RemindersEditor';
+import { ConfirmDialog } from './ConfirmDialog';
+import type { EditableReminder } from './RemindersEditor';
 import { SettingsSelectorDetail } from './SettingsSelectorDetail';
 import { SoundPrefField } from './SoundPrefField';
 import { CalendarSignatureField } from './CalendarSignatureField';
@@ -92,6 +94,13 @@ export function CalendarsPanel() {
   const calendarIds = useMemo(() => calendars.map((c) => c.id), [calendars]);
   const { getDefaultsFor, setDefaultsFor, hydrating } =
     useCalendarDefaultReminders(calendarIds);
+  // A change of a calendar's defaults that makes an attached default one the
+  // calendar does not keep, waiting for its answer (`defaultsQuestion`).
+  const [defaultsAsk, setDefaultsAsk] = useState<{
+    calendarId: string;
+    next: EditableReminder[];
+    question: { title: string; message: string; confirm: string };
+  } | null>(null);
 
   // Group calendars by their owning account so the selector reads as
   // "iCloud > Privat | Arbeit" rather than a flat alphabetical list.
@@ -326,7 +335,26 @@ export function CalendarsPanel() {
                   calendar is synthesized here. */}
               <RemindersEditor
                 value={getDefaultsFor(cal.id)}
-                onChange={(next) => setDefaultsFor(cal.id, next)}
+                onChange={(next) => {
+                  // The defaults save as they change: a change that makes an
+                  // attached default one the calendar does not keep is asked
+                  // about first (Toni, 2026-11-30).
+                  const question = defaultsQuestion(
+                    {
+                      calendar: cal.name,
+                      prev: getDefaultsFor(cal.id),
+                      next,
+                      kept: {
+                        afterStart: (cal.reminder_capabilities?.after_start ?? false) || cal.read_only,
+                        beforeEnd: (cal.reminder_capabilities?.before_end ?? false) || cal.read_only,
+                        oneBeforeStart: cal.reminder_capabilities?.one_before_start ?? false,
+                      },
+                    },
+                    t,
+                  );
+                  if (question) setDefaultsAsk({ calendarId: cal.id, next, question });
+                  else setDefaultsFor(cal.id, next);
+                }}
                 mode="event"
                 // A birthday calendar holds nothing but all-day events: its
                 // rows are a day and a clock time.
@@ -362,6 +390,19 @@ export function CalendarsPanel() {
               )}
             </>
           )}
+        />
+      )}
+      {defaultsAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setDefaultsAsk(null)}
+          onConfirm={() => {
+            setDefaultsFor(defaultsAsk.calendarId, defaultsAsk.next);
+            setDefaultsAsk(null);
+          }}
+          title={defaultsAsk.question.title}
+          message={defaultsAsk.question.message}
+          confirmLabel={defaultsAsk.question.confirm}
         />
       )}
     </div>

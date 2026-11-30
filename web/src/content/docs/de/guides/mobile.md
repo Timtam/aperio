@@ -140,7 +140,8 @@ Termin-Editor, eine Aufgabe im Aufgaben-Editor. Bei einem Serientermin öffnet e
 das Vorkommen, zu dem die Erinnerung gehört, ohne vorher zu fragen; im Feld
 **Anwenden auf** des Editors lässt sich trotzdem die ganze Serie wählen. Die
 Einladung eines anderen öffnet sich schreibgeschützt, wie aus dem Kalender, mit
-den Zeiten dieses Vorkommens. Ein
+den Zeiten dieses Vorkommens, ebenso ein Termin aus einem Kalender, den Aperio
+nicht beschreiben kann. Ein
 Tipp auf die Benachrichtigung **Tageswechsel-Erinnerungen** öffnet die
 **Tageswechsel-Übersicht**, auch wenn sie heute schon lief. Ist die App-Sperre
 an, wartet all das, bis du entsperrt hast.

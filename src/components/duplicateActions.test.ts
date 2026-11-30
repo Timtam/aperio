@@ -76,9 +76,15 @@ describe('duplicateEvent', () => {
   it('keeps a meeting invited by file one (review round 1, finding 15)', async () => {
     serving({ ...MASTER, attendees: ['ana@example.org'], invites_by_file: true } as CalendarEvent);
     await duplicateEvent(OCCURRENCE);
-    const request = (callsTo('create_event')[0][1] as { request: { invites_by_file?: boolean } })
-      .request;
+    const request = (
+      callsTo('create_event')[0][1] as {
+        request: { invites_by_file?: boolean; send_invitations?: boolean };
+      }
+    ).request;
     expect(request.invites_by_file).toBe(true);
+    // A duplicate never asks the provider to invite anyone (checked
+    // 2026-11-30: every adapter then stays silent).
+    expect(request.send_invitations).toBeUndefined();
   });
 
   it('duplicates the whole series from its own start, with its real deletions only', async () => {

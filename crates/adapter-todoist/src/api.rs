@@ -117,7 +117,7 @@ impl TodoistClient {
     /// The Sync API replies `200` even when an individual command fails —
     /// the per-command outcome lives in the response's `sync_status`, so
     /// callers decode the body and inspect it themselves. We deliberately
-    /// build the request fresh here rather than via [`Self::auth_headers`]
+    /// build the request fresh here rather than via `Self::auth_headers`
     /// so `reqwest`'s `.form()` can set the `x-www-form-urlencoded`
     /// content type instead of the JSON one the REST helpers use.
     pub async fn sync_form<T: serde::de::DeserializeOwned>(

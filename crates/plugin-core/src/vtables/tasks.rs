@@ -2,7 +2,7 @@
 //!
 //! Same FFI shape as [`super::calendar::CalendarVtable`]: every
 //! slot is an `Option<CalendarMethodFn>`-style fn pointer that
-//! takes JSON-encoded args + returns a [`PluginCallResult`]. The
+//! takes JSON-encoded args + returns a [`PluginCallResult`](crate::PluginCallResult). The
 //! method-fn type itself is reused under a more generic alias
 //! ([`super::VtableMethodFn`]) so future vtables don't have to
 //! re-declare the same signature.

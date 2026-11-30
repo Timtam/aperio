@@ -1,12 +1,23 @@
-import type { InvitationSendOffer } from '@aperio/shared';
+import {
+  goneFields,
+  isProviderOverride,
+  occurrenceOfSeries,
+  readGoneOccurrences,
+  type InvitationSendOffer,
+} from '@aperio/shared';
 
-import { addEventExdate, deleteEventById, getEventById } from '../api/client';
+import {
+  addEventExdate,
+  deleteEventById,
+  getEventById,
+  invitationSeriesRows,
+} from '../api/client';
 import type { CalendarEvent } from '../api/types';
 
 /**
  * The sends a delete of a meeting invited by file offers once it landed
  * (DESIGN-invitation-file.md, stage 7): the cancellation of a deleted
- * meeting, the update of a series one occurrence was taken out of. A delete
+ * meeting, or of the one occurrence taken out of a series. A delete
  * starts in the editor, the views' context menus and the chips; each calls
  * the wrappers below, and the dialog stack listens here once.
  */
@@ -52,10 +63,27 @@ async function byFileMeeting(id: string, calendarId: string): Promise<CalendarEv
   }
 }
 
+/** A series' changed occurrences with guests of their own, read before a
+ *  delete takes them as a send reads them; where they cannot be read, the
+ *  cancellation of the series still goes out and says so. */
+const changedOccurrences = (meeting: CalendarEvent) =>
+  readGoneOccurrences(
+    meeting,
+    null,
+    () => invitationSeriesRows(meeting),
+    (err) => {
+      // eslint-disable-next-line no-console
+      console.warn("reading a series' occurrences before its delete failed", err);
+    },
+  );
+
 /**
  * A delete the user asked for. A meeting invited by file is read first — the
  * cancellation needs its UID and guests, which the delete takes away — and
- * once it is deleted, its cancellation is offered.
+ * once it is deleted, its cancellation is offered. A series' changed
+ * occurrences are read too: their own guests, who never had the series'
+ * file, get their cancellation in the same send (TODO: „Die Absage einer
+ * gelöschten Serie erreicht Gäste nur einzelner Vorkommen nicht“).
  */
 export async function deleteEventByUser(
   id: string,
@@ -63,26 +91,44 @@ export async function deleteEventByUser(
   sendCancellations?: boolean,
 ): Promise<void> {
   const meeting = await byFileMeeting(id, calendarId);
+  const gone = meeting ? await changedOccurrences(meeting) : null;
   await deleteEventById(id, calendarId, sendCancellations);
-  if (meeting) offerInvitationSend({ event: meeting, offer: 'cancel' });
+  if (meeting) {
+    offerInvitationSend({
+      event: meeting,
+      offer: 'cancel',
+      ...(gone ? goneFields(gone) : {}),
+    });
+  }
 }
 
 /**
  * One occurrence the user took out of a series. A series invited by file is
- * offered as an update once the gap is written: its file carries the gap, so
- * the guests' calendars drop the occurrence too.
+ * offered the cancellation of that occurrence alone once the gap is written
+ * (Toni, 2026-11-29: "Absage nur dieses Vorkommens"), to its guests: `row` is
+ * the occurrence as the user saw it — a changed occurrence's own row, with
+ * its own guests — else the series at that slot.
  */
 export async function skipOccurrenceByUser(
   seriesId: string,
   occurrence: string,
   calendarId: string,
   sendCancellations?: boolean,
+  row?: CalendarEvent,
 ): Promise<void> {
   const meeting = await byFileMeeting(seriesId, calendarId);
   await addEventExdate(seriesId, occurrence, calendarId, sendCancellations);
   if (!meeting) return;
-  // The series as it stands now, with the gap; where the read fails, the one
-  // read before (the send reads the series again where its cache may miss).
-  const now = await getEventById(seriesId, calendarId).catch(() => null);
-  offerInvitationSend({ event: now ?? meeting, offer: 'update' });
+  // A changed occurrence's own row, with its own guests and times; any other
+  // row the user acted on may be the series itself (the phone's editor
+  // holds it), whose start is not this occurrence's (review round 1).
+  const cancelled =
+    row != null && isProviderOverride(row) ? row : occurrenceOfSeries(meeting, occurrence);
+  // Nobody with an address to tell: nothing to offer (review round 1).
+  if (!cancelled.attendees.some((entry) => entry.includes('@'))) return;
+  offerInvitationSend({
+    event: meeting,
+    offer: 'cancel',
+    occurrence: { slot: occurrence, row: cancelled },
+  });
 }

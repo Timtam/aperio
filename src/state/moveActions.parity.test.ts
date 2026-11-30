@@ -20,6 +20,7 @@ import {
   moveEventToDay,
   moveOrCopyEvent as desktopMoveOrCopy,
   OriginalKeptError,
+  remindersWrittenBy as desktopRemindersWrittenBy,
 } from './moveActions';
 
 /**
@@ -221,5 +222,62 @@ describe('an occurrence moved: a busy cancel after its copy landed keeps the ori
       OriginalKeptError,
     );
     expect(invokeMock.mock.calls.map((c) => c[0])).toEqual(['create_event', 'add_event_exdate']);
+  });
+});
+
+/**
+ * The reminders the question before a move counts are the ones the move
+ * writes (review round 6): from a changed occurrence, the whole series'
+ * master's; for only that occurrence, its own. Both surfaces.
+ */
+describe('remindersWrittenBy', () => {
+  type Written = (event: CalendarEvent, scope: 'occurrence' | 'series') => Promise<unknown>;
+  async function phoneRemindersWrittenBy(...args: Parameters<Written>) {
+    const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
+      remindersWrittenBy: Written;
+    };
+    return phoneModule.remindersWrittenBy(...args);
+  }
+  const after = [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }];
+  const master = {
+    id: 'ev-series',
+    calendar_id: 'c1',
+    title: 'Teamrunde',
+    start: '2026-12-07T09:00:00Z',
+    end: '2026-12-07T10:00:00Z',
+    all_day: false,
+    recurrence: { rrule: 'FREQ=WEEKLY' },
+    reminders: after,
+  } as unknown as CalendarEvent;
+  const changed = {
+    ...master,
+    id: 'ev-series::rid::20261214T090000Z',
+    recurrence: null,
+    reminders: [],
+  } as unknown as CalendarEvent;
+  const surfaces = [
+    ['desktop', desktopRemindersWrittenBy as unknown as Written],
+    ['phone', phoneRemindersWrittenBy],
+  ] as const;
+
+  beforeEach(() => {
+    invokeMock.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === 'get_event_by_id' ? master : null),
+    );
+    phone.getEventById.mockResolvedValue(master);
+  });
+
+  it.each(surfaces)("%s: the whole series from a changed occurrence writes the master's", async (_n, written) => {
+    await expect(written(changed, 'series')).resolves.toEqual(after);
+  });
+
+  it.each(surfaces)('%s: only that occurrence writes its own', async (_n, written) => {
+    await expect(written(changed, 'occurrence')).resolves.toEqual([]);
+  });
+
+  it.each(surfaces)("%s: a master that cannot be loaded gives the event's", async (_n, written) => {
+    invokeMock.mockImplementation(() => Promise.resolve(null));
+    phone.getEventById.mockResolvedValue(null);
+    await expect(written(changed, 'series')).resolves.toEqual([]);
   });
 });

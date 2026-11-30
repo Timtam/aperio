@@ -94,7 +94,9 @@ typedef PluginCallResult (*AperioVtableMethodFn)(
  *   move_event → MovedEvent (args { "event_id", "from_calendar_id",
  *   "to_calendar_id" });
  *   record_guest_answer → bool (args { "meeting": Event, "address",
- *   "status", "occurrence"? }).
+ *   "status", "occurrence"? });
+ *   respond_to_occurrence → null (args { "series_id", "occurrence",
+ *   "status", "send_response" }).
  */
 typedef struct AperioCalendarVtable {
     uint32_t vtable_version;
@@ -147,6 +149,11 @@ typedef struct AperioCalendarVtable {
        silently; false when it holds no row to keep it at. NULL ⇒
        default-Unsupported; the host keeps the answer itself. */
     AperioVtableMethodFn record_guest_answer;
+    /* respond_to_occurrence(series_id, occurrence, status, send_response):
+       RSVP to one occurrence of a series, by its slot. NULL ⇒
+       default-Unsupported: the answer is refused, never sent to the whole
+       series. */
+    AperioVtableMethodFn respond_to_occurrence;
 } AperioCalendarVtable;
 
 /*

@@ -935,7 +935,7 @@ async fn import_invitation(
 /// step without diffing.
 ///
 /// An override id (`{master}::rid::{slot}`) is no Google id. It is resolved to
-/// the instance Google keeps in that slot, see [`instance_in_slot`], and the
+/// the instance Google keeps in that slot, see `instance_in_slot`, and the
 /// PATCH goes to that instance's own id; the answer maps back to the same
 /// override id. An empty or cancelled slot is refused: the write would have
 /// nowhere to go but the whole series.
@@ -1285,7 +1285,7 @@ pub async fn current_user_email(state: &ApiState) -> GoogleResult<Option<String>
 /// event's `attendees`, flipping the connected user's `responseStatus`,
 /// with `sendUpdates` controlling whether the organizer is emailed. The
 /// trait signature doesn't carry the calendar id, so we walk the
-/// listing — same approach as [`super::delete_event`]'s caller — GET each
+/// listing — same approach as [`delete_event`]'s caller — GET each
 /// candidate event by id and patch the one that resolves.
 pub async fn respond_to_event(
     state: &ApiState,
@@ -1293,16 +1293,7 @@ pub async fn respond_to_event(
     status: AttendeeStatus,
     send_response: bool,
 ) -> GoogleResult<()> {
-    let resp_status = match status {
-        AttendeeStatus::Accepted => "accepted",
-        AttendeeStatus::Declined => "declined",
-        AttendeeStatus::Tentative => "tentative",
-        AttendeeStatus::NeedsAction => {
-            return Err(GoogleError::Protocol(
-                "cannot RSVP with status needs-action".into(),
-            ));
-        }
-    };
+    let resp_status = response_status(status)?;
     let me = current_user_email(state).await?.ok_or_else(|| {
         GoogleError::Protocol("cannot RSVP without knowing the account's own email".into())
     })?;
@@ -1326,24 +1317,7 @@ pub async fn respond_to_event(
                 continue;
             }
         };
-        // Replace the whole attendees array (Google's PATCH semantics for
-        // this field), flipping only our own row's responseStatus.
-        let attendees: Vec<AttendeePatch> = event
-            .attendees
-            .into_iter()
-            .filter_map(|a| {
-                let email = a.email?;
-                let is_self = email.eq_ignore_ascii_case(&me);
-                Some(AttendeePatch {
-                    response_status: if is_self {
-                        Some(resp_status.to_string())
-                    } else {
-                        a.response_status
-                    },
-                    email,
-                })
-            })
-            .collect();
+        let attendees = self_answered(event, &me, resp_status);
         let path = format!("/calendars/{cal_enc}/events/{ev_enc}?sendUpdates={su}");
         let _: EventEntry = state
             .patch_json(&path, &EventAttendeesPatch { attendees })
@@ -1353,6 +1327,97 @@ pub async fn respond_to_event(
     Err(last_err.unwrap_or_else(|| GoogleError::Http {
         status: 404,
         message: format!("event '{event_id}' not found in any calendar"),
+    }))
+}
+
+/// Google's `responseStatus` for an answer. `NeedsAction` is no answer.
+fn response_status(status: AttendeeStatus) -> GoogleResult<&'static str> {
+    match status {
+        AttendeeStatus::Accepted => Ok("accepted"),
+        AttendeeStatus::Declined => Ok("declined"),
+        AttendeeStatus::Tentative => Ok("tentative"),
+        AttendeeStatus::NeedsAction => Err(GoogleError::Protocol(
+            "cannot RSVP with status needs-action".into(),
+        )),
+    }
+}
+
+/// `event`'s attendees with our own row answered `resp_status`: the whole
+/// array, as Google's PATCH replaces it, every other row as it stood.
+fn self_answered(event: EventEntry, me: &str, resp_status: &str) -> Vec<AttendeePatch> {
+    event
+        .attendees
+        .into_iter()
+        .filter_map(|a| {
+            let email = a.email?;
+            let is_self = email.eq_ignore_ascii_case(me);
+            Some(AttendeePatch {
+                response_status: if is_self {
+                    Some(resp_status.to_string())
+                } else {
+                    a.response_status
+                },
+                email,
+            })
+        })
+        .collect()
+}
+
+/// RSVP to ONE occurrence of a recurring series: the instance in `slot`, as
+/// Google hands it back ([`instance_in_slot`]), gets the answer on its own
+/// attendees — never the series, whose answer would hold for every
+/// occurrence (Toni, 2026-11-30). The calendars are walked as for
+/// [`respond_to_event`]; the one holding the master is the series'.
+pub async fn respond_to_occurrence(
+    state: &ApiState,
+    series_id: &str,
+    slot: DateTime<Utc>,
+    status: AttendeeStatus,
+    send_response: bool,
+) -> GoogleResult<()> {
+    let resp_status = response_status(status)?;
+    let me = current_user_email(state).await?.ok_or_else(|| {
+        GoogleError::Protocol("cannot RSVP without knowing the account's own email".into())
+    })?;
+    let ev_enc = urlencoding(series_id);
+    let su = send_updates_param(send_response);
+    let mut last_err: Option<GoogleError> = None;
+    for cal in list_calendars(state).await? {
+        let cal_enc = urlencoding(&cal.id);
+        let master: EventEntry = match state
+            .get_json(&format!("/calendars/{cal_enc}/events/{ev_enc}"))
+            .await
+        {
+            Ok(e) => e,
+            Err(e @ (GoogleError::Busy { .. } | GoogleError::UsageLimit { .. })) => return Err(e),
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
+        let Some(instance) = instance_in_slot(state, &cal_enc, &master, slot).await? else {
+            return Err(GoogleError::Protocol(format!(
+                "Google has no occurrence of {series_id} at {}; nothing was answered",
+                slot.to_rfc3339(),
+            )));
+        };
+        if instance.status.as_deref() == Some("cancelled") {
+            return Err(GoogleError::Protocol(format!(
+                "the occurrence of {series_id} at {} is cancelled; nothing was answered",
+                slot.to_rfc3339(),
+            )));
+        }
+        let inst_enc = urlencoding(&instance.id);
+        let attendees = self_answered(instance, &me, resp_status);
+        let path = format!("/calendars/{cal_enc}/events/{inst_enc}?sendUpdates={su}");
+        let _: EventEntry = state
+            .patch_json(&path, &EventAttendeesPatch { attendees })
+            .await?;
+        return Ok(());
+    }
+    Err(last_err.unwrap_or_else(|| GoogleError::Http {
+        status: 404,
+        message: format!("series '{series_id}' not found in any calendar"),
     }))
 }
 
@@ -1419,7 +1484,7 @@ pub enum ExdateOutcome {
 /// Patching a UTC EXDATE onto the master was a no-op in the field (July 2026);
 /// why was never measured — the reporter's build could not read cancelled
 /// instances back then, and RFC 5545 itself allows a UTC EXDATE. Instead
-/// we cancel the instance Google keeps in the slot, found by [`instance_in_slot`]
+/// we cancel the instance Google keeps in the slot, found by `instance_in_slot`
 /// however far it was moved. [`map_event`] turns the cancelled instance back into
 /// a `{master}::rid::{start}` cancelled override, so the next read suppresses the
 /// occurrence. Never rewrites the master.
@@ -1899,6 +1964,82 @@ mod tests {
             .await
             .unwrap();
         patch.assert_async().await;
+    }
+
+    /// One occurrence answered is its instance, as Google hands it back; the
+    /// series' own attendees are never patched (Toni, 2026-11-30).
+    #[tokio::test]
+    async fn an_answer_to_one_occurrence_patches_its_instance() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/calendars/primary")
+            .with_status(200)
+            .with_body(r#"{"id": "me@gmail.com"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/users/me/calendarList")
+            .with_status(200)
+            .with_body(r#"{"items":[{"id":"primary","summary":"Me","accessRole":"owner"}]}"#)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/calendars/primary/events/SER")
+            .with_status(200)
+            .with_body(
+                r#"{"id":"SER","start":{"dateTime":"2026-12-07T09:00:00Z"},
+                    "end":{"dateTime":"2026-12-07T10:00:00Z"},
+                    "recurrence":["RRULE:FREQ=WEEKLY"],
+                    "attendees":[{"email":"me@gmail.com","responseStatus":"accepted"}]}"#,
+            )
+            .create_async()
+            .await;
+        server
+            .mock(
+                "GET",
+                mockito::Matcher::Regex(r"^/calendars/primary/events/SER/instances\?".into()),
+            )
+            .with_status(200)
+            .with_body(
+                r#"{"items":[{"id":"SER_20261214T090000Z",
+                    "recurringEventId":"SER",
+                    "originalStartTime":{"dateTime":"2026-12-14T09:00:00Z"},
+                    "start":{"dateTime":"2026-12-14T09:00:00Z"},
+                    "end":{"dateTime":"2026-12-14T10:00:00Z"},
+                    "attendees":[
+                      {"email":"boss@example.com","responseStatus":"accepted"},
+                      {"email":"me@gmail.com","responseStatus":"accepted"}
+                    ]}]}"#,
+            )
+            .create_async()
+            .await;
+        let instance = server
+            .mock(
+                "PATCH",
+                "/calendars/primary/events/SER_20261214T090000Z?sendUpdates=all",
+            )
+            .match_body(mockito::Matcher::Regex(r#""responseStatus":"declined""#.into()))
+            .with_status(200)
+            .with_body(r#"{"id":"SER_20261214T090000Z","start":{"dateTime":"2026-12-14T09:00:00Z"},"end":{"dateTime":"2026-12-14T10:00:00Z"}}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let series = server
+            .mock(
+                "PATCH",
+                mockito::Matcher::Regex(r"^/calendars/primary/events/SER\?".into()),
+            )
+            .expect(0)
+            .create_async()
+            .await;
+
+        let state = fixture_state(&server.url());
+        let slot = "2026-12-14T09:00:00Z".parse().unwrap();
+        respond_to_occurrence(&state, "SER", slot, AttendeeStatus::Declined, true)
+            .await
+            .unwrap();
+        instance.assert_async().await;
+        series.assert_async().await;
     }
 
     #[tokio::test]

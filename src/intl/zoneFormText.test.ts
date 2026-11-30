@@ -126,10 +126,6 @@ describe('the sentences about the zone', () => {
       },
       {
         label: 'Zeitzone der Serie',
-        value: 'Dieser Kalender kann die Zeitzone Kolkata nicht speichern; die Serie steht auf UTC.',
-      },
-      {
-        label: 'Zeitzone der Serie',
         value:
           'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.',
       },

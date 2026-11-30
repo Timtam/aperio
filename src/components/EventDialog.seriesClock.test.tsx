@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { DEFAULT_RECURRENCE_CAPABILITIES, wallOf } from '@aperio/shared';
 
@@ -303,11 +303,33 @@ describe('EventDialog → a time the series clock skips', () => {
   });
 });
 
+describe('EventDialog → a reminder the calendar does not keep', () => {
+  // The calendar keeps no reminder after the start (no
+  // reminder_capabilities): the save asks first, and the reminder sentence
+  // names it (Toni, 2026-11-30: "Erinnerung kommt nicht an").
+  it('asks before saving, and saves once the answer is yes', async () => {
+    deviceInBerlin();
+    await open({
+      ...NEW_YORK,
+      recurrence: null,
+      reminders: [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }],
+    } as unknown as CalendarEvent);
+    save();
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(question.textContent).toMatch(
+      /Eine Erinnerung nach Beginn käme in „Arbeit“ nicht an: Der Kalender speichert keine\./,
+    );
+    expect(calls('update_event')).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+  });
+});
+
 describe('EventDialog → a new series', () => {
   it('is created with the zone the form gives it, never a device stamp', async () => {
     deviceInBerlin();
     // A calendar that cannot store Berlin: the new series starts on UTC
-    // (22a), and saying so follows the end time.
+    // (22a), and the save asks first (Toni, 2026-11-30: "Serie auf UTC").
     (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities = {
       ...DEFAULT_RECURRENCE_CAPABILITIES,
       time_zones: ['America/New_York'],
@@ -317,19 +339,56 @@ describe('EventDialog → a new series', () => {
       target: { value: 'Neu' },
     });
     fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
-    expect(
-      screen.getByDisplayValue(
-        'Dieser Kalender kann die Zeitzone Berlin nicht speichern; die Serie steht auf UTC.',
-      ).getAttribute('aria-readonly'),
-    ).toBe('true');
+    // No warning sentence after the end time any more.
+    expect(screen.queryByDisplayValue(/die Serie steht auf UTC/)).toBeNull();
     save(/^anlegen$/i);
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(question.textContent).toMatch(
+      /kann die Zeitzone Berlin nicht speichern: Die Serie steht dann auf UTC/,
+    );
+    expect(calls('create_event')).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
+    // Not in the same click: the save starts once the question has handed
+    // the focus back, so a "please wait" never opens while it closes.
+    expect(calls('create_event')).toHaveLength(0);
     await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    // Yes does not send the focus to the zone: that is the way back after No.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).not.toBe(
+      screen.queryByRole('button', { name: /^Zeitzone der Serie/ }),
+    );
     const request = (calls('create_event')[0][1] as {
       request: { recurrence: Record<string, unknown> };
     }).request;
     expect(request.recurrence.rrule).toMatch(/^FREQ=WEEKLY/);
     // Stamped with the device's zone it would carry `tzid: Europe/Berlin`.
     expect(request.recurrence.tzid ?? null).toBeNull();
+  });
+
+  it('writes nothing when the answer is no', async () => {
+    deviceInBerlin();
+    (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities = {
+      ...DEFAULT_RECURRENCE_CAPABILITIES,
+      time_zones: ['America/New_York'],
+    };
+    await open(null);
+    fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
+      target: { value: 'Neu' },
+    });
+    fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    save(/^anlegen$/i);
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull(),
+    );
+    // No lands on the zone button, the way to a zone the calendar stores —
+    // after the question's own focus restore, not before it.
+    const zone = screen.getByRole('button', { name: /^Zeitzone der Serie/ });
+    await waitFor(() => expect(document.activeElement).toBe(zone));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).toBe(zone);
+    expect(calls('create_event')).toHaveLength(0);
   });
 
   it("gets the device's zone, written canonically, where the calendar stores it", async () => {

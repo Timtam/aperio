@@ -153,8 +153,8 @@ describe('RemindersEditor — a reminder at the start', () => {
 
 /**
  * A reminder after the start (TODO B7 222): its own kind, offered only where
- * it arrives — the calendar keeps it, or the row stays in Aperio — and a row
- * that has it elsewhere says it will not arrive.
+ * it arrives — the calendar keeps it, or the row stays in Aperio. A row that
+ * has it elsewhere is asked about on save, not marked here.
  */
 describe('RemindersEditor — a reminder after the start', () => {
   const AFTER: EditableReminder = { kind: { type: 'relative', minutes_before: -10 }, sound: null };
@@ -205,11 +205,13 @@ describe('RemindersEditor — a reminder after the start', () => {
     expect(optionValues(inAperio.kind)).toContain('after_start');
   });
 
-  it('says a row will not arrive where the calendar drops it, and how to keep it', () => {
-    editor([{ ...AFTER, attach: true }], { placement: true });
-    expect(screen.getByText(/kommt dort nicht an|will not arrive/).textContent).toMatch(
-      /Nur in Aperio|Only in Aperio/,
-    );
+  // Where the calendar drops it, the row stays as it is and says nothing:
+  // the save asks first ("Trotzdem speichern?", Toni, 2026-11-30).
+  it('keeps a row the calendar drops without a warning sentence', () => {
+    const { kind } = editor([{ ...AFTER, attach: true }], { placement: true });
+    expect(kind.value).toBe('after_start');
+    expect(screen.queryByText(/kommt dort nicht an|will not arrive/)).toBeNull();
+    expect(kind.getAttribute('aria-describedby')).toBeNull();
   });
 
   it('shows one on a task, but offers none', () => {
@@ -355,37 +357,23 @@ describe('RemindersEditor — editing an all-day row by keyboard', () => {
     expect(screen.getByRole('combobox', { name: /^(Uhrzeit|Time)$/ })).toBeInTheDocument();
   });
 
-  it('says the hint when it appears, not when the row opens', () => {
+  it('says nothing when the placement makes a row one the calendar drops', () => {
     announced.length = 0;
     render(<Harness start={-540} />);
-    expect(announced).toEqual([]);
     const applies = screen.getByRole('combobox', { name: /Gilt|Applies/ });
     fireEvent.change(applies, { target: { value: 'local' } });
     fireEvent.change(applies, { target: { value: 'attach' } });
-    expect(announced).toHaveLength(1);
-    expect(announced[0]).toMatch(/kommt dort nicht an|will not arrive/);
-  });
-
-  it('ties the "will not arrive" hint to the row\'s selects', () => {
-    render(<Harness start={-540} />);
-    const hint = screen.getByText(/kommt dort nicht an|will not arrive/);
-    expect(hint.id).not.toBe('');
-    const kind = screen.getByRole('combobox', { name: /Typ|Type/ });
-    const applies = screen.getByRole('combobox', { name: /Gilt|Applies/ });
-    expect(kind.getAttribute('aria-describedby')).toBe(hint.id);
-    expect(applies.getAttribute('aria-describedby')).toBe(hint.id);
-    // In Aperio it arrives: no hint, and nothing points at one.
-    fireEvent.change(applies, { target: { value: 'local' } });
+    // The save asks instead; a sentence here was easily read past.
+    expect(announced).toEqual([]);
     expect(screen.queryByText(/kommt dort nicht an|will not arrive/)).toBeNull();
-    expect(screen.getByRole('combobox', { name: /Typ|Type/ }).getAttribute('aria-describedby')).toBeNull();
   });
 });
 
 /**
  * A reminder counted from the end (CalDAV `TRIGGER;RELATED=END`, decided
  * 2026-11-09): its own kinds, offered only where they arrive — the calendar
- * keeps them, or the row stays in Aperio — and a row that has one elsewhere
- * says it will not arrive. A task has no end.
+ * keeps them, or the row stays in Aperio. A row that has one elsewhere is
+ * asked about on save, not marked here. A task has no end.
  */
 describe('RemindersEditor — a reminder counted from the end', () => {
   const BEFORE_END: EditableReminder = {
@@ -446,11 +434,9 @@ describe('RemindersEditor — a reminder counted from the end', () => {
     expect(optionValues(inAperio.kind)).toContain('before_end');
   });
 
-  it('says a row will not arrive where the calendar counts from the start', () => {
+  it('keeps a row counted from the end without a warning sentence', () => {
     editor([{ ...BEFORE_END, attach: true }], { placement: true });
-    expect(screen.getByText(/kommt dort nicht an|will not arrive/).textContent).toMatch(
-      /ab dem Beginn|from the start/,
-    );
+    expect(screen.queryByText(/kommt dort nicht an|will not arrive/)).toBeNull();
   });
 
   it('offers none on a task', () => {

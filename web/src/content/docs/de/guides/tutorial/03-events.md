@@ -43,7 +43,10 @@ Im Termin-Dialog kannst du außerdem festlegen:
 
 > **Einzelnen Termin umfärben:** Neben dem Dialog kannst du einen Termin
 > direkt über sein **Rechtsklick-Menü** (Untermenü **Farbe**) umfärben –
-> praktisch für eine schnelle Anpassung ohne das volle Formular. Wo der
+> praktisch für eine schnelle Anpassung ohne das volle Formular. Bei einem
+> Serientermin gilt die Farbe der ganzen Serie; ein einzeln geändertes
+> Vorkommen bekommt sie zusätzlich selbst, damit auch der Termin, den du
+> angeklickt hast, sie zeigt. Wo der
 > Anbieter des Kalenders eine Pro-Termin-Farbe speichern kann (lokale
 > Kalender und farbfähige CalDAV-Server), reist die Farbe mit dem Termin und
 > erscheint auch in anderen Clients. Bei iCloud, Google, Exchange/Outlook und
@@ -95,6 +98,11 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > wer die Teilnehmer informiert, und jeder Umfang sagt ab. Bei einer
 > Besprechung, zu der du nur eingeladen bist, oder einem Termin ohne
 > Teilnehmer wird ohne Rückfrage gelöscht.
+>
+> Verschickst du die Einladung selbst (siehe „Einladungen selbst
+> verschicken“), benachrichtigt der Kalenderserver niemanden, auch iCloud
+> nicht und auch nicht beim Löschen. Weder Kontrollkästchen noch Satz
+> erscheinen; die Aktualisierung oder Absage bietet dann Aperio an.
 
 > **Eine Einladung, die jemand anderes organisiert:** Bei iCloud – und auf
 > jedem Kalenderserver, der die Terminplanung übernimmt – nimmt der Server bei
@@ -120,12 +128,41 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > derselbe Satz über den gewohnten Umfang-Schaltflächen. Die Serie eines
 > anderen früher zu beenden, wird nicht angeboten – der Server würde es
 > ablehnen. Auf einen anderen Tag oder eine andere Zeit ziehen geht ebenfalls
-> nicht, und Aperio sagt das; in einen anderen Kalender verschieben geht
-> weiter, und die Kopie hat keine Teilnehmer.
+> nicht, und Aperio sagt das. In einen anderen Kalender verschieben geht
+> weiter, im Dialog **Verschieben oder kopieren** wie durch Ziehen auf einen
+> Kalender in der Seitenleiste; vorher fragt Aperio, denn deine Kopie wird
+> dabei gelöscht, und die verschobene Kopie hat keine Teilnehmer. Der
+> Organisator bekommt eine Absage – außer bei einer Einladung, von der dein
+> Kalender ihm nichts sagt (etwa einer aus einer Datei importierten); dann
+> erfährt er nichts, und die Frage sagt das.
 >
 > Die Wiederholung steht als Satz da – „jeden Montag, 5 Mal“ –, weil es keine
 > Bedienelemente zu lesen gibt. Kann Aperio eine Regel nicht in Worte fassen,
 > sagt es das offen.
+
+> **Ein Kalender, den Aperio nicht beschreiben kann:** Ein abonnierter Feed
+> (iCal) oder ein Kalender, den jemand nur zum Lesen mit dir teilt, öffnet
+> seine Termine zum Ansehen, wie eine fremde Einladung: Alle Angaben stehen
+> da, jede als eigener Halt, aber keine lässt sich ändern, und eine Zeile über
+> den Feldern sagt, warum. Erinnerungen, die der Kalender selbst mitbringt,
+> stehen als eigene Zeilen zum Lesen da, etwa „Erinnerung 1 vom Kalender:
+> 15 Minuten vor Beginn“. Darunter kannst du eigene Erinnerungen setzen, die
+> nur Aperio meldet, und eine Farbe vergeben; **Speichern** schreibt nur das,
+> nie etwas in den Kalender, auch bei einem Termin ohne Titel. Ein Vorkommen
+> einer Serie öffnet die Serie mit den Zeiten dieses Vorkommens, ohne nach
+> dem Umfang zu fragen, auch aus einer Erinnerung. Löschen, Antworten und das
+> Benachrichtigen von Teilnehmern gibt es hier nicht. In den Ansichten sagen
+> die Entf-Taste, Strg+D und das Ziehen, dass sich der Kalender nicht
+> bearbeiten lässt. **Kopieren nach …** im Kontextmenü legt eine Kopie in
+> einem deiner Kalender an; **Verschieben oder kopieren** bietet hier nur das
+> Kopieren an.
+>
+> Am Handy gilt dasselbe: Die Zeile bietet Ansehen, Gruppieren und
+> **Kopieren nach …** an, aber weder Löschen noch Verschieben. An Termine aus einem schreibgeschützten Kalender
+> des Telefons selbst (Feiertage, Geburtstage, ein im System abonnierter
+> Kalender) erinnert Aperio nicht, deshalb bietet es dort keine Erinnerungen
+> an; die stellst du in der Kalender-App des Telefons ein. Die Farbe lässt
+> sich ändern.
 
 > **Verfügbarkeit prüfen:** Hat ein Termin Teilnehmer und unterstützt der
 > Kalender die Server-Terminplanung, erscheint die Schaltfläche
@@ -141,7 +178,12 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > eingeladen wurdest (iCloud, Google, Exchange/Outlook), erscheint oben im
 > Dialog **Deine Antwort** mit den Schaltflächen **Zusagen**, **Vorläufig**
 > und **Absagen** – die aktuelle Antwort ist hervorgehoben. Deine Antwort
-> geht automatisch an den Organisator. Bist du selbst der Organisator,
+> geht automatisch an den Organisator. Bei einer Serie gilt sie für das, was
+> du geöffnet hast: **Nur diesen Termin** antwortet nur diesem einen Termin,
+> **Ganze Serie** der ganzen Serie. Bei **Diesen und alle folgenden** gibt es
+> keine Antwort, denn Kalender nehmen eine Antwort nur für einen Termin oder
+> die ganze Serie an. Kann ein Kalender einem einzelnen Termin nicht
+> antworten, sagt Aperio das und antwortet nicht der Serie. Bist du selbst der Organisator,
 > siehst du stattdessen den Antwortstatus aller Teilnehmer; der Organisator
 > ist nicht darunter.
 
@@ -155,7 +197,10 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
   dann bleiben Uhrzeit und Dauer erhalten, oder in das Stundenraster der
   Tages- oder Wochenansicht, dann bekommt er die Uhrzeit, an der du ihn
   loslässt. Auf einen **Kalender in der Seitenleiste** gezogen, wandert er in
-  diesen Kalender. Bei Serienterminen fragt Aperio, ob nur dieser Termin oder
+  diesen Kalender. Behält der Zielkalender einige seiner Erinnerungen nicht
+  (etwa eine nach Beginn bei Google oder eine zweite bei Exchange), fragt
+  Aperio vorher, beim Ziehen wie im Dialog **Verschieben oder kopieren**
+  („Trotzdem verschieben?“ bzw. „Trotzdem kopieren?“). Bei Serienterminen fragt Aperio, ob nur dieser Termin oder
   die ganze Serie verschoben werden soll. Die ganze Serie verschiebt jeden
   Termin um dieselbe Zahl von Tagen: Aus „jeden Montag“ wird „jeden
   Dienstag“, und das Enddatum wandert mit. Manche Regeln lassen sich so nicht
@@ -259,8 +304,10 @@ Zeitzone:
 - Eine Serie ohne Zeitzone wiederholt sich nach UTC. Ihre Felder heißen dann
   etwa **Startzeit (UTC)**.
 - Eine neue Serie bekommt die Zeitzone deines Geräts. Kann der Kalender diese
-  Zeitzone nicht speichern, steht die Serie auf UTC, und ein Lesefeld nach der
-  Endzeit sagt es.
+  Zeitzone nicht speichern, steht die Serie auf UTC, und Aperio fragt beim
+  Speichern, ob sie so gespeichert werden soll („Trotzdem speichern?“); Nein
+  führt zu **Zeitzone der Serie**, um eine Zeitzone zu wählen, die der
+  Kalender speichert.
 - Nach der Wiederholung steht der Knopf **Zeitzone der Serie** mit der
   Zeitzone, die gerade gilt, etwa „Zeitzone der Serie: Berlin, Europa,
   UTC+01:00“. Er öffnet eine Liste mit dem Suchfeld **Zeitzone suchen**. Ohne
@@ -514,6 +561,109 @@ die Gruppe repariert sich still. Wird nichts Passendes gefunden, bleibt alles,
 wie es ist: Es könnte eine Kopie sein, die Sie gelöscht haben, und das auf
 Verdacht zu entscheiden steht Aperio nicht zu.
 
+## Einladungen selbst verschicken
+
+Lädt der Kalenderserver zu einem Termin ein, schreibt er die Einladung in der
+Sprache deines Kontos, und das lässt sich für keinen einzelnen Termin ändern.
+Verschickst du die Einladung selbst, schreibst du den Text der Mail in der
+Sprache deiner Gäste. Die Einladung hängt als Datei an der Mail, und die
+Knöpfe zum Zusagen und Absagen zeigt das Mailprogramm jedes Gastes in dessen
+eigener Sprache.
+
+**Die Wahl.** Im Editor eines Termins mit Teilnehmern fragt das Feld
+**Einladung**, wer einlädt: der Kalenderserver („Einladung durch iCloud“, durch
+Google, Exchange …) oder du („Einladung selbst verschicken“). Vorbelegt ist,
+was du zuletzt in diesem Kalender gewählt hast. Angeboten wird die Wahl in
+iCloud und anderen CalDAV-Kalendern, deren Server selbst einlädt, in Exchange
+und Google. In lokalen Kalendern und auf CalDAV-Servern, die nicht selbst
+einladen, gibt es nichts zu wählen: Jeden Termin mit Teilnehmern lädst du
+selbst ein, und Aperio bietet das Verschicken nach dem Speichern an.
+Microsoft 365 verschickt Einladungen immer selbst und bietet die Wahl
+deshalb nicht an. Ein Termin, zu dem der Kalenderserver schon eingeladen hat,
+lässt sich umstellen. Bei iCloud und anderen CalDAV-Kalendern fragt Aperio
+vorher, denn der Server schickt den Gästen dabei eine Absage, und deine
+Einladung lädt sie danach neu ein; Exchange und Google stellen still um,
+ohne dass die Gäste etwas bekommen.
+
+**Verschicken.** Nach dem Anlegen fragt Aperio: „Einladung zu … jetzt an
+3 Teilnehmer verschicken?“ Das Feld **Antworten an** nennt die Adresse, an die
+die Gäste antworten. Vorbelegt ist, was du beim Kalender unter **Antworten an
+(Einladungen als Datei)** eingestellt hast (am Desktop unter Einstellungen,
+Kalender, am Handy im Kalender-Editor), sonst die Adresse des Kontos. Ein
+lokaler Kalender hat keine, oft auch ein CalDAV-Konto, dessen Server nicht
+selbst einlädt, und ein Exchange-Konto, das sich mit einem Benutzernamen
+statt einer Adresse anmeldet (DOMÄNE\benutzer); dort bleibt das Feld leer,
+bis du eine einstellst.
+Leerst du das Feld oder tippst den Anfang einer Adresse, bietet Aperio
+passende bekannte Adressen an: am Desktop mit den Pfeiltasten aus dem Feld,
+am Handy unter dem Feld.
+**Verschicken** öffnet in deinem Mailprogramm eine neue Mail an die Gäste, mit
+dem Titel als Betreff und der Einladung als Anhang; den Text schreibst du
+selbst. Mit **Später** verschickst du sie danach über die Schaltfläche
+**Einladung verschicken …** im Editor. Hast du dort etwas geändert, sagt
+Aperio, dass du zuerst speichern sollst. Unter Windows nimmt das
+Standard-Mailprogramm die Mail an (Outlook, eM Client und andere). Nimmt kein
+Mailprogramm sie an, und unter macOS und Linux vorerst immer, speichert Aperio
+die Datei und sagt, wo sie liegt; hänge sie dann selbst an eine Mail. Am Handy
+öffnet Aperio den Mail-Verfasser des Systems, ohne eingerichtetes Mailkonto
+das Teilen-Menü.
+
+**Ändern und Löschen.** Änderst du Zeit, Ort, Titel, Beschreibung,
+Wiederholung oder Teilnehmer, bietet Aperio nach dem Speichern an, eine
+**Aktualisierung** zu verschicken; die Kalender der Gäste ersetzen damit den
+alten Stand. Wer nicht mehr eingeladen ist, bekommt eine eigene Absage. Löschst
+du den Termin, fragt Aperio: „‚…‘ ist gelöscht. Den 3 Teilnehmern eine Absage
+verschicken?“ Lässt du ein einzelnes Vorkommen einer Serie aus, bietet Aperio
+an, seinen Gästen eine Absage nur dieses Vorkommens zu schicken; ihre
+Kalender nehmen dann nur diesen Termin heraus. Für einige Fälle bietet Aperio
+noch nichts an: wenn „dieses und alle folgenden“ die Serie teilt, wenn
+Exchange ein Vorkommen als eigenen Termin herauslöst, und wenn du einen Termin
+durch Ziehen verschiebst. Verschicke dann über **Einladung verschicken …** im
+Editor.
+
+Lädst du einen Gast nur zu einem einzelnen Vorkommen ein, bekommt er eine
+eigene Mail mit nur diesem Vorkommen, denn die Einladung der Serie trüge ihm
+jeden Termin der Serie ein. Der Sende-Dialog nennt ihn, etwa „Dazu eine
+eigene Einladung an Bo, nur für den Termin am 8. Dezember 2026 um 10:00“;
+der erste Druck auf **Verschicken** sagt das an, der zweite verschickt. Nach
+der Mail an die Gäste der Serie öffnet Aperio die Mail an ihn. Je Vorkommen
+geht eine Mail, die sich seine Gäste teilen; wer zu zwei Vorkommen
+eingeladen ist, bekommt zwei. Danach sagt Aperio zu jeder Mail, was aus ihr
+wurde. Am Handy nennt Aperio vor jeder dieser Mails in einem Hinweis, an wen
+sie geht und, bei einem einzelnen Vorkommen, für welchen Termin; du öffnest
+sie oder überspringst sie.
+
+Nimmst du einen Gast der Serie aus einem einzelnen Vorkommen heraus, bekommt
+er zuerst die Absage dieses Termins und mit der Aktualisierung eine eigene
+Fassung der Serie, in der dieser Termin fehlt. So bringt ihn auch keine
+spätere Aktualisierung zurück. Der Dialog nennt sie vorher, etwa „Ana
+bekommt eine eigene Fassung der Serie, ohne den Termin am 21. Dezember 2026
+um 10:00“. Löschst du die Serie oder „dieses und alle folgenden“, bekommen
+Gäste nur einzelner Vorkommen im selben Versand deren Absage; lassen sich
+diese Vorkommen vorher nicht lesen, sagt der Dialog das.
+
+**Antworten.** Die Gäste antworten per Mail an die Adresse unter **Antworten
+an**, mit einer Antwortdatei im Anhang. Öffne sie in Aperio wie jede
+Kalenderdatei (siehe unten, „Termine aus einer Datei importieren“). Aperio
+trägt jede Antwort beim Termin ein und sagt es: „Zusage von Lea eingetragen:
+Jour fixe.“ In iCloud- und anderen CalDAV-Kalendern steht die Antwort danach
+beim Kalenderserver. Bei Exchange, Google und lokalen Kalendern behält Aperio
+sie selbst und gleicht sie mit deinen anderen Geräten ab. Der Editor des
+Termins zeigt sie unter **Antworten der Gäste**, jeden Gast mit seiner
+Antwort.
+
+Es zählt die Antwort, die ein Gast zuletzt gegeben hat, nicht die, die du
+zuletzt geöffnet hast: Eine Antwort auf eine neuere Fassung der Einladung
+zählt vor einer auf eine ältere, und bei derselben Fassung die später
+geschriebene. Eine Antwort für die ganze Serie gilt auch für jedes Vorkommen;
+eine spätere für ein einzelnes Vorkommen bleibt daneben stehen. Öffnest du
+eine ältere Antwort nach einer neueren, sagt Aperio:
+„… hat zu … schon eine neuere Antwort gegeben. Diese ältere ist nicht
+eingetragen.“ Antwortet jemand, der nicht eingeladen ist, oder von einer
+anderen Adresse, oder findet Aperio den Termin in den geladenen Kalendern
+nicht, sagt es das ebenfalls und ändert nichts. Bei einem Termin, zu dem der
+Kalenderserver eingeladen hat, trägt der Server die Antworten selbst ein.
+
 ## Termine aus einer Datei importieren
 
 Ein Termin, den dir jemand als `.ics`-Datei geschickt hat — eine Einladung aus
@@ -532,20 +682,28 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   auslässt. Das Feld **Kalender** sagt, wohin er geht; geschrieben wird erst
   mit **Anlegen**.
 - **Mehrere** öffnen eine Liste. Jeder lässt sich im Editor öffnen, oder alle
-  angehakten auf einmal in einen Kalender schreiben.
+  angehakten auf einmal in einen Kalender schreiben. Erinnerungen aus der
+  Datei, die der gewählte Kalender nicht behält, nennt Aperio vor dem
+  Importieren in derselben Frage wie die übrigen Gründe.
 - **Ein Termin, der schon im Kalender steht** — derselbe, früher importiert
   oder doppelt geschickt —, wird an der Kennung erkannt, die ihm die Datei
   gibt, in einem lokalen, iCloud-, anderen CalDAV- oder Exchange-Kalender.
   Die Liste nennt ihn und lässt ihn abgewählt; wer ihn anhakt, importiert ihn
-  als Kopie. Der Editor sagt es, bevor du anlegst, und **Anlegen** legt dann
-  eine Kopie an. Aperio fragt den gewählten Kalender, und wieder, wenn du
-  einen anderen wählst. Google (außer bei einer Einladung, die es in deinem
-  Hauptkalender behält), Microsoft 365 und die Kalender des Handys behalten
-  keine solche Kennung, und ein geänderter Termin, der als eigener Termin
-  kommt, hat keine: Die werden nicht erkannt und kommen erneut, und Liste
-  und Editor sagen das für einen solchen Kalender.
-- **Was die Datei außer Terminen enthält** — Aufgaben, Notizen, eine Absage,
-  eine Antwort auf eine Einladung —, wird genannt und nicht übernommen.
+  als Kopie. Liste und Editor fragen vorher, ob er trotzdem angelegt werden
+  soll; mit Ja legt Aperio eine Kopie an. Aperio fragt den gewählten
+  Kalender, und wieder, wenn du einen anderen wählst. Google (außer bei einer
+  Einladung, die es in deinem Hauptkalender behält), Microsoft 365 und die
+  Kalender des Handys behalten keine solche Kennung: Dort wird nichts
+  erkannt, und was schon da ist, käme erneut, darum fragen Liste und Editor
+  in einem solchen Kalender vor dem Anlegen. Ein geänderter Termin einer
+  Serie, der als eigener Termin kommt, hat keine Kennung; er wird nirgends
+  erkannt und kommt bei einem zweiten Import erneut, ohne dass Aperio fragt.
+- **Was die Datei außer Terminen enthält** — Aufgaben, Notizen, eine
+  Absage, ein Gegenvorschlag zu einer Einladung, eine Antwort, die nichts
+  beantwortet —, wird genannt und nicht übernommen. Eine Zusage, Absage oder
+  vorläufige Zusage trägt Aperio beim Termin ein, wenn du die Einladung
+  selbst verschickt hast (siehe „Einladungen selbst verschicken“); sonst sagt
+  es, warum nicht, und ändert nichts.
 - **Ein geänderter Termin einer Serie** wird ein eigener Termin, und die Serie
   lässt seinen Platz aus.
 - **Eine Einladung, die jemand anderes organisiert,** bleibt dessen
@@ -560,8 +718,8 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   Exchange den Termin zuerst in den Hauptkalender, und Aperio verschiebt ihn
   dann in den gewählten. Google behält sie in deinem Hauptkalender, nicht in deinen
   anderen Google-Kalendern. In einem Kalender, der das nicht kann, wird sie dein eigener
-  Termin, ohne Teilnehmer. Editor und Liste sagen, was davon für den gewählten Kalender
-  gilt.
+  Termin, ohne Teilnehmer; Editor und Liste fragen dann vorher, ob sie so
+  angelegt werden soll.
 - **Ein Meeting, das du selbst organisierst,** kommt als neuer Termin, mit
   seinen Teilnehmern, als hättest du ihn gerade angelegt. iCloud- und andere
   CalDAV-Kalender schreiben Teilnehmer nur zusammen mit ihren Einladungen;

@@ -432,7 +432,7 @@ fn splice_into_vevent(vcal: &str, lines: &str) -> String {
 /// Every update reads the server's copy of the resource first and writes the
 /// whole resource back: the event rebuilt from core fields, with its alarms
 /// kept ([`PriorAlarms`]) and its meeting lines carried through as the
-/// server's own text ([`crate::scheduling`]), and every other component byte
+/// server's own text (`crate::scheduling`), and every other component byte
 /// for byte. A read that fails refuses the save: without the copy, the PUT
 /// would drop what it cannot see, a meeting's guests above all. A save that
 /// would change nothing the server stores is not sent: on a scheduling
@@ -442,7 +442,7 @@ fn splice_into_vevent(vcal: &str, lines: &str) -> String {
 /// whether anything changed since the user last saw it.
 ///
 /// An override id (`{href}|{uid}::rid::{slot}`) writes that one occurrence
-/// and nothing else, see [`update_override`]. "This and all following"
+/// and nothing else, see `update_override`. "This and all following"
 /// (`truncate_tail_overrides` on a timed series with an UNTIL) drops the
 /// overrides past the cutoff. An ALL-DAY series keeps them all: its DATE-only
 /// UNTIL and its local-midnight RECURRENCE-IDs cannot be compared exactly, so
@@ -450,7 +450,7 @@ fn splice_into_vevent(vcal: &str, lines: &str) -> String {
 /// made single ([`Event::clear_recurrence`], decision 280) drops every
 /// override. A series moved onto another zone
 /// ([`Event::occurrence_shift_minutes`], 95a) moves each override to its
-/// occurrence's new slot, see [`merge_with_overrides`].
+/// occurrence's new slot, see `merge_with_overrides`.
 pub async fn update_event(
     client: &Client,
     event: Event,
@@ -1543,7 +1543,7 @@ fn splice_overrides_before_end(vcal: &str, overrides: &[&str]) -> String {
 /// the row" from "the row wasn't here in the first place" so the
 /// home-set walkers in `lib.rs` know whether they've actually
 /// done the work or should keep looking in the next calendar
-/// ([`DeleteWalk`] holds their rule).
+/// (`DeleteWalk` holds their rule).
 ///
 /// The direct-API delete (single-calendar caller already knows
 /// the URL) treats both as success — idempotent semantics for
@@ -2007,16 +2007,7 @@ pub async fn respond_to_event(
     send_response: bool,
     credentials: &Credentials,
 ) -> CaldavResult<()> {
-    let partstat = match status {
-        AttendeeStatus::Accepted => "ACCEPTED",
-        AttendeeStatus::Declined => "DECLINED",
-        AttendeeStatus::Tentative => "TENTATIVE",
-        AttendeeStatus::NeedsAction => {
-            return Err(CaldavError::Protocol(
-                "cannot RSVP with status needs-action".into(),
-            ));
-        }
-    };
+    let partstat = self_partstat(status)?;
     let resource = resource_url_for_event(base_url, event_id)?;
 
     // Fetch the current body + ETag.
@@ -2040,7 +2031,32 @@ pub async fn respond_to_event(
             "'{self_email}' is not an attendee of event '{event_id}'"
         ))
     })?;
+    put_answer(client, resource, new_body, etag, send_response, credentials).await
+}
 
+/// Our own `PARTSTAT` for an answer. `NeedsAction` is no answer.
+fn self_partstat(status: AttendeeStatus) -> CaldavResult<&'static str> {
+    match status {
+        AttendeeStatus::Accepted => Ok("ACCEPTED"),
+        AttendeeStatus::Declined => Ok("DECLINED"),
+        AttendeeStatus::Tentative => Ok("TENTATIVE"),
+        AttendeeStatus::NeedsAction => Err(CaldavError::Protocol(
+            "cannot RSVP with status needs-action".into(),
+        )),
+    }
+}
+
+/// PUT an answered resource back under the ETag it was read with. On an
+/// RFC 6638 server the PUT sends the REPLY; `Schedule-Reply: F` keeps it
+/// silent when `send_response` is false.
+async fn put_answer(
+    client: &Client,
+    resource: Url,
+    new_body: String,
+    etag: Option<String>,
+    send_response: bool,
+    credentials: &Credentials,
+) -> CaldavResult<()> {
     let mut put_headers = auth_header(credentials)?;
     put_headers.insert(
         CONTENT_TYPE,
@@ -2069,6 +2085,52 @@ pub async fn respond_to_event(
         .await?;
     check_write(put).await?;
     Ok(())
+}
+
+/// RSVP to ONE occurrence of a series: our own `PARTSTAT` set only in the
+/// block the occurrence has of its own (its RECURRENCE-ID), and PUT back as
+/// [`respond_to_event`] does, so an RFC 6638 server (iCloud) sends the REPLY
+/// for that occurrence alone. `Ok(false)` where the occurrence has no block of
+/// its own, or names us in none: writing a block for it is an exception of
+/// its own, and answering the series instead would answer every occurrence
+/// (Toni, 2026-11-30).
+#[allow(clippy::too_many_arguments)]
+pub async fn respond_to_occurrence(
+    client: &Client,
+    base_url: &Url,
+    series_id: &str,
+    slot: DateTime<Utc>,
+    self_email: &str,
+    status: AttendeeStatus,
+    send_response: bool,
+    credentials: &Credentials,
+    own: &OwnIdentity,
+) -> CaldavResult<bool> {
+    let partstat = self_partstat(status)?;
+    let resource = resource_url_for_event(base_url, series_id)?;
+    // The collection the resource sits in names its blocks' calendar.
+    let calendar = resource
+        .join("./")
+        .map_err(|err| CaldavError::Config(format!("no collection for {resource}: {err}")))?;
+    let (body, etag) = get_resource(client, &resource, credentials).await?;
+    let blocks = vevent_blocks(&body, calendar.as_str(), own).ok_or_else(|| {
+        CaldavError::Protocol(format!(
+            "the resource of {series_id} cannot be read block by block"
+        ))
+    })?;
+    let (_, uid) = decode_event_id(series_id);
+    let Some(block) = blocks.iter().find(|b| {
+        override_recurrence_id(&b.event.id) == Some(slot)
+            && cal_core::series_master_id(&b.event.id) == uid
+    }) else {
+        return Ok(false);
+    };
+    let Some(answered) = set_attendee_partstat(&body, self_email, partstat, Some(&block.range))
+    else {
+        return Ok(false);
+    };
+    put_answer(client, resource, answered, etag, send_response, credentials).await?;
+    Ok(true)
 }
 
 /// Surgically set `PARTSTAT` on the `ATTENDEE` line whose value matches
@@ -5892,6 +5954,65 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
             copy.contains("PARTSTAT=DECLINED;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@"),
             "{body}"
         );
+    }
+
+    /// Our own answer to one occurrence lands in its copy alone; the series
+    /// head keeps its answer, and an occurrence without a copy of its own is
+    /// not answered at all (Toni, 2026-11-30: never the series instead).
+    #[tokio::test]
+    async fn our_answer_to_one_occurrence_lands_in_its_copy_only() {
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) =
+            serve_series(&mut server, ANSWERED_SERIES, "\"server-etag\"", 1).await;
+        let base = Url::parse(&server.url()).unwrap();
+        let slot = Utc.with_ymd_and_hms(2026, 6, 8, 7, 0, 0).unwrap();
+        let answered = respond_to_occurrence(
+            &client(),
+            &base,
+            ANSWERED_ID,
+            slot,
+            "bob@example.net",
+            AttendeeStatus::Declined,
+            true,
+            &creds(&server.url()),
+            &OwnIdentity::default(),
+        )
+        .await
+        .unwrap();
+        assert!(answered);
+        put.assert_async().await;
+        let body = seen.lock().unwrap()[0].replace("\r\n ", "");
+        let head = &body[..body.find("RECURRENCE-ID").unwrap()];
+        let copy = &body[body.find("RECURRENCE-ID").unwrap()..];
+        assert!(
+            head.contains("PARTSTAT=NEEDS-ACTION;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@"),
+            "{body}"
+        );
+        assert!(
+            copy.contains("PARTSTAT=DECLINED;RSVP=TRUE;SCHEDULE-AGENT=CLIENT:mailto:bob@"),
+            "{body}"
+        );
+
+        // An occurrence without a copy: nothing written.
+        let mut server = Server::new_async().await;
+        let (_, _get, put) = serve_series(&mut server, ANSWERED_SERIES, "\"server-etag\"", 0).await;
+        let base = Url::parse(&server.url()).unwrap();
+        let bare = Utc.with_ymd_and_hms(2026, 6, 15, 7, 0, 0).unwrap();
+        let answered = respond_to_occurrence(
+            &client(),
+            &base,
+            ANSWERED_ID,
+            bare,
+            "bob@example.net",
+            AttendeeStatus::Declined,
+            true,
+            &creds(&server.url()),
+            &OwnIdentity::default(),
+        )
+        .await
+        .unwrap();
+        assert!(!answered);
+        put.assert_async().await;
     }
 
     /// Where no row can keep the answer, nothing is written and the host is

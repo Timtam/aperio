@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -14,13 +14,12 @@ import {
   clockText,
   DEFAULT_ALL_DAY_CLOCK,
   DEFAULT_MINUTES_BEFORE,
-  isAfterStart,
-  isFromEnd,
   minutesBeforeOfAllDay,
   RELATIVE_UNIT_MINUTES,
   reminderKindFor,
   reminderKindOption,
   relativeAmount,
+  reminderPhrase,
   splitRelativeMinutes,
   type AllDayKindOption,
   type AllDayReminder,
@@ -29,9 +28,9 @@ import {
   type ReminderKindOption,
 } from '@aperio/shared';
 
-import { announceAround } from '../a11y/speechHold';
 import { useListFocusManager, type RowRefCallback } from '../a11y/useListFocusManager';
 import { useThemedStyles, type ThemeColors } from '../theme';
+import { ReadOnlyField } from './ReadOnlyField';
 import { SelectFieldButton } from './SelectFieldButton';
 
 // Mobile reminders editor — faithful RN port of the desktop RemindersEditor.
@@ -94,6 +93,8 @@ export function RemindersEditor({
   placement = false,
   placementSurface = 'calendar',
   allowAppStart = true,
+  fixed = [],
+  lockedNote,
 }: {
   value: EditableReminder[];
   onChange: (next: EditableReminder[]) => void;
@@ -105,13 +106,13 @@ export function RemindersEditor({
   allDay?: boolean;
   /** The calendar keeps a reminder after the start
    *  (`CalendarRow.reminder_capabilities.after_start`). Where it does not,
-   *  "after the start" is offered only for a row that stays in Aperio, and a
-   *  row that has it anyway says it will not arrive. */
+   *  "after the start" is offered only for a row that stays in Aperio; a row
+   *  that has it anyway is asked about on save ("Trotzdem speichern?"). */
   afterStartKept?: boolean;
   /** The calendar keeps a reminder counted from the end
    *  (`CalendarRow.reminder_capabilities.before_end`). Where it does not,
    *  "before the end" and "at the end" are offered only for a row that stays
-   *  in Aperio, and a row that has one anyway says it will not arrive. */
+   *  in Aperio; a row that has one anyway is asked about on save. */
   beforeEndKept?: boolean;
   /** Show the per-row "Applies" choice — only in Aperio, or attached to new
    *  events. Only the calendar editor turns this on, and only for calendars
@@ -130,8 +131,16 @@ export function RemindersEditor({
    *  external calendars the defaults exist for. A row that already carries the
    *  kind keeps it on the list, so an older list still reads truthfully. */
   allowAppStart?: boolean;
+  /** Rows the calendar brought with the appointment, shown to read before the
+   *  editable ones: a calendar Aperio cannot write to keeps them as they are,
+   *  so they are not offered for change (Toni, 2026-11-29). */
+  fixed?: readonly EditableReminder[];
+  /** Said instead of the editable rows and the Add button where Aperio rings
+   *  nothing for the appointment: a calendar of the phone's own, whose
+   *  reminders are set in the phone's Calendar app (Toni, 2026-11-29). */
+  lockedNote?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const allDayRows = mode === 'event' && allDay;
   // Move SR focus to the new/sibling row after add/remove (RN won't on its own).
@@ -167,7 +176,22 @@ export function RemindersEditor({
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{t('reminders.label')}</Text>
-      {value.length === 0 ? (
+      {fixed.map((reminder, i) => (
+        <ReadOnlyField
+          key={`fixed-${i}`}
+          label={t('reminders.fromCalendarLabel', { n: i + 1 })}
+          value={reminderPhrase(reminder.kind, {
+            allDay: allDayRows,
+            t,
+            language: i18n.language,
+          })}
+        />
+      ))}
+      {lockedNote != null ? (
+        <Text style={styles.hint} accessibilityRole="text">
+          {lockedNote}
+        </Text>
+      ) : value.length === 0 && fixed.length > 0 ? null : value.length === 0 ? (
         <Text style={styles.hint} accessibilityRole="text">
           {t('reminders.empty')}
         </Text>
@@ -191,15 +215,17 @@ export function RemindersEditor({
           />
         ))
       )}
-      <Pressable
-        ref={registerAdd}
-        accessibilityRole="button"
-        accessibilityLabel={t('reminders.add')}
-        onPress={add}
-        style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.ghostButtonText}>{t('reminders.add')}</Text>
-      </Pressable>
+      {lockedNote == null && (
+        <Pressable
+          ref={registerAdd}
+          accessibilityRole="button"
+          accessibilityLabel={t('reminders.add')}
+          onPress={add}
+          style={({ pressed }) => [styles.ghostButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.ghostButtonText}>{t('reminders.add')}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -247,21 +273,10 @@ function ReminderRow({
   // The same for counting from the end; a task has no end.
   const fromEnd =
     mode === 'event' && beforeEndOffered(value, { keptByCalendar: beforeEndKept, placement });
-  // A row that has it where it does not arrive says so, next to the kind.
-  const afterStartNotKept = mode === 'event' && isAfterStart(value.kind) && !afterStart;
-  const fromEndNotKept = isFromEnd(value.kind) && !fromEnd;
-  const notKept = afterStartNotKept || fromEndNotKept;
-  const notKeptText = `${t(
-    fromEndNotKept ? 'reminders.fromEndNotKept' : 'reminders.afterStartNotKept',
-  )}${placement ? ` ${t('reminders.afterStartKeptInAperio')}` : ''}`;
-  // Said once when it appears (the placement just changed, another calendar
-  // was picked): it sits above the control that changed, so a swipe would
-  // not reach it. On opening it is simply next in the row.
-  const wasNotKept = useRef(notKept);
-  useEffect(() => {
-    if (notKept && !wasNotKept.current) announceAround(notKeptText);
-    wasNotKept.current = notKept;
-  }, [notKept, notKeptText]);
+  // A row that has it where it does not arrive is no longer said here: the
+  // save asks first ("Trotzdem speichern?", `saveAnywayQuestion`; Toni,
+  // 2026-11-30), and a calendar's defaults ask at the change. Mirrors the
+  // desktop.
 
   return (
     <View style={styles.row}>
@@ -287,12 +302,6 @@ function ReminderRow({
           fromEnd={fromEnd}
           allowAppStart={allowAppStart}
         />
-      )}
-
-      {notKept && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {notKeptText}
-        </Text>
       )}
 
       {value.kind.type === 'absolute' && (

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { eventWriteLeftover, meetingFailureSentence } from '@aperio/shared';
+import { eventWriteLeftover, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useAnnouncer } from '../a11y/announcerContext';
 import {
   adoptMeeting,
@@ -142,6 +143,26 @@ export function MeetingControls({
     [accountId, announce, event, lang, onEventChanged, t],
   );
 
+  // Removing deletes the meeting at the provider too: asked first, as a
+  // question one cannot read past (Toni, 2026-11-30: "Meeting entfernen").
+  const [askRemove, setAskRemove] = useState<{
+    key: string;
+    values: Record<string, string>;
+  } | null>(null);
+  // The remove button goes once the meeting is gone; the focus moves to the
+  // create button that takes its place rather than falling to the page.
+  const createRef = useRef<HTMLButtonElement>(null);
+  const [focusCreate, setFocusCreate] = useState(false);
+  useEffect(() => {
+    if (!focusCreate || found?.binding) return;
+    setFocusCreate(false);
+    // Only where the focus was lost with the remove button: a person who
+    // moved on while the provider answered keeps their place (review
+    // round 3).
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active.isConnected) return;
+    createRef.current?.focus();
+  }, [focusCreate, found]);
   const remove = useCallback(async () => {
     if (!event) return;
     setBusy(true);
@@ -152,13 +173,18 @@ export function MeetingControls({
         calendar_id: event.calendar_id,
       });
       setFound(null);
+      setFocusCreate(true);
       if (saved) onEventChanged(saved);
       announce(t('conferencing.meetingRemoved'));
     } catch (err) {
       // Removed in part: the meeting is gone, the event still carries its
       // link (decision 277). Removing it again would say it was removed and
-      // leave the link, so it is no longer offered.
-      if (eventWriteLeftover(err)) setFound(null);
+      // leave the link, so it is no longer offered — and its button goes, so
+      // the focus moves to the create button as after a full removal.
+      if (eventWriteLeftover(err)) {
+        setFound(null);
+        setFocusCreate(true);
+      }
       const sentence = meetingFailureSentence(err, t);
       setError(sentence);
       announce(sentence);
@@ -240,11 +266,33 @@ export function MeetingControls({
           <button
             type="button"
             className="form__action"
-            onClick={() => void remove()}
+            onClick={() => {
+              if (busy) return;
+              setAskRemove(
+                removeMeetingQuestion({
+                  owned: true,
+                  service: accounts.find((a) => a.id === found.binding?.account_id)
+                    ?.kind_short_name,
+                }),
+              );
+            }}
             aria-disabled={busy || undefined}
           >
             {t('conferencing.removeMeeting')}
           </button>
+          {askRemove && (
+            <ConfirmDialog
+              isOpen
+              onClose={() => setAskRemove(null)}
+              onConfirm={() => {
+                setAskRemove(null);
+                void remove();
+              }}
+              title={t('conferencing.removeMeetingTitle')}
+              message={t(askRemove.key, askRemove.values)}
+              confirmLabel={t('conferencing.removeMeetingYes')}
+            />
+          )}
         </>
       ) : found?.meeting ? (
         <>
@@ -286,6 +334,7 @@ export function MeetingControls({
               between two named things — so naming them IS the control, and it
               costs one stop instead of four. */}
           <button
+            ref={createRef}
             type="button"
             className="form__action"
             onClick={() => void create(false)}

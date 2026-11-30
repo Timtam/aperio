@@ -93,6 +93,7 @@ describe('readAndPresent, a reply file', () => {
     name: 'Lea Beispiel',
     status: 'tentative',
     occurrence: '2026-12-08T09:00:00Z',
+    sequence: 0,
   };
 
   it('enters the answers at their meetings and says each', async () => {

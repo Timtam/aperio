@@ -29,7 +29,7 @@
 //! between rounds (NAT boxes / home routers reap quiet TCP
 //! flows), so an operation error on a reused session drops it
 //! and transparently retries once on a fresh connection; see
-//! [`SftpSyncAdapter::with_session`]. The parsed private key is
+//! `SftpSyncAdapter::with_session`. The parsed private key is
 //! cached separately so reconnects skip the deliberately slow
 //! bcrypt-pbkdf on encrypted keys.
 //!
@@ -51,7 +51,7 @@
 //!   generic auth failure.
 //!
 //! The [`InMemoryHostKeyVerifier`] is the test fixture; the
-//! production [`UserPrefsHostKeyVerifier`] lives in `src-tauri`
+//! production `UserPrefsHostKeyVerifier` lives in `host-core`
 //! against the `user_prefs.sync.adapter.sftp.knownHosts.*` keys.
 //!
 //! ## Auth

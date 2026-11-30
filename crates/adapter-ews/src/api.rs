@@ -1534,7 +1534,7 @@ async fn detach_exception(
 /// The series head `master_id` names as Exchange holds it now, read by its
 /// item id alone (a ChangeKey the caller holds may be stale), with each
 /// changed occurrence's own item read the way a sync reads it
-/// ([`enrich_occurrence_details`]). Its deleted occurrences are on the head's
+/// (`enrich_occurrence_details`). Its deleted occurrences are on the head's
 /// list, as a sync reads them (`CalendarFeature::get_series_rows`).
 pub async fn series_item(client: &EwsClient, master_id: &str) -> EwsResult<ParsedItem> {
     let decoded = decode_event_id(master_id);
@@ -1663,12 +1663,12 @@ pub async fn add_event_exdate(
 /// series (EWS returns a per-item `ResponseClass="Error"`, which parses to no
 /// CalendarItem). Uses `post_soap_raw` so that out-of-range Error doesn't abort
 /// via `check_for_fault`.
-async fn occurrence_start(
+async fn occurrence_item(
     client: &EwsClient,
     master_id: &str,
     change_key: Option<&str>,
     index: u32,
-) -> EwsResult<Option<DateTime<Utc>>> {
+) -> EwsResult<Option<(DateTime<Utc>, crate::mapping::ParsedItem)>> {
     let xml = client
         .post_soap_raw(get_occurrence_item(master_id, change_key, index))
         .await?;
@@ -1683,7 +1683,7 @@ async fn occurrence_start(
     // already created the new event left the exception behind as a duplicate.
     Ok(items
         .into_iter()
-        .find_map(|it| it.original_start.or(it.start)))
+        .find_map(|it| it.original_start.or(it.start).map(|slot| (slot, it))))
 }
 
 /// What reading occurrence `index` of a series found, for
@@ -1744,6 +1744,90 @@ fn candidate_indices(candidate: u32) -> Vec<u32> {
     v
 }
 
+/// Where the occurrence of the series `master_id` standing at `target` is on
+/// the server: the InstanceIndex computed from the master's rule
+/// (`candidate`), and the probed occurrence whose slot lands within the
+/// tolerance of `target`, with its index and its own item — `None` where none
+/// does. See [`delete_series_occurrence`] for why the index is computed and
+/// then verified.
+struct Located {
+    candidate: u32,
+    found: Option<(u32, crate::mapping::ParsedItem)>,
+}
+
+async fn locate_occurrence(
+    client: &EwsClient,
+    master_id: &str,
+    change_key: Option<&str>,
+    target: DateTime<Utc>,
+    what: &str,
+) -> EwsResult<Located> {
+    // Frontend and server expand the same rule, so the occurrence's Start lands
+    // on `target`; allow a few hours for DST / zone skew while staying well under
+    // any real inter-occurrence gap (daily = 24h).
+    const TOLERANCE_SECS: i64 = 6 * 3600;
+
+    // 1. Fetch the master's recurrence rule + anchor start.
+    let master_xml = client
+        .post_soap(crate::soap::get_calendar_items_with_recurrence(&[(
+            master_id.to_string(),
+            change_key.map(str::to_string),
+        )]))
+        .await?;
+    let master = crate::mapping::parse_get_calendar_items_response(&master_xml)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| EwsError::Protocol(format!("recurring master not found for {what}")))?;
+    let (Some(rec), Some(start)) = (master.recurrence.as_ref(), master.start) else {
+        return Err(EwsError::Protocol(
+            "recurring master carries no recurrence rule; cannot target an occurrence".into(),
+        ));
+    };
+
+    // 2. The occurrence's nominal 1-based InstanceIndex from the pattern.
+    let candidate =
+        crate::mapping::nominal_occurrence_index(rec, start, target).ok_or_else(|| {
+            EwsError::Protocol(format!(
+                "could not compute the InstanceIndex for the occurrence at {target}"
+            ))
+        })?;
+
+    // 3. Verify the candidate (and ±1) against the server: the occurrence
+    //    whose real slot matches `target`, else none. On an all-day series the
+    //    server's slot is midnight in the series' zone, and `target` the local
+    //    midnight of that day — an occurrence the views expanded, or an override
+    //    id (`override_slot`). Where Exchange names the series' zone, the
+    //    server's slot is read in it (decision 217) and compared as the read
+    //    anchors it: the day is exact, so a neighbour, a whole day away, never
+    //    comes within the tolerance. Where it names none, the raw instants are
+    //    compared as before, and a device far from the mailbox's zone aborts
+    //    rather than trust a day the sample 13:45 in may get wrong.
+    let day_zone = if master.is_all_day {
+        crate::mapping::all_day_zone(&master)
+    } else {
+        None
+    };
+    let mut best: Option<(u32, i64, crate::mapping::ParsedItem)> = None;
+    for index in candidate_indices(candidate) {
+        if let Some((s, item)) = occurrence_item(client, master_id, change_key, index).await? {
+            let slot = match &day_zone {
+                Some(zone) => crate::mapping::all_day_anchor(s, Some(zone)),
+                None => s,
+            };
+            let delta = (slot - target).num_seconds().abs();
+            if best.as_ref().map(|(_, bd, _)| delta < *bd).unwrap_or(true) {
+                best = Some((index, delta, item));
+            }
+        }
+    }
+    Ok(Located {
+        candidate,
+        found: best
+            .filter(|(_, delta, _)| *delta <= TOLERANCE_SECS)
+            .map(|(index, _, item)| (index, item)),
+    })
+}
+
 /// Delete / cancel ONE occurrence of a recurring series addressed by its MASTER
 /// id (`M:…`) + the occurrence's UTC instant `target`.
 ///
@@ -1769,68 +1853,10 @@ pub async fn delete_series_occurrence(
     target: DateTime<Utc>,
     send_cancellations: bool,
 ) -> EwsResult<()> {
-    // Frontend and server expand the same rule, so the occurrence's Start lands
-    // on `target`; allow a few hours for DST / zone skew while staying well under
-    // any real inter-occurrence gap (daily = 24h).
-    const TOLERANCE_SECS: i64 = 6 * 3600;
-
-    // 1. Fetch the master's recurrence rule + anchor start.
-    let master_xml = client
-        .post_soap(crate::soap::get_calendar_items_with_recurrence(&[(
-            master_id.to_string(),
-            change_key.map(str::to_string),
-        )]))
-        .await?;
-    let master = crate::mapping::parse_get_calendar_items_response(&master_xml)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| {
-            EwsError::Protocol("recurring master not found for occurrence delete".into())
-        })?;
-    let (Some(rec), Some(start)) = (master.recurrence.as_ref(), master.start) else {
-        return Err(EwsError::Protocol(
-            "recurring master carries no recurrence rule; cannot target an occurrence".into(),
-        ));
-    };
-
-    // 2. The occurrence's nominal 1-based InstanceIndex from the pattern.
-    let candidate =
-        crate::mapping::nominal_occurrence_index(rec, start, target).ok_or_else(|| {
-            EwsError::Protocol(format!(
-                "could not compute the InstanceIndex for the occurrence at {target}"
-            ))
-        })?;
-
-    // 3. Verify the candidate (and ±1) against the server; delete the occurrence
-    //    whose real Start matches `target`, else abort. On an all-day series the
-    //    server's slot is midnight in the series' zone, and `target` the local
-    //    midnight of that day — an occurrence the views expanded, or an override
-    //    id (`override_slot`). Where Exchange names the series' zone, the
-    //    server's slot is read in it (decision 217) and compared as the read
-    //    anchors it: the day is exact, so a neighbour, a whole day away, never
-    //    comes within the tolerance. Where it names none, the raw instants are
-    //    compared as before, and a device far from the mailbox's zone aborts
-    //    rather than trust a day the sample 13:45 in may get wrong.
-    let day_zone = if master.is_all_day {
-        crate::mapping::all_day_zone(&master)
-    } else {
-        None
-    };
-    let mut best: Option<(u32, i64)> = None;
-    for index in candidate_indices(candidate) {
-        if let Some(s) = occurrence_start(client, master_id, change_key, index).await? {
-            let slot = match &day_zone {
-                Some(zone) => crate::mapping::all_day_anchor(s, Some(zone)),
-                None => s,
-            };
-            let delta = (slot - target).num_seconds().abs();
-            if best.map(|(_, bd)| delta < bd).unwrap_or(true) {
-                best = Some((index, delta));
-            }
-        }
-    }
-    match best {
-        Some((index, delta)) if delta <= TOLERANCE_SECS => {
+    let located =
+        locate_occurrence(client, master_id, change_key, target, "occurrence delete").await?;
+    match located.found {
+        Some((index, _)) => {
             client
                 .post_soap(delete_occurrence_item(
                     master_id,
@@ -1841,11 +1867,49 @@ pub async fn delete_series_occurrence(
                 .await?;
             Ok(())
         }
-        _ => Err(EwsError::Protocol(format!(
+        None => Err(EwsError::Protocol(format!(
             "could not confirm the occurrence at {target} on the server \
-             (nearest computed index {candidate}); not deleting to avoid removing the wrong date",
+             (nearest computed index {}); not deleting to avoid removing the wrong date",
+            located.candidate,
         ))),
     }
+}
+
+/// RSVP to ONE occurrence of a recurring series addressed by its MASTER id +
+/// the occurrence's UTC instant `target`. The occurrence is found as for a
+/// delete ([`locate_occurrence`]), and the response object references the
+/// occurrence's OWN item: Exchange then answers that occurrence alone.
+/// Referencing the master answers the whole series, and a decline then takes
+/// the series out of the calendar (Toni, 2026-11-30: one occurrence declined
+/// from Aperio declined the whole series). An occurrence the server does not
+/// confirm is an error, never an answer to the series.
+pub async fn respond_to_occurrence(
+    client: &EwsClient,
+    master_id: &str,
+    change_key: Option<&str>,
+    target: DateTime<Utc>,
+    status: AttendeeStatus,
+    send_response: bool,
+) -> EwsResult<()> {
+    let element = response_element(status)?;
+    let located =
+        locate_occurrence(client, master_id, change_key, target, "occurrence answer").await?;
+    let Some((_, item)) = located.found else {
+        return Err(EwsError::Protocol(format!(
+            "could not confirm the occurrence at {target} on the server \
+             (nearest computed index {}); not answering, so as not to answer the whole series",
+            located.candidate,
+        )));
+    };
+    client
+        .post_soap(respond_to_meeting(
+            &item.item_id,
+            item.change_key.as_deref(),
+            element,
+            send_response,
+        ))
+        .await?;
+    Ok(())
 }
 
 /// Resolve the (id, change_key) pair to use when writing against a
@@ -2092,6 +2156,19 @@ pub async fn rename_calendar(
     Ok(())
 }
 
+/// The EWS response object for an answer. `NeedsAction` isn't respondable
+/// (it's the absence of a reply).
+fn response_element(status: AttendeeStatus) -> EwsResult<&'static str> {
+    match status {
+        AttendeeStatus::Accepted => Ok("AcceptItem"),
+        AttendeeStatus::Declined => Ok("DeclineItem"),
+        AttendeeStatus::Tentative => Ok("TentativelyAcceptItem"),
+        AttendeeStatus::NeedsAction => Err(EwsError::Protocol(
+            "cannot RSVP with status needs-action".into(),
+        )),
+    }
+}
+
 /// RSVP to a meeting via an `AcceptItem` / `DeclineItem` /
 /// `TentativelyAcceptItem` response object. The event id decodes to the
 /// meeting's `ItemId` (+ ChangeKey) that the response references.
@@ -2102,16 +2179,7 @@ pub async fn respond_to_event(
     status: AttendeeStatus,
     send_response: bool,
 ) -> EwsResult<()> {
-    let element = match status {
-        AttendeeStatus::Accepted => "AcceptItem",
-        AttendeeStatus::Declined => "DeclineItem",
-        AttendeeStatus::Tentative => "TentativelyAcceptItem",
-        AttendeeStatus::NeedsAction => {
-            return Err(EwsError::Protocol(
-                "cannot RSVP with status needs-action".into(),
-            ));
-        }
-    };
+    let element = response_element(status)?;
     let decoded = decode_event_id(event_id);
     let envelope = respond_to_meeting(
         &decoded.item_id,
@@ -2130,7 +2198,7 @@ pub async fn respond_to_event(
 /// a mailbox we can't resolve or aren't permitted to see degrades to
 /// an empty slot list rather than failing the whole call (so adding
 /// one external attendee never blanks the availability of the rest).
-/// We send the body through [`EwsClient::post_soap_raw`] — bypassing
+/// We send the body through `EwsClient::post_soap_raw` — bypassing
 /// the per-message fault check — precisely so those partial errors
 /// survive into the tolerant parser.
 pub async fn query_free_busy(
@@ -5011,6 +5079,102 @@ mod tests {
             .with_body(master_weekly_response())
             .create_async()
             .await
+    }
+
+    /// A `GetItemResponse` for one occurrence with its own item id.
+    fn occurrence_with_id(id: &str, start_iso: &str) -> String {
+        occurrence_get_response(start_iso).replace(r#"Id="OCC""#, &format!(r#"Id="{id}""#))
+    }
+
+    /// One occurrence declined is that occurrence's own item: the response
+    /// object references it, never the master (Toni, 2026-11-30: the master
+    /// declined the whole series). An occurrence the server does not confirm
+    /// is not answered at all.
+    #[tokio::test]
+    async fn an_answer_to_one_occurrence_references_its_own_item() {
+        let mut server = Server::new_async().await;
+        let _master = mock_master(&mut server).await;
+        let mut get_mocks = Vec::new();
+        for (idx, iso) in [
+            (2, "2026-07-13T09:00:00Z"),
+            (3, "2026-07-20T09:00:00Z"),
+            (4, "2026-07-27T09:00:00Z"),
+        ] {
+            get_mocks.push(
+                server
+                    .mock("POST", "/")
+                    .match_body(mockito::Matcher::AllOf(vec![
+                        mockito::Matcher::Regex("m:GetItem".into()),
+                        mockito::Matcher::Regex(format!(r#"InstanceIndex="{idx}""#)),
+                    ]))
+                    .with_status(200)
+                    .with_body(occurrence_with_id(&format!("OCC-{idx}"), iso))
+                    .create_async()
+                    .await,
+            );
+        }
+        let decline = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::AllOf(vec![
+                mockito::Matcher::Regex("<t:DeclineItem>".into()),
+                mockito::Matcher::Regex(
+                    r#"<t:ReferenceItemId Id="OCC-3" ChangeKey="OCK"/>"#.into(),
+                ),
+                mockito::Matcher::Regex("SendAndSaveCopy".into()),
+            ]))
+            .with_status(200)
+            .with_body(
+                r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages">
+  <s:Body><m:CreateItemResponse><m:ResponseMessages>
+    <m:CreateItemResponseMessage ResponseClass="Success">
+      <m:ResponseCode>NoError</m:ResponseCode>
+    </m:CreateItemResponseMessage>
+  </m:ResponseMessages></m:CreateItemResponse></s:Body>
+</s:Envelope>"#,
+            )
+            .expect(1)
+            .create_async()
+            .await;
+        let master_answered = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex(
+                r#"ReferenceItemId Id="MASTER""#.into(),
+            ))
+            .expect(0)
+            .create_async()
+            .await;
+
+        let target = "2026-07-20T09:00:00Z".parse().unwrap();
+        respond_to_occurrence(
+            &client_for(&server),
+            "MASTER",
+            Some("CK"),
+            target,
+            AttendeeStatus::Declined,
+            true,
+        )
+        .await
+        .expect("the occurrence is answered");
+        decline.assert_async().await;
+        master_answered.assert_async().await;
+
+        // A slot no occurrence stands in: nothing is answered.
+        let nowhere = "2026-07-21T21:00:00Z".parse().unwrap();
+        let err = respond_to_occurrence(
+            &client_for(&server),
+            "MASTER",
+            Some("CK"),
+            nowhere,
+            AttendeeStatus::Declined,
+            true,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("not answering"), "{err}");
+        decline.assert_async().await;
+        master_answered.assert_async().await;
     }
 
     #[tokio::test]

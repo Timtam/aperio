@@ -40,7 +40,9 @@ In the event dialog you can also set:
 
 > **Recoloring a single event:** Besides the dialog, you can recolor an event
 > directly from its **right-click menu** (the **Color** submenu) — handy for a
-> quick tweak without opening the full form. Where the calendar's provider can
+> quick tweak without opening the full form. On a recurring appointment the
+> color goes to the whole series; a single changed occurrence gets it as
+> well, so the appointment you clicked shows it too. Where the calendar's provider can
 > store a per-event color (local calendars and color-capable CalDAV servers),
 > the color travels with the event and shows up in other clients too. For
 > iCloud, Google, Exchange/Outlook and subscribed feeds, the color is kept
@@ -88,6 +90,11 @@ In the event dialog you can also set:
 > cancellation, so there is no radio group: the dialog says who informs the
 > attendees, and every scope cancels. A meeting you were only invited to, or
 > an event with no attendees, is deleted without asking.
+>
+> When you send the invitation yourself (see "Sending invitations
+> yourself"), the calendar server notifies nobody, iCloud neither, and not
+> when you delete either. Neither the checkbox nor the sentence appears;
+> Aperio offers the update or the cancellation instead.
 
 > **An invitation somebody else organizes:** On iCloud — and on any calendar
 > server that schedules for you — the server takes only your own answer and
@@ -111,12 +118,37 @@ In the event dialog you can also set:
 > Skipping a single occurrence says the same sentence, above the usual scope
 > buttons. Ending somebody else's series early is not offered,
 > because the server would refuse it. Dragging such a meeting to another day
-> or time is refused too, and Aperio says so; moving it to another calendar
-> still works, and the copy has no attendees.
+> or time is refused too, and Aperio says so. Moving it to another calendar
+> still works, in the **Move or copy** dialog as by dragging it onto a
+> calendar in the sidebar; Aperio asks first, as your copy is deleted and the
+> moved copy has no attendees. The organizer gets a decline – except for an
+> invitation your calendar tells them nothing about (one imported from a
+> file, say); then they hear nothing, and the question says so.
 >
 > The repeat rule is read out as a sentence — "every Monday, 5 times" — since
 > there are no controls to read. Aperio says plainly when a rule is one it
 > cannot put into words.
+
+> **A calendar Aperio cannot write to:** A subscribed feed (iCal) or a
+> calendar someone shares with you read-only opens its appointments to be
+> read, like an invitation somebody else organizes: every detail is there,
+> each its own stop, none can be changed, and a line above the fields says
+> why. Reminders the calendar brings along stand as lines of their own to
+> read, such as "Reminder 1 from the calendar: 15 minutes before the start".
+> Below them you can set reminders of your own, which only Aperio rings, and
+> pick a color; **Save** writes only those, never anything to the calendar,
+> even for an appointment without a title. An occurrence of a series opens
+> the series with that occurrence's times, without asking about the scope,
+> also from a reminder. Deleting, answering and notifying attendees are not
+> offered there. In the views, the Delete key, Ctrl+D and dragging say that
+> the calendar cannot be edited. **Copy to …** in the context menu makes a
+> copy in one of your calendars; **Move or copy** offers copying only here.
+>
+> The same holds on the phone: the row offers viewing, grouping and
+> **Copy to …**, but no deleting or moving. Aperio does not remind you of appointments in
+> a read-only calendar of the phone itself (holidays, birthdays, a calendar
+> subscribed in the system), so it offers no reminders there; set them in the
+> phone's Calendar app. The color can be changed.
 
 > **Check availability:** When an event has attendees on a calendar with
 > server-side scheduling, a **Check availability** button appears, below
@@ -130,7 +162,12 @@ In the event dialog you can also set:
 > invited to (iCloud, Google, Exchange/Outlook), **Your response** appears
 > at the top of the dialog with **Accept**, **Tentative** and **Decline**
 > buttons — your current reply is highlighted. Your answer is sent to the
-> organizer automatically. If you are the organizer, you instead see each
+> organizer automatically. In a series it holds for what you opened: **This
+> occurrence only** answers that one appointment, **Whole series** the whole
+> series. **This and all following** offers no answer, as calendars take an
+> answer only for one appointment or the whole series. Where a calendar cannot
+> answer a single appointment, Aperio says so and does not answer the series
+> instead. If you are the organizer, you instead see each
 > attendee's response status; the organizer is not among them.
 
 ## Editing, moving and deleting events
@@ -142,7 +179,10 @@ In the event dialog you can also set:
   **different day** in the week or month view, which keeps its time of day
   and duration, or into the hour grid of the day or week view, which gives it
   the time you drop it on. Dragged onto a **calendar in the sidebar**, it moves
-  to that calendar. For recurring events Aperio asks whether to move just this
+  to that calendar. Where the target calendar does not keep some of its
+  reminders (one after the start in Google, a second one in Exchange), Aperio
+  asks first, when dragging as in the **Move or copy** dialog ("Move
+  anyway?" or "Copy anyway?"). For recurring events Aperio asks whether to move just this
   occurrence or the whole series. The whole series moves every occurrence by
   the same number of days, so "every Monday" becomes "every Tuesday" and the
   end date moves along. Some rules cannot move that way, such as "the second
@@ -239,8 +279,9 @@ series' date and time in its time zone:
 - A series without a time zone repeats on UTC. Its fields then read, for
   example, **Start time (UTC)**.
 - A new series gets your device's time zone. Where the calendar cannot store
-  that time zone, the series is on UTC, and a read-only field after the end
-  time says so.
+  that time zone, the series is on UTC, and Aperio asks on save whether to
+  save it like that ("Save anyway?"); No takes you to **Series time zone**,
+  to choose a time zone the calendar stores.
 - After the repeat comes the button **Series time zone** with the time zone in
   effect, such as "Series time zone: Berlin, Europe, UTC+01:00". It opens a
   list with the search field **Search time zones**. Without a search it shows
@@ -473,6 +514,105 @@ resolving the copy is looked for and the group repairs itself silently. If
 nothing matching is there, nothing is changed: it may be a copy you deleted, and
 dropping it on suspicion is not Aperio's call.
 
+## Sending invitations yourself
+
+When the calendar server invites people to an appointment, it writes the
+invitation in your account's language, and no single appointment can change
+that. When you send the invitation yourself, you write the mail in your
+guests' language. The invitation travels as a file attached to the mail, and
+each guest's mail program shows the buttons to accept and decline in their
+own language.
+
+**The choice.** In the editor of an appointment with attendees, the
+**Invitation** field asks who invites: the calendar server ("Invitation by
+iCloud", by Google, Exchange …) or you ("Send the invitation myself"). It
+starts with what you last chose in that calendar. The choice is offered in
+iCloud and other CalDAV calendars whose server sends invitations, in
+Exchange and Google. In local calendars, and on CalDAV servers that send no
+invitations, there is nothing to choose: you invite to every appointment with
+attendees yourself, and Aperio offers to send it after you save. Microsoft
+365 always sends invitations itself, so it does not offer the choice. An
+appointment the calendar server has already invited people to can be
+switched. In iCloud and other CalDAV calendars Aperio asks first, because the
+server sends the guests a cancellation when you switch, and your invitation
+then invites them again; Exchange and Google switch silently, without the
+guests getting anything.
+
+**Sending.** After you create the appointment, Aperio asks: "Send the
+invitation to “…” to 3 attendees now?" The **Reply to** field names the
+address the guests reply to. It starts with what you set for the calendar
+under **Reply to (invitations sent as a file)** (on the desktop in Settings,
+Calendars, on the phone in the calendar editor), otherwise the account's
+address. A local calendar has none, and often neither does a CalDAV account
+whose server sends no invitations, or an Exchange account that signs in with
+a user name instead of an address (DOMAIN\user); there the field stays empty
+until you set one. Clear the field or type the start of an address, and Aperio offers
+matching known addresses: on the desktop with the arrow keys from the field,
+on the phone below the field. **Send** opens a new mail in your mail program to the guests, with the
+title as the subject and the invitation attached; you write the text
+yourself. With **Later**, you send it afterwards with the **Send
+invitation…** button in the editor. If you have changed something there,
+Aperio tells you to save first. On Windows the default mail program takes the
+mail (Outlook, eM Client and others). If no mail program takes it, and for
+now always on macOS and Linux, Aperio saves the file and says where it is;
+attach it to a mail yourself. On the phone, Aperio opens the system's mail
+composer, or the share menu when no mail account is set up.
+
+**Changing and deleting.** When you change the time, place, title,
+description, repeat rule or attendees, Aperio offers to send an **update**
+after you save; your guests' calendars replace the old version with it.
+Anyone no longer invited gets a cancellation of their own. When you delete the
+appointment, Aperio asks: "“…” is deleted. Send the 3 attendees a
+cancellation?" When you skip a single occurrence of a series, Aperio offers
+the cancellation of that occurrence alone, to its guests; their calendars
+then take out just that appointment. Aperio does not offer anything yet
+in a few cases: when "this and all following" splits the series, when
+Exchange turns an occurrence into an appointment of its own, and when you
+move an appointment by dragging it. Send it with **Send invitation…** in the
+editor then.
+
+When you invite a guest to a single occurrence only, they get a mail of their
+own with just that occurrence, as the series' invitation would put every
+appointment of the series into their calendar. The send dialog names them,
+for example "Also an invitation of their own to Bo, for the appointment on
+December 8, 2026 at 10:00 AM only"; the first press of **Send** says so,
+the second sends. After the mail to the series' guests Aperio opens the one
+to them. Each occurrence gets one mail, shared by its guests; someone invited
+to two occurrences gets two. Afterwards Aperio says what became of each
+mail. On the phone, an alert before each of these mails says whom it goes to
+and, for a single occurrence, which appointment; you open it or skip it.
+
+When you take a guest of the series off a single occurrence, they first get
+the cancellation of that appointment, and with the update their own version
+of the series, in which that appointment is missing. So no later update
+brings it back either. The dialog names it beforehand, for example "Ana
+gets their own version of the series, without the appointment on
+December 21, 2026 at 10:00 AM". When you delete the series or "this and all
+following", guests of single occurrences only get their cancellation in the
+same send; if those occurrences cannot be read beforehand, the dialog says
+so.
+
+**Replies.** Guests reply by mail to the address under **Reply to**, with a
+reply file attached. Open it in Aperio like any calendar file (see
+"Importing appointments from a file" below). Aperio enters each answer at the
+appointment and says so: "Acceptance from Lea entered: Jour fixe." In iCloud
+and other CalDAV calendars the answer is then kept by the calendar server. For
+Exchange, Google and local calendars Aperio keeps it itself and syncs it with
+your other devices. The appointment's editor lists them under **Guests'
+answers**, each guest with their answer.
+
+What counts is the answer a guest gave last, not the one you opened last: an
+answer to a newer version of the invitation counts over one to an older
+version, and for the same version the one written later. An answer for the
+whole series counts for each occurrence too; a later one for a single
+occurrence stands beside it. If you open an older
+answer after a newer one, Aperio says: "… has already sent a newer reply to
+…. This older one was not entered." If someone who is not invited answers, or
+answers from another address, or Aperio cannot find the appointment in the
+calendars it has loaded, it says so too and changes nothing. For an
+appointment the calendar server invited people to, the server enters the
+answers itself.
+
 ## Importing appointments from a file
 
 An appointment someone sent you as a `.ics` file — an invitation from Outlook,
@@ -490,19 +630,27 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   occurrences it skips. The **Calendar** field is where it goes; nothing is
   written until you press **Create**.
 - **Several** open a list. Each one can be opened in the editor, or every
-  checked one written to one calendar at once.
+  checked one written to one calendar at once. Reminders from the file that
+  the chosen calendar does not keep are named before the import, in the same
+  question as the other reasons.
 - **An appointment the calendar already holds** — the same one, imported
   before or sent twice — is found by the identity the file gives it, in a
   local, iCloud or other CalDAV, or Exchange calendar. The list names it and
-  leaves it unchecked; checked again, it is imported as a copy. The editor
-  says so before you create it, and creating it then makes a copy. Aperio
+  leaves it unchecked; checked again, it is imported as a copy. The list and
+  the editor ask first whether to create it anyway; yes makes a copy. Aperio
   asks the calendar you picked, and asks again when you pick another. Google
   (except an invitation it keeps in your primary calendar), Microsoft 365 and
-  the phone's own calendars keep no such identity, and a changed occurrence
-  imported as its own appointment has none: those are not recognised, come
-  in again, and the list and the editor say so for such a calendar.
+  the phone's own calendars keep no such identity: nothing is recognised
+  there, and what is there already would come in again, so the list and the
+  editor ask before creating in such a calendar. A changed occurrence of a
+  series, imported as its own appointment, has no identity; it is recognised
+  nowhere and comes in again on a second import, without a question.
 - **What the file holds besides appointments** — tasks, notes, a
-  cancellation, an answer to an invitation — is named and left out.
+  cancellation, a counter-proposal to an invitation, a reply that gives no
+  answer — is named and left out. An acceptance, a decline or a tentative
+  answer is entered at the appointment when you sent the invitation yourself
+  (see "Sending invitations yourself"); otherwise Aperio says why not and
+  changes nothing.
 - **A changed occurrence of a series** becomes an appointment of its own, and
   the series skips the slot it took.
 - **An invitation someone else organizes** stays theirs in a calendar that
@@ -516,8 +664,8 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   Exchange first puts it in the main calendar, and Aperio then moves it to
   the one you picked. Google keeps them in your primary calendar, not in
   your other Google calendars. In a calendar that cannot, it becomes your own
-  appointment, without attendees. The editor and the list say which, for the calendar you
-  picked.
+  appointment, without attendees; the editor and the list then ask first
+  whether to create it like that.
 - **A meeting you organize yourself** comes in as a new appointment, with
   its attendees, as if you had just made it. iCloud and other CalDAV
   calendars write attendees only along with their invitations, so the list,

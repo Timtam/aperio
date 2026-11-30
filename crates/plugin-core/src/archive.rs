@@ -8,7 +8,7 @@
 //!   - One or more platform-specific shared libraries. The
 //!     bundled plugins ship as `<plugin_id>.{dll,dylib,so}`;
 //!     community archives should follow the same naming so
-//!     [`crate::manager::locate_library`]-style lookups find
+//!     `crate::manager::locate_library`-style lookups find
 //!     them without a fallback scan.
 //!
 //! Two entry points:

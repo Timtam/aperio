@@ -60,6 +60,8 @@
     "delete": "Delete",
     "taskHint": "Double-tap to edit. Swipe up or down for complete, rename, or delete actions.",
     "eventHint": "Double-tap to edit. Swipe up or down for move, group, or delete actions.",
+    "viewEvent": "View event",
+    "viewEventHint": "Opens the event to view it.",
     "openHint": "Double-tap to open.",
     "selectFieldHint": "Double-tap to choose.",
     "taskProjectionHint": "Future occurrence of a repeating task. Double-tap to edit the task itself.",
@@ -110,7 +112,6 @@
     "noCalendars": "No calendars yet. Add one above.",
     "renameCalendarLabel": "Rename calendar",
     "calendarRenamed": "Calendar renamed to \"{{name}}\".",
-    "deleteCalendarMessage": "Delete \"{{name}}\"? Its events are removed too.",
     "manageCalendar": "Manage",
     "birthdayCalendarReminders": "Reminders",
     "birthdayCalendarRemindersHint": "Default reminders for this birthday calendar — for example one week before at 9 AM. Birthdays are all-day: each reminder is a day (the birthday itself, days before or after) and a time. Without a time of its own, it rings at the day-start time.",
@@ -186,7 +187,7 @@
     "personalRoomHint": "The personal room needs no scheduling licence and has no daily cap, but it is always the same room behind the same link — back-to-back events can walk into each other there.",
     "removeMeeting": "Remove the meeting",
     "meetingAccount": "Account for the meeting",
-    "meetingOwned": "A meeting was created for this event. Removing it deletes it at the provider too.",
+    "meetingOwned": "A meeting was created for this event.",
     "saveEventFirst": "Save the event, then you can create a meeting for it.",
     "meetingCreated": "Meeting created and attached to the event.",
     "meetingRemoved": "Meeting removed.",
@@ -213,7 +214,11 @@
       "dfnconf": "DFNconf",
       "whereby": "Whereby",
       "other": "Video meeting"
-    }
+    },
+    "removeMeetingTitle": "Remove the meeting?",
+    "removeMeetingQuestion": "Aperio takes the meeting out of the event and deletes it at the provider; a personal room stays. Remove the meeting?",
+    "removeMeetingYes": "Remove",
+    "removeMeetingQuestionNamed": "Aperio takes the meeting out of the event and deletes it at {{service}}; a personal room stays. Remove the meeting?"
   },
   "actions": {
     "duplicated": "\"{{title}}\" duplicated.",
@@ -302,9 +307,6 @@
     "daysLabel": "Number of days",
     "timeLabel": "Time",
     "clockLabel": "Own time",
-    "afterStartNotKept": "This calendar keeps no reminder after the start, so it will not arrive there.",
-    "afterStartKeptInAperio": "With “Only in Aperio” it is kept.",
-    "fromEndNotKept": "This calendar counts reminders only from the start, so one from the end will not arrive there.",
     "time": {
       "dayStart": "At the day-start time",
       "clock": "At a time of its own"
@@ -332,7 +334,29 @@
       "dialogTitle": "Choose an audio file",
       "fileFilter": "Audio files",
       "importError": "Couldn't import the sound."
-    }
+    },
+    "phrase": {
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "beforeStart": "{{amount}} before the start",
+      "afterStart": "{{amount}} after the start",
+      "beforeEnd": "{{amount}} before the end",
+      "afterEnd": "{{amount}} after the end",
+      "absolute": "On {{when}}",
+      "daysBefore_one": "{{count}} day before",
+      "daysBefore_other": "{{count}} days before",
+      "daysAfter_one": "{{count}} day after",
+      "daysAfter_other": "{{count}} days after",
+      "atDayStart": "at the day-start time",
+      "atClock": "at {{time}}",
+      "allDay": "{{day}}, {{time}}"
+    },
+    "fromCalendarLabel": "Reminder {{n}} from the calendar",
+    "deviceCalendarNoReminders": "Aperio does not remind you of appointments in the phone's own calendars. Set reminders for them in the phone's Calendar app."
   },
   "tray": {
     "show": "Show Aperio",
@@ -544,7 +568,30 @@
       "sharedCancel": "The cancellation was shared.",
       "offeredCancel": "The cancellation was handed to the share menu.",
       "failedCancel": "The cancellation could not be sent: {{message}}",
-      "seriesUnreadable": "The series “{{title}}” could not be read, so nothing was sent. Try again."
+      "seriesUnreadable": "The series “{{title}}” could not be read, so nothing was sent. Try again.",
+      "ownMail": "Also an invitation of their own to {{guests}}, for the appointment on {{when}} only.",
+      "ownMailUpdate": "Also an update of their own to {{guests}}, for the appointment on {{when}} only.",
+      "toGuests": "To {{guests}}",
+      "askCancelOccurrence_one": "“{{title}}” on {{when}} is cancelled. Send the attendee a cancellation?",
+      "askCancelOccurrence_other": "“{{title}}” on {{when}} is cancelled. Send the {{count}} attendees a cancellation?",
+      "ownMailsFirst": "{{sentence}} Press “{{button}}” again to send the mails one after the other.",
+      "nextMail": "Mail {{n}} of {{total}}. {{addressee}}.",
+      "toGuestsFor": "To {{guests}}, for the appointment on {{when}}",
+      "toMail": "{{addressee}}: {{sentence}}",
+      "openMail": "Open",
+      "skipMail": "Skip",
+      "ownMailCancel": "Also a cancellation of their own to {{guests}}, for the appointment on {{when}} only.",
+      "askCancelRemovedOccurrence_one": "One attendee is no longer invited to “{{title}}” on {{when}}. Send them a cancellation for this appointment?",
+      "askCancelRemovedOccurrence_other": "{{count}} attendees are no longer invited to “{{title}}” on {{when}}. Send them a cancellation for this appointment?",
+      "restated": "{{sentence}} Press “{{button}}” again to send.",
+      "toGuestsWithout": "To {{guests}}, {{without}}",
+      "nextMailCancel": "Mail {{n}} of {{total}}, a cancellation. {{addressee}}.",
+      "goneUnread": "The series' changed single appointments could not be read. Anyone invited to only one of them gets no cancellation with this send.",
+      "ownMailLeftOut_one": "{{guests}} gets their own version of the series, {{without}}.",
+      "ownMailLeftOut_other": "{{guests}} get their own version of the series, {{without}}.",
+      "seriesWithout": "The series goes out {{without}}.",
+      "withoutAppointments_one": "without the appointment on {{when}}",
+      "withoutAppointments_other": "without the appointments on {{when}}"
     },
     "stepWrite": {
       "failedTitle": "Not completed",
@@ -866,7 +913,7 @@
           "endAdjusted": "End time adjusted to {{time}}"
         },
         "hint": "Default reminders for this calendar. An entry set to \"Only in Aperio\" reminds you here of every event in the calendar, in addition to the event's own reminders, and is never written into an event.",
-        "hintPlacement": "\"Applies\" chooses where an entry lives. \"Attached to new events\" writes it into every appointment you create here and leave without reminders of your own, as the appointment's own reminder – so other apps reading the same calendar remind you too, such as the iOS Calendar app or a voice assistant. An event that carries no reminders of its own still gets it here. Exchange and Outlook store a single \"minutes before\" reminder, so only the first attached entry reaches them.",
+        "hintPlacement": "\"Applies\" chooses where an entry lives. \"Attached to new events\" writes it into every appointment you create here and leave without reminders of your own, as the appointment's own reminder – so other apps reading the same calendar remind you too, such as the iOS Calendar app or a voice assistant. An event that carries no reminders of its own still gets it here.",
         "replyTo": "Reply to (invitations sent as a file)",
         "replyToHint": "Leave it empty and the replies go to {{address}}.",
         "replyToHintNoAccount": "The address the acceptances and declines of this calendar's invitations go to.",
@@ -879,7 +926,17 @@
         "reminderSummaryNone": "no default reminder",
         "reminderSummaryOne": "1 default reminder",
         "reminderSummaryOther": "{{count}} default reminders",
-        "detailHeading": "Reminders – {{account}} › {{calendar}}"
+        "detailHeading": "Reminders – {{account}} › {{calendar}}",
+        "defaultsAsk": {
+          "title": "Attach the reminder like this?",
+          "afterStart_one": "An attached reminder after the start would not arrive in new appointments of “{{calendar}}”: the calendar keeps none.",
+          "afterStart_other": "{{count}} attached reminders after the start would not arrive in new appointments of “{{calendar}}”: the calendar keeps none.",
+          "fromEnd_one": "An attached reminder from the end would not arrive in new appointments of “{{calendar}}”: the calendar counts only from the start.",
+          "fromEnd_other": "{{count}} attached reminders from the end would not arrive in new appointments of “{{calendar}}”: the calendar counts only from the start.",
+          "beyondFirst": "“{{calendar}}” keeps only one reminder before or at the start per appointment: in new appointments only the first attached one would arrive.",
+          "ask": "Set it like this anyway?",
+          "yes": "Attach anyway"
+        }
       },
       "notifications": {
         "heading": "Notification sounds",
@@ -1061,7 +1118,6 @@
         "targetAddAccount": "Add an account (goes to the account settings)",
         "targetFieldRequired": "{{label}} is needed before this target can be reached.",
         "targetConnect": "Connect this target",
-        "onboardPreviewExisting": "There is already an Aperio dataset here. Connecting joins it, and this device adopts what it holds.",
         "onboardRestoreOk": "Joined the dataset on this target.",
         "onboardCreateOk": "Started a new dataset on this target.",
         "targetHostKeyUntrusted": "This server's fingerprint has not been confirmed on this device yet. Check it before this account holds the dataset.",
@@ -1202,7 +1258,19 @@
         "adoptRemoteE2eAction": "Unlock and continue",
         "adoptRemoteE2eRunning": "Unlocking …",
         "adoptRemoteE2eOk": "Encryption unlocked. Resuming sync.",
-        "intervalMoved": "How often this device syncs is set by the refresh interval under General. It also covers calendars, tasks and contacts, with or without sync."
+        "intervalMoved": "How often this device syncs is set by the refresh interval under General. It also covers calendars, tasks and contacts, with or without sync.",
+        "joinAsk": {
+          "title": "Join this dataset?",
+          "message": "There is already an Aperio dataset here ({{details}}). Joining it, this device takes over what the dataset holds. Join it?",
+          "yes": "Join",
+          "mergeTitle": "Merge with this dataset?",
+          "mergeMessage": "There is already an Aperio dataset at {{account}} ({{details}}). This device merges its data with it on the next sync; the other devices get it too. Connect anyway?",
+          "mergeYes": "Connect",
+          "snapshot": "snapshot from {{time}}",
+          "neverCompacted": "never compacted",
+          "devices_one": "device: {{names}}",
+          "devices_other": "devices: {{names}}"
+        }
       },
       "dayMarkers": {
         "heading": "Check-in",
@@ -1424,7 +1492,9 @@
       "deleteTaskListMessage": "Delete \"{{name}}\" and all of its tasks? This cannot be undone.",
       "deleteTaskListMessageExternal": "Delete \"{{name}}\" and all of its tasks from {{account}}? The list is removed at the source for every device, and this cannot be undone.",
       "deleteContactListTitle": "Delete address book",
-      "deleteContactListMessage": "Delete \"{{name}}\" and all of its contacts? This cannot be undone."
+      "deleteContactListMessage": "Delete \"{{name}}\" and all of its contacts? This cannot be undone.",
+      "deleteCalendarTitle": "Delete calendar",
+      "deleteCalendarMessage": "Really delete “{{name}}” and all its appointments? This cannot be undone."
     },
     "plan": {
       "title": "Schedule \"{{title}}\"",
@@ -1848,7 +1918,9 @@
           "accepted": "Accepted",
           "tentative": "Tentative",
           "declined": "Declined"
-        }
+        },
+        "followingNotAnswerable": "An answer goes to one appointment or to the whole series, not to all following ones. Open the appointment or the series for it.",
+        "occurrenceUnsupported": "Aperio cannot answer this one appointment in this calendar. Nothing was answered. Open the series to answer it as a whole."
       },
       "noColorLabel": "(No label)",
       "recurrence": {
@@ -1915,7 +1987,6 @@
         "deviceHintLabelPlain": "On this device",
         "unusable": "This device cannot use the time zone {{clock}}; the times are in UTC.",
         "unusableSave": "This device cannot use the time zone {{clock}}, so changed times or a changed repeat cannot be saved. Choose another time zone.",
-        "calendarRefuses": "This calendar cannot store the time zone {{clock}}; the series is on UTC.",
         "notStorable": "This calendar cannot store the time zone {{clock}}. Choose another time zone or another calendar.",
         "following": "{{clock}}. You can change it when you edit the whole series.",
         "gap": "{{time}} does not exist on {{date}} in {{clock}}: the clocks go forward. Choose another time.",
@@ -1932,6 +2003,10 @@
         "hint": "Someone else organizes this meeting, so only the organizer can change its details. What you set for yourself stays yours.",
         "allDayValue": "{{date}}, all day",
         "moveRefused": "\"{{title}}\" is organized by someone else, so only the organizer can move it to another day or time. Nothing was moved."
+      },
+      "readOnlyCalendar": {
+        "hint": "This calendar can't be edited, so the details are shown as the calendar has them. You can change your own reminders and the colour.",
+        "hintDevice": "This calendar can't be edited, so the details are shown as the calendar has them. You can change the colour."
       },
       "exceptionsLoss": {
         "title": "Occurrences will be lost",
@@ -2002,10 +2077,35 @@
           "createdMayStand": "a new series was created but could neither be completed nor removed again",
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",
-          "partlySaved": "the change was only partly saved because the provider is busy right now"
-        }
+          "partlySaved": "the change was only partly saved because the provider is busy right now",
+          "unsupported": "the provider does not support it ({{detail}})"
+        },
+        "unsupported": "The provider does not support this change ({{detail}}). Nothing was changed."
       },
-      "deleteAndDecline": "Delete and decline"
+      "deleteAndDecline": "Delete and decline",
+      "saveAnyway": {
+        "title": "Save anyway?",
+        "utc": "“{{calendar}}” cannot store the time zone {{clock}}: the series is then on UTC, its times are UTC times and shift when the clocks change.",
+        "afterStart_one": "A reminder after the start would not arrive in “{{calendar}}”: the calendar keeps none.",
+        "afterStart_other": "{{count}} reminders after the start would not arrive in “{{calendar}}”: the calendar keeps none.",
+        "fromEnd_one": "A reminder from the end would not arrive in “{{calendar}}”: the calendar counts only from the start.",
+        "fromEnd_other": "{{count}} reminders from the end would not arrive in “{{calendar}}”: the calendar counts only from the start.",
+        "keepInAperio_one": "With “Only in Aperio” it would be kept.",
+        "keepInAperio_other": "With “Only in Aperio” they would be kept.",
+        "ask": "Save it like this anyway?",
+        "yes": "Save anyway",
+        "titleMove": "Move anyway?",
+        "askMove": "Move it like this anyway?",
+        "yesMove": "Move anyway",
+        "titleCopy": "Copy anyway?",
+        "askCopy": "Copy it like this anyway?",
+        "yesCopy": "Copy anyway",
+        "titleImport": "Import anyway?",
+        "askImport": "Import like this anyway?",
+        "yesImport": "Import anyway",
+        "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first one on the appointment would arrive, one more would not.",
+        "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first one on the appointment would arrive, {{count}} more would not."
+      }
     },
     "task": {
       "newTitle": "New task",
@@ -2201,6 +2301,27 @@
         "fixedDateDay": "Day (1–31)",
         "fixedDateAdd": "Add date",
         "fixedDateRemove": "Remove date"
+      },
+      "timeLoss": {
+        "titleSave_one": "Save without a time?",
+        "titleSave_other": "Save without times?",
+        "titleMove_one": "Move without a time?",
+        "titleMove_other": "Move without times?",
+        "titleCopy_one": "Copy without a time?",
+        "titleCopy_other": "Copy without times?",
+        "yesSave_one": "Save without a time",
+        "yesSave_other": "Save without times",
+        "yesMove_one": "Move without a time",
+        "yesMove_other": "Move without times",
+        "yesCopy_one": "Copy without a time",
+        "yesCopy_other": "Copy without times",
+        "lost_one": "“{{list}}” stores whole days only: the task’s time would be lost there.",
+        "lost_other": "“{{list}}” stores whole days only: the task’s times would be lost there.",
+        "lostSubtasks_one": "“{{list}}” stores whole days only: the time of one subtask would be lost there.",
+        "lostOneSubtaskTimes": "“{{list}}” stores whole days only: the times of one subtask would be lost there.",
+        "lostSubtasks_other": "“{{list}}” stores whole days only: the times of {{count}} subtasks would be lost there.",
+        "lostBoth_one": "“{{list}}” stores whole days only: the times of the task and of one subtask would be lost there.",
+        "lostBoth_other": "“{{list}}” stores whole days only: the times of the task and of {{count}} subtasks would be lost there."
       }
     },
     "taskMembers": {
@@ -2261,7 +2382,12 @@
       "copied": "\"{{title}}\" copied.",
       "subtasksIncluded_one": "The subtask will be moved or copied along with the parent.",
       "subtasksIncluded_other": "The {{count}} subtasks will be moved or copied along with the parent.",
-      "invitationMoveNotice": "Moving it deletes your copy: the organizer gets a decline, and the moved copy has no attendees."
+      "copyOnly": "From this calendar you can only copy: Aperio cannot edit it.",
+      "noTarget": "There is no calendar Aperio can copy this appointment into.",
+      "invitationMoveTitle": "Move the invitation?",
+      "invitationMoveQuestion": "Someone else organizes “{{title}}”. Moving it deletes your copy: the organizer gets a decline, and the moved copy has no attendees. Move it anyway?",
+      "invitationMoveQuestionSilent": "Someone else organizes “{{title}}”. Moving it deletes your copy without the organizer hearing of it, and the moved copy has no attendees. Move it anyway?",
+      "invitationMoveYes": "Move"
     },
     "accounts": {
       "title": "Manage accounts",
@@ -2562,7 +2688,7 @@
       "intro": "Windows shows notifications only from programs that have an entry in the Start menu. Aperio runs without an installer, so it adds this entry only when you ask: a shortcut named Aperio in your own Start menu folder.",
       "statusSetUp": "Set up. Windows can show Aperio's reminders; whether it does also depends on Windows' own notification settings.",
       "statusNotSetUp": "Not set up. Windows does not show Aperio's reminders, neither as a banner nor in the notification center.",
-      "statusForeign": "Not set up. A Start menu entry named Aperio exists, but it was not made for notifications, so Windows does not show Aperio's reminders. Setting up replaces this entry.",
+      "statusForeign": "Not set up. A Start menu entry named Aperio exists, but it was not made for notifications, so Windows does not show Aperio's reminders.",
       "statusPointsElsewhere": "Set up for another copy of Aperio: {{target}}. At start, Aperio points the entry at itself; set it up again to point it at this copy now.",
       "statusDevBuild": "This is a development build started from a build folder. Windows shows its notifications under Windows PowerShell, so there is nothing to set up.",
       "statusUnknown": "Aperio could not check the Start menu entry: {{error}}",
@@ -2574,7 +2700,10 @@
       "failed": "The Start menu entry could not be changed: {{error}}",
       "hintTitle": "Reminders are not showing",
       "hintBody": "A reminder came due, but Windows did not show it, because Aperio has no Start menu entry for notifications yet. Aperio can add one now. You can also do this later under Settings, General, Windows notifications. Aperio does not ask again until it is started again.",
-      "hintLater": "Not now"
+      "hintLater": "Not now",
+      "replaceTitle": "Replace the Start menu entry?",
+      "replaceQuestion": "The Start menu already has an entry called Aperio that Aperio did not make for notifications. Setting up replaces it. Replace it?",
+      "replaceYes": "Replace"
     }
   },
   "sidebar": {
@@ -2874,6 +3003,12 @@
       "lastSynced": "Last synced: {{time}}",
       "neverSynced": "No sync run yet.",
       "syncFailed": "The contact sync could not be started: {{reason}}"
+    },
+    "readOnlyCalendar": {
+      "moveRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was moved.",
+      "deleteRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was deleted.",
+      "duplicateRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was duplicated.",
+      "dropRefused": "“{{title}}” was not moved: Aperio cannot edit “{{calendar}}”."
     }
   },
   "widgets": {
@@ -3018,6 +3153,8 @@
       "notInvited": "{{guest}} is not invited to “{{title}}”. The reply was not entered.",
       "notInvitedFrom": "{{guest}} answered from {{address}}; that address is not invited to “{{title}}”. The reply was not entered.",
       "providerInvites": "The calendar server sends the invitations to “{{title}}”. It enters the reply from {{guest}} itself; nothing changed here.",
+      "older": "{{guest}} has already sent a newer reply to “{{title}}”. This older one was not entered.",
+      "olderOccurrence": "{{guest}} has already sent a newer reply for {{when}} to “{{title}}”. This older one was not entered.",
       "failed": "The reply from {{guest}} to “{{title}}” could not be entered: {{message}}",
       "applyFailed": "The replies in “{{file}}” could not be entered. Try again later."
     },
@@ -3028,7 +3165,6 @@
       "stillChecking": "Aperio is still checking whether you organize this appointment yourself. Try again in a moment.",
       "listKept": "Invitations from others keep their organizer and attendees in “{{calendar}}”, and nobody is notified.",
       "listKeptTentative": "Invitations from others keep their organizer and attendees in “{{calendar}}”, and nobody is notified. Your answer then reads “tentative”.",
-      "listSetAside": "“{{calendar}}” cannot take the organizer and the attendees of invitations without notifying someone; such appointments become your own, without attendees.",
       "listStillChecking": "Aperio is still checking which of these appointments you organize yourself. Try again in a moment."
     },
     "skipped": {
@@ -3096,6 +3232,21 @@
       "unknowable": "“{{calendar}}” does not keep a file's identity, so Aperio cannot tell what of this is already there.",
       "editorUnknowable": "“{{calendar}}” does not keep a file's identity, so Aperio cannot tell whether this appointment is already there.",
       "editorStillChecking": "Aperio is still checking whether this appointment is already in “{{calendar}}”. Try again in a moment."
+    },
+    "confirm": {
+      "titleEditor": "Create the appointment?",
+      "titleList_one": "Import the appointment?",
+      "titleList_other": "Import the appointments?",
+      "askEditor": "Create it anyway?",
+      "askList": "Import anyway?",
+      "yesEditor": "Create",
+      "yesList": "Import",
+      "doubled": "What is there already would come twice.",
+      "mayDouble": "What is there already might come twice.",
+      "setAside_one": "“{{calendar}}” cannot keep the organizer and attendees of an invitation without telling someone: {{titles}} becomes your own appointment, without attendees.",
+      "setAside_other": "“{{calendar}}” cannot keep the organizer and attendees of invitations without telling someone: {{titles}} become your own appointments, without attendees.",
+      "copies_one": "{{titles}} is in “{{calendar}}” already and is imported as a copy.",
+      "copies_other": "{{titles}} are in “{{calendar}}” already and are imported as copies."
     }
   }
 }

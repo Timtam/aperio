@@ -30,8 +30,10 @@
 //! jiff's own lookup, which ignores case, would also take `Factory` and
 //! `Etc/Unknown`): a Rust caller that reads a stored series' zone resolves it
 //! through [`canonical_zone`] first — `cal_core::zone_of` does both — as
-//! host-core's reminders do. The CalDAV and Graph adapters still parse the
-//! stored spelling (DESIGN-series-time-zone.md, "Risiken").
+//! host-core's reminders do. The CalDAV, iCal and Graph adapters resolve a
+//! stored name through `zone_of` too; iCal keeps the stored spelling on the
+//! wire, and Graph is sent it as [`tzdata_spelling`] spells it
+//! (DESIGN-series-time-zone.md, "Risiken").
 //!
 //! Pinned row by row in `tests/fixtures/seriesClock.json`; the `contract`
 //! module below reads it, and so do the phone's door tests in cal-ffi and the
@@ -83,6 +85,18 @@ pub fn canonical_zone(name: &str) -> Option<&'static str> {
         .binary_search_by(|(entry, _, _)| ascii_folded(entry, name))
         .ok()
         .map(|at| zone_names::NAMES[at].1)
+}
+
+/// A tzdata name as tzdata spells it, or `None` when tzdata does not know the
+/// name: [`canonical_zone`]'s match, but the name itself rather than the zone
+/// it resolves to. "europe/berlin" gives "Europe/Berlin", "us/eastern"
+/// "US/Eastern" (a link stays a link). For a provider that is handed the name
+/// and may not match it in any case.
+pub fn tzdata_spelling(name: &str) -> Option<&'static str> {
+    zone_names::NAMES
+        .binary_search_by(|(entry, _, _)| ascii_folded(entry, name))
+        .ok()
+        .map(|at| zone_names::NAMES[at].0)
 }
 
 /// Every tzdata name with the zone it resolves to and its kind, sorted by the
@@ -216,6 +230,19 @@ mod table {
         for (name, target, _) in zone_names::NAMES {
             assert_eq!(canonical_zone(name), Some(*target), "{name}");
             assert_eq!(canonical_zone(target), Some(*target), "{name} -> {target}");
+        }
+    }
+
+    #[test]
+    fn a_name_in_any_case_is_spelled_as_tzdata_spells_it() {
+        assert_eq!(tzdata_spelling("europe/berlin"), Some("Europe/Berlin"));
+        // A link stays a link, in its own case.
+        assert_eq!(tzdata_spelling("us/eastern"), Some("US/Eastern"));
+        assert_eq!(tzdata_spelling("ETC/UTC"), Some("Etc/UTC"));
+        assert_eq!(tzdata_spelling(" Europe/Berlin"), None);
+        assert_eq!(tzdata_spelling("Mars/Olympus"), None);
+        for (name, _, _) in zone_names::NAMES {
+            assert_eq!(tzdata_spelling(name), Some(*name), "{name}");
         }
     }
 

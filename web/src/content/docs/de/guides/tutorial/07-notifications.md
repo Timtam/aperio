@@ -21,8 +21,9 @@ lernst, wie du auf sie reagierst.
      speichern (iCloud und andere CalDAV-Kalender, Aperios eigene Kalender),
      und für eine Erinnerung **Nur in Aperio**. Google, Exchange und Outlook
      kennen nur Erinnerungen vor Beginn; hat eine Zeile dort trotzdem „Nach
-     Beginn“, etwa aus einem kopierten Termin, sagt sie, dass sie nicht
-     ankommt. Sie klingelt auch, wenn der Termin dann schon vorbei ist. Bei
+     Beginn“, etwa aus einem kopierten Termin, fragt Aperio beim Speichern, ob
+     der Termin trotzdem so gespeichert werden soll, denn sie käme dort nicht
+     an. Sie klingelt auch, wenn der Termin dann schon vorbei ist. Bei
      Aufgaben heißt sie **Nach Fälligkeit**; Aperio zeigt sie dort, bietet sie
      aber nicht neu an.
    - **Vor dem Ende** und **Zum Ende** (nur bei Terminen): wie lange vor dem
@@ -30,8 +31,9 @@ lernst, wie du auf sie reagierst.
      Ende. Wie „Nach Beginn“ gibt es sie nur, wo sie ankommen: in iCloud und
      anderen CalDAV-Kalendern, Aperios eigenen Kalendern und für eine
      Erinnerung **Nur in Aperio**. Google, Exchange und Outlook zählen jede
-     Erinnerung ab dem Beginn; hat eine Zeile dort trotzdem eine, sagt sie,
-     dass sie nicht ankommt. Bei einem ganztägigen Termin ist das Ende die
+     Erinnerung ab dem Beginn; hat eine Zeile dort trotzdem eine, fragt Aperio
+     beim Speichern, denn sie käme dort nicht an. Bei einem ganztägigen Termin
+     ist das Ende die
      Mitternacht nach seinem letzten Tag.
    - **Zu festem Zeitpunkt**: an einem Datum zu einer Uhrzeit.
    - **Beim nächsten App-Start nach Fälligkeit**: Aperio meldet sich, wenn
@@ -170,7 +172,9 @@ Erinnerungen oder bewusst ohne behält diese Wahl, und ein Termin ohne eigene
 Erinnerungen bekommt den Eintrag in Aperio weiterhin. Exchange- und
 Outlook-Kalender speichern eine einzige Erinnerung „Vor Beginn" oder „Zu
 Beginn"; dort wird nur der erste solche Eintrag angehängt, eine feste Uhrzeit
-kommt in diesen Terminen nicht an.
+kommt in diesen Terminen nicht an. Hängst du einen Eintrag an, der so nicht
+ankäme – einen zweiten „Vor Beginn“, einen „Nach Beginn“ oder einen ab dem
+Ende –, fragt Aperio vorher, ob er trotzdem so eingestellt werden soll.
 
 Ein angehängter Eintrag ist beim Speichern keine Überraschung. Legst du in so
 einem Kalender einen Termin an, zeigt der Editor diese Zeilen bereits an,
@@ -289,7 +293,10 @@ diesen Kalender liest, erinnert ebenfalls – die Kalender-App deines Telefons,
 ein Sprachassistent, der dein Konto vorliest, und jeder, mit dem du den Kalender
 teilst. Exchange- und Outlook-Kalender speichern eine einzige Erinnerung „Vor
 Beginn" oder „Zu Beginn" pro Termin; dort überlebt nur die erste angehängte, eine
-zweite oder eine zu fester Uhrzeit setzt du besser auf **Nur in Aperio**.
+zweite oder eine zu fester Uhrzeit setzt du besser auf **Nur in Aperio**. Hängst
+du dort doch eine zweite an, fragt Aperio beim Speichern („Trotzdem
+speichern?“), ebenso beim Verschieben oder Kopieren eines Termins in einen
+solchen Kalender.
 
 **Nur in Aperio** behält sie hier. Der Termin auf dem Server bleibt unberührt,
 niemand, der den Kalender mitliest, sieht sie, und keine andere App sagt sie an
