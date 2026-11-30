@@ -34,6 +34,7 @@ import { isSeriesOccurrence } from '../intl/recurrence';
 import {
   moveOrCopyEvent,
   moveTaskToList,
+  remindersWrittenBy,
   type MoveCopyScope,
   SeriesNotLoadedError,
 } from '../state/moveActions';
@@ -301,6 +302,8 @@ export function MoveCopyDialog({
      *  render's (review round 4). */
     run: () => Promise<void>;
   } | null>(null);
+  // The question's reminders being read: a second press waits for it.
+  const preparing = useRef(false);
   const onSubmit = useCallback(
     async (e: FormEvent, confirmed = false, withoutTimes = false) => {
       e.preventDefault();
@@ -324,10 +327,20 @@ export function MoveCopyDialog({
       }
 
       if (!confirmed && target.kind === 'event') {
+        // The reminders the write sends: the whole series' from a changed
+        // occurrence, not its own (review round 6). Read once at a time.
+        if (preparing.current) return;
+        preparing.current = true;
+        let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+        try {
+          reminders = await remindersWrittenBy(target.event, scope);
+        } finally {
+          preparing.current = false;
+        }
         const ask = eventMoveQuestion(
           {
             target: calendars.find((c) => c.id === targetContainerId),
-            reminders: target.event.reminders,
+            reminders,
             mode,
             invitation: invitationMoveQuestion(
               calendars.find((c) => c.id === target.event.calendar_id),

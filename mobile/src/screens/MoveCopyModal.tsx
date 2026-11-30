@@ -38,6 +38,7 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import {
   moveOrCopyEvent,
   moveOrCopyTask,
+  remindersWrittenBy,
   type MoveCopyMode,
   type MoveCopyScope,
   SeriesNotLoadedError,
@@ -358,10 +359,19 @@ function MoveCopyScreen({
         params.event,
         mode,
       );
+      // The reminders the write sends: the whole series' from a changed
+      // occurrence, not its own (review round 6). Mirrors the desktop.
+      asking.current = true;
+      let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+      try {
+        reminders = await remindersWrittenBy(params.event, scope);
+      } finally {
+        asking.current = false;
+      }
       const ask = eventMoveQuestion(
         {
           target: calendars.find((c) => c.id === targetContainerId),
-          reminders: params.event.reminders,
+          reminders,
           mode,
           invitation,
         },

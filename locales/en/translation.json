@@ -2090,8 +2090,8 @@
         "titleImport": "Import anyway?",
         "askImport": "Import like this anyway?",
         "yesImport": "Import anyway",
-        "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first attached one arrives, one more does not.",
-        "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first attached one arrives, {{count}} more do not."
+        "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first one on the appointment would arrive, one more would not.",
+        "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first one on the appointment would arrive, {{count}} more would not."
       }
     },
     "task": {
@@ -2305,6 +2305,7 @@
         "lost_one": "“{{list}}” stores whole days only: the task’s time would be lost there.",
         "lost_other": "“{{list}}” stores whole days only: the task’s times would be lost there.",
         "lostSubtasks_one": "“{{list}}” stores whole days only: the time of one subtask would be lost there.",
+        "lostOneSubtaskTimes": "“{{list}}” stores whole days only: the times of one subtask would be lost there.",
         "lostSubtasks_other": "“{{list}}” stores whole days only: the times of {{count}} subtasks would be lost there.",
         "lostBoth_one": "“{{list}}” stores whole days only: the times of the task and of one subtask would be lost there.",
         "lostBoth_other": "“{{list}}” stores whole days only: the times of the task and of {{count}} subtasks would be lost there."

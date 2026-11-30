@@ -91,6 +91,22 @@ describe('taskTimeLossQuestion', () => {
     expect(both?.confirm).toBe('Ohne Uhrzeiten speichern');
   });
 
+  it('says "Uhrzeiten" of one subtask with a planned and a deadline time (review round 6)', () => {
+    const q = taskTimeLossQuestion(
+      {
+        storable: false,
+        listName: 'Google',
+        task: dayOnly,
+        moved: [{ ...timed, deadline_date: '2026-12-14', deadline_time: '18:00:00' }],
+        action: 'move',
+      },
+      de,
+    );
+    expect(q?.message).toBe(
+      '„Google“ speichert nur ganze Tage: Die Uhrzeiten einer Unteraufgabe gingen dort verloren. Ohne Uhrzeiten verschieben?',
+    );
+  });
+
   it('counts a deadline time, and a time only with its date', () => {
     expect(hasTimeOfDay({ deadline_date: '2026-12-14', deadline_time: '18:00:00' })).toBe(true);
     expect(hasTimeOfDay({ scheduled_date: null, scheduled_time: '10:00:00' })).toBe(false);

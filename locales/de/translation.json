@@ -2090,8 +2090,8 @@
         "titleImport": "Trotzdem importieren?",
         "askImport": "Trotzdem so importieren?",
         "yesImport": "Trotzdem importieren",
-        "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste angehängte kommt an, eine weitere nicht.",
-        "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste angehängte kommt an, {{count}} weitere nicht."
+        "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste im Termin käme an, eine weitere nicht.",
+        "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste im Termin käme an, {{count}} weitere nicht."
       }
     },
     "task": {
@@ -2305,6 +2305,7 @@
         "lost_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeit der Aufgabe ginge dort verloren.",
         "lost_other": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe gingen dort verloren.",
         "lostSubtasks_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeit einer Unteraufgabe ginge dort verloren.",
+        "lostOneSubtaskTimes": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten einer Unteraufgabe gingen dort verloren.",
         "lostSubtasks_other": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten von {{count}} Unteraufgaben gingen dort verloren.",
         "lostBoth_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und einer Unteraufgabe gingen dort verloren.",
         "lostBoth_other": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und von {{count}} Unteraufgaben gingen dort verloren."

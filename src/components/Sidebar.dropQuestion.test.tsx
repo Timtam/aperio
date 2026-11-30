@@ -304,3 +304,39 @@ describe('Sidebar → dropping an appointment whose reminder the calendar does n
     );
   });
 });
+
+describe('Sidebar → dropping a changed occurrence of a series', () => {
+  it("asks about the series' reminders, which the drop moves", async () => {
+    // The series keeps "10 minutes after the start"; this occurrence was
+    // changed and has none of its own (review round 6).
+    const series = {
+      ...INVITATION,
+      id: 'ev-series',
+      calendar_id: 'cal-home',
+      title: 'Teamrunde',
+      attendees: [],
+      organized_elsewhere: false,
+      recurrence: { rrule: 'FREQ=WEEKLY' },
+      reminders: [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }],
+    };
+    const changed = { ...series, id: 'ev-series::rid::20261214T090000Z', recurrence: null, reminders: [] };
+    invokeMock.mockImplementation((command: string) =>
+      command === 'get_event_by_id' ? Promise.resolve(series) : new Promise(() => {}),
+    );
+    const { Sidebar } = await import('./Sidebar');
+    render(<Sidebar collapsed={false} />);
+    const row = (await screen.findAllByRole('treeitem')).find((el) =>
+      (el.textContent ?? '').includes('Arbeit'),
+    );
+    const payload = JSON.stringify(changed);
+    const dataTransfer = {
+      types: ['application/aperio-event'],
+      getData: (type: string) => (type === 'application/aperio-event' ? payload : ''),
+    };
+    await act(async () => {
+      fireEvent.drop(row!, { dataTransfer });
+    });
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+    expect(question.textContent).toMatch(/Eine Erinnerung nach Beginn käme in „Arbeit“ nicht an/);
+  });
+});

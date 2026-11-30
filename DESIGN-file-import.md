@@ -552,6 +552,10 @@ Terminen eine Frage oder `null`; Desktop (`ConfirmDialog`, Fokus auf
   Eine Einladung, die der Kalender behält, fragt dafür nie: Sie behält ihre
   Kennung überall (Google importiert sie im Hauptkalender danach), ein
   Doppel lehnt der Kalender als `uid-taken` ab (Prüfrunde 1, 2026-11-30).
+  Dazu in der Liste Erinnerungen aus der Datei, die der Kalender nicht
+  behält (`remindersQuestion`, über alle gewählten Zeilen gezählt, mit
+  `oneQuestion` in dieselbe Frage; Prüfrunde 5). Ist das der einzige Grund,
+  fragt die Liste „Trotzdem importieren?“ mit „Trotzdem importieren“.
 - **Editor**: „Termin anlegen?“ mit „Anlegen“; trifft dort auch die Frage
   „Trotzdem speichern?“ (Erinnerungen, die nicht ankommen; Serie in UTC) zu,
   fasst `oneQuestion` beide in einen Dialog, nie zwei hintereinander.

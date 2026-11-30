@@ -30,6 +30,25 @@ import {
 } from '../api/calendar';
 import { createTask, updateTask } from '../api/client';
 
+/**
+ * The reminders a move or copy of `event` writes, for the question before it
+ * (review round 6): one occurrence's own where only it goes, else the series
+ * row's — the loaded master, as the write loads it, never a changed
+ * occurrence's own. A master that cannot be loaded gives the event's: the
+ * write itself then refuses, writing nothing.
+ */
+export async function remindersWrittenBy(
+  event: CalendarEvent,
+  scope: MoveCopyScope = 'series',
+): Promise<CalendarEvent['reminders']> {
+  if (scope === 'occurrence' && isSeriesOccurrence(event)) return event.reminders;
+  try {
+    return (await seriesRowOf(event)).reminders;
+  } catch {
+    return event.reminders;
+  }
+}
+
 export type MoveCopyMode = 'move' | 'copy';
 /** For a recurring event: act on just the focused occurrence, or the whole
  *  series. Ignored for non-recurring events. */

@@ -38,6 +38,7 @@ import { useDialogState } from '../state/dialogStateContext';
 import {
   EVENT_DND_TYPE,
   moveEventToCalendar,
+  remindersWrittenBy,
   moveTaskToList,
   readEventDrag,
   readTaskDrag,
@@ -2036,11 +2037,21 @@ function LeafRow({
         );
         return;
       }
+      if (dropping.current) return;
       if (!confirmed) {
+        // The reminders the move writes: the whole series' (a drop moves
+        // the series), not a changed occurrence's own (review round 6).
+        dropping.current = true;
+        let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+        try {
+          reminders = await remindersWrittenBy(event, 'series');
+        } finally {
+          dropping.current = false;
+        }
         const ask = eventMoveQuestion(
           {
             target: destination,
-            reminders: event.reminders,
+            reminders,
             mode: 'move',
             invitation: invitationMoveQuestion(
               calendars.find((c) => c.id === event.calendar_id),

@@ -75,16 +75,20 @@ export function taskTimeLossQuestion(
   if (!own && subtasks === 0) return null;
   const action = input.action ?? 'save';
   const list = input.listName;
+  const subtaskTimes = timedSubtasks.reduce((sum, task) => sum + timesOfDay(task), 0);
   const reason =
     subtasks === 0
       ? t('dialogs.task.timeLoss.lost', { list, count: ownTimes })
-      : t(own ? 'dialogs.task.timeLoss.lostBoth' : 'dialogs.task.timeLoss.lostSubtasks', {
-          list,
-          count: subtasks,
-        });
+      : !own && subtasks === 1 && subtaskTimes > 1
+        ? // One subtask with a planned and a deadline time (review round 6).
+          t('dialogs.task.timeLoss.lostOneSubtaskTimes', { list })
+        : t(own ? 'dialogs.task.timeLoss.lostBoth' : 'dialogs.task.timeLoss.lostSubtasks', {
+            list,
+            count: subtasks,
+          });
   // "Ohne Uhrzeiten …" / "without times" where more than one is lost: a
   // planned time and a deadline time are two (review round 5).
-  const times = ownTimes + timedSubtasks.reduce((sum, task) => sum + timesOfDay(task), 0);
+  const times = ownTimes + subtaskTimes;
   const title = t(TITLE[action], { count: times });
   return { title, message: `${reason} ${title}`, confirm: t(YES[action], { count: times }) };
 }

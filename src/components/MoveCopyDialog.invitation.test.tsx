@@ -11,9 +11,11 @@ import { MoveCopyDialog } from './MoveCopyDialog';
  * (Toni, 2026-11-30: "Einladung verschieben").
  */
 
-const { invokeMock, announced } = vi.hoisted(() => {
+const { invokeMock, announced, master } = vi.hoisted(() => {
   const announced: string[] = [];
+  const master: { row: unknown } = { row: null };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
+    if (command === 'get_event_by_id') return Promise.resolve(master.row);
     if (command === 'create_event') {
       const request = (payload as { request: Record<string, unknown> }).request;
       return Promise.resolve({ ...request, id: 'copy-1' });
@@ -26,7 +28,7 @@ const { invokeMock, announced } = vi.hoisted(() => {
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, announced };
+  return { invokeMock, announced, master };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -198,5 +200,53 @@ describe('MoveCopyDialog → reminders the target calendar does not keep', () =>
     const question = await screen.findByRole('dialog', { name: 'Trotzdem kopieren?' });
     fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem kopieren' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
+  });
+});
+
+describe('MoveCopyDialog → the whole series from a changed occurrence', () => {
+  // The series keeps "10 minutes after the start"; this one occurrence was
+  // changed and has none of its own (review round 6).
+  const SERIES = {
+    ...WITH_AFTER_START,
+    id: 'ev-series',
+    title: 'Teamrunde',
+    recurrence: { rrule: 'FREQ=WEEKLY' },
+  } as unknown as CalendarEvent;
+  const CHANGED = {
+    ...SERIES,
+    id: 'ev-series::rid::20261214T090000Z',
+    recurrence: null,
+    reminders: [],
+  } as unknown as CalendarEvent;
+
+  it("asks about the series' reminders, which the move writes", async () => {
+    master.row = SERIES;
+    try {
+      open(CHANGED);
+      const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: 'cal-google' } });
+      fireEvent.click(screen.getByRole('radio', { name: 'Gesamte Serie' }));
+      fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+      const question = await screen.findByRole('dialog', { name: 'Trotzdem verschieben?' });
+      expect(question.textContent).toMatch(/Eine Erinnerung nach Beginn käme in „Google“ nicht an/);
+      expect(writes()).toHaveLength(0);
+    } finally {
+      master.row = null;
+    }
+  });
+
+  it("asks nothing about the series' reminders when only this occurrence goes", async () => {
+    master.row = SERIES;
+    try {
+      open(CHANGED);
+      const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: 'cal-google' } });
+      fireEvent.click(screen.getByRole('radio', { name: 'Nur diesen Termin' }));
+      fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+      await waitFor(() => expect(writes().length).toBeGreaterThan(0));
+      expect(screen.queryByRole('dialog', { name: 'Trotzdem verschieben?' })).toBeNull();
+    } finally {
+      master.row = null;
+    }
   });
 });
