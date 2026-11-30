@@ -45,8 +45,9 @@ which of your accounts holds the dataset.
    same state.
 
 On the **very first launch** the setup wizard asks for the storage location
-directly — that is also where you decide whether to adopt an existing
-dataset or start a new one.
+directly. If a dataset is already there, Aperio asks before joining whether
+this device should take it over, naming its state and the devices already on
+it; on an empty target it starts a new one.
 
 If Aperio cannot start syncing through the chosen account after a restart —
 a locked keychain, a credential that is no longer there, a server

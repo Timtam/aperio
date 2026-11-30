@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { collectValues, firstMissingField } from '@aperio/shared';
+import { collectValues, firstMissingField, joinDatasetQuestion } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import {
@@ -26,6 +26,7 @@ import { fetchAccountsNeedingConnect } from '../accountsNeedingConnect';
 import { AccountSchemaForm } from '../AccountSchemaForm';
 import { FocusableNote } from '../../a11y/FocusableNote';
 import { SyncSftpTrustDialog } from '../SyncSftpTrustDialog';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { useSyncErrorMessage } from './syncErrorMessage';
 
 /** The snapshot's date in the user's own format, falling back to the raw
@@ -34,9 +35,10 @@ import { useSyncErrorMessage } from './syncErrorMessage';
 function formatSnapshotTime(
   fmt: ReturnType<typeof useDateFormat>,
   timestamp: string,
+  pattern = 'PPP',
 ): string {
   try {
-    return fmt.format(new Date(timestamp), 'PPP');
+    return fmt.format(new Date(timestamp), pattern);
   } catch {
     return timestamp;
   }
@@ -119,6 +121,30 @@ export function SyncTargetSchemaForm({
 
   const errorRef = useRef<HTMLParagraphElement>(null);
   const passphraseRef = useRef<HTMLInputElement>(null);
+
+  // The question before joining a dataset that is already there, answered
+  // inside connect(): the press waits for it.
+  const [joinAsk, setJoinAsk] = useState<{
+    question: { title: string; message: string; confirm: string };
+    answer: (yes: boolean) => void;
+  } | null>(null);
+  const pendingAnswer = useRef<((yes: boolean) => void) | null>(null);
+  const askJoin = useCallback(
+    (question: { title: string; message: string; confirm: string }) =>
+      new Promise<boolean>((resolve) => {
+        const answer = (yes: boolean) => {
+          if (pendingAnswer.current !== answer) return;
+          pendingAnswer.current = null;
+          setJoinAsk(null);
+          resolve(yes);
+        };
+        pendingAnswer.current = answer;
+        setJoinAsk({ question, answer });
+      }),
+    [],
+  );
+  // Left with the question open: no join.
+  useEffect(() => () => pendingAnswer.current?.(false), []);
 
   /** Say a refusal once, by landing on it — the node carries the sentence as
    *  its accessible name, so announcing it as well would speak it twice.
@@ -233,6 +259,16 @@ export function SyncTargetSchemaForm({
           });
           return;
         }
+        // Joining takes over what the dataset holds: asked first, naming
+        // when it was last compacted and which devices are on it (Toni,
+        // 2026-11-30: "Sync-Datensatz beitreten"). Busy stays on meanwhile,
+        // so a second press asks nothing more.
+        const question = joinDatasetQuestion(p, {
+          mode: 'join',
+          when: (iso) => formatSnapshotTime(fmt, iso, 'PPPp'),
+          t,
+        });
+        if (question && !(await askJoin(question))) return;
         await acceptRemoteDatasetValues(kind, sent, device, pp);
         const needing = (await fetchAccountsNeedingConnect(i18n.language)) ?? [];
         announce(t('dialogs.settings.sync.onboardRestoreOk'), 'assertive');
@@ -259,8 +295,10 @@ export function SyncTargetSchemaForm({
     }
   }, [
     announce,
+    askJoin,
     busy,
     deviceName,
+    fmt,
     kind,
     messageForError,
     missing,
@@ -326,9 +364,6 @@ export function SyncTargetSchemaForm({
 
       {preview?.kind === 'existing' && (
         <div className="sync-panel__preview">
-          <FocusableNote className="form__hint">
-            {t('dialogs.settings.sync.onboardPreviewExisting')}
-          </FocusableNote>
           {/* What is actually over there: when it was last compacted, and which
               devices are already on it. A dataset the user does not recognise is
               the one thing that should stop them joining, and "a dataset is
@@ -372,6 +407,17 @@ export function SyncTargetSchemaForm({
             : t('dialogs.settings.sync.targetConnect')}
         </button>
       </div>
+
+      {joinAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => joinAsk.answer(false)}
+          onConfirm={() => joinAsk.answer(true)}
+          title={joinAsk.question.title}
+          message={joinAsk.question.message}
+          confirmLabel={joinAsk.question.confirm}
+        />
+      )}
 
       {trust && (
         <SyncSftpTrustDialog

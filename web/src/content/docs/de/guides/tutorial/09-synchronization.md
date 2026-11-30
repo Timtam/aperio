@@ -44,8 +44,9 @@ nur noch aus, welches deiner Konten den Datensatz hält.
    teilen sich nun denselben Stand.
 
 Beim **allerersten Start** fragt der Einrichtungsassistent den Speicherort
-direkt ab – dort entscheidest du auch, ob ein vorhandener Datensatz
-übernommen oder ein neuer angelegt wird.
+direkt ab. Ist dort schon ein Datensatz, fragt Aperio vor dem Beitreten, ob
+dieses Gerät ihn übernehmen soll, und nennt dazu seinen Stand und die Geräte,
+die ihn schon nutzen; an einem leeren Ziel legt es einen neuen an.
 
 Kann Aperio nach einem Neustart über das gewählte Konto nicht
 synchronisieren – gesperrter Schlüsselbund, fehlende Zugangsdaten, ein auf

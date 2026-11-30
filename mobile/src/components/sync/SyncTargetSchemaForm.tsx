@@ -13,6 +13,7 @@ import {
 import {
   collectValues,
   firstMissingField,
+  joinDatasetQuestion,
   type AccountFormSpec,
 } from '@aperio/shared';
 
@@ -35,6 +36,7 @@ import { useSyncErrorMessage } from '../../api/syncErrorMessage';
 import { formatLongDateTime } from '../../intl/dateFormat';
 import { useThemedStyles, type ThemeColors } from '../../theme';
 import { AccountSchemaForm } from '../AccountSchemaForm';
+import { askNative } from '../askNative';
 import { AppDialog } from '../AppDialog';
 import { RadioGroup } from '../RadioGroup';
 
@@ -269,6 +271,16 @@ export function SyncTargetSchemaForm({
           requestAnimationFrame(() => focusOn(passphraseRef.current));
           return;
         }
+        // Joining takes over what the dataset holds: asked first in a native
+        // alert, naming when it was last compacted and which devices are on
+        // it (Toni, 2026-11-30: "Sync-Datensatz beitreten"). Busy stays on
+        // meanwhile. Mirrors the desktop.
+        const question = joinDatasetQuestion(p, {
+          mode: 'join',
+          when: (iso) => formatSnapshotTime(iso, i18n.language),
+          t,
+        });
+        if (question && !(await askNative(question, t('dialogs.confirm.cancel')))) return;
         await acceptRemoteDatasetValues(kind, sent, device, pp);
         void refreshExternalCache().catch(() => undefined);
         announce(t('dialogs.settings.sync.onboardRestoreOk'));
@@ -305,6 +317,7 @@ export function SyncTargetSchemaForm({
     busy,
     deviceName,
     focusOn,
+    i18n.language,
     kind,
     messageForError,
     missing,
@@ -394,9 +407,6 @@ export function SyncTargetSchemaForm({
 
       {preview?.kind === 'existing' && (
         <View style={styles.field}>
-          <Text style={styles.hint} accessibilityRole="text">
-            {t('dialogs.settings.sync.onboardPreviewExisting')}
-          </Text>
           {/* What is actually over there: when it was last compacted, and which
               devices are already on it. A dataset the user does not recognise is
               the one thing that should stop them joining, and "a dataset is

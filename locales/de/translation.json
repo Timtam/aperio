@@ -1085,7 +1085,6 @@
         "targetAddAccount": "Konto hinzufügen (wechselt zu den Konten-Einstellungen)",
         "targetFieldRequired": "{{label}} wird gebraucht, bevor dieses Ziel erreicht werden kann.",
         "targetConnect": "Dieses Ziel verbinden",
-        "onboardPreviewExisting": "Hier liegt bereits ein Aperio-Datensatz. Verbinden tritt ihm bei, und dieses Gerät übernimmt, was er enthält.",
         "onboardRestoreOk": "Dem Datensatz auf diesem Ziel beigetreten.",
         "onboardCreateOk": "Neuen Datensatz auf diesem Ziel angelegt.",
         "targetHostKeyUntrusted": "Der Fingerabdruck dieses Servers ist auf diesem Gerät noch nicht bestätigt. Prüfe ihn, bevor dieses Konto den Datensatz hält.",
@@ -1226,7 +1225,19 @@
         "adoptRemoteE2eAction": "Entsperren und fortfahren",
         "adoptRemoteE2eRunning": "Wird entsperrt …",
         "adoptRemoteE2eOk": "Verschlüsselung entsperrt. Synchronisation wird fortgesetzt.",
-        "intervalMoved": "Wie oft dieses Gerät synchronisiert, legt das Aktualisierungs-Intervall unter Allgemein fest. Es gilt auch für Kalender, Aufgaben und Kontakte, mit und ohne Synchronisation."
+        "intervalMoved": "Wie oft dieses Gerät synchronisiert, legt das Aktualisierungs-Intervall unter Allgemein fest. Es gilt auch für Kalender, Aufgaben und Kontakte, mit und ohne Synchronisation.",
+        "joinAsk": {
+          "title": "Diesem Datensatz beitreten?",
+          "message": "Hier liegt bereits ein Aperio-Datensatz ({{details}}). Beim Beitreten übernimmt dieses Gerät, was er enthält. Beitreten?",
+          "yes": "Beitreten",
+          "mergeTitle": "Mit diesem Datensatz zusammenführen?",
+          "mergeMessage": "Über {{account}} liegt bereits ein Aperio-Datensatz ({{details}}). Dieses Gerät führt seine Daten beim nächsten Abgleich mit ihm zusammen; die anderen Geräte bekommen sie auch. Trotzdem verbinden?",
+          "mergeYes": "Verbinden",
+          "snapshot": "Stand vom {{time}}",
+          "neverCompacted": "noch nie zusammengefasst",
+          "devices_one": "Gerät: {{names}}",
+          "devices_other": "Geräte: {{names}}"
+        }
       },
       "dayMarkers": {
         "heading": "Check-in",
