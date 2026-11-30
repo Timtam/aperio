@@ -26,8 +26,10 @@ export type JoinPreview =
  *   devices get it too (Toni: "Zusammenführen erfragen").
  *
  * Nothing is asked for an empty target (a new dataset is started), for a
- * dataset this device is already on, or for one this version cannot read
- * (the connect refuses that before writing). The question names when the
+ * dataset this device is already on, or for one that needs a newer Aperio
+ * (`app_too_old`: the connect refuses that before writing). A dataset whose
+ * schema is ahead (`schema_ahead`) is joined all the same, so it is asked
+ * like any other (review round 2). The question names when the
  * dataset was last compacted and which devices are on it: a dataset the user
  * does not recognise is the one thing that should stop them. `when` formats
  * the snapshot's instant.
@@ -42,7 +44,7 @@ export function joinDatasetQuestion(
   },
 ): { title: string; message: string; confirm: string } | null {
   if (preview.kind !== 'existing') return null;
-  if (preview.compatibility != null && preview.compatibility.kind !== 'ok') return null;
+  if (preview.compatibility?.kind === 'app_too_old') return null;
   if (preview.devices.some((device) => device.is_this_device)) return null;
   const { mode, account, when, t } = options;
   const parts: string[] = [

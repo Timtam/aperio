@@ -49,6 +49,7 @@ import {
   taskAssignmentMode,
   taskPrefillFrom,
   taskTimeLossQuestion,
+  WITHOUT_TIMES,
   withLaterForBusy,
   writeAfterLanded,
   writeErrorMessage,
@@ -1307,7 +1308,7 @@ export function TaskDialog({
   // (Toni, 2026-11-30: "Uhrzeit der Aufgabe"). The answer saves without it.
   const [timeLossAsk, setTimeLossAsk] = useState<{
     key: string;
-    values: Record<string, string>;
+    values: Record<string, string | number>;
   } | null>(null);
   const listSelectRef = useRef<HTMLSelectElement>(null);
   const onSubmit = useCallback(
@@ -1343,6 +1344,11 @@ export function TaskDialog({
           scheduledTime: form.scheduledTime,
           deadlineDate: form.deadlineDate,
           deadlineTime: form.deadlineTime,
+          // A list change takes the subtasks along, and their times with them.
+          moved:
+            task !== null && !isSubtask && form.listId !== task.list_id
+              ? collectDescendants(task.id, tasks)
+              : [],
         });
         if (ask) {
           setTimeLossAsk(ask);
@@ -1656,7 +1662,9 @@ export function TaskDialog({
               // reads as "nothing was changed" (decision 277).
               const row = await writeAfterLanded('subtasks', () =>
                 invoke<Task>('update_task', {
-                  task: { ...child, list_id: form.listId },
+                  // Without its time too, as the user answered for the
+                  // family (`taskTimeLossQuestion` named it).
+                  task: { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
                   previousListId: child.list_id,
                 }),
               );

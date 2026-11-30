@@ -357,9 +357,15 @@ export function SyncTargetAccountPicker({
     answer: (yes: boolean) => void;
   } | null>(null);
   const pendingAnswer = useRef<((yes: boolean) => void) | null>(null);
+  // Set once the component is gone: a question asked after that answers No.
+  const left = useRef(false);
   const askMerge = useCallback(
     (question: { title: string; message: string; confirm: string }) =>
       new Promise<boolean>((resolve) => {
+        if (left.current) {
+          resolve(false);
+          return;
+        }
         const answer = (yes: boolean) => {
           if (pendingAnswer.current !== answer) return;
           pendingAnswer.current = null;
@@ -371,8 +377,16 @@ export function SyncTargetAccountPicker({
       }),
     [],
   );
-  // Left with the question open: nothing chosen.
-  useEffect(() => () => pendingAnswer.current?.(false), []);
+  // Left with the question open: nothing chosen. And left while
+  // the preview is still out: the question it brings answers No at once
+  // (review round 2), so no promise is left pending.
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      pendingAnswer.current?.(false);
+    };
+  }, []);
 
   /**
    * Choose an account as the sync target, asking first where its target

@@ -365,6 +365,10 @@ function ImportList({
     title: string;
     message: string;
     confirm: string;
+    /** The import as asked: the press's calendar, rows and answers, never a
+     *  later render's (review round 2; the phone awaits its alert the same
+     *  way). */
+    run: () => Promise<void>;
   } | null>(null);
   const importChosen = async (confirmed = false) => {
     if (busy) return;
@@ -399,7 +403,7 @@ function ImportList({
         t,
       );
       if (question) {
-        setImportAsk(question);
+        setImportAsk({ ...question, run: () => importChosen(true) });
         return;
       }
     }
@@ -584,7 +588,8 @@ function ImportList({
           setImportAsk(null);
           // After the question is gone: the "please wait" dialog may open at
           // once, and must not open while this one hands the focus back.
-          requestAnimationFrame(() => requestAnimationFrame(() => void importChosen(true)));
+          const { run } = importAsk;
+          requestAnimationFrame(() => requestAnimationFrame(() => void run()));
         }}
         title={importAsk.title}
         message={importAsk.message}

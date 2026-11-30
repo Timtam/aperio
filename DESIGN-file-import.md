@@ -334,7 +334,8 @@ Zielkalender über den Zeitraum der Termine.
   Organisator und `NONE` an der eigenen Zeile (gemessen, Lauf 100518),
   Google über `events.import` im Hauptkalender (ungemessen, I6f), lokal
   behält alles. Ein Anbieter ohne stillen Weg legt
-  den Termin ohne Teilnehmer an, und der Editor sagt es. Vorher Exchange live:
+  den Termin ohne Teilnehmer an, und der Editor sagt es (seit 2026-11-30 als
+  Rückfrage vor dem Anlegen, siehe „Rückfragen statt Sätze“). Vorher Exchange live:
   Der zweite Lauf (ICS-2, 075306) fand keinen Termin, nur die Nachricht; die
   Runde ICS-3 (Lauf 080508) maß die Wege zum Termin, ICS-4 (Lauf 081527)
   danach zusagen, absagen und löschen über Aperios eigenen Weg, und was

@@ -682,6 +682,23 @@ describe('ImportDialog → invitations, as the calendar takes them (I6)', () => 
     expect(createRequests()).toHaveLength(0);
   });
 
+  it('imports what the question was about, though the calendar changes while it is open', async () => {
+    // Review round 2: the yes runs the press's own import, as the phone does.
+    await open({ read: READ });
+    await waitFor(() => {
+      if (!screen.queryByRole('dialog', { name: 'Termine importieren?' })) {
+        fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+      }
+      expect(screen.getByRole('dialog', { name: 'Termine importieren?' })).toBeTruthy();
+    });
+    const question = screen.getByRole('dialog', { name: 'Termine importieren?' });
+    expect(question.textContent).toMatch(/„Privat“/);
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    fireEvent.click(within(question).getByRole('button', { name: 'Importieren' }));
+    await waitFor(() => expect(createRequests().length).toBeGreaterThan(0));
+    expect(createRequests().every((request) => request.calendar_id === 'cal-home')).toBe(true);
+  });
+
   it('imports nothing while it still asks whose they are', async () => {
     ownAddress.current = { 'cal-home': 'pending' };
     await open({ read: READ });

@@ -95,7 +95,7 @@ describe('SyncTargetAccountPicker → a dataset already on the target', () => {
     const question = await screen.findByRole('dialog', {
       name: 'Mit diesem Datensatz zusammenführen?',
     });
-    expect(question.textContent).toMatch(/Über Nextcloud liegt bereits ein Aperio-Datensatz/);
+    expect(question.textContent).toMatch(/Bei Nextcloud liegt bereits ein Aperio-Datensatz/);
     expect(called('select_sync_account')).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

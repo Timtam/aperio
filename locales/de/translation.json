@@ -1237,7 +1237,7 @@
           "message": "Hier liegt bereits ein Aperio-Datensatz ({{details}}). Beim Beitreten übernimmt dieses Gerät, was der Datensatz enthält. Beitreten?",
           "yes": "Beitreten",
           "mergeTitle": "Mit diesem Datensatz zusammenführen?",
-          "mergeMessage": "Über {{account}} liegt bereits ein Aperio-Datensatz ({{details}}). Dieses Gerät führt seine Daten beim nächsten Abgleich mit ihm zusammen; die anderen Geräte bekommen sie auch. Trotzdem verbinden?",
+          "mergeMessage": "Bei {{account}} liegt bereits ein Aperio-Datensatz ({{details}}). Dieses Gerät führt seine Daten beim nächsten Abgleich mit ihm zusammen; die anderen Geräte bekommen sie auch. Trotzdem verbinden?",
           "mergeYes": "Verbinden",
           "snapshot": "Snapshot vom {{time}}",
           "neverCompacted": "noch nicht kompaktiert",
@@ -2069,8 +2069,8 @@
         "keepInAperio_other": "Mit „Nur in Aperio“ blieben sie erhalten.",
         "ask": "Trotzdem so speichern?",
         "yes": "Trotzdem speichern",
-        "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste in der Liste kommt an, eine weitere nicht.",
-        "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste in der Liste kommt an, {{count}} weitere nicht."
+        "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste angehängte kommt an, eine weitere nicht.",
+        "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste angehängte kommt an, {{count}} weitere nicht."
       }
     },
     "task": {
@@ -2271,6 +2271,10 @@
       "timeLoss": {
         "title": "Ohne Uhrzeit speichern?",
         "question": "„{{list}}“ speichert nur ganze Tage; die Uhrzeit der Aufgabe geht beim Speichern verloren. Ohne Uhrzeit speichern?",
+        "questionSubtasks_one": "„{{list}}“ speichert nur ganze Tage; die Uhrzeit einer Unteraufgabe geht beim Speichern verloren. Ohne Uhrzeit speichern?",
+        "questionSubtasks_other": "„{{list}}“ speichert nur ganze Tage; die Uhrzeiten von {{count}} Unteraufgaben gehen beim Speichern verloren. Ohne Uhrzeit speichern?",
+        "questionBoth_one": "„{{list}}“ speichert nur ganze Tage; die Uhrzeiten der Aufgabe und einer Unteraufgabe gehen beim Speichern verloren. Ohne Uhrzeit speichern?",
+        "questionBoth_other": "„{{list}}“ speichert nur ganze Tage; die Uhrzeiten der Aufgabe und von {{count}} Unteraufgaben gehen beim Speichern verloren. Ohne Uhrzeit speichern?",
         "yes": "Ohne Uhrzeit speichern"
       }
     },

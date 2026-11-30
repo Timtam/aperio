@@ -41,9 +41,10 @@ wichtigsten Punkte:
   Geräte ein, oder überspringe den Schritt vorerst. Die abgefragten Felder
   kommen vom jeweiligen Plugin selbst, sind also dieselben wie beim Anlegen
   eines Kontos. Verbindest du dich mit einem Speicherort, der bereits einen
-  Aperio-Datensatz enthält, siehst du vorher, wann er zuletzt verdichtet
-  wurde und welche Geräte ihn nutzen; danach werden deine Daten und Konten
-  wiederhergestellt.
+  Aperio-Datensatz enthält, fragt Aperio, ob du ihm beitreten willst, und
+  nennt dabei, wann er zuletzt verdichtet wurde und welche Geräte ihn nutzen;
+  mit Ja werden deine Daten und Konten wiederhergestellt, mit Nein trittst
+  du nichts bei.
 
 Der Speicherort kommt zuletzt, und zwar in beiden Fällen: Übernimmst du
 einen vorhandenen Datensatz, bringt der die Konten ohnehin mit; beginnst du

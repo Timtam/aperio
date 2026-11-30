@@ -38,7 +38,7 @@ describe('joinDatasetQuestion', () => {
     );
     expect(q?.title).toBe('Mit diesem Datensatz zusammenführen?');
     expect(q?.message).toBe(
-      'Über Nextcloud liegt bereits ein Aperio-Datensatz (noch nicht kompaktiert; Gerät: iPhone). ' +
+      'Bei Nextcloud liegt bereits ein Aperio-Datensatz (noch nicht kompaktiert; Gerät: iPhone). ' +
         'Dieses Gerät führt seine Daten beim nächsten Abgleich mit ihm zusammen; die anderen Geräte bekommen sie auch. ' +
         'Trotzdem verbinden?',
     );
@@ -60,5 +60,20 @@ describe('joinDatasetQuestion', () => {
         t: de,
       }),
     ).toBeNull();
+  });
+
+  it('asks for a dataset whose schema is ahead, which is joined all the same', () => {
+    // Only `app_too_old` blocks the connect; `schema_ahead` goes through
+    // (review round 2).
+    for (const mode of ['join', 'merge'] as const) {
+      expect(
+        joinDatasetQuestion(existing({ compatibility: { kind: 'schema_ahead' } }), {
+          mode,
+          account: 'Nextcloud',
+          when,
+          t: de,
+        }),
+      ).not.toBeNull();
+    }
   });
 });

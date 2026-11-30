@@ -1240,7 +1240,7 @@
           "message": "There is already an Aperio dataset here ({{details}}). Joining it, this device takes over what the dataset holds. Join it?",
           "yes": "Join",
           "mergeTitle": "Merge with this dataset?",
-          "mergeMessage": "There is already an Aperio dataset through {{account}} ({{details}}). This device merges its data with it on the next sync; the other devices get it too. Connect anyway?",
+          "mergeMessage": "There is already an Aperio dataset at {{account}} ({{details}}). This device merges its data with it on the next sync; the other devices get it too. Connect anyway?",
           "mergeYes": "Connect",
           "snapshot": "snapshot from {{time}}",
           "neverCompacted": "never compacted",
@@ -2069,8 +2069,8 @@
         "keepInAperio_other": "With “Only in Aperio” they would be kept.",
         "ask": "Save it like this anyway?",
         "yes": "Save anyway",
-        "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first in the list arrives, one more does not.",
-        "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first in the list arrives, {{count}} more do not."
+        "beyondFirst_one": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first attached one arrives, one more does not.",
+        "beyondFirst_other": "“{{calendar}}” keeps only one reminder before or at the start per appointment: only the first attached one arrives, {{count}} more do not."
       }
     },
     "task": {
@@ -2271,6 +2271,10 @@
       "timeLoss": {
         "title": "Save without a time?",
         "question": "“{{list}}” keeps whole days only; the task’s time is lost when it is saved. Save it without a time?",
+        "questionSubtasks_one": "“{{list}}” keeps whole days only; the time of one subtask is lost when it is saved. Save it without a time?",
+        "questionSubtasks_other": "“{{list}}” keeps whole days only; the times of {{count}} subtasks are lost when it is saved. Save it without a time?",
+        "questionBoth_one": "“{{list}}” keeps whole days only; the times of the task and of one subtask are lost when it is saved. Save it without a time?",
+        "questionBoth_other": "“{{list}}” keeps whole days only; the times of the task and of {{count}} subtasks are lost when it is saved. Save it without a time?",
         "yes": "Save without a time"
       }
     },

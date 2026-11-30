@@ -59,7 +59,8 @@ vi.mock('../state/dialogStateContext', () => ({
   useDialogState: () => ({ invalidateData: () => {} }),
 }));
 vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
-vi.mock('../state/useTasks', () => ({ useTasks: () => ({ tasks: [] }) }));
+const FAMILY = vi.hoisted(() => ({ tasks: [] as unknown[] }));
+vi.mock('../state/useTasks', () => ({ useTasks: () => FAMILY }));
 vi.mock('../state/useTaskStatusToggle', () => ({
   useTaskStatusActions: () => ({ toggle: () => {}, set: () => {} }),
 }));
@@ -101,10 +102,10 @@ const TASK = {
 
 const updates = () => invokeMock.mock.calls.filter((c) => c[0] === 'update_task');
 
-async function openInDaysList() {
+async function openInDaysList(task: Task = TASK) {
   render(
     <div id="app-root">
-      <TaskDialog isOpen onClose={() => {}} task={TASK} />
+      <TaskDialog isOpen onClose={() => {}} task={task} />
     </div>,
   );
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -118,7 +119,18 @@ async function openInDaysList() {
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
+  FAMILY.tasks = [];
 });
+
+/** A subtask at 09:00, which a list change of its parent takes along. */
+const CHILD = {
+  ...TASK,
+  id: 'task-2',
+  parent_id: 'task-1',
+  title: 'Rezept abholen',
+  scheduled_date: '2026-12-15',
+  scheduled_time: '09:00:00',
+} as unknown as Task;
 
 describe('TaskDialog → a time into a list that keeps whole days', () => {
   it('asks before saving, writes nothing on Abbrechen, and lands on the list', async () => {
@@ -128,6 +140,25 @@ describe('TaskDialog → a time into a list that keeps whole days', () => {
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => expect(document.activeElement).toBe(picker));
     expect(updates()).toHaveLength(0);
+  });
+
+  it('names the subtasks a list change takes along, and saves them without their time too', async () => {
+    // The parent has no time; its subtask has one (review round 2).
+    const parent = { ...TASK, scheduled_time: null } as unknown as Task;
+    FAMILY.tasks = [parent, CHILD];
+    const { question } = await openInDaysList(parent);
+    expect(question.textContent).toMatch(
+      /„Google“ speichert nur ganze Tage; die Uhrzeit einer Unteraufgabe geht beim Speichern verloren/,
+    );
+    expect(updates()).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit speichern' }));
+    await waitFor(() => expect(updates()).toHaveLength(2));
+    const child = updates()
+      .map((call) => (call[1] as { task: Record<string, unknown> }).task)
+      .find((row) => row.id === 'task-2');
+    expect(child?.list_id).toBe('L2');
+    expect(child?.scheduled_date).toBe('2026-12-15');
+    expect(child?.scheduled_time).toBeNull();
   });
 
   it('saves without the time once the answer is yes', async () => {

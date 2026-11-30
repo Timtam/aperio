@@ -57,6 +57,7 @@ import {
   offerUsable,
   prefillTarget,
   taskTimeLossQuestion,
+  WITHOUT_TIMES,
   toBackend,
   type AssigneePool,
 } from '@aperio/shared';
@@ -915,6 +916,23 @@ export default function TaskEditorModal({
     // in a native alert (Toni, 2026-11-30: "Uhrzeit der Aufgabe"). The answer
     // saves without it. Mirrors the desktop.
     if (!withoutTimes) {
+      // A list change takes the subtasks along, and their times with them
+      // (review round 2): read the family the save moves, as it will.
+      const movesFamily =
+        !canSetTime &&
+        loaded != null &&
+        loaded.parent_id == null &&
+        parentId == null &&
+        form.listId !== loaded.list_id;
+      let moved: Task[] = [];
+      if (movesFamily) {
+        try {
+          moved = collectDescendants(loaded.id, await getTasks(loaded.list_id));
+        } catch {
+          // Unread, the save reads it again; the question names the task.
+          moved = [];
+        }
+      }
       const ask = taskTimeLossQuestion({
         storable: canSetTime,
         listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
@@ -922,6 +940,7 @@ export default function TaskEditorModal({
         scheduledTime: form.scheduledTime,
         deadlineDate: form.deadlineDate,
         deadlineTime: form.deadlineTime,
+        moved,
       });
       if (ask) {
         const yes = await askNative(
@@ -1252,7 +1271,11 @@ export default function TaskEditorModal({
             // The task itself was saved: a later write's failure never reads
             // as "nothing was changed" (decision 277). Mirrors the desktop.
             const row = await writeAfterLanded('subtasks', () =>
-              updateTask({ ...child, list_id: form.listId }, child.list_id),
+              // Without its time too, as the user answered for the family.
+              updateTask(
+                { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
+                child.list_id,
+              ),
             );
             movedRows.push(row);
             movedById.set(child.id, row);

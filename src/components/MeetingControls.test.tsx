@@ -10,6 +10,7 @@ import { MeetingControls } from './MeetingControls';
  * 2026-11-30: "Meeting entfernen").
  */
 
+const detach = vi.hoisted(() => ({ leftover: false }));
 const { invokeMock } = vi.hoisted(() => ({
   invokeMock: vi.fn((command: string, _payload?: unknown) => {
     void _payload;
@@ -31,7 +32,11 @@ const { invokeMock } = vi.hoisted(() => ({
         account_id: 'webex-1',
       });
     }
-    if (command === 'detach_meeting') return Promise.resolve(null);
+    if (command === 'detach_meeting') {
+      return detach.leftover
+        ? Promise.reject({ code: 'write', message: 'partly-saved' })
+        : Promise.resolve(null);
+    }
     return Promise.resolve(null);
   }),
 }));
@@ -53,6 +58,7 @@ const detached = () => invokeMock.mock.calls.filter((call) => call[0] === 'detac
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
+  detach.leftover = false;
 });
 
 describe('MeetingControls → removing a meeting asks first', () => {
@@ -76,6 +82,19 @@ describe('MeetingControls → removing a meeting asks first', () => {
     await waitFor(() => expect(detached()).toHaveLength(1));
     // The remove button is gone: the focus is on the create button that
     // takes its place, not on the page.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Meeting erzeugen' })),
+    );
+  });
+
+  it('lands on the create button too when the meeting went but the link stayed', async () => {
+    // Removed in part (decision 277): the remove button goes all the same.
+    detach.leftover = true;
+    render(<MeetingControls event={EVENT} onEventChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
+    await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
+    await waitFor(() => expect(detached()).toHaveLength(1));
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Meeting erzeugen' })),
     );

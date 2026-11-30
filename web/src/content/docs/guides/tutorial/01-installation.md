@@ -37,8 +37,9 @@ or data yet – a short, accessible wizard walks you through the essentials:
   a new one to sync across your devices, or skip it for now. The fields you
   are asked for come from the plugin itself, so they are the same ones you
   would fill in when adding an account. If you connect to a location that
-  already holds an Aperio dataset, you first see when it was last compacted
-  and which devices use it; then your data and accounts are restored.
+  already holds an Aperio dataset, Aperio asks whether to join it, naming
+  when it was last compacted and which devices use it; with yes your data
+  and accounts are restored, with no nothing is joined.
 
 Storage comes last either way: joining an existing dataset brings the
 accounts with it, and starting a fresh one means you have already been
