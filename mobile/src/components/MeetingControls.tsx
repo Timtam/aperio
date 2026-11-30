@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { eventWriteLeftover, meetingFailureSentence } from '@aperio/shared';
+import { eventWriteLeftover, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
 import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { listAccounts, type Account } from '../api/accounts';
@@ -157,7 +157,12 @@ export function MeetingControls({
   // desktop.
   const askRemove = useCallback(() => {
     if (busy) return;
-    Alert.alert(t('conferencing.removeMeetingTitle'), t('conferencing.removeMeetingQuestion'), [
+    const ask = removeMeetingQuestion({
+      owned: found?.binding != null,
+      service: accounts.find((a) => a.id === found?.binding?.account_id)?.kind_short_name,
+    });
+    if (ask == null) return;
+    Alert.alert(t('conferencing.removeMeetingTitle'), t(ask.key, ask.values), [
       { text: t('dialogs.confirm.cancel'), style: 'cancel' },
       {
         text: t('conferencing.removeMeetingYes'),
@@ -165,7 +170,7 @@ export function MeetingControls({
         onPress: () => void remove(),
       },
     ]);
-  }, [busy, remove, t]);
+  }, [accounts, busy, found, remove, t]);
 
   /** Take over a meeting that is on the event but not yet ours. */
   const adopt = useCallback(async () => {

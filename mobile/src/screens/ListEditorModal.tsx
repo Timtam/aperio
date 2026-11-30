@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { afterLanded, readErrorMessage, writeErrorMessage } from '@aperio/shared';
+import { afterLanded, containerDeleteKeys, readErrorMessage, writeErrorMessage } from '@aperio/shared';
 import {
   AccessibilityInfo,
   Alert,
@@ -444,9 +444,11 @@ export default function ListEditorModal({
 
   const removeList = useCallback(() => {
     if (list == null || busy) return;
+    // The desktop's question (containerDeleteKeys). Mirrors the desktop.
+    const keys = containerDeleteKeys('tasks');
     Alert.alert(
-      t('dialogs.confirm.deleteTaskListTitle'),
-      t('dialogs.confirm.deleteTaskListMessage', { name: list.name }),
+      t(keys.title),
+      t(keys.local, { name: list.name }),
       [
         { text: t('dialogs.confirm.cancel'), style: 'cancel' },
         {

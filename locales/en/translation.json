@@ -217,8 +217,9 @@
       "other": "Video meeting"
     },
     "removeMeetingTitle": "Remove the meeting?",
-    "removeMeetingQuestion": "The meeting is deleted at the provider too, not only removed from the event. Remove the meeting?",
-    "removeMeetingYes": "Remove"
+    "removeMeetingQuestion": "Aperio takes the meeting out of the event and deletes it at the provider; a personal room stays. Remove the meeting?",
+    "removeMeetingYes": "Remove",
+    "removeMeetingQuestionNamed": "Aperio takes the meeting out of the event and deletes it at {{service}}; a personal room stays. Remove the meeting?"
   },
   "actions": {
     "duplicated": "\"{{title}}\" duplicated.",

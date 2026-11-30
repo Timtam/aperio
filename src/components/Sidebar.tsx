@@ -70,6 +70,7 @@ import { useRefreshErrors } from '../state/useRefreshErrors';
 import {
   containerDeleteKeys,
   eventWriteErrorMessage,
+  isBirthdayCalendarId,
   eventWriteLeftover,
   originalKeptSentence,
   shownInNotice,
@@ -835,7 +836,11 @@ export function Sidebar({
         (taskLists.find((l) => l.id === leaf.containerId)?.task_capabilities
           ?.delete_lists ??
           false);
-      if (accountIsLocal || externalListDeletable) {
+      // A birthday calendar is made from a contact book and has no row to
+      // delete; the phone offers no delete there either.
+      const birthdays =
+        leaf.kind === 'calendars' && isBirthdayCalendarId(leaf.containerId);
+      if ((accountIsLocal && !birthdays) || externalListDeletable) {
         items.push({ id: 'delete', label: t('sidebar.menu.delete') });
       }
 

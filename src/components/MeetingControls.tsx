@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { eventWriteLeftover, meetingFailureSentence } from '@aperio/shared';
+import { eventWriteLeftover, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -145,7 +145,19 @@ export function MeetingControls({
 
   // Removing deletes the meeting at the provider too: asked first, as a
   // question one cannot read past (Toni, 2026-11-30: "Meeting entfernen").
-  const [askRemove, setAskRemove] = useState(false);
+  const [askRemove, setAskRemove] = useState<{
+    key: string;
+    values: Record<string, string>;
+  } | null>(null);
+  // The remove button goes once the meeting is gone; the focus moves to the
+  // create button that takes its place rather than falling to the page.
+  const createRef = useRef<HTMLButtonElement>(null);
+  const [focusCreate, setFocusCreate] = useState(false);
+  useEffect(() => {
+    if (!focusCreate || found?.binding) return;
+    createRef.current?.focus();
+    setFocusCreate(false);
+  }, [focusCreate, found]);
   const remove = useCallback(async () => {
     if (!event) return;
     setBusy(true);
@@ -156,6 +168,7 @@ export function MeetingControls({
         calendar_id: event.calendar_id,
       });
       setFound(null);
+      setFocusCreate(true);
       if (saved) onEventChanged(saved);
       announce(t('conferencing.meetingRemoved'));
     } catch (err) {
@@ -245,7 +258,14 @@ export function MeetingControls({
             type="button"
             className="form__action"
             onClick={() => {
-              if (!busy) setAskRemove(true);
+              if (busy) return;
+              setAskRemove(
+                removeMeetingQuestion({
+                  owned: true,
+                  service: accounts.find((a) => a.id === found.binding?.account_id)
+                    ?.kind_short_name,
+                }),
+              );
             }}
             aria-disabled={busy || undefined}
           >
@@ -254,13 +274,13 @@ export function MeetingControls({
           {askRemove && (
             <ConfirmDialog
               isOpen
-              onClose={() => setAskRemove(false)}
+              onClose={() => setAskRemove(null)}
               onConfirm={() => {
-                setAskRemove(false);
+                setAskRemove(null);
                 void remove();
               }}
               title={t('conferencing.removeMeetingTitle')}
-              message={t('conferencing.removeMeetingQuestion')}
+              message={t(askRemove.key, askRemove.values)}
               confirmLabel={t('conferencing.removeMeetingYes')}
             />
           )}
@@ -305,6 +325,7 @@ export function MeetingControls({
               between two named things — so naming them IS the control, and it
               costs one stop instead of four. */}
           <button
+            ref={createRef}
             type="button"
             className="form__action"
             onClick={() => void create(false)}

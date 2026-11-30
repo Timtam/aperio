@@ -14,7 +14,9 @@ const { invokeMock } = vi.hoisted(() => ({
   invokeMock: vi.fn((command: string, _payload?: unknown) => {
     void _payload;
     if (command === 'list_accounts') {
-      return Promise.resolve([{ id: 'webex-1', display_name: 'Webex', is_videoconference: true }]);
+      return Promise.resolve([
+        { id: 'webex-1', display_name: 'Meine Webex', is_videoconference: true, kind_short_name: 'Webex' },
+      ]);
     }
     if (command === 'inspect_event_meeting') {
       return Promise.resolve({
@@ -58,7 +60,8 @@ describe('MeetingControls → removing a meeting asks first', () => {
     render(<MeetingControls event={EVENT} onEventChanged={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
     const dialog = await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
-    expect(dialog.textContent).toMatch(/auch beim Anbieter gelöscht/);
+    // Names the provider, and stays true for a personal room.
+    expect(dialog.textContent).toMatch(/löscht es bei Webex; ein persönlicher Raum bleibt bestehen/);
     expect(detached()).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -71,6 +74,11 @@ describe('MeetingControls → removing a meeting asks first', () => {
     await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
     fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
     await waitFor(() => expect(detached()).toHaveLength(1));
+    // The remove button is gone: the focus is on the create button that
+    // takes its place, not on the page.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Meeting erzeugen' })),
+    );
   });
 
   it('no longer warns in a sentence before the button', async () => {

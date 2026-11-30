@@ -217,8 +217,9 @@
       "other": "Videokonferenz"
     },
     "removeMeetingTitle": "Meeting entfernen?",
-    "removeMeetingQuestion": "Das Meeting wird auch beim Anbieter gelöscht, nicht nur aus dem Termin entfernt. Meeting entfernen?",
-    "removeMeetingYes": "Entfernen"
+    "removeMeetingQuestion": "Aperio nimmt das Meeting aus dem Termin und löscht es beim Anbieter; ein persönlicher Raum bleibt bestehen. Meeting entfernen?",
+    "removeMeetingYes": "Entfernen",
+    "removeMeetingQuestionNamed": "Aperio nimmt das Meeting aus dem Termin und löscht es bei {{service}}; ein persönlicher Raum bleibt bestehen. Meeting entfernen?"
   },
   "actions": {
     "duplicated": "„{{title}}\" wurde dupliziert.",
@@ -1444,10 +1445,10 @@
       "deleteTaskTitle": "Aufgabe löschen",
       "deleteTaskMessage": "„{{title}}\" wirklich löschen? Das kann nicht rückgängig gemacht werden.",
       "deleteTaskListTitle": "Liste löschen",
-      "deleteTaskListMessage": "„{{name}}\" und alle enthaltenen Aufgaben wirklich löschen? Das kann nicht rückgängig gemacht werden.",
-      "deleteTaskListMessageExternal": "„{{name}}\" und alle enthaltenen Aufgaben aus {{account}} löschen? Die Liste wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
+      "deleteTaskListMessage": "„{{name}}“ und alle enthaltenen Aufgaben wirklich löschen? Das kann nicht rückgängig gemacht werden.",
+      "deleteTaskListMessageExternal": "„{{name}}“ und alle enthaltenen Aufgaben aus {{account}} löschen? Die Liste wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
       "deleteContactListTitle": "Kontaktbuch löschen",
-      "deleteContactListMessage": "„{{name}}\" und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden.",
+      "deleteContactListMessage": "„{{name}}“ und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden.",
       "deleteCalendarTitle": "Kalender löschen",
       "deleteCalendarMessage": "„{{name}}“ und alle enthaltenen Termine wirklich löschen? Das kann nicht rückgängig gemacht werden.",
       "deleteCalendarMessageExternal": "„{{name}}“ und alle enthaltenen Termine aus {{account}} löschen? Der Kalender wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
