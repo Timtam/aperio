@@ -171,6 +171,8 @@ export type DialogMode =
       occurrence?: OccurrenceCancel<CalendarEvent>;
       /** Changed occurrences a delete or a cut took, read before it. */
       gone?: CalendarEvent[];
+      /** Those could not be read: their own guests get no cancellation. */
+      goneUnread?: boolean;
       /** The send to offer once this one is sent or left. */
       then?: InvitationSendOffer<CalendarEvent> | null;
     }

@@ -1,12 +1,17 @@
 import {
-  goneOccurrences,
+  goneFields,
   isProviderOverride,
   occurrenceOfSeries,
-  readSeriesRows,
+  readGoneOccurrences,
   type InvitationSendOffer,
 } from '@aperio/shared';
 
-import { addEventExdate, deleteEventById, getEventById, getSeriesRows } from '../api/client';
+import {
+  addEventExdate,
+  deleteEventById,
+  getEventById,
+  invitationSeriesRows,
+} from '../api/client';
 import type { CalendarEvent } from '../api/types';
 
 /**
@@ -59,19 +64,18 @@ async function byFileMeeting(id: string, calendarId: string): Promise<CalendarEv
 }
 
 /** A series' changed occurrences with guests of their own, read before a
- *  delete takes them; none where they cannot be read (the cancellation of
- *  the series still goes out). */
-async function changedOccurrences(meeting: CalendarEvent): Promise<CalendarEvent[]> {
-  if (!meeting.recurrence?.rrule) return [];
-  try {
-    const { rows } = await readSeriesRows(meeting, meeting.start, getSeriesRows);
-    return goneOccurrences(rows);
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.warn("reading a series' occurrences before its delete failed", err);
-    return [];
-  }
-}
+ *  delete takes them as a send reads them; where they cannot be read, the
+ *  cancellation of the series still goes out and says so. */
+const changedOccurrences = (meeting: CalendarEvent) =>
+  readGoneOccurrences(
+    meeting,
+    null,
+    () => invitationSeriesRows(meeting),
+    (err) => {
+      // eslint-disable-next-line no-console
+      console.warn("reading a series' occurrences before its delete failed", err);
+    },
+  );
 
 /**
  * A delete the user asked for. A meeting invited by file is read first — the
@@ -87,10 +91,14 @@ export async function deleteEventByUser(
   sendCancellations?: boolean,
 ): Promise<void> {
   const meeting = await byFileMeeting(id, calendarId);
-  const gone = meeting ? await changedOccurrences(meeting) : [];
+  const gone = meeting ? await changedOccurrences(meeting) : null;
   await deleteEventById(id, calendarId, sendCancellations);
   if (meeting) {
-    offerInvitationSend({ event: meeting, offer: 'cancel', ...(gone.length > 0 ? { gone } : {}) });
+    offerInvitationSend({
+      event: meeting,
+      offer: 'cancel',
+      ...(gone ? goneFields(gone) : {}),
+    });
   }
 }
 

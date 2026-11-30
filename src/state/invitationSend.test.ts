@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  goneFields,
   goneOccurrences,
   invitationOffer,
   isMailAddress,
   mailAddressee,
   knownReplyAddresses,
   parseAddressList,
+  readGoneOccurrences,
   REPLY_ADDRESSES_KEPT,
   replyAddressOffers,
   occurrenceUpdateOffer,
@@ -296,6 +298,79 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
       'An bo@example.org und Carl, für den Termin am [2026-12-22 14:00]',
     );
     expect(mailAddressee(series, de, when)).toBe('An Ana');
+  });
+
+  // Toni, 2026-11-30: "Eigene Serienfassung".
+  const leftOut = {
+    recipients: [{ name: 'Lea', address: 'lea@example.org' }],
+    occurrences: [],
+    left_out: [{ slot: '2026-12-21T09:00:00Z', start: '2026-12-22T14:00:00Z', all_day: false }],
+  };
+
+  it('names a series of their own, without the occurrences they were taken off', () => {
+    expect(ownMailsSentence([series, leftOut, bo], true, de, when)).toBe(
+      'Dazu eine eigene Aktualisierung der Serie an Lea, ohne den Termin am [2026-12-22 14:00]. ' +
+        'Dazu eine eigene Aktualisierung an bo@example.org und Carl, nur für den Termin am [2026-12-22 14:00].',
+    );
+    expect(ownMailsSentence([series, leftOut], false, de, when)).toBe(
+      'Dazu eine eigene Einladung zur Serie an Lea, ohne den Termin am [2026-12-22 14:00].',
+    );
+    // Every guest of the series left it out: the one series mail is the one
+    // the question names, no further mail.
+    expect(ownMailsSentence([leftOut], true, de, when)).toBe('');
+    expect(mailAddressee(leftOut, de, when)).toBe(
+      'An Lea, ohne den Termin am [2026-12-22 14:00]',
+    );
+    const said = (kind: string) => `<${kind}>`;
+    expect(
+      sentMailsSentence(
+        [
+          { ...series, sent: 'handed' },
+          { ...leftOut, sent: 'handed' },
+        ],
+        said,
+        de,
+        when,
+      ),
+    ).toBe('<handed> An Lea, ohne den Termin am [2026-12-22 14:00]: <handed>');
+  });
+});
+
+describe('readGoneOccurrences', () => {
+  const series = { recurrence: { rrule: 'FREQ=WEEKLY' } };
+  const own = { id: 'S::rid::2026-12-14T09:00:00Z', attendees: ['carl@example.org'] };
+  const later = { id: 'S::rid::2026-12-28T09:00:00Z', attendees: ['dora@example.org'] };
+
+  it('takes what the read gives, from the cut on', async () => {
+    const read = await readGoneOccurrences(series, '2026-12-21T09:00:00Z', async () => [own, later], () => {});
+    expect(read).toEqual({ gone: [later], unread: false });
+    expect(goneFields(read)).toEqual({ gone: [later] });
+  });
+
+  it('says a read that failed, and reads no single appointment', async () => {
+    const warned: unknown[] = [];
+    let asked = false;
+    const read = await readGoneOccurrences(
+      series,
+      null,
+      async () => {
+        asked = true;
+        throw new Error('offline');
+      },
+      (err) => warned.push(err),
+    );
+    expect(asked).toBe(true);
+    expect(read).toEqual({ gone: [], unread: true });
+    expect(goneFields(read)).toEqual({ goneUnread: true });
+    expect(warned).toHaveLength(1);
+    let single = false;
+    expect(
+      await readGoneOccurrences({ recurrence: null }, null, async () => {
+        single = true;
+        return [own];
+      }, () => {}),
+    ).toEqual({ gone: [], unread: false });
+    expect(single).toBe(false);
   });
 });
 

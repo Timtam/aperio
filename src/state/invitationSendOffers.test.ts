@@ -14,6 +14,7 @@ const stored = vi.hoisted(() => ({
   event: null as unknown,
   deleteFails: false,
   rows: [] as unknown[],
+  rowsFail: false,
 }));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string) => {
@@ -21,6 +22,11 @@ const invokeMock = vi.hoisted(() =>
     if (command === 'get_event_by_id') return Promise.resolve(stored.event);
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: stored.rows, reach: { kind: 'complete' } });
+    }
+    if (command === 'invitation_series_rows') {
+      return stored.rowsFail
+        ? Promise.reject({ code: 'network', message: 'offline' })
+        : Promise.resolve(stored.rows);
     }
     if (command === 'delete_event' && stored.deleteFails) {
       return Promise.reject({ code: 'network', message: 'offline' });
@@ -35,6 +41,7 @@ afterEach(() => {
   stored.event = null;
   stored.deleteFails = false;
   stored.rows = [];
+  stored.rowsFail = false;
   invokeMock.mockClear();
 });
 
@@ -81,8 +88,19 @@ describe('deleteEventByUser', () => {
     const same = { ...series, id: 'series-1::rid::2026-12-15T09:00:00Z', recurrence: null, attendees: ['Nobody'] };
     stored.rows = [own, same];
     const seen = await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false));
-    expect(calls).toEqual(['get_event_by_id', 'get_series_rows', 'delete_event']);
+    // Read as a send reads the series, from the provider where the cache
+    // is not known to be whole (review round 1).
+    expect(calls).toEqual(['get_event_by_id', 'invitation_series_rows', 'delete_event']);
     expect(seen).toEqual([{ event: series, offer: 'cancel', gone: [own] }]);
+  });
+
+  it('deletes and offers the cancellation when the occurrences cannot be read, and says so', async () => {
+    const series = meeting({ recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] } } as Partial<CalendarEvent>);
+    stored.event = series;
+    stored.rowsFail = true;
+    const seen = await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false));
+    expect(calls).toEqual(['get_event_by_id', 'invitation_series_rows', 'delete_event']);
+    expect(seen).toEqual([{ event: series, offer: 'cancel', goneUnread: true }]);
   });
 
   it('offers nothing for a meeting its provider invites to, or without guests', async () => {

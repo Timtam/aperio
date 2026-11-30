@@ -580,6 +580,12 @@ struct InvitationMailRequest {
     /// guest of single occurrences (`invitation_plan`).
     #[serde(default)]
     plan_only: bool,
+    /// Only the series' changed occurrences, as a send reads them
+    /// (`series_for_invitation`), a JSON `Event[]`: a delete or a cut reads
+    /// them before it, for `gone`. Mirrors the desktop
+    /// `invitation_series_rows`.
+    #[serde(default)]
+    rows_only: bool,
 }
 
 /// One occurrence a cancellation is for: its slot, and the occurrence as it
@@ -603,6 +609,9 @@ struct InvitationMailFile {
     /// Whether it is a cancellation: an update also cancels what it cut off
     /// to its own guests.
     cancel: bool,
+    /// The changed occurrences its series leaves out: its guests were taken
+    /// off them.
+    left_out: Vec<host_core::invitation_mail::MailOccurrence>,
 }
 
 /// The desktop's codes for a file an event cannot carry, through the coded
@@ -7543,6 +7552,17 @@ impl Host {
     ) -> Result<String, StoreError> {
         use host_core::invitation_mail::MailSend;
         let req: InvitationMailRequest = from_json("request", &request_json)?;
+        if req.rows_only {
+            let (_, rows) = self
+                .runtime
+                .block_on(host_core::invitation_mail::series_for_invitation(
+                    &self.registry,
+                    &self.cache,
+                    req.event,
+                ))
+                .map_err(map_store_err)?;
+            return to_json(&rows);
+        }
         let to = req.to.unwrap_or_else(|| req.event.attendees.clone());
         // A cancellation is the row it was offered with: the meeting may be
         // deleted by then (stage 7).
@@ -7596,6 +7616,7 @@ impl Host {
                 recipients: mail.recipients,
                 occurrences: mail.occurrences,
                 cancel: mail.cancel,
+                left_out: mail.left_out,
             });
         }
         to_json(&files)

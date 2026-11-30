@@ -1,6 +1,7 @@
 import {
-  goneOccurrences,
+  goneFields,
   planSeriesSplit,
+  readGoneOccurrences,
   readSeriesRows,
   seriesIdOf,
   type SeriesDeleteOutcome,
@@ -10,8 +11,10 @@ import {
   CalendarEvent,
   getEventById,
   getSeriesRows,
+  invitationSeriesRows,
   updateEvent,
 } from '../api/calendar';
+import { logLine } from '../api/logs';
 import { deleteEventByUser, offerInvitationSend } from './invitationSendOffers';
 
 /**
@@ -76,6 +79,19 @@ export async function deleteThisAndFuture(
     await deleteEventByUser(seriesId, ev.calendar_id, sendCancellations);
     return 'deleted';
   }
+  // A series invited by file: the changed occurrences the cut takes, read
+  // before it as a send reads them. Mirrors the desktop.
+  const byFile = master.invites_by_file === true && master.attendees.length > 0;
+  const gone = byFile
+    ? await readGoneOccurrences(
+        master,
+        occurrenceIso,
+        () => invitationSeriesRows(master),
+        (err) => {
+          void logLine('warn', `reading a series' occurrences before its cut failed: ${String(err)}`);
+        },
+      )
+    : null;
   const saved = await updateEvent({
     ...master,
     recurrence: { ...master.recurrence, rrule: plan.headRule },
@@ -90,11 +106,10 @@ export async function deleteThisAndFuture(
   // A series invited by file: the guests hear of the shorter series by an
   // update, whose file ends it where it now ends (stage 7). Mirrors the
   // desktop.
-  if (master.invites_by_file === true && master.attendees.length > 0) {
+  if (gone) {
     // The guests of a changed occurrence the cut took get its cancellation
     // in the same send. Mirrors the desktop.
-    const gone = goneOccurrences(rows, occurrenceIso);
-    offerInvitationSend({ event: saved, offer: 'update', ...(gone.length > 0 ? { gone } : {}) });
+    offerInvitationSend({ event: saved, offer: 'update', ...goneFields(gone) });
   }
   return 'truncated';
 }

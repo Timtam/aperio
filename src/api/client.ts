@@ -256,6 +256,9 @@ export interface SentMail {
   /** Whether it cancelled: an update also cancels what it cut off to its
    *  own guests. */
   cancel?: boolean;
+  /** The changed occurrences its series left out: its guests were taken
+   *  off them. */
+  left_out?: MailOccurrence[];
   sent: InvitationSent;
 }
 
@@ -301,6 +304,12 @@ export const invitationMailPlan = (args: {
     occurrence: args.occurrence ?? null,
     gone: args.gone ?? null,
   });
+
+/** The changed occurrences of the series `event`, read as a send reads
+ *  them: from the provider wherever the cache is not known to be whole. A
+ *  delete or a cut reads them before it (`gone`). */
+export const invitationSeriesRows = (event: CalendarEvent) =>
+  invoke<CalendarEvent[]>('invitation_series_rows', { event });
 
 /** Enter the guests' answers a reply file brought, each at its meeting
  *  (DESIGN-invitation-file.md, stage 6): what became of each, in order. */

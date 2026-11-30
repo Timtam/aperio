@@ -166,6 +166,7 @@ export function DialogHost() {
           to={mode.to}
           occurrence={mode.occurrence}
           gone={mode.gone}
+          goneUnread={mode.goneUnread}
           onClose={() => {
             // The update after a cancellation to removed guests (stage 7),
             // whether the cancellation went out or not.

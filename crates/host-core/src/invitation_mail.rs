@@ -161,6 +161,10 @@ pub struct InvitationMail {
     /// carries the cancellation of the occurrences it cut off to their own
     /// guests, in a mail of its own.
     pub cancel: bool,
+    /// The changed occurrences this mail's series leaves out: its guests are
+    /// not invited to them, so their series deletes them (Toni, 2026-11-30:
+    /// "Eigene Serienfassung"). Empty for every other mail.
+    pub left_out: Vec<MailOccurrence>,
     /// `invite.ics`, or `cancel.ics` for a cancellation.
     pub file_name: String,
     /// `text/calendar; method=REQUEST` (or `CANCEL`), so mail programs show
@@ -202,6 +206,9 @@ pub struct MailPlan {
     pub occurrences: Vec<MailOccurrence>,
     /// Whether the mail is a cancellation ([`InvitationMail::cancel`]).
     pub cancel: bool,
+    /// The changed occurrences its series leaves out
+    /// ([`InvitationMail::left_out`]).
+    pub left_out: Vec<MailOccurrence>,
 }
 
 /// One occurrence a mail is limited to: the slot it stands in (its
@@ -234,6 +241,8 @@ struct Planned {
     to: Vec<String>,
     only: Option<Vec<(DateTime<Utc>, Event)>>,
     cancel: bool,
+    /// The changed occurrences its series leaves out, each with its row.
+    leave_out: Vec<(DateTime<Utc>, Event)>,
 }
 
 /// The entries of `entries` that carry a mail address (no `@` is bare text
@@ -301,6 +310,7 @@ fn per_occurrence(
                         to: guests,
                         only: Some(vec![(slot, row.clone())]),
                         cancel,
+                        leave_out: Vec::new(),
                     },
                 )
             })
@@ -328,6 +338,7 @@ fn plan(event: &Event, to: &[String], overrides: &[Event], send: MailSend<'_>) -
                 to: series.clone(),
                 only: None,
                 cancel: true,
+                leave_out: Vec::new(),
             });
             planned.extend(per_occurrence(gone, &series, &[], true));
         }
@@ -335,15 +346,10 @@ fn plan(event: &Event, to: &[String], overrides: &[Event], send: MailSend<'_>) -
             to: addressed(&row.attendees),
             only: Some(vec![(slot, row.clone())]),
             cancel: true,
+            leave_out: Vec::new(),
         }),
         MailSend::Invite { gone } => {
-            if !series.is_empty() {
-                planned.push(Planned {
-                    to: series.clone(),
-                    only: None,
-                    cancel: false,
-                });
-            }
+            planned.extend(series_versions(event, &series, overrides));
             if event.recurrence.is_some() {
                 planned.extend(per_occurrence(overrides, &series, &[], false));
                 // An occurrence the series still holds is no cancellation,
@@ -358,6 +364,71 @@ fn plan(event: &Event, to: &[String], overrides: &[Event], send: MailSend<'_>) -
         }
     }
     planned
+}
+
+/// The series' mails of an invitation: one per set of changed occurrences
+/// its guests are not invited to. A guest taken off a changed occurrence gets
+/// the series without it — its slot deleted (EXDATE) rather than its VEVENT,
+/// which would put it back into their calendar — as RFC 6638 servers write
+/// each guest's copy (Toni, 2026-11-30: "Eigene Serienfassung"). Everyone
+/// invited to all of them shares the first mail.
+///
+/// A changed occurrence's row names its guests as the provider keeps them
+/// (Exchange reads them from the occurrence's own item, Google and CalDAV
+/// carry them per occurrence; one whose item could not be read has the
+/// series' guests), so one that names nobody is left out for everyone, as
+/// its block in the file names nobody either (review round 7).
+fn series_versions(event: &Event, series: &[String], overrides: &[Event]) -> Vec<Planned> {
+    if series.is_empty() {
+        return Vec::new();
+    }
+    let named: Vec<(DateTime<Utc>, &Event)> = if event.recurrence.is_some() {
+        overrides
+            .iter()
+            .filter(|row| !row.cancelled)
+            .filter_map(|row| slot_of(row).map(|slot| (slot, row)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    // Guests in groups by what their series leaves out, in the order they
+    // stand; the group left nothing out first.
+    let mut groups: Vec<(Vec<DateTime<Utc>>, Vec<String>)> = Vec::new();
+    for guest in series {
+        let address = cal_core::attendee::parse(guest).1;
+        let mut out: Vec<DateTime<Utc>> = named
+            .iter()
+            .filter(|(_, row)| {
+                !row.attendees
+                    .iter()
+                    .any(|entry| same_address(&cal_core::attendee::parse(entry).1, &address))
+            })
+            .map(|(slot, _)| *slot)
+            .collect();
+        out.sort();
+        match groups.iter_mut().find(|(slots, _)| *slots == out) {
+            Some((_, guests)) => guests.push(guest.clone()),
+            None => groups.push((out, vec![guest.clone()])),
+        }
+    }
+    groups.sort_by(|(a, _), (b, _)| a.len().min(1).cmp(&b.len().min(1)).then(a.cmp(b)));
+    groups
+        .into_iter()
+        .map(|(slots, to)| Planned {
+            to,
+            only: None,
+            cancel: false,
+            leave_out: slots
+                .iter()
+                .filter_map(|slot| {
+                    named
+                        .iter()
+                        .find(|(at, _)| at == slot)
+                        .map(|(at, row)| (*at, (*row).clone()))
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 fn recipients_of(entries: &[String]) -> Vec<MailRecipient> {
@@ -386,6 +457,7 @@ pub fn invitation_plan(
             recipients: recipients_of(&planned.to),
             occurrences: occurrences_of(planned.only.as_deref()),
             cancel: planned.cancel,
+            left_out: occurrences_of(Some(&planned.leave_out)),
         })
         .collect()
 }
@@ -423,6 +495,8 @@ pub fn invitation_mails(
             } else {
                 (InvitationMethod::Request, "invite.ics", "REQUEST")
             };
+            let leave_out: Vec<DateTime<Utc>> =
+                planned.leave_out.iter().map(|(slot, _)| *slot).collect();
             let content = invitation_file(
                 event,
                 &Invitation {
@@ -434,12 +508,14 @@ pub fn invitation_mails(
                     stamp: now,
                     overrides,
                     only: planned.only.as_deref(),
+                    leave_out: &leave_out,
                 },
             )?;
             Ok(InvitationMail {
                 recipients: recipients_of(&planned.to),
                 occurrences: occurrences_of(planned.only.as_deref()),
                 cancel: planned.cancel,
+                left_out: occurrences_of(Some(&planned.leave_out)),
                 file_name: file_name.into(),
                 mime_type: format!("text/calendar; method={token}"),
                 content,
@@ -558,7 +634,11 @@ mod tests {
         .unwrap();
         let mut moved = meeting();
         moved.id = "ev-1::rid::2026-12-21T09:00:00Z".into();
-        moved.attendees = vec!["ANA@example.org".into(), "Carl <carl@example.org>".into()];
+        moved.attendees = vec![
+            "ANA@example.org".into(),
+            "bo@example.org".into(),
+            "Carl <carl@example.org>".into(),
+        ];
         let to = series.attendees.clone();
         let mails = invitation_mails(
             &series,
@@ -638,10 +718,19 @@ mod tests {
         let overrides = [
             row(
                 "2026-12-21T09:00:00Z",
-                &["ana@example.org", "carl@example.org", "dora@example.org"],
+                &[
+                    "ana@example.org",
+                    "bo@example.org",
+                    "carl@example.org",
+                    "dora@example.org",
+                ],
                 false,
             ),
-            row("2026-12-28T09:00:00Z", &["carl@example.org"], false),
+            row(
+                "2026-12-28T09:00:00Z",
+                &["ana@example.org", "bo@example.org", "carl@example.org"],
+                false,
+            ),
             row("2027-01-04T09:00:00Z", &["eve@example.org"], true),
         ];
         let to = series.attendees.clone();
@@ -797,13 +886,16 @@ mod tests {
     #[test]
     fn a_cut_cancels_the_occurrences_it_took_to_their_own_guests() {
         let (series, cut) = series_and_row("2026-12-28T09:00:00Z", &["dora@example.org"]);
-        let (_, kept) = series_and_row("2026-12-21T09:00:00Z", &["carl@example.org"]);
+        let (_, kept) = series_and_row(
+            "2026-12-21T09:00:00Z",
+            &["ana@example.org", "bo@example.org", "carl@example.org"],
+        );
         let to = series.attendees.clone();
         let gone = [cut, kept.clone()];
         let plan = invitation_plan(
             &series,
             &to,
-            &[kept.clone()],
+            std::slice::from_ref(&kept),
             MailSend::Invite { gone: &gone },
         );
         let said: Vec<(bool, Vec<&str>, Vec<DateTime<Utc>>)> = plan
@@ -858,6 +950,89 @@ mod tests {
                 ("cancel.ics", true)
             ]
         );
+    }
+
+    /// A guest of the series taken off one changed occurrence gets the
+    /// series without it: its slot deleted, no block for it, in a mail of
+    /// their own; the others share the series with it (Toni, 2026-11-30:
+    /// "Eigene Serienfassung"). One that names nobody is left out for all.
+    #[test]
+    fn a_guest_taken_off_an_occurrence_gets_the_series_without_it() {
+        let (series, moved) = series_and_row("2026-12-21T09:00:00Z", &["ANA@example.org"]);
+        let to = series.attendees.clone();
+        let overrides = [moved.clone()];
+        let plan = invitation_plan(&series, &to, &overrides, MailSend::Invite { gone: &[] });
+        let said: Vec<(Vec<&str>, Vec<DateTime<Utc>>)> = plan
+            .iter()
+            .map(|mail| {
+                (
+                    mail.recipients.iter().map(|r| r.address.as_str()).collect(),
+                    mail.left_out.iter().map(|o| o.slot).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (vec!["ana@example.org"], vec![]),
+                (vec!["bo@example.org"], vec![at("2026-12-21T09:00:00Z")]),
+            ]
+        );
+        assert!(plan
+            .iter()
+            .all(|mail| mail.occurrences.is_empty() && !mail.cancel));
+        let mails = invitation_mails(
+            &series,
+            "me@example.com",
+            &to,
+            &overrides,
+            MailSend::Invite { gone: &[] },
+            now(),
+        )
+        .unwrap();
+        let [anas, bos] = mails.as_slice() else {
+            panic!("two mails, got {mails:?}")
+        };
+        assert_eq!(
+            anas.content.matches("BEGIN:VEVENT").count(),
+            2,
+            "{}",
+            anas.content
+        );
+        assert!(anas.content.contains("RECURRENCE-ID"), "{}", anas.content);
+        assert!(!anas.content.contains("EXDATE"), "{}", anas.content);
+        assert_eq!(
+            bos.content.matches("BEGIN:VEVENT").count(),
+            1,
+            "{}",
+            bos.content
+        );
+        assert!(!bos.content.contains("RECURRENCE-ID"), "{}", bos.content);
+        assert!(bos.content.contains("RRULE"), "{}", bos.content);
+        assert!(
+            bos.content
+                .lines()
+                .any(|line| line.starts_with("EXDATE") && line.contains("20261221T090000Z")),
+            "{}",
+            bos.content
+        );
+        assert_eq!(
+            bos.left_out,
+            [MailOccurrence {
+                slot: at("2026-12-21T09:00:00Z"),
+                start: moved.start,
+                all_day: false,
+            }]
+        );
+
+        // An occurrence that lost every guest is left out for everyone.
+        let (_, alone) = series_and_row("2026-12-21T09:00:00Z", &[]);
+        let plan = invitation_plan(&series, &to, &[alone], MailSend::Invite { gone: &[] });
+        let [all] = plan.as_slice() else {
+            panic!("one mail, got {plan:?}")
+        };
+        assert_eq!(all.recipients.len(), 2);
+        assert_eq!(all.left_out.len(), 1);
     }
 
     /// The mail goes to every attendee with an address, carries the file as

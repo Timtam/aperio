@@ -5395,12 +5395,15 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   die der Sende-Dialog mit dem Plan liest; hat sich die Zahl seit dem Öffnen
   geändert, sagt der erste Druck die Frage neu, erst der zweite verschickt.
   Löschen einer Serie und „Dieses und alle folgenden“ lesen vorher die
-  geänderten Vorkommen (`goneOccurrences`) und geben sie als `gone` mit;
-  der Kern (`MailSend::Cancel/Invite { gone }`) schickt ihren eigenen
-  Gästen im selben Versand je eine Absage dieses Vorkommens. Wer nur aus
-  einem Vorkommen entfernt wird, bekommt zuerst dessen Absage
-  (`occurrenceUpdateOffer` mit Termin), dann folgt die Aktualisierung.
-  Desktop und Handy.
+  geänderten Vorkommen wie der Versand (`series_for_invitation`, beim
+  Anbieter, wo der Zwischenspeicher nicht ganz ist) und geben sie als
+  `gone` mit; scheitert das, sagt der Dialog es (`goneUnread`). Der Kern
+  (`MailSend::Cancel/Invite { gone }`) schickt ihren eigenen Gästen im
+  selben Versand je eine Absage dieses Vorkommens. Wer nur aus einem
+  Vorkommen entfernt wird, bekommt zuerst dessen Absage
+  (`occurrenceUpdateOffer` mit Termin), dann die Aktualisierung als eigene
+  Fassung der Serie ohne dieses Vorkommen (Toni: „Eigene Serienfassung“,
+  `Invitation::leave_out`). Desktop und Handy.
 - [x] Einladung per Datei: ein Gast nur eines geänderten Vorkommens bekommt
   heute keine Mail (Prüfrunde 7; die Serien-Datei hätte ihm die ganze Serie
   eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen

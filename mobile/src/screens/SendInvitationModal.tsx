@@ -72,7 +72,7 @@ export default function SendInvitationModal({
   route,
   navigation,
 }: RootStackScreenProps<'SendInvitation'>) {
-  const { event, offer, to, occurrence, gone, then } = route.params;
+  const { event, offer, to, occurrence, gone, goneUnread, then } = route.params;
   const { t, i18n } = useTranslation();
   // An occurrence where it is now: a moved one by its new time, an all-day
   // one by its day alone (review round 1). Mirrors the desktop.
@@ -214,12 +214,21 @@ export default function SendInvitationModal({
   }, [plans, cancel, event, to, gone]);
 
   // One mail of several: open it, or skip it.
+  // The button a second press goes to, named in the sentence the first
+  // says. Mirrors the desktop.
+  const sendLabel = t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send');
+  // The further mails, named before anything is sent: guests of single
+  // occurrences, and series of their own.
+  const ownMails = ownMailsSentence(plan, update, t, when);
+
+  // A cancellation among an update's mails (what a cut took) is titled as
+  // one (review round 1).
   const askNextMail = useCallback(
-    (message: string) =>
+    (message: string, cancelling: boolean) =>
       new Promise<boolean>((resolve) => {
         Alert.alert(
           t(
-            cancel
+            cancel || cancelling
               ? 'dialogs.sendInvitation.cancelTitle'
               : update
                 ? 'dialogs.sendInvitation.updateTitle'
@@ -287,6 +296,7 @@ export default function SendInvitationModal({
         AccessibilityInfo.announceForAccessibility(
           t(ahead ? 'dialogs.sendInvitation.ownMailsFirst' : 'dialogs.sendInvitation.restated', {
             sentence,
+            button: sendLabel,
           }),
         );
         return;
@@ -307,6 +317,7 @@ export default function SendInvitationModal({
         recipients: MailPlan['recipients'];
         occurrences: MailPlan['occurrences'];
         cancel?: boolean;
+        left_out?: MailPlan['left_out'];
         sent: Exclude<InvitationHanded, 'noMail'>;
       }[] = [];
       for (const [index, file] of files.entries()) {
@@ -317,11 +328,17 @@ export default function SendInvitationModal({
         // skips it.
         if (files.length > 1) {
           const open = await askNextMail(
-            t('dialogs.sendInvitation.nextMail', {
-              n: index + 1,
-              total: files.length,
-              addressee: mailAddressee(file, t, when),
-            }),
+            t(
+              file.cancel === true && !cancel
+                ? 'dialogs.sendInvitation.nextMailCancel'
+                : 'dialogs.sendInvitation.nextMail',
+              {
+                n: index + 1,
+                total: files.length,
+                addressee: mailAddressee(file, t, when),
+              },
+            ),
+            file.cancel === true,
           );
           if (!live.current) return;
           if (!open) {
@@ -329,6 +346,7 @@ export default function SendInvitationModal({
               recipients: file.recipients,
               occurrences: file.occurrences,
               cancel: file.cancel,
+              left_out: file.left_out,
               sent: 'cancelled',
             });
             continue;
@@ -344,6 +362,7 @@ export default function SendInvitationModal({
           recipients: file.recipients,
           occurrences: file.occurrences,
           cancel: file.cancel,
+          left_out: file.left_out,
           sent: handed,
         });
       }
@@ -374,7 +393,7 @@ export default function SendInvitationModal({
     } finally {
       if (live.current) setBusy(false);
     }
-  }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel, occurrence, gone, plans, question, askedFirst, update, when, askNextMail]);
+  }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel, occurrence, gone, plans, question, askedFirst, update, when, askNextMail, sendLabel]);
 
   const offers = useMemo(
     () => replyAddressOffers(known, replyTo).map((address) => ({ id: address, title: address })),
@@ -402,9 +421,14 @@ export default function SendInvitationModal({
       <Text style={styles.heading} accessibilityRole="header">
         {question}
       </Text>
-      {plan.some((mail) => mail.occurrences.length > 0) && (
+      {goneUnread === true && (
         <Text style={styles.hint} accessibilityRole="text">
-          {ownMailsSentence(plan, update, t, when)}
+          {t('dialogs.sendInvitation.goneUnread')}
+        </Text>
+      )}
+      {ownMails.length > 0 && (
+        <Text style={styles.hint} accessibilityRole="text">
+          {ownMails}
         </Text>
       )}
       <Text style={styles.hint} accessibilityRole="text">
@@ -442,9 +466,7 @@ export default function SendInvitationModal({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t(
-          cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send',
-        )}
+        accessibilityLabel={sendLabel}
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => void send()}
@@ -454,9 +476,7 @@ export default function SendInvitationModal({
           busy && styles.buttonDisabled,
         ]}
       >
-        <Text style={styles.buttonText}>
-          {t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send')}
-        </Text>
+        <Text style={styles.buttonText}>{sendLabel}</Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"

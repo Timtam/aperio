@@ -130,6 +130,9 @@ pub struct SentMail {
     /// Whether it was a cancellation: an update also cancels what it cut
     /// off to its own guests.
     pub cancel: bool,
+    /// The changed occurrences its series left out: its guests were taken
+    /// off them.
+    pub left_out: Vec<host_core::invitation_mail::MailOccurrence>,
     pub sent: InvitationSent,
 }
 
@@ -157,6 +160,21 @@ pub async fn invitation_mail_plan(
         &overrides,
         mail_send(cancel, occurrence.as_ref(), &gone),
     ))
+}
+
+/// The changed occurrences of the series `event`, read as a send reads them
+/// (`host_core::invitation_mail::series_for_invitation`): from the provider
+/// wherever the cache is not known to be whole. A delete or a cut reads them
+/// before it, for the cancellations of their own guests (`gone`).
+#[tauri::command]
+pub async fn invitation_series_rows(
+    registry: State<'_, Arc<AdapterRegistry>>,
+    cache: State<'_, Arc<CacheStore>>,
+    event: Event,
+) -> CommandResult<Vec<Event>> {
+    let (_, rows) =
+        host_core::invitation_mail::series_for_invitation(&registry, &cache, event).await?;
+    Ok(rows)
 }
 
 /// Hand the mails for `event` to the mail program, one after the other: to
@@ -204,6 +222,7 @@ pub async fn send_invitation_mail(
             recipients: mail.recipients,
             occurrences: mail.occurrences,
             cancel: mail.cancel,
+            left_out: mail.left_out,
             sent: outcome,
         });
     }

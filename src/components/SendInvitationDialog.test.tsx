@@ -262,15 +262,49 @@ describe('SendInvitationDialog → the rest of a series invited by file (2026-11
     expect(planned.gone).toEqual(gone);
     const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
     await waitFor(() => expect(field.value).toBe('me@example.com'));
-    // The first press names them, the second sends.
+    // The first press names them, and the button as it is called; the
+    // second sends.
     fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
     await waitFor(() => expect(said.at(-1)).toMatch(/Dazu eine eigene Absage an carl@example\.org/));
+    expect(said.at(-1)).toMatch(/Drück noch einmal „Absage verschicken“/);
     expect(sentWith()).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect((sentWith() as unknown as { gone: CalendarEvent[] }).gone).toEqual(gone);
     expect(said.at(-1)).toMatch(
       /^Die Absage ist an dein Mailprogramm übergeben\. An carl@example\.org, für den Termin am 21\. Dezember 2026 um \d{2}:00: Die Absage ist an dein Mailprogramm übergeben\.$/,
+    );
+  });
+
+  it('says when the changed occurrences could not be read before the delete', async () => {
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    render(
+      <SendInvitationDialog isOpen onClose={vi.fn()} event={MEETING} offer="cancel" goneUnread />,
+    );
+    const button = await screen.findByRole('button', { name: 'Absage verschicken' });
+    // Part of the sentence the focused button is described by.
+    const message = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+    expect(message?.textContent).toMatch(
+      /ist gelöscht\. .* Die geänderten einzelnen Termine der Serie ließen sich nicht lesen\. Wer nur zu einem davon eingeladen war, bekommt mit diesem Versand keine Absage\.$/,
+    );
+  });
+
+  it('names a series of their own for a guest taken off an occurrence (Toni: "Eigene Serienfassung")', async () => {
+    const slot = '2026-12-21T09:00:00Z';
+    const occurrence = { slot, start: slot, all_day: false };
+    answer.plan = [
+      { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [], left_out: [] },
+      {
+        recipients: [{ name: 'Bo', address: 'bo@example.org' }],
+        occurrences: [],
+        left_out: [occurrence],
+      },
+    ];
+    await open('update');
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(
+        /Dazu eine eigene Aktualisierung der Serie an Bo, ohne den Termin am 21\. Dezember 2026/,
+      ),
     );
   });
 

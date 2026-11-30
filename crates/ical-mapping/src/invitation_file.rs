@@ -57,6 +57,13 @@ pub struct Invitation<'a> {
     /// the series at that slot — with that row's own guests. `None` for the
     /// whole appointment, when `overrides` applies instead.
     pub only: Option<&'a [(DateTime<Utc>, Event)]>,
+    /// Changed occurrences this file leaves out, by slot: the guests it goes
+    /// to are not invited to them, so the series they get deletes them
+    /// (EXDATE) instead of carrying their VEVENT. A guest taken off one
+    /// occurrence keeps it out of their calendar this way, through every
+    /// later update too (as RFC 6638 servers write each guest's copy; Toni,
+    /// 2026-11-30: "Eigene Serienfassung"). Empty for everyone else.
+    pub leave_out: &'a [DateTime<Utc>],
 }
 
 /// Why no file could be made.
@@ -136,7 +143,7 @@ pub fn invitation_file(
             let Ok(Some((_, slot))) = cal_core::split_override_id(&occurrence.id) else {
                 continue;
             };
-            if occurrence.cancelled {
+            if occurrence.cancelled || invitation.leave_out.contains(&slot) {
                 cancelled.push(slot);
             } else {
                 changed.push((slot, occurrence));
@@ -350,6 +357,7 @@ mod tests {
             stamp: "2026-11-28T18:00:00Z".parse().expect("an instant"),
             overrides: &[],
             only: None,
+            leave_out: &[],
         }
     }
 
@@ -513,6 +521,39 @@ mod tests {
         cancel.overrides = &overrides;
         let file = invitation_file(&ev, &cancel).expect("a file");
         assert_eq!(unfolded(&file).matches("BEGIN:VEVENT").count(), 1);
+    }
+
+    /// A changed occurrence left out is a deletion, not a block: the series
+    /// a guest taken off it gets keeps it out of their calendar (Toni,
+    /// 2026-11-30: "Eigene Serienfassung").
+    #[test]
+    fn a_left_out_occurrence_is_a_deletion() {
+        let ev = event(serde_json::json!({
+            "recurrence": {
+                "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6",
+                "exceptions": ["2026-12-11T09:00:00Z"],
+                "tzid": "Europe/Berlin"
+            }
+        }));
+        let slot: DateTime<Utc> = "2026-12-11T09:00:00Z".parse().expect("an instant");
+        let moved = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-11T09:00:00Z",
+            "start": "2026-12-11T13:00:00Z", "end": "2026-12-11T14:00:00Z"
+        }));
+        let overrides = [moved];
+        let attendees = ev.attendees.clone();
+        let leave_out = [slot];
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        with.leave_out = &leave_out;
+        let text = unfolded(&invitation_file(&ev, &with).expect("a file"));
+        assert_eq!(text.matches("BEGIN:VEVENT").count(), 1, "{text}");
+        assert!(!text.contains("RECURRENCE-ID"), "{text}");
+        let exdates: Vec<&str> = text.lines().filter(|l| l.starts_with("EXDATE")).collect();
+        assert!(
+            exdates.iter().any(|l| l.contains("20261211")),
+            "{exdates:?}"
+        );
     }
 
     /// A changed occurrence with guests of its own names them, not the

@@ -52,6 +52,7 @@ export function SendInvitationDialog({
   to,
   occurrence,
   gone,
+  goneUnread,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -62,6 +63,9 @@ export function SendInvitationDialog({
   /** Changed occurrences a delete or a cut took, read before it: their own
    *  guests get their cancellation in the same send. */
   gone?: CalendarEvent[];
+  /** Those could not be read before the delete or the cut: the dialog says
+   *  that their own guests get no cancellation (review round 1). */
+  goneUnread?: boolean;
 }) {
   const { t } = useTranslation();
   const fmt = useDateFormat();
@@ -178,7 +182,15 @@ export function SendInvitationDialog({
     };
   }, [isOpen, plans, cancel, event, to, gone]);
   const extra = ownMailsSentence(plan, update, t, when);
-  const message = extra ? `${question} ${extra}` : question;
+  const message = [
+    question,
+    goneUnread === true ? t('dialogs.sendInvitation.goneUnread') : '',
+    extra,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  // The button a second press goes to, named in the sentence the first says.
+  const sendLabel = t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send');
 
   const send = async () => {
     if (busy) return;
@@ -229,6 +241,7 @@ export function SendInvitationDialog({
         announce(
           t(ahead ? 'dialogs.sendInvitation.ownMailsFirst' : 'dialogs.sendInvitation.restated', {
             sentence,
+            button: sendLabel,
           }),
         );
         return;
@@ -345,7 +358,7 @@ export function SendInvitationDialog({
           aria-describedby={messageId}
           aria-disabled={busy || undefined}
         >
-          {t(cancel ? 'dialogs.sendInvitation.sendCancel' : 'dialogs.sendInvitation.send')}
+          {sendLabel}
         </button>
       </div>
     </Modal>

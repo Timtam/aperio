@@ -574,7 +574,7 @@
       "toGuests": "To {{guests}}",
       "askCancelOccurrence_one": "“{{title}}” on {{when}} is cancelled. Send the attendee a cancellation?",
       "askCancelOccurrence_other": "“{{title}}” on {{when}} is cancelled. Send the {{count}} attendees a cancellation?",
-      "ownMailsFirst": "{{sentence}} Press “Send” again to send the mails one after the other.",
+      "ownMailsFirst": "{{sentence}} Press “{{button}}” again to send the mails one after the other.",
       "nextMail": "Mail {{n}} of {{total}}. {{addressee}}.",
       "toGuestsFor": "To {{guests}}, for the appointment on {{when}}",
       "toMail": "{{addressee}}: {{sentence}}",
@@ -583,7 +583,12 @@
       "ownMailCancel": "Also a cancellation of their own to {{guests}}, for the appointment on {{when}} only.",
       "askCancelRemovedOccurrence_one": "One attendee is no longer invited to “{{title}}” on {{when}}. Send them a cancellation for this appointment?",
       "askCancelRemovedOccurrence_other": "{{count}} attendees are no longer invited to “{{title}}” on {{when}}. Send them a cancellation for this appointment?",
-      "restated": "{{sentence}} Press “Send” again to send."
+      "restated": "{{sentence}} Press “{{button}}” again to send.",
+      "ownMailLeftOut": "Also an invitation to the series of their own to {{guests}}, without the appointment on {{when}}.",
+      "ownMailLeftOutUpdate": "Also an update of the series of their own to {{guests}}, without the appointment on {{when}}.",
+      "toGuestsWithout": "To {{guests}}, without the appointment on {{when}}",
+      "nextMailCancel": "Mail {{n}} of {{total}}, a cancellation. {{addressee}}.",
+      "goneUnread": "The series' changed single appointments could not be read. Anyone invited to only one of them gets no cancellation with this send."
     },
     "stepWrite": {
       "failedTitle": "Not completed",

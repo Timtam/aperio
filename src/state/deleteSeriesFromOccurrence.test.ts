@@ -12,12 +12,24 @@ import type { CalendarEvent } from '../api/types';
  */
 
 const { invokeMock, onFile } = vi.hoisted(() => {
-  const onFile: { master: unknown; rows: unknown[]; saved?: unknown } = { master: null, rows: [] };
+  const onFile: {
+    master: unknown;
+    rows: unknown[];
+    saved?: unknown;
+    /** What the provider holds, where the cache does not (a window). */
+    provider?: unknown[];
+    providerFails?: boolean;
+  } = { master: null, rows: [] };
   const invokeMock = vi.fn((command: string, _payload?: unknown) => {
     void _payload;
     if (command === 'get_event_by_id') return Promise.resolve(onFile.master);
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: onFile.rows, reach: { kind: 'complete' } });
+    }
+    if (command === 'invitation_series_rows') {
+      return onFile.providerFails
+        ? Promise.reject({ code: 'network', message: 'offline' })
+        : Promise.resolve(onFile.provider ?? onFile.rows);
     }
     if (command === 'update_event') return Promise.resolve(onFile.saved ?? onFile.master);
     return Promise.resolve(null);
@@ -59,6 +71,8 @@ afterEach(() => {
   onFile.master = null;
   onFile.rows = [];
   onFile.saved = undefined;
+  onFile.provider = undefined;
+  onFile.providerFails = undefined;
 });
 
 describe('deleteThisAndFuture', () => {
@@ -183,5 +197,44 @@ describe('deleteThisAndFuture → a series invited by file (2026-11-30)', () => 
       stop();
     }
     expect(seen).toEqual([{ event: byFile, offer: 'update', gone: [cut] }]);
+  });
+
+  it('reads the occurrences the cut takes as a send does, before the cut', async () => {
+    const byFile = { ...MASTER, attendees: ['ana@example.org'], invites_by_file: true } as CalendarEvent;
+    onFile.master = byFile;
+    // Outside the cache's window: only the provider has it.
+    const far = {
+      ...byFile,
+      id: 'series-1::rid::2026-09-28T09:00:00Z',
+      recurrence: null,
+      attendees: ['dora@example.org'],
+    };
+    onFile.provider = [far];
+    const offers = await import('./invitationSendOffers');
+    const seen: unknown[] = [];
+    const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
+    try {
+      const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+      await deleteThisAndFuture(occurrenceAt('2026-08-17T09:00:00.000Z'), '2026-08-17T09:00:00.000Z', false);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    } finally {
+      stop();
+    }
+    expect(seen).toEqual([{ event: byFile, offer: 'update', gone: [far] }]);
+    const order = invokeMock.mock.calls.map((call) => call[0]);
+    expect(order.indexOf('invitation_series_rows')).toBeLessThan(order.indexOf('update_event'));
+
+    // One that cannot be read: the cut goes on, and the offer says so.
+    seen.length = 0;
+    onFile.providerFails = true;
+    const again = offers.onInvitationSendOffer((offer) => seen.push(offer));
+    try {
+      const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+      await deleteThisAndFuture(occurrenceAt('2026-08-17T09:00:00.000Z'), '2026-08-17T09:00:00.000Z', false);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    } finally {
+      again();
+    }
+    expect(seen).toEqual([{ event: byFile, offer: 'update', goneUnread: true }]);
   });
 });
