@@ -427,9 +427,6 @@ mod tests {
     /// anywhere in the log bytes means it really was written.
     const SECRET: &str = "s3cr3t-p4ss";
 
-    /// Appended last by [`flush_and_read`] — see there.
-    const SENTINEL: &str = "sentinel-after-the-emits";
-
     /// A manager holding exactly one real DATA adapter, so the "it travels"
     /// case is answered by a shipped `plugin.json` and not by this test. iCal
     /// is the cheapest one: no keychain secret, no network on register. The
@@ -457,36 +454,17 @@ mod tests {
         (dir, db)
     }
 
-    /// Everything the writer actually put on disk, once it is certainly done.
-    ///
-    /// The drain task is asynchronous, so "nothing was emitted" cannot be
-    /// asserted by sleeping and hoping. This appends a sentinel event LAST and
-    /// waits for THAT line: the queue is ordered, so once the sentinel is on
-    /// disk anything the emitters appended before it is too — and whatever is
-    /// missing was never appended at all.
+    /// Everything the writer put on disk, once it has written all it was
+    /// given: "nothing was emitted" holds only then.
     async fn flush_and_read(tmp: &TempDir, writer: Arc<EventLogWriter>) -> String {
-        writer.append(SyncEvent::EventDeleted(IdPayload {
-            id: SENTINEL.to_string(),
-        }));
-        drop(writer);
+        assert!(writer.flush().await, "the event-log writer stopped");
         let pending = tmp.path().join("sync").join("log").join("pending");
-        for _ in 0..100 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            let Ok(mut entries) = tokio::fs::read_dir(&pending).await else {
-                continue;
-            };
-            let Ok(Some(entry)) = entries.next_entry().await else {
-                continue;
-            };
-            let Ok(bytes) = tokio::fs::read(entry.path()).await else {
-                continue;
-            };
-            let text = String::from_utf8_lossy(&bytes).into_owned();
-            if text.contains(SENTINEL) {
-                return text;
-            }
-        }
-        panic!("the event-log writer never flushed the sentinel within 2 s");
+        let file = std::fs::read_dir(&pending)
+            .unwrap()
+            .next()
+            .expect("the writer's session file")
+            .unwrap();
+        std::fs::read_to_string(file.path()).unwrap()
     }
 
     #[tokio::test]
