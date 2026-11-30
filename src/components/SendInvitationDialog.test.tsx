@@ -118,7 +118,7 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
         recipients: [{ name: null, address: 'bo@example.org' }],
         // Moved from the 21st to the 22nd: named where it is now.
         occurrences: [
-          { slot: '2026-12-21T09:00:00Z', start: '2026-12-22T13:00:00Z', all_day: false },
+          { slot: '2026-12-21T09:00:00Z', start: '2026-12-22T09:00:00Z', all_day: false },
         ],
       },
     ];
@@ -134,7 +134,7 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
       {
         recipients: [{ name: null, address: 'bo@example.org' }],
         occurrences: [
-          { slot: '2026-12-21T09:00:00Z', start: '2026-12-22T13:00:00Z', all_day: false },
+          { slot: '2026-12-21T09:00:00Z', start: '2026-12-22T09:00:00Z', all_day: false },
         ],
         sent: { kind: 'abandoned' },
       },
@@ -146,7 +146,8 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
     expect(invokeMock.mock.calls.some((call) => call[0] === 'send_invitation_mail')).toBe(false);
     fireEvent.click(sendButton());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    // The clock time is the device's; CI runs in UTC.
+    // The clock time is the device's; CI runs in UTC, New York and Auckland,
+    // where 09:00 UTC is still the 22nd.
     expect(said.at(-1)).toMatch(
       new RegExp(
         '^Die Einladung ist an dein Mailprogramm übergeben\\. ' +
@@ -181,8 +182,8 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
     // Moved from the 21st, 09:00 to the 22nd: named where it is now.
     const row = {
       ...MEETING,
-      start: '2026-12-22T13:00:00.000Z',
-      end: '2026-12-22T14:00:00.000Z',
+      start: '2026-12-22T09:00:00.000Z',
+      end: '2026-12-22T10:00:00.000Z',
       attendees: ['Ana <ana@example.org>', 'carl@example.org'],
     } as CalendarEvent;
     render(
