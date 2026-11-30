@@ -3403,7 +3403,10 @@ function EventEditorScreen({
     // The weekday question (138a) in a native alert (Toni, 2026-11-30):
     // „Zeitzone nicht ändern“ is its Cancel — at the bottom on iOS, chosen by
     // the VoiceOver escape gesture, a tap outside and the back button — and
-    // at most two answers follow, which fits Android's three buttons.
+    // at most two answers follow, which fits Android's three buttons. The
+    // answers are long, so Android stacks them, positive on top, which
+    // reverses the array: they go in reversed there, so both platforms read
+    // the rule's answer first.
     const question = weekdayQuestion({
       change,
       start,
@@ -3427,7 +3430,10 @@ function EventEditorScreen({
       question.message,
       [
         { text: question.keep, style: 'cancel', onPress: () => answerWeekday(null) },
-        ...question.answers.map((button) => ({
+        ...(Platform.OS === 'android'
+          ? [...question.answers].reverse()
+          : question.answers
+        ).map((button) => ({
           text: button.label,
           onPress: () => answerWeekday(button.answer),
         })),

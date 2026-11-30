@@ -53,16 +53,22 @@ export function ActionsMenu({
     pending.current = null;
     run?.();
   };
+  // What the menu showed while it was open: the parents empty the title and
+  // the actions as they close it, and the iOS modal fades out live, so
+  // without this it would fade as an empty card with only Cancel left, and
+  // VoiceOver could land on Cancel just before the action's question.
+  const shown = useRef({ title, actions });
+  if (visible) shown.current = { title, actions };
   if (!visible && !closing) return null;
   return (
     <AppDialog
       visible={visible}
-      title={title}
+      title={shown.current.title}
       cancelLabel={t('mobile.cancel')}
       onCancel={onClose}
       onDismiss={Platform.OS === 'ios' ? finish : undefined}
     >
-      {actions.map((a) => (
+      {shown.current.actions.map((a) => (
         <Pressable
           key={a.name}
           accessibilityRole="button"

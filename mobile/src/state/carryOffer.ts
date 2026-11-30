@@ -36,10 +36,9 @@ export function carryOfferOf(
  * question with how far the copies move and how many do not get the zone
  * (`offerMessage`), and why each copy that does not get the zone does not
  * (`zoneReasons`) — the series refused with their reason, then the copies
- * that are no series there. Shared by the editor's native question and the
- * carry screen's report, so both say the same.
+ * that are no series there. Mirrors the desktop's offer.
  */
-export function carryOfferText(input: {
+function carryOfferText(input: {
   plan: Plan;
   offer: CarryOffer | null;
   /** The series' new zone, named by its city. */

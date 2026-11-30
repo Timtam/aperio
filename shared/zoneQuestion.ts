@@ -91,7 +91,8 @@ export interface WeekdayQuestionText {
   /** What the start falls on and what the rule says, and why an answer has
    *  no button. Every button has it as its description. */
   message: string;
-  /** „Zeitzone nicht ändern“: first, with the first focus; Escape does it. */
+  /** „Zeitzone nicht ändern“: on the desktop first, with the first focus,
+   *  and Escape does it; on the phone the native alert's Cancel. */
   keep: string;
   /** The answers that can be carried out, as the rule says first. */
   answers: WeekdayAnswerButton[];

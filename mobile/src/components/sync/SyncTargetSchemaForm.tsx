@@ -130,6 +130,10 @@ export function SyncTargetSchemaForm({
   const trustRef = useRef<(hostPort: string, preview: HostKeyPreview) => Promise<void>>(
     async () => {},
   );
+  // One fingerprint question at a time: Connect is free again during the
+  // probe before it, and a second question would stack on iOS and, on
+  // Android, close the first, which answers it as Cancel.
+  const trustOpen = useRef(false);
 
   const errorRef = useRef<Text>(null);
   const passphraseRef = useRef<TextInput>(null);
@@ -226,6 +230,8 @@ export function SyncTargetSchemaForm({
 
   const openTrustFor = useCallback(
     async (hostPort: string) => {
+      if (trustOpen.current) return;
+      trustOpen.current = true;
       const [host, port] = hostPort.split(':');
       setError(null);
       try {
@@ -233,13 +239,15 @@ export function SyncTargetSchemaForm({
         await trustRef.current(hostPort, p);
       } catch (err) {
         showError(messageForError(err));
+      } finally {
+        trustOpen.current = false;
       }
     },
     [messageForError, showError],
   );
 
   const connect = useCallback(async () => {
-    if (!spec || !kind || busy) return;
+    if (!spec || !kind || busy || trustOpen.current) return;
     if (missing) {
       showError(
         t('dialogs.settings.sync.targetFieldRequired', {
@@ -352,8 +360,10 @@ export function SyncTargetSchemaForm({
     );
   }, [showError, t]);
 
-  // The fingerprint question, natively (Toni, 2026-11-30): shared with the
-  // account picker (`askHostKeyTrust`); no app dialog inside the wizard's.
+  // §19.5 — the fingerprint question, natively (Toni, 2026-11-30): shared
+  // with the account picker (`askHostKeyTrust`); no app dialog inside the
+  // wizard's. Same pin store as the account picker's, keyed by host:port, so
+  // a fingerprint confirmed on either path is confirmed for both.
   const askTrust = useCallback(
     async (hostPort: string, preview: HostKeyPreview) => {
       if (await askHostKeyTrust(hostPort, preview, t)) acceptTrust(hostPort, preview);
@@ -458,11 +468,6 @@ export function SyncTargetSchemaForm({
       >
         <Text style={styles.primaryButtonText}>{connectLabel}</Text>
       </Pressable>
-
-      {/* §19.5 — the fingerprint decision, in the app's focus-trapping popup so
-          the numbers cannot be confirmed by a stray tap on the screen behind.
-          Same pin store as the account picker's, keyed by host:port, so a
-          fingerprint confirmed on either path is confirmed for both. */}
     </View>
   );
 }

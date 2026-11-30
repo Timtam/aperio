@@ -5507,7 +5507,8 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   wiederkehrenden Geräte-Erinnerung, der Verlust geänderter Vorkommen
   (Editor, Mitziehen), die Wochentag-Frage einer Zone („Zeitzone nicht
   ändern“ als Abbrechen), der Server-Fingerabdruck (ein geänderter als
-  destruktive Frage, `askHostKeyTrust`), Gerät und Sync-Ziel vergessen, der
+  destruktive Frage, `askHostKeyTrust`), Gerät entfernen und den
+  gespeicherten Fingerabdruck eines Sync-Ziels verwerfen, der
   Zugriff auf den Gerätekalender (erteilen, Einstellungen öffnen, gesperrt)
   und der Hinweis nach dem Datei-Import. Die Mitzieh-Frage stellt der Editor
   als Pop-up (`carryQuestion`); der Mitzieh-Bildschirm beginnt danach sofort

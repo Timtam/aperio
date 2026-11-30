@@ -89,10 +89,11 @@ In the event dialog you can also set:
 > notify/silent choice. On iCloud and Microsoft 365 deleting always sends the
 > cancellation, so there is no radio group: the dialog says who informs the
 > attendees, and every scope cancels. A meeting you were only invited to, or
-> an event with no attendees, is deleted without asking. On the phone a
-> recurring meeting asks two questions in turn: the scope first, then whether
-> to notify the attendees. Deleting from an occurrence's editor takes the
-> scope the editor already names.
+> an event with no attendees, is deleted without asking. On the phone, where
+> you choose whether to notify, a recurring meeting asks two questions in
+> turn: the scope first, then whether to notify the attendees; on iCloud and
+> Microsoft 365 it asks only the scope. Deleting from an occurrence's editor
+> takes the scope the editor already names.
 >
 > When you send the invitation yourself (see "Sending invitations
 > yourself"), the calendar server notifies nobody, iCloud neither, and not

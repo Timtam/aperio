@@ -754,7 +754,11 @@ Desktop-Messungen und einer Bestandsaufnahme beider Editoren:
   Regel sagt {Tage}.“, Knöpfe „Zeitzone nicht ändern“, „{Tage}, wie die Regel
   sagt (Termine rücken einen Tag vor)“ beziehungsweise „(… zurück)“ und
   „{Tage}, wo die Termine jetzt liegen“. „Zeitzone nicht ändern“ steht
-  zuerst und hat den Fokus; Tab geht vorwärts zu den Antworten.
+  zuerst und hat den Fokus; Tab geht vorwärts zu den Antworten. Am Handy
+  (Toni, 2026-11-30) ist die Frage ein Pop-up des Systems (`Alert.alert`):
+  „Zeitzone nicht ändern“ ist sein Abbrechen, auf iOS bei drei Knöpfen
+  unten; die Wischgeste von VoiceOver, Tippen daneben und Androids Zurück
+  wählen es. Die Antwort nach der Regel steht auch dort zuerst.
 - **139a — eine gewählte Zone bleibt, wenn der Kalender wechselt:** Kann der
   neue Kalender sie nicht speichern, steht das nach der Endzeit, und
   Speichern wird mit diesem Grund abgelehnt, bis eine andere Zone oder ein
@@ -1885,11 +1889,13 @@ Handy im selben PR.
     Wiederholung. Eine Wahl geht über `chooseZone`. Die Wochentag-Frage
     steht im Wortlaut von 138a (`shared/zoneQuestion.ts`). Auf dem Desktop
     ist sie ein Dialog mit „Zeitzone nicht ändern“ zuerst und im Fokus; auf
-    dem Handy ist sie ein Dialog im Editor, der Titel zuerst. Ein Speichern
+    dem Handy war sie ein Dialog im Editor, der Titel zuerst, und ist seit
+    2026-11-30 ein Pop-up des Systems (138a). Ein Speichern
     der ganzen Serie rechnet auf der Serie nach der Antwort
     (`zoneAppliedSeries`). Nach einem Zonenwechsel gibt es kein
-    Mitnahme-Angebot (137a). Die Frage nach verlorenen Vorkommen steht auf
-    dem Handy im Editor. Technisch und ohne eigene Frage entschieden:
+    Mitnahme-Angebot (137a). Die Frage nach verlorenen Vorkommen stand auf
+    dem Handy im Editor und ist seit 2026-11-30 ebenfalls ein Pop-up des
+    Systems (`askNative`). Technisch und ohne eigene Frage entschieden:
     - Wurde der Beginn einer gespeicherten Serie in dieser Sitzung geändert,
       oder hat eine gespeicherte ganztägige Serie hier Uhrzeiten bekommen,
       wartet die Wahl auf ein Speichern („Zeitzone der Serie nicht geändert:
@@ -1915,7 +1921,8 @@ Handy im selben PR.
       {Beginn} auf dieser Uhr.“ und „Wiederholt sich jeden Dienstag.“
     Ungeprüft auf dem Handy: der Name und der Hinweis des Knopfs, die Frage
     direkt nach der Auswahl, der Fokus zurück auf den Knopf, die Ansage
-    400 ms danach, die Verlustfrage über dem Editor-Blatt auf iOS.
+    400 ms danach, das Pop-up der Wochentag- und der Verlustfrage über dem
+    Editor-Blatt auf iOS.
     Gebaut (Teil 3, Serienende auf der Uhr der Serie, 2026-11-23, ohne
     Handy-Build; 140a bis 142a): Ein Ende ist ein Tag auf der Uhr der Serie,
     und nur der Kern sagt, welcher Tag und wie man ihn schreibt.

@@ -169,6 +169,12 @@ export default function AccountsScreen() {
   // What the OS allows the device account, for its "No access" badge and
   // the "Allow access…" repair.
   const deviceAccess = useDeviceAccessReport();
+  // The latest of it for an answer given later: a native alert stays up
+  // when access comes back meanwhile (it cannot be closed from code).
+  const deviceAccessRef = useRef(deviceAccess);
+  useEffect(() => {
+    deviceAccessRef.current = deviceAccess;
+  }, [deviceAccess]);
   const accessBusy = useRef(false);
   // The grant question, once the picker that offered "This device" is gone
   // (`askGrant`, set below; a ref, as the pick that asks for it comes first).
@@ -672,12 +678,14 @@ export default function AccountsScreen() {
         await new Promise((resolve) => setTimeout(resolve, AFTER_UNLOCK_SPEECH_MS));
       }
       if (!granted) {
-        // Android asks for the calendars only, and asks again on the next
-        // press; iOS sends to its settings for both stores.
+        // Android asks for the calendars only, and asks again when the
+        // device account is picked again (the question that led here closed
+        // with its answer); iOS sends to its settings for both stores.
         const message =
           Platform.OS === 'android'
             ? t('dialogs.accounts.deviceAccessDeniedAndroid', {
-                button: t('dialogs.accounts.deviceGrantButton'),
+                add: t('dialogs.accounts.addHeading'),
+                device: deviceKind?.name ?? t('dialogs.accounts.deviceDefaultName'),
               })
             : t('dialogs.accounts.deviceAccessDenied');
         setError(message);
@@ -705,7 +713,7 @@ export default function AccountsScreen() {
     } finally {
       setSubmitting(false);
     }
-  }, [announce, load, t]);
+  }, [announce, deviceKind, load, t]);
 
   // "Allow access…" on the device account: asks where the OS still asks (and
   // says what came of it), or offers the detour the core names.
@@ -726,7 +734,11 @@ export default function AccountsScreen() {
             { title, message, confirm: t('mobile.deviceAccess.openSettings') },
             t('mobile.cancel'),
           );
-          if (yes) void openDeviceAccessSettings();
+          // Access that came back while the question was up needs no
+          // detour; the foreground check has already said it.
+          if (yes && deviceAccessRef.current?.repair !== 'none') {
+            void openDeviceAccessSettings();
+          }
         } else {
           Alert.alert(title, message, [{ text: t('mobile.deviceAccess.close') }]);
         }

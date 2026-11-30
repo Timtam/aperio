@@ -98,9 +98,11 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > wer die Teilnehmer informiert, und jeder Umfang sagt ab. Bei einer
 > Besprechung, zu der du nur eingeladen bist, oder einem Termin ohne
 > Teilnehmer wird ohne Rückfrage gelöscht. Am Handy sind es bei einem
-> Serientermin zwei Fragen nacheinander: erst der Umfang, dann, ob die
-> Teilnehmer benachrichtigt werden. Löschst du im Editor eines Vorkommens,
-> gilt der Umfang, den der Editor schon nennt.
+> Serientermin, bei dem du die Benachrichtigung wählst, zwei Fragen
+> nacheinander: erst der Umfang, dann, ob die Teilnehmer benachrichtigt
+> werden; bei iCloud und Microsoft 365 nur die Frage nach dem Umfang.
+> Löschst du im Editor eines Vorkommens, gilt der Umfang, den der Editor
+> schon nennt.
 >
 > Verschickst du die Einladung selbst (siehe „Einladungen selbst
 > verschicken“), benachrichtigt der Kalenderserver niemanden, auch iCloud

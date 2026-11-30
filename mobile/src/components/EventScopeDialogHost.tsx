@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useThemedStyles, type ThemeColors } from '../theme';
 import {
@@ -25,11 +25,9 @@ export function EventScopeDialogHost() {
   // Split "mounted" (config) from "shown" (visible) so the dismiss animation can
   // play and the chosen action runs only AFTER the modal is gone — see below.
   const [visible, setVisible] = useState(false);
-  // The action to run once the dialog has fully dismissed. Deferring it is what
-  // avoids an iOS "present while a presentation is in progress" crash: an option
-  // often navigates (present another native modal) or goBack (dismiss the
-  // editor), which iOS refuses while THIS modal is still dismissing. The old
-  // Alert dismissed before firing its handler; we reproduce that ordering.
+  // The action to run once the dialog has closed: an option often navigates
+  // or goes back, or asks a native question, which must not race the close.
+  // A native Alert closes before firing its handler; this keeps that order.
   const pending = useRef<(() => void) | null>(null);
 
   useEffect(
@@ -42,9 +40,9 @@ export function EventScopeDialogHost() {
     [],
   );
 
-  // Runs after the modal is gone: on iOS via the Modal's onDismiss; on Android
-  // (no onDismiss, and no present-while-dismissing constraint) right after the
-  // close is committed. Nulling `pending` first makes a double-fire a no-op.
+  // Runs right after the close is committed (Android has no Modal onDismiss
+  // and no present-while-dismissing constraint). Nulling `pending` first
+  // makes a double-fire a no-op.
   const finish = () => {
     const run = pending.current;
     pending.current = null;
@@ -57,7 +55,7 @@ export function EventScopeDialogHost() {
 
   const dismiss = () => {
     setVisible(false);
-    if (Platform.OS !== 'ios') setTimeout(finish, 0);
+    setTimeout(finish, 0);
   };
   const cancel = () => {
     pending.current = cfg.onCancel ?? null;
@@ -75,7 +73,6 @@ export function EventScopeDialogHost() {
       message={config.message}
       cancelLabel={config.cancelLabel}
       onCancel={cancel}
-      onDismiss={Platform.OS === 'ios' ? finish : undefined}
     >
       <View style={styles.options}>
         {config.options.map((opt) => (

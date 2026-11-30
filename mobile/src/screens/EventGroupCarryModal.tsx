@@ -66,19 +66,21 @@ import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
 import { askNative } from '../components/askNative';
-import { carryOfferOf, carryOfferText } from '../state/carryOffer';
+import { carryOfferOf } from '../state/carryOffer';
 import { holdStepWriteWait, stepWriteWait } from '../state/stepWriteWait';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
-// "Carry this change to the other copies?" (DESIGN-event-groups.md, Stufe 2) —
+// Carrying a change to the other copies (DESIGN-event-groups.md, Stufe 2) —
 // the RN twin of the desktop EventGroupCarryDialog.
 //
-// Asked AFTER the edit is saved, never before: the user's change is safe
-// whatever they answer, so this can only ever add work, and cancelling costs
-// nothing. It says what it will do before doing it, and what it did afterwards
-// — including the copies it could not touch, because a colleague's calendar is
-// read-only and skipping it quietly is how a group ends up meaning two
-// different times.
+// The question is asked AFTER the edit is saved, never before: the user's
+// change is safe whatever they answer, so it can only ever add work, and
+// cancelling costs nothing. On the phone the editor asks it, as a native
+// alert that says what the carry will do (`carryQuestion` in
+// state/carryOffer.ts; Toni, 2026-11-30). This screen opens on yes, starts
+// the carry at once and reports what it did — including the copies it could
+// not touch, because a colleague's calendar is read-only and skipping it
+// quietly is how a group ends up meaning two different times.
 
 
 /** One copy the carry may write, as `planCarry` describes it. */
@@ -263,12 +265,6 @@ function EventGroupCarryScreen({
     () =>
       calendars != null ? carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts) : null,
     [calendars, scope, zoneMove, zoneVerdicts, plan],
-  );
-  /** Why each copy that does not get the zone does not, as the question
-   *  said it (`carryOfferText`, shared with the editor's question). */
-  const { zoneReasons } = useMemo(
-    () => carryOfferText({ plan, offer, zoneTo, calendarName, t }),
-    [plan, offer, zoneTo, calendarName, t],
   );
 
   // After a partial carry, only what is still outstanding.
@@ -1067,14 +1063,9 @@ function EventGroupCarryScreen({
           : t('dialogs.eventGroupCarry.carrying')}
       </Text>
 
-      {/* The copies it could not write, by their calendar, and the reasons
-          the question named: the report keeps them in words. */}
-      {outcome != null &&
-        zoneReasons.map((reason) => (
-          <Text key={reason} style={styles.warning} accessibilityRole="text">
-            {reason}
-          </Text>
-        ))}
+      {/* The copies it may not write, by their calendar, as the question
+          named them. The copies that did not get the zone are the passes'
+          notes below, as on the desktop. */}
       {outcome != null &&
         plan.skipped.map((target) => (
           <Text
@@ -1157,7 +1148,6 @@ function makeStyles(c: ThemeColors) {
     content: { padding: 16, gap: 12 },
     heading: { fontSize: 20, fontWeight: '600', color: c.textPrimary },
     intro: { fontSize: 15, color: c.textPrimary },
-    member: { fontSize: 15, color: c.textSecondary },
     warning: { fontSize: 15, color: c.warning },
     error: { fontSize: 15, color: c.danger },
     action: {

@@ -9,7 +9,7 @@ import i18n from '../i18n';
  * occurrence asks the scope, then whether to notify; the editor's delete
  * takes its scope instead of asking it again. The phone has no test runner of
  * its own, so its modules run here, with React Native's Alert and Platform
- * replaced.
+ * replaced (`react-native` is a stub under test, see vitest.config.ts).
  */
 
 const { alert, platform, sends } = vi.hoisted(() => ({
@@ -21,7 +21,7 @@ const { alert, platform, sends } = vi.hoisted(() => ({
     deleteThisAndFuture: vi.fn((..._args: unknown[]) => Promise.resolve({ kind: 'cut' })),
   },
 }));
-vi.mock('../../mobile/node_modules/react-native', () => ({ Alert: { alert }, Platform: platform }));
+vi.mock('react-native', () => ({ Alert: { alert }, Platform: platform }));
 vi.mock('../../mobile/src/api/calendar', () => ({}));
 vi.mock('../../mobile/src/state/invitationSendOffers', () => ({
   deleteEventByUser: sends.deleteEventByUser,
