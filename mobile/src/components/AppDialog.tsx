@@ -63,8 +63,9 @@ export function AppDialog({
    *  native modal / navigating, which iOS refuses while a dismissal is in
    *  progress. Not called on Android (no such presentation constraint there). */
   onDismiss?: () => void;
-  /** After the dialog has shown and moved the focus: a sentence said before
-   *  it would be cut off by the focus' read-out. */
+  /** Once the dialog has shown and asked for its focus move. The move itself
+   *  lands on a later turn of the main queue: a sentence for after it waits
+   *  (`sayAfterFocusMove`), or the focus' read-out cuts it off. */
   onShown?: () => void;
   /** Greys + disables Confirm until the caller's validity gate passes. */
   confirmDisabled?: boolean;

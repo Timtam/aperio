@@ -23,7 +23,6 @@ import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   findNodeHandle,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -90,6 +89,7 @@ import { TitleField } from '../components/TitleField';
 import { SwitchRow } from '../components/SwitchRow';
 import { TaskRecurrenceSelector } from '../components/TaskRecurrenceSelector';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
+import { sayAfterFocusMove } from '../a11y/said';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
 import { useShowHiddenTaskListTargets } from '../settings/hiddenTargets';
@@ -413,9 +413,7 @@ export default function TaskEditorModal({
     // focus move cut it off. TalkBack hears the error line's live region.
     const say = pendingLoadSay.current;
     pendingLoadSay.current = null;
-    if (say != null && Platform.OS === 'ios') {
-      AccessibilityInfo.announceForAccessibilityWithOptions(say, { queue: true });
-    }
+    if (say != null) return sayAfterFocusMove(say);
     // New task: also open the keyboard on the title so the user can start
     // typing immediately (the desktop autofocuses the title). Keyed on the
     // route's task: turning into the edit of a task it created must not pull

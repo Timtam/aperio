@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { readErrorMessage, writeErrorMessage, writeNeverLanded } from '@aperio/shared';
 import {
   AccessibilityInfo,
-  Platform,
   findNodeHandle,
   Pressable,
   ScrollView,
@@ -26,7 +25,7 @@ import { RadioGroup } from '../components/RadioGroup';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMove, showSaid } from '../a11y/said';
 import { SaidText } from '../components/SaidText';
 
 // Manage one task list's membership / sharing (DESIGN §9.7) — the mobile twin of
@@ -115,9 +114,7 @@ export default function TaskMembersScreen({
     requestAnimationFrame(() => {
       const tag = findNodeHandle(inputRef.current);
       if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-      if (said != null && Platform.OS === 'ios') {
-        AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
-      }
+      if (said != null) sayAfterFocusMove(said);
     });
   }, []);
 

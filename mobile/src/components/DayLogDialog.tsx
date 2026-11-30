@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   emptyDayLog,
@@ -15,7 +15,7 @@ import { selectableRole } from '../a11y/roles';
 import { useDayMarkersChanged } from '../state/dayMarkersChanged';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { AppDialog } from './AppDialog';
-import { showSaid } from '../a11y/said';
+import { sayAfterFocusMove, showSaid } from '../a11y/said';
 
 // Tick a day with the user's own markers. Twin of the desktop DayLogDialog.
 //
@@ -50,6 +50,7 @@ export function DayLogDialog({
   // came before: said after the focus move, which would cut it off.
   const shown = useRef(false);
   const pendingSay = useRef<string | null>(null);
+  const dropSay = useRef<() => void>(() => {});
   const writeSeq = useRef(0);
 
   // Load each time it opens, not once per mount: the same dialog serves
@@ -59,6 +60,7 @@ export function DayLogDialog({
     // A new opening: its focus move is still to come.
     shown.current = false;
     pendingSay.current = null;
+    dropSay.current();
     let cancelled = false;
     setLoading(true);
     setLog(emptyDayLog(day));
@@ -143,9 +145,7 @@ export function DayLogDialog({
         shown.current = true;
         const say = pendingSay.current;
         pendingSay.current = null;
-        if (say != null && Platform.OS === 'ios') {
-          AccessibilityInfo.announceForAccessibilityWithOptions(say, { queue: true });
-        }
+        if (say != null) dropSay.current = sayAfterFocusMove(say);
       }}
       title={t('dialogs.dayLog.title', { day: dayLabel })}
       // One way out, not two. Every tick already saved, so there is nothing

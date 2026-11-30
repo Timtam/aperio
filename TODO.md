@@ -5030,8 +5030,8 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       anlegen, umbenennen und löschen, einen Klang entfernen und die
       Eingabeprüfungen im Termin-Editor (Titel, Kalender, Datum, Ende vor
       Beginn, Import prüft noch). Folgt ein Fokuswechsel (Aufgaben-Editor
-      lädt nicht, Mitglied nach unsicherem Schreiben), kommt der Satz danach
-      in die Warteschlange. Suchzeilen sagen nur Ergebnisse für die Eingabe,
+      lädt nicht, Mitglied nach unsicherem Schreiben, Tageslog lädt nicht),
+      kommt der Satz 400 ms danach in die Warteschlange (`sayAfterFocusMove`). Suchzeilen sagen nur Ergebnisse für die Eingabe,
       für die gesucht wurde. Die fünf iOS-Ansagen aus PR 7 nehmen ihn
       auch. `SaidText` (mobile/src/components/SaidText.tsx) für abgeleitete
       Zeilen: Trefferzahl der Suche und der Kontakte-Suche, „keine Treffer“,

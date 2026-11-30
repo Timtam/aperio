@@ -27,3 +27,24 @@ export function showSaid(
     AccessibilityInfo.announceForAccessibility(said);
   }
 }
+
+/** How long after a focus move a sentence waits: until VoiceOver has begun
+ *  reading the element it moved to, as the zone picker's sentence does
+ *  (`ZONE_SAY_DELAY_MS`). `setAccessibilityFocus` moves the focus only on a
+ *  later turn of the main queue, so a sentence queued in the same tick found
+ *  nothing to wait behind, and the read-out cut it off. */
+export const FOCUS_SAY_DELAY_MS = 400;
+
+/**
+ * Say `text` on iOS once the focus move just asked for has begun its
+ * read-out, queued behind it. TalkBack hears the error line's live region.
+ * Returns a function that drops the sentence if it is not said yet (the
+ * screen was left, or opened again).
+ */
+export function sayAfterFocusMove(text: string): () => void {
+  if (Platform.OS !== 'ios' || text.length === 0) return () => {};
+  const timer = setTimeout(() => {
+    AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
+  }, FOCUS_SAY_DELAY_MS);
+  return () => clearTimeout(timer);
+}

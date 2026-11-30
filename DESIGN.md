@@ -331,8 +331,10 @@ auch mit denselben Worten wie zuvor. Eine Zeile, die aus dem Bildschirm folgt
 (mobile/src/components/SaidText.tsx): gesagt, wenn sich ihre Worte ändern;
 Zwischenstände wie „Suche läuft …“ bleiben still, und eine Suchzeile sagt nur
 das Ergebnis für die Eingabe, für die gesucht wurde. Bewegt der Bildschirm
-danach den Fokus, kommt der Satz nach dem Fokuswechsel in die Warteschlange;
-vorher gesagt, schnitt ihn das Vorlesen des Feldes ab. Wege, die ihre Zeile schon
+danach den Fokus, kommt der Satz 400 ms später in die Warteschlange
+(`sayAfterFocusMove`, wie beim Zonen-Dialog): `setAccessibilityFocus` bewegt
+den Fokus erst in einem späteren Durchlauf, und ein Satz im selben Takt wurde
+vom Vorlesen des Feldes abgeschnitten. Wege, die ihre Zeile schon
 auf beiden Plattformen selbst ansagen, bleiben dabei. Statuszeilen, die sich im
 Hintergrund ändern (zuletzt synchronisiert, Stand der externen Daten), sagt iOS
 nicht an (2026-11-30).
