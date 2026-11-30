@@ -11,7 +11,7 @@
 //! listener binds 8080, and "port already in use" is a real, reportable
 //! condition rather than something the OS papers over. There is deliberately no
 //! fallback to the `localhost` form, even though it is registered too — see
-//! [`bind_loopback`] for why a fallback there would be worse than failing.
+//! `bind_loopback` for why a fallback there would be worse than failing.
 //!
 //! **The refresh token's CLOCK restarts on every use.** Measured against a live
 //! account on 2026-07-28: the access token lasts 14 days, the refresh token 90,

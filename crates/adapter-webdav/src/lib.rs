@@ -183,7 +183,7 @@ impl WebDavSyncAdapter {
     }
 
     /// Borrow the configured base URL. Used by Settings for the
-    /// "current adapter: <URL>" surface.
+    /// "current adapter: `<URL>`" surface.
     pub fn base_url(&self) -> &Url {
         &self.base_url
     }

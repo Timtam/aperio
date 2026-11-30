@@ -23,7 +23,7 @@
 //!
 //! ## Snapshot body wrapping
 //!
-//! Snapshots have a typed [`SnapshotMetadata`] header + an
+//! Snapshots have a typed [`SnapshotMetadata`](crate::snapshot::SnapshotMetadata) header + an
 //! untyped `serde_json::Value` body. The body would expose
 //! plaintext shapes to the storage adapter (it serialises the
 //! Snapshot as JSON before writing). To hide the body without

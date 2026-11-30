@@ -11,7 +11,7 @@
 //!
 //! The mechanism is the credential backfill's, applied to settings: a
 //! versioned list of keys that joined the whitelist, and a per-device marker
-//! of the generation already pushed. Bumping [`SETTINGS_BACKFILL_VERSION`] and
+//! of the generation already pushed. Bumping `SETTINGS_BACKFILL_VERSION` and
 //! adding the keys makes every device emit its local values exactly once.
 //!
 //! What this can and cannot promise, because the receiver applies a

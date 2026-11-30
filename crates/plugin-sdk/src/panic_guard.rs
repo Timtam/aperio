@@ -101,7 +101,7 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
-/// [`catching_panics`] for an entry point that does not return a
+/// [`guarded`] for an entry point that does not return a
 /// [`PluginCallResult`].
 ///
 /// `open_instance` answers with an `OpenInstanceResult`, and the lifecycle

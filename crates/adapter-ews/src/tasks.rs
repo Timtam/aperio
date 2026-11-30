@@ -22,7 +22,7 @@
 //!     need to round-trip.
 //!
 //! Recurrence round-trips through the same `<t:Recurrence>` machinery the
-//! calendar side uses: on read the shared [`RecurrenceWalker`] parses the
+//! calendar side uses: on read the shared `RecurrenceWalker` parses the
 //! subtree into an [`EwsRecurrence`], which converts to an RFC 5545 RRULE
 //! and then to the structured `TaskRecurrence`; on write the inverse
 //! ([`rrule_to_ews_recurrence`]) splices a `<t:Recurrence>` element into

@@ -35,8 +35,10 @@
 //! test binary with it, not a failure the harness can report. A host test that
 //! exercised an error path therefore killed the run. With the rules answering
 //! in plain Rust, they can be tested on the host, and the shell's translation
-//! is exercised where it actually lives: by
-//! `src/wasm/coreRules.parity.test.ts`, in wasm.
+//! is exercised where it actually lives, in wasm: by the desktop tests, which
+//! `src/test-setup.ts` runs against the real module
+//! (`src/intl/taskPriority.test.ts`, `src/intl/collation.test.ts`, the
+//! `src/intl/*.contract.test.ts`).
 //!
 //! # Where this crate ends up
 //!

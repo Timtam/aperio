@@ -935,7 +935,7 @@ async fn import_invitation(
 /// step without diffing.
 ///
 /// An override id (`{master}::rid::{slot}`) is no Google id. It is resolved to
-/// the instance Google keeps in that slot, see [`instance_in_slot`], and the
+/// the instance Google keeps in that slot, see `instance_in_slot`, and the
 /// PATCH goes to that instance's own id; the answer maps back to the same
 /// override id. An empty or cancelled slot is refused: the write would have
 /// nowhere to go but the whole series.
@@ -1285,7 +1285,7 @@ pub async fn current_user_email(state: &ApiState) -> GoogleResult<Option<String>
 /// event's `attendees`, flipping the connected user's `responseStatus`,
 /// with `sendUpdates` controlling whether the organizer is emailed. The
 /// trait signature doesn't carry the calendar id, so we walk the
-/// listing — same approach as [`super::delete_event`]'s caller — GET each
+/// listing — same approach as [`delete_event`]'s caller — GET each
 /// candidate event by id and patch the one that resolves.
 pub async fn respond_to_event(
     state: &ApiState,
@@ -1419,7 +1419,7 @@ pub enum ExdateOutcome {
 /// Patching a UTC EXDATE onto the master was a no-op in the field (July 2026);
 /// why was never measured — the reporter's build could not read cancelled
 /// instances back then, and RFC 5545 itself allows a UTC EXDATE. Instead
-/// we cancel the instance Google keeps in the slot, found by [`instance_in_slot`]
+/// we cancel the instance Google keeps in the slot, found by `instance_in_slot`
 /// however far it was moved. [`map_event`] turns the cancelled instance back into
 /// a `{master}::rid::{start}` cancelled override, so the next read suppresses the
 /// occurrence. Never rewrites the master.

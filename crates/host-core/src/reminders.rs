@@ -706,7 +706,7 @@ fn device_local_accounts(db: &SharedConn) -> HashSet<String> {
 /// calendar with no configured defaults fires nothing — the feature is opt-in
 /// per calendar (e.g. the user adds "one week before"). Being all-day, each
 /// reminder fires at the day-carryover time a whole number of days before the
-/// birthday, exactly like a regular all-day event (see [`all_day_trigger_time`]).
+/// birthday, exactly like a regular all-day event (see `all_day_trigger_time`).
 pub async fn enumerate_birthday_triggers(
     local: &dyn ContactsFeature,
     registry: &Arc<AdapterRegistry>,
@@ -921,7 +921,7 @@ impl OccurrenceSink {
 const APP_START_LOOKBACK_DAYS: i64 = 400;
 
 /// `app_start` reminders from the LOCAL store that are due at this start: the
-/// entry's moment has passed, lies within [`APP_START_LOOKBACK_DAYS`], and this
+/// entry's moment has passed, lies within `APP_START_LOOKBACK_DAYS`, and this
 /// device has not rung for it yet ([`mark_app_start_rung`]). Local-only by
 /// design — no wire format carries `ReminderKind::AppStart` (CalDAV/Graph/EWS
 /// round-trips drop it).
@@ -930,7 +930,7 @@ const APP_START_LOOKBACK_DAYS: i64 = 400;
 /// either, its LATEST past occurrence, so each occurrence that passes rings
 /// once at the next start, and several missed ones ring once (Toni,
 /// 2026-11-08). A done or cancelled task rings for nothing
-/// ([`task_is_finished`]).
+/// (`task_is_finished`).
 ///
 /// Until 2026-11 nothing remembered what had rung and no status was asked: a
 /// task due yesterday rang at every start for as long as it existed, ticked
@@ -1326,7 +1326,7 @@ pub fn configured_calendar_default_reminders(
 /// What a birthday calendar reminds you of when you have never said.
 ///
 /// One reminder on the day itself. `minutes_before: 0` is read as whole DAYS
-/// for an all-day event (see [`all_day_trigger_time`]), so it lands at the
+/// for an all-day event (see `all_day_trigger_time`), so it lands at the
 /// user's own day-change time — never "two hours before", which for a date
 /// carrying no time means nothing.
 ///
@@ -1549,7 +1549,7 @@ pub fn effective_reminders(
 /// [`effective_reminders`], split by where each reminder comes from: first the
 /// appointment's own (its reminders and the ones Aperio keeps privately for
 /// it), then the calendar defaults the planner adds. An all-day appointment
-/// reads the two differently ([`AllDayReading`]).
+/// reads the two differently (`AllDayReading`).
 pub fn effective_reminders_by_origin(
     own: &[Reminder],
     defaults: &[DefaultReminder],

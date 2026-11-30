@@ -997,11 +997,6 @@ Vorschläge sind nicht aufgenommen.
       wartet. Eigene
       Warteschlange (nicht `slowQueue`, die die Abgleich-Runden teilen), wie
       218 für die Erinnerungen fordert. Aus der Planung von PR 8 (2026-10-18).
-- [ ] **Veraltete Kopien der erzeugten Typen.** `crates/cal-core/bindings`,
-      `crates/host-core/bindings` und `crates/plugin-core/bindings` liegen im
-      Repo, werden von `cargo xtask ts-types` nicht geschrieben und von der CI
-      nicht geprüft; 14 Typen fehlen dort schon. Entfernen oder in die Prüfung
-      nehmen. Gefunden bei der Planung von PR 8 (2026-10-18).
 - [ ] **Das Ablegen in der Seitenleiste hat keinen eigenen Test.** Es teilt
       den Warte-Dialog des Dialog-Stapels mit Strg+D und den Weg des
       Verschiebens einer ganzen Serie mit dem Verschieben-Dialog (beides
@@ -1081,15 +1076,6 @@ Vorschläge sind nicht aufgenommen.
       2026-10-11 schlug compactor.rs:1230
       (compact_now_rotates_writer_and_drops_the_pre_compaction_log) auf
       windows-latest für #123 fehl (Lauf 38102479699).
-- [ ] **act()-Warnungen in Dialogtests.** Der volle Desktop-Lauf (npx vitest
-      run) gab auf d92649c1 sechs Warnungen 'not wrapped in act(...)' aus (5x
-      EventDialog, 1x QuickAddDialog), und seither hat sie niemand behoben.
-      Wahrscheinliche Quelle sind nackte .click()-Aufrufe in
-      src/components/EventDialog.reminderDefaults.test.tsx (inzwischen 12) und
-      QuickAddDialog.defaults.test.tsx:67. Durch fireEvent.click ersetzen und
-      asynchrone Updates mit findBy oder waitFor abwarten, ohne das Verhalten
-      der Komponenten zu ändern. Danach mit 'npx vitest run 2>&1 | grep -c
-      "not wrapped in act"' belegen, dass die Zahl 0 ist.
 - [ ] **Eigene Zone eines Einzeltermins beim Speichern behalten.** Ein
       einmaliger Termin mit Uhrzeit verliert beim Speichern die Zeitzone, die
       der Kalenderdienst geschickt hat. Google schreibt `Etc/UTC`
@@ -1102,15 +1088,6 @@ Vorschläge sind nicht aufgenommen.
       Sync und Cache tragen und von jedem Schreiber zurückschicken. Ein
       zurückgelesenes UTC gilt dabei nicht als Absicht, und ganztägige Termine
       bekommen keine Zone.
-- [ ] **Veraltete Verweise auf coreRules.parity.test.ts.** Vier Stellen
-      verweisen noch auf das gelöschte `src/wasm/coreRules.parity.test.ts`:
-      crates/cal-core-wasm/src/lib.rs:39,
-      crates/cal-core-wasm/src/rules.rs:366, .gitignore:69 und DESIGN.md:538.
-      Ersetzt wurde der Test durch src/intl/taskPriority.test.ts,
-      src/intl/collation.test.ts und die src/intl/*.contract.test.ts. Jeden
-      Kommentar so umschreiben, dass er den echten Wächter nennt, oder den
-      veralteten Satz streichen. Die Verlaufseinträge in TODO.md bleiben
-      stehen.
 - [ ] **Zonennamen in CalDAV und Microsoft 365 über den Kern auflösen.**
       CalDAV und Microsoft 365 geben gespeicherte Zonennamen weiter direkt an
       `cal_core::Zone::named`, das wie zuvor chrono-tz Groß- und
@@ -1158,24 +1135,6 @@ Vorschläge sind nicht aufgenommen.
       verschoben wird) und die Erholung bei ungültigem Cookie behalten. Dazu
       mockito-Tests: Ein Serverfehler lässt den Zustand stehen, und der
       folgende Delta ist inkrementell.
-- [ ] **Undefiniertes --color-bg-subtle in styles.css.** `--color-bg-subtle`
-      ist in src/styles.css weder im hellen noch im dunklen Themenblock
-      definiert. Ohne Fallback benutzt wird es in den Zeilen 573 und 577
-      (.settings__tab Hover/aktiv), 812 (Log-Block) und 5253
-      (.contacts-list__group-badge), mit `transparent` in 2305 und 2462. Diese
-      Flächen haben deshalb keinen Hintergrund. Das Token in beiden Themen
-      definieren (eine Stufe neben --color-bg, passend zu elevated/panel) oder
-      die Stellen auf `--color-bg-elevated` umstellen.
-- [ ] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
-      crates/host-core verlinkt weiter auf private Elemente:
-      account_setup.rs:237 → `resolve_oauth_client`, cache/swr.rs:48 →
-      `COVERAGE_REFRESH_COOLDOWN_SECS`, logging.rs:40 → `log_files`, db.rs:131
-      → `ReadPool` und settings_backfill.rs:14 → `SETTINGS_BACKFILL_VERSION`.
-      Dazu kommen ungeklärte Links wie wire.rs:20
-      (`PluginManifest::recurrence`) und registry.rs:8 (`Adapter`). Zuletzt
-      meldete `cargo doc -p host-core --no-deps` 18 Warnungen. Links auf
-      private Ziele zu Codetext machen und ungeklärte Pfade qualifizieren,
-      danach die übrigen Crates einzeln mit `cargo doc` prüfen.
 - [ ] **quickAddOfferCalendar-Test wackelt unter Last.** Der Test
       src/components/quickAddOfferCalendar.test.tsx ist seit 15ebdff2
       (2026-10-02) unverändert, ein Fix fehlt. Am 2026-10-03 schlugen 9 Tests
@@ -5063,6 +5022,69 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
+      crates/host-core verlinkt weiter auf private Elemente:
+      account_setup.rs:237 → `resolve_oauth_client`, cache/swr.rs:48 →
+      `COVERAGE_REFRESH_COOLDOWN_SECS`, logging.rs:40 → `log_files`, db.rs:131
+      → `ReadPool` und settings_backfill.rs:14 → `SETTINGS_BACKFILL_VERSION`.
+      Dazu kommen ungeklärte Links wie wire.rs:20
+      (`PluginManifest::recurrence`) und registry.rs:8 (`Adapter`). Zuletzt
+      meldete `cargo doc -p host-core --no-deps` 18 Warnungen. Links auf
+      private Ziele zu Codetext machen und ungeklärte Pfade qualifizieren,
+      danach die übrigen Crates einzeln mit `cargo doc` prüfen.
+      ↳ Erledigt (2026-11-29): `cargo doc --workspace --no-deps` meldet
+      0 Warnungen, vorher 158 in 30 Crates. Links auf private Ziele sind
+      Codetext, ungeklärte Pfade nennen ihren Crate, veraltete Ziele sind
+      berichtigt (etwa `SyncStore::set_pref` statt eines nie vorhandenen
+      `set_setting`, `StoreError::InvalidField` statt `RecurrenceError`),
+      URLs und spitze Klammern stehen in Codetext. Die CI baut die Doku
+      nicht, neue Warnungen fallen also erst beim nächsten `cargo doc` auf.
+- [x] **Veraltete Kopien der erzeugten Typen.** `crates/cal-core/bindings`,
+      `crates/host-core/bindings` und `crates/plugin-core/bindings` liegen im
+      Repo, werden von `cargo xtask ts-types` nicht geschrieben und von der CI
+      nicht geprüft; 14 Typen fehlen dort schon. Entfernen oder in die Prüfung
+      nehmen. Gefunden bei der Planung von PR 8 (2026-10-18).
+      ↳ Erledigt (2026-11-29): die drei Ordner sind gelöscht und in
+      .gitignore eingetragen, damit ein lokaler ts-rs-Lauf sie nicht
+      zurückbringt. Die geprüften Typen liegen nur in
+      shared/generated.
+- [x] **act()-Warnungen in Dialogtests.** Der volle Desktop-Lauf (npx vitest
+      run) gab auf d92649c1 sechs Warnungen 'not wrapped in act(...)' aus (5x
+      EventDialog, 1x QuickAddDialog), und seither hat sie niemand behoben.
+      Wahrscheinliche Quelle sind nackte .click()-Aufrufe in
+      src/components/EventDialog.reminderDefaults.test.tsx (inzwischen 12) und
+      QuickAddDialog.defaults.test.tsx:67. Durch fireEvent.click ersetzen und
+      asynchrone Updates mit findBy oder waitFor abwarten, ohne das Verhalten
+      der Komponenten zu ändern. Danach mit 'npx vitest run 2>&1 | grep -c
+      "not wrapped in act"' belegen, dass die Zahl 0 ist.
+      ↳ Erledigt (2026-11-29): der volle Lauf meldet 0. Die meisten
+      Warnungen kamen aus TitleSuggestBox: jede neue (oft leere)
+      Vorschlagsliste setzte die Markierung auf -1, auch wenn sie dort
+      schon stand, und React plante dafür ein Update. Jetzt setzt der
+      Effekt sie nur, wenn etwas markiert ist. Dazu drei Tests, die nach
+      dem Ende noch warteten (SendInvitationDialog, zweimal
+      EventDialog.inviteByFile), warten jetzt in act.
+- [x] **Veraltete Verweise auf coreRules.parity.test.ts.** Vier Stellen
+      verweisen noch auf das gelöschte `src/wasm/coreRules.parity.test.ts`:
+      crates/cal-core-wasm/src/lib.rs:39,
+      crates/cal-core-wasm/src/rules.rs:366, .gitignore:69 und DESIGN.md:538.
+      Ersetzt wurde der Test durch src/intl/taskPriority.test.ts,
+      src/intl/collation.test.ts und die src/intl/*.contract.test.ts. Jeden
+      Kommentar so umschreiben, dass er den echten Wächter nennt, oder den
+      veralteten Satz streichen. Die Verlaufseinträge in TODO.md bleiben
+      stehen.
+      ↳ Erledigt (2026-11-29): alle vier Stellen nennen jetzt
+      src/test-setup.ts und die Tests in src/intl.
+- [x] **Undefiniertes --color-bg-subtle in styles.css.** `--color-bg-subtle`
+      ist in src/styles.css weder im hellen noch im dunklen Themenblock
+      definiert. Ohne Fallback benutzt wird es in den Zeilen 573 und 577
+      (.settings__tab Hover/aktiv), 812 (Log-Block) und 5253
+      (.contacts-list__group-badge), mit `transparent` in 2305 und 2462. Diese
+      Flächen haben deshalb keinen Hintergrund. Das Token in beiden Themen
+      definieren (eine Stufe neben --color-bg, passend zu elevated/panel) oder
+      die Stellen auf `--color-bg-elevated` umstellen.
+      ↳ Erledigt (2026-11-29): das Token ist in beiden Themen definiert
+      (hell #eef0f3, dunkel #262a30) und unter forced-colors `Canvas`.
 - [x] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
       2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
       iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar

@@ -61,7 +61,7 @@ pub(crate) fn writable_zone(tzid: &str, ref_year: i32) -> Option<Zone> {
 }
 
 /// A `VTIMEZONE` block (CRLF-terminated iCalendar lines, no trailing CRLF) for
-/// `tzid`, or `None` where [`writable_zone`] refuses it (a bare-UTC `DTSTART`
+/// `tzid`, or `None` where `writable_zone` refuses it (a bare-UTC `DTSTART`
 /// needs none). `ref_year` is the event's start year.
 pub fn vtimezone_for(tzid: &str, ref_year: i32) -> Option<String> {
     let tz = writable_zone(tzid, ref_year)?;

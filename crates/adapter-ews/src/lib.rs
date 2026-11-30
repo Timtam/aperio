@@ -976,7 +976,7 @@ impl CalendarFeature for EwsAdapter {
     /// Host-driven incremental read (CACHE-8). Backs the snapshot cache's
     /// per-calendar delta refresh via the same `SyncFolderItems` cookie
     /// the full read uses, so the host only re-pulls the rows Exchange
-    /// reports as touched. See [`EwsAdapter::refresh_events_delta`] for
+    /// reports as touched. See `EwsAdapter::refresh_events_delta` for
     /// the full-resync vs. incremental decision and the deletion/native-id
     /// contract.
     async fn get_events_delta(
