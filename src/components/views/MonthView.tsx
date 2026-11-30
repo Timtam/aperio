@@ -92,6 +92,7 @@ import {
 import { deleteThisAndFuture } from '../../state/deleteSeriesFromOccurrence';
 import {
   EVENT_DND_TYPE,
+  CalendarReadOnlyError,
   InvitationLockedError,
   moveEventToDay,
   readEventDrag,
@@ -523,13 +524,26 @@ export function MonthView() {
    *  nothing could answer (77a). */
   const refuseLockedDrag = useCallback(
     (ev: CalendarEvent): boolean => {
-      if (!invitationLocked(calendarById.get(ev.calendar_id), ev)) return false;
+      const calendar = calendarById.get(ev.calendar_id);
+      // A calendar Aperio cannot write to keeps its appointments where they
+      // are: said before anything is asked or written.
+      if (calendar?.read_only === true) {
+        announce(t('views.readOnlyCalendar.moveRefused', { title: ev.title }));
+        return true;
+      }
+      if (!invitationLocked(calendar, ev)) return false;
       announce(t('dialogs.event.invitation.moveRefused', { title: ev.title }));
       return true;
     },
     [calendarById, announce, t],
   );
   const requestDelete = useCallback((ev: CalendarEvent) => {
+    // A calendar Aperio cannot write to: said, and nothing asked (the Delete
+    // key; editor and menu offer no Delete there).
+    if (calendarById.get(ev.calendar_id)?.read_only === true) {
+      announce(t('views.readOnlyCalendar.deleteRefused', { title: ev.title }));
+      return;
+    }
     // Only an expanded occurrence has a single instance to delete; a bare
     // recurring master row (unexpandable RRULE) has none, so it takes the plain
     // confirm (series delete) instead of a scope choice that would otherwise fall
@@ -539,7 +553,7 @@ export function MonthView() {
     } else {
       setConfirmTarget(ev);
     }
-  }, []);
+  }, [calendarById, announce, t]);
   // The menu's hand-off points at this view's flow.
   requestDeleteRef.current = requestDelete;
 
@@ -587,6 +601,10 @@ export function MonthView() {
         );
         invalidateData();
       } catch (err) {
+        if (err instanceof CalendarReadOnlyError) {
+          announce(t('views.readOnlyCalendar.moveRefused', { title: ev.title }));
+          return;
+        }
         if (err instanceof InvitationLockedError) {
           // 77a: only the organizer moves their meeting. Said, not silently
           // swallowed, and nothing was written.

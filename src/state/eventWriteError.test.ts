@@ -54,6 +54,14 @@ describe("a refusal on the phone, behind Expo's wrapper", () => {
 });
 
 describe('eventWriteErrorMessage', () => {
+  it("says a calendar's refusal in words, not as the adapter's English", () => {
+    const err = command('unsupported', 'iCal feed accounts are read-only');
+    expect(eventWriteErrorMessage(err, t)).toBe(
+      'Dieser Kalender lässt diese Änderung nicht zu. Es wurde nichts geändert.',
+    );
+    expect(eventWriteFailureReason(err, t)).toBe('der Kalender lässt diese Änderung nicht zu');
+  });
+
   it('says that an imported appointment is already in the calendar (I4)', () => {
     // CalDAV answers a kept UID that is taken with a conflict, carrying the
     // token; the conflict's own sentence ("changed on the server") is wrong.

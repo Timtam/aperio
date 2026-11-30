@@ -121,6 +121,31 @@ afterEach(() => {
   announced.length = 0;
 });
 
+describe('MoveCopyDialog → from a calendar Aperio cannot write to', () => {
+  it('offers copying only, and says why', async () => {
+    const home = CALENDARS[0] as unknown as { read_only: boolean };
+    home.read_only = true;
+    try {
+      const { MoveCopyDialog } = await import('./MoveCopyDialog');
+      render(
+        <div id="app-root">
+          <MoveCopyDialog
+            isOpen
+            onClose={() => {}}
+            target={{ kind: 'event', event: SERIES, defaultMode: 'move' }}
+          />
+        </div>,
+      );
+      await screen.findByText(
+        'Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.',
+      );
+      expect(screen.queryByRole('radio', { name: /^verschieben$/i })).toBeNull();
+    } finally {
+      home.read_only = false;
+    }
+  });
+});
+
 async function copyTo(
   calendarName: RegExp,
   onClose: () => void = () => {},

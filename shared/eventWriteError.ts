@@ -425,6 +425,11 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   if (known?.code === 'conflict') {
     return t('dialogs.event.writeError.changedOnServer');
   }
+  // The calendar does not take such a write at all (an iCal subscription,
+  // a read-only share): said, not the adapter's English.
+  if (known?.code === 'unsupported') {
+    return t('dialogs.event.writeError.unsupported');
+  }
   if (known) return `${known.code}: ${errorMessageText(err)}`;
   // A plain Error reads as "Error: …" when stringified; the prefix says
   // nothing to a reader.
@@ -457,6 +462,9 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
   }
   if (known?.code === 'conflict') {
     return t('dialogs.event.writeError.reason.changedOnServer');
+  }
+  if (known?.code === 'unsupported') {
+    return t('dialogs.event.writeError.reason.unsupported');
   }
   return eventWriteErrorMessage(err, t);
 }

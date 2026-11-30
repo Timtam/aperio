@@ -285,6 +285,12 @@ export function AgendaView() {
   );
 
   const requestDelete = useCallback((ev: CalendarEvent) => {
+    // A calendar Aperio cannot write to: said, and nothing asked (the Delete
+    // key; editor and menu offer no Delete there).
+    if (calendarById.get(ev.calendar_id)?.read_only === true) {
+      announce(t('views.readOnlyCalendar.deleteRefused', { title: ev.title }));
+      return;
+    }
     // Recurring-aware delete prompt: ask "this occurrence vs whole
     // Only a synthetic EXPANDED occurrence has a single instance to delete, so
     // only it gets the occurrence-vs-series choice. A bare recurring master row
@@ -296,7 +302,7 @@ export function AgendaView() {
     } else {
       setConfirmTarget(ev);
     }
-  }, []);
+  }, [calendarById, announce, t]);
   // The menu's hand-off points at this view's flow.
   requestDeleteRef.current = requestDelete;
 

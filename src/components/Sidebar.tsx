@@ -1970,6 +1970,12 @@ function LeafRow({
   const handleEventDrop = useCallback(
     async (event: CalendarEvent, calendarId: string) => {
       if (event.calendar_id === calendarId) return; // already on this calendar
+      // A calendar Aperio cannot write to keeps its appointments: a move
+      // would leave a copy behind and say the original could not go.
+      if (calendars.find((c) => c.id === event.calendar_id)?.read_only === true) {
+        announce(t('views.readOnlyCalendar.moveRefused', { title: event.title }));
+        return;
+      }
       if (dropping.current) return;
       dropping.current = true;
       // In words, a provider's refusal included; a new series that may stand

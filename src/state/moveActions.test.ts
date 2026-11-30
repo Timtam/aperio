@@ -20,6 +20,7 @@ import {
   TASK_DND_TYPE,
   SeriesNotLoadedError,
   InvitationLockedError,
+  CalendarReadOnlyError,
 } from './moveActions';
 
 /** An expanded recurring occurrence (what the views/dialog hand in). */
@@ -59,6 +60,21 @@ function fakeDataTransfer(): DataTransfer {
     },
   } as unknown as DataTransfer;
 }
+
+describe('a calendar Aperio cannot write to', () => {
+  it('refuses a drag before anything is written', async () => {
+    // An iCal subscription or a read-only share: the adapter would refuse,
+    // and an occurrence carved out would write a new event and an EXDATE.
+    const feed = { read_only: true };
+    await expect(
+      moveEventToDay(occurrence(), '2026-07-21', 'occurrence', feed),
+    ).rejects.toBeInstanceOf(CalendarReadOnlyError);
+    await expect(
+      moveEventToSlot(occurrence(), '2026-07-21', 600, 'series', feed),
+    ).rejects.toBeInstanceOf(CalendarReadOnlyError);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
 
 describe('a meeting somebody else organizes', () => {
   const invitation = {

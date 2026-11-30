@@ -146,7 +146,9 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > nie etwas in den Kalender, auch bei einem Termin ohne Titel. Ein Vorkommen
 > einer Serie öffnet die Serie mit den Zeiten dieses Vorkommens, ohne nach
 > dem Umfang zu fragen, auch aus einer Erinnerung. Löschen, Antworten und das
-> Benachrichtigen von Teilnehmern gibt es hier nicht.
+> Benachrichtigen von Teilnehmern gibt es hier nicht. In den Ansichten sagen
+> die Entf-Taste und das Ziehen, dass sich der Kalender nicht bearbeiten
+> lässt, und **Verschieben oder kopieren** bietet nur das Kopieren an.
 >
 > Am Handy gilt dasselbe. An Termine aus einem schreibgeschützten Kalender
 > des Telefons selbst (Feiertage, Geburtstage, ein im System abonnierter

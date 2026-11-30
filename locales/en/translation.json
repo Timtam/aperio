@@ -2028,8 +2028,10 @@
           "createdMayStand": "a new series was created but could neither be completed nor removed again",
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",
-          "partlySaved": "the change was only partly saved because the provider is busy right now"
-        }
+          "partlySaved": "the change was only partly saved because the provider is busy right now",
+          "unsupported": "the calendar doesn't allow this change"
+        },
+        "unsupported": "This calendar doesn't allow this change. Nothing was changed."
       },
       "deleteAndDecline": "Delete and decline"
     },
@@ -2287,7 +2289,8 @@
       "copied": "\"{{title}}\" copied.",
       "subtasksIncluded_one": "The subtask will be moved or copied along with the parent.",
       "subtasksIncluded_other": "The {{count}} subtasks will be moved or copied along with the parent.",
-      "invitationMoveNotice": "Moving it deletes your copy: the organizer gets a decline, and the moved copy has no attendees."
+      "invitationMoveNotice": "Moving it deletes your copy: the organizer gets a decline, and the moved copy has no attendees.",
+      "copyOnly": "From this calendar you can only copy: Aperio cannot edit it."
     },
     "accounts": {
       "title": "Manage accounts",
@@ -2900,6 +2903,10 @@
       "lastSynced": "Last synced: {{time}}",
       "neverSynced": "No sync run yet.",
       "syncFailed": "The contact sync could not be started: {{reason}}"
+    },
+    "readOnlyCalendar": {
+      "moveRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was moved.",
+      "deleteRefused": "“{{title}}” is in a calendar Aperio cannot edit. Nothing was deleted."
     }
   },
   "widgets": {

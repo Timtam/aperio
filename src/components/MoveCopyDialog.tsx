@@ -109,7 +109,14 @@ export function MoveCopyDialog({
   // Callers (esp. the chip context menu's "Kopieren nach …" entry)
   // can pre-select either mode. Default stays `move` to match the
   // long-standing Shift+M behaviour.
-  const [mode, setMode] = useState<Mode>(target.defaultMode ?? 'move');
+  // From a calendar Aperio cannot write to, only a copy: a move would have to
+  // delete the original there.
+  const sourceReadOnly =
+    target.kind === 'event' &&
+    calendars.find((c) => c.id === target.event.calendar_id)?.read_only === true;
+  const [mode, setMode] = useState<Mode>(
+    sourceReadOnly ? 'copy' : (target.defaultMode ?? 'move'),
+  );
   // Recurring events reach the dialog as expanded occurrences; only then is
   // the "this occurrence vs the whole series" choice meaningful (§7.5).
   const isRecurringOccurrence =
@@ -393,6 +400,9 @@ export function MoveCopyDialog({
       dismissOnBackdrop={false}
     >
       <form onSubmit={onSubmit} className="form">
+        {sourceReadOnly ? (
+          <FocusableNote className="form__hint">{t('dialogs.moveCopy.copyOnly')}</FocusableNote>
+        ) : (
         <fieldset className="form__field">
           <legend className="form__label">
             {t('dialogs.moveCopy.modeLabel')}
@@ -418,6 +428,7 @@ export function MoveCopyDialog({
             <span>{t('dialogs.moveCopy.modeCopy')}</span>
           </label>
         </fieldset>
+        )}
 
         {isRecurringOccurrence && (
           <fieldset className="form__field">
