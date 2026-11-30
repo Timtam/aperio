@@ -215,6 +215,130 @@ describe('SendInvitationDialog → mails of their own (Toni, 2026-11-29)', () =>
   });
 });
 
+describe('SendInvitationDialog → the rest of a series invited by file (2026-11-30)', () => {
+  it('cancels a deleted series to the guests of its changed occurrences too, in the same send', async () => {
+    const slot = '2026-12-21T09:00:00Z';
+    const occurrence = { slot, start: slot, all_day: false };
+    answer.plan = [
+      { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [], cancel: true },
+      {
+        recipients: [{ name: null, address: 'carl@example.org' }],
+        occurrences: [occurrence],
+        cancel: true,
+      },
+    ];
+    answer.sent = [
+      {
+        recipients: [{ name: 'Ana', address: 'ana@example.org' }],
+        occurrences: [],
+        cancel: true,
+        sent: { kind: 'handed' },
+      },
+      {
+        recipients: [{ name: null, address: 'carl@example.org' }],
+        occurrences: [occurrence],
+        cancel: true,
+        sent: { kind: 'handed' },
+      },
+    ];
+    const gone = [
+      { ...MEETING, id: `S:IID|CK::rid::${slot}`, attendees: ['carl@example.org'] },
+    ] as CalendarEvent[];
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const onClose = vi.fn();
+    render(
+      <SendInvitationDialog isOpen onClose={onClose} event={MEETING} offer="cancel" gone={gone} />,
+    );
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(
+        /Dazu eine eigene Absage an carl@example\.org, nur für den Termin am 21\. Dezember 2026/,
+      ),
+    );
+    const planned = invokeMock.mock.calls.find((call) => call[0] === 'invitation_mail_plan')?.[1] as {
+      cancel: boolean;
+      gone: CalendarEvent[];
+    };
+    expect(planned.cancel).toBe(true);
+    expect(planned.gone).toEqual(gone);
+    const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    // The first press names them, the second sends.
+    fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
+    await waitFor(() => expect(said.at(-1)).toMatch(/Dazu eine eigene Absage an carl@example\.org/));
+    expect(sentWith()).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((sentWith() as unknown as { gone: CalendarEvent[] }).gone).toEqual(gone);
+    expect(said.at(-1)).toMatch(
+      /^Die Absage ist an dein Mailprogramm übergeben\. An carl@example\.org, für den Termin am 21\. Dezember 2026 um \d{2}:00: Die Absage ist an dein Mailprogramm übergeben\.$/,
+    );
+  });
+
+  it("counts the series' guests the update of an occurrence goes to, and says it again if it changed", async () => {
+    // The occurrence keeps a guest list of its own; the mail goes to the
+    // series' three guests.
+    const occurrence = {
+      ...MEETING,
+      id: 'S:IID|CK::rid::2026-12-21T09:00:00Z',
+      attendees: ['Ana <ana@example.org>'],
+    } as CalendarEvent;
+    answer.series = {
+      ...MEETING,
+      attendees: ['Ana <ana@example.org>', 'bo@example.org', 'dora@example.org'],
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    };
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const onClose = vi.fn();
+    render(<SendInvitationDialog isOpen onClose={onClose} event={occurrence} offer="update" />);
+    await waitFor(() =>
+      expect(document.body.textContent).toMatch(
+        /Aktualisierung zu „Planning“ jetzt an 3 Teilnehmer verschicken\?/,
+      ),
+    );
+    const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(sendButton());
+    await waitFor(() =>
+      expect(said.at(-1)).toBe(
+        'Aktualisierung zu „Planning“ jetzt an 3 Teilnehmer verschicken? ' +
+          'Drück noch einmal „Verschicken“, um zu verschicken.',
+      ),
+    );
+    expect(sentWith()).toBeUndefined();
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('cancels one occurrence to a guest taken off it alone, under its series', async () => {
+    const slot = '2026-12-21T09:00:00Z';
+    const occurrence = { ...MEETING, id: `S:IID|CK::rid::${slot}` } as CalendarEvent;
+    const row = { ...occurrence, attendees: ['bo@example.org'] } as CalendarEvent;
+    answer.series = MEETING;
+    const { SendInvitationDialog } = await import('./SendInvitationDialog');
+    const onClose = vi.fn();
+    render(
+      <SendInvitationDialog
+        isOpen
+        onClose={onClose}
+        event={occurrence}
+        offer="cancel"
+        to={['bo@example.org']}
+        occurrence={{ slot, row }}
+      />,
+    );
+    expect(document.body.textContent).toMatch(
+      /Ein Teilnehmer ist nicht mehr zu „Planning“ am 14\. Dezember 2026 um \d{2}:00 eingeladen\. Ihm eine Absage für diesen Termin verschicken\?/,
+    );
+    const field = (await screen.findByRole('combobox', { name: /antworten an/i })) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('me@example.com'));
+    fireEvent.click(screen.getByRole('button', { name: 'Absage verschicken' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const sent = sentWith() as unknown as { event: CalendarEvent; occurrence: { row: CalendarEvent } };
+    expect(sent.event.id).toBe(MEETING.id);
+    expect(sent.occurrence.row.attendees).toEqual(['bo@example.org']);
+  });
+});
+
 describe('SendInvitationDialog', () => {
   it('sends a cancellation to the removed guests only, from the row it was offered with', async () => {
     const { SendInvitationDialog } = await import('./SendInvitationDialog');

@@ -366,6 +366,9 @@ export interface InvitationMailFile {
   recipients: { name: string | null; address: string }[];
   /** The occurrences it is limited to; empty for the whole appointment. */
   occurrences: MailOccurrence[];
+  /** Whether it cancels: an update also cancels what it cut off to its own
+   *  guests. */
+  cancel?: boolean;
 }
 
 /** Enter the guests' answers a reply file brought, each at its meeting
@@ -400,6 +403,8 @@ export const invitationMail = async (args: {
   to?: string[];
   cancel?: boolean;
   occurrence?: OccurrenceCancel<CalendarEvent>;
+  /** Changed occurrences a delete or a cut took, read before it. */
+  gone?: CalendarEvent[];
 }): Promise<InvitationMailFile[]> =>
   JSON.parse(
     await CalFfi.invitationMailJson(
@@ -409,6 +414,7 @@ export const invitationMail = async (args: {
         to: args.to ?? null,
         cancel: args.cancel ?? false,
         occurrence: args.occurrence ?? null,
+        gone: args.gone ?? [],
       }),
     ),
   ) as InvitationMailFile[];
@@ -421,6 +427,7 @@ export const invitationMailPlan = async (args: {
   to?: string[];
   cancel?: boolean;
   occurrence?: OccurrenceCancel<CalendarEvent>;
+  gone?: CalendarEvent[];
 }): Promise<MailPlan[]> =>
   JSON.parse(
     await CalFfi.invitationMailJson(
@@ -429,6 +436,7 @@ export const invitationMailPlan = async (args: {
         to: args.to ?? null,
         cancel: args.cancel ?? false,
         occurrence: args.occurrence ?? null,
+        gone: args.gone ?? [],
         plan_only: true,
       }),
     ),

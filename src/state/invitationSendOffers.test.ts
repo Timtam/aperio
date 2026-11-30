@@ -10,11 +10,18 @@ import type { CalendarEvent } from '../api/types';
  */
 
 const calls = vi.hoisted(() => [] as string[]);
-const stored = vi.hoisted(() => ({ event: null as unknown, deleteFails: false }));
+const stored = vi.hoisted(() => ({
+  event: null as unknown,
+  deleteFails: false,
+  rows: [] as unknown[],
+}));
 const invokeMock = vi.hoisted(() =>
   vi.fn((command: string) => {
     calls.push(command);
     if (command === 'get_event_by_id') return Promise.resolve(stored.event);
+    if (command === 'get_series_rows') {
+      return Promise.resolve({ rows: stored.rows, reach: { kind: 'complete' } });
+    }
     if (command === 'delete_event' && stored.deleteFails) {
       return Promise.reject({ code: 'network', message: 'offline' });
     }
@@ -27,6 +34,7 @@ afterEach(() => {
   calls.length = 0;
   stored.event = null;
   stored.deleteFails = false;
+  stored.rows = [];
   invokeMock.mockClear();
 });
 
@@ -64,6 +72,17 @@ describe('deleteEventByUser', () => {
     const seen = await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false));
     expect(calls).toEqual(['get_event_by_id', 'delete_event']);
     expect(seen).toEqual([{ event: meeting(), offer: 'cancel' }]);
+  });
+
+  it("reads a series' changed occurrences first, for their own guests' cancellation", async () => {
+    const series = meeting({ recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] } } as Partial<CalendarEvent>);
+    stored.event = series;
+    const own = { ...series, id: 'series-1::rid::2026-12-08T09:00:00Z', recurrence: null, attendees: ['carl@example.org'] };
+    const same = { ...series, id: 'series-1::rid::2026-12-15T09:00:00Z', recurrence: null, attendees: ['Nobody'] };
+    stored.rows = [own, same];
+    const seen = await offersOf((m) => m.deleteEventByUser('series-1', 'cal-1', false));
+    expect(calls).toEqual(['get_event_by_id', 'get_series_rows', 'delete_event']);
+    expect(seen).toEqual([{ event: series, offer: 'cancel', gone: [own] }]);
   });
 
   it('offers nothing for a meeting its provider invites to, or without guests', async () => {

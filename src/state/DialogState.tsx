@@ -169,6 +169,8 @@ export type DialogMode =
       to?: string[];
       /** A cancellation of this one occurrence alone (Toni, 2026-11-29). */
       occurrence?: OccurrenceCancel<CalendarEvent>;
+      /** Changed occurrences a delete or a cut took, read before it. */
+      gone?: CalendarEvent[];
       /** The send to offer once this one is sent or left. */
       then?: InvitationSendOffer<CalendarEvent> | null;
     }

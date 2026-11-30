@@ -154,3 +154,34 @@ describe('deleteThisAndFuture', () => {
     expect(calls('delete_event')).toHaveLength(0);
   });
 });
+
+describe('deleteThisAndFuture → a series invited by file (2026-11-30)', () => {
+  it("offers the update, and the cancellation of the changed occurrences it cut to their own guests", async () => {
+    const byFile = { ...MASTER, attendees: ['ana@example.org'], invites_by_file: true } as CalendarEvent;
+    onFile.master = byFile;
+    const kept = {
+      ...byFile,
+      id: 'series-1::rid::2026-08-10T09:00:00Z',
+      recurrence: null,
+      attendees: ['carl@example.org'],
+    };
+    const cut = {
+      ...byFile,
+      id: 'series-1::rid::2026-08-24T09:00:00Z',
+      recurrence: null,
+      attendees: ['dora@example.org'],
+    };
+    onFile.rows = [kept, cut];
+    const offers = await import('./invitationSendOffers');
+    const seen: unknown[] = [];
+    const stop = offers.onInvitationSendOffer((offer) => seen.push(offer));
+    try {
+      const { deleteThisAndFuture } = await import('./deleteSeriesFromOccurrence');
+      await deleteThisAndFuture(occurrenceAt('2026-08-17T09:00:00.000Z'), '2026-08-17T09:00:00.000Z', false);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    } finally {
+      stop();
+    }
+    expect(seen).toEqual([{ event: byFile, offer: 'update', gone: [cut] }]);
+  });
+});

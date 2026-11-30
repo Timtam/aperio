@@ -2163,11 +2163,14 @@ function EventEditorScreen({
         // override itself, or the series row (`occurrenceRow` keeps the
         // master's id with the slot's times, which would be sent as a series
         // starting there; review round 8).
+        // A guest taken off this occurrence alone gets its cancellation
+        // first. Mirrors the desktop.
         const followUp = occurrenceUpdateOffer(
           updated,
           occurrenceRow,
           isSeriesOccurrence(updated),
           original,
+          occurrenceWriteKind.occurrence,
         );
         if (
           await offerToCarry(

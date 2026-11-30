@@ -715,9 +715,34 @@ Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“
   die Gäste dieses Vorkommens: die eigene Zeile eines geänderten Vorkommens,
   sonst die Serie an dieser Stelle (nie der Serienkopf selbst, den der
   Editor am Handy hält). Ohne Gast mit Adresse bietet Aperio nichts an.
-- **Offen:** Die Absage einer gelöschten Serie erreicht Gäste nur einzelner
-  Vorkommen nicht (die Serie ist dann nicht mehr lesbar), und wer nur aus
-  einem Vorkommen entfernt wird, bekommt keine eigene Absage (TODO).
+- **Restlücken geschlossen (2026-11-30):** siehe den Abschnitt danach.
+
+## Restlücken (2026-11-30)
+
+- **Gelöschte Serie:** Vor dem Löschen liest die Oberfläche die geänderten
+  Vorkommen der Serie (`goneOccurrences` über die Serienzeilen) und gibt sie
+  der Absage als `gone` mit; nach dem Löschen ist die Serie nicht mehr
+  lesbar. Der Kern (`MailSend::Cancel { gone }`) schickt die Absage an die
+  Gäste der Serie und, im selben Versand, jedem Gast nur eines solchen
+  Vorkommens eine eigene Absage dieses Vorkommens (`METHOD:CANCEL` mit
+  `RECURRENCE-ID`), eine Mail je Vorkommen wie bei den Einladungen. Der
+  Dialog nennt sie vorher („Dazu eine eigene Absage an …“), der erste Druck
+  sagt sie, der zweite verschickt.
+- **„Dieses und alle folgenden löschen“:** Die Aktualisierung der gekürzten
+  Serie trägt die geänderten Vorkommen ab dem Schnitt als `gone`
+  (`MailSend::Invite { gone }`): Ihre eigenen Gäste bekommen im selben Versand
+  die Absage ihres Vorkommens; eines, das die Serie noch hält, nicht. Jede
+  Mail trägt nun selbst, ob sie absagt (`cancel` in Plan und Ergebnis), und
+  wird so angesagt.
+- **Gast nur aus einem Vorkommen entfernt:** `occurrenceUpdateOffer` bietet
+  ihm zuerst die Absage dieses Vorkommens an („Ein Teilnehmer ist nicht mehr
+  zu „…“ am … eingeladen. Ihm eine Absage für diesen Termin verschicken?“),
+  danach die Aktualisierung der Serie. Die Absage geht unter der Serie
+  hinaus, auch wenn sie mit dem Vorkommen angeboten wurde.
+- **Zahl in der Frage:** Bei der Aktualisierung eines Vorkommens zählt die
+  Frage die Gäste der Serie, an die die Mail geht; der Dialog liest die Serie
+  mit dem Plan. Hat sich die Frage dadurch seit dem Öffnen geändert, sagt der
+  erste Druck sie neu, erst der zweite verschickt.
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

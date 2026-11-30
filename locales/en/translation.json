@@ -579,7 +579,11 @@
       "toGuestsFor": "To {{guests}}, for the appointment on {{when}}",
       "toMail": "{{addressee}}: {{sentence}}",
       "openMail": "Open",
-      "skipMail": "Skip"
+      "skipMail": "Skip",
+      "ownMailCancel": "Also a cancellation of their own to {{guests}}, for the appointment on {{when}} only.",
+      "askCancelRemovedOccurrence_one": "One attendee is no longer invited to “{{title}}” on {{when}}. Send them a cancellation for this appointment?",
+      "askCancelRemovedOccurrence_other": "{{count}} attendees are no longer invited to “{{title}}” on {{when}}. Send them a cancellation for this appointment?",
+      "restated": "{{sentence}} Press “Send” again to send."
     },
     "stepWrite": {
       "failedTitle": "Not completed",

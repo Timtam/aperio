@@ -6,6 +6,7 @@
  */
 
 import { joinNames } from './listWords';
+import { RECURRENCE_ID_MARKER } from './recurrence';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -25,6 +26,10 @@ export interface InvitationSendOffer<E> {
   /** A cancellation of this one occurrence alone, the user took out of the
    *  series (Toni, 2026-11-29); `event` is then the series. */
   occurrence?: OccurrenceCancel<E>;
+  /** Changed occurrences a delete or a cut took, read before it
+   *  ({@link goneOccurrences}): their own guests, who never had the series'
+   *  file, get their cancellation in the same send. */
+  gone?: E[];
   then?: InvitationSendOffer<E> | null;
 }
 
@@ -58,6 +63,9 @@ export interface MailOccurrence {
 export interface MailPlan {
   recipients: MailRecipient[];
   occurrences: MailOccurrence[];
+  /** Whether the mail cancels: an update carries the cancellation of the
+   *  occurrences it cut off to their own guests. */
+  cancel?: boolean;
 }
 
 /** The names a mail's recipients go by: the name an entry carries, else
@@ -83,10 +91,17 @@ export function ownMailsSentence(
   return plan
     .filter((mail) => mail.occurrences.length > 0)
     .map((mail) =>
-      t(update ? 'dialogs.sendInvitation.ownMailUpdate' : 'dialogs.sendInvitation.ownMail', {
+      t(
+        mail.cancel === true
+          ? 'dialogs.sendInvitation.ownMailCancel'
+          : update
+            ? 'dialogs.sendInvitation.ownMailUpdate'
+            : 'dialogs.sendInvitation.ownMail',
+        {
         guests: joinNames(recipientNames(mail.recipients), t),
         when: joinNames(mail.occurrences.map(when), t),
-      }),
+        },
+      ),
     )
     .join(' ');
 }
@@ -121,19 +136,21 @@ export function sentMailsSentence<S>(
   mails: readonly {
     recipients: MailRecipient[];
     occurrences: readonly MailOccurrence[];
+    /** Whether the mail cancelled: a send can hold both. */
+    cancel?: boolean;
     sent: S;
   }[],
-  sentence: (sent: S) => string,
+  sentence: (sent: S, cancel: boolean) => string,
   t: Translate,
   when: (occurrence: MailOccurrence) => string,
 ): string {
   return mails
     .map((mail) =>
       mails.length === 1 || mail.occurrences.length === 0
-        ? sentence(mail.sent)
+        ? sentence(mail.sent, mail.cancel === true)
         : t('dialogs.sendInvitation.toMail', {
             addressee: mailAddressee(mail, t, when),
-            sentence: sentence(mail.sent),
+            sentence: sentence(mail.sent, mail.cancel === true),
           }),
     )
     .join(' ');
@@ -215,6 +232,26 @@ export function removedGuests(saved: OfferEvent, before: OfferEvent | null): str
 }
 
 /**
+ * The changed occurrences a delete or a cut takes from a series invited by
+ * file, as `gone` for the send after it ({@link InvitationSendOffer}): the
+ * provider's own rows for single occurrences, read before (`rows`), not
+ * cancelled, in the slot `fromIso` or later (the cut; every one for a
+ * delete), with a guest who has an address.
+ */
+export function goneOccurrences<
+  E extends { id: string; cancelled?: boolean; attendees?: readonly string[] | null },
+>(rows: readonly E[], fromIso?: string | null): E[] {
+  const from = fromIso != null ? Date.parse(fromIso) : null;
+  return rows.filter((row) => {
+    const at = row.id.indexOf(RECURRENCE_ID_MARKER);
+    const slot = at < 0 ? null : row.id.slice(at + RECURRENCE_ID_MARKER.length);
+    if (slot == null || row.cancelled === true) return false;
+    if (from != null && !(Date.parse(slot) >= from)) return false;
+    return (row.attendees ?? []).some((entry) => entry.includes('@'));
+  });
+}
+
+/**
  * The update to offer after one occurrence of a series invited by file was
  * changed in place, or `null`: offered where something the guests see
  * changed in it, its guests included (stage 7). An occurrence owns no rule,
@@ -234,17 +271,35 @@ export function occurrenceUpdateOffer<E extends OfferEvent>(
   before: E,
   stillOccurrence: boolean,
   offered: E = before,
+  slot: string | null = null,
 ): InvitationSendOffer<E> | null {
   const byFile = before.invites_by_file === true || landed.invites_by_file === true;
   if (!byFile || !stillOccurrence) return null;
-  if ((landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0) {
-    return { event: offered, offer: 'update' };
-  }
-  const changed = invitationOffer(
-    { ...landed, recurrence: null, invites_by_file: true },
-    { ...before, recurrence: null, invites_by_file: true },
+  const update: InvitationSendOffer<E> | null =
+    (landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0
+      ? { event: offered, offer: 'update' }
+      : invitationOffer(
+            { ...landed, recurrence: null, invites_by_file: true },
+            { ...before, recurrence: null, invites_by_file: true },
+          )
+        ? { event: offered, offer: 'update' }
+        : null;
+  // A guest taken off this occurrence alone keeps it in their calendar from
+  // the file they had: the cancellation of this occurrence goes to them
+  // first, then the update (TODO: „Wer nur aus einem geänderten Vorkommen
+  // entfernt wird, bekommt keine Absage“).
+  const removed = removedGuests(
+    { ...landed, invites_by_file: true },
+    { ...before, invites_by_file: true },
   );
-  return changed ? { event: offered, offer: 'update' } : null;
+  if (slot == null || removed.length === 0) return update;
+  return {
+    event: offered,
+    offer: 'cancel',
+    to: removed,
+    occurrence: { slot, row: { ...before, attendees: removed } as E },
+    then: update,
+  };
 }
 
 /**

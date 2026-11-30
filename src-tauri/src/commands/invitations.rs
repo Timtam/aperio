@@ -103,15 +103,21 @@ pub struct OccurrenceCancel {
     pub row: Event,
 }
 
-/// What a send asks, from the frontend's three answers.
-fn mail_send(cancel: bool, occurrence: Option<&OccurrenceCancel>) -> MailSend<'_> {
+/// What a send asks, from the frontend's answers. `gone` are the changed
+/// occurrences a delete or a cut took, read before it: their own guests get
+/// their cancellation in the same send.
+fn mail_send<'a>(
+    cancel: bool,
+    occurrence: Option<&'a OccurrenceCancel>,
+    gone: &'a [Event],
+) -> MailSend<'a> {
     match (cancel, occurrence) {
         (true, Some(one)) => MailSend::CancelOccurrence {
             slot: one.slot,
             row: &one.row,
         },
-        (true, None) => MailSend::Cancel,
-        (false, _) => MailSend::Invite,
+        (true, None) => MailSend::Cancel { gone },
+        (false, _) => MailSend::Invite { gone },
     }
 }
 
@@ -121,6 +127,9 @@ pub struct SentMail {
     pub recipients: Vec<host_core::invitation_mail::MailRecipient>,
     /// The occurrences it was limited to; empty for the whole appointment.
     pub occurrences: Vec<host_core::invitation_mail::MailOccurrence>,
+    /// Whether it was a cancellation: an update also cancels what it cut
+    /// off to its own guests.
+    pub cancel: bool,
     pub sent: InvitationSent,
 }
 
@@ -135,16 +144,18 @@ pub async fn invitation_mail_plan(
     to: Option<Vec<String>>,
     cancel: Option<bool>,
     occurrence: Option<OccurrenceCancel>,
+    gone: Option<Vec<Event>>,
 ) -> CommandResult<Vec<MailPlan>> {
     let to = to.unwrap_or_else(|| event.attendees.clone());
     let cancel = cancel.unwrap_or(false);
+    let gone = gone.unwrap_or_default();
     let (event, overrides) =
         host_core::invitation_mail::rows_for_invitation(&registry, &cache, event, cancel).await?;
     Ok(host_core::invitation_mail::invitation_plan(
         &event,
         &to,
         &overrides,
-        mail_send(cancel, occurrence.as_ref()),
+        mail_send(cancel, occurrence.as_ref(), &gone),
     ))
 }
 
@@ -154,7 +165,8 @@ pub async fn invitation_mail_plan(
 /// occurrence, a mail of its own to its guests who are no guest of the
 /// series (Toni, 2026-11-29).
 /// `subject` is the frontend's, as it speaks the user's language; `cancel`
-/// makes it a cancellation, of `occurrence` alone where given.
+/// makes it a cancellation, of `occurrence` alone where given. `gone` are
+/// the changed occurrences a delete or a cut took, read before it.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn send_invitation_mail(
@@ -166,9 +178,11 @@ pub async fn send_invitation_mail(
     to: Option<Vec<String>>,
     cancel: Option<bool>,
     occurrence: Option<OccurrenceCancel>,
+    gone: Option<Vec<Event>>,
 ) -> CommandResult<Vec<SentMail>> {
     let to = to.unwrap_or_else(|| event.attendees.clone());
     let cancel = cancel.unwrap_or(false);
+    let gone = gone.unwrap_or_default();
     // The series as it stands now, and its changed occurrences, which go
     // along: from the provider where the cache may miss some. A cancellation
     // is the row it was offered with (the meeting may be deleted).
@@ -179,7 +193,7 @@ pub async fn send_invitation_mail(
         &reply_to,
         &to,
         &overrides,
-        mail_send(cancel, occurrence.as_ref()),
+        mail_send(cancel, occurrence.as_ref(), &gone),
         Utc::now(),
     )
     .map_err(invitation_error)?;
@@ -189,6 +203,7 @@ pub async fn send_invitation_mail(
         sent.push(SentMail {
             recipients: mail.recipients,
             occurrences: mail.occurrences,
+            cancel: mail.cancel,
             sent: outcome,
         });
     }

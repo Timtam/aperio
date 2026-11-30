@@ -1,4 +1,5 @@
 import {
+  goneOccurrences,
   planSeriesSplit,
   readSeriesRows,
   seriesIdOf,
@@ -90,7 +91,10 @@ export async function deleteThisAndFuture(
   // update, whose file ends it where it now ends (stage 7). Mirrors the
   // desktop.
   if (master.invites_by_file === true && master.attendees.length > 0) {
-    offerInvitationSend({ event: saved, offer: 'update' });
+    // The guests of a changed occurrence the cut took get its cancellation
+    // in the same send. Mirrors the desktop.
+    const gone = goneOccurrences(rows, occurrenceIso);
+    offerInvitationSend({ event: saved, offer: 'update', ...(gone.length > 0 ? { gone } : {}) });
   }
   return 'truncated';
 }

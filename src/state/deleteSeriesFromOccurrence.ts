@@ -1,5 +1,6 @@
 import type { CalendarEvent } from '../api/types';
 import { getEventById, getSeriesRows, updateEvent } from '../api/client';
+import { goneOccurrences } from '@aperio/shared';
 import {
   planSeriesSplit,
   readSeriesRows,
@@ -91,9 +92,12 @@ export async function deleteThisAndFuture(
   // could not delete again ride on it (decision 253), for the caller to say.
   onSeriesSaved?.(saved);
   // A series invited by file: the guests hear of the shorter series by an
-  // update, whose file ends it where it now ends (stage 7).
+  // update, whose file ends it where it now ends (stage 7); the guests of a
+  // changed occurrence the cut took, who never had the series' file, get
+  // its cancellation in the same send.
   if (master.invites_by_file === true && master.attendees.length > 0) {
-    offerInvitationSend({ event: saved, offer: 'update' });
+    const gone = goneOccurrences(rows, occurrenceIso);
+    offerInvitationSend({ event: saved, offer: 'update', ...(gone.length > 0 ? { gone } : {}) });
   }
   return 'truncated';
 }

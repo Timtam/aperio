@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  goneOccurrences,
   invitationOffer,
   isMailAddress,
   mailAddressee,
@@ -85,6 +86,29 @@ describe('removedGuests and sendsAfterSave', () => {
         true,
       ),
     ).toBeNull();
+  });
+
+  it('cancels an occurrence to a guest taken off it alone, then offers the update', () => {
+    const before = {
+      ...meeting,
+      start: '2026-12-21T09:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    };
+    const landed = { ...before, attendees: ['Ana <ana@example.org>'], recurrence: null };
+    expect(
+      occurrenceUpdateOffer(landed, before, true, before, '2026-12-21T09:00:00.000Z'),
+    ).toEqual({
+      event: before,
+      offer: 'cancel',
+      to: ['bo@example.org'],
+      occurrence: {
+        slot: '2026-12-21T09:00:00.000Z',
+        row: { ...before, attendees: ['bo@example.org'] },
+      },
+      then: { event: before, offer: 'update' },
+    });
+    // Without the slot nobody can be told which occurrence: the update alone.
+    expect(occurrenceUpdateOffer(landed, before, true)).toEqual({ event: before, offer: 'update' });
   });
 
   it('offers the cancellation first, then the update', () => {
@@ -219,6 +243,28 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
     occurrences: [{ slot: '2026-12-28T00:00:00Z', start: '2026-12-28T00:00:00Z', all_day: true }],
   };
 
+  it('names a cancellation of its own as one', () => {
+    const cut = { ...dora, cancel: true };
+    expect(ownMailsSentence([series, cut], true, de, when)).toBe(
+      'Dazu eine eigene Absage an Dora, nur für den Termin am [2026-12-28].',
+    );
+  });
+
+  it('says each mail as what it is: an update also hands over cancellations', () => {
+    const said = (kind: string, cancelled: boolean) => `<${cancelled ? 'cancel' : 'invite'} ${kind}>`;
+    expect(
+      sentMailsSentence(
+        [
+          { ...series, sent: 'handed' },
+          { ...dora, cancel: true, sent: 'handed' },
+        ],
+        said,
+        de,
+        when,
+      ),
+    ).toBe('<invite handed> An Dora, für den Termin am [2026-12-28]: <cancel handed>');
+  });
+
   it('names the guests of each single occurrence and where it is now', () => {
     expect(ownMailsSentence([series, bo, dora], false, de, when)).toBe(
       'Dazu eine eigene Einladung an bo@example.org und Carl, nur für den Termin am [2026-12-22 14:00]. ' +
@@ -250,5 +296,33 @@ describe('mails of their own (Toni, 2026-11-29)', () => {
       'An bo@example.org und Carl, für den Termin am [2026-12-22 14:00]',
     );
     expect(mailAddressee(series, de, when)).toBe('An Ana');
+  });
+});
+
+describe('goneOccurrences', () => {
+  const row = (slot: string, guests: string[], cancelled = false) => ({
+    id: `S:IID|CK::rid::${slot}`,
+    attendees: guests,
+    cancelled,
+  });
+  const rows = [
+    { id: 'S:IID|CK', attendees: ['ana@example.org'] },
+    row('2026-12-14T09:00:00Z', ['carl@example.org']),
+    row('2026-12-21T09:00:00Z', ['dora@example.org']),
+    row('2026-12-28T09:00:00Z', ['eve@example.org'], true),
+    row('2027-01-04T09:00:00Z', ['Nobody']),
+  ];
+
+  it('takes every changed occurrence with an addressed guest from a deleted series', () => {
+    expect(goneOccurrences(rows).map((r) => r.id)).toEqual([
+      'S:IID|CK::rid::2026-12-14T09:00:00Z',
+      'S:IID|CK::rid::2026-12-21T09:00:00Z',
+    ]);
+  });
+
+  it('takes only those from the cut on', () => {
+    expect(goneOccurrences(rows, '2026-12-21T09:00:00.000Z').map((r) => r.id)).toEqual([
+      'S:IID|CK::rid::2026-12-21T09:00:00Z',
+    ]);
   });
 });

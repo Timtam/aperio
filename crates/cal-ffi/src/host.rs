@@ -572,6 +572,10 @@ struct InvitationMailRequest {
     /// The one occurrence a cancellation is for, where it is one.
     #[serde(default)]
     occurrence: Option<OccurrenceCancel>,
+    /// The changed occurrences a delete or a cut took, read before it: their
+    /// own guests get their cancellation in the same send.
+    #[serde(default)]
+    gone: Vec<cal_core::Event>,
     /// Only who each mail goes to, no file: for the send screen to name a
     /// guest of single occurrences (`invitation_plan`).
     #[serde(default)]
@@ -596,6 +600,9 @@ struct InvitationMailFile {
     recipients: Vec<host_core::invitation_mail::MailRecipient>,
     /// The occurrences it is limited to; empty for the whole appointment.
     occurrences: Vec<host_core::invitation_mail::MailOccurrence>,
+    /// Whether it is a cancellation: an update also cancels what it cut off
+    /// to its own guests.
+    cancel: bool,
 }
 
 /// The desktop's codes for a file an event cannot carry, through the coded
@@ -7553,8 +7560,8 @@ impl Host {
                 slot: one.slot,
                 row: &one.row,
             },
-            (true, None) => MailSend::Cancel,
-            (false, _) => MailSend::Invite,
+            (true, None) => MailSend::Cancel { gone: &req.gone },
+            (false, _) => MailSend::Invite { gone: &req.gone },
         };
         if req.plan_only {
             return to_json(&host_core::invitation_mail::invitation_plan(
@@ -7588,6 +7595,7 @@ impl Host {
                 mime_type: mail.mime_type,
                 recipients: mail.recipients,
                 occurrences: mail.occurrences,
+                cancel: mail.cancel,
             });
         }
         to_json(&files)

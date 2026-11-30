@@ -157,6 +157,10 @@ pub struct InvitationMail {
     /// single changed occurrence, or the cancellation of one occurrence.
     /// Empty for the whole appointment.
     pub occurrences: Vec<MailOccurrence>,
+    /// Whether it is a cancellation (`METHOD:CANCEL`): a send of an update
+    /// carries the cancellation of the occurrences it cut off to their own
+    /// guests, in a mail of its own.
+    pub cancel: bool,
     /// `invite.ics`, or `cancel.ics` for a cancellation.
     pub file_name: String,
     /// `text/calendar; method=REQUEST` (or `CANCEL`), so mail programs show
@@ -171,10 +175,16 @@ pub struct InvitationMail {
 pub enum MailSend<'a> {
     /// An invitation, or an update of one: to the guests in `to`, and for
     /// each changed occurrence a file of its own to its guests who are no
-    /// guests of the series.
-    Invite,
-    /// The cancellation of the whole meeting, to `to`.
-    Cancel,
+    /// guests of the series. `gone` are changed occurrences "this and all
+    /// following" cut off, read before the cut: their guests who are no
+    /// guests of the series get that occurrence's cancellation, in a mail of
+    /// its own in the same send.
+    Invite { gone: &'a [Event] },
+    /// The cancellation of the whole meeting, to `to`. `gone` are its changed
+    /// occurrences, read before the delete (the series cannot be read after
+    /// it): their guests who are no guests of the series get that
+    /// occurrence's cancellation, in a mail of its own in the same send.
+    Cancel { gone: &'a [Event] },
     /// The cancellation of one occurrence the user took out of the series,
     /// to that occurrence's guests (Toni, 2026-11-29: "Absage nur dieses
     /// Vorkommens"). `row` is the occurrence as it stood: a changed
@@ -190,6 +200,8 @@ pub struct MailPlan {
     pub recipients: Vec<MailRecipient>,
     /// Empty for the whole appointment.
     pub occurrences: Vec<MailOccurrence>,
+    /// Whether the mail is a cancellation ([`InvitationMail::cancel`]).
+    pub cancel: bool,
 }
 
 /// One occurrence a mail is limited to: the slot it stands in (its
@@ -216,11 +228,12 @@ fn occurrences_of(only: Option<&[(DateTime<Utc>, Event)]>) -> Vec<MailOccurrence
 }
 
 /// One mail of a send before its file: its guests as the event keeps them,
-/// and the occurrences it is limited to, each with the row it is written
-/// from.
+/// the occurrences it is limited to, each with the row it is written from,
+/// and whether it cancels.
 struct Planned {
     to: Vec<String>,
     only: Option<Vec<(DateTime<Utc>, Event)>>,
+    cancel: bool,
 }
 
 /// The entries of `entries` that carry a mail address (no `@` is bare text
@@ -240,71 +253,111 @@ fn slot_of(row: &Event) -> Option<DateTime<Utc>> {
         .map(|(_, slot)| slot)
 }
 
+/// The guests of `row` who are no guests of the series (`series`), each
+/// once.
+fn own_guests(row: &Event, series: &[String]) -> Vec<String> {
+    let in_series = |address: &str| {
+        series
+            .iter()
+            .any(|entry| same_address(&cal_core::attendee::parse(entry).1, address))
+    };
+    let mut guests: Vec<String> = Vec::new();
+    for entry in addressed(&row.attendees) {
+        let address = cal_core::attendee::parse(&entry).1;
+        let named = guests
+            .iter()
+            .any(|seen| same_address(&cal_core::attendee::parse(seen).1, &address));
+        if !in_series(&address) && !named {
+            guests.push(entry);
+        }
+    }
+    guests
+}
+
+/// One mail per changed occurrence of `rows` that is still standing in its
+/// slot (none cancelled, none of `skip`), to its own guests ([`own_guests`]),
+/// by slot: a file of several occurrences without their series is one
+/// Outlook files only the first of (review round 1), so a guest of two
+/// occurrences gets two mails.
+fn per_occurrence(
+    rows: &[Event],
+    series: &[String],
+    skip: &[DateTime<Utc>],
+    cancel: bool,
+) -> Vec<Planned> {
+    let mut mails: Vec<(DateTime<Utc>, Planned)> = rows
+        .iter()
+        .filter(|row| !row.cancelled)
+        .filter_map(|row| {
+            let slot = slot_of(row)?;
+            if skip.contains(&slot) {
+                return None;
+            }
+            let guests = own_guests(row, series);
+            (!guests.is_empty()).then(|| {
+                (
+                    slot,
+                    Planned {
+                        to: guests,
+                        only: Some(vec![(slot, row.clone())]),
+                        cancel,
+                    },
+                )
+            })
+        })
+        .collect();
+    mails.sort_by_key(|(slot, _)| *slot);
+    mails.into_iter().map(|(_, planned)| planned).collect()
+}
+
 /// The mails one send makes (see [`MailSend`]). An invitation goes to the
 /// series' guests in one mail; a guest of single changed occurrences only
 /// gets the file of each such occurrence alone, as the whole-series file
 /// would put every occurrence into their calendar (review round 7; Toni,
 /// 2026-11-29: "Zweite Mail im selben Versand"). One mail per occurrence,
-/// shared by its guests.
+/// shared by its guests. A changed occurrence that is gone — deleted with
+/// its series, cut off with "this and all following" — is cancelled to its
+/// own guests the same way: they never had the series' file, so neither its
+/// cancellation nor its shorter rule reaches them.
 fn plan(event: &Event, to: &[String], overrides: &[Event], send: MailSend<'_>) -> Vec<Planned> {
+    let series = addressed(to);
+    let mut planned = Vec::new();
     match send {
-        MailSend::Cancel => vec![Planned {
-            to: addressed(to),
-            only: None,
-        }],
-        MailSend::CancelOccurrence { slot, row } => vec![Planned {
+        MailSend::Cancel { gone } => {
+            planned.push(Planned {
+                to: series.clone(),
+                only: None,
+                cancel: true,
+            });
+            planned.extend(per_occurrence(gone, &series, &[], true));
+        }
+        MailSend::CancelOccurrence { slot, row } => planned.push(Planned {
             to: addressed(&row.attendees),
             only: Some(vec![(slot, row.clone())]),
-        }],
-        MailSend::Invite => {
-            let series = addressed(to);
-            let in_series = |address: &str| {
-                series
-                    .iter()
-                    .any(|entry| same_address(&cal_core::attendee::parse(entry).1, address))
-            };
-            // One mail per changed occurrence, to its guests who are no
-            // guest of the series: a file of several occurrences without
-            // their series is one Outlook files only the first of (review
-            // round 1), so a guest of two occurrences gets two mails.
-            let mut per_occurrence: Vec<(DateTime<Utc>, &Event, Vec<String>)> = Vec::new();
-            if event.recurrence.is_some() {
-                for row in overrides.iter().filter(|row| !row.cancelled) {
-                    let Some(slot) = slot_of(row) else {
-                        continue;
-                    };
-                    let mut guests: Vec<String> = Vec::new();
-                    for entry in addressed(&row.attendees) {
-                        let address = cal_core::attendee::parse(&entry).1;
-                        let named = guests
-                            .iter()
-                            .any(|seen| same_address(&cal_core::attendee::parse(seen).1, &address));
-                        if !in_series(&address) && !named {
-                            guests.push(entry);
-                        }
-                    }
-                    if !guests.is_empty() {
-                        per_occurrence.push((slot, row, guests));
-                    }
-                }
-            }
-            per_occurrence.sort_by_key(|(slot, _, _)| *slot);
-            let mut planned = Vec::new();
+            cancel: true,
+        }),
+        MailSend::Invite { gone } => {
             if !series.is_empty() {
                 planned.push(Planned {
-                    to: series,
+                    to: series.clone(),
                     only: None,
+                    cancel: false,
                 });
             }
-            for (slot, row, guests) in per_occurrence {
-                planned.push(Planned {
-                    to: guests,
-                    only: Some(vec![(slot, row.clone())]),
-                });
+            if event.recurrence.is_some() {
+                planned.extend(per_occurrence(overrides, &series, &[], false));
+                // An occurrence the series still holds is no cancellation,
+                // whatever was read before the cut.
+                let standing: Vec<DateTime<Utc>> = overrides
+                    .iter()
+                    .filter(|row| !row.cancelled)
+                    .filter_map(slot_of)
+                    .collect();
+                planned.extend(per_occurrence(gone, &series, &standing, true));
             }
-            planned
         }
     }
+    planned
 }
 
 fn recipients_of(entries: &[String]) -> Vec<MailRecipient> {
@@ -332,6 +385,7 @@ pub fn invitation_plan(
         .map(|planned| MailPlan {
             recipients: recipients_of(&planned.to),
             occurrences: occurrences_of(planned.only.as_deref()),
+            cancel: planned.cancel,
         })
         .collect()
 }
@@ -361,15 +415,14 @@ pub fn invitation_mails(
     if planned.is_empty() {
         return Err(InvitationError::NoAttendees);
     }
-    let cancel = !matches!(send, MailSend::Invite);
-    let (method, file_name, token) = if cancel {
-        (InvitationMethod::Cancel, "cancel.ics", "CANCEL")
-    } else {
-        (InvitationMethod::Request, "invite.ics", "REQUEST")
-    };
     planned
         .into_iter()
         .map(|planned| {
+            let (method, file_name, token) = if planned.cancel {
+                (InvitationMethod::Cancel, "cancel.ics", "CANCEL")
+            } else {
+                (InvitationMethod::Request, "invite.ics", "REQUEST")
+            };
             let content = invitation_file(
                 event,
                 &Invitation {
@@ -386,6 +439,7 @@ pub fn invitation_mails(
             Ok(InvitationMail {
                 recipients: recipients_of(&planned.to),
                 occurrences: occurrences_of(planned.only.as_deref()),
+                cancel: planned.cancel,
                 file_name: file_name.into(),
                 mime_type: format!("text/calendar; method={token}"),
                 content,
@@ -479,9 +533,9 @@ mod tests {
         now: DateTime<Utc>,
     ) -> Result<InvitationMail, InvitationError> {
         let send = if cancel {
-            MailSend::Cancel
+            MailSend::Cancel { gone: &[] }
         } else {
-            MailSend::Invite
+            MailSend::Invite { gone: &[] }
         };
         invitation_mails(event, reply_to, to, overrides, send, now)
             .map(|mails| mails.into_iter().next().expect("a mail"))
@@ -511,7 +565,7 @@ mod tests {
             "me@example.com",
             &to,
             &[moved.clone()],
-            MailSend::Invite,
+            MailSend::Invite { gone: &[] },
             now(),
         )
         .unwrap();
@@ -535,7 +589,12 @@ mod tests {
             carls.content
         );
         // The plan names the same mails before any file is written.
-        let plan = invitation_plan(&series, &to, &[moved.clone()], MailSend::Invite);
+        let plan = invitation_plan(
+            &series,
+            &to,
+            &[moved.clone()],
+            MailSend::Invite { gone: &[] },
+        );
         assert_eq!(plan.len(), 2);
         assert_eq!(plan[1].recipients[0].address, "carl@example.org");
         assert_eq!(
@@ -591,7 +650,7 @@ mod tests {
             "me@example.com",
             &to,
             &overrides,
-            MailSend::Invite,
+            MailSend::Invite { gone: &[] },
             now(),
         )
         .unwrap();
@@ -664,6 +723,141 @@ mod tests {
             mail.content
         );
         assert!(!mail.content.contains("RRULE"), "{}", mail.content);
+    }
+
+    /// A weekly series of four, and a changed occurrence of it in `slot`
+    /// with `guests`.
+    fn series_and_row(slot: &str, guests: &[&str]) -> (Event, Event) {
+        let mut series = meeting();
+        series.recurrence = serde_json::from_value(serde_json::json!({
+            "rrule": "FREQ=WEEKLY;COUNT=4", "exceptions": []
+        }))
+        .unwrap();
+        let mut row = meeting();
+        row.id = format!("ev-1::rid::{slot}");
+        row.start = at(slot);
+        row.end = at(slot) + chrono::Duration::hours(1);
+        row.attendees = guests.iter().map(|g| g.to_string()).collect();
+        (series, row)
+    }
+
+    /// The cancellation of a deleted series reaches a guest of one changed
+    /// occurrence alone too, who never had the series' file: a cancellation
+    /// of that occurrence, in the same send (TODO: "Die Absage einer
+    /// gelöschten Serie erreicht Gäste nur einzelner Vorkommen nicht").
+    #[test]
+    fn a_deleted_series_cancels_its_occurrences_to_their_own_guests() {
+        let (series, row) = series_and_row(
+            "2026-12-21T09:00:00Z",
+            &["ana@example.org", "carl@example.org"],
+        );
+        let to = series.attendees.clone();
+        let gone = [row];
+        let mails = invitation_mails(
+            &series,
+            "me@example.com",
+            &to,
+            &[],
+            MailSend::Cancel { gone: &gone },
+            now(),
+        )
+        .unwrap();
+        let [whole, carls] = mails.as_slice() else {
+            panic!("two mails, got {mails:?}")
+        };
+        assert!(whole.cancel && whole.occurrences.is_empty());
+        assert_eq!(whole.recipients.len(), 2);
+        // Carl alone: Ana is a guest of the series and has its cancellation.
+        let addresses: Vec<&str> = carls
+            .recipients
+            .iter()
+            .map(|r| r.address.as_str())
+            .collect();
+        assert_eq!(addresses, ["carl@example.org"]);
+        assert!(carls.cancel);
+        assert_eq!(carls.file_name, "cancel.ics");
+        assert!(carls.content.contains("METHOD:CANCEL"), "{}", carls.content);
+        assert!(
+            carls.content.contains("RECURRENCE-ID:20261221T090000Z"),
+            "{}",
+            carls.content
+        );
+        assert!(!carls.content.contains("RRULE"), "{}", carls.content);
+        // The plan says the same before any file is written.
+        let plan = invitation_plan(&series, &to, &[], MailSend::Cancel { gone: &gone });
+        let cancels: Vec<bool> = plan.iter().map(|mail| mail.cancel).collect();
+        assert_eq!(cancels, [true, true]);
+        assert_eq!(plan[1].occurrences[0].slot, at("2026-12-21T09:00:00Z"));
+    }
+
+    /// "This and all following" cut a changed occurrence off: its own guests
+    /// get its cancellation with the update the series' guests get; one the
+    /// series still holds is no cancellation (TODO: „Dieses und alle
+    /// folgenden löschen“).
+    #[test]
+    fn a_cut_cancels_the_occurrences_it_took_to_their_own_guests() {
+        let (series, cut) = series_and_row("2026-12-28T09:00:00Z", &["dora@example.org"]);
+        let (_, kept) = series_and_row("2026-12-21T09:00:00Z", &["carl@example.org"]);
+        let to = series.attendees.clone();
+        let gone = [cut, kept.clone()];
+        let plan = invitation_plan(
+            &series,
+            &to,
+            &[kept.clone()],
+            MailSend::Invite { gone: &gone },
+        );
+        let said: Vec<(bool, Vec<&str>, Vec<DateTime<Utc>>)> = plan
+            .iter()
+            .map(|mail| {
+                (
+                    mail.cancel,
+                    mail.recipients.iter().map(|r| r.address.as_str()).collect(),
+                    mail.occurrences.iter().map(|o| o.slot).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (false, vec!["ana@example.org", "bo@example.org"], vec![]),
+                (
+                    false,
+                    vec!["carl@example.org"],
+                    vec![at("2026-12-21T09:00:00Z")]
+                ),
+                (
+                    true,
+                    vec!["dora@example.org"],
+                    vec![at("2026-12-28T09:00:00Z")]
+                ),
+            ]
+        );
+        let mails = invitation_mails(
+            &series,
+            "me@example.com",
+            &to,
+            &[kept],
+            MailSend::Invite { gone: &gone },
+            now(),
+        )
+        .unwrap();
+        let methods: Vec<(&str, bool)> = mails
+            .iter()
+            .map(|mail| {
+                (
+                    mail.file_name.as_str(),
+                    mail.content.contains("METHOD:CANCEL"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            methods,
+            [
+                ("invite.ics", false),
+                ("invite.ics", false),
+                ("cancel.ics", true)
+            ]
+        );
     }
 
     /// The mail goes to every attendee with an address, carries the file as

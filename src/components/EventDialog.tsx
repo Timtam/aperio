@@ -722,7 +722,8 @@ export function EventDialog({
   // occurrence Exchange detached is a meeting of its own).
   const occurrenceUpdate = useCallback(
     (before: CalendarEvent, landed: CalendarEvent): InvitationSendOffer<CalendarEvent> | null =>
-      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed)),
+      // A guest taken off this occurrence alone gets its cancellation first.
+      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed), before, occurrenceIsoOf(before)),
     [],
   );
   const offerToCarry = useCallback(
