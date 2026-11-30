@@ -176,6 +176,31 @@ describe('MoveCopyDialog → from a calendar Aperio cannot write to', () => {
       home.read_only = false;
     }
   });
+
+  it('says so when no calendar takes the copy, and writes nothing', async () => {
+    const all = CALENDARS as unknown as { read_only: boolean }[];
+    for (const c of all) c.read_only = true;
+    try {
+      const { MoveCopyDialog } = await import('./MoveCopyDialog');
+      render(
+        <div id="app-root">
+          <MoveCopyDialog
+            isOpen
+            onClose={() => {}}
+            target={{ kind: 'event', event: SERIES, defaultMode: 'copy' }}
+          />
+        </div>,
+      );
+      const sentence = 'Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann.';
+      await screen.findByText(sentence);
+      expect(screen.queryByRole('combobox')).toBeNull();
+      submit();
+      await waitFor(() => expect(screen.getAllByText(sentence)).toHaveLength(2));
+      expect(invokeMock.mock.calls.some((c) => c[0] === 'create_event')).toBe(false);
+    } finally {
+      for (const c of all) c.read_only = false;
+    }
+  });
 });
 
 async function copyTo(

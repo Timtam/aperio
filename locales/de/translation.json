@@ -2290,7 +2290,8 @@
       "subtasksIncluded_one": "Die Unteraufgabe wird mit übernommen.",
       "subtasksIncluded_other": "Die {{count}} Unteraufgaben werden mit übernommen.",
       "invitationMoveNotice": "Beim Verschieben wird deine Kopie gelöscht: Der Organisator bekommt eine Absage, und die verschobene Kopie hat keine Teilnehmer.",
-      "copyOnly": "Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten."
+      "copyOnly": "Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.",
+      "noTarget": "Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann."
     },
     "accounts": {
       "title": "Konten verwalten",

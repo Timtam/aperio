@@ -1443,7 +1443,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   der Kalender nicht bearbeiten lässt, und schreiben nichts; ebenso ein
   Termin, der in der Seitenleiste auf einem solchen Kalender abgelegt wird.
   „Verschieben oder kopieren“ bietet nur Kopieren an, in einen Kalender, den
-  Aperio beschreiben kann; der erste davon ist vorgewählt. Am Handy bietet
+  Aperio beschreiben kann; der erste davon ist vorgewählt, und gibt es
+  keinen, sagt der Dialog das. Am Handy bietet
   die Zeile „Kopieren nach …“ mit derselben Maske. Lehnt ein Anbieter eine
   Änderung doch ab (`unsupported`), sagt Aperio das in Worten und mit der
   Erklärung des Anbieters, wie bei `forbidden` (2026-11-30). Am Handy bietet ein Kalender des Telefons selbst

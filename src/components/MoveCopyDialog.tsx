@@ -180,6 +180,9 @@ export function MoveCopyDialog({
     showHiddenCalendarTargets,
     showHiddenTaskListTargets,
   ]);
+  // Nowhere to put it: only a copy from a calendar Aperio cannot write to has
+  // no target at all (any other keeps its own container in the list).
+  const noTarget = containers.length === 0;
   // From a calendar Aperio cannot write to, a copy into a calendar that takes
   // it: the first such stands chosen until the user picks another.
   const targetContainerId =
@@ -281,7 +284,9 @@ export function MoveCopyDialog({
       setError(null);
 
       if (!targetContainerId) {
-        setError(t('dialogs.moveCopy.targetRequired'));
+        setError(
+          t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired'),
+        );
         return;
       }
 
@@ -357,6 +362,7 @@ export function MoveCopyDialog({
       mode,
       scope,
       targetContainerId,
+      noTarget,
       initialContainerId,
       announce,
       onClose,
@@ -466,29 +472,33 @@ export function MoveCopyDialog({
           </fieldset>
         )}
 
-        <label className="form__field">
-          <span className="form__label">
-            {t(
-              target.kind === 'event'
-                ? 'dialogs.moveCopy.targetCalendar'
-                : 'dialogs.moveCopy.targetList',
-            )}
-          </span>
-          <select
-            value={targetContainerId}
-            onChange={(e) => setTargetContainerId(e.target.value)}
-            required
-          >
-            {containers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.id === initialContainerId
-                  ? ` ${t('dialogs.moveCopy.currentSuffix')}`
-                  : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        {noTarget ? (
+          <FocusableNote className="form__hint">{t('dialogs.moveCopy.noTarget')}</FocusableNote>
+        ) : (
+          <label className="form__field">
+            <span className="form__label">
+              {t(
+                target.kind === 'event'
+                  ? 'dialogs.moveCopy.targetCalendar'
+                  : 'dialogs.moveCopy.targetList',
+              )}
+            </span>
+            <select
+              value={targetContainerId}
+              onChange={(e) => setTargetContainerId(e.target.value)}
+              required
+            >
+              {containers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.id === initialContainerId
+                    ? ` ${t('dialogs.moveCopy.currentSuffix')}`
+                    : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {sectionsEnabled && (
           <div className="form__field">

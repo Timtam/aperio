@@ -2290,7 +2290,8 @@
       "subtasksIncluded_one": "The subtask will be moved or copied along with the parent.",
       "subtasksIncluded_other": "The {{count}} subtasks will be moved or copied along with the parent.",
       "invitationMoveNotice": "Moving it deletes your copy: the organizer gets a decline, and the moved copy has no attendees.",
-      "copyOnly": "From this calendar you can only copy: Aperio cannot edit it."
+      "copyOnly": "From this calendar you can only copy: Aperio cannot edit it.",
+      "noTarget": "There is no calendar Aperio can copy this appointment into."
     },
     "accounts": {
       "title": "Manage accounts",

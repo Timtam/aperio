@@ -304,6 +304,8 @@ function MoveCopyScreen({
     sourceReadOnly && !containerOptions.some((o) => o.value === pickedContainerId)
       ? (containerOptions[0]?.value ?? '')
       : pickedContainerId;
+  // Nowhere to put the copy: no calendar Aperio can write to is offered.
+  const noTarget = sourceReadOnly && containerOptions.length === 0;
 
   const itemTitle = params.kind === 'task' ? (task?.title ?? '') : params.event.title;
 
@@ -328,8 +330,9 @@ function MoveCopyScreen({
     if (submitting) return;
     setError(null);
     if (!targetContainerId) {
-      setError(t('dialogs.moveCopy.targetRequired'));
-      AccessibilityInfo.announceForAccessibility(t('dialogs.moveCopy.targetRequired'));
+      const message = t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired');
+      setError(message);
+      AccessibilityInfo.announceForAccessibility(message);
       return;
     }
     if (mode === 'move' && targetContainerId === initialContainerId) {
@@ -395,6 +398,7 @@ function MoveCopyScreen({
     }
   }, [
     targetContainerId,
+    noTarget,
     mode,
     scope,
     initialContainerId,
@@ -463,7 +467,11 @@ function MoveCopyScreen({
         />
       )}
 
-      {containerOptions.length > 0 ? (
+      {noTarget ? (
+        <Text style={styles.hint} accessibilityRole="text">
+          {t('dialogs.moveCopy.noTarget')}
+        </Text>
+      ) : containerOptions.length > 0 ? (
         <SelectFieldButton<string>
           label={t(
             params.kind === 'event'

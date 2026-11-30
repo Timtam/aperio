@@ -1243,6 +1243,16 @@ Vorschläge sind nicht aufgenommen.
       sich ohne neue Zustimmung weiter an). Store-Einträge bei Google Play
       und App Store Connect (Beschreibung, Stichwörter, Neuigkeiten) sowie
       die GitHub-Beschreibung auf „To Do“ prüfen.
+- [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
+      Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
+      Worten, mit der Erklärung des Anbieters. Die allgemeinen
+      (`writeErrorMessage`, shared/errors.ts) enden in `errorMessage` und
+      sagen „unsupported: <Englisch des Adapters>“: Aufgaben speichern,
+      löschen und abhaken (TaskDialog, TaskView, am Handy TaskEditorModal und
+      taskToggle), eine Aufgabenliste anlegen (CalDAV ohne Kalender-Home),
+      Abschnitte, am Handy auch Verschieben/Kopieren von Terminen. Beide
+      Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
+      2 der schreibgeschützten Kalender (2026-11-30).
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
@@ -5069,8 +5079,11 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       einem solchen Kalender; „Verschieben oder kopieren“ bietet nur Kopieren
       an, in einen beschreibbaren Kalender. Am Handy haben die Zeilen weder
       Löschen noch Verschieben, bieten jetzt aber „Kopieren nach …“ wie der
-      Desktop. `unsupported` sagt „Der Anbieter unterstützt … nicht“ mit der
-      Erklärung des Anbieters, auch für Meetings (Webex) und Aufgaben.
+      Desktop; gibt es keinen beschreibbaren Kalender, sagt der Dialog das.
+      `unsupported` sagt in den Termin-Fehlersätzen „Der Anbieter unterstützt
+      … nicht“ mit der Erklärung des Anbieters, ebenso bei Meetings (Webex)
+      und wo Aufgaben diese Sätze nutzen (Rückgängig, Entwürfe); der Rest
+      steht als eigener Punkt offen.
 - [x] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
       2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
       iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar
