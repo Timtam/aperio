@@ -555,7 +555,7 @@ Terminen eine Frage oder `null`; Desktop (`ConfirmDialog`, Fokus auf
 - **Editor**: „Termin anlegen?“ mit „Anlegen“; trifft dort auch die Frage
   „Trotzdem speichern?“ (Erinnerungen, die nicht ankommen; Serie in UTC) zu,
   fasst `oneQuestion` beide in einen Dialog, nie zwei hintereinander.
-- **Liste**: „Termine importieren?“ mit „Importieren“; nach dem Ja startet der
+- **Liste**: „Termin importieren?“ bzw. „Termine importieren?“ (nach Anzahl) mit „Importieren“; nach dem Ja startet der
   Import erst, wenn der Dialog den Fokus zurückgegeben hat (zwei
   Animationsframes), damit „Vorgang läuft, bitte warten“ nicht während der
   Rückgabe aufgeht.

@@ -291,6 +291,9 @@ export function MoveCopyDialog({
     title: string;
     message: string;
     confirm: string;
+    /** The move as asked: this press's target and subtasks, never a later
+     *  render's (review round 4). */
+    run: () => Promise<void>;
   } | null>(null);
   const onSubmit = useCallback(
     async (e: FormEvent, confirmed = false, withoutTimes = false) => {
@@ -338,7 +341,7 @@ export function MoveCopyDialog({
           t,
         );
         if (ask) {
-          setTimeAsk(ask);
+          setTimeAsk({ ...ask, run: () => onSubmit(e, true, true) });
           return;
         }
       }
@@ -705,13 +708,9 @@ export function MoveCopyDialog({
         isOpen
         onClose={() => setTimeAsk(null)}
         onConfirm={() => {
+          const { run } = timeAsk;
           setTimeAsk(null);
-          requestAnimationFrame(() =>
-            requestAnimationFrame(
-              () =>
-                void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true, true),
-            ),
-          );
+          requestAnimationFrame(() => requestAnimationFrame(() => void run()));
         }}
         title={timeAsk.title}
         message={timeAsk.message}

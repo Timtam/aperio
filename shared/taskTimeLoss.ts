@@ -75,6 +75,8 @@ export function taskTimeLossQuestion(
           list,
           count: subtasks,
         });
-  const title = t(TITLE[action]);
-  return { title, message: `${reason} ${title}`, confirm: t(YES[action]) };
+  // "Ohne Uhrzeiten …" / "without times" where more than one is lost.
+  const times = (own ? 1 : 0) + subtasks;
+  const title = t(TITLE[action], { count: times });
+  return { title, message: `${reason} ${title}`, confirm: t(YES[action], { count: times }) };
 }

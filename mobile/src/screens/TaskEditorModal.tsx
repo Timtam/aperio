@@ -959,6 +959,8 @@ export default function TaskEditorModal({
         t,
       );
       if (ask) {
+        // What an earlier press said no longer stands (review round 4).
+        setError(null);
         const yes = await askNative(ask, t('dialogs.confirm.cancel'));
         if (yes) await save(true);
         else {

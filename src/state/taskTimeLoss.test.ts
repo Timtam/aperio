@@ -36,13 +36,13 @@ describe('taskTimeLossQuestion', () => {
         de,
       )?.message,
     ).toBe(
-      '„Google“ speichert nur ganze Tage: Die Uhrzeiten von 2 Unteraufgaben gingen dort verloren. Ohne Uhrzeit speichern?',
+      '„Google“ speichert nur ganze Tage: Die Uhrzeiten von 2 Unteraufgaben gingen dort verloren. Ohne Uhrzeiten speichern?',
     );
     expect(
       taskTimeLossQuestion({ storable: false, listName: 'Google', task: timed, moved: [timed] }, de)
         ?.message,
     ).toBe(
-      '„Google“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und einer Unteraufgabe gingen dort verloren. Ohne Uhrzeit speichern?',
+      '„Google“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und einer Unteraufgabe gingen dort verloren. Ohne Uhrzeiten speichern?',
     );
   });
 
@@ -61,6 +61,19 @@ describe('taskTimeLossQuestion', () => {
     expect(copy?.message).toBe(
       '“Google” keeps whole days only: the task’s time would be lost there. Copy without a time?',
     );
+  });
+
+  it('says "times" where more than one is lost (review round 4)', () => {
+    const several = taskTimeLossQuestion(
+      { storable: false, listName: 'Exchange', task: timed, moved: [timed, timed], action: 'move' },
+      en,
+    );
+    expect(several?.title).toBe('Move without times?');
+    expect(several?.confirm).toBe('Move without times');
+    expect(
+      taskTimeLossQuestion({ storable: false, listName: 'Exchange', task: timed, action: 'move' }, en)
+        ?.title,
+    ).toBe('Move without a time?');
   });
 
   it('counts a deadline time, and a time only with its date', () => {

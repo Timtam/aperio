@@ -132,14 +132,14 @@ describe('MoveCopyDialog → a task with a time into a list that keeps whole day
   it('asks on Move before writing, naming the subtask, and writes nothing on Abbrechen', async () => {
     FAMILY.tasks = [PARENT, CHILD];
     await pressInto('move', /^verschieben$/i);
-    const question = await screen.findByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' });
+    const question = await screen.findByRole('dialog', { name: 'Ohne Uhrzeiten verschieben?' });
     expect(question.textContent).toMatch(
-      /„Google“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und einer Unteraufgabe gingen dort verloren\. Ohne Uhrzeit verschieben\?/,
+      /„Google“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und einer Unteraufgabe gingen dort verloren\. Ohne Uhrzeiten verschieben\?/,
     );
     expect(writes()).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Ohne Uhrzeiten verschieben?' })).toBeNull(),
     );
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(writes()).toHaveLength(0);
@@ -148,14 +148,48 @@ describe('MoveCopyDialog → a task with a time into a list that keeps whole day
   it('moves the task and its subtask without their times once the answer is yes', async () => {
     FAMILY.tasks = [PARENT, CHILD];
     await pressInto('move', /^verschieben$/i);
-    const question = await screen.findByRole('dialog', { name: 'Ohne Uhrzeit verschieben?' });
-    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeit verschieben' }));
+    const question = await screen.findByRole('dialog', { name: 'Ohne Uhrzeiten verschieben?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeiten verschieben' }));
     await waitFor(() => expect(writes()).toHaveLength(2));
     for (const row of written()) {
       expect(row.list_id).toBe('L2');
       expect(row.scheduled_date).not.toBeNull();
       expect(row.scheduled_time).toBeNull();
     }
+  });
+
+  it('writes the subtasks it asked about, though another arrives while it asks', async () => {
+    // Review round 4: the yes runs the press's own move, as the phone does.
+    FAMILY.tasks = [PARENT, CHILD];
+    const view = render(
+      <div id="app-root">
+        <MoveCopyDialog
+          isOpen
+          onClose={() => {}}
+          target={{ kind: 'task', task: PARENT, defaultMode: 'move' }}
+        />
+      </div>,
+    );
+    const picker = (await screen.findByRole('combobox', { name: /liste/i })) as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: 'L2' } });
+    fireEvent.click(screen.getByRole('button', { name: /^verschieben$/i }));
+    await screen.findByRole('dialog', { name: 'Ohne Uhrzeiten verschieben?' });
+    // A refresh brings another subtask while the question is open.
+    FAMILY.tasks = [PARENT, CHILD, { ...CHILD, id: 'task-3', title: 'Neu' } as unknown as Task];
+    view.rerender(
+      <div id="app-root">
+        <MoveCopyDialog
+          isOpen
+          onClose={() => {}}
+          target={{ kind: 'task', task: PARENT, defaultMode: 'move' }}
+        />
+      </div>,
+    );
+    const question = screen.getByRole('dialog', { name: 'Ohne Uhrzeiten verschieben?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Ohne Uhrzeiten verschieben' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(written().map((row) => row.id)).toEqual(['task-1', 'task-2']);
   });
 
   it('asks on Copy too, and copies without times once the answer is yes', async () => {

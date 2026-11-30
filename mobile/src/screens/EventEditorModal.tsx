@@ -1910,6 +1910,10 @@ function EventEditorScreen({
         ),
       );
       if (question === null) return false;
+      // What an earlier press said no longer stands once the form got this
+      // far: not left under the form after a No (review round 4). The
+      // desktop clears it at the start of every submit.
+      setError(null);
       const yes = await askNative(question, t('dialogs.confirm.cancel'));
       if (yes) void saveRef.current({ ...consent, savesAnyway: true });
       else if (question.zone) afterZoneDialog(null);

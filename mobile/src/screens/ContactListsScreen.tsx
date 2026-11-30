@@ -37,7 +37,7 @@ import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 // in-place panel — a name field (writable books only; rename writes to the
 // source) + a colour picker (ALL books, even read-only/provider ones: a contact
 // list's colour is a host-local override, not a provider write). Delete is
-// writable-only. Create makes a LOCAL book (the bridge takes the name only).
+// for local, writable books only (`deletable`). Create makes a LOCAL book (the bridge takes the name only).
 //
 // A row is ONE accessible element: a switch carrying the book's identity, with
 // Edit and Delete as rotor actions. The buttons stay on screen for sighted
@@ -353,7 +353,7 @@ export default function ContactListsScreen({
                   onAccessibilityAction={(e) => {
                     const action = e.nativeEvent.actionName;
                     if (action === 'edit') startEdit(book);
-                    // Read-only books offer no delete action at all, so the
+                    // Only local, writable books offer a delete action, so the
                     // guard is belt and braces against a stale action list.
                     else if (action === 'delete' && deletable(book)) removeBook(book);
                   }}
