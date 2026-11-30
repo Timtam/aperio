@@ -16,6 +16,7 @@ export {
   occurrenceIsoOf,
   occurrenceWrite,
   overrideIdFor,
+  answerTargetId,
   truncateRRuleBefore,
   splitRRuleForEdit,
   planSeriesSplit,

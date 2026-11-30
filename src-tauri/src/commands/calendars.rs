@@ -1313,7 +1313,9 @@ pub async fn calendar_current_user_email(
 /// the reply to the organizer. Invalidates the calendar's event cache so
 /// the next read reflects the new status. Local/iCal calendars and
 /// unroutable accounts return a not-found error (the UI only offers RSVP
-/// on scheduling-capable, non-organizer meetings).
+/// on scheduling-capable, non-organizer meetings). An id of the form
+/// `{series}::rid::{slot}` answers that one occurrence alone, or is refused
+/// (`host_core::rsvp::respond`).
 #[tauri::command]
 pub async fn respond_to_event(
     registry: State<'_, Arc<AdapterRegistry>>,
@@ -1339,7 +1341,8 @@ pub async fn respond_to_event(
             message: format!("account '{account}' is not routable"),
         });
     };
-    let responded = ext.respond_to_event(&event_id, status, send_response).await;
+    // One occurrence where the id names one, never widened to the series.
+    let responded = host_core::rsvp::respond(&*ext, &event_id, status, send_response).await;
     // A decline takes an Exchange meeting out of the calendar, and with it
     // its reminder. Failed or not (decision 277: an answer that was lost may
     // have landed), the next read and the next scan ask the provider.
