@@ -12,7 +12,8 @@ import { EventRsvp } from './EventRsvp';
 
 const { invokeMock, refusal } = vi.hoisted(() => {
   const refusal: { next: unknown } = { next: null };
-  const invokeMock = vi.fn((command: string) => {
+  const invokeMock = vi.fn((command: string, _payload?: unknown) => {
+    void _payload;
     if (command === 'respond_to_event' && refusal.next != null) {
       const err = refusal.next;
       refusal.next = null;
