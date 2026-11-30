@@ -568,7 +568,18 @@
       "sharedCancel": "The cancellation was shared.",
       "offeredCancel": "The cancellation was handed to the share menu.",
       "failedCancel": "The cancellation could not be sent: {{message}}",
-      "seriesUnreadable": "The series “{{title}}” could not be read, so nothing was sent. Try again."
+      "seriesUnreadable": "The series “{{title}}” could not be read, so nothing was sent. Try again.",
+      "ownMail": "Also an invitation of their own to {{guests}}, for the appointment on {{when}} only.",
+      "ownMailUpdate": "Also an update of their own to {{guests}}, for the appointment on {{when}} only.",
+      "toGuests": "To {{guests}}",
+      "askCancelOccurrence_one": "“{{title}}” on {{when}} is cancelled. Send the attendee a cancellation?",
+      "askCancelOccurrence_other": "“{{title}}” on {{when}} is cancelled. Send the {{count}} attendees a cancellation?",
+      "ownMailsFirst": "{{sentence}} Press “Send” again to send the mails one after the other.",
+      "nextMail": "Mail {{n}} of {{total}}. {{addressee}}.",
+      "toGuestsFor": "To {{guests}}, for the appointment on {{when}}",
+      "toMail": "{{addressee}}: {{sentence}}",
+      "openMail": "Open",
+      "skipMail": "Skip"
     },
     "stepWrite": {
       "failedTitle": "Not completed",

@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 /**
  * What a delete of a meeting invited by file offers on the phone
  * (DESIGN-invitation-file.md, stage 7), run here because the phone has no
- * test runner: the cancellation once a meeting is deleted, the update of a
- * series an occurrence left, nothing for any other meeting or a failed
- * delete. Mirrors `invitationSendOffers.test.ts`.
+ * test runner: the cancellation once a meeting is deleted, the cancellation
+ * of an occurrence taken out of a series, nothing for any other meeting or a
+ * failed delete. Mirrors `invitationSendOffers.test.ts`.
  *
  * Loaded through a path the type checker does not follow: the desktop's tsc
  * must not pull the phone's module graph in (CI has no mobile packages).
@@ -40,6 +40,7 @@ interface Offers {
     occurrence: string,
     calendarId: string,
     notify: boolean,
+    row?: unknown,
   ) => Promise<void>;
 }
 
@@ -89,12 +90,19 @@ describe('phone: deleteEventByUser', () => {
 });
 
 describe('phone: skipOccurrenceByUser', () => {
-  it('offers the update of the series once the gap is written', async () => {
+  it('offers the cancellation of that occurrence alone once the gap is written', async () => {
     api.event = meeting();
+    // A changed occurrence's own row, with its own guests.
+    const row = meeting({
+      id: 'series-1::rid::2026-12-08T09:00:00Z',
+      attendees: ['carl@example.org'],
+    });
     const seen = await offersOf((m) =>
-      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false),
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, row),
     );
-    expect(api.calls).toEqual(['read', 'skip', 'read']);
-    expect(seen).toEqual([{ event: meeting(), offer: 'update' }]);
+    expect(api.calls).toEqual(['read', 'skip']);
+    expect(seen).toEqual([
+      { event: meeting(), offer: 'cancel', occurrence: { slot: '2026-12-08T09:00:00Z', row } },
+    ]);
   });
 });

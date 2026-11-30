@@ -248,8 +248,8 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
    - Noch nicht: Angebot nach dem Ändern eines einzelnen Vorkommens oder
      eines Teils einer Serie (Stufe 7).
 5. **Versand Handy:** Mail-Verfasser, Teilen als Rückfall. Gebaut:
-   - cal-ffi `invitation_mail_json` schreibt die Datei wie der Desktop
-     (`series_for_invitation`, `invitation_mail`) in einen eigenen Ordner
+   - cal-ffi `invitation_mail_json` schreibt die Dateien wie der Desktop
+     (`series_for_invitation`, `invitation_mails`), jede in einen eigenen Ordner
      unter dem Cache-Ordner der App (`invitation_folder`, gemeinsam mit dem
      Desktop: Ordner älter als eine Woche gehen). Den Ordner nennt das native
      Modul (Android `cacheDir`, iOS `cachesDirectory`); dort holt
@@ -323,16 +323,13 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      mehr. Eine Absage liest darum auch keine Serie mehr
      (`rows_for_invitation`); sie trägt ohnehin kein geändertes Vorkommen.
      „Nicht verschicken“ lässt es.
-   - **Ein Vorkommen** ändern oder löschen, oder „dieses und alle folgenden“
-     löschen: Aperio bietet die Aktualisierung der ganzen Serie an. Ihre
-     Datei trägt das geänderte Vorkommen als eigenen Block mit
-     `RECURRENCE-ID` und ein gelöschtes als `EXDATE`, die Kalender der Gäste
-     ersetzen die Serie damit. Eine Datei nur für das eine Vorkommen (ein
-     `REQUEST` oder `CANCEL` mit nur dessen `RECURRENCE-ID`) ist nicht
-     gebaut: Eine Dateiart weniger, und die ganze Serie kann nicht falsch
-     verstanden werden. Offen (TODO): Outlook zeigt bei einer Absage nur
-     eines Vorkommens einen eigenen Hinweis, den die Serien-Aktualisierung
-     nicht auslöst.
+   - **Ein Vorkommen** ändern, oder „dieses und alle folgenden“ löschen:
+     Aperio bietet die Aktualisierung der ganzen Serie an. Ihre Datei trägt
+     das geänderte Vorkommen als eigenen Block mit `RECURRENCE-ID` und ein
+     gelöschtes als `EXDATE`, die Kalender der Gäste ersetzen die Serie
+     damit. **Ein Vorkommen löschen** bietet seit 2026-11-29 die Absage nur
+     dieses Vorkommens an, und Gäste nur einzelner Vorkommen bekommen eigene
+     Dateien: siehe „Dateien für einzelne Vorkommen“.
    - Nicht gebaut (TODO): „dieses und alle folgende ändern“, das die Serie
      teilt (der neue Teil ist ein neuer Termin mit neuer UID und bräuchte eine
      Einladung, der alte eine Aktualisierung), ein Vorkommen, das Exchange
@@ -687,6 +684,40 @@ geantwortet hat (RFC 5546 §2.1.5), nicht die, in der Toni die Dateien öffnet:
   Datei kommen Antworten für den ganzen Termin vor denen für einzelne
   Vorkommen; gesagt wird in der Reihenfolge der Datei (Prüfrunde 1 der
   Reihenfolge).
+
+## Dateien für einzelne Vorkommen (2026-11-29)
+
+Toni: „Zweite Mail im selben Versand“ und „Absage nur dieses Vorkommens“.
+
+- **Gast nur eines geänderten Vorkommens:** Die Datei der Serie trüge ihm
+  jeden Termin ein (Prüfrunde 7). Er bekommt eine eigene Datei nur mit
+  diesem Vorkommen (`METHOD:REQUEST`, ein Block mit `RECURRENCE-ID` und
+  dessen Gästen, kein Serienkopf; `Invitation::only`), in einer eigenen Mail
+  nach der an die Gäste der Serie: eine Mail je Vorkommen, die sich dessen
+  Gäste teilen (`host_core::invitation_mail::invitation_mails`). Ein Gast
+  zweier Vorkommen bekommt zwei Mails, denn Outlook legt aus einer Mail nur
+  einen Termin an, und ohne Serienkopf ginge der zweite verloren
+  (Prüfrunde 1). Der Sende-Dialog nennt sie vorher (`invitation_plan`, Satz
+  `ownMailsSentence`), das Vorkommen dort, wo es jetzt steht (verschoben mit
+  der neuen Zeit, ganztägig nur mit dem Tag; `MailOccurrence`). Weil der
+  Fokus auf „Verschicken“ liegt, bevor der Plan da ist, nennt der erste
+  Druck sie, erst der zweite verschickt. Danach sagt Aperio jede Mail
+  (`sentMailsSentence`). Der Desktop gibt die Mails nacheinander an das
+  Mailprogramm; das Handy öffnet den Mail-Verfasser nacheinander (iOS
+  meldet erst nach dem Schließen zurück) und nennt bei mehreren vor jeder in
+  einem nativen Hinweis, an wen und bei einem Vorkommen für welches sie
+  geht, mit „Öffnen“ und „Überspringen“: Das Teilen-Menü trägt keine Empfänger, und
+  eine bloße Ansage schnitt es ab (Prüfrunde 2). Danach nennt Aperio jede
+  weitere Mail mit Gästen und Vorkommen.
+- **Ein Vorkommen auslassen:** Statt der Aktualisierung der Serie mit der
+  Lücke bietet Aperio die Absage nur dieses Vorkommens an
+  (`METHOD:CANCEL` mit `RECURRENCE-ID`, `MailSend::CancelOccurrence`), an
+  die Gäste dieses Vorkommens: die eigene Zeile eines geänderten Vorkommens,
+  sonst die Serie an dieser Stelle (nie der Serienkopf selbst, den der
+  Editor am Handy hält). Ohne Gast mit Adresse bietet Aperio nichts an.
+- **Offen:** Die Absage einer gelöschten Serie erreicht Gäste nur einzelner
+  Vorkommen nicht (die Serie ist dann nicht mehr lesbar), und wer nur aus
+  einem Vorkommen entfernt wird, bekommt keine eigene Absage (TODO).
 
 ## Weitere Entscheidungen (Toni, 2026-11-28)
 

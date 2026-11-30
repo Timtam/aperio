@@ -23,6 +23,9 @@ import i18n from '../../i18n';
 import type {
   GuestAnswer,
   InvitationReply,
+  MailOccurrence,
+  MailPlan,
+  OccurrenceCancel,
   Reminder,
   ReplyOutcome,
   SoundConfig,
@@ -361,12 +364,10 @@ export interface InvitationMailFile {
   mime_type: string;
   /** The entries with a mail address, as the event keeps them. */
   recipients: { name: string | null; address: string }[];
+  /** The occurrences it is limited to; empty for the whole appointment. */
+  occurrences: MailOccurrence[];
 }
 
-/** Write the invitation for `event` as a file for the mail composer: to its
- *  attendees (or `to`), with the answers going to `replyTo`; `cancel` makes it
- *  a cancellation. An occurrence's caller passes its series. The desktop's
- *  `send_invitation_mail` up to the hand-off. */
 /** Enter the guests' answers a reply file brought, each at its meeting
  *  (DESIGN-invitation-file.md, stage 6): what became of each, in order.
  *  Mirrors the desktop `applyInvitationReplies`. */
@@ -387,12 +388,19 @@ export const invitationGuestAnswers = async (
     await CalFfi.invitationGuestAnswersJson(JSON.stringify(event), occurrence),
   ) as GuestAnswer[];
 
+/** Write the mails for `event` as files for the mail composer: to its
+ *  attendees (or `to`), with the answers going to `replyTo`, and for each
+ *  changed occurrence a file of its own to its guests who are no guest of
+ *  the series (Toni, 2026-11-29); `cancel` makes it a cancellation, of `occurrence` alone where
+ *  given. An occurrence's caller passes its series. The desktop's
+ *  `send_invitation_mail` up to the hand-off. */
 export const invitationMail = async (args: {
   event: CalendarEvent;
   replyTo: string;
   to?: string[];
   cancel?: boolean;
-}): Promise<InvitationMailFile> =>
+  occurrence?: OccurrenceCancel<CalendarEvent>;
+}): Promise<InvitationMailFile[]> =>
   JSON.parse(
     await CalFfi.invitationMailJson(
       JSON.stringify({
@@ -400,9 +408,31 @@ export const invitationMail = async (args: {
         reply_to: args.replyTo,
         to: args.to ?? null,
         cancel: args.cancel ?? false,
+        occurrence: args.occurrence ?? null,
       }),
     ),
-  ) as InvitationMailFile;
+  ) as InvitationMailFile[];
+
+/** Who each mail of a send goes to, before anything is written: for the
+ *  send screen to name a guest of single occurrences. Mirrors the desktop
+ *  `invitationMailPlan`. */
+export const invitationMailPlan = async (args: {
+  event: CalendarEvent;
+  to?: string[];
+  cancel?: boolean;
+  occurrence?: OccurrenceCancel<CalendarEvent>;
+}): Promise<MailPlan[]> =>
+  JSON.parse(
+    await CalFfi.invitationMailJson(
+      JSON.stringify({
+        event: args.event,
+        to: args.to ?? null,
+        cancel: args.cancel ?? false,
+        occurrence: args.occurrence ?? null,
+        plan_only: true,
+      }),
+    ),
+  ) as MailPlan[];
 
 /** RSVP to an invitation: set the connected user's participation `status` on the
  *  meeting. `sendResponse` also emails the reply to the organizer on a

@@ -1,4 +1,8 @@
-import type { InvitationSendOffer } from '@aperio/shared';
+import {
+  isProviderOverride,
+  occurrenceOfSeries,
+  type InvitationSendOffer,
+} from '@aperio/shared';
 
 import { addEventExdate, deleteEvent, getEventById, type CalendarEvent } from '../api/calendar';
 import { logLine } from '../api/logs';
@@ -6,7 +10,7 @@ import { logLine } from '../api/logs';
 /**
  * The sends a delete of a meeting invited by file offers once it landed
  * (DESIGN-invitation-file.md, stage 7): the cancellation of a deleted
- * meeting, the update of a series one occurrence was taken out of. Every
+ * meeting, or of the one occurrence taken out of a series. Every
  * delete on the phone goes through `confirmDeleteEvent` and
  * `deleteThisAndFuture`, which call the wrappers below; `InvitationSendOfferHost`
  * listens once and opens the send screen. The desktop's twin is
@@ -65,16 +69,29 @@ export async function deleteEventByUser(
 }
 
 /** One occurrence the user took out of a series. A series invited by file
- *  is offered as an update once the gap is written: its file carries it. */
+ *  is offered the cancellation of that occurrence alone once the gap is
+ *  written (Toni, 2026-11-29), to its guests: `row` is the occurrence as the
+ *  user saw it, else the series at that slot. Mirrors the desktop. */
 export async function skipOccurrenceByUser(
   seriesId: string,
   occurrence: string,
   calendarId: string,
   sendCancellations: boolean,
+  row?: CalendarEvent,
 ): Promise<void> {
   const meeting = await byFileMeeting(seriesId, calendarId);
   await addEventExdate(seriesId, occurrence, calendarId, sendCancellations);
   if (!meeting) return;
-  const now = await getEventById(seriesId, calendarId).catch(() => null);
-  offerInvitationSend({ event: now ?? meeting, offer: 'update' });
+  // A changed occurrence's own row, with its own guests and times; any other
+  // row the user acted on may be the series itself (the phone's editor
+  // holds it), whose start is not this occurrence's (review round 1).
+  const cancelled =
+    row != null && isProviderOverride(row) ? row : occurrenceOfSeries(meeting, occurrence);
+  // Nobody with an address to tell: nothing to offer (review round 1).
+  if (!cancelled.attendees.some((entry) => entry.includes('@'))) return;
+  offerInvitationSend({
+    event: meeting,
+    offer: 'cancel',
+    occurrence: { slot: occurrence, row: cancelled },
+  });
 }

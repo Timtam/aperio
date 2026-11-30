@@ -1277,19 +1277,26 @@ Vorschläge sind nicht aufgenommen.
   (braucht eine Einladung, der alte Teil eine Aktualisierung); ein Vorkommen,
   das Exchange als eigenen Termin herauslöst; Verschieben eines Vorkommens
   per Ziehen (`moveActions`). Heute bietet Aperio dort nichts an.
-- [ ] Einladung per Datei: ein Gast nur eines geänderten Vorkommens bekommt
-  heute keine Mail (Prüfrunde 7; die Serien-Datei hätte ihm die ganze Serie
-  eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen
-  (`REQUEST` mit `RECURRENCE-ID`, ohne Serienkopf), und der Sende-Dialog
-  sollte ihn nennen.
 - [ ] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
   der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener
   Gästeliste (beim Anbieter gespeichert) dessen Gäste; die Mail geht an die
   der Serie (Prüfrunde 8, niedrig).
-- [ ] Einladung per Datei: Absage nur eines Vorkommens als eigene Datei
-  (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
-  „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie
-  mit dem `EXDATE`.
+- [ ] Einladung per Datei: Die Absage einer gelöschten Serie erreicht Gäste
+  nur einzelner Vorkommen nicht, die seit 2026-11-29 eine eigene Einladung
+  bekommen (DESIGN-invitation-file.md, „Dateien für einzelne Vorkommen“): Die Serie ist nach dem Löschen nicht mehr lesbar, das Angebot
+  liest vorher nur den Serienkopf. Vor dem Löschen auch die geänderten
+  Vorkommen lesen (wie `invitation_plan`) und ihre Gäste in die Absage
+  nehmen.
+- [ ] Einladung per Datei: „Dieses und alle folgenden löschen“ bietet nur
+  die Aktualisierung der Serie an (`deleteThisAndFuture`); Gäste nur eines
+  geänderten Vorkommens im abgeschnittenen Teil erfahren nichts, und ihr
+  Termin bleibt in ihrem Kalender. Vor dem Schnitt die Vorkommen des Rests
+  lesen und ihren Gästen je eine Absage dieses Vorkommens anbieten
+  (`MailSend::CancelOccurrence`, über `then`). Aus Prüfrunde 1 der Dateien
+  für einzelne Vorkommen (2026-11-29).
+- [ ] Einladung per Datei: Wer nur aus einem geänderten Vorkommen entfernt
+  wird, bekommt keine Absage (`removedGuests` vergleicht nur die Gäste der
+  Serie). Eine Absage dieses Vorkommens an ihn anbieten.
 - [ ] Antwort auf eine Einladung per Datei findet ihren Termin nur im Cache
   und in lokalen Kalendern (Stufe 6): Ein Termin außerhalb jedes geladenen
   Zeitraums (Google hält nur ein Fenster) bleibt „kein Termin“. Lösung wäre
@@ -5362,6 +5369,21 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
 
 ### ⚪ D. Geplant / Optional (DESIGN.md §25) — erledigt
 
+- [x] Einladung per Datei: ein Gast nur eines geänderten Vorkommens bekommt
+  heute keine Mail (Prüfrunde 7; die Serien-Datei hätte ihm die ganze Serie
+  eingetragen). Ihm gehört eine eigene Datei nur mit diesem Vorkommen
+  (`REQUEST` mit `RECURRENCE-ID`, ohne Serienkopf), und der Sende-Dialog
+  sollte ihn nennen.
+  ↳ Erledigt (2026-11-29, Toni: „Zweite Mail im selben Versand“): je
+  Vorkommen eine eigene Datei und Mail nach der an die Serie; der
+  Sende-Dialog nennt ihn vorher. Siehe „Dateien für einzelne Vorkommen“ in
+  DESIGN-invitation-file.md.
+- [x] Einladung per Datei: Absage nur eines Vorkommens als eigene Datei
+  (`CANCEL` mit `RECURRENCE-ID`), falls Outlook-Gäste den eigenen Hinweis
+  „Vorkommen abgesagt“ vermissen; heute geht die Aktualisierung der Serie
+  mit dem `EXDATE`.
+  ↳ Erledigt (2026-11-29, Toni: „Absage nur dieses Vorkommens“): statt der
+  Aktualisierung der Serie die Absage dieses Vorkommens an seine Gäste.
 - [x] Einladung per Datei: Anleitung für Nutzer (deutsch und englisch, als
   Starlight-Paar), sobald Antworten (Stufe 6) und Absagen (Stufe 7) stehen.
   ↳ Erledigt (2026-11-29): „Einladungen selbst verschicken“ im Abschnitt

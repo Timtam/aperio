@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   invitationOffer,
   isMailAddress,
+  mailAddressee,
   knownReplyAddresses,
   parseAddressList,
   REPLY_ADDRESSES_KEPT,
   replyAddressOffers,
   occurrenceUpdateOffer,
+  ownMailsSentence,
   removedGuests,
+  sentMailsSentence,
   replyToPrefKey,
   sendsAfterSave,
   sendsByFile,
   withUsedAddress,
 } from '@aperio/shared';
+import i18n from '../i18n';
 
 // Cancellations to removed guests (DESIGN-invitation-file.md, stage 7).
 describe('removedGuests and sendsAfterSave', () => {
@@ -193,5 +197,58 @@ describe('reply addresses', () => {
     expect(replyAddressOffers(known, 'me@example.com')).toEqual([]);
     expect(replyAddressOffers(known, '')).toEqual(known);
     expect(replyToPrefKey('cal-1')).toBe('calendar.cal-1.replyTo');
+  });
+});
+
+describe('mails of their own (Toni, 2026-11-29)', () => {
+  const de = i18n.getFixedT('de') as unknown as (
+    key: string,
+    vars?: Record<string, unknown>,
+  ) => string;
+  // Where the occurrence is now, as the surfaces word it.
+  const when = (o: { start: string; all_day: boolean }) =>
+    `[${o.start.slice(0, 10)}${o.all_day ? '' : ' ' + o.start.slice(11, 16)}]`;
+  const series = { recipients: [{ name: 'Ana', address: 'ana@example.org' }], occurrences: [] };
+  const bo = {
+    recipients: [{ name: null, address: 'bo@example.org' }, { name: 'Carl', address: 'c@x.org' }],
+    // Moved from the 21st to the 22nd: named where it is now.
+    occurrences: [{ slot: '2026-12-21T09:00:00Z', start: '2026-12-22T14:00:00Z', all_day: false }],
+  };
+  const dora = {
+    recipients: [{ name: 'Dora', address: 'd@x.org' }],
+    occurrences: [{ slot: '2026-12-28T00:00:00Z', start: '2026-12-28T00:00:00Z', all_day: true }],
+  };
+
+  it('names the guests of each single occurrence and where it is now', () => {
+    expect(ownMailsSentence([series, bo, dora], false, de, when)).toBe(
+      'Dazu eine eigene Einladung an bo@example.org und Carl, nur für den Termin am [2026-12-22 14:00]. ' +
+        'Dazu eine eigene Einladung an Dora, nur für den Termin am [2026-12-28].',
+    );
+    expect(ownMailsSentence([series, bo], true, de, when)).toMatch(/^Dazu eine eigene Aktualisierung/);
+    expect(ownMailsSentence([series], false, de, when)).toBe('');
+  });
+
+  it('says each mail, the further ones by their guests and occurrence', () => {
+    const said = (kind: string) => `<${kind}>`;
+    expect(
+      sentMailsSentence(
+        [
+          { ...series, sent: 'handed' },
+          { ...bo, sent: 'saved' },
+        ],
+        said,
+        de,
+        when,
+      ),
+    ).toBe('<handed> An bo@example.org und Carl, für den Termin am [2026-12-22 14:00]: <saved>');
+    // One mail alone, even one limited to an occurrence, says just itself.
+    expect(sentMailsSentence([{ ...bo, sent: 'handed' }], said, de, when)).toBe('<handed>');
+  });
+
+  it('names whom a further mail goes to, and for which occurrence', () => {
+    expect(mailAddressee(bo, de, when)).toBe(
+      'An bo@example.org und Carl, für den Termin am [2026-12-22 14:00]',
+    );
+    expect(mailAddressee(series, de, when)).toBe('An Ana');
   });
 });

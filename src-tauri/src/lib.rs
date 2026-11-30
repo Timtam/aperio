@@ -973,6 +973,7 @@ pub fn run() {
             // file handed to the mail program, or saved; the guests'
             // answers a reply file brings, and those a meeting shows.
             commands::send_invitation_mail,
+            commands::invitation_mail_plan,
             commands::apply_invitation_replies,
             commands::invitation_guest_answers,
             commands::inspect_plugin_archive,

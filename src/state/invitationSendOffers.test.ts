@@ -81,12 +81,49 @@ describe('deleteEventByUser', () => {
 });
 
 describe('skipOccurrenceByUser', () => {
-  it('offers the update of the series as it stands after the gap', async () => {
-    stored.event = meeting({ title: 'Jour fixe (neu)' });
+  // Toni, 2026-11-29: "Absage nur dieses Vorkommens".
+  it('offers the cancellation of that occurrence alone, to its guests', async () => {
+    stored.event = meeting();
+    const row = meeting({ id: 'series-1::rid::2026-12-08T09:00:00Z', attendees: ['carl@example.org'] });
+    const seen = await offersOf((m) =>
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, row),
+    );
+    expect(calls).toEqual(['get_event_by_id', 'add_event_exdate']);
+    expect(seen).toEqual([
+      {
+        event: meeting(),
+        offer: 'cancel',
+        occurrence: { slot: '2026-12-08T09:00:00Z', row },
+      },
+    ]);
+  });
+
+  it('offers nothing where that occurrence has nobody with an address', async () => {
+    stored.event = meeting();
+    const row = meeting({ id: 'series-1::rid::2026-12-08T09:00:00Z', attendees: ['Nobody'] });
+    const seen = await offersOf((m) =>
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, row),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it('takes the series at that slot for a row that is not the occurrence', async () => {
+    // The phone's editor holds the series itself (review round 1).
+    stored.event = meeting();
+    const seen = await offersOf((m) =>
+      m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false, meeting()),
+    );
+    const offered = seen[0] as { occurrence: { row: { start?: string } } };
+    expect(offered.occurrence.row.start).not.toBe(meeting().start);
+  });
+
+  it('takes the series at that slot where no row is given', async () => {
+    stored.event = meeting();
     const seen = await offersOf((m) =>
       m.skipOccurrenceByUser('series-1', '2026-12-08T09:00:00Z', 'cal-1', false),
     );
-    expect(calls).toEqual(['get_event_by_id', 'add_event_exdate', 'get_event_by_id']);
-    expect(seen).toEqual([{ event: meeting({ title: 'Jour fixe (neu)' }), offer: 'update' }]);
+    const offered = seen[0] as { occurrence: { slot: string; row: { attendees: string[] } } };
+    expect(offered.occurrence.slot).toBe('2026-12-08T09:00:00Z');
+    expect(offered.occurrence.row.attendees).toEqual(meeting().attendees);
   });
 });

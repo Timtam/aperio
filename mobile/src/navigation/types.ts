@@ -6,6 +6,7 @@ import type {
   EventGroup,
   InvitationOffer,
   InvitationSendOffer,
+  OccurrenceCancel,
   ZoneCarry,
   ZoneMove,
 } from '@aperio/shared';
@@ -92,6 +93,8 @@ export type RootStackParamList = {
     event: CalendarEvent;
     offer: InvitationOffer | 'menu';
     to?: string[];
+    /** A cancellation of this one occurrence alone (Toni, 2026-11-29). */
+    occurrence?: OccurrenceCancel<CalendarEvent>;
     then?: InvitationFollowUp | null;
   };
   // "Carry this change to the other copies?" — asked AFTER an edit to a

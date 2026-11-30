@@ -5,6 +5,10 @@
  * Typed structurally, so the desktop and the mobile shapes both fit.
  */
 
+import { joinNames } from './listWords';
+
+type Translate = (key: string, values?: Record<string, unknown>) => string;
+
 /** What a save or a delete of a meeting invited by file offers to send: the
  *  invitation, an update, or a cancellation (stage 7) — to the guests a save
  *  removed, or to all of a deleted meeting's. */
@@ -18,7 +22,121 @@ export interface InvitationSendOffer<E> {
   event: E;
   offer: InvitationOffer;
   to?: string[];
+  /** A cancellation of this one occurrence alone, the user took out of the
+   *  series (Toni, 2026-11-29); `event` is then the series. */
+  occurrence?: OccurrenceCancel<E>;
   then?: InvitationSendOffer<E> | null;
+}
+
+/** One occurrence a cancellation is for: its slot (an RFC 3339 instant), and
+ *  the occurrence as it stood — a changed occurrence's own row, or the
+ *  series at that slot — whose guests it goes to. */
+export interface OccurrenceCancel<E> {
+  slot: string;
+  row: E;
+}
+
+/** One recipient of a mail, as the core names it. */
+export interface MailRecipient {
+  name: string | null;
+  address: string;
+}
+
+/** One occurrence a mail is limited to: the slot it stands in, and where it
+ *  is now — a moved occurrence is named by its new time, an all-day one by
+ *  its day (`host_core::invitation_mail::MailOccurrence`). */
+export interface MailOccurrence {
+  slot: string;
+  start: string;
+  all_day: boolean;
+}
+
+/** Who one mail of a send goes to, and the occurrences it is limited to
+ *  (`host_core::invitation_mail::MailPlan`): empty for the whole
+ *  appointment, else the file for the guests of a single changed
+ *  occurrence, or the cancellation of one. */
+export interface MailPlan {
+  recipients: MailRecipient[];
+  occurrences: MailOccurrence[];
+}
+
+/** The names a mail's recipients go by: the name an entry carries, else
+ *  the address. */
+export function recipientNames(recipients: readonly MailRecipient[]): string[] {
+  return recipients.map((r) => r.name?.trim() || r.address);
+}
+
+/**
+ * The sentence the send dialog adds for the guests of each single changed
+ * occurrence who get a mail of their own, after the series' guests (Toni,
+ * 2026-11-29: "Zweite Mail im selben Versand"): "Dazu eine eigene Einladung
+ * an Bo, nur für den Termin am 8. Dezember 2026 um 10:00." Empty where every
+ * mail is for the whole appointment. `when` names an occurrence where it is
+ * now (`MailOccurrence`).
+ */
+export function ownMailsSentence(
+  plan: readonly MailPlan[],
+  update: boolean,
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  return plan
+    .filter((mail) => mail.occurrences.length > 0)
+    .map((mail) =>
+      t(update ? 'dialogs.sendInvitation.ownMailUpdate' : 'dialogs.sendInvitation.ownMail', {
+        guests: joinNames(recipientNames(mail.recipients), t),
+        when: joinNames(mail.occurrences.map(when), t),
+      }),
+    )
+    .join(' ');
+}
+
+/**
+ * Who one further mail of a send goes to and, for a mail limited to an
+ * occurrence, which one: a guest of two occurrences gets two mails, told
+ * apart only by this (review round 2). "An Carl, für den Termin am 28.
+ * Dezember 2026 um 10:00".
+ */
+export function mailAddressee(
+  mail: { recipients: readonly MailRecipient[]; occurrences: readonly MailOccurrence[] },
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  const guests = joinNames(recipientNames(mail.recipients), t);
+  return mail.occurrences.length === 0
+    ? t('dialogs.sendInvitation.toGuests', { guests })
+    : t('dialogs.sendInvitation.toGuestsFor', {
+        guests,
+        when: joinNames(mail.occurrences.map(when), t),
+      });
+}
+
+/**
+ * What a send of several mails came to, one sentence each: a single mail, or
+ * the one to the series' guests, as `sentence` says it; each further mail
+ * after it named by its guests and its occurrence ("An Carl, für den Termin
+ * am …: …").
+ */
+export function sentMailsSentence<S>(
+  mails: readonly {
+    recipients: MailRecipient[];
+    occurrences: readonly MailOccurrence[];
+    sent: S;
+  }[],
+  sentence: (sent: S) => string,
+  t: Translate,
+  when: (occurrence: MailOccurrence) => string,
+): string {
+  return mails
+    .map((mail) =>
+      mails.length === 1 || mail.occurrences.length === 0
+        ? sentence(mail.sent)
+        : t('dialogs.sendInvitation.toMail', {
+            addressee: mailAddressee(mail, t, when),
+            sentence: sentence(mail.sent),
+          }),
+    )
+    .join(' ');
 }
 
 /** The parts of an event these rules read. */

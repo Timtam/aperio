@@ -1108,7 +1108,13 @@ export function WeekView() {
           // Mark just this date with an EXDATE on the master so the
           // expansion engine skips it. The master row stays alive
           // and every other occurrence keeps appearing.
-          await skipOccurrenceByUser(seriesIdOf(ev), occIso, ev.calendar_id, sendCancellations);
+          await skipOccurrenceByUser(
+            seriesIdOf(ev),
+            occIso,
+            ev.calendar_id,
+            sendCancellations,
+            ev,
+          );
           announce(
             t(
               sendCancellations

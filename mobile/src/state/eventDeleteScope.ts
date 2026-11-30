@@ -89,7 +89,7 @@ export function confirmDeleteEvent(
   const removeOccurrence = (sendCancellations: boolean) =>
     run(
       () =>
-        skipOccurrenceByUser(series, occurrence!, ev.calendar_id, sendCancellations),
+        skipOccurrenceByUser(series, occurrence!, ev.calendar_id, sendCancellations, ev),
       sendCancellations
         ? t('dialogs.event.occurrenceCancelled', { title: ev.title })
         : t('dialogs.event.occurrenceDeleted', { title: ev.title }),

@@ -3,15 +3,25 @@ import { useTranslation } from 'react-i18next';
 import {
   isMailAddress,
   isSeriesOccurrence,
+  ownMailsSentence,
   replyAddressOffers,
+  sentMailsSentence,
   seriesIdOf,
   type InvitationOffer,
+  type MailPlan,
+  type OccurrenceCancel,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { getEventById, sendInvitationMail } from '../api/client';
+import {
+  getEventById,
+  invitationMailPlan,
+  sendInvitationMail,
+  type InvitationSent,
+} from '../api/client';
 import type { CalendarEvent } from '../api/types';
+import { useDateFormat } from '../intl/dateFormat';
 import { useReplyAddress } from '../state/useReplyAddress';
 import { Modal } from './Modal';
 import { TitleSuggestBox } from './TitleSuggestBox';
@@ -26,7 +36,13 @@ import { TitleSuggestBox } from './TitleSuggestBox';
  *
  * A cancellation (stage 7) goes to `to` — the guests a save removed — or to
  * all of a deleted meeting's guests. The meeting may be gone by then: the
- * file is made from the row read before the delete.
+ * file is made from the row read before the delete. `occurrence` makes it
+ * the cancellation of that one occurrence, to its guests (Toni, 2026-11-29).
+ *
+ * The guests of a changed occurrence who are no guests of the series get a
+ * mail of their own with that occurrence alone, one mail per occurrence,
+ * right after the series' mail; the dialog names them before anything is
+ * sent.
  */
 export function SendInvitationDialog({
   isOpen,
@@ -34,14 +50,21 @@ export function SendInvitationDialog({
   event,
   offer,
   to,
+  occurrence,
 }: {
   isOpen: boolean;
   onClose: () => void;
   event: CalendarEvent;
   offer: InvitationOffer | 'menu';
   to?: string[];
+  occurrence?: OccurrenceCancel<CalendarEvent>;
 }) {
   const { t } = useTranslation();
+  const fmt = useDateFormat();
+  // An occurrence where it is now: a moved one by its new time, an all-day
+  // one by its day alone (review round 1).
+  const when = (occurrence: { start: string; all_day: boolean }) =>
+    fmt.format(new Date(occurrence.start), occurrence.all_day ? 'PPP' : 'PPPp');
   const announce = useAnnouncer();
   const messageId = useId();
   const sendRef = useRef<HTMLButtonElement>(null);
@@ -55,12 +78,14 @@ export function SendInvitationDialog({
   // comes back after the user left must close nothing, or it would close
   // whatever dialog is on top by then (review round 1, finding 10).
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Again on a remount: StrictMode runs the cleanup once in development,
+    // which left every answer unheard there (review round 1).
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const leave = () => {
     live.current = false;
     onClose();
@@ -75,18 +100,62 @@ export function SendInvitationDialog({
   }, [isOpen]);
 
   const cancel = offer === 'cancel';
-  const count = (to ?? event.attendees).length;
   const update = offer === 'update';
-  const message = t(
-    cancel
-      ? to
-        ? 'dialogs.sendInvitation.askCancelRemoved'
-        : 'dialogs.sendInvitation.askCancel'
-      : update
-        ? 'dialogs.sendInvitation.askUpdate'
-        : 'dialogs.sendInvitation.ask',
-    { title: event.title, count },
-  );
+  const count = (occurrence ? occurrence.row.attendees : (to ?? event.attendees)).length;
+  const question = occurrence
+    ? t('dialogs.sendInvitation.askCancelOccurrence', {
+        title: event.title,
+        when: when(occurrence.row),
+        count,
+      })
+    : t(
+        cancel
+          ? to
+            ? 'dialogs.sendInvitation.askCancelRemoved'
+            : 'dialogs.sendInvitation.askCancel'
+          : update
+            ? 'dialogs.sendInvitation.askUpdate'
+            : 'dialogs.sendInvitation.ask',
+        { title: event.title, count },
+      );
+
+  // Who gets a mail of their own: the guests of single changed occurrences,
+  // named before anything is sent. The plan reads the series as the send
+  // will; until it is there, and where it fails, the question stands alone.
+  const [plan, setPlan] = useState<MailPlan[]>([]);
+  // The plan as it will be, for a press of Send before it is there: the send
+  // waits for it.
+  // `null` where it failed: the send plans again (review round 2).
+  const planned = useRef<Promise<MailPlan[] | null>>(Promise.resolve([]));
+  // Whether those guests were named on a press of Send: the button the focus
+  // lands on is read before the plan is there, so the first press names them
+  // and the second sends (review round 1).
+  const named = useRef(false);
+  useEffect(() => {
+    if (!isOpen || cancel) return;
+    let current = true;
+    const loading = (async () => {
+      try {
+        const whole = isSeriesOccurrence(event)
+          ? await getEventById(seriesIdOf(event), event.calendar_id)
+          : event;
+        return whole == null ? null : await invitationMailPlan({ event: whole, to });
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.warn('invitation mail plan failed', err);
+        return null;
+      }
+    })();
+    planned.current = loading;
+    void loading.then((ready) => {
+      if (ready != null && current && live.current) setPlan(ready);
+    });
+    return () => {
+      current = false;
+    };
+  }, [isOpen, cancel, event, to]);
+  const extra = ownMailsSentence(plan, update, t, when);
+  const message = extra ? `${question} ${extra}` : question;
 
   const send = async () => {
     if (busy) return;
@@ -98,6 +167,9 @@ export function SendInvitationDialog({
     setError(null);
     setBusy(true);
     try {
+      let ready = cancel || named.current ? [] : await planned.current;
+      // Left while the plan was read: nothing is handed over yet.
+      if (!live.current) return;
       // An occurrence stands for its series: the file invites to the whole
       // of it, under the series' UID. A cancellation is made from the row it
       // was offered with: a deleted meeting cannot be read again.
@@ -110,27 +182,44 @@ export function SendInvitationDialog({
         !cancel && isSeriesOccurrence(event)
           ? await getEventById(seriesIdOf(event), event.calendar_id)
           : event;
+      // Left while the series was read: nothing is handed over yet.
+      if (!live.current) return;
       if (whole == null) {
         setError(t('dialogs.sendInvitation.seriesUnreadable', { title: event.title }));
         return;
       }
+      if (ready == null) {
+        // The plan failed on open: again, on the series this send reads.
+        ready = await invitationMailPlan({ event: whole, to }).catch(() => []);
+        if (!live.current) return;
+      }
+      const ahead = named.current ? '' : ownMailsSentence(ready, update, t, when);
+      if (ahead) {
+        named.current = true;
+        setPlan(ready);
+        announce(t('dialogs.sendInvitation.ownMailsFirst', { sentence: ahead }));
+        return;
+      }
+      // One mail, or the series' and then one per changed occurrence to its
+      // guests who are no guests of the series, handed one after the other.
       const sent = await sendInvitationMail({
         event: whole,
         replyTo: address,
         subject: whole.title,
         to,
         cancel,
+        occurrence,
       });
       await rememberUsed(address);
-      announce(
-        sent.kind === 'handed'
+      const said = (one: InvitationSent) =>
+        one.kind === 'handed'
           ? t(cancel ? 'dialogs.sendInvitation.handedCancel' : 'dialogs.sendInvitation.handed')
-          : sent.kind === 'abandoned'
+          : one.kind === 'abandoned'
             ? t('dialogs.sendInvitation.abandoned')
             : t(cancel ? 'dialogs.sendInvitation.savedCancel' : 'dialogs.sendInvitation.saved', {
-                path: sent.path,
-              }),
-      );
+                path: one.path,
+              });
+      announce(sentMailsSentence(sent, said, t, when));
       if (live.current) onClose();
     } catch (err) {
       if (!live.current) return;
