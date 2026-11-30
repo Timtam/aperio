@@ -121,6 +121,88 @@ afterEach(() => {
   announced.length = 0;
 });
 
+describe('MoveCopyDialog → from a calendar Aperio cannot write to', () => {
+  it('offers copying only, and says why', async () => {
+    const home = CALENDARS[0] as unknown as { read_only: boolean };
+    home.read_only = true;
+    try {
+      const { MoveCopyDialog } = await import('./MoveCopyDialog');
+      render(
+        <div id="app-root">
+          <MoveCopyDialog
+            isOpen
+            onClose={() => {}}
+            target={{ kind: 'event', event: SERIES, defaultMode: 'move' }}
+          />
+        </div>,
+      );
+      await screen.findByText(
+        'Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.',
+      );
+      expect(screen.queryByRole('radio', { name: /^verschieben$/i })).toBeNull();
+    } finally {
+      home.read_only = false;
+    }
+  });
+
+  it('copies into a calendar that takes it, never back into its own', async () => {
+    const home = CALENDARS[0] as unknown as { read_only: boolean };
+    home.read_only = true;
+    try {
+      const { MoveCopyDialog } = await import('./MoveCopyDialog');
+      render(
+        <div id="app-root">
+          <MoveCopyDialog
+            isOpen
+            onClose={() => {}}
+            target={{ kind: 'event', event: SERIES, defaultMode: 'move' }}
+          />
+        </div>,
+      );
+      const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+      expect(screen.queryByRole('option', { name: /Privat/ })).toBeNull();
+      expect(picker.value).toBe('cal-exchange');
+      // The defaults, as they stand: a copy, into "Arbeit".
+      submit();
+      await waitFor(() => expect(announced.at(-1)).toMatch(/kopiert/i));
+      const created = invokeMock.mock.calls.filter((c) => c[0] === 'create_event');
+      expect(created).toHaveLength(1);
+      expect((created[0][1] as { request: { calendar_id: string } }).request.calendar_id).toBe(
+        'cal-exchange',
+      );
+      expect(updates()).toHaveLength(0);
+      expect(invokeMock.mock.calls.some((c) => c[0] === 'delete_event')).toBe(false);
+    } finally {
+      home.read_only = false;
+    }
+  });
+
+  it('says so when no calendar takes the copy, and writes nothing', async () => {
+    const all = CALENDARS as unknown as { read_only: boolean }[];
+    for (const c of all) c.read_only = true;
+    try {
+      const { MoveCopyDialog } = await import('./MoveCopyDialog');
+      render(
+        <div id="app-root">
+          <MoveCopyDialog
+            isOpen
+            onClose={() => {}}
+            target={{ kind: 'event', event: SERIES, defaultMode: 'copy' }}
+          />
+        </div>,
+      );
+      const sentence = 'Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann.';
+      await screen.findByText(sentence);
+      expect(screen.queryByRole('combobox')).toBeNull();
+      submit();
+      await waitFor(() => expect(screen.getAllByText(sentence)).toHaveLength(2));
+      expect(invokeMock.mock.calls.some((c) => c[0] === 'create_event')).toBe(false);
+    } finally {
+      for (const c of all) c.read_only = false;
+    }
+  });
+});
+
 async function copyTo(
   calendarName: RegExp,
   onClose: () => void = () => {},
