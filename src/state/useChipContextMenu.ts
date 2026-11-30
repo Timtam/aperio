@@ -19,6 +19,7 @@ import { useAnnouncer } from '../a11y/announcerContext';
 import { useDateFormat } from '../intl/dateFormat';
 import {
   eventGroupsForEvents,
+  getEventById,
   isCommandError,
   openExternalUrl,
   setEventColor,
@@ -35,7 +36,7 @@ import type {
 } from '../api/types';
 import { cancellationNotice, sendsByFile } from '@aperio/shared';
 import { duplicateTaskAndSay } from '../components/duplicateActions';
-import { seriesIdOf } from '../intl/recurrence';
+import { isProviderOverride, seriesIdOf } from '../intl/recurrence';
 import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
 import { surfaceTaskNow } from './moveActions';
@@ -192,6 +193,7 @@ export function useChipContextMenu(
       // delete silently, and as the one "cancel & notify" entry where it
       // cannot (decision 80a). The shared rule the dialogs use too.
       const cancellation = cancellationNotice(calById.get(event.calendar_id), event);
+      const readOnly = calById.get(event.calendar_id)?.read_only === true;
       // A meeting link, if this event carries one. Joining is what someone
       // wants from a meeting five minutes before it starts, so it leads the
       // menu — and it puts joining one keystroke from the calendar, without
@@ -234,7 +236,9 @@ export function useChipContextMenu(
             ]
           : []),
         { id: 'edit', label: t('chipMenu.edit') },
-        { id: 'move', label: t('chipMenu.moveTo') },
+        // A calendar Aperio cannot write to: no Move and no Delete, as in the
+        // editor; the calendar would refuse both (review round 2).
+        ...(readOnly ? [] : [{ id: 'move', label: t('chipMenu.moveTo') }]),
         { id: 'copy', label: t('chipMenu.copyTo') },
         // "Belongs together with…" — the entry point to event groups. It sits
         // with edit/move/copy rather than near delete because it is a
@@ -250,15 +254,19 @@ export function useChipContextMenu(
           ? [{ id: 'send-invitation', label: t('dialogs.sendInvitation.menu') }]
           : []),
         colorSubmenu,
-        { kind: 'separator' },
-        ...(cancellation === 'offer'
-          ? [
-              { id: 'cancel-notify', label: t('chipMenu.cancelNotify') },
-              { id: 'cancel-silent', label: t('chipMenu.cancelSilent') },
-            ]
-          : cancellation === 'always'
-            ? [{ id: 'cancel-notify', label: t('chipMenu.cancelNotify') }]
-            : [{ id: 'delete', label: t('chipMenu.delete') }]),
+        ...(readOnly
+          ? []
+          : [
+              { kind: 'separator' as const },
+              ...(cancellation === 'offer'
+                ? [
+                    { id: 'cancel-notify', label: t('chipMenu.cancelNotify') },
+                    { id: 'cancel-silent', label: t('chipMenu.cancelSilent') },
+                  ]
+                : cancellation === 'always'
+                  ? [{ id: 'cancel-notify', label: t('chipMenu.cancelNotify') }]
+                  : [{ id: 'delete', label: t('chipMenu.delete') }]),
+            ]),
       ];
       let selected: string | null = null;
       try {
@@ -340,12 +348,41 @@ export function useChipContextMenu(
           cal?.account_id === 'local' || cal?.supports_event_color === true;
         try {
           if (storesColorNatively) {
-            await apiUpdateEvent(
-              { ...event, id: seriesId, color_label: next },
-              event.calendar_id,
-            );
+            // The series as stored, with only its colour changed: the row of
+            // an occurrence carries that occurrence's start and end, and
+            // written under the series' id it moved the whole series there.
+            const series =
+              event.id === seriesId
+                ? event
+                : await getEventById(seriesId, event.calendar_id);
+            if (!series) {
+              throw new Error(
+                t('dialogs.event.seriesLoadFailed', { title: event.title }),
+              );
+            }
+            await apiUpdateEvent({ ...series, color_label: next }, event.calendar_id);
+            // A single change of the series keeps a colour of its own, so the
+            // chip that was used would not show it: that row too, by its own
+            // id and with only its colour changed. A CalDAV server keeps both
+            // in one resource, whose ETag the series' write just changed, and
+            // a server that rewrites the body answers without the new one
+            // (RFC 4791 §5.3.4): so no ETag at all, and the adapter matches
+            // against the resource as it reads it now. The series' write has
+            // just checked the user's view against that same resource
+            // (review rounds 2 and 3).
+            if (isProviderOverride(event)) {
+              await apiUpdateEvent(
+                { ...event, color_label: next, etag: null },
+                event.calendar_id,
+              );
+            }
           } else {
             await setEventColor(seriesId, event.calendar_id, next);
+            // Colours are looked up by exact id: a single change of the
+            // series wears its own.
+            if (isProviderOverride(event)) {
+              await setEventColor(event.id, event.calendar_id, next);
+            }
           }
           announce(t('chipMenu.colorSet', { title: event.title }));
           invalidateData();

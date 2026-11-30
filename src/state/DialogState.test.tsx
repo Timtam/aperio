@@ -16,6 +16,7 @@ const { invokeMock, store } = vi.hoisted(() => ({
         supports_scheduling: true,
         invitations_reply_only: true,
       },
+      { id: 'cal-feed', name: 'Feiertage', read_only: true },
     ],
   },
 }));
@@ -52,6 +53,16 @@ const invitationOccurrence = {
   calendar_id: 'cal-icloud',
   organized_elsewhere: true,
   title: 'Aperio R6 fremde',
+} as unknown as CalendarEvent;
+
+/** An occurrence of a series on a calendar Aperio cannot write to. */
+const feedOccurrence = {
+  ...occurrence,
+  id: 'evt-4@2026-07-20T08:30:00Z',
+  series_id: 'evt-4',
+  occurrence_start: '2026-07-20T08:30:00.000Z',
+  calendar_id: 'cal-feed',
+  title: 'Schulferien',
 } as unknown as CalendarEvent;
 
 /** One occurrence of `series` the provider keeps as a row of its own: moved
@@ -103,6 +114,9 @@ function Probe() {
         onClick={() => d.openEventDialog(invitationOccurrence)}
       >
         open-invitation
+      </button>
+      <button type="button" onClick={() => d.openEventDialog(feedOccurrence)}>
+        open-feed
       </button>
       <button type="button" onClick={() => d.openTappedEvent(occurrence)}>
         tap-occ
@@ -380,6 +394,26 @@ describe('DialogState and an invitation somebody else organizes', () => {
     expect(screen.getByTestId('kind').textContent).toBe('event');
     expect(screen.getByTestId('scope').textContent).toBe('series');
     expect(screen.getByTestId('event').textContent).toBe('evt-3');
+  });
+});
+
+describe('DialogState and a calendar Aperio cannot write to', () => {
+  it('opens the series showing the occurrence, with no scope prompt', async () => {
+    // Nothing is saved to the provider, so there is nothing to scope; the
+    // read-only form shows the occurrence that was opened (Toni,
+    // 2026-11-23).
+    const feedSeries = {
+      ...feedOccurrence,
+      id: 'evt-4',
+      series_id: undefined,
+    } as unknown as CalendarEvent;
+    invokeMock.mockResolvedValueOnce(feedSeries);
+    renderProbe();
+    await click('open-feed');
+    expect(screen.getByTestId('kind').textContent).toBe('event');
+    expect(screen.getByTestId('scope').textContent).toBe('series');
+    expect(screen.getByTestId('event').textContent).toBe('evt-4');
+    expect(screen.getByTestId('shown').textContent).toBe('2026-07-20T08:30:00.000Z');
   });
 });
 

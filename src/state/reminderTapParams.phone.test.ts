@@ -13,7 +13,9 @@ import { describe, expect, it, vi } from 'vitest';
 const PHONE_TAP_PARAMS = '../../mobile/src/reminders/tapParams';
 
 interface Reads {
-  listCalendars: () => Promise<{ id: string; invitations_reply_only?: boolean }[]>;
+  listCalendars: () => Promise<
+    { id: string; invitations_reply_only?: boolean; read_only?: boolean }[]
+  >;
   getEventById: (id: string, calendarId: string) => Promise<unknown>;
 }
 async function params(
@@ -70,6 +72,21 @@ describe('the phone opens a reminder', () => {
       getEventById: async () => ({ ...SERIES, recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [AT] } }),
     });
     expect(result).toBeNull();
+  });
+
+  it('on a calendar Aperio cannot write to, as the series showing the occurrence', async () => {
+    // Its save has no scope, so none is asked, as from the calendar (review
+    // of the read-only view, 2026-11-29).
+    const result = await params(TAP, {
+      listCalendars: async () => [{ id: 'work', read_only: true }],
+      getEventById: async () => SERIES,
+    });
+    expect(result).toEqual({
+      eventId: 'series-1',
+      calendarId: 'work',
+      initialScope: 'series',
+      shownOccurrence: AT,
+    });
   });
 
   it('as it is when nothing can be read', async () => {

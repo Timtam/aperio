@@ -695,12 +695,6 @@ Vorschläge sind nicht aufgenommen.
       ↳ 🚩 Google ungemessen (246): Was der Server mit geänderten
       Einzelterminen macht, wenn sich die `timeZone` des Masters ändert. Der
       Google-Adapter übergeht `occurrence_shift_minutes`.
-- [ ] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
-      2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
-      iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar
-      nichts, auch keine Ansage. Er sollte sich zum Ansehen öffnen,
-      schreibgeschützt, wie eine fremde Einladung (77a). Android noch
-      prüfen.
 - [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
       Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
       `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine
@@ -1181,15 +1175,6 @@ Vorschläge sind nicht aufgenommen.
       anwendet (moveSeriesInstant / cal_core::tail_exceptions). Fremde
       iCal-Teile bleiben ganz. Ob auch DTSTART/DTEND mitwandern, mit Toni
       klären.
-- [ ] **Farbmenü am Termin-Chip bei einem Vorkommen.** Das Farbmenü am
-      Termin-Chip (src/state/useChipContextMenu.ts ~319-336) schreibt bei
-      einem Serienvorkommen dessen Zeile samt Beginn und Ende unter der Id des
-      Masters. Bei lokalen und farbfähigen CalDAV-Kalendern verschiebt eine
-      Farbwahl so die ganze Serie auf das Vorkommen. Korrigieren, sodass nur
-      die Farbe geschrieben wird: den Master laden und dessen eigenen Platz
-      senden, oder Start/End/AllDay/Recurrence als behalten markieren. Dazu
-      ein Vitest, dass eine Farbänderung am Vorkommen den Beginn des Masters
-      sendet.
 - [ ] **Eine nie gesetzte Aufgabenpriorität bleibt ungesetzt.** Zwei Adapter
       ändern eine nie gesetzte Aufgabenpriorität.
       crates/adapter-caldav/src/tasks.rs (~672-679) liest PRIORITY:0 (laut RFC
@@ -1217,6 +1202,17 @@ Vorschläge sind nicht aufgenommen.
       sich ohne neue Zustimmung weiter an). Store-Einträge bei Google Play
       und App Store Connect (Beschreibung, Stichwörter, Neuigkeiten) sowie
       die GitHub-Beschreibung auf „To Do“ prüfen.
+- [ ] **Schreibgeschützte Kalender: Entf-Taste und Ziehen in den Ansichten.**
+      Editor und Kontextmenü bieten bei einem Kalender, den Aperio nicht
+      beschreiben kann, kein Löschen und kein Verschieben mehr. Die Entf-Taste
+      auf einem Termin (`requestDelete` in src/components/views/DayView.tsx,
+      WeekView.tsx, MonthView.tsx, AgendaView.tsx) und das Verschieben durch
+      Ziehen prüfen `read_only` nicht: Der Adapter lehnt ab, und
+      `eventWriteErrorMessage` sagt dann unübersetzt „unsupported: iCal feed
+      accounts are read-only“. Vorher sagen, dass sich der Kalender nicht
+      bearbeiten lässt, und nichts schreiben; dazu dem Fehlercode
+      `unsupported` einen übersetzten Satz geben. Handy prüfen (Zeilen haben
+      dort schon kein Löschen). Aus Prüfrunde 2 der Leseansicht (2026-11-29).
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
@@ -5090,6 +5086,43 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       die Stellen auf `--color-bg-elevated` umstellen.
       ↳ Erledigt (2026-11-29): das Token ist in beiden Themen definiert
       (hell #eef0f3, dunkel #262a30) und unter forced-colors `Canvas`.
+- [x] **iPhone: schreibgeschützte Termine lassen sich nicht öffnen** (Toni,
+      2026-11-23): Ein Termin aus einem nur lesbaren Kalender, etwa einem
+      iCal-Abo, öffnet am iPhone beim Antippen nichts; es passiert gar
+      nichts, auch keine Ansage. Er sollte sich zum Ansehen öffnen,
+      schreibgeschützt, wie eine fremde Einladung (77a). Android noch
+      prüfen.
+      ↳ Gebaut (2026-11-29): Die Zeilen in Tagesliste und Agenda öffnen
+      den Termin (auch Android, dort war es dasselbe), am Desktop ohne Frage
+      nach dem Umfang. Beide Editoren zeigen ihn wie eine fremde Einladung:
+      Felder nur lesbar, ein Hinweis als erster Halt, kein Löschen; eigene
+      Erinnerungen und Farbe bleiben änderbar, Speichern schreibt nichts zum
+      Anbieter. Ein Vorkommen öffnet die Serie mit seinen Zeiten.
+      ↳ Nach der Prüfung (2026-11-29, Toni: Kalender-Erinnerungen „Nur
+      lesbar zeigen“, Gerätekalender „Keine Erinnerungen anbieten“): Die
+      Erinnerungen des Kalenders stehen nur lesbar da, eigene sind
+      änderbar und dürfen „nach Beginn“ und „vor dem Ende“ sein. Speichern
+      prüft keinen Inhalt mehr (Termin ohne Titel), schreibt die Farbe nur
+      bei einer Änderung und unter der Id der Zeile, am Handy nie als leere
+      Id. Antworten, „Teilnehmer benachrichtigen“, der Einladungsweg und die
+      Umfangswahl fehlen. Aus einer Erinnerung und aus der Gruppe (Handy)
+      öffnet ein Vorkommen ebenfalls die Serie mit seinen Zeiten. Ein
+      Gerätekalender am Handy bietet keine eigenen Erinnerungen an.
+- [x] **Farbmenü am Termin-Chip bei einem Vorkommen.** Das Farbmenü am
+      Termin-Chip (src/state/useChipContextMenu.ts ~319-336) schreibt bei
+      einem Serienvorkommen dessen Zeile samt Beginn und Ende unter der Id des
+      Masters. Bei lokalen und farbfähigen CalDAV-Kalendern verschiebt eine
+      Farbwahl so die ganze Serie auf das Vorkommen. Korrigieren, sodass nur
+      die Farbe geschrieben wird: den Master laden und dessen eigenen Platz
+      senden, oder Start/End/AllDay/Recurrence als behalten markieren. Dazu
+      ein Vitest, dass eine Farbänderung am Vorkommen den Beginn des Masters
+      sendet.
+      ↳ Gebaut (2026-11-29): Das Menü lädt die Serie und schreibt sie mit
+      nur der neuen Farbe; ist sie nicht lesbar, schreibt es nichts und sagt
+      es. Test in useChipContextMenu.writeError.test.tsx.
+      ↳ Nach der Prüfung (2026-11-29, Toni: „Serie und dieses Vorkommen“):
+      Ein einzeln geändertes Vorkommen bekommt die Farbe zusätzlich selbst,
+      damit der benutzte Chip sie zeigt.
 - [x] **Zeitzonendaten (tzdata) aktuell halten.** Erledigt am 2026-11-21
       (Toni: „Gleich auf jiff“, „Nur mitgeliefert“, „rrule abzweigen“, POSIX
       „Wie tzdata“, CLDR 49 „Ja, mit Live-Test“). Alle Zonen kommen aus

@@ -144,7 +144,7 @@ export interface TapRow extends NoticeEvent {
 export function eventTapParams(
   tap: Extract<ReminderTap, { kind: 'event' }>,
   row: TapRow | null,
-  calendar: NoticeCalendar | null,
+  calendar: (NoticeCalendar & { read_only?: boolean }) | null,
 ): EventTapParams {
   const base = { eventId: tap.eventId, calendarId: tap.calendarId };
   // A synthetic birthday has no row to read its name from.
@@ -167,8 +167,10 @@ export function eventTapParams(
   // reminders: there is nothing to scope, so it opens as the series, as from
   // the calendar (77a) — and never on a silent skip of one occurrence. But it
   // SHOWS the occurrence's times: after a reminder the date is what one reads,
-  // and the series' first one may be months back.
-  if (invitationLocked(calendar, row)) {
+  // and the series' first one may be months back. A calendar Aperio cannot
+  // write to opens the same way, as it does from the calendar: its save has
+  // no scope (review of the read-only view, 2026-11-29).
+  if (invitationLocked(calendar, row) || calendar?.read_only === true) {
     return { ...base, initialScope: 'series', shownOccurrence: at };
   }
   return { ...base, occurrence: at };
