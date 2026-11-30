@@ -984,8 +984,6 @@ export function Sidebar({
       startEdit,
       openTaskMembers,
       openSectionDialog,
-      onDeleteCalendar,
-      onDeleteContactListAction,
       taskLists,
       calendars,
       contactLists,
