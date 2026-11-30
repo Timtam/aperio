@@ -30,7 +30,7 @@ Das **Modell** (`sync-core`) und die **Sync-Adapter** (WebDAV/SFTP/FTP/Dropbox/G
 
 | Modul | Heute | Rolle |
 | --- | --- | --- |
-| `EventLogWriter` | `event_log/mod.rs` | hängt Mutationen als JSONL ans Session-Log; rotiert |
+| `EventLogWriter` | `event_log/mod.rs` | hängt Mutationen als JSONL ans Session-Log; rotiert; `flush` wartet, bis alles Eingereihte geschrieben ist |
 | `EventLogApplier` | `event_log/applier.rs` | wendet fremde Events auf den lokalen Speicher an, feldweiser Merge, Konflikterkennung |
 | `SyncOrchestrator` | `event_log/orchestrator.rs` | eine Sync-Runde: push pending → fetch remote → apply → Cursor weiter → ggf. Snapshot/Kompaktierung |
 | `Compactor` | `event_log/compactor.rs` | Snapshot-Generierung + Log-GC |
