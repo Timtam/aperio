@@ -1158,17 +1158,6 @@ Vorschläge sind nicht aufgenommen.
       sich ohne neue Zustimmung weiter an). Store-Einträge bei Google Play
       und App Store Connect (Beschreibung, Stichwörter, Neuigkeiten) sowie
       die GitHub-Beschreibung auf „To Do“ prüfen.
-- [ ] **Schreibgeschützte Kalender: Entf-Taste und Ziehen in den Ansichten.**
-      Editor und Kontextmenü bieten bei einem Kalender, den Aperio nicht
-      beschreiben kann, kein Löschen und kein Verschieben mehr. Die Entf-Taste
-      auf einem Termin (`requestDelete` in src/components/views/DayView.tsx,
-      WeekView.tsx, MonthView.tsx, AgendaView.tsx) und das Verschieben durch
-      Ziehen prüfen `read_only` nicht: Der Adapter lehnt ab, und
-      `eventWriteErrorMessage` sagt dann unübersetzt „unsupported: iCal feed
-      accounts are read-only“. Vorher sagen, dass sich der Kalender nicht
-      bearbeiten lässt, und nichts schreiben; dazu dem Fehlercode
-      `unsupported` einen übersetzten Satz geben. Handy prüfen (Zeilen haben
-      dort schon kein Löschen). Aus Prüfrunde 2 der Leseansicht (2026-11-29).
 - [ ] **Windows-Anmeldeinformationsspeicher verliert gleichzeitige
       Schreibvorgänge.** Beim Reparieren der Schlüsselbund-Tests gemessen
       (2026-11-30): Schreiben mehrere Prozesse zugleich, liest ein Prozess
@@ -1187,6 +1176,17 @@ Vorschläge sind nicht aufgenommen.
       sicheres Signal: den Host-Tests darauf warten lassen (der Host hält den
       Schreiber in `writer`). Aus Prüfrunde 1 der wackligen Tests
       (2026-11-30).
+- [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
+      Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
+      Worten, mit der Erklärung des Anbieters. Die allgemeinen
+      (`writeErrorMessage`, shared/errors.ts) enden in `errorMessage` und
+      sagen „unsupported: <Englisch des Adapters>“, am Handy nur das
+      Englisch: Aufgaben speichern, löschen und abhaken (TaskDialog,
+      TaskView, am Handy TaskEditorModal und taskToggle), eine Aufgabenliste
+      anlegen (CalDAV ohne Kalender-Home), Abschnitte, am Handy auch
+      Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
+      Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
+      2 der schreibgeschützten Kalender (2026-11-30).
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
@@ -5068,6 +5068,28 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       `flush_and_read` in host-core (credential_sync, settings_backfill)
       warten darauf statt auf eine Frist; der Merker-Eintrag dort entfällt.
       Gegenprobe: ein `flush`, das nicht wartet, macht 8 Tests rot.
+- [x] **Schreibgeschützte Kalender: Entf-Taste und Ziehen in den Ansichten.**
+      Editor und Kontextmenü bieten bei einem Kalender, den Aperio nicht
+      beschreiben kann, kein Löschen und kein Verschieben mehr. Die Entf-Taste
+      auf einem Termin (`requestDelete` in src/components/views/DayView.tsx,
+      WeekView.tsx, MonthView.tsx, AgendaView.tsx) und das Verschieben durch
+      Ziehen prüfen `read_only` nicht: Der Adapter lehnt ab, und
+      `eventWriteErrorMessage` sagt dann unübersetzt „unsupported: iCal feed
+      accounts are read-only“. Vorher sagen, dass sich der Kalender nicht
+      bearbeiten lässt, und nichts schreiben; dazu dem Fehlercode
+      `unsupported` einen übersetzten Satz geben. Handy prüfen (Zeilen haben
+      dort schon kein Löschen). Aus Prüfrunde 2 der Leseansicht (2026-11-29).
+      ↳ Erledigt (2026-11-30): Entf-Taste in Tag, Woche, Monat und Agenda,
+      Strg+D, Ziehen im Raster und auf einen anderen Kalender in der
+      Seitenleiste sagen es und schreiben nichts, ebenso das Ablegen auf
+      einem solchen Kalender; „Verschieben oder kopieren“ bietet nur Kopieren
+      an, in einen beschreibbaren Kalender. Am Handy haben die Zeilen weder
+      Löschen noch Verschieben, bieten jetzt aber „Kopieren nach …“ wie der
+      Desktop; gibt es keinen beschreibbaren Kalender, sagt der Dialog das.
+      `unsupported` sagt in den Termin-Fehlersätzen „Der Anbieter unterstützt
+      … nicht“ mit der Erklärung des Anbieters, ebenso bei Meetings (Webex)
+      und wo Aufgaben diese Sätze nutzen (Rückgängig, Entwürfe); der Rest
+      steht als eigener Punkt offen.
 - [x] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
       crates/host-core verlinkt weiter auf private Elemente:
       account_setup.rs:237 → `resolve_oauth_client`, cache/swr.rs:48 →

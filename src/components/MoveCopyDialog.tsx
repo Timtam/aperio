@@ -109,13 +109,20 @@ export function MoveCopyDialog({
   // Callers (esp. the chip context menu's "Kopieren nach …" entry)
   // can pre-select either mode. Default stays `move` to match the
   // long-standing Shift+M behaviour.
-  const [mode, setMode] = useState<Mode>(target.defaultMode ?? 'move');
+  // From a calendar Aperio cannot write to, only a copy: a move would have to
+  // delete the original there.
+  const sourceReadOnly =
+    target.kind === 'event' &&
+    calendars.find((c) => c.id === target.event.calendar_id)?.read_only === true;
+  const [mode, setMode] = useState<Mode>(
+    sourceReadOnly ? 'copy' : (target.defaultMode ?? 'move'),
+  );
   // Recurring events reach the dialog as expanded occurrences; only then is
   // the "this occurrence vs the whole series" choice meaningful (§7.5).
   const isRecurringOccurrence =
     target.kind === 'event' && isSeriesOccurrence(target.event);
   const [scope, setScope] = useState<MoveCopyScope>('occurrence');
-  const [targetContainerId, setTargetContainerId] = useState(initialContainerId);
+  const [pickedContainerId, setTargetContainerId] = useState(initialContainerId);
   /** The section inside the target list; `''` is "no section". */
   const [targetSectionId, setTargetSectionId] = useState('');
   /** Non-null while the inline "new section" name box is open. */
@@ -152,7 +159,8 @@ export function MoveCopyDialog({
     if (target.kind === 'event') {
       return selectableEventCalendars(calendars, {
         selectedIds: selectedCalendarIds,
-        currentId: initialContainerId,
+        // Its own calendar is no target when Aperio cannot write to it.
+        currentId: sourceReadOnly ? undefined : initialContainerId,
         includeHidden: showHiddenCalendarTargets,
       }).map((c) => ({ id: c.id, name: c.name }));
     }
@@ -168,9 +176,19 @@ export function MoveCopyDialog({
     selectedCalendarIds,
     selectedTaskListIds,
     initialContainerId,
+    sourceReadOnly,
     showHiddenCalendarTargets,
     showHiddenTaskListTargets,
   ]);
+  // Nowhere to put it: only a copy from a calendar Aperio cannot write to has
+  // no target at all (any other keeps its own container in the list).
+  const noTarget = containers.length === 0;
+  // From a calendar Aperio cannot write to, a copy into a calendar that takes
+  // it: the first such stands chosen until the user picks another.
+  const targetContainerId =
+    sourceReadOnly && !containers.some((c) => c.id === pickedContainerId)
+      ? (containers[0]?.id ?? '')
+      : pickedContainerId;
 
   // Sections belong to the TARGET list, not the source: what the user is
   // choosing is where the task lands.
@@ -266,7 +284,9 @@ export function MoveCopyDialog({
       setError(null);
 
       if (!targetContainerId) {
-        setError(t('dialogs.moveCopy.targetRequired'));
+        setError(
+          t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired'),
+        );
         return;
       }
 
@@ -342,6 +362,7 @@ export function MoveCopyDialog({
       mode,
       scope,
       targetContainerId,
+      noTarget,
       initialContainerId,
       announce,
       onClose,
@@ -393,6 +414,9 @@ export function MoveCopyDialog({
       dismissOnBackdrop={false}
     >
       <form onSubmit={onSubmit} className="form">
+        {sourceReadOnly ? (
+          <FocusableNote className="form__hint">{t('dialogs.moveCopy.copyOnly')}</FocusableNote>
+        ) : (
         <fieldset className="form__field">
           <legend className="form__label">
             {t('dialogs.moveCopy.modeLabel')}
@@ -418,6 +442,7 @@ export function MoveCopyDialog({
             <span>{t('dialogs.moveCopy.modeCopy')}</span>
           </label>
         </fieldset>
+        )}
 
         {isRecurringOccurrence && (
           <fieldset className="form__field">
@@ -447,29 +472,33 @@ export function MoveCopyDialog({
           </fieldset>
         )}
 
-        <label className="form__field">
-          <span className="form__label">
-            {t(
-              target.kind === 'event'
-                ? 'dialogs.moveCopy.targetCalendar'
-                : 'dialogs.moveCopy.targetList',
-            )}
-          </span>
-          <select
-            value={targetContainerId}
-            onChange={(e) => setTargetContainerId(e.target.value)}
-            required
-          >
-            {containers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.id === initialContainerId
-                  ? ` ${t('dialogs.moveCopy.currentSuffix')}`
-                  : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        {noTarget ? (
+          <FocusableNote className="form__hint">{t('dialogs.moveCopy.noTarget')}</FocusableNote>
+        ) : (
+          <label className="form__field">
+            <span className="form__label">
+              {t(
+                target.kind === 'event'
+                  ? 'dialogs.moveCopy.targetCalendar'
+                  : 'dialogs.moveCopy.targetList',
+              )}
+            </span>
+            <select
+              value={targetContainerId}
+              onChange={(e) => setTargetContainerId(e.target.value)}
+              required
+            >
+              {containers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.id === initialContainerId
+                    ? ` ${t('dialogs.moveCopy.currentSuffix')}`
+                    : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {sectionsEnabled && (
           <div className="form__field">
