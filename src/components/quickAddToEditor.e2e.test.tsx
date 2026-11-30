@@ -4,6 +4,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 
+// Imported up front, not inside a test: the first test would otherwise pay
+// for loading the whole dialog (1-3 s alone, many times that while the
+// machine is busy) inside its own time limit, and a test that timed out
+// while loading went on to render into the next one.
+import { DialogStateProvider } from '../state/DialogState';
+import { useDialogState } from '../state/dialogStateContext';
+import { DialogHost } from './DialogHost';
+
 /**
  * The whole hand-off, end to end: quick-add → accept an offer → the editor.
  *
@@ -71,10 +79,6 @@ afterEach(() => {
 
 describe('quick-add → accept an offer → editor', () => {
   it("opens the editor on the offer's calendar", async () => {
-    const { DialogStateProvider } = await import('../state/DialogState');
-    const { useDialogState } = await import('../state/dialogStateContext');
-    const { DialogHost } = await import('./DialogHost');
-
     function OpenQuickAdd() {
       const { openQuickAdd } = useDialogState();
       return (
@@ -108,5 +112,5 @@ describe('quick-add → accept an offer → editor', () => {
     await waitFor(() => expect(picker.value).toBe('cal-work'));
     // Renders two full dialogs end-to-end (~3s on an idle machine) — the
     // default 5s times out flakily under CI/parallel load.
-  }, 15_000);
+  });
 });

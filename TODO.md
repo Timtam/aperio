@@ -1220,6 +1220,14 @@ Vorschläge sind nicht aufgenommen.
       oder ein gelöschtes Konto lässt Geheimnisse zurück. Prüfen, ob `store`
       zurücklesen und einmal wiederholen soll; vorher klären, ob der Effekt
       auch ohne künstliche Last auftritt.
+- [ ] **Handy-Brücke wartet in Tests geschätzt auf die Logdatei.**
+      `wait_for_pending` in crates/cal-ffi/src/host.rs (17 Aufrufer) wartet,
+      bis die Größe des Pending-Ordners einige Proben lang gleich bleibt; auf
+      einem langsamen Rechner kann der Schreiber dazwischen stehen, und der
+      Test schiebt ein halbes Log. Seit `EventLogWriter::flush` gibt es ein
+      sicheres Signal: den Host-Tests darauf warten lassen (der Host hält den
+      Schreiber in `writer`). Aus Prüfrunde 1 der wackligen Tests
+      (2026-11-30).
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
@@ -5057,9 +5065,12 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       sein verspätetes Rendern landete im nächsten Test (zwei Titelfelder,
       die übrigen neun rot). Gegenprobe: `DialogHost` 16 s langsamer
       geladen, alte Datei „10 failed (10)“, neue grün. Jetzt laden
-      quickAddOfferCalendar, EventDialog.prefillRelease, TaskDialog.assignees
-      und TaskDialog.writeError ihren Dialog oben in der Datei, in der
-      Sammelphase ohne Zeitgrenze; der erste Test braucht 0,5 statt 3,2 s.
+      quickAddOfferCalendar, EventDialog.prefillRelease, TaskDialog.assignees,
+      TaskDialog.writeError, quickAddOfferAnnounce, quickAddToEditor.e2e und
+      .release sowie DialogHost.carryFollowUp und .sendChain ihren Dialog oben
+      in der Datei, in der Sammelphase ohne Zeitgrenze; der erste Test
+      braucht 0,5 statt 3,2 s. Gut 50 weitere Testdateien laden noch im Test;
+      wackelt eine davon, dort ebenso vorziehen.
 - [x] **Schlüsselbund-Test gelegentlich rot (Ursache unklar).** Der Test
       secrets::tests::round_trip_when_keychain_is_reachable
       (src-tauri/src/secrets.rs:155-177) ist laut Meldung gelegentlich rot:
