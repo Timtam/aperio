@@ -1100,6 +1100,35 @@ impl CalendarFeature for EwsAdapter {
             .map_err(to_core_error)
     }
 
+    /// One occurrence of a series, by the series' MASTER id and the
+    /// occurrence's slot: answered on the occurrence's own item
+    /// ([`api::respond_to_occurrence`]), never on the master, which would
+    /// answer the whole series.
+    async fn respond_to_occurrence(
+        &self,
+        series_id: &str,
+        occurrence: chrono::DateTime<chrono::Utc>,
+        status: AttendeeStatus,
+        send_response: bool,
+    ) -> CoreResult<()> {
+        let decoded = crate::mapping::decode_event_id(series_id);
+        if decoded.kind != crate::mapping::EventIdKind::RecurringMaster {
+            return Err(cal_core::Error::InvalidInput(format!(
+                "'{series_id}' is no series; an occurrence is answered by its series and slot"
+            )));
+        }
+        api::respond_to_occurrence(
+            &self.client,
+            &decoded.item_id,
+            decoded.change_key.as_deref(),
+            occurrence,
+            status,
+            send_response,
+        )
+        .await
+        .map_err(to_core_error)
+    }
+
     fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
         // EWS doesn't surface a per-folder colour on the wire; the
         // colour lives in the user's Outlook profile. Leave `None`

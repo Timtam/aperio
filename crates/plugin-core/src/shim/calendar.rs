@@ -85,6 +85,7 @@ struct VtableSnapshot {
     get_series_rows: Option<crate::vtables::VtableMethodFn>,
     move_event: Option<crate::vtables::VtableMethodFn>,
     record_guest_answer: Option<crate::vtables::VtableMethodFn>,
+    respond_to_occurrence: Option<crate::vtables::VtableMethodFn>,
 }
 
 impl FfiCalendarAdapter {
@@ -167,6 +168,7 @@ impl FfiCalendarAdapter {
             get_series_rows: vtable_ref.get_series_rows,
             move_event: vtable_ref.move_event,
             record_guest_answer: vtable_ref.record_guest_answer,
+            respond_to_occurrence: vtable_ref.respond_to_occurrence,
         };
 
         let capabilities = super::manifest_capabilities(&plugin.manifest.capabilities);
@@ -302,6 +304,14 @@ struct RenameCalendarArgs<'a> {
 #[derive(Serialize)]
 struct RespondToEventArgs<'a> {
     event_id: &'a str,
+    status: AttendeeStatus,
+    send_response: bool,
+}
+
+#[derive(Serialize)]
+struct RespondToOccurrenceArgs<'a> {
+    series_id: &'a str,
+    occurrence: chrono::DateTime<chrono::Utc>,
     status: AttendeeStatus,
     send_response: bool,
 }
@@ -518,6 +528,25 @@ impl CalendarFeature for FfiCalendarAdapter {
         };
         call_then_decode(self.vtable.record_guest_answer, self.handle_addr, &args).await
     }
+
+    async fn respond_to_occurrence(
+        &self,
+        series_id: &str,
+        occurrence: chrono::DateTime<chrono::Utc>,
+        status: AttendeeStatus,
+        send_response: bool,
+    ) -> Result<()> {
+        // Null slot → Unsupported via `call_method`: refused, never sent to
+        // the whole series.
+        let _guard = InFlightGuard::enter(Arc::clone(&self.in_flight));
+        let args = RespondToOccurrenceArgs {
+            series_id,
+            occurrence,
+            status,
+            send_response,
+        };
+        call_for_unit(self.vtable.respond_to_occurrence, self.handle_addr, &args).await
+    }
 }
 
 #[cfg(test)]
@@ -703,6 +732,29 @@ mod tests {
                 free: Some(free_boxed),
             },
         }
+    }
+
+    // Answers only one occurrence of one series with one status, so each of
+    // the four args has to arrive as JSON; anything else is an error.
+    extern "C" fn fake_respond_to_occurrence(
+        _instance: *mut c_void,
+        args_ptr: *const u8,
+        args_len: usize,
+    ) -> PluginCallResult {
+        // SAFETY: the shim hands over its own JSON buffer for the call.
+        let args = unsafe { std::slice::from_raw_parts(args_ptr, args_len) };
+        let value: serde_json::Value = serde_json::from_slice(args).expect("args are JSON");
+        let ours = value["series_id"] == "series-1"
+            && value["occurrence"] == "2026-06-08T07:00:00Z"
+            && value["status"] == "declined"
+            && value["send_response"] == true;
+        if !ours {
+            return PluginCallResult {
+                status: PLUGIN_CALL_ERR_INVALID,
+                payload: PluginBytes::empty(),
+            };
+        }
+        PluginCallResult::ok_empty()
     }
 
     // Keeps the answer only for one guest, one occurrence and one status, so
@@ -935,6 +987,34 @@ mod tests {
         let without = make_fake_adapter(Some(fake_list_calendars), None);
         let err = without
             .record_guest_answer(&meeting, "lea@example.org", AttendeeStatus::Accepted, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
+    }
+
+    /// An answer to one occurrence crosses the plugin boundary with its
+    /// slot; a plugin without the slot refuses it rather than answer the
+    /// series (Toni, 2026-11-30).
+    #[tokio::test]
+    async fn an_answer_to_one_occurrence_round_trips_through_ffi() {
+        let slot = "2026-06-08T07:00:00Z".parse().unwrap();
+        let adapter = make_adapter_from(CalendarVtable {
+            list_calendars: Some(fake_list_calendars),
+            respond_to_occurrence: Some(fake_respond_to_occurrence),
+            ..CalendarVtable::empty()
+        });
+        adapter
+            .respond_to_occurrence("series-1", slot, AttendeeStatus::Declined, true)
+            .await
+            .expect("ok");
+        let other = "2026-06-15T07:00:00Z".parse().unwrap();
+        assert!(adapter
+            .respond_to_occurrence("series-1", other, AttendeeStatus::Declined, true)
+            .await
+            .is_err());
+        let without = make_fake_adapter(Some(fake_list_calendars), None);
+        let err = without
+            .respond_to_occurrence("series-1", slot, AttendeeStatus::Declined, true)
             .await
             .unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "{err:?}");

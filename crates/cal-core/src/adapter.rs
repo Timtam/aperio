@@ -205,6 +205,26 @@ pub trait CalendarFeature: Adapter {
         ))
     }
 
+    /// RSVP to ONE occurrence of a series: the occurrence of `series_id`
+    /// standing in `occurrence` (its slot, the RECURRENCE-ID) gets `status`,
+    /// and nothing else of the series does. A decline of one occurrence the
+    /// user opened as such declined the whole series (Toni, 2026-11-30).
+    ///
+    /// Default `Unsupported` — never [`Self::respond_to_event`] on the series:
+    /// an adapter that cannot address the one occurrence says so, and the
+    /// surface says it in words.
+    async fn respond_to_occurrence(
+        &self,
+        _series_id: &str,
+        _occurrence: DateTime<Utc>,
+        _status: AttendeeStatus,
+        _send_response: bool,
+    ) -> Result<()> {
+        Err(Error::Unsupported(
+            "answering a single occurrence is not supported on this calendar".into(),
+        ))
+    }
+
     /// Every stored event of the series `master` as the provider holds it
     /// now: the series head and its changed and cancelled occurrences,
     /// wherever in time they lie — the rows a [`Self::get_events`] read of

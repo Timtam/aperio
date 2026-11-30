@@ -1123,6 +1123,14 @@ Vorschläge sind nicht aufgenommen.
       sich ohne neue Zustimmung weiter an). Store-Einträge bei Google Play
       und App Store Connect (Beschreibung, Stichwörter, Neuigkeiten) sowie
       die GitHub-Beschreibung auf „To Do“ prüfen.
+- [ ] **CalDAV: einem Vorkommen ohne eigenen Block antworten.** Seit
+      2026-11-30 antwortet Aperio einem einzelnen Termin einer Serie nur noch
+      diesem. CalDAV kann das nur, wenn der Server für das Vorkommen schon
+      einen eigenen VEVENT-Block (RECURRENCE-ID) hält; sonst lehnt Aperio ab
+      und sagt es. Für die anderen einen Block anlegen (Kopie des
+      Serienkopfs an diesem Termin mit eigener PARTSTAT, wie `mint_override`
+      bei einer Änderung) und bei iCloud messen, ob der REPLY nur für dieses
+      Vorkommen ankommt.
 - [ ] **Windows-Anmeldeinformationsspeicher verliert gleichzeitige
       Schreibvorgänge.** Beim Reparieren der Schlüsselbund-Tests gemessen
       (2026-11-30): Schreiben mehrere Prozesse zugleich, liest ein Prozess
@@ -5007,6 +5015,17 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       an den Grenzen bleibt Exchange bei exakter Schreibweise (236), der
       Serienleser nimmt jede. Je ein
       Test mit Gegenprobe; DESIGN-series-time-zone.md („Risiken“) nachgezogen.
+- [x] **Antwort auf einen einzelnen Termin einer Serie traf die ganze Serie.**
+      Toni öffnete am 2026-11-30 einen Termin einer Exchange-Serie als „nur
+      diesen Termin“ und sagte ab; Aperio schickte `DeclineItem` an den
+      Serienkopf (die Antwort-Knöpfe nahmen immer `seriesIdOf(event)`),
+      Exchange sagte die ganze Serie ab und nahm sie aus dem Kalender.
+      ↳ Erledigt (2026-11-30): Die Antwort folgt dem Umfang beim Öffnen
+      (`answerTargetId`, `host_core::rsvp::respond`, neuer Plugin-Eintrag
+      `respond_to_occurrence`, Standard „nicht unterstützt“, nie die Serie).
+      Exchange, Google und CalDAV (mit eigenem Block) antworten dem einen
+      Vorkommen; „Diesen und alle folgenden“ zeigt einen Hinweis statt der
+      Knöpfe. Desktop und Handy.
 - [x] **Ein Schnell-Hinzufügen-Test wackelt unter Last.** Der erste Test in
       `src/components/quickAddOfferCalendar.test.tsx` lief in einem vollen
       vitest-Lauf in seine 15 s, die übrigen neun scheiterten als Folge (die
