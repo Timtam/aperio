@@ -70,6 +70,7 @@ import { useRefreshErrors } from '../state/useRefreshErrors';
 import {
   containerDeleteKeys,
   eventWriteErrorMessage,
+  invitationMoveQuestion,
   isBirthdayCalendarId,
   eventWriteLeftover,
   originalKeptSentence,
@@ -1970,8 +1971,16 @@ function LeafRow({
     },
     [invalidateData, announce, t, taskLists],
   );
+  // Someone else's meeting dropped here declines it for the organizer:
+  // asked first, as in the move dialog (Toni, 2026-11-30).
+  const [dropAsk, setDropAsk] = useState<{
+    event: CalendarEvent;
+    calendarId: string;
+    key: string;
+    values: Record<string, string>;
+  } | null>(null);
   const handleEventDrop = useCallback(
-    async (event: CalendarEvent, calendarId: string) => {
+    async (event: CalendarEvent, calendarId: string, confirmed = false) => {
       if (event.calendar_id === calendarId) return; // already on this calendar
       // A calendar Aperio cannot write to keeps its appointments: a move
       // would leave a copy behind and say the original could not go.
@@ -1989,6 +1998,16 @@ function LeafRow({
           }),
         );
         return;
+      }
+      if (!confirmed) {
+        const ask = invitationMoveQuestion(
+          calendars.find((c) => c.id === event.calendar_id),
+          event,
+        );
+        if (ask) {
+          setDropAsk({ event, calendarId, ...ask });
+          return;
+        }
       }
       if (dropping.current) return;
       dropping.current = true;
@@ -2199,6 +2218,20 @@ function LeafRow({
             accountIsLocal={accountIsLocal}
           />
         ))}
+      {dropAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setDropAsk(null)}
+          onConfirm={() => {
+            const { event, calendarId } = dropAsk;
+            setDropAsk(null);
+            void handleEventDrop(event, calendarId, true);
+          }}
+          title={t('dialogs.moveCopy.invitationMoveTitle')}
+          message={t(dropAsk.key, dropAsk.values)}
+          confirmLabel={t('dialogs.moveCopy.invitationMoveYes')}
+        />
+      )}
     </>
   );
 }

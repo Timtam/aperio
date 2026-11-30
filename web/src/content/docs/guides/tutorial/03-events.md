@@ -118,8 +118,10 @@ In the event dialog you can also set:
 > Skipping a single occurrence says the same sentence, above the usual scope
 > buttons. Ending somebody else's series early is not offered,
 > because the server would refuse it. Dragging such a meeting to another day
-> or time is refused too, and Aperio says so; moving it to another calendar
-> still works, and the copy has no attendees.
+> or time is refused too, and Aperio says so. Moving it to another calendar
+> still works, in the **Move or copy** dialog as by dragging it onto a
+> calendar in the sidebar; Aperio asks first, as your copy is deleted, the
+> organizer gets a decline, and the moved copy has no attendees.
 >
 > The repeat rule is read out as a sentence — "every Monday, 5 times" — since
 > there are no controls to read. Aperio says plainly when a rule is one it

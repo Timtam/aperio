@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   eventWriteLeftover,
+  invitationMoveQuestion,
   type MovedRow,
   originalKeptSentence,
   readErrorMessage,
@@ -10,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
+  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -325,10 +327,12 @@ function MoveCopyScreen({
     [t],
   );
 
-  const submit = useCallback(async () => {
+  // A question open: a second press asks nothing more.
+  const asking = useRef(false);
+  const submit = useCallback(async (confirmed = false) => {
     // One write at a time: a second press while a copy is on its way would
     // write it twice.
-    if (submitting) return;
+    if (submitting || asking.current) return;
     setError(null);
     if (!targetContainerId) {
       const message = t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired');
@@ -339,6 +343,40 @@ function MoveCopyScreen({
     if (mode === 'move' && targetContainerId === initialContainerId) {
       navigation.goBack(); // same container — a confirmable no-op
       return;
+    }
+    // Moving someone else's meeting declines it for the organizer: asked
+    // first in a native alert, before anything is written (Toni,
+    // 2026-11-30). The move it asks about is this press's. Mirrors the
+    // desktop.
+    if (!confirmed && params.kind === 'event') {
+      const ask = invitationMoveQuestion(
+        calendars.find((c) => c.id === params.event.calendar_id),
+        params.event,
+        mode,
+      );
+      if (ask) {
+        asking.current = true;
+        const settle = () => {
+          asking.current = false;
+        };
+        Alert.alert(
+          t('dialogs.moveCopy.invitationMoveTitle'),
+          t(ask.key, ask.values),
+          [
+            { text: t('dialogs.confirm.cancel'), style: 'cancel', onPress: settle },
+            {
+              text: t('dialogs.moveCopy.invitationMoveYes'),
+              style: 'destructive',
+              onPress: () => {
+                settle();
+                void submit(true);
+              },
+            },
+          ],
+          { cancelable: true, onDismiss: settle },
+        );
+        return;
+      }
     }
     setSubmitting(true);
     try {

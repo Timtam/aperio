@@ -2297,9 +2297,12 @@
       "copied": "„{{title}}\" wurde kopiert.",
       "subtasksIncluded_one": "Die Unteraufgabe wird mit übernommen.",
       "subtasksIncluded_other": "Die {{count}} Unteraufgaben werden mit übernommen.",
-      "invitationMoveNotice": "Beim Verschieben wird deine Kopie gelöscht: Der Organisator bekommt eine Absage, und die verschobene Kopie hat keine Teilnehmer.",
       "copyOnly": "Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.",
-      "noTarget": "Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann."
+      "noTarget": "Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann.",
+      "invitationMoveTitle": "Einladung verschieben?",
+      "invitationMoveQuestion": "„{{title}}“ organisiert jemand anderes. Beim Verschieben wird deine Kopie gelöscht: Der Organisator bekommt eine Absage, und die verschobene Kopie hat keine Teilnehmer. Trotzdem verschieben?",
+      "invitationMoveQuestionSilent": "„{{title}}“ organisiert jemand anderes. Beim Verschieben wird deine Kopie gelöscht, ohne dass der Organisator davon erfährt, und die verschobene Kopie hat keine Teilnehmer. Trotzdem verschieben?",
+      "invitationMoveYes": "Verschieben"
     },
     "accounts": {
       "title": "Konten verwalten",

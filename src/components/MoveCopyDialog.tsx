@@ -13,7 +13,7 @@ import {
   afterLanded,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  invitationLocked,
+  invitationMoveQuestion,
   type MovedRow,
   originalKeptSentence,
   readFailureSentence,
@@ -37,6 +37,7 @@ import {
 } from '../state/moveActions';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { FocusableNote } from '../a11y/FocusableNote';
+import { ConfirmDialog } from './ConfirmDialog';
 import { canAssignSection } from '../state/taskMoves';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
@@ -275,8 +276,14 @@ export function MoveCopyDialog({
   const itemTitle =
     target.kind === 'event' ? target.event.title : target.task.title;
 
+  // Moving someone else's meeting declines it for the organizer: asked on
+  // submit, before anything is written (Toni, 2026-11-30).
+  const [moveAsk, setMoveAsk] = useState<{
+    key: string;
+    values: Record<string, string>;
+  } | null>(null);
   const onSubmit = useCallback(
-    async (e: FormEvent) => {
+    async (e: FormEvent, confirmed = false) => {
       e.preventDefault();
       // One write at a time: a second Enter while a copy is on its way would
       // write it twice.
@@ -295,6 +302,18 @@ export function MoveCopyDialog({
         // no-op so the user gets out of the dialog.
         onClose();
         return;
+      }
+
+      if (!confirmed && target.kind === 'event') {
+        const ask = invitationMoveQuestion(
+          calendars.find((c) => c.id === target.event.calendar_id),
+          target.event,
+          mode,
+        );
+        if (ask) {
+          setMoveAsk(ask);
+          return;
+        }
       }
 
       setSubmitting(true);
@@ -591,20 +610,6 @@ export function MoveCopyDialog({
           </div>
         )}
 
-        {/* Moving someone else's meeting is a copy and a delete (81b): the
-            organizer hears of it, and the copy has nobody invited. Said
-            before it happens, not afterwards. */}
-        {mode === 'move' &&
-          target.kind === 'event' &&
-          invitationLocked(
-            calendars.find((c) => c.id === target.event.calendar_id),
-            target.event,
-          ) && (
-            <FocusableNote className="form__hint form__hint--invitation">
-              {t('dialogs.moveCopy.invitationMoveNotice')}
-            </FocusableNote>
-          )}
-
         {target.kind === 'task' && children.length > 0 && (
           <p className="form__hint">
             {/* Subtasks always travel with their parent; the
@@ -646,6 +651,21 @@ export function MoveCopyDialog({
       </form>
     </Modal>
     {waitDialog}
+    {moveAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setMoveAsk(null)}
+        onConfirm={() => {
+          setMoveAsk(null);
+          // The move as it was asked about: the form's mode, scope and
+          // target, unchanged under the modal question.
+          void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true);
+        }}
+        title={t('dialogs.moveCopy.invitationMoveTitle')}
+        message={t(moveAsk.key, moveAsk.values)}
+        confirmLabel={t('dialogs.moveCopy.invitationMoveYes')}
+      />
+    )}
     </>
   );
 }

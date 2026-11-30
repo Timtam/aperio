@@ -128,8 +128,11 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > derselbe Satz über den gewohnten Umfang-Schaltflächen. Die Serie eines
 > anderen früher zu beenden, wird nicht angeboten – der Server würde es
 > ablehnen. Auf einen anderen Tag oder eine andere Zeit ziehen geht ebenfalls
-> nicht, und Aperio sagt das; in einen anderen Kalender verschieben geht
-> weiter, und die Kopie hat keine Teilnehmer.
+> nicht, und Aperio sagt das. In einen anderen Kalender verschieben geht
+> weiter, im Dialog **Verschieben oder kopieren** wie durch Ziehen auf einen
+> Kalender in der Seitenleiste; vorher fragt Aperio, denn deine Kopie wird
+> dabei gelöscht, der Organisator bekommt eine Absage, und die verschobene
+> Kopie hat keine Teilnehmer.
 >
 > Die Wiederholung steht als Satz da – „jeden Montag, 5 Mal“ –, weil es keine
 > Bedienelemente zu lesen gibt. Kann Aperio eine Regel nicht in Worte fassen,
