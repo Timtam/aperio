@@ -1047,7 +1047,7 @@ fn datetime_to_utc(
                     let resolved =
                         resolve_with_tzid(date_time, &tzid, zones, cal_core::WallPolicy::Rfc5545)
                             .unwrap_or_else(|| Utc.from_utc_datetime(&date_time));
-                    let named = if cal_core::Zone::named(&tzid).is_some() {
+                    let named = if cal_core::zone_of(&tzid).is_some() {
                         tzid
                     } else {
                         cal_core::windows_zone::tzdata_for_windows(&tzid)
@@ -1128,9 +1128,16 @@ fn naive_date_to_utc(d: NaiveDate) -> DateTime<Utc> {
         .unwrap_or_else(|| Utc.from_utc_datetime(&midnight))
 }
 
-/// The instant a wall-clock time names in the zone `tzid`: a tzdata name in
-/// exact case, a Windows id through the CLDR table, or else a zone the body
-/// defines. A wall time the zone skips or shows twice is read by `policy`:
+/// The zone a `TZID` names: a tzdata name in any case or a link to one
+/// (`cal_core::zone_of`, never jiff's own lookup), else a Windows id through
+/// the CLDR table. ONE rule for the readers and [`mint_recurrence_id`].
+fn named_zone(tzid: &str) -> Option<cal_core::Zone> {
+    cal_core::zone_of(tzid)
+        .or_else(|| cal_core::zone_of(cal_core::windows_zone::tzdata_for_windows(tzid)?))
+}
+
+/// The instant a wall-clock time names in the zone `tzid` ([`named_zone`]),
+/// or else a zone the body defines. A wall time the zone skips or shows twice is read by `policy`:
 /// the readers take RFC 5545's (section 3.3.5: a repeated time's first
 /// instant, a skipped one with the offset from before the change);
 /// [`mint_recurrence_id`] takes `Strict`, so a slot it cannot name exactly
@@ -1141,9 +1148,7 @@ fn resolve_with_tzid(
     zones: &ZoneDefinitions,
     policy: cal_core::WallPolicy,
 ) -> Option<DateTime<Utc>> {
-    let tz = cal_core::Zone::named(tzid)
-        .or_else(|| cal_core::Zone::named(cal_core::windows_zone::tzdata_for_windows(tzid)?));
-    match tz {
+    match named_zone(tzid) {
         Some(tz) => tz.to_utc(naive, policy),
         None => zones.resolve(tzid, naive),
     }
@@ -1680,8 +1685,10 @@ pub fn mint_recurrence_id(
             format!("RECURRENCE-ID;VALUE=DATE:{}", day.format("%Y%m%d"))
         }
         SlotForm::Zoned(tzid) => {
-            let tz = cal_core::Zone::named(&tzid)
-                .ok_or_else(|| SlotRefusal::UnknownZone(tzid.clone()))?;
+            // As the reader resolves it: a name in any case, a Windows id
+            // (TODO: „RECURRENCE-ID mit Windows-TZID wird abgelehnt“). The
+            // TZID is written as the series spells it.
+            let tz = named_zone(&tzid).ok_or_else(|| SlotRefusal::UnknownZone(tzid.clone()))?;
             let naive = tz.wall(slot);
             let strict = cal_core::WallPolicy::Strict;
             if resolve_with_tzid(naive, &tzid, &ZoneDefinitions::default(), strict) != Some(slot) {
@@ -4225,5 +4232,45 @@ END:VCALENDAR\r
             "{block}"
         );
         assert!(!block.contains("END:VCALENDAR"), "{block}");
+    }
+
+    /// A zone name in another case, as some servers store it, is read and
+    /// written as Berlin (any case, through the core), not as UTC; the
+    /// `TZID` and its `VTIMEZONE` keep the stored spelling (TODO: „Zonennamen
+    /// in CalDAV und Microsoft 365 über den Kern auflösen“).
+    #[test]
+    fn a_zone_name_in_another_case_is_still_its_zone() {
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 6, 1)
+            .unwrap()
+            .and_hms_opt(9, 0, 0)
+            .unwrap();
+        let read = resolve_with_tzid(
+            at,
+            "europe/berlin",
+            &ZoneDefinitions::default(),
+            cal_core::WallPolicy::Rfc5545,
+        );
+        assert_eq!(
+            read,
+            Some(Utc.with_ymd_and_hms(2026, 6, 1, 7, 0, 0).unwrap())
+        );
+        let vtz = crate::vtimezone::vtimezone_for("europe/berlin", 2026).expect("a definition");
+        assert!(vtz.contains("TZID:europe/berlin"), "{vtz}");
+    }
+
+    /// A series whose start names a Windows zone gets a RECURRENCE-ID in that
+    /// zone, as the reader resolves it, instead of a refusal (TODO: „iCal:
+    /// RECURRENCE-ID mit Windows-TZID wird abgelehnt“).
+    #[test]
+    fn a_windows_zone_names_its_occurrences() {
+        let master = "BEGIN:VEVENT\r\nUID:w-1\r\n\
+DTSTART;TZID=W. Europe Standard Time:20260601T090000\r\n\
+RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n";
+        let slot = Utc.with_ymd_and_hms(2026, 6, 8, 7, 0, 0).unwrap();
+        let line = mint_recurrence_id(master, slot, "\r\n").expect("a recurrence id");
+        assert_eq!(
+            line,
+            "RECURRENCE-ID;TZID=W. Europe Standard Time:20260608T090000\r\n"
+        );
     }
 }

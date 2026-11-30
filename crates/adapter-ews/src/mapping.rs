@@ -3428,6 +3428,10 @@ fn boundary_zone(
     definition: Option<&crate::zone_definition::ZoneDefinition>,
 ) -> Option<DayZone> {
     use crate::windows_tz::{read_windows_zone, WindowsZoneRead};
+    // Trimmed, as `id_names_a_clock` and `tzdata_own_zone` read it: one that
+    // read it untrimmed dropped the definition beside an id this could not
+    // read.
+    let id = id.map(str::trim);
     match id.map(read_windows_zone) {
         Some(WindowsZoneRead::Zone(zone)) => return cal_core::Zone::named(zone).map(DayZone::Tz),
         Some(WindowsZoneRead::Utc) => return Some(DayZone::Tz(cal_core::Zone::UTC)),
@@ -13260,5 +13264,17 @@ mod tests {
         assert!(!set.contains("TimeZone"), "{set}");
         assert!(!set.contains("calendar:Start\""), "{set}");
         assert_eq!(element(&set, "StartDate"), "2026-11-02", "{set}");
+    }
+
+    /// A Windows id with spaces around it is read through the CLDR table as
+    /// `id_names_a_clock` reads it (trimmed), so the definition beside it is
+    /// never dropped for an id this could not read.
+    #[test]
+    fn a_windows_id_with_spaces_is_read_trimmed() {
+        let Some(DayZone::Tz(zone)) = boundary_zone(Some(" W. Europe Standard Time "), None) else {
+            panic!("the CLDR table reads the trimmed id");
+        };
+        assert_eq!(zone.name(), "Europe/Berlin");
+        assert!(id_names_a_clock(Some(" W. Europe Standard Time ")));
     }
 }

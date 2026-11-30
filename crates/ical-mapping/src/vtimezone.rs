@@ -40,8 +40,9 @@ struct Transition {
 }
 
 /// The zone a `TZID` is written with, or `None` where none may be: "UTC" in
-/// any case (a bare-UTC value needs no definition), a name that is not
-/// tzdata's own in exact case, or an event so far out that the definition's
+/// any case (a bare-UTC value needs no definition), a name the core does not
+/// know (`cal_core::zone_of`: any case, links followed; the `TZID` keeps the
+/// series' own spelling), or an event so far out that the definition's
 /// years (the one before the event to [`IRREGULAR_HORIZON_YEARS`] after it,
 /// and the next) leave the years the bundled data covers. ONE predicate for
 /// `zoned_datetime` (mapping.rs) and [`vtimezone_for`]: a `TZID` written
@@ -57,7 +58,7 @@ pub(crate) fn writable_zone(tzid: &str, ref_year: i32) -> Option<Zone> {
     if !years.contains(&first) || !years.contains(&last) {
         return None;
     }
-    Zone::named(tzid)
+    cal_core::zone_of(tzid)
 }
 
 /// A `VTIMEZONE` block (CRLF-terminated iCalendar lines, no trailing CRLF) for
