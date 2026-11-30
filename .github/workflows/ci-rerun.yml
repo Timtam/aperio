@@ -1,0 +1,85 @@
+name: CI rerun on runner shortage
+
+# A CI job GitHub never gave a runner is cancelled after its queue time with
+# no runner and no step run: "The job was not acquired by Runner of type
+# hosted even after multiple attempts" (macOS arm64 capacity, 2026-11-30).
+# That says nothing about the code, so this starts the failed jobs again, up
+# to MAX_RERUNS reruns of a run in all (Toni, 2026-11-30: 5), watching each
+# rerun to its end. A run with any real failure — a failed or timed-out job,
+# or one cancelled after it started — is left as it is.
+#
+# GitHub runs a workflow_run workflow from the default branch, so a change
+# to this file takes effect once it is on main.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+# One watcher per CI run: should a rerun's completion start this again, the
+# second waits for the first, which already watches the reruns, and then
+# finds nothing left to do.
+concurrency:
+  group: ci-rerun-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      MAX_RERUNS: 5
+    steps:
+      - name: Rerun jobs that never got a runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          # GitHub's API answers 502 now and then: a few tries before giving up.
+          api() {
+            local out
+            for _ in 1 2 3 4 5; do
+              if out=$(gh api "$@" 2>/dev/null); then
+                printf '%s\n' "$out"
+                return 0
+              fi
+              sleep 20
+            done
+            echo "::error::The GitHub API kept failing: $*"
+            return 1
+          }
+          while true; do
+            run="repos/$REPO/actions/runs/$RUN_ID"
+            status=$(api "$run" --jq .status)
+            if [ "$status" != completed ]; then
+              gh run watch "$RUN_ID" --repo "$REPO" --interval 60 > /dev/null 2>&1 || sleep 30
+              continue
+            fi
+            conclusion=$(api "$run" --jq .conclusion)
+            attempt=$(api "$run" --jq .run_attempt)
+            if [ "$conclusion" != failure ]; then
+              echo "Run $RUN_ID, attempt $attempt: $conclusion. Nothing to do."
+              exit 0
+            fi
+            jobs="$run/attempts/$attempt/jobs?per_page=100"
+            starved=$(api "$jobs" --jq '[.jobs[] | select(.conclusion == "cancelled" and ((.runner_name // "") == "") and ((.steps | length) == 0))] | length')
+            failed=$(api "$jobs" --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or (.conclusion == "cancelled" and (((.runner_name // "") != "") or ((.steps | length) > 0))))] | length')
+            echo "Run $RUN_ID, attempt $attempt: $starved job(s) without a runner, $failed real failure(s)."
+            if [ "$failed" -gt 0 ] || [ "$starved" -eq 0 ]; then
+              echo "Not only a runner shortage: left as it is."
+              exit 0
+            fi
+            if [ "$attempt" -gt "$MAX_RERUNS" ]; then
+              echo "::warning::Still no runner after $MAX_RERUNS reruns of run $RUN_ID: left red."
+              exit 0
+            fi
+            echo "Starting the failed jobs again (rerun $attempt of $MAX_RERUNS)."
+            gh run rerun "$RUN_ID" --repo "$REPO" --failed
+            # Let the new attempt register before it is watched.
+            sleep 30
+          done

@@ -5203,6 +5203,19 @@ jobs:
       - npm run lint
 ```
 
+#### Neustart bei fehlendem Runner (`ci-rerun.yml`)
+
+Bekommt ein CI-Job von GitHub keinen Runner, bricht GitHub ihn nach der
+Wartezeit ab: „cancelled“, kein Runner, kein Schritt gelaufen (am 2026-11-30
+zweimal hintereinander beim macOS-arm64-Job, „The job was not acquired by
+Runner of type hosted even after multiple attempts“). Das sagt nichts über
+den Code. `ci-rerun.yml` startet nach jedem roten CI-Lauf (`workflow_run`)
+die gescheiterten Jobs neu, wenn **nur** solche Jobs ohne Runner rot sind,
+höchstens fünfmal je Lauf (Toni, 2026-11-30), und verfolgt jeden Neustart
+bis zum Ende. Ein echter Fehler (gescheitert, Zeit überschritten, nach dem
+Start abgebrochen) bleibt rot. Wirkt erst von `main` aus, weil GitHub
+`workflow_run` immer aus dem Standard-Branch startet.
+
 #### Release-Workflow (bei neuem Tag `v*.*.*`)
 
 ```yaml
