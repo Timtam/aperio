@@ -1077,10 +1077,10 @@ fn raw_local_time(value: Option<DatePerhapsTime>) -> Option<NaiveTime> {
     }
 }
 
-/// A naive wall-clock time read in a named IANA zone. `None` for a name that
-/// is not tzdata's own in exact case (Windows-style names, or a server's
-/// invention) and for a local time the zone skips or shows twice
-/// (`WallPolicy::Strict`).
+/// A naive wall-clock time read in a named IANA zone. `None` for a name the
+/// core does not know (`cal_core::zone_of`: any ASCII case, links followed;
+/// Windows-style names and a server's inventions are unknown) and for a
+/// local time the zone skips or shows twice (`WallPolicy::Strict`).
 fn resolve_in_zone(naive: NaiveDateTime, tzid: &str) -> Option<DateTime<Utc>> {
     cal_core::zone_of(tzid)?.to_utc(naive, cal_core::WallPolicy::Strict)
 }

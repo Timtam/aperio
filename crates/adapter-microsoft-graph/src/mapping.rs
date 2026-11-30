@@ -442,10 +442,11 @@ pub struct GraphDateTime {
 
 impl GraphDateTime {
     /// Convert to UTC. For `timeZone == "UTC"` we just append `Z`
-    /// before parsing; anything else must be tzdata's own name in exact
-    /// case (Graph speaks the IANA names natively), read with
-    /// `cal_core::Zone`. A wall time the zone skips or shows twice is an
-    /// error (`WallPolicy::Strict`).
+    /// before parsing; anything else is a name the core knows
+    /// (`cal_core::zone_of`: any ASCII case, links followed; Graph speaks
+    /// the IANA names natively). A wall time the zone skips or shows twice
+    /// is read as RFC 5545 reads it (`WallPolicy::Rfc5545`: the first of a
+    /// repeated hour, a skipped one with the offset from before).
     pub(crate) fn to_utc(&self) -> GraphResult<DateTime<Utc>> {
         // Strip the seven-digit fractional second Graph likes to
         // emit but chrono rejects past three digits.
@@ -2199,9 +2200,10 @@ mod series_clock_tests {
         }
     }
 
-    /// A zone stored in another case is the zone it names, sent as stored:
-    /// 23:30 UTC on Sunday is Monday 00:30 in Berlin (TODO: „Zonennamen in
-    /// CalDAV und Microsoft 365 über den Kern auflösen“).
+    /// A zone stored in another case is the zone it names, sent as tzdata
+    /// spells it (`cal_core::tzdata_spelling`, review round 1): 23:30 UTC on
+    /// Sunday is Monday 00:30 in Berlin (TODO: „Zonennamen in CalDAV und
+    /// Microsoft 365 über den Kern auflösen“).
     #[test]
     fn a_zone_in_another_case_writes_its_own_clock() {
         let json = written(
@@ -2213,7 +2215,6 @@ mod series_clock_tests {
             ),
             2,
         );
-        // Sent as tzdata spells it (review round 1).
         assert_eq!(json["start"]["timeZone"], "Europe/Berlin");
         assert_eq!(json["start"]["dateTime"], "2026-11-02T00:30:00");
         assert_eq!(json["recurrence"]["range"]["startDate"], "2026-11-02");

@@ -2185,7 +2185,9 @@ Handy im selben PR.
   Windows-Kennung wie der Leser über die CLDR-Tabelle. Microsoft 365 liest eine
   Wanduhrzeit in einer Umstellung nach RFC 5545 (die erste einer doppelten
   Stunde, eine übersprungene mit dem Versatz davor), statt den Termin aus dem
-  Abruf fallen zu lassen. Exchange bleibt bei exakter Schreibweise (236) und
+  Abruf fallen zu lassen. Exchange liest tzdatas eigenen Namen an den Grenzen
+  eines Termins in exakter Schreibweise (236, `tzdata_own_zone`), im
+  Serienleser in jeder Schreibweise (`read_tzdata_name`, Lese-Regel 5), und
   trimmt die Kennung jetzt überall gleich, auch im Serienleser
   (`read_series_zone`, Lese-Regel 8).
 - **Versatz-Ansagen.** Toni hat die Form „UTC−04:00“ mit echtem Minuszeichen

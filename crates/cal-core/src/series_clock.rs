@@ -30,8 +30,10 @@
 //! jiff's own lookup, which ignores case, would also take `Factory` and
 //! `Etc/Unknown`): a Rust caller that reads a stored series' zone resolves it
 //! through [`canonical_zone`] first — `cal_core::zone_of` does both — as
-//! host-core's reminders do. The CalDAV and Graph adapters still parse the
-//! stored spelling (DESIGN-series-time-zone.md, "Risiken").
+//! host-core's reminders do. The CalDAV, iCal and Graph adapters resolve a
+//! stored name through `zone_of` too; iCal keeps the stored spelling on the
+//! wire, and Graph is sent it as [`tzdata_spelling`] spells it
+//! (DESIGN-series-time-zone.md, "Risiken").
 //!
 //! Pinned row by row in `tests/fixtures/seriesClock.json`; the `contract`
 //! module below reads it, and so do the phone's door tests in cal-ffi and the

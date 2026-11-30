@@ -5029,7 +5029,9 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       (`cal_core::tzdata_spelling`). `mint_recurrence_id` nimmt
       Windows-Kennungen wie der Leser. Microsoft 365 liest Lücke und
       Überlappung nach RFC 5545. `boundary_zone` und der Serienleser
-      (`read_series_zone`, Lese-Regel 8) trimmen die Kennung wie die übrigen. Je ein
+      (`read_series_zone`, Lese-Regel 8) trimmen die Kennung wie die übrigen;
+      an den Grenzen bleibt Exchange bei exakter Schreibweise (236), der
+      Serienleser nimmt jede. Je ein
       Test mit Gegenprobe; DESIGN-series-time-zone.md („Risiken“) nachgezogen.
 - [x] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
       crates/host-core verlinkt weiter auf private Elemente:
