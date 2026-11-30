@@ -425,6 +425,12 @@ export function eventWriteErrorMessage(err: unknown, t: Translate): string {
   if (known?.code === 'conflict') {
     return t('dialogs.event.writeError.changedOnServer');
   }
+  // The provider cannot do this at all (an iCal subscription, a Webex
+  // account without a personal room): said in words with its explanation,
+  // as for "forbidden", without the bare code in front.
+  if (known?.code === 'unsupported') {
+    return t('dialogs.event.writeError.unsupported', { detail: errorMessageText(err) });
+  }
   if (known) return `${known.code}: ${errorMessageText(err)}`;
   // A plain Error reads as "Error: …" when stringified; the prefix says
   // nothing to a reader.
@@ -457,6 +463,9 @@ export function eventWriteFailureReason(err: unknown, t: Translate): string {
   }
   if (known?.code === 'conflict') {
     return t('dialogs.event.writeError.reason.changedOnServer');
+  }
+  if (known?.code === 'unsupported') {
+    return t('dialogs.event.writeError.reason.unsupported', { detail: errorMessageText(err) });
   }
   return eventWriteErrorMessage(err, t);
 }

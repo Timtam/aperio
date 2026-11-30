@@ -2030,8 +2030,10 @@
           "createdMayStand": "eine neue Serie wurde angelegt, ließ sich aber weder fertigstellen noch wieder entfernen",
           "providerBusy": "der Anbieter ist gerade ausgelastet",
           "deletionsNotKeptBusy": "der Anbieter war ausgelastet, deshalb ließ sich die neue Serie nicht rechtzeitig fertigstellen",
-          "partlySaved": "die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist"
-        }
+          "partlySaved": "die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist",
+          "unsupported": "der Anbieter unterstützt es nicht ({{detail}})"
+        },
+        "unsupported": "Der Anbieter unterstützt diese Änderung nicht ({{detail}}). Es wurde nichts geändert."
       },
       "deleteAndDecline": "Löschen und absagen"
     },
@@ -2289,7 +2291,9 @@
       "copied": "„{{title}}\" wurde kopiert.",
       "subtasksIncluded_one": "Die Unteraufgabe wird mit übernommen.",
       "subtasksIncluded_other": "Die {{count}} Unteraufgaben werden mit übernommen.",
-      "invitationMoveNotice": "Beim Verschieben wird deine Kopie gelöscht: Der Organisator bekommt eine Absage, und die verschobene Kopie hat keine Teilnehmer."
+      "invitationMoveNotice": "Beim Verschieben wird deine Kopie gelöscht: Der Organisator bekommt eine Absage, und die verschobene Kopie hat keine Teilnehmer.",
+      "copyOnly": "Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.",
+      "noTarget": "Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann."
     },
     "accounts": {
       "title": "Konten verwalten",
@@ -2902,6 +2906,12 @@
       "lastSynced": "Letzter Abgleich: {{time}}",
       "neverSynced": "Noch kein Abgleich durchgeführt.",
       "syncFailed": "Der Abgleich der Kontakte ließ sich nicht starten: {{reason}}"
+    },
+    "readOnlyCalendar": {
+      "moveRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts verschoben.",
+      "deleteRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts gelöscht.",
+      "duplicateRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts dupliziert.",
+      "dropRefused": "„{{title}}“ wurde nicht verschoben: Aperio kann „{{calendar}}“ nicht bearbeiten."
     }
   },
   "widgets": {
