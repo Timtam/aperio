@@ -613,13 +613,14 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
 - **An appointment the calendar already holds** — the same one, imported
   before or sent twice — is found by the identity the file gives it, in a
   local, iCloud or other CalDAV, or Exchange calendar. The list names it and
-  leaves it unchecked; checked again, it is imported as a copy. The editor
-  says so before you create it, and creating it then makes a copy. Aperio
+  leaves it unchecked; checked again, it is imported as a copy. The list and
+  the editor ask first whether to create it anyway; yes makes a copy. Aperio
   asks the calendar you picked, and asks again when you pick another. Google
   (except an invitation it keeps in your primary calendar), Microsoft 365 and
   the phone's own calendars keep no such identity, and a changed occurrence
-  imported as its own appointment has none: those are not recognised, come
-  in again, and the list and the editor say so for such a calendar.
+  imported as its own appointment has none: those are not recognised and
+  would come in again, so the list and the editor ask before creating in such
+  a calendar.
 - **What the file holds besides appointments** — tasks, notes, a
   cancellation, a counter-proposal to an invitation, a reply that gives no
   answer — is named and left out. An acceptance, a decline or a tentative
@@ -639,8 +640,8 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   Exchange first puts it in the main calendar, and Aperio then moves it to
   the one you picked. Google keeps them in your primary calendar, not in
   your other Google calendars. In a calendar that cannot, it becomes your own
-  appointment, without attendees. The editor and the list say which, for the calendar you
-  picked.
+  appointment, without attendees; the editor and the list then ask first
+  whether to create it like that.
 - **A meeting you organize yourself** comes in as a new appointment, with
   its attendees, as if you had just made it. iCloud and other CalDAV
   calendars write attendees only along with their invitations, so the list,

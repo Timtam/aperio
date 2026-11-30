@@ -90,7 +90,7 @@ export function saveAnywayQuestion(
     placement: boolean;
   },
   t: Translate,
-): { title: string; message: string; confirm: string; zone: boolean } | null {
+): Question & { zone: boolean } | null {
   const { calendar, utcClock, lost, placement } = input;
   const sentences: string[] = [];
   if (utcClock !== null) {
@@ -113,11 +113,49 @@ export function saveAnywayQuestion(
     sentences.push(t('dialogs.event.saveAnyway.keepInAperio', { count: reminders }));
   }
   if (sentences.length === 0) return null;
-  sentences.push(t('dialogs.event.saveAnyway.ask'));
+  const ask = t('dialogs.event.saveAnyway.ask');
   return {
     title: t('dialogs.event.saveAnyway.title'),
-    message: sentences.join(' '),
+    message: [...sentences, ask].join(' '),
     confirm: t('dialogs.event.saveAnyway.yes'),
+    reasons: sentences,
+    ask,
     zone: utcClock !== null,
+  };
+}
+
+/** A yes/no question with its reasons kept apart, so two can be asked as
+ *  one. */
+export interface Question {
+  title: string;
+  message: string;
+  confirm: string;
+  /** The sentences that say why, without the closing question. */
+  reasons: string[];
+  /** The closing question. */
+  ask: string;
+}
+
+/**
+ * Two questions a save may need as ONE: the first's title, closing question
+ * and button, with the reasons of both — a save never chains two dialogs
+ * (the second would open while the first restores the focus). `zone` stays
+ * the second's (`saveAnywayQuestion`).
+ */
+export function oneQuestion<Q extends Question>(
+  first: Question | null,
+  second: (Q & { zone?: boolean }) | null,
+): (Question & { zone: boolean }) | null {
+  if (first === null && second === null) return null;
+  if (first === null) return { ...second!, zone: second!.zone === true };
+  if (second === null) return { ...first, zone: false };
+  const reasons = [...first.reasons, ...second.reasons];
+  return {
+    title: first.title,
+    message: [...reasons, first.ask].join(' '),
+    confirm: first.confirm,
+    reasons,
+    ask: first.ask,
+    zone: second.zone === true,
   };
 }

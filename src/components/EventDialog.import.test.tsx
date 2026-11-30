@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent, ImportedEvent } from '../api/types';
 
@@ -171,6 +171,17 @@ async function openImport(onImported = () => {}, importFrom: ImportedEvent = SER
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 }
 
+
+/** "Anlegen", and the one question it asks first (Toni, 2026-11-30): its
+ *  text, answered yes. */
+async function createAsked(): Promise<string> {
+  fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+  const question = await screen.findByRole('dialog', { name: 'Termin anlegen?' });
+  const text = question.querySelector('.form__message')?.textContent ?? '';
+  fireEvent.click(within(question).getByRole('button', { name: 'Anlegen' }));
+  return text;
+}
+
 describe('EventDialog → an appointment from a file', () => {
   it('opens on the file’s day and says what was left out first', async () => {
     await openImport();
@@ -218,17 +229,16 @@ describe('EventDialog → an appointment from a file', () => {
     createFails.current = null;
   });
 
-  it('says when the calendar cannot tell whether it holds the appointment', async () => {
+  it('asks when the calendar cannot tell whether it holds the appointment', async () => {
     (CALENDARS[0] as { keeps_uid?: boolean }).keeps_uid = false;
     await openImport();
-    expect(
-      await screen.findByText(
-        '„Kalender“ behält die Kennung einer Datei nicht: Aperio kann dort nicht erkennen, ob ' +
-          'dieser Termin schon da ist.',
-      ),
-    ).toBeTruthy();
     expect(invokeMock.mock.calls.some(([command]) => command === 'get_events')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    // Not said as a note any more: asked on "Anlegen".
+    expect(screen.queryByText(/behält die Kennung einer Datei nicht/)).toBeNull();
+    expect(await createAsked()).toBe(
+      '„Kalender“ behält die Kennung einer Datei nicht: Aperio kann dort nicht erkennen, ob ' +
+        'dieser Termin schon da ist. Was schon dort steht, käme doppelt. Trotzdem anlegen?',
+    );
     await waitFor(() => expect(createRequest()).toBeTruthy());
   });
 
@@ -249,15 +259,22 @@ describe('EventDialog → an appointment from a file', () => {
     expect(request.recurrence).toEqual({ rrule: 'FREQ=DAILY;COUNT=3', exceptions: [] });
   });
 
-  it('creates a copy when the calendar holds it already, and says so first', async () => {
+  it('creates a copy when the calendar holds it already, and asks first', async () => {
     calendarRows.current = [{ ical_uid: 'teams-series-0001@example.org' }];
     await openImport();
-    expect(
-      await screen.findByText(
-        'Dieser Termin steht schon in „Kalender“. Anlegen legt eine Kopie an.',
-      ),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    // The calendar's answer is in once the question names it.
+    await waitFor(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+      expect(screen.getByRole('dialog', { name: 'Termin anlegen?' }).textContent).toMatch(
+        /Dieser Termin steht schon in „Kalender“\. Anlegen legt eine Kopie an\./,
+      );
+    });
+    expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Termin anlegen?' })).getByRole('button', {
+        name: 'Anlegen',
+      }),
+    );
     await waitFor(() =>
       expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
     );
@@ -383,13 +400,14 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
   it('sets it aside where the calendar cannot keep it quietly, as the account’s own', async () => {
     ownAddress.current = 'toni@example.org';
     await openImport(() => {}, INVITATION);
-    expect(
-      await screen.findByText(/In „Kalender“ lassen sich Organisator und Teilnehmer nicht übernehmen/),
-    ).toBeTruthy();
     // The account's own appointment: its content can be changed.
-    expect(screen.getByRole('combobox', { name: /^titel$/i })).toBeTruthy();
+    expect(await screen.findByRole('combobox', { name: /^titel$/i })).toBeTruthy();
     await asked();
-    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    // Not said as a note any more: asked on "Anlegen" (2026-11-30).
+    expect(screen.queryByText(/lassen sich Organisator und Teilnehmer nicht übernehmen/)).toBeNull();
+    expect(await createAsked()).toMatch(
+      /In „Kalender“ lassen sich Organisator und Teilnehmer nicht übernehmen.*Trotzdem anlegen\?$/,
+    );
     await waitFor(() =>
       expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(true),
     );

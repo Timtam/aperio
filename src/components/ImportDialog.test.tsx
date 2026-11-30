@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, FileImport, ImportedEvent } from '../api/types';
 import i18n from '../i18n';
@@ -160,14 +160,38 @@ function createRequests(): Array<Record<string, unknown>> {
     .map(([, payload]) => (payload as { request: Record<string, unknown> }).request);
 }
 
+/** Press the import button and, where the import asks first (someone
+ *  else's invitations set aside, copies, a calendar that cannot tell; Toni,
+ *  2026-11-30), answer yes. */
+function pressImport(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }));
+  const question = screen.queryByRole('dialog', { name: 'Termine importieren?' });
+  if (question) fireEvent.click(within(question).getByRole('button', { name: 'Importieren' }));
+}
+
+/** Press the import button until it asks — once whose the invitation is and
+ *  what the calendar holds are known — and answer yes; the question's text,
+ *  for the test to read. */
+async function importAsked(name: string): Promise<string> {
+  await waitFor(() => {
+    if (!screen.queryByRole('dialog', { name: 'Termine importieren?' })) {
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(screen.getByRole('dialog', { name: 'Termine importieren?' })).toBeTruthy();
+  });
+  const question = screen.getByRole('dialog', { name: 'Termine importieren?' });
+  const text = question.textContent ?? '';
+  fireEvent.click(within(question).getByRole('button', { name: 'Importieren' }));
+  return text;
+}
+
 describe('ImportDialog → several appointments', () => {
   it('says what the file holds and what it leaves out, first', async () => {
     await open({ read: READ });
     expect(
       await screen.findByText(
-        'In „export.ics“ stehen 2 Termine. Nicht übernommen: die Aufgabe „Geschenke besorgen“. ' +
-          'In „Privat“ lassen sich Organisator und Teilnehmer von Einladungen nicht übernehmen, ' +
-          'ohne dass jemand benachrichtigt wird; solche Termine werden deine eigenen, ohne Teilnehmer.',
+        // That an invitation becomes the person's own is asked on import.
+        'In „export.ics“ stehen 2 Termine. Nicht übernommen: die Aufgabe „Geschenke besorgen“.',
       ),
     ).toBeTruthy();
     expect(screen.getAllByRole('checkbox')).toHaveLength(2);
@@ -176,9 +200,10 @@ describe('ImportDialog → several appointments', () => {
   it('writes the chosen ones to the chosen calendar, an invitation without its people', async () => {
     const onClose = await open({ read: READ });
     fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
-    // Whose the invitation is decides what it keeps.
-    await screen.findByText(/In „Arbeit“ lassen sich Organisator und Teilnehmer/);
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    // Whose the invitation is decides what it keeps: asked before writing.
+    expect(await importAsked('2 Termine importieren')).toMatch(
+      /„Arbeit“ kann Organisator und Teilnehmer einer Einladung nicht übernehmen, ohne dass jemand benachrichtigt wird: „Projektbesprechung“ wird dein eigener Termin, ohne Teilnehmer\. Trotzdem importieren\?/,
+    );
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     const requests = createRequests();
     expect(requests.map((r) => r.title)).toEqual(['Chorprobe', 'Projektbesprechung']);
@@ -201,7 +226,7 @@ describe('ImportDialog → several appointments', () => {
     });
     // Which ones are there already decides which keep their UID.
     expect(await screen.findByText('Nichts davon steht schon in „Privat“.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     await waitFor(() => expect(createRequests()).toHaveLength(2));
     expect(createRequests().map((r) => r.uid_to_keep)).toEqual(['chor-1@example.org', null]);
   });
@@ -209,7 +234,7 @@ describe('ImportDialog → several appointments', () => {
   it('leaves out what was unchecked', async () => {
     await open({ read: READ });
     fireEvent.click(screen.getByRole('checkbox', { name: /Chorprobe/ }));
-    fireEvent.click(screen.getByRole('button', { name: '1 Termin importieren' }));
+    pressImport('1 Termin importieren');
     await waitFor(() => expect(createRequests()).toHaveLength(1));
     expect(createRequests()[0].title).toBe('Projektbesprechung');
   });
@@ -217,8 +242,7 @@ describe('ImportDialog → several appointments', () => {
   it('says which did not arrive and keeps the rest marked', async () => {
     failTitles.current = new Set(['Projektbesprechung']);
     const onClose = await open({ read: READ });
-    await screen.findByText(/In „Privat“ lassen sich Organisator und Teilnehmer/);
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    await importAsked('2 Termine importieren');
     expect(
       // Each one that did not arrive with its own reason, a busy provider in
       // its own words and asked to wait (decisions 270, 272); nothing after
@@ -241,8 +265,7 @@ describe('ImportDialog → several appointments', () => {
     // so the next press made it twice.
     inPartTitles.current = new Set(['Projektbesprechung']);
     const onClose = await open({ read: READ });
-    await screen.findByText(/In „Privat“ lassen sich Organisator und Teilnehmer/);
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    await importAsked('2 Termine importieren');
     expect(
       await screen.findByText(
         /^1 von 2 Terminen ganz in „Privat“ importiert\. Vielleicht nicht ganz angekommen, prüfe ihn im Kalender: „Projektbesprechung“/,
@@ -258,8 +281,7 @@ describe('ImportDialog → several appointments', () => {
     // imported and stayed checked.
     lostTitles.current = new Set(['Projektbesprechung']);
     await open({ read: READ });
-    await screen.findByText(/In „Privat“ lassen sich Organisator und Teilnehmer/);
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    await importAsked('2 Termine importieren');
     expect(await screen.findByText(/Vielleicht nicht ganz angekommen/)).toBeTruthy();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
@@ -299,7 +321,7 @@ describe('ImportDialog → several appointments', () => {
     expect((screen.getByLabelText('In Kalender') as HTMLSelectElement).value).toBe('cal-work');
     // Nothing left to import: the one created is not written again, the one
     // unchecked stays out.
-    fireEvent.click(screen.getByRole('button', { name: '0 Termine importieren' }));
+    pressImport('0 Termine importieren');
     expect(await screen.findByText('Kein Termin ausgewählt.')).toBeTruthy();
     expect(createRequests()).toEqual([]);
   });
@@ -330,7 +352,7 @@ describe('ImportDialog → several appointments', () => {
     await open({
       read: { events: [series('Jour fixe'), series('Chor')], skipped: [], replies: [] },
     });
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     const waiting = () => screen.queryByRole('dialog', { name: /Vorgang läuft/ });
     await waitFor(() => expect(waiting()).toBeTruthy());
     const opened = waiting();
@@ -414,7 +436,7 @@ describe('ImportDialog → several appointments', () => {
   it('holds the calendar and the rows while it writes', async () => {
     heldCreates.on = true;
     await open({ read: READ });
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     await waitFor(() => expect(createRequests()).toHaveLength(1));
     const picker = screen.getByLabelText('In Kalender') as HTMLSelectElement;
     expect(picker.getAttribute('aria-disabled')).toBe('true');
@@ -439,7 +461,7 @@ describe('ImportDialog → several appointments', () => {
     STORE.selectedCalendarIds = new Set();
     await open({ read: READ });
     expect(screen.queryByText(/„“/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     expect(
       await screen.findByText('Es gibt keinen Kalender, in den Aperio Termine schreiben kann.'),
     ).toBeTruthy();
@@ -488,7 +510,7 @@ describe('ImportDialog → what the calendar holds already (I4)', () => {
         name: /^Chorprobe, .*, steht schon in „Privat“, wird als Kopie importiert$/,
       }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     await waitFor(() => expect(createRequests()).toHaveLength(2));
     expect(createRequests().map((r) => [r.title, r.uid_to_keep])).toEqual([
       ['Chorprobe', null],
@@ -526,7 +548,7 @@ describe('ImportDialog → what the calendar holds already (I4)', () => {
     ).toBeTruthy();
     expect(invokeMock.mock.calls.some(([command]) => command === 'get_events')).toBe(false);
     // Nothing waits for an answer that never comes: the import goes on.
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     await waitFor(() => expect(createRequests()).toHaveLength(2));
   });
 
@@ -582,7 +604,7 @@ describe('ImportDialog → what the calendar holds already (I4)', () => {
     const failed = 'Aperio konnte nicht prüfen, was davon schon in „Privat“ steht.';
     expect(await screen.findByText(failed)).toBeTruthy();
     expect(announce).toHaveBeenCalledWith(failed);
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     await waitFor(() => expect(createRequests()).toHaveLength(2));
     expect(createRequests().map((r) => r.uid_to_keep)).toEqual([
       'chor-1@example.org',
@@ -593,7 +615,7 @@ describe('ImportDialog → what the calendar holds already (I4)', () => {
   it('imports nothing while it still asks', async () => {
     calendarRows.current = { 'cal-home': 'pending' };
     await open({ read: HELD_READ });
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     expect(
       await screen.findByText(
         'Aperio prüft noch, was davon schon in „Privat“ steht. Versuche es gleich noch einmal.',
@@ -618,7 +640,7 @@ describe('ImportDialog → invitations, as the calendar takes them (I6)', () => 
         /Einladungen von anderen behalten in „Privat“ Organisator und Teilnehmer, und niemand wird benachrichtigt\. Deine Antwort steht danach auf „Mit Vorbehalt“\./,
       ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     await waitFor(() => expect(createRequests()).toHaveLength(2));
     const [plain, invitation] = createRequests();
     expect(plain.keeps_invitation).toBe(false);
@@ -634,9 +656,9 @@ describe('ImportDialog → invitations, as the calendar takes them (I6)', () => 
   it('says how a calendar takes the invitations when another is chosen', async () => {
     (CALENDARS[1] as { invitation_import?: string }).invitation_import = 'kept';
     await open({ read: READ });
-    const setAside = t('fileImport.invitation.listSetAside', { calendar: 'Privat' });
-    await waitFor(() => expect(announce).toHaveBeenCalledWith(setAside));
-    announce.mockClear();
+    // Set aside in "Privat": asked on import, not said here (2026-11-30).
+    await screen.findByRole('button', { name: '2 Termine importieren' });
+    expect(announce).not.toHaveBeenCalledWith(expect.stringMatching(/eigenen, ohne Teilnehmer/));
     fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
     await waitFor(() =>
       expect(announce).toHaveBeenCalledWith(
@@ -645,10 +667,25 @@ describe('ImportDialog → invitations, as the calendar takes them (I6)', () => 
     );
   });
 
+  it('writes nothing when the question before the import is answered no', async () => {
+    await open({ read: READ });
+    await waitFor(() => {
+      if (!screen.queryByRole('dialog', { name: 'Termine importieren?' })) {
+        fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+      }
+      expect(screen.getByRole('dialog', { name: 'Termine importieren?' })).toBeTruthy();
+    });
+    const question = screen.getByRole('dialog', { name: 'Termine importieren?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Termine importieren?' })).toBeNull());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(createRequests()).toHaveLength(0);
+  });
+
   it('imports nothing while it still asks whose they are', async () => {
     ownAddress.current = { 'cal-home': 'pending' };
     await open({ read: READ });
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     expect(
       await screen.findByText(
         'Aperio prüft noch, welche dieser Termine du selbst organisierst. Versuche es gleich noch einmal.',
@@ -669,7 +706,7 @@ describe('ImportDialog → invitations, as the calendar takes them (I6)', () => 
         'In „export.ics“ stehen 2 Termine. Nicht übernommen: die Aufgabe „Geschenke besorgen“.',
       ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '2 Termine importieren' }));
+    pressImport('2 Termine importieren');
     await waitFor(() => expect(createRequests()).toHaveLength(2));
     expect(createRequests()[1]).toMatchObject({
       attendees: ['Max <max@example.org>'],

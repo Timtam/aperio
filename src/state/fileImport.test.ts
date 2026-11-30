@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  importConfirmation,
+  oneQuestion,
   alreadyHeld,
   heldSentence,
   heldStatusSentence,
@@ -105,11 +107,8 @@ describe('importIntoSentence', () => {
     expect(importIntoSentence(invitation, { kind: 'invitation', tentative: true }, 'Arbeit', t)).toMatch(
       /Deine Antwort steht danach auf „Mit Vorbehalt“/,
     );
-    expect(importIntoSentence(invitation, { kind: 'set-aside' }, 'Arbeit', t)).toBe(
-      'Eine Einladung von erika@example.org: In „Arbeit“ lassen sich Organisator und Teilnehmer ' +
-        'nicht übernehmen, ohne dass jemand benachrichtigt wird. Der Termin wird deshalb dein ' +
-        'eigener, ohne Teilnehmer.',
-    );
+    // Set aside: asked on "Anlegen" instead (importConfirmation, 2026-11-30).
+    expect(importIntoSentence(invitation, { kind: 'set-aside' }, 'Arbeit', t)).toBeNull();
     expect(importIntoSentence(invitation, { kind: 'new' }, 'Arbeit', t)).toBeNull();
   });
 });
@@ -329,9 +328,8 @@ describe('invitationListSentence', () => {
     expect(
       invitationListSentence([{ kind: 'invitation', tentative: true }], 'Arbeit', t),
     ).toBe(t('fileImport.invitation.listKeptTentative', { calendar: 'Arbeit' }));
-    expect(invitationListSentence([{ kind: 'set-aside' }], 'Arbeit', t)).toBe(
-      t('fileImport.invitation.listSetAside', { calendar: 'Arbeit' }),
-    );
+    // Set aside: asked on import instead (importConfirmation, 2026-11-30).
+    expect(invitationListSentence([{ kind: 'set-aside' }], 'Arbeit', t)).toBeNull();
   });
 });
 
@@ -390,5 +388,72 @@ describe('importedCreate', () => {
     expect(create.use_calendar_defaults).toBe(false);
     expect(create.attendees).toEqual([]);
     expect(create.keeps_invitation).toBe(false);
+  });
+});
+
+// The one question before an import writes (Toni, 2026-11-30): every reason
+// in one sentence each, then one question; nothing where nothing surprises.
+describe('importConfirmation', () => {
+  const event = (title: string, uid: string | null = null) =>
+    ({ title, uid, organizer: 'erika@example.org' }) as unknown as Parameters<
+      typeof importConfirmation
+    >[0]['events'][number];
+  const events = [event('Chorprobe', 'a'), event('Projektbesprechung', 'b'), event('Sommerfest', 'c')];
+  const into = (index: number) =>
+    (index === 1 ? { kind: 'set-aside' } : { kind: 'new' }) as ReturnType<
+      Parameters<typeof importConfirmation>[0]['into']
+    >;
+
+  it('names the invitations set aside and the copies, by title, in one question', () => {
+    const q = importConfirmation(
+      {
+        events,
+        rows: [0, 1, 2],
+        into,
+        held: { status: 'known', held: new Set([0, 2]) },
+        calendar: 'Privat',
+        surface: 'list',
+      },
+      t,
+    );
+    expect(q?.title).toBe('Termine importieren?');
+    expect(q?.message).toBe(
+      '„Privat“ kann Organisator und Teilnehmer einer Einladung nicht übernehmen, ohne dass jemand benachrichtigt wird: „Projektbesprechung“ wird dein eigener Termin, ohne Teilnehmer. ' +
+        '„Chorprobe“ und „Sommerfest“ stehen schon in „Privat“ und werden als Kopien importiert. Trotzdem importieren?',
+    );
+  });
+
+  it('says a calendar that cannot tell, only where a row written has a UID', () => {
+    const unknowable = (rows: number[], list = events) =>
+      importConfirmation(
+        { events: list, rows, into: () => ({ kind: 'new' }), held: { status: 'unknowable' }, calendar: 'Google', surface: 'list' },
+        t,
+      );
+    expect(unknowable([0])?.message).toMatch(/behält die Kennung einer Datei nicht.*Was schon dort steht, käme doppelt\. Trotzdem importieren\?$/);
+    expect(unknowable([0], [event('Ohne', null)])).toBeNull();
+  });
+
+  it('asks nothing where nothing surprises', () => {
+    expect(
+      importConfirmation(
+        { events, rows: [0], into: () => ({ kind: 'new' }), held: { status: 'known', held: new Set() }, calendar: 'Privat', surface: 'list' },
+        t,
+      ),
+    ).toBeNull();
+  });
+
+  it('joins with the save question into one, under its own title', () => {
+    const imported = importConfirmation(
+      { events, rows: [0], into: () => ({ kind: 'new' }), held: { status: 'known', held: new Set([0]) }, calendar: 'Privat', surface: 'editor' },
+      t,
+    );
+    const save = { title: 'S', message: 'r. a', confirm: 'c', reasons: ['Ein Grund.'], ask: 'a', zone: true };
+    const both = oneQuestion(imported, save);
+    expect(both?.title).toBe('Termin anlegen?');
+    expect(both?.message).toBe(
+      'Dieser Termin steht schon in „Privat“. Anlegen legt eine Kopie an. Ein Grund. Trotzdem anlegen?',
+    );
+    expect(both?.zone).toBe(true);
+    expect(oneQuestion(null, null)).toBeNull();
   });
 });

@@ -244,7 +244,8 @@ Zielkalender über den Zeitraum der Termine.
     abgewählt, nennt sie mit Titel in einem Satz und an der Zeile („steht schon in
     „Arbeit““), angehakt „wird als Kopie importiert“, ohne UID; ein anderer
     Kalender hakt wieder an, was er nicht hat. Der Editor sagt „Dieser Termin
-    steht schon in …“ und legt dann eine Kopie an. Solange gefragt wird,
+    steht schon in …“ und legt dann eine Kopie an (seit 2026-11-30 als
+    Rückfrage vor dem Anlegen, siehe „Rückfragen statt Sätze“). Solange gefragt wird,
     schreibt keiner von beiden und sagt warum; wer nicht fragen konnte, sagt
     es und importiert mit UID (CalDAV lehnt ein Doppel dann ab).
 - **I5 Handy.** „Termine importieren …“ in der Kalenderliste mit
@@ -471,7 +472,8 @@ Fünf Prüfer (Kern, Adapter, Desktop, Handy, Doku), je mit einem Gegenprüfer:
   ein Anlegen die UID der Datei behält (CalDAV, Exchange, lokal). Wo nicht
   (Google beim gewöhnlichen Anlegen, Microsoft 365, Gerätekalender), fragt
   Aperio nicht, was der Kalender schon hält, und sagt in Liste und Editor,
-  dass es das dort nicht erkennen kann. Cache-Generation 9, weil gespeicherte
+  dass es das dort nicht erkennen kann (seit 2026-11-30 als Rückfrage vor dem
+  Schreiben). Cache-Generation 9, weil gespeicherte
   Kalenderlisten weder diese Angabe noch `invitation_import` tragen.
 - **Exchange, zweiter Kalenderordner** (Toni, 2026-10-26: erst live
   messen). Runde ICS-6 (Lauf 170846): Aperio schrieb die Anfrage in einen
@@ -527,3 +529,30 @@ Fünf Prüfer (Kern, Adapter, Desktop, Handy, Doku), je mit einem Gegenprüfer:
   bei `WM_SETFOCUS`). Sein Protokoll enthielt keine Zeile aus der Webansicht.
   Eine vorübergehende Fokus-Spur (`traceFocus`, drei Minuten ab dem Import,
   ohne Inhalte) misst den nächsten Durchlauf; danach beheben und entfernen.
+
+## Rückfragen statt Sätze (Toni, 2026-11-30)
+
+Was das Importieren verändert, sagt kein Satz mehr in Liste oder Editor;
+Aperio fragt einmal, bevor es schreibt, und schreibt bei Nein nichts.
+`importConfirmation` (`shared/fileImport.ts`) bildet aus den gewählten
+Terminen eine Frage oder `null`; Desktop (`ConfirmDialog`, Fokus auf
+„Abbrechen“) und Handy (`askNative`) zeigen dieselbe.
+
+- **Gründe**, in einer Frage zusammengefasst: eine fremde Einladung, die der
+  gewählte Kalender nicht behalten kann (wird der eigene Termin, ohne
+  Teilnehmer; je Titel, `setAside_one/_other`); Termine, die der Kalender
+  schon hält (`copies_one/_other`, kommen als Kopie); ein Kalender, der die
+  Kennung nicht behält oder dessen Abfrage scheiterte (`doubled`: was schon
+  dort steht, käme doppelt).
+- **Editor**: „Termin anlegen?“ mit „Anlegen“; trifft dort auch die Frage
+  „Trotzdem speichern?“ (Erinnerungen, die nicht ankommen; Serie in UTC) zu,
+  fasst `oneQuestion` beide in einen Dialog, nie zwei hintereinander.
+- **Liste**: „Termine importieren?“ mit „Importieren“; nach dem Ja startet der
+  Import erst, wenn der Dialog den Fokus zurückgegeben hat (zwei
+  Animationsframes), damit „Vorgang läuft, bitte warten“ nicht während der
+  Rückgabe aufgeht.
+- Weggefallen: die Sätze `fileImport.invitation.listSetAside`, der
+  Hinweis zur Kennung und „Dieser Termin steht schon in …“ als Feldhinweis;
+  `importIntoSentence` und `invitationListSentence` geben für „wird der
+  eigene Termin“ keinen Satz mehr. Die Zeile der Liste nennt Vorhandene
+  weiter („steht schon in …“).

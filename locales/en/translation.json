@@ -3116,7 +3116,6 @@
       "stillChecking": "Aperio is still checking whether you organize this appointment yourself. Try again in a moment.",
       "listKept": "Invitations from others keep their organizer and attendees in “{{calendar}}”, and nobody is notified.",
       "listKeptTentative": "Invitations from others keep their organizer and attendees in “{{calendar}}”, and nobody is notified. Your answer then reads “tentative”.",
-      "listSetAside": "“{{calendar}}” cannot take the organizer and the attendees of invitations without notifying someone; such appointments become your own, without attendees.",
       "listStillChecking": "Aperio is still checking which of these appointments you organize yourself. Try again in a moment."
     },
     "skipped": {
@@ -3184,6 +3183,19 @@
       "unknowable": "“{{calendar}}” does not keep a file's identity, so Aperio cannot tell what of this is already there.",
       "editorUnknowable": "“{{calendar}}” does not keep a file's identity, so Aperio cannot tell whether this appointment is already there.",
       "editorStillChecking": "Aperio is still checking whether this appointment is already in “{{calendar}}”. Try again in a moment."
+    },
+    "confirm": {
+      "titleEditor": "Create the appointment?",
+      "titleList": "Import the appointments?",
+      "askEditor": "Create it anyway?",
+      "askList": "Import anyway?",
+      "yesEditor": "Create",
+      "yesList": "Import",
+      "doubled": "What is there already would come twice.",
+      "setAside_one": "“{{calendar}}” cannot keep the organizer and attendees of an invitation without telling someone: {{titles}} becomes your own appointment, without attendees.",
+      "setAside_other": "“{{calendar}}” cannot keep the organizer and attendees of invitations without telling someone: {{titles}} become your own appointments, without attendees.",
+      "copies_one": "{{titles}} is in “{{calendar}}” already and is imported as a copy.",
+      "copies_other": "{{titles}} are in “{{calendar}}” already and are imported as copies."
     }
   }
 }

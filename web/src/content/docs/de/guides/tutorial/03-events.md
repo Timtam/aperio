@@ -666,13 +666,14 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   oder doppelt geschickt —, wird an der Kennung erkannt, die ihm die Datei
   gibt, in einem lokalen, iCloud-, anderen CalDAV- oder Exchange-Kalender.
   Die Liste nennt ihn und lässt ihn abgewählt; wer ihn anhakt, importiert ihn
-  als Kopie. Der Editor sagt es, bevor du anlegst, und **Anlegen** legt dann
-  eine Kopie an. Aperio fragt den gewählten Kalender, und wieder, wenn du
-  einen anderen wählst. Google (außer bei einer Einladung, die es in deinem
-  Hauptkalender behält), Microsoft 365 und die Kalender des Handys behalten
-  keine solche Kennung, und ein geänderter Termin, der als eigener Termin
-  kommt, hat keine: Die werden nicht erkannt und kommen erneut, und Liste
-  und Editor sagen das für einen solchen Kalender.
+  als Kopie. Liste und Editor fragen vorher, ob er trotzdem angelegt werden
+  soll; mit Ja legt Aperio eine Kopie an. Aperio fragt den gewählten
+  Kalender, und wieder, wenn du einen anderen wählst. Google (außer bei einer
+  Einladung, die es in deinem Hauptkalender behält), Microsoft 365 und die
+  Kalender des Handys behalten keine solche Kennung, und ein geänderter
+  Termin, der als eigener Termin kommt, hat keine: Die werden nicht erkannt
+  und kämen erneut, darum fragen Liste und Editor in einem solchen Kalender
+  vor dem Anlegen.
 - **Was die Datei außer Terminen enthält** — Aufgaben, Notizen, eine
   Absage, ein Gegenvorschlag zu einer Einladung, eine Antwort, die nichts
   beantwortet —, wird genannt und nicht übernommen. Eine Zusage, Absage oder
@@ -693,8 +694,8 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   Exchange den Termin zuerst in den Hauptkalender, und Aperio verschiebt ihn
   dann in den gewählten. Google behält sie in deinem Hauptkalender, nicht in deinen
   anderen Google-Kalendern. In einem Kalender, der das nicht kann, wird sie dein eigener
-  Termin, ohne Teilnehmer. Editor und Liste sagen, was davon für den gewählten Kalender
-  gilt.
+  Termin, ohne Teilnehmer; Editor und Liste fragen dann vorher, ob sie so
+  angelegt werden soll.
 - **Ein Meeting, das du selbst organisierst,** kommt als neuer Termin, mit
   seinen Teilnehmern, als hättest du ihn gerade angelegt. iCloud- und andere
   CalDAV-Kalender schreiben Teilnehmer nur zusammen mit ihren Einladungen;

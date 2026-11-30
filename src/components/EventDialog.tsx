@@ -195,6 +195,8 @@ import {
   zoneSentences,
   remindersNotArriving,
   saveAnywayQuestion,
+  oneQuestion,
+  importConfirmation,
   zoneToSave,
   zoneAppliedSeries,
   zoneSlotMoves,
@@ -901,21 +903,8 @@ export function EventDialog({
   );
   const importIsHeld = importHeld.status === 'known' && importHeld.held.has(0);
   const importCalendarName = importCalendar?.name ?? '';
-  const importHeldNote = !imported
-    ? null
-    : importIsHeld
-      ? t('fileImport.held.editor', { calendar: importCalendarName })
-      : importHeld.status === 'failed'
-        ? t('fileImport.held.editorFailed', { calendar: importCalendarName })
-        : importHeld.status === 'unknowable'
-          ? t('fileImport.held.editorUnknowable', { calendar: importCalendarName })
-          : null;
-  // Said once when it appears: the note comes after the dialog opened.
-  const saidHeldNote = useRef<string | null>(null);
-  useEffect(() => {
-    if (importHeldNote && saidHeldNote.current !== importHeldNote) announce(importHeldNote);
-    saidHeldNote.current = importHeldNote;
-  }, [importHeldNote, announce]);
+  // That the calendar holds it already, or cannot tell, is asked on
+  // "Anlegen" (`importConfirmation`; Toni, 2026-11-30), not said here.
   // Whose the imported appointment is, as the calendar picked tells (I6): the
   // account's own meeting is a new appointment; someone else's an invitation
   // the calendar keeps — shown as the file has it, locked like a received one,
@@ -2176,6 +2165,23 @@ export function EventDialog({
       // `true` where the question is now open and the save waits for it.
       const askSaveAnyway = (utcClock: string | null): boolean => {
         if (consent.savesAnyway === true) return false;
+        // An appointment from a file: someone else's invitation set aside,
+        // one the calendar holds already, or a calendar that cannot tell —
+        // asked in the same question (Toni, 2026-11-30).
+        const importQuestion =
+          !isEdit && imported
+            ? importConfirmation(
+                {
+                  events: [imported],
+                  rows: [0],
+                  into: () => importAs ?? { kind: 'new' },
+                  held: importHeld,
+                  calendar: importCalendarName,
+                  surface: 'editor',
+                },
+                t,
+              )
+            : null;
         const target = calendars.find((c) => c.id === form.calendarId);
         const rows = keepRemindersAsDefault ? [] : attachedRows(form.reminders);
         const lost = viewOnly
@@ -2185,14 +2191,17 @@ export function EventDialog({
               beforeEnd: target?.reminder_capabilities?.before_end ?? false,
               oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
             });
-        const question = saveAnywayQuestion(
-          {
-            calendar: target?.name ?? '',
-            utcClock,
-            lost,
-            placement: !targetIsLocal && !viewOnly,
-          },
-          t,
+        const question = oneQuestion(
+          importQuestion,
+          saveAnywayQuestion(
+            {
+              calendar: target?.name ?? '',
+              utcClock,
+              lost,
+              placement: !targetIsLocal && !viewOnly,
+            },
+            t,
+          ),
         );
         if (question === null) return false;
         setSaveAsk(question);
@@ -2382,6 +2391,18 @@ export function EventDialog({
       if (new Date(end).getTime() < new Date(start).getTime()) {
         setError(t('dialogs.event.endBeforeStart'));
         return;
+      }
+      // A file's appointment is asked about only once what the calendar
+      // holds and whose it is are known.
+      if (!isEdit && imported) {
+        if (importHeld.status === 'checking') {
+          setError(t('fileImport.held.editorStillChecking', { calendar: importCalendarName }));
+          return;
+        }
+        if (importAs?.kind === 'checking') {
+          setError(t('fileImport.invitation.stillChecking'));
+          return;
+        }
       }
       if (askSaveAnyway(view.calendarRefuses)) return;
 
@@ -3452,6 +3473,7 @@ export function EventDialog({
       fields,
       view,
       targetIsLocal,
+      importHeld,
       zoneEditing,
       seriesLoad,
       zoneFormOf,
@@ -3465,7 +3487,6 @@ export function EventDialog({
       importAs,
       importOwn,
       noticeOriginal,
-      importHeld.status,
       importCalendarName,
       onImported,
       locked,
@@ -3864,7 +3885,6 @@ export function EventDialog({
           <FocusableNote className="form__hint">{importNote}</FocusableNote>
         )}
         {importAsNote && <FocusableNote className="form__hint">{importAsNote}</FocusableNote>}
-        {importHeldNote && <FocusableNote className="form__hint">{importHeldNote}</FocusableNote>}
         {/* Not on a calendar Aperio cannot write to: the answer would be
             written to it (review of the read-only view, 2026-11-29). */}
         {isEdit && event && !viewOnly && (

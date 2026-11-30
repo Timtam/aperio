@@ -4,6 +4,7 @@ import {
   createRunsInSteps,
   heldSentence,
   heldStatusSentence,
+  importConfirmation,
   importedCreate,
   importFailureSentence,
   importInto,
@@ -20,6 +21,7 @@ import {
 } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useAnnouncer } from '../a11y/announcerContext';
 import { createEvent as apiCreateEvent } from '../api/client';
 import type { FileImport, ImportedEvent } from '../api/types';
@@ -356,7 +358,15 @@ function ImportList({
     });
   };
 
-  const importChosen = async () => {
+  // The one question before the import writes (Toni, 2026-11-30): someone
+  // else's invitations set aside, appointments the calendar holds already,
+  // a calendar that cannot tell (`importConfirmation`).
+  const [importAsk, setImportAsk] = useState<{
+    title: string;
+    message: string;
+    confirm: string;
+  } | null>(null);
+  const importChosen = async (confirmed = false) => {
     if (busy) return;
     if (!calendarId) {
       setNotice(t('fileImport.noCalendar'));
@@ -375,6 +385,23 @@ function ImportList({
     if (toImport.some(({ event }) => intoOf(event).kind === 'checking')) {
       setNotice(t('fileImport.invitation.listStillChecking'));
       return;
+    }
+    if (!confirmed) {
+      const question = importConfirmation(
+        {
+          events,
+          rows: toImport.map(({ index }) => index),
+          into: (index) => intoOf(events[index]),
+          held,
+          calendar: calendarName,
+          surface: 'list',
+        },
+        t,
+      );
+      if (question) {
+        setImportAsk(question);
+        return;
+      }
     }
     setBusy(true);
     setNotice(null);
@@ -549,6 +576,21 @@ function ImportList({
       </div>
     </Modal>
     {waitDialog}
+    {importAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setImportAsk(null)}
+        onConfirm={() => {
+          setImportAsk(null);
+          // After the question is gone: the "please wait" dialog may open at
+          // once, and must not open while this one hands the focus back.
+          requestAnimationFrame(() => requestAnimationFrame(() => void importChosen(true)));
+        }}
+        title={importAsk.title}
+        message={importAsk.message}
+        confirmLabel={importAsk.confirm}
+      />
+    )}
     </>
   );
 }

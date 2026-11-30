@@ -66,6 +66,8 @@ import {
   zoneSentences,
   remindersNotArriving,
   saveAnywayQuestion,
+  oneQuestion,
+  importConfirmation,
   zoneToSave,
   weekdayQuestion,
   zoneAppliedSeries,
@@ -621,15 +623,9 @@ function EventEditorScreen({
   );
   const importIsHeld = importHeld.status === 'known' && importHeld.held.has(0);
   const importCalendarName = importCalendar?.name ?? '';
-  const importHeldNote = !imported
-    ? null
-    : importIsHeld
-      ? t('fileImport.held.editor', { calendar: importCalendarName })
-      : importHeld.status === 'failed'
-        ? t('fileImport.held.editorFailed', { calendar: importCalendarName })
-        : importHeld.status === 'unknowable'
-          ? t('fileImport.held.editorUnknowable', { calendar: importCalendarName })
-          : null;
+  // That the calendar holds it already, or cannot tell, is asked on save
+  // (`importConfirmation`; Toni, 2026-11-30), not said here. Mirrors the
+  // desktop.
   // Whose the imported appointment is, as the calendar picked tells (I6): the
   // account's own meeting is a new appointment; someone else's an invitation
   // the calendar keeps — shown as the file has it, locked like a received one,
@@ -1552,23 +1548,14 @@ function EventEditorScreen({
 
   const importAsNote =
     imported && importAs ? importIntoSentence(imported, importAs, importCalendarName, t) : null;
-  // Each said once when it appears: they come after the editor opened.
-  const saidImportNotes = useRef<{ as: string | null; held: string | null }>({
-    as: null,
-    held: null,
-  });
+  // Said once when it appears: it comes after the editor opened.
+  const saidImportNotes = useRef<{ as: string | null }>({ as: null });
   useEffect(() => {
     if (importAsNote && saidImportNotes.current.as !== importAsNote) {
       AccessibilityInfo.announceForAccessibilityWithOptions(importAsNote, { queue: true });
     }
     saidImportNotes.current.as = importAsNote;
   }, [importAsNote]);
-  useEffect(() => {
-    if (importHeldNote && saidImportNotes.current.held !== importHeldNote) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(importHeldNote, { queue: true });
-    }
-    saidImportNotes.current.held = importHeldNote;
-  }, [importHeldNote]);
   // Someone else's meeting, as the notice rules read it: nobody to offer to
   // tell, as for a received invitation. An appointment on a calendar Aperio
   // cannot write to reads the same: nothing saved there reaches anyone, so
@@ -1884,6 +1871,22 @@ function EventEditorScreen({
     // on the zone button. Mirrors the desktop.
     const askSaveAnyway = async (utcClock: string | null): Promise<boolean> => {
       if (consent.savesAnyway === true) return false;
+      // An appointment from a file: someone else's invitation set aside, one
+      // the calendar holds already, or a calendar that cannot tell — asked in
+      // the same question (Toni, 2026-11-30). Mirrors the desktop.
+      const importQuestion = imported
+        ? importConfirmation(
+            {
+              events: [imported],
+              rows: [0],
+              into: () => importAs ?? { kind: 'new' },
+              held: importHeld,
+              calendar: importCalendarName,
+              surface: 'editor',
+            },
+            t,
+          )
+        : null;
       const target = calendars.find((c) => c.id === calId);
       const rows = keepRemindersAsDefault ? [] : attachedRows(reminders);
       const lost = viewOnly
@@ -1893,14 +1896,17 @@ function EventEditorScreen({
             beforeEnd: target?.reminder_capabilities?.before_end ?? false,
             oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
           });
-      const question = saveAnywayQuestion(
-        {
-          calendar: target?.name ?? '',
-          utcClock,
-          lost,
-          placement: placementOffered && !viewOnly,
-        },
-        t,
+      const question = oneQuestion(
+        importQuestion,
+        saveAnywayQuestion(
+          {
+            calendar: target?.name ?? '',
+            utcClock,
+            lost,
+            placement: placementOffered && !viewOnly,
+          },
+          t,
+        ),
       );
       if (question === null) return false;
       const yes = await askNative(question, t('dialogs.confirm.cancel'));
@@ -3065,7 +3071,7 @@ function EventEditorScreen({
     imported,
     importAs,
     importOwn,
-    importHeld.status,
+    importHeld,
     importIsHeld,
     importCalendarName,
     importToken,
@@ -3463,11 +3469,6 @@ function EventEditorScreen({
       {importAsNote != null && (
         <Text style={styles.hint} accessibilityRole="text">
           {importAsNote}
-        </Text>
-      )}
-      {importHeldNote != null && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {importHeldNote}
         </Text>
       )}
 
