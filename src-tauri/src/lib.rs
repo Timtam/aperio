@@ -974,6 +974,7 @@ pub fn run() {
             // answers a reply file brings, and those a meeting shows.
             commands::send_invitation_mail,
             commands::invitation_mail_plan,
+            commands::invitation_series_rows,
             commands::apply_invitation_replies,
             commands::invitation_guest_answers,
             commands::inspect_plugin_archive,

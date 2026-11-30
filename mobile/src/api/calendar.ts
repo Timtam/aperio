@@ -366,6 +366,12 @@ export interface InvitationMailFile {
   recipients: { name: string | null; address: string }[];
   /** The occurrences it is limited to; empty for the whole appointment. */
   occurrences: MailOccurrence[];
+  /** Whether it cancels: an update also cancels what it cut off to its own
+   *  guests. */
+  cancel?: boolean;
+  /** The changed occurrences its series leaves out: its guests were taken
+   *  off them. */
+  left_out?: MailOccurrence[];
 }
 
 /** Enter the guests' answers a reply file brought, each at its meeting
@@ -400,6 +406,8 @@ export const invitationMail = async (args: {
   to?: string[];
   cancel?: boolean;
   occurrence?: OccurrenceCancel<CalendarEvent>;
+  /** Changed occurrences a delete or a cut took, read before it. */
+  gone?: CalendarEvent[];
 }): Promise<InvitationMailFile[]> =>
   JSON.parse(
     await CalFfi.invitationMailJson(
@@ -409,6 +417,7 @@ export const invitationMail = async (args: {
         to: args.to ?? null,
         cancel: args.cancel ?? false,
         occurrence: args.occurrence ?? null,
+        gone: args.gone ?? [],
       }),
     ),
   ) as InvitationMailFile[];
@@ -421,6 +430,7 @@ export const invitationMailPlan = async (args: {
   to?: string[];
   cancel?: boolean;
   occurrence?: OccurrenceCancel<CalendarEvent>;
+  gone?: CalendarEvent[];
 }): Promise<MailPlan[]> =>
   JSON.parse(
     await CalFfi.invitationMailJson(
@@ -429,10 +439,20 @@ export const invitationMailPlan = async (args: {
         to: args.to ?? null,
         cancel: args.cancel ?? false,
         occurrence: args.occurrence ?? null,
+        gone: args.gone ?? [],
         plan_only: true,
       }),
     ),
   ) as MailPlan[];
+
+/** The changed occurrences of the series `event`, read as a send reads
+ *  them: from the provider wherever the cache is not known to be whole. A
+ *  delete or a cut reads them before it (`gone`). Mirrors the desktop
+ *  `invitationSeriesRows`. */
+export const invitationSeriesRows = async (event: CalendarEvent): Promise<CalendarEvent[]> =>
+  JSON.parse(
+    await CalFfi.invitationMailJson(JSON.stringify({ event, rows_only: true })),
+  ) as CalendarEvent[];
 
 /** RSVP to an invitation: set the connected user's participation `status` on the
  *  meeting. `sendResponse` also emails the reply to the organizer on a

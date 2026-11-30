@@ -2153,9 +2153,10 @@ function EventEditorScreen({
         // One occurrence of a series invited by file, changed: the guests
         // hear of it by an update of the series, whose file carries the
         // changed occurrence (stage 7), after the carry question or alone. A
-        // guest taken off one occurrence keeps the others: no cancellation.
-        // Nothing where the change left the series (an occurrence Exchange
-        // detached is a meeting of its own). Mirrors the desktop.
+        // guest taken off it gets its cancellation first, and a series
+        // without it in the update. Nothing where the change left the series
+        // (an occurrence Exchange detached is a meeting of its own). Mirrors
+        // the desktop.
         const occurrenceRow = isProviderOverride(original)
           ? original
           : occurrenceBefore(original, occurrenceWriteKind.occurrence);
@@ -2163,11 +2164,14 @@ function EventEditorScreen({
         // override itself, or the series row (`occurrenceRow` keeps the
         // master's id with the slot's times, which would be sent as a series
         // starting there; review round 8).
+        // A guest taken off this occurrence alone gets its cancellation
+        // first. Mirrors the desktop.
         const followUp = occurrenceUpdateOffer(
           updated,
           occurrenceRow,
           isSeriesOccurrence(updated),
           original,
+          occurrenceWriteKind.occurrence,
         );
         if (
           await offerToCarry(

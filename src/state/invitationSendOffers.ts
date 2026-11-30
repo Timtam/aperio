@@ -1,10 +1,17 @@
 import {
+  goneFields,
   isProviderOverride,
   occurrenceOfSeries,
+  readGoneOccurrences,
   type InvitationSendOffer,
 } from '@aperio/shared';
 
-import { addEventExdate, deleteEventById, getEventById } from '../api/client';
+import {
+  addEventExdate,
+  deleteEventById,
+  getEventById,
+  invitationSeriesRows,
+} from '../api/client';
 import type { CalendarEvent } from '../api/types';
 
 /**
@@ -56,10 +63,27 @@ async function byFileMeeting(id: string, calendarId: string): Promise<CalendarEv
   }
 }
 
+/** A series' changed occurrences with guests of their own, read before a
+ *  delete takes them as a send reads them; where they cannot be read, the
+ *  cancellation of the series still goes out and says so. */
+const changedOccurrences = (meeting: CalendarEvent) =>
+  readGoneOccurrences(
+    meeting,
+    null,
+    () => invitationSeriesRows(meeting),
+    (err) => {
+      // eslint-disable-next-line no-console
+      console.warn("reading a series' occurrences before its delete failed", err);
+    },
+  );
+
 /**
  * A delete the user asked for. A meeting invited by file is read first — the
  * cancellation needs its UID and guests, which the delete takes away — and
- * once it is deleted, its cancellation is offered.
+ * once it is deleted, its cancellation is offered. A series' changed
+ * occurrences are read too: their own guests, who never had the series'
+ * file, get their cancellation in the same send (TODO: „Die Absage einer
+ * gelöschten Serie erreicht Gäste nur einzelner Vorkommen nicht“).
  */
 export async function deleteEventByUser(
   id: string,
@@ -67,8 +91,15 @@ export async function deleteEventByUser(
   sendCancellations?: boolean,
 ): Promise<void> {
   const meeting = await byFileMeeting(id, calendarId);
+  const gone = meeting ? await changedOccurrences(meeting) : null;
   await deleteEventById(id, calendarId, sendCancellations);
-  if (meeting) offerInvitationSend({ event: meeting, offer: 'cancel' });
+  if (meeting) {
+    offerInvitationSend({
+      event: meeting,
+      offer: 'cancel',
+      ...(gone ? goneFields(gone) : {}),
+    });
+  }
 }
 
 /**
