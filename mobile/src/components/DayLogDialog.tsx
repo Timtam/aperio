@@ -66,7 +66,11 @@ export function DayLogDialog({
         setMarkers(sortDayMarkers(vocabulary));
         setLog(loaded);
       } catch (err) {
-        if (!cancelled) showSaid(setError, err instanceof Error ? err.message : String(err));
+        // Queued: the dialog moves the focus to its title as it opens.
+        if (!cancelled) {
+          const message = err instanceof Error ? err.message : String(err);
+          showSaid(setError, message, message, true);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }

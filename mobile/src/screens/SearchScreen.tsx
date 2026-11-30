@@ -305,7 +305,7 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
       )}
 
       {hasQuery && (
-        <SaidText style={styles.status} sayFirst quiet={loading}>
+        <SaidText style={styles.status} quiet={loading}>
           {status}
         </SaidText>
       )}

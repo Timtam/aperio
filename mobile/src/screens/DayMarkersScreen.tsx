@@ -95,7 +95,7 @@ export default function DayMarkersScreen() {
       await refresh();
       announce(t('dialogs.settings.dayMarkers.added', { name }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      showSaid(setError, err instanceof Error ? err.message : String(err));
     }
   }, [newName, newSymbol, refresh, announce, t, focus]);
 
@@ -124,7 +124,7 @@ export default function DayMarkersScreen() {
         // without this nothing at all confirms the edit landed.
         announce(t('dialogs.settings.dayMarkers.saved', { name: trimmed }));
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        showSaid(setError, err instanceof Error ? err.message : String(err));
       }
     },
     [refresh, announce, t],
@@ -138,7 +138,7 @@ export default function DayMarkersScreen() {
         await refresh();
         announce(t('dialogs.settings.dayMarkers.deleted', { name: marker.name }));
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        showSaid(setError, err instanceof Error ? err.message : String(err));
       }
     },
     [refresh, announce, t, focus],

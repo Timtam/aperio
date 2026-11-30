@@ -329,7 +329,10 @@ wird, wenn etwas geschieht (ein Fehler nach einem Tippen, ein Ladefehler), geht
 auch mit denselben Worten wie zuvor. Eine Zeile, die aus dem Bildschirm folgt
 (eine Anzahl, ein Suchergebnis, eine Warnung), ist ein `SaidText`
 (mobile/src/components/SaidText.tsx): gesagt, wenn sich ihre Worte ändern;
-Zwischenstände wie „Suche läuft …“ bleiben still. Wege, die ihre Zeile schon
+Zwischenstände wie „Suche läuft …“ bleiben still, und eine Suchzeile sagt nur
+das Ergebnis für die Eingabe, für die gesucht wurde. Bewegt der Bildschirm
+danach den Fokus, kommt der Satz nach dem Fokuswechsel in die Warteschlange;
+vorher gesagt, schnitt ihn das Vorlesen des Feldes ab. Wege, die ihre Zeile schon
 auf beiden Plattformen selbst ansagen, bleiben dabei. Statuszeilen, die sich im
 Hintergrund ändern (zuletzt synchronisiert, Stand der externen Daten), sagt iOS
 nicht an (2026-11-30).
