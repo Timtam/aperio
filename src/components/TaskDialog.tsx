@@ -48,6 +48,7 @@ import {
   selfAssignOnStatusChange,
   taskAssignmentMode,
   taskPrefillFrom,
+  taskTimeLossQuestion,
   withLaterForBusy,
   writeAfterLanded,
   writeErrorMessage,
@@ -102,6 +103,7 @@ import { readLastUsedTaskList, writeLastUsedTaskList } from './lastUsedTaskList'
 import { AssigneePicker } from './AssigneePicker';
 import { ColorLabelSelect } from './ColorLabelSelect';
 import { Modal } from './Modal';
+import { ConfirmDialog } from './ConfirmDialog';
 import { TitleSuggestBox } from './TitleSuggestBox';
 import {
   rankTaskSuggestions,
@@ -1301,8 +1303,15 @@ export function TaskDialog({
     ],
   );
 
+  // Saving a time into a list that keeps whole days loses it: asked first
+  // (Toni, 2026-11-30: "Uhrzeit der Aufgabe"). The answer saves without it.
+  const [timeLossAsk, setTimeLossAsk] = useState<{
+    key: string;
+    values: Record<string, string>;
+  } | null>(null);
+  const listSelectRef = useRef<HTMLSelectElement>(null);
   const onSubmit = useCallback(
-    async (e: FormEvent) => {
+    async (e: FormEvent, withoutTimes = false) => {
       e.preventDefault();
       if (submitting) return;
       setError(null);
@@ -1326,13 +1335,33 @@ export function TaskDialog({
         return;
       }
 
+      if (!withoutTimes) {
+        const ask = taskTimeLossQuestion({
+          storable: timeOfDayStorable,
+          listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
+          scheduledDate: form.scheduledDate,
+          scheduledTime: form.scheduledTime,
+          deadlineDate: form.deadlineDate,
+          deadlineTime: form.deadlineTime,
+        });
+        if (ask) {
+          setTimeLossAsk(ask);
+          return;
+        }
+      }
+
+      const split = splitDeadline(form);
+      // Without its time, as the user answered: written as none rather than
+      // left for the server to drop, so the store and the caches agree.
       const {
         scheduled_date,
         scheduled_time,
         scheduled_end_time,
         deadline_date,
         deadline_time,
-      } = splitDeadline(form);
+      } = withoutTimes
+        ? { ...split, scheduled_time: null, scheduled_end_time: null, deadline_time: null }
+        : split;
 
       // "Started → pin to today": a task that moves into `in_progress`
       // while it has no scheduled day gets pinned to today, so the
@@ -1722,6 +1751,7 @@ export function TaskDialog({
       submitting,
       isEdit,
       task,
+      timeOfDayStorable,
       announce,
       onClose,
       t,
@@ -1771,6 +1801,7 @@ export function TaskDialog({
   }
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={onClose}
@@ -1792,6 +1823,7 @@ export function TaskDialog({
         <label className="form__field">
           <span className="form__label">{t('dialogs.task.fields.list')}</span>
           <select
+            ref={listSelectRef}
             value={form.listId}
             onChange={(e) => {
               // The user has answered the question the note asked.
@@ -2673,6 +2705,25 @@ export function TaskDialog({
         </div>
       </form>
     </Modal>
+    {timeLossAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => {
+          setTimeLossAsk(null);
+          // The time controls are hidden in such a list: the way to keep the
+          // time is another list.
+          requestAnimationFrame(() => listSelectRef.current?.focus());
+        }}
+        onConfirm={() => {
+          setTimeLossAsk(null);
+          void onSubmit({ preventDefault: () => {} } as unknown as FormEvent, true);
+        }}
+        title={t('dialogs.task.timeLoss.title')}
+        message={t(timeLossAsk.key, timeLossAsk.values)}
+        confirmLabel={t('dialogs.task.timeLoss.yes')}
+      />
+    )}
+    </>
   );
 }
 

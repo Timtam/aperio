@@ -56,6 +56,7 @@ import {
   offerOptions,
   offerUsable,
   prefillTarget,
+  taskTimeLossQuestion,
   toBackend,
   type AssigneePool,
 } from '@aperio/shared';
@@ -81,6 +82,7 @@ import { DescriptionLinks } from '../components/DescriptionLinks';
 import { SignatureButton } from '../components/SignatureButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
+import { askNative } from '../components/askNative';
 import { RemindersEditor } from '../components/RemindersEditor';
 import { SegmentedSelect } from '../components/SegmentedSelect';
 import { SoundSelect } from '../components/SoundSelect';
@@ -866,7 +868,7 @@ export default function TaskEditorModal({
     });
   }, [form.status, loaded, i18n.language, t]);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (withoutTimes = false) => {
     acted();
     const title = form.title.trim();
     if (!title) {
@@ -907,14 +909,45 @@ export default function TaskEditorModal({
       AccessibilityInfo.announceForAccessibility(t('mobile.invalidDateTime'));
       return;
     }
-    const sched = toStored(form.scheduledDate, form.scheduledTime);
+    // Saving a time into a list that keeps whole days loses it: asked first
+    // in a native alert (Toni, 2026-11-30: "Uhrzeit der Aufgabe"). The answer
+    // saves without it. Mirrors the desktop.
+    if (!withoutTimes) {
+      const ask = taskTimeLossQuestion({
+        storable: canSetTime,
+        listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
+        scheduledDate: form.scheduledDate,
+        scheduledTime: form.scheduledTime,
+        deadlineDate: form.deadlineDate,
+        deadlineTime: form.deadlineTime,
+      });
+      if (ask) {
+        const yes = await askNative(
+          {
+            title: t('dialogs.task.timeLoss.title'),
+            message: t(ask.key, ask.values),
+            confirm: t('dialogs.task.timeLoss.yes'),
+          },
+          t('dialogs.confirm.cancel'),
+        );
+        if (yes) await save(true);
+        return;
+      }
+    }
+    // Without its time, as the user answered: written as none rather than
+    // left for the server to drop, so the store and the caches agree.
+    const sched = withoutTimes
+      ? toStored(form.scheduledDate, '')
+      : toStored(form.scheduledDate, form.scheduledTime);
     // A block that ends before it starts is not one; the store drops it too,
     // but agreeing here keeps the editor and the row saying the same thing.
     const schedEnd =
       sched.time && form.scheduledEndTime > form.scheduledTime
         ? `${form.scheduledEndTime}:00`
         : null;
-    const dead = toStored(form.deadlineDate, form.deadlineTime);
+    const dead = withoutTimes
+      ? toStored(form.deadlineDate, '')
+      : toStored(form.deadlineDate, form.deadlineTime);
     const description = form.description.trim() || null;
     setError(null);
     // The staged subtasks not made yet, as the save goes: what a leftover
@@ -1300,6 +1333,7 @@ export default function TaskEditorModal({
     acted,
     canRecur,
     canSection,
+    canSetTime,
     caps,
     isLocalList,
     form,

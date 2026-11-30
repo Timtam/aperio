@@ -2248,6 +2248,11 @@
         "fixedDateDay": "Day (1–31)",
         "fixedDateAdd": "Add date",
         "fixedDateRemove": "Remove date"
+      },
+      "timeLoss": {
+        "title": "Save without a time?",
+        "question": "“{{list}}” keeps whole days only; the task’s time is lost when it is saved. Save it without a time?",
+        "yes": "Save without a time"
       }
     },
     "taskMembers": {

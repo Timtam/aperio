@@ -49,6 +49,7 @@ export * from './notifyAttendees';
 export * from './invitationWay';
 export * from './containerDelete';
 export * from './meetingRemoval';
+export * from './taskTimeLoss';
 export * from './invitationSend';
 export * from './invitationReply';
 export * from './reminderTap';

@@ -2248,6 +2248,11 @@
         "fixedDateDay": "Tag (1–31)",
         "fixedDateAdd": "Termin hinzufügen",
         "fixedDateRemove": "Termin entfernen"
+      },
+      "timeLoss": {
+        "title": "Ohne Uhrzeit speichern?",
+        "question": "„{{list}}“ speichert nur ganze Tage; die Uhrzeit der Aufgabe geht beim Speichern verloren. Ohne Uhrzeit speichern?",
+        "yes": "Ohne Uhrzeit speichern"
       }
     },
     "taskMembers": {
