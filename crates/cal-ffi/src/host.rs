@@ -11413,9 +11413,24 @@ mod tests {
             plan,
             serde_json::json!([{
                 "recipients": [{ "name": "Ana", "address": "ana@example.org" }],
-                "occurrences": []
+                "occurrences": [],
+                "cancel": false,
+                "left_out": []
             }])
         );
+        // The series' changed occurrences as a send reads them, for a delete
+        // or a cut to read before it: none for a single meeting.
+        let rows_request = serde_json::json!({ "event": created, "rows_only": true });
+        let rows: serde_json::Value = serde_json::from_str(
+            &host
+                .invitation_mail_json(
+                    rows_request.to_string(),
+                    cache.to_string_lossy().into_owned(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rows, serde_json::json!([]));
 
         let without = serde_json::json!({ "event": created, "reply_to": " " });
         let err = host
