@@ -1882,7 +1882,9 @@
           "accepted": "Accepted",
           "tentative": "Tentative",
           "declined": "Declined"
-        }
+        },
+        "followingNotAnswerable": "An answer goes to one appointment or to the whole series, not to all following ones. Open the appointment or the series for it.",
+        "occurrenceUnsupported": "Aperio cannot answer this one appointment in this calendar. Nothing was answered. Open the series to answer it as a whole."
       },
       "noColorLabel": "(No label)",
       "recurrence": {

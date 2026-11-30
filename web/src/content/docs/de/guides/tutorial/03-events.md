@@ -173,7 +173,12 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > eingeladen wurdest (iCloud, Google, Exchange/Outlook), erscheint oben im
 > Dialog **Deine Antwort** mit den Schaltflächen **Zusagen**, **Vorläufig**
 > und **Absagen** – die aktuelle Antwort ist hervorgehoben. Deine Antwort
-> geht automatisch an den Organisator. Bist du selbst der Organisator,
+> geht automatisch an den Organisator. Bei einer Serie gilt sie für das, was
+> du geöffnet hast: **Nur diesen Termin** antwortet nur diesem einen Termin,
+> **Ganze Serie** der ganzen Serie. Bei **Diesen und alle folgenden** gibt es
+> keine Antwort, denn Kalender nehmen eine Antwort nur für einen Termin oder
+> die ganze Serie an. Kann ein Kalender einem einzelnen Termin nicht
+> antworten, sagt Aperio das und antwortet nicht der Serie. Bist du selbst der Organisator,
 > siehst du stattdessen den Antwortstatus aller Teilnehmer; der Organisator
 > ist nicht darunter.
 

@@ -158,7 +158,12 @@ In the event dialog you can also set:
 > invited to (iCloud, Google, Exchange/Outlook), **Your response** appears
 > at the top of the dialog with **Accept**, **Tentative** and **Decline**
 > buttons — your current reply is highlighted. Your answer is sent to the
-> organizer automatically. If you are the organizer, you instead see each
+> organizer automatically. In a series it holds for what you opened: **This
+> occurrence only** answers that one appointment, **Whole series** the whole
+> series. **This and all following** offers no answer, as calendars take an
+> answer only for one appointment or the whole series. Where a calendar cannot
+> answer a single appointment, Aperio says so and does not answer the series
+> instead. If you are the organizer, you instead see each
 > attendee's response status; the organizer is not among them.
 
 ## Editing, moving and deleting events

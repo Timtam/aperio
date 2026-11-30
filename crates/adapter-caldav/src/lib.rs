@@ -1503,6 +1503,54 @@ impl CalendarFeature for CaldavAdapter {
         .map_err(to_core_error)
     }
 
+    /// One occurrence of a series: our `PARTSTAT` in the occurrence's own
+    /// block alone ([`events::respond_to_occurrence`]). An occurrence the
+    /// server keeps no block for is refused, never answered as the series.
+    async fn respond_to_occurrence(
+        &self,
+        series_id: &str,
+        occurrence: chrono::DateTime<chrono::Utc>,
+        status: AttendeeStatus,
+        send_response: bool,
+    ) -> CoreResult<()> {
+        let discovery = self.discover().await.map_err(to_core_error)?;
+        let self_email = discovery
+            .calendar_user_address
+            .as_deref()
+            .map(|a| {
+                let a = a.trim();
+                a.strip_prefix("mailto:")
+                    .or_else(|| a.strip_prefix("MAILTO:"))
+                    .unwrap_or(a)
+            })
+            .ok_or_else(|| {
+                CoreError::Unsupported(
+                    "RSVP needs the account's calendar-user-address, which this server didn't advertise".into(),
+                )
+            })?;
+        let own = self.own_identity().await?;
+        let answered = events::respond_to_occurrence(
+            &self.http,
+            &discovery.dav_root,
+            series_id,
+            occurrence,
+            self_email,
+            status,
+            send_response,
+            &self.credentials,
+            &own,
+        )
+        .await
+        .map_err(to_core_error)?;
+        if answered {
+            Ok(())
+        } else {
+            Err(CoreError::Unsupported(
+                "this occurrence has no copy of its own on the server; answering it alone is not supported yet".into(),
+            ))
+        }
+    }
+
     fn calendar_color(&self, _calendar_id: &str) -> Option<ContainerColor> {
         // The color is fetched together with the listing and lives
         // on the Calendar struct already. A second per-id round-trip

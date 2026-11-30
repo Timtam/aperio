@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 
 import { eventWriteErrorMessage } from '@aperio/shared';
 import { useAnnouncer } from '../a11y/announcerContext';
+import { FocusableNote } from '../a11y/FocusableNote';
 import { respondToEvent } from '../api/client';
 import type { AttendeeStatus, CalendarEvent } from '../api/types';
-import { seriesIdOf } from '../intl/recurrence';
+import { answerTargetId } from '../intl/recurrence';
 import { resolveCalendarUserEmail } from '../state/currentUserEmail';
 
 /** The three respondable statuses, in the order we render the buttons. */
@@ -23,6 +24,9 @@ function normalizeEmail(value: string | null | undefined): string {
 
 export interface EventRsvpProps {
   event: CalendarEvent;
+  /** The scope the editor was opened on: an answer goes to that one
+   *  occurrence or to the series, never to the series for one occurrence. */
+  scope?: 'series' | 'occurrence' | 'this_and_future' | null;
   /** Called after a successful response so the host can refresh + close. */
   onResponded: () => void;
 }
@@ -42,7 +46,7 @@ export interface EventRsvpProps {
  * (local/iCal, or a provider that can't report it) the component
  * renders nothing.
  */
-export function EventRsvp({ event, onResponded }: EventRsvpProps) {
+export function EventRsvp({ event, scope, onResponded }: EventRsvpProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
   const responses = event.attendee_responses ?? [];
@@ -105,13 +109,25 @@ export function EventRsvp({ event, onResponded }: EventRsvpProps) {
   // Only a (non-organizer) attendee can respond.
   if (!myResponse) return null;
 
+  // What the answer goes to: the one occurrence or the series, as opened.
+  const target = answerTargetId(event, scope);
+  if (target == null) {
+    return (
+      <div className="rsvp">
+        <span className="form__label">{t('dialogs.event.rsvp.yourResponseLabel')}</span>
+        <FocusableNote className="form__hint">
+          {t('dialogs.event.rsvp.followingNotAnswerable')}
+        </FocusableNote>
+      </div>
+    );
+  }
+  const oneOccurrence = target !== answerTargetId(event, 'series');
+
   const respond = async (status: AttendeeStatus) => {
     setPending(status);
     setError(null);
     try {
-      // Respond against the series id so a recurring-occurrence's
-      // synthetic `@ISO` suffix doesn't reach the provider.
-      await respondToEvent(event.calendar_id, seriesIdOf(event), status, true);
+      await respondToEvent(event.calendar_id, target, status, true);
       setAnswered(status);
       announce(
         t('dialogs.event.rsvp.responded', {
@@ -120,7 +136,14 @@ export function EventRsvp({ event, onResponded }: EventRsvpProps) {
       );
       onResponded();
     } catch (err) {
-      setError(eventWriteErrorMessage(err, t));
+      // A calendar that cannot answer one occurrence refuses; the series is
+      // never answered instead.
+      const unsupported = (err as { code?: string } | null)?.code === 'unsupported';
+      setError(
+        oneOccurrence && unsupported
+          ? t('dialogs.event.rsvp.occurrenceUnsupported')
+          : eventWriteErrorMessage(err, t),
+      );
     } finally {
       setPending(null);
     }

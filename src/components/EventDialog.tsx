@@ -3817,6 +3817,9 @@ export function EventDialog({
         {isEdit && event && !viewOnly && (
           <EventRsvp
             event={event}
+            // The answer goes where the editor was opened: one occurrence or
+            // the series (Toni, 2026-11-30).
+            scope={isOccurrence ? editScope : null}
             // Answering leaves a locked invitation open: the reminders are
             // the only thing left to save here, and closing would throw them
             // away. The views still refresh.

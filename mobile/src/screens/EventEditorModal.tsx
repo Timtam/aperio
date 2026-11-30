@@ -4060,6 +4060,10 @@ function EventEditorScreen({
       {editing && original != null && !viewOnly && (
         <EventRsvp
           event={original}
+          // The answer goes where the editor was opened: one occurrence or the
+          // series (Toni, 2026-11-30). Mirrors the desktop.
+          scope={isOccurrence ? editScope : null}
+          occurrence={isOccurrence ? occurrence : null}
           // Answering leaves a locked invitation open: the reminders are the
           // only thing left to save there, and leaving would throw them away.
           onResponded={() => {

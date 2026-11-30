@@ -12,6 +12,7 @@ import {
   splitRRuleForEdit,
   withCreatedRecurrenceZone,
   editedRecurrence,
+  answerTargetId,
 } from './recurrence';
 import type { CalendarEvent } from '../api/types';
 import {
@@ -1508,5 +1509,45 @@ describe("an end on the series' clock (140a-142a)", () => {
     expect(endsByDateOf(undefined)).toBe(false);
     expect(endsByDateOf({ recurrence_capabilities: { ends_by_date: true } })).toBe(true);
     expect(endsByDateOf({ recurrence_capabilities: null })).toBe(false);
+  });
+});
+
+describe('answerTargetId', () => {
+  const series = {
+    id: 'M:series',
+    calendar_id: 'c',
+    start: '2026-12-07T09:00:00Z',
+    end: '2026-12-07T10:00:00Z',
+    all_day: false,
+    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+  } as unknown as CalendarEvent;
+  const expanded = {
+    ...series,
+    id: 'M:series@2026-12-14T09:00:00.000Z',
+    series_id: 'M:series',
+    occurrence_start: '2026-12-14T09:00:00.000Z',
+  } as unknown as CalendarEvent;
+  const override = {
+    ...series,
+    id: 'M:series::rid::2026-12-21T09:00:00Z',
+    start: '2026-12-21T11:00:00Z',
+    recurrence: null,
+  } as unknown as CalendarEvent;
+
+  it('names one occurrence by its series and slot, opened as such or without a scope', () => {
+    expect(answerTargetId(expanded, 'occurrence')).toBe('M:series::rid::2026-12-14T09:00:00Z');
+    expect(answerTargetId(expanded, null)).toBe('M:series::rid::2026-12-14T09:00:00Z');
+    // A provider's changed occurrence by the slot it fills, not where it moved.
+    expect(answerTargetId(override, 'occurrence')).toBe('M:series::rid::2026-12-21T09:00:00Z');
+    // The phone's editor holds the series and the slot apart.
+    expect(answerTargetId(series, 'occurrence', '2026-12-14T09:00:00.000Z')).toBe(
+      'M:series::rid::2026-12-14T09:00:00Z',
+    );
+  });
+
+  it('names the series where the series was opened, and nothing for "this and all following"', () => {
+    expect(answerTargetId(expanded, 'series')).toBe('M:series');
+    expect(answerTargetId(series, null)).toBe('M:series');
+    expect(answerTargetId(expanded, 'this_and_future')).toBeNull();
   });
 });

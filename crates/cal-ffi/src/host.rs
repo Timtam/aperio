@@ -7502,7 +7502,14 @@ impl Host {
             detail: "RSVP is only available on external calendar accounts".to_string(),
         })?;
         self.runtime
-            .block_on(async { ext.respond_to_event(&event_id, status, send_response).await })
+            // One occurrence where the id names one (`{series}::rid::{slot}`),
+            // never widened to the series. Mirrors the desktop.
+            .block_on(host_core::rsvp::respond(
+                &*ext,
+                &event_id,
+                status,
+                send_response,
+            ))
             .map_err(map_store_err)?;
         self.invalidate_events_cache(&calendar_id);
         Ok(())
