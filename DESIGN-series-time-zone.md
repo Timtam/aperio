@@ -2176,14 +2176,18 @@ Handy im selben PR.
   iCal-Abbildung und Microsoft 365 fragen `cal_core::zone_of` (jede
   Schreibweise, Verweise aufgelöst), nie jiffs eigene Suche (sie kennte
   `Factory` und `Etc/Unknown`). Eine Serie mit „europe/berlin“ wird dort als
-  Berlin gelesen und geschrieben; gesendet wird die gespeicherte Schreibweise,
-  `TZID` und `VTIMEZONE` behalten sie (`writable_zone` bleibt die EINE Regel
-  für `zoned_datetime` und `vtimezone_for`). Eine `RECURRENCE-ID` nimmt eine
+  Berlin gelesen und geschrieben. In iCal behalten `TZID` und `VTIMEZONE` die
+  gespeicherte Schreibweise (`writable_zone` bleibt die EINE Regel für
+  `zoned_datetime` und `vtimezone_for`); Microsoft 365 bekommt den Namen, wie
+  tzdata ihn schreibt (`cal_core::tzdata_spelling`, „Europe/Berlin“; ein
+  Verweis bleibt ein Verweis), weil ungemessen ist, ob es Namen in jeder
+  Schreibweise annimmt. Eine `RECURRENCE-ID` nimmt eine
   Windows-Kennung wie der Leser über die CLDR-Tabelle. Microsoft 365 liest eine
   Wanduhrzeit in einer Umstellung nach RFC 5545 (die erste einer doppelten
   Stunde, eine übersprungene mit dem Versatz davor), statt den Termin aus dem
   Abruf fallen zu lassen. Exchange bleibt bei exakter Schreibweise (236) und
-  trimmt die Kennung jetzt überall gleich.
+  trimmt die Kennung jetzt überall gleich, auch im Serienleser
+  (`read_series_zone`, Lese-Regel 8).
 - **Versatz-Ansagen.** Toni hat die Form „UTC−04:00“ mit echtem Minuszeichen
   gewählt (Vorlese-Vergleich mit NVDA und VoiceOver, 15. September 2026). Mit
   NVDA ist die Liste der Gruppen gemessen (2026-11-22, „Gemessen“); mit

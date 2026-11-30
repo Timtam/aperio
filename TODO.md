@@ -243,9 +243,9 @@ Siehe DESIGN §4.2.
   nicht und rollte in UTC aus, ab der Zeitumstellung am 25.10. eine Stunde zu
   früh; (2) der Bogen beginnt mit dem Ausrollen, der Motor (rrule-Kiste oder
   eigene Regel) wird erst nach dem Pin mit gemessener WASM-Größe gewählt.
-  - **Offen:** CalDAV und Graph geben den gespeicherten Namen weiter direkt an
-    `cal_core::Zone::named`, das nur die exakte Schreibweise kennt. Eine Serie
-    mit „europe/berlin“ schreiben sie als UTC-Zeit. Das bestand schon vorher.
+  - **Gelöst (2026-11-30):** CalDAV, die iCal-Abbildung und Microsoft 365
+    fragen `cal_core::zone_of`; eine Serie mit „europe/berlin“ wird als Berlin
+    gelesen und geschrieben. Siehe B14.
 
   ↳ **Aktualität der Zeitzonendaten** (32a): erledigt am 2026-11-21, jiff 1.0
   mit jiff-tzdb (tzdata 2026f), siehe B14 unter „✔ Erledigt“.
@@ -5025,9 +5025,11 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       ↳ Erledigt (2026-11-30, alle vier): iCal-Abbildung (`named_zone` für
       Leser und `mint_recurrence_id`, `writable_zone`), CalDAV-Aufgaben und
       Microsoft 365 fragen `cal_core::zone_of`; gesendet wird die
-      gespeicherte Schreibweise. `mint_recurrence_id` nimmt Windows-Kennungen
-      wie der Leser. Microsoft 365 liest Lücke und Überlappung nach RFC 5545.
-      `boundary_zone` trimmt die Kennung auch für die CLDR-Tabelle. Je ein
+      gespeicherte Schreibweise, an Microsoft 365 die von tzdata
+      (`cal_core::tzdata_spelling`). `mint_recurrence_id` nimmt
+      Windows-Kennungen wie der Leser. Microsoft 365 liest Lücke und
+      Überlappung nach RFC 5545. `boundary_zone` und der Serienleser
+      (`read_series_zone`, Lese-Regel 8) trimmen die Kennung wie die übrigen. Je ein
       Test mit Gegenprobe; DESIGN-series-time-zone.md („Risiken“) nachgezogen.
 - [x] **rustdoc-Linkwarnungen in host-core.** Öffentliche Doku in
       crates/host-core verlinkt weiter auf private Elemente:

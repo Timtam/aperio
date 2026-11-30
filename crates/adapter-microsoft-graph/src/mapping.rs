@@ -1137,14 +1137,17 @@ fn event_to_body_in<D: TimeZone>(ev: &Event, device: &D) -> GraphResult<EventWri
 
 /// The zone a timed series' boundaries and repeat range are written in: its
 /// stored zone where the core knows it (`cal_core::zone_of`, any case), sent
-/// as the series spells it (Graph accepts IANA names). `None` for an all-day series (decision 46a; its
-/// `tzid` is `None` already) and where there is no such zone: that series is
-/// written in UTC.
-fn written_zone(all_day: bool, tzid: Option<&str>) -> Option<(&str, cal_core::Zone)> {
+/// as tzdata spells the name (`cal_core::tzdata_spelling`; a link stays a
+/// link): Graph takes IANA names, and whether it matches them in any case is
+/// unmeasured, so "europe/berlin" goes out as "Europe/Berlin" (review round
+/// 1). `None` for an all-day series (decision 46a; its `tzid` is `None`
+/// already) and where there is no such zone: that series is written in UTC.
+fn written_zone(all_day: bool, tzid: Option<&str>) -> Option<(&'static str, cal_core::Zone)> {
     if all_day {
         return None;
     }
-    tzid.and_then(|name| cal_core::zone_of(name).map(|zone| (name, zone)))
+    let name = tzid?;
+    Some((cal_core::tzdata_spelling(name)?, cal_core::zone_of(name)?))
 }
 
 /// The calendar day an all-day boundary names: Aperio keeps it as the
@@ -2210,7 +2213,8 @@ mod series_clock_tests {
             ),
             2,
         );
-        assert_eq!(json["start"]["timeZone"], "europe/berlin");
+        // Sent as tzdata spells it (review round 1).
+        assert_eq!(json["start"]["timeZone"], "Europe/Berlin");
         assert_eq!(json["start"]["dateTime"], "2026-11-02T00:30:00");
         assert_eq!(json["recurrence"]["range"]["startDate"], "2026-11-02");
         assert_eq!(json["recurrence"]["pattern"]["daysOfWeek"][0], "monday");
