@@ -44,7 +44,7 @@ wichtigsten Punkte:
   Aperio-Datensatz enthält, fragt Aperio, ob du ihm beitreten willst, und
   nennt dabei, wann er zuletzt verdichtet wurde und welche Geräte ihn nutzen;
   mit Ja werden deine Daten und Konten wiederhergestellt, mit Nein trittst
-  du nichts bei.
+  du ihm nicht bei.
 
 Der Speicherort kommt zuletzt, und zwar in beiden Fällen: Übernimmst du
 einen vorhandenen Datensatz, bringt der die Konten ohnehin mit; beginnst du

@@ -73,9 +73,9 @@ fn yes() -> bool {
     true
 }
 
-/// What a calendar adapter keeps of an event's reminders, beyond the
-/// reminders before the start that every calendar provider keeps (TODO B7
-/// 222). The editors offer a kind only where it arrives, and where it is
+/// What a calendar adapter keeps of an event's reminders beyond one before
+/// or at the start, which every calendar provider keeps (TODO B7 222). The
+/// editors offer a kind only where it arrives, and where it is
 /// written anyway — a copy, an import, an attached default — the adapter
 /// leaves it out rather than fail the write.
 ///
@@ -98,9 +98,10 @@ pub struct ReminderCapabilities {
     /// start, and the phone's calendar keeps no reminders at all.
     #[serde(default)]
     pub before_end: bool,
-    /// Keeps only ONE reminder before the start of an event — Exchange and
-    /// Outlook store a single "minutes before" reminder, and the adapter
-    /// writes the first such one it is handed and leaves out the rest. The
+    /// Keeps only ONE reminder before or at the start of an event — Exchange
+    /// and Outlook store a single "minutes before" reminder, 0 included, and
+    /// the adapter writes the first such one it is handed and leaves out the
+    /// rest. The
     /// editors and the calendar settings ask before a second one is written
     /// (Toni, 2026-11-30: "Zweite Exchange-Erinnerung"). `false` where the
     /// manifest says nothing: an unknown adapter is never asked about.

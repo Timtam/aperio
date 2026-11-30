@@ -533,8 +533,11 @@ Fünf Prüfer (Kern, Adapter, Desktop, Handy, Doku), je mit einem Gegenprüfer:
 
 ## Rückfragen statt Sätze (Toni, 2026-11-30)
 
-Was das Importieren verändert, sagt kein Satz mehr in Liste oder Editor;
-Aperio fragt einmal, bevor es schreibt, und schreibt bei Nein nichts.
+Was das Importieren verändert, sagt der Editor nicht mehr in einem Satz,
+und die Liste nicht mehr, dass Einladungen eigene Termine werden; Aperio
+fragt einmal, bevor es schreibt, und schreibt bei Nein nichts. Was ein
+Kalender hält oder nicht erkennen kann, sagt die Liste weiter unter der
+Kalenderwahl (`heldStatusSentence`), und die Frage nennt es noch einmal.
 `importConfirmation` (`shared/fileImport.ts`) bildet aus den gewählten
 Terminen eine Frage oder `null`; Desktop (`ConfirmDialog`, Fokus auf
 „Abbrechen“) und Handy (`askNative`) zeigen dieselbe.
@@ -556,8 +559,9 @@ Terminen eine Frage oder `null`; Desktop (`ConfirmDialog`, Fokus auf
   Import erst, wenn der Dialog den Fokus zurückgegeben hat (zwei
   Animationsframes), damit „Vorgang läuft, bitte warten“ nicht während der
   Rückgabe aufgeht.
-- Weggefallen: die Sätze `fileImport.invitation.listSetAside`, der
-  Hinweis zur Kennung und „Dieser Termin steht schon in …“ als Feldhinweis;
+- Weggefallen: der Satz `fileImport.invitation.listSetAside` der Liste und
+  die Feldhinweise des Editors (Kennung nicht behalten, Prüfung gescheitert,
+  „Dieser Termin steht schon in …“);
   `importIntoSentence` und `invitationListSentence` geben für „wird der
   eigene Termin“ keinen Satz mehr. Die Zeile der Liste nennt Vorhandene
   weiter („steht schon in …“).

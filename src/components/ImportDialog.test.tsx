@@ -160,12 +160,15 @@ function createRequests(): Array<Record<string, unknown>> {
     .map(([, payload]) => (payload as { request: Record<string, unknown> }).request);
 }
 
+/** The list's question, by its title for one appointment or several. */
+const LIST_QUESTION = /^Termine? importieren\?$/;
+
 /** Press the import button and, where the import asks first (someone
  *  else's invitations set aside, copies, a calendar that cannot tell; Toni,
  *  2026-11-30), answer yes. */
 function pressImport(name: string) {
   fireEvent.click(screen.getByRole('button', { name }));
-  const question = screen.queryByRole('dialog', { name: 'Termine importieren?' });
+  const question = screen.queryByRole('dialog', { name: LIST_QUESTION });
   if (question) fireEvent.click(within(question).getByRole('button', { name: 'Importieren' }));
 }
 
@@ -174,12 +177,12 @@ function pressImport(name: string) {
  *  for the test to read. */
 async function importAsked(name: string): Promise<string> {
   await waitFor(() => {
-    if (!screen.queryByRole('dialog', { name: 'Termine importieren?' })) {
+    if (!screen.queryByRole('dialog', { name: LIST_QUESTION })) {
       fireEvent.click(screen.getByRole('button', { name }));
     }
-    expect(screen.getByRole('dialog', { name: 'Termine importieren?' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: LIST_QUESTION })).toBeTruthy();
   });
-  const question = screen.getByRole('dialog', { name: 'Termine importieren?' });
+  const question = screen.getByRole('dialog', { name: LIST_QUESTION });
   const text = question.textContent ?? '';
   fireEvent.click(within(question).getByRole('button', { name: 'Importieren' }));
   return text;

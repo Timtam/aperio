@@ -16,7 +16,6 @@ import {
 
 import type { ColorLabel } from '@aperio/shared';
 
-import { listAccounts, type Account } from '../api/accounts';
 import { listColorLabels } from '../api/colorLabels';
 import { renameContainer, setContainerColorLabel } from '../api/containerColor';
 import {
@@ -44,6 +43,12 @@ import { useTheme, useThemedStyles, type ThemeColors } from '../theme';
 // Edit and Delete as rotor actions. The buttons stay on screen for sighted
 // users and are hidden from the reader — one element for the reader, an
 // unchanged surface for everyone else.
+
+/** Whether the phone offers deleting this book: a local, writable one. The
+ *  host deletes local books only, as the desktop offers it (review round 3). */
+function deletable(book: ContactList): boolean {
+  return !book.read_only && book.account_id === 'local';
+}
 
 export default function ContactListsScreen({
   navigation,
@@ -206,21 +211,15 @@ export default function ContactListsScreen({
   );
 
   const removeBook = useCallback(
-    async (book: ContactList) => {
-      // The desktop's question, naming the account where the book is one's
-      // (containerDeleteKeys). Mirrors the desktop.
+    (book: ContactList) => {
+      // The desktop's question (containerDeleteKeys). Only a local book is
+      // offered for deleting, as on the desktop: the phone's host deletes
+      // local books only, and an account's book would fail after a question
+      // that promised it gone at the source (review round 3).
       const keys = containerDeleteKeys('contacts');
-      const account =
-        book.account_id !== 'local'
-          ? ((await listAccounts().catch(() => [] as Account[])).find(
-              (a) => a.id === book.account_id,
-            )?.display_name ?? null)
-          : null;
       Alert.alert(
         t(keys.title),
-        account
-          ? t(keys.external, { name: book.name, account })
-          : t(keys.local, { name: book.name }),
+        t(keys.local, { name: book.name }),
         [
           { text: t('mobile.cancel'), style: 'cancel' },
           {
@@ -344,7 +343,7 @@ export default function ContactListsScreen({
                   accessibilityLabel={rowLabel}
                   accessibilityHint={t('mobile.visibilityRowHint')}
                   accessibilityActions={
-                    book.read_only
+                    !deletable(book)
                       ? [{ name: 'edit', label: t('mobile.edit') }]
                       : [
                           { name: 'edit', label: t('mobile.edit') },
@@ -356,7 +355,7 @@ export default function ContactListsScreen({
                     if (action === 'edit') startEdit(book);
                     // Read-only books offer no delete action at all, so the
                     // guard is belt and braces against a stale action list.
-                    else if (action === 'delete' && !book.read_only) void removeBook(book);
+                    else if (action === 'delete' && deletable(book)) removeBook(book);
                   }}
                   onPress={() => toggleVisibility(book.id)}
                   style={({ pressed }) => [styles.rowToggle, pressed && styles.pressed]}
@@ -391,11 +390,11 @@ export default function ContactListsScreen({
                 >
                   <Text style={styles.smallButtonText}>{t('mobile.edit')}</Text>
                 </Pressable>
-                {!book.read_only && (
+                {deletable(book) && (
                   <Pressable
                     accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
-                    onPress={() => void removeBook(book)}
+                    onPress={() => removeBook(book)}
                     style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
                   >
                     <Text style={styles.deleteButtonText}>{t('mobile.delete')}</Text>

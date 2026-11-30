@@ -2271,10 +2271,10 @@
       "timeLoss": {
         "title": "Save without a time?",
         "question": "“{{list}}” keeps whole days only; the task’s time is lost when it is saved. Save it without a time?",
-        "questionSubtasks_one": "“{{list}}” keeps whole days only; the time of one subtask is lost when it is saved. Save it without a time?",
-        "questionSubtasks_other": "“{{list}}” keeps whole days only; the times of {{count}} subtasks are lost when it is saved. Save it without a time?",
-        "questionBoth_one": "“{{list}}” keeps whole days only; the times of the task and of one subtask are lost when it is saved. Save it without a time?",
-        "questionBoth_other": "“{{list}}” keeps whole days only; the times of the task and of {{count}} subtasks are lost when it is saved. Save it without a time?",
+        "questionSubtasks_one": "“{{list}}” keeps whole days only; the time of one subtask is lost on saving. Save without times?",
+        "questionSubtasks_other": "“{{list}}” keeps whole days only; the times of {{count}} subtasks are lost on saving. Save without times?",
+        "questionBoth_one": "“{{list}}” keeps whole days only; the times of the task and of one subtask are lost on saving. Save without times?",
+        "questionBoth_other": "“{{list}}” keeps whole days only; the times of the task and of {{count}} subtasks are lost on saving. Save without times?",
         "yes": "Save without a time"
       }
     },
@@ -3189,7 +3189,8 @@
     },
     "confirm": {
       "titleEditor": "Create the appointment?",
-      "titleList": "Import the appointments?",
+      "titleList_one": "Import the appointment?",
+      "titleList_other": "Import the appointments?",
       "askEditor": "Create it anyway?",
       "askList": "Import anyway?",
       "yesEditor": "Create",

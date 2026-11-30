@@ -155,8 +155,13 @@ export function MeetingControls({
   const [focusCreate, setFocusCreate] = useState(false);
   useEffect(() => {
     if (!focusCreate || found?.binding) return;
-    createRef.current?.focus();
     setFocusCreate(false);
+    // Only where the focus was lost with the remove button: a person who
+    // moved on while the provider answered keeps their place (review
+    // round 3).
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active.isConnected) return;
+    createRef.current?.focus();
   }, [focusCreate, found]);
   const remove = useCallback(async () => {
     if (!event) return;

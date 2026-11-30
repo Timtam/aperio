@@ -463,6 +463,14 @@ describe('importConfirmation', () => {
     );
   });
 
+  it('titles the list question for one appointment in the singular (review round 3)', () => {
+    const q = importConfirmation(
+      { events, rows: [0], into, held: { status: 'known', held: new Set([0]) }, calendar: 'Privat', surface: 'list' },
+      t,
+    );
+    expect(q?.title).toBe('Termin importieren?');
+  });
+
   it('asks nothing where nothing surprises', () => {
     expect(
       importConfirmation(

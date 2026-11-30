@@ -267,7 +267,9 @@ export function importConfirmation(
   if (reasons.length === 0) return null;
   const ask = t(editor ? 'fileImport.confirm.askEditor' : 'fileImport.confirm.askList');
   return {
-    title: t(editor ? 'fileImport.confirm.titleEditor' : 'fileImport.confirm.titleList'),
+    title: editor
+      ? t('fileImport.confirm.titleEditor')
+      : t('fileImport.confirm.titleList', { count: rows.length }),
     message: [...reasons, ask].join(' '),
     confirm: t(editor ? 'fileImport.confirm.yesEditor' : 'fileImport.confirm.yesList'),
     reasons,

@@ -3189,7 +3189,8 @@
     },
     "confirm": {
       "titleEditor": "Termin anlegen?",
-      "titleList": "Termine importieren?",
+      "titleList_one": "Termin importieren?",
+      "titleList_other": "Termine importieren?",
       "askEditor": "Trotzdem anlegen?",
       "askList": "Trotzdem importieren?",
       "yesEditor": "Anlegen",

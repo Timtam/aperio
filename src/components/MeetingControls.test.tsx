@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import type { CalendarEvent } from '../api/types';
 import { MeetingControls } from './MeetingControls';
@@ -10,7 +10,8 @@ import { MeetingControls } from './MeetingControls';
  * 2026-11-30: "Meeting entfernen").
  */
 
-const detach = vi.hoisted(() => ({ leftover: false }));
+const holdNext = vi.hoisted(() => ({ on: false }));
+const detach = vi.hoisted(() => ({ leftover: false, release: null as null | (() => void) }));
 const { invokeMock } = vi.hoisted(() => ({
   invokeMock: vi.fn((command: string, _payload?: unknown) => {
     void _payload;
@@ -33,6 +34,12 @@ const { invokeMock } = vi.hoisted(() => ({
       });
     }
     if (command === 'detach_meeting') {
+      if (detach.release === null && detach.leftover === false && holdNext.on) {
+        holdNext.on = false;
+        return new Promise((resolve) => {
+          detach.release = () => resolve(null);
+        });
+      }
       return detach.leftover
         ? Promise.reject({ code: 'write', message: 'partly-saved' })
         : Promise.resolve(null);
@@ -59,6 +66,8 @@ afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   detach.leftover = false;
+  detach.release = null;
+  holdNext.on = false;
 });
 
 describe('MeetingControls → removing a meeting asks first', () => {
@@ -98,6 +107,27 @@ describe('MeetingControls → removing a meeting asks first', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Meeting erzeugen' })),
     );
+  });
+
+  it('leaves the focus where the person moved it while the provider answered', async () => {
+    holdNext.on = true;
+    render(
+      <>
+        <MeetingControls event={EVENT} onEventChanged={() => {}} />
+        <textarea aria-label="Beschreibung" />
+      </>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Meeting entfernen' }));
+    await screen.findByRole('dialog', { name: 'Meeting entfernen?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
+    await waitFor(() => expect(detach.release).not.toBeNull());
+    const description = screen.getByRole('textbox', { name: 'Beschreibung' });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    description.focus();
+    await act(async () => detach.release?.());
+    await screen.findByRole('button', { name: 'Meeting erzeugen' });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(document.activeElement).toBe(description);
   });
 
   it('no longer warns in a sentence before the button', async () => {
