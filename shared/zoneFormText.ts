@@ -175,21 +175,16 @@ export function deviceHint(
 /**
  * The sentences about the series' zone after the end time, each its own
  * read-only field labelled „Zeitzone der Serie“ (question 9 of stage 12):
- * a zone this device cannot use, a new series on UTC because the calendar
- * cannot store the device's zone (22a), and a zone the target calendar cannot
- * store (139a).
+ * a zone this device cannot use, and a zone the target calendar cannot store
+ * (139a). A new series on UTC because the calendar cannot store the device's
+ * zone (22a) is asked about on save instead (`saveAnywayQuestion`; Toni,
+ * 2026-11-30: "Serie auf UTC").
  */
 export function zoneSentences(view: ZoneFormView, t: Translate): ZoneSentence[] {
   const label = t('dialogs.seriesTimeZone.title');
   const sentences: ZoneSentence[] = [];
   if (view.unusable !== null) {
     sentences.push({ label, value: t('dialogs.event.zone.unusable', { clock: zoneCityName(view.unusable) }) });
-  }
-  if (view.calendarRefuses !== null) {
-    sentences.push({
-      label,
-      value: t('dialogs.event.zone.calendarRefuses', { clock: zoneCityName(view.calendarRefuses) }),
-    });
   }
   if (view.notStorable !== null) {
     sentences.push({ label, value: t('dialogs.event.zone.notStorable', { clock: zoneCityName(view.notStorable) }) });

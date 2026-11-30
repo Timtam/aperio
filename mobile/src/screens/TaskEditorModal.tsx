@@ -56,6 +56,8 @@ import {
   offerOptions,
   offerUsable,
   prefillTarget,
+  taskTimeLossQuestion,
+  WITHOUT_TIMES,
   toBackend,
   type AssigneePool,
 } from '@aperio/shared';
@@ -81,6 +83,7 @@ import { DescriptionLinks } from '../components/DescriptionLinks';
 import { SignatureButton } from '../components/SignatureButton';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
+import { askNative } from '../components/askNative';
 import { RemindersEditor } from '../components/RemindersEditor';
 import { SegmentedSelect } from '../components/SegmentedSelect';
 import { SoundSelect } from '../components/SoundSelect';
@@ -348,6 +351,8 @@ export default function TaskEditorModal({
   const itemSound = useSoundPref(loaded ? `sound.item.${loaded.id}` : null);
 
   const titleRef = useRef<TextInput | null>(null);
+  // The list picker, where a No to "Ohne Uhrzeit speichern?" lands.
+  const listButtonRef = useRef<View | null>(null);
   const scheduledDateRef = useRef<View | null>(null);
   const deadlineDateRef = useRef<View | null>(null);
 
@@ -877,7 +882,7 @@ export default function TaskEditorModal({
     });
   }, [form.status, loaded, i18n.language, t]);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (withoutTimes = false) => {
     acted();
     const title = form.title.trim();
     if (!title) {
@@ -918,14 +923,71 @@ export default function TaskEditorModal({
       AccessibilityInfo.announceForAccessibility(t('mobile.invalidDateTime'));
       return;
     }
-    const sched = toStored(form.scheduledDate, form.scheduledTime);
+    // Saving a time into a list that keeps whole days loses it: asked first
+    // in a native alert (Toni, 2026-11-30: "Uhrzeit der Aufgabe"). The answer
+    // saves without it. Mirrors the desktop.
+    if (!withoutTimes) {
+      // A list change takes the subtasks along, and their times with them
+      // (review round 2): read the family the save moves, as it will.
+      const movesFamily =
+        !canSetTime &&
+        loaded != null &&
+        loaded.parent_id == null &&
+        parentId == null &&
+        form.listId !== loaded.list_id;
+      let moved: Task[] = [];
+      if (movesFamily) {
+        try {
+          moved = collectDescendants(loaded.id, await getTasks(loaded.list_id));
+        } catch {
+          // Unread, the save reads it again; the question names the task.
+          moved = [];
+        }
+      }
+      const ask = taskTimeLossQuestion(
+        {
+          storable: canSetTime,
+          listName: taskLists.find((l) => l.id === form.listId)?.name ?? '',
+          task: {
+            scheduled_date: form.scheduledDate,
+            scheduled_time: form.scheduledTime,
+            deadline_date: form.deadlineDate,
+            deadline_time: form.deadlineTime,
+          },
+          moved,
+        },
+        t,
+      );
+      if (ask) {
+        // What an earlier press said no longer stands (review round 4).
+        setError(null);
+        const yes = await askNative(ask, t('dialogs.confirm.cancel'));
+        if (yes) await save(true);
+        else {
+          // No: the time controls are hidden in such a list, and the way to
+          // keep the time is another list (as the desktop lands there).
+          requestAnimationFrame(() => {
+            const tag = findNodeHandle(listButtonRef.current);
+            if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+          });
+        }
+        return;
+      }
+    }
+    // Without its time, as the user answered: written as none rather than
+    // left for the server to drop, so the store and the caches agree.
+    const sched = withoutTimes
+      ? toStored(form.scheduledDate, '')
+      : toStored(form.scheduledDate, form.scheduledTime);
     // A block that ends before it starts is not one; the store drops it too,
     // but agreeing here keeps the editor and the row saying the same thing.
     const schedEnd =
       sched.time && form.scheduledEndTime > form.scheduledTime
         ? `${form.scheduledEndTime}:00`
         : null;
-    const dead = toStored(form.deadlineDate, form.deadlineTime);
+    const dead = withoutTimes
+      ? toStored(form.deadlineDate, '')
+      : toStored(form.deadlineDate, form.deadlineTime);
     const description = form.description.trim() || null;
     setError(null);
     // The staged subtasks not made yet, as the save goes: what a leftover
@@ -1220,7 +1282,11 @@ export default function TaskEditorModal({
             // The task itself was saved: a later write's failure never reads
             // as "nothing was changed" (decision 277). Mirrors the desktop.
             const row = await writeAfterLanded('subtasks', () =>
-              updateTask({ ...child, list_id: form.listId }, child.list_id),
+              // Without its time too, as the user answered for the family.
+              updateTask(
+                { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
+                child.list_id,
+              ),
             );
             movedRows.push(row);
             movedById.set(child.id, row);
@@ -1311,6 +1377,7 @@ export default function TaskEditorModal({
     acted,
     canRecur,
     canSection,
+    canSetTime,
     caps,
     isLocalList,
     form,
@@ -1368,6 +1435,7 @@ export default function TaskEditorModal({
         label={t('dialogs.task.fields.list')}
         value={form.listId}
         options={listOptions}
+        buttonRef={listButtonRef}
         onChange={(next) => {
           // The user has answered the question the note asked.
           setPrefillNote(null);

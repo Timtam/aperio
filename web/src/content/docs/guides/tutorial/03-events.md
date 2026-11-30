@@ -118,8 +118,12 @@ In the event dialog you can also set:
 > Skipping a single occurrence says the same sentence, above the usual scope
 > buttons. Ending somebody else's series early is not offered,
 > because the server would refuse it. Dragging such a meeting to another day
-> or time is refused too, and Aperio says so; moving it to another calendar
-> still works, and the copy has no attendees.
+> or time is refused too, and Aperio says so. Moving it to another calendar
+> still works, in the **Move or copy** dialog as by dragging it onto a
+> calendar in the sidebar; Aperio asks first, as your copy is deleted and the
+> moved copy has no attendees. The organizer gets a decline – except for an
+> invitation your calendar tells them nothing about (one imported from a
+> file, say); then they hear nothing, and the question says so.
 >
 > The repeat rule is read out as a sentence — "every Monday, 5 times" — since
 > there are no controls to read. Aperio says plainly when a rule is one it
@@ -175,7 +179,10 @@ In the event dialog you can also set:
   **different day** in the week or month view, which keeps its time of day
   and duration, or into the hour grid of the day or week view, which gives it
   the time you drop it on. Dragged onto a **calendar in the sidebar**, it moves
-  to that calendar. For recurring events Aperio asks whether to move just this
+  to that calendar. Where the target calendar does not keep some of its
+  reminders (one after the start in Google, a second one in Exchange), Aperio
+  asks first, when dragging as in the **Move or copy** dialog ("Move
+  anyway?" or "Copy anyway?"). For recurring events Aperio asks whether to move just this
   occurrence or the whole series. The whole series moves every occurrence by
   the same number of days, so "every Monday" becomes "every Tuesday" and the
   end date moves along. Some rules cannot move that way, such as "the second
@@ -272,8 +279,9 @@ series' date and time in its time zone:
 - A series without a time zone repeats on UTC. Its fields then read, for
   example, **Start time (UTC)**.
 - A new series gets your device's time zone. Where the calendar cannot store
-  that time zone, the series is on UTC, and a read-only field after the end
-  time says so.
+  that time zone, the series is on UTC, and Aperio asks on save whether to
+  save it like that ("Save anyway?"); No takes you to **Series time zone**,
+  to choose a time zone the calendar stores.
 - After the repeat comes the button **Series time zone** with the time zone in
   effect, such as "Series time zone: Berlin, Europe, UTC+01:00". It opens a
   list with the search field **Search time zones**. Without a search it shows
@@ -622,17 +630,21 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   occurrences it skips. The **Calendar** field is where it goes; nothing is
   written until you press **Create**.
 - **Several** open a list. Each one can be opened in the editor, or every
-  checked one written to one calendar at once.
+  checked one written to one calendar at once. Reminders from the file that
+  the chosen calendar does not keep are named before the import, in the same
+  question as the other reasons.
 - **An appointment the calendar already holds** — the same one, imported
   before or sent twice — is found by the identity the file gives it, in a
   local, iCloud or other CalDAV, or Exchange calendar. The list names it and
-  leaves it unchecked; checked again, it is imported as a copy. The editor
-  says so before you create it, and creating it then makes a copy. Aperio
+  leaves it unchecked; checked again, it is imported as a copy. The list and
+  the editor ask first whether to create it anyway; yes makes a copy. Aperio
   asks the calendar you picked, and asks again when you pick another. Google
   (except an invitation it keeps in your primary calendar), Microsoft 365 and
-  the phone's own calendars keep no such identity, and a changed occurrence
-  imported as its own appointment has none: those are not recognised, come
-  in again, and the list and the editor say so for such a calendar.
+  the phone's own calendars keep no such identity: nothing is recognised
+  there, and what is there already would come in again, so the list and the
+  editor ask before creating in such a calendar. A changed occurrence of a
+  series, imported as its own appointment, has no identity; it is recognised
+  nowhere and comes in again on a second import, without a question.
 - **What the file holds besides appointments** — tasks, notes, a
   cancellation, a counter-proposal to an invitation, a reply that gives no
   answer — is named and left out. An acceptance, a decline or a tentative
@@ -652,8 +664,8 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   Exchange first puts it in the main calendar, and Aperio then moves it to
   the one you picked. Google keeps them in your primary calendar, not in
   your other Google calendars. In a calendar that cannot, it becomes your own
-  appointment, without attendees. The editor and the list say which, for the calendar you
-  picked.
+  appointment, without attendees; the editor and the list then ask first
+  whether to create it like that.
 - **A meeting you organize yourself** comes in as a new appointment, with
   its attendees, as if you had just made it. iCloud and other CalDAV
   calendars write attendees only along with their invitations, so the list,

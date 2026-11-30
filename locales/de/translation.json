@@ -112,7 +112,6 @@
     "noCalendars": "Noch keine Kalender. Lege oben einen an.",
     "renameCalendarLabel": "Kalender umbenennen",
     "calendarRenamed": "Kalender umbenannt in „{{name}}“.",
-    "deleteCalendarMessage": "„{{name}}“ löschen? Die zugehörigen Termine werden ebenfalls entfernt.",
     "manageCalendar": "Verwalten",
     "birthdayCalendarReminders": "Erinnerungen",
     "birthdayCalendarRemindersHint": "Standard-Erinnerungen für diesen Geburtstagskalender – zum Beispiel eine Woche vorher um 9 Uhr. Geburtstage sind ganztägig: Jede Erinnerung ist ein Tag (der Geburtstag selbst, Tage vorher oder danach) und eine Uhrzeit. Ohne eigene Uhrzeit gilt die des Tagesstarts.",
@@ -188,7 +187,7 @@
     "personalRoomHint": "Der persönliche Raum braucht keine Planungslizenz und hat kein Tageslimit, ist aber immer derselbe Raum unter demselben Link — direkt aufeinander folgende Termine können sich dort begegnen.",
     "removeMeeting": "Meeting entfernen",
     "meetingAccount": "Konto für das Meeting",
-    "meetingOwned": "Für diesen Termin wurde ein Meeting angelegt. Beim Entfernen wird es auch beim Anbieter gelöscht.",
+    "meetingOwned": "Für diesen Termin wurde ein Meeting angelegt.",
     "saveEventFirst": "Speichere den Termin, dann kannst du ein Meeting dafür anlegen.",
     "meetingCreated": "Meeting angelegt und mit dem Termin verknüpft.",
     "meetingRemoved": "Meeting entfernt.",
@@ -215,7 +214,11 @@
       "dfnconf": "DFNconf",
       "whereby": "Whereby",
       "other": "Videokonferenz"
-    }
+    },
+    "removeMeetingTitle": "Meeting entfernen?",
+    "removeMeetingQuestion": "Aperio nimmt das Meeting aus dem Termin und löscht es beim Anbieter; ein persönlicher Raum bleibt bestehen. Meeting entfernen?",
+    "removeMeetingYes": "Entfernen",
+    "removeMeetingQuestionNamed": "Aperio nimmt das Meeting aus dem Termin und löscht es bei {{service}}; ein persönlicher Raum bleibt bestehen. Meeting entfernen?"
   },
   "actions": {
     "duplicated": "„{{title}}\" wurde dupliziert.",
@@ -304,9 +307,6 @@
     "daysLabel": "Anzahl Tage",
     "timeLabel": "Uhrzeit",
     "clockLabel": "Eigene Uhrzeit",
-    "afterStartNotKept": "Dieser Kalender speichert keine Erinnerung nach Beginn, sie kommt dort nicht an.",
-    "afterStartKeptInAperio": "Mit „Nur in Aperio“ bleibt sie erhalten.",
-    "fromEndNotKept": "Dieser Kalender zählt Erinnerungen nur ab dem Beginn, eine ab dem Ende kommt dort nicht an.",
     "time": {
       "dayStart": "Zur Tagesstart-Uhrzeit",
       "clock": "Zu einer eigenen Uhrzeit"
@@ -898,7 +898,7 @@
           "endAdjusted": "Endzeit auf {{time}} angepasst"
         },
         "hint": "Standard-Erinnerungen für diesen Kalender. Ein Eintrag auf „Nur in Aperio“ erinnert dich hier an jeden Termin des Kalenders, zusätzlich zu dessen eigenen Erinnerungen, und wird nie in einen Termin geschrieben.",
-        "hintPlacement": "„Gilt“ wählt, wo ein Eintrag lebt. „Neuen Terminen angehängt“ schreibt ihn in jeden Termin, den du hier anlegst und ohne eigene Erinnerungen lässt, als dessen eigene Erinnerung – so erinnern auch andere Apps, die denselben Kalender lesen, etwa die iOS-Kalender-App oder ein Sprachassistent. Ein Termin, der keine eigenen Erinnerungen mitbringt, bekommt ihn hier weiterhin. Exchange und Outlook speichern eine einzige „Minuten vorher“-Erinnerung, dort kommt nur der erste angehängte Eintrag an.",
+        "hintPlacement": "„Gilt“ wählt, wo ein Eintrag lebt. „Neuen Terminen angehängt“ schreibt ihn in jeden Termin, den du hier anlegst und ohne eigene Erinnerungen lässt, als dessen eigene Erinnerung – so erinnern auch andere Apps, die denselben Kalender lesen, etwa die iOS-Kalender-App oder ein Sprachassistent. Ein Termin, der keine eigenen Erinnerungen mitbringt, bekommt ihn hier weiterhin.",
         "replyTo": "Antworten an (Einladungen als Datei)",
         "replyToHint": "Leer lassen, dann gehen die Antworten an {{address}}.",
         "replyToHintNoAccount": "Die Adresse, an die Zu- und Absagen auf Einladungen aus diesem Kalender gehen.",
@@ -911,7 +911,17 @@
         "reminderSummaryNone": "keine Standard-Erinnerung",
         "reminderSummaryOne": "1 Standard-Erinnerung",
         "reminderSummaryOther": "{{count}} Standard-Erinnerungen",
-        "detailHeading": "Erinnerungen – {{account}} › {{calendar}}"
+        "detailHeading": "Erinnerungen – {{account}} › {{calendar}}",
+        "defaultsAsk": {
+          "title": "Erinnerung so anhängen?",
+          "afterStart_one": "Eine angehängte Erinnerung nach Beginn käme in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender speichert keine.",
+          "afterStart_other": "{{count}} angehängte Erinnerungen nach Beginn kämen in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender speichert keine.",
+          "fromEnd_one": "Eine angehängte Erinnerung ab dem Ende käme in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
+          "fromEnd_other": "{{count}} angehängte Erinnerungen ab dem Ende kämen in neuen Terminen von „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
+          "beyondFirst": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: In neuen Terminen käme nur die erste angehängte an.",
+          "ask": "Trotzdem so einstellen?",
+          "yes": "Trotzdem anhängen"
+        }
       },
       "notifications": {
         "heading": "Benachrichtigungstöne",
@@ -1093,7 +1103,6 @@
         "targetAddAccount": "Konto hinzufügen (wechselt zu den Konten-Einstellungen)",
         "targetFieldRequired": "{{label}} wird gebraucht, bevor dieses Ziel erreicht werden kann.",
         "targetConnect": "Dieses Ziel verbinden",
-        "onboardPreviewExisting": "Hier liegt bereits ein Aperio-Datensatz. Verbinden tritt ihm bei, und dieses Gerät übernimmt, was er enthält.",
         "onboardRestoreOk": "Dem Datensatz auf diesem Ziel beigetreten.",
         "onboardCreateOk": "Neuen Datensatz auf diesem Ziel angelegt.",
         "targetHostKeyUntrusted": "Der Fingerabdruck dieses Servers ist auf diesem Gerät noch nicht bestätigt. Prüfe ihn, bevor dieses Konto den Datensatz hält.",
@@ -1234,7 +1243,19 @@
         "adoptRemoteE2eAction": "Entsperren und fortfahren",
         "adoptRemoteE2eRunning": "Wird entsperrt …",
         "adoptRemoteE2eOk": "Verschlüsselung entsperrt. Synchronisation wird fortgesetzt.",
-        "intervalMoved": "Wie oft dieses Gerät synchronisiert, legt das Aktualisierungs-Intervall unter Allgemein fest. Es gilt auch für Kalender, Aufgaben und Kontakte, mit und ohne Synchronisation."
+        "intervalMoved": "Wie oft dieses Gerät synchronisiert, legt das Aktualisierungs-Intervall unter Allgemein fest. Es gilt auch für Kalender, Aufgaben und Kontakte, mit und ohne Synchronisation.",
+        "joinAsk": {
+          "title": "Diesem Datensatz beitreten?",
+          "message": "Hier liegt bereits ein Aperio-Datensatz ({{details}}). Beim Beitreten übernimmt dieses Gerät, was der Datensatz enthält. Beitreten?",
+          "yes": "Beitreten",
+          "mergeTitle": "Mit diesem Datensatz zusammenführen?",
+          "mergeMessage": "Bei {{account}} liegt bereits ein Aperio-Datensatz ({{details}}). Dieses Gerät führt seine Daten beim nächsten Abgleich mit ihm zusammen; die anderen Geräte bekommen sie auch. Trotzdem verbinden?",
+          "mergeYes": "Verbinden",
+          "snapshot": "Snapshot vom {{time}}",
+          "neverCompacted": "noch nicht kompaktiert",
+          "devices_one": "Gerät: {{names}}",
+          "devices_other": "Geräte: {{names}}"
+        }
       },
       "dayMarkers": {
         "heading": "Check-in",
@@ -1453,10 +1474,12 @@
       "deleteTaskTitle": "Aufgabe löschen",
       "deleteTaskMessage": "„{{title}}\" wirklich löschen? Das kann nicht rückgängig gemacht werden.",
       "deleteTaskListTitle": "Liste löschen",
-      "deleteTaskListMessage": "„{{name}}\" und alle enthaltenen Aufgaben wirklich löschen? Das kann nicht rückgängig gemacht werden.",
-      "deleteTaskListMessageExternal": "„{{name}}\" und alle enthaltenen Aufgaben aus {{account}} löschen? Die Liste wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
+      "deleteTaskListMessage": "„{{name}}“ und alle enthaltenen Aufgaben wirklich löschen? Das kann nicht rückgängig gemacht werden.",
+      "deleteTaskListMessageExternal": "„{{name}}“ und alle enthaltenen Aufgaben aus {{account}} löschen? Die Liste wird an der Quelle für alle Geräte entfernt und kann nicht wiederhergestellt werden.",
       "deleteContactListTitle": "Kontaktbuch löschen",
-      "deleteContactListMessage": "„{{name}}\" und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden."
+      "deleteContactListMessage": "„{{name}}“ und alle enthaltenen Kontakte löschen? Dies kann nicht rückgängig gemacht werden.",
+      "deleteCalendarTitle": "Kalender löschen",
+      "deleteCalendarMessage": "„{{name}}“ und alle enthaltenen Termine wirklich löschen? Das kann nicht rückgängig gemacht werden."
     },
     "plan": {
       "title": "„{{title}}\" einplanen",
@@ -1951,7 +1974,6 @@
         "deviceHintLabelPlain": "Auf diesem Gerät",
         "unusable": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden; die Zeiten stehen in UTC.",
         "unusableSave": "Dieses Gerät kann die Zeitzone {{clock}} nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. Wähle eine andere Zeitzone.",
-        "calendarRefuses": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern; die Serie steht auf UTC.",
         "notStorable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.",
         "following": "{{clock}}. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.",
         "gap": "{{time}} gibt es am {{date}} in {{clock}} nicht: Die Uhren werden vorgestellt. Wähle eine andere Uhrzeit.",
@@ -2047,7 +2069,30 @@
         },
         "unsupported": "Der Anbieter unterstützt diese Änderung nicht ({{detail}}). Es wurde nichts geändert."
       },
-      "deleteAndDecline": "Löschen und absagen"
+      "deleteAndDecline": "Löschen und absagen",
+      "saveAnyway": {
+        "title": "Trotzdem speichern?",
+        "utc": "„{{calendar}}“ kann die Zeitzone {{clock}} nicht speichern: Die Serie steht dann auf UTC, ihre Zeiten gelten in UTC und verrutschen bei der Zeitumstellung.",
+        "afterStart_one": "Eine Erinnerung nach Beginn käme in „{{calendar}}“ nicht an: Der Kalender speichert keine.",
+        "afterStart_other": "{{count}} Erinnerungen nach Beginn kämen in „{{calendar}}“ nicht an: Der Kalender speichert keine.",
+        "fromEnd_one": "Eine Erinnerung ab dem Ende käme in „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
+        "fromEnd_other": "{{count}} Erinnerungen ab dem Ende kämen in „{{calendar}}“ nicht an: Der Kalender zählt nur ab dem Beginn.",
+        "keepInAperio_one": "Mit „Nur in Aperio“ bliebe sie erhalten.",
+        "keepInAperio_other": "Mit „Nur in Aperio“ blieben sie erhalten.",
+        "ask": "Trotzdem so speichern?",
+        "yes": "Trotzdem speichern",
+        "titleMove": "Trotzdem verschieben?",
+        "askMove": "Trotzdem so verschieben?",
+        "yesMove": "Trotzdem verschieben",
+        "titleCopy": "Trotzdem kopieren?",
+        "askCopy": "Trotzdem so kopieren?",
+        "yesCopy": "Trotzdem kopieren",
+        "titleImport": "Trotzdem importieren?",
+        "askImport": "Trotzdem so importieren?",
+        "yesImport": "Trotzdem importieren",
+        "beyondFirst_one": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste im Termin käme an, eine weitere nicht.",
+        "beyondFirst_other": "„{{calendar}}“ speichert nur eine Erinnerung vor oder zu Beginn je Termin: Nur die erste im Termin käme an, {{count}} weitere nicht."
+      }
     },
     "task": {
       "newTitle": "Neue Aufgabe",
@@ -2243,6 +2288,27 @@
         "fixedDateDay": "Tag (1–31)",
         "fixedDateAdd": "Termin hinzufügen",
         "fixedDateRemove": "Termin entfernen"
+      },
+      "timeLoss": {
+        "titleSave_one": "Ohne Uhrzeit speichern?",
+        "titleSave_other": "Ohne Uhrzeiten speichern?",
+        "titleMove_one": "Ohne Uhrzeit verschieben?",
+        "titleMove_other": "Ohne Uhrzeiten verschieben?",
+        "titleCopy_one": "Ohne Uhrzeit kopieren?",
+        "titleCopy_other": "Ohne Uhrzeiten kopieren?",
+        "yesSave_one": "Ohne Uhrzeit speichern",
+        "yesSave_other": "Ohne Uhrzeiten speichern",
+        "yesMove_one": "Ohne Uhrzeit verschieben",
+        "yesMove_other": "Ohne Uhrzeiten verschieben",
+        "yesCopy_one": "Ohne Uhrzeit kopieren",
+        "yesCopy_other": "Ohne Uhrzeiten kopieren",
+        "lost_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeit der Aufgabe ginge dort verloren.",
+        "lost_other": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe gingen dort verloren.",
+        "lostSubtasks_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeit einer Unteraufgabe ginge dort verloren.",
+        "lostOneSubtaskTimes": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten einer Unteraufgabe gingen dort verloren.",
+        "lostSubtasks_other": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten von {{count}} Unteraufgaben gingen dort verloren.",
+        "lostBoth_one": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und einer Unteraufgabe gingen dort verloren.",
+        "lostBoth_other": "„{{list}}“ speichert nur ganze Tage: Die Uhrzeiten der Aufgabe und von {{count}} Unteraufgaben gingen dort verloren."
       }
     },
     "taskMembers": {
@@ -2303,9 +2369,12 @@
       "copied": "„{{title}}\" wurde kopiert.",
       "subtasksIncluded_one": "Die Unteraufgabe wird mit übernommen.",
       "subtasksIncluded_other": "Die {{count}} Unteraufgaben werden mit übernommen.",
-      "invitationMoveNotice": "Beim Verschieben wird deine Kopie gelöscht: Der Organisator bekommt eine Absage, und die verschobene Kopie hat keine Teilnehmer.",
       "copyOnly": "Aus diesem Kalender lässt sich nur kopieren: Aperio kann ihn nicht bearbeiten.",
-      "noTarget": "Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann."
+      "noTarget": "Es gibt keinen Kalender, in den Aperio diesen Termin kopieren kann.",
+      "invitationMoveTitle": "Einladung verschieben?",
+      "invitationMoveQuestion": "„{{title}}“ organisiert jemand anderes. Beim Verschieben wird deine Kopie gelöscht: Der Organisator bekommt eine Absage, und die verschobene Kopie hat keine Teilnehmer. Trotzdem verschieben?",
+      "invitationMoveQuestionSilent": "„{{title}}“ organisiert jemand anderes. Beim Verschieben wird deine Kopie gelöscht, ohne dass der Organisator davon erfährt, und die verschobene Kopie hat keine Teilnehmer. Trotzdem verschieben?",
+      "invitationMoveYes": "Verschieben"
     },
     "accounts": {
       "title": "Konten verwalten",
@@ -2606,7 +2675,7 @@
       "intro": "Windows zeigt Benachrichtigungen nur von Programmen, die einen Eintrag im Startmenü haben. Aperio läuft ohne Installation und legt diesen Eintrag deshalb nur an, wenn du es möchtest: eine Verknüpfung namens Aperio in deinem eigenen Startmenü-Ordner.",
       "statusSetUp": "Eingerichtet. Windows kann die Erinnerungen von Aperio anzeigen; ob es das tut, bestimmen auch die Benachrichtigungseinstellungen von Windows.",
       "statusNotSetUp": "Nicht eingerichtet. Windows zeigt die Erinnerungen von Aperio nicht an, weder als Banner noch im Benachrichtigungscenter.",
-      "statusForeign": "Nicht eingerichtet. Im Startmenü gibt es einen Eintrag namens Aperio, der nicht für Benachrichtigungen angelegt wurde, daher zeigt Windows die Erinnerungen von Aperio nicht an. Einrichten ersetzt diesen Eintrag.",
+      "statusForeign": "Nicht eingerichtet. Im Startmenü gibt es einen Eintrag namens Aperio, der nicht für Benachrichtigungen angelegt wurde, daher zeigt Windows die Erinnerungen von Aperio nicht an.",
       "statusPointsElsewhere": "Für eine andere Kopie von Aperio eingerichtet: {{target}}. Beim Start richtet Aperio den Eintrag auf sich selbst; richte ihn erneut ein, damit er jetzt auf diese Kopie zeigt.",
       "statusDevBuild": "Das ist eine Entwicklungsversion aus einem Build-Ordner. Windows zeigt ihre Benachrichtigungen unter Windows PowerShell an, daher gibt es nichts einzurichten.",
       "statusUnknown": "Aperio konnte den Startmenü-Eintrag nicht prüfen: {{error}}",
@@ -2618,7 +2687,10 @@
       "failed": "Der Startmenü-Eintrag konnte nicht geändert werden: {{error}}",
       "hintTitle": "Erinnerungen werden nicht angezeigt",
       "hintBody": "Eine Erinnerung ist fällig geworden, aber Windows hat sie nicht angezeigt, weil Aperio noch keinen Startmenü-Eintrag für Benachrichtigungen hat. Aperio kann ihn jetzt anlegen. Das geht auch später unter Einstellungen, Allgemein, Windows-Benachrichtigungen. Bis zum nächsten Start fragt Aperio nicht noch einmal.",
-      "hintLater": "Nicht jetzt"
+      "hintLater": "Nicht jetzt",
+      "replaceTitle": "Startmenü-Eintrag ersetzen?",
+      "replaceQuestion": "Im Startmenü gibt es schon einen Eintrag namens Aperio, den Aperio nicht für Benachrichtigungen angelegt hat. Einrichten ersetzt ihn. Ersetzen?",
+      "replaceYes": "Ersetzen"
     }
   },
   "sidebar": {
@@ -3080,7 +3152,6 @@
       "stillChecking": "Aperio prüft noch, ob du diesen Termin selbst organisierst. Versuche es gleich noch einmal.",
       "listKept": "Einladungen von anderen behalten in „{{calendar}}“ Organisator und Teilnehmer, und niemand wird benachrichtigt.",
       "listKeptTentative": "Einladungen von anderen behalten in „{{calendar}}“ Organisator und Teilnehmer, und niemand wird benachrichtigt. Deine Antwort steht danach auf „Mit Vorbehalt“.",
-      "listSetAside": "In „{{calendar}}“ lassen sich Organisator und Teilnehmer von Einladungen nicht übernehmen, ohne dass jemand benachrichtigt wird; solche Termine werden deine eigenen, ohne Teilnehmer.",
       "listStillChecking": "Aperio prüft noch, welche dieser Termine du selbst organisierst. Versuche es gleich noch einmal."
     },
     "skipped": {
@@ -3148,6 +3219,21 @@
       "unknowable": "„{{calendar}}“ behält die Kennung einer Datei nicht: Aperio kann dort nicht erkennen, was davon schon da ist.",
       "editorUnknowable": "„{{calendar}}“ behält die Kennung einer Datei nicht: Aperio kann dort nicht erkennen, ob dieser Termin schon da ist.",
       "editorStillChecking": "Aperio prüft noch, ob dieser Termin schon in „{{calendar}}“ steht. Versuche es gleich noch einmal."
+    },
+    "confirm": {
+      "titleEditor": "Termin anlegen?",
+      "titleList_one": "Termin importieren?",
+      "titleList_other": "Termine importieren?",
+      "askEditor": "Trotzdem anlegen?",
+      "askList": "Trotzdem importieren?",
+      "yesEditor": "Anlegen",
+      "yesList": "Importieren",
+      "doubled": "Was schon dort steht, käme doppelt.",
+      "mayDouble": "Was schon dort steht, käme womöglich doppelt.",
+      "setAside_one": "„{{calendar}}“ kann Organisator und Teilnehmer einer Einladung nicht übernehmen, ohne dass jemand benachrichtigt wird: {{titles}} wird dein eigener Termin, ohne Teilnehmer.",
+      "setAside_other": "„{{calendar}}“ kann Organisator und Teilnehmer von Einladungen nicht übernehmen, ohne dass jemand benachrichtigt wird: {{titles}} werden deine eigenen Termine, ohne Teilnehmer.",
+      "copies_one": "{{titles}} steht schon in „{{calendar}}“ und wird als Kopie importiert.",
+      "copies_other": "{{titles}} stehen schon in „{{calendar}}“ und werden als Kopien importiert."
     }
   }
 }

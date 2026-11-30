@@ -4,6 +4,7 @@
 
 import type { Task } from '@aperio/shared';
 import {
+  WITHOUT_TIMES,
   afterLanded,
   createsInSteps,
   endsByDateOf,
@@ -28,6 +29,25 @@ import {
   type CalendarEvent,
 } from '../api/calendar';
 import { createTask, updateTask } from '../api/client';
+
+/**
+ * The reminders a move or copy of `event` writes, for the question before it
+ * (review round 6): one occurrence's own where only it goes, else the series
+ * row's — the loaded master, as the write loads it, never a changed
+ * occurrence's own. A master that cannot be loaded gives the event's: the
+ * write itself then refuses, writing nothing.
+ */
+export async function remindersWrittenBy(
+  event: CalendarEvent,
+  scope: MoveCopyScope = 'series',
+): Promise<CalendarEvent['reminders']> {
+  if (scope === 'occurrence' && isSeriesOccurrence(event)) return event.reminders;
+  try {
+    return (await seriesRowOf(event)).reminders;
+  } catch {
+    return event.reminders;
+  }
+}
 
 export type MoveCopyMode = 'move' | 'copy';
 /** For a recurring event: act on just the focused occurrence, or the whole
@@ -63,9 +83,14 @@ export async function moveTaskToList(
    *  task's existing `section_id` is not it: that id means something only
    *  inside the list it just left. */
   sectionId: string | null,
+  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
+   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
+   *  subtask that goes along. */
+  options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
+  const times = options.withoutTimes ? WITHOUT_TIMES : {};
   const movedParent = await updateTask(
-    { ...task, list_id: targetListId, section_id: sectionId },
+    { ...task, list_id: targetListId, section_id: sectionId, ...times },
     task.list_id,
   );
   const moved = [movedParent];
@@ -78,6 +103,7 @@ export async function moveTaskToList(
           parent_id: movedParent.id,
           // A family in two sections is the same surprise as one in two lists.
           section_id: sectionId,
+          ...times,
         },
         child.list_id,
       );
@@ -107,10 +133,15 @@ export async function moveOrCopyTask(
   mode: MoveCopyMode,
   children: Task[],
   sectionId: string | null,
+  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
+   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
+   *  subtask that goes along. */
+  options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
   if (mode === 'move') {
-    return moveTaskToList(task, targetListId, children, sectionId);
+    return moveTaskToList(task, targetListId, children, sectionId, options);
   }
+  const bare = options.withoutTimes === true;
   const newParent = await createTask({
     list_id: targetListId,
     title: task.title,
@@ -119,9 +150,9 @@ export async function moveOrCopyTask(
     priority: task.priority,
     effort: task.effort,
     scheduled_date: task.scheduled_date,
-    scheduled_time: task.scheduled_time,
+    scheduled_time: bare ? null : task.scheduled_time,
     deadline_date: task.deadline_date,
-    deadline_time: task.deadline_time,
+    deadline_time: bare ? null : task.deadline_time,
     deadline_reminder_days: task.deadline_reminder_days,
     recurrence: task.recurrence,
     parent_id: null,
@@ -143,9 +174,9 @@ export async function moveOrCopyTask(
         priority: child.priority,
         effort: child.effort,
         scheduled_date: child.scheduled_date,
-        scheduled_time: child.scheduled_time,
+        scheduled_time: bare ? null : child.scheduled_time,
         deadline_date: child.deadline_date,
-        deadline_time: child.deadline_time,
+        deadline_time: bare ? null : child.deadline_time,
         deadline_reminder_days: child.deadline_reminder_days,
         recurrence: child.recurrence,
         parent_id: newParent.id,

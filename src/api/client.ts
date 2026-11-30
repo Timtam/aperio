@@ -2038,6 +2038,12 @@ export const configureSyncAdapter = (config: SyncAdapterConfig) =>
 export const selectSyncAccount = (accountId: string, passphrase?: string) =>
   invoke<void>('select_sync_account', { accountId, passphrase: passphrase ?? null });
 
+/** What is on the target an account reaches, before it is chosen as the sync
+ *  target (`preview_sync_account`): empty, or a dataset with its snapshot
+ *  time and devices. Writes nothing; refuses as `selectSyncAccount` would. */
+export const previewSyncAccount = (accountId: string) =>
+  invoke<SyncPreview>('preview_sync_account', { accountId });
+
 /** Set the one refresh interval (in minutes; "Aktualisierungs-Intervall",
  *  Einstellungen → Allgemein): sync, external data, contacts and reminders,
  *  with or without a sync target. The backend clamps to 1..=1440 and returns

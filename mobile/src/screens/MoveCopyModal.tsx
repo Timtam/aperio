@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  eventMoveQuestion,
   eventWriteLeftover,
+  invitationMoveQuestion,
   type MovedRow,
   originalKeptSentence,
   readErrorMessage,
   eventWriteErrorMessage,
+  taskTimeLossQuestion,
   writeErrorMessage,
 } from '@aperio/shared';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +38,7 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import {
   moveOrCopyEvent,
   moveOrCopyTask,
+  remindersWrittenBy,
   type MoveCopyMode,
   type MoveCopyScope,
   SeriesNotLoadedError,
@@ -45,7 +49,8 @@ import {
 } from '../settings/hiddenTargets';
 import { useCalendarVisibility } from '../state/calendarVisibility';
 import { stepWriteWait } from '../state/stepWriteWait';
-import { canAssignSection } from '../state/taskBehaviour';
+import { canAssignSection, canSetTaskTime } from '../state/taskBehaviour';
+import { askNative } from '../components/askNative';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
 import type { RootStackScreenProps } from '../navigation/types';
@@ -326,10 +331,12 @@ function MoveCopyScreen({
     [t],
   );
 
-  const submit = useCallback(async () => {
+  // A question open: a second press asks nothing more.
+  const asking = useRef(false);
+  const submit = useCallback(async (confirmed = false, withoutTimes = false) => {
     // One write at a time: a second press while a copy is on its way would
     // write it twice.
-    if (submitting) return;
+    if (submitting || asking.current) return;
     setError(null);
     if (!targetContainerId) {
       const message = t(noTarget ? 'dialogs.moveCopy.noTarget' : 'dialogs.moveCopy.targetRequired');
@@ -340,6 +347,72 @@ function MoveCopyScreen({
     if (mode === 'move' && targetContainerId === initialContainerId) {
       navigation.goBack(); // same container — a confirmable no-op
       return;
+    }
+    // Moving someone else's meeting declines it for the organizer, and
+    // reminders the target calendar does not keep would not arrive there:
+    // one question in a native alert, before anything is written (Toni,
+    // 2026-11-30; review round 5). The move it asks about is this press's.
+    // Mirrors the desktop.
+    if (!confirmed && params.kind === 'event') {
+      const invitation = invitationMoveQuestion(
+        calendars.find((c) => c.id === params.event.calendar_id),
+        params.event,
+        mode,
+      );
+      // The reminders the write sends: the whole series' from a changed
+      // occurrence, not its own (review round 6). Held like a write: the
+      // screen is not left under a press still on its way (review round 7;
+      // decision 210). Mirrors the desktop.
+      asking.current = true;
+      setSubmitting(true);
+      let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+      try {
+        reminders = await remindersWrittenBy(params.event, scope);
+      } finally {
+        asking.current = false;
+        setSubmitting(false);
+      }
+      const ask = eventMoveQuestion(
+        {
+          target: calendars.find((c) => c.id === targetContainerId),
+          reminders,
+          mode,
+          invitation,
+        },
+        t,
+      );
+      if (ask) {
+        asking.current = true;
+        // Declining someone's meeting is the destructive answer.
+        const yes = await askNative(ask, t('dialogs.confirm.cancel'), invitation !== null);
+        asking.current = false;
+        if (yes) await submit(true);
+        return;
+      }
+    }
+    // A task with a time moved or copied into a list that keeps whole days
+    // loses it: asked first in a native alert, as the editor does (review
+    // round 3). The answer writes it, and its subtasks, without times.
+    // Mirrors the desktop.
+    if (!withoutTimes && params.kind === 'task' && task != null) {
+      const list = taskLists.find((l) => l.id === targetContainerId);
+      const ask = taskTimeLossQuestion(
+        {
+          storable: canSetTaskTime(list),
+          listName: list?.name ?? '',
+          task,
+          moved: children,
+          action: mode,
+        },
+        t,
+      );
+      if (ask) {
+        asking.current = true;
+        const yes = await askNative(ask, t('dialogs.confirm.cancel'));
+        asking.current = false;
+        if (yes) await submit(confirmed, true);
+        return;
+      }
     }
     setSubmitting(true);
     try {
@@ -358,6 +431,7 @@ function MoveCopyScreen({
           mode,
           children,
           sectionsEnabled ? targetSectionId || null : null,
+          { withoutTimes },
         );
       }
       invalidateData();

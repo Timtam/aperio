@@ -13,13 +13,15 @@ import {
   afterLanded,
   eventWriteErrorMessage,
   eventWriteLeftover,
-  invitationLocked,
+  eventMoveQuestion,
+  invitationMoveQuestion,
   type MovedRow,
   originalKeptSentence,
   readFailureSentence,
   selectableEventCalendars,
   selectableTaskLists,
   writeErrorMessage,
+  taskTimeLossQuestion,
 } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
@@ -32,12 +34,14 @@ import { isSeriesOccurrence } from '../intl/recurrence';
 import {
   moveOrCopyEvent,
   moveTaskToList,
+  remindersWrittenBy,
   type MoveCopyScope,
   SeriesNotLoadedError,
 } from '../state/moveActions';
 import { useCalendarStore } from '../state/calendarStoreContext';
 import { FocusableNote } from '../a11y/FocusableNote';
-import { canAssignSection } from '../state/taskMoves';
+import { ConfirmDialog } from './ConfirmDialog';
+import { canAssignSection, canSetTaskTime } from '../state/taskMoves';
 import type { MoveCopyTarget } from '../state/DialogState';
 import { useDialogState } from '../state/dialogStateContext';
 import { useTasks } from '../state/useTasks';
@@ -275,8 +279,33 @@ export function MoveCopyDialog({
   const itemTitle =
     target.kind === 'event' ? target.event.title : target.task.title;
 
+  // Moving someone else's meeting declines it for the organizer, and
+  // reminders the target calendar does not keep would not arrive there: one
+  // question on submit, before anything is written (Toni, 2026-11-30; review
+  // round 5: "gleich mit ins Paket").
+  const [moveAsk, setMoveAsk] = useState<{
+    title: string;
+    message: string;
+    confirm: string;
+    /** The move as asked: this press's own, never a later render's. */
+    run: () => Promise<void>;
+  } | null>(null);
+  // A task with a time moved or copied into a list that keeps whole days
+  // loses it: asked first, as the editor does (review round 3, Toni:
+  // "gleich mit ins Paket"). The answer writes it, and its subtasks,
+  // without times.
+  const [timeAsk, setTimeAsk] = useState<{
+    title: string;
+    message: string;
+    confirm: string;
+    /** The move as asked: this press's target and subtasks, never a later
+     *  render's (review round 4). */
+    run: () => Promise<void>;
+  } | null>(null);
+  // The question's reminders being read: a second press waits for it.
+  const preparing = useRef(false);
   const onSubmit = useCallback(
-    async (e: FormEvent) => {
+    async (e: FormEvent, confirmed = false, withoutTimes = false) => {
       e.preventDefault();
       // One write at a time: a second Enter while a copy is on its way would
       // write it twice.
@@ -297,6 +326,57 @@ export function MoveCopyDialog({
         return;
       }
 
+      if (!confirmed && target.kind === 'event') {
+        // The reminders the write sends: the whole series' from a changed
+        // occurrence, not its own (review round 6). Read once at a time, and
+        // held like a write: the dialog is not closed under a press that is
+        // still on its way (review round 7; decision 210).
+        if (preparing.current) return;
+        preparing.current = true;
+        setSubmitting(true);
+        let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+        try {
+          reminders = await remindersWrittenBy(target.event, scope);
+        } finally {
+          preparing.current = false;
+          setSubmitting(false);
+        }
+        const ask = eventMoveQuestion(
+          {
+            target: calendars.find((c) => c.id === targetContainerId),
+            reminders,
+            mode,
+            invitation: invitationMoveQuestion(
+              calendars.find((c) => c.id === target.event.calendar_id),
+              target.event,
+              mode,
+            ),
+          },
+          t,
+        );
+        if (ask) {
+          setMoveAsk({ ...ask, run: () => onSubmit(e, true) });
+          return;
+        }
+      }
+
+      if (!withoutTimes && target.kind === 'task') {
+        const ask = taskTimeLossQuestion(
+          {
+            storable: canSetTaskTime(targetList),
+            listName: targetList?.name ?? '',
+            task: target.task,
+            moved: children,
+            action: mode,
+          },
+          t,
+        );
+        if (ask) {
+          setTimeAsk({ ...ask, run: () => onSubmit(e, true, true) });
+          return;
+        }
+      }
+
       setSubmitting(true);
       try {
         let moved: MovedRow[];
@@ -314,6 +394,7 @@ export function MoveCopyDialog({
             mode,
             children,
             sectionsEnabled ? targetSectionId || null : null,
+            { withoutTimes },
           );
         }
         const kept = originalKeptSentence(
@@ -371,6 +452,7 @@ export function MoveCopyDialog({
       children,
       sectionsEnabled,
       targetSectionId,
+      targetList,
       submitting,
       wait,
       calendars,
@@ -591,20 +673,6 @@ export function MoveCopyDialog({
           </div>
         )}
 
-        {/* Moving someone else's meeting is a copy and a delete (81b): the
-            organizer hears of it, and the copy has nobody invited. Said
-            before it happens, not afterwards. */}
-        {mode === 'move' &&
-          target.kind === 'event' &&
-          invitationLocked(
-            calendars.find((c) => c.id === target.event.calendar_id),
-            target.event,
-          ) && (
-            <FocusableNote className="form__hint form__hint--invitation">
-              {t('dialogs.moveCopy.invitationMoveNotice')}
-            </FocusableNote>
-          )}
-
         {target.kind === 'task' && children.length > 0 && (
           <p className="form__hint">
             {/* Subtasks always travel with their parent; the
@@ -646,6 +714,37 @@ export function MoveCopyDialog({
       </form>
     </Modal>
     {waitDialog}
+    {moveAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setMoveAsk(null)}
+        onConfirm={() => {
+          // The move as it was asked about: this press's mode, scope and
+          // target. Once the question has handed the focus back: a move may
+          // open "please wait".
+          const { run } = moveAsk;
+          setMoveAsk(null);
+          requestAnimationFrame(() => requestAnimationFrame(() => void run()));
+        }}
+        title={moveAsk.title}
+        message={moveAsk.message}
+        confirmLabel={moveAsk.confirm}
+      />
+    )}
+    {timeAsk && (
+      <ConfirmDialog
+        isOpen
+        onClose={() => setTimeAsk(null)}
+        onConfirm={() => {
+          const { run } = timeAsk;
+          setTimeAsk(null);
+          requestAnimationFrame(() => requestAnimationFrame(() => void run()));
+        }}
+        title={timeAsk.title}
+        message={timeAsk.message}
+        confirmLabel={timeAsk.confirm}
+      />
+    )}
     </>
   );
 }
@@ -658,12 +757,17 @@ async function moveOrCopyTask(
   mode: Mode,
   children: Task[],
   sectionId: string | null,
+  /** Written without times, as the person answered "Ohne Uhrzeit …" for a
+   *  list that keeps whole days (`taskTimeLossQuestion`): the task and every
+   *  subtask that goes along. */
+  options: { withoutTimes?: boolean } = {},
 ): Promise<Task[]> {
   if (mode === 'move') {
     // Reuses the shared move primitive (see moveActions.ts for the
     // move-hint + child-re-threading rationale).
-    return moveTaskToList(task, targetListId, children, sectionId);
+    return moveTaskToList(task, targetListId, children, sectionId, options);
   }
+  const bare = options.withoutTimes === true;
 
   // Copy: create a fresh parent row, then re-parent each child copy
   // onto the new id. The original parent and its children stay put.
@@ -675,9 +779,9 @@ async function moveOrCopyTask(
     priority: task.priority,
     effort: task.effort,
     scheduled_date: task.scheduled_date,
-    scheduled_time: task.scheduled_time,
+    scheduled_time: bare ? null : task.scheduled_time,
     deadline_date: task.deadline_date,
-    deadline_time: task.deadline_time,
+    deadline_time: bare ? null : task.deadline_time,
     deadline_reminder_days: task.deadline_reminder_days,
     recurrence: task.recurrence,
     parent_id: null,
@@ -703,9 +807,9 @@ async function moveOrCopyTask(
         priority: child.priority,
         effort: child.effort,
         scheduled_date: child.scheduled_date,
-        scheduled_time: child.scheduled_time,
+        scheduled_time: bare ? null : child.scheduled_time,
         deadline_date: child.deadline_date,
-        deadline_time: child.deadline_time,
+        deadline_time: bare ? null : child.deadline_time,
         deadline_reminder_days: child.deadline_reminder_days,
         recurrence: child.recurrence,
         parent_id: newParent.id,

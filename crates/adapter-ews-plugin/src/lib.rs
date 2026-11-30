@@ -813,6 +813,17 @@ mod tests {
             .expect("plugin.json parses and its account schema validates")
     }
 
+    /// Exchange keeps one "minutes before" reminder per event, and nothing
+    /// after the start or from the end: the editors ask before a second one
+    /// is attached (Toni, 2026-11-30).
+    #[test]
+    fn the_manifest_says_exchange_keeps_one_reminder_before_the_start() {
+        let reminders = manifest().reminders;
+        assert!(reminders.one_before_start);
+        assert!(!reminders.after_start);
+        assert!(!reminders.before_end);
+    }
+
     /// Decision 97a: the zones the manifest says Exchange stores for a series
     /// are exactly the zones the adapter writes with a Windows id, over every
     /// zone tzdata names; `cargo xtask windows-zones` writes both. Of the

@@ -128,8 +128,13 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 > derselbe Satz über den gewohnten Umfang-Schaltflächen. Die Serie eines
 > anderen früher zu beenden, wird nicht angeboten – der Server würde es
 > ablehnen. Auf einen anderen Tag oder eine andere Zeit ziehen geht ebenfalls
-> nicht, und Aperio sagt das; in einen anderen Kalender verschieben geht
-> weiter, und die Kopie hat keine Teilnehmer.
+> nicht, und Aperio sagt das. In einen anderen Kalender verschieben geht
+> weiter, im Dialog **Verschieben oder kopieren** wie durch Ziehen auf einen
+> Kalender in der Seitenleiste; vorher fragt Aperio, denn deine Kopie wird
+> dabei gelöscht, und die verschobene Kopie hat keine Teilnehmer. Der
+> Organisator bekommt eine Absage – außer bei einer Einladung, von der dein
+> Kalender ihm nichts sagt (etwa einer aus einer Datei importierten); dann
+> erfährt er nichts, und die Frage sagt das.
 >
 > Die Wiederholung steht als Satz da – „jeden Montag, 5 Mal“ –, weil es keine
 > Bedienelemente zu lesen gibt. Kann Aperio eine Regel nicht in Worte fassen,
@@ -192,7 +197,10 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
   dann bleiben Uhrzeit und Dauer erhalten, oder in das Stundenraster der
   Tages- oder Wochenansicht, dann bekommt er die Uhrzeit, an der du ihn
   loslässt. Auf einen **Kalender in der Seitenleiste** gezogen, wandert er in
-  diesen Kalender. Bei Serienterminen fragt Aperio, ob nur dieser Termin oder
+  diesen Kalender. Behält der Zielkalender einige seiner Erinnerungen nicht
+  (etwa eine nach Beginn bei Google oder eine zweite bei Exchange), fragt
+  Aperio vorher, beim Ziehen wie im Dialog **Verschieben oder kopieren**
+  („Trotzdem verschieben?“ bzw. „Trotzdem kopieren?“). Bei Serienterminen fragt Aperio, ob nur dieser Termin oder
   die ganze Serie verschoben werden soll. Die ganze Serie verschiebt jeden
   Termin um dieselbe Zahl von Tagen: Aus „jeden Montag“ wird „jeden
   Dienstag“, und das Enddatum wandert mit. Manche Regeln lassen sich so nicht
@@ -296,8 +304,10 @@ Zeitzone:
 - Eine Serie ohne Zeitzone wiederholt sich nach UTC. Ihre Felder heißen dann
   etwa **Startzeit (UTC)**.
 - Eine neue Serie bekommt die Zeitzone deines Geräts. Kann der Kalender diese
-  Zeitzone nicht speichern, steht die Serie auf UTC, und ein Lesefeld nach der
-  Endzeit sagt es.
+  Zeitzone nicht speichern, steht die Serie auf UTC, und Aperio fragt beim
+  Speichern, ob sie so gespeichert werden soll („Trotzdem speichern?“); Nein
+  führt zu **Zeitzone der Serie**, um eine Zeitzone zu wählen, die der
+  Kalender speichert.
 - Nach der Wiederholung steht der Knopf **Zeitzone der Serie** mit der
   Zeitzone, die gerade gilt, etwa „Zeitzone der Serie: Berlin, Europa,
   UTC+01:00“. Er öffnet eine Liste mit dem Suchfeld **Zeitzone suchen**. Ohne
@@ -672,18 +682,22 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   auslässt. Das Feld **Kalender** sagt, wohin er geht; geschrieben wird erst
   mit **Anlegen**.
 - **Mehrere** öffnen eine Liste. Jeder lässt sich im Editor öffnen, oder alle
-  angehakten auf einmal in einen Kalender schreiben.
+  angehakten auf einmal in einen Kalender schreiben. Erinnerungen aus der
+  Datei, die der gewählte Kalender nicht behält, nennt Aperio vor dem
+  Importieren in derselben Frage wie die übrigen Gründe.
 - **Ein Termin, der schon im Kalender steht** — derselbe, früher importiert
   oder doppelt geschickt —, wird an der Kennung erkannt, die ihm die Datei
   gibt, in einem lokalen, iCloud-, anderen CalDAV- oder Exchange-Kalender.
   Die Liste nennt ihn und lässt ihn abgewählt; wer ihn anhakt, importiert ihn
-  als Kopie. Der Editor sagt es, bevor du anlegst, und **Anlegen** legt dann
-  eine Kopie an. Aperio fragt den gewählten Kalender, und wieder, wenn du
-  einen anderen wählst. Google (außer bei einer Einladung, die es in deinem
-  Hauptkalender behält), Microsoft 365 und die Kalender des Handys behalten
-  keine solche Kennung, und ein geänderter Termin, der als eigener Termin
-  kommt, hat keine: Die werden nicht erkannt und kommen erneut, und Liste
-  und Editor sagen das für einen solchen Kalender.
+  als Kopie. Liste und Editor fragen vorher, ob er trotzdem angelegt werden
+  soll; mit Ja legt Aperio eine Kopie an. Aperio fragt den gewählten
+  Kalender, und wieder, wenn du einen anderen wählst. Google (außer bei einer
+  Einladung, die es in deinem Hauptkalender behält), Microsoft 365 und die
+  Kalender des Handys behalten keine solche Kennung: Dort wird nichts
+  erkannt, und was schon da ist, käme erneut, darum fragen Liste und Editor
+  in einem solchen Kalender vor dem Anlegen. Ein geänderter Termin einer
+  Serie, der als eigener Termin kommt, hat keine Kennung; er wird nirgends
+  erkannt und kommt bei einem zweiten Import erneut, ohne dass Aperio fragt.
 - **Was die Datei außer Terminen enthält** — Aufgaben, Notizen, eine
   Absage, ein Gegenvorschlag zu einer Einladung, eine Antwort, die nichts
   beantwortet —, wird genannt und nicht übernommen. Eine Zusage, Absage oder
@@ -704,8 +718,8 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   Exchange den Termin zuerst in den Hauptkalender, und Aperio verschiebt ihn
   dann in den gewählten. Google behält sie in deinem Hauptkalender, nicht in deinen
   anderen Google-Kalendern. In einem Kalender, der das nicht kann, wird sie dein eigener
-  Termin, ohne Teilnehmer. Editor und Liste sagen, was davon für den gewählten Kalender
-  gilt.
+  Termin, ohne Teilnehmer; Editor und Liste fragen dann vorher, ob sie so
+  angelegt werden soll.
 - **Ein Meeting, das du selbst organisierst,** kommt als neuer Termin, mit
   seinen Teilnehmern, als hättest du ihn gerade angelegt. iCloud- und andere
   CalDAV-Kalender schreiben Teilnehmer nur zusammen mit ihren Einladungen;

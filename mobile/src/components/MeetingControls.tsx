@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { eventWriteLeftover, meetingFailureSentence } from '@aperio/shared';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { eventWriteLeftover, meetingFailureSentence, removeMeetingQuestion } from '@aperio/shared';
+import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { listAccounts, type Account } from '../api/accounts';
 import type { CalendarEvent } from '../api/calendar';
@@ -152,6 +152,26 @@ export function MeetingControls({
     }
   }, [event, onEventChanged, t]);
 
+  // Removing deletes the meeting at the provider too: asked first in a
+  // native alert (Toni, 2026-11-30: "Meeting entfernen"). Mirrors the
+  // desktop.
+  const askRemove = useCallback(() => {
+    if (busy) return;
+    const ask = removeMeetingQuestion({
+      owned: found?.binding != null,
+      service: accounts.find((a) => a.id === found?.binding?.account_id)?.kind_short_name,
+    });
+    if (ask == null) return;
+    Alert.alert(t('conferencing.removeMeetingTitle'), t(ask.key, ask.values), [
+      { text: t('dialogs.confirm.cancel'), style: 'cancel' },
+      {
+        text: t('conferencing.removeMeetingYes'),
+        style: 'destructive',
+        onPress: () => void remove(),
+      },
+    ]);
+  }, [accounts, busy, found, remove, t]);
+
   /** Take over a meeting that is on the event but not yet ours. */
   const adopt = useCallback(async () => {
     if (!event || !found?.meeting || !found.account_id) return;
@@ -232,7 +252,7 @@ export function MeetingControls({
         accessibilityLabel={label}
         accessibilityState={{ disabled: busy }}
         onPress={() =>
-          void (owned ? remove() : adoptable ? adopt() : create(false))
+          void (owned ? askRemove() : adoptable ? adopt() : create(false))
         }
         disabled={busy}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]}

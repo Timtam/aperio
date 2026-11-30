@@ -64,6 +64,10 @@ import {
   answeredZone,
   zoneSaveRefusal,
   zoneSentences,
+  remindersNotArriving,
+  saveAnywayQuestion,
+  oneQuestion,
+  importConfirmation,
   zoneToSave,
   weekdayQuestion,
   zoneAppliedSeries,
@@ -175,6 +179,7 @@ import { RadioGroup } from '../components/RadioGroup';
 import { EventRsvp } from '../components/EventRsvp';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
+import { askNative } from '../components/askNative';
 import { RecurrenceSelector } from '../components/RecurrenceSelector';
 import {
   ADAPTER_KIND_DEVICE_CALENDAR,
@@ -371,6 +376,13 @@ const SCOPE_TITLE_KEY = {
  *  zone button the focus moved back to. */
 const ZONE_SAY_DELAY_MS = 400;
 
+/** The answers a save carries into the save it starts: the loss question's
+ *  yes, and the yes to "Trotzdem speichern?". Mirrors the desktop. */
+interface SaveConsent {
+  acceptsLoss?: boolean;
+  savesAnyway?: boolean;
+}
+
 /**
  * A failure that is said on screen, focused, with only Close (decision 210):
  * a new series may stand, and saving again would create another. Mirrors the
@@ -491,7 +503,9 @@ function EventEditorScreen({
   // changed or deleted on their own (decisions 243-253) asks first; yes saves
   // the same form again with the consent, handed to that one save only, so a
   // save its own checks stop keeps none for a later one. Mirrors the desktop.
-  const saveRef = useRef<(acceptsLoss?: boolean) => Promise<void>>(async () => undefined);
+  const saveRef = useRef<(consent?: SaveConsent) => Promise<void>>(async () => undefined);
+  // The consents of the last save, carried on by the loss question's yes.
+  const lastConsentRef = useRef<SaveConsent>({});
   // The save the question was asked about, as it went out: the yes answers
   // that save and no other (the fields stay editable while it is on its way).
   const askedSaveRef = useRef<string | null>(null);
@@ -610,15 +624,9 @@ function EventEditorScreen({
   );
   const importIsHeld = importHeld.status === 'known' && importHeld.held.has(0);
   const importCalendarName = importCalendar?.name ?? '';
-  const importHeldNote = !imported
-    ? null
-    : importIsHeld
-      ? t('fileImport.held.editor', { calendar: importCalendarName })
-      : importHeld.status === 'failed'
-        ? t('fileImport.held.editorFailed', { calendar: importCalendarName })
-        : importHeld.status === 'unknowable'
-          ? t('fileImport.held.editorUnknowable', { calendar: importCalendarName })
-          : null;
+  // That the calendar holds it already, or cannot tell, is asked on save
+  // (`importConfirmation`; Toni, 2026-11-30), not said here. Mirrors the
+  // desktop.
   // Whose the imported appointment is, as the calendar picked tells (I6): the
   // account's own meeting is a new appointment; someone else's an invitation
   // the calendar keeps — shown as the file has it, locked like a received one,
@@ -1541,23 +1549,14 @@ function EventEditorScreen({
 
   const importAsNote =
     imported && importAs ? importIntoSentence(imported, importAs, importCalendarName, t) : null;
-  // Each said once when it appears: they come after the editor opened.
-  const saidImportNotes = useRef<{ as: string | null; held: string | null }>({
-    as: null,
-    held: null,
-  });
+  // Said once when it appears: it comes after the editor opened.
+  const saidImportNotes = useRef<{ as: string | null }>({ as: null });
   useEffect(() => {
     if (importAsNote && saidImportNotes.current.as !== importAsNote) {
       AccessibilityInfo.announceForAccessibilityWithOptions(importAsNote, { queue: true });
     }
     saidImportNotes.current.as = importAsNote;
   }, [importAsNote]);
-  useEffect(() => {
-    if (importHeldNote && saidImportNotes.current.held !== importHeldNote) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(importHeldNote, { queue: true });
-    }
-    saidImportNotes.current.held = importHeldNote;
-  }, [importHeldNote]);
   // Someone else's meeting, as the notice rules read it: nobody to offer to
   // tell, as for a received invitation. An appointment on a calendar Aperio
   // cannot write to reads the same: nothing saved there reaches anyone, so
@@ -1863,7 +1862,63 @@ function EventEditorScreen({
     return allDay ? t('dialogs.event.invitation.allDayValue', { date: text }) : text;
   };
 
-  const save = useCallback(async (acceptsLoss = false) => {
+  const save = useCallback(async (consent: SaveConsent = {}) => {
+    const acceptsLoss = consent.acceptsLoss === true;
+    lastConsentRef.current = consent;
+    // What the calendar cannot store, asked once in a native alert before
+    // anything is written (Toni, 2026-11-30: "Erinnerung kommt nicht an",
+    // "Serie auf UTC"): `true` where the save stops for the question. A yes
+    // saves again with the consent; a no where the zone was the reason lands
+    // on the zone button. Mirrors the desktop.
+    const askSaveAnyway = async (utcClock: string | null): Promise<boolean> => {
+      if (consent.savesAnyway === true) return false;
+      // An appointment from a file: someone else's invitation set aside, one
+      // the calendar holds already, or a calendar that cannot tell — asked in
+      // the same question (Toni, 2026-11-30). Mirrors the desktop.
+      const importQuestion = imported
+        ? importConfirmation(
+            {
+              events: [imported],
+              rows: [0],
+              into: () => importAs ?? { kind: 'new' },
+              held: importHeld,
+              calendar: importCalendarName,
+              surface: 'editor',
+            },
+            t,
+          )
+        : null;
+      const target = calendars.find((c) => c.id === calId);
+      const rows = keepRemindersAsDefault ? [] : attachedRows(reminders);
+      const lost = viewOnly
+        ? { afterStart: 0, fromEnd: 0, beyondFirst: 0 }
+        : remindersNotArriving(rows, {
+            afterStart: target?.reminder_capabilities?.after_start ?? false,
+            beforeEnd: target?.reminder_capabilities?.before_end ?? false,
+            oneBeforeStart: target?.reminder_capabilities?.one_before_start ?? false,
+          });
+      const question = oneQuestion(
+        importQuestion,
+        saveAnywayQuestion(
+          {
+            calendar: target?.name ?? '',
+            utcClock,
+            lost,
+            placement: placementOffered && !viewOnly,
+          },
+          t,
+        ),
+      );
+      if (question === null) return false;
+      // What an earlier press said no longer stands once the form got this
+      // far: not left under the form after a No (review round 4). The
+      // desktop clears it at the start of every submit.
+      setError(null);
+      const yes = await askNative(question, t('dialogs.confirm.cancel'));
+      if (yes) void saveRef.current({ ...consent, savesAnyway: true });
+      else if (question.zone) afterZoneDialog(null);
+      return true;
+    };
     // 135a: without its series, "this and all following" has no clock to
     // stand its fields on, so nothing is written. First, before the title:
     // nothing was loaded, so the title is empty too, and asking for it would
@@ -1933,6 +1988,8 @@ function EventEditorScreen({
     // them is checked. A title the provider left empty, as on a free/busy
     // share, must not stop a reminder being set. Mirrors the desktop.
     if (asReceived && original != null) {
+      // A locked invitation writes its own reminders to the calendar.
+      if (locked && (await askSaveAnyway(null))) return;
       setError(null);
       setSaving(true);
       try {
@@ -2034,6 +2091,9 @@ function EventEditorScreen({
       showSaid(setError, t('dialogs.event.endBeforeStart'));
       return;
     }
+    // Before anything is written: the remembered invitation way below is
+    // a write too.
+    if (await askSaveAnyway(view.calendarRefuses)) return;
     // Colour: the event carries the chosen label on the event itself — for a
     // LOCAL event it rides its row; for a colour-CAPABLE external calendar the
     // provider stores it as native COLOR; a non-capable provider ignores it,
@@ -2991,6 +3051,8 @@ function EventEditorScreen({
     attendees,
     calId,
     locked,
+    placementOffered,
+    viewOnly,
     asReceived,
     calendars,
     colorLabel,
@@ -3018,7 +3080,7 @@ function EventEditorScreen({
     imported,
     importAs,
     importOwn,
-    importHeld.status,
+    importHeld,
     importIsHeld,
     importCalendarName,
     importToken,
@@ -3335,7 +3397,7 @@ function EventEditorScreen({
    *  again with the consent (decisions 243-253). */
   const answerLoss = (saveAnyway: boolean) => {
     setLossQuestion(null);
-    if (saveAnyway) void saveRef.current(true);
+    if (saveAnyway) void saveRef.current({ ...lastConsentRef.current, acceptsLoss: true });
   };
 
   if (loading) {
@@ -3416,11 +3478,6 @@ function EventEditorScreen({
       {importAsNote != null && (
         <Text style={styles.hint} accessibilityRole="text">
           {importAsNote}
-        </Text>
-      )}
-      {importHeldNote != null && (
-        <Text style={styles.hint} accessibilityRole="text">
-          {importHeldNote}
         </Text>
       )}
 

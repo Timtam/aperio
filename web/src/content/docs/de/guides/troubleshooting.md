@@ -160,7 +160,8 @@ Der Abschnitt sagt, wie es um den Eintrag steht:
   trotzdem nicht, prüfe Windows selbst (unten).
 - **Nicht eingerichtet, obwohl es einen Eintrag namens Aperio gibt.** Dieser
   Eintrag wurde nicht für Benachrichtigungen angelegt, zum Beispiel einer,
-  den du selbst angelegt hast. **Benachrichtigungen einrichten** ersetzt ihn.
+  den du selbst angelegt hast. **Benachrichtigungen einrichten** fragt, ob
+  Aperio ihn ersetzen soll, und ersetzt ihn erst nach deinem Ja.
   **Startmenü-Eintrag entfernen** fasst ihn nie an.
 - **Für eine andere Kopie von Aperio eingerichtet**, mit dem Pfad dieser
   Kopie. Das passiert, wenn du den Ordner von Aperio verschoben oder eine

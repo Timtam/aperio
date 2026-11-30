@@ -12,6 +12,8 @@ import {
 
 import {
   type ColorLabel,
+  containerDeleteKeys,
+  defaultsQuestion,
   isBirthdayCalendarId,
   readErrorMessage,
   writeErrorMessage,
@@ -25,6 +27,7 @@ import { CalendarReplyToField } from '../components/CalendarReplyToField';
 import { ColorLabelSelect } from '../components/ColorLabelSelect';
 import { FormScrollView } from '../components/FormScrollView';
 import { RemindersEditor } from '../components/RemindersEditor';
+import { afterModalClosed, askNative } from '../components/askNative';
 import { SoundSelect } from '../components/SoundSelect';
 import type { RootStackScreenProps } from '../navigation/types';
 import { SelectFieldButton } from '../components/SelectFieldButton';
@@ -121,6 +124,38 @@ export default function CalendarEditorModal({
   }, [reload, t]);
 
   const isLocal = calendar?.account_id === 'local';
+  // The defaults save as they change: a change that makes an attached default
+  // one the calendar does not keep asks first, in a native alert once the
+  // picker that made it has closed (Toni, 2026-11-30). Mirrors the desktop.
+  const changeDefaults = useCallback(
+    (next: typeof defaultReminders.value) => {
+      const keptAnyway =
+        calendar?.read_only === true && accountKind !== ADAPTER_KIND_DEVICE_CALENDAR;
+      const question = defaultsQuestion(
+        {
+          calendar: calendar?.name ?? '',
+          prev: defaultReminders.value,
+          next,
+          kept: {
+            afterStart: (calendar?.reminder_capabilities?.after_start ?? false) || keptAnyway,
+            beforeEnd: (calendar?.reminder_capabilities?.before_end ?? false) || keptAnyway,
+            oneBeforeStart: calendar?.reminder_capabilities?.one_before_start ?? false,
+          },
+        },
+        t,
+      );
+      if (question === null) {
+        defaultReminders.save(next);
+        return;
+      }
+      afterModalClosed(() => {
+        void askNative(question, t('dialogs.confirm.cancel')).then((yes) => {
+          if (yes) defaultReminders.save(next);
+        });
+      });
+    },
+    [accountKind, calendar, defaultReminders, t],
+  );
   // Synthetic birthday calendars have no backing row: rename/colour/delete
   // don't apply, so the editor reduces to just their default reminders (+ the
   // container sound). Those DO fire — the Host's reminder scan reads this
@@ -187,9 +222,12 @@ export default function CalendarEditorModal({
   const removeCalendar = useCallback(() => {
     if (calendar == null || busy) return;
     const name = calendar.name;
+    // The desktop's question (containerDeleteKeys); only a local calendar
+    // offers it, as on the desktop. Mirrors the desktop.
+    const keys = containerDeleteKeys('calendars');
     Alert.alert(
-      t('sidebar.deleteCalendar', { name }),
-      t('mobile.deleteCalendarMessage', { name }),
+      t(keys.title),
+      t(keys.local, { name }),
       [
         { text: t('mobile.cancel'), style: 'cancel' },
         {
@@ -362,7 +400,7 @@ export default function CalendarEditorModal({
               (calendar?.read_only === true && accountKind !== ADAPTER_KIND_DEVICE_CALENDAR)
             }
             value={defaultReminders.value}
-            onChange={defaultReminders.save}
+            onChange={changeDefaults}
             placement={placementOffered}
             // "On next app start" is host-local by construction and could
             // never ring as a calendar default — see the editor's prop.

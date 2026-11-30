@@ -128,8 +128,9 @@ Was der Adapter nicht übersetzt hat, fällt auf Englisch zurück.
 Wen du einlädst, sieht den Link in einem ganz gewöhnlichen Termin — egal, welche
 Kalender-App er benutzt.
 
-**Meeting entfernen** erscheint, sobald ein Termin eines hat. Es löscht das
-Meeting bei Webex und nimmt den Link wieder aus dem Termin.
+**Meeting entfernen** erscheint, sobald ein Termin eines hat. Es fragt zuerst
+(„Meeting entfernen?“), löscht dann das Meeting bei Webex und nimmt den Link
+wieder aus dem Termin.
 
 Den Entfernen-Knopf siehst du nur bei Meetings, die **Aperio angelegt hat**. Ein
 Termin mit dem Webex-Link eines Kollegen bekommt einen Beitreten-Knopf und sonst

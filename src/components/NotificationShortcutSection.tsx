@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FocusableNote } from '../a11y/FocusableNote';
+import { ShortcutReplaceQuestion } from './ShortcutReplaceQuestion';
 import {
   NOTIFICATION_SHORTCUT_STATUS_KEY as STATUS_KEY,
   useNotificationShortcut,
@@ -21,7 +22,8 @@ import {
  */
 export function NotificationShortcutSection({ variant }: { variant: 'settings' | 'wizard' }) {
   const { t } = useTranslation();
-  const { phase, busy, error, setUp, remove } = useNotificationShortcut();
+  const { phase, busy, error, setUp, remove, asking, confirmReplace, dismissReplace } =
+    useNotificationShortcut();
   const removeHintId = useId();
 
   if (phase.kind === 'loading') return null;
@@ -48,6 +50,11 @@ export function NotificationShortcutSection({ variant }: { variant: 'settings' |
 
   const body = (
     <>
+      <ShortcutReplaceQuestion
+        asking={asking}
+        onConfirm={confirmReplace}
+        onDismiss={dismissReplace}
+      />
       <FocusableNote className="form__hint">
         {t('dialogs.notificationShortcut.intro')}
       </FocusableNote>

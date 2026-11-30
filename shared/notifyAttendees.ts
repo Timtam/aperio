@@ -147,6 +147,27 @@ export function invitationLocked(
 }
 
 /**
+ * The question before moving someone else's meeting to another calendar, or
+ * `null` where nothing needs asking: a move of an invitation is a copy and a
+ * delete (81b), so the organizer gets a decline — none where `SCHEDULE-AGENT`
+ * keeps the server out (decision 98) — and the copy has nobody invited.
+ * Asked rather than said in a sentence, which is easily read past (Toni,
+ * 2026-11-30: "Einladung verschieben"). `calendar` is the one the meeting is
+ * stored in; a copy asks nothing. Callers ask only for another calendar.
+ */
+export function invitationMoveQuestion(
+  calendar: NoticeCalendar | null | undefined,
+  event: (NoticeEvent & { title?: string }) | null | undefined,
+  mode: 'move' | 'copy' = 'move',
+): { key: string; values: Record<string, string> } | null {
+  if (mode !== 'move' || !invitationLocked(calendar, event)) return null;
+  const values = { title: event?.title ?? '' };
+  return event?.scheduling_silenced === true
+    ? { key: 'dialogs.moveCopy.invitationMoveQuestionSilent', values }
+    : { key: 'dialogs.moveCopy.invitationMoveQuestion', values };
+}
+
+/**
  * The sentence a delete of such an invitation adds (decision 83b): removing
  * the account's copy tells the organizer it is declined.
  *

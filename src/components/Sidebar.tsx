@@ -38,6 +38,7 @@ import { useDialogState } from '../state/dialogStateContext';
 import {
   EVENT_DND_TYPE,
   moveEventToCalendar,
+  remindersWrittenBy,
   moveTaskToList,
   readEventDrag,
   readTaskDrag,
@@ -58,6 +59,7 @@ import {
 } from '../state/sidebarTree';
 import {
   canReparentList,
+  canSetTaskTime,
   createCapableAccounts,
   reparentCandidates,
 } from '../state/taskMoves';
@@ -68,10 +70,15 @@ import { fetchAccountsNeedingConnect } from './accountsNeedingConnect';
 import { refreshErrorRowKey } from '../intl/refreshErrorKeys';
 import { useRefreshErrors } from '../state/useRefreshErrors';
 import {
+  containerDeleteKeys,
   eventWriteErrorMessage,
+  eventMoveQuestion,
+  invitationMoveQuestion,
+  isBirthdayCalendarId,
   eventWriteLeftover,
   originalKeptSentence,
   shownInNotice,
+  taskTimeLossQuestion,
   writeErrorMessage,
 } from '@aperio/shared';
 import type { AccountRefreshErrors } from '../api/types';
@@ -530,10 +537,13 @@ export function Sidebar({
   // (the backend command is local-store only); `canDropOn` enforces
   // the same capability / cycle / account rules the menu uses.
   const [draggingListId, setDraggingListId] = useState<string | null>(null);
-  // Pending task-list deletion awaiting confirmation. Deleting a list
-  // removes it + all its tasks; for external accounts that's an
-  // irreversible server-side delete, so the dialog spells that out.
+  // A container deletion awaiting confirmation: a task list, a calendar or a
+  // contact book takes everything in it along, and for external accounts
+  // that's an irreversible server-side delete, so the dialog spells that
+  // out. Calendars and contact books were deleted without asking; the phone
+  // asks for all three (Toni, 2026-11-30: "Kalender löschen fragt").
   const [pendingListDelete, setPendingListDelete] = useState<{
+    kind: 'tasks' | 'calendars' | 'contacts';
     id: string;
     name: string;
     accountName: string | null;
@@ -831,7 +841,11 @@ export function Sidebar({
         (taskLists.find((l) => l.id === leaf.containerId)?.task_capabilities
           ?.delete_lists ??
           false);
-      if (accountIsLocal || externalListDeletable) {
+      // A birthday calendar is made from a contact book and has no row to
+      // delete; the phone offers no delete there either.
+      const birthdays =
+        leaf.kind === 'calendars' && isBirthdayCalendarId(leaf.containerId);
+      if ((accountIsLocal && !birthdays) || externalListDeletable) {
         items.push({ id: 'delete', label: t('sidebar.menu.delete') });
       }
 
@@ -944,32 +958,28 @@ export function Sidebar({
               }),
         );
       } else if (selected === 'delete') {
-        if (leaf.kind === 'tasks') {
-          // Confirm first — deleting a list takes all its tasks with it,
-          // and for external accounts that's irreversible at the source.
-          // The dialog grabs focus, so don't restore tree-focus here.
-          let accountName: string | null = null;
-          if (!accountIsLocal) {
-            const list = taskLists.find((l) => l.id === leaf.containerId);
-            accountName =
-              accounts.find((a) => a.id === list?.account_id)?.display_name ??
-              null;
-          }
-          setPendingListDelete({
-            id: leaf.containerId,
-            name: leaf.name,
-            accountName,
-          });
-        } else {
-          // Calendars / contacts: existing direct delete. The row
-          // vanishes, so tree-focus is where keyboard nav should land.
-          setRestoreFocusToTree(true);
-          if (leaf.kind === 'calendars') {
-            void onDeleteCalendar(leaf.containerId, leaf.name);
-          } else {
-            void onDeleteContactListAction(leaf.containerId, leaf.name);
-          }
+        // Confirm first — deleting a list, a calendar or a contact book
+        // takes everything in it along, and for external accounts that's
+        // irreversible at the source. The dialog grabs focus, so don't
+        // restore tree-focus here.
+        let accountName: string | null = null;
+        if (!accountIsLocal) {
+          const container =
+            leaf.kind === 'tasks'
+              ? taskLists.find((l) => l.id === leaf.containerId)
+              : leaf.kind === 'calendars'
+                ? calendars.find((c) => c.id === leaf.containerId)
+                : contactLists.find((l) => l.id === leaf.containerId);
+          accountName =
+            accounts.find((a) => a.id === container?.account_id)?.display_name ??
+            null;
         }
+        setPendingListDelete({
+          kind: leaf.kind === 'calendars' || leaf.kind === 'tasks' ? leaf.kind : 'contacts',
+          id: leaf.containerId,
+          name: leaf.name,
+          accountName,
+        });
       } else if (selected?.startsWith('reparent:')) {
         setRestoreFocusToTree(true);
         const target = selected.slice('reparent:'.length);
@@ -984,8 +994,6 @@ export function Sidebar({
       startEdit,
       openTaskMembers,
       openSectionDialog,
-      onDeleteCalendar,
-      onDeleteContactListAction,
       taskLists,
       calendars,
       contactLists,
@@ -1098,6 +1106,11 @@ export function Sidebar({
 
   const onTreeKey = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
+      // Only the tree's own keys: a dialog opened from a row (the question
+      // before a dropped meeting moves) is portalled out of the tree, but
+      // React still bubbles its keys here. Enter on its buttons must press
+      // them, not toggle the focused row.
+      if (!e.currentTarget.contains(e.target as Node)) return;
       if (focusedKey === null || visible.length === 0) return;
       const idx = visible.findIndex((v) => v.key === focusedKey);
       if (idx < 0) return;
@@ -1477,25 +1490,24 @@ export function Sidebar({
         }}
         onConfirm={() => {
           if (pendingListDelete) {
-            void onDeleteTaskListAction(
-              pendingListDelete.id,
-              pendingListDelete.name,
-            );
+            const { kind, id, name } = pendingListDelete;
+            if (kind === 'tasks') void onDeleteTaskListAction(id, name);
+            else if (kind === 'calendars') void onDeleteCalendar(id, name);
+            else void onDeleteContactListAction(id, name);
           }
           setPendingListDelete(null);
           setRestoreFocusToTree(true);
         }}
-        title={t('dialogs.confirm.deleteTaskListTitle')}
-        message={
-          pendingListDelete?.accountName
-            ? t('dialogs.confirm.deleteTaskListMessageExternal', {
+        title={t(containerDeleteKeys(pendingListDelete?.kind ?? 'tasks').title)}
+        message={(() => {
+          const keys = containerDeleteKeys(pendingListDelete?.kind ?? 'tasks');
+          return pendingListDelete?.accountName && keys.external
+            ? t(keys.external, {
                 name: pendingListDelete.name,
                 account: pendingListDelete.accountName,
               })
-            : t('dialogs.confirm.deleteTaskListMessage', {
-                name: pendingListDelete?.name ?? '',
-              })
-        }
+            : t(keys.local, { name: pendingListDelete?.name ?? '' });
+        })()}
       />
       <PromptDialog
         isOpen={createPrompt !== null}
@@ -1942,13 +1954,41 @@ function LeafRow({
   // Move a dropped task into this list / a dropped event onto this
   // calendar (mouse affordance; the keyboard/SR path is the Move/Copy
   // dialog). The backend decides whether a cross-provider move is allowed.
+  // A task with a time dropped on a list that keeps whole days loses it:
+  // asked first, as the editor and the move dialog do (review round 3).
+  const [dropTimeAsk, setDropTimeAsk] = useState<{
+    payload: TaskDragPayload;
+    listId: string;
+    title: string;
+    message: string;
+    confirm: string;
+  } | null>(null);
   const handleTaskDrop = useCallback(
-    async (payload: TaskDragPayload, listId: string) => {
+    async (payload: TaskDragPayload, listId: string, withoutTimes = false) => {
       if (payload.task.list_id === listId) return; // already in this list
+      if (!withoutTimes) {
+        const list = taskLists.find((l) => l.id === listId);
+        const ask = taskTimeLossQuestion(
+          {
+            storable: canSetTaskTime(list),
+            listName: list?.name ?? '',
+            task: payload.task,
+            moved: payload.children,
+            action: 'move',
+          },
+          t,
+        );
+        if (ask) {
+          setDropTimeAsk({ payload, listId, ...ask });
+          return;
+        }
+      }
       try {
         // No section: a drop onto a LIST names no place inside it, and
         // the section the task came from belongs to the list it left.
-        const moved = await moveTaskToList(payload.task, listId, payload.children, null);
+        const moved = await moveTaskToList(payload.task, listId, payload.children, null, {
+          withoutTimes,
+        });
         invalidateData();
         // An original the provider was too busy to delete is said (277).
         announce(
@@ -1967,8 +2007,18 @@ function LeafRow({
     },
     [invalidateData, announce, t, taskLists],
   );
+  // Someone else's meeting dropped here declines it for the organizer, and
+  // reminders this calendar does not keep would not arrive: asked first, as
+  // in the move dialog (Toni, 2026-11-30; review round 5).
+  const [dropAsk, setDropAsk] = useState<{
+    event: CalendarEvent;
+    calendarId: string;
+    title: string;
+    message: string;
+    confirm: string;
+  } | null>(null);
   const handleEventDrop = useCallback(
-    async (event: CalendarEvent, calendarId: string) => {
+    async (event: CalendarEvent, calendarId: string, confirmed = false) => {
       if (event.calendar_id === calendarId) return; // already on this calendar
       // A calendar Aperio cannot write to keeps its appointments: a move
       // would leave a copy behind and say the original could not go.
@@ -1986,6 +2036,34 @@ function LeafRow({
           }),
         );
         return;
+      }
+      if (dropping.current) return;
+      if (!confirmed) {
+        // The reminders the move writes: the whole series' (a drop moves
+        // the series), not a changed occurrence's own (review round 6).
+        dropping.current = true;
+        let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+        try {
+          reminders = await remindersWrittenBy(event, 'series');
+        } finally {
+          dropping.current = false;
+        }
+        const ask = eventMoveQuestion(
+          {
+            target: destination,
+            reminders,
+            mode: 'move',
+            invitation: invitationMoveQuestion(
+              calendars.find((c) => c.id === event.calendar_id),
+              event,
+            ),
+          },
+          t,
+        );
+        if (ask) {
+          setDropAsk({ event, calendarId, ...ask });
+          return;
+        }
       }
       if (dropping.current) return;
       dropping.current = true;
@@ -2196,6 +2274,34 @@ function LeafRow({
             accountIsLocal={accountIsLocal}
           />
         ))}
+      {dropTimeAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setDropTimeAsk(null)}
+          onConfirm={() => {
+            const { payload, listId } = dropTimeAsk;
+            setDropTimeAsk(null);
+            void handleTaskDrop(payload, listId, true);
+          }}
+          title={dropTimeAsk.title}
+          message={dropTimeAsk.message}
+          confirmLabel={dropTimeAsk.confirm}
+        />
+      )}
+      {dropAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => setDropAsk(null)}
+          onConfirm={() => {
+            const { event, calendarId } = dropAsk;
+            setDropAsk(null);
+            void handleEventDrop(event, calendarId, true);
+          }}
+          title={dropAsk.title}
+          message={dropAsk.message}
+          confirmLabel={dropAsk.confirm}
+        />
+      )}
     </>
   );
 }

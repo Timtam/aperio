@@ -176,8 +176,8 @@ export interface ZoneFormView {
    *  (`unusableZoneRefusal`). */
   unusable: string | null;
   /** The device's zone, canonically, where the calendar cannot store it and a
-   *  new series therefore starts on UTC (22a): the editor says so after the
-   *  end time. `null` otherwise. */
+   *  new series therefore starts on UTC (22a): the save asks first
+   *  (`saveAnywayQuestion`, "Trotzdem speichern?"). `null` otherwise. */
   calendarRefuses: string | null;
   /** The zone in effect, canonically, where it was chosen here or the event
    *  moves to another calendar, and the target calendar cannot store it

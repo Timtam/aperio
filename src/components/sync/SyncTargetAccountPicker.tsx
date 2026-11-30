@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { joinDatasetQuestion } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { FocusableNote } from '../../a11y/FocusableNote';
@@ -8,6 +9,7 @@ import {
   listAccounts,
   listAdapterKinds,
   forgetSftpHostKey,
+  previewSyncAccount,
   previewSyncAccountHostKey,
   selectSyncAccount,
   syncAccountHostKeyPin,
@@ -17,6 +19,7 @@ import {
   type HostKeyPreview,
 } from '../../api/client';
 import type { Account } from '../../api/types';
+import { useDateFormat } from '../../intl/dateFormat';
 import { useDialogState } from '../../state/dialogStateContext';
 import { useSettingsNav } from '../../state/settingsNavContext';
 import {
@@ -130,6 +133,7 @@ export function SyncTargetAccountPicker({
 }: SyncTargetAccountPickerProps) {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
+  const fmt = useDateFormat();
   const messageForError = useSyncErrorMessage();
   const { openAccounts, dataVersion } = useDialogState();
   const settingsNav = useSettingsNav();
@@ -167,6 +171,8 @@ export function SyncTargetAccountPicker({
   // the state. See the component doc.
   const statusNoteRef = useRef<HTMLParagraphElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  // Each account's "use" button, for the way back after a No.
+  const useButtons = useRef(new Map<string, HTMLButtonElement>());
 
   const reload = useCallback(async () => {
     try {
@@ -265,8 +271,44 @@ export function SyncTargetAccountPicker({
     [accounts, syncKinds],
   );
 
+  /** A refusal of a preview or a select, in words or as the gesture that
+   *  repairs it. */
+  const failSelect = useCallback(
+    (err: unknown, account: Account, passphrase?: string) => {
+      // eslint-disable-next-line no-console
+      console.warn('select_sync_account failed', err);
+      if (isCommandError(err) && err.code === 'host_key_not_trusted') {
+        // Not a dead end: the account connect flow never probes, so this is
+        // the ordinary state of an SFTP account, and the §19.5 gesture is
+        // offered right here.
+        setUntrustedId(account.id);
+        showError(t('dialogs.settings.sync.targetHostKeyUntrusted'));
+        return;
+      }
+      if (
+        isCommandError(err) &&
+        (err.code === 'encryption_key_mismatch' ||
+          // A passphrase was offered and did not open the dataset either.
+          // Same gesture, so the field stays rather than disappearing under
+          // the user with only a sentence left behind.
+          (err.code === 'decryption_failed' && passphrase))
+      ) {
+        setKeyMismatchId(account.id);
+        setPassphraseDraft('');
+        showError(messageForError(err));
+        return;
+      }
+      if (isCommandError(err) && err.code === 'plugin_missing') {
+        showError(t('dialogs.settings.sync.targetPluginMissing'));
+        return;
+      }
+      showError(`${t('dialogs.settings.sync.errorPrefix')}: ${messageForError(err)}`);
+    },
+    [messageForError, showError, t],
+  );
+
   const runSelect = useCallback(
-    async (account: Account, passphrase?: string) => {
+    async (account: Account, passphrase?: string, announced = false) => {
       setError(null);
       setUntrustedId(null);
       setKeyMismatchId(null);
@@ -276,12 +318,15 @@ export function SyncTargetAccountPicker({
       // already has focus, so without this the press was answered with
       // silence until the round trip came back. Polite: it is progress, and
       // an assertive one would cut off whatever the press itself spoke.
-      announce(
-        t('dialogs.settings.sync.targetUseBusy', {
-          name: account.display_name,
-        }),
-        'polite',
-      );
+      // Said once: the preview before it said it already.
+      if (!announced) {
+        announce(
+          t('dialogs.settings.sync.targetUseBusy', {
+            name: account.display_name,
+          }),
+          'polite',
+        );
+      }
       try {
         await selectSyncAccount(account.id, passphrase);
         await onChanged();
@@ -297,41 +342,112 @@ export function SyncTargetAccountPicker({
           statusNoteRef.current?.focus({ preventScroll: true });
         });
       } catch (err) {
-        // eslint-disable-next-line no-console
-        console.warn('select_sync_account failed', err);
-        if (isCommandError(err) && err.code === 'host_key_not_trusted') {
-          // Not a dead end: the account connect flow never probes, so this is
-          // the ordinary state of an SFTP account, and the §19.5 gesture is
-          // offered right here.
-          setUntrustedId(account.id);
-          showError(t('dialogs.settings.sync.targetHostKeyUntrusted'));
-          return;
-        }
-        if (
-          isCommandError(err) &&
-          (err.code === 'encryption_key_mismatch' ||
-            // A passphrase was offered and did not open the dataset either.
-            // Same gesture, so the field stays rather than disappearing under
-            // the user with only a sentence left behind.
-            (err.code === 'decryption_failed' && passphrase))
-        ) {
-          setKeyMismatchId(account.id);
-          setPassphraseDraft('');
-          showError(messageForError(err));
-          return;
-        }
-        if (isCommandError(err) && err.code === 'plugin_missing') {
-          showError(t('dialogs.settings.sync.targetPluginMissing'));
-          return;
-        }
-        showError(
-          `${t('dialogs.settings.sync.errorPrefix')}: ${messageForError(err)}`,
-        );
+        failSelect(err, account, passphrase);
       } finally {
         setBusyId(null);
       }
     },
-    [announce, messageForError, onChanged, showError, t],
+    [announce, failSelect, onChanged, t],
+  );
+
+  // The question before merging with a dataset that is already on the
+  // target, answered as a promise: the choice waits for it.
+  const [mergeAsk, setMergeAsk] = useState<{
+    question: { title: string; message: string; confirm: string };
+    answer: (yes: boolean) => void;
+  } | null>(null);
+  const pendingAnswer = useRef<((yes: boolean) => void) | null>(null);
+  // Set once the component is gone: a question asked after that answers No.
+  const left = useRef(false);
+  const askMerge = useCallback(
+    (question: { title: string; message: string; confirm: string }) =>
+      new Promise<boolean>((resolve) => {
+        if (left.current) {
+          resolve(false);
+          return;
+        }
+        const answer = (yes: boolean) => {
+          if (pendingAnswer.current !== answer) return;
+          pendingAnswer.current = null;
+          setMergeAsk(null);
+          resolve(yes);
+        };
+        pendingAnswer.current = answer;
+        setMergeAsk({ question, answer });
+      }),
+    [],
+  );
+  // Left with the question open: nothing chosen. And left while
+  // the preview is still out: the question it brings answers No at once
+  // (review round 2), so no promise is left pending.
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      pendingAnswer.current?.(false);
+    };
+  }, []);
+
+  /**
+   * Choose an account as the sync target, asking first where its target
+   * already holds a dataset this device is not on: the next round merges
+   * this device's data with it, and the other devices get it too (Toni,
+   * 2026-11-30: "Sync-Konto wechseln fragt", "Zusammenführen erfragen").
+   * Every way into a choice comes here — the button and the returns from the
+   * fingerprint gesture — except the passphrase retry, which only follows a
+   * yes.
+   */
+  const chooseAccount = useCallback(
+    async (account: Account) => {
+      setError(null);
+      setUntrustedId(null);
+      setKeyMismatchId(null);
+      setBusyId(account.id);
+      announce(
+        t('dialogs.settings.sync.targetUseBusy', {
+          name: account.display_name,
+        }),
+        'polite',
+      );
+      let question: { title: string; message: string; confirm: string } | null;
+      try {
+        const preview = await previewSyncAccount(account.id);
+        question = joinDatasetQuestion(preview, {
+          mode: 'merge',
+          account: account.display_name,
+          when: (iso) => {
+            try {
+              return fmt.format(new Date(iso), 'PPPp');
+            } catch {
+              return iso;
+            }
+          },
+          t,
+        });
+      } catch (err) {
+        failSelect(err, account);
+        setBusyId(null);
+        return;
+      }
+      if (question) {
+        // Not busy while the question is open: the button the focus returns
+        // to must not read "wird geprüft".
+        setBusyId(null);
+        if (!(await askMerge(question))) {
+          // No. From the fingerprint gesture the question had nothing to
+          // give the focus back to (that button is gone with the refusal):
+          // land on this account's button, after the question's own restore.
+          requestAnimationFrame(() => {
+            const active = document.activeElement;
+            if (active !== null && active !== document.body && active.isConnected) return;
+            (useButtons.current.get(account.id) ?? statusNoteRef.current)?.focus();
+          });
+          return;
+        }
+      }
+      await runSelect(account, undefined, question == null);
+    },
+    [announce, askMerge, failSelect, fmt, runSelect, t],
   );
 
   /** Probe the server this account points at and hand the fingerprint to the
@@ -353,7 +469,7 @@ export function SyncTargetAccountPicker({
         if (preview.status.kind === 'unchanged') {
           // Already pinned; whatever refused was not this. Retry and let the
           // real reason surface.
-          await runSelect(account);
+          await chooseAccount(account);
           return;
         }
         setTrustPreview(preview);
@@ -367,7 +483,7 @@ export function SyncTargetAccountPicker({
         setBusyId(null);
       }
     },
-    [announce, messageForError, runSelect, showError, t],
+    [announce, chooseAccount, messageForError, showError, t],
   );
 
   /** Re-read the selected account's pin. No network: it is this device's own
@@ -415,13 +531,13 @@ export function SyncTargetAccountPicker({
       // read it again before the select, so the section appears whether or not
       // the select that follows succeeds.
       await reloadPin();
-      await runSelect(account);
+      await chooseAccount(account);
     },
     [
       accounts,
+      chooseAccount,
       messageForError,
       reloadPin,
-      runSelect,
       showError,
       t,
       trustPreview,
@@ -607,6 +723,10 @@ export function SyncTargetAccountPicker({
                   <div className="sync-panel__actions">
                     <button
                       type="button"
+                      ref={(el) => {
+                        if (el) useButtons.current.set(account.id, el);
+                        else useButtons.current.delete(account.id);
+                      }}
                       // aria-disabled, not native `disabled`: a button that
                       // disables itself mid-round-trip loses focus to
                       // <body>, which drops NVDA out of the dialog for the
@@ -615,7 +735,7 @@ export function SyncTargetAccountPicker({
                       aria-disabled={blocked}
                       aria-busy={busy}
                       onClick={() => {
-                        if (!blocked) void runSelect(account);
+                        if (!blocked) void chooseAccount(account);
                       }}
                     >
                       {busy
@@ -718,6 +838,17 @@ export function SyncTargetAccountPicker({
         onAccept={(fp) => void onTrustAccept(fp)}
         onCancel={onTrustCancel}
       />
+
+      {mergeAsk && (
+        <ConfirmDialog
+          isOpen
+          onClose={() => mergeAsk.answer(false)}
+          onConfirm={() => mergeAsk.answer(true)}
+          title={mergeAsk.question.title}
+          message={mergeAsk.question.message}
+          confirmLabel={mergeAsk.question.confirm}
+        />
+      )}
 
       <ConfirmDialog
         isOpen={confirmForget}

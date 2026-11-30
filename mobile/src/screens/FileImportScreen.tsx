@@ -14,6 +14,9 @@ import {
   createRunsInSteps,
   heldSentence,
   heldStatusSentence,
+  importConfirmation,
+  oneQuestion,
+  remindersQuestion,
   importedCreate,
   importInto,
   importOwner,
@@ -32,6 +35,7 @@ import {
 import { selectableCheckState, selectableRole } from '../a11y/roles';
 import { createEvent, listCalendars, type Calendar } from '../api/calendar';
 import { SelectFieldButton } from '../components/SelectFieldButton';
+import { askNative } from '../components/askNative';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { formatLongDate } from '../intl/dateFormat';
 import type { RootStackScreenProps } from '../navigation/types';
@@ -266,8 +270,10 @@ function FileImportList({
     });
   };
 
-  const importChosen = async () => {
-    if (busyRef.current) return;
+  // A question open: a second press asks nothing more.
+  const asking = useRef(false);
+  const importChosen = async (confirmed = false) => {
+    if (busyRef.current || asking.current) return;
     if (!calendarId) {
       setNotice(t('fileImport.noCalendar'));
       return;
@@ -285,6 +291,38 @@ function FileImportList({
     if (toImport.some(({ event }) => intoOf(event).kind === 'checking')) {
       setNotice(t('fileImport.invitation.listStillChecking'));
       return;
+    }
+    // The one question before the import writes, in a native alert (Toni,
+    // 2026-11-30): someone else's invitations set aside, appointments the
+    // calendar holds already, a calendar that cannot tell. Mirrors the
+    // desktop.
+    if (!confirmed) {
+      // And the file's reminders the calendar does not keep, in the same
+      // question (review round 5). Mirrors the desktop.
+      const question = oneQuestion(
+        importConfirmation(
+          {
+            events,
+            rows: toImport.map(({ index }) => index),
+            into: (index) => intoOf(events[index]),
+            held,
+            calendar: calendarName,
+            surface: 'list',
+          },
+          t,
+        ),
+        remindersQuestion(
+          { calendar, appointments: toImport.map(({ index }) => events[index]), action: 'import' },
+          t,
+        ),
+      );
+      if (question) {
+        asking.current = true;
+        const yes = await askNative(question, t('dialogs.confirm.cancel'));
+        asking.current = false;
+        if (yes) await importChosen(true);
+        return;
+      }
     }
     setBusy(true);
     setNotice(null);

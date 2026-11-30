@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnnouncerProvider } from '../a11y/Announcer';
@@ -15,10 +15,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
 let finishCreate: (value: unknown) => void = () => {};
 
-function backend(create: 'ok' | 'fail' | 'hold') {
+function backend(create: 'ok' | 'fail' | 'hold', status = 'not_set_up') {
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === 'notification_shortcut_status') {
-      return Promise.resolve({ kind: 'not_set_up', needs_set_up: true });
+      return Promise.resolve({ kind: status, needs_set_up: true });
     }
     if (cmd === 'notification_shortcut_create') {
       if (create === 'ok') return Promise.resolve({ kind: 'set_up', needs_set_up: false });
@@ -94,6 +94,23 @@ describe('the notification shortcut hint dialog', () => {
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => finishCreate({ kind: 'set_up', needs_set_up: false }));
     await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before replacing an entry Aperio did not make: No keeps the hint, Yes sets up and closes', async () => {
+    backend('ok', 'foreign');
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Benachrichtigungen einrichten' }));
+    let question = await screen.findByRole('dialog', { name: 'Startmenü-Eintrag ersetzen?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Abbrechen' }));
+    await settle();
+    expect(creates()).toBe(0);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Benachrichtigungen einrichten' }));
+    question = await screen.findByRole('dialog', { name: 'Startmenü-Eintrag ersetzen?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Ersetzen' }));
+    await settle();
+    expect(creates()).toBe(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

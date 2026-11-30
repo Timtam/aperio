@@ -36,6 +36,7 @@ export const DEFAULT_RECURRENCE_CAPABILITIES: RecurrenceCapabilities = {
 export const DEFAULT_REMINDER_CAPABILITIES: ReminderCapabilities = {
   after_start: false,
   before_end: false,
+  one_before_start: false,
 };
 
 /** Mirrors `plugin_core::TaskCapabilities::default()` — flat lists,

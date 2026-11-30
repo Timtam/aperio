@@ -1195,6 +1195,63 @@ pub async fn select_sync_account(
     .await
 }
 
+/// What is on the target `account_id` reaches, before the user chooses it
+/// as the sync target: empty, or a dataset with its snapshot time, its
+/// devices and whether this version can read it — so the choice can ask
+/// before merging with a dataset that is already there (Toni, 2026-11-30:
+/// "Sync-Konto wechseln fragt").
+///
+/// Side-effect free, like [`preview_sync_target_values`]: it reaches the
+/// target and reports what is there, and writes nothing — no pointer, no
+/// orchestrator, not even the sound cache [`select_sync_account`] resets.
+/// It refuses the way the selection would (`not_found`, `plugin_missing`,
+/// an unconfirmed host key, a missing credential), so those repairs happen
+/// before the question.
+#[tauri::command]
+pub async fn preview_sync_account(
+    db: State<'_, DbHandle>,
+    onboarding: State<'_, Arc<OnboardingService>>,
+    plugin_manager: State<'_, Arc<PluginManager>>,
+    account_id: String,
+) -> CommandResult<SyncPreview> {
+    let account_id = account_id.trim().to_string();
+    if account_id.is_empty() {
+        return Err(CommandError {
+            code: "invalid_input",
+            message: "no account id supplied".into(),
+        });
+    }
+    let shared = db.shared();
+    let prefs = UserPrefsRepo::new(&shared);
+    let account = AccountsRepo::new(&shared)
+        .get(&account_id)?
+        .ok_or(CommandError {
+            code: "not_found",
+            message: format!("no account {account_id}"),
+        })?;
+    let plugins = HostSyncPlugins(plugin_manager.inner());
+    if host_core::sync_target::SyncPlugins::resolve(&plugins, account.adapter_kind.as_str())
+        .is_none()
+    {
+        return Err(CommandError {
+            code: "plugin_missing",
+            message: format!(
+                "no loaded plugin serves `{}`",
+                account.adapter_kind.as_str()
+            ),
+        });
+    }
+    let adapter = host_core::sync_target::from_account(
+        &account,
+        &prefs,
+        &crate::secrets::KeyringSecretStore,
+        &UserPrefsHostKeyVerifier::new(shared.clone()),
+        &plugins,
+    )
+    .map_err(unbuildable_err)?;
+    onboarding.preview(adapter.as_ref()).await.map_err(sync_err)
+}
+
 /// Set the one refresh interval (in minutes; "Aktualisierungs-Intervall",
 /// Einstellungen → Allgemein). Held to 1..=1440 minutes so a typo can't pin
 /// a loop hot or stop it for a day. Works without a sync target: it paces
