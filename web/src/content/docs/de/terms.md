@@ -4,35 +4,95 @@ description: Bedingungen für die Nutzung von Aperio.
 lastUpdated: false
 ---
 
-:::caution[Entwurf / Platzhalter]
-Dies ist eine **Vorlage**, kein fertiges Rechtsdokument. Vor Veröffentlichung
-prüfen und anpassen.
-:::
+Diese Bedingungen gelten für die Nutzung der Anwendung Aperio (für Windows,
+macOS, Linux, Android und iOS) und dieser Website. Diese deutsche Fassung ist
+die rechtlich maßgebliche; die [englische Fassung](/terms/) ist eine
+Übersetzung.
+
+## Anbieter
+
+> Toni Barth · Robert-Koch-Str. 44 · 06110 Halle (Saale) · Deutschland
+> E-Mail: contact@toni-barth.online
+
+Weitere Angaben stehen im [Impressum](/de/impressum/).
 
 ## Die Software
 
-Aperio ist freie und quelloffene Software, bereitgestellt unter der MIT- oder
-Apache-2.0-Lizenz (nach deiner Wahl), wie im Projekt-Repository angegeben. Die
-Bereitstellung erfolgt **„wie besehen", ohne Gewähr jeder Art**, soweit
-gesetzlich zulässig.
+Aperio ist freie und quelloffene Software. Der Quellcode steht unter der
+MIT-Lizenz oder der Apache-Lizenz 2.0, nach deiner Wahl, wie im
+[Projekt-Repository](https://github.com/Timtam/aperio) angegeben. Für den
+Quellcode und daraus selbst erstellte Fassungen gelten diese Lizenzen; diese
+Bedingungen schränken sie nicht ein.
 
-## Verbundene Konten
+Aperio wird **unentgeltlich** überlassen. Es besteht kein Anspruch auf
+bestimmte Funktionen, auf Aktualisierungen, auf Unterstützung oder darauf,
+dass die Software oder diese Website jederzeit verfügbar ist.
 
-Wenn du ein Drittanbieter-Konto verbindest (Google, iCloud, Microsoft, Vikunja,
-Todoist, …), gelten weiterhin die Bedingungen des jeweiligen Anbieters. Aperio
-handelt auf deinem Gerät, unter deiner Kontrolle, mit den von dir angegebenen
-Zugangsdaten.
+Lädst du Aperio aus einem App-Store (Apple App Store, Google Play), gelten
+zusätzlich die Bedingungen des jeweiligen Stores.
+
+## Keine Aperio-Konten, keine eigenen Server
+
+Für Aperio brauchst du kein Konto bei uns. Aperio betreibt keinen Server, der
+deine Kalender, Aufgaben oder Kontakte empfängt oder speichert; deine Daten
+bleiben auf deinem Gerät und bei den Anbietern und Speichern, die du selbst
+verbindest. Einzelheiten, auch zur Feedback-Funktion, stehen in der
+[Datenschutzerklärung](/de/privacy/).
+
+## Verbundene Konten und Dienste Dritter
+
+Verbindest du ein Konto eines anderen Anbieters (etwa Google, iCloud,
+Microsoft, Vikunja, Todoist oder einen Sync-Speicher), gelten für dieses Konto
+weiterhin die Bedingungen dieses Anbieters. Aperio handelt dabei auf deinem
+Gerät, in deinem Auftrag und mit den Zugangsdaten, die du angibst. Du bist
+dafür verantwortlich, dass du diese Konten und die darin enthaltenen Daten
+nutzen darfst.
+
+Aperio ist ein unabhängiges Projekt und kein Angebot dieser Anbieter. Google,
+Apple, Microsoft und die übrigen genannten Namen sind Marken ihrer jeweiligen
+Inhaber.
+
+Daten, die Aperio über Google-Schnittstellen erhält, nutzt Aperio nur nach der
+[Richtlinie zu Nutzerdaten für Google API-Dienste](https://developers.google.com/terms/api-services-user-data-policy)
+einschließlich der Anforderungen zur eingeschränkten Nutzung („Limited Use“);
+siehe die Datenschutzerklärung.
 
 ## Zulässige Nutzung
 
 Nutze Aperio nur zu rechtmäßigen Zwecken und nur mit Konten und Daten, auf die
-du zugreifen darfst.
+du zugreifen darfst. Verwende Funktionen, die Nachrichten verschicken (etwa
+Einladungen an Teilnehmer oder die Feedback-Funktion), nicht für unerwünschte
+Nachrichten oder um andere zu belästigen.
+
+## Deine Daten und Sicherungen
+
+Aperio schreibt auf deinen Wunsch in deine Kalender, Aufgabenlisten und
+Adressbücher und kann dort Einträge ändern oder löschen. Wie bei jeder
+Software können dabei Fehler vorkommen. Sichere wichtige Daten deshalb
+regelmäßig, etwa über die Funktionen deines Anbieters.
+
+## Haftung
+
+Da Aperio unentgeltlich überlassen wird, haftet der Anbieter nur für Vorsatz
+und grobe Fahrlässigkeit. Für Mängel der Software haftet er nur, wenn er sie
+arglistig verschwiegen hat. Die Haftung für Schäden aus der Verletzung des
+Lebens, des Körpers oder der Gesundheit und nach dem Produkthaftungsgesetz
+bleibt unberührt.
 
 ## Änderungen
 
-Diese Bedingungen können aktualisiert werden; die jeweils gültige Fassung liegt
-stets unter dieser URL.
+Diese Bedingungen können geändert werden, etwa wenn neue Funktionen
+hinzukommen. Die jeweils gültige Fassung steht immer unter dieser Adresse, mit
+dem Datum ihrer letzten Änderung.
 
-Kontakt: [PLATZHALTER: E-Mail].
+## Anwendbares Recht
 
-_Zuletzt aktualisiert: [PLATZHALTER: Datum]._
+Es gilt das Recht der Bundesrepublik Deutschland. Bist du Verbraucher und hast
+deinen gewöhnlichen Aufenthalt in einem anderen Staat, bleiben die zwingenden
+Verbraucherschutzvorschriften dieses Staates unberührt.
+
+## Kontakt
+
+Fragen zu diesen Bedingungen: contact@toni-barth.online
+
+_Zuletzt aktualisiert: 1. Dezember 2026._
