@@ -79,6 +79,14 @@ public class A11yGesturesModule: Module {
 
     Events("magicTap", "page")
 
+    // Not a gesture, but VoiceOver's too, and needed from the start: forms
+    // follow VoiceOver focus above the keyboard (KeyboardFocusFollower).
+    OnCreate {
+      DispatchQueue.main.async {
+        KeyboardFocusFollower.start()
+      }
+    }
+
     OnStartObserving {
       WindowGestureInstaller.installIfNeeded()
       NotificationCenter.default.addObserver(

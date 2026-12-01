@@ -93,6 +93,10 @@ von VoiceOver und TalkBack:
   Knopf, der „Feld: aktueller Wert" ansagt und die Optionen in einem kleinen
   Dialog öffnet. Ein Editor ist damit eine Handvoll Wischer, nicht einer pro
   Kalender, den du besitzt.
+- **Formulare mit offener Tastatur** (iPhone, VoiceOver): Das Formular
+  scrollt dem Fokus nach, sodass das nächste Feld immer über der Tastatur
+  liegt. Du wischst also ohne Scrollen bis ans Ende, etwa zu Aufwand und
+  Priorität einer neuen Aufgabe.
 - **Entscheidungen** – Löschen, die Frage nach dem Teil einer Serie, das
   Mitziehen bei den anderen Kopien, ein neuer Server-Fingerabdruck – stellt
   das Handy als **Pop-up des Systems**, mit dem Ton und den Gesten, die du von

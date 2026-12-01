@@ -15,9 +15,13 @@ import {
 // keyboard; React Native sets the covered part as its bottom content inset,
 // natively and in window coordinates (`automaticallyAdjustKeyboardInsets`),
 // and scrolls the focused input into view. That is how UIKit's own forms do it
-// (Contacts, "New Contact"), and it is what VoiceOver needs: it reads the
-// inset to know which part of the scroll view the keyboard hides, and keeps
-// scrolling to the fields below.
+// (Contacts, "New Contact").
+//
+// The inset alone does not take VoiceOver past the keyboard: it drops every
+// view lying wholly behind the keyboard from its swipe order (build 76). What
+// does is native and app-wide (modules/a11y-gestures, KeyboardFocusFollower,
+// chosen in diagnostic build 78): while the keyboard is up, the scroll view
+// follows VoiceOver's focus, so the next field is always above the keyboard.
 //
 // The earlier approach shortened the form instead (a KeyboardAvoidingView,
 // later its own bottom padding), so the scroll view ended at the keyboard's
