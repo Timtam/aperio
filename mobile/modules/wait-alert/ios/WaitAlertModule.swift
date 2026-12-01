@@ -31,6 +31,11 @@ public class WaitAlertModule: Module {
         }
         self.previousKey = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
+        // The light or dark theme Aperio pins (Appearance.setColorScheme)
+        // is set on the windows there were then; a new one follows the
+        // system unless it copies it, as RCTAlertController does.
+        window.overrideUserInterfaceStyle =
+          (self.previousKey ?? scene.windows.first)?.overrideUserInterfaceStyle ?? .unspecified
         window.windowLevel = .alert
         let root = UIViewController()
         window.rootViewController = root
