@@ -58,8 +58,9 @@ keinen, dort ist die Wahl Tonis Sache.
 - **18a — Einzeltermine behalten die Anbieter-Zone.** Ein eigener, späterer Fix
   ohne Auswahl. Nicht Teil dieses Entwurfs.
   ↳ Erweitert am 2026-12-01 (Toni): Jeder Termin mit Uhrzeit bekommt eine
-  Zone und eine Auswahl, die Zone liegt am Termin statt in der Regel, und der
-  Knopf steht bei den Zeiten (`DESIGN-event-time-zone.md`, E1 bis E8).
+  Zone am Beginn und eine am Ende mit Auswahl, die Zonen liegen am Termin
+  statt in der Regel, und jeder Knopf steht direkt nach seiner Zeit
+  (`DESIGN-event-time-zone.md`, E1 bis E14).
 - **20a — was eine Ablehnung entfernt.** Nur die Antwort, die sich nicht umsetzen
   lässt, fällt weg, mit Grund. Der ganze Wechsel wird nur abgelehnt, wenn gar
   keine Antwort geht.
