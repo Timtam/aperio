@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type TextInstance,
 } from 'react-native';
 
 import {
@@ -47,7 +48,6 @@ import { readLastUsedCalendar, writeLastUsedCalendar } from '../state/lastUsedCa
 import { useCalendarOwnAddress } from '../state/useCalendarOwnAddress';
 import { useHeldOnImport } from '../state/useHeldOnImport';
 import { holdStepWriteWait, stepWriteWait } from '../state/stepWriteWait';
-import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
 const announce = (message: string) => AccessibilityInfo.announceForAccessibility(message);
@@ -62,21 +62,7 @@ const announce = (message: string) => AccessibilityInfo.announceForAccessibility
  * action, the sighted-only twin of the visible Edit button, as the calendar
  * list's rows carry Manage.
  */
-/**
- * The list, with its own "please wait" host beside it (decisions 227, 265):
- * on iOS a dialog presents from the screen it is rendered in, and one in a
- * screen under this sheet could not present over it.
- */
-export default function FileImportScreen(props: RootStackScreenProps<'FileImport'>) {
-  return (
-    <>
-      <FileImportList {...props} />
-      <StepWriteWaitHost />
-    </>
-  );
-}
-
-function FileImportList({
+export default function FileImportScreen({
   route,
   navigation,
 }: RootStackScreenProps<'FileImport'>) {
@@ -156,7 +142,7 @@ function FileImportList({
   const setNotice = useCallback((text: string | null) => {
     setNoticeState((prev) => (text == null ? null : { text, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
-  const noticeRef = useRef<Text>(null);
+  const noticeRef = useRef<TextInstance>(null);
   useEffect(() => {
     if (notice == null) return;
     requestAnimationFrame(() => {

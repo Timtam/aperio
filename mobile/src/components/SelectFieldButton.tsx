@@ -1,6 +1,6 @@
 import { useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { selectableRole } from '../a11y/roles';
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -45,7 +45,7 @@ export function SelectFieldButton<T extends string | number>({
   swatchFor?: (value: T) => string | null;
   /** The collapsed button, for a caller that puts the screen reader's
    *  focus back on it (after a question answered No). */
-  buttonRef?: Ref<View>;
+  buttonRef?: Ref<ViewInstance>;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
@@ -60,7 +60,10 @@ export function SelectFieldButton<T extends string | number>({
       <Text
         style={styles.legend}
         accessibilityRole={labelAsHeading ? 'header' : undefined}
-        importantForAccessibility={labelAsHeading ? 'yes' : 'no'}
+        // The button names itself ("Liste: Aufgaben"), so the legend is hidden
+        // from both readers unless it is a section heading. aria-hidden, not
+        // importantForAccessibility alone: iOS ignores that one.
+        aria-hidden={!labelAsHeading}
       >
         {label}
       </Text>

@@ -86,9 +86,15 @@ concepts), adapted to the way VoiceOver and TalkBack work:
   sound, weekday and similar pickers – are **collapsed**: one button announcing
   "field: current value", opening the options in a small dialog. An editor is a
   handful of swipes to walk through, not one per calendar you own.
+- **Forms with the keyboard up** (iPhone, VoiceOver): the form scrolls along
+  with the focus, so the next field is always above the keyboard. You swipe
+  to the end without scrolling, to a new task's effort and priority, say.
 - **Decisions** – deleting, which part of a series, carrying a change to the
   other copies, a new server fingerprint – come as the **system's own
-  pop-ups**, with the sound and gestures you know from other apps. On Android
+  pop-ups**, with the sound and gestures you know from other apps. So do the
+  waits when something takes a while (a series written in steps, sending
+  feedback) and notices such as the one after a save that only partly
+  arrived. On Android
   the question which part of a series stays a dialog of the app, since the
   system shows at most three buttons there.
 

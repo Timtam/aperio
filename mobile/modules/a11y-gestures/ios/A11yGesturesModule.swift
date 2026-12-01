@@ -39,7 +39,7 @@ private enum WindowGestureInstaller {
     }
     class_replaceMethod(
       UIWindow.self,
-      Selector(("accessibilityPerformMagicTap")),
+      #selector(UIWindow.accessibilityPerformMagicTap),
       imp_implementationWithBlock(magicBlock),
       "B@:"
     )
@@ -62,7 +62,7 @@ private enum WindowGestureInstaller {
     }
     class_replaceMethod(
       UIWindow.self,
-      Selector(("accessibilityScroll:")),
+      #selector(UIWindow.accessibilityScroll(_:)),
       imp_implementationWithBlock(scrollBlock),
       "B@:q"
     )
@@ -78,6 +78,14 @@ public class A11yGesturesModule: Module {
     Name("A11yGestures")
 
     Events("magicTap", "page")
+
+    // Not a gesture, but VoiceOver's too, and needed from the start: forms
+    // follow VoiceOver focus above the keyboard (KeyboardFocusFollower).
+    OnCreate {
+      DispatchQueue.main.async {
+        KeyboardFocusFollower.start()
+      }
+    }
 
     OnStartObserving {
       WindowGestureInstaller.installIfNeeded()

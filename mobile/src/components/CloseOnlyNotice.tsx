@@ -1,67 +1,85 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  AccessibilityInfo,
-  findNodeHandle,
-  Pressable,
-  StyleSheet,
-  Text,
-} from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { whenAlertCanShow } from '../state/whenAlertCanShow';
 import { useThemedStyles, type ThemeColors } from '../theme';
-import { FormScrollView } from './FormScrollView';
 
 /**
- * What a screen shows in place of its form once a write landed in part: the
- * sentence, focused, and Close. A new series that may stand (decisions 203,
- * 210), an item created without one of its follow-up steps (273), or a move
- * whose original stayed behind (277) — saving again would write twice what
- * already stands, so the form never comes back. Mirrors the desktop's
- * `CloseOnlyNotice`; the screen's header says Close too (`useCancelHeader`).
+ * What a screen shows once a write landed in part: the sentence and Close.
+ * A new series that may stand (decisions 203, 210), an item created without
+ * one of its follow-up steps (273), or a move whose original stayed behind
+ * (277) — saving again would write twice what already stands, so the form
+ * never comes back.
+ *
+ * The sentence is the system's own alert (Toni, 2026-12-01: notices on the
+ * phone as native pop-ups), titled as the screen is, with Close as its one
+ * button; VoiceOver's escape scrub, a tap outside and Android's back close
+ * as Close does. It opens only with the app in front and unlocked
+ * (`whenAlertCanShow`): above the lock's cover it would show its words
+ * before the unlock. Behind it the screen holds nothing of the form, only a
+ * Close of its own, which moves no focus: the way out should the alert be
+ * closed some other way or never come. The screen's header says Close too
+ * (`useCancelHeader`). Mirrors the desktop's `CloseOnlyNotice`.
  */
 export function CloseOnlyNotice({
+  title,
   sentence,
   onClose,
 }: {
+  /** The screen's title, as its header says it. */
+  title: string;
   sentence: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
-  const ref = useRef<Text | null>(null);
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
-    // After the render that put it there, so the node exists.
-    requestAnimationFrame(() => {
-      const tag = findNodeHandle(ref.current);
-      if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  // Once per sentence, counted when it opens: a second run of the same
+  // effect (React's StrictMode) must not stack a second alert, and a run
+  // cancelled while it waited must not count.
+  const shownFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (shownFor.current === sentence) return;
+    let cancelled = false;
+    void whenAlertCanShow().then(() => {
+      if (cancelled || shownFor.current === sentence) return;
+      shownFor.current = sentence;
+      let closed = false;
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        onCloseRef.current();
+      };
+      Alert.alert(title, sentence, [{ text: t('dialogs.close'), style: 'cancel', onPress: close }], {
+        cancelable: true,
+        onDismiss: close,
+      });
     });
-  }, [sentence]);
+    return () => {
+      cancelled = true;
+    };
+  }, [sentence, t, title]);
   return (
-    <FormScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      accessibilityViewIsModal
-    >
-      <Text ref={ref} style={styles.sentence} accessibilityRole="text">
-        {sentence}
-      </Text>
+    <View style={styles.screen}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('dialogs.close')}
-        onPress={onClose}
+        onPress={() => onCloseRef.current()}
         style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
       >
         <Text style={styles.buttonText}>{t('dialogs.close')}</Text>
       </Pressable>
-    </FormScrollView>
+    </View>
   );
 }
 
 const makeStyles = (c: ThemeColors) =>
   StyleSheet.create({
-    screen: { flex: 1, backgroundColor: c.background },
-    content: { padding: 20, gap: 18 },
-    sentence: { fontSize: 15, fontWeight: '600', color: c.danger },
+    screen: { flex: 1, backgroundColor: c.background, padding: 20 },
     button: {
       paddingVertical: 14,
       paddingHorizontal: 18,

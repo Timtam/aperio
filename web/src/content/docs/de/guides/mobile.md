@@ -93,10 +93,16 @@ von VoiceOver und TalkBack:
   Knopf, der „Feld: aktueller Wert" ansagt und die Optionen in einem kleinen
   Dialog öffnet. Ein Editor ist damit eine Handvoll Wischer, nicht einer pro
   Kalender, den du besitzt.
+- **Formulare mit offener Tastatur** (iPhone, VoiceOver): Das Formular
+  scrollt dem Fokus nach, sodass das nächste Feld immer über der Tastatur
+  liegt. Du wischst also ohne Scrollen bis ans Ende, etwa zu Aufwand und
+  Priorität einer neuen Aufgabe.
 - **Entscheidungen** – Löschen, die Frage nach dem Teil einer Serie, das
   Mitziehen bei den anderen Kopien, ein neuer Server-Fingerabdruck – stellt
   das Handy als **Pop-up des Systems**, mit dem Ton und den Gesten, die du von
-  anderen Apps kennst. Auf Android bleibt die Frage nach dem Teil einer Serie
+  anderen Apps kennst. Ebenso das Warten, wenn etwas länger dauert (eine Serie
+  in Schritten, das Senden von Feedback), und Hinweise wie den nach einem
+  Speichern, das nur zum Teil ankam. Auf Android bleibt die Frage nach dem Teil einer Serie
   ein Dialog der App, weil das System dort höchstens drei Knöpfe zeigt.
 
 ## Einstellungen nur für Mobil

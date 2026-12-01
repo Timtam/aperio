@@ -249,7 +249,7 @@ export function RecurrenceSelector({
       {rule.freq !== 'NONE' && (
         <>
           <View style={styles.field}>
-            <Text style={styles.label}>
+            <Text style={styles.label} aria-hidden>
               {t('dialogs.event.recurrence.intervalLabel', {
                 unit: t(`dialogs.event.recurrence.unit.${rule.freq}`),
               })}
@@ -324,7 +324,7 @@ export function RecurrenceSelector({
 
           {rule.endMode === 'COUNT' && (
             <View style={styles.field}>
-              <Text style={styles.label}>{t('dialogs.event.recurrence.countLabel')}</Text>
+              <Text style={styles.label} aria-hidden>{t('dialogs.event.recurrence.countLabel')}</Text>
               <TextInput
                 style={styles.input}
                 value={String(rule.count)}
@@ -342,11 +342,7 @@ export function RecurrenceSelector({
             // folded into the button's own label and hidden from the screen
             // reader, as the editor's date fields do, so it is one swipe stop.
             <View style={styles.field}>
-              <Text
-                style={styles.label}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              >
+              <Text style={styles.label} aria-hidden>
                 {untilLabel}
               </Text>
               <DateTimeFieldButton

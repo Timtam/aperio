@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   View,
+  type ViewInstance,
 } from 'react-native';
 
 import type {
@@ -176,6 +177,8 @@ import {
 import { useInvitationWay } from '../state/useInvitationWay';
 import { RadioGroup } from '../components/RadioGroup';
 import { EventRsvp } from '../components/EventRsvp';
+// Named apart from the error class below, which carries a sentence to it.
+import { CloseOnlyNotice as CloseOnlyNoticeScreen } from '../components/CloseOnlyNotice';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { askNative } from '../components/askNative';
@@ -194,9 +197,9 @@ import {
   type EditableReminder,
 } from '../components/RemindersEditor';
 import { SoundSelect } from '../components/SoundSelect';
-import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
 import { ZonePickerDialog } from '../components/ZonePickerDialog';
 import { useCancelHeader } from '../components/useCancelHeader';
+import { useActionHeader } from '../components/useActionHeader';
 import {
   addEventExdate,
   Calendar,
@@ -388,22 +391,7 @@ interface SaveConsent {
  */
 class CloseOnlyNotice extends Error {}
 
-/**
- * The event editor, and beside it the wait of a write in steps (decisions 227,
- * 265): on iOS a dialog presents from the screen it is rendered in, and one at
- * the app root could not present over this sheet. Beside the screen's content,
- * not in it, so it stays mounted whichever view the content shows.
- */
-export default function EventEditorModal(props: RootStackScreenProps<'EventEditor'>) {
-  return (
-    <>
-      <EventEditorScreen {...props} />
-      <StepWriteWaitHost />
-    </>
-  );
-}
-
-function EventEditorScreen({
+export default function EventEditorModal({
   route,
   navigation,
 }: RootStackScreenProps<'EventEditor'>) {
@@ -446,20 +434,20 @@ function EventEditorScreen({
   // The header title is read out when the editor opens. It says whether this
   // is a new event or an edit and, when the up-front prompt chose a scope,
   // which part of a series the edit reaches, as on the desktop.
+  // The notice after a partial write takes it as its title too.
+  const headerTitle =
+    eventId != null && isBirthdayEventId(eventId)
+      ? t('dialogs.event.birthdayTitle')
+      : !editing
+        ? imported
+          ? t('fileImport.editorTitle')
+          : t('dialogs.event.newTitle')
+        : initialScope != null
+          ? t(SCOPE_TITLE_KEY[editScope])
+          : t('dialogs.event.editTitle');
   useEffect(() => {
-    navigation.setOptions({
-      title:
-        eventId != null && isBirthdayEventId(eventId)
-          ? t('dialogs.event.birthdayTitle')
-          : !editing
-            ? imported
-              ? t('fileImport.editorTitle')
-              : t('dialogs.event.newTitle')
-            : initialScope != null
-              ? t(SCOPE_TITLE_KEY[editScope])
-              : t('dialogs.event.editTitle'),
-    });
-  }, [editScope, editing, eventId, imported, initialScope, navigation, t]);
+    navigation.setOptions({ title: headerTitle });
+  }, [navigation, headerTitle]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -469,22 +457,13 @@ function EventEditorScreen({
    * reached the provider (decisions 145 and 146): what the editor says in
    * place of the form, and what closing it goes on to — the other copies, or
    * away. Everything is saved; the sentence is the one thing left to take in,
-   * so it stays on screen, focused, until the user closes it. Mirrors the
-   * desktop.
+   * so it stays up (`CloseOnlyNotice`, a native alert) until the user closes
+   * it. Mirrors the desktop.
    */
   const [splitNotice, setSplitNotice] = useState<{
     sentence: string;
     proceed: () => Promise<void>;
   } | null>(null);
-  const splitNoticeRef = useRef<Text>(null);
-  useEffect(() => {
-    if (splitNotice == null) return;
-    // After the render that put it there, so the node exists.
-    requestAnimationFrame(() => {
-      const tag = findNodeHandle(splitNoticeRef.current);
-      if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-    });
-  }, [splitNotice]);
   // Whether the editor is still on screen: a save the user walked away from
   // must not put a notice on a screen that is gone.
   const shown = useRef(true);
@@ -3284,7 +3263,7 @@ function EventEditorScreen({
   );
   const zoneEntry =
     zoneEntryOffsets === null ? '' : zoneChoiceEntry(view.zone, zoneEntryOffsets, t);
-  const zoneButtonRef = useRef<View | null>(null);
+  const zoneButtonRef = useRef<ViewInstance | null>(null);
   const [zonePickerOpen, setZonePickerOpen] = useState(false);
   const zoneSayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -3442,6 +3421,19 @@ function EventEditorScreen({
     );
   };
 
+  // Save in the header, always on screen: below the fold, with the keyboard
+  // open, VoiceOver did not scroll down to it (useActionHeader). Not while
+  // loading, nor for a birthday or a notice, which have nothing to save.
+  const saveFromHeader = useCallback(() => void save(), [save]);
+  useActionHeader(
+    navigation,
+    !loading &&
+      !(eventId != null && isBirthdayEventId(eventId)) &&
+      splitNotice == null
+      ? { label: t('mobile.save'), onPress: saveFromHeader, disabled: saving }
+      : null,
+  );
+
   if (loading) {
     return (
       <View style={styles.screen}>
@@ -3486,19 +3478,11 @@ function EventEditorScreen({
 
   if (splitNotice != null) {
     return (
-      <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        <Text ref={splitNoticeRef} style={styles.error} accessibilityRole="text">
-          {splitNotice.sentence}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('dialogs.close')}
-          onPress={closeNotice}
-          style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
-        >
-          <Text style={styles.primaryButtonText}>{t('dialogs.close')}</Text>
-        </Pressable>
-      </FormScrollView>
+      <CloseOnlyNoticeScreen
+        title={headerTitle}
+        sentence={splitNotice.sentence}
+        onClose={closeNotice}
+      />
     );
   }
 
@@ -3543,7 +3527,7 @@ function EventEditorScreen({
         <ReadOnlyField label={t('dialogs.event.fields.title')} value={title} />
       ) : (
         <View style={styles.field}>
-          <Text style={styles.label}>{t('dialogs.event.fields.title')}</Text>
+          <Text style={styles.label} aria-hidden>{t('dialogs.event.fields.title')}</Text>
           <TitleField
             style={styles.input}
             value={title}
@@ -3753,7 +3737,7 @@ function EventEditorScreen({
         )
       ) : (
         <View style={styles.field}>
-          <Text style={styles.label}>{t('dialogs.event.fields.location')}</Text>
+          <Text style={styles.label} aria-hidden>{t('dialogs.event.fields.location')}</Text>
           <TextInput
             style={styles.input}
             value={location}
@@ -3775,7 +3759,7 @@ function EventEditorScreen({
         </>
       ) : (
         <View style={styles.field}>
-          <Text style={styles.label}>{t('dialogs.event.fields.description')}</Text>
+          <Text style={styles.label} aria-hidden>{t('dialogs.event.fields.description')}</Text>
           <TextInput
             style={[styles.input, styles.multiline]}
             value={description}
@@ -4166,23 +4150,8 @@ function EventEditorScreen({
         />
       )}
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: saving }}
-        accessibilityLabel={t('mobile.save')}
-        disabled={saving}
-        onPress={() => void save()}
-        style={({ pressed }) => [
-          styles.primaryButton,
-          pressed && styles.primaryPressed,
-          saving && styles.primaryDisabled,
-        ]}
-      >
-        <Text style={styles.primaryButtonText}>{t('mobile.save')}</Text>
-      </Pressable>
-
-      {/* Delete — edit-only (a new event has nothing to delete), after Save and
-          visually destructive; disabled while a save runs. Hidden on a
+      {/* Delete — edit-only (a new event has nothing to delete), at the end of
+          the form (Save is in the header) and visually destructive; disabled while a save runs. Hidden on a
           READ-ONLY calendar: the row surfaces gate their delete action the same
           way, but Search + Reminders open this editor for ANY event — without
           the gate the button would just dead-end in a provider rejection. */}
@@ -4245,7 +4214,6 @@ const makeStyles = (c: ThemeColors) =>
       alignItems: 'center',
     },
     primaryPressed: { backgroundColor: c.accentPressed },
-    primaryDisabled: { backgroundColor: c.accentDisabled },
     primaryButtonText: { fontSize: 16, fontWeight: '700', color: c.textOnAccent },
     deleteButton: {
       marginTop: 8,

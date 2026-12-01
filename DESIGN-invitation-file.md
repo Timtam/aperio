@@ -257,7 +257,9 @@ die Einladungsdatei. `SCHEDULE-AGENT` braucht es dafür nicht.
      Desktops.
    - Bildschirm „Einladung verschicken“ (`SendInvitationModal`), der Zwilling
      des Desktop-Dialogs: Frage, Hinweis, „Antworten an“ als Textfeld mit den
-     bekannten Adressen darunter (E9), „Verschicken“ und „Später“. Ohne
+     bekannten Adressen darunter (E9), „Verschicken“ in der Kopfzeile (seit
+     Expo SDK 58 wie in den Editoren: unten erreichte VoiceOver es bei offener
+     Tastatur nicht) und „Später“ unten. Ohne
      Mailkonto bietet das Teilen-Menü die Datei an: iOS über das eigene von
      React Native, Android über `expo-sharing` (Toni, 2026-11-29). Erst wo
      beides fehlt, sagt der Bildschirm, dass kein Mailprogramm da ist.

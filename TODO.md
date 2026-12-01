@@ -712,30 +712,41 @@ Vorschläge sind nicht aufgenommen.
       Beginn. Gehört zur Speicherfunktion des Formular-Modells (Stufe 10):
       ablehnen mit Grund, oder das Ende mitnehmen wie bei einer gespeicherten
       Serie (`movedTailRule`).
-- [ ] **iOS mit Xcode 27 bauen, bis April 2027** (Apple-Mail zu Build 72,
-      2026-11-17, ITMS-90725): Ab April 2027 nimmt App Store Connect nur
-      noch Builds mit dem iOS-27-SDK an. Aperio baut mit dem iOS-26.4-SDK,
-      weil EAS für Expo SDK 56 das Bild `sdk-56` (Xcode 26.4) nimmt. Laut
-      Expo starten Apps aus einem Xcode-27-Bild auf iOS 27 nur mit dem
-      UIKit-Szenen-Lebenszyklus: Unter Expo SDK 57 per
-      `ios.enableSceneSupport` in `expo-build-properties`, ab SDK 58 ist
-      Xcode 27 der Standard. Also erst Expo SDK heben (57 oder 58), dann
-      das Bild. Prüfen, was der Szenen-Lebenszyklus für die eigenen
-      App-Delegate-Teile heißt (`AperioBackgroundRefreshSubscriber`,
-      Widget-Aktionen, Live-Aktivitäten) und ob `BGTaskScheduler.submit`
-      (in iOS 27 veraltet) ersetzt werden muss. Quelle:
-      docs.expo.dev/build-reference/infrastructure.
-- [ ] **Feedback-Formular am Handy: bei offener Tastatur nicht bis „Senden“
-      wischbar** (Toni, 2026-11-19, Build 72, VoiceOver): Steht der Fokus in
-      einem Textfeld und die Tastatur ist offen, erreicht Wischen nach rechts
-      den Senden-Knopf nicht; nur Drei-Finger-Blättern hilft. Toni hat es nur
-      im Feedback-Formular bemerkt. Es nutzt `FormScrollView`
-      (KeyboardAvoidingView mit Polster und ScrollView) wie die Editoren,
-      liegt aber als geschobener Bildschirm im Einstellungs-Stapel statt als
-      Blatt. Erst am Gerät eingrenzen: dieselbe Probe auf „Signaturen“ und
-      „Synchronisation“ (gleicher Stapel, gleiche Hülle) und in einem Editor;
-      dann die Ursache (Polsterhöhe, Rahmen der ScrollView unter der
-      Tastatur) beheben, nicht nur den Knopf versetzen.
+- [ ] **Nach SDK 58 aufräumen, sobald es geht:** den React-Native-Patch und
+      `buildReactNativeFromSource` mit SDK 59 (React Native 0.89) streichen;
+      `modules/background-launch` streichen, sobald expo/expo#52878 behoben
+      ist; @bacons/apple-targets heben, sobald es eine Fassung für SDK 58
+      gibt.
+- [ ] **Barrierefreiheit nach SDK 58, je einzeln mit Gerätetest** (Recherche
+      2026-11-20): (1) `aria-hidden` statt des Paars
+      `accessibilityElementsHidden` + `importantForAccessibility` auf View,
+      Text, Pressable, Image und TextInput (setzt beide schon seit 0.85; nicht
+      auf Switch und ActivityIndicator); (2) auf iOS echte
+      Kopfzeilen-Knöpfe (`unstable_headerLeftItems`/`RightItems`) für
+      Abbrechen und Sync statt Pressables, die VoiceOver per Mittelpunkt-Tipp
+      auslöst; (3) `onAccessibilityTap` an Stellen, wo dieser Tipp danebengeht;
+      (4) ein Versuch mit dem nativen Picker und Switch von @expo/ui (beide
+      jetzt mit Namen), nur übernehmen, wenn VoiceOver sie per Wischen
+      erreicht.
+      ↳ Teil gebaut (Toni, 2026-11-21, nach Build 74): doppelte Stopps weg
+      (sichtbare Beschriftung `aria-hidden`, wo das Feld denselben Namen
+      trägt; fünf Stellen waren nur für Android versteckt), Segment-Umschalter
+      auf iOS als benannter Container (`NamedSegmentedControl`), Blocktitel
+      „Geplant für“/„Fällig“/„Teilnehmer“ als Überschriften, Speichern/Senden
+      als Kopfzeilen-Knopf (noch Pressable, siehe (2)).
+- [ ] **Magic Tap und waagerechtes Drei-Finger-Wischen nur, wo ein Bildschirm
+      sie nutzt** (Recherche 2026-11-21, bestätigt): `A11yGesturesModule.swift`
+      meldet beide am Fenster immer als erledigt, auch wo kein Bildschirm eine
+      Aktion angemeldet hat. Das schluckt außerhalb des Kalenders das
+      System-Magic-Tap (Musik Play/Pause) und die Rückmeldung am Rand. Braucht
+      eine native Markierung „aktive Route hat eine Aktion, Sperre aus“, neu
+      gesetzt bei Navigation, Sperre und An-/Abmelden.
+- [ ] **SDK-58-Risiken beobachten:** die Farbe der Statusleiste bei fest
+      hellem oder dunklem Design (react-native-screens #5137, offen); die
+      Polsterung der Tab-Wurzeln auf größenveränderbaren iPhones (iPhone Duo,
+      Leiste als Seitenschiene); Pressables in der Kopfzeile unter
+      react-native-screens 4.30. (`BGTaskScheduler.submit` meldet Xcode 27.1
+      nicht als veraltet: Build 73, 2026-11-20.)
 - [ ] **Serien ohne Zeitzone reparierbar machen** (Toni, 2026-11-19): Eine
       iCloud-Serie steht seit der Zeitumstellung eine Stunde zu früh, auch im
       Kalender des iPhones. Sie ist also ohne Zone (in UTC) gespeichert.
@@ -802,6 +813,12 @@ Vorschläge sind nicht aufgenommen.
       gefragt wird, ist das auf dem iPhone ebenfalls ein Pop-up
       (`showEventScopeDialog`). Der Host fragt nur noch auf Android, wo ein
       Modal ein eigenes Fenster ist.
+      ↳ Seit 2026-12-01 ist auch der Wartedialog ein Pop-up des Systems
+      über allem, auch über dem Deckblatt. Sperrt die App während des
+      Wartens und wird Face ID abgebrochen, verdeckt er „Entsperren“, bis
+      die App wieder in den Vordergrund kommt; vorher genauso (das Deckblatt
+      kam über den Wartedialog gar nicht). Beim Lösen des Deckblatt-Punkts
+      mitdenken: den Wartedialog unter dem Deckblatt ausblenden.
 - [ ] **Verfügbarkeit: jeder andere Fehler heißt „alle frei“.** Seit PR 7
       sagt eine Verfügbarkeitsprüfung, die ein ausgelasteter Anbieter
       abweist, das in Worten (`host_core::free_busy::query_free_busy`, beide
@@ -1328,7 +1345,9 @@ nur eine Klasse für vom Nutzer angestoßene Vordergrundarbeit.
 - [x] **Schritt 0** — App-Group-Entitlement allein (`plugins/withAppGroup.js`),
       ohne Widget und ohne Datenbank-Umzug. Beantwortet: signiert die
       Capability überhaupt gegen unser Profil? Genau daran scheiterte Bau #5
-      mit `aps-environment` (siehe `withoutPushEntitlement.js`).
+      mit `aps-environment` (damals `withoutPushEntitlement.js`; seit SDK 58
+      lässt expo-notifications mit `enableRemoteNotifications: false` die
+      Push-Berechtigung weg).
 - [x] **Schritt 1** — Widget-Target über `@bacons/apple-targets`  
   ↳ Erledigt: Target an drei Stellen verdrahtet; das Widget wurde seither AUF dem Telefon beobachtet, was nur eine installierte, signierte Extension kann.
       (`mobile/targets/widget/`), feste Zeile, keine Daten. Beweist, dass das
@@ -4947,6 +4966,69 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Wischen bei offener Tastatur: Diagnose-Build auswerten** (Toni,
+      2026-11-21, zurückgestellt). Mit offener Tastatur springt VoiceOver nach
+      dem letzten sichtbaren Feld in die Tastatur; drei Flächen-Varianten
+      halfen nicht. Ursache laut Recherche (wf_4b33d7c5-1ce, dekompiliertes
+      UIKit iOS 18.2/26.1): VoiceOver wirft bei offener Tastatur alles
+      dahinter Liegende aus der Reihenfolge; Tabellen (Apples Kontakte)
+      entgehen dem, weil sie ihre Zeilen selbst aufzählen. Der Diagnose-Build
+      (6c79223f, Schalter unter Einstellungen → Protokolle) liegt bereit:
+      geordneter Container, Fokus folgt, Tastatur schließt, Drei-Finger aus.
+      Gebaut wurde er nicht: das EAS-Kontingent für iOS ist bis 2026-12-01
+      verbraucht. Danach bauen (oder auf GitHubs Mac mit `eas build
+      --local`), Toni vergleicht, Gewinner fest einbauen, Labor wieder raus.
+      ↳ Erledigt (2026-12-01): Build 78 trug das Labor; Toni verglich die
+      Schalter mit offener Tastatur. Nur „Fokus folgt“ brachte VoiceOver durch
+      das ganze Aufgabenformular, Segment-Umschalter eingeschlossen; der
+      geordnete Container scrollte, übersprang aber die nativen
+      Segment-Umschalter. „Fokus folgt“ ist jetzt fest eingebaut
+      (`modules/a11y-gestures/ios/KeyboardFocusFollower.swift`): Solange
+      VoiceOver läuft und die Tastatur offen ist, scrollt die Fläche des
+      fokussierten Elements so, dass das nächste über der Tastatur liegt. Das
+      Labor ist wieder raus.
+- [x] **Feedback-Formular am Handy: bei offener Tastatur nicht bis „Senden“
+      wischbar** (Toni, 2026-11-19, Build 72, VoiceOver): Steht der Fokus in
+      einem Textfeld und die Tastatur ist offen, erreicht Wischen nach rechts
+      den Senden-Knopf nicht; nur Drei-Finger-Blättern hilft. Toni hat es nur
+      im Feedback-Formular bemerkt. Es nutzt `FormScrollView`
+      (KeyboardAvoidingView mit Polster und ScrollView) wie die Editoren,
+      liegt aber als geschobener Bildschirm im Einstellungs-Stapel statt als
+      Blatt. Erst am Gerät eingrenzen: dieselbe Probe auf „Signaturen“ und
+      „Synchronisation“ (gleicher Stapel, gleiche Hülle) und in einem Editor;
+      dann die Ursache (Polsterhöhe, Rahmen der ScrollView unter der
+      Tastatur) beheben, nicht nur den Knopf versetzen.
+      ↳ Gebaut (2026-11-21): Mit Build 74 traf es auch den Aufgaben-Editor
+      (Priorität/Aufwand bei neuer Aufgabe, nur mit offener Tastatur). In
+      Blättern rechnete `FormScrollView` den Tastaturabstand ohne den
+      Abstand des Blatts vom Bildschirmrand, ein Streifen lag hinter der
+      Tastatur; jetzt vom Fensterrand aus. Speichern und Senden sitzen in der
+      Kopfzeile (`useActionHeader`).
+      ↳ Build 75 (Toni): der Streifen-Fix allein half nicht; hinter dem
+      letzten sichtbaren Feld springt VoiceOver in die Tastatur, Apples
+      Kontakte scrollt dagegen weiter. Ursache: die verkürzte Fläche legt die
+      nächsten Felder auf dem Bildschirm unter das Tastaturfenster. Jetzt wie
+      in UIKit: volle Höhe, React Native setzt den verdeckten Teil als
+      Einzug (`automaticallyAdjustKeyboardInsets`).
+- [x] **iOS mit Xcode 27 bauen, bis April 2027** (Apple-Mail zu Build 72,
+      2026-11-17, ITMS-90725): Ab April 2027 nimmt App Store Connect nur
+      noch Builds mit dem iOS-27-SDK an. Aperio baut mit dem iOS-26.4-SDK,
+      weil EAS für Expo SDK 56 das Bild `sdk-56` (Xcode 26.4) nimmt. Laut
+      Expo starten Apps aus einem Xcode-27-Bild auf iOS 27 nur mit dem
+      UIKit-Szenen-Lebenszyklus: Unter Expo SDK 57 per
+      `ios.enableSceneSupport` in `expo-build-properties`, ab SDK 58 ist
+      Xcode 27 der Standard. Also erst Expo SDK heben (57 oder 58), dann
+      das Bild. Prüfen, was der Szenen-Lebenszyklus für die eigenen
+      App-Delegate-Teile heißt (`AperioBackgroundRefreshSubscriber`,
+      Widget-Aktionen, Live-Aktivitäten) und ob `BGTaskScheduler.submit`
+      (in iOS 27 veraltet) ersetzt werden muss. Quelle:
+      docs.expo.dev/build-reference/infrastructure.
+      ↳ Gebaut (Toni, 2026-11-20: direkt auf SDK 58): Expo SDK 58, React
+      Native 0.88.1, eigenes Modul für Hintergrundstarts ohne Szene, Links
+      einer verbindenden Szene über expo-linking (`getLinkingURL`), der
+      0.89-Schutz gegen unterbrochene VoiceOver-Ansagen als Patch, R8 aus,
+      Push-Berechtigung über expo-notifications.
+      Einzelheiten in mobile/README.md („What the move to SDK 58 brought“).
 - [x] **Zonennamen in CalDAV und Microsoft 365 über den Kern auflösen.**
       CalDAV und Microsoft 365 geben gespeicherte Zonennamen weiter direkt an
       `cal_core::Zone::named`, das wie zuvor chrono-tz Groß- und
@@ -5520,6 +5602,21 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   Pop-up nicht mit ihm verschwindet. Formulare und Menüs bleiben eigene
   Dialoge: Einplanen, Einladung verschicken, Sync-Konflikte, Langdruck-Menü,
   Kontoart, Gruppenvorschlag.
+  ↳ Nachtrag (2026-12-01, Toni nach Build 78): auch Warten und Hinweise.
+  Der „bitte warten“-Dialog (Serie in Schritten, Feedback senden) ist ein
+  Pop-up des Systems ohne Knopf in einem eigenen Fenster
+  (`modules/wait-alert`, ein Host an der App-Wurzel statt einem je
+  Bildschirm; `nativeWaitHost` entscheidet, wann). Der Hinweis nach einem
+  Speichern, das nur zum Teil ankam (`CloseOnlyNotice`, sieben Bildschirme),
+  ist ein Pop-up mit dem Titel des Bildschirms und „Schließen“; dahinter
+  steht nur ein eigenes „Schließen“. Der Datenschutz-Hinweis beim ersten
+  Kontakte-Konto hat „Datenschutzerklärung öffnen“ und „Verstanden“, beides
+  gilt als gelesen. Beide Hinweise öffnen erst mit der App im Vordergrund
+  und entsperrt (`whenAlertCanShow`): Ein Pop-up des Systems liegt über dem
+  Deckblatt der App-Sperre. Weiter eigene Dialoge, weil sie Inhalt oder Auswahl
+  sind: die Auswahlfelder (Datum, Uhrzeit, Listen, Zeitzone, Signatur,
+  Kanal-Bezeichnung, Zu Datum springen), Tagesprotokoll, Tagesstart, der
+  Einrichtungs-Assistent und das Deckblatt der App-Sperre.
 
 - [x] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
   der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener

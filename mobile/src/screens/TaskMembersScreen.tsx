@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from 'react-native';
 
 import type { MemberRight, TaskListShare, TaskUser } from '@aperio/shared';
@@ -106,7 +107,7 @@ export default function TaskMembersScreen({
 
   // The add field is always there: where a write took the pressed control
   // away, the screen reader's focus goes to it, as on the desktop.
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   // `said`: a sentence to say once the field is focused, queued behind its
   // read-out (VoiceOver; TalkBack hears the error line's live region).
   const focusAddField = useCallback((said?: string) => {
@@ -339,7 +340,7 @@ export default function TaskMembersScreen({
       )}
 
       <View style={styles.addSection}>
-        <Text style={styles.label}>{t('dialogs.taskMembers.addLabel')}</Text>
+        <Text style={styles.label} aria-hidden>{t('dialogs.taskMembers.addLabel')}</Text>
         <View style={styles.addRow}>
           <TextInput
             ref={inputRef}

@@ -33,7 +33,6 @@ import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { SegmentedSelect } from '../components/SegmentedSelect';
-import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
 import { useCancelHeader } from '../components/useCancelHeader';
 import {
   moveOrCopyEvent,
@@ -66,22 +65,7 @@ import { showSaid } from '../a11y/said';
 // current container marked.
 
 
-/**
- * Move/Copy, and beside it the wait of a write in steps (decisions 227, 265):
- * on iOS a dialog presents from the screen it is rendered in, and one at the
- * app root could not present over this sheet. Beside the screen's content, not
- * in it, so it stays mounted whichever view the content shows.
- */
-export default function MoveCopyModal(props: RootStackScreenProps<'MoveCopy'>) {
-  return (
-    <>
-      <MoveCopyScreen {...props} />
-      <StepWriteWaitHost />
-    </>
-  );
-}
-
-function MoveCopyScreen({
+export default function MoveCopyModal({
   route,
   navigation,
 }: RootStackScreenProps<'MoveCopy'>) {
@@ -500,7 +484,7 @@ function MoveCopyScreen({
   const blocked = submitting || (params.kind === 'task' && task == null);
 
   if (notice != null) {
-    return <CloseOnlyNotice sentence={notice} onClose={closeNotice} />;
+    return <CloseOnlyNotice title={t('mobile.moveCopy')} sentence={notice} onClose={closeNotice} />;
   }
 
   return (
@@ -595,7 +579,7 @@ function MoveCopyScreen({
       )}
       {sectionsManageable && sectionDraft !== null && (
         <View style={styles.field}>
-          <Text style={styles.legend}>{t('dialogs.task.section.nameField')}</Text>
+          <Text style={styles.legend} aria-hidden>{t('dialogs.task.section.nameField')}</Text>
           <TextInput
             style={styles.input}
             value={sectionDraft}

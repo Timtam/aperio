@@ -1,31 +1,25 @@
-import { useCallback, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  AccessibilityInfo,
-  findNodeHandle,
-  Linking,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AccessibilityInfo, Alert, Linking } from 'react-native';
 
 import { ALLOWED_LINK_SCHEMES, schemeOf } from '@aperio/shared';
 
 import type { AdapterKind } from '../api/accounts';
-import { useThemedStyles, type ThemeColors } from '../theme';
+import { whenAlertCanShow } from '../state/whenAlertCanShow';
 
 // One-shot privacy notice (DESIGN.md §10.6) — the RN twin of the desktop
 // ContactsPrivacyNoticeModal. Shown the first time a contacts-capable account is
 // connected; acknowledging writes the `contacts.privacyNoticeAcknowledged` pref
 // so it never re-appears (the same body lives as a standing reference in
 // ContactsSettingsScreen). There's no cancel path — the account already exists,
-// so a cancel-shaped action would mislead; the only action is "Got it" (which
-// the hardware-back also routes to). Screen-reader-first: the acknowledge
-// button takes focus on open so it dismisses without hunting for it.
+// so a cancel-shaped action would mislead.
+//
+// The system's own alert (Toni, 2026-12-01: notices on the phone as native
+// pop-ups), with VoiceOver's alert sound. Its buttons: the provider's privacy
+// policy, where there is one, and "Got it"; either counts as read, as do
+// VoiceOver's escape scrub, a tap outside and Android's back. It opens only
+// with the app in front and unlocked. The line that leads to the policy comes last in
+// the message, just above its button. Renders nothing.
 
 interface ProviderPolicy {
   name: string;
@@ -48,8 +42,7 @@ function providerPolicyFor(kind: AdapterKind | null): ProviderPolicy | null {
 }
 
 export interface ContactsPrivacyNoticeModalProps {
-  /** Adapter kind of the just-connected account; `null` keeps the modal closed
-   *  (the consumer derives `visible` from it). */
+  /** Adapter kind of the just-connected account; `null` shows nothing. */
   adapterKind: AdapterKind | null;
   onAcknowledge: () => void;
 }
@@ -59,19 +52,30 @@ export default function ContactsPrivacyNoticeModal({
   onAcknowledge,
 }: ContactsPrivacyNoticeModalProps) {
   const { t } = useTranslation();
-  const styles = useThemedStyles(makeStyles);
-  const insets = useSafeAreaInsets();
-  const ackRef = useRef<View>(null);
+  const onAcknowledgeRef = useRef(onAcknowledge);
+  useEffect(() => {
+    onAcknowledgeRef.current = onAcknowledge;
+  }, [onAcknowledge]);
+  // Once per account kind that asks, counted when it opens: a second run of
+  // the same effect (React's StrictMode) must not stack a second alert, and
+  // a run cancelled while it waited must not count.
+  const shownFor = useRef<AdapterKind | null>(null);
 
-  const provider = providerPolicyFor(adapterKind);
-
-  const onShow = useCallback(() => {
-    const tag = findNodeHandle(ackRef.current);
-    if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-  }, []);
-
-  const openPolicy = useCallback(
-    async (url: string) => {
+  useEffect(() => {
+    if (adapterKind === null) {
+      shownFor.current = null;
+      return;
+    }
+    if (shownFor.current === adapterKind) return;
+    let cancelled = false;
+    const provider = providerPolicyFor(adapterKind);
+    let read = false;
+    const acknowledge = () => {
+      if (read) return;
+      read = true;
+      onAcknowledgeRef.current();
+    };
+    const openPolicy = async (url: string) => {
       const scheme = schemeOf(url);
       if (scheme == null || !ALLOWED_LINK_SCHEMES.has(scheme)) return;
       try {
@@ -81,100 +85,56 @@ export default function ContactsPrivacyNoticeModal({
           t('mobile.error', { message: err instanceof Error ? err.message : String(err) }),
         );
       }
-    },
-    [t],
-  );
+    };
+    const message = [
+      t('dialogs.accounts.privacyNotice.body'),
+      ...(provider
+        ? [
+            t('dialogs.accounts.privacyNotice.cacheHint'),
+            t('dialogs.accounts.privacyNotice.providerLine', { provider: provider.name }),
+          ]
+        : [
+            t('dialogs.accounts.privacyNotice.providerGeneric'),
+            t('dialogs.accounts.privacyNotice.cacheHint'),
+          ]),
+    ].join('\n\n');
+    const show = () => Alert.alert(
+      t('dialogs.accounts.privacyNotice.title'),
+      message,
+      [
+        ...(provider
+          ? [
+              {
+                text: t('dialogs.accounts.privacyNotice.providerLink', {
+                  provider: provider.name,
+                }),
+                onPress: () => {
+                  acknowledge();
+                  void openPolicy(provider.url);
+                },
+              },
+            ]
+          : []),
+        // Cancel-styled only so that VoiceOver's escape scrub counts as read
+        // too; it is no cancel.
+        {
+          text: t('dialogs.accounts.privacyNotice.acknowledge'),
+          style: 'cancel' as const,
+          onPress: acknowledge,
+        },
+      ],
+      { cancelable: true, onDismiss: acknowledge },
+    );
+    // Only with the app in front and unlocked (`whenAlertCanShow`).
+    void whenAlertCanShow().then(() => {
+      if (cancelled || shownFor.current === adapterKind) return;
+      shownFor.current = adapterKind;
+      show();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapterKind, t]);
 
-  return (
-    <Modal
-      visible={adapterKind !== null}
-      animationType="slide"
-      onRequestClose={onAcknowledge}
-      onShow={onShow}
-    >
-      <ScrollView
-        style={styles.screen}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 },
-        ]}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('dialogs.accounts.privacyNotice.title')}
-        </Text>
-        <Text style={styles.body} accessibilityRole="text">
-          {t('dialogs.accounts.privacyNotice.body')}
-        </Text>
-
-        {provider ? (
-          <>
-            <Text style={styles.body} accessibilityRole="text">
-              {t('dialogs.accounts.privacyNotice.providerLine', { provider: provider.name })}
-            </Text>
-            <Pressable
-              accessibilityRole="link"
-              accessibilityLabel={t('dialogs.accounts.privacyNotice.providerLink', {
-                provider: provider.name,
-              })}
-              onPress={() => void openPolicy(provider.url)}
-              style={({ pressed }) => [styles.link, pressed && styles.pressed]}
-            >
-              <Text style={styles.linkText} importantForAccessibility="no">
-                {t('dialogs.accounts.privacyNotice.providerLink', { provider: provider.name })}
-              </Text>
-            </Pressable>
-          </>
-        ) : (
-          <Text style={styles.body} accessibilityRole="text">
-            {t('dialogs.accounts.privacyNotice.providerGeneric')}
-          </Text>
-        )}
-
-        <Text style={styles.hint} accessibilityRole="text">
-          {t('dialogs.accounts.privacyNotice.cacheHint')}
-        </Text>
-
-        <Pressable
-          ref={ackRef}
-          accessibilityRole="button"
-          accessibilityLabel={t('dialogs.accounts.privacyNotice.acknowledge')}
-          onPress={onAcknowledge}
-          style={({ pressed }) => [styles.button, pressed && styles.pressed]}
-        >
-          <Text style={styles.buttonText} importantForAccessibility="no">
-            {t('dialogs.accounts.privacyNotice.acknowledge')}
-          </Text>
-        </Pressable>
-      </ScrollView>
-    </Modal>
-  );
+  return null;
 }
-
-const makeStyles = (c: ThemeColors) =>
-  StyleSheet.create({
-    screen: { flex: 1, backgroundColor: c.background },
-    content: { paddingHorizontal: 16, gap: 16 },
-    title: { fontSize: 24, fontWeight: '800', color: c.textPrimary },
-    body: { fontSize: 16, color: c.textPrimary, lineHeight: 22 },
-    hint: { fontSize: 14, color: c.textSecondary, lineHeight: 20 },
-    link: {
-      paddingVertical: 12,
-      paddingHorizontal: 14,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surfaceAlt,
-    },
-    linkText: { fontSize: 15, fontWeight: '600', color: c.link },
-    button: {
-      paddingVertical: 14,
-      paddingHorizontal: 18,
-      borderRadius: 10,
-      backgroundColor: c.accent,
-      alignItems: 'center',
-      marginTop: 8,
-    },
-    buttonText: { fontSize: 16, fontWeight: '700', color: c.textOnAccent },
-    pressed: { opacity: 0.7 },
-  });

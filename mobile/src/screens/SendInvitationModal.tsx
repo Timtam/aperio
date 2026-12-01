@@ -21,6 +21,7 @@ import {
 import { formatLongDate, formatLongDateTime } from '../intl/dateFormat';
 import { FormScrollView } from '../components/FormScrollView';
 import { TitleSuggestions, type SuggestionSpeech } from '../components/TitleSuggestions';
+import { useActionHeader } from '../components/useActionHeader';
 import { useCancelHeader } from '../components/useCancelHeader';
 import type { RootStackScreenProps } from '../navigation/types';
 import { handInvitation, type InvitationHanded } from '../state/handInvitation';
@@ -399,6 +400,16 @@ export default function SendInvitationModal({
     }
   }, [busy, replyTo, event, fail, leave, rememberUsed, t, to, cancel, occurrence, gone, plans, question, askedFirst, update, when, askNextMail, sendLabel]);
 
+  // Send in the header, always on screen: below the reply field, with the
+  // keyboard open, VoiceOver did not reach a button at the end of the form
+  // (useActionHeader, as the editors and the feedback form since SDK 58).
+  const sendFromHeader = useCallback(() => void send(), [send]);
+  useActionHeader(navigation, {
+    label: sendLabel,
+    onPress: sendFromHeader,
+    disabled: busy,
+  });
+
   const offers = useMemo(
     () => replyAddressOffers(known, replyTo).map((address) => ({ id: address, title: address })),
     [known, replyTo],
@@ -470,20 +481,6 @@ export default function SendInvitationModal({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={sendLabel}
-        accessibilityState={{ disabled: busy }}
-        disabled={busy}
-        onPress={() => void send()}
-        style={({ pressed }) => [
-          styles.button,
-          pressed && styles.buttonPressed,
-          busy && styles.buttonDisabled,
-        ]}
-      >
-        <Text style={styles.buttonText}>{sendLabel}</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
         accessibilityLabel={
           offer === 'menu'
             ? t('dialogs.confirm.cancel')
@@ -526,16 +523,6 @@ const makeStyles = (c: ThemeColors) =>
       color: c.textPrimary,
       backgroundColor: c.surface,
     },
-    button: {
-      paddingVertical: 14,
-      paddingHorizontal: 18,
-      borderRadius: 10,
-      backgroundColor: c.accent,
-      alignItems: 'center',
-    },
-    buttonPressed: { backgroundColor: c.accentPressed },
-    buttonDisabled: { opacity: 0.5 },
-    buttonText: { fontSize: 17, fontWeight: '700', color: c.textOnAccent },
     ghostButton: {
       paddingVertical: 14,
       paddingHorizontal: 18,

@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from 'react-native';
 
 import { useThemedStyles, type ThemeColors } from '../theme';
@@ -273,7 +274,7 @@ export default function AccountsScreen() {
 
   // The connect form's own name box, so a refused submit can put the cursor
   // where the problem is instead of only saying so.
-  const nameInput = useRef<TextInput>(null);
+  const nameInput = useRef<TextInputInstance>(null);
   const rowTags = useRef<Record<string, number | null>>({});
   const pendingFocusId = useRef<string | null>(null);
 
@@ -1158,7 +1159,7 @@ export default function AccountsScreen() {
               <View
                 key={account.id}
                 ref={(node) => {
-                  rowTags.current[account.id] = node ? findNodeHandle(node) : null;
+                  rowTags.current[account.id] = node ? (findNodeHandle(node) ?? null) : null;
                 }}
                 accessible
                 accessibilityRole="text"
@@ -1414,7 +1415,7 @@ export default function AccountsScreen() {
         busy={submitting}
       >
         <View style={styles.field}>
-          <Text style={styles.label}>{t('dialogs.accounts.nameLabel')}</Text>
+          <Text style={styles.label} aria-hidden>{t('dialogs.accounts.nameLabel')}</Text>
           <TextInput
             ref={nameInput}
             style={styles.input}
@@ -1488,7 +1489,7 @@ export default function AccountsScreen() {
       </AppDialog>
 
     </FormScrollView>
-    {/* One-shot contacts privacy notice (app-modal; overlays the screen). */}
+    {/* One-shot contacts privacy notice (a native alert; renders nothing). */}
     <ContactsPrivacyNoticeModal
       adapterKind={privacyNoticeFor}
       onAcknowledge={acknowledgePrivacyNotice}

@@ -1869,6 +1869,7 @@
         "loadFailed": "Die Antworten der Gäste ließen sich nicht laden."
       },
       "attendees": {
+        "inputLabel": "Neuer Teilnehmer, Name oder E-Mail",
         "placeholder": "Name oder E-Mail eingeben …",
         "popupLabel": "Kontaktvorschläge",
         "chipsLabel": "Aktuelle Teilnehmer",

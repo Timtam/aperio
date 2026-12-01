@@ -28,6 +28,9 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
+  type TextInstance,
+  type ViewInstance,
 } from 'react-native';
 
 import type {
@@ -94,6 +97,7 @@ import { TaskRecurrenceSelector } from '../components/TaskRecurrenceSelector';
 import { CloseOnlyNotice } from '../components/CloseOnlyNotice';
 import { sayAfterFocusMove } from '../a11y/said';
 import { useCancelHeader } from '../components/useCancelHeader';
+import { useActionHeader } from '../components/useActionHeader';
 import { formatLocalDate, formatLocalTime } from '../intl/dateTimeField';
 import { useShowHiddenTaskListTargets } from '../settings/hiddenTargets';
 import { currentUserForList } from '../state/currentUser';
@@ -291,6 +295,11 @@ export default function TaskEditorModal({
   const [createdTask, setCreatedTask] = useState<Task | null>(null);
   const taskId = taskIdParam ?? createdTask?.id;
   const [loading, setLoading] = useState(taskIdParam != null);
+  // A save in flight: the header Save stays in reach after a press, so a
+  // second press must not write the task twice; Cancel and the swipe wait for
+  // it too, as in the event editor (decision 210).
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // The selected list's assignable member pool + the connected account's own id
   // ("me"), for the assignee picker. Both empty/null for local lists and
@@ -301,7 +310,7 @@ export default function TaskEditorModal({
   const [poolRead, setPoolRead] = useState(0);
   // "Try again" unmounts the moment it is pressed. Focus goes to the field's
   // label, which stays while the people load, and the outcome is said.
-  const assigneesLabelRef = useRef<Text>(null);
+  const assigneesLabelRef = useRef<TextInstance>(null);
   const poolRetried = useRef(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   // Create mode only: subtask titles staged on the form, written right after the
@@ -350,24 +359,23 @@ export default function TaskEditorModal({
   // list/global default until re-edited (matches the desktop).
   const itemSound = useSoundPref(loaded ? `sound.item.${loaded.id}` : null);
 
-  const titleRef = useRef<TextInput | null>(null);
+  const titleRef = useRef<TextInputInstance | null>(null);
   // The list picker, where a No to "Ohne Uhrzeit speichern?" lands.
-  const listButtonRef = useRef<View | null>(null);
-  const scheduledDateRef = useRef<View | null>(null);
-  const deadlineDateRef = useRef<View | null>(null);
+  const listButtonRef = useRef<ViewInstance | null>(null);
+  const scheduledDateRef = useRef<ViewInstance | null>(null);
+  const deadlineDateRef = useRef<ViewInstance | null>(null);
 
   // Header title (announced on present) reflects the mode.
+  const headerTitle = taskId == null ? t('mobile.newTaskLabel') : t('mobile.editTaskLabel');
   useEffect(() => {
-    navigation.setOptions({
-      title:
-        taskId == null ? t('mobile.newTaskLabel') : t('mobile.editTaskLabel'),
-    });
-  }, [navigation, t, taskId]);
+    navigation.setOptions({ title: headerTitle });
+  }, [navigation, headerTitle]);
   // A Cancel button as the first header element so the user can back out
   // without swiping to the bottom of the form; Close while a notice is up.
   const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
   useCancelHeader(navigation, 'mobile.cancel', {
     close: notice != null ? closeNotice : undefined,
+    writing: saving,
   });
 
   // Every dismissal (Save, Cancel, header back, swipe) bumps the data version so
@@ -1392,8 +1400,28 @@ export default function TaskEditorModal({
     showNotice,
   ]);
 
+  // Save in the header, always on screen: below the fold, with the keyboard
+  // open, VoiceOver did not scroll down to it (useActionHeader).
+  const saveFromHeader = useCallback(async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await save();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }, [save]);
+  useActionHeader(
+    navigation,
+    notice == null
+      ? { label: t('mobile.save'), onPress: saveFromHeader, disabled: blocked || saving }
+      : null,
+  );
+
   if (notice != null) {
-    return <CloseOnlyNotice sentence={notice} onClose={closeNotice} />;
+    return <CloseOnlyNotice title={headerTitle} sentence={notice} onClose={closeNotice} />;
   }
 
   return (
@@ -1413,7 +1441,7 @@ export default function TaskEditorModal({
       )}
 
       <View style={styles.field}>
-        <Text style={styles.legend}>{t('dialogs.task.fields.title')}</Text>
+        <Text style={styles.legend} aria-hidden>{t('dialogs.task.fields.title')}</Text>
         <TitleField
           ref={titleRef}
           style={styles.input}
@@ -1585,7 +1613,7 @@ export default function TaskEditorModal({
       )}
 
       <View style={styles.field}>
-        <Text style={styles.legend}>{t('dialogs.task.fields.description')}</Text>
+        <Text style={styles.legend} aria-hidden>{t('dialogs.task.fields.description')}</Text>
         <TextInput
           style={[styles.input, styles.multiline]}
           value={form.description}
@@ -1778,30 +1806,6 @@ export default function TaskEditorModal({
         </View>
       )}
 
-      <View style={styles.buttons}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('mobile.save')}
-          accessibilityState={{ disabled: blocked }}
-          disabled={blocked}
-          onPress={() => void save()}
-          style={({ pressed }) => [
-            styles.button,
-            pressed && styles.buttonPressed,
-            blocked && styles.buttonDisabled,
-          ]}
-        >
-          <Text style={styles.buttonText}>{t('mobile.save')}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('mobile.cancel')}
-          onPress={() => navigation.goBack()}
-          style={({ pressed }) => [styles.ghostButton, pressed && styles.ghostPressed]}
-        >
-          <Text style={styles.ghostButtonText}>{t('mobile.cancel')}</Text>
-        </Pressable>
-      </View>
     </FormScrollView>
   );
 }
@@ -1845,7 +1849,7 @@ function DateTimeField({
   onChangeDate: (v: string) => void;
   onChangeTime: (v: string) => void;
   onClear: () => void;
-  fieldRef: RefObject<View | null>;
+  fieldRef: RefObject<ViewInstance | null>;
   editable: boolean;
   /** Whether the owning source can store a time of day at all. */
   timeStorable: boolean;
@@ -1870,7 +1874,7 @@ function DateTimeField({
    * every field. The button that replaced it is the honest landing place: same
    * spot, and it undoes what was just done.
    */
-  const addTimeRef = useRef<View>(null);
+  const addTimeRef = useRef<ViewInstance>(null);
   const reparkOnAddTime = useRef(false);
   useEffect(() => {
     if (hasTime || !reparkOnAddTime.current) return;
@@ -1884,7 +1888,11 @@ function DateTimeField({
   // strings, so save()/toStored() are unchanged — only the input UI differs.
   return (
     <View style={styles.field} ref={fieldRef}>
-      <Text style={styles.legend}>{legend}</Text>
+      {/* A heading, not a duplicate: it introduces the block's day, time and
+          hint, and the rotor jumps between the blocks of a long editor. */}
+      <Text style={styles.legend} accessibilityRole="header">
+        {legend}
+      </Text>
       {hint !== '' && (
         <Text style={styles.hint} accessibilityRole="text">
           {hint}
@@ -2058,17 +2066,6 @@ const makeStyles = (c: ThemeColors) =>
     draftTitle: { flex: 1, fontSize: 16, color: c.textPrimary },
     subtaskAddRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
     subtaskInput: { flex: 1 },
-    buttons: { flexDirection: 'row', gap: 10, marginTop: 8 },
-    button: {
-      paddingVertical: 14,
-      paddingHorizontal: 18,
-      borderRadius: 10,
-      backgroundColor: c.accent,
-      alignItems: 'center',
-    },
-    buttonPressed: { backgroundColor: c.accentPressed },
-    buttonDisabled: { opacity: 0.5 },
-    buttonText: { fontSize: 17, fontWeight: '700', color: c.textOnAccent },
     ghostButton: {
       paddingVertical: 14,
       paddingHorizontal: 18,

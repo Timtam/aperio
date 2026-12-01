@@ -90,7 +90,6 @@
     },
     "owner": "tonirbarth",
     "plugins": [
-      "./plugins/withoutPushEntitlement",
       [
         "expo-splash-screen",
         {
@@ -109,7 +108,8 @@
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
-          "color": "#1d4ed8"
+          "color": "#1d4ed8",
+          "enableRemoteNotifications": false
         }
       ],
       [
@@ -147,6 +147,19 @@
         }
       ],
       "@bacons/apple-targets",
+      "expo-status-bar",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false
+          },
+          "ios": {
+            "buildReactNativeFromSource": true
+          }
+        }
+      ],
+      "expo-asset",
       "expo-mail-composer"
     ]
   }
