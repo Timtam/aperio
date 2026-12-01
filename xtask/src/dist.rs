@@ -91,7 +91,11 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
     }
 
     let release_dir = target_dir.join("release");
-    let binary_name = if cfg!(windows) { "aperio.exe" } else { "aperio" };
+    let binary_name = if cfg!(windows) {
+        "aperio.exe"
+    } else {
+        "aperio"
+    };
     let binary = release_dir.join(binary_name);
     if !binary.is_file() {
         return Err(format!(
@@ -101,7 +105,10 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
     }
 
     // The same two proofs CI ran as steps of their own.
-    report.push(super::stage_plugins(&["--release".into(), "--check".into()])?);
+    report.push(super::stage_plugins(&[
+        "--release".into(),
+        "--check".into(),
+    ])?);
     report.push(super::ui_embedded(&[
         binary.display().to_string(),
         "--dist".into(),
@@ -202,7 +209,10 @@ fn baked_report(root: &Path) -> String {
     let in_file = fs::read_to_string(&file)
         .map(|text| names_with_values(&text))
         .unwrap_or_default();
-    let mut lines = vec![format!("built-in keys (environment, then {}):", file.display())];
+    let mut lines = vec![format!(
+        "built-in keys (environment, then {}):",
+        file.display()
+    )];
     for var in BAKED_VARS {
         let from_env = std::env::var(var).is_ok_and(|v| !v.trim().is_empty());
         let source = if from_env {
@@ -249,7 +259,10 @@ fn names_with_values(text: &str) -> Vec<String> {
 /// `current_exe().parent()/plugins/bundled`, so the folder runs as it is.
 fn assemble(binary: &Path, plugins: &Path, stage: &Path) -> Result<(), String> {
     if !plugins.is_dir() {
-        return Err(format!("{} does not exist; stage the plugins first", plugins.display()));
+        return Err(format!(
+            "{} does not exist; stage the plugins first",
+            plugins.display()
+        ));
     }
     if stage.exists() {
         fs::remove_dir_all(stage).map_err(|e| format!("clearing {}: {e}", stage.display()))?;
@@ -284,7 +297,8 @@ fn zip_dir(base: &Path, name: &str, archive: &Path) -> Result<(), String> {
     let mut files = Vec::new();
     collect_files(&base.join(name), &mut files)?;
     files.sort();
-    let file = fs::File::create(archive).map_err(|e| format!("creating {}: {e}", archive.display()))?;
+    let file =
+        fs::File::create(archive).map_err(|e| format!("creating {}: {e}", archive.display()))?;
     let mut writer = zip::ZipWriter::new(file);
     for path in files {
         let relative = path
@@ -295,7 +309,10 @@ fn zip_dir(base: &Path, name: &str, archive: &Path) -> Result<(), String> {
             .map(|c| c.as_os_str().to_string_lossy().into_owned())
             .collect::<Vec<_>>()
             .join("/");
-        let executable = relative.parent().map(|p| p.as_os_str() == name).unwrap_or(false)
+        let executable = relative
+            .parent()
+            .map(|p| p.as_os_str() == name)
+            .unwrap_or(false)
             && path.file_stem().is_some_and(|s| s == "aperio");
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
@@ -308,14 +325,18 @@ fn zip_dir(base: &Path, name: &str, archive: &Path) -> Result<(), String> {
             .write_all(&bytes)
             .map_err(|e| format!("writing {entry}: {e}"))?;
     }
-    writer.finish().map_err(|e| format!("finishing {}: {e}", archive.display()))?;
+    writer
+        .finish()
+        .map_err(|e| format!("finishing {}: {e}", archive.display()))?;
     Ok(())
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("reading {}: {e}", dir.display()))?;
     for entry in entries {
-        let path = entry.map_err(|e| format!("reading {}: {e}", dir.display()))?.path();
+        let path = entry
+            .map_err(|e| format!("reading {}: {e}", dir.display()))?
+            .path();
         if path.is_dir() {
             collect_files(&path, out)?;
         } else {
@@ -357,7 +378,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aperio-dist-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let release = dir.join("release");
-        let plugin = release.join("plugins").join("bundled").join("com.aperio.test");
+        let plugin = release
+            .join("plugins")
+            .join("bundled")
+            .join("com.aperio.test");
         fs::create_dir_all(&plugin).unwrap();
         fs::write(plugin.join("plugin.json"), "{}").unwrap();
         let binary = release.join("aperio.exe");
@@ -370,7 +394,9 @@ mod tests {
 
         assemble(&binary, &release.join("plugins"), &stage).unwrap();
         assert!(stage.join("aperio.exe").is_file());
-        assert!(stage.join("plugins/bundled/com.aperio.test/plugin.json").is_file());
+        assert!(stage
+            .join("plugins/bundled/com.aperio.test/plugin.json")
+            .is_file());
         assert!(!stage.join("stale.txt").exists());
 
         let archive = out.join("Aperio-1.0.0-test.zip");
@@ -387,7 +413,10 @@ mod tests {
                 "Aperio-1.0.0-test/plugins/bundled/com.aperio.test/plugin.json",
             ]
         );
-        let mode = reader.by_name("Aperio-1.0.0-test/aperio.exe").unwrap().unix_mode();
+        let mode = reader
+            .by_name("Aperio-1.0.0-test/aperio.exe")
+            .unwrap()
+            .unix_mode();
         assert_eq!(mode.map(|m| m & 0o777), Some(0o755));
         let _ = fs::remove_dir_all(&dir);
     }
