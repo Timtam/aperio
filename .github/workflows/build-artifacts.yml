@@ -225,60 +225,28 @@ jobs:
           APERIO_STATICFORMS_API_KEY: ${{ secrets.APERIO_STATICFORMS_API_KEY }}
         run: npm run tauri -- build
 
-      # Sanity-check the staging step worked: the release zip is
-      # useless without the plugin cdylibs. Counts immediate
-      # subdirectories of plugins/bundled/ and compares against
-      # what the workspace declares.
-      # The release zip is useless without the plugin cdylibs, so prove they
-      # are there before packaging one. `--check` changes nothing: it compares
-      # what is on disk against what the workspace declares, and the workspace
-      # is the only place that says so. This used to `sed` the plugin table out
-      # of build.rs and `grep -c` it, a shell one-liner over a Rust file that
-      # went red the day the file grew a `com.aperio.` literal in a function
-      # staging nothing.
-      - name: Verify every bundled plugin is staged
-        run: cargo xtask stage-plugins --release --check
-
-      # A binary without its frontend starts to an empty window: Tauri embeds
-      # dist/ only in a production build. `tauri build` makes one by itself,
-      # and this proves it did — the same check the macOS job needs because it
-      # calls cargo directly.
-      - name: Verify the binary carries the user interface
-        run: cargo xtask ui-embedded target/release/${{ matrix.binary }}
-
-      # Tag builds pass the tag (minus `v`); CI / PR builds pass
-      # nothing and fall back to the short commit SHA.
-      - name: Resolve version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="${{ inputs.version }}"
-          VERSION="${VERSION#v}"
-          if [ -z "$VERSION" ]; then
-            VERSION="$(git rev-parse --short HEAD)"
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      # Stage the portable layout next to the binary:
-      #   Aperio-<version>-<label>/
-      #     aperio[.exe]
-      #     plugins/bundled/<id>/{plugin.json,*.{dll,dylib,so}}
-      # The directory shape matches what
-      # bundled_plugins::bundled_dir() resolves at runtime via
-      # current_exe().parent().join("plugins/bundled"), so the
-      # zip is launch-ready after extraction.
-      - name: Stage portable layout
+      # Prove the artifact and stage its portable folder, with the same task
+      # a local build runs (`cargo xtask dist`; `--no-build` because the step
+      # above built it, with the secrets in that step's environment):
+      # - every bundled plugin is staged (`stage-plugins --release --check`,
+      #   against what the workspace declares, not a list in a script);
+      # - the binary carries its frontend (`ui-embedded`): Tauri embeds dist/
+      #   only in a production build, and a binary without it opens an empty
+      #   window;
+      # - Aperio-<version>-<label>/ holds the binary and plugins/ side by side,
+      #   the shape bundled_plugins::bundled_dir() resolves at runtime
+      #   (current_exe().parent().join("plugins/bundled")), so the zip runs
+      #   after extraction. A tag passes its version (the task drops the `v`);
+      #   CI and PR builds pass nothing and get the short commit.
+      # The task appends `name=<folder>` to GITHUB_OUTPUT for the upload.
+      - name: Verify and stage the portable layout
         id: stage
         shell: bash
-        run: |
-          set -euo pipefail
-          NAME="Aperio-${{ steps.version.outputs.version }}-${{ matrix.label }}"
-          STAGE_DIR="dist-stage/$NAME"
-          mkdir -p "$STAGE_DIR"
-          cp "target/release/${{ matrix.binary }}" "$STAGE_DIR/"
-          cp -R "target/release/plugins" "$STAGE_DIR/"
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+        run: >-
+          cargo xtask dist --no-build
+          --version "${{ inputs.version }}"
+          --label "${{ matrix.label }}"
+          --out dist-stage
 
       # Upload the staged FOLDER directly — NOT a pre-made zip. GitHub
       # already zips every artifact on download, so uploading our own zip

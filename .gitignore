@@ -76,3 +76,6 @@ aperio-credentials*.txt
 # `src/intl/collation.test.ts` and the `src/intl/*.contract.test.ts` exercise
 # the core itself.
 crates/cal-core-wasm/pkg/
+
+# `cargo xtask dist` assembles the portable desktop folder here.
+/dist-stage/

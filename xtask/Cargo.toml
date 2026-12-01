@@ -30,6 +30,9 @@ jiff-tzdb.workspace = true
 cal-core = { workspace = true, features = ["zones"] }
 quick-xml.workspace = true
 sha2.workspace = true
+# `dist --zip` packs the portable folder, with the archive writer the plugin
+# installer's `.aperio` files already use.
+zip.workspace = true
 
 [lints]
 workspace = true
