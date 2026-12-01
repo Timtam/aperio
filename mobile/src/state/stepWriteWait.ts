@@ -1,13 +1,13 @@
 // Imperative bridge for the "please wait" dialog while a series is created in
 // steps (decisions 227, 265): the calendar takes a new series without its
 // deleted occurrences, and the adapter removes them again one by one, which can
-// take up to half a minute. The editor, the carry and Move/Copy call `stepWriteWait`
-// around such a write, and each renders its own <StepWriteWaitHost /> inside
-// its screen: on iOS a dialog presents from the screen it is rendered in, and
-// one rendered at the app root could not present over a screen shown as a
-// sheet. Kept apart from the host COMPONENT so that file only exports a
-// component (Fast Refresh). Mirrors the desktop's useStepWriteWait. The
-// feedback send uses the same dialog with its own words (`waitWithDialog`).
+// take up to half a minute. The editor, the carry, Move/Copy and the file
+// import call `stepWriteWait` around such a write; the one
+// <StepWriteWaitHost /> at the app root shows it as the system's own alert,
+// which appears above any sheet (Toni, 2026-12-01). Kept apart from the host
+// COMPONENT so that file only exports a component (Fast Refresh). Mirrors the
+// desktop's useStepWriteWait. The feedback send uses the same dialog with its
+// own words (`waitWithDialog`).
 
 import type { StepWriteWait } from '@aperio/shared';
 

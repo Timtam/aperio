@@ -27,6 +27,7 @@ import { AppLockGate } from './components/AppLockGate';
 import DayStartReviewModal from './components/DayStartReviewModal';
 import { ReminderTapRouter } from './reminders/ReminderTapRouter';
 import { EventScopeDialogHost } from './components/EventScopeDialogHost';
+import { StepWriteWaitHost } from './components/StepWriteWaitHost';
 import { DeviceAccessGate } from './components/DeviceAccessGate';
 import { FirstLaunchWizardGate } from './components/FirstLaunchWizardGate';
 import { SyncStatusButton } from './components/SyncStatusButton';
@@ -806,6 +807,9 @@ function AppContent() {
               alert. App-global so the row handlers can open it imperatively;
               overlays whatever tab/editor is focused. */}
           {Platform.OS === 'android' && <EventScopeDialogHost />}
+          {/* The "please wait" alert of a write in steps or a feedback send,
+              the system's own, above whatever screen or sheet is open. */}
+          <StepWriteWaitHost />
           {/* A calendar file shared into Aperio or opened in it from another
               app (DESIGN-file-import.md, I5): opens the editor or the import
               list in the calendar tab, over whatever is focused. */}

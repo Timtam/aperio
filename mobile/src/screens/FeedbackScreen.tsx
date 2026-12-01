@@ -19,7 +19,6 @@ import { feedbackCheck, feedbackInfo, feedbackLogs, sendFeedback } from '../api/
 import { FormScrollView } from '../components/FormScrollView';
 import { useActionHeader } from '../components/useActionHeader';
 import { ReadOnlyField } from '../components/ReadOnlyField';
-import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
 import { SwitchRow } from '../components/SwitchRow';
 import type { RootStackScreenProps } from '../navigation/types';
 import {
@@ -41,22 +40,7 @@ import { useThemedStyles, type ThemeColors } from '../theme';
  *  unreadable. The reading screen sees the same shape. */
 type Logs = HeldFeedbackLogs;
 
-/**
- * The form, and beside it the "sending, please wait" dialog (Toni,
- * 2026-11-18): on iOS a dialog presents from the screen it is rendered in.
- * Beside the content, not in it, so it stays mounted whichever state the
- * form shows.
- */
-export default function FeedbackScreen(props: RootStackScreenProps<'Feedback'>) {
-  return (
-    <>
-      <FeedbackForm {...props} />
-      <StepWriteWaitHost />
-    </>
-  );
-}
-
-function FeedbackForm({ navigation, route }: RootStackScreenProps<'Feedback'>) {
+export default function FeedbackScreen({ navigation, route }: RootStackScreenProps<'Feedback'>) {
   const { t } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const initialAttachLogs = route.params?.withLogs === true;

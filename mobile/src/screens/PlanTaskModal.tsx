@@ -181,7 +181,7 @@ export default function PlanTaskModal({ route, navigation }: RootStackScreenProp
   ];
 
   if (notice != null) {
-    return <CloseOnlyNotice sentence={notice} onClose={closeNotice} />;
+    return <CloseOnlyNotice title={t('mobile.plan')} sentence={notice} onClose={closeNotice} />;
   }
 
   return (

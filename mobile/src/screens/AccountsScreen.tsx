@@ -1489,7 +1489,7 @@ export default function AccountsScreen() {
       </AppDialog>
 
     </FormScrollView>
-    {/* One-shot contacts privacy notice (app-modal; overlays the screen). */}
+    {/* One-shot contacts privacy notice (a native alert; renders nothing). */}
     <ContactsPrivacyNoticeModal
       adapterKind={privacyNoticeFor}
       onAcknowledge={acknowledgePrivacyNotice}

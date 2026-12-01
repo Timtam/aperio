@@ -915,7 +915,11 @@ export default function DayStartReviewModal({
           <Text accessibilityRole="header" style={styles.title}>
             {t('dialogs.dayStartReview.title')}
           </Text>
-          <CloseOnlyNotice sentence={notice} onClose={closeNotice} />
+          <CloseOnlyNotice
+            title={t('dialogs.dayStartReview.title')}
+            sentence={notice}
+            onClose={closeNotice}
+          />
         </View>
       </Modal>
     );

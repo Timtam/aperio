@@ -580,7 +580,13 @@ export default function ContactEditorModal({
   );
 
   if (notice != null) {
-    return <CloseOnlyNotice sentence={notice} onClose={closeNotice} />;
+    return (
+      <CloseOnlyNotice
+        title={t(editing ? 'dialogs.contact.editTitle' : 'dialogs.contact.createTitle')}
+        sentence={notice}
+        onClose={closeNotice}
+      />
+    );
   }
 
   return (

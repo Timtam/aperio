@@ -5596,6 +5596,19 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   Pop-up nicht mit ihm verschwindet. Formulare und Menüs bleiben eigene
   Dialoge: Einplanen, Einladung verschicken, Sync-Konflikte, Langdruck-Menü,
   Kontoart, Gruppenvorschlag.
+  ↳ Nachtrag (2026-12-01, Toni nach Build 78): auch Warten und Hinweise.
+  Der „bitte warten“-Dialog (Serie in Schritten, Feedback senden) ist ein
+  Pop-up des Systems ohne Knopf in einem eigenen Fenster
+  (`modules/wait-alert`, ein Host an der App-Wurzel statt einem je
+  Bildschirm; `nativeWaitHost` entscheidet, wann). Der Hinweis nach einem
+  Speichern, das nur zum Teil ankam (`CloseOnlyNotice`, sieben Bildschirme),
+  ist ein Pop-up mit dem Titel des Bildschirms und „Schließen“; dahinter
+  bleibt der Bildschirm leer. Der Datenschutz-Hinweis beim ersten
+  Kontakte-Konto hat „Datenschutzerklärung öffnen“ und „Verstanden“, beides
+  gilt als gelesen. Weiter eigene Dialoge, weil sie Inhalt oder Auswahl
+  sind: die Auswahlfelder (Datum, Uhrzeit, Listen, Zeitzone, Signatur,
+  Kanal-Bezeichnung, Zu Datum springen), Tagesprotokoll, Tagesstart, der
+  Einrichtungs-Assistent und das Deckblatt der App-Sperre.
 
 - [x] Einladung per Datei: Die Frage „Aktualisierung an N Teilnehmer“ nach
   der Änderung eines Vorkommens zählt bei einem Vorkommen mit eigener

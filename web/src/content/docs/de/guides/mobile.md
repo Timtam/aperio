@@ -100,7 +100,9 @@ von VoiceOver und TalkBack:
 - **Entscheidungen** – Löschen, die Frage nach dem Teil einer Serie, das
   Mitziehen bei den anderen Kopien, ein neuer Server-Fingerabdruck – stellt
   das Handy als **Pop-up des Systems**, mit dem Ton und den Gesten, die du von
-  anderen Apps kennst. Auf Android bleibt die Frage nach dem Teil einer Serie
+  anderen Apps kennst. Ebenso das Warten, wenn etwas länger dauert (eine Serie
+  in Schritten, das Senden von Feedback), und Hinweise wie den nach einem
+  Speichern, das nur zum Teil ankam. Auf Android bleibt die Frage nach dem Teil einer Serie
   ein Dialog der App, weil das System dort höchstens drei Knöpfe zeigt.
 
 ## Einstellungen nur für Mobil

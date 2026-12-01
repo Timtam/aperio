@@ -366,12 +366,10 @@ export default function TaskEditorModal({
   const deadlineDateRef = useRef<ViewInstance | null>(null);
 
   // Header title (announced on present) reflects the mode.
+  const headerTitle = taskId == null ? t('mobile.newTaskLabel') : t('mobile.editTaskLabel');
   useEffect(() => {
-    navigation.setOptions({
-      title:
-        taskId == null ? t('mobile.newTaskLabel') : t('mobile.editTaskLabel'),
-    });
-  }, [navigation, t, taskId]);
+    navigation.setOptions({ title: headerTitle });
+  }, [navigation, headerTitle]);
   // A Cancel button as the first header element so the user can back out
   // without swiping to the bottom of the form; Close while a notice is up.
   const closeNotice = useCallback(() => navigation.goBack(), [navigation]);
@@ -1423,7 +1421,7 @@ export default function TaskEditorModal({
   );
 
   if (notice != null) {
-    return <CloseOnlyNotice sentence={notice} onClose={closeNotice} />;
+    return <CloseOnlyNotice title={headerTitle} sentence={notice} onClose={closeNotice} />;
   }
 
   return (

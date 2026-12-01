@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.waitalert'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.waitalert"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lint {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // The AlertDialog React Native's own alerts use (AlertFragment).
+  implementation 'androidx.appcompat:appcompat:1.7.0'
+}

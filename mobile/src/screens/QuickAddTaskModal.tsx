@@ -270,7 +270,13 @@ export default function QuickAddTaskModal({
   }, [date, listId, navigation, title]);
 
   if (notice != null) {
-    return <CloseOnlyNotice sentence={notice} onClose={closeNotice} />;
+    return (
+      <CloseOnlyNotice
+        title={t('dialogs.quickAddTask.title')}
+        sentence={notice}
+        onClose={closeNotice}
+      />
+    );
   }
 
   return (

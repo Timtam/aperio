@@ -11,7 +11,6 @@ import {
   Text,
   TextInput,
   View,
-  type TextInstance,
   type ViewInstance,
 } from 'react-native';
 
@@ -178,6 +177,8 @@ import {
 import { useInvitationWay } from '../state/useInvitationWay';
 import { RadioGroup } from '../components/RadioGroup';
 import { EventRsvp } from '../components/EventRsvp';
+// Named apart from the error class below, which carries a sentence to it.
+import { CloseOnlyNotice as CloseOnlyNoticeScreen } from '../components/CloseOnlyNotice';
 import { FormScrollView } from '../components/FormScrollView';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { askNative } from '../components/askNative';
@@ -196,7 +197,6 @@ import {
   type EditableReminder,
 } from '../components/RemindersEditor';
 import { SoundSelect } from '../components/SoundSelect';
-import { StepWriteWaitHost } from '../components/StepWriteWaitHost';
 import { ZonePickerDialog } from '../components/ZonePickerDialog';
 import { useCancelHeader } from '../components/useCancelHeader';
 import { useActionHeader } from '../components/useActionHeader';
@@ -391,22 +391,7 @@ interface SaveConsent {
  */
 class CloseOnlyNotice extends Error {}
 
-/**
- * The event editor, and beside it the wait of a write in steps (decisions 227,
- * 265): on iOS a dialog presents from the screen it is rendered in, and one at
- * the app root could not present over this sheet. Beside the screen's content,
- * not in it, so it stays mounted whichever view the content shows.
- */
-export default function EventEditorModal(props: RootStackScreenProps<'EventEditor'>) {
-  return (
-    <>
-      <EventEditorScreen {...props} />
-      <StepWriteWaitHost />
-    </>
-  );
-}
-
-function EventEditorScreen({
+export default function EventEditorModal({
   route,
   navigation,
 }: RootStackScreenProps<'EventEditor'>) {
@@ -449,20 +434,20 @@ function EventEditorScreen({
   // The header title is read out when the editor opens. It says whether this
   // is a new event or an edit and, when the up-front prompt chose a scope,
   // which part of a series the edit reaches, as on the desktop.
+  // The notice after a partial write takes it as its title too.
+  const headerTitle =
+    eventId != null && isBirthdayEventId(eventId)
+      ? t('dialogs.event.birthdayTitle')
+      : !editing
+        ? imported
+          ? t('fileImport.editorTitle')
+          : t('dialogs.event.newTitle')
+        : initialScope != null
+          ? t(SCOPE_TITLE_KEY[editScope])
+          : t('dialogs.event.editTitle');
   useEffect(() => {
-    navigation.setOptions({
-      title:
-        eventId != null && isBirthdayEventId(eventId)
-          ? t('dialogs.event.birthdayTitle')
-          : !editing
-            ? imported
-              ? t('fileImport.editorTitle')
-              : t('dialogs.event.newTitle')
-            : initialScope != null
-              ? t(SCOPE_TITLE_KEY[editScope])
-              : t('dialogs.event.editTitle'),
-    });
-  }, [editScope, editing, eventId, imported, initialScope, navigation, t]);
+    navigation.setOptions({ title: headerTitle });
+  }, [navigation, headerTitle]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -472,22 +457,13 @@ function EventEditorScreen({
    * reached the provider (decisions 145 and 146): what the editor says in
    * place of the form, and what closing it goes on to — the other copies, or
    * away. Everything is saved; the sentence is the one thing left to take in,
-   * so it stays on screen, focused, until the user closes it. Mirrors the
-   * desktop.
+   * so it stays up (`CloseOnlyNotice`, a native alert) until the user closes
+   * it. Mirrors the desktop.
    */
   const [splitNotice, setSplitNotice] = useState<{
     sentence: string;
     proceed: () => Promise<void>;
   } | null>(null);
-  const splitNoticeRef = useRef<TextInstance>(null);
-  useEffect(() => {
-    if (splitNotice == null) return;
-    // After the render that put it there, so the node exists.
-    requestAnimationFrame(() => {
-      const tag = findNodeHandle(splitNoticeRef.current);
-      if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
-    });
-  }, [splitNotice]);
   // Whether the editor is still on screen: a save the user walked away from
   // must not put a notice on a screen that is gone.
   const shown = useRef(true);
@@ -3502,19 +3478,11 @@ function EventEditorScreen({
 
   if (splitNotice != null) {
     return (
-      <FormScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        <Text ref={splitNoticeRef} style={styles.error} accessibilityRole="text">
-          {splitNotice.sentence}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('dialogs.close')}
-          onPress={closeNotice}
-          style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
-        >
-          <Text style={styles.primaryButtonText}>{t('dialogs.close')}</Text>
-        </Pressable>
-      </FormScrollView>
+      <CloseOnlyNoticeScreen
+        title={headerTitle}
+        sentence={splitNotice.sentence}
+        onClose={closeNotice}
+      />
     );
   }
 
