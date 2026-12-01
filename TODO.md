@@ -1183,6 +1183,19 @@ Vorschläge sind nicht aufgenommen.
   ↳ Geteiltes Urteil: Subtasks per ENTSCHEIDUNG gelöst (Kinder reisen immer, der Dialog sagt es) — der Prompt ist hinfällig. Recurrence-Scope für Termine gebaut. Offen bleibt die Reminder-Kompatibilität.
 ## ⚪ D. Geplant / Optional (DESIGN.md §25)
 
+- [ ] 🚩 **Eigener Sync-Dienst über aperiocal.app, mit Push** (Toni,
+  2026-12-01, noch zu planen): Toni hat jetzt einen eigenen Server. Nutzer,
+  die sich nicht selbst um ein Sync-Ziel kümmern wollen, bekommen einen Sync
+  über aperiocal.app: so unkompliziert wie möglich, Zero-Knowledge, stärkste
+  Verschlüsselung (der Server sieht nie Klartext), vermutlich gegen eine
+  kleine Gebühr. Offen: über eine Schnittstelle, die schon ein Adapter kann
+  (etwa WebDAV), oder ein eigenes Protokoll; Konten, Bezahlung, Anmeldung in
+  der App. Im selben Zug das Benachrichtigungs-Konzept über diesen Server
+  neu denken (Push statt nur lokal geplanter Erinnerungen), damit
+  Benachrichtigungen zuverlässiger ankommen. Die Nutzungsbedingungen sehen
+  eigene, auch kostenpflichtige Dienste mit eigenen Bedingungen schon vor;
+  Datenschutzerklärung und Store-Angaben (keine Server, kein Push) müssen
+  dann mit.
 - [ ] `.ics`-**Export** (§25, §17)
   ↳ In Arbeit als Einladung per Datei: `DESIGN-invitation-file.md`
   (Toni, 2026-11-28). M1 gemessen: iCloud bleibt still, wenn der Termin
