@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 const HOST = '../../mobile/src/state/nativeWaitHost';
 
 type Texts = { title: string; body: string };
-type Host = { open: (texts?: Texts) => void; close: () => Promise<void> };
+type Host = { open: (texts?: Texts) => void; close: () => Promise<void>; dispose: () => void };
 type Deps = {
   show: (texts: Texts | undefined) => Promise<void>;
   hide: () => Promise<void>;
@@ -111,6 +111,26 @@ describe('the native wait alert', () => {
     await host.close();
     expect(deps.delay).toHaveBeenCalledWith(SHOW_TIMEOUT_MS);
     expect(deps.hide).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes its alert when the host goes, and never opens one still waiting', async () => {
+    const { nativeWaitHost } = await load();
+    const shown = fakes();
+    const host = nativeWaitHost(shown);
+    host.open();
+    await flush();
+    host.dispose();
+    expect(shown.hide).toHaveBeenCalledTimes(1);
+
+    const cover = gate();
+    const waiting = fakes({ whenCoverGone: vi.fn(() => cover.promise) });
+    const later = nativeWaitHost(waiting);
+    later.open();
+    later.dispose();
+    cover.settle();
+    await flush();
+    expect(waiting.show).not.toHaveBeenCalled();
+    expect(waiting.hide).not.toHaveBeenCalled();
   });
 
   it('ends a close whose dismissal the system never reports', async () => {

@@ -30,19 +30,13 @@ export function StepWriteWaitHost() {
   }, [t]);
 
   useEffect(() => {
-    let open = false;
     const host = nativeWaitHost({
-      show: (texts) => {
-        open = true;
-        return WaitAlert.show(
+      show: (texts) =>
+        WaitAlert.show(
           texts?.title ?? tRef.current('dialogs.stepWrite.title'),
           texts?.body ?? tRef.current('dialogs.stepWrite.body'),
-        );
-      },
-      hide: () => {
-        open = false;
-        return WaitAlert.hide();
-      },
+        ),
+      hide: () => WaitAlert.hide(),
       isCoverVisible: isAppLockCoverVisible,
       whenCoverGone: whenAppLockCoverGone,
       whenReleased: whenAppLockReleased,
@@ -51,9 +45,8 @@ export function StepWriteWaitHost() {
     const unregister = registerStepWriteWaitHost(host);
     return () => {
       unregister();
-      // The system's alert does not go with the host: an alert left open
-      // would stay above the app with nothing to close it.
-      if (open) void WaitAlert.hide();
+      // The system's alert does not go with the host.
+      host.dispose();
     };
   }, []);
 

@@ -1576,7 +1576,8 @@ Besprechung sagte sie dem Gast ab. Jetzt:
     Editor, dessen Speichern zum Teil
     steht, zeigt den Satz in einem Hinweis, der sich nur schließen lässt
     (`CloseOnlyNotice`; am Handy seit 2026-12-01 ein Pop-up des Systems mit
-    dem Titel des Bildschirms und „Schließen“), und lädt neu; scheitern
+    dem Titel des Bildschirms und „Schließen“, erst mit der App im
+    Vordergrund und entsperrt), und lädt neu; scheitern
     Entwürfe von
     Unteraufgaben, bearbeitet der Editor die angelegte Aufgabe weiter, und
     Speichern schreibt ihre Felder und legt die übrigen Entwürfe an (Toni,

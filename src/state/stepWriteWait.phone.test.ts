@@ -103,9 +103,10 @@ describe("the phone's step-write wait", () => {
     unregister();
   });
 
-  it('opens in the screen on top, and in the one below once that screen is gone', async () => {
+  it('opens in the host registered last, and in the one before once that one is gone', async () => {
     const { stepWriteWait, registerStepWriteWaitHost } = await bridge();
-    // The editor, and the carry it opened above it: each renders its own.
+    // Two hosts, as while a remount registers the new one before the old
+    // one is gone.
     const below = recordingHost();
     const above = recordingHost();
     const unregisterBelow = registerStepWriteWaitHost(below.host);
@@ -125,7 +126,7 @@ describe("the phone's step-write wait", () => {
     unregisterBelow();
   });
 
-  it('asks nothing more of a screen that went while its dialog was up', async () => {
+  it('asks nothing more of a host that went while its dialog was up', async () => {
     const { stepWriteWait, registerStepWriteWaitHost, holdStepWriteWait } = await bridge();
     const below = recordingHost();
     const above = recordingHost();
@@ -134,7 +135,8 @@ describe("the phone's step-write wait", () => {
     const release = holdStepWriteWait();
     await stepWriteWait(true, async () => undefined);
     expect(above.log).toEqual(['open']);
-    // The carry is left mid-pass: its screen, and its dialog with it, are gone.
+    // The host goes mid-pass; closing its dialog is its own going's work
+    // (nativeWaitHost's dispose), not the bridge's.
     unregisterAbove();
     await release();
     expect(above.log).toEqual(['open']);

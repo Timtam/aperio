@@ -25,9 +25,9 @@ export interface StepWriteWaitHost {
   close: () => Promise<void>;
 }
 
-// Every mounted host, in the order they mounted. A screen opens above the one
-// that opened it and mounts after it, so the last is the screen on top: the
-// one whose write this is.
+// Every mounted host, in the order they mounted; the last one opens the
+// dialog. The app mounts one, at its root; a list, so a remount can register
+// the new host before the old one is gone.
 const hosts: StepWriteWaitHost[] = [];
 /** The host the dialog is open in, until it is closed. */
 let openIn: StepWriteWaitHost | null = null;
@@ -39,7 +39,8 @@ export function registerStepWriteWaitHost(next: StepWriteWaitHost): () => void {
   return () => {
     const at = hosts.lastIndexOf(next);
     if (at !== -1) hosts.splice(at, 1);
-    // Gone with its screen, and its dialog with it: nothing is left to close.
+    // Only forgotten here: the system's alert does not go with its host, so
+    // the host closes an open one itself as it goes (StepWriteWaitHost).
     if (openIn === next) openIn = null;
   };
 }

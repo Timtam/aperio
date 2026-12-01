@@ -813,6 +813,12 @@ Vorschläge sind nicht aufgenommen.
       gefragt wird, ist das auf dem iPhone ebenfalls ein Pop-up
       (`showEventScopeDialog`). Der Host fragt nur noch auf Android, wo ein
       Modal ein eigenes Fenster ist.
+      ↳ Seit 2026-12-01 ist auch der Wartedialog ein Pop-up des Systems
+      über allem, auch über dem Deckblatt. Sperrt die App während des
+      Wartens und wird Face ID abgebrochen, verdeckt er „Entsperren“, bis
+      die App wieder in den Vordergrund kommt; vorher genauso (das Deckblatt
+      kam über den Wartedialog gar nicht). Beim Lösen des Deckblatt-Punkts
+      mitdenken: den Wartedialog unter dem Deckblatt ausblenden.
 - [ ] **Verfügbarkeit: jeder andere Fehler heißt „alle frei“.** Seit PR 7
       sagt eine Verfügbarkeitsprüfung, die ein ausgelasteter Anbieter
       abweist, das in Worten (`host_core::free_busy::query_free_busy`, beide
@@ -5603,9 +5609,11 @@ Tag-nach-Ende)`), mit TZ-agnostischen Tests:
   Bildschirm; `nativeWaitHost` entscheidet, wann). Der Hinweis nach einem
   Speichern, das nur zum Teil ankam (`CloseOnlyNotice`, sieben Bildschirme),
   ist ein Pop-up mit dem Titel des Bildschirms und „Schließen“; dahinter
-  bleibt der Bildschirm leer. Der Datenschutz-Hinweis beim ersten
+  steht nur ein eigenes „Schließen“. Der Datenschutz-Hinweis beim ersten
   Kontakte-Konto hat „Datenschutzerklärung öffnen“ und „Verstanden“, beides
-  gilt als gelesen. Weiter eigene Dialoge, weil sie Inhalt oder Auswahl
+  gilt als gelesen. Beide Hinweise öffnen erst mit der App im Vordergrund
+  und entsperrt (`whenAlertCanShow`): Ein Pop-up des Systems liegt über dem
+  Deckblatt der App-Sperre. Weiter eigene Dialoge, weil sie Inhalt oder Auswahl
   sind: die Auswahlfelder (Datum, Uhrzeit, Listen, Zeitzone, Signatur,
   Kanal-Bezeichnung, Zu Datum springen), Tagesprotokoll, Tagesstart, der
   Einrichtungs-Assistent und das Deckblatt der App-Sperre.

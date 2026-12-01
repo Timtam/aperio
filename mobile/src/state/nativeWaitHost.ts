@@ -34,7 +34,12 @@ export interface NativeWaitDeps {
   delay: (ms: number) => Promise<void>;
 }
 
-export function nativeWaitHost(deps: NativeWaitDeps): StepWriteWaitHost {
+export function nativeWaitHost(deps: NativeWaitDeps): StepWriteWaitHost & {
+  /** The host goes (its component unmounts): an alert it put up must not
+   *  outlive it, with nothing left to close it, and one still waiting for
+   *  the cover never opens. */
+  dispose: () => void;
+} {
   // Whether a write wants the alert, and whether it was put on screen: a
   // close can come before the cover let it open.
   let wanted = false;
@@ -71,6 +76,12 @@ export function nativeWaitHost(deps: NativeWaitDeps): StepWriteWaitHost {
         await deps.delay(ANNOUNCE_DELAY_MS);
       }
       if (await deps.whenReleased()) await deps.delay(ANNOUNCE_DELAY_MS);
+    },
+    dispose: () => {
+      wanted = false;
+      if (!presented) return;
+      presented = false;
+      void deps.hide().catch(() => undefined);
     },
   };
 }

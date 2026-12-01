@@ -5,6 +5,7 @@ import { AccessibilityInfo, Alert, Linking } from 'react-native';
 import { ALLOWED_LINK_SCHEMES, schemeOf } from '@aperio/shared';
 
 import type { AdapterKind } from '../api/accounts';
+import { whenAlertCanShow } from '../state/whenAlertCanShow';
 
 // One-shot privacy notice (DESIGN.md §10.6) — the RN twin of the desktop
 // ContactsPrivacyNoticeModal. Shown the first time a contacts-capable account is
@@ -15,8 +16,9 @@ import type { AdapterKind } from '../api/accounts';
 //
 // The system's own alert (Toni, 2026-12-01: notices on the phone as native
 // pop-ups), with VoiceOver's alert sound. Its buttons: the provider's privacy
-// policy, where there is one, and "Got it"; either counts as read, as do a tap
-// outside and Android's back. The line that leads to the policy comes last in
+// policy, where there is one, and "Got it"; either counts as read, as do
+// VoiceOver's escape scrub, a tap outside and Android's back. It opens only
+// with the app in front and unlocked. The line that leads to the policy comes last in
 // the message, just above its button. Renders nothing.
 
 interface ProviderPolicy {
@@ -54,8 +56,9 @@ export default function ContactsPrivacyNoticeModal({
   useEffect(() => {
     onAcknowledgeRef.current = onAcknowledge;
   }, [onAcknowledge]);
-  // Once per account kind that asks: a second mount of the same effect
-  // (React's StrictMode) must not stack a second alert.
+  // Once per account kind that asks, counted when it opens: a second run of
+  // the same effect (React's StrictMode) must not stack a second alert, and
+  // a run cancelled while it waited must not count.
   const shownFor = useRef<AdapterKind | null>(null);
 
   useEffect(() => {
@@ -64,7 +67,7 @@ export default function ContactsPrivacyNoticeModal({
       return;
     }
     if (shownFor.current === adapterKind) return;
-    shownFor.current = adapterKind;
+    let cancelled = false;
     const provider = providerPolicyFor(adapterKind);
     let read = false;
     const acknowledge = () => {
@@ -95,7 +98,7 @@ export default function ContactsPrivacyNoticeModal({
             t('dialogs.accounts.privacyNotice.cacheHint'),
           ]),
     ].join('\n\n');
-    Alert.alert(
+    const show = () => Alert.alert(
       t('dialogs.accounts.privacyNotice.title'),
       message,
       [
@@ -112,10 +115,25 @@ export default function ContactsPrivacyNoticeModal({
               },
             ]
           : []),
-        { text: t('dialogs.accounts.privacyNotice.acknowledge'), onPress: acknowledge },
+        // Cancel-styled only so that VoiceOver's escape scrub counts as read
+        // too; it is no cancel.
+        {
+          text: t('dialogs.accounts.privacyNotice.acknowledge'),
+          style: 'cancel' as const,
+          onPress: acknowledge,
+        },
       ],
       { cancelable: true, onDismiss: acknowledge },
     );
+    // Only with the app in front and unlocked (`whenAlertCanShow`).
+    void whenAlertCanShow().then(() => {
+      if (cancelled || shownFor.current === adapterKind) return;
+      shownFor.current = adapterKind;
+      show();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [adapterKind, t]);
 
   return null;
