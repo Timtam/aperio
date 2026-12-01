@@ -29,12 +29,25 @@ available at any given time.
 If you get Aperio from an app store (Apple App Store, Google Play), that
 store's terms apply as well.
 
-## No Aperio accounts, no servers of our own
+## Currently no Aperio accounts and no servers of our own
 
-You do not need an account with us to use Aperio. Aperio runs no server that
-receives or stores your calendars, tasks or contacts; your data stays on your
-device and with the providers and storage you connect yourself. Details,
-including on the feedback feature, are in the [privacy policy](/privacy/).
+You currently do not need an account with us to use Aperio. Aperio currently
+runs no server that receives or stores your calendars, tasks or contacts;
+your data stays on your device and with the providers and storage you connect
+yourself.
+
+Only when you send a message through the feedback feature does it go to the
+provider, through the form service Static Forms. Details are in the
+[privacy policy](/privacy/).
+
+## Services of our own
+
+The provider may offer services of his own in the future, including paid
+ones, such as an encrypted synchronisation through aperiocal.app or more
+reliable notifications through a server of his own. Such a service comes with
+its own additional terms, which you see and accept before using it. The
+privacy policy will be extended accordingly. Aperio stays usable without these
+services; you can still connect your own accounts and storage.
 
 ## Connected accounts and third-party services
 

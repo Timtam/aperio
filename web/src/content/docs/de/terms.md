@@ -31,13 +31,26 @@ dass die Software oder diese Website jederzeit verfügbar ist.
 Lädst du Aperio aus einem App-Store (Apple App Store, Google Play), gelten
 zusätzlich die Bedingungen des jeweiligen Stores.
 
-## Keine Aperio-Konten, keine eigenen Server
+## Derzeit keine Aperio-Konten und keine eigenen Server
 
-Für Aperio brauchst du kein Konto bei uns. Aperio betreibt keinen Server, der
-deine Kalender, Aufgaben oder Kontakte empfängt oder speichert; deine Daten
-bleiben auf deinem Gerät und bei den Anbietern und Speichern, die du selbst
-verbindest. Einzelheiten, auch zur Feedback-Funktion, stehen in der
-[Datenschutzerklärung](/de/privacy/).
+Für Aperio brauchst du derzeit kein Konto bei uns. Aperio betreibt derzeit
+keinen Server, der deine Kalender, Aufgaben oder Kontakte empfängt oder
+speichert; deine Daten bleiben auf deinem Gerät und bei den Anbietern und
+Speichern, die du selbst verbindest.
+
+Nur wenn du über die Feedback-Funktion eine Nachricht schickst, geht sie über
+den Formulardienst Static Forms an den Anbieter. Einzelheiten dazu stehen in
+der [Datenschutzerklärung](/de/privacy/).
+
+## Eigene Dienste
+
+Der Anbieter kann künftig eigene Dienste anbieten, auch kostenpflichtige, etwa
+eine verschlüsselte Synchronisation über aperiocal.app oder zuverlässigere
+Benachrichtigungen über einen eigenen Server. Für einen solchen Dienst gelten
+zusätzlich eigene Bedingungen, die du vor seiner Nutzung siehst und annimmst.
+Die Datenschutzerklärung wird dann entsprechend ergänzt. Aperio bleibt ohne
+diese Dienste nutzbar; du kannst weiterhin eigene Konten und Speicher
+verbinden.
 
 ## Verbundene Konten und Dienste Dritter
 
