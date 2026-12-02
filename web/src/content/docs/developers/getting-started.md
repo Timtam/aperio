@@ -82,7 +82,8 @@ staged, the frontend embedded), proves every plugin is staged and the binary
 carries its user interface, and leaves `dist-stage/Aperio-<commit>-<platform>/`
 with the binary and `plugins/` side by side, plus a zip beside it. Before
 building it lists which built-in OAuth clients and keys the build can bake,
-from the environment or `oauth-clients.local.env` (names only). `--version`
+from the environment or `oauth-clients.local.env` (names only), and it names
+each step as it starts, with cargo listing every crate it compiles. `--version`
 sets the version in the folder name, `--label` the platform; `cargo xtask`
 without arguments describes all options. CI's artifact jobs call the same task.
 
