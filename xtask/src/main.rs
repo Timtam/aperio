@@ -54,6 +54,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod dist;
 mod windows_zones;
 
 fn main() -> ExitCode {
@@ -66,6 +67,7 @@ fn main() -> ExitCode {
         Some("tz-list") => run(tz_list(&args[1..])),
         Some("windows-zones") => run(windows_zones::windows_zones(&args[1..])),
         Some("ui-embedded") => run(ui_embedded(&args[1..])),
+        Some("dist") => run(dist::dist(&args[1..])),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::FAILURE
@@ -159,7 +161,23 @@ Tasks:
         the frontend only with its `custom-protocol` feature, which
         `tauri build` switches on by itself and a plain `cargo build` does not;
         without it the binary loads the dev server's address and opens an
-        empty window. For CI, after every artifact build. Changes nothing.";
+        empty window. For CI, after every artifact build. Changes nothing.
+
+  dist [--no-build] [--version <v>] [--label <label>] [--out <dir>] [--zip]
+        Build the desktop artifact as CI does and assemble its portable folder:
+        `npm run tauri -- build` (release workspace, staged plugins, frontend,
+        binary with the frontend embedded), then `stage-plugins --release
+        --check` and `ui-embedded`, then `Aperio-<version>-<label>/` with the
+        binary and `plugins/` side by side, under dist-stage/ (or --out).
+        Before building it says which built-in OAuth clients and keys the
+        build can bake (names and source only). Run `npm ci` first.
+
+        --no-build  skip the build: for CI, which runs `tauri build` as its
+                    own step with the secrets in that step's environment.
+        --version   default: the short commit; a leading `v` is dropped.
+        --label     default: this platform, e.g. windows-x86_64.
+        --zip       also write Aperio-<version>-<label>.zip beside the folder.
+        Under GitHub Actions it appends `name=<folder>` to GITHUB_OUTPUT.";
 
 /// One bundled plugin, as the workspace describes it.
 struct Bundled {
