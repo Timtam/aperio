@@ -77,8 +77,8 @@ npm ci
 cargo xtask dist --zip
 ```
 
-It runs `npm run tauri -- build` (the release workspace, every bundled plugin
-staged, the frontend embedded), proves every plugin is staged and the binary
+It runs `npm run tauri -- build` (every bundled plugin built and staged, the
+frontend embedded), proves every plugin is staged and the binary
 carries its user interface, and leaves `dist-stage/Aperio-<commit>-<platform>/`
 with the binary and `plugins/` side by side, plus a zip beside it. Before
 building it lists which built-in OAuth clients and keys the build can bake,

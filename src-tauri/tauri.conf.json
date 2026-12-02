@@ -4,8 +4,8 @@
   "version": "0.2.0",
   "identifier": "com.aperio.app",
   "build": {
-    "beforeDevCommand": "cargo build --workspace && cargo xtask stage-plugins && npm run dev",
-    "beforeBuildCommand": "cargo build --workspace --release && cargo xtask stage-plugins --release && npm run build",
+    "beforeDevCommand": "cargo xtask stage-plugins --build && npm run dev",
+    "beforeBuildCommand": "cargo xtask stage-plugins --release --build && npm run build",
     "devUrl": "http://localhost:5173",
     "frontendDist": "../dist"
   },

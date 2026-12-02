@@ -4860,9 +4860,18 @@ Nativ gebundelte Plugins (alle in diesem Dokument spezifizierten Adapter) werden
 
 #### Wie sie dorthin kommen
 
-`cargo xtask stage-plugins`, **nach** `cargo build --workspace`. Der Build
-erzeugt die cdylibs, der xtask kopiert jede samt ihrer `plugin.json` nach
-`target/<profile>/plugins/bundled/<plugin-id>/`.
+`cargo xtask stage-plugins --build`: Der xtask baut genau die cdylibs der
+gebündelten Plugins (`cargo build -p <Hülle>` für jede) und kopiert danach jede
+samt ihrer `plugin.json` nach `target/<profile>/plugins/bundled/<plugin-id>/`.
+Ohne `--build` kopiert er, was ein früherer Build hinterlassen hat, etwa
+`cargo build --workspace` in der CI.
+
+Nicht `--workspace` im Desktop-Build: Der baute auch die UniFFI-Bindung des
+Handys (`cal-ffi`, drei Crate-Typen, jeder mit allen Adaptern), die
+WebAssembly-Tür als native Bibliothek, die niemand lädt, zwei
+Entwicklerwerkzeuge und die App selbst ohne `custom-protocol`, sodass
+`tauri build` sie danach ein zweites Mal baute. Im Release ist jedes davon ein
+voller LTO-Link.
 
 Zwei Schritte, und zwar aus einem Grund: Kopieren kann erst, wenn die
 Bibliotheken existieren. Vorher stand das Kopieren im Build-Skript von

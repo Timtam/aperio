@@ -67,10 +67,10 @@ env:
 jobs:
   # ── Native single-arch builds ────────────────────────────
   # Each target builds on a runner whose host arch matches the
-  # artefact arch, so `cargo build --workspace` produces the
-  # aperio binary AND every plugin cdylib for that arch in
-  # one pass, and `cargo xtask stage-plugins` puts them under
-  # target/release/plugins/bundled/. macOS is handled by the
+  # artefact arch, so `tauri build` produces the aperio binary
+  # and, through its beforeBuildCommand (`cargo xtask
+  # stage-plugins --release --build`), every plugin cdylib for
+  # that arch under target/release/plugins/bundled/. macOS is handled by the
   # separate `build-macos` job below (universal = two arches
   # lipo'd together, which this uniform flow can't express).
   build:
@@ -180,11 +180,9 @@ jobs:
       # just the raw release binary. src-tauri is a workspace
       # member, so cargo writes to the WORKSPACE target dir
       # (repo-root `target/`, not `src-tauri/target/`). The
-      # beforeBuildCommand chains `cargo build --workspace
-      # --release` so every plugin cdylib lands in
-      # target/release/, then `cargo xtask stage-plugins
-      # --release` copies each into
-      # target/release/plugins/bundled/<id>/.
+      # beforeBuildCommand runs `cargo xtask stage-plugins
+      # --release --build`: it builds exactly the plugin cdylibs
+      # and copies each into target/release/plugins/bundled/<id>/.
       # Names and presence only — a credential must never reach a build log, so
       # nothing here prints a value or even a length. The mobile workflows carry
       # the identical step; this one exists because a CALLED workflow has its
@@ -327,10 +325,11 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      # Build aperio + every plugin cdylib for both arches, then stage each
-      # arch's plugins beside its binary. Build, then copy — the same two steps
-      # as the CI `rust` job and tauri's beforeBuildCommand, and for the same
-      # reason: the copying cannot happen until the libraries exist.
+      # Build aperio and every plugin cdylib for both arches, and stage each
+      # arch's plugins beside its binary: the app with `cargo build -p aperio`,
+      # the plugins with `stage-plugins --build`, as tauri's beforeBuildCommand
+      # does. Not `--workspace`, which also built the phone's binding and the
+      # WebAssembly door per arch, neither of which a Mac artifact carries.
       # Names and presence only — a credential must never reach a build log, so
       # nothing here prints a value or even a length. The mobile workflows carry
       # the identical step; this one exists because a CALLED workflow has its
@@ -375,10 +374,10 @@ jobs:
         # development build — the window loaded `devUrl`, which nothing serves
         # on a user's Mac, and showed nothing (TODO B8).
         run: |
-          cargo build --workspace --release --target x86_64-apple-darwin --features aperio/custom-protocol
-          cargo xtask stage-plugins --release --target x86_64-apple-darwin
-          cargo build --workspace --release --target aarch64-apple-darwin --features aperio/custom-protocol
-          cargo xtask stage-plugins --release --target aarch64-apple-darwin
+          cargo build -p aperio --release --target x86_64-apple-darwin --features aperio/custom-protocol
+          cargo xtask stage-plugins --release --target x86_64-apple-darwin --build
+          cargo build -p aperio --release --target aarch64-apple-darwin --features aperio/custom-protocol
+          cargo xtask stage-plugins --release --target aarch64-apple-darwin --build
 
       # Both arches, each against what the workspace declares. The lipo step
       # below fuses the two binaries; the plugins are copied per arch, so a

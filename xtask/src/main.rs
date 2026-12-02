@@ -92,12 +92,17 @@ const USAGE: &str = "\
 cargo xtask <task>
 
 Tasks:
-  stage-plugins [--release] [--target <triple>] [--check [--dir <path>]]
+  stage-plugins [--release] [--target <triple>] [--build | --check [--dir <path>]]
         Copy every bundled plugin's cdylib and plugin.json into
         target/<profile>/plugins/bundled/<plugin-id>/, where the desktop host
-        scans for them. Run it AFTER `cargo build --workspace`, which is what
-        produces the cdylibs.
+        scans for them. Run it after a build that produced the cdylibs, or
+        with --build.
 
+        --build   build exactly those cdylibs first (`cargo build -p <shell>`
+                  for each), and nothing else of the workspace: not the phone's
+                  binding, not the WebAssembly door, not the app, which
+                  `tauri build` builds with its own features. What
+                  tauri.conf.json runs.
         --check   verify what is staged and change nothing. For CI after a
                   packaging step, to prove the artifact carries its adapters.
         --dir     the staged directory to check, instead of the one under
@@ -165,8 +170,8 @@ Tasks:
 
   dist [--no-build] [--version <v>] [--label <label>] [--out <dir>] [--zip]
         Build the desktop artifact as CI does and assemble its portable folder:
-        `npm run tauri -- build` (release workspace, staged plugins, frontend,
-        binary with the frontend embedded), then `stage-plugins --release
+        `npm run tauri -- build` (plugins built and staged, frontend, binary
+        with the frontend embedded), then `stage-plugins --release
         --check` and `ui-embedded`, then `Aperio-<version>-<label>/` with the
         binary and `plugins/` side by side, under dist-stage/ (or --out).
         Before building it says which built-in OAuth clients and keys the
@@ -194,6 +199,7 @@ struct Bundled {
 
 fn stage_plugins(args: &[String]) -> Result<String, String> {
     let mut release = false;
+    let mut build = false;
     let mut check = false;
     let mut target: Option<String> = None;
     let mut dir: Option<PathBuf> = None;
@@ -201,6 +207,7 @@ fn stage_plugins(args: &[String]) -> Result<String, String> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--release" => release = true,
+            "--build" => build = true,
             "--check" => check = true,
             "--target" => {
                 target = Some(
@@ -217,6 +224,12 @@ fn stage_plugins(args: &[String]) -> Result<String, String> {
             }
             other => return Err(format!("unknown argument `{other}`\n\n{USAGE}")),
         }
+    }
+    if build && (check || dir.is_some()) {
+        return Err(
+            "--build builds and stages; --check and --dir change nothing, so they do not mix"
+                .to_string(),
+        );
     }
 
     let metadata = metadata()?;
@@ -262,6 +275,10 @@ fn stage_plugins(args: &[String]) -> Result<String, String> {
         );
     }
 
+    if build {
+        build_shells(&bundled, release, target.as_deref(), &workspace_root)?;
+    }
+
     // Before staging, not after: a plugin that was renamed would otherwise sit
     // under two ids, and the host would load yesterday's alongside today's.
     let pruned = prune(&bundled, &bundled_dir)?;
@@ -270,8 +287,8 @@ fn stage_plugins(args: &[String]) -> Result<String, String> {
         let src = cdylib_path(&profile_dir, &plugin.cdylib_crate);
         if !src.is_file() {
             return Err(format!(
-                "{}: no cdylib at {}. Run `cargo build --workspace{}` first — that is \
-                 what produces it",
+                "{}: no cdylib at {}. Run `cargo xtask stage-plugins{} --build`, which \
+                 builds it first",
                 plugin.plugin_id,
                 src.display(),
                 if release { " --release" } else { "" },
@@ -316,6 +333,61 @@ fn stage_plugins(args: &[String]) -> Result<String, String> {
         bundled.len(),
         bundled_dir.display(),
     ))
+}
+
+/// `cargo build` for exactly the bundled plugins' cdylibs.
+///
+/// The desktop ships its binary and these libraries, nothing else of the
+/// workspace. `cargo build --workspace` also built the phone's UniFFI binding
+/// (`cal-ffi`, three crate types, each linking every adapter), the
+/// WebAssembly door as a native library nobody loads (`npm run build` builds
+/// the real one with wasm-pack), two developer tools, and the app itself —
+/// without `custom-protocol`, so `tauri build` then built it a second time.
+/// In release, each of those is a full LTO link.
+///
+/// The plugins built on their own resolve their features on their own, the
+/// way an adapter repository builds them; CI's "contract crates compile on
+/// their own" step guards that this compiles.
+fn build_shells(
+    bundled: &[Bundled],
+    release: bool,
+    target: Option<&str>,
+    workspace_root: &Path,
+) -> Result<(), String> {
+    let args = shell_build_args(bundled, release, target);
+    println!(
+        "stage-plugins: building the {} bundled plugins: cargo {}",
+        bundled.len(),
+        args.join(" "),
+    );
+    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let status = Command::new(cargo)
+        .args(&args)
+        .current_dir(workspace_root)
+        .status()
+        .map_err(|e| format!("starting `cargo build`: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("`cargo {}` failed ({status})", args.join(" ")))
+    }
+}
+
+/// The arguments of that build: one `-p` per shell, in discovery order.
+fn shell_build_args(bundled: &[Bundled], release: bool, target: Option<&str>) -> Vec<String> {
+    let mut args = vec!["build".to_string()];
+    if release {
+        args.push("--release".to_string());
+    }
+    if let Some(triple) = target {
+        args.push("--target".to_string());
+        args.push(triple.to_string());
+    }
+    for plugin in bundled {
+        args.push("-p".to_string());
+        args.push(plugin.cdylib_crate.clone());
+    }
+    args
 }
 
 /// Pack every staged plugin into a `.aperio` archive.
@@ -2086,6 +2158,45 @@ mod tests {
             found.iter().map(|b| &b.cdylib_crate).collect::<Vec<_>>(),
         );
         assert_eq!(found[0].cdylib_crate, "adapter-x-cdylib");
+    }
+
+    #[test]
+    fn the_shell_build_names_every_shell_and_nothing_else() {
+        let shell = |name: &str| Bundled {
+            cdylib_crate: name.to_string(),
+            plugin_dir: PathBuf::from("unused"),
+            plugin_id: "unused".to_string(),
+        };
+        let bundled = [shell("adapter-a-cdylib"), shell("adapter-b-cdylib")];
+        assert_eq!(
+            shell_build_args(&bundled, false, None),
+            ["build", "-p", "adapter-a-cdylib", "-p", "adapter-b-cdylib"],
+        );
+        assert_eq!(
+            shell_build_args(&bundled, true, Some("aarch64-apple-darwin")),
+            [
+                "build",
+                "--release",
+                "--target",
+                "aarch64-apple-darwin",
+                "-p",
+                "adapter-a-cdylib",
+                "-p",
+                "adapter-b-cdylib",
+            ],
+        );
+    }
+
+    #[test]
+    fn build_does_not_mix_with_a_check() {
+        for args in [
+            &["--build", "--check"][..],
+            &["--build", "--check", "--dir", "somewhere"][..],
+        ] {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            let err = stage_plugins(&args).expect_err("--build with --check must be refused");
+            assert!(err.contains("do not mix"), "{err}");
+        }
     }
 
     /// Shaped like the real files: a rule and zones with a continuation line.

@@ -94,8 +94,8 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
             ));
         }
         progress.step(
-            "npm run tauri -- build: the workspace in release, the plugins staged, \
-             the frontend, then the app with the frontend embedded",
+            "npm run tauri -- build: the plugins built and staged, the frontend, \
+             then the app with the frontend embedded",
         );
         let build_started = Instant::now();
         run_tauri_build(&root)?;
@@ -222,9 +222,9 @@ fn host_label(os: &str, arch: &str) -> String {
     format!("{os}-{arch}")
 }
 
-/// `npm run tauri -- build`: its `beforeBuildCommand` builds the workspace in
-/// release, stages the plugins and builds the frontend, then Tauri builds the
-/// binary with the frontend embedded.
+/// `npm run tauri -- build`: its `beforeBuildCommand` builds and stages the
+/// plugins (`stage-plugins --release --build`) and builds the frontend, then
+/// Tauri builds the binary with the frontend embedded.
 fn run_tauri_build(root: &Path) -> Result<(), String> {
     // npm is a batch file on Windows, which only cmd starts.
     let mut command = if cfg!(windows) {
