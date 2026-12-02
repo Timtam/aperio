@@ -22,22 +22,21 @@
 //!
 //! ## Dev workflow
 //!
-//! Two commands, in this order:
-//!
-//! 1. `cargo build --workspace` — produces every plugin cdylib.
-//! 2. `cargo xtask stage-plugins` — copies each one, with its
-//!    `plugin.json`, into `target/<profile>/plugins/bundled/<id>/`.
+//! `cargo xtask stage-plugins --build` builds every plugin cdylib (and nothing
+//! else of the workspace), then copies each one, with its `plugin.json`, into
+//! `target/<profile>/plugins/bundled/<id>/`. Without `--build` it copies what
+//! an earlier build left, such as `cargo build --workspace`.
 //!
 //! A subsequent `cargo run -p aperio` scans that directory and loads each
-//! plugin via `libloading`. `cargo tauri dev` and `cargo tauri build` run both
-//! steps themselves, through `tauri.conf.json`'s `beforeDevCommand` /
+//! plugin via `libloading`. `cargo tauri dev` and `cargo tauri build` run it
+//! themselves, through `tauri.conf.json`'s `beforeDevCommand` /
 //! `beforeBuildCommand`.
 //!
-//! Running `cargo run -p aperio` without step 2 leaves the bundled-plugins dir
+//! Running `cargo run -p aperio` without staging leaves the bundled-plugins dir
 //! empty: aperio starts, and every external calendar/sync/vc adapter surfaces
 //! as "plugin missing".
 //!
-//! ### Why it takes a second command
+//! ### Why staging runs after the build
 //!
 //! The plugin crates and `aperio` have NO cargo-dep edges between them, by
 //! design — adding them would link twelve copies of `#[no_mangle]
@@ -211,10 +210,7 @@ mod tests {
     #[test]
     fn a_plugin_that_declares_oauth_actually_exports_its_auth_entry_point() {
         let Some(scan_dir) = staged_plugins_dir() else {
-            eprintln!(
-                "skipping: no staged plugins dir — run `cargo build --workspace` and \
-                 then `cargo xtask stage-plugins`",
-            );
+            eprintln!("skipping: no staged plugins dir — run `cargo xtask stage-plugins --build`");
             return;
         };
         let manager = PluginManager::new(env!("CARGO_PKG_VERSION"));
@@ -263,10 +259,7 @@ mod tests {
     #[test]
     fn every_staged_plugin_loads() {
         let Some(scan_dir) = staged_plugins_dir() else {
-            eprintln!(
-                "skipping: no staged plugins dir — run `cargo build --workspace` and \
-                 then `cargo xtask stage-plugins`",
-            );
+            eprintln!("skipping: no staged plugins dir — run `cargo xtask stage-plugins --build`");
             return;
         };
 
@@ -329,10 +322,7 @@ mod tests {
     #[test]
     fn every_staged_plugin_survives_being_packed_and_installed() {
         let Some(scan_dir) = staged_plugins_dir() else {
-            eprintln!(
-                "skipping: no staged plugins dir — run `cargo build --workspace` and \
-                 then `cargo xtask stage-plugins`",
-            );
+            eprintln!("skipping: no staged plugins dir — run `cargo xtask stage-plugins --build`");
             return;
         };
 

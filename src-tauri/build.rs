@@ -18,7 +18,8 @@
 //! `cargo:warning` and the build continued — a release binary that starts and
 //! can connect to nothing.
 //!
-//! It is `cargo xtask stage-plugins` now, run after the workspace build. See
+//! It is `cargo xtask stage-plugins` now, run after the plugins are built
+//! (`--build` builds them first). See
 //! `xtask/src/main.rs` for why the plugin list is derived from `cargo metadata`
 //! rather than written down.
 
