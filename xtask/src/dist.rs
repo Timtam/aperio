@@ -13,11 +13,16 @@
 //! `oauth-clients.local.env`. Before building, this task says which of them
 //! the build can bake, by name and source only — never a value or a length,
 //! as build logs get pasted into issues.
+//!
+//! A clean release build runs for many minutes, so the task names each step
+//! as it starts (`dist step 2 of 4: ...`) and prints what a step found as soon
+//! as it is done, not in one report at the end.
 
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// The names `builtin-oauth` bakes in; its `build.rs` holds the same list.
 const BAKED_VARS: &[&str] = &[
@@ -77,17 +82,24 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
             .as_str()
             .ok_or("cargo metadata has no target_directory")?,
     );
-    let mut report = Vec::new();
+    let started = Instant::now();
+    let mut progress = Progress::new(3 + usize::from(build) + usize::from(zip));
 
     if build {
-        report.push(baked_report(&root));
+        println!("{}", baked_report(&root));
         if !root.join("node_modules").is_dir() {
             return Err(format!(
                 "{} has no node_modules; run `npm ci` there first",
                 root.display(),
             ));
         }
+        progress.step(
+            "npm run tauri -- build: the workspace in release, the plugins staged, \
+             the frontend, then the app with the frontend embedded",
+        );
+        let build_started = Instant::now();
         run_tauri_build(&root)?;
+        println!("dist: the build took {}", took(build_started.elapsed()));
     }
 
     let release_dir = target_dir.join("release");
@@ -105,15 +117,20 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
     }
 
     // The same two proofs CI ran as steps of their own.
-    report.push(super::stage_plugins(&[
-        "--release".into(),
-        "--check".into(),
-    ])?);
-    report.push(super::ui_embedded(&[
-        binary.display().to_string(),
-        "--dist".into(),
-        root.join("dist").display().to_string(),
-    ])?);
+    progress.step("checking that every bundled plugin is staged");
+    println!(
+        "{}",
+        super::stage_plugins(&["--release".into(), "--check".into()])?
+    );
+    progress.step("checking that the binary carries the frontend");
+    println!(
+        "{}",
+        super::ui_embedded(&[
+            binary.display().to_string(),
+            "--dist".into(),
+            root.join("dist").display().to_string(),
+        ])?
+    );
 
     let version = match dist_version(version.as_deref()) {
         Some(v) => v,
@@ -123,13 +140,15 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
     let name = format!("Aperio-{version}-{label}");
     let out = out.unwrap_or_else(|| root.join("dist-stage"));
     let stage = out.join(&name);
+    progress.step(&format!("assembling {}", stage.display()));
     assemble(&binary, &release_dir.join("plugins"), &stage)?;
-    report.push(format!("assembled {}", stage.display()));
+    let mut result = format!("assembled {}", stage.display());
 
     if zip {
         let archive = out.join(format!("{name}.zip"));
+        progress.step(&format!("zipping {}", archive.display()));
         zip_dir(&out, &name, &archive)?;
-        report.push(format!("zipped {}", archive.display()));
+        result = format!("{result}\nzipped {}", archive.display());
     }
 
     // CI names the uploaded artifact after the folder.
@@ -142,7 +161,37 @@ pub(crate) fn dist(args: &[String]) -> Result<String, String> {
         writeln!(file, "name={name}").map_err(|e| format!("writing GITHUB_OUTPUT: {e}"))?;
     }
 
-    Ok(report.join("\n"))
+    Ok(format!(
+        "{result}\ndist: done after {}",
+        took(started.elapsed())
+    ))
+}
+
+/// Names each step as it starts, with its place among all of them.
+struct Progress {
+    total: usize,
+    current: usize,
+}
+
+impl Progress {
+    fn new(total: usize) -> Self {
+        Self { total, current: 0 }
+    }
+
+    fn step(&mut self, what: &str) {
+        self.current += 1;
+        println!("dist step {} of {}: {what}", self.current, self.total);
+    }
+}
+
+/// A duration as a person reads it: `47 s`, `12 min 3 s`.
+fn took(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    if secs < 60 {
+        format!("{secs} s")
+    } else {
+        format!("{} min {} s", secs / 60, secs % 60)
+    }
 }
 
 /// The version in the folder name: the given one without a leading `v` (a tag
@@ -357,6 +406,13 @@ mod tests {
         assert_eq!(dist_version(Some("")), None);
         assert_eq!(dist_version(Some("  ")), None);
         assert_eq!(dist_version(None), None);
+    }
+
+    #[test]
+    fn durations_read_in_seconds_then_minutes() {
+        assert_eq!(took(Duration::from_millis(47_900)), "47 s");
+        assert_eq!(took(Duration::from_secs(60)), "1 min 0 s");
+        assert_eq!(took(Duration::from_secs(723)), "12 min 3 s");
     }
 
     #[test]
