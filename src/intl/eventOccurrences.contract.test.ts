@@ -9,7 +9,9 @@ interface Ev {
   start: string;
   end: string;
   all_day?: boolean;
-  recurrence: { rrule: string; exceptions: string[]; tzid?: string | null } | null;
+  recurrence: { rrule: string; exceptions: string[] } | null;
+  tzid?: string | null;
+  end_tzid?: string | null;
   cancelled?: boolean;
 }
 

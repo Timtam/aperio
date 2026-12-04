@@ -77,7 +77,8 @@ const NEW_YORK: CalendarEvent = {
   start: '2026-06-15T13:00:00.000Z',
   end: '2026-06-15T14:00:00.000Z',
   all_day: false,
-  recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [], tzid: 'America/New_York' },
+  recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+  tzid: 'America/New_York',
   color_label: null,
   reminders: [],
   attendees: [],
@@ -178,6 +179,7 @@ describe('EventDialog → the labels name the series clock', () => {
       start: '2026-06-15T22:30:00.000Z',
       end: '2026-06-15T23:30:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+      tzid: null,
     } as unknown as CalendarEvent);
     expect(input(/^startzeit \(utc\)$/i).value).toBe('22:30');
     expect(input(/^startdatum \(utc\)$/i).value).toBe('2026-06-15');
@@ -202,7 +204,8 @@ describe('EventDialog → the labels name the series clock', () => {
       ...NEW_YORK,
       start: '2026-06-15T07:00:00.000Z',
       end: '2026-06-15T08:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [], tzid: 'Europe/Berlin' },
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+      tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent);
     expect(input(/^startzeit$/i).value).toBe('09:00');
     expect(screen.queryByRole('textbox', { name: /auf diesem gerät/i })).toBeNull();
@@ -217,6 +220,7 @@ describe('EventDialog → the labels name the series clock', () => {
     expect(sent.start).toBe(NEW_YORK.start);
     expect(sent.end).toBe(NEW_YORK.end);
     expect(sent.recurrence).toEqual(NEW_YORK.recurrence);
+    expect(sent.tzid).toBe(NEW_YORK.tzid);
   });
 
   it('reads a typed time on the series clock', async () => {
@@ -229,7 +233,7 @@ describe('EventDialog → the labels name the series clock', () => {
     // 10:30 in New York (EDT) on 15 June, an hour and a half on, the end along.
     expect(sent.start).toBe('2026-06-15T14:30:00.000Z');
     expect(sent.end).toBe('2026-06-15T15:30:00.000Z');
-    expect(sent.recurrence?.tzid).toBe('America/New_York');
+    expect(sent.tzid).toBe('America/New_York');
   });
 });
 
@@ -286,7 +290,8 @@ describe('EventDialog → a time the series clock skips', () => {
       ...NEW_YORK,
       start: '2026-03-08T13:00:00.000Z',
       end: '2026-03-08T14:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: 'America/New_York' },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+      tzid: 'America/New_York',
     } as unknown as CalendarEvent);
     const time = input(/^startzeit \(new york\)$/i);
     fireEvent.change(time, { target: { value: '02:30' } });
@@ -358,11 +363,11 @@ describe('EventDialog → a new series', () => {
       screen.queryByRole('button', { name: /^Zeitzone der Serie/ }),
     );
     const request = (calls('create_event')[0][1] as {
-      request: { recurrence: Record<string, unknown> };
+      request: { recurrence: Record<string, unknown>; tzid?: string | null; end_tzid?: string | null };
     }).request;
     expect(request.recurrence.rrule).toMatch(/^FREQ=WEEKLY/);
     // Stamped with the device's zone it would carry `tzid: Europe/Berlin`.
-    expect(request.recurrence.tzid ?? null).toBeNull();
+    expect(request.tzid ?? null).toBeNull();
   });
 
   it('writes nothing when the answer is no', async () => {
@@ -401,9 +406,11 @@ describe('EventDialog → a new series', () => {
     save(/^anlegen$/i);
     await waitFor(() => expect(calls('create_event')).toHaveLength(1));
     const request = (calls('create_event')[0][1] as {
-      request: { recurrence: Record<string, unknown> };
+      request: { recurrence: Record<string, unknown>; tzid?: string | null; end_tzid?: string | null };
     }).request;
-    expect(request.recurrence.tzid).toBe('Europe/Berlin');
+    expect(request.tzid).toBe('Europe/Berlin');
+    // A series' end runs on its start's zone (DESIGN-event-time-zone.md, T1).
+    expect(request.end_tzid).toBe('Europe/Berlin');
   });
 });
 
@@ -417,7 +424,8 @@ describe('EventDialog → "this and all following" stands on the series clock (2
       occurrence_start: '2026-07-06T13:00:00.000Z',
       start: '2026-07-06T13:00:00.000Z',
       end: '2026-07-06T14:00:00.000Z',
-      recurrence: { ...NEW_YORK.recurrence!, tzid },
+      recurrence: { ...NEW_YORK.recurrence! },
+      tzid,
     }) as unknown as CalendarEvent;
 
   it('loads the series when it opens, and names its zone where the choice would be', async () => {
@@ -438,7 +446,7 @@ describe('EventDialog → "this and all following" stands on the series clock (2
   it('takes the loaded series on UTC over the zone the row still carries', async () => {
     deviceInBerlin();
     // Switched to UTC on another device; the cached row still says New York.
-    onFile.series = { ...NEW_YORK, recurrence: { ...NEW_YORK.recurrence!, tzid: null } };
+    onFile.series = { ...NEW_YORK, recurrence: { ...NEW_YORK.recurrence! }, tzid: null };
     await open(occurrence('America/New_York'), 'this_and_future');
     await screen.findByLabelText(/^startzeit \(utc\)$/i);
     expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
@@ -483,7 +491,8 @@ describe('EventDialog → "this and all following" stands on the series clock (2
       id: 'ev-mar',
       start: from,
       end: new Date(Date.parse(from) + 3_600_000).toISOString(),
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: zone },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+      tzid: zone,
     } as unknown as CalendarEvent;
     onFile.series = first;
     await open(

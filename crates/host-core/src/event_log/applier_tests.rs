@@ -61,6 +61,8 @@ fn fixture_event(id: &str, calendar_id: &str) -> Event {
         end: Utc.with_ymd_and_hms(2026, 5, 12, 10, 0, 0).unwrap(),
         all_day: false,
         recurrence: None,
+        tzid: None,
+        end_tzid: None,
         color_label: None,
         color_hex: None,
         reminders: Vec::<Reminder>::new(),

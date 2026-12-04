@@ -51,7 +51,8 @@ import {
   followingHint,
   openZoneForm,
   repeatClockAnnouncement,
-  savedRecurrence,
+  savedSeries,
+  seriesZoneOf,
   withAllDay,
   zoneEditingFor,
   zoneFacts,
@@ -142,7 +143,7 @@ import {
   type ShiftRefusal,
   signatureIn,
   silentSentence,
-  tailRecurrenceFor,
+  tailSeriesFor,
   TailShiftRefusedError,
   timeInput,
   toIso,
@@ -687,7 +688,7 @@ export default function EventEditorModal({
   // a new date: the view's where the fields stand on the series' clock, the
   // stored one elsewhere. And the zones the target calendar stores, for a
   // series that gets a time of day here.
-  const seriesZone = view.choice !== 'none' ? view.zone : (original?.recurrence?.tzid ?? null);
+  const seriesZone = view.choice !== 'none' ? view.zone : seriesZoneOf(original ?? {});
   const targetZones = calendarZonesOf(calendars.find((c) => c.id === calId));
   // The message of a typed time the series' clock skips, under its field.
   const gaps = useMemo(
@@ -760,7 +761,7 @@ export default function EventEditorModal({
           {
             start: source.start,
             allDay: source.all_day,
-            tzid: source.recurrence?.tzid ?? null,
+            tzid: seriesZoneOf(source),
           },
           endsByDateOf(calendars.find((c) => c.id === source.calendar_id)),
         ),
@@ -866,7 +867,7 @@ export default function EventEditorModal({
         imported: from,
         readOnly: false,
       }) ?? 'single',
-      storedZoneOf(from.recurrence),
+      storedZoneOf(from),
       from.all_day,
     );
     const clock = readOnly
@@ -1174,7 +1175,7 @@ export default function EventEditorModal({
                 imported: null,
                 readOnly: false,
               }) ?? 'single',
-              storedZoneOf(ev.recurrence),
+              storedZoneOf(ev),
               ev.all_day,
             );
             const clock = invitationLocked(evCalendar, ev)
@@ -1729,7 +1730,7 @@ export default function EventEditorModal({
       };
       const written = seriesTimesFromOccurrenceEdit(
         original,
-        original.recurrence.tzid,
+        seriesZoneOf(original),
         seeded,
         { start, end },
         allDay,
@@ -1778,7 +1779,7 @@ export default function EventEditorModal({
         : { rrule: recurrence, refused: answer.reason };
     } catch {
       // A door into the core that is missing fails the save loudly, in
-      // `tailRecurrenceFor`; the field keeps showing the rule meanwhile.
+      // `tailSeriesFor`; the field keeps showing the rule meanwhile.
       return unmoved;
     }
   }, [recurrence, allDay, original, ruleFrame, ruleSetAt, seriesZone, targetZones, seriesEndsByDate]);
@@ -1845,7 +1846,7 @@ export default function EventEditorModal({
     return recurrenceSummaryText(
       describeRecurrence({
         rrule,
-        start: seriesDayKey(imported.start, imported.recurrence?.tzid, imported.all_day),
+        start: seriesDayKey(imported.start, seriesZoneOf(imported), imported.all_day),
         // The series from the file, under no id of any calendar's.
         last_day: lastOccurrenceDayKey({
           ...imported,
@@ -2135,7 +2136,7 @@ export default function EventEditorModal({
     // until here: spelled through that day on the facts saved (141a, D3), the
     // start saved and the zone saved. Mirrors the desktop.
     const savedZone = zoneToSave(zoneForm, facts);
-    const recurrenceToSend = savedRecurrence(
+    const seriesToSend = savedSeries(
       storedRule ? recurrence : settledEnd(recurrence, { start, allDay, tzid: savedZone }),
       times.exceptions ?? (original?.recurrence ?? imported?.recurrence)?.exceptions,
       savedZone,
@@ -2179,8 +2180,12 @@ export default function EventEditorModal({
           all_day: allDay,
           location: location.trim() || null,
           description: description.trim() || null,
-          // Stays null: an override is one instance and owns no rule.
+          // Stays null: an override is one instance and owns no rule, and
+          // until an event that does not repeat carries a zone, none
+          // (DESIGN-event-time-zone.md, stage 1). Mirrors the desktop.
           recurrence: null,
+          tzid: null,
+          end_tzid: null,
           color_label: colorToSend,
           reminders: remindersForWire,
           attendees,
@@ -2270,6 +2275,8 @@ export default function EventEditorModal({
           end,
           all_day: allDay,
           recurrence: null,
+          tzid: null,
+          end_tzid: null,
           color_label: colorToSend,
           reminders: remindersForWire,
           sound: null,
@@ -2361,14 +2368,14 @@ export default function EventEditorModal({
       let wholeCut: { plan: WholeSeriesPlan; occIso: string } | null = null;
       // The recurrence "this and all following" writes, with the rule the
       // repeat field shows (decision 197), moved to the start actually written:
-      // the series' own read against `opened` (in `tailRecurrenceFor`), the
+      // the series' own read against `opened` (in `tailSeriesFor`), the
       // user's from the start they set it at. A rule that cannot move with the
       // date or time is said in words, before anything is written (decision
       // 193). Mirrors the desktop, also where a series rewritten whole from
       // its first occurrence keeps its own clock's time.
-      const tailRecurrenceForEdit = (
+      const tailSeriesForEdit = (
         args: Omit<
-          Parameters<typeof tailRecurrenceFor>[0],
+          Parameters<typeof tailSeriesFor>[0],
           'opened' | 'rule' | 'whole' | 'endsByDate' | 'intoAnotherCalendar'
         >,
         opened: string,
@@ -2399,7 +2406,7 @@ export default function EventEditorModal({
             }
             rule = moved.rrule;
           }
-          return tailRecurrenceFor({
+          return tailSeriesFor({
             ...args,
             opened,
             rule: { form: rule, opened: openedRule, touched: set },
@@ -2461,10 +2468,10 @@ export default function EventEditorModal({
           // on, moved with a new date, or what the user set there — the zone;
           // and the deleted occurrences, carried along with the edit by their
           // place or their day (decisions 152, 188, 189, 197; the core's
-          // rule, see `tailRecurrenceFor`). Decided before anything is
+          // rule, see `tailSeriesFor`). Decided before anything is
           // written, so a failure — a native library older than the door
           // included — changes nothing. Mirrors the desktop.
-          const tailRecurrence = tailRecurrenceForEdit(
+          const tailSeries = tailSeriesForEdit(
             {
               master: original,
               cutoffIso: occurrence,
@@ -2481,7 +2488,7 @@ export default function EventEditorModal({
           const written = await stepWriteWait(
             createsInSteps(
               calendars.find((c) => c.id === calId),
-              tailRecurrence,
+              tailSeries.recurrence,
             ),
             () => writeSeriesSplit(
               {
@@ -2495,7 +2502,7 @@ export default function EventEditorModal({
                       start,
                       end,
                       all_day: allDay,
-                      recurrence: tailRecurrence,
+                      ...tailSeries,
                       color_label: colorToSend,
                       reminders: remindersForWire,
                       sound: null,
@@ -2692,7 +2699,7 @@ export default function EventEditorModal({
         const times = seededOccurrence
           ? seriesTimesFromOccurrenceEdit(
               base,
-              base.recurrence?.tzid,
+              seriesZoneOf(base),
               seededOccurrence,
               { start, end },
               allDay,
@@ -2753,20 +2760,20 @@ export default function EventEditorModal({
         const keptRecurrence =
           movesCalendar && seriesRows
             ? newSeriesRecurrence(
-                { ...base, recurrence: recurrenceToSend },
+                { ...base, ...seriesToSend },
                 seriesRows,
                 endsByDateOf(calendars.find((c) => c.id === base.calendar_id)),
               )
-            : recurrenceToSend;
+            : seriesToSend.recurrence;
         // "This and all following" from the series' first occurrence on keeps
         // the rule the repeat field shows — its own from the cut on, moved
         // with a new date, unless the field changed — and takes the deleted
         // occurrences along as a split does (decisions 152, 188, 189, 197), and
         // so does a moved whole series (198). An untouched one moves them to a
         // new time of day, or the occurrences they cancel would come back at
-        // that time.
-        const seriesRecurrence = wholeCut
-          ? tailRecurrenceForEdit(
+        // that time. The zones go with the repeat (T1).
+        const seriesWrite = wholeCut
+          ? tailSeriesForEdit(
               {
                 master: original,
                 cutoffIso: wholeCut.occIso,
@@ -2778,7 +2785,7 @@ export default function EventEditorModal({
               { from: wholeCut.occIso, refused: 'thisAndFuture' },
             )
           : wholePlan?.kind === 'whole'
-            ? tailRecurrenceForEdit(
+            ? tailSeriesForEdit(
                 {
                   master: base,
                   cutoffIso: base.start,
@@ -2788,12 +2795,17 @@ export default function EventEditorModal({
                 base.start,
                 { from: base.start, refused: 'series', whole: true },
               )
-            : exceptionsAtSeriesTime(
-                keptRecurrence,
-                base.start,
-                times.start,
-                allDay || base.all_day,
-              );
+            : {
+                recurrence: exceptionsAtSeriesTime(
+                  keptRecurrence,
+                  seriesToSend.tzid,
+                  base.start,
+                  times.start,
+                  allDay || base.all_day,
+                ),
+                tzid: seriesToSend.tzid,
+                end_tzid: seriesToSend.end_tzid,
+              };
         // What the user saved. The row that comes back is the provider's,
         // and a provider that keeps what the edit left alone (Google leaves
         // a kept start out of the write, decision 205) answers with its own,
@@ -2810,7 +2822,7 @@ export default function EventEditorModal({
           description: description.trim() || null,
           color_label: colorToSend,
           reminders: remindersForWire,
-          recurrence: seriesRecurrence,
+          ...seriesWrite,
           attendees,
           send_invitations: sendInvitations,
           invites_by_file: invitesByFile,
@@ -2948,7 +2960,7 @@ export default function EventEditorModal({
           start,
           end,
           all_day: allDay,
-          recurrence: recurrenceToSend,
+          ...seriesToSend,
           color_label: colorToSend,
           reminders: remindersForWire,
           sound: null,

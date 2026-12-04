@@ -17,7 +17,7 @@ const event = (
   rrule: string,
   start = '2026-06-15T07:00:00.000Z',
   tzid: string | null = null,
-) => ({ id: 'ev-1', start, end: start, recurrence: { rrule, exceptions: [], tzid } });
+) => ({ id: 'ev-1', start, end: start, recurrence: { rrule, exceptions: [] }, tzid });
 
 describe('lastOccurrenceDayKey', () => {
   it('names the last occurrence, not the bound', () => {

@@ -132,7 +132,8 @@ const COPY = {
   start: CUT,
   end: '2026-08-24T09:00:00.000Z',
   all_day: false,
-  recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [], tzid: null },
+  recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] },
+  tzid: null,
   color_label: 'blue',
   reminders: [],
   attendees: [],
@@ -276,8 +277,8 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
       recurrence: {
         rrule: 'FREQ=WEEKLY;COUNT=10',
         exceptions: ['2026-08-10T08:00:00.000Z', '2026-08-17T08:00:00.000Z'],
-        tzid: null,
       },
+      tzid: null,
     };
     await carry();
 
@@ -285,7 +286,8 @@ describe('EventGroupCarryDialog → "this and all following" to a copy with no h
     const sent = (calls('update_event')[0][1] as { event: typeof COPY }).event;
     expect(sent.id).toBe('ev-b');
     expect(sent.start).toBe('2026-08-24T09:00:00.000Z');
-    expect(sent.recurrence).toEqual({ rrule: 'FREQ=WEEKLY;COUNT=8', exceptions: [], tzid: null });
+    expect(sent.recurrence).toEqual({ rrule: 'FREQ=WEEKLY;COUNT=8', exceptions: [] });
+    expect(sent.tzid).toBeNull();
   });
 
   it("moves the copy's exceptions with its new time", async () => {
@@ -488,8 +490,9 @@ describe('EventGroupCarryDialog → a copy whose rule names its days (189, 193)'
   const NEXT_DAY = { ...STOOD, start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z' };
 
   async function carryNextDay(
-    copy: Omit<typeof COPY, 'recurrence'> & {
-      recurrence: { rrule: string; exceptions: string[]; tzid: string | null };
+    copy: Omit<typeof COPY, 'recurrence' | 'tzid'> & {
+      recurrence: { rrule: string; exceptions: string[] };
+      tzid: string | null;
     },
   ) {
     copyOnFile.current = copy;
@@ -518,8 +521,8 @@ describe('EventGroupCarryDialog → a copy whose rule names its days (189, 193)'
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO',
         exceptions: ['2026-09-07T08:00:00.000Z'],
-        tzid: null,
       },
+      tzid: null,
     });
     await waitFor(() => expect(calls('create_event')).toHaveLength(1));
     const tail = (
@@ -538,7 +541,8 @@ describe('EventGroupCarryDialog → a copy whose rule names its days (189, 193)'
       ...COPY,
       start: '2026-07-27T08:00:00.000Z',
       end: '2026-07-27T09:00:00.000Z',
-      recurrence: { rrule: 'FREQ=MONTHLY;BYDAY=4MO', exceptions: [], tzid: null },
+      recurrence: { rrule: 'FREQ=MONTHLY;BYDAY=4MO', exceptions: [] },
+      tzid: null,
     });
     expect(
       await screen.findByText(
@@ -559,8 +563,8 @@ describe('EventGroupCarryDialog → a whole series moved to another day (198)', 
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO',
         exceptions: ['2026-09-07T08:00:00.000Z'],
-        tzid: null,
       },
+      tzid: null,
     };
     const nextDay = { ...STOOD, start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z' };
     const { EventGroupCarryDialog } = await import('./EventGroupCarryDialog');
@@ -577,13 +581,14 @@ describe('EventGroupCarryDialog → a whole series moved to another day (198)', 
     );
     fireEvent.click(await screen.findByRole('button', { name: /mitziehen|carry over/i }));
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
-    const sent = (calls('update_event')[0][1] as { event: typeof COPY }).event;
+    const sent = (calls('update_event')[0][1] as { event: typeof COPY & { end_tzid?: string | null } }).event;
     expect(sent.start).toBe('2026-08-25T08:00:00.000Z');
     expect(sent.recurrence).toEqual({
       rrule: 'FREQ=WEEKLY;BYDAY=TU',
       exceptions: ['2026-09-08T08:00:00.000Z'],
-      tzid: null,
     });
+    expect(sent.tzid).toBe(null);
+    expect(sent.end_tzid).toBe(null);
   });
 });
 

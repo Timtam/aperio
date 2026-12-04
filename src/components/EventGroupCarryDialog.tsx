@@ -11,7 +11,7 @@ import {
   inviteWayOf,
   planCarry,
   planSeriesSplit,
-  tailRecurrenceFor,
+  tailSeriesFor,
   endsByDateOf,
   TailShiftRefusedError,
   cutoffDay,
@@ -478,6 +478,9 @@ export function EventGroupCarryDialog({
               end: row.end,
               all_day: row.all_day,
               recurrence: null,
+              // A single event carries no zone until stage 1 gives it one.
+              tzid: null,
+              end_tzid: null,
               // The copy keeps its own: what travels is what the appointment IS.
               color_label: current.color_label,
               reminders: current.reminders,
@@ -602,8 +605,8 @@ export function EventGroupCarryDialog({
                   // What the copy repeats by from its cut on — its rule moved
                   // with a new date (decision 189) — and its deleted
                   // occurrences, carried along with a new date, time or kind
-                  // as the anchor's are (decision 152).
-                  recurrence: tailRecurrenceFor({
+                  // as the anchor's are (decision 152). The zones go with it.
+                  ...tailSeriesFor({
                     master: current,
                     endsByDate: endsByDateOf(calendars.find((c) => c.id === current.calendar_id)),
                     cutoffIso: anchorIso,
@@ -635,7 +638,7 @@ export function EventGroupCarryDialog({
               // with a new date (decision 189), and its deleted occurrences,
               // carried along with a new date, time or kind as the anchor's
               // are (decision 152).
-              const tailRecurrence = tailRecurrenceFor({
+              const tailSeries = tailSeriesFor({
                 master: current,
                 endsByDate: endsByDateOf(calendars.find((c) => c.id === current.calendar_id)),
                 cutoffIso: anchorIso,
@@ -646,7 +649,7 @@ export function EventGroupCarryDialog({
               const written = await wait(
                 createsInSteps(
                   calendars.find((c) => c.id === target.calendar_id),
-                  tailRecurrence,
+                  tailSeries.recurrence,
                 ),
                 () => writeSeriesSplit(
                   {
@@ -661,7 +664,7 @@ export function EventGroupCarryDialog({
                           start: row.start,
                           end: row.end,
                           all_day: row.all_day,
-                          recurrence: tailRecurrence,
+                          ...tailSeries,
                           // The copy keeps its own: what travels is what the
                           // appointment IS.
                           color_label: current.color_label,
@@ -746,8 +749,10 @@ export function EventGroupCarryDialog({
                   ...(current.recurrence ?? { exceptions: [] }),
                   rrule: verdict.rrule,
                   exceptions: verdict.exceptions,
-                  tzid: verdict.tzid,
                 },
+                // The zone of the start and of the end alike (T1).
+                tzid: verdict.tzid,
+                end_tzid: verdict.tzid,
                 ...(verdict.shiftMinutes !== 0
                   ? { occurrence_shift_minutes: verdict.shiftMinutes }
                   : {}),
@@ -826,7 +831,7 @@ export function EventGroupCarryDialog({
               wholePlan?.kind === 'whole'
                 ? {
                     ...next,
-                    recurrence: tailRecurrenceFor({
+                    ...tailSeriesFor({
                       master: current,
                       endsByDate: endsByDateOf(calendars.find((c) => c.id === current.calendar_id)),
                       cutoffIso: current.start,

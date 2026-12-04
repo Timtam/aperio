@@ -57,7 +57,8 @@ const INVITATION = {
   start: '2026-11-09T15:00:00.000Z',
   end: '2026-11-09T15:30:00.000Z',
   all_day: false,
-  recurrence: { rrule: 'FREQ=WEEKLY;COUNT=4', exceptions: [], tzid: null },
+  recurrence: { rrule: 'FREQ=WEEKLY;COUNT=4', exceptions: [] },
+  tzid: null,
   color_label: null,
   reminders: [],
   attendees: ['Boss <boss@example.net>', 'me@example.com'],
@@ -212,8 +213,8 @@ describe('EventDialog → an invitation somebody else organizes', () => {
       recurrence: {
         rrule: 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1',
         exceptions: [],
-        tzid: null,
       },
+      tzid: null,
     } as unknown as CalendarEvent;
     const { EventDialog } = await import('./EventDialog');
     render(

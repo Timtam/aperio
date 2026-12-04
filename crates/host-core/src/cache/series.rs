@@ -259,6 +259,8 @@ mod tests {
             },
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -522,7 +524,6 @@ mod tests {
             recurrence: Some(cal_core::EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: None,
             }),
             ..row(id, 2026, false)
         };
@@ -624,7 +625,6 @@ mod tests {
             recurrence: Some(cal_core::EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: None,
             }),
             ..row(id, 2026, false)
         }

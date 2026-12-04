@@ -66,6 +66,8 @@ fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         end: Utc.with_ymd_and_hms(2026, 5, 30, end_h, 0, 0).unwrap(),
         all_day: false,
         recurrence: None,
+        tzid: None,
+        end_tzid: None,
         color_label: None,
         color_hex: None,
         reminders: Vec::new(),
@@ -253,7 +255,6 @@ fn recurring_master(id: &str, rrule: &str) -> Event {
     ev.recurrence = Some(EventRecurrence {
         rrule: rrule.into(),
         exceptions: Vec::new(),
-        tzid: None,
     });
     ev
 }
@@ -318,9 +319,8 @@ fn a_series_through_a_day_on_its_clock_reaches_its_last_evening() {
     let mut ny = recurring_master("ny", "FREQ=DAILY;UNTIL=20261105T235959Z");
     ny.start = Utc.with_ymd_and_hms(2026, 11, 2, 1, 0, 0).unwrap();
     ny.end = Utc.with_ymd_and_hms(2026, 11, 2, 2, 0, 0).unwrap();
-    if let Some(recurrence) = ny.recurrence.as_mut() {
-        recurrence.tzid = Some("America/New_York".into());
-    }
+    ny.tzid = Some("America/New_York".into());
+    ny.end_tzid = ny.tzid.clone();
     let after_the_utc_day = DateRange::new(
         Utc.with_ymd_and_hms(2026, 11, 6, 0, 30, 0).unwrap(),
         Utc.with_ymd_and_hms(2026, 11, 7, 0, 0, 0).unwrap(),
@@ -450,7 +450,6 @@ fn a_series_saved_under_a_new_id_is_written_through_under_it() {
     saved.recurrence = Some(EventRecurrence {
         rrule: "FREQ=DAILY".into(),
         exceptions: Vec::new(),
-        tzid: None,
     });
     saved.send_invitations = true;
     saved.truncate_tail_overrides = true;
@@ -499,7 +498,6 @@ fn a_series_held_under_a_newer_id_is_replaced_once() {
     newer.recurrence = Some(EventRecurrence {
         rrule: "FREQ=DAILY".into(),
         exceptions: Vec::new(),
-        tzid: None,
     });
     store
         .replace_calendar_events(
@@ -1696,7 +1694,6 @@ fn the_write_guard_clears_a_repeat_only_from_the_copy_it_read() {
     read.recurrence = Some(EventRecurrence {
         rrule: "FREQ=WEEKLY;BYDAY=SA".into(),
         exceptions: vec![],
-        tzid: None,
     });
     store.upsert_event(ACC, CAL, &read).unwrap();
 
@@ -1734,15 +1731,15 @@ fn the_write_guard_keeps_the_occurrence_shift() {
     read.recurrence = Some(EventRecurrence {
         rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
         exceptions: vec![],
-        tzid: None,
     });
     store.upsert_event(ACC, CAL, &read).unwrap();
 
     let mut zoned = read.clone();
     zoned.recurrence = Some(EventRecurrence {
-        tzid: Some("Europe/Berlin".into()),
         ..read.recurrence.clone().unwrap()
     });
+    zoned.tzid = Some("Europe/Berlin".into());
+    zoned.end_tzid = zoned.tzid.clone();
     zoned.occurrence_shift_minutes = Some(-1380);
     let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut zoned);
     assert_eq!(zoned.occurrence_shift_minutes, Some(-1380));
@@ -1783,6 +1780,8 @@ async fn the_write_guard_marks_what_the_edit_left_alone() {
             EventField::End,
             EventField::AllDay,
             EventField::Recurrence,
+            EventField::Zone,
+            EventField::EndZone,
             EventField::Reminders,
         ]
     );
@@ -1826,7 +1825,6 @@ async fn a_create_keeps_what_the_calendar_proved() {
     truncate.recurrence = Some(EventRecurrence {
         rrule: "FREQ=WEEKLY;UNTIL=20260824T075959Z".into(),
         exceptions: Vec::new(),
-        tzid: None,
     });
     drop(crate::event_write::guard_update(
         &store,

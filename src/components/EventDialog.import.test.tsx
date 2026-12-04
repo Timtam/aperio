@@ -146,8 +146,8 @@ const SERIES: ImportedEvent = {
   recurrence: {
     rrule: 'FREQ=WEEKLY;BYDAY=MO',
     exceptions: ['2026-11-09T09:00:00Z', '2026-11-16T09:00:00Z'],
-    tzid: 'Europe/Berlin',
   },
+  tzid: 'Europe/Berlin',
   reminders: [{ kind: { type: 'relative', minutes_before: 15 }, sound: null }],
   attendees: [],
 };
@@ -209,6 +209,7 @@ describe('EventDialog → an appointment from a file', () => {
     const create = invokeMock.mock.calls.find(([command]) => command === 'create_event');
     const request = (create?.[1] as { request: Record<string, unknown> }).request;
     expect(request.recurrence).toEqual(SERIES.recurrence);
+    expect(request.tzid ?? null).toBe(SERIES.tzid ?? null);
     expect(request.start).toBe('2026-11-02T09:00:00.000Z');
     expect(request.calendar_id).toBe('cal-local');
     expect(request.reminders).toEqual(SERIES.reminders);
@@ -247,6 +248,7 @@ describe('EventDialog → an appointment from a file', () => {
     const utcSeries: ImportedEvent = {
       ...SERIES,
       recurrence: { rrule: 'FREQ=DAILY;COUNT=3', exceptions: [] },
+      tzid: undefined,
     };
     render(<EventDialog isOpen onClose={() => {}} event={null} importFrom={utcSeries} />);
     await asked();

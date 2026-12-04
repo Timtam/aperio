@@ -33,8 +33,8 @@ const MASTER = {
   recurrence: {
     rrule: 'FREQ=DAILY;COUNT=10',
     exceptions: ['2026-06-03T09:00:00Z', '2026-06-05T09:00:00Z'],
-    tzid: null,
   },
+  tzid: null,
   color_label: null,
   reminders: [],
   sound: null,
@@ -110,7 +110,7 @@ describe('duplicateEvent', () => {
     } finally {
       zone.mockRestore();
     }
-    expect(callsTo('create_event')[0][1].request.recurrence.tzid).toBeNull();
+    expect(callsTo('create_event')[0][1].request.tzid).toBeNull();
   });
 
   it('duplicates the whole series from the row of a changed occurrence too, and says the series', async () => {

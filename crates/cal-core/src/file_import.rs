@@ -92,6 +92,14 @@ pub struct ImportedEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub recurrence: Option<EventRecurrence>,
+    /// The zone of the start, as on [`crate::Event::tzid`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub tzid: Option<String>,
+    /// The zone of the end, as on [`crate::Event::end_tzid`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub end_tzid: Option<String>,
     #[serde(default)]
     pub reminders: Vec<Reminder>,
     /// The invitees, never the organizer (as on [`crate::Event`]).

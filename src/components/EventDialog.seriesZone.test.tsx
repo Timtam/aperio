@@ -74,8 +74,8 @@ const SERIES: CalendarEvent = {
   recurrence: {
     rrule: 'FREQ=WEEKLY;BYDAY=MO',
     exceptions: ['2026-06-22T07:00:00.000Z'],
-    tzid: 'Europe/Berlin',
   },
+  tzid: 'Europe/Berlin',
   color_label: null,
   reminders: [],
   attendees: [],
@@ -189,9 +189,12 @@ async function saveEditedEvent(
   return (update?.[1] as { event: CalendarEvent }).event;
 }
 
-/** Like {@link saveEditedEvent}, returning only the recurrence that went out. */
+/** Like {@link saveEditedEvent}, returning the repeat that went out with the
+ *  zones it went out with, which are the event's (DESIGN-event-time-zone.md,
+ *  T1). */
 async function saveEdited(event: CalendarEvent, change?: () => void, initialScope?: 'series') {
-  return (await saveEditedEvent(event, change, initialScope)).recurrence;
+  const sent = await saveEditedEvent(event, change, initialScope);
+  return sent.recurrence && { ...sent.recurrence, tzid: sent.tzid, end_tzid: sent.end_tzid };
 }
 
 describe('EventDialog → editing a series as a whole', () => {
@@ -200,10 +203,12 @@ describe('EventDialog → editing a series as a whole', () => {
     deviceInBerlin();
     const inNewYork = {
       ...SERIES,
-      recurrence: { ...SERIES.recurrence, tzid: 'America/New_York' },
+      recurrence: { ...SERIES.recurrence },
+      tzid: 'America/New_York',
     } as unknown as CalendarEvent;
     const sent = await saveEdited(inNewYork);
     expect(sent?.tzid).toBe('America/New_York');
+    expect(sent?.end_tzid).toBe('America/New_York');
     expect(sent?.exceptions).toEqual(['2026-06-22T07:00:00.000Z']);
     expect(sent?.rrule).toMatch(/FREQ=WEEKLY/);
   });
@@ -217,6 +222,7 @@ describe('EventDialog → editing a series as a whole', () => {
       start: '2026-06-15T23:30:00.000Z',
       end: '2026-06-16T00:30:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: ['2026-06-22T23:30:00.000Z'] },
+      tzid: null,
     } as unknown as CalendarEvent;
     const sent = await saveEdited(utc);
     expect(sent?.tzid ?? null).toBeNull();
@@ -229,7 +235,12 @@ describe('EventDialog → editing a series as a whole', () => {
     const sent = await saveEdited(oneOff, () => {
       fireEvent.click(screen.getByRole('button', { name: 'weekly' }));
     });
-    expect(sent).toEqual({ rrule: 'FREQ=WEEKLY', exceptions: [], tzid: 'Europe/Berlin' });
+    expect(sent).toEqual({
+      rrule: 'FREQ=WEEKLY',
+      exceptions: [],
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    });
   });
 
   it('gives an all-day event that becomes a series no zone', async () => {
@@ -245,7 +256,7 @@ describe('EventDialog → editing a series as a whole', () => {
     const sent = await saveEdited(allDayOneOff, () => {
       fireEvent.click(screen.getByRole('button', { name: 'weekly' }));
     });
-    expect(sent).toEqual({ rrule: 'FREQ=WEEKLY', exceptions: [] });
+    expect(sent).toEqual({ rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null, end_tzid: null });
   });
 
   it('does not treat an override opened as the whole series as a new series', async () => {
@@ -258,6 +269,7 @@ describe('EventDialog → editing a series as a whole', () => {
       start: '2026-06-15T23:30:00.000Z',
       end: '2026-06-16T00:30:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: ['2026-06-29T23:30:00.000Z'] },
+      tzid: null,
     };
     const override = {
       ...SERIES,
@@ -290,6 +302,7 @@ describe('EventDialog → a row of a series saved as the whole series', () => {
     expect(sent.start).toBe(SERIES.start);
     expect(sent.end).toBe(SERIES.end);
     expect(sent.recurrence).toEqual(SERIES.recurrence);
+    expect(sent.tzid ?? null).toBe(SERIES.tzid ?? null);
   });
 
   it('gives the whole series a new time and takes its exceptions along', async () => {
@@ -329,6 +342,7 @@ describe('EventDialog → a row of a series saved as the whole series', () => {
     } as unknown as CalendarEvent;
     const sent = await saveEditedEvent(override, undefined, 'series');
     expect(sent.recurrence).toEqual(SERIES.recurrence);
+    expect(sent.tzid ?? null).toBe(SERIES.tzid ?? null);
     expect(sent.start).toBe(SERIES.start);
   });
 });
@@ -729,8 +743,9 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
     expect(sent.recurrence).toEqual({
       rrule: 'FREQ=WEEKLY;BYDAY=TU',
       exceptions: ['2026-06-23T07:00:00.000Z'],
-      tzid: 'Europe/Berlin',
     });
+    expect(sent.tzid).toBe('Europe/Berlin');
+    expect(sent.end_tzid).toBe('Europe/Berlin');
   });
 
   it('moves the series opened as itself', async () => {
@@ -757,15 +772,15 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO',
         exceptions: [new Date(2026, 5, 22, 18).toISOString()],
-        tzid: machineZone,
       },
+      tzid: machineZone,
     } as unknown as CalendarEvent;
     const sent = await saveEditedEvent(evening, () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
     });
     expect(sent.all_day).toBe(true);
     expect(sent.recurrence?.exceptions).toEqual([new Date(2026, 5, 22).toISOString()]);
-    expect(sent.recurrence?.tzid ?? null).toBeNull();
+    expect(sent.tzid ?? null).toBeNull();
   });
 
   it("gives an all-day series that gets a time of day the device's zone, its deletion at that time", async () => {
@@ -778,8 +793,8 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO',
         exceptions: [new Date(2026, 5, 22).toISOString()],
-        tzid: null,
       },
+      tzid: null,
     } as unknown as CalendarEvent;
     const sent = await saveEditedEvent(days, () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
@@ -789,7 +804,7 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
     });
     expect(sent.all_day).toBe(false);
     // The zone a created series gets: the device's, written canonically (117a).
-    expect(sent.recurrence?.tzid ?? null).toBe(defaultSeriesZone(deviceZoneName(), 'all'));
+    expect(sent.tzid ?? null).toBe(defaultSeriesZone(deviceZoneName(), 'all'));
     expect(sent.recurrence?.exceptions).toEqual([new Date(Date.parse(sent.start) + 7 * 86_400_000).toISOString()]);
   });
 
@@ -837,8 +852,8 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       recurrence: {
         rrule: 'FREQ=MONTHLY;UNTIL=20261231T080000Z',
         exceptions: [],
-        tzid: 'Europe/Berlin',
       },
+      tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent;
     onFile.series = monthly;
     const march = {
@@ -867,7 +882,8 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       ...SERIES,
       start: '2026-06-01T07:00:00.000Z',
       end: '2026-06-01T08:00:00.000Z',
-      recurrence: { rrule: 'FREQ=MONTHLY;BYDAY=1MO', exceptions: [], tzid: 'Europe/Berlin' },
+      recurrence: { rrule: 'FREQ=MONTHLY;BYDAY=1MO', exceptions: [] },
+      tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent;
     const { EventDialog } = await import('./EventDialog');
     render(

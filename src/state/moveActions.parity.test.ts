@@ -61,7 +61,8 @@ const BASE = {
   start: '2026-06-01T09:00:00.000Z',
   end: '2026-06-01T09:30:00.000Z',
   all_day: false,
-  recurrence: { rrule: 'FREQ=DAILY;COUNT=10', exceptions: [] as string[], tzid: null },
+  recurrence: { rrule: 'FREQ=DAILY;COUNT=10', exceptions: [] as string[] },
+  tzid: null,
   color_label: null,
   reminders: [],
   sound: null,
@@ -128,17 +129,18 @@ function serve(master: CalendarEvent, rows: CalendarEvent[]) {
   phone.createEvent.mockResolvedValue({});
 }
 
-/** What each surface wrote: the series' start and recurrence. */
+/** What each surface wrote: the series' start, recurrence and zone. */
 function desktopWrote(mode: 'move' | 'copy') {
   const call = invokeMock.mock.calls.find((c) => c[0] === (mode === 'move' ? 'update_event' : 'create_event'));
   const written = mode === 'move' ? call?.[1].event : call?.[1].request;
-  return { start: written?.start, recurrence: written?.recurrence };
+  return { start: written?.start, recurrence: written?.recurrence, tzid: written?.tzid };
 }
 function phoneWrote(mode: 'move' | 'copy') {
   const call = (mode === 'move' ? phone.updateEvent : phone.createEvent).mock.calls[0];
   return {
     start: call?.[0].start,
     recurrence: call?.[0].recurrence,
+    tzid: call?.[0].tzid,
     keepsZone: mode === 'copy' ? call?.[1]?.preserveRecurrenceZone === true : undefined,
   };
 }
@@ -162,6 +164,7 @@ describe('a whole series moved or copied, on the desktop and the phone alike', (
           expect(desktop.recurrence?.exceptions).toEqual(shape.carried);
           expect(onPhone.start).toBe(desktop.start);
           expect(onPhone.recurrence).toEqual(desktop.recurrence);
+          expect(onPhone.tzid ?? null).toBe(desktop.tzid ?? null);
           if (mode === 'copy') expect(onPhone.keepsZone).toBe(true);
         });
       }

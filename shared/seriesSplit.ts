@@ -89,6 +89,7 @@ import {
   deviceZoneName,
   ruleFromCut,
   seriesDayKey,
+  seriesZoneOf,
   slotMatcher,
   splitRRuleForEdit,
 } from './recurrence';
@@ -103,11 +104,21 @@ export interface SplittableEvent extends RecurringEventLike {
   all_day: boolean;
 }
 
-/** The recurrence the tail series is created with. */
+/** The recurrence the tail series is created with, as a plan reckons it:
+ *  the rule, the exceptions, and the zone it repeats on. */
 export interface TailRecurrence {
   rrule: string;
   exceptions: string[];
   tzid: string | null;
+}
+
+/** The repeat and the zones the series from the cutoff on is written with:
+ *  the zone on the event, as the zone of its start and of its end
+ *  (DESIGN-event-time-zone.md, T1), never in the repeat. */
+export interface TailSeries {
+  recurrence: { rrule: string; exceptions: string[] } | null;
+  tzid: string | null;
+  end_tzid: string | null;
 }
 
 /** What cutting this series at this occurrence would do. */
@@ -129,7 +140,7 @@ interface SeriesPlanCommon {
   /**
    * The occurrences from the cutoff on that the calendar shows nothing for
    * (`deletedSlots`): what the series written from the cutoff must not show
-   * either, wherever an edit moves them (`tailRecurrenceFor`).
+   * either, wherever an edit moves them (`tailSeriesFor`).
    */
   deleted: string[];
   /**
@@ -255,7 +266,7 @@ export function zoneSlotMoves(
     movedSlots({
       rrule,
       start: stored.start,
-      fromTzid: stored.recurrence?.tzid ?? null,
+      fromTzid: seriesZoneOf(stored),
       toTzid,
       endsByDate,
       movedMinutes,
@@ -355,6 +366,7 @@ export function planSeriesSplit<E extends SplittableEvent>(
   if (!recurrence?.rrule) return null;
   const cutoff = new Date(cutoffIso);
   if (!Number.isFinite(cutoff.getTime())) return null;
+  const zone = seriesZoneOf(master);
 
   // Occurrences the RULE generates strictly before the cutoff. Two subtleties:
   // (1) `expandEvent`'s range includes the end instant and the cutoff IS an
@@ -371,7 +383,7 @@ export function planSeriesSplit<E extends SplittableEvent>(
     recurrence.rrule,
     cutoff,
     occurrencesBefore,
-    { allDay: master.all_day, tzid: recurrence.tzid ?? null, start: master.start },
+    { allDay: master.all_day, tzid: zone, start: master.start },
   );
   // The EXDATEs from the cutoff on move to the tail with the occurrences they
   // suppress. Which side the cutoff's OWN slot falls on depends on the plan,
@@ -383,7 +395,7 @@ export function planSeriesSplit<E extends SplittableEvent>(
     exceptions: (recurrence.exceptions ?? []).filter((x) =>
       keep(new Date(x).getTime()),
     ),
-    tzid: recurrence.tzid ?? null,
+    tzid: zone,
   });
 
   // What the calendar shows of the HEAD — unlike the count above, which is
@@ -457,7 +469,7 @@ export function planSeriesSplit<E extends SplittableEvent>(
     tail: {
       rrule: newRule,
       exceptions: deleted,
-      tzid: recurrence.tzid ?? null,
+      tzid: zone,
     },
     occurrencesBefore,
     deleted,
@@ -603,18 +615,19 @@ function keepingLength(
     return last;
   }
   const before = occurrenceCount(
-    { start: from, all_day: series.all_day, recurrence: { rrule, tzid: series.tzid } },
+    { start: from, all_day: series.all_day, recurrence: { rrule }, tzid: series.tzid },
     LONGEST_COUNT,
   );
   if (before == null || before === 0 || before > LONGEST_COUNT) return last;
   const newSeries = (rule: string) => ({
     start: tail.start,
     all_day: tail.all_day,
-    recurrence: { rrule: rule, tzid: tail.tzid },
+    recurrence: { rrule: rule },
+    tzid: tail.tzid,
   });
   const open = newSeries(withoutUntil(candidates[0]));
   const first = nthOccurrence(open, 1);
-  const same = slotMatcher({ all_day: tail.all_day, recurrence: { tzid: tail.tzid } });
+  const same = slotMatcher(open);
   if (first == null || !same(Date.parse(first), Date.parse(tail.start))) return last;
   const keeping = candidates.find(
     (candidate) => occurrenceCount(newSeries(candidate), before) === before,
@@ -726,15 +739,16 @@ export function movedTailRule({
 }
 
 /**
- * The recurrence of the series written from the cutoff on: the new series of
- * a split, or the series itself when "this and all following" rewrites it
- * whole (`kind: 'whole'`).
+ * The repeat and the zones of the series written from the cutoff on: the new
+ * series of a split, or the series itself when "this and all following"
+ * rewrites it whole (`kind: 'whole'`). Spread into the write as it is: the
+ * zone is the event's, of its start and of its end (T1).
  *
  * - The rule: the series' own from the cutoff on, or the one the user set in
  *   the repeat field (`rule.form`, when `rule.touched` or it differs from
  *   `rule.opened`, what the field was filled with), its COUNT counted from the
  *   series' first occurrence as the field showed it (decision 121). A cleared
- *   field gives no rule, and `null` comes back: the edit writes a single event.
+ *   field gives no rule, and no zone with it: the edit writes a single event.
  *   The series' own rule moves with a new date and time read against
  *   `opened` (`movedTailRule`, decisions 189, 192-194), and one that cannot
  *   throws {@link TailShiftRefusedError}.
@@ -760,7 +774,7 @@ export function movedTailRule({
  * to another calendar (`intoAnotherCalendar`). Throws when the door into the core is
  * missing (a phone library older than it), before anything is written.
  */
-export function tailRecurrenceFor(input: {
+export function tailSeriesFor(input: {
   master: SplittableEvent;
   cutoffIso: string;
   plan: SeriesSplitPlan;
@@ -777,7 +791,7 @@ export function tailRecurrenceFor(input: {
   endsByDate: boolean;
   /** Whether the series is written to another calendar than the master's. */
   intoAnotherCalendar?: boolean;
-}): TailRecurrence | null {
+}): TailSeries {
   const {
     master,
     cutoffIso,
@@ -795,12 +809,13 @@ export function tailRecurrenceFor(input: {
   let rrule = ruleChanged
     ? rule.form && ruleFromCut(rule.form, plan.occurrencesBefore)
     : plan.tail.rrule;
-  if (!rrule) return null;
+  if (!rrule) return { recurrence: null, tzid: null, end_tzid: null };
   const tzid = tailZone(plan.tail.tzid, master.all_day, tail.all_day, calendarZones);
+  const masterZone = seriesZoneOf(master);
   if (!ruleChanged) {
     rrule = carriedEnd(
       rrule,
-      { start: cutoffIso, allDay: master.all_day, tzid: master.recurrence?.tzid ?? null },
+      { start: cutoffIso, allDay: master.all_day, tzid: masterZone },
       endsByDate,
     );
   } else if (intoAnotherCalendar === true) {
@@ -810,14 +825,14 @@ export function tailRecurrenceFor(input: {
     // calendar reads it (D4), as every carry is.
     rrule = carriedEnd(
       rrule,
-      { start: tail.start, allDay: tail.all_day, tzid: master.recurrence?.tzid ?? null },
+      { start: tail.start, allDay: tail.all_day, tzid: masterZone },
       endsByDate,
     );
   }
   if (!ruleChanged && opened !== undefined) {
     const moved = movedTailRule({
       rrule,
-      series: { tzid: master.recurrence?.tzid, all_day: master.all_day, endsByDate },
+      series: { tzid: masterZone, all_day: master.all_day, endsByDate },
       from: cutoffIso,
       opened,
       tail,
@@ -842,7 +857,7 @@ export function tailRecurrenceFor(input: {
     oldSlots = expandEvent(
       { ...master, recurrence: { ...master.recurrence, exceptions: [] } },
       { start: new Date(cut - oldMargin), end: new Date(last + oldMargin) },
-    ).map((occ) => slotOf(occ.start, master.recurrence?.tzid, master.all_day));
+    ).map((occ) => slotOf(occ.start, masterZone, master.all_day));
     // The new series' occurrences, as many as the old slots and at least past
     // the last deleted day — the date may have moved either way. Widening, as
     // `firstOccurrenceFrom` does, until there are enough or the rule ends.
@@ -853,7 +868,8 @@ export function tailRecurrenceFor(input: {
       start: tail.start,
       end: tail.start,
       all_day: tail.all_day,
-      recurrence: { rrule, exceptions: [], tzid },
+      recurrence: { rrule, exceptions: [] },
+      tzid,
     };
     let span = Math.max(last, start) + Math.abs(start - cut) + 2 * DAY_MS - from.getTime();
     let found = -1;
@@ -874,7 +890,7 @@ export function tailRecurrenceFor(input: {
   const answer = tailExceptions({
     old_slots: oldSlots,
     old_all_day: master.all_day,
-    old_tzid: master.recurrence?.tzid ?? null,
+    old_tzid: masterZone,
     old_rule: master.recurrence?.rrule ?? '',
     tail: tailSlots,
     tail_rule: rrule,
@@ -887,7 +903,8 @@ export function tailRecurrenceFor(input: {
     // there, on its rule or off it, and its first occurrence may stay deleted.
     old_start: whole === true ? cutoffIso : undefined,
   });
-  return { rrule, exceptions: answer.exceptions, tzid: tzid ?? null };
+  const zone = tzid ?? null;
+  return { recurrence: { rrule, exceptions: answer.exceptions }, tzid: zone, end_tzid: zone };
 }
 
 /**
@@ -973,8 +990,8 @@ export function seriesFromCut<E extends SplittableEvent & { end: string }>(
       ...master.recurrence,
       rrule: plan.tail.rrule,
       exceptions: plan.tail.exceptions,
-      tzid: plan.tail.tzid,
     },
+    tzid: plan.tail.tzid,
   };
 }
 

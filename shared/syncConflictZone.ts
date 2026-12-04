@@ -1,9 +1,10 @@
-// A sync conflict on a series' repeat that differs only in the series' zone
-// (stage 14 of DESIGN-series-time-zone.md). The conflict dialog shows a
-// field's two values as stored, which for a repeat is a block of JSON a
-// screen reader reads character by character, while the one thing that
-// differs is the zone. Such a conflict is named as the series' time zone, by
-// city, on both surfaces and in the copied text.
+// A sync conflict on an event's zone (DESIGN-event-time-zone.md, T5): on the
+// zone of its start or of its end, or, from a build before 0.3.0 that kept a
+// series' zone in its rule, on a repeat that differs only in that zone (stage
+// 14 of DESIGN-series-time-zone.md). The conflict dialog shows a field's two
+// values as stored, which for a repeat is a block of JSON a screen reader
+// reads character by character, and for a zone its tz name. Such a conflict
+// names each zone by city, on both surfaces and in the copied text.
 
 import { zoneCityName } from './zoneFormText';
 
@@ -36,7 +37,8 @@ export function decodeConflictValue(raw: string | null): string {
   }
 }
 
-/** A repeat as the conflict stores it: JSON with a rule and maybe a zone. */
+/** A repeat as the conflict stores it: JSON with a rule, and from a build
+ *  before 0.3.0 maybe a zone. */
 type StoredRepeat = Record<string, unknown> & { rrule: string; tzid?: string | null };
 
 function storedRepeat(raw: string | null): StoredRepeat | null {
@@ -64,24 +66,64 @@ function canonicalText(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** A zone field as the conflict stores it: a JSON string, or nothing;
+ *  `undefined` for a value that is neither. */
+function storedZone(raw: string | null): string | null | undefined {
+  if (raw === null) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (value === null) return null;
+    return typeof value === 'string' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The name a zone conflict goes by, as a key under
+ *  `dialogs.syncConflicts.fieldName`: the zone of the start, of the end, or
+ *  the series' zone a repeat from an older build carried. */
+export type ZoneConflictField = 'tzid' | 'end_tzid' | 'seriesZone';
+
+/** The two zones of a zone conflict, by city, and the name of its field. */
+export interface ZoneConflict {
+  field: ZoneConflictField;
+  local: string;
+  remote: string;
+}
+
+function namedZones(
+  field: ZoneConflictField,
+  local: string | null | undefined,
+  remote: string | null | undefined,
+): ZoneConflict | null {
+  const localName = zoneCityName(local ?? null);
+  const remoteName = zoneCityName(remote ?? null);
+  return localName === remoteName ? null : { field, local: localName, remote: remoteName };
+}
+
 /**
  * The zone on each side, by city ("Berlin", "New York", "UTC"), where a
- * conflict on an event's repeat differs in the series' zone and in nothing
- * else; `null` for any other conflict, which shows its values as they are.
- * Two names of one clock (UTC and none, an alias and its zone) are no
- * difference: the sync engine no longer raises such a conflict.
+ * conflict is on an event's zone: on the zone of its start or of its end, or
+ * on a repeat that differs in the series' zone and in nothing else. `null`
+ * for any other conflict, which shows its values as they are. Two names of
+ * one clock (UTC and none, an alias and its zone) are no difference: the sync
+ * engine raises no such conflict. Until an event that does not repeat carries
+ * a zone, a zone on either side is a series' zone, and none is UTC.
  */
-export function seriesZoneConflict(
-  conflict: ZoneConflictLike,
-): { local: string; remote: string } | null {
-  if (conflict.row_kind !== 'event' || conflict.field !== 'recurrence') return null;
+export function zoneConflict(conflict: ZoneConflictLike): ZoneConflict | null {
+  if (conflict.row_kind !== 'event') return null;
+  if (conflict.field === 'tzid' || conflict.field === 'end_tzid') {
+    const local = storedZone(conflict.local_value);
+    const remote = storedZone(conflict.remote_value);
+    if (local === undefined || remote === undefined) return null;
+    return namedZones(conflict.field, local, remote);
+  }
+  if (conflict.field !== 'recurrence') return null;
   const local = storedRepeat(conflict.local_value);
   const remote = storedRepeat(conflict.remote_value);
   if (local === null || remote === null) return null;
   const { tzid: localZone, ...localRest } = local;
   const { tzid: remoteZone, ...remoteRest } = remote;
   if (canonicalText(localRest) !== canonicalText(remoteRest)) return null;
-  const localName = zoneCityName(localZone ?? null);
-  const remoteName = zoneCityName(remoteZone ?? null);
-  return localName === remoteName ? null : { local: localName, remote: remoteName };
+  return namedZones('seriesZone', localZone, remoteZone);
 }

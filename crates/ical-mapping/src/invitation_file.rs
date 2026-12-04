@@ -172,6 +172,8 @@ pub fn invitation_file(
         end: event.end,
         all_day: event.all_day,
         recurrence,
+        tzid: event.tzid.clone(),
+        end_tzid: event.end_tzid.clone(),
         color_label: None,
         color_hex: None,
         reminders: Vec::new(),
@@ -249,6 +251,8 @@ pub fn invitation_file(
             end: occurrence.end,
             all_day: occurrence.all_day,
             recurrence: None,
+            tzid: occurrence.tzid.clone(),
+            end_tzid: occurrence.end_tzid.clone(),
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -440,9 +444,10 @@ mod tests {
         let ev = event(serde_json::json!({
             "recurrence": {
                 "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6",
-                "exceptions": ["2026-12-18T09:00:00Z"],
-                "tzid": "Europe/Berlin"
-            }
+                "exceptions": ["2026-12-18T09:00:00Z"]
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
         }));
         let attendees = ev.attendees.clone();
         let file = invitation_file(&ev, &invitation(InvitationMethod::Request, &attendees))
@@ -469,9 +474,10 @@ mod tests {
             "recurrence": {
                 "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6",
                 // Exchange lists a moved occurrence's slot among them.
-                "exceptions": ["2026-12-11T09:00:00Z"],
-                "tzid": "Europe/Berlin"
-            }
+                "exceptions": ["2026-12-11T09:00:00Z"]
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
         }));
         let moved = event(serde_json::json!({
             "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-11T09:00:00Z",
@@ -531,9 +537,10 @@ mod tests {
         let ev = event(serde_json::json!({
             "recurrence": {
                 "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6",
-                "exceptions": ["2026-12-11T09:00:00Z"],
-                "tzid": "Europe/Berlin"
-            }
+                "exceptions": ["2026-12-11T09:00:00Z"]
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
         }));
         let slot: DateTime<Utc> = "2026-12-11T09:00:00Z".parse().expect("an instant");
         let moved = event(serde_json::json!({
@@ -607,9 +614,10 @@ mod tests {
         let ev = event(serde_json::json!({
             "recurrence": {
                 "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6",
-                "exceptions": [],
-                "tzid": "Europe/Berlin"
-            }
+                "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
         }));
         let slot: DateTime<Utc> = "2026-12-11T09:00:00Z".parse().expect("an instant");
         let moved = event(serde_json::json!({

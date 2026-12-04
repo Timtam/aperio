@@ -222,6 +222,8 @@ export default function QuickAddEventModal({
         end,
         all_day: false,
         recurrence: null,
+        tzid: null,
+        end_tzid: null,
         color_label: null,
         reminders: [],
         sound: null,

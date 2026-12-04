@@ -63,8 +63,8 @@ const SERIES: CalendarEvent = {
   recurrence: {
     rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=4',
     exceptions: ['2026-11-09T09:00:00.000Z', '2026-11-16T09:00:00.000Z'],
-    tzid: 'Europe/Berlin',
   },
+  tzid: 'Europe/Berlin',
   color_label: null,
   reminders: [],
   attendees: [],
@@ -141,7 +141,7 @@ describe('EventDialog → a whole series saved into another calendar (224, 259)'
     expect(event.calendar_id).toBe('cal-home');
     expect(previousCalendarId).toBe('cal-work');
     expect(event.recurrence?.exceptions).toEqual(['2026-11-09T09:00:00.000Z']);
-    expect(event.recurrence?.tzid).toBe('Europe/Berlin');
+    expect(event.tzid).toBe('Europe/Berlin');
   });
 
   /** The start time an hour off what the form shows, on this machine's clock,
@@ -277,7 +277,8 @@ describe('EventDialog → a legacy end at the blind spot carried into another ca
       calendar_id: calendarId,
       start: '2026-11-03T00:00:00.000Z',
       end: '2026-11-03T01:00:00.000Z',
-      recurrence: { rrule: 'FREQ=DAILY;UNTIL=20261110T235959Z', exceptions: [], tzid: 'America/New_York' },
+      recurrence: { rrule: 'FREQ=DAILY;UNTIL=20261110T235959Z', exceptions: [] },
+      tzid: 'America/New_York',
     }) as unknown as CalendarEvent;
   const endsByDate = (id: string) => {
     (CALENDARS.find((c) => c.id === id) as { recurrence_capabilities?: unknown }).recurrence_capabilities = {

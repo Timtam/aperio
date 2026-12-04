@@ -18,7 +18,8 @@ const occurrence = () => ({
   occurrence_start: SLOT,
   start: SLOT,
   end: '2026-06-15T08:00:00.000Z',
-  recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+  recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+  tzid: null,
 });
 
 /** The exception the provider already holds. */
@@ -71,7 +72,8 @@ describe('occurrenceWrite', () => {
       id: SERIES,
       start: '2026-06-01T07:00:00.000Z',
       end: '2026-06-01T08:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+      tzid: null,
     };
     expect(
       occurrenceWrite({ row: master, occurrence: SLOT, calendar: holds, scope: 'occurrence' }),

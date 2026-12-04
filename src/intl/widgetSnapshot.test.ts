@@ -605,7 +605,8 @@ describe('buildWidgetSnapshot — a running event does not hide what is inside i
       title: 'Arbeitszeit',
       start: localAt(2026, 8, 3, 10, 0).toISOString(),
       end: localAt(2026, 8, 3, 15, 30).toISOString(),
-      recurrence: { rrule: 'FREQ=DAILY', tzid: null, exceptions: [] },
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
+      tzid: null,
     };
     const snap = build({ events: [daily], now: localAt(2026, 8, 3, 13, 0) });
     const first = snap.items[0];

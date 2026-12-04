@@ -1598,6 +1598,8 @@ mod tests {
                 end: "2026-12-05T18:00:00Z".parse().unwrap(),
                 all_day: false,
                 recurrence: None,
+                tzid: None,
+                end_tzid: None,
                 color_label: None,
                 color_hex: None,
                 reminders: vec![],

@@ -125,8 +125,8 @@ const SERIES: CalendarEvent = {
   recurrence: {
     rrule: 'FREQ=WEEKLY;BYDAY=MO',
     exceptions: ['2026-07-13T07:00:00.000Z'],
-    tzid: 'Europe/Berlin',
   },
+  tzid: 'Europe/Berlin',
   color_label: null,
   reminders: [],
   attendees: [],
@@ -264,6 +264,7 @@ describe('EventDialog → "this and all following" at the first occurrence', () 
     expect(sent.title).toBe('Teamrunde neu');
     expect(sent.start).toBe(SERIES.start);
     expect(sent.recurrence).toEqual(SERIES.recurrence);
+    expect(sent.tzid ?? null).toBe(SERIES.tzid ?? null);
     expect(sent.truncate_tail_overrides).toBeUndefined();
     await waitFor(() => expect(announced.some((m) => WHOLE.test(m))).toBe(true));
   });
@@ -798,8 +799,8 @@ describe('EventDialog → deleted occurrences follow "this and all following" (1
       recurrence: {
         rrule: 'FREQ=WEEKLY',
         exceptions: [`2026-07-13T${time.utc}`],
-        tzid: 'Europe/Berlin',
       },
+      tzid: 'Europe/Berlin',
     }) as unknown as CalendarEvent;
   const occurrenceOf = (series: CalendarEvent, iso: string) =>
     ({
@@ -837,7 +838,8 @@ describe('EventDialog → deleted occurrences follow "this and all following" (1
       ...plainWeekly({ utc: '07:00:00.000Z' }),
       start: new Date(2026, 5, 15, 19).toISOString(),
       end: new Date(2026, 5, 15, 20).toISOString(),
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [deleted], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [deleted] },
+      tzid: null,
     } as unknown as CalendarEvent;
     onFile.series = series;
     await open(occurrenceOf(series, evening));
@@ -892,7 +894,8 @@ describe('EventDialog → the rule moves with "this and all following" (189, 192
       ...SERIES,
       start: '2026-06-01T07:00:00.000Z',
       end: '2026-06-01T08:00:00.000Z',
-      recurrence: { rrule: 'FREQ=MONTHLY;BYDAY=1MO', exceptions: [], tzid: 'Europe/Berlin' },
+      recurrence: { rrule: 'FREQ=MONTHLY;BYDAY=1MO', exceptions: [] },
+      tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent;
     onFile.series = firstMonday;
     await open({

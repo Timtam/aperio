@@ -14,7 +14,15 @@ export type ImportedEvent = {
  * The file's own identity of the appointment (iCalendar `UID`), when it
  * had one: what tells an appointment already in a calendar apart.
  */
-uid?: string, title: string, description?: string, location?: string, start: string, end: string, all_day: boolean, recurrence?: EventRecurrence, reminders: Array<Reminder>, 
+uid?: string, title: string, description?: string, location?: string, start: string, end: string, all_day: boolean, recurrence?: EventRecurrence, 
+/**
+ * The zone of the start, as on [`crate::Event::tzid`].
+ */
+tzid?: string, 
+/**
+ * The zone of the end, as on [`crate::Event::end_tzid`].
+ */
+end_tzid?: string, reminders: Array<Reminder>, 
 /**
  * The invitees, never the organizer (as on [`crate::Event`]).
  */

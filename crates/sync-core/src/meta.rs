@@ -40,7 +40,15 @@ use crate::device::DeviceId;
 /// delete files a device still needs; the first `meta.json` write of a build
 /// on this format raises `min_app_version`, locking such builds out (Toni's
 /// decision; at the first write since review round 6 of #130).
-pub const SCHEMA_VERSION: u32 = 2;
+///
+/// 3 (2026-12-04, app 0.3.0): an event's zone moved from its rule
+/// (`recurrence.tzid`) onto the event (`tzid`, `end_tzid`;
+/// DESIGN-event-time-zone.md, T1). A build before it reads a series without
+/// its zone and writes it back without one, so every device would lose it;
+/// the first `meta.json` write of a build on this format locks those builds
+/// out. Their envelopes still in the log are read with the zone lifted onto
+/// the event (`sync_engine::lift_rule_zone`).
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// One row in the per-device registry.
 ///

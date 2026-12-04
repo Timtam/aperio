@@ -14,7 +14,11 @@
 //!   trimmed the JavaScript way, with an empty text the same as none;
 //! - reminders compare as a set of their kinds: the sound of a reminder and
 //!   an app-start reminder live on this device only;
-//! - invitees compare by address ([`crate::attendee::same_invitees`]).
+//! - invitees compare by address ([`crate::attendee::same_invitees`]);
+//! - the zones compare as written. They are fields of their own, not part of
+//!   the repeat (DESIGN-event-time-zone.md, T5): a save that changes only a
+//!   zone leaves every instant where it was, and would otherwise write
+//!   nothing.
 
 use crate::attendee::same_invitees;
 use crate::signatures::js_trim;
@@ -30,6 +34,11 @@ pub enum EventField {
     End,
     AllDay,
     Recurrence,
+    /// The zone of the start, [`Event::tzid`]: for a series also the clock
+    /// it repeats on.
+    Zone,
+    /// The zone of the end, [`Event::end_tzid`].
+    EndZone,
     Reminders,
     Attendees,
     ColorHex,
@@ -37,7 +46,7 @@ pub enum EventField {
 
 impl EventField {
     /// Every field, in [`changed_fields`] order.
-    pub const ALL: [EventField; 10] = [
+    pub const ALL: [EventField; 12] = [
         Self::Title,
         Self::Description,
         Self::Location,
@@ -45,6 +54,8 @@ impl EventField {
         Self::End,
         Self::AllDay,
         Self::Recurrence,
+        Self::Zone,
+        Self::EndZone,
         Self::Reminders,
         Self::Attendees,
         Self::ColorHex,
@@ -67,6 +78,8 @@ impl EventField {
             Self::End => "end",
             Self::AllDay => "all-day",
             Self::Recurrence => "recurrence",
+            Self::Zone => "zone",
+            Self::EndZone => "end-zone",
             Self::Reminders => "reminders",
             Self::Attendees => "attendees",
             Self::ColorHex => "color",
@@ -99,6 +112,12 @@ pub fn changed_fields(edit: &Event, before: &Event) -> Vec<EventField> {
     }
     if !same_recurrence(edit.recurrence.as_ref(), before.recurrence.as_ref()) {
         changed.push(EventField::Recurrence);
+    }
+    if edit.tzid != before.tzid {
+        changed.push(EventField::Zone);
+    }
+    if edit.end_tzid != before.end_tzid {
+        changed.push(EventField::EndZone);
     }
     if !same_reminders(&edit.reminders, &before.reminders) {
         changed.push(EventField::Reminders);
@@ -270,7 +289,7 @@ fn same_recurrence(a: Option<&EventRecurrence>, b: Option<&EventRecurrence>) -> 
             ea.dedup();
             eb.sort();
             eb.dedup();
-            a.rrule == b.rrule && a.tzid == b.tzid && ea == eb
+            a.rrule == b.rrule && ea == eb
         }
         _ => false,
     }
@@ -325,8 +344,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: vec![at + chrono::Duration::weeks(1)],
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             color_label: None,
             color_hex: None,
             reminders: vec![
@@ -400,6 +420,8 @@ mod tests {
                 "end",
                 "all-day",
                 "recurrence",
+                "zone",
+                "end-zone",
                 "reminders",
                 "attendees",
                 "color"
@@ -418,6 +440,8 @@ mod tests {
         edit.end += chrono::Duration::minutes(15);
         edit.all_day = true;
         edit.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY".into();
+        edit.tzid = Some("America/New_York".into());
+        edit.end_tzid = Some("Europe/London".into());
         edit.reminders.pop();
         edit.attendees.push("carol@x".into());
         edit.color_hex = Some("#336699".into());
@@ -431,6 +455,8 @@ mod tests {
                 EventField::End,
                 EventField::AllDay,
                 EventField::Recurrence,
+                EventField::Zone,
+                EventField::EndZone,
                 EventField::Reminders,
                 EventField::Attendees,
                 EventField::ColorHex,
@@ -443,6 +469,35 @@ mod tests {
         let mut edit = before.clone();
         edit.recurrence = None;
         assert_eq!(changed_fields(&edit, &before), [EventField::Recurrence]);
+    }
+
+    /// A zone is not part of the repeat (DESIGN-event-time-zone.md, T5): a
+    /// save that changes only a zone moves no instant, so without a field of
+    /// its own it would write nothing. Each end is its own field, and a
+    /// series' rule stays unchanged when only its clock does.
+    #[test]
+    fn a_zone_alone_is_a_change_and_not_one_of_the_repeat() {
+        let before = event();
+        let mut edit = before.clone();
+        edit.tzid = Some("America/New_York".into());
+        assert_eq!(changed_fields(&edit, &before), [EventField::Zone]);
+        let mut edit = before.clone();
+        edit.end_tzid = None;
+        assert_eq!(changed_fields(&edit, &before), [EventField::EndZone]);
+        // A single event's zone counts as well.
+        let single = Event {
+            recurrence: None,
+            ..event()
+        };
+        let edit = Event {
+            tzid: None,
+            end_tzid: None,
+            ..single.clone()
+        };
+        assert_eq!(
+            changed_fields(&edit, &single),
+            [EventField::Zone, EventField::EndZone]
+        );
     }
 
     /// The copy the editor opened, at a known version.
@@ -470,6 +525,8 @@ mod tests {
                 EventField::End,
                 EventField::AllDay,
                 EventField::Recurrence,
+                EventField::Zone,
+                EventField::EndZone,
                 EventField::Reminders,
             ]
         );
@@ -480,7 +537,7 @@ mod tests {
         let kept = kept_fields(&opened(), Some(&opened()), true);
         assert!(!kept.contains(&EventField::Attendees), "{kept:?}");
         assert!(!kept.contains(&EventField::ColorHex), "{kept:?}");
-        assert_eq!(kept.len(), 8, "everything else: {kept:?}");
+        assert_eq!(kept.len(), 10, "everything else: {kept:?}");
     }
 
     /// Only a copy that is provably the one the edit was made from counts.
@@ -527,7 +584,7 @@ mod tests {
             json["keep_fields"],
             serde_json::json!(["title", "location"])
         );
-        json["keep_fields"] = serde_json::json!(["title", "zone", "color"]);
+        json["keep_fields"] = serde_json::json!(["title", "weather", "color"]);
         let read: Event = serde_json::from_value(json).unwrap();
         assert_eq!(read.keep_fields, [EventField::Title, EventField::ColorHex]);
         // Nothing kept: nothing on the wire, and an older payload reads as none.

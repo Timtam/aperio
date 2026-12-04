@@ -14,7 +14,7 @@ import {
   fieldsAt,
   fieldsOnView,
   openZoneForm,
-  savedRecurrence,
+  savedSeries,
   settledEnd,
   unusableZoneRefusal,
   withAllDay,
@@ -172,14 +172,20 @@ describe('what a save writes ("Prüfen und Speichern")', () => {
     });
   });
 
-  it('builds the recurrence with the exceptions the form holds and the zone', () => {
-    expect(savedRecurrence('FREQ=DAILY', ['2026-11-03T08:00:00Z'], 'Europe/Berlin')).toEqual({
-      rrule: 'FREQ=DAILY',
-      exceptions: ['2026-11-03T08:00:00Z'],
+  it('builds the repeat with the exceptions the form holds, and the zone on the event', () => {
+    // The zone of the start and of the end alike (DESIGN-event-time-zone.md, T1).
+    expect(savedSeries('FREQ=DAILY', ['2026-11-03T08:00:00Z'], 'Europe/Berlin')).toEqual({
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2026-11-03T08:00:00Z'] },
       tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
     });
-    expect(savedRecurrence('FREQ=DAILY', null, null)).toEqual({ rrule: 'FREQ=DAILY', exceptions: [] });
-    expect(savedRecurrence(null, null, 'Europe/Berlin')).toBeNull();
+    expect(savedSeries('FREQ=DAILY', null, null)).toEqual({
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
+      tzid: null,
+      end_tzid: null,
+    });
+    // An event that does not repeat is saved without a zone, as before.
+    expect(savedSeries(null, null, 'Europe/Berlin')).toEqual({ recurrence: null, tzid: null, end_tzid: null });
   });
 });
 
@@ -260,10 +266,10 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     const result = chooseZone(form, facts(), fields, 'America/New_York', series);
     const applied = applyClockChange(result.fields, result.change!.asNow)!;
     expect(applied.exceptions).toEqual(['2027-03-17T07:00:00Z']);
-    expect(savedRecurrence(applied.rrule, applied.exceptions, zoneToSave(result.form, facts()))).toEqual({
-      rrule: 'FREQ=WEEKLY;BYDAY=MO,WE',
-      exceptions: ['2027-03-17T07:00:00Z'],
+    expect(savedSeries(applied.rrule, applied.exceptions, zoneToSave(result.form, facts()))).toEqual({
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,WE', exceptions: ['2027-03-17T07:00:00Z'] },
       tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
     });
   });
 
@@ -533,9 +539,12 @@ describe('a calendar change (question 8 of stage 12)', () => {
   });
 
   it('reads the stored zone of what opened', () => {
-    expect(storedZoneOf({ tzid: 'Europe/Kiev' })).toBe('Europe/Kiev');
-    expect(storedZoneOf({ tzid: null })).toBeNull();
-    expect(storedZoneOf({})).toBeNull();
+    const repeat = { rrule: 'FREQ=WEEKLY', exceptions: [] };
+    expect(storedZoneOf({ recurrence: repeat, tzid: 'Europe/Kiev' })).toBe('Europe/Kiev');
+    expect(storedZoneOf({ recurrence: repeat, tzid: null })).toBeNull();
+    expect(storedZoneOf({ recurrence: repeat })).toBeNull();
+    // An event that does not repeat opens no series' zone (T1).
+    expect(storedZoneOf({ recurrence: null, tzid: 'Europe/Kiev' })).toBeUndefined();
     expect(storedZoneOf(null)).toBeUndefined();
   });
 });
@@ -634,7 +643,8 @@ describe('the zone move a whole-series save made (zoneMoveOf, stage 13)', () => 
     start: '2026-11-22T23:30:00.000Z',
     end: '2026-11-23T00:30:00.000Z',
     all_day: false,
-    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SU,WE', tzid: null as string | null },
+    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SU,WE' },
+    tzid: null as string | null,
   };
   const answer = {
     start: '2026-11-21T23:30:00.000Z',
@@ -646,7 +656,8 @@ describe('the zone move a whole-series save made (zoneMoveOf, stage 13)', () => 
     ...stored,
     start: answer.start,
     end: '2026-11-22T00:30:00.000Z',
-    recurrence: { rrule: answer.rrule, tzid: 'Europe/Berlin' },
+    recurrence: { rrule: answer.rrule },
+    tzid: 'Europe/Berlin',
   };
 
   it('is the series before and after, where the answers left its start, and how far', () => {
@@ -667,11 +678,11 @@ describe('the zone move a whole-series save made (zoneMoveOf, stage 13)', () => 
   it('is none without an answer, or where the zone is the same clock', () => {
     expect(zoneMoveOf(stored, saved, null)).toBeNull();
     // Every UTC name is one clock, and an alias is its zone.
-    const utc = { ...saved, recurrence: { ...saved.recurrence, tzid: 'Etc/UTC' } };
+    const utc = { ...saved, recurrence: { ...saved.recurrence }, tzid: 'Etc/UTC' };
     expect(seriesZoneChanged(stored, utc)).toBe(false);
     expect(zoneMoveOf(stored, utc, answer)).toBeNull();
-    const calcutta = { ...stored, recurrence: { ...stored.recurrence, tzid: 'Asia/Calcutta' } };
-    const kolkata = { ...stored, recurrence: { ...stored.recurrence, tzid: 'Asia/Kolkata' } };
+    const calcutta = { ...stored, recurrence: { ...stored.recurrence }, tzid: 'Asia/Calcutta' };
+    const kolkata = { ...stored, recurrence: { ...stored.recurrence }, tzid: 'Asia/Kolkata' };
     expect(seriesZoneChanged(calcutta, kolkata)).toBe(false);
   });
 

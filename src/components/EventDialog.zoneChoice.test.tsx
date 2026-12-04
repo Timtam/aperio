@@ -343,7 +343,8 @@ describe('EventDialog → the zone in effect chosen again', () => {
       ...UTC_SERIES,
       start: '2026-11-23T07:00:00.000Z',
       end: '2026-11-23T08:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [], tzid: 'Europe/Kiev' },
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+      tzid: 'Europe/Kiev',
     } as unknown as CalendarEvent);
     await pick('Aktuell');
     await settle();
@@ -356,8 +357,9 @@ describe('EventDialog → the zone in effect chosen again', () => {
     expect(updatesSent()[0].recurrence).toEqual({
       rrule: 'FREQ=WEEKLY;BYDAY=MO',
       exceptions: [],
-      tzid: 'Europe/Kiev',
     });
+    expect(updatesSent()[0].tzid).toBe('Europe/Kiev');
+    expect(updatesSent()[0].end_tzid).toBe('Europe/Kiev');
   });
 });
 
@@ -396,8 +398,9 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
     expect(sent.recurrence).toEqual({
       rrule: answer.rrule,
       exceptions: answer.exceptions,
-      tzid: 'Europe/Berlin',
     });
+    expect(sent.tzid).toBe('Europe/Berlin');
+    expect(sent.end_tzid).toBe('Europe/Berlin');
   });
 
   it('writes a start the rule moved once, with its exceptions', async () => {
@@ -412,8 +415,9 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
     expect(sent.recurrence).toEqual({
       rrule: 'FREQ=WEEKLY;BYDAY=SU,WE',
       exceptions: answer.exceptions,
-      tzid: 'Europe/Berlin',
     });
+    expect(sent.tzid).toBe('Europe/Berlin');
+    expect(sent.end_tzid).toBe('Europe/Berlin');
   });
 
   it('moves the rule from the answer, not from the stored start, when the date moves too', async () => {
@@ -433,7 +437,7 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
     // Moved again from the stored start, the rule would have moved by six
     // days on UTC's clock, to Saturdays and Tuesdays.
     expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=SU,WE');
-    expect(sent.recurrence?.tzid).toBe('Europe/Berlin');
+    expect(sent.tzid).toBe('Europe/Berlin');
   });
 
   it('asks to save a start changed before the choice first, and opens nothing', async () => {
@@ -482,8 +486,8 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO',
         exceptions: ['2026-12-07T08:00:00.000Z', '2027-07-05T07:00:00.000Z'],
-        tzid: 'Europe/Berlin',
       },
+      tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent;
     await open(berlin);
     await pick('New York', 'new york');
@@ -510,7 +514,7 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
     const [first, second] = updatesSent();
     expect(first.accepts_exception_loss).toBeFalsy();
     expect(second.accepts_exception_loss).toBe(true);
-    expect(second.recurrence?.tzid).toBe('Europe/Berlin');
+    expect(second.tzid).toBe('Europe/Berlin');
   });
 });
 
@@ -549,7 +553,8 @@ describe('EventDialog → the changed occurrences move with the zone (95a)', () 
       ...UTC_SERIES,
       start,
       end: '2026-11-23T09:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [], tzid: 'Europe/Berlin' },
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+      tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent);
     await pick('New York', 'new york');
     await settle();
@@ -583,7 +588,7 @@ describe('EventDialog → the changed occurrences move with the zone (95a)', () 
       first.asNow.movedMinutes + second.asNow.movedMinutes,
     );
     expect(updatesSent()[0].occurrence_shift_minutes).toBe(-420);
-    expect(updatesSent()[0].recurrence?.tzid).toBe('America/Chicago');
+    expect(updatesSent()[0].tzid).toBe('America/Chicago');
   });
 
   it('sends none without a zone change', async () => {
@@ -603,7 +608,8 @@ describe('EventDialog → the changed occurrences move with the zone (95a)', () 
       ...UTC_SERIES,
       start: '2026-11-23T08:00:00.000Z',
       end: '2026-11-23T09:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [], tzid: 'Europe/Berlin' },
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+      tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent);
     await pick('New York', 'new york');
     await settle();
@@ -753,7 +759,8 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     // zone change.
     await open({
       ...UTC_SERIES,
-      recurrence: { ...UTC_SERIES.recurrence!, tzid: 'America/New_York' },
+      recurrence: { ...UTC_SERIES.recurrence! },
+      tzid: 'America/New_York',
     } as CalendarEvent);
     await pick('Berlin', 'Berlin');
     const { dialog } = await question();
@@ -831,7 +838,7 @@ describe('EventDialog → a new series keeps its typed times on the new clock', 
     save(/^anlegen$/i);
     await waitFor(() => expect(calls('create_event')).toHaveLength(1));
     const request = (calls('create_event')[0][1] as {
-      request: { start: string; recurrence: Record<string, unknown> };
+      request: { start: string; recurrence: Record<string, unknown>; tzid?: string | null; end_tzid?: string | null };
     }).request;
     const expected = fieldInstant(
       { ...typed, at: null },
@@ -839,6 +846,7 @@ describe('EventDialog → a new series keeps its typed times on the new clock', 
     );
     expect(expected.kind).toBe('at');
     expect(Date.parse(request.start)).toBe(Date.parse((expected as { at: string }).at));
-    expect(request.recurrence.tzid).toBe('America/New_York');
+    expect(request.tzid).toBe('America/New_York');
+    expect(request.end_tzid).toBe('America/New_York');
   });
 });

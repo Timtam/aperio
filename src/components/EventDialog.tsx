@@ -73,11 +73,12 @@ import {
   thisAndFutureDeletedKey,
   readSeriesRows,
   seriesMaybeShownTwice,
-  tailRecurrenceFor,
+  tailSeriesFor,
   movedTailRule,
   TailShiftRefusedError,
   cutoffDay,
   occurrenceOfSeries,
+  seriesZoneOf,
 } from '../intl/recurrence';
 import {
   asNewSeries,
@@ -180,7 +181,7 @@ import {
   followingHint,
   openZoneForm,
   repeatClockAnnouncement,
-  savedRecurrence,
+  savedSeries,
   withAllDay,
   zoneEditingFor,
   zoneFacts,
@@ -1028,7 +1029,7 @@ export function EventDialog({
             {
               start: source.start,
               allDay: source.all_day,
-              tzid: source.recurrence?.tzid ?? null,
+              tzid: seriesZoneOf(source),
             },
             endsByDateOf(calendars.find((c) => c.id === source.calendar_id)),
           ),
@@ -1322,10 +1323,8 @@ export function EventDialog({
   // UTC, and never the device's (135a).
   const zoneSeries = isOccurrence ? (wholeSeriesMaster ?? event) : (event ?? imported);
   const zoneStored: string | null | undefined = isOccurrence
-    ? wholeSeriesMaster
-      ? (wholeSeriesMaster.recurrence?.tzid ?? null)
-      : (event?.recurrence?.tzid ?? null)
-    : storedZoneOf(zoneSeries?.recurrence);
+    ? seriesZoneOf(wholeSeriesMaster ?? event ?? {})
+    : storedZoneOf(zoneSeries);
   const zoneOpenedAllDay = zoneSeries?.all_day ?? false;
   const openedCalendarId = isEdit ? (event?.calendar_id ?? null) : null;
   const zoneFormOf = useCallback(
@@ -1377,7 +1376,7 @@ export function EventDialog({
   const seriesZone =
     view.choice !== 'none'
       ? view.zone
-      : ((wholeSeriesMaster ?? event)?.recurrence?.tzid ?? null);
+      : seriesZoneOf(wholeSeriesMaster ?? event ?? {});
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
@@ -1398,7 +1397,7 @@ export function EventDialog({
     if (isOccurrence && wholeSeriesMaster && end) {
       const written = seriesTimesFromOccurrenceEdit(
         wholeSeriesMaster,
-        wholeSeriesMaster.recurrence?.tzid,
+        seriesZoneOf(wholeSeriesMaster),
         event,
         { start, end },
         form.allDay,
@@ -1446,7 +1445,7 @@ export function EventDialog({
         : { rrule: form.rrule, refused: answer.reason };
     } catch {
       // A door into the core that is missing fails the save loudly, in
-      // `tailRecurrenceFor`; the field keeps showing the rule meanwhile.
+      // `tailSeriesFor`; the field keeps showing the rule meanwhile.
       return unmoved;
     }
   }, [
@@ -1509,7 +1508,8 @@ export function EventDialog({
         ? {
             ...event,
             start: ruleFrame?.written ?? event.start,
-            recurrence: event.recurrence && { ...event.recurrence, rrule, tzid: seriesZone },
+            recurrence: event.recurrence && { ...event.recurrence, rrule },
+            tzid: seriesZone,
           }
         : event;
     return recurrenceSummaryText(
@@ -1540,7 +1540,7 @@ export function EventDialog({
     return recurrenceSummaryText(
       describeRecurrence({
         rrule,
-        start: seriesDayKey(imported.start, imported.recurrence?.tzid, imported.all_day),
+        start: seriesDayKey(imported.start, seriesZoneOf(imported), imported.all_day),
         // The series from the file, under no id of any calendar's.
         last_day: lastOccurrenceDayKey({
           ...imported,
@@ -2426,7 +2426,7 @@ export function EventDialog({
       const ruleToSave = storedRule
         ? form.rrule
         : settledEnd(form.rrule, { start, allDay: form.allDay, tzid: savedZone });
-      const recurrence = savedRecurrence(
+      const savedRepeat = savedSeries(
         ruleToSave,
         form.exceptions ?? storedExceptions,
         savedZone,
@@ -2519,8 +2519,12 @@ export function EventDialog({
               all_day: form.allDay,
               location: form.location.trim() || null,
               description: form.description.trim() || null,
-              // Stays null: an override is one instance and owns no rule.
+              // Stays null: an override is one instance and owns no rule, and
+              // until an event that does not repeat carries a zone, none
+              // (DESIGN-event-time-zone.md, stage 1).
               recurrence: null,
+              tzid: null,
+              end_tzid: null,
               color_label: form.colorLabel,
               reminders: remindersForWire,
               attendees: form.attendees,
@@ -2597,6 +2601,8 @@ export function EventDialog({
                 end,
                 all_day: form.allDay,
                 recurrence: null,
+                tzid: null,
+                end_tzid: null,
                 color_label: form.colorLabel,
                 reminders: remindersForWire,
                 sound: null,
@@ -2671,7 +2677,7 @@ export function EventDialog({
           // The recurrence "this and all following" writes, with the rule the
           // repeat field shows (decision 197), moved to the start actually
           // written: the series' own read against `opened` (in
-          // `tailRecurrenceFor`), the user's from the start they set it at. A
+          // `tailSeriesFor`), the user's from the start they set it at. A
           // rule that cannot move with the date or time is said in words,
           // before anything is written (decision 193). The field reads the
           // form's start; a series rewritten whole from its first occurrence
@@ -2683,9 +2689,9 @@ export function EventDialog({
           const calendarZones = calendarZonesOf(
             calendars.find((c) => c.id === form.calendarId),
           );
-          const tailRecurrenceForEdit = (
+          const tailSeriesForEdit = (
             args: Omit<
-              Parameters<typeof tailRecurrenceFor>[0],
+              Parameters<typeof tailSeriesFor>[0],
               'opened' | 'rule' | 'whole' | 'calendarZones' | 'endsByDate' | 'intoAnotherCalendar'
             >,
             opened: string,
@@ -2702,7 +2708,7 @@ export function EventDialog({
                 const moved = movedTailRule({
                   rrule: rule,
                   series: {
-                    tzid: args.master.recurrence?.tzid,
+                    tzid: seriesZoneOf(args.master),
                     all_day: args.master.all_day,
                     endsByDate: seriesEndsByDate,
                   },
@@ -2716,7 +2722,7 @@ export function EventDialog({
                 }
                 rule = moved.rrule;
               }
-              return tailRecurrenceFor({
+              return tailSeriesFor({
                 ...args,
                 opened,
                 rule: { form: rule, opened: openedRule, touched: set },
@@ -2818,9 +2824,9 @@ export function EventDialog({
               // here on, moved with a new date, or what the user set there —
               // the zone; and the deleted occurrences, carried along with the
               // edit by their place or their day (decisions 152, 188, 189,
-              // 197; the core's rule, see `tailRecurrenceFor`). Decided before
+              // 197; the core's rule, see `tailSeriesFor`). Decided before
               // anything is written, so a failure changes nothing.
-              const tailRecurrence = tailRecurrenceForEdit(
+              const tailSeries = tailSeriesForEdit(
                 {
                   master,
                   cutoffIso: occIso,
@@ -2841,7 +2847,7 @@ export function EventDialog({
               const written = await wait(
                 createsInSteps(
                   calendars.find((c) => c.id === form.calendarId),
-                  tailRecurrence,
+                  tailSeries.recurrence,
                 ),
                 () => writeSeriesSplit(
                   {
@@ -2855,7 +2861,7 @@ export function EventDialog({
                           start,
                           end,
                           all_day: form.allDay,
-                          recurrence: tailRecurrence,
+                          ...tailSeries,
                           color_label: form.colorLabel,
                           reminders: remindersForWire,
                           sound: null,
@@ -3063,7 +3069,7 @@ export function EventDialog({
           const times = isOccurrence
             ? seriesTimesFromOccurrenceEdit(
                 series,
-                series.recurrence?.tzid,
+                seriesZoneOf(series),
                 event,
                 { start, end },
                 form.allDay,
@@ -3077,16 +3083,16 @@ export function EventDialog({
             form.rrule === (event.recurrence?.rrule ?? null)
               ? (series.recurrence?.rrule ?? form.rrule)
               : form.rrule;
-          const seriesRecurrence = isOccurrence
-            ? savedRecurrence(
+          const seriesWrite = isOccurrence
+            ? savedSeries(
                 seriesRule,
                 form.exceptions ?? series.recurrence?.exceptions ?? [],
                 zoneToSave(
-                  { ...zoneForm, stored: series.recurrence?.tzid ?? null, openedAllDay: series.all_day },
+                  { ...zoneForm, stored: seriesZoneOf(series), openedAllDay: series.all_day },
                   zoneFactsOf(form, seriesRule),
                 ),
               )
-            : recurrence;
+            : savedRepeat;
           // The whole series moves as "this and all following" from its own
           // start would (decision 198): when its start moved or it switched
           // between all-day and a time of day, its rule moves with the date,
@@ -3144,11 +3150,11 @@ export function EventDialog({
           const keptRecurrence =
             movesCalendar && seriesRows
               ? newSeriesRecurrence(
-                  { ...series, recurrence: seriesRecurrence },
+                  { ...series, ...seriesWrite },
                   seriesRows,
                   endsByDateOf(calendars.find((c) => c.id === event.calendar_id)),
                 )
-              : seriesRecurrence;
+              : seriesWrite.recurrence;
           const updated: CalendarEvent = {
             ...series,
             id: seriesId,
@@ -3164,9 +3170,9 @@ export function EventDialog({
             // does (decisions 152, 188, 189, 197), and so does a moved whole
             // series (198); an untouched one keeps them, at a new time of day
             // where only that changed — or the occurrences they cancel would
-            // come back at that time.
-            recurrence: wholeFromCut
-              ? tailRecurrenceForEdit(
+            // come back at that time. The zones go with the repeat (T1).
+            ...(wholeFromCut
+              ? tailSeriesForEdit(
                   {
                     master: wholeFromCut.master,
                     cutoffIso: wholeFromCut.occIso,
@@ -3178,7 +3184,7 @@ export function EventDialog({
                   { from: wholeFromCut.occIso, refused: 'thisAndFuture' },
                 )
               : wholePlan?.kind === 'whole'
-                ? tailRecurrenceForEdit(
+                ? tailSeriesForEdit(
                     {
                       master: series,
                       cutoffIso: series.start,
@@ -3188,12 +3194,17 @@ export function EventDialog({
                     series.start,
                     { from: series.start, refused: 'series', whole: true },
                   )
-                : exceptionsAtSeriesTime(
-                    keptRecurrence,
-                    series.start,
-                    times.start,
-                    form.allDay || series.all_day,
-                  ),
+                : {
+                    recurrence: exceptionsAtSeriesTime(
+                      keptRecurrence,
+                      seriesWrite.tzid,
+                      series.start,
+                      times.start,
+                      form.allDay || series.all_day,
+                    ),
+                    tzid: seriesWrite.tzid,
+                    end_tzid: seriesWrite.end_tzid,
+                  }),
             color_label: form.colorLabel,
             reminders: remindersForWire,
             attendees: form.attendees,
@@ -3377,7 +3388,7 @@ export function EventDialog({
             start,
             end,
             all_day: form.allDay,
-            recurrence,
+            ...savedRepeat,
             color_label: form.colorLabel,
             reminders: remindersForWire,
             sound: null,

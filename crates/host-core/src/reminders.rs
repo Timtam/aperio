@@ -149,15 +149,15 @@ const EXTERNAL_PAST_DAYS: i64 = 7;
 const EXTERNAL_FUTURE_DAYS: i64 = 90;
 
 /// `SELECT id, title, start_utc, end_utc, reminders, rrule, rrule_exceptions,
-/// calendar_id, all_day, rrule_tzid FROM events` — `end_utc` drives each
+/// calendar_id, all_day, tzid FROM events` — `end_utc` drives each
 /// event's duration (the catch-up relevance window); `rrule`/`rrule_exceptions`
 /// drive per-occurrence expansion; `calendar_id` resolves the §14.4 container
 /// sound; `all_day` routes the reminder to the day-carryover anchor instead of
-/// a minutes-before-midnight offset; `rrule_tzid` is the zone a series expands
+/// a minutes-before-midnight offset; `tzid` is the zone a series expands
 /// in, the one the calendar views expand it in. `location` and `description`
 /// are only read for the Live Activity plan ([`OccurrenceSink`]).
 const EVENT_QUERY: &str = "SELECT id, title, start_utc, end_utc, reminders, \
-    rrule, rrule_exceptions, calendar_id, all_day, rrule_tzid, location, \
+    rrule, rrule_exceptions, calendar_id, all_day, tzid, location, \
     description FROM events";
 
 /// `SELECT id, title, scheduled_date, scheduled_time, deadline_date,
@@ -239,7 +239,7 @@ pub fn enumerate_local_scan(
                 let exceptions_json: Option<String> = row.get(6).unwrap_or(None);
                 let calendar_id: String = row.get(7).unwrap_or_default();
                 let all_day: bool = row.get(8).unwrap_or(false);
-                let rrule_tzid: Option<String> = row.get(9).unwrap_or(None);
+                let tzid: Option<String> = row.get(9).unwrap_or(None);
                 let location: Option<String> = row.get(10).unwrap_or(None);
                 let description: Option<String> = row.get(11).unwrap_or(None);
                 // The calendar's defaults ride along — the same merge rule
@@ -263,11 +263,11 @@ pub fn enumerate_local_scan(
                 let recurrence = rrule.map(|rule| EventRecurrence {
                     rrule: rule,
                     exceptions: parse_rrule_exceptions(exceptions_json.as_deref()),
-                    // The stored zone, read as the views and `event_triggers`
-                    // read it: without it a series stamped with the device's
-                    // zone stepped in UTC here and its reminders drifted by DST.
-                    tzid: rrule_tzid,
                 });
+                // The stored zone, read as the views and `event_triggers` read
+                // it: without it a series stamped with the device's zone
+                // stepped in UTC here and its reminders drifted by DST.
+                let zone = recurrence.as_ref().and(tzid.as_deref());
                 // Every event counts for the plan, reminders or not: one
                 // without can still be what comes next. Local events are
                 // Aperio's own and never cancelled.
@@ -285,6 +285,7 @@ pub fn enumerate_local_scan(
                             cancelled: false,
                         },
                         recurrence.as_ref(),
+                        zone,
                     );
                 }
                 if reminders.is_empty() && added_defaults.is_empty() {
@@ -296,6 +297,7 @@ pub fn enumerate_local_scan(
                     &title,
                     start,
                     recurrence.as_ref(),
+                    zone,
                     &reminders,
                     &added_defaults,
                     duration,
@@ -351,7 +353,6 @@ pub fn enumerate_local_scan(
                         task_recurrence_to_rrule_body(&rec).map(|rrule| EventRecurrence {
                             rrule,
                             exceptions: Vec::new(),
-                            tzid: None,
                         })
                     });
 
@@ -361,6 +362,7 @@ pub fn enumerate_local_scan(
                     &title,
                     due,
                     recurrence.as_ref(),
+                    None,
                     &reminders,
                     &[],
                     ChronoDuration::zero(),
@@ -862,11 +864,17 @@ impl OccurrenceSink {
                     cancelled: ev.cancelled,
                 },
                 recurrence.as_ref(),
+                ev.series_zone(),
             );
         }
     }
 
-    fn push(&mut self, event: OccurrenceSource<'_>, recurrence: Option<&EventRecurrence>) {
+    fn push(
+        &mut self,
+        event: OccurrenceSource<'_>,
+        recurrence: Option<&EventRecurrence>,
+        zone: Option<&str>,
+    ) {
         let duration = (event.end - event.start).max(ChronoDuration::zero());
         let starts = match recurrence {
             // An occurrence that began before `from` and still runs counts, so
@@ -875,7 +883,7 @@ impl OccurrenceSink {
                 event.start,
                 &rec.rrule,
                 &rec.exceptions,
-                rec.tzid.as_deref(),
+                zone,
                 event.all_day,
                 self.device,
                 self.from - duration,
@@ -968,7 +976,7 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                 let exceptions_json: Option<String> = row.get(6).unwrap_or(None);
                 let calendar_id: String = row.get(7).unwrap_or_default();
                 let all_day: bool = row.get(8).unwrap_or(false);
-                let rrule_tzid: Option<String> = row.get(9).unwrap_or(None);
+                let tzid: Option<String> = row.get(9).unwrap_or(None);
                 let Some(reminders) = parse_reminders(reminders_json.as_deref()) else {
                     continue;
                 };
@@ -984,10 +992,11 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                 let recurrence = rrule.map(|rule| EventRecurrence {
                     rrule: rule,
                     exceptions: parse_rrule_exceptions(exceptions_json.as_deref()),
-                    tzid: rrule_tzid,
                 });
-                let Some(moment) = latest_past_moment(start, recurrence.as_ref(), all_day, now)
-                    .filter(|m| within(*m))
+                let zone = recurrence.as_ref().and(tzid.as_deref());
+                let Some(moment) =
+                    latest_past_moment(start, recurrence.as_ref(), zone, all_day, now)
+                        .filter(|m| within(*m))
                 else {
                     continue;
                 };
@@ -1064,10 +1073,9 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
                     .map(|rrule| EventRecurrence {
                         rrule,
                         exceptions: Vec::new(),
-                        tzid: None,
                     });
-                let Some(moment) =
-                    latest_past_moment(due, recurrence.as_ref(), false, now).filter(|m| within(*m))
+                let Some(moment) = latest_past_moment(due, recurrence.as_ref(), None, false, now)
+                    .filter(|m| within(*m))
                 else {
                     continue;
                 };
@@ -1111,6 +1119,7 @@ pub fn enumerate_app_start_triggers(db: &SharedConn) -> Vec<Trigger> {
 fn latest_past_moment(
     first: DateTime<Utc>,
     recurrence: Option<&EventRecurrence>,
+    zone: Option<&str>,
     all_day: bool,
     now: DateTime<Utc>,
 ) -> Option<DateTime<Utc>> {
@@ -1133,7 +1142,7 @@ fn latest_past_moment(
             first,
             &rec.rrule,
             &rec.exceptions,
-            rec.tzid.as_deref(),
+            zone,
             all_day,
             device_clock(),
             now - ChronoDuration::days(days),
@@ -1688,6 +1697,7 @@ fn event_triggers(
             &ev.title,
             ev.start,
             recurrence.as_ref(),
+            ev.series_zone(),
             &effective,
             &added_defaults,
             duration,
@@ -1755,6 +1765,7 @@ fn occurrence_triggers(
     title: &str,
     master_start: DateTime<Utc>,
     recurrence: Option<&EventRecurrence>,
+    zone: Option<&str>,
     // The item's own reminders, and the calendar defaults the planner adds
     // (`effective_reminders_by_origin`). Only an all-day item tells them
     // apart ([`AllDayReading`]); a task or a timed event rings both alike.
@@ -1806,7 +1817,7 @@ fn occurrence_triggers(
             master_start,
             &rec.rrule,
             &rec.exceptions,
-            rec.tzid.as_deref(),
+            zone,
             // An all-day item repeats on the DEVICE's calendar days, and the
             // views read it the same way (48a): a reminder that fired on
             // another day than the one on screen would be a second reading.
@@ -2245,7 +2256,6 @@ fn task_triggers(
             task_recurrence_to_rrule_body(rec).map(|rrule| EventRecurrence {
                 rrule,
                 exceptions: Vec::new(),
-                tzid: None,
             })
         });
         out.extend(occurrence_triggers(
@@ -2254,6 +2264,7 @@ fn task_triggers(
             &t.title,
             master_due,
             recurrence.as_ref(),
+            None,
             &t.reminders,
             &[],
             // Tasks have no "duration" — they're a point in time,
@@ -2720,6 +2731,8 @@ mod tests {
             end: Utc.with_ymd_and_hms(2026, 9, 4, 10, 0, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -3927,7 +3940,7 @@ mod tests {
         db.lock()
             .unwrap()
             .execute(
-                "UPDATE events SET rrule = ?, rrule_tzid = ? WHERE id = ?",
+                "UPDATE events SET rrule = ?, tzid = ? WHERE id = ?",
                 params!["FREQ=WEEKLY", "Europe/Berlin", "ev-weekly"],
             )
             .unwrap();
@@ -4333,6 +4346,8 @@ mod tests {
             end: Utc.with_ymd_and_hms(2026, 5, 20, 9, 0, 0).unwrap(),
             all_day: false,
             recurrence: None as Option<EventRecurrence>,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders,
@@ -4451,7 +4466,6 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: "FREQ=DAILY;COUNT=3".into(),
             exceptions: Vec::new(),
-            tzid: None,
         });
         let mut rung: Vec<_> = ev_triggers(&[ev], &[], ws, we)
             .into_iter()
@@ -4479,7 +4493,6 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: "FREQ=WEEKLY".into(),
             exceptions: Vec::new(),
-            tzid: None,
         });
         let ws = Utc.with_ymd_and_hms(2026, 5, 22, 12, 0, 0).unwrap();
         let we = Utc.with_ymd_and_hms(2026, 5, 23, 12, 0, 0).unwrap();
@@ -4783,7 +4796,6 @@ mod tests {
         series.recurrence = Some(EventRecurrence {
             rrule: "FREQ=WEEKLY;BYDAY=TU".into(),
             exceptions: Vec::new(),
-            tzid: None,
         });
         let mut deleted = make_event(vec![rel(15)]);
         deleted.id = "cal|s::rid::2026-05-26T09:00:00Z".into();
@@ -4815,7 +4827,6 @@ mod tests {
             ev.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=DAILY".into(),
                 exceptions: Vec::new(),
-                tzid: None,
             });
             ev
         };
@@ -5102,7 +5113,6 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: rrule.to_string(),
             exceptions,
-            tzid: None,
         });
         ev
     }
@@ -5742,7 +5752,7 @@ mod tests {
                             start,
                             rec["rrule"].as_str().expect("a rule"),
                             &exceptions,
-                            rec.get("tzid").and_then(Value::as_str),
+                            ev.get("tzid").and_then(Value::as_str),
                             ev["all_day"].as_bool() == Some(true),
                             // The device this row is read on. An all-day row
                             // only means what it says on one clock, and the

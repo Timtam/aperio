@@ -52,6 +52,8 @@ export async function duplicateEvent(
           end: source.end,
           all_day: source.all_day,
           recurrence: source.recurrence,
+          tzid: source.tzid,
+          end_tzid: source.end_tzid,
           color_label: source.color_label,
           reminders: source.reminders,
           sound: source.sound,

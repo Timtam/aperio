@@ -146,7 +146,7 @@ impl LocalAdapter {
                     "SELECT id, calendar_id, title, description, location,
                             start_utc, end_utc, all_day, rrule, rrule_exceptions,
                             color_label_id, reminders, sound, attendees,
-                            created_at, updated_at, etag, rrule_tzid, ical_uid, organizer
+                            created_at, updated_at, etag, tzid, ical_uid, organizer, end_tzid
                        FROM events WHERE id = ?",
                 )
                 .map_err(map_sql_err)?;
@@ -170,7 +170,7 @@ impl LocalAdapter {
                     "SELECT id, calendar_id, title, description, location,
                             start_utc, end_utc, all_day, rrule, rrule_exceptions,
                             color_label_id, reminders, sound, attendees,
-                            created_at, updated_at, etag, rrule_tzid, ical_uid, organizer
+                            created_at, updated_at, etag, tzid, ical_uid, organizer, end_tzid
                        FROM events WHERE ical_uid = ? ORDER BY start_utc",
                 )
                 .map_err(map_sql_err)?;
@@ -393,7 +393,7 @@ impl CalendarFeature for LocalAdapter {
         let reminders_json = encode_json(&event.reminders)?;
         let attendees_json = encode_json(&event.attendees)?;
         let sound_json = write_sound(&event.sound)?;
-        let (rrule, exceptions, rrule_tzid) = split_recurrence(&event.recurrence)?;
+        let (rrule, exceptions) = split_recurrence(&event.recurrence)?;
         // The account's own meeting here goes out as a file, which needs the
         // meeting's UID: one that gets its guests now, or was stored before
         // Aperio gave one, gets it here. A stored UID is never replaced.
@@ -410,7 +410,7 @@ impl CalendarFeature for LocalAdapter {
                 "UPDATE events
                     SET calendar_id = ?, title = ?, description = ?, location = ?,
                         start_utc = ?, end_utc = ?, all_day = ?, rrule = ?,
-                        rrule_exceptions = ?, rrule_tzid = ?, color_label_id = ?,
+                        rrule_exceptions = ?, tzid = ?, end_tzid = ?, color_label_id = ?,
                         reminders = ?, sound = ?, attendees = ?,
                         updated_at = ?, etag = ?, ical_uid = COALESCE(ical_uid, ?)
                   WHERE id = ?",
@@ -424,7 +424,8 @@ impl CalendarFeature for LocalAdapter {
                     event.all_day as i64,
                     rrule,
                     exceptions,
-                    rrule_tzid,
+                    event.tzid,
+                    event.end_tzid,
                     event.color_label.as_ref().map(|c| c.as_str()),
                     reminders_json,
                     sound_json,
@@ -549,7 +550,7 @@ impl CalendarFeature for LocalAdapter {
 const EVENT_SELECT_PREFIX: &str =
     "SELECT id, calendar_id, title, description, location, start_utc, end_utc,
             all_day, rrule, rrule_exceptions, color_label_id, reminders, sound,
-            attendees, created_at, updated_at, etag, rrule_tzid, ical_uid, organizer
+            attendees, created_at, updated_at, etag, tzid, ical_uid, organizer, end_tzid
        FROM events
       WHERE calendar_id = ?
         AND ( (start_utc < ? AND end_utc > ?)
@@ -558,12 +559,12 @@ const EVENT_SELECT_PREFIX: &str =
 
 pub(crate) fn split_recurrence(
     rec: &Option<EventRecurrence>,
-) -> cal_core::Result<(Option<String>, Option<String>, Option<String>)> {
+) -> cal_core::Result<(Option<String>, Option<String>)> {
     match rec {
-        None => Ok((None, None, None)),
+        None => Ok((None, None)),
         Some(r) => {
             let exc = encode_json(&r.exceptions)?;
-            Ok((Some(r.rrule.clone()), Some(exc), r.tzid.clone()))
+            Ok((Some(r.rrule.clone()), Some(exc)))
         }
     }
 }
@@ -571,7 +572,6 @@ pub(crate) fn split_recurrence(
 fn combine_recurrence(
     rrule: Option<String>,
     exceptions: Option<String>,
-    tzid: Option<String>,
 ) -> cal_core::Result<Option<EventRecurrence>> {
     match rrule {
         None => Ok(None),
@@ -580,11 +580,7 @@ fn combine_recurrence(
                 None => Vec::new(),
                 Some(s) => decode_json(&s)?,
             };
-            Ok(Some(EventRecurrence {
-                rrule,
-                exceptions,
-                tzid,
-            }))
+            Ok(Some(EventRecurrence { rrule, exceptions }))
         }
     }
 }
@@ -599,7 +595,7 @@ fn persist_new_event(
     let reminders_json = encode_json(&event.reminders)?;
     let attendees_json = encode_json(&event.attendees)?;
     let sound_json = write_sound(&event.sound)?;
-    let (rrule, exceptions, rrule_tzid) = split_recurrence(&event.recurrence)?;
+    let (rrule, exceptions) = split_recurrence(&event.recurrence)?;
     // Someone else's meeting, kept as the file has it (I6); every other
     // appointment here is the account's own and names no organizer.
     let organizer = event
@@ -624,10 +620,10 @@ fn persist_new_event(
         .execute(
             "INSERT INTO events (
                 id, calendar_id, title, description, location, start_utc,
-                end_utc, all_day, rrule, rrule_exceptions, rrule_tzid,
+                end_utc, all_day, rrule, rrule_exceptions, tzid, end_tzid,
                 color_label_id, reminders, sound, attendees, created_at,
                 updated_at, etag, ical_uid, organizer
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
             params![
                 id,
                 calendar_id,
@@ -639,7 +635,8 @@ fn persist_new_event(
                 event.all_day as i64,
                 rrule,
                 exceptions,
-                rrule_tzid,
+                event.tzid,
+                event.end_tzid,
                 event.color_label.as_ref().map(|c| c.as_str()),
                 reminders_json,
                 sound_json,
@@ -672,6 +669,8 @@ fn persist_new_event(
         end: event.end,
         all_day: event.all_day,
         recurrence: event.recurrence,
+        tzid: event.tzid,
+        end_tzid: event.end_tzid,
         color_label: event.color_label,
         // Transport-only; local stores its color on `color_label`. Carried
         // through verbatim (it is `None` for every local write).
@@ -720,10 +719,11 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
     let created_at = parse_utc(&req_text(row, 14)?)?;
     let updated_at = parse_utc(&req_text(row, 15)?)?;
     let etag = opt_text(row, 16)?;
-    let rrule_tzid = opt_text(row, 17)?;
+    let tzid = opt_text(row, 17)?;
     let ical_uid = opt_text(row, 18)?;
     let organizer = opt_text(row, 19)?;
-    let recurrence = combine_recurrence(rrule, exceptions, rrule_tzid)?;
+    let end_tzid = opt_text(row, 20)?;
+    let recurrence = combine_recurrence(rrule, exceptions)?;
     // The account's own meeting here is one whose invitations go out as a
     // file: nothing in a local calendar mails anyone.
     let by_file = organizer.is_none() && !attendees.is_empty();
@@ -751,6 +751,8 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
         end,
         all_day,
         recurrence,
+        tzid,
+        end_tzid,
         color_label,
         // Native color lives on `color_label`; the transport-only hex is
         // never read from the local row.
@@ -839,6 +841,8 @@ mod tests {
                     end: start + Duration::minutes(30),
                     all_day: false,
                     recurrence: None,
+                    tzid: None,
+                    end_tzid: None,
                     color_label: None,
                     color_hex: None,
                     reminders: vec![],
@@ -874,6 +878,8 @@ mod tests {
                 end: start + Duration::minutes(15),
                 all_day: false,
                 recurrence: None,
+                tzid: None,
+                end_tzid: None,
                 color_label: None,
                 color_hex: None,
                 reminders: vec![],
@@ -945,6 +951,8 @@ mod tests {
             end: base + Duration::hours(offset_h + 1),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -991,6 +999,8 @@ mod tests {
                     end: base + Duration::hours(1),
                     all_day: false,
                     recurrence: None,
+                    tzid: None,
+                    end_tzid: None,
                     color_label: None,
                     color_hex: None,
                     reminders: vec![],
@@ -1067,6 +1077,8 @@ mod tests {
             end: base + Duration::hours(1),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -1132,8 +1144,9 @@ mod tests {
                     recurrence: Some(EventRecurrence {
                         rrule: "FREQ=MONTHLY;BYDAY=2SU".into(),
                         exceptions: vec![],
-                        tzid: Some("America/New_York".into()),
                     }),
+                    tzid: Some("America/New_York".into()),
+                    end_tzid: Some("America/New_York".into()),
                     color_label: None,
                     color_hex: None,
                     reminders: vec![],
@@ -1157,10 +1170,7 @@ mod tests {
             .iter()
             .find(|e| e.id == created.id)
             .expect("master read back");
-        assert_eq!(
-            master.recurrence.as_ref().unwrap().tzid.as_deref(),
-            Some("America/New_York")
-        );
+        assert_eq!(master.tzid.as_deref(), Some("America/New_York"));
     }
 
     #[tokio::test]
@@ -1183,8 +1193,9 @@ mod tests {
                 recurrence: Some(EventRecurrence {
                     rrule: "FREQ=WEEKLY".into(),
                     exceptions: vec![],
-                    tzid: None,
                 }),
+                tzid: None,
+                end_tzid: None,
                 color_label: None,
                 color_hex: None,
                 reminders: vec![],
@@ -1212,6 +1223,8 @@ mod tests {
                 end: past + Duration::hours(1),
                 all_day: false,
                 recurrence: None,
+                tzid: None,
+                end_tzid: None,
                 color_label: None,
                 color_hex: None,
                 reminders: vec![],
@@ -1259,6 +1272,8 @@ mod tests {
             end: at + chrono::Duration::hours(1),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -1326,6 +1341,8 @@ mod tests {
                     end: start + Duration::minutes(15),
                     all_day: false,
                     recurrence: None,
+                    tzid: None,
+                    end_tzid: None,
                     color_label: None,
                     color_hex: None,
                     reminders: vec![],
@@ -1378,8 +1395,9 @@ mod tests {
                     recurrence: Some(EventRecurrence {
                         rrule: "FREQ=WEEKLY".into(),
                         exceptions: vec![],
-                        tzid: None,
                     }),
+                    tzid: None,
+                    end_tzid: None,
                     color_label: None,
                     color_hex: None,
                     reminders: vec![],
@@ -1428,6 +1446,8 @@ mod tests {
                     end: start + Duration::hours(1),
                     all_day: false,
                     recurrence: None,
+                    tzid: None,
+                    end_tzid: None,
                     color_label: None,
                     color_hex: None,
                     reminders: vec![],

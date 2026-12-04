@@ -267,7 +267,7 @@ impl SnapshotBuilder {
     /// emit `settings.updated` events for each restore — not what we
     /// want during onboarding).
     pub fn apply(&self, snapshot: &Snapshot) -> SyncResult<SnapshotApplyOutcome> {
-        let body: AperioSnapshotBody = serde_json::from_value(snapshot.body.clone())?;
+        let body = read_body(&snapshot.body)?;
         let mut outcome = SnapshotApplyOutcome::default();
         let report = self
             .store
@@ -449,6 +449,24 @@ impl SnapshotBuilder {
     }
 }
 
+/// A snapshot's body, typed. A build before 0.3.0 kept a series' zone in
+/// its rule; such a snapshot stays on the target until a newer build
+/// compacts, so its events get the zone lifted onto them
+/// ([`lift_rule_zone`](crate::lift_rule_zone)) as that build's envelopes
+/// do (DESIGN-event-time-zone.md, T6). Read without it, the typed rule
+/// would drop the zone silently, and the envelopes that still carry it
+/// count as applied once the snapshot is.
+fn read_body(body: &serde_json::Value) -> SyncResult<AperioSnapshotBody> {
+    let mut body = body.clone();
+    if let Some(events) = body
+        .get_mut("events")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        events.iter_mut().for_each(crate::lift_rule_zone);
+    }
+    Ok(serde_json::from_value(body)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,6 +539,58 @@ mod tests {
         let outcome = builder(Arc::clone(&plain), secrets).apply(&snap).unwrap();
         assert_eq!(outcome.covered_events, None);
         assert!(plain.applied.lock().unwrap().is_empty());
+    }
+
+    /// A snapshot a build before 0.3.0 compacted keeps each series' zone in
+    /// its rule; it lands on the event (DESIGN-event-time-zone.md, T6). An
+    /// event already in the new shape is read as it is.
+    #[test]
+    fn an_older_builds_snapshot_puts_the_zone_on_the_event() {
+        let event = |extra: serde_json::Value| {
+            let mut row = serde_json::json!({
+                "id": "s",
+                "calendar_id": "c",
+                "title": "Planung",
+                "start": "2026-12-14T08:00:00Z",
+                "end": "2026-12-14T09:00:00Z",
+                "all_day": false,
+                "reminders": [],
+                "attendees": [],
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-01T00:00:00Z",
+            });
+            let fields = row.as_object_mut().expect("an object");
+            for (key, value) in extra.as_object().expect("an object") {
+                fields.insert(key.clone(), value.clone());
+            }
+            row
+        };
+        let mut body = serde_json::to_value(AperioSnapshotBody::default()).unwrap();
+        body["events"] = serde_json::json!([
+            event(serde_json::json!({
+                "recurrence": { "rrule": "FREQ=WEEKLY", "exceptions": [], "tzid": "Europe/Berlin" },
+            })),
+            event(serde_json::json!({
+                "id": "n",
+                "recurrence": { "rrule": "FREQ=DAILY", "exceptions": [] },
+                "tzid": "America/New_York",
+                "end_tzid": "America/New_York",
+            })),
+        ]);
+        let read = read_body(&body).expect("the body");
+        let zones: Vec<_> = read
+            .dump
+            .events
+            .iter()
+            .map(|e| (e.id.as_str(), e.tzid.as_deref(), e.end_tzid.as_deref()))
+            .collect();
+        assert_eq!(
+            zones,
+            vec![
+                ("s", Some("Europe/Berlin"), Some("Europe/Berlin")),
+                ("n", Some("America/New_York"), Some("America/New_York")),
+            ]
+        );
     }
 
     fn setting_key() -> RowKey {

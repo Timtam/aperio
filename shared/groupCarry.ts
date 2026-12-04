@@ -28,7 +28,7 @@
 // below).
 
 import type { EventGroup } from './eventGroups';
-import { endsByDateOf } from './recurrence';
+import { endsByDateOf, seriesZoneOf } from './recurrence';
 import { calendarZonesOf, type ZoneMove } from './seriesZoneForm';
 import { zoneCityName } from './zoneFormText';
 
@@ -279,7 +279,8 @@ interface CopyRow {
   start: string;
   end: string;
   all_day: boolean;
-  recurrence?: { rrule: string; exceptions?: string[] | null; tzid?: string | null } | null;
+  recurrence?: { rrule: string; exceptions?: string[] | null } | null;
+  tzid?: string | null;
 }
 type CopyCalendar = Parameters<typeof calendarZonesOf>[0] & Parameters<typeof endsByDateOf>[0];
 
@@ -303,7 +304,7 @@ export function zoneVerdictFor(
       start: copy.start,
       end: copy.end,
       exceptions: copy.recurrence?.exceptions ?? [],
-      tzid: copy.recurrence?.tzid ?? null,
+      tzid: seriesZoneOf(copy),
       allDay: copy.all_day,
     },
     timeZones: calendarZonesOf(calendar),

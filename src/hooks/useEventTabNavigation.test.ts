@@ -15,6 +15,8 @@ function ev(id: string): CalendarEvent {
     end: '2026-05-21T11:00:00Z',
     all_day: false,
     recurrence: null,
+    tzid: null,
+    end_tzid: null,
     color_label: null,
     reminders: [],
     sound: null,

@@ -20,7 +20,7 @@ import { useDateFormat } from '../intl/dateFormat';
 import {
   decodeConflictValue,
   groupSyncConflicts,
-  seriesZoneConflict,
+  zoneConflict,
   type ConflictGroup,
 } from '@aperio/shared';
 import { Modal } from './Modal';
@@ -492,14 +492,12 @@ function ConflictFieldRow({
   const localId = useId();
   const remoteId = useId();
   const saveBothHintId = useId();
-  // A repeat that differs only in its zone is named as the series' time
-  // zone, by city, instead of two blocks of JSON (stage 14).
-  const zone = seriesZoneConflict(conflict);
-  const fieldLabel = zone
-    ? t('dialogs.syncConflicts.fieldName.seriesZone')
-    : t(`dialogs.syncConflicts.fieldName.${conflict.field}`, {
-        defaultValue: conflict.field,
-      });
+  // A conflict on a zone names each zone by city, instead of a tz name or
+  // two blocks of JSON (stage 14; DESIGN-event-time-zone.md, T5).
+  const zone = zoneConflict(conflict);
+  const fieldLabel = t(`dialogs.syncConflicts.fieldName.${zone?.field ?? conflict.field}`, {
+    defaultValue: conflict.field,
+  });
   // Per-field context: item name + THIS field, so a per-field button doesn't
   // read identically to the group action or the sibling fields.
   const fieldContext = t('dialogs.syncConflicts.fieldActionAriaContext', {
@@ -600,12 +598,10 @@ function conflictsToText(
       })}`,
     );
     g.conflicts.forEach((c) => {
-      const zone = seriesZoneConflict(c);
-      const fieldLabel = zone
-        ? t('dialogs.syncConflicts.fieldName.seriesZone')
-        : t(`dialogs.syncConflicts.fieldName.${c.field}`, {
-            defaultValue: c.field,
-          });
+      const zone = zoneConflict(c);
+      const fieldLabel = t(`dialogs.syncConflicts.fieldName.${zone?.field ?? c.field}`, {
+        defaultValue: c.field,
+      });
       lines.push(
         `    ${t('dialogs.syncConflicts.fieldLabel')}: ${fieldLabel}`,
         `        ${t('dialogs.syncConflicts.localValueLabel')}: ${zone ? zone.local : decodeConflictValue(c.local_value)}`,

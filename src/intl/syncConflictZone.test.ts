@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeConflictValue, seriesZoneConflict } from '@aperio/shared';
+import { decodeConflictValue, zoneConflict } from '@aperio/shared';
 
 /**
- * A sync conflict on a series' repeat that differs only in its zone is named
- * as the series' time zone, by city (stage 14 of
+ * A sync conflict on an event's zone names each zone by city: on the zone of
+ * its start or of its end (DESIGN-event-time-zone.md, T5), or on a repeat
+ * from a build before 0.3.0 that differs only in its zone (stage 14 of
  * DESIGN-series-time-zone.md); any other conflict shows its values as they
  * are.
  */
@@ -35,15 +36,16 @@ describe('decodeConflictValue', () => {
   });
 });
 
-describe('seriesZoneConflict', () => {
+describe('zoneConflict', () => {
   it('names the two zones by city where only the zone differs', () => {
     expect(
-      seriesZoneConflict(conflict(repeat({ tzid: 'Europe/Berlin' }), repeat({ tzid: 'America/New_York' }))),
-    ).toEqual({ local: 'Berlin', remote: 'New York' });
+      zoneConflict(conflict(repeat({ tzid: 'Europe/Berlin' }), repeat({ tzid: 'America/New_York' }))),
+    ).toEqual({ field: 'seriesZone', local: 'Berlin', remote: 'New York' });
   });
 
   it('names a repeat without a zone as UTC', () => {
-    expect(seriesZoneConflict(conflict(repeat({}), repeat({ tzid: 'Asia/Tokyo' })))).toEqual({
+    expect(zoneConflict(conflict(repeat({}), repeat({ tzid: 'Asia/Tokyo' })))).toEqual({
+      field: 'seriesZone',
       local: 'UTC',
       remote: 'Tokyo',
     });
@@ -52,17 +54,17 @@ describe('seriesZoneConflict', () => {
   it('reads two spellings of one repeat as one: key order, null and empty parts', () => {
     const local = JSON.stringify({ tzid: 'Europe/Berlin', exceptions: [], rrule: 'FREQ=WEEKLY;BYDAY=MO' });
     const remote = JSON.stringify({ rrule: 'FREQ=WEEKLY;BYDAY=MO', tzid: 'America/New_York', anchor: null });
-    expect(seriesZoneConflict(conflict(local, remote))).toEqual({ local: 'Berlin', remote: 'New York' });
+    expect(zoneConflict(conflict(local, remote))).toEqual({ field: 'seriesZone', local: 'Berlin', remote: 'New York' });
   });
 
   it('is none where anything besides the zone differs', () => {
     expect(
-      seriesZoneConflict(
+      zoneConflict(
         conflict(repeat({ tzid: 'Europe/Berlin' }), repeat({ tzid: 'America/New_York', rrule: 'FREQ=WEEKLY;BYDAY=TU' })),
       ),
     ).toBeNull();
     expect(
-      seriesZoneConflict(
+      zoneConflict(
         conflict(
           repeat({ tzid: 'Europe/Berlin' }),
           repeat({ tzid: 'America/New_York', exceptions: ['2026-11-30T08:00:00Z'] }),
@@ -72,18 +74,53 @@ describe('seriesZoneConflict', () => {
   });
 
   it('is none for two names of one clock', () => {
-    expect(seriesZoneConflict(conflict(repeat({ tzid: 'UTC' }), repeat({ tzid: null })))).toBeNull();
+    expect(zoneConflict(conflict(repeat({ tzid: 'UTC' }), repeat({ tzid: null })))).toBeNull();
     expect(
-      seriesZoneConflict(conflict(repeat({ tzid: 'Asia/Calcutta' }), repeat({ tzid: 'Asia/Kolkata' }))),
+      zoneConflict(conflict(repeat({ tzid: 'Asia/Calcutta' }), repeat({ tzid: 'Asia/Kolkata' }))),
     ).toBeNull();
   });
 
   it('is none for any other field, row or value', () => {
     const zoned = repeat({ tzid: 'Europe/Berlin' });
     const other = repeat({ tzid: 'America/New_York' });
-    expect(seriesZoneConflict(conflict(zoned, other, { field: 'start' }))).toBeNull();
-    expect(seriesZoneConflict(conflict(zoned, other, { row_kind: 'task' }))).toBeNull();
-    expect(seriesZoneConflict(conflict(null, other))).toBeNull();
-    expect(seriesZoneConflict(conflict('not json', other))).toBeNull();
+    expect(zoneConflict(conflict(zoned, other, { field: 'start' }))).toBeNull();
+    expect(zoneConflict(conflict(zoned, other, { row_kind: 'task' }))).toBeNull();
+    expect(zoneConflict(conflict(null, other))).toBeNull();
+    expect(zoneConflict(conflict('not json', other))).toBeNull();
+  });
+});
+
+describe('zoneConflict on the zone fields', () => {
+  const zone = (name: string | null) => JSON.stringify(name);
+
+  it('names the zone of the start and of the end by city', () => {
+    expect(zoneConflict(conflict(zone('Europe/Berlin'), zone('America/New_York'), { field: 'tzid' }))).toEqual({
+      field: 'tzid',
+      local: 'Berlin',
+      remote: 'New York',
+    });
+    expect(zoneConflict(conflict(zone('Asia/Tokyo'), zone(null), { field: 'end_tzid' }))).toEqual({
+      field: 'end_tzid',
+      local: 'Tokyo',
+      remote: 'UTC',
+    });
+    expect(zoneConflict(conflict(null, zone('Asia/Tokyo'), { field: 'tzid' }))).toEqual({
+      field: 'tzid',
+      local: 'UTC',
+      remote: 'Tokyo',
+    });
+  });
+
+  it('is none for two names of one clock', () => {
+    expect(zoneConflict(conflict(zone('UTC'), zone(null), { field: 'tzid' }))).toBeNull();
+    expect(zoneConflict(conflict(zone('Asia/Calcutta'), zone('Asia/Kolkata'), { field: 'end_tzid' }))).toBeNull();
+  });
+
+  it('is none for a value that is no zone, or a row that is no event', () => {
+    expect(zoneConflict(conflict('3', zone('Asia/Tokyo'), { field: 'tzid' }))).toBeNull();
+    expect(zoneConflict(conflict('not json', zone('Asia/Tokyo'), { field: 'tzid' }))).toBeNull();
+    expect(
+      zoneConflict(conflict(zone('Europe/Berlin'), zone('Asia/Tokyo'), { field: 'tzid', row_kind: 'task' })),
+    ).toBeNull();
   });
 });

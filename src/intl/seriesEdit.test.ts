@@ -139,15 +139,15 @@ describe('seriesTimesFromOccurrenceEdit', () => {
 });
 
 describe('exceptionsAtSeriesTime', () => {
+  // The zone is the series' own, on the event (T1), handed in beside its repeat.
   const recurrence = {
     rrule: 'FREQ=WEEKLY;BYDAY=MO',
     exceptions: ['2026-06-22T13:00:00.000Z', '2026-12-14T14:00:00.000Z'],
-    tzid: NY,
   };
 
   it('moves every exception to the new time of day on the series clock', () => {
     expect(
-      exceptionsAtSeriesTime(recurrence, SERIES.start, '2026-06-15T14:30:00.000Z', false),
+      exceptionsAtSeriesTime(recurrence, NY, SERIES.start, '2026-06-15T14:30:00.000Z', false),
     ).toEqual({
       ...recurrence,
       // 10:30 in New York: 14:30 UTC in summer, 15:30 UTC in winter.
@@ -167,9 +167,9 @@ describe('exceptionsAtSeriesTime', () => {
       // 21:00 in New York becomes 01:00 the next day there, on the same date on
       // the device. The occurrences move a day on the series' clock; an exception
       // left on its day would cancel the occurrence before the one it cancelled.
-      const daily = { rrule: 'FREQ=DAILY', exceptions: ['2026-06-18T01:00:00.000Z'], tzid: NY };
+      const daily = { rrule: 'FREQ=DAILY', exceptions: ['2026-06-18T01:00:00.000Z'] };
       expect(
-        exceptionsAtSeriesTime(daily, '2026-06-15T01:00:00.000Z', '2026-06-15T05:00:00.000Z', false),
+        exceptionsAtSeriesTime(daily, NY, '2026-06-15T01:00:00.000Z', '2026-06-15T05:00:00.000Z', false),
       ).toEqual({ ...daily, exceptions: ['2026-06-18T05:00:00.000Z'] });
     },
   );
@@ -181,12 +181,11 @@ describe('exceptionsAtSeriesTime', () => {
     const weekly = {
       rrule: 'FREQ=WEEKLY;BYDAY=MO',
       exceptions: ['2026-06-23T01:00:00.000Z'],
-      tzid: NY,
     };
     const start = '2026-06-16T05:00:00.000Z';
-    const moved = exceptionsAtSeriesTime(weekly, '2026-06-16T01:00:00.000Z', start, false);
+    const moved = exceptionsAtSeriesTime(weekly, NY, '2026-06-16T01:00:00.000Z', start, false);
     const occurrences = expandEvent(
-      { id: 's', start, end: '2026-06-16T06:00:00.000Z', recurrence: moved },
+      { id: 's', start, end: '2026-06-16T06:00:00.000Z', recurrence: moved, tzid: NY },
       { start: new Date('2026-06-01T00:00:00.000Z'), end: new Date('2026-07-10T00:00:00.000Z') },
     ).map((o) => o.start);
     expect(occurrences).not.toContain('2026-06-22T05:00:00.000Z');
@@ -194,13 +193,13 @@ describe('exceptionsAtSeriesTime', () => {
   });
 
   it('leaves the exceptions alone when only the date moved', () => {
-    expect(exceptionsAtSeriesTime(recurrence, SERIES.start, '2026-06-16T13:00:00.000Z', false)).toBe(
+    expect(exceptionsAtSeriesTime(recurrence, NY, SERIES.start, '2026-06-16T13:00:00.000Z', false)).toBe(
       recurrence,
     );
   });
 
   it('leaves an all-day series alone', () => {
-    expect(exceptionsAtSeriesTime(recurrence, SERIES.start, '2026-06-15T14:30:00.000Z', true)).toBe(
+    expect(exceptionsAtSeriesTime(recurrence, NY, SERIES.start, '2026-06-15T14:30:00.000Z', true)).toBe(
       recurrence,
     );
   });

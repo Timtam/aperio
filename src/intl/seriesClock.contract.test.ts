@@ -133,7 +133,8 @@ describe('seriesClock before its door is installed', () => {
         id: 'e',
         start: '2026-06-15T07:00:00.000Z',
         end: '2026-06-15T08:00:00.000Z',
-        recurrence: { rrule: 'FREQ=WEEKLY;UNTIL=20261231T235959Z', exceptions: [], tzid: 'Europe/Berlin' },
+        recurrence: { rrule: 'FREQ=WEEKLY;UNTIL=20261231T235959Z', exceptions: [] },
+        tzid: 'Europe/Berlin',
       }),
     ).toThrow(/installSeriesClockRules/);
   });

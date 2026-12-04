@@ -293,11 +293,13 @@ fn map_event(
         ev.property_value("RRULE").map(|r| EventRecurrence {
             rrule: r.to_string(),
             exceptions: collect_exdates(ev, zones),
-            // Carry the master DTSTART's zone so the frontend expands the rule in
-            // local wall-clock time (DST-correct). `None` for floating/Z/all-day.
-            tzid: start_tzid,
         })
     };
+    // A series carries its master DTSTART's zone, so the frontend expands the
+    // rule in local wall-clock time (DST-correct); `None` for floating, `Z`
+    // and all-day. A single event's zone is read in the next step of
+    // DESIGN-event-time-zone.md (T3).
+    let series_tzid = recurrence.as_ref().and(start_tzid);
 
     // Created / updated fallback chain. icalendar exposes a few
     // typed accessors but they don't always give us UTC straight,
@@ -429,6 +431,8 @@ fn map_event(
         end,
         all_day,
         recurrence,
+        tzid: series_tzid.clone(),
+        end_tzid: series_tzid,
         color_label: None,
         color_hex,
         reminders,
@@ -1280,10 +1284,7 @@ pub fn invitation_request(
 /// unchanged for all-day and non-recurring (bare-UTC) events.
 fn with_vtimezone(mut ical: String, event: &NewEvent) -> String {
     // The core's rule: an all-day series writes no zone (decision 46a).
-    let Some(tzid) = cal_core::written_series_zone(
-        event.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
-        event.all_day,
-    ) else {
+    let Some(tzid) = cal_core::written_series_zone(event.series_zone(), event.all_day) else {
         return ical;
     };
     // Seed the DST-rule probe with the event's start year. A yearly rule is
@@ -1330,6 +1331,8 @@ pub fn event_to_ical_preserving(event: &Event, mut prior: PriorAlarms) -> String
         end: event.end,
         all_day: event.all_day,
         recurrence: event.recurrence.clone(),
+        tzid: event.tzid.clone(),
+        end_tzid: event.end_tzid.clone(),
         color_label: event.color_label.clone(),
         color_hex: event.color_hex.clone(),
         reminders: event.reminders.clone(),
@@ -1437,11 +1440,8 @@ fn apply_common(
         // the local day of `event.end` is exactly the right exclusive
         // boundary.
         ical_ev.ends(event.end.with_timezone(&Local).date_naive());
-    } else if let Some(tzid) = cal_core::written_series_zone(
-        event.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
-        event.all_day,
-    )
-    .filter(|t| !t.eq_ignore_ascii_case("UTC"))
+    } else if let Some(tzid) = cal_core::written_series_zone(event.series_zone(), event.all_day)
+        .filter(|t| !t.eq_ignore_ascii_case("UTC"))
     {
         // A zoned recurring master must keep its TZID on write-back, else the
         // next read flattens DTSTART to a bare UTC instant, drops the zone, and
@@ -2013,7 +2013,7 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         assert_eq!(events[0].start, instant("2026-11-16T09:00:00Z"));
         assert_eq!(events[0].end, instant("2026-11-16T09:30:00Z"));
         let recurrence = events[0].recurrence.as_ref().unwrap();
-        assert_eq!(recurrence.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(events[0].tzid.as_deref(), Some("Europe/Berlin"));
         assert_eq!(recurrence.exceptions, [instant("2026-11-23T09:00:00Z")]);
     }
 
@@ -2181,8 +2181,9 @@ END:VCALENDAR\r
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                 exceptions: vec![gap],
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             color_label: None,
             color_hex: None,
             reminders: vec![Reminder {
@@ -2229,7 +2230,7 @@ END:VCALENDAR\r
         );
         assert_eq!(read.start, start);
         let recurrence = read.recurrence.as_ref().unwrap();
-        assert_eq!(recurrence.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(read.tzid.as_deref(), Some("Europe/Berlin"));
         assert_eq!(recurrence.exceptions, [gap]);
         assert_eq!(read.reminders.len(), 1);
     }
@@ -2359,7 +2360,8 @@ END:VCALENDAR\r
             Utc.with_ymd_and_hms(2025, 12, 15, 0, 0, 0).unwrap()
         );
         let rec = ev.recurrence.as_ref().expect("recurring master");
-        assert_eq!(rec.tzid.as_deref(), Some("America/New_York"));
+        assert_eq!(ev.tzid.as_deref(), Some("America/New_York"));
+        assert_eq!(ev.end_tzid.as_deref(), Some("America/New_York"));
         assert!(rec.rrule.contains("BYDAY=2SU"));
     }
 
@@ -2382,7 +2384,7 @@ END:VCALENDAR\r
 "
             );
             let events = parse_calendar_data(&body, "cal-1").unwrap();
-            assert_eq!(events[0].recurrence.as_ref().unwrap().tzid, None);
+            assert_eq!(events[0].tzid, None);
         }
     }
 
@@ -2412,10 +2414,7 @@ END:VCALENDAR\r
         // Re-reading keeps both the exact instant and the zone (no drift on edit).
         let reread = parse_calendar_data(&ical, "cal-1").unwrap().remove(0);
         assert_eq!(reread.start, ev.start);
-        assert_eq!(
-            reread.recurrence.as_ref().unwrap().tzid.as_deref(),
-            Some("America/New_York")
-        );
+        assert_eq!(reread.tzid.as_deref(), Some("America/New_York"));
     }
 
     #[test]
@@ -2514,10 +2513,7 @@ END:VCALENDAR\r
 ";
         let mut ev = parse_calendar_data(all_day, "cal-1").unwrap().remove(0);
         assert!(ev.all_day);
-        ev.recurrence
-            .as_mut()
-            .expect("the series keeps its rule")
-            .tzid = Some("Europe/Berlin".into());
+        ev.tzid = Some("Europe/Berlin".into());
         let ical = event_to_ical(&ev);
         assert!(!ical.contains("VTIMEZONE"), "no VTIMEZONE:\n{ical}");
         assert!(!ical.contains("TZID="), "no TZID:\n{ical}");
@@ -2580,10 +2576,7 @@ END:VEVENT
 END:VCALENDAR
 ";
         let ev = parse_calendar_data(body, "cal-1").unwrap().remove(0);
-        assert_eq!(
-            ev.recurrence.as_ref().unwrap().tzid.as_deref(),
-            Some("Europe/Berlin")
-        );
+        assert_eq!(ev.tzid.as_deref(), Some("Europe/Berlin"));
         let ical = event_to_ical(&ev);
         assert!(
             !ical.contains("VTIMEZONE"),
@@ -2618,7 +2611,7 @@ END:VCALENDAR\r
 ";
         let ev = parse_calendar_data(body, "cal-1").unwrap().remove(0);
         // Precondition: the reader really did surface tzid = Some("UTC").
-        assert_eq!(ev.recurrence.as_ref().unwrap().tzid.as_deref(), Some("UTC"));
+        assert_eq!(ev.tzid.as_deref(), Some("UTC"));
 
         let ical = event_to_ical(&ev);
         assert!(!ical.contains("VTIMEZONE"), "no VTIMEZONE for UTC:\n{ical}");
@@ -2771,8 +2764,9 @@ END:VCALENDAR\r
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=WE".into(),
                 exceptions: vec![Utc.with_ymd_and_hms(2026, 6, 3, 8, 0, 0).unwrap()],
-                tzid: None,
             }),
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -2822,6 +2816,8 @@ END:VCALENDAR\r
             end: local_midnight_utc(2026, 5, 21),
             all_day: true,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -2859,6 +2855,8 @@ END:VCALENDAR\r
             end: local_midnight_utc(2026, 6, 12),
             all_day: true,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -2889,8 +2887,9 @@ END:VCALENDAR\r
             recurrence: Some(EventRecurrence {
                 rrule: rrule.into(),
                 exceptions,
-                tzid: None,
             }),
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -3047,6 +3046,8 @@ END:VCALENDAR\r
             end: Utc.with_ymd_and_hms(2026, 5, 20, 9, 0, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -3210,6 +3211,8 @@ END:VCALENDAR\r
             end: Utc.with_ymd_and_hms(2026, 5, 20, 9, 0, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![
@@ -4037,6 +4040,8 @@ END:VCALENDAR\r
                 end: Utc.with_ymd_and_hms(2026, 9, 6, 9, 0, 0).unwrap(),
                 all_day: false,
                 recurrence: None,
+                tzid: None,
+                end_tzid: None,
                 color_label: None,
                 color_hex: None,
                 reminders,
@@ -4117,6 +4122,8 @@ END:VCALENDAR\r
             end: Utc.with_ymd_and_hms(2026, 5, 20, 9, 0, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: color_hex.map(str::to_string),
             reminders: Vec::new(),

@@ -1753,7 +1753,15 @@ impl Host {
                     .get_event_by_id(&record.row_id)
                     .map_err(map_store_err)?
                     .ok_or(StoreError::NotFound)?;
-                patch_field(&mut row, &record.field, &remote_value)?;
+                row = sync_engine::take_remote_event_field(
+                    &row,
+                    &record.field,
+                    record.local_value.as_deref(),
+                    &remote_value,
+                )
+                .map_err(|err| StoreError::Storage {
+                    detail: format!("patch event row: {err}"),
+                })?;
                 row.updated_at = chrono::Utc::now();
                 self.adapter
                     .upsert_event_from_sync(&row)
@@ -3809,6 +3817,8 @@ impl Host {
                 end: event.end,
                 all_day: event.all_day,
                 recurrence: event.recurrence.clone(),
+                tzid: event.tzid.clone(),
+                end_tzid: event.end_tzid.clone(),
                 color_label: event.color_label.clone(),
                 color_hex: event.color_hex.clone(),
                 reminders: event.reminders.clone(),
@@ -12715,6 +12725,8 @@ mod tests {
                 end: at,
                 all_day: false,
                 recurrence: None,
+                tzid: None,
+                end_tzid: None,
                 color_label: None,
                 color_hex: None,
                 reminders: Vec::new(),

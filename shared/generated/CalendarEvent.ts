@@ -5,7 +5,32 @@ import type { EventRecurrence } from "./EventRecurrence";
 import type { Reminder } from "./Reminder";
 import type { SoundConfig } from "./SoundConfig";
 
-export type CalendarEvent = { id: string, calendar_id: string, title: string, description: string | null, location: string | null, start: string, end: string, all_day: boolean, recurrence: EventRecurrence | null, color_label: ColorLabelId | null, 
+export type CalendarEvent = { id: string, calendar_id: string, title: string, description: string | null, location: string | null, start: string, end: string, all_day: boolean, recurrence: EventRecurrence | null, 
+/**
+ * The zone of the start: the clock the event is meant on, entered on and
+ * labelled with at its provider (DESIGN-event-time-zone.md, E5, T1). For
+ * a series, the clock it repeats on, so each occurrence keeps its wall
+ * time across a change of daylight saving time. The start itself stays
+ * an instant: for a single event the zone changes neither when it takes
+ * place nor when its reminder rings.
+ *
+ * `None` is no zone: a series repeats in UTC, and a single event stands
+ * on the device's clock in the editor (T2). Some stored names mean none
+ * too: a UTC name, or one tzdata does not know (see
+ * [`crate::series_clock_zone`]). An all-day event has none (46a).
+ *
+ * Always written, `null` included: a sync merge keeps the old value of a
+ * key that is missing, so a removed zone would never reach the other
+ * devices.
+ */
+tzid: string | null, 
+/**
+ * The zone of the end, the clock the end is meant on: a flight leaves
+ * Berlin and lands in New York (E7). Stored even where it is the start's
+ * zone; whether the two are linked is a state of the editor, not of the
+ * event (E9). `None` and always written as for [`tzid`](Self::tzid).
+ */
+end_tzid: string | null, color_label: ColorLabelId | null, 
 /**
  * Transport-only native per-event color as `#RRGGBB`, used only with
  * providers that store a color on the event itself (RFC 7986 `COLOR`,

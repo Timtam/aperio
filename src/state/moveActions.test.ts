@@ -325,8 +325,8 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
       recurrence: {
         rrule: 'FREQ=DAILY',
         exceptions: ['2026-06-03T09:00:00Z', '2026-06-05T09:00:00Z'],
-        tzid: null,
       },
+      tzid: null,
     }) as unknown as CalendarEvent;
   const changedRow = () =>
     ({
@@ -361,7 +361,7 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
     }
     const { request } = callsTo('create_event')[0][1];
     expect(request.recurrence.exceptions).toEqual(['2026-06-03T09:00:00Z']);
-    expect(request.recurrence.tzid).toBeNull();
+    expect(request.tzid).toBeNull();
   });
 
   it('writes nothing when the series rows cannot be read', async () => {
@@ -711,8 +711,8 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO',
         exceptions: ['2026-06-22T09:00:00.000Z'],
-        tzid: 'Pacific/Kiritimati',
       },
+      tzid: 'Pacific/Kiritimati',
     } as unknown as CalendarEvent;
     serving(zoned);
     const dropped = new Date('2026-06-15T11:00:00.000Z');
@@ -722,7 +722,7 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
     expect(row.start).toBe('2026-06-15T11:00:00.000Z');
     expect(row.recurrence.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
     expect(row.recurrence.exceptions).toEqual(['2026-06-22T11:00:00.000Z']);
-    expect(row.recurrence.tzid).toBe('Pacific/Kiritimati');
+    expect(row.tzid).toBe('Pacific/Kiritimati');
   });
 
   it('places an hour-grid drop by the dragged row on the series clock', async () => {
@@ -733,7 +733,8 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
       ...master,
       start: '2026-01-05T14:00:00.000Z',
       end: '2026-01-05T14:30:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [], tzid: 'America/New_York' },
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+      tzid: 'America/New_York',
     } as unknown as CalendarEvent;
     serving(zoned);
     const occ = occurrenceOf(zoned, '2026-03-16T13:00:00.000Z');
@@ -752,7 +753,8 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
       ...master,
       start: '2026-03-06T14:00:00.000Z',
       end: '2026-03-06T14:30:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=FR', exceptions: [], tzid: 'America/New_York' },
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=FR', exceptions: [] },
+      tzid: 'America/New_York',
     } as unknown as CalendarEvent;
     serving(zoned);
     const occ = occurrenceOf(zoned, '2026-03-13T13:00:00.000Z');
@@ -790,8 +792,8 @@ describe('moving a whole series (dragged with the whole-series scope)', () => {
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO;UNTIL=20261026T075959Z',
         exceptions: [],
-        tzid: 'Europe/Berlin',
       },
+      tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent;
     serving(berlin);
     expect(await moveEventToDay(berlin, localKey(berlin.start, -7), 'series')).toBe(true);
@@ -917,7 +919,8 @@ describe('a legacy end at the blind spot moves as its calendar reads it', () => 
     start: '2026-11-03T00:00:00.000Z',
     end: '2026-11-03T01:00:00.000Z',
     all_day: false,
-    recurrence: { rrule: 'FREQ=DAILY;UNTIL=20261110T235959Z', exceptions: [], tzid: 'America/New_York' },
+    recurrence: { rrule: 'FREQ=DAILY;UNTIL=20261110T235959Z', exceptions: [] },
+    tzid: 'America/New_York',
     color_label: null,
     reminders: [],
     sound: null,

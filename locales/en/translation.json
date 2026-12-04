@@ -1357,7 +1357,9 @@
         "notes": "Notes",
         "priority": "Priority",
         "recurrence": "Recurrence",
-        "seriesZone": "Series time zone"
+        "seriesZone": "Series time zone",
+        "tzid": "Start time zone",
+        "end_tzid": "End time zone"
       },
       "listLabel": "Open sync conflicts",
       "resolved": "Conflict resolved.",

@@ -135,7 +135,13 @@ const SettingsStack = createNativeStackNavigator<RootStackParamList>();
 // it), so reopening the app restores where you left off — like the desktop.
 // Survives launches via AsyncStorage; a corrupt value just falls back to the
 // default tab.
-const NAV_STATE_KEY = 'aperio.nav.state';
+// The navigation state holds whole rows in some route params (an import's
+// events, an invitation's or a move's event). A build whose rows changed shape
+// must not restore the older ones: the core reads them without what moved
+// (0.3.0: the zone left the repeat, DESIGN-event-time-zone.md, T1). Such a
+// change takes a new key; the older ones are dropped.
+const NAV_STATE_KEY = 'aperio.nav.state.v2';
+const OLDER_NAV_STATE_KEYS = ['aperio.nav.state'];
 
 // Screens that keep the native bottom tab bar: the four tab roots PLUS the
 // alternate calendar views (Week/Month/Agenda/Year are siblings of the Day view
@@ -665,6 +671,7 @@ function AppContent() {
     // pref joins them so, when on, the restored views open on today, and the
     // two week prefs so the calendar screens start on the stored week start
     // and week numbers instead of correcting their heading after opening.
+    void AsyncStorage.multiRemove(OLDER_NAV_STATE_KEYS).catch(() => {});
     const navRestore = Promise.all([
       AsyncStorage.getItem(NAV_STATE_KEY),
       readStartOnToday(),

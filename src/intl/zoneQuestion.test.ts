@@ -255,7 +255,9 @@ describe('the series after an answer (question 12)', () => {
       id: 's',
       start: SUNDAY_LATE,
       end: '2026-11-23T00:30:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SU', exceptions: [], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SU', exceptions: [] },
+      tzid: null,
+      end_tzid: null,
     };
     const applied = zoneAppliedSeries(
       series,
@@ -266,8 +268,13 @@ describe('the series after an answer (question 12)', () => {
       id: 's',
       start: '2026-11-21T23:30:00.000Z',
       end: '2026-11-22T00:30:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SU', exceptions: ['2026-11-28T23:30:00.000Z'], tzid: BERLIN },
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SU', exceptions: ['2026-11-28T23:30:00.000Z'] },
+      // The zone of the start and of the end alike (DESIGN-event-time-zone.md, T1).
+      tzid: BERLIN,
+      end_tzid: BERLIN,
     });
-    expect(zoneAppliedSeries(series, { start: SUNDAY_LATE, rrule: 'FREQ=DAILY', exceptions: [] }, null).recurrence?.tzid).toBeNull();
+    const onUtc = zoneAppliedSeries(series, { start: SUNDAY_LATE, rrule: 'FREQ=DAILY', exceptions: [] }, null);
+    expect(onUtc.tzid).toBeNull();
+    expect(onUtc.end_tzid).toBeNull();
   });
 });

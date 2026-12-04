@@ -174,6 +174,29 @@ pub struct Event {
     pub end: DateTime<Utc>,
     pub all_day: bool,
     pub recurrence: Option<EventRecurrence>,
+    /// The zone of the start: the clock the event is meant on, entered on and
+    /// labelled with at its provider (DESIGN-event-time-zone.md, E5, T1). For
+    /// a series, the clock it repeats on, so each occurrence keeps its wall
+    /// time across a change of daylight saving time. The start itself stays
+    /// an instant: for a single event the zone changes neither when it takes
+    /// place nor when its reminder rings.
+    ///
+    /// `None` is no zone: a series repeats in UTC, and a single event stands
+    /// on the device's clock in the editor (T2). Some stored names mean none
+    /// too: a UTC name, or one tzdata does not know (see
+    /// [`crate::series_clock_zone`]). An all-day event has none (46a).
+    ///
+    /// Always written, `null` included: a sync merge keeps the old value of a
+    /// key that is missing, so a removed zone would never reach the other
+    /// devices.
+    #[serde(default)]
+    pub tzid: Option<String>,
+    /// The zone of the end, the clock the end is meant on: a flight leaves
+    /// Berlin and lands in New York (E7). Stored even where it is the start's
+    /// zone; whether the two are linked is a state of the editor, not of the
+    /// event (E9). `None` and always written as for [`tzid`](Self::tzid).
+    #[serde(default)]
+    pub end_tzid: Option<String>,
     pub color_label: Option<ColorLabelId>,
     /// Transport-only native per-event color as `#RRGGBB`, used only with
     /// providers that store a color on the event itself (RFC 7986 `COLOR`,
@@ -425,6 +448,12 @@ pub struct NewEvent {
     pub end: DateTime<Utc>,
     pub all_day: bool,
     pub recurrence: Option<EventRecurrence>,
+    /// The zone of the start — see [`Event::tzid`].
+    #[serde(default)]
+    pub tzid: Option<String>,
+    /// The zone of the end — see [`Event::end_tzid`].
+    #[serde(default)]
+    pub end_tzid: Option<String>,
     pub color_label: Option<ColorLabelId>,
     /// Native per-event color as `#RRGGBB` for this create — see
     /// [`Event::color_hex`]. The host fills it from `color_label` for a
@@ -476,12 +505,29 @@ pub struct NewEvent {
     pub invites_by_file: bool,
 }
 
+impl NewEvent {
+    /// The zone a series repeats on — see [`Event::series_zone`].
+    pub fn series_zone(&self) -> Option<&str> {
+        self.recurrence.as_ref().and(self.tzid.as_deref())
+    }
+}
+
 /// serde `skip_serializing_if` predicate: keep a `false` flag off the wire.
 fn is_false(b: &bool) -> bool {
     !*b
 }
 
 impl Event {
+    /// The zone a series repeats on: [`tzid`](Self::tzid) where the event
+    /// repeats, `None` for a single one.
+    ///
+    /// The adapters read and write a zone only for a series so far, as they
+    /// did while it lived in the rule. Every event's zones reach the providers
+    /// in the next step of DESIGN-event-time-zone.md (T3, T4).
+    pub fn series_zone(&self) -> Option<&str> {
+        self.recurrence.as_ref().and(self.tzid.as_deref())
+    }
+
     /// The event as a read carries it: every transient signal of a write
     /// (`send_invitations`, `keep_fields`, …) and every result of one
     /// (`deletions_not_restored`, `original_left_in`) back at its empty value.
@@ -519,17 +565,6 @@ pub struct EventRecurrence {
     pub rrule: String,
     /// Exception dates that should be skipped.
     pub exceptions: Vec<DateTime<Utc>>,
-    /// IANA time zone of the master DTSTART (e.g. `America/New_York`), when the
-    /// source carried one. The frontend expands the rule in this zone so every
-    /// occurrence keeps its local wall-clock time across DST (otherwise a series
-    /// authored in winter drifts an hour — and can slip a day — once it crosses
-    /// into summer). `None` = expand in UTC (floating / `Z` / all-day), which
-    /// preserves the prior behaviour for those shapes. Some stored names mean
-    /// UTC too — a UTC name, or one tzdata does not know; see
-    /// [`crate::series_clock_zone`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
-    pub tzid: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

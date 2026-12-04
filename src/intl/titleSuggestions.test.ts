@@ -126,7 +126,6 @@ describe('what an earlier event lends a new one', () => {
       recurrence: {
         rrule: 'FREQ=WEEKLY;COUNT=10',
         exceptions: ['2026-03-09T09:00:00.000Z'],
-        tzid: null,
       },
     };
     const fill = eventPrefillFrom(weekly);
@@ -142,7 +141,6 @@ describe('what an earlier event lends a new one', () => {
       recurrence: {
         rrule: 'FREQ=WEEKLY;UNTIL=20260401T090000Z',
         exceptions: [],
-        tzid: null,
       },
     };
     expect(eventPrefillFrom(ended, new Date('2026-08-10T00:00:00Z')).rrule).toBeNull();
@@ -155,7 +153,7 @@ describe('what an earlier event lends a new one', () => {
   it('keeps a COUNT-bounded repetition, which counts from wherever it starts', () => {
     const counted: PrefillableEvent = {
       ...pastEvent,
-      recurrence: { rrule: 'FREQ=WEEKLY;COUNT=4', exceptions: [], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY;COUNT=4', exceptions: [] },
     };
     expect(eventPrefillFrom(counted, new Date('2030-01-01T00:00:00Z')).rrule).toBe(
       'FREQ=WEEKLY;COUNT=4',

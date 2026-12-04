@@ -186,7 +186,16 @@ fn apply_take_remote(
                     code: "not_found",
                     message: "event for conflict no longer exists".into(),
                 })?;
-            patch_field(&mut row, &record.field, &remote_value)?;
+            row = sync_engine::take_remote_event_field(
+                &row,
+                &record.field,
+                record.local_value.as_deref(),
+                &remote_value,
+            )
+            .map_err(|err| CommandError {
+                code: "internal",
+                message: format!("patch event row: {err}"),
+            })?;
             row.updated_at = chrono::Utc::now();
             adapter
                 .upsert_event_from_sync(&row)

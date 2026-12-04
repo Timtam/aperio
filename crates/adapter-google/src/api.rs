@@ -1022,7 +1022,7 @@ pub async fn update_event(state: &ApiState, ev: &Event) -> GoogleResult<Event> {
     if ev.truncate_tail_overrides && !ev.all_day {
         // The end as the views read it, on the series' clock (101b, 116a).
         if let Some(until) = ev.recurrence.as_ref().and_then(|r| {
-            cal_core::series_end_instant(&r.rrule, ev.start, false, r.tzid.as_deref())
+            cal_core::series_end_instant(&r.rrule, ev.start, false, ev.series_zone())
                 .or_else(|| rrule_until_instant(&r.rrule))
         }) {
             if let Err(e) =
@@ -2351,6 +2351,8 @@ mod tests {
                 .unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -2380,6 +2382,8 @@ mod tests {
                 .unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -2698,6 +2702,8 @@ mod tests {
                 .unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -2756,6 +2762,8 @@ mod tests {
                 .unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -3177,6 +3185,8 @@ mod tests {
             end: chrono::Utc.with_ymd_and_hms(2026, 6, 5, 19, 0, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -3540,6 +3550,8 @@ mod tests {
             EventField::End,
             EventField::AllDay,
             EventField::Recurrence,
+            EventField::Zone,
+            EventField::EndZone,
             EventField::Reminders,
         ])
         .await;
