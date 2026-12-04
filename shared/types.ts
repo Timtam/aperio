@@ -212,6 +212,16 @@ export type { TaskListRow as TaskList } from './generated/TaskListRow';
  */
 export type { TaskList as TaskListCore } from './generated/TaskList';
 
+// An event as the host lists it, and a create: `cal_core::Event` (named
+// `CalendarEvent` here, as `Event` is the DOM's) and `cal_core::NewEvent`. One
+// declaration for both surfaces, so a field the core adds reaches every
+// literal that builds one, or the type check fails.
+export type { CalendarEvent } from './generated/CalendarEvent';
+export type { NewEvent } from './generated/NewEvent';
+export type { EventRecurrence } from './generated/EventRecurrence';
+export type { AttendeeResponse } from './generated/AttendeeResponse';
+export type { AttendeeStatus } from './generated/AttendeeStatus';
+
 // File import (DESIGN-file-import.md): what a plugin read out of a file, and
 // the formats the plugins read. `ImportedEvent.recurrence` is the core's
 // recurrence shape, the same JSON as `CalendarEvent.recurrence`.

@@ -1052,7 +1052,9 @@ Vorschläge sind nicht aufgenommen.
       aus Daten, auf parseDayKey umstellen und null behandeln; kommt er aus
       localDateKey, begründet so lassen. Außerdem prüfen, ob parseDayKey in
       shared überhaupt noch einen Aufrufer hat.
-- [ ] **Eigene Zone eines Einzeltermins beim Speichern behalten.** Ein
+- [ ] **Eigene Zone eines Einzeltermins beim Speichern behalten.**
+      ↳ Seit 2026-12-01 Stufe 1 von `DESIGN-event-time-zone.md` (Toni: Zone
+      jedes Termins, mit Auswahl; die Zone wandert an den Termin). Ein
       einmaliger Termin mit Uhrzeit verliert beim Speichern die Zeitzone, die
       der Kalenderdienst geschickt hat. Google schreibt `Etc/UTC`
       (crates/adapter-google/src/mapping.rs, range_to_write), Graph `UTC`

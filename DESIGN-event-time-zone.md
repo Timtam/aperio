@@ -1,0 +1,329 @@
+# Zeitzone jedes Termins — Entwurf
+
+Status: **entschieden (2026-12-01), Stufe 1 im Bau.** Erledigt: T11 (die
+Termin-Typen werden erzeugt, 2026-12-04). Toni hat die
+Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
+Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
+Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
+folgt. Gebaut wird in drei Stufen (E8).
+
+Grundlage ist eine Kartierung des Codes in vier Bereichen (Kern und Speicher,
+Anbieter, Editoren, Entwurfsgeschichte; wf_7d0d65e6-bfc, nur lesend) auf
+main 43699301. Dieses Dokument baut auf `DESIGN-series-time-zone.md` auf: Was
+dort für Serien entschieden ist, gilt weiter, wo hier nichts anderes steht.
+Es zählt seine Entscheidungen mit E, T und O, weil die Nummern 101 bis 106
+schon doppelt belegt sind (58a-Bogen vom 21.09. und 101b bis 106a dort).
+
+## Der Anlass
+
+Toni, 2026-12-01, nach Build 79: Beim Bearbeiten eines Einzeltermins gibt es
+keine Zeitzonen-Auswahl. „Wenn ich einer Person in einer anderen Zeitzone
+einen Einzeltermin schicke, muss das doch auch übertragbar sein?“
+
+Die Antwort von heute: Der Zeitpunkt kommt richtig an. Jeder Schreiber schickt
+einen Einzeltermin als festen Zeitpunkt in UTC, und der Kalender des
+Empfängers rechnet ihn in dessen Ortszeit um. Verloren geht etwas anderes:
+
+- **Die Beschriftung.** Liefert der Anbieter einen Termin als „15:00 Berlin“,
+  schreibt Aperio ihn nach dem Bearbeiten als „14:00 UTC“ zurück. Outlook und
+  Google zeigen in den Details dann UTC (gemessen bei iCloud, Live-Lauf 6,
+  TODO „das ist 18a“).
+- **Die Eingabe auf einer fremden Uhr.** „15:00 New York“ muss man heute
+  selbst in Ortszeit umrechnen.
+- **Die Zone beim Wechsel.** Wird ein Einzeltermin zur Serie, nimmt sie die
+  Zone des Geräts, nicht die des Termins; wird eine Serie zum Einzeltermin,
+  verliert er ihre Zone.
+- **Zwei Zonen.** Ein Flug beginnt in Berlin und endet in New York; jeder
+  Anbieter kennt dafür eine eigene Zone am Ende, Aperio keine.
+
+## Was eine Zone bei einem Einzeltermin ist
+
+Bei einer Serie entscheidet die Zone, wann die Termine stattfinden: „jeden
+Montag 9:00“ wird jede Woche neu in einen Zeitpunkt übersetzt, und ohne die
+richtige Zone rutscht die Serie nach jeder Zeitumstellung um eine Stunde. Ein
+Einzeltermin ist dagegen ein fester Zeitpunkt. Seine Zone ändert nicht, wann
+er stattfindet oder wann seine Erinnerung kommt. Sie ist:
+
+- die Uhr, auf der der Termin gemeint ist und eingegeben wird,
+- die Beschriftung, die der Anbieter speichert und die Empfänger sehen,
+- die Zone, die er mitnimmt, wenn er zur Serie wird.
+
+Der Zeitpunkt bleibt die Wahrheit (`Event.start`/`end` bleiben Zeitpunkte).
+Ändert tzdata später die Regeln einer Zone, bleibt der Termin zum selben
+Zeitpunkt; seine Uhrzeit auf dieser Uhr kann sich dann verschieben. So hält es
+der Serienteil schon (Risiko „Zwei Zonen-Datenbanken“ dort). Die Zone am Ende
+ist bei einer Serie ebenso nur die Uhr des Endes: Die Dauer jedes Termins
+bleibt, wie sie ist.
+
+## Entscheidungen (Toni, 2026-12-01)
+
+- **E1 — Vorgabe: die Zone des Geräts.** Ein neuer Termin mit Uhrzeit, auch
+  ohne Wiederholung, bekommt die Zone des Geräts, am Beginn und am Ende, wie
+  neue Serien (117a) und wie Outlook, Google und Apple es tun. Ganztägige
+  Termine bekommen keine Zone (46a). Damit ist die Notiz vom 21. September
+  2026 (damals 103/104 im 58a-Bogen, bisher nur in Claudes Gedächtnis)
+  entschieden und aufgeschrieben.
+- **E2 — Jede Zone direkt nach ihrer Zeit.** Für Einzeltermine und Serien
+  gleich steht jeder Zonen-Knopf direkt nach dem Datums- und Uhrzeitfeld, zu
+  dem er gehört: Startdatum, Startzeit, „Zeitzone Beginn“, Enddatum, Endzeit,
+  „Zeitzone Ende“ (Toni: „er sollte bei den zeitlichen Bestandteilen des
+  Termins stehen“). Die Stelle aus Stufe 12 nach der Wiederholung entfällt.
+  Die Knöpfe springen nicht, wenn die Wiederholung an- oder ausgeht.
+- **E3 — Genannt wird die Zone nur im Editor.** Ansichten, Agenda, Widget,
+  Erinnerungen und Ansagen bleiben in Gerätezeit, wie bei Serien. Der Editor
+  nennt die Zonen, auch bei einer Einladung, die er nur zum Lesen öffnet, mit
+  der Zeile „Auf diesem Gerät (Berlin): …“, wo die Uhren abweichen.
+- **E4 — Eine Zone, die der Kalender nicht speichern kann, wird abgelehnt,**
+  wie bei Serien (98a, 139a): Speichern geht erst mit einer Zone, die der
+  Kalender kennt. Die Ablehnung nennt keinen Anbieter (132a).
+- **E5 — Die Zone liegt am Termin, nicht in der Regel.** Heute steckt die Zone
+  einer Serie in `recurrence.tzid`. Künftig hat jeder Termin mit Uhrzeit seine
+  Zonen selbst; die Serie liest die Zone des Beginns dort. Eine Stelle für
+  beide, damit beim Wechsel nichts verloren geht.
+- **E6 — Beim Wechsel bleiben die Zonen.** Ein Einzeltermin, der zur Serie
+  wird, behält seine Zonen; eine Serie, deren Wiederholung ausgeht, auch. Die
+  Felder bleiben auf derselben Uhr.
+- **E7 — Eine eigene Zone für das Ende, auch bei Serien.** „Zeitzone Ende“
+  gibt es für jeden Termin mit Uhrzeit.
+- **E8 — In Stufen.** Erst die Zonen behalten (lesen und zurückschreiben, ohne
+  Bedienung, mit Live-Messungen je Anbieter, die Toni startet), dann die
+  Auswahl in beiden Editoren, dann die übrigen Wege (Kopieren, Import,
+  Schnell-Hinzufügen und so weiter).
+- **E9 — Die beiden Zonen ziehen miteinander mit, bis eine einzeln geändert
+  wurde.** Ändert man die Zone am Beginn, ändert sich die am Ende mit, und
+  umgekehrt, solange die andere nicht selbst schon gewählt wurde. Beispiel
+  (Toni): Neuer Termin, man ändert eine der beiden Zonen, die andere ändert
+  sich mit; ändert man danach die andere noch einmal, gilt sie für sich, und
+  von da an sind beide unabhängig. Ein gespeicherter Termin mit derselben Zone
+  an Beginn und Ende öffnet ebenso verbunden; einer mit zwei Zonen (ein Flug)
+  öffnet getrennt. Siehe „Mitziehen der Zonen“.
+- **E10 — Bei Einzelterminen heißt die UTC-Zeile „Keine eigene Zeitzone (Uhr
+  dieses Geräts)“.** Ein gewähltes UTC wäre beim nächsten Öffnen nicht von
+  „keine Zone“ zu unterscheiden, weil die Anbieter UTC auch für Termine ohne
+  Zone liefern (T2). Bei Serien bleibt „UTC (ohne Sommerzeit)“.
+- **E11 — „Nur dieser Termin“: Der Kalender sagt, ob es geht.** Ein Adapter
+  erklärt, ob er ein Vorkommen einer Serie mit eigener Zone schreiben kann
+  (iCloud und Google können es, Exchange nicht). Wenn ja, hat „Nur dieser
+  Termin“ die beiden Zonen-Knöpfe; wenn nein, nennt der Editor die Zone der
+  Serie nur zum Lesen.
+- **E12 — Mitziehen bei Gruppen: Die Zone zieht mit wie die Zeit.** Eine
+  geänderte Zone eines Einzeltermins steht in der Mitzieh-Frage wie die
+  anderen Felder und geht an die Kopien (bisher nur zwischen Serien, 23b).
+- **E13 — Ziehen in der Ansicht rechnet auf der Uhr des Termins.** Wird ein
+  Termin auf New-York-Uhr um einen Tag verschoben, bleibt seine Uhrzeit in New
+  York gleich; in Gerätezeit kann er dabei über eine Zeitumstellung eine
+  Stunde wandern.
+- **E14 — Nur die Zone einer Besprechung geändert: wie jede Änderung.** Der
+  Zeitpunkt bleibt, aber die Anbieter schicken den Gästen eine Aktualisierung;
+  das läuft über den üblichen Weg („Teilnehmer benachrichtigen“ und die Fragen,
+  die Aperio bei jeder Änderung einer Besprechung stellt).
+
+Die Knöpfe heißen „Zeitzone Beginn: {Eintrag}“ und „Zeitzone Ende:
+{Eintrag}“ (Toni).
+
+## Mitziehen der Zonen (E9)
+
+Der Editor merkt sich je Zone, ob sie in dieser Sitzung einzeln gewählt wurde.
+
+- Beim Öffnen: Ein neuer Termin und ein gespeicherter mit gleicher Zone an
+  Beginn und Ende sind **verbunden** (keine der beiden gilt als einzeln
+  gewählt). Ein gespeicherter Termin mit zwei Zonen ist **getrennt** (beide
+  gelten als gewählt).
+- Wählt man die Zone am Beginn, gilt sie als gewählt; die Zone am Ende
+  bekommt dieselbe, sofern sie nicht selbst schon gewählt wurde. Umgekehrt
+  ebenso.
+- Damit genügt eine Wahl an der zweiten Stelle, um die beiden zu trennen. Wer
+  danach die erste noch einmal ändert, ändert nur sie.
+- Was beim Mitziehen mit den Feldern geschieht, folgt denselben Regeln wie die
+  Wahl selbst (siehe „Die Bedienung“): Bei einem neuen Termin bleiben die
+  getippten Uhrzeiten, bei einem gespeicherten der Zeitpunkt.
+- Die Ansage nach einer Wahl nennt, was sich mitgeändert hat, etwa „Zeitzone
+  Beginn: New York. Zeitzone Ende ebenfalls New York.“
+- Wird der Termin ganztägig und wieder mit Uhrzeit, kommen die Zonen mit ihrem
+  Stand wieder, so wie die Felder.
+
+## Technische Festlegungen (Vorschlag)
+
+**T1 — Modell.** `Event` und `NewEvent` (crates/cal-core/src/types.rs) bekommen
+`tzid: Option<String>` (Zone des Beginns) und `end_tzid: Option<String>` (Zone
+des Endes). Gespeichert wird `end_tzid` auch dann, wenn es gleich `tzid` ist;
+ob die beiden verbunden sind (E9), ist ein Zustand des Editors, kein Feld des
+Termins. `EventRecurrence.tzid` entfällt; alle Leser der Serien-Zone (rund 18
+Rust- und 16 TS-Dateien, dazu der Sync-Abgleich und der Konfliktdialog) lesen
+`Event.tzid`. Vor dem Release gibt es keine Rücksicht auf alte
+Schnittstellen, nur Migrationen ohne Datenverlust. Beide Felder werden immer
+geschrieben, auch als `null` (kein `skip_serializing_if`): Sonst erreicht ein
+Entfernen der Zone die anderen Geräte nie, weil ein fehlender Schlüssel beim
+Zusammenführen den alten Wert behält.
+
+**T2 — Was „keine Zone“ heißt.** Dieselbe Regel wie für Serien (14a, 26a,
+`cal_core::series_clock_zone`): Die 18 UTC-Namen und Namen, die tzdata nicht
+kennt, heißen „keine Zone“. Ein zurückgelesenes UTC gilt nicht als Absicht
+(TODO): Google liefert `Etc/UTC` für alles, was Aperio bisher geschrieben hat,
+Graph `UTC`, CalDAV `Z`, Exchange `Greenwich` mit Ende `tzone://Microsoft/Utc`
+(43b). Ein Einzeltermin ohne Zone steht im Editor auf der Uhr des Geräts (wie
+heute, E10), eine Serie ohne Zone auf UTC (wie heute). Ganztägige Termine
+haben nie eine Zone (46a); die gespeicherte Zone eines ganztägigen
+Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
+
+**T3 — Lesen je Anbieter (Stufe 1).**
+- Google: `start.timeZone`, `end.timeZone`.
+- Microsoft 365 (Graph): `originalStartTimeZone`, `originalEndTimeZone`, denn
+  `start.timeZone` kommt ohne `Prefer`-Kopf als UTC. Windows-, IANA- und
+  eigene Zonen über die Windows-Tabelle und `zone_with_clock` (279).
+- CalDAV und Datei: `DTSTART;TZID`, `DTEND;TZID`; eine Zone, die nur die
+  VTIMEZONE der Datei kennt, über `zone_with_clock` (TODO „Eine Zone, die nur
+  die Datei kennt“).
+- Exchange: `StartTimeZone`, `EndTimeZone` (schon in `ParsedItem`), eigene
+  Definitionen über 279.
+- iPhone: `EKEvent.timeZone` für beide (EventKit kennt keine eigene Zone am
+  Ende; `nil` heißt schwebend, also keine Zone).
+- Android: `EVENT_TIMEZONE`, `EVENT_END_TIMEZONE`.
+- Lokale Kalender: zwei Spalten (T6).
+
+**T4 — Schreiben je Anbieter.** Jeder Schreiber schreibt `tzid` und `end_tzid`,
+wo gesetzt, sonst UTC wie heute (`written_series_zone` wird zu einer Regel für
+alle Termine und beide Ränder). Exchange schreibt die Zonen vor Beginn und
+Ende (240, sonst verschiebt eine neue Zone die gespeicherte Uhrzeit) und beim
+Entfernen ausdrücklich `UTC` (99a). CalDAV schreibt `TZID` mit `VTIMEZONE`
+(`vtimezone_for`), für DTEND die eigene. Android hört auf, bei jedem Speichern
+`UTC` zu setzen (heute ein Fehler, auch ohne dieses Vorhaben). Die
+Einladungsdatei schreibt `DTSTART;TZID`/`DTEND;TZID` mit `VTIMEZONE` auch für
+Einzeltermine und geänderte Vorkommen. Ein Kalender, der nur eine Zone je
+Termin kennt (EventKit), erklärt das (T8); zwei verschiedene Zonen lehnt das
+Speichern dort ab (E4).
+
+**T5 — Änderungen erkennen.** `EventField` (event_diff.rs) bekommt `Zone` und
+`EndZone`. Sonst schreibt eine Änderung nur der Zone nichts: Der Zeitpunkt ist
+gleich, `changed_fields` sieht nichts, und die Schreiber (CalDAV-Abkürzung,
+Googles `keeps_slot`, Exchanges `slot_changed`) lassen alles beim Alten. Die
+Mitzieh-Frage bei Gruppen (E12) und der Versand an Gäste (E14) sehen die
+Zone damit wie jedes andere Feld.
+
+**T6 — Speicher und Sync.** Migration: `events.rrule_tzid` wird zu `tzid`
+(mit Rückfüllung, die auf jedem Gerät gleich läuft), dazu `end_tzid`, für
+Serien gefüllt mit `tzid`; der Leser wirft die Zone nicht mehr weg, wenn es
+keine Regel gibt (`combine_recurrence`); alle fünf Spaltenlisten vor
+`row_to_event` bekommen die Spalten an derselben Stelle. Sync: Die volle
+Zeile trägt beide Felder; `upsert_event_from_sync` übernimmt sie wie gesendet
+(nicht `COALESCE`, sonst lässt sich eine Zone nie entfernen). Ältere Builds
+würden die Zonen in ihrem Schnappschuss fallen lassen; darum sperrt die
+Schema-Version sie aus, wie #130 für 0.2.0. Der Abgleich nach Uhr (Stufe 14,
+`canonicalize_recurrence`) gilt für die neuen Felder, und der Konfliktdialog
+bekommt ihre Namen.
+
+**T7 — Zwischenspeicher neu füllen.** Ohne das tragen alle schon gelesenen
+Termine „keine Zone“, und das erste Speichern schriebe UTC über die Zone des
+Anbieters. Also `CACHE_GENERATION` 11, Exchange `ITEM_PARSER`/`READ_RULE`
+eins höher, Graphs Delta-Marken verworfen (neues `$select`), im selben Schritt,
+in dem die Leser die Zonen liefern.
+
+**T8 — Was ein Kalender über Zonen erklärt.** Die Angabe wandert von
+`recurrence.time_zones` an den Kalender selbst, denn sie gilt jetzt für jeden
+Termin:
+- `time_zones`: welche Zonen er speichert („alle“, „keine“ oder eine Liste;
+  Exchange behält seine Liste, 97a, und die Abfrage beim Server, 41a). Die
+  Gerätekalender speichern keine Regel, aber eine Zone je Termin: Sie werden
+  „alle“.
+- `end_zone`: ob er am Ende eine eigene Zone speichert (EventKit nicht).
+- `occurrence_zone`: ob er ein Vorkommen einer Serie mit eigener Zone schreiben
+  kann (E11; iCloud/CalDAV und Google ja, Exchange nein).
+Die Oberfläche liest nur diese Angaben, nie den Namen eines Adapters (140a).
+
+**T9 — Vorkommen.** Wo der Kalender `occurrence_zone` erklärt, trägt ein
+geändertes Vorkommen seine eigenen Zonen, Vorgabe die der Serie; sonst die der
+Serie, nur zum Lesen (E11). Ein herausgelöster Termin (Exchange `detach`, das
+Herauslösen lokaler Vorkommen) bekommt die Zonen der Serie als seine eigenen
+(E6).
+
+**T10 — Beim Speichern ablehnen (E4).** `zoneSaveRefusal` gilt für jeden Termin
+und beide Zonen; die Sätze verlieren das Wort „Serie“, wo es nicht um eine
+Regel geht. Die Frage „Trotzdem speichern? … Die Serie steht dann auf UTC“
+(22a) bleibt den neuen Serien vorbehalten, deren Kalender die Zone des Geräts
+nicht kennt; ein neuer Einzeltermin in so einem Kalender bekommt ohne Frage
+keine Zone (er rutscht nicht).
+
+**T11 — Typen.** `Event` und `NewEvent` bekommen ts-rs-Typen statt der vier
+handgeschriebenen Kopien (src/api/types.ts, mobile/src/api/calendar.ts). Sonst
+verliert eine Seite die Felder ohne jeden Fehler. Die vielen ausdrücklichen
+`NewEvent`-Literale (Kopieren, Duplizieren, Herauslösen, Schnell-Hinzufügen,
+Siri, Import) bekommen die Felder ausdrücklich; Rust erzwingt das, TS durch
+die erzeugten Typen.
+
+**T12 — Wörter.** „Zeitzone der Serie“ wird „Zeitzone Beginn“; dazu „Zeitzone
+Ende“. Die Ansagen bei Wahl, Mitziehen, Wechsel und Ablehnung bekommen
+Fassungen ohne „Serie“, wo es um einen Einzeltermin geht. Die Hilfe
+(„Zeitzone einer Serie“, de und en) wird „Zeitzone eines Termins“.
+
+**T13 — Ziehen in der Ansicht (E13).** Das Verschieben um Tage rechnet auf der
+Uhr des Termins (`instantOf` mit seiner Zone), nicht mit `setDate` auf der
+Uhr des Geräts. Die Minute des Rasters (auf eine Uhrzeit ziehen) bleibt die
+Gerätezeit, die die Ansicht zeigt.
+
+## Die Bedienung (Stufe 2)
+
+- **Wo (E2):** Startdatum, Startzeit, „Zeitzone Beginn: {Eintrag}“, Enddatum,
+  Endzeit, „Zeitzone Ende: {Eintrag}“, für jeden Termin mit Uhrzeit, Einzeltermin
+  wie Serie. Nicht bei ganztägigen Terminen. Bei gesperrten Einladungen und
+  bei „Nur dieser Termin“ ohne `occurrence_zone` stehen dort Lesefelder mit
+  der Zone (E3, E11). „Dieses und alle folgenden“ zeigt die Zonen der Serie
+  zum Lesen (21a).
+- **Liste:** dieselbe wie für Serien (118a bis 131a: Regelgruppen, Städte,
+  Suche, „Aktuell“, „Dieses Gerät“), mit den Versätzen am jeweiligen Rand des
+  Termins. Bei Einzelterminen heißt die UTC-Zeile „Keine eigene Zeitzone (Uhr
+  dieses Geräts)“ (E10).
+- **Wählen:** Ein neuer Termin behält die getippten Uhrzeiten auf der neuen
+  Uhr; ein gespeicherter behält seinen Zeitpunkt (wie bei Serien, „Die Zone
+  wechseln“). Das gilt für die mitgezogene Zone genauso (E9). Eine Lücke
+  (Zeitumstellung) wird abgelehnt, eine doppelte Stunde nimmt die frühere
+  Lesart (100a). Die Wochentag-Frage (138a) gibt es nur bei Serien und nur für
+  die Zone am Beginn.
+- **Felder:** „Beginn (New York)“, „Ende (London)“ und „Auf diesem Gerät
+  (Berlin): …“, wo die Uhren abweichen.
+- **Wiederholung an und aus:** Die Felder bleiben auf ihrer Uhr (E6). Die
+  heutige Ansage „Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr
+  dieses Geräts“ entfällt.
+- **Kalender wechseln:** wie bei Serien (139a): Die gewählten Zonen bleiben;
+  speichert der neue Kalender eine nicht, lehnt das Speichern ab (E4).
+
+## Stufenplan
+
+1. **Zonen behalten, ohne Bedienung** (E5, E8): T1 bis T9, T11. Die Editoren
+   reichen die Zonen nur durch; Serien lesen sie am Termin. Danach
+   Live-Messungen bei iCloud, Exchange und Microsoft 365 (Google, sobald ein
+   Konto da ist), die Toni startet:
+   - Behält jeder Anbieter eine geschriebene Zone, am Beginn und am Ende, und
+     welchen Namen liefert er zurück (Graph: Windows- oder IANA-Name?)?
+   - Bleibt die Zone eines in Outlook, Google oder Apple angelegten Termins nach
+     einem Speichern aus Aperio erhalten?
+   - Exchange: Ein Einzeltermin, der eine Zone bekommt, bleibt zum selben
+     Zeitpunkt (240).
+   - Kann jeder Anbieter ein Vorkommen mit eigener Zone schreiben (E11, T8)?
+   - Was zeigen die Einladungsmails der Anbieter und die Einladungsdatei beim
+     Empfänger?
+2. **Auswahl in beiden Editoren** (E1, E2, E4, E6, E7, E9 bis E11; T10, T12),
+   Desktop und Handy im selben PR, Regeln in `shared` und im Kern.
+3. **Die übrigen Wege:** Schnell-Hinzufügen, Siri und Magic Tap (Vorgabe E1),
+   Ziehen in den Ansichten (E13, T13), Kopieren, Duplizieren, Verschieben,
+   Import, Mitziehen bei Gruppen (E12), die Einladung zum Lesen (E3).
+
+## Fallen, die still etwas kaputt machen würden
+
+- Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
+- Ohne `EventField::Zone`/`EndZone` (T5) geht eine reine Zonenänderung
+  verloren.
+- `skip_serializing_if` oder `COALESCE` beim Sync (T1, T6) machen eine
+  entfernte Zone unentfernbar.
+- Eine vergessene Spaltenliste vor `row_to_event` liefert falsche Werte ohne
+  Compilerfehler.
+- `{kind:'series', tzid:null}`, `defaultSeriesZone(...) === null` und
+  `ZonePick.zone === null` heißen heute UTC; für einen Einzeltermin ohne Zone
+  muss es die Uhr des Geräts bleiben (T2, E10).
+- Ausdrückliche `NewEvent`-Literale lassen ein neues Feld fallen (T11).
+- Graphs `start.timeZone` ist immer UTC (T3).
+- Exchange verschiebt einen Termin, wenn die neue Zone nach Beginn und Ende
+  kommt (T4).
+- Das Ziehen in der Ansicht rechnet heute mit `setDate` in Gerätezeit (T13).
+- Die heutigen Tests halten das alte Verhalten fest (Einzeltermin ohne Zone,
+  Zone nach der Wiederholung, Einzeltermin → Serie nimmt die Gerätezone); sie
+  werden bewusst geändert, nie still.
