@@ -1,6 +1,7 @@
 # Zeitzone jedes Termins — Entwurf
 
-Status: **entschieden (2026-12-01), nichts gebaut.** Toni hat die
+Status: **entschieden (2026-12-01), Stufe 1 im Bau.** Erledigt: T11 (die
+Termin-Typen werden erzeugt, 2026-12-04). Toni hat die
 Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen

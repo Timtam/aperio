@@ -1,20 +1,16 @@
 // TypeScript counterparts to the cal-core types.
 //
-// Phase 1 maintains these by hand. The crate `cal-core` is the source of
-// truth; if a field changes there, mirror it here. Phase 2 will look at
-// generating these from the Rust definitions (e.g. via `specta`), at
-// which point this file becomes a starting point.
-//
-// The task domain (Task, TaskList, Section, plus the cross-cutting
-// ContainerColor / Reminder / SoundConfig / ColorLabel / recurrence-capability
-// types) now lives in the shared `@aperio/shared` package — reused by the
-// mobile app — and is re-exported here so existing `src/api/types` imports keep
-// resolving unchanged.
+// Most of them are generated from the Rust definitions (`cargo xtask
+// ts-types`) into the shared `@aperio/shared` package, which the mobile app
+// reads too: the task domain, the events, the calendars and the cross-cutting
+// ContainerColor / Reminder / SoundConfig / ColorLabel / capability types.
+// They are re-exported here so `src/api/types` imports keep resolving. What is
+// still written below by hand mirrors `cal-core`, the source of truth: if a
+// field changes there, mirror it here.
 
 import type {
+  CalendarEvent,
   ContainerColor,
-  Reminder,
-  SoundConfig,
   Task,
   WireContactValue,
 } from '@aperio/shared';
@@ -24,146 +20,8 @@ export type * from '@aperio/shared';
 // `Calendar` — the row `list_calendars` answers with — is generated from
 // `host_core::wire::CalendarRow` and comes in through `@aperio/shared` above.
 
-export interface EventRecurrence {
-  rrule: string;
-  exceptions: string[];
-  /** IANA zone of the master DTSTART, when the source carried one; drives
-   *  DST-correct expansion in `@aperio/shared` recurrence.ts. */
-  tzid?: string | null;
-}
-
-export interface CalendarEvent {
-  id: string;
-  calendar_id: string;
-  title: string;
-  description: string | null;
-  location: string | null;
-  start: string;
-  end: string;
-  all_day: boolean;
-  recurrence: EventRecurrence | null;
-  color_label: string | null;
-  /** Read-only native color (`#rrggbb`, RFC 7986 COLOR) from a color-capable
-   *  provider. The host maps it onto `color_label` when it matches a known
-   *  label; otherwise it stays here and `resolveEventColor` renders it directly
-   *  (a subscribed feed's color, or a foreign color another client set). Never
-   *  send it back. */
-  color_hex?: string | null;
-  reminders: Reminder[];
-  sound: SoundConfig | null;
-  attendees: string[];
-  /** Transient organizer-side send intent for the next update: when true,
-   *  the adapter asks the provider to email attendees. Not persisted. */
-  send_invitations?: boolean;
-  /** Transient "this and all following" signal for the next update: when true on
-   *  a truncated recurring MASTER, CalDAV/iCloud + Google adapters drop any
-   *  RECURRENCE-ID override in the dropped tail so it doesn't ghost. Not
-   *  persisted; only the split's update sets it. */
-  truncate_tail_overrides?: boolean;
-  /** Transient consent on one update: the user agreed that the provider drops
-   *  the series' changed occurrences, and deleted ones the adapter cannot
-   *  delete again afterwards (decisions 243, 246, 252, 253). Set only on the
-   *  write sent again after the question; never on a row that is kept. */
-  accepts_exception_loss?: boolean;
-  /** Transient signal on one update of a series: every occurrence moved by
-   *  this many wall minutes because the user chose another zone for it
-   *  (stage 13, 95a; the zone answers' `movedMinutes`). CalDAV moves the
-   *  series' changed occurrences with it; other providers ignore it. Set
-   *  only on the editor's whole-series write; never on a row that is kept. */
-  occurrence_shift_minutes?: number;
-  /** Transient result of an update: deleted occurrences of the series that
-   *  came back and could not be deleted again (decision 253), as instants. */
-  deletions_not_restored?: string[];
-  /** Transient result of a move to another calendar: the calendar the
-   *  original stayed in, because a busy provider turned its delete away
-   *  (decision 277). Set only on the row a move returns. */
-  original_left_in?: string;
-  created_at: string;
-  updated_at: string;
-  etag: string | null;
-  /** The appointment's iCalendar UID (RFC 5545), where the provider keeps one;
-   *  a series' occurrences carry the series'. An import finds by it what the
-   *  calendar already holds (DESIGN-file-import.md, I4). Read-only. */
-  ical_uid?: string | null;
-  /** Organizer address (mailto: stripped) when the provider exposes it on
-   *  read. Lets the UI tell whether the connected account is an *attendee*
-   *  of this meeting rather than its organizer — the gate for RSVP. */
-  organizer?: string | null;
-  /** Someone other than the connected account organizes this event, or the
-   *  provider cannot confirm that the account does (decision 70a). Read-only.
-   *  Only the organizer notifies attendees, so the editors offer no "notify
-   *  attendees" then. Absent/false for an event with no organizer. */
-  organized_elsewhere?: boolean;
-  /** Per-attendee RSVP state, populated on read where the provider reports
-   *  it. Never the organizer's row (decision 67a). Read-only; absent/empty
-   *  otherwise. */
-  attendee_responses?: AttendeeResponse[];
-  /** The event's resource says the SERVER must not send its scheduling
-   *  messages (RFC 6638 `SCHEDULE-AGENT=CLIENT` or `NONE`). Read-only. The
-   *  calendar's `always_notifies_attendees` is a fact about the calendar;
-   *  this is the one fact about the event that can contradict it, so a dialog
-   *  promises a message only where one is sent (live round 6). */
-  scheduling_silenced?: boolean;
-  /** The user sends this meeting's invitations as a file from their own mail
-   *  program; the provider keeps the attendees and tells nobody
-   *  (DESIGN-invitation-file.md). Read from the provider; absent/false
-   *  otherwise. */
-  invites_by_file?: boolean;
-  /** The meeting is cancelled (RFC 5545 STATUS:CANCELLED / EWS IsCancelled /
-   *  Graph isCancelled). Read-only. Cancelled events never fire reminders and
-   *  are hidden when the user turns off "show cancelled events". Absent/false
-   *  for local events and providers that don't report cancellation. */
-  cancelled?: boolean;
-}
-
-/** An attendee's RSVP status (RFC 5545 PARTSTAT), normalised across
- *  providers. Mirrors cal-core `AttendeeStatus` (serde kebab-case). */
-export type AttendeeStatus =
-  | 'needs-action'
-  | 'accepted'
-  | 'declined'
-  | 'tentative';
-
-/** One attendee's RSVP state on an event read from a provider. */
-export interface AttendeeResponse {
-  email: string;
-  name?: string | null;
-  status: AttendeeStatus;
-}
-
-export interface NewEvent {
-  title: string;
-  description: string | null;
-  location: string | null;
-  start: string;
-  end: string;
-  all_day: boolean;
-  recurrence: EventRecurrence | null;
-  color_label: string | null;
-  reminders: Reminder[];
-  sound: SoundConfig | null;
-  attendees: string[];
-  /** Organizer-side send intent for this create — see CalendarEvent. */
-  send_invitations?: boolean;
-  /** For a create derived from an existing event: that event's organizer and
-   *  whether someone else organizes it (`organizerOf` in `@aperio/shared`,
-   *  decision 72a). Never sent to a provider. */
-  organizer?: string | null;
-  organized_elsewhere?: boolean;
-  /** The iCalendar UID this create asks the provider to keep — an imported
-   *  appointment's, from its file. Absent: the provider mints one. Named
-   *  apart from `CalendarEvent.ical_uid` on purpose: a create spread from an
-   *  existing event (a copy, a split's tail) must never take its UID. */
-  uid_to_keep?: string | null;
-  /** A meeting someone else organizes, from a file: created as theirs with
-   *  `organizer` and the invitees, nobody told, where the calendar keeps
-   *  invitations (`Calendar.invitation_import`); the host drops the people
-   *  elsewhere. */
-  keeps_invitation?: boolean;
-  /** The user sends the invitations as a file: the provider tells nobody,
-   *  whatever `send_invitations` says (DESIGN-invitation-file.md). */
-  invites_by_file?: boolean;
-}
+// `CalendarEvent`, `NewEvent`, `EventRecurrence` and the attendee answers are
+// generated from `cal_core` and come in through `@aperio/shared` above.
 
 /** One busy time block (ISO 8601 timestamps) from a free/busy query. */
 export interface FreeBusySlot {

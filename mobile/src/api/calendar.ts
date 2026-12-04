@@ -4,16 +4,15 @@
 // over a `CalFfi.*` Host call. The JSON wire is the cal_core/desktop serde
 // shape, so payloads match the desktop's Tauri commands exactly.
 //
-// The composite types (Calendar/CalendarEvent/NewEvent/EventRecurrence) are
-// defined here for now — like Account in ./accounts — reusing the leaf types
-// already in @aperio/shared. They hoist to @aperio/shared in a consolidation
-// pass (so the desktop shares them too), the same path the task types took.
+// The event types (CalendarEvent/NewEvent/EventRecurrence) are generated
+// from cal_core into @aperio/shared, which the desktop reads too.
 
 import CalFfi from '../../modules/cal-ffi';
 import {
   localizeBirthdayCalendarName,
   noteSavedEvent,
   type Calendar,
+  type NewEvent,
   seriesRowsFromHost,
   type SeriesRows,
   type SeriesRowsRequest,
@@ -21,150 +20,32 @@ import {
 } from '@aperio/shared';
 import i18n from '../../i18n';
 import type {
+  AttendeeResponse,
+  AttendeeStatus,
+  CalendarEvent,
+  EventRecurrence,
   GuestAnswer,
   InvitationReply,
   MailOccurrence,
   MailPlan,
   OccurrenceCancel,
-  Reminder,
   ReplyOutcome,
-  SoundConfig,
 } from '@aperio/shared';
 
 import { notifyCalendarChanged } from '../state/calendarMutations';
 import { scheduleBackgroundPush } from './syncTriggers';
 
-/** RRULE recurrence + UTC EXDATE instants (the cal_core `EventRecurrence`). */
-export interface EventRecurrence {
-  rrule: string;
-  exceptions: string[];
-  /** IANA zone of the master DTSTART, when the source carried one; drives
-   *  DST-correct expansion in `@aperio/shared` recurrence.ts. */
-  tzid?: string | null;
-}
-
-/** RSVP state of an attendee, where the provider reports it (read-only). */
-export type AttendeeStatus =
-  | 'needs-action'
-  | 'accepted'
-  | 'declined'
-  | 'tentative'
-  | 'delegated';
-
-export interface AttendeeResponse {
-  email: string;
-  name?: string | null;
-  status: AttendeeStatus;
-}
-
-/** A calendar as the Host lists it — generated from
- *  `host_core::wire::CalendarRow`, the same declaration the desktop reads. */
-export type { Calendar };
-
-/** A persisted calendar event (the desktop `CalendarEvent` wire shape). */
-export interface CalendarEvent {
-  id: string;
-  calendar_id: string;
-  title: string;
-  description: string | null;
-  location: string | null;
-  start: string;
-  end: string;
-  all_day: boolean;
-  recurrence: EventRecurrence | null;
-  color_label: string | null;
-  /** Read-only native colour; never sent back. */
-  color_hex?: string | null;
-  reminders: Reminder[];
-  sound: SoundConfig | null;
-  attendees: string[];
-  send_invitations?: boolean;
-  /** Transient "this and all following" signal for the next update: when true on
-   *  a truncated recurring MASTER, CalDAV/iCloud + Google adapters drop any
-   *  RECURRENCE-ID override in the dropped tail so it doesn't ghost. Not
-   *  persisted; only the split's update sets it. */
-  truncate_tail_overrides?: boolean;
-  /** Transient consent on one update: the user agreed that the provider drops
-   *  the series' changed occurrences, and deleted ones the adapter cannot
-   *  delete again afterwards (decisions 243, 246, 252, 253). Set only on the
-   *  write sent again after the question; never on a row that is kept. */
-  accepts_exception_loss?: boolean;
-  /** Transient signal on one update of a series: every occurrence moved by
-   *  this many wall minutes because the user chose another zone for it
-   *  (stage 13, 95a; the zone answers' `movedMinutes`). CalDAV moves the
-   *  series' changed occurrences with it; other providers ignore it. Set
-   *  only on the editor's whole-series write; never on a row that is kept. */
-  occurrence_shift_minutes?: number;
-  /** Transient result of an update: deleted occurrences of the series that
-   *  came back and could not be deleted again (decision 253), as instants. */
-  deletions_not_restored?: string[];
-  /** Transient result of a move to another calendar: the calendar the
-   *  original stayed in, because a busy provider turned its delete away
-   *  (decision 277). Set only on the row a move returns. */
-  original_left_in?: string;
-  created_at: string;
-  updated_at: string;
-  etag: string | null;
-  /** The appointment's iCalendar UID (RFC 5545), where the provider keeps one;
-   *  a series' occurrences carry the series'. An import finds by it what the
-   *  calendar already holds (DESIGN-file-import.md, I4). Read-only. */
-  ical_uid?: string | null;
-  organizer?: string | null;
-  /** Someone other than the connected account organizes this event, or the
-   *  provider cannot confirm that the account does (decision 70a). Read-only;
-   *  the editor then offers no "notify attendees". */
-  organized_elsewhere?: boolean;
-  /** Never the organizer's row (decision 67a). */
-  attendee_responses?: AttendeeResponse[];
-  /** The event's resource says the SERVER must not send its scheduling
-   *  messages (RFC 6638 `SCHEDULE-AGENT=CLIENT` or `NONE`). Read-only. The
-   *  calendar's `always_notifies_attendees` is a fact about the calendar;
-   *  this is the one fact about the event that can contradict it, so a dialog
-   *  promises a message only where one is sent (live round 6). */
-  scheduling_silenced?: boolean;
-  /** The user sends this meeting's invitations as a file from their own mail
-   *  program; the provider keeps the attendees and tells nobody
-   *  (DESIGN-invitation-file.md). Read from the provider; absent/false
-   *  otherwise. */
-  invites_by_file?: boolean;
-  /** The meeting is cancelled. Read-only. Cancelled events never fire
-   *  reminders and are hidden when "show cancelled events" is off. */
-  cancelled?: boolean;
-}
-
-/** A new (unsaved) event — the desktop `NewEvent` wire shape. */
-export interface NewEvent {
-  title: string;
-  description: string | null;
-  location: string | null;
-  start: string;
-  end: string;
-  all_day: boolean;
-  recurrence: EventRecurrence | null;
-  color_label: string | null;
-  reminders: Reminder[];
-  sound: SoundConfig | null;
-  attendees: string[];
-  send_invitations?: boolean;
-  /** For a create derived from an existing event: its organizer and whether
-   *  someone else organizes it (`organizerOf`, decision 72a). Never sent to a
-   *  provider. */
-  organizer?: string | null;
-  organized_elsewhere?: boolean;
-  /** The iCalendar UID this create asks the provider to keep — an imported
-   *  appointment's, from its file. Absent: the provider mints one. Named
-   *  apart from `CalendarEvent.ical_uid` on purpose: a create spread from an
-   *  existing event (a copy, a split's tail) must never take its UID. */
-  uid_to_keep?: string | null;
-  /** A meeting someone else organizes, from a file: created as theirs with
-   *  `organizer` and the invitees, nobody told, where the calendar keeps
-   *  invitations (`Calendar.invitation_import`); the host drops the people
-   *  elsewhere. */
-  keeps_invitation?: boolean;
-  /** The user sends the invitations as a file: the provider tells nobody,
-   *  whatever `send_invitations` says (DESIGN-invitation-file.md). */
-  invites_by_file?: boolean;
-}
+/** The event shapes, generated from `cal_core` — the same declarations the
+ *  desktop reads. A calendar as the Host lists it comes from
+ *  `host_core::wire::CalendarRow`. */
+export type {
+  AttendeeResponse,
+  AttendeeStatus,
+  Calendar,
+  CalendarEvent,
+  EventRecurrence,
+  NewEvent,
+};
 
 export interface CreateCalendarRequest {
   name: string;

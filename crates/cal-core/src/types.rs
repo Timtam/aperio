@@ -159,6 +159,11 @@ pub enum InvitationImport {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "ts-export",
+    derive(ts_rs::TS),
+    ts(export, rename = "CalendarEvent")
+)]
 pub struct Event {
     pub id: String,
     pub calendar_id: String,
@@ -235,6 +240,7 @@ pub struct Event {
     /// longer has. Other adapters ignore it. NOT persisted and meaningless on
     /// a read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(as = "Option<i32>"))]
     pub occurrence_shift_minutes: Option<i64>,
     /// Transient read-only result of an update: occurrences of the series the
     /// user had deleted, which the provider brought back when the update wrote
@@ -275,6 +281,7 @@ pub struct Event {
         skip_serializing_if = "Vec::is_empty",
         with = "crate::event_diff::keep_fields_wire"
     )]
+    #[cfg_attr(feature = "ts-export", ts(as = "Vec<String>"))]
     pub keep_fields: Vec<crate::event_diff::EventField>,
     /// Transient write-only signal: the edit removed every invitee the event
     /// had when it was last read, so the adapter writes the provider's list
@@ -399,6 +406,7 @@ pub enum AttendeeStatus {
 /// on read only; the editable invitee set stays the flat
 /// [`Event::attendees`] list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct AttendeeResponse {
     pub email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -408,6 +416,7 @@ pub struct AttendeeResponse {
 
 /// Payload for creating a new event (without server-assigned IDs).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct NewEvent {
     pub title: String,
     pub description: Option<String>,
@@ -519,7 +528,7 @@ pub struct EventRecurrence {
     /// UTC too — a UTC name, or one tzdata does not know; see
     /// [`crate::series_clock_zone`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts-export", ts(optional))]
+    #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
     pub tzid: Option<String>,
 }
 

@@ -21,4 +21,4 @@ exceptions: Array<string>,
  * UTC too — a UTC name, or one tzdata does not know; see
  * [`crate::series_clock_zone`].
  */
-tzid?: string, };
+tzid?: string | null, };
