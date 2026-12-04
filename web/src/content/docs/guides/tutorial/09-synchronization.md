@@ -78,10 +78,13 @@ it over a share on the local network.
 - You can also trigger a reconciliation **manually**.
 - If two devices edit the same entry, Aperio detects the **conflict** and
   resolves it in a comprehensible way, or asks which version should win.
-- Where a series differs only in its time zone, the conflict dialog calls the
-  field **Series time zone** and shows the city on each side, such as
-  "Berlin" or "New York". Two spellings of the same zone (such as UTC and no
-  zone) are no conflict.
+- Where an event differs in its time zone, the conflict dialog shows two
+  fields, **Start time zone** and **End time zone**, with the city on each
+  side, such as "Berlin" or "New York". Choose the same side for both, or
+  decide the whole event at once with **Keep all my versions** or **Take all
+  other versions**. Two spellings of the same zone (such as UTC and no
+  zone) are no conflict. A conflict an older version of Aperio recorded is
+  still called **Series time zone**.
 - **Settings** travel too, and they arrive while the app is running: change a
   task setting on your phone and the open desktop window picks it up with the
   next reconciliation, no restart. If the settings page happens to be open, the

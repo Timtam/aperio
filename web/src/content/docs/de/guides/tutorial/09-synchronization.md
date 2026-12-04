@@ -80,10 +80,14 @@ selben Netz auf denselben Datensatz zugreifen.
 - Bearbeiten zwei Geräte denselben Eintrag, erkennt Aperio den **Konflikt**
   und löst ihn nachvollziehbar auf bzw. fragt nach, welche Fassung gelten
   soll.
-- Unterscheidet sich bei einer Terminserie nur die Zeitzone, heißt das Feld im
-  Konfliktdialog **Zeitzone der Serie**, und auf jeder Seite steht die Stadt,
-  etwa „Berlin“ oder „New York“. Zwei Schreibweisen derselben Zone (etwa UTC
-  und keine Zone) gelten nicht als Konflikt.
+- Unterscheidet sich bei einem Termin die Zeitzone, zeigt der Konfliktdialog
+  zwei Felder, **Zeitzone am Beginn** und **Zeitzone am Ende**, und auf jeder
+  Seite steht die Stadt, etwa „Berlin“ oder „New York“. Wähle für beide
+  dieselbe Seite, oder entscheide den ganzen Termin auf einmal mit **Alle
+  meine Versionen behalten** oder **Alle anderen Versionen nehmen**. Zwei
+  Schreibweisen derselben Zone (etwa UTC und keine Zone) gelten nicht als
+  Konflikt. Ein Konflikt, den eine ältere Aperio-Version aufgezeichnet hat,
+  heißt noch **Zeitzone der Serie**.
 - **Einstellungen** wandern ebenfalls mit, und zwar im laufenden Betrieb:
   Änderst du eine Aufgaben-Einstellung am Handy, übernimmt das offene
   Desktop-Fenster sie beim nächsten Abgleich, ohne Neustart. Steht die

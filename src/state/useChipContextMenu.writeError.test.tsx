@@ -136,7 +136,8 @@ describe('the colour menu on one occurrence', () => {
       calendar_id: 'home',
       start: '2026-06-01T08:00:00.000Z',
       end: '2026-06-01T09:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+      tzid: null,
     };
     series.current = master;
     menuPick.current = 'color:blue';
@@ -166,7 +167,8 @@ describe('the colour menu on one occurrence', () => {
       ...EVENT,
       id: 'series-1',
       calendar_id: 'home',
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+      tzid: null,
     };
     series.current = master;
     menuPick.current = 'color:blue';
@@ -218,7 +220,8 @@ describe('the colour menu on one occurrence', () => {
       series_id: 'series-1',
       occurrence_start: '2026-06-15T08:00:00.000Z',
       calendar_id: 'home',
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+      tzid: null,
     } as unknown as CalendarEvent;
     const { result } = renderHook(() => useChipContextMenu());
     await act(async () => {

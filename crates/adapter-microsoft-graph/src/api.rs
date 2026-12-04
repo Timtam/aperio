@@ -1214,6 +1214,8 @@ mod tests {
                 .unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],

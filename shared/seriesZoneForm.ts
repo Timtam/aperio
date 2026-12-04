@@ -25,7 +25,14 @@ import {
   type FieldClock,
 } from './clockFields';
 import type { SeriesFacts } from './generated/SeriesFacts';
-import { endIsADay, ruleWithoutUntil, ruleWithUntil, untilTextOf, zoneUsableHere } from './recurrence';
+import {
+  endIsADay,
+  ruleWithoutUntil,
+  ruleWithUntil,
+  seriesZoneOf,
+  untilTextOf,
+  zoneUsableHere,
+} from './recurrence';
 import {
   canonicalZone,
   seriesClockChange,
@@ -290,9 +297,9 @@ export const DEVICE_ZONE_VIEW: ZoneFormView = Object.freeze({
  *  its series' zone as stored, `null` for a series without one, `undefined`
  *  for an event that is no series. */
 export function storedZoneOf(
-  recurrence: { tzid?: string | null } | null | undefined,
+  event: { recurrence?: unknown; tzid?: string | null } | null | undefined,
 ): string | null | undefined {
-  return recurrence ? (recurrence.tzid ?? null) : undefined;
+  return event?.recurrence ? seriesZoneOf(event) : undefined;
 }
 
 /**
@@ -370,20 +377,28 @@ export function zoneToSave(form: SeriesZoneForm, facts: ZoneFormFacts): string |
   return zoneInEffect(form, facts);
 }
 
+/** The repeat and the zones a save writes on the event. */
+export interface SavedSeries {
+  recurrence: { rrule: string; exceptions: string[] } | null;
+  tzid: string | null;
+  end_tzid: string | null;
+}
+
 /**
- * The recurrence a save writes: the form's rule, the exceptions it holds, and
- * the zone `zoneToSave` names. It replaces `editedRecurrence`, which kept the
- * old zone, so a choice was never written. `exceptions` are the series'
- * stored ones, or the ones a zone change moved (`ClockChangeApplied`).
+ * The repeat and the zones a save writes: the form's rule, the exceptions it
+ * holds, and the zone `zoneToSave` names, as the zone of the start and of the
+ * end (DESIGN-event-time-zone.md, T1: a series' end runs on its start's
+ * clock). An event that does not repeat is saved without a zone, as before.
+ * `exceptions` are the series' stored ones, or the ones a zone change moved
+ * (`ClockChangeApplied`).
  */
-export function savedRecurrence(
+export function savedSeries(
   rrule: string | null | undefined,
   exceptions: string[] | null | undefined,
   zone: string | null,
-): { rrule: string; exceptions: string[]; tzid?: string } | null {
-  if (!rrule) return null;
-  const kept = exceptions ?? [];
-  return zone === null ? { rrule, exceptions: kept } : { rrule, exceptions: kept, tzid: zone };
+): SavedSeries {
+  if (!rrule) return { recurrence: null, tzid: null, end_tzid: null };
+  return { recurrence: { rrule, exceptions: exceptions ?? [] }, tzid: zone, end_tzid: zone };
 }
 
 /**
@@ -499,7 +514,7 @@ function withTypedEnd(change: SeriesClockChange, until: string): SeriesClockChan
 }
 
 /** The series after an answer of the core: the fields, and the rule and the
- *  exceptions the editor keeps in its state and saves (`savedRecurrence`). */
+ *  exceptions the editor keeps in its state and saves (`savedSeries`). */
 export interface ClockChangeApplied {
   fields: ClockFields;
   rrule: string;
@@ -598,7 +613,8 @@ interface SeriesLike {
   start: string;
   end: string;
   all_day: boolean;
-  recurrence?: { rrule: string; tzid?: string | null } | null;
+  recurrence?: { rrule: string } | null;
+  tzid?: string | null;
 }
 
 /** Whether a row is a series with times of day: the only kind a zone is
@@ -624,7 +640,7 @@ export function seriesZoneChanged(stored: SeriesLike, saved: SeriesLike): boolea
   return (
     timedSeries(stored) &&
     timedSeries(saved) &&
-    clockOf(stored.recurrence?.tzid) !== clockOf(saved.recurrence?.tzid)
+    clockOf(seriesZoneOf(stored)) !== clockOf(seriesZoneOf(saved))
   );
 }
 
@@ -658,7 +674,7 @@ export function zoneMoveOf(
   const facts = (row: SeriesLike): SeriesFacts => ({
     rrule: row.recurrence?.rrule ?? '',
     start: row.start,
-    tzid: row.recurrence?.tzid ?? null,
+    tzid: seriesZoneOf(row),
   });
   const storedLength = Date.parse(stored.end) - Date.parse(stored.start);
   const savedLength = Date.parse(saved.end) - Date.parse(saved.start);
@@ -683,7 +699,9 @@ export function zoneAppliedSeries<
   E extends {
     start: string;
     end: string;
-    recurrence?: { rrule: string; exceptions: string[]; tzid?: string | null } | null;
+    recurrence?: { rrule: string; exceptions: string[] } | null;
+    tzid?: string | null;
+    end_tzid?: string | null;
   },
 >(series: E, answer: { start: string; rrule: string; exceptions: string[] }, zone: string | null): E {
   const length = Date.parse(series.end) - Date.parse(series.start);
@@ -693,7 +711,9 @@ export function zoneAppliedSeries<
     ...series,
     start: answer.start,
     end,
-    recurrence: zone === null ? { ...recurrence, tzid: null } : { ...recurrence, tzid: zone },
+    recurrence,
+    tzid: zone,
+    end_tzid: zone,
   };
 }
 

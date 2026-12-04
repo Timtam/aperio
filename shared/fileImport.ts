@@ -540,6 +540,8 @@ export function importedCreate(
     end: entry.end,
     all_day: entry.all_day,
     recurrence: entry.recurrence ?? null,
+    tzid: entry.tzid ?? null,
+    end_tzid: entry.end_tzid ?? null,
     color_label: null,
     reminders: entry.reminders,
     sound: null,

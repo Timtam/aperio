@@ -456,7 +456,8 @@ describe('SendInvitationDialog', () => {
     const saved = {
       ...MEETING,
       attendees: ['Ana <ana@example.org>', 'carl@example.org'],
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: ['2026-12-21T09:00:00Z'], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: ['2026-12-21T09:00:00Z'] },
+      tzid: null,
     } as unknown as CalendarEvent;
     answer.series = { ...saved, attendees: ['Ana <ana@example.org>'] };
     const { SendInvitationDialog } = await import('./SendInvitationDialog');

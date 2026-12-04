@@ -27,7 +27,7 @@ export {
   thisAndFutureDeletedKey,
   readSeriesRows,
   ruleFromCut,
-  tailRecurrenceFor,
+  tailSeriesFor,
   movedTailRule,
   TailShiftRefusedError,
   occurrenceOfSeries,
@@ -36,8 +36,8 @@ export {
   seriesTimesFromOccurrenceEdit,
   exceptionsAtSeriesTime,
   localTimeZone,
-  withCreatedRecurrenceZone,
-  editedRecurrence,
+  withCreatedSeriesZone,
+  seriesZoneOf,
 } from '@aperio/shared';
 
 /** An expanded per-occurrence copy of the desktop `CalendarEvent`. */

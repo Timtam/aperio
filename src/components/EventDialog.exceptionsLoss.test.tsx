@@ -63,8 +63,8 @@ const SERIES: CalendarEvent = {
   recurrence: {
     rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=4',
     exceptions: ['2026-11-09T09:00:00.000Z'],
-    tzid: 'Europe/Berlin',
   },
+  tzid: 'Europe/Berlin',
   color_label: null,
   reminders: [],
   attendees: [],

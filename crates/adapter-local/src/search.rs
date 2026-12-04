@@ -128,7 +128,7 @@ impl LocalAdapter {
                 "SELECT e.id, e.calendar_id, e.title, e.description, e.location,
                         e.start_utc, e.end_utc, e.all_day, e.rrule, e.rrule_exceptions,
                         e.color_label_id, e.reminders, e.sound, e.attendees,
-                        e.created_at, e.updated_at, e.etag, e.rrule_tzid, e.ical_uid, e.organizer
+                        e.created_at, e.updated_at, e.etag, e.tzid, e.ical_uid, e.organizer, e.end_tzid
                    FROM events_fts f
                    JOIN events e ON e.id = f.id
                   WHERE events_fts MATCH ?{where_extra}
@@ -289,6 +289,8 @@ mod tests {
             end: now() + Duration::hours(1),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -516,7 +518,6 @@ mod tests {
         recurring.recurrence = Some(cal_core::EventRecurrence {
             rrule: "FREQ=WEEKLY".into(),
             exceptions: vec![],
-            tzid: None,
         });
         block(a.create_event(&cal, recurring)).unwrap();
 

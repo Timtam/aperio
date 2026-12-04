@@ -396,7 +396,7 @@ export function defaultUntilDay(rule: ParsedRule, startDay: string): string {
   const counted = buildRRule({ ...rule, endMode: 'COUNT', count: DEFAULT_RULE.count });
   if (counted === null || dayParts(startDay) === null) return startDay;
   const tenth = nthOccurrence(
-    { start: `${startDay}T12:00:00Z`, recurrence: { rrule: counted, tzid: null } },
+    { start: `${startDay}T12:00:00Z`, recurrence: { rrule: counted }, tzid: null },
     DEFAULT_RULE.count,
   );
   return tenth === null ? startDay : tenth.slice(0, 10);

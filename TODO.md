@@ -1008,7 +1008,7 @@ Vorschläge sind nicht aufgenommen.
       Montag), deren erster Termin gelöscht ist, verliert diese Löschung,
       wenn der Editor sie mit neuem Beginn, neuer Ganztägig-Wahl oder einer
       Regel von einem anderen Beginn schreibt (198), mit oder ohne
-      Kalenderwechsel: `tailRecurrenceFor` platziert die Löschungen über die
+      Kalenderwechsel: `tailSeriesFor` platziert die Löschungen über die
       Plätze, die `expandEvent` (rrule.js) erzeugt, und rrule.js erzeugt
       einen Beginn neben der Regel nicht; `cal_core::tail_exceptions` lässt
       eine Löschung ohne alten Platz fallen. Im neuen Kalender oder nach dem
@@ -1054,13 +1054,16 @@ Vorschläge sind nicht aufgenommen.
       shared überhaupt noch einen Aufrufer hat.
 - [ ] **Eigene Zone eines Einzeltermins beim Speichern behalten.**
       ↳ Seit 2026-12-01 Stufe 1 von `DESIGN-event-time-zone.md` (Toni: Zone
-      jedes Termins, mit Auswahl; die Zone wandert an den Termin). Ein
+      jedes Termins, mit Auswahl; die Zone wandert an den Termin). Seit
+      2026-12-04 liegt die Zone am Termin (`Event::tzid`, `end_tzid`,
+      Migration 0053), vorerst nur bei Serien; die Leser je Anbieter folgen
+      (T3, T4, T7). Ein
       einmaliger Termin mit Uhrzeit verliert beim Speichern die Zeitzone, die
       der Kalenderdienst geschickt hat. Google schreibt `Etc/UTC`
       (crates/adapter-google/src/mapping.rs, range_to_write), Graph `UTC`
       (crates/adapter-microsoft-graph/src/mapping.rs, write_datetime), CalDAV
       `Z`, Android `UTC`, EWS gar keine Zone. Der Kern-`Event`
-      (crates/cal-core/src/types.rs) kennt nur `recurrence.tzid`. Zu tun nach
+      (crates/cal-core/src/types.rs) kannte nur `recurrence.tzid`. Zu tun nach
       Entscheidung 18a, ohne Auswahl-UI: ein optionales Feld (etwa
       `start_tzid`) beim Lesen merken, durch Kern, ts-rs-Typen, DB-Migration,
       Sync und Cache tragen und von jedem Schreiber zurückschicken. Ein

@@ -16,7 +16,7 @@ use thiserror::Error;
 
 /// The schema version the current code expects. [`run`] applies every
 /// migration up to and including this one.
-pub const CURRENT_SCHEMA_VERSION: u32 = 52;
+pub const CURRENT_SCHEMA_VERSION: u32 = 53;
 
 #[derive(Debug, Error)]
 pub enum MigrationError {
@@ -240,6 +240,10 @@ const MIGRATIONS: &[Migration] = &[
         target: 52,
         sql: include_str!("sql/0052_alarm_end_week_rewarm.sql"),
     },
+    Migration {
+        target: 53,
+        sql: include_str!("sql/0053_event_zone.sql"),
+    },
 ];
 
 /// Bring `conn` up to [`CURRENT_SCHEMA_VERSION`] by applying every
@@ -377,6 +381,70 @@ mod tests {
             count("SELECT COUNT(*) FROM cache_sync_state WHERE scope = 'contacts'"),
             1
         );
+    }
+
+    /// Migration 0053 moves the zone from the rule onto the event: the local
+    /// column is renamed and the end zone follows the start, and a cached
+    /// series' payload carries the zone on the event instead of in the rule.
+    /// A single event stays as it was.
+    #[test]
+    fn migration_0053_lifts_the_zone_onto_the_event() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in MIGRATIONS.iter().filter(|m| m.target < 53) {
+            tx.execute_batch(migration.sql).unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO calendars (id, name, source, created_at, updated_at)
+                 VALUES ('cal', 'Mine', 'local', '2026-12-04', '2026-12-04');
+               INSERT INTO events (id, calendar_id, title, start_utc, end_utc, rrule, rrule_tzid, created_at, updated_at)
+                 VALUES ('series', 'cal', 'Weekly', '2026-12-14T09:00:00Z', '2026-12-14T10:00:00Z',
+                         'FREQ=WEEKLY', 'Europe/Berlin', '2026-12-04', '2026-12-04'),
+                        ('single', 'cal', 'Once', '2026-12-14T09:00:00Z', '2026-12-14T10:00:00Z',
+                         NULL, NULL, '2026-12-04', '2026-12-04');
+               INSERT INTO accounts (id, adapter_kind, display_name, created_at, updated_at)
+                 VALUES ('acc', 'caldav', 'iCloud', '2026-12-04', '2026-12-04');
+               INSERT INTO cache_events (account_id, calendar_id, id, start_utc, end_utc, payload, cached_at)
+                 VALUES ('acc', 'cal', 'zoned', '2026-12-14T09:00:00Z', '2026-12-14T10:00:00Z',
+                         '{"id":"zoned","recurrence":{"rrule":"FREQ=DAILY","exceptions":[],"tzid":"America/New_York"}}', '2026-12-04'),
+                        ('acc', 'cal', 'floating', '2026-12-14T09:00:00Z', '2026-12-14T10:00:00Z',
+                         '{"id":"floating","recurrence":{"rrule":"FREQ=DAILY","exceptions":[],"tzid":null}}', '2026-12-04'),
+                        ('acc', 'cal', 'once', '2026-12-14T09:00:00Z', '2026-12-14T10:00:00Z',
+                         '{"id":"once","recurrence":null}', '2026-12-04');"#,
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("sql/0053_event_zone.sql"))
+            .unwrap();
+        let zones = |id: &str| -> (Option<String>, Option<String>) {
+            conn.query_row(
+                "SELECT tzid, end_tzid FROM events WHERE id = ?",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        let berlin = Some("Europe/Berlin".to_string());
+        assert_eq!(zones("series"), (berlin.clone(), berlin));
+        assert_eq!(zones("single"), (None, None));
+        let payload = |id: &str| -> String {
+            conn.query_row(
+                "SELECT payload FROM cache_events WHERE id = ?",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            payload("zoned"),
+            r#"{"id":"zoned","recurrence":{"rrule":"FREQ=DAILY","exceptions":[]},"tzid":"America/New_York","end_tzid":"America/New_York"}"#
+        );
+        assert_eq!(
+            payload("floating"),
+            r#"{"id":"floating","recurrence":{"rrule":"FREQ=DAILY","exceptions":[]},"tzid":null,"end_tzid":null}"#
+        );
+        assert_eq!(payload("once"), r#"{"id":"once","recurrence":null}"#);
     }
 
     /// Migration 0006 collapses the old `deadline_type` enum into the

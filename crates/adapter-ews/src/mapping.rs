@@ -445,7 +445,7 @@ pub struct ParsedItem {
     pub item_type: Option<String>,
     /// Windows zone id from `<t:StartTimeZone>` (e.g. "Eastern Standard Time"),
     /// when requested + present. Translated to IANA for a recurring master's
-    /// `EventRecurrence.tzid` so the series expands DST-correctly. `#[serde(default)]`
+    /// zone (`Event::tzid`) so the series expands DST-correctly. `#[serde(default)]`
     /// so older persisted sync state loads without forcing a full re-sync.
     #[serde(default)]
     pub start_time_zone: Option<String>,
@@ -1887,6 +1887,11 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
     //    into `item.recurrence`. We translate it to a cal_core
     //    RRULE + EXDATE list so the frontend expander handles the
     //    series exactly like CalDAV/iCal.
+    // The zone a series repeats in. Only a series carries a zone for now.
+    let series_tzid = item
+        .recurrence
+        .as_ref()
+        .and_then(|_| series_zone(&item, start, || iana_time_zone::get_timezone().ok()));
     let recurrence: Option<EventRecurrence> = item.recurrence.as_ref().map(|r| {
         // Each modified occurrence DISPLACES the RRULE slot at
         // `original_start`; the moved instance is emitted as a
@@ -1915,11 +1920,9 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         for o in &item.modified_occurrences {
             exceptions.push(anchor(o.original_start));
         }
-        let tzid = series_zone(&item, start, || iana_time_zone::get_timezone().ok());
         EventRecurrence {
-            rrule: spelled_end(r.to_rrule(), &r.range, start, item.is_all_day, tzid),
+            rrule: spelled_end(r.to_rrule(), &r.range, start, item.is_all_day, series_tzid),
             exceptions,
-            tzid: tzid.map(str::to_string),
         }
     });
 
@@ -1980,6 +1983,8 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         end,
         all_day: item.is_all_day,
         recurrence,
+        tzid: series_tzid.map(str::to_string),
+        end_tzid: series_tzid.map(str::to_string),
         color_label: None,
         // EWS has no native COLOR; per-event colors are host-local overrides.
         color_hex: None,
@@ -2119,7 +2124,7 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
 ) -> EwsResult<String> {
     // The zone is looked up once: it decides the rule's first day as well as
     // what is written, and a zone Exchange cannot store refuses the create.
-    let written = series_windows_zone(event.all_day, event.recurrence.as_ref(), server_zones)?;
+    let written = series_windows_zone(event.all_day, event.series_zone(), server_zones)?;
     let mut out = String::new();
     out.push_str("        <t:CalendarItem>\n");
     out.push_str(&format!(
@@ -2199,7 +2204,7 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     // CalendarItem element order.
     out.push_str(&required_attendees_xml(&event.attendees));
     if let Some(rec) = &event.recurrence {
-        let clock = written_clock(event.all_day, Some(rec), written);
+        let clock = written_clock(event.all_day, event.series_zone(), written);
         let first_day = rule_first_day(event.start, event.all_day, clock.as_ref(), device);
         // Aperio creates a series in UTC where it writes no zone, so its end
         // is counted on UTC's clock there.
@@ -2241,8 +2246,7 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
 /// The canonical zone a series repeats on, or `None` for UTC, none, or a
 /// name tzdata does not know (`cal_core::series_clock_zone`).
 fn series_zone_of(event: &Event) -> Option<&'static str> {
-    cal_core::series_clock_zone(event.recurrence.as_ref().and_then(|r| r.tzid.as_deref()))
-        .and_then(cal_core::canonical_zone)
+    cal_core::series_clock_zone(event.series_zone()).and_then(cal_core::canonical_zone)
 }
 
 /// Exchange's own UTC zone, written where a series that repeated on a zone is
@@ -2255,10 +2259,10 @@ const UTC_WINDOWS_ZONE: &str = "UTC";
 /// days.
 fn series_zone_write(
     all_day: bool,
-    recurrence: Option<&EventRecurrence>,
+    zone: Option<&str>,
     server_zones: Option<&ServerTimeZones>,
 ) -> crate::windows_tz::WindowsZoneWrite {
-    let tzid = cal_core::written_series_zone(recurrence.and_then(|r| r.tzid.as_deref()), all_day);
+    let tzid = cal_core::written_series_zone(zone, all_day);
     crate::windows_tz::windows_zone_for(tzid, server_zones)
 }
 
@@ -2268,11 +2272,11 @@ fn series_zone_write(
 /// would stand on UTC and slide by the zone's daylight saving.
 fn series_windows_zone(
     all_day: bool,
-    recurrence: Option<&EventRecurrence>,
+    zone: Option<&str>,
     server_zones: Option<&ServerTimeZones>,
 ) -> EwsResult<Option<&'static str>> {
     use crate::windows_tz::WindowsZoneWrite;
-    match series_zone_write(all_day, recurrence, server_zones) {
+    match series_zone_write(all_day, zone, server_zones) {
         WindowsZoneWrite::Id(windows) => Ok(Some(windows)),
         WindowsZoneWrite::NoZone => Ok(None),
         WindowsZoneWrite::NotStorable { zone, reason } => {
@@ -2549,6 +2553,13 @@ pub(crate) fn plan_update_in<D: TimeZone>(
                 .as_ref()
                 .is_none_or(|fields| fields.contains(&field))
     };
+    // A series' zone is part of its rule as Exchange writes it: a change to
+    // either is a change to the rule, and a rule is kept only with its zone.
+    let may_rule = may(EventField::Recurrence) || may(EventField::Zone);
+    let touches_rule = may_rule
+        && changed.as_ref().is_none_or(|fields| {
+            fields.contains(&EventField::Recurrence) || fields.contains(&EventField::Zone)
+        });
 
     if touches(EventField::Title) {
         push_set_string(&mut set, "item:Subject", "Subject", &event.title);
@@ -2595,9 +2606,9 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     fn written_rule_of(ev: &Event) -> Option<(String, Option<&str>)> {
         ev.recurrence
             .as_ref()
-            .map(|rec| (rule_as_kept(&rec.rrule), rec.tzid.as_deref()))
+            .map(|rec| (rule_as_kept(&rec.rrule), ev.tzid.as_deref()))
     }
-    let rule_changed = touches(EventField::Recurrence)
+    let rule_changed = touches_rule
         && before.is_none_or(|server| written_rule_of(event) != written_rule_of(server));
     // The slot is ONE fact, written as one group: `all_day_boundary`
     // rewrites both boundaries from `all_day`, and Exchange validates a Start
@@ -2617,10 +2628,10 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // A KEPT rule is the server's (decision 106): when the slot takes it along,
     // the server's rule is rebuilt on the start being written, never this
     // device's copy of it, which may be stale — another device's COUNT or
-    // UNTIL would go. Its zone with it: `same_recurrence` counts the zone as
-    // part of the rule. And a server copy without a rule stays without one.
+    // UNTIL would go. Its zone with it (`may_rule`). And a server copy
+    // without a rule stays without one.
     let rule_of: &Event = match before {
-        Some(server) if !may(EventField::Recurrence) => server,
+        Some(server) if !may_rule => server,
         _ => event,
     };
     // The slot the server holds after this update: the edit's where the slot
@@ -2645,7 +2656,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // wait on the clock the zone decides. The all-day flag it reads is the
     // one the server keeps after this update (`landed`): a kept all-day flag
     // stays, and an all-day item never gets a zone (46a).
-    let zone_write = series_zone_write(landed.all_day, rule_of.recurrence.as_ref(), server_zones);
+    let zone_write = series_zone_write(landed.all_day, rule_of.series_zone(), server_zones);
     let written = match zone_write {
         crate::windows_tz::WindowsZoneWrite::Id(windows) => Some(windows),
         _ => None,
@@ -2906,8 +2917,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         (slot_changed || clock_moves) && first_day_moves && event.recurrence.is_some();
     let rule_written = (before.is_none() && rule_changed)
         || (rule_changed && written_rule == Some(None))
-        || ((may(EventField::Recurrence) || rule_follows_slot)
-            && written_rule != before.and_then(built_rule))
+        || ((may_rule || rule_follows_slot) && written_rule != before.and_then(built_rule))
         || (leaves_all_day && rule_of.recurrence.is_some());
     // Two locks on the rule, on purpose. The diff is one: an exception has no
     // rule on either side, so nothing is emitted. The `target` check below is
@@ -3315,6 +3325,11 @@ fn inherited_override_event(
     let mut row = master_ev.clone();
     row.id = encode_override_event_id(&master_ev.id, override_slot(master_item, ov));
     row.recurrence = None;
+    // Nor the series' zone: until an event that does not repeat has one, an
+    // occurrence carries none, as its own item's row does
+    // (DESIGN-event-time-zone.md, stage 1).
+    row.tzid = None;
+    row.end_tzid = None;
     if master_item.is_all_day {
         row.start = all_day_anchor(ov.start, all_day_zone(master_item).as_ref());
         row.end = all_day_anchor(ov.end, all_day_end_zone(master_item).as_ref());
@@ -3597,13 +3612,9 @@ fn day_zone_refusal(detail: &str) -> EwsError {
 
 /// The zone a create writes a series with, as a clock: the tzdata zone behind
 /// the Windows id [`series_windows_zone`] wrote. `None` where it wrote none.
-fn written_clock(
-    all_day: bool,
-    recurrence: Option<&EventRecurrence>,
-    written: Option<&str>,
-) -> Option<DayZone> {
+fn written_clock(all_day: bool, zone: Option<&str>, written: Option<&str>) -> Option<DayZone> {
     written?;
-    let tzid = cal_core::written_series_zone(recurrence.and_then(|r| r.tzid.as_deref()), all_day);
+    let tzid = cal_core::written_series_zone(zone, all_day);
     cal_core::series_clock_zone(tzid)
         .and_then(cal_core::zone_of)
         .map(DayZone::Tz)
@@ -5542,6 +5553,8 @@ mod tests {
             end: "2026-05-20T09:00:00Z".parse().unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -5613,8 +5626,9 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: "FREQ=MONTHLY;BYDAY=2SU".into(),
             exceptions: Vec::new(),
-            tzid: Some("America/New_York".into()),
         });
+        ev.tzid = Some("America/New_York".into());
+        ev.end_tzid = ev.tzid.clone();
         let xml = new_event_to_calendar_item_xml(&ev).unwrap();
         // IANA → the Windows id Exchange expects, emitted AFTER <t:Recurrence>
         // (the CalendarItemType element order).
@@ -5648,8 +5662,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: tzid.map(str::to_string),
             }),
+            tzid: tzid.map(str::to_string),
+            end_tzid: tzid.map(str::to_string),
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -5686,8 +5701,9 @@ mod tests {
             create.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: Some(tzid.into()),
             });
+            create.tzid = Some(tzid.into());
+            create.end_tzid = create.tzid.clone();
             let want = cal_core::WriteRefusal::SeriesZoneNotStorable.message(detail);
             match new_event_to_calendar_item_xml(&create) {
                 Err(EwsError::Protocol(message)) => assert_eq!(message, want, "create {tzid}"),
@@ -5710,8 +5726,9 @@ mod tests {
             create.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=MONTHLY;BYDAY=2SU".into(),
                 exceptions: Vec::new(),
-                tzid: Some(tzid.into()),
             });
+            create.tzid = Some(tzid.into());
+            create.end_tzid = create.tzid.clone();
             let xml = new_event_to_calendar_item_xml(&create).unwrap();
             let (set, del) = event_to_update_field_xml(&zoned_master(Some(tzid))).unwrap();
             // Whatever the zone, an update never deletes the zone fields: what
@@ -5751,8 +5768,9 @@ mod tests {
             create.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                 exceptions: Vec::new(),
-                tzid: Some(tzid.into()),
             });
+            create.tzid = Some(tzid.into());
+            create.end_tzid = create.tzid.clone();
             let xml = new_event_to_calendar_item_xml(&create).unwrap();
             assert!(
                 xml.contains("<t:IsAllDayEvent>true</t:IsAllDayEvent>"),
@@ -5793,8 +5811,9 @@ mod tests {
             create.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: Some(tzid.into()),
             });
+            create.tzid = Some(tzid.into());
+            create.end_tzid = create.tzid.clone();
             let xml = new_event_to_calendar_item_xml_on(&create, zones);
             let set = event_to_update_field_xml_on(
                 &zoned_master(Some(tzid)),
@@ -5896,15 +5915,16 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // Mondays from 19 October 2026, four of them: on a Berlin clock the
         // last three fall after the change on 25 October.
-        let rule = |tzid: Option<&str>| EventRecurrence {
+        let rule = || EventRecurrence {
             rrule: "FREQ=WEEKLY;BYDAY=MO;COUNT=4".into(),
             exceptions: Vec::new(),
-            tzid: tzid.map(str::to_string),
         };
         let series = |subject: &str, tzid: Option<&str>| NewEvent {
             start: "2026-10-19T08:00:00Z".parse().unwrap(),
             end: "2026-10-19T09:00:00Z".parse().unwrap(),
-            recurrence: Some(rule(tzid)),
+            recurrence: Some(rule()),
+            tzid: tzid.map(str::to_string),
+            end_tzid: tzid.map(str::to_string),
             ..new_event_min(subject)
         };
         let write = |name: &str, comment: String, envelope: String| {
@@ -5913,7 +5933,7 @@ mod tests {
             std::fs::write(dir.join(name), envelope).unwrap();
         };
         let create = |name: &str, what: &str, event: NewEvent| {
-            let tzid = event.recurrence.as_ref().and_then(|r| r.tzid.clone());
+            let tzid = event.series_zone().map(str::to_string);
             let zone = crate::windows_tz::windows_zone_for(
                 cal_core::written_series_zone(tzid.as_deref(), event.all_day),
                 None,
@@ -5938,7 +5958,7 @@ mod tests {
             );
         };
         let update = |name: &str, what: &str, event: Event| {
-            let tzid = event.recurrence.as_ref().and_then(|r| r.tzid.clone());
+            let tzid = event.series_zone().map(str::to_string);
             let zone = crate::windows_tz::windows_zone_for(
                 cal_core::written_series_zone(tzid.as_deref(), event.all_day),
                 None,
@@ -6011,7 +6031,9 @@ mod tests {
                 start: local_midnight(2026, 10, 19),
                 end: local_midnight(2026, 10, 20),
                 all_day: true,
-                recurrence: Some(rule(Some("America/Los_Angeles"))),
+                recurrence: Some(rule()),
+                tzid: Some("America/Los_Angeles".into()),
+                end_tzid: Some("America/Los_Angeles".into()),
                 ..new_event_min("Aperio zone test A8 all-day")
             },
         );
@@ -6044,7 +6066,9 @@ mod tests {
                 title: "Aperio zone test A1 Berlin (updated without zone)".into(),
                 start: "2026-10-19T08:00:00Z".parse().unwrap(),
                 end: "2026-10-19T09:00:00Z".parse().unwrap(),
-                recurrence: Some(rule(None)),
+                recurrence: Some(rule()),
+                tzid: None,
+                end_tzid: None,
                 ..zoned_master(None)
             },
         );
@@ -6056,7 +6080,9 @@ mod tests {
                 title: "Aperio zone test A2 no zone (updated to Bangkok)".into(),
                 start: "2026-10-19T08:00:00Z".parse().unwrap(),
                 end: "2026-10-19T09:00:00Z".parse().unwrap(),
-                recurrence: Some(rule(Some("Asia/Bangkok"))),
+                recurrence: Some(rule()),
+                tzid: Some("Asia/Bangkok".into()),
+                end_tzid: Some("Asia/Bangkok".into()),
                 ..zoned_master(None)
             },
         );
@@ -6072,7 +6098,9 @@ mod tests {
             start: local_midnight(2026, 10, 19),
             end: local_midnight(2026, 10, 20),
             all_day: true,
-            recurrence: Some(rule(tzid)),
+            recurrence: Some(rule()),
+            tzid: tzid.map(str::to_string),
+            end_tzid: tzid.map(str::to_string),
             ..new_event_min(subject)
         };
         let zone_fields = |id: &str| {
@@ -6120,7 +6148,9 @@ mod tests {
             start: local_midnight(2026, 10, 19),
             end: local_midnight(2026, 10, 20),
             all_day: true,
-            recurrence: Some(rule(None)),
+            recurrence: Some(rule()),
+            tzid: None,
+            end_tzid: None,
             ..zoned_master(None)
         };
         let (set, del) =
@@ -6284,7 +6314,7 @@ mod tests {
             .recurrence
             .clone()
             .expect("a master reads with its rule");
-        assert_eq!(rule.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(master.tzid.as_deref(), Some("Europe/Berlin"));
         for part in ["FREQ=WEEKLY", "BYDAY=MO", "COUNT=4"] {
             assert!(rule.rrule.contains(part), "{}", rule.rrule);
         }
@@ -6508,7 +6538,6 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=DAILY;COUNT=4".into(),
                 exceptions: Vec::new(),
-                tzid: None,
             }),
             ..all_day_single("Aperio zone test R3-6 daily")
         };
@@ -6549,8 +6578,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -6648,6 +6678,8 @@ mod tests {
             end: ev.end,
             all_day: true,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -6864,6 +6896,8 @@ mod tests {
             end: "2026-05-20T09:00:00Z".parse().unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -7109,11 +7143,10 @@ mod tests {
             reminders: quarter_hour(),
             ..saved_single("Standup")
         };
-        let weekly = |tzid: Option<&str>, rrule: &str| {
+        let weekly = |rrule: &str| {
             Some(EventRecurrence {
                 rrule: rrule.into(),
                 exceptions: Vec::new(),
-                tzid: tzid.map(str::to_string),
             })
         };
         let variants: Vec<(&str, Event)> = vec![
@@ -7189,21 +7222,27 @@ mod tests {
             (
                 "weekly in Berlin",
                 Event {
-                    recurrence: weekly(Some("Europe/Berlin"), "FREQ=WEEKLY"),
+                    recurrence: weekly("FREQ=WEEKLY"),
+                    tzid: Some("Europe/Berlin".into()),
+                    end_tzid: Some("Europe/Berlin".into()),
                     ..base.clone()
                 },
             ),
             (
                 "daily in Berlin",
                 Event {
-                    recurrence: weekly(Some("Europe/Berlin"), "FREQ=DAILY"),
+                    recurrence: weekly("FREQ=DAILY"),
+                    tzid: Some("Europe/Berlin".into()),
+                    end_tzid: Some("Europe/Berlin".into()),
                     ..base.clone()
                 },
             ),
             (
                 "weekly, no zone",
                 Event {
-                    recurrence: weekly(None, "FREQ=WEEKLY"),
+                    recurrence: weekly("FREQ=WEEKLY"),
+                    tzid: None,
+                    end_tzid: None,
                     ..base.clone()
                 },
             ),
@@ -7212,7 +7251,9 @@ mod tests {
                 Event {
                     start: base.start + chrono::Duration::days(1),
                     end: base.end + chrono::Duration::days(1),
-                    recurrence: weekly(Some("Europe/Berlin"), "FREQ=WEEKLY"),
+                    recurrence: weekly("FREQ=WEEKLY"),
+                    tzid: Some("Europe/Berlin".into()),
+                    end_tzid: Some("Europe/Berlin".into()),
                     ..base.clone()
                 },
             ),
@@ -7222,7 +7263,9 @@ mod tests {
                 "all-day weekly in Berlin",
                 Event {
                     all_day: true,
-                    recurrence: weekly(Some("Europe/Berlin"), "FREQ=WEEKLY"),
+                    recurrence: weekly("FREQ=WEEKLY"),
+                    tzid: Some("Europe/Berlin".into()),
+                    end_tzid: Some("Europe/Berlin".into()),
                     ..base.clone()
                 },
             ),
@@ -7231,7 +7274,9 @@ mod tests {
                 "longer, weekly in Berlin",
                 Event {
                     end: base.end + chrono::Duration::hours(1),
-                    recurrence: weekly(Some("Europe/Berlin"), "FREQ=WEEKLY"),
+                    recurrence: weekly("FREQ=WEEKLY"),
+                    tzid: Some("Europe/Berlin".into()),
+                    end_tzid: Some("Europe/Berlin".into()),
                     ..base.clone()
                 },
             ),
@@ -7246,7 +7291,7 @@ mod tests {
                 EventField::Reminders,
             ],
             vec![EventField::Start, EventField::End, EventField::AllDay],
-            vec![EventField::Recurrence, EventField::Start],
+            vec![EventField::Recurrence, EventField::Zone, EventField::Start],
             EventField::ALL
                 .into_iter()
                 .filter(|f| !matches!(f, EventField::Attendees | EventField::ColorHex))
@@ -7295,14 +7340,8 @@ mod tests {
                             && !before.all_day
                             && !edit.all_day
                             && edit.recurrence.is_some()
-                            && cal_core::series_clock_zone(
-                                before.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
-                            )
-                            .is_some()
-                            && cal_core::series_clock_zone(
-                                edit.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
-                            )
-                            .is_none();
+                            && cal_core::series_clock_zone(before.series_zone()).is_some()
+                            && cal_core::series_clock_zone(edit.series_zone()).is_none();
                         for block in with {
                             // The fifth exception, on purpose: Exchange's own
                             // UTC zone, which only the server's copy can ask
@@ -7374,7 +7413,7 @@ mod tests {
                             let zone_field = block.contains(r#"FieldURI="calendar:StartTimeZone""#)
                                 || block.contains(r#"FieldURI="calendar:EndTimeZone""#);
                             let timed_servers_zone =
-                                series_windows_zone(false, edit.recurrence.as_ref(), Some(&server))
+                                series_windows_zone(false, edit.series_zone(), Some(&server))
                                     .unwrap();
                             if zone_field
                                 && keep.contains(&EventField::AllDay)
@@ -7409,7 +7448,7 @@ mod tests {
                                 });
                                 let zone = series_windows_zone(
                                     edit.all_day,
-                                    before.recurrence.as_ref(),
+                                    before.series_zone(),
                                     Some(&server),
                                 )
                                 .unwrap();
@@ -7438,7 +7477,7 @@ mod tests {
                                     uri.as_deref().is_some_and(|u| u.ends_with("TimeZone"))
                                         && series_windows_zone(
                                             edit.all_day,
-                                            edit.recurrence.as_ref(),
+                                            edit.series_zone(),
                                             Some(&server),
                                         )
                                         .unwrap()
@@ -7553,8 +7592,9 @@ mod tests {
                     recurrence: Some(EventRecurrence {
                         rrule: "FREQ=DAILY".into(),
                         exceptions: Vec::new(),
-                        tzid: Some("Europe/Berlin".into()),
                     }),
+                    tzid: Some("Europe/Berlin".into()),
+                    end_tzid: Some("Europe/Berlin".into()),
                     ..before.clone()
                 },
                 [zone, &["calendar:Recurrence"][..]].concat(),
@@ -7568,8 +7608,9 @@ mod tests {
                     recurrence: Some(EventRecurrence {
                         rrule: "FREQ=WEEKLY".into(),
                         exceptions: Vec::new(),
-                        tzid: Some("America/New_York".into()),
                     }),
+                    tzid: Some("America/New_York".into()),
+                    end_tzid: Some("America/New_York".into()),
                     ..before.clone()
                 },
                 [zone, slot].concat(),
@@ -7613,8 +7654,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=DAILY;COUNT=10".into(),
                 exceptions: Vec::new(),
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             ..zoned_master(Some("Europe/Berlin"))
         };
         for (before, days, first_day, also) in [
@@ -7772,8 +7814,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;COUNT=5".into(),
                 exceptions: Vec::new(),
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             ..opened.clone()
         };
         let mut longer = Event {
@@ -7804,8 +7847,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=DAILY".into(),
                 exceptions: Vec::new(),
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             ..opened.clone()
         };
         daily.keep_fields = cal_core::event_diff::kept_fields(&daily, Some(&opened), true);
@@ -7871,8 +7915,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;COUNT=5".into(),
                 exceptions: Vec::new(),
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             ..opened.clone()
         };
         let mut dragged = Event {
@@ -7938,8 +7983,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: Some("America/New_York".into()),
             }),
+            tzid: Some("America/New_York".into()),
+            end_tzid: Some("America/New_York".into()),
             ..opened.clone()
         };
         let mut longer = Event {
@@ -7975,7 +8021,6 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: None,
             }),
             ..opened.clone()
         };
@@ -8018,8 +8063,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=DAILY".into(),
                 exceptions: Vec::new(),
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             ..before.clone()
         };
         let (set, _) = event_to_update_field_xml_in(
@@ -9211,7 +9257,8 @@ mod tests {
             let event = to_event(item, "FID|CK").unwrap();
             let recurrence = event.recurrence.expect("the series' rule");
             assert_eq!(recurrence.rrule, "FREQ=WEEKLY;BYDAY=MO;COUNT=4");
-            assert_eq!(recurrence.tzid.as_deref(), Some("Europe/Berlin"));
+            assert_eq!(event.tzid.as_deref(), Some("Europe/Berlin"));
+            assert_eq!(event.end_tzid.as_deref(), Some("Europe/Berlin"));
         }
 
         // A zone Exchange knows by its id keeps it; the display name beside
@@ -9395,11 +9442,9 @@ mod tests {
             ..ParsedItem::default()
         };
         let tzid = |end: &str| {
-            to_event(master(end), "FID|CK")
-                .unwrap()
-                .recurrence
-                .expect("a master keeps its recurrence")
-                .tzid
+            let event = to_event(master(end), "FID|CK").unwrap();
+            assert!(event.recurrence.is_some(), "a master keeps its recurrence");
+            event.tzid
         };
         assert_eq!(tzid("tzone://Microsoft/Utc"), None);
         assert_eq!(
@@ -9519,12 +9564,9 @@ mod tests {
 
         // to_event asks this device's own zone; whichever it is, the series'
         // zone runs Berlin's clock.
-        let tzid = to_event(master(Some(w_europe), "Customized Time Zone"), "FID|CK")
-            .unwrap()
-            .recurrence
-            .expect("a master keeps its recurrence")
-            .tzid
-            .expect("a zone runs the definition's clock");
+        let event = to_event(master(Some(w_europe), "Customized Time Zone"), "FID|CK").unwrap();
+        assert!(event.recurrence.is_some(), "a master keeps its recurrence");
+        let tzid = event.tzid.expect("a zone runs the definition's clock");
         assert!(
             runs_the_clock_of(&tzid, crate::test_zone("Europe/Berlin")),
             "{tzid}"
@@ -9921,6 +9963,60 @@ mod tests {
             assert_eq!(
                 (row.start, row.end),
                 (local("2026-10-19"), local("2026-10-20")),
+                "own copy: {}",
+                ov.own.is_some()
+            );
+        }
+    }
+
+    /// An occurrence's row, inherited from the series or its own, carries no
+    /// zone: until an event that does not repeat has one, only the series
+    /// does (DESIGN-event-time-zone.md, stage 1). The inherited row is the
+    /// series' copy, and the zone no longer leaves with the rule.
+    #[test]
+    fn an_occurrence_row_carries_no_zone() {
+        let mut master = ParsedItem {
+            item_id: "M".into(),
+            subject: "Weekly".into(),
+            start: Some(utc("2026-01-05T08:00:00Z")),
+            end: Some(utc("2026-01-05T09:00:00Z")),
+            is_recurring: true,
+            item_type: Some("RecurringMaster".into()),
+            start_time_zone: Some("W. Europe Standard Time".into()),
+            ..ParsedItem::default()
+        };
+        master.recurrence = Some(EwsRecurrence {
+            pattern: EwsRecurrencePattern::Daily { interval: 1 },
+            range: EwsRecurrenceRange::NoEnd,
+        });
+        let master_ev = to_event(master.clone(), "cal").unwrap();
+        assert!(master_ev.tzid.is_some(), "the series has its zone");
+        let inherited = ModifiedOccurrence {
+            item_id: "OCC".into(),
+            change_key: None,
+            start: utc("2026-01-07T10:00:00Z"),
+            end: utc("2026-01-07T11:00:00Z"),
+            original_start: utc("2026-01-07T08:00:00Z"),
+            cancelled: false,
+            own: None,
+        };
+        let own = ModifiedOccurrence {
+            own: Some(Box::new(ParsedItem {
+                item_id: "OCC".into(),
+                subject: "Weekly".into(),
+                start: Some(utc("2026-01-07T10:00:00Z")),
+                end: Some(utc("2026-01-07T11:00:00Z")),
+                item_type: Some("Exception".into()),
+                start_time_zone: Some("W. Europe Standard Time".into()),
+                ..ParsedItem::default()
+            })),
+            ..inherited.clone()
+        };
+        for ov in [inherited, own] {
+            let row = override_event(&master_ev, &master, &ov, "cal").unwrap();
+            assert_eq!(
+                (row.tzid.as_deref(), row.end_tzid.as_deref()),
+                (None, None),
                 "own copy: {}",
                 ov.own.is_some()
             );
@@ -10537,6 +10633,8 @@ mod tests {
             end: ev.end,
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -10876,7 +10974,6 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: rrule.into(),
             exceptions: Vec::new(),
-            tzid: None,
         });
         ev
     }
@@ -10935,8 +11032,9 @@ mod tests {
             ev.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: Some(tzid.into()),
             });
+            ev.tzid = Some(tzid.into());
+            ev.end_tzid = ev.tzid.clone();
             let xml = new_event_to_calendar_item_xml_in(&ev, None, &device).unwrap();
             assert_eq!(element(&xml, "StartDate"), "2026-10-19", "{tzid}");
             assert_eq!(element(&xml, "DaysOfWeek"), "Monday", "{tzid}");
@@ -10954,7 +11052,6 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: "FREQ=WEEKLY".into(),
             exceptions: Vec::new(),
-            tzid: None,
         });
         let xml = new_event_to_calendar_item_xml_in(&ev, None, &crate::test_zone("Europe/Berlin"))
             .unwrap();
@@ -11088,8 +11185,9 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: "FREQ=WEEKLY".into(),
             exceptions: Vec::new(),
-            tzid: Some("Asia/Tokyo".into()),
         });
+        ev.tzid = Some("Asia/Tokyo".into());
+        ev.end_tzid = ev.tzid.clone();
         match new_event_to_calendar_item_xml_in(
             &ev,
             Some(&server),
@@ -11131,7 +11229,6 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: rrule.into(),
             exceptions: Vec::new(),
-            tzid: None,
         });
         ev
     }
@@ -11542,8 +11639,9 @@ mod tests {
             edit.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;COUNT=3".into(),
                 exceptions: Vec::new(),
-                tzid: Some(tzid.into()),
             });
+            edit.tzid = Some(tzid.into());
+            edit.end_tzid = edit.tzid.clone();
             let (set, del) = saved(&edit, &before, &StoredZones::utc(), EventIdKind::Single);
             assert_eq!(
                 field_uris(&set),
@@ -11575,12 +11673,12 @@ mod tests {
         );
         before.all_day = true;
         before.end = "2026-11-02T23:00:00Z".parse().unwrap();
-        before.recurrence.as_mut().unwrap().tzid = None;
+        before.tzid = None;
         let mut edit = before.clone();
         edit.all_day = false;
         edit.start = "2026-11-01T23:30:00Z".parse().unwrap();
         edit.end = "2026-11-02T00:30:00Z".parse().unwrap();
-        edit.recurrence.as_mut().unwrap().tzid = Some("Europe/Berlin".into());
+        edit.tzid = Some("Europe/Berlin".into());
         let (set, _) = saved(
             &edit,
             &before,
@@ -11695,14 +11793,14 @@ mod tests {
 
         // Paris runs the same clock: still no zone.
         let mut paris = longer.clone();
-        paris.recurrence.as_mut().unwrap().tzid = Some("Europe/Paris".into());
+        paris.tzid = Some("Europe/Paris".into());
         let plan = planned(&paris, &before, &defined, EventIdKind::RecurringMaster);
         assert_eq!(zone_fields(&plan.set), 0, "{}", plan.set);
 
         // Tokyo does not: the zone goes first, and the series is written again
         // on it.
         let mut tokyo = before.clone();
-        tokyo.recurrence.as_mut().unwrap().tzid = Some("Asia/Tokyo".into());
+        tokyo.tzid = Some("Asia/Tokyo".into());
         let plan = planned(&tokyo, &before, &defined, EventIdKind::RecurringMaster);
         assert_eq!(field_uris(&plan.set)[..2], ZONE, "{}", plan.set);
         assert!(plan
@@ -11752,7 +11850,7 @@ mod tests {
             vec!["2026-11-09T09:00:00Z".parse().unwrap()];
         for zone in ["America/New_York", "Asia/Tokyo", "Europe/Paris"] {
             let mut edit = before.clone();
-            edit.recurrence.as_mut().unwrap().tzid = Some(zone.into());
+            edit.tzid = Some(zone.into());
             let plan = planned(
                 &edit,
                 &before,
@@ -11767,7 +11865,7 @@ mod tests {
         }
 
         let mut vienna = before.clone();
-        vienna.recurrence.as_mut().unwrap().tzid = Some("Europe/Vienna".into());
+        vienna.tzid = Some("Europe/Vienna".into());
         let (set, _) = saved(
             &vienna,
             &before,
@@ -11779,7 +11877,7 @@ mod tests {
         let mut moved = before.clone();
         moved.start += chrono::Duration::hours(1);
         moved.end += chrono::Duration::hours(1);
-        moved.recurrence.as_mut().unwrap().tzid = Some("America/New_York".into());
+        moved.tzid = Some("America/New_York".into());
         let (set, _) = saved(
             &moved,
             &before,
@@ -12421,7 +12519,7 @@ mod tests {
             "Europe/Berlin",
         );
         let mut edit = before.clone();
-        edit.recurrence.as_mut().unwrap().tzid = Some("America/New_York".into());
+        edit.tzid = Some("America/New_York".into());
         let plan = planned(
             &edit,
             &before,
@@ -12496,8 +12594,9 @@ mod tests {
         ev.recurrence = Some(EventRecurrence {
             rrule: rrule.into(),
             exceptions: Vec::new(),
-            tzid: tzid.map(str::to_string),
         });
+        ev.tzid = tzid.map(str::to_string);
+        ev.end_tzid = ev.tzid.clone();
         let xml = new_event_to_calendar_item_xml_in(&ev, None, &crate::test_zone("Europe/Berlin"))
             .unwrap();
         element(&xml, "EndDate").to_string()
@@ -12845,9 +12944,9 @@ mod tests {
         ] {
             let before = timed_series("2026-11-01T23:30:00Z", before_rule, "Europe/Berlin");
             let mut edit = before.clone();
-            let rec = edit.recurrence.as_mut().unwrap();
-            rec.rrule = edit_rule.into();
-            rec.tzid = Some("America/New_York".into());
+            edit.recurrence.as_mut().unwrap().rrule = edit_rule.into();
+            edit.tzid = Some("America/New_York".into());
+            edit.end_tzid = edit.tzid.clone();
             let (set, _) = saved(
                 &edit,
                 &before,
@@ -12891,7 +12990,7 @@ mod tests {
             "Europe/Berlin",
         );
         let mut edit = before.clone();
-        edit.recurrence.as_mut().unwrap().tzid = Some("America/New_York".into());
+        edit.tzid = Some("America/New_York".into());
         let (set, del) = saved(
             &edit,
             &before,
@@ -12916,7 +13015,7 @@ mod tests {
             "Europe/Berlin",
         );
         let mut vienna = before.clone();
-        vienna.recurrence.as_mut().unwrap().tzid = Some("Europe/Vienna".into());
+        vienna.tzid = Some("Europe/Vienna".into());
         let (set, _) = saved(
             &vienna,
             &before,
@@ -12999,7 +13098,7 @@ mod tests {
         let mut server = opened.clone();
         server.end = "2026-11-02T10:30:00Z".parse().unwrap();
         let mut edit = opened.clone();
-        edit.recurrence.as_mut().unwrap().tzid = Some("America/New_York".into());
+        edit.tzid = Some("America/New_York".into());
         edit.keep_fields = cal_core::event_diff::kept_fields(&edit, Some(&opened), true);
         let (set, _) = event_to_update_field_xml_in(
             &edit,
@@ -13245,7 +13344,7 @@ mod tests {
         );
         server.all_day = true;
         server.end = "2026-11-02T23:00:00Z".parse().unwrap();
-        server.recurrence.as_mut().unwrap().tzid = None;
+        server.tzid = None;
         let mut edit = timed_series(
             "2026-11-01T23:00:00Z",
             "FREQ=DAILY;COUNT=5",

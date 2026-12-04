@@ -30,12 +30,30 @@ export interface RecurringEventLike {
   recurrence: {
     rrule: string;
     exceptions: string[];
-    /** IANA zone of the master DTSTART (e.g. `America/New_York`), when the
-     *  source carried one. A zone → expand in it so occurrences keep their
-     *  local wall-clock across DST; absent/null, a UTC name, or a name tzdata
-     *  does not know → expand in UTC (see `seriesClock.ts`). */
-    tzid?: string | null;
   } | null;
+  /** The zone of the event's start (DESIGN-event-time-zone.md, T1); for a
+   *  series, the IANA zone it repeats on (e.g. `America/New_York`). A zone →
+   *  expand in it so occurrences keep their local wall-clock across DST;
+   *  absent/null, a UTC name, or a name tzdata does not know → expand in UTC
+   *  (see `seriesClock.ts`). */
+  tzid?: string | null;
+}
+
+/** What the series helpers read of an event: whether it repeats, and the zone
+ *  of its start. */
+interface ZonedSeriesLike {
+  all_day?: boolean;
+  recurrence?: unknown;
+  tzid?: string | null;
+}
+
+/**
+ * The zone a series repeats on: the event's zone where it repeats, none for
+ * an event that does not. The core's `Event::series_zone`
+ * (DESIGN-event-time-zone.md, T1).
+ */
+export function seriesZoneOf(event: { recurrence?: unknown; tzid?: string | null }): string | null {
+  return event.recurrence ? (event.tzid ?? null) : null;
 }
 
 /** An expanded per-occurrence copy of `E`: same fields, but `start`/`end`
@@ -75,9 +93,10 @@ export function expandEvent<E extends RecurringEventLike>(
   // core reads no clock. An all-day series therefore steps on the days its
   // reader sees — read on UTC, as it was until now, a named weekday landed a
   // day late east of Greenwich.
-  const clock = expansionClock(event.all_day === true, event.recurrence.tzid);
+  const seriesZone = seriesZoneOf(event);
+  const clock = expansionClock(event.all_day === true, seriesZone);
   const byDay = clock === 'device-days';
-  const tzid = zoneOfClock(clock, event.recurrence.tzid);
+  const tzid = zoneOfClock(clock, seriesZone);
   const facts = endFacts(event);
 
   let occurrences: Date[];
@@ -139,11 +158,8 @@ function zoneOrNull(tzid: string | null | undefined): string | null {
 
 /** True when this series steps on the DEVICE's calendar days: the core's
  *  answer for an all-day series (48a), whatever zone it carries. */
-function readsCalendarDays(event: {
-  all_day?: boolean;
-  recurrence?: { tzid?: string | null } | null;
-}): boolean {
-  return expansionClock(event.all_day === true, event.recurrence?.tzid) === 'device-days';
+function readsCalendarDays(event: ZonedSeriesLike): boolean {
+  return expansionClock(event.all_day === true, seriesZoneOf(event)) === 'device-days';
 }
 
 /**
@@ -170,11 +186,8 @@ function zoneOfClock(
 }
 
 /** The zone this series' rule is read on, or `null` for UTC. */
-function expansionZoneFor(event: {
-  all_day?: boolean;
-  recurrence?: { tzid?: string | null } | null;
-}): string | null {
-  const tzid = event.recurrence?.tzid;
+function expansionZoneFor(event: ZonedSeriesLike): string | null {
+  const tzid = seriesZoneOf(event);
   return zoneOfClock(expansionClock(event.all_day === true, tzid), tzid);
 }
 
@@ -186,7 +199,8 @@ function expansionZoneFor(event: {
 function wallRule(series: {
   start: string;
   all_day?: boolean;
-  recurrence: { rrule: string; tzid?: string | null };
+  recurrence: { rrule: string };
+  tzid?: string | null;
 }): { rule: RRule; zone: string | null } | null {
   const dtstart = new Date(series.start);
   if (Number.isNaN(dtstart.getTime())) return null;
@@ -221,7 +235,12 @@ function wallRule(series: {
  * the rule cannot be read.
  */
 export function occurrenceCount(
-  series: { start: string; all_day?: boolean; recurrence: { rrule: string; tzid?: string | null } },
+  series: {
+    start: string;
+    all_day?: boolean;
+    recurrence: { rrule: string };
+    tzid?: string | null;
+  },
   limit: number,
 ): number | null {
   const built = wallRule(series);
@@ -256,7 +275,12 @@ export function occurrenceCount(
  * {@link occurrenceCount}, only the one asked for is turned into an instant.
  */
 export function nthOccurrence(
-  series: { start: string; all_day?: boolean; recurrence: { rrule: string; tzid?: string | null } },
+  series: {
+    start: string;
+    all_day?: boolean;
+    recurrence: { rrule: string };
+    tzid?: string | null;
+  },
   nth: number,
 ): string | null {
   const built = wallRule(series);
@@ -286,7 +310,12 @@ function realOf(wall: Date, zone: string | null): number {
 /** The end's own instant for a series `wallRule` read on `zone`, in ms, the
  *  cap `expandEvent` applies; `null` without one. */
 function capOf(
-  series: { start: string; all_day?: boolean; recurrence: { rrule: string; tzid?: string | null } },
+  series: {
+    start: string;
+    all_day?: boolean;
+    recurrence: { rrule: string };
+    tzid?: string | null;
+  },
   zone: string | null,
 ): number | null {
   return endCap(series.recurrence.rrule, endFacts(series), readsCalendarDays(series) ? zone : null);
@@ -326,7 +355,7 @@ function namesTheSameDay(stored: number, occurrence: number): boolean {
  * one series takes {@link slotMatcher} instead.
  */
 export function sameSlot(
-  series: { all_day?: boolean; recurrence?: { tzid?: string | null } | null },
+  series: ZonedSeriesLike,
   a: number,
   b: number,
 ): boolean {
@@ -338,10 +367,7 @@ export function sameSlot(
  * on is the core's answer (`expansionClock`), a call across the WASM or FFI
  * boundary; a loop over a year of occurrences asked it for every comparison.
  */
-export function slotMatcher(series: {
-  all_day?: boolean;
-  recurrence?: { tzid?: string | null } | null;
-}): (a: number, b: number) => boolean {
+export function slotMatcher(series: ZonedSeriesLike): (a: number, b: number) => boolean {
   return readsCalendarDays(series) ? namesTheSameDay : (a, b) => a === b;
 }
 
@@ -494,15 +520,11 @@ export interface SeriesEndFacts {
 }
 
 /** The facts a stored series' end is read on. */
-export function endFacts(series: {
-  start: string;
-  all_day?: boolean;
-  recurrence?: { tzid?: string | null } | null;
-}): SeriesEndFacts {
+export function endFacts(series: { start: string } & ZonedSeriesLike): SeriesEndFacts {
   return {
     start: series.start,
     allDay: series.all_day === true,
-    tzid: series.recurrence?.tzid ?? null,
+    tzid: seriesZoneOf(series),
   };
 }
 
@@ -733,7 +755,8 @@ export function asTypedEnd(
 export function importedRule(file: {
   start: string;
   all_day?: boolean;
-  recurrence?: { rrule?: string | null; tzid?: string | null } | null;
+  recurrence?: { rrule?: string | null } | null;
+  tzid?: string | null;
 }): string | null {
   return asTypedEnd(file.recurrence?.rrule ?? null, endFacts(file), false);
 }
@@ -997,56 +1020,26 @@ export function unusableZones(listed: readonly string[], stored: string | null):
 }
 
 /**
- * Stamp the host's local zone onto a freshly-created TIMED recurring rule so it
- * expands DST-correctly — a series created here at 19:00 keeps 19:00 across DST,
- * the same guarantee a zoned CalDAV series gets. Leaves all-day rules (they use
- * the date-based path), already-zoned rules, and non-recurring events untouched.
- * Called when a series is created, and by {@link editedRecurrence} when an
- * existing event becomes a series in the editor.
+ * Stamp the host's local zone onto a freshly-created TIMED series, as the zone
+ * of its start and of its end, so it expands DST-correctly — a series created
+ * here at 19:00 keeps 19:00 across DST, the same guarantee a zoned CalDAV
+ * series gets. Leaves all-day series (they use the date-based path), series
+ * that already have a zone, and non-recurring events untouched. Called when a
+ * series is created.
  */
-export function withCreatedRecurrenceZone<
-  R extends { rrule: string; exceptions: string[]; tzid?: string | null },
->(recurrence: R | null, allDay: boolean): R | null {
-  if (!recurrence || allDay || recurrence.tzid) {
-    return recurrence;
+export function withCreatedSeriesZone<
+  E extends {
+    recurrence?: unknown;
+    all_day?: boolean;
+    tzid?: string | null;
+    end_tzid?: string | null;
+  },
+>(event: E): E {
+  if (!event.recurrence || event.all_day || event.tzid) {
+    return event;
   }
   const tz = localTimeZone();
-  return tz ? { ...recurrence, tzid: tz } : recurrence;
-}
-
-/**
- * The recurrence an editor saves: the rule from the form, with the exceptions
- * and the zone of the series it edits.
- *
- * The editors hold only the rule text, and rebuilding `{rrule, exceptions}`
- * from it dropped the zone. Every writer stores what it is handed — the local
- * store left `rrule_tzid` empty, and CalDAV, Google, Graph and EWS wrote the
- * start in UTC — so a series edited as a whole slid an hour at the next clock
- * change, in the views, in its reminders and in every other client.
- *
- * A series that has a zone keeps it. An event that had no rule and gets one
- * here is a NEW series whose rule was just built from the local form, so it
- * gets the device's zone, as a created series does
- * ({@link withCreatedRecurrenceZone}); it is saved through the update path,
- * where nothing else stamps one. A series that already recurs without a zone
- * stays as it is: a lost zone and a series meant to run in UTC look the same
- * here (Google's `Etc/UTC` and a CalDAV `Z` start both arrive without one), and
- * stamping the second would move its occurrences — to another weekday for a
- * late-evening rule.
- */
-export function editedRecurrence(
-  rrule: string | null | undefined,
-  previous: { exceptions: string[]; tzid?: string | null } | null | undefined,
-  allDay: boolean,
-): { rrule: string; exceptions: string[]; tzid?: string | null } | null {
-  if (!rrule) {
-    return null;
-  }
-  if (!previous) {
-    return withCreatedRecurrenceZone({ rrule, exceptions: [] }, allDay);
-  }
-  const { exceptions } = previous;
-  return previous.tzid ? { rrule, exceptions, tzid: previous.tzid } : { rrule, exceptions };
+  return tz ? { ...event, tzid: tz, end_tzid: tz } : event;
 }
 
 /** The local calendar day of an instant, counted in days. */
@@ -1143,11 +1136,12 @@ export function seriesTimesFromOccurrenceEdit(
  * moves to another time the old instants cancel nothing, and the cancelled
  * occurrences came back at the new time. Each exception takes the new time, on
  * the day the occurrence it cancels moves to. All-day series are left alone.
+ * `tzid` is the zone the series repeats on (`seriesZoneOf`), which lives on
+ * the event, not in its repeat (DESIGN-event-time-zone.md, T1).
  */
-export function exceptionsAtSeriesTime<
-  R extends { rrule: string; exceptions: string[]; tzid?: string | null },
->(
+export function exceptionsAtSeriesTime<R extends { rrule: string; exceptions: string[] }>(
   recurrence: R | null,
+  tzid: string | null | undefined,
   previousStart: string,
   start: string,
   allDay: boolean,
@@ -1155,7 +1149,6 @@ export function exceptionsAtSeriesTime<
   if (!recurrence || allDay || recurrence.exceptions.length === 0) {
     return recurrence;
   }
-  const { tzid } = recurrence;
   if (
     moveSeriesInstant(previousStart, tzid, false, 0, start) ===
     moveSeriesInstant(previousStart, tzid, false, 0)

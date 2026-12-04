@@ -20,7 +20,7 @@ import {
   type TapData,
 } from '@aperio/shared';
 import i18n from '../i18n';
-import { withCreatedRecurrenceZone } from '../intl/recurrence';
+import { withCreatedSeriesZone } from '../intl/recurrence';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
 import type {
   Account,
@@ -146,7 +146,7 @@ export const createEvent = (
   opts: { preserveRecurrenceZone?: boolean } = {},
 ) =>
   invoke<CalendarEvent>('create_event', {
-    // Stamp the host's local zone onto a brand-new timed recurring rule so it
+    // Stamp the host's local zone onto a brand-new timed series so it
     // expands DST-correctly (parity with zoned CalDAV series); no-op otherwise.
     //
     // `preserveRecurrenceZone` skips that defaulting: a series-SPLIT tail
@@ -157,12 +157,7 @@ export const createEvent = (
     // boundary; stamping only the tail would diverge the two halves.
     // A copy or a duplicate of a series passes it too: it keeps the source's
     // zone, or none (decision 262).
-    request: {
-      ...request,
-      recurrence: opts.preserveRecurrenceZone
-        ? request.recurrence
-        : withCreatedRecurrenceZone(request.recurrence, request.all_day),
-    },
+    request: opts.preserveRecurrenceZone ? request : withCreatedSeriesZone(request),
   });
 
 /** Update an event in place, OR move it to a different calendar.

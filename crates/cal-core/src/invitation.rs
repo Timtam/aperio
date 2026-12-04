@@ -86,6 +86,8 @@ mod tests {
             end: Utc.with_ymd_and_hms(2026, 6, 15, 8, 0, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![Reminder {

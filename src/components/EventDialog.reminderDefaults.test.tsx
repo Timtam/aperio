@@ -435,7 +435,8 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
     id: 'series-1@2026-06-15T09:00:00.000Z',
     series_id: 'series-1',
     occurrence_start: '2026-06-15T09:00:00.000Z',
-    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    tzid: null,
   } as unknown as CalendarEvent;
 
   it('moves them to the id a save minted, and retires the old key without a signature', async () => {
@@ -543,7 +544,8 @@ describe('EventDialog → reminders Aperio keeps for this event', () => {
       id: 'series-1',
       start: '2026-06-01T09:00:00.000Z',
       end: '2026-06-01T10:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null },
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+      tzid: null,
     };
     privateRows.current = [storedRow('series-1')];
     await openEditor([], { event: OCCURRENCE, initialScope: 'this_and_future' });

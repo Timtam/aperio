@@ -38,6 +38,8 @@ function event(partial: Partial<CalendarEvent>): CalendarEvent {
     end: '2026-06-01T10:00:00Z',
     all_day: false,
     recurrence: null,
+    tzid: null,
+    end_tzid: null,
     color_label: null,
     reminders: [],
     sound: null,

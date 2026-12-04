@@ -254,6 +254,8 @@ pub async fn create_event(
         end: event.end,
         all_day: event.all_day,
         recurrence: event.recurrence,
+        tzid: event.tzid,
+        end_tzid: event.end_tzid,
         color_label: event.color_label,
         // Echo the native color we just wrote back to the caller so the
         // post-create event carries it without a refetch.
@@ -478,7 +480,7 @@ pub async fn update_event(
         // the overrides of its last day; the UTC reading of the digits dropped
         // them.
         event.recurrence.as_ref().and_then(|r| {
-            cal_core::series_end_instant(&r.rrule, event.start, false, r.tzid.as_deref())
+            cal_core::series_end_instant(&r.rrule, event.start, false, event.series_zone())
                 .or_else(|| rrule_until_instant(&r.rrule))
         })
     } else {
@@ -1304,7 +1306,7 @@ fn override_slot_moves(
     let Some(moved_minutes) = edit.occurrence_shift_minutes else {
         return Some(Vec::new());
     };
-    let (Some(stored), Some(written)) = (&server.recurrence, &edit.recurrence) else {
+    let (Some(stored), Some(_)) = (&server.recurrence, &edit.recurrence) else {
         return Some(Vec::new());
     };
     let slots: Vec<String> = blocks
@@ -1320,8 +1322,8 @@ fn override_slot_moves(
         start: server
             .start
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        from_tzid: stored.tzid.clone(),
-        to_tzid: written.tzid.clone(),
+        from_tzid: server.tzid.clone(),
+        to_tzid: edit.tzid.clone(),
         // CalDAV ends a series at an instant (`UNTIL` with a time).
         ends_by_date: false,
         moved_minutes,
@@ -2520,6 +2522,8 @@ END:VCALENDAR</c:calendar-data>
             end: Utc.with_ymd_and_hms(2026, 5, 20, 8, 30, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -3397,6 +3401,8 @@ END:VCALENDAR\r
             end: Utc.with_ymd_and_hms(2026, 5, 20, 8, 30, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -4633,8 +4639,9 @@ DTEND:20260817T103000Z\r\nSUMMARY:Moved tail\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO;UNTIL=20260810T085959Z".into(),
                 exceptions: Vec::new(),
-                tzid: None,
             }),
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -5354,8 +5361,9 @@ END:VCALENDAR\r\n";
         master.recurrence = Some(EventRecurrence {
             rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
             exceptions: vec![Utc.with_ymd_and_hms(2026, 11, 15, 23, 30, 0).unwrap()],
-            tzid: Some("Europe/Berlin".into()),
         });
+        master.tzid = Some("Europe/Berlin".into());
+        master.end_tzid = master.tzid.clone();
         master.occurrence_shift_minutes = Some(-1380);
     }
 
@@ -5448,8 +5456,9 @@ END:VCALENDAR\r\n";
             master.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=TU".into(),
                 exceptions: vec![Utc.with_ymd_and_hms(2026, 11, 16, 23, 30, 0).unwrap()],
-                tzid: Some("Europe/Berlin".into()),
             });
+            master.tzid = Some("Europe/Berlin".into());
+            master.end_tzid = master.tzid.clone();
             master.occurrence_shift_minutes = Some(60);
         })
         .await;
@@ -5507,8 +5516,9 @@ END:VCALENDAR\r\n";
             master.recurrence = Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                 exceptions: Vec::new(),
-                tzid: Some("America/New_York".into()),
             });
+            master.tzid = Some("America/New_York".into());
+            master.end_tzid = master.tzid.clone();
             master.occurrence_shift_minutes = Some(0);
         })
         .await;
@@ -5555,9 +5565,10 @@ SUMMARY:Later that night\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         // there, and the slot stands at the first, 00:30 UTC.
         let sent = sent_after(BODY, |master| {
             master.recurrence = Some(EventRecurrence {
-                tzid: Some("Europe/Berlin".into()),
                 ..master.recurrence.clone().unwrap()
             });
+            master.tzid = Some("Europe/Berlin".into());
+            master.end_tzid = master.tzid.clone();
             master.occurrence_shift_minutes = Some(60);
         })
         .await;
@@ -5600,8 +5611,9 @@ END:VCALENDAR\r\n";
         master.recurrence = Some(EventRecurrence {
             rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
             exceptions: Vec::new(),
-            tzid: Some("Europe/Berlin".into()),
         });
+        master.tzid = Some("Europe/Berlin".into());
+        master.end_tzid = master.tzid.clone();
         master.occurrence_shift_minutes = Some(-1380);
         let err = update_event(
             &client(),

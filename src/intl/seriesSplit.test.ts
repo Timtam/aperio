@@ -24,7 +24,7 @@ import {
   defaultSeriesZone,
   deviceZoneName,
   movedTailRule,
-  tailRecurrenceFor,
+  tailSeriesFor,
   TailShiftRefusedError,
   seriesEndOf,
   seriesFromCut,
@@ -46,6 +46,19 @@ import {
   type WholeSeriesPlan,
 } from '@aperio/shared';
 
+/** The tail's repeat with its zone in one object, as these cases read it;
+ *  the zone is written on the event, of its start and of its end alike. */
+function tailRecurrenceFor(input: Parameters<typeof tailSeriesFor>[0]): TailRecurrence | null {
+  const series = tailSeriesFor(input);
+  expect(series.end_tzid).toBe(series.tzid);
+  if (series.recurrence === null) {
+    // No rule, no series: and no zone with it.
+    expect(series.tzid).toBeNull();
+    return null;
+  }
+  return { ...series.recurrence, tzid: series.tzid };
+}
+
 /** A weekly Monday series, ten times, starting 2026-08-03. */
 const weekly = {
   id: 'ev-1',
@@ -55,8 +68,8 @@ const weekly = {
   recurrence: {
     rrule: 'FREQ=WEEKLY;COUNT=10',
     exceptions: [] as string[],
-    tzid: null as string | null,
   },
+  tzid: null as string | null,
 };
 
 /** The plan, which must keep a head. */
@@ -113,7 +126,8 @@ describe('planSeriesSplit', () => {
   it('carries the zone verbatim, floating included', () => {
     const zoned = {
       ...weekly,
-      recurrence: { ...weekly.recurrence, tzid: 'Europe/Berlin' },
+      recurrence: { ...weekly.recurrence },
+      tzid: 'Europe/Berlin',
     };
     expect(planSeriesSplit(zoned, '2026-08-24T08:00:00.000Z', [])?.tail.tzid).toBe(
       'Europe/Berlin',
@@ -234,7 +248,8 @@ describe('planSeriesSplit', () => {
     wholeOf(planSeriesSplit(allDay, allDay.start, []));
     const zoned = {
       ...weekly,
-      recurrence: { ...weekly.recurrence, tzid: 'Europe/Berlin' },
+      recurrence: { ...weekly.recurrence },
+      tzid: 'Europe/Berlin',
     };
     wholeOf(planSeriesSplit(zoned, zoned.start, []));
   });
@@ -567,12 +582,13 @@ describe('newSeriesRecurrence: a whole series written as a new one (224, 259)', 
       recurrence: {
         ...exchange.recurrence,
         rrule: 'RRULE:FREQ=WEEKLY;COUNT=10',
-        tzid: 'Europe/Berlin',
       },
+      tzid: 'Europe/Berlin',
     };
     const written = newSeriesRecurrence(zoned, [changed], false);
     expect(written?.rrule).toBe('RRULE:FREQ=WEEKLY;COUNT=10');
-    expect(written?.tzid).toBe('Europe/Berlin');
+    // The zone stays the event's (T1): the repeat carries none of its own.
+    expect(written).not.toHaveProperty('tzid');
   });
 
   it('leaves an appointment without a rule as it is', () => {
@@ -700,6 +716,7 @@ describe('seriesFromCut', () => {
     expect(series.start).toBe(weekly.start);
     expect(series.end).toBe(weekly.end);
     expect(series.recurrence).toEqual(weekly.recurrence);
+    expect(series.tzid ?? null).toBe(weekly.tzid ?? null);
   });
 
   it('starts where the series is first seen, with the COUNT that is left', () => {
@@ -717,8 +734,8 @@ describe('seriesFromCut', () => {
     expect(series.recurrence).toEqual({
       rrule: 'FREQ=WEEKLY;COUNT=8',
       exceptions: [],
-      tzid: null,
     });
+    expect(series.tzid).toBe(null);
   });
 });
 
@@ -1115,8 +1132,8 @@ describe('carrying a future edit to another copy', () => {
     recurrence: {
       rrule: 'FREQ=WEEKLY;COUNT=10',
       exceptions: [] as string[],
-      tzid: null as string | null,
     },
+    tzid: null as string | null,
   };
 
   /** What the two dialogs do, in the order they do it. */
@@ -1466,7 +1483,8 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
       ...weekly,
       start: '2026-08-20T18:00:00.000Z',
       end: '2026-08-20T19:00:00.000Z',
-      recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2026-08-27T18:00:00.000Z'], tzid: null },
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2026-08-27T18:00:00.000Z'] },
+      tzid: null,
     };
     const plan = planSeriesSplit(daily, '2026-08-24T18:00:00.000Z', []);
     const tail = tailRecurrenceFor({
@@ -1486,7 +1504,8 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
       start: midnight(20),
       end: midnight(21),
       all_day: true,
-      recurrence: { rrule: 'FREQ=DAILY', exceptions: [midnight(27)], tzid: null },
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: [midnight(27)] },
+      tzid: null,
     };
     const plan = planSeriesSplit(allDay, midnight(24), []);
     const nineOn = (day: number) => new Date(2026, 7, day, 9).toISOString();
@@ -1575,7 +1594,8 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
       ...weekly,
       start: '2026-01-01T08:00:00.000Z',
       end: '2026-01-01T09:00:00.000Z',
-      recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2029-01-10T08:00:00.000Z'], tzid: null },
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2029-01-10T08:00:00.000Z'] },
+      tzid: null,
     };
     const plan = planSeriesSplit(daily, '2026-01-10T08:00:00.000Z', []);
     const tail = tailRecurrenceFor({
@@ -1699,7 +1719,8 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
     };
     const inNewYork = {
       ...mondays,
-      recurrence: { ...mondays.recurrence, tzid: 'America/New_York' },
+      recurrence: { ...mondays.recurrence },
+      tzid: 'America/New_York',
     };
 
     it('keeps the zone while the series stays timed', () => {
@@ -1741,8 +1762,8 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
         recurrence: {
           rrule: 'FREQ=DAILY',
           exceptions: ['2026-09-07T23:00:00.000Z'],
-          tzid: 'America/New_York',
         },
+        tzid: 'America/New_York',
       };
       const tail = inBerlin(() => {
         const plan = planSeriesSplit(newYorkEvenings, '2026-08-31T23:00:00.000Z', []);
@@ -1823,8 +1844,8 @@ describe('tailRecurrenceFor: the rule moves with a new date (189, 192-194)', () 
     recurrence: {
       rrule: 'FREQ=WEEKLY;BYDAY=MO',
       exceptions: ['2026-08-24T08:00:00.000Z'],
-      tzid: null as string | null,
     },
+    tzid: null as string | null,
   };
 
   it('moves "every Monday" to Tuesday, and its deletions by their place', () => {
@@ -1847,8 +1868,8 @@ describe('tailRecurrenceFor: the rule moves with a new date (189, 192-194)', () 
       recurrence: {
         rrule: 'FREQ=DAILY;UNTIL=20260831T080000Z',
         exceptions: [] as string[],
-        tzid: null as string | null,
       },
+      tzid: null as string | null,
     };
     const plan = planSeriesSplit(until, '2026-08-24T08:00:00.000Z', []);
     const tail = tailRecurrenceFor({
@@ -1870,8 +1891,8 @@ describe('tailRecurrenceFor: the rule moves with a new date (189, 192-194)', () 
       recurrence: {
         rrule: 'FREQ=MONTHLY;BYDAY=2TU',
         exceptions: [] as string[],
-        tzid: null as string | null,
       },
+      tzid: null as string | null,
     };
     const plan = planSeriesSplit(second, '2026-09-08T08:00:00.000Z', []);
     let thrown: unknown;
@@ -1930,8 +1951,8 @@ describe('tailRecurrenceFor: a whole series moved from its own start (198)', () 
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO',
         exceptions: ['2026-08-24T08:00:00.000Z'],
-        tzid: null as string | null,
       },
+      tzid: null as string | null,
     };
     const plan = planSeriesSplit(offRule, offRule.start, []);
     const tail = tailRecurrenceFor({
@@ -1955,8 +1976,8 @@ describe('tailRecurrenceFor: a whole series moved from its own start (198)', () 
       recurrence: {
         rrule: 'FREQ=WEEKLY;BYDAY=MO',
         exceptions: ['2026-08-03T08:00:00.000Z'],
-        tzid: null as string | null,
       },
+      tzid: null as string | null,
     };
     const plan = planSeriesSplit(first, first.start, []);
     const tail = tailRecurrenceFor({
@@ -2307,7 +2328,8 @@ describe('a legacy end at the blind spot is settled on its calendar first', () =
     start: '2026-11-03T00:00:00.000Z',
     end: '2026-11-03T01:00:00.000Z',
     all_day: false,
-    recurrence: { rrule: legacy, exceptions: ['2026-11-05T00:00:00Z'], tzid: NY as string | null },
+    recurrence: { rrule: legacy, exceptions: ['2026-11-05T00:00:00Z'] },
+    tzid: NY as string | null,
   };
 
   it("settles the split remainder on the master's calendar", () => {
@@ -2395,8 +2417,8 @@ describe('rowsWithMovedSlots (95a)', () => {
     recurrence: {
       rrule: 'FREQ=WEEKLY;BYDAY=MO',
       exceptions: ['2026-11-16T23:30:00.000Z'],
-      tzid: null as string | null,
     },
+    tzid: null as string | null,
   };
   const rows = [
     rowOf('2026-11-16T23:30:00Z', {

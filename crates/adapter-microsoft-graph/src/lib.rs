@@ -740,8 +740,9 @@ mod delta_tests {
             recurrence: Some(cal_core::EventRecurrence {
                 rrule: "FREQ=WEEKLY;UNTIL=20260824T065959Z".into(),
                 exceptions: vec![],
-                tzid: None,
             }),
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],

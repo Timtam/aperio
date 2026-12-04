@@ -1714,8 +1714,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO;COUNT=6".into(),
                 exceptions: deleted,
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -1857,7 +1858,7 @@ mod tests {
             event.start = midnight(2);
             event.end = midnight(3);
             event.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;COUNT=6".into();
-            event.recurrence.as_mut().unwrap().tzid = None;
+            event.tzid = None;
             let fake = Fake::new(shape.clone(), vec![]);
             run_on(&fake, event, &device).await.unwrap();
             assert_eq!(

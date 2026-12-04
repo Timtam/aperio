@@ -179,7 +179,7 @@ export interface PrefillableEvent extends SuggestibleItem {
   start: string;
   end: string;
   all_day: boolean;
-  recurrence: { rrule: string; exceptions: string[]; tzid?: string | null } | null;
+  recurrence: { rrule: string; exceptions: string[] } | null;
   color_label: string | null;
   reminders: R[];
   attendees: string[];

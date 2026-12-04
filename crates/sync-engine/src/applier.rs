@@ -82,12 +82,11 @@ const METADATA_FIELDS: &[&str] = &["updated_at", "created_at", "etag", "ical_uid
 /// unchanged if it can't be parsed as the expected type (so a genuinely
 /// malformed/foreign value still compares by its raw form).
 ///
-/// An event's series zone is compared by the clock it names
-/// (DESIGN-series-time-zone.md, stage 14; 120a): every name of UTC and none
-/// are one clock, and an alias is its zone (`Asia/Calcutta` is
-/// `Asia/Kolkata`). Two devices that spell one clock differently raise no
-/// conflict. A name tzdata does not know stays as written, so two different
-/// unknown names still conflict.
+/// An event's rule from a build before 0.3.0 carries the series' zone
+/// (`tzid`, see [`lift_rule_zone`]), as a conflict recorded then still does.
+/// It stays part of the rule here, compared by the clock it names like the
+/// event's zones ([`same_zone_clock`]), so a stored conflict over the zone
+/// alone stays a conflict.
 fn canonicalize_recurrence(kind: ConflictKind, value: &Value) -> Value {
     let canon = match kind {
         ConflictKind::Task => {
@@ -98,17 +97,99 @@ fn canonicalize_recurrence(kind: ConflictKind, value: &Value) -> Value {
         ConflictKind::Event => {
             serde_json::from_value::<Option<cal_core::EventRecurrence>>(value.clone())
                 .ok()
-                .and_then(|r| {
-                    serde_json::to_value(r.map(|mut r| {
-                        r.tzid = series_clock_name(r.tzid.as_deref());
-                        r
-                    }))
-                    .ok()
+                .and_then(|r| serde_json::to_value(r).ok())
+                .map(|mut canon| {
+                    let rule_zone = value.get("tzid").and_then(Value::as_str);
+                    if let (Some(rule), Some(zone)) =
+                        (canon.as_object_mut(), series_clock_name(rule_zone))
+                    {
+                        rule.insert("tzid".to_string(), Value::String(zone));
+                    }
+                    canon
                 })
         }
         _ => None,
     };
     canon.unwrap_or_else(|| value.clone())
+}
+
+/// The event fields that hold a zone (DESIGN-event-time-zone.md, T1).
+const ZONE_FIELDS: &[&str] = &["tzid", "end_tzid"];
+
+/// Whether two values of an event's zone field name the same clock
+/// (DESIGN-series-time-zone.md, stage 14; 120a): every name of UTC and none
+/// are one clock, and an alias is its zone (`Asia/Calcutta` is
+/// `Asia/Kolkata`). Two devices that spell one clock differently raise no
+/// conflict. A name tzdata does not know stays as written, so two different
+/// unknown names still conflict. Until only a series carries a zone, this is
+/// the rule of a series' clock.
+fn same_zone_clock(local: &Value, remote: &Value) -> bool {
+    match (local, remote) {
+        (Value::String(_) | Value::Null, Value::String(_) | Value::Null) => {
+            series_clock_name(local.as_str()) == series_clock_name(remote.as_str())
+        }
+        _ => local == remote,
+    }
+}
+
+/// Moves a zone written in the rule onto the event
+/// (DESIGN-event-time-zone.md, T1).
+///
+/// Builds before 0.3.0 kept a series' zone in its rule (`recurrence.tzid`)
+/// and wrote no zone on the event; their envelopes still stand in the log.
+/// The rule's zone becomes the zone of the start and of the end: only a
+/// series had a zone, and its end ran on its start's clock. Such an event
+/// whose rule names no zone, or that has no rule, has none: every envelope
+/// writes the whole event, and one with a `recurrence` but no `tzid` is
+/// theirs. A rule's zone that a conflict hands back lands on the event the
+/// same way. Anything else stays as it is.
+pub fn lift_rule_zone(event: &mut Value) {
+    let Some(fields) = event.as_object_mut() else {
+        return;
+    };
+    let rule_zone = fields
+        .get_mut("recurrence")
+        .and_then(Value::as_object_mut)
+        .and_then(|rule| rule.remove("tzid"));
+    if let Some(zone) = rule_zone {
+        fields.insert("tzid".to_string(), zone.clone());
+        fields.insert("end_tzid".to_string(), zone);
+    } else if fields.contains_key("recurrence") && !fields.contains_key("tzid") {
+        fields.insert("tzid".to_string(), Value::Null);
+        fields.insert("end_tzid".to_string(), Value::Null);
+    }
+}
+
+/// An event with `field` set to `value`, as a conflict's resolution takes
+/// the other device's side. A rule recorded by a build before 0.3.0 brings
+/// its zone onto the event ([`lift_rule_zone`]). Such a record is known by a
+/// zone in either side's rule (`recorded_local` is this device's side as the
+/// conflict stored it): that build left the zone out of a rule without one,
+/// so taking a rule without a zone, or no rule, leaves the event without a
+/// zone, as taking it did there.
+pub fn take_remote_event_field(
+    event: &cal_core::Event,
+    field: &str,
+    recorded_local: Option<&str>,
+    value: &Value,
+) -> serde_json::Result<cal_core::Event> {
+    let names_rule_zone = |side: &Value| side.get("tzid").is_some();
+    let older_record = field == "recurrence"
+        && (names_rule_zone(value)
+            || recorded_local
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .is_some_and(|local| names_rule_zone(&local)));
+    let mut row = serde_json::to_value(event)?;
+    if let Some(fields) = row.as_object_mut() {
+        if older_record {
+            // The zones come from the rule taken, or there are none.
+            fields.remove("tzid");
+            fields.remove("end_tzid");
+        }
+        fields.insert(field.to_string(), value.clone());
+    }
+    lift_rule_zone(&mut row);
+    serde_json::from_value(row)
 }
 
 /// The clock a stored series zone names, spelled once: `None` for every name
@@ -142,6 +223,9 @@ pub fn conflict_still_genuine(
     }
     if field == "recurrence" {
         return canonicalize_recurrence(kind, local) != canonicalize_recurrence(kind, remote);
+    }
+    if kind == ConflictKind::Event && ZONE_FIELDS.contains(&field) {
+        return !same_zone_clock(local, remote);
     }
     local != remote
 }
@@ -643,10 +727,11 @@ impl EventLogApplier {
     }
 
     fn apply_event_upsert(&self, payload: &EventPayload) -> SyncResult<()> {
-        let event: cal_core::Event =
-            serde_json::from_value(payload.fields.clone()).map_err(|err| {
-                SyncError::protocol(format!("event upsert payload not a valid Event: {err}",))
-            })?;
+        let mut fields = payload.fields.clone();
+        lift_rule_zone(&mut fields);
+        let event: cal_core::Event = serde_json::from_value(fields).map_err(|err| {
+            SyncError::protocol(format!("event upsert payload not a valid Event: {err}",))
+        })?;
         // Pin the wire id even if the deserialised payload's
         // `id` differs (defensive: shouldn't happen, but the
         // envelope's `id` is the canonical one for sync).
@@ -843,9 +928,11 @@ impl EventLogApplier {
         let Some(local) = local else {
             return self.apply_event_upsert(payload);
         };
+        let mut fields = payload.fields.clone();
+        lift_rule_zone(&mut fields);
         let merged = self.merge_fields(
             &local,
-            &payload.fields,
+            &fields,
             merge.row_time(Some(local.updated_at), env),
             env,
             merge.quiet,
@@ -1040,6 +1127,13 @@ impl EventLogApplier {
             if field == "recurrence"
                 && canonicalize_recurrence(kind, &local_field)
                     == canonicalize_recurrence(kind, patch_val)
+            {
+                continue;
+            }
+            // An event's zone is compared by the clock it names.
+            if kind == ConflictKind::Event
+                && ZONE_FIELDS.contains(&field.as_str())
+                && same_zone_clock(&local_field, patch_val)
             {
                 continue;
             }
@@ -1587,6 +1681,158 @@ mod tests {
             &repeat(Value::Null),
             &weekly_tu
         ));
+    }
+
+    /// The zone of an event's start and of its end are compared by their
+    /// clock, as a series' zone in its rule was (DESIGN-event-time-zone.md,
+    /// T5): two spellings of one clock are no conflict, two zones are.
+    #[test]
+    fn an_events_zones_are_compared_by_their_clock() {
+        for field in ["tzid", "end_tzid"] {
+            let genuine =
+                |a: Value, b: Value| conflict_still_genuine(ConflictKind::Event, field, &a, &b);
+            assert!(!genuine(json!("UTC"), Value::Null), "{field}");
+            assert!(!genuine(json!("Etc/UTC"), json!("GMT")), "{field}");
+            assert!(
+                !genuine(json!("Asia/Calcutta"), json!("Asia/Kolkata")),
+                "{field}"
+            );
+            assert!(
+                genuine(json!("Europe/Berlin"), json!("America/New_York")),
+                "{field}"
+            );
+            assert!(genuine(json!("Europe/Berlin"), Value::Null), "{field}");
+            assert!(
+                genuine(json!("Mars/Olympus"), json!("Mars/Tharsis")),
+                "{field}"
+            );
+        }
+        // Only an event has zone fields: elsewhere the values compare as written.
+        assert!(conflict_still_genuine(
+            ConflictKind::Task,
+            "tzid",
+            &json!("UTC"),
+            &Value::Null
+        ));
+    }
+
+    /// An envelope from a build before 0.3.0 carries a series' zone in its
+    /// rule; it lands on the event as the zone of the start and of the end
+    /// (T1). A series without a zone and a single event get none, and an
+    /// envelope that carries the zones on the event keeps them.
+    #[test]
+    fn a_rule_zone_from_an_older_build_lands_on_the_event() {
+        let mut legacy = json!({
+            "id": "s",
+            "recurrence": { "rrule": "FREQ=WEEKLY", "exceptions": [], "tzid": "Europe/Berlin" },
+        });
+        lift_rule_zone(&mut legacy);
+        assert_eq!(
+            legacy["recurrence"],
+            json!({ "rrule": "FREQ=WEEKLY", "exceptions": [] })
+        );
+        assert_eq!(legacy["tzid"], json!("Europe/Berlin"));
+        assert_eq!(legacy["end_tzid"], json!("Europe/Berlin"));
+
+        for recurrence in [
+            json!({ "rrule": "FREQ=DAILY", "exceptions": [], "tzid": null }),
+            json!({ "rrule": "FREQ=DAILY", "exceptions": [] }),
+            Value::Null,
+        ] {
+            let mut old = json!({ "id": "e", "recurrence": recurrence });
+            lift_rule_zone(&mut old);
+            assert_eq!(old["tzid"], Value::Null, "{old}");
+            assert_eq!(old["end_tzid"], Value::Null, "{old}");
+            assert!(old["recurrence"].get("tzid").is_none(), "{old}");
+        }
+
+        let current = json!({
+            "id": "s",
+            "recurrence": { "rrule": "FREQ=WEEKLY", "exceptions": [] },
+            "tzid": "America/New_York",
+            "end_tzid": "America/New_York",
+        });
+        let mut kept = current.clone();
+        lift_rule_zone(&mut kept);
+        assert_eq!(kept, current);
+        // Without a repeat to read, nothing is added.
+        let untouched = json!({ "id": "s", "title": "Planung" });
+        let mut kept = untouched.clone();
+        lift_rule_zone(&mut kept);
+        assert_eq!(kept, untouched);
+    }
+
+    /// Taking the other device's side of a conflict: a zone field is set as
+    /// it came, and a repeat recorded by a build before 0.3.0 brings its zone
+    /// onto the event instead of being read without it (T1, T5).
+    #[test]
+    fn taking_the_other_side_puts_the_zone_on_the_event() {
+        let series: cal_core::Event = serde_json::from_value(json!({
+            "id": "s",
+            "calendar_id": "c",
+            "title": "Planung",
+            "start": "2026-12-14T08:00:00Z",
+            "end": "2026-12-14T09:00:00Z",
+            "all_day": false,
+            "recurrence": { "rrule": "FREQ=WEEKLY", "exceptions": [] },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "reminders": [],
+            "attendees": [],
+            "created_at": "2026-12-01T00:00:00Z",
+            "updated_at": "2026-12-01T00:00:00Z",
+        }))
+        .expect("an event");
+
+        let moved = take_remote_event_field(
+            &series,
+            "tzid",
+            Some(r#""Europe/Berlin""#),
+            &json!("America/New_York"),
+        )
+        .expect("the zone taken");
+        assert_eq!(moved.tzid.as_deref(), Some("America/New_York"));
+        assert_eq!(moved.end_tzid.as_deref(), Some("Europe/Berlin"));
+
+        let legacy_rule = json!({
+            "rrule": "FREQ=WEEKLY;BYDAY=TU",
+            "exceptions": [],
+            "tzid": "Asia/Tokyo",
+        });
+        let taken = take_remote_event_field(&series, "recurrence", None, &legacy_rule)
+            .expect("the repeat taken");
+        assert_eq!(
+            taken.recurrence.as_ref().map(|r| r.rrule.as_str()),
+            Some("FREQ=WEEKLY;BYDAY=TU")
+        );
+        assert_eq!(taken.tzid.as_deref(), Some("Asia/Tokyo"));
+        assert_eq!(taken.end_tzid.as_deref(), Some("Asia/Tokyo"));
+
+        // A repeat written by 0.3.0 leaves the zones as the row has them.
+        let rule = json!({ "rrule": "FREQ=DAILY", "exceptions": [] });
+        let current_local = r#"{"rrule":"FREQ=WEEKLY","exceptions":[]}"#;
+        let kept = take_remote_event_field(&series, "recurrence", Some(current_local), &rule)
+            .expect("the repeat taken");
+        assert_eq!(kept.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(kept.end_tzid.as_deref(), Some("Europe/Berlin"));
+
+        // Recorded by a build before 0.3.0: this side's rule named its zone,
+        // so the other side's rule without one ran on UTC, and no rule had
+        // none. Taking either leaves the event without a zone, as it did
+        // there.
+        let older_local = r#"{"rrule":"FREQ=WEEKLY","exceptions":[],"tzid":"Europe/Berlin"}"#;
+        let on_utc = take_remote_event_field(&series, "recurrence", Some(older_local), &rule)
+            .expect("the repeat taken");
+        assert_eq!(
+            on_utc.recurrence.as_ref().map(|r| r.rrule.as_str()),
+            Some("FREQ=DAILY")
+        );
+        assert_eq!((on_utc.tzid, on_utc.end_tzid), (None, None));
+        let single =
+            take_remote_event_field(&series, "recurrence", Some(older_local), &Value::Null)
+                .expect("the repeat taken");
+        assert!(single.recurrence.is_none());
+        assert_eq!((single.tzid, single.end_tzid), (None, None));
     }
 
     /// An event's UID is set once at the create (file import I4): a row that

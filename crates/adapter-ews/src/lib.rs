@@ -512,8 +512,8 @@ impl EwsAdapter {
 
     /// Whether writing this event could name a zone: a series with one that is
     /// not all-day (`cal_core::written_series_zone`, decision 46a).
-    fn writes_a_zone(recurrence: Option<&cal_core::EventRecurrence>, all_day: bool) -> bool {
-        cal_core::written_series_zone(recurrence.and_then(|r| r.tzid.as_deref()), all_day).is_some()
+    fn writes_a_zone(zone: Option<&str>, all_day: bool) -> bool {
+        cal_core::written_series_zone(zone, all_day).is_some()
     }
 
     /// A folder state filled by an older item parser is dropped, so the folder
@@ -1007,7 +1007,7 @@ impl CalendarFeature for EwsAdapter {
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
         // Only a series with a zone asks the server which zones it knows.
-        let zones = if Self::writes_a_zone(event.recurrence.as_ref(), event.all_day) {
+        let zones = if Self::writes_a_zone(event.series_zone(), event.all_day) {
             self.server_zones().await
         } else {
             None
@@ -3069,11 +3069,12 @@ mod server_zone_tests {
             start: "2026-05-20T08:00:00Z".parse().unwrap(),
             end: "2026-05-20T09:00:00Z".parse().unwrap(),
             all_day: false,
-            recurrence: tzid.map(|tzid| EventRecurrence {
+            recurrence: tzid.map(|_| EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: Vec::new(),
-                tzid: Some(tzid.into()),
             }),
+            tzid: tzid.map(str::to_string),
+            end_tzid: tzid.map(str::to_string),
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -3371,8 +3372,9 @@ mod server_zone_tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                 exceptions: Vec::new(),
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -3466,6 +3468,8 @@ mod server_zone_tests {
             end: midnight("2026-10-14"),
             all_day: true,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -3579,12 +3583,9 @@ mod server_zone_tests {
             .unwrap()
             .remove(0);
         let opened = crate::mapping::to_event(item, "FA|FCK").unwrap();
-        assert_eq!(
-            opened.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
-            Some("Europe/Berlin")
-        );
+        assert_eq!(opened.series_zone(), Some("Europe/Berlin"));
         let mut edit = opened.clone();
-        edit.recurrence.as_mut().unwrap().tzid = Some("America/New_York".into());
+        edit.tzid = Some("America/New_York".into());
         edit.keep_fields = cal_core::event_diff::kept_fields(&edit, Some(&opened), true);
 
         let mut server = Server::new_async().await;
@@ -3743,8 +3744,7 @@ mod server_zone_tests {
     #[tokio::test]
     async fn a_zone_switch_that_would_drop_a_change_asks_first() {
         let stored = stored_with_occurrences(true, false);
-        let switch =
-            |e: &mut Event| e.recurrence.as_mut().unwrap().tzid = Some("America/New_York".into());
+        let switch = |e: &mut Event| e.tzid = Some("America/New_York".into());
 
         let mut server = Server::new_async().await;
         let requests = serve_stored(&mut server, stored.clone()).await;

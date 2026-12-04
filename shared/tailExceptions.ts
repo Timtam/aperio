@@ -7,7 +7,7 @@
 // goes where — by its place in the series (decision 152) or by its day
 // (decision 188), and which is dropped — is a rule and lives in the core. The
 // shell expands both series and hands each occurrence over with its day,
-// because the device's zone is the shell's to know (`tailRecurrenceFor` in
+// because the device's zone is the shell's to know (`tailSeriesFor` in
 // `seriesSplit.ts`).
 
 import type { TailExceptions, TailExceptionsQuestion } from './types';

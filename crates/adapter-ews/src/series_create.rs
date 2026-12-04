@@ -1690,12 +1690,17 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO;COUNT=6".into(),
                 exceptions: deleted,
-                tzid: if all_day {
-                    None
-                } else {
-                    Some("Europe/Berlin".into())
-                },
             }),
+            tzid: if all_day {
+                None
+            } else {
+                Some("Europe/Berlin".into())
+            },
+            end_tzid: if all_day {
+                None
+            } else {
+                Some("Europe/Berlin".into())
+            },
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -2039,9 +2044,9 @@ mod tests {
         let mut event = series(vec![last], false);
         event.start = first;
         event.end = first + chrono::Duration::hours(1);
-        let rec = event.recurrence.as_mut().unwrap();
-        rec.rrule = "FREQ=DAILY;UNTIL=20261111T045959Z".into();
-        rec.tzid = Some("America/New_York".into());
+        event.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;UNTIL=20261111T045959Z".into();
+        event.tzid = Some("America/New_York".into());
+        event.end_tzid = event.tzid.clone();
         let created = run(&fake, event).await.unwrap();
         let creates = fake.bodies(Create);
         assert_eq!(creates.len(), 1);

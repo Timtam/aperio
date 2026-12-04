@@ -16,7 +16,7 @@ import {
   seriesRowsFromHost,
   type SeriesRows,
   type SeriesRowsRequest,
-  withCreatedRecurrenceZone,
+  withCreatedSeriesZone,
 } from '@aperio/shared';
 import i18n from '../../i18n';
 import type {
@@ -126,7 +126,7 @@ export const createEvent = async (
   request: { calendar_id: string; use_calendar_defaults?: boolean } & NewEvent,
   opts: { preserveRecurrenceZone?: boolean } = {},
 ): Promise<CalendarEvent> => {
-  // Stamp the device's local zone onto a brand-new timed recurring rule so it
+  // Stamp the device's local zone onto a brand-new timed series so it
   // expands DST-correctly (parity with zoned CalDAV series); no-op otherwise.
   //
   // `preserveRecurrenceZone` skips that defaulting: a series-SPLIT tail ("edit
@@ -140,12 +140,7 @@ export const createEvent = async (
   let json: string;
   try {
     json = await CalFfi.createEventJson(
-      JSON.stringify({
-        ...request,
-        recurrence: opts.preserveRecurrenceZone
-          ? request.recurrence
-          : withCreatedRecurrenceZone(request.recurrence, request.all_day),
-      }),
+      JSON.stringify(opts.preserveRecurrenceZone ? request : withCreatedSeriesZone(request)),
     );
   } catch (err) {
     // A create that failed may still have written: a new series taken back

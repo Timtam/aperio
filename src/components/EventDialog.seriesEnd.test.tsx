@@ -223,7 +223,8 @@ describe("EventDialog → a stored series' end on its clock", () => {
     start: '2026-11-03T00:00:00.000Z',
     end: '2026-11-03T01:00:00.000Z',
     all_day: false,
-    recurrence: { rrule: 'FREQ=DAILY;UNTIL=20261111T045959Z', exceptions: [], tzid: 'America/New_York' },
+    recurrence: { rrule: 'FREQ=DAILY;UNTIL=20261111T045959Z', exceptions: [] },
+    tzid: 'America/New_York',
     color_label: null,
     reminders: [],
     attendees: [],
@@ -320,7 +321,8 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
     start,
     end: new Date(Date.parse(start) + 3_600_000).toISOString(),
     all_day: false,
-    recurrence: { rrule: `FREQ=DAILY;UNTIL=${until}`, exceptions: [], tzid: 'America/New_York' },
+    recurrence: { rrule: `FREQ=DAILY;UNTIL=${until}`, exceptions: [] },
+    tzid: 'America/New_York',
     reminders: [],
     attendees: [],
   });
@@ -328,7 +330,8 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
   interface Sent {
     start: string;
     end: string;
-    recurrence: { rrule: string; tzid?: string };
+    recurrence: { rrule: string };
+    tzid?: string | null;
   }
 
   /** Saves the new series and answers what it was created with. */
@@ -348,6 +351,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
         end: series.end,
         all_day: false,
         recurrence: { exceptions: [], ...series.recurrence },
+        tzid: series.tzid,
       },
       { start: new Date('2026-10-01T00:00:00Z'), end: new Date('2027-01-01T00:00:00Z') },
     );
@@ -453,7 +457,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
       return new Real(locales, options);
     } as unknown as typeof Intl.DateTimeFormat);
     const file = fromFile('20261111T070000Z');
-    await open(null, { ...file, recurrence: { ...file.recurrence!, tzid: 'US/Arizona' } });
+    await open(null, { ...file, recurrence: { ...file.recurrence! }, tzid: 'US/Arizona' });
     expect(input(/^ende-datum \((phoenix|arizona)\)$/i).value).toBe('2026-11-10');
     // Through 10 November 17:00 Arizona.
     expect(await created()).toBe('FREQ=DAILY;UNTIL=20261111T065959Z');
@@ -482,7 +486,8 @@ describe("EventDialog → the end field reads its day on the series' zone, which
       start,
       end: new Date(Date.parse(start) + 3_600_000).toISOString(),
       all_day: false,
-      recurrence: { rrule: `FREQ=DAILY;UNTIL=${until}`, exceptions: [], tzid },
+      recurrence: { rrule: `FREQ=DAILY;UNTIL=${until}`, exceptions: [] },
+      tzid,
       color_label: null,
       reminders: [],
       attendees: [],
@@ -491,7 +496,7 @@ describe("EventDialog → the end field reads its day on the series' zone, which
   /** The last occurrence the views show of `ev`. */
   const lastOccurrence = (ev: CalendarEvent) => {
     const all = expandEvent(
-      { id: 'x', start: ev.start, end: ev.end, all_day: ev.all_day, recurrence: ev.recurrence },
+      { id: 'x', start: ev.start, end: ev.end, all_day: ev.all_day, recurrence: ev.recurrence, tzid: ev.tzid },
       { start: new Date('2026-10-01T00:00:00Z'), end: new Date('2027-01-01T00:00:00Z') },
     );
     return new Date(all[all.length - 1].start).toISOString();
@@ -529,7 +534,7 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(screen.getByLabelText(/^startzeit$/i)).toBeInTheDocument();
     expect(endField('new york').value).toBe('2026-11-10');
     const sent = await savedThrough('2026-11-12');
-    expect(sent.recurrence?.tzid).toBe('America/New_York');
+    expect(sent.tzid).toBe('America/New_York');
     expect(sent.recurrence?.rrule).toBe('FREQ=DAILY;UNTIL=20261112T235959Z');
     // 12 November, 19:30 New York: the day typed, on the clock named.
     expect(lastOccurrence(sent)).toBe('2026-11-13T00:30:00.000Z');

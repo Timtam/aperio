@@ -2638,7 +2638,7 @@ fn range_end_utc(ev: &Event) -> DateTime<Utc> {
         &recurrence.rrule,
         ev.start,
         ev.all_day,
-        recurrence.tzid.as_deref(),
+        ev.series_zone(),
         None,
     )
     .end

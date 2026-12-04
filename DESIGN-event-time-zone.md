@@ -1,7 +1,10 @@
 # Zeitzone jedes Termins — Entwurf
 
 Status: **entschieden (2026-12-01), Stufe 1 im Bau.** Erledigt: T11 (die
-Termin-Typen werden erzeugt, 2026-12-04). Toni hat die
+Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
+Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
+2026-12-04), vorerst nur für Serien: Ein Einzeltermin trägt noch keine Zone,
+bis die Leser sie liefern (T3, T4, T7). Toni hat die
 Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -327,3 +330,33 @@ Gerätezeit, die die Ansicht zeigt.
 - Die heutigen Tests halten das alte Verhalten fest (Einzeltermin ohne Zone,
   Zone nach der Wiederholung, Einzeltermin → Serie nimmt die Gerätezone); sie
   werden bewusst geändert, nie still.
+- In TypeScript fällt eine Zone, die noch in `recurrence` geschrieben wird,
+  dem Compiler nicht auf (strukturelle Typen; ein Objekt mit mehr Feldern
+  passt); der Kern liest sie dort nicht mehr, und sie ist still weg. Jede
+  Stelle, die eine Wiederholung baut, schreibt die Zone daneben
+  (`savedSeries`, `tailSeriesFor`), und gelesen wird sie nur über
+  `seriesZoneOf`. In Rust gilt dasselbe für JSON in Tests und Tabellen
+  (`shared/contracts/eventOccurrences.json`).
+- Umgekehrt hieß `{ ...serie, recurrence: { rrule } }` bisher „ohne Zone“,
+  weil die neue Wiederholung keine trug; jetzt bleibt die Zone der Serie
+  stehen. Wo „ohne Zone“ gemeint ist, steht `tzid: null` daneben.
+- Ebenso in Rust: Wo ein Vorkommen aus seiner Serie kopiert und nur die
+  Wiederholung geleert wird (`row.recurrence = None`), ging die Zone früher
+  mit; jetzt wird sie eigens geleert, solange ein Einzeltermin keine trägt
+  (Exchange, `inherited_override_event`).
+- Die alte Form kommt nicht nur über den Sync-Verlauf: Auch ein
+  Schnappschuss, den ein Build vor 0.3.0 geschrieben hat, und ein Konflikt,
+  den er aufgezeichnet hat, tragen die Zone in der Regel. Ein typisiertes
+  Lesen verwirft sie still; deshalb hebt `lift_rule_zone` sie vorher auf den
+  Termin (Verlauf, Schnappschuss, „Andere Fassung übernehmen“). Das Handy
+  stellt seinen Navigationszustand mit ganzen Terminen wieder her (Import,
+  Einladung, Verschieben); der Schlüssel wechselt mit 0.3.0, ein älterer
+  Zustand wird verworfen.
+- Wer die Wiederholung als Ganzes vergleicht (`JSON.stringify(recurrence)`),
+  sah eine geänderte Zone bisher mit. Die Einladungsdatei vergleicht die Zone
+  der Serie jetzt eigens (`invitationOffer`); mit T3, T4 und T7 auch die Zone
+  eines Einzeltermins und die am Ende.
+- Ein Konflikt um die Zone einer Serie sind zwei Zeilen (Beginn und Ende).
+  Wer sie verschieden beantwortet, hat bis zum nächsten Speichern zwei Zonen
+  an der Serie; in Stufe 1 liest niemand die am Ende, ab Stufe 2 ist das
+  erlaubt.

@@ -897,6 +897,8 @@ pub async fn update_event(
             end: event.end,
             all_day: event.all_day,
             recurrence: event.recurrence.clone(),
+            tzid: event.tzid.clone(),
+            end_tzid: event.end_tzid.clone(),
             color_label: event.color_label.clone(),
             // Carry the native color hex across the move; the target adapter
             // emits/strips it per its own capability (iCloud clears it).
@@ -1555,6 +1557,8 @@ mod tests {
                     end: now + Duration::minutes(15),
                     all_day: false,
                     recurrence: None,
+                    tzid: None,
+                    end_tzid: None,
                     color_label: None,
                     color_hex: None,
                     reminders: vec![],

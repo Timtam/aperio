@@ -8,7 +8,7 @@ import { tailExceptions, type TailExceptionsQuestion } from '@aperio/shared';
  * 189), row by row through the REAL door.
  *
  * The core decides which deletion goes where; this surface only expands the
- * two series for it (`tailRecurrenceFor`). So each row is asked of
+ * two series for it (`tailSeriesFor`). So each row is asked of
  * `cal_core::tail_exceptions` in WebAssembly — the same answer the phone gets
  * through its own door — and a door that stops reaching the rule, or a field
  * renamed on either side, fails here.

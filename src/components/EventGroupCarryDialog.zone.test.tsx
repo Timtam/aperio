@@ -87,8 +87,8 @@ const STORED = {
   recurrence: {
     rrule: 'FREQ=WEEKLY;BYDAY=SU,WE',
     exceptions: ['2026-11-25T23:30:00.000Z'],
-    tzid: null,
   },
+  tzid: null,
   color_label: null,
   reminders: [],
   attendees: [],
@@ -219,7 +219,7 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
       Date.parse(STORED.recurrence!.exceptions[0]),
     );
     expect(event.recurrence?.exceptions).toEqual(m.answer.exceptions);
-    expect(event.recurrence?.tzid).toBe('Europe/Berlin');
+    expect(event.tzid).toBe('Europe/Berlin');
     expect(event.occurrence_shift_minutes).toBe(m.answer.movedMinutes);
   });
 
@@ -232,7 +232,7 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
     await waitFor(() => expect(sent()).toHaveLength(1));
     const { event } = sent()[0];
     expect(event.title).toBe('Abendrunde neu');
-    expect(event.recurrence?.tzid).toBe('Europe/Berlin');
+    expect(event.tzid).toBe('Europe/Berlin');
     expect(event.recurrence?.rrule).toBe(m.answer.rrule);
   });
 
@@ -247,7 +247,7 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
     const [first, second] = sent().map((call) => call.event);
     expect(first.accepts_exception_loss).toBeUndefined();
     expect(second.accepts_exception_loss).toBe(true);
-    expect(second.recurrence?.tzid).toBe('Europe/Berlin');
+    expect(second.tzid).toBe('Europe/Berlin');
     expect(second.occurrence_shift_minutes).toBe(m.answer.movedMinutes);
   });
 
@@ -258,7 +258,8 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
     const vienna = copyIn('private', 'ev-v', {
       start: m.saved.start,
       end: m.saved.end,
-      recurrence: { ...m.saved.recurrence!, tzid: 'Europe/Vienna' },
+      recurrence: { ...m.saved.recurrence! },
+      tzid: 'Europe/Vienna',
     } as Partial<CalendarEvent>);
     const trueCopy = copyIn('device', 'ev-b');
     await openDialog([vienna, trueCopy], m);
@@ -286,7 +287,7 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
     const { event } = sent()[0];
     expect(event.title).toBe('Abendrunde neu');
     expect(event.start).toBe(STORED.start);
-    expect(event.recurrence?.tzid ?? null).toBeNull();
+    expect(event.tzid ?? null).toBeNull();
     expect(event.occurrence_shift_minutes).toBeUndefined();
     const note =
       'Die Kopie in Exchange wurde ohne die Zeitzone geändert: dieser Kalender kann die Zeitzone Berlin nicht speichern.';
@@ -342,7 +343,7 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
     expect(written.get('ev-x')?.title).toBe('Abendrunde neu');
     expect(written.get('ev-x')?.start).toBe(STORED.start);
     expect(written.get('ev-x')?.end).toBe(STORED.end);
-    expect(written.get('ev-x')?.recurrence?.tzid ?? null).toBeNull();
+    expect(written.get('ev-x')?.tzid ?? null).toBeNull();
   });
 
   // PR 4 review round 3: with no text field changed, nothing is written to

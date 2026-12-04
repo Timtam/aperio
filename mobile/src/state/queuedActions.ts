@@ -219,6 +219,8 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
     end: new Date(start.getTime() + SPOKEN_EVENT_MINUTES * 60_000).toISOString(),
     all_day: false,
     recurrence: null,
+    tzid: null,
+    end_tzid: null,
     color_label: null,
     reminders: [],
     sound: null,

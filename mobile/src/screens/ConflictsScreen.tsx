@@ -15,7 +15,7 @@ import {
   decodeConflictValue,
   groupSyncConflicts,
   readErrorMessage,
-  seriesZoneConflict,
+  zoneConflict,
   writeErrorMessage,
 } from '@aperio/shared';
 
@@ -435,15 +435,13 @@ function ConflictFieldRow({
   busy,
   onResolve,
 }: ConflictFieldRowProps) {
-  // A repeat that differs only in its zone is named as the series' time
-  // zone, by city, instead of two blocks of JSON (stage 14). Mirrors the
-  // desktop.
-  const zone = seriesZoneConflict(conflict);
-  const fieldLabel = zone
-    ? t('dialogs.syncConflicts.fieldName.seriesZone')
-    : t(`dialogs.syncConflicts.fieldName.${conflict.field}`, {
-        defaultValue: conflict.field,
-      });
+  // A conflict on a zone names each zone by city, instead of a tz name or
+  // two blocks of JSON (stage 14; DESIGN-event-time-zone.md, T5). Mirrors
+  // the desktop.
+  const zone = zoneConflict(conflict);
+  const fieldLabel = t(`dialogs.syncConflicts.fieldName.${zone?.field ?? conflict.field}`, {
+    defaultValue: conflict.field,
+  });
   // Per-field context: item name + THIS field, so a per-field button doesn't
   // read identically to the group action or the sibling fields.
   const fieldContext = t('dialogs.syncConflicts.fieldActionAriaContext', {

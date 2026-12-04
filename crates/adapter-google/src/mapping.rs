@@ -668,18 +668,19 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
     let recurrence = rrule.map(|r| EventRecurrence {
         rrule: r,
         exceptions,
-        // Carry Google's IANA zone for a timed recurring master so the frontend
-        // expands it DST-correctly; all-day + plain UTC stay on the UTC path.
-        tzid: if all_day {
-            None
-        } else {
-            entry
-                .start
-                .time_zone
-                .clone()
-                .filter(|t| !t.is_empty() && t != "Etc/UTC")
-        },
     });
+    // Carry Google's IANA zone for a timed recurring master so the frontend
+    // expands it DST-correctly; all-day + plain UTC stay on the UTC path.
+    // Single events stay without a zone for now.
+    let tzid = if all_day || recurrence.is_none() {
+        None
+    } else {
+        entry
+            .start
+            .time_zone
+            .clone()
+            .filter(|t| !t.is_empty() && t != "Etc/UTC")
+    };
 
     let created = entry.created.unwrap_or_else(Utc::now);
     let updated = entry.updated.unwrap_or(created);
@@ -739,7 +740,7 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
         debug!(
             id = %id,
             rrule = %rec.rrule,
-            tzid = ?rec.tzid,
+            tzid = ?tzid,
             start = %start,
             "google recurring master mapped"
         );
@@ -777,6 +778,8 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
         end,
         all_day,
         recurrence,
+        end_tzid: tzid.clone(),
+        tzid,
         color_label: None,
         // Google's colorId isn't mapped; per-event colors are host-local overrides.
         color_hex: None,
@@ -952,10 +955,7 @@ pub struct EventRemindersWrite {
 /// Convert a `NewEvent` (caller's payload) into Google's wire body.
 pub fn new_event_to_body(new: &NewEvent) -> EventWriteBody {
     // The core's rule: an all-day series hands Google no zone (decision 46a).
-    let tzid = cal_core::written_series_zone(
-        new.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
-        new.all_day,
-    );
+    let tzid = cal_core::written_series_zone(new.series_zone(), new.all_day);
     EventWriteBody {
         id: None,
         summary: Some(new.title.clone()),
@@ -1009,12 +1009,9 @@ pub(crate) fn written_attendees(new: &NewEvent) -> bool {
 /// the invitees (decision 71a), and the start, end and repeat (205).
 pub fn event_to_body(ev: &Event) -> EventWriteBody {
     // The core's rule: an all-day series hands Google no zone (decision 46a).
-    let tzid = cal_core::written_series_zone(
-        ev.recurrence.as_ref().and_then(|r| r.tzid.as_deref()),
-        ev.all_day,
-    );
-    // The start, end, all-day flag and repeat go together, or not at all:
-    // Google expands the lines from the start's wall clock in its zone, and
+    let tzid = cal_core::written_series_zone(ev.series_zone(), ev.all_day);
+    // The start, end, all-day flag, repeat and zones go together, or not at
+    // all: Google expands the lines from the start's wall clock in its zone, and
     // a deletion names an occurrence the start makes. Left out together
     // when the edit kept them all (decisions 106, 205) — a PATCH replaces the
     // whole array, Google's copy may hold lines Aperio does not read, and a
@@ -1026,6 +1023,8 @@ pub fn event_to_body(ev: &Event) -> EventWriteBody {
         EventField::End,
         EventField::AllDay,
         EventField::Recurrence,
+        EventField::Zone,
+        EventField::EndZone,
     ]
     .iter()
     .all(|field| ev.keep_fields.contains(field));
@@ -1288,8 +1287,9 @@ mod tests {
             recurrence: Some(cal_core::EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                 exceptions: vec![],
-                tzid: Some("Europe/Berlin".into()),
             }),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -1554,6 +1554,8 @@ mod tests {
             end: meeting.end,
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -1666,7 +1668,6 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY".into(),
                 exceptions: vec![],
-                tzid: None,
             }),
             ..ev.clone()
         };
@@ -1771,10 +1772,7 @@ mod tests {
         }"#;
         let entry: EventEntry = serde_json::from_str(raw).unwrap();
         let ev = map_event(entry, "primary").unwrap().unwrap();
-        assert_eq!(
-            ev.recurrence.unwrap().tzid.as_deref(),
-            Some("America/New_York")
-        );
+        assert_eq!(ev.tzid.as_deref(), Some("America/New_York"));
     }
 
     #[test]
@@ -1788,7 +1786,7 @@ mod tests {
         }"#;
         let entry: EventEntry = serde_json::from_str(raw).unwrap();
         let ev = map_event(entry, "primary").unwrap().unwrap();
-        assert_eq!(ev.recurrence.unwrap().tzid, None);
+        assert_eq!(ev.tzid, None);
     }
 
     #[test]
@@ -1813,8 +1811,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=MONTHLY;BYDAY=2SU".into(),
                 exceptions: vec![],
-                tzid: Some("America/New_York".into()),
             }),
+            tzid: Some("America/New_York".into()),
+            end_tzid: Some("America/New_York".into()),
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -1863,8 +1862,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                 exceptions: vec![],
-                tzid: Some("America/New_York".into()),
             }),
+            tzid: Some("America/New_York".into()),
+            end_tzid: Some("America/New_York".into()),
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -1990,6 +1990,8 @@ mod tests {
             end: Utc.with_ymd_and_hms(2026, 5, 25, 10, 30, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![Reminder {
@@ -2038,8 +2040,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO;COUNT=6".into(),
                 exceptions: vec![start + week, start + week * 3],
-                tzid: (!all_day).then(|| "Europe/Berlin".to_string()),
             }),
+            tzid: (!all_day).then(|| "Europe/Berlin".to_string()),
+            end_tzid: (!all_day).then(|| "Europe/Berlin".to_string()),
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -2135,6 +2138,8 @@ mod tests {
             end: local_midnight(2026, 7, 19),
             all_day: true,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -2174,8 +2179,9 @@ mod tests {
             recurrence: Some(EventRecurrence {
                 rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                 exceptions: vec![Utc.with_ymd_and_hms(2026, 6, 1, 18, 0, 0).unwrap()],
-                tzid: None,
             }),
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![],
@@ -2216,6 +2222,8 @@ mod tests {
             end: Utc.with_ymd_and_hms(2026, 5, 25, 10, 30, 0).unwrap(),
             all_day: false,
             recurrence: None,
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: vec![
@@ -2486,7 +2494,6 @@ mod tests {
         let rec = EventRecurrence {
             rrule: "FREQ=DAILY".into(),
             exceptions,
-            tzid: zone.map(str::to_string),
         };
         recurrence_to_lines(&rec, zone.is_none(), zone)
     }
@@ -2574,6 +2581,8 @@ mod tests {
             EventField::End,
             EventField::AllDay,
             EventField::Recurrence,
+            EventField::Zone,
+            EventField::EndZone,
         ];
         let json = serde_json::to_value(event_to_body(&ev)).unwrap();
         for left_alone in ["recurrence", "start", "end"] {
@@ -2585,6 +2594,8 @@ mod tests {
             EventField::End,
             EventField::AllDay,
             EventField::Recurrence,
+            EventField::Zone,
+            EventField::EndZone,
         ] {
             let mut edit = ev.clone();
             edit.keep_fields.retain(|field| *field != moved);

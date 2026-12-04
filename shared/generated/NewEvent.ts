@@ -7,7 +7,15 @@ import type { SoundConfig } from "./SoundConfig";
 /**
  * Payload for creating a new event (without server-assigned IDs).
  */
-export type NewEvent = { title: string, description: string | null, location: string | null, start: string, end: string, all_day: boolean, recurrence: EventRecurrence | null, color_label: ColorLabelId | null, 
+export type NewEvent = { title: string, description: string | null, location: string | null, start: string, end: string, all_day: boolean, recurrence: EventRecurrence | null, 
+/**
+ * The zone of the start — see [`Event::tzid`].
+ */
+tzid: string | null, 
+/**
+ * The zone of the end — see [`Event::end_tzid`].
+ */
+end_tzid: string | null, color_label: ColorLabelId | null, 
 /**
  * Native per-event color as `#RRGGBB` for this create — see
  * [`Event::color_hex`]. The host fills it from `color_label` for a

@@ -206,6 +206,8 @@ pub fn events_for_contacts(
                 end,
                 all_day: true,
                 recurrence: None,
+                tzid: None,
+                end_tzid: None,
                 color_label: None,
                 color_hex: None,
                 reminders: Vec::new(),

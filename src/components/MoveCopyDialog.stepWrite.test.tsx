@@ -102,8 +102,8 @@ const SERIES = {
   recurrence: {
     rrule: 'FREQ=WEEKLY;BYDAY=MO',
     exceptions: ['2026-11-16T09:00:00.000Z'],
-    tzid: 'Europe/Berlin',
   },
+  tzid: 'Europe/Berlin',
   color_label: null,
   reminders: [],
   attendees: [],

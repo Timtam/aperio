@@ -196,6 +196,8 @@ fn imported(event: Event, uid: Option<String>) -> ImportedEvent {
         end: event.end,
         all_day: event.all_day,
         recurrence: event.recurrence,
+        tzid: event.tzid,
+        end_tzid: event.end_tzid,
         reminders: event.reminders,
         attendees: event.attendees,
         organizer: event.organizer,
@@ -280,7 +282,8 @@ mod tests {
         assert_eq!(series.uid.as_deref(), Some("teams-series-0001@example.org"));
         assert_eq!(series.start, at("2026-11-02T09:00:00Z"));
         let recurrence = series.recurrence.as_ref().unwrap();
-        assert_eq!(recurrence.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(series.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(series.end_tzid.as_deref(), Some("Europe/Berlin"));
         assert_eq!(
             recurrence.exceptions,
             [
@@ -331,10 +334,7 @@ mod tests {
             choir.location.as_deref(),
             Some("Gemeindehaus, Kirchstraße 1")
         );
-        assert_eq!(
-            choir.recurrence.as_ref().unwrap().tzid.as_deref(),
-            Some("Europe/Berlin")
-        );
+        assert_eq!(choir.tzid.as_deref(), Some("Europe/Berlin"));
         assert_eq!(
             import.skipped,
             [

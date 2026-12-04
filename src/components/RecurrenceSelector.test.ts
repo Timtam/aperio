@@ -362,7 +362,7 @@ describe("the end field on a stored series' clock", () => {
     expect(rrule).toBe('FREQ=DAILY;UNTIL=20261112T045959Z');
     expect(
       occurrenceCount(
-        { start: '2026-11-03T00:00:00Z', all_day: false, recurrence: { rrule: rrule!, tzid: 'America/New_York' } },
+        { start: '2026-11-03T00:00:00Z', all_day: false, recurrence: { rrule: rrule! }, tzid: 'America/New_York' },
         50,
       ),
     ).toBe(10);

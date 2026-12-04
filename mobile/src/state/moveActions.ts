@@ -248,7 +248,11 @@ export async function moveOrCopyEvent(
         start: source.start,
         end: source.end,
         all_day: source.all_day,
-        recurrence: asOccurrence ? null : source.recurrence,
+        // Occurrence scope detaches into a single event; series keeps the
+        // rule and the zones it repeats on (T1).
+        ...(asOccurrence
+          ? { recurrence: null, tzid: null, end_tzid: null }
+          : { recurrence: source.recurrence, tzid: source.tzid, end_tzid: source.end_tzid }),
         color_label: source.color_label,
         reminders: source.reminders,
         sound: source.sound,

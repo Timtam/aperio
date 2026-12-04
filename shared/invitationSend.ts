@@ -6,7 +6,8 @@
  */
 
 import { joinNames } from './listWords';
-import { RECURRENCE_ID_MARKER } from './recurrence';
+import { RECURRENCE_ID_MARKER, seriesZoneOf } from './recurrence';
+import { canonicalZone, seriesClockZone } from './seriesClock';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -237,8 +238,16 @@ export interface OfferEvent {
   location?: string | null;
   description?: string | null;
   recurrence?: unknown;
+  tzid?: string | null;
   attendees?: readonly string[] | null;
   invites_by_file?: boolean;
+}
+
+/** The clock a series repeats on, so two spellings of one zone compare
+ *  equal: none and every name of UTC are one clock, an alias is its zone. */
+function seriesClockOf(event: OfferEvent): string | null {
+  const zone = seriesClockZone(seriesZoneOf(event));
+  return zone === null ? null : (canonicalZone(zone) ?? zone);
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
@@ -269,6 +278,10 @@ export function invitationOffer(
     (saved.location ?? '') !== (before.location ?? '') ||
     (saved.description ?? '') !== (before.description ?? '') ||
     JSON.stringify(saved.recurrence ?? null) !== JSON.stringify(before.recurrence ?? null) ||
+    // The series' zone sits beside its rule now (DESIGN-event-time-zone.md,
+    // T1), and the guests' copy repeats on it. Only a series has one until an
+    // event that does not repeat carries its zone (T3, T4, T7).
+    seriesClockOf(saved) !== seriesClockOf(before) ||
     !sameList(guests, before.attendees ?? []);
   return changed ? 'update' : null;
 }

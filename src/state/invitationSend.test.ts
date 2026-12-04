@@ -66,6 +66,11 @@ describe('removedGuests and sendsAfterSave', () => {
     // The rule the expanded row carries, and another spelling of the same
     // instant, are no change.
     expect(occurrenceUpdateOffer(landed, before, true)).toBeNull();
+    // Nor is the series' zone the expanded row carries and the occurrence
+    // does not (T1).
+    expect(
+      occurrenceUpdateOffer({ ...landed, tzid: null }, { ...before, tzid: 'Europe/Berlin' }, true),
+    ).toBeNull();
     const moved = { ...landed, start: '2026-12-14T10:00:00Z' };
     // The update carries the occurrence as the guests know it: its series is
     // read again on sending, and its guests are whom it goes to (round 7).
@@ -164,12 +169,28 @@ describe('invitationOffer', () => {
     ).toBe('update');
     expect(
       invitationOffer(
-        { ...meeting, recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [], tzid: null } },
+        { ...meeting, recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] } },
         meeting,
       ),
     ).toBe('update');
     // Nothing the guests see: nothing to send.
     expect(invitationOffer({ ...meeting }, meeting)).toBeNull();
+  });
+
+  it('offers an update where only the series’ zone changed (T1)', () => {
+    // The zone sits beside the rule, and the guests' copy repeats on it.
+    const series = {
+      ...meeting,
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+      tzid: 'Europe/Berlin',
+    };
+    expect(invitationOffer({ ...series, tzid: 'America/New_York' }, series)).toBe('update');
+    expect(invitationOffer({ ...series, tzid: null }, series)).toBe('update');
+    // Another spelling of the same clock is no change.
+    expect(
+      invitationOffer({ ...series, tzid: 'Asia/Calcutta' }, { ...series, tzid: 'Asia/Kolkata' }),
+    ).toBeNull();
+    expect(invitationOffer({ ...series, tzid: 'UTC' }, { ...series, tzid: null })).toBeNull();
   });
 
   it('offers nothing where the provider invites, or nobody is invited', () => {

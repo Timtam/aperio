@@ -36,6 +36,8 @@ function mkEvent(over: Partial<CalendarEvent>): CalendarEvent {
     end: day('2026-06-03'),
     all_day: true,
     recurrence: null,
+    tzid: null,
+    end_tzid: null,
     color_label: null,
     reminders: [],
     sound: null,

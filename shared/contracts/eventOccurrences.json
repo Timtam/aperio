@@ -16,7 +16,7 @@
   },
   "notInThisTable": {
     "reminder offsets and the fire window": "which reminder fires when (relative offsets, the all-day anchor, catch-up) is host-core’s trigger logic around the expansion; the range here bounds occurrence STARTS on both sides",
-    "the local SQL read": "which columns the local reminder path reads is host-core’s (PR #66 adds rrule_tzid); the table starts at the recurrence the path hands on",
+    "the local SQL read": "which columns the local reminder path reads is host-core’s (PR #66 added rrule_tzid, since migration 0053 the event’s tzid); the table starts at the recurrence the path hands on",
     "the emission order": "expandAll sorts its output by the start TEXT (a plain event’s spelling against an occurrence’s .000Z), the reminders sort nothing that matters; the table records occurrences by instant and then input index, so order never counts as a difference",
     "ids": "the occurrence id (`master@ISO`), `series_id`, `occurrence_start` and the `::rid::` override id are the shell’s encoding; the answer here is which input event and which instant",
     "writing rules": "parseRRule, buildRRule, truncateRRuleBefore, splitRRuleForEdit and seriesSplit write or cut rules; they get tables of their own",
@@ -25,7 +25,7 @@
     "providers that expand for us": "Graph’s calendarView and the device calendars deliver occurrences; nothing is expanded for them"
   },
   "shape": {
-    "input": "{events: [{id, start, end, all_day?, recurrence: {rrule, exceptions, tzid?} | null, cancelled?}], range: {start, end}}; instants in RFC 3339, UTC. `all_day` reads as false when absent; an all-day series repeats on the DEVICE's calendar days (48a) and cancels by the day an exception falls on, so its rows only mean what they say when the reader is in `measuredWith.machineZone`",
+    "input": "{events: [{id, start, end, all_day?, recurrence: {rrule, exceptions} | null, tzid?, end_tzid?, cancelled?}], range: {start, end}}; instants in RFC 3339, UTC. `all_day` reads as false when absent; an all-day series repeats on the DEVICE's calendar days (48a) and cancels by the day an exception falls on, so its rows only mean what they say when the reader is in `measuredWith.machineZone`",
     "expect": "[{event: index into events, start}], sorted by instant and then by input index",
     "reminders": "present only where the reminder path answered differently: the same shape and order, each event expanded as event_triggers expands it: a cancelled event skipped, and since decision 214 every override (`{series}::rid::{slot}`, cancelled or moved) taking its slot out of its series first",
     "surfacesDiffer": "marks a row that records `reminders`",
@@ -980,9 +980,10 @@
             "end": "2026-03-23T09:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1016,9 +1017,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1052,9 +1054,10 @@
             "end": "2026-10-24T01:30:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1084,9 +1087,10 @@
             "end": "2026-10-24T01:30:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1217,9 +1221,10 @@
             "end": "2026-05-01T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20260503",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1253,9 +1258,10 @@
             "end": "2026-05-01T00:00:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20260503",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1324,9 +1330,10 @@
             "end": "2026-05-01T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20260503T090000",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1360,9 +1367,10 @@
             "end": "2026-05-01T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20260503T080000",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1392,9 +1400,10 @@
             "end": "2026-05-01T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20260503T070000Z",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1428,9 +1437,10 @@
             "end": "2026-05-01T23:30:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20260503T235959Z",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1460,9 +1470,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY;UNTIL=20261102T075959Z",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1492,9 +1503,10 @@
             "end": "2026-03-23T09:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY;UNTIL=20260406T065959Z",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1761,9 +1773,10 @@
               "rrule": "FREQ=WEEKLY",
               "exceptions": [
                 "2026-10-26T08:00:00Z"
-              ],
-              "tzid": "Europe/Berlin"
-            }
+              ]
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1795,9 +1808,10 @@
               "rrule": "FREQ=WEEKLY",
               "exceptions": [
                 "2026-10-26T07:00:00Z"
-              ],
-              "tzid": "Europe/Berlin"
-            }
+              ]
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1831,9 +1845,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1867,9 +1882,10 @@
             "end": "2026-03-23T09:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1903,9 +1919,10 @@
             "end": "2026-03-27T02:30:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;COUNT=4",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1943,9 +1960,10 @@
             "end": "2026-10-23T01:30:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;COUNT=4",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -1983,9 +2001,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Mars/Olympus"
-            }
+              "exceptions": []
+            },
+            "tzid": "Mars/Olympus",
+            "end_tzid": "Mars/Olympus"
           }
         ],
         "range": {
@@ -2019,9 +2038,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "UTC"
-            }
+              "exceptions": []
+            },
+            "tzid": "UTC",
+            "end_tzid": "UTC"
           }
         ],
         "range": {
@@ -2055,9 +2075,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": ""
-            }
+              "exceptions": []
+            },
+            "tzid": "",
+            "end_tzid": ""
           }
         ],
         "range": {
@@ -2091,9 +2112,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": " Europe/Berlin "
-            }
+              "exceptions": []
+            },
+            "tzid": " Europe/Berlin ",
+            "end_tzid": " Europe/Berlin "
           }
         ],
         "range": {
@@ -2127,9 +2149,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "europe/berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "europe/berlin",
+            "end_tzid": "europe/berlin"
           }
         ],
         "range": {
@@ -2163,9 +2186,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Etc/UTC"
-            }
+              "exceptions": []
+            },
+            "tzid": "Etc/UTC",
+            "end_tzid": "Etc/UTC"
           }
         ],
         "range": {
@@ -2199,9 +2223,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "GMT"
-            }
+              "exceptions": []
+            },
+            "tzid": "GMT",
+            "end_tzid": "GMT"
           }
         ],
         "range": {
@@ -2235,9 +2260,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "etc/utc"
-            }
+              "exceptions": []
+            },
+            "tzid": "etc/utc",
+            "end_tzid": "etc/utc"
           }
         ],
         "range": {
@@ -2271,9 +2297,10 @@
             "end": "2026-10-19T00:30:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY;BYDAY=SU",
-              "exceptions": [],
-              "tzid": "+05:30"
-            }
+              "exceptions": []
+            },
+            "tzid": "+05:30",
+            "end_tzid": "+05:30"
           }
         ],
         "range": {
@@ -2307,9 +2334,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "W. Europe Standard Time"
-            }
+              "exceptions": []
+            },
+            "tzid": "W. Europe Standard Time",
+            "end_tzid": "W. Europe Standard Time"
           }
         ],
         "range": {
@@ -2343,9 +2371,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Etc/GMT-2"
-            }
+              "exceptions": []
+            },
+            "tzid": "Etc/GMT-2",
+            "end_tzid": "Etc/GMT-2"
           }
         ],
         "range": {
@@ -2379,9 +2408,10 @@
             "end": "2025-12-15T01:00:00Z",
             "recurrence": {
               "rrule": "FREQ=MONTHLY;BYDAY=2SU",
-              "exceptions": [],
-              "tzid": "America/New_York"
-            }
+              "exceptions": []
+            },
+            "tzid": "America/New_York",
+            "end_tzid": "America/New_York"
           }
         ],
         "range": {
@@ -2408,9 +2438,10 @@
             "end": "2026-08-30T05:30:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;COUNT=14",
-              "exceptions": [],
-              "tzid": "America/Santiago"
-            }
+              "exceptions": []
+            },
+            "tzid": "America/Santiago",
+            "end_tzid": "America/Santiago"
           }
         ],
         "range": {
@@ -2728,9 +2759,10 @@
             "end": "2026-06-08T22:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Pacific/Kiritimati"
-            }
+              "exceptions": []
+            },
+            "tzid": "Pacific/Kiritimati",
+            "end_tzid": "Pacific/Kiritimati"
           }
         ],
         "range": {
@@ -2839,9 +2871,10 @@
             "end": "2026-10-19T08:00:00Z",
             "recurrence": {
               "rrule": "FREQ=WEEKLY",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           },
           {
             "id": "cal|uid-2::rid::2026-11-02T08:00:00Z",
@@ -7452,9 +7485,10 @@
             "end": "2026-11-02T02:00:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20261105T235959Z",
-              "exceptions": [],
-              "tzid": "America/New_York"
-            }
+              "exceptions": []
+            },
+            "tzid": "America/New_York",
+            "end_tzid": "America/New_York"
           }
         ],
         "range": {
@@ -7496,9 +7530,10 @@
             "end": "2026-11-03T01:00:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20261104T235959Z",
-              "exceptions": [],
-              "tzid": "America/New_York"
-            }
+              "exceptions": []
+            },
+            "tzid": "America/New_York",
+            "end_tzid": "America/New_York"
           }
         ],
         "range": {
@@ -7528,9 +7563,10 @@
             "end": "2026-07-01T01:00:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20260702T235959Z",
-              "exceptions": [],
-              "tzid": "America/New_York"
-            }
+              "exceptions": []
+            },
+            "tzid": "America/New_York",
+            "end_tzid": "America/New_York"
           }
         ],
         "range": {
@@ -7560,9 +7596,10 @@
             "end": "2026-11-30T12:00:00Z",
             "recurrence": {
               "rrule": "FREQ=HOURLY;INTERVAL=6;UNTIL=20261130T235959Z",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {
@@ -7596,9 +7633,10 @@
             "end": "2026-03-20T02:30:00Z",
             "recurrence": {
               "rrule": "FREQ=DAILY;UNTIL=20260329T012959Z",
-              "exceptions": [],
-              "tzid": "Europe/Berlin"
-            }
+              "exceptions": []
+            },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
           }
         ],
         "range": {

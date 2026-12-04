@@ -19,6 +19,7 @@ import {
   inviteWayOf,
   readSeriesRows,
   seriesDayKey,
+  seriesZoneOf,
   shiftSeriesRule,
   type ExceptionCalendar,
   type NoticeCalendar,
@@ -419,8 +420,11 @@ export async function moveOrCopyEvent(
           start: source.start,
           end: source.end,
           all_day: source.all_day,
-          // Occurrence scope detaches into a single event; series keeps the rule.
-          recurrence: asOccurrence ? null : source.recurrence,
+          // Occurrence scope detaches into a single event; series keeps the
+          // rule and the zones it repeats on (T1).
+          ...(asOccurrence
+            ? { recurrence: null, tzid: null, end_tzid: null }
+            : { recurrence: source.recurrence, tzid: source.tzid, end_tzid: source.end_tzid }),
           color_label: source.color_label,
           reminders: source.reminders,
           sound: source.sound,
@@ -581,8 +585,11 @@ export async function moveEventToSlot(
       id: write.id,
       start: newStart,
       end: newEnd,
-      // Stays null: an exception is one instance and owns no rule.
+      // Stays null: an exception is one instance and owns no rule, and
+      // until an event that does not repeat carries a zone, none (stage 1).
       recurrence: null,
+      tzid: null,
+      end_tzid: null,
     });
     // Exchange will not move an exception past a neighbouring occurrence and
     // detaches it as a single with an id of its own. A colour Aperio keeps on
@@ -606,6 +613,8 @@ export async function moveEventToSlot(
       end: newEnd,
       all_day: event.all_day,
       recurrence: null,
+      tzid: null,
+      end_tzid: null,
       color_label: event.color_label,
       reminders: event.reminders,
       sound: event.sound,
@@ -741,7 +750,7 @@ async function moveSeries(
   if (!master || !recurrence?.rrule) {
     throw new SeriesNotLoadedError(seriesId);
   }
-  const { tzid } = recurrence;
+  const tzid = seriesZoneOf(master);
   // An all-day series counts its days on the device's calendar (48a); a timed
   // one on the clock it stores.
   const allDay = master.all_day === true;
