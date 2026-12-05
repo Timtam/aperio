@@ -10,7 +10,9 @@ in fünf Schritten („PR 3 in fünf Schritten“, Entscheidungen F1 bis F7 vom
 schon durch, mit 3b lesen und schreiben CalDAV, iCal-Abos, der Datei-Import
 und die Einladungsdatei die Zonen jedes Termins mit Uhrzeit, am Beginn und am
 Ende, außer bei geänderten Vorkommen (F1); mit F5 bekommt eine Zone, die nur
-eine VTIMEZONE definiert, den Namen der Zone, die ihre Uhr fährt. Toni
+eine VTIMEZONE definiert, den Namen der Zone, die ihre Uhr fährt; mit 3c-1
+teilen Exchange und Microsoft 365 die Regel für Windows-Zonen in der
+Bibliothek `microsoft-zones` (G1). Toni
 hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -398,11 +400,25 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   davor unter dem eigenen Namen des Servers gespeichert hat: Ein Speichern
   ohne Änderung schreibt dann diesen Rand in UTC, eine Serie wiederholt sich
   danach in UTC, wo main nichts schrieb (Prüfrunde 1 zu F5).
-- **3c — Google und Microsoft 365**, `CACHE_GENERATION` eins höher. Dazu
-  die Regel für Windows-Zonen, die Graph und Exchange dann teilen (bisher
-  nur in `adapter-ews`). Wo sie liegt, entscheidet dieser Schritt: Windows-
-  Namen sind ein Anbieter-Detail und gehören nicht in den Kern, eher in eine
-  gemeinsame Bibliothek der beiden Adapter. Ursprünglich für 3a geplant.
+- **3c — Google und Microsoft 365**, in zwei PRs (G2). Kartierung und
+  Bauplan: wf_15fa3cbd-1a2 (nur lesend, auf F5 40270b43).
+  3c-1, gebaut: Die Regel für Windows-Zonen zieht aus `adapter-ews` in die
+  Bibliothek `microsoft-zones` (G1), die Exchange und Microsoft 365 teilen,
+  samt der Tabelle `windowsZones.json`, als reiner Umzug: Exchange liest wie
+  vorher, sein `READ_RULE` bleibt 8. Die Regel hat eine eigene Version
+  (`READ_RULE` 1), und ein Test in `adapter-ews` hält beide fest, damit eine
+  Änderung der geteilten Regel auch Exchanges Zahl hebt. Neu dazu
+  `read_edges`, beide Zonen eines Termins aus seinen zwei Ids: Die Endmarke
+  `tzone://Microsoft/Utc` leert beide Ränder (43b); ein fehlendes oder leeres
+  Ende hat die Zone des Beginns, ein Ende `UTC` oder eines, das niemand
+  kennt, hat keine; wo kein Id eine Uhr nennt, fragt der Leser den Adapter
+  nach dessen Definition (Exchange ab 3d, Microsoft 365 hat keine). Der neue
+  Abschnitt `edges` der Tabelle hält das in 19 Zeilen fest. Was nur Exchange
+  betrifft (eine Zone, die Exchange vollständig definiert, und die Lesart in
+  seiner Sync-Marke), bleibt in `windows_tz.rs`.
+  3c-2: Google und Microsoft 365 lesen und schreiben die Zonen jedes Termins
+  mit Uhrzeit, `CACHE_GENERATION` 12, und Microsofts Sync-Marke nennt
+  Tabelle und Regel (G3).
 - **3d — Exchange**, `READ_RULE` 9.
 - **3e — Gerätekalender**: Rust, Swift und Kotlin zusammen, sonst löscht
   Android eine Endzone, die der Leser noch nicht liefert. Braucht einen
@@ -439,6 +455,23 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
     ihre Ausnahmen? Wie sieht `invitation_request` für Einzeltermine aus?
   - iPhone: Welche Zone gibt EventKit einem neuen Termin?
   - Android: Bleibt eine eigene Endzone erhalten?
+
+Entscheidungen zu 3c (Toni, 2026-12-05, per Rückfrage, alle nach
+Empfehlung):
+
+- **G1 — Die Regel für Windows-Zonen liegt in einer eigenen kleinen
+  Bibliothek** (`crates/microsoft-zones`), die Exchange und Microsoft 365
+  teilen, so wie CalDAV, iCal und Exchange sich `ical-mapping` teilen. Nicht
+  im Kern (Anbieter-Detail), keine Abhängigkeit zwischen Adaptern, keine
+  Kopie.
+- **G2 — 3c kommt in zwei PRs:** erst der reine Umzug der Regel (kein
+  Neulesen), dann Google und Microsoft 365 zusammen mit einem einzigen
+  Neulesen (`CACHE_GENERATION` 12).
+- **G3 — Microsofts Sync-Marke nennt Tabelle und Regel**
+  (`zt-{TABLE_ID}.{READ_RULE}:`), wie CalDAV seit F5 und Exchange seit
+  Stufe 4: Ändert sich eine der beiden, liest nur Microsoft 365 jeden
+  Kalender einmal neu, statt dass alle Konten über `CACHE_GENERATION` neu
+  lesen.
 
 Ohne Rückfrage festgelegt (die Kartierung schlug es vor; Toni kann es
 ändern): Ein fehlendes Ende hat die Zone des Beginns. Ganztägige Termine

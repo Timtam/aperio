@@ -955,7 +955,7 @@ Damit gilt:
 
 Damit das ohne Reibung funktioniert, gelten zwei strikte Regeln:
 
-- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander
+- **Keine Cross-Adapter-Abhängigkeiten:** Adapter dürfen nur von `cal-core` (bzw. `sync-core` / `plugin-sdk`) abhängen, niemals voneinander. Gemeinsame Anbieter-Bibliotheken sind keine Adapter und dürfen geteilt werden: `ical-mapping` (iCalendar für CalDAV, iCal-Abos, Datei-Import und Exchanges Einladungen) und `microsoft-zones` (Windows-Zonennamen für Exchange und Microsoft 365, DESIGN-event-time-zone.md, Schritt 3c). Ein ausgekoppelter Adapter braucht dafür eine Pfad-Zeile mehr
 - **Stabile Trait-Schnittstelle:** Die in `cal-core` definierten Traits werden semantisch versioniert; Breaking Changes nur in Major-Releases
 
 #### Plugin-System bleibt als Erweiterungspunkt erhalten

@@ -136,8 +136,9 @@ pub fn series_clock_zone(tzid: Option<&str>) -> Option<&str> {
 ///
 /// A UTC read back is no choice: Google answers `Etc/UTC` for everything
 /// Aperio wrote without a zone, Graph `UTC`, and a timestamp in `Z` names none
-/// at all. Exchange's Windows ids go through its own rule first
-/// (`adapter-ews`, decision 43b). Every other name is kept as read, so a
+/// at all. Exchange's Windows ids go through Microsoft's own rule first (the
+/// `microsoft-zones` crate, decision 43b), which answers tzdata's canonical
+/// spelling. Every other name is kept as read, so a
 /// save writes back what was read and the change detection (which compares
 /// the names as text, `event_diff`) sees no change nobody made. A name tzdata
 /// does not know stays too: the clock it stands for is [`series_clock_zone`]'s
