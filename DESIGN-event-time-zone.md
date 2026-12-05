@@ -11,8 +11,8 @@ schon durch, mit 3b lesen und schreiben CalDAV, iCal-Abos, der Datei-Import
 und die Einladungsdatei die Zonen jedes Termins mit Uhrzeit, am Beginn und am
 Ende, außer bei geänderten Vorkommen (F1); mit F5 bekommt eine Zone, die nur
 eine VTIMEZONE definiert, den Namen der Zone, die ihre Uhr fährt; mit 3c-1
-teilen Exchange und Microsoft 365 die Regel für Windows-Zonen in der
-Bibliothek `microsoft-zones` (G1). Toni
+liegt die Regel für Windows-Zonen in der Bibliothek `microsoft-zones` (G1),
+die Exchange nutzt und Microsoft 365 ab 3c-2 mitnutzt. Toni
 hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -180,8 +180,11 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
 **T3 — Lesen je Anbieter (Stufe 1).**
 - Google: `start.timeZone`, `end.timeZone`.
 - Microsoft 365 (Graph): `originalStartTimeZone`, `originalEndTimeZone`, denn
-  `start.timeZone` kommt ohne `Prefer`-Kopf als UTC. Windows-, IANA- und
-  eigene Zonen über die Windows-Tabelle und `zone_with_clock` (279).
+  `start.timeZone` kommt ohne `Prefer`-Kopf als UTC. Windows- und IANA-Namen
+  über die Windows-Tabelle und die geteilte Regel (`microsoft_zones::read_edges`,
+  G1); eine eigene Zone (`tzone://Microsoft/Custom`) liest als keine, weil
+  Graph keine Definition daneben schickt (so schon unter „Ohne Rückfrage
+  festgelegt“; früher stand hier `zone_with_clock`).
 - CalDAV und Datei: `DTSTART;TZID`, `DTEND;TZID`; eine Zone, die nur die
   VTIMEZONE der Datei kennt, über `zone_with_clock` (F5, gebaut).
 - Exchange: `StartTimeZone`, `EndTimeZone` (schon in `ParsedItem`), eigene

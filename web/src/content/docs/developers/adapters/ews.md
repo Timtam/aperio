@@ -308,7 +308,7 @@ The endpoint is discovered or user-supplied.
 
 EWS names a recurring series' zone by a **Windows id** (`W. Europe Standard
 Time`); the rest of Aperio uses tzdata names. The translation lives in the
-`microsoft-zones` crate, which the Microsoft 365 adapter shares, and in
+`microsoft-zones` crate, which the Microsoft 365 adapter is to share, and in
 `windows_tz.rs` for what is Exchange's alone (a zone it defines in full, the
 translation id), over a table generated from the Unicode CLDR
 `windowsZones.xml` that the core keeps (`cal_core::windows_zone`, shared with

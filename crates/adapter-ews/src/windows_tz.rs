@@ -6,8 +6,8 @@
 //! (`cal_core::windows_zone`), which the iCalendar reader shares. Microsoft's
 //! rules on top of it — which id means no zone (43b), how an id is read, which
 //! zone Exchange cannot store, which ids a server knows — live in the
-//! `microsoft-zones` crate, which Microsoft 365 shares (DESIGN-event-time-zone.md,
-//! step 3c), and are re-exported here. This module keeps what is Exchange's
+//! `microsoft-zones` crate, which Microsoft 365 reads through from step 3c-2
+//! on (DESIGN-event-time-zone.md), and are re-exported here. This module keeps what is Exchange's
 //! alone: a zone Exchange defines in full, and the translation id its sync
 //! token carries.
 //!
@@ -53,8 +53,8 @@ use cal_core::windows_zone::{CLOCKS_COMPARED_FROM, TABLE_ID};
 
 /// The reading rule's version. Bump it when an id read from Exchange becomes
 /// a series' zone differently without the generated table changing — here,
-/// in the read path of `mapping.rs`, or in the rule `microsoft-zones` shares
-/// with Microsoft 365 (its own `READ_RULE`, which a test here pins) — or when
+/// in the read path of `mapping.rs`, or in the shared rule of
+/// `microsoft-zones` (its own `READ_RULE`, which a test here pins) — or when
 /// a cached item turns into an event differently, so every cached event is
 /// translated again.
 ///
@@ -153,15 +153,17 @@ mod tests {
         assert!(TABLE_ID.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 
-    /// The rule `microsoft-zones` shares is the one [`READ_RULE`] 8 was read
-    /// with. A change there reads Exchange's ids differently, so it must
-    /// bump [`READ_RULE`] too, or cached series keep the old reading.
+    /// The version of the shared rule in `microsoft-zones` stands beside
+    /// Exchange's [`READ_RULE`]. A change there reads Exchange's ids
+    /// differently, so it must bump [`READ_RULE`] too, or cached series keep
+    /// the old reading; a bump of [`READ_RULE`] alone (step 3d) needs only
+    /// this pin moved.
     #[test]
-    fn the_shared_rule_is_the_one_read_rule_8_was_built_on() {
+    fn the_shared_rule_is_pinned_beside_exchanges() {
         assert_eq!(
             (microsoft_zones::READ_RULE, READ_RULE),
             (1, 8),
-            "the shared reading rule changed: bump windows_tz::READ_RULE and this pin"
+            "a READ_RULE moved: a change of the shared rule bumps windows_tz's too; then move this pin"
         );
     }
 }
