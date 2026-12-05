@@ -12,7 +12,10 @@ und die Einladungsdatei die Zonen jedes Termins mit Uhrzeit, am Beginn und am
 Ende, außer bei geänderten Vorkommen (F1); mit F5 bekommt eine Zone, die nur
 eine VTIMEZONE definiert, den Namen der Zone, die ihre Uhr fährt; mit 3c-1
 liegt die Regel für Windows-Zonen in der Bibliothek `microsoft-zones` (G1),
-die Exchange nutzt und Microsoft 365 ab 3c-2 mitnutzt. Toni
+die Exchange und Microsoft 365 teilen; mit 3c-2 lesen und schreiben Google
+und Microsoft 365 die Zonen jedes Termins mit Uhrzeit, wieder außer bei
+geänderten Vorkommen, und jedes Konto liest einmal neu (`CACHE_GENERATION`
+12). Toni
 hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -178,13 +181,21 @@ haben nie eine Zone (46a); die gespeicherte Zone eines ganztägigen
 Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
 
 **T3 — Lesen je Anbieter (Stufe 1).**
-- Google: `start.timeZone`, `end.timeZone`.
-- Microsoft 365 (Graph): `originalStartTimeZone`, `originalEndTimeZone`, denn
-  `start.timeZone` kommt ohne `Prefer`-Kopf als UTC. Windows- und IANA-Namen
-  über die Windows-Tabelle und die geteilte Regel (`microsoft_zones::read_edges`,
-  G1); eine eigene Zone (`tzone://Microsoft/Custom`) liest als keine, weil
-  Graph keine Definition daneben schickt (so schon unter „Ohne Rückfrage
-  festgelegt“; früher stand hier `zone_with_clock`).
+- Google (3c-2, gebaut): `start.timeZone`, `end.timeZone`, über `read_zone`:
+  Jeder Name außer den UTC-Namen bleibt, wie Google ihn schreibt; ein
+  fehlendes oder leeres Ende hat die Zone des Beginns. Eine Ausnahme (eine
+  Zeile mit `recurringEventId` und `originalStartTime`, in Aperio die
+  `::rid::`-Zeilen, auch eine abgesagte) trägt keine (F1).
+- Microsoft 365 (Graph, 3c-2, gebaut): `originalStartTimeZone` und
+  `originalEndTimeZone` als Paar, denn `start.timeZone` kommt ohne
+  `Prefer`-Kopf als UTC; nur eine Zeile ohne ursprüngliche Startzone liest
+  die Zonen ihres `start` und `end` (eine Antwort auf POST oder PATCH).
+  Windows- und IANA-Namen über die Windows-Tabelle und die geteilte Regel
+  (`microsoft_zones::read_edges`, G1), in tzdatas kanonischer Schreibweise;
+  die Endmarke `tzone://Microsoft/Utc` leert beide Ränder (43b); eine eigene
+  Zone (`tzone://Microsoft/Custom`) liest als keine, weil Graph keine
+  Definition daneben schickt (früher stand hier `zone_with_clock`). Vorkommen
+  und Ausnahmen (`type` oder `seriesMasterId`) tragen keine (F1).
 - CalDAV und Datei: `DTSTART;TZID`, `DTEND;TZID`; eine Zone, die nur die
   VTIMEZONE der Datei kennt, über `zone_with_clock` (F5, gebaut).
 - Exchange: `StartTimeZone`, `EndTimeZone` (schon in `ParsedItem`), eigene
@@ -202,7 +213,11 @@ Entfernen ausdrücklich `UTC` (99a). CalDAV schreibt `TZID` mit `VTIMEZONE`
 (`vtimezone_for`), für DTEND die eigene. Android hört auf, bei jedem Speichern
 `UTC` zu setzen (heute ein Fehler, auch ohne dieses Vorhaben). Die
 Einladungsdatei schreibt `DTSTART;TZID`/`DTEND;TZID` mit `VTIMEZONE` auch für
-Einzeltermine und geänderte Vorkommen. Ein Kalender, der nur eine Zone je
+Einzeltermine und geänderte Vorkommen. Google bekommt jeden Rand als genauen
+Zeitpunkt mit dem Namen seiner Zone, `Etc/UTC` wo keine (3c-2); Microsoft 365
+die Wanduhrzeit mit dem tzdata-Namen, und ein Rand eines Termins ohne
+Wiederholung, der in eine doppelte Stunde fällt, geht dort in UTC, weil
+ungemessen ist, welche der beiden Runden Exchange liest. Ein Kalender, der nur eine Zone je
 Termin kennt (EventKit), erklärt das (T8); zwei verschiedene Zonen lehnt das
 Speichern dort ab (E4).
 
@@ -249,6 +264,16 @@ Zonenänderung abgelehnt. Das gilt nur, bis der Kalender nach dem Neubau
 einmal gelesen ist; der erste Abruf ersetzt alle seine Zeilen. CalDAV liest
 seit F5 außerdem jeden Kalender einmal neu, wenn sich die Gerätezone oder die
 Lesart ändert: Beide stehen in seiner Sync-Marke.
+Google und Microsoft 365 (3c-2, `CACHE_GENERATION` 12) vergleichen kein
+Speichern mit der Kopie des Servers: Bis zum ersten Abruf nach dem Update
+schreibt eine alte Zeile, was main schrieb (`Etc/UTC` bei Google, `UTC` bei
+Microsoft 365), und nichts wird abgelehnt. Neu und schmal: Ein Editor, der
+auf einer alten Zeile (keine Zone) geöffnet und erst nach dem Neulesen
+(Berlin) gespeichert wird, sieht bei Google eine Zonenänderung; Beginn und
+Ende gehen dann in `Etc/UTC` hinaus, und mit „Gäste benachrichtigen“ geht
+eine Mail. Das betrifft nur die ersten Minuten nach dem Update. Microsoft 365
+liest außerdem jeden Kalender einmal neu, wenn sich die Windows-Tabelle oder
+die geteilte Regel ändert: Beide stehen in seiner Sync-Marke (G3).
 
 **T8 — Was ein Kalender über Zonen erklärt.** Die Angabe wandert von
 `recurrence.time_zones` an den Kalender selbst, denn sie gilt jetzt für jeden
@@ -419,9 +444,23 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   Abschnitt `edges` der Tabelle hält das in 19 Zeilen fest. Was nur Exchange
   betrifft (eine Zone, die Exchange vollständig definiert, und die Lesart in
   seiner Sync-Marke), bleibt in `windows_tz.rs`.
-  3c-2: Google und Microsoft 365 lesen und schreiben die Zonen jedes Termins
-  mit Uhrzeit, `CACHE_GENERATION` 12, und Microsofts Sync-Marke nennt
-  Tabelle und Regel (G3).
+  3c-2, gebaut: Google und Microsoft 365 lesen und schreiben die Zonen jedes
+  Termins mit Uhrzeit, am Beginn und am Ende, außer bei geänderten Vorkommen
+  (F1); `CACHE_GENERATION` 12. Google liest jeden Rand über `read_zone` und
+  schreibt jeden mit seinem Namen, die Wiederholungszeilen auf der Zone des
+  Beginns; eine Ausnahme-Id geht ohne Zone hinaus, weil die Ansicht einem
+  aufgeklappten Vorkommen die Zonen seiner Serie gibt. Ein neuer Termin
+  schickt die Namen in tzdatas Schreibweise; eine Zone, die tzdata nicht
+  kennt, fällt bei einem Einzeltermin weg, und der Rand geht in `Etc/UTC`
+  (F3), wo Google sonst das ganze Anlegen ablehnte. Microsoft 365 liest die
+  ursprünglichen Zonen über `read_edges` (T3), schreibt jeden Rand als
+  Wanduhrzeit auf seiner Zone und den Wiederholungsbereich auf der Zone des
+  Beginns; ein Rand in einer doppelten Stunde geht bei einem Termin ohne
+  Wiederholung in UTC. Eine Antwort, die eine Windows-Id nennt, wird
+  gelesen; abgelehnt galt ein gelandetes Schreiben als gescheitert, und ein
+  wiederholtes Anlegen legte den Termin doppelt an. Microsofts Sync-Marke
+  beginnt mit `zt-{TABLE_ID}.{READ_RULE}:` (G3); eine Delta-Marke aus einem
+  Build davor liest den Kalender einmal neu.
 - **3d — Exchange**, `READ_RULE` 9.
 - **3e — Gerätekalender**: Rust, Swift und Kotlin zusammen, sonst löscht
   Android eine Endzone, die der Leser noch nicht liefert. Braucht einen
@@ -453,6 +492,26 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
   Gerätekalender und diese ungemessenen Punkte:
   - Microsoft 365: Ändert ein PATCH `originalStartTimeZone`? Welche Namen
     kommen zurück, und lehnt Graph Namen wie `Etc/GMT+11` ab?
+  - Microsoft 365, aus 3c-2: Tragen die Zeilen von `calendarView` und
+    `calendarView/delta` (erstes Lesen wie Folgelesen) `originalStartTimeZone`,
+    `originalEndTimeZone`, `type` und `seriesMasterId`? Was tragen Antworten
+    auf POST und PATCH in `start.timeZone` und in `original*`? Nimmt Graph
+    `Europe/Kyiv`, `America/Coyhaique` und Links wie `US/Eastern`? Wie liest
+    Exchange hinter Graph eine Wanduhrzeit in der doppelten Stunde? Was
+    stehen in `original*` für Termine, die Aperio früher als `UTC` schrieb?
+    Kommt ein Ende `UTC` neben einem Beginn mit Zone als 43b-Marke zurück
+    (dann leert das nächste Lesen auch den Beginn; dieselbe Frage an
+    Exchange in 3d)? Heißt eine eigene Zone `tzone://Microsoft/Custom` oder
+    `Customized Time Zone`? Bleibt eine eigene Endzone beim Anlegen und beim
+    PATCH? Benachrichtigt eine reine Zonenänderung die Gäste?
+  - Google, aus 3c-2: Tragen Einzeltermine aus Googles eigenen Apps
+    `start.timeZone` und `end.timeZone`? Speichert Google Namen wörtlich,
+    oder gleicht es Links und Schreibweise an? Nimmt es `Etc/GMT+11` und
+    neue Zonen wie `America/Coyhaique`? Auf welcher Zone wiederholt sich
+    eine Serie mit verschiedenen Zonen an Beginn und Ende, und bleibt die
+    Dauer über eine Umstellung? Benachrichtigt ein PATCH, der nur die Zone
+    des Endes ändert, die Gäste (E14)? Behält eine Ausnahme ihre eigene
+    Zone, wenn Aperio sie mit `Etc/UTC` schreibt?
   - Exchange: Behält ein Einzeltermin seine Zone, wenn Aperio ihn ohne Zone
     speichert? Verwirft eine reine Änderung von `EndTimeZone` an einer Serie
     ihre Ausnahmen? Wie sieht `invitation_request` für Einzeltermine aus?
@@ -487,6 +546,29 @@ Android schreibt einen Termin ohne Zone als `UTC` (T4); einen Namen, den
 Android nicht kennt, ersetzt es durch UTC, das iPhone lässt ihn stehen, beide
 mit Protokollzeile.
 
+Zu 3c-2 ebenso ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni
+kann es ändern):
+- Google liest jeden Rand über `read_zone`; ein fehlendes oder leeres Ende
+  hat die Zone des Beginns, ein Ende in einem UTC-Namen keine. Eine Zeile mit
+  `recurringEventId`, aber ohne `originalStartTime`, behält ihre eigene Id
+  und liest wie ein Einzeltermin.
+- Google bekommt immer ein `timeZone`, `Etc/UTC` wo ein Rand keine Zone hat
+  (T4), und den Zeitpunkt genau in UTC; darum braucht Google keine Regel für
+  die doppelte Stunde. Ein Update schreibt die Namen, wie sie gelesen wurden;
+  nur ein neuer Termin schickt sie in tzdatas Schreibweise.
+- Microsoft 365 liest `original*` als Paar und fällt nur ohne ursprüngliche
+  Startzone auf `start`/`end` zurück; Namen kommen in tzdatas kanonischer
+  Schreibweise. Das Ende einer Serie liest es auf der Zone des Beginns, und
+  `to_utc` liest eine Windows-Id über die geteilte Regel.
+- Microsoft 365 schreibt jeden Rand mit tzdata-Namen; eine Zone, die sich
+  nicht schreiben lässt, geht in UTC, mit Protokollzeile (F3). Die Regel für
+  die doppelte Stunde gilt nur für Termine ohne Wiederholung; eine Serie
+  schreibt wie bisher. Ein Vorkommen bekommt beim Schreiben keine eigene
+  Sperre: Der Leser gibt ihm keine Zone, und eine aufgeklappte Serie gibt es
+  bei Microsoft 365 nicht.
+- Die Kalender-Angaben bleiben unverändert (kein `time_zones` im Manifest);
+  ein Hinweis für Nutzer kommt erst nach 3e.
+
 Zu F5 ebenso ohne Rückfrage festgelegt: Die Sync-Marke nennt die Lesart ohne
 tzdata-Ausgabe. Eine Uhr, die keine Zone fährt, und eine nur teilweise
 lesbare Definition behalten ihren Namen. Beide Ränder werden vom Beginn des
@@ -512,7 +594,18 @@ VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
   `ZonePick.zone === null` heißen heute UTC; für einen Einzeltermin ohne Zone
   muss es die Uhr des Geräts bleiben (T2, E10).
 - Ausdrückliche `NewEvent`-Literale lassen ein neues Feld fallen (T11).
-- Graphs `start.timeZone` ist immer UTC (T3).
+- Graphs `start.timeZone` ist in Listen immer UTC (T3); die Zonen stehen in
+  `original*`, als Paar zu lesen: Ein Beginn aus `original*` mit einem Ende
+  aus `end.timeZone` setzte das Ende beim nächsten Speichern auf UTC. Eine
+  Antwort auf POST oder PATCH nennt die geschriebene Zone, auch als
+  Windows-Id; `to_utc` muss sie lesen, sonst gilt ein gelandetes Schreiben
+  als gescheitert.
+- Google gibt einem aufgeklappten Vorkommen die Zonen seiner Serie (die
+  Ansicht kopiert die Serie); der Schreiber schreibt eine Ausnahme-Id darum
+  ohne Zone (F1), sonst trüge das Vorkommen die Zone der Serie zu Google.
+- Graphs `original*` mit `read_zone` statt mit der geteilten Regel gelesen,
+  behielte die Windows-Ids wörtlich; der Schreiber kann sie nicht nennen und
+  schriebe jeden in Outlook angelegten Termin in UTC um.
 - Exchange verschiebt einen Termin, wenn die neue Zone nach Beginn und Ende
   kommt (T4).
 - Das Ziehen in der Ansicht rechnet heute mit `setDate` in Gerätezeit (T13).
@@ -531,8 +624,8 @@ VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
   stehen. Wo „ohne Zone“ gemeint ist, steht `tzid: null` daneben.
 - Ebenso in Rust: Wo ein Vorkommen aus seiner Serie kopiert und nur die
   Wiederholung geleert wird (`row.recurrence = None`), ging die Zone früher
-  mit; jetzt wird sie eigens geleert, solange ein Einzeltermin keine trägt
-  (Exchange, `inherited_override_event`).
+  mit; jetzt wird sie eigens geleert, solange ein geändertes Vorkommen keine
+  trägt (F1; Exchange, `inherited_override_event`).
 - Die alte Form kommt nicht nur über den Sync-Verlauf: Auch ein
   Schnappschuss, den ein Build vor 0.3.0 geschrieben hat, und ein Konflikt,
   den er aufgezeichnet hat, tragen die Zone in der Regel. Ein typisiertes
@@ -548,4 +641,5 @@ VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
 - Ein Konflikt um die Zone einer Serie sind zwei Zeilen (Beginn und Ende).
   Wer sie verschieden beantwortet, hat danach zwei Zonen an der Serie, und
   das ist erlaubt (E7): Seit 3b schreiben CalDAV und die Einladungsdatei
-  beide; die Editoren zeigen sie erst ab Stufe 2.
+  beide, seit 3c-2 auch Google und Microsoft 365; die Editoren zeigen sie
+  erst ab Stufe 2.

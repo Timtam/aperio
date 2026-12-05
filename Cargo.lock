@@ -285,6 +285,7 @@ dependencies = [
  "cal-core",
  "chrono",
  "hex",
+ "microsoft-zones",
  "mockito",
  "open",
  "rand 0.8.6",

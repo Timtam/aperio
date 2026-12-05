@@ -213,6 +213,55 @@ impl MicrosoftGraphAdapter {
         })
     }
 
+    /// The front of every events token this adapter mints,
+    /// `zt-{table}.{rule}:`, before Graph's delta link. An event's zones are
+    /// read through the CLDR table (`cal_core::windows_zone::TABLE_ID`) and
+    /// Microsoft's rule Exchange shares (`microsoft_zones::READ_RULE`)
+    /// (DESIGN-event-time-zone.md, G3), and a delta link sends only what
+    /// changed, so an event read under another table or rule would keep the
+    /// zones it was read with. A token with another front, or a bare delta
+    /// link from a build before it, reads the calendar again, and the host
+    /// replaces its events once. Contacts keep bare delta links.
+    fn events_token_front() -> String {
+        format!(
+            "zt-{}.{}:",
+            cal_core::windows_zone::TABLE_ID,
+            microsoft_zones::READ_RULE
+        )
+    }
+
+    /// One incremental round from a stored delta link (the token behind its
+    /// front); a link Graph expired (`410 Gone`) re-bootstraps a full read.
+    async fn follow_events(
+        &self,
+        calendar_id: &str,
+        range: DateRange,
+        delta_link: &str,
+    ) -> CoreResult<ChangeSet<Event>> {
+        match api::follow_events_delta(&self.state, delta_link, calendar_id, range.start, range.end)
+            .await
+        {
+            Ok(delta) => Ok(ChangeSet {
+                changes: delta.changes,
+                deletions: delta.deletions,
+                new_token: delta.new_token,
+                full_resync: false,
+                complete: false,
+                unfetched: Vec::new(),
+            }),
+            // Delta link expired / invalidated by Graph — re-bootstrap.
+            Err(GraphError::Http { status: 410, .. }) => {
+                tracing::warn!(
+                    target: "adapter_microsoft_graph",
+                    calendar = %calendar_id,
+                    "Graph delta link expired (410); doing a full re-sync",
+                );
+                self.full_events_changeset(calendar_id, range).await
+            }
+            Err(err) => Err(to_core_error(err)),
+        }
+    }
+
     /// Bootstrap a contact-folder delta as a `full_resync` ChangeSet:
     /// every contact in the folder plus the initial `@odata.deltaLink`.
     /// Used on the no-token and 410-expired recovery paths.
@@ -270,37 +319,21 @@ impl CalendarFeature for MicrosoftGraphAdapter {
     /// occurrences in `changes` (range-filtered), removed/cancelled ids
     /// in `deletions`, and the refreshed delta link. A `410 Gone` means
     /// Graph expired the link — we transparently re-bootstrap a full sync.
+    /// Every token carries [`MicrosoftGraphAdapter::events_token_front`]; one
+    /// without this build's front reads the calendar again.
     async fn get_events_delta(
         &self,
         calendar_id: &str,
         range: DateRange,
         since_token: Option<&str>,
     ) -> CoreResult<ChangeSet<Event>> {
-        let Some(delta_link) = since_token else {
-            return self.full_events_changeset(calendar_id, range).await;
+        let front = Self::events_token_front();
+        let mut changes = match since_token.and_then(|t| t.strip_prefix(front.as_str())) {
+            Some(delta_link) => self.follow_events(calendar_id, range, delta_link).await?,
+            None => self.full_events_changeset(calendar_id, range).await?,
         };
-        match api::follow_events_delta(&self.state, delta_link, calendar_id, range.start, range.end)
-            .await
-        {
-            Ok(delta) => Ok(ChangeSet {
-                changes: delta.changes,
-                deletions: delta.deletions,
-                new_token: delta.new_token,
-                full_resync: false,
-                complete: false,
-                unfetched: Vec::new(),
-            }),
-            // Delta link expired / invalidated by Graph — re-bootstrap.
-            Err(GraphError::Http { status: 410, .. }) => {
-                tracing::warn!(
-                    target: "adapter_microsoft_graph",
-                    calendar = %calendar_id,
-                    "Graph delta link expired (410); doing a full re-sync",
-                );
-                self.full_events_changeset(calendar_id, range).await
-            }
-            Err(err) => Err(to_core_error(err)),
-        }
+        changes.new_token = changes.new_token.map(|link| format!("{front}{link}"));
+        Ok(changes)
     }
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
@@ -1072,6 +1105,17 @@ mod delta_tests {
         )
     }
 
+    /// The front of an events token this build mints: the CLDR table and
+    /// Microsoft's shared rule an event's zones were read with (G3), spelled
+    /// here on its own so a change to the adapter's shows.
+    fn marked(link: &str) -> String {
+        format!(
+            "zt-{}.{}:{link}",
+            cal_core::windows_zone::TABLE_ID,
+            microsoft_zones::READ_RULE
+        )
+    }
+
     fn one_event_with_delta_link(link: &str) -> String {
         r##"{
           "value": [
@@ -1110,7 +1154,58 @@ mod delta_tests {
         assert!(cs.full_resync);
         assert_eq!(cs.changes.len(), 1);
         assert!(cs.deletions.is_empty());
-        assert_eq!(cs.new_token.as_deref(), Some(link.as_str()));
+        assert_eq!(cs.new_token, Some(marked(&link)));
+    }
+
+    /// G3: a token minted under another table or reading rule, or a bare
+    /// delta link from a build before the marker, reads the calendar again,
+    /// so every event's zones are read by this build's rule; the delta link
+    /// behind it is never followed.
+    #[tokio::test]
+    async fn a_token_from_another_reading_reads_the_calendar_again() {
+        let mut server = Server::new_async().await;
+        let prev = format!(
+            "{}/me/calendars/cal-1/calendarView/delta?$deltatoken=DT1",
+            server.url()
+        );
+        let fresh = format!(
+            "{}/me/calendars/cal-1/calendarView/delta?$deltatoken=DT2",
+            server.url()
+        );
+        let followed = server
+            .mock("GET", Matcher::Regex(r"deltatoken=DT1".to_string()))
+            .expect(0)
+            .create_async()
+            .await;
+        let full = server
+            .mock(
+                "GET",
+                Matcher::Regex(
+                    r"^/me/calendars/cal-1/calendarView/delta\?startDateTime=".to_string(),
+                ),
+            )
+            .with_status(200)
+            .with_body(one_event_with_delta_link(&fresh))
+            .expect(3)
+            .create_async()
+            .await;
+
+        let other_table = format!("zt-0000000000000000.{}:{prev}", microsoft_zones::READ_RULE);
+        let other_rule = format!(
+            "zt-{}.{}:{prev}",
+            cal_core::windows_zone::TABLE_ID,
+            microsoft_zones::READ_RULE + 1
+        );
+        for token in [other_table, other_rule, prev.clone()] {
+            let cs = adapter_for(&server)
+                .get_events_delta("cal-1", range(), Some(&token))
+                .await
+                .unwrap();
+            assert!(cs.full_resync, "{token}");
+            assert_eq!(cs.new_token, Some(marked(&fresh)), "{token}");
+        }
+        followed.assert_async().await;
+        full.assert_async().await;
     }
 
     #[tokio::test]
@@ -1192,7 +1287,7 @@ mod delta_tests {
             .await;
 
         let cs = adapter_for(&server)
-            .get_events_delta("cal-1", range(), Some(&prev))
+            .get_events_delta("cal-1", range(), Some(&marked(&prev)))
             .await
             .unwrap();
         assert!(!cs.full_resync);
@@ -1201,7 +1296,7 @@ mod delta_tests {
             ["e1"]
         );
         assert_eq!(cs.deletions, vec!["e2".to_string()]);
-        assert_eq!(cs.new_token.as_deref(), Some(next.as_str()));
+        assert_eq!(cs.new_token, Some(marked(&next)));
     }
 
     #[tokio::test]
@@ -1236,12 +1331,12 @@ mod delta_tests {
             .await;
 
         let cs = adapter_for(&server)
-            .get_events_delta("cal-1", range(), Some(&stale))
+            .get_events_delta("cal-1", range(), Some(&marked(&stale)))
             .await
             .unwrap();
         assert!(cs.full_resync);
         assert_eq!(cs.changes.len(), 1);
-        assert_eq!(cs.new_token.as_deref(), Some(fresh.as_str()));
+        assert_eq!(cs.new_token, Some(marked(&fresh)));
     }
 
     fn one_contact_with_delta_link(link: &str) -> String {

@@ -6,10 +6,10 @@
 //! (`cal_core::windows_zone`), which the iCalendar reader shares. Microsoft's
 //! rules on top of it — which id means no zone (43b), how an id is read, which
 //! zone Exchange cannot store, which ids a server knows — live in the
-//! `microsoft-zones` crate, which Microsoft 365 reads through from step 3c-2
-//! on (DESIGN-event-time-zone.md), and are re-exported here. This module keeps what is Exchange's
-//! alone: a zone Exchange defines in full, and the translation id its sync
-//! token carries.
+//! `microsoft-zones` crate, which Microsoft 365 shares
+//! (DESIGN-event-time-zone.md, G1), and are re-exported here. This module
+//! keeps what is Exchange's alone: a zone Exchange defines in full, and the
+//! translation id its sync token carries.
 //!
 //! ## A zone Exchange defines in full
 //!

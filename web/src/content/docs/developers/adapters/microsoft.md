@@ -20,13 +20,18 @@ flow and token refresh; the adapter sends a `Bearer` token.
   **server-side** into individual instances for the range. This is unlike
   the master+frontend-expansion model the other adapters use — it's simpler
   here because Graph's structured recurrence doesn't map 1:1 to RRULE for
-  every shape. Consequence: the adapter never returns a recurring *master*;
-  each month's instances are fetched (and cached) per range. `iCalUId`
+  every shape. Consequence: no read returns a recurring *master* (only the
+  answer to a POST or PATCH that writes a series is one); each month's
+  instances are fetched (and cached) per range. `iCalUId`
   differs per instance, so it is an event's `ical_uid` only for a
   `singleInstance`; `uid`, which a series shares, wins where Graph sends it
   (unmeasured whether the default property set carries it).
 - **Delta:** `/calendarView/delta` and contacts delta, each with the same
-  `410/invalid token → full resync` rule.
+  `410/invalid token → full resync` rule. An events token is
+  `zt-{TABLE_ID}.{READ_RULE}:{delta link}`, naming the CLDR table and the
+  `microsoft-zones` rule its events' zones were read with (decision G3); a
+  token with another front, or a bare delta link from an older build, reads
+  the calendar again. Contacts keep bare delta links.
 
 ## Quirks
 
@@ -92,6 +97,33 @@ flow and token refresh; the adapter sends a `Bearer` token.
   `absoluteMonthly`, a yearly rule with BYDAY, with or without BYSETPOS, as
   `absoluteYearly`, and a BYSETPOS beside BYMONTHDAY is dropped (TODO.md).
   Reading drops both relative patterns to no recurrence.
+
+- **Every event's zones** (DESIGN-event-time-zone.md, step 3c-2). Rows give
+  `start` and `end` in UTC: the adapter never sends `Prefer:
+  outlook.timezone`, and `to_utc` and the all-day reading rely on that. The
+  zones of an event with times come from `originalStartTimeZone` and
+  `originalEndTimeZone`, read as a pair through
+  `microsoft_zones::read_edges`, the rule the Exchange adapter shares: a
+  Windows id or a tzdata name is its zone in tzdata's canonical spelling,
+  `UTC`, an unknown id and a zone defined in full (`tzone://Microsoft/Custom`,
+  sent without its definition) are none, the end marker
+  `tzone://Microsoft/Utc` is none at both edges, and a missing or blank end
+  has the start's zone. Only a row without an original start reads the zones
+  of its `start` and `end`, as a POST or PATCH answer may. An all-day event
+  has none, and so do occurrences and exceptions (`type`, or a
+  `seriesMasterId`) until PR 4 (decision F1). A series' end is read on its
+  start's zone, and an answer that names a Windows id in `start.timeZone` is
+  read too: refused, a write that landed would read as failed.
+
+  Each edge is written as its wall time in its own zone, under the tzdata
+  name; the repeat range on the start's zone. A zone Graph cannot be given
+  goes out in UTC, logged (F3). So does an edge of an event without a repeat
+  whose time falls in an hour its zone shows twice: which pass Exchange
+  reads is not measured, and UTC keeps the instant. A series keeps its zone
+  there. Unmeasured (DESIGN-event-time-zone.md, F7): whether list and delta
+  rows carry `original*`, `type` and `seriesMasterId`, what POST and PATCH
+  answers carry, whether Graph takes `Europe/Kyiv`, `America/Coyhaique` and
+  links such as `US/Eastern`, and how a custom zone is spelled.
 
 - **Graph always notifies.** Attendees in the body of a create or an update
   are mailed, and deleting a meeting on the organizer's calendar sends its

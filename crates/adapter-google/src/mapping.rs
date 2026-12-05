@@ -564,8 +564,9 @@ pub struct EventDateTime {
     pub date_time: Option<DateTime<Utc>>,
     #[serde(default)]
     pub date: Option<NaiveDate>,
-    /// IANA zone Google attaches to `dateTime` (e.g. `America/New_York`). Kept so
-    /// a recurring master expands DST-correctly instead of drifting in flat UTC.
+    /// IANA zone Google attaches to `dateTime` (e.g. `America/New_York`): the
+    /// zone of that edge of the event (DESIGN-event-time-zone.md, T3), and the
+    /// clock a recurring master expands on.
     #[serde(default, rename = "timeZone")]
     pub time_zone: Option<String>,
 }
@@ -669,17 +670,21 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
         rrule: r,
         exceptions,
     });
-    // Carry Google's IANA zone for a timed recurring master so the frontend
-    // expands it DST-correctly; all-day + plain UTC stay on the UTC path.
-    // Single events stay without a zone for now.
-    let tzid = if all_day || recurrence.is_none() {
-        None
+    // The zones of the event's two edges (DESIGN-event-time-zone.md, T3),
+    // read by the core's one rule: blank and the UTC names are none, every
+    // other name stays as Google wrote it, so a save writes back what was
+    // read. A missing or blank end has the start's zone. An all-day event has
+    // none (46a), and a changed occurrence keeps none until PR 4 (decision
+    // F1): its series' zone is the one its slot is read on.
+    let (tzid, end_tzid) = if all_day || is_instance {
+        (None, None)
     } else {
-        entry
-            .start
-            .time_zone
-            .clone()
-            .filter(|t| !t.is_empty() && t != "Etc/UTC")
+        let start_zone = cal_core::read_zone(entry.start.time_zone.as_deref());
+        let end_zone = match entry.end.time_zone.as_deref() {
+            Some(name) if !name.trim().is_empty() => cal_core::read_zone(Some(name)),
+            _ => start_zone,
+        };
+        (start_zone.map(str::to_string), end_zone.map(str::to_string))
     };
 
     let created = entry.created.unwrap_or_else(Utc::now);
@@ -778,8 +783,8 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
         end,
         all_day,
         recurrence,
-        end_tzid: tzid.clone(),
         tzid,
+        end_tzid,
         color_label: None,
         // Google's colorId isn't mapped; per-event colors are host-local overrides.
         color_hex: None,
@@ -952,26 +957,57 @@ pub struct EventRemindersWrite {
     pub overrides: Vec<ReminderOverride>,
 }
 
-/// Convert a `NewEvent` (caller's payload) into Google's wire body.
+/// Convert a `NewEvent` (caller's payload) into Google's wire body: each edge
+/// in its own zone, the repeat on the start's (DESIGN-event-time-zone.md, T4).
 pub fn new_event_to_body(new: &NewEvent) -> EventWriteBody {
-    // The core's rule: an all-day series hands Google no zone (decision 46a).
-    let tzid = cal_core::written_zone(new.series_zone(), new.all_day);
+    let repeats = new.recurrence.is_some();
+    let start_zone = created_zone(new.tzid.as_deref(), new.all_day, repeats, "start");
+    let end_zone = created_zone(new.end_tzid.as_deref(), new.all_day, repeats, "end");
     EventWriteBody {
         id: None,
         summary: Some(new.title.clone()),
         description: new.description.clone(),
         location: new.location.clone(),
-        start: Some(range_to_write(new.start, new.all_day, tzid)),
-        end: Some(range_to_write(new.end, new.all_day, tzid)),
+        start: Some(range_to_write(new.start, new.all_day, start_zone)),
+        end: Some(range_to_write(new.end, new.all_day, end_zone)),
         recurrence: new
             .recurrence
             .as_ref()
-            .map(|r| Some(recurrence_to_lines(r, new.all_day, tzid))),
+            .map(|r| Some(recurrence_to_lines(r, new.all_day, start_zone))),
         reminders: reminders_to_write(&new.reminders),
         attendees: Some(attendees_to_write(&new.attendees)).filter(|list| !list.is_empty()),
         // A meeting whose invitations the user sends as a file says so.
         extended_properties: (new.invites_by_file && written_attendees(new))
             .then(|| invites_by_file_marker(true)),
+    }
+}
+
+/// The zone a new event hands Google for one edge (T4): none for an all-day
+/// event (46a), otherwise its stored zone as tzdata spells the name, since
+/// Google is handed the name and may not match it in any case ("europe/berlin"
+/// goes out as "Europe/Berlin", a link stays a link). A name tzdata does not
+/// know falls away from a single and the edge goes out in `Etc/UTC`, with a
+/// log line (decision F3), where Google would refuse the whole create; a
+/// series keeps it as before, its zone refused in the editor (E4). Only a
+/// create: an update writes the names Google gave, as read.
+fn created_zone<'a>(
+    stored: Option<&'a str>,
+    all_day: bool,
+    repeats: bool,
+    edge: &str,
+) -> Option<&'a str> {
+    let name = cal_core::written_zone(stored, all_day)?;
+    match cal_core::tzdata_spelling(name) {
+        Some(spelled) => Some(spelled),
+        None if repeats => Some(name),
+        None => {
+            warn!(
+                edge,
+                zone = name,
+                "a zone tzdata does not know is not handed to Google; the edge goes out in UTC"
+            );
+            None
+        }
     }
 }
 
@@ -1007,9 +1043,21 @@ pub(crate) fn written_attendees(new: &NewEvent) -> bool {
 /// Convert an existing `Event` into a PATCH body: every mutable field, but
 /// those the edit kept where Google's copy may hold more than this device's —
 /// the invitees (decision 71a), and the start, end and repeat (205).
+///
+/// Each edge goes out in its own zone, as Google gave it, and the repeat on
+/// the start's (DESIGN-event-time-zone.md, T4); none for an all-day event
+/// (46a). A changed occurrence goes out without one until PR 4 (decision F1):
+/// its row may carry its series' zones, which are not its own.
 pub fn event_to_body(ev: &Event) -> EventWriteBody {
-    // The core's rule: an all-day series hands Google no zone (decision 46a).
-    let tzid = cal_core::written_zone(ev.series_zone(), ev.all_day);
+    let occurrence = !matches!(cal_core::split_override_id(&ev.id), Ok(None));
+    let (start_zone, end_zone) = if occurrence {
+        (None, None)
+    } else {
+        (
+            cal_core::written_zone(ev.tzid.as_deref(), ev.all_day),
+            cal_core::written_zone(ev.end_tzid.as_deref(), ev.all_day),
+        )
+    };
     // The start, end, all-day flag, repeat and zones go together, or not at
     // all: Google expands the lines from the start's wall clock in its zone, and
     // a deletion names an occurrence the start makes. Left out together
@@ -1033,13 +1081,13 @@ pub fn event_to_body(ev: &Event) -> EventWriteBody {
         summary: Some(ev.title.clone()),
         description: ev.description.clone(),
         location: ev.location.clone(),
-        start: (!keeps_slot).then(|| range_to_write(ev.start, ev.all_day, tzid)),
-        end: (!keeps_slot).then(|| range_to_write(ev.end, ev.all_day, tzid)),
+        start: (!keeps_slot).then(|| range_to_write(ev.start, ev.all_day, start_zone)),
+        end: (!keeps_slot).then(|| range_to_write(ev.end, ev.all_day, end_zone)),
         recurrence: if keeps_slot {
             None
         } else {
             match ev.recurrence.as_ref() {
-                Some(r) => Some(Some(recurrence_to_lines(r, ev.all_day, tzid))),
+                Some(r) => Some(Some(recurrence_to_lines(r, ev.all_day, start_zone))),
                 // The repeat removed (decision 280): Google's delete value.
                 // A missing rule alone says nothing — a series whose lines
                 // Aperio could not read has none either — and an occurrence
@@ -1100,8 +1148,10 @@ fn range_to_write(when: DateTime<Utc>, all_day: bool, tzid: Option<&str>) -> Eve
         EventDateTimeWrite {
             date_time: Some(when),
             date: None,
-            // A zoned recurring master keeps its IANA zone so Google expands it
-            // DST-correctly; a one-off instant is exact, so UTC is fine.
+            // The edge's zone, or `Etc/UTC` where it has none (T4). The
+            // instant goes out exact either way, so no wall time is read
+            // twice in a repeated hour; the zone names the clock Google shows
+            // the edge on and a series expands on.
             time_zone: tzid.unwrap_or("Etc/UTC").to_string(),
         }
     }
@@ -1342,6 +1392,8 @@ mod tests {
         assert!(!ev.all_day);
         assert_eq!(ev.etag.as_deref(), Some("\"123\""));
         assert!(ev.recurrence.is_none());
+        // Google named no zone, so the single has none.
+        assert_eq!((ev.tzid, ev.end_tzid), (None, None));
     }
 
     #[test]
@@ -1773,6 +1825,7 @@ mod tests {
         let entry: EventEntry = serde_json::from_str(raw).unwrap();
         let ev = map_event(entry, "primary").unwrap().unwrap();
         assert_eq!(ev.tzid.as_deref(), Some("America/New_York"));
+        assert_eq!(ev.end_tzid.as_deref(), Some("America/New_York"));
     }
 
     #[test]
@@ -1787,6 +1840,7 @@ mod tests {
         let entry: EventEntry = serde_json::from_str(raw).unwrap();
         let ev = map_event(entry, "primary").unwrap().unwrap();
         assert_eq!(ev.tzid, None);
+        assert_eq!(ev.end_tzid, None);
     }
 
     #[test]
@@ -2611,5 +2665,353 @@ mod tests {
                 "{moved:?}"
             );
         }
+    }
+
+    // ── Every event's zones (DESIGN-event-time-zone.md, step 3c) ───────────
+
+    fn read_entry(raw: &str) -> Event {
+        let entry: EventEntry = serde_json::from_str(raw).unwrap();
+        map_event(entry, "primary").unwrap().unwrap()
+    }
+
+    /// A single at 08:00 to 09:00 UTC whose start and end carry `start` and
+    /// `end` as their `timeZone` (left out where `None`).
+    fn single_in(start: Option<&str>, end: Option<&str>) -> Event {
+        let zone = |name: Option<&str>| match name {
+            Some(name) => format!(r#", "timeZone": "{name}""#),
+            None => String::new(),
+        };
+        read_entry(&format!(
+            r#"{{
+                "id": "single-1",
+                "summary": "Flight",
+                "start": {{ "dateTime": "2026-05-25T08:00:00Z"{} }},
+                "end":   {{ "dateTime": "2026-05-25T09:00:00Z"{} }}
+            }}"#,
+            zone(start),
+            zone(end)
+        ))
+    }
+
+    fn zones(ev: &Event) -> (Option<&str>, Option<&str>) {
+        (ev.tzid.as_deref(), ev.end_tzid.as_deref())
+    }
+
+    /// A single event reads the zone of each of its edges (T3): before step
+    /// 3c it read none, and its first save wrote `Etc/UTC` over Google's.
+    #[test]
+    fn a_single_reads_the_zone_of_each_edge() {
+        let ev = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        assert_eq!(zones(&ev), (Some("Europe/Berlin"), Some("Europe/Berlin")));
+        let flight = single_in(Some("Europe/Berlin"), Some("America/New_York"));
+        assert_eq!(
+            zones(&flight),
+            (Some("Europe/Berlin"), Some("America/New_York"))
+        );
+    }
+
+    /// A missing or blank end zone is the start's; an end Google gives in
+    /// UTC has none of its own.
+    #[test]
+    fn a_missing_end_zone_is_the_starts() {
+        let absent = single_in(Some("Europe/Berlin"), None);
+        assert_eq!(
+            zones(&absent),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
+        let blank = single_in(Some("Europe/Berlin"), Some(""));
+        assert_eq!(
+            zones(&blank),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
+        let utc_end = single_in(Some("Europe/Berlin"), Some("Etc/UTC"));
+        assert_eq!(zones(&utc_end), (Some("Europe/Berlin"), None));
+    }
+
+    /// Every UTC name reads as no zone, on a single and on a series (T2), and
+    /// a name tzdata does not know is kept as Google wrote it.
+    #[test]
+    fn utc_names_read_as_no_zone_on_any_event() {
+        for name in ["Etc/UTC", "UTC", "GMT", "Etc/GMT", "Zulu", "utc"] {
+            let single = single_in(Some(name), Some(name));
+            assert_eq!(zones(&single), (None, None), "{name}");
+            let series = read_entry(&format!(
+                r#"{{
+                    "id": "series-1",
+                    "start": {{ "dateTime": "2026-05-25T08:00:00Z", "timeZone": "{name}" }},
+                    "end":   {{ "dateTime": "2026-05-25T09:00:00Z", "timeZone": "{name}" }},
+                    "recurrence": ["RRULE:FREQ=WEEKLY"]
+                }}"#
+            ));
+            assert!(series.recurrence.is_some(), "{name}");
+            assert_eq!(zones(&series), (None, None), "{name}");
+        }
+        let unknown = single_in(Some("Mars/Olympus_Mons"), Some("Mars/Olympus_Mons"));
+        assert_eq!(
+            zones(&unknown),
+            (Some("Mars/Olympus_Mons"), Some("Mars/Olympus_Mons"))
+        );
+    }
+
+    /// An all-day event has no zone (46a), even where its dates carry one,
+    /// and so has one whose start is a date and whose end a time.
+    #[test]
+    fn an_all_day_event_reads_no_zone() {
+        let dated = read_entry(
+            r#"{
+                "id": "all-day-1",
+                "start": { "date": "2026-07-04", "timeZone": "Europe/Berlin" },
+                "end":   { "date": "2026-07-05", "timeZone": "Europe/Berlin" }
+            }"#,
+        );
+        assert!(dated.all_day);
+        assert_eq!(zones(&dated), (None, None));
+        let mixed = read_entry(
+            r#"{
+                "id": "all-day-2",
+                "start": { "date": "2026-07-04" },
+                "end":   { "dateTime": "2026-07-05T08:00:00Z", "timeZone": "Europe/Berlin" }
+            }"#,
+        );
+        assert!(mixed.all_day);
+        assert_eq!(zones(&mixed), (None, None));
+    }
+
+    /// A changed occurrence keeps no zone until PR 4 (decision F1), nor does
+    /// a cancelled one; a row with `recurringEventId` but no
+    /// `originalStartTime` is no occurrence and reads like a single.
+    #[test]
+    fn a_changed_occurrence_reads_no_zone() {
+        let changed = read_entry(
+            r#"{
+                "id": "master-1_20260614T100000Z",
+                "start": { "dateTime": "2026-06-14T14:00:00Z", "timeZone": "Europe/Berlin" },
+                "end":   { "dateTime": "2026-06-14T14:30:00Z", "timeZone": "Europe/Berlin" },
+                "recurringEventId": "master-1",
+                "originalStartTime": { "dateTime": "2026-06-14T10:00:00Z", "timeZone": "Europe/Berlin" }
+            }"#,
+        );
+        assert_eq!(changed.id, "master-1::rid::2026-06-14T10:00:00Z");
+        assert_eq!(zones(&changed), (None, None));
+        let cancelled = read_entry(
+            r#"{
+                "id": "master-1_20260621T100000Z",
+                "status": "cancelled",
+                "recurringEventId": "master-1",
+                "originalStartTime": { "dateTime": "2026-06-21T10:00:00Z", "timeZone": "Europe/Berlin" }
+            }"#,
+        );
+        assert!(cancelled.cancelled);
+        assert_eq!(zones(&cancelled), (None, None));
+        let no_slot = read_entry(
+            r#"{
+                "id": "loose-1",
+                "start": { "dateTime": "2026-06-14T14:00:00Z", "timeZone": "Europe/Berlin" },
+                "end":   { "dateTime": "2026-06-14T14:30:00Z", "timeZone": "Europe/Berlin" },
+                "recurringEventId": "master-1"
+            }"#,
+        );
+        assert_eq!(no_slot.id, "loose-1");
+        assert_eq!(
+            zones(&no_slot),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
+    }
+
+    fn zoned_single(start: &str, end: &str) -> Event {
+        Event {
+            tzid: Some(start.into()),
+            end_tzid: Some(end.into()),
+            ..single_in(None, None)
+        }
+    }
+
+    /// A single writes each edge in its own zone (T4), the instants exact;
+    /// one without zones writes `Etc/UTC` on both, as before.
+    #[test]
+    fn a_single_writes_each_edge_in_its_own_zone() {
+        let json = serde_json::to_value(event_to_body(&zoned_single(
+            "Europe/Berlin",
+            "America/New_York",
+        )))
+        .unwrap();
+        assert_eq!(json["start"]["timeZone"], "Europe/Berlin", "{json}");
+        assert_eq!(json["end"]["timeZone"], "America/New_York", "{json}");
+        assert_eq!(json["start"]["dateTime"], "2026-05-25T08:00:00Z", "{json}");
+        assert_eq!(json["end"]["dateTime"], "2026-05-25T09:00:00Z", "{json}");
+        let bare = serde_json::to_value(event_to_body(&single_in(None, None))).unwrap();
+        assert_eq!(bare["start"]["timeZone"], "Etc/UTC", "{bare}");
+        assert_eq!(bare["end"]["timeZone"], "Etc/UTC", "{bare}");
+    }
+
+    fn new_single(start: Option<&str>, end: Option<&str>) -> NewEvent {
+        NewEvent {
+            organized_elsewhere: false,
+            organizer: None,
+            title: "Flight".into(),
+            description: None,
+            location: None,
+            start: Utc.with_ymd_and_hms(2026, 5, 25, 8, 0, 0).unwrap(),
+            end: Utc.with_ymd_and_hms(2026, 5, 25, 9, 0, 0).unwrap(),
+            all_day: false,
+            recurrence: None,
+            tzid: start.map(str::to_string),
+            end_tzid: end.map(str::to_string),
+            color_label: None,
+            color_hex: None,
+            reminders: vec![],
+            sound: None,
+            attendees: vec![],
+            send_invitations: false,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: false,
+        }
+    }
+
+    #[test]
+    fn a_new_single_writes_each_edge_in_its_own_zone() {
+        let json = serde_json::to_value(new_event_to_body(&new_single(
+            Some("Europe/Berlin"),
+            Some("America/New_York"),
+        )))
+        .unwrap();
+        assert_eq!(json["start"]["timeZone"], "Europe/Berlin", "{json}");
+        assert_eq!(json["end"]["timeZone"], "America/New_York", "{json}");
+        let bare = serde_json::to_value(new_event_to_body(&new_single(None, None))).unwrap();
+        assert_eq!(bare["start"]["timeZone"], "Etc/UTC", "{bare}");
+        assert_eq!(bare["end"]["timeZone"], "Etc/UTC", "{bare}");
+    }
+
+    /// A series' repeat runs on its start's zone: the deletion lines name it,
+    /// and an end in another zone goes out in that one.
+    #[test]
+    fn the_repeat_lines_stay_on_the_starts_zone() {
+        let series = Event {
+            start: Utc.with_ymd_and_hms(2026, 5, 25, 7, 0, 0).unwrap(),
+            end: Utc.with_ymd_and_hms(2026, 5, 25, 9, 0, 0).unwrap(),
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: vec![Utc.with_ymd_and_hms(2026, 6, 1, 7, 0, 0).unwrap()],
+            }),
+            ..zoned_single("Europe/Berlin", "Europe/London")
+        };
+        let json = serde_json::to_value(event_to_body(&series)).unwrap();
+        assert_eq!(json["start"]["timeZone"], "Europe/Berlin", "{json}");
+        assert_eq!(json["end"]["timeZone"], "Europe/London", "{json}");
+        assert_eq!(
+            json["recurrence"],
+            serde_json::json!([
+                "RRULE:FREQ=WEEKLY",
+                "EXDATE;TZID=Europe/Berlin:20260601T090000"
+            ]),
+            "{json}"
+        );
+
+        // A create the same.
+        let new = NewEvent {
+            start: series.start,
+            end: series.end,
+            recurrence: series.recurrence.clone(),
+            ..new_single(Some("Europe/Berlin"), Some("Europe/London"))
+        };
+        let json = serde_json::to_value(new_event_to_body(&new)).unwrap();
+        assert_eq!(json["start"]["timeZone"], "Europe/Berlin", "{json}");
+        assert_eq!(json["end"]["timeZone"], "Europe/London", "{json}");
+        assert_eq!(
+            json["recurrence"][1], "EXDATE;TZID=Europe/Berlin:20260601T090000",
+            "{json}"
+        );
+    }
+
+    /// A changed occurrence is written without a zone (F1), whatever its row
+    /// carries: a series' occurrences inherit its zones in the views.
+    #[test]
+    fn an_occurrence_is_written_without_a_zone() {
+        let occurrence = Event {
+            id: "master-1::rid::2026-06-01T18:00:00Z".into(),
+            ..zoned_single("Europe/Berlin", "Europe/Berlin")
+        };
+        let json = serde_json::to_value(event_to_body(&occurrence)).unwrap();
+        assert_eq!(json["start"]["timeZone"], "Etc/UTC", "{json}");
+        assert_eq!(json["end"]["timeZone"], "Etc/UTC", "{json}");
+    }
+
+    /// A single whose edit kept the slot and its zones leaves start and end
+    /// out of the PATCH; a change of either zone writes both edges in theirs.
+    #[test]
+    fn a_singles_kept_slot_stays_out_and_a_zone_change_writes_both_edges() {
+        let mut ev = zoned_single("Europe/Berlin", "America/New_York");
+        ev.keep_fields = vec![
+            EventField::Start,
+            EventField::End,
+            EventField::AllDay,
+            EventField::Recurrence,
+            EventField::Zone,
+            EventField::EndZone,
+        ];
+        let json = serde_json::to_value(event_to_body(&ev)).unwrap();
+        assert!(
+            json.get("start").is_none() && json.get("end").is_none(),
+            "{json}"
+        );
+        for changed in [EventField::Zone, EventField::EndZone] {
+            let mut edit = ev.clone();
+            edit.keep_fields.retain(|field| *field != changed);
+            let json = serde_json::to_value(event_to_body(&edit)).unwrap();
+            assert_eq!(json["start"]["timeZone"], "Europe/Berlin", "{changed:?}");
+            assert_eq!(json["end"]["timeZone"], "America/New_York", "{changed:?}");
+        }
+    }
+
+    /// A series made single keeps its zones (decision F2): the PATCH takes
+    /// the repeat away and writes start and end in them.
+    #[test]
+    fn a_series_made_single_keeps_its_zones() {
+        let ev = Event {
+            clear_recurrence: true,
+            ..zoned_single("Europe/Berlin", "Europe/Berlin")
+        };
+        let json = serde_json::to_value(event_to_body(&ev)).unwrap();
+        assert_eq!(json["recurrence"], serde_json::Value::Null, "{json}");
+        assert_eq!(json["start"]["timeZone"], "Europe/Berlin", "{json}");
+        assert_eq!(json["end"]["timeZone"], "Europe/Berlin", "{json}");
+    }
+
+    /// A create hands Google a name as tzdata spells it; a single's zone
+    /// tzdata does not know falls away and the edge goes out in `Etc/UTC`
+    /// (decision F3), where a series keeps it as before. An update writes the
+    /// names Google gave.
+    #[test]
+    fn a_create_drops_a_zone_google_cannot_store() {
+        let json = serde_json::to_value(new_event_to_body(&new_single(
+            Some("Customized Time Zone"),
+            Some("Europe/Berlin"),
+        )))
+        .unwrap();
+        assert_eq!(json["start"]["timeZone"], "Etc/UTC", "{json}");
+        assert_eq!(json["end"]["timeZone"], "Europe/Berlin", "{json}");
+        let lower = serde_json::to_value(new_event_to_body(&new_single(
+            Some("europe/berlin"),
+            Some("us/eastern"),
+        )))
+        .unwrap();
+        assert_eq!(lower["start"]["timeZone"], "Europe/Berlin", "{lower}");
+        assert_eq!(lower["end"]["timeZone"], "US/Eastern", "{lower}");
+        let series = NewEvent {
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: vec![],
+            }),
+            ..new_single(Some("Customized Time Zone"), Some("Customized Time Zone"))
+        };
+        let json = serde_json::to_value(new_event_to_body(&series)).unwrap();
+        assert_eq!(json["start"]["timeZone"], "Customized Time Zone", "{json}");
+        let as_read = serde_json::to_value(event_to_body(&zoned_single(
+            "europe/berlin",
+            "europe/berlin",
+        )))
+        .unwrap();
+        assert_eq!(as_read["start"]["timeZone"], "europe/berlin", "{as_read}");
     }
 }

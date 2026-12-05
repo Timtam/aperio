@@ -308,7 +308,7 @@ The endpoint is discovered or user-supplied.
 
 EWS names a recurring series' zone by a **Windows id** (`W. Europe Standard
 Time`); the rest of Aperio uses tzdata names. The translation lives in the
-`microsoft-zones` crate, which the Microsoft 365 adapter is to share, and in
+`microsoft-zones` crate, which the Microsoft 365 adapter shares, and in
 `windows_tz.rs` for what is Exchange's alone (a zone it defines in full, the
 translation id), over a table generated from the Unicode CLDR
 `windowsZones.xml` that the core keeps (`cal_core::windows_zone`, shared with
@@ -546,7 +546,11 @@ the iCalendar reader):
   device's zone, which a defined zone's reading depends on too. A delta whose
   token names another
   translation emits every cached item again, without re-reading Exchange, so
-  no view keeps a zone the old translation read.
+  no view keeps a zone the old translation read. Microsoft 365 reads its
+  events' zones through the same table and the shared rule, and its events
+  token names both (`zt-{TABLE_ID}.{READ_RULE}:`, with `microsoft-zones`'
+  `READ_RULE`), so a new CLDR table makes every Microsoft 365 calendar read
+  again once too.
 - **Cached items follow the parser.** A zone that needs a field older builds
   did not read (the end zone) cannot be re-read from the cache. The folder
   state records `ITEM_PARSER` (`api.rs`); a state from an older parser is

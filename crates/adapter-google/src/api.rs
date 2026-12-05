@@ -3234,7 +3234,13 @@ mod tests {
             .await;
 
         let state = fixture_state(&server.url());
-        let updated = update_event(&state, &moved_override()).await.unwrap();
+        // The row carries its series' zones, which are not its own (F1).
+        let moved = Event {
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
+            ..moved_override()
+        };
+        let updated = update_event(&state, &moved).await.unwrap();
         patch.assert_async().await;
         let sent = sent.lock().unwrap().clone();
         assert!(sent.contains(r#""summary":"Moved again""#), "{sent}");
@@ -3242,8 +3248,114 @@ mod tests {
             !sent.contains("recurrence"),
             "one occurrence carries no rule of its own: {sent}"
         );
+        let body: serde_json::Value = serde_json::from_str(&sent).unwrap();
+        assert_eq!(
+            (&body["start"]["timeZone"], &body["end"]["timeZone"]),
+            (&serde_json::json!("Etc/UTC"), &serde_json::json!("Etc/UTC")),
+            "an occurrence goes out without a zone until PR 4: {sent}"
+        );
         assert_eq!(updated.id, moved_override().id, "keeps its override id");
         assert_eq!(updated.title, "Moved again");
+        assert_eq!((updated.tzid, updated.end_tzid), (None, None));
+    }
+
+    /// A single read in its zones is written back in them, each edge in its
+    /// own, and Google's answer reads the same (DESIGN-event-time-zone.md,
+    /// T3 and T4).
+    #[tokio::test]
+    async fn a_read_single_is_written_back_in_its_zones() {
+        const ROW: &str = r##"{"id":"flight-1","status":"confirmed","summary":"Flight",
+             "start":{"dateTime":"2026-06-05T08:00:00Z","timeZone":"Europe/Berlin"},
+             "end":{"dateTime":"2026-06-05T16:00:00Z","timeZone":"America/New_York"}}"##;
+        let mut server = mockito::Server::new_async().await;
+        let sent = Arc::new(std::sync::Mutex::new(String::new()));
+        let sink = Arc::clone(&sent);
+        let patch = server
+            .mock(
+                "PATCH",
+                "/calendars/primary/events/flight-1?sendUpdates=none",
+            )
+            .with_status(200)
+            .with_body_from_request(move |request| {
+                *sink.lock().unwrap() = request.utf8_lossy_body().unwrap().into_owned();
+                ROW.as_bytes().to_vec()
+            })
+            .create_async()
+            .await;
+
+        let entry: EventEntry = serde_json::from_str(ROW).unwrap();
+        let read = map_event(entry, "primary").unwrap().unwrap();
+        assert_eq!(
+            (read.tzid.as_deref(), read.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("America/New_York"))
+        );
+        let state = fixture_state(&server.url());
+        let updated = update_event(&state, &read).await.unwrap();
+        patch.assert_async().await;
+        let sent = sent.lock().unwrap().clone();
+        let body: serde_json::Value = serde_json::from_str(&sent).unwrap();
+        assert_eq!(body["start"]["timeZone"], "Europe/Berlin", "{sent}");
+        assert_eq!(body["end"]["timeZone"], "America/New_York", "{sent}");
+        assert_eq!(
+            (updated.tzid.as_deref(), updated.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("America/New_York"))
+        );
+    }
+
+    /// A new single hands Google each edge's zone, and the echo reads them
+    /// back.
+    #[tokio::test]
+    async fn create_event_sends_a_singles_zones() {
+        let mut server = mockito::Server::new_async().await;
+        let sent = Arc::new(std::sync::Mutex::new(String::new()));
+        let sink = Arc::clone(&sent);
+        let post = server
+            .mock("POST", "/calendars/primary/events")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_body_from_request(move |request| {
+                *sink.lock().unwrap() = request.utf8_lossy_body().unwrap().into_owned();
+                br##"{"id":"new-1","summary":"Flight",
+                     "start":{"dateTime":"2026-06-05T08:00:00Z","timeZone":"Europe/Berlin"},
+                     "end":{"dateTime":"2026-06-05T16:00:00Z","timeZone":"America/New_York"}}"##
+                    .to_vec()
+            })
+            .create_async()
+            .await;
+
+        let state = fixture_state(&server.url());
+        let new = NewEvent {
+            organized_elsewhere: false,
+            organizer: None,
+            title: "Flight".into(),
+            description: None,
+            location: None,
+            start: chrono::Utc.with_ymd_and_hms(2026, 6, 5, 8, 0, 0).unwrap(),
+            end: chrono::Utc.with_ymd_and_hms(2026, 6, 5, 16, 0, 0).unwrap(),
+            all_day: false,
+            recurrence: None,
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("America/New_York".into()),
+            color_label: None,
+            color_hex: None,
+            reminders: vec![],
+            sound: None,
+            attendees: vec![],
+            send_invitations: false,
+            uid_to_keep: None,
+            keeps_invitation: false,
+            invites_by_file: false,
+        };
+        let ev = create_event(&state, "primary", new).await.unwrap();
+        post.assert_async().await;
+        let sent = sent.lock().unwrap().clone();
+        let body: serde_json::Value = serde_json::from_str(&sent).unwrap();
+        assert_eq!(body["start"]["timeZone"], "Europe/Berlin", "{sent}");
+        assert_eq!(body["end"]["timeZone"], "America/New_York", "{sent}");
+        assert_eq!(
+            (ev.tzid.as_deref(), ev.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("America/New_York"))
+        );
     }
 
     /// A series made single (decision 280): the PATCH sends Google's delete
@@ -3602,8 +3714,8 @@ mod tests {
                   {"id":"m1_20310602T070000Z","recurringEventId":"m1","iCalUID":"jf-1@aperio",
                    "status":"confirmed",
                    "originalStartTime":{"dateTime":"2031-06-02T09:00:00+02:00"},
-                   "start":{"dateTime":"2031-06-02T12:00:00+02:00"},
-                   "end":{"dateTime":"2031-06-02T13:00:00+02:00"}},
+                   "start":{"dateTime":"2031-06-02T12:00:00+02:00","timeZone":"Europe/Berlin"},
+                   "end":{"dateTime":"2031-06-02T13:00:00+02:00","timeZone":"Europe/Berlin"}},
                   {"id":"m1_20300603T070000Z","recurringEventId":"m1","status":"cancelled",
                    "originalStartTime":{"dateTime":"2030-06-03T09:00:00+02:00"}},
                   {"id":"other_20300603T070000Z","recurringEventId":"other","status":"cancelled",
@@ -3629,6 +3741,15 @@ mod tests {
         );
         assert!(rows.iter().any(|r| !r.cancelled && r.start.year() == 2031));
         assert!(rows.iter().any(|r| r.cancelled && r.start.year() == 2030));
+        // The head reads its zones; a changed occurrence none until PR 4 (F1).
+        for row in &rows {
+            let zones = (row.tzid.as_deref(), row.end_tzid.as_deref());
+            if row.id == "m1" {
+                assert_eq!(zones, (Some("Europe/Berlin"), Some("Europe/Berlin")));
+            } else {
+                assert_eq!(zones, (None, None), "{}", row.id);
+            }
+        }
     }
 
     /// Without a UID at hand, the master is read for it.

@@ -474,8 +474,9 @@ Siehe DESIGN §4.2.
   `written_end_day` und liest es mit `until_through` zurück. Zu messen: ob
   Graph `endDate` ganz auf der Uhr der Serie zählt, und ob POST und PATCH in
   `start.timeZone` und `recurrenceTimeZone` den IANA-Namen oder einen
-  Windows-Namen zurückgeben. Ein Windows-Name behält `…T235959Z`, und
-  `map_event` lehnt ihn schon ab. Wichtig wird es erst ganz, wenn der Adapter
+  Windows-Namen zurückgeben. Seit 3c-2 (DESIGN-event-time-zone.md) liest
+  `map_event` einen Windows-Namen als seine Zone, auch in `start.timeZone`,
+  und das Ende auf ihrer Uhr. Wichtig wird es erst ganz, wenn der Adapter
   Serienköpfe liest; bis dahin schneidet Aperio keine Microsoft-365-Serie.
   🚩 **Microsoft 365: „jeden 2. Sonntag“ wird „jeden 14.“** (gefunden bei
   Stufe 5, älter): `rrule_to_recurrence` kennt beim Schreiben keine relative
@@ -1087,12 +1088,11 @@ Vorschläge sind nicht aufgenommen.
       (T3, T4, T7). Seit 2026-12-05 reichen die Editoren die Zonen durch (3a),
       und CalDAV, iCal-Abos, Datei-Import und Einladungsdatei lesen und
       schreiben sie für jeden Termin mit Uhrzeit außer geänderten Vorkommen
-      (3b, F1). Bei den übrigen Anbietern verliert
-      ein einmaliger Termin mit Uhrzeit beim Speichern noch die Zeitzone, die
-      der Kalenderdienst geschickt hat. Google schreibt `Etc/UTC`
-      (crates/adapter-google/src/mapping.rs, range_to_write), Graph `UTC`
-      (crates/adapter-microsoft-graph/src/mapping.rs, write_datetime),
-      Android `UTC`, EWS gar keine Zone. Der Kern-`Event`
+      (3b, F1); Google und Microsoft 365 ebenso (3c-2), deren geänderte
+      Vorkommen weiter in `Etc/UTC` bzw. `UTC` hinausgehen (F1). Bei den
+      übrigen Anbietern verliert ein einmaliger Termin mit Uhrzeit beim
+      Speichern noch die Zeitzone, die der Kalenderdienst geschickt hat:
+      Android schreibt `UTC`, EWS gar keine Zone. Der Kern-`Event`
       (crates/cal-core/src/types.rs) kannte nur `recurrence.tzid`. Zu tun nach
       Entscheidung 18a, ohne Auswahl-UI: ein optionales Feld (etwa
       `start_tzid`) beim Lesen merken, durch Kern, ts-rs-Typen, DB-Migration,
@@ -1117,7 +1117,9 @@ Vorschläge sind nicht aufgenommen.
       (`seriesMasterId`). In Aperio lässt sich eine Microsoft-365-Serie
       deshalb weder als Serie bearbeiten noch auf „wiederholt sich nicht“
       setzen. Der Graph-Teil von Entscheidung 280 ruht, bis der Adapter
-      Serienköpfe liest. Erst klären, ob und wie das in den Cache passt.
+      Serienköpfe liest. Erst klären, ob und wie das in den Cache passt. Bis
+      dahin tragen die Vorkommen auch keine Zone (F1,
+      DESIGN-event-time-zone.md 3c-2).
 - [ ] **Gerätekalender: ein einzelnes Vorkommen bearbeiten oder löschen.** Im
       Gerätekalender des Handys trifft das Bearbeiten oder Löschen eines
       einzelnen Vorkommens vermutlich das falsche Ziel. iOS
