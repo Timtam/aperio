@@ -46,7 +46,7 @@ use icalendar::{Calendar as ICalendar, Component, DatePerhapsTime, EventLike, Pr
 use crate::error::{IcalError, IcalResult};
 use crate::ical_raw::{component_lines, fold};
 use crate::identity::OwnIdentity;
-use crate::zone_definitions::ZoneDefinitions;
+use crate::zone_definitions::{device_zone, ZoneDefinitions};
 
 /// The one VALARM property Aperio insists on authoring: it is the event's own
 /// title, so it has to follow the title being written. Everything else on an
@@ -94,16 +94,55 @@ pub fn parse_calendar_data_as(
     href: Option<&str>,
     own: &OwnIdentity,
 ) -> IcalResult<Vec<Event>> {
+    parse_calendar_data_in(body, calendar_id, href, own, device_zone)
+}
+
+/// [`parse_calendar_data_as`] on the device zone `device`, for a reader that
+/// asks the system once for many bodies and names the zone in its sync token
+/// (CalDAV's events delta). A zone only the body defines is named by its
+/// clock, `device` first (decision F5).
+pub fn parse_calendar_data_on(
+    body: &str,
+    calendar_id: &str,
+    href: Option<&str>,
+    own: &OwnIdentity,
+    device: Option<&str>,
+) -> IcalResult<Vec<Event>> {
+    parse_calendar_data_in(body, calendar_id, href, own, || device)
+}
+
+/// The zones `body` defines, and the device's zone where one of them needs
+/// it: a zone neither tzdata nor the Windows table knows resolves by the
+/// body's own `VTIMEZONE` and is named by its clock, the device's zone first
+/// (decision F5). `device` is asked only then.
+fn zones_of<'d>(
+    body: &str,
+    device: impl FnOnce() -> Option<&'d str>,
+) -> (ZoneDefinitions, Option<&'d str>) {
+    let zones = ZoneDefinitions::from_body(body);
+    let device = if zones.ids().any(|id| named_zone(id).is_none()) {
+        device()
+    } else {
+        None
+    };
+    (zones, device)
+}
+
+fn parse_calendar_data_in<'d>(
+    body: &str,
+    calendar_id: &str,
+    href: Option<&str>,
+    own: &OwnIdentity,
+    device: impl FnOnce() -> Option<&'d str>,
+) -> IcalResult<Vec<Event>> {
     let parsed: ICalendar = body
         .parse()
         .map_err(|err: String| IcalError::Protocol(format!("ical: {err}")))?;
-    // A TZID neither tzdata nor the Windows table knows resolves by the
-    // body's own VTIMEZONE.
-    let zones = ZoneDefinitions::from_body(body);
+    let (zones, device) = zones_of(body, device);
     let mut out = Vec::new();
     for comp in parsed.components {
         if let icalendar::CalendarComponent::Event(ev) = comp {
-            match map_event(&ev, calendar_id, href, own, &zones) {
+            match map_event(&ev, calendar_id, href, own, &zones, device) {
                 Ok(event) => out.push(event),
                 Err(err) => {
                     tracing::warn!(?err, "skipping unmapped VEVENT");
@@ -162,16 +201,29 @@ pub struct EventRevision {
 
 /// Read a whole calendar file: [`parse_calendar_data`]'s events, and what
 /// the file holds besides them, each named. Zones the file defines itself
-/// resolve by its `VTIMEZONE`s.
+/// resolve by its `VTIMEZONE`s and are named by their clock, the device's
+/// zone first (decision F5).
 pub fn read_calendar_file(body: &str) -> IcalResult<CalendarFile> {
+    read_calendar_file_in(body, device_zone)
+}
+
+/// [`read_calendar_file`] on the device zone `device`.
+pub fn read_calendar_file_on(body: &str, device: Option<&str>) -> IcalResult<CalendarFile> {
+    read_calendar_file_in(body, || device)
+}
+
+fn read_calendar_file_in<'d>(
+    body: &str,
+    device: impl FnOnce() -> Option<&'d str>,
+) -> IcalResult<CalendarFile> {
     let parsed: ICalendar = body
         .parse()
         .map_err(|err: String| IcalError::Protocol(format!("ical: {err}")))?;
-    let zones = ZoneDefinitions::from_body(body);
+    let (zones, device) = zones_of(body, device);
     let mut file = CalendarFile::default();
     for comp in parsed.components {
         if let icalendar::CalendarComponent::Event(ev) = comp {
-            match map_event(&ev, "", None, &OwnIdentity::default(), &zones) {
+            match map_event(&ev, "", None, &OwnIdentity::default(), &zones, device) {
                 Ok(event) => {
                     file.events.push(event);
                     file.revisions.push(EventRevision {
@@ -272,6 +324,7 @@ fn map_event(
     href: Option<&str>,
     own: &OwnIdentity,
     zones: &ZoneDefinitions,
+    device: Option<&str>,
 ) -> IcalResult<Event> {
     let uid = ev
         .get_uid()
@@ -306,11 +359,16 @@ fn map_event(
     // local wall-clock time (DST-correct). `None` for floating, `Z` and
     // all-day. A changed occurrence (a RECURRENCE-ID block) carries none
     // until stage 1's PR 4 (F1): the editors write none there yet, and a zone
-    // read here would read as a change nobody made.
+    // read here would read as a change nobody made. A zone only the body
+    // defines is named by its clock from the event's start, on both edges
+    // (F5).
     let (tzid, end_tzid) = if recurrence_id.is_some() {
         (None, None)
     } else {
-        (start_tzid, end_tzid)
+        (
+            named_by_clock(start_tzid, zones, start, device),
+            named_by_clock(end_tzid, zones, start, device),
+        )
     };
 
     // Created / updated fallback chain. icalendar exposes a few
@@ -1061,10 +1119,11 @@ fn resolve_range(
 /// can be expanded in its own zone (DST-correct) rather than flattened to UTC,
 /// and a save writes back the zone it read. A Windows id ("W. Europe Standard
 /// Time") reads as its tzdata zone, under that name; a zone only the body
-/// defines resolves by its `VTIMEZONE` and keeps its own name, which no
-/// expansion knows. The core's [`cal_core::read_zone`] has the last word: a
-/// blank name and the names tzdata gives UTC (a literal `TZID=UTC`) read as no
-/// zone, as a `Z` value does.
+/// defines resolves by its `VTIMEZONE` and keeps its own name here, which
+/// `map_event` then replaces by the zone that runs its clock
+/// ([`named_by_clock`]). The core's [`cal_core::read_zone`] has the last word:
+/// a blank name and the names tzdata gives UTC (a literal `TZID=UTC`) read as
+/// no zone, as a `Z` value does.
 fn datetime_to_utc(
     value: DatePerhapsTime,
     zones: &ZoneDefinitions,
@@ -1170,6 +1229,39 @@ fn naive_date_to_utc(d: NaiveDate) -> DateTime<Utc> {
 fn named_zone(tzid: &str) -> Option<cal_core::Zone> {
     cal_core::zone_of(tzid)
         .or_else(|| cal_core::zone_of(cal_core::windows_zone::tzdata_for_windows(tzid)?))
+}
+
+/// An edge's zone as an event keeps it: a zone only the body defines becomes
+/// the tzdata zone that runs its clock for an event first starting at
+/// `first_start`, `device` first where it runs that clock (decision F5, as
+/// Exchange names a zone it defines in full, 232/279). A clock that reads
+/// +00:00 throughout is no zone, as a `TZID=UTC` reads. A name tzdata or the
+/// Windows table knows stays as read. So does a name the body does not
+/// define, one whose definition lost an observance, and one whose clock no
+/// zone runs: a save writes such an edge in UTC and says so in the log, as
+/// before.
+fn named_by_clock(
+    name: Option<String>,
+    zones: &ZoneDefinitions,
+    first_start: DateTime<Utc>,
+    device: Option<&str>,
+) -> Option<String> {
+    let name = name?;
+    if named_zone(&name).is_some() {
+        return Some(name);
+    }
+    match zones.zone_with_clock(&name, first_start, device) {
+        Some(cal_core::ClockMatch::Zone(zone)) => Some(zone.to_string()),
+        Some(cal_core::ClockMatch::Utc) => None,
+        Some(cal_core::ClockMatch::NoZone) => {
+            tracing::debug!(
+                zone = %name,
+                "no tzdata zone runs the clock a calendar body defines; the event keeps the name"
+            );
+            Some(name)
+        }
+        None => Some(name),
+    }
 }
 
 /// The instant a wall-clock time names in the zone `tzid` ([`named_zone`]),
@@ -2147,23 +2239,189 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         assert_eq!(recurrence.exceptions, [instant("2026-11-23T09:00:00Z")]);
     }
 
-    /// A zone only the file defines — Outlook's "Customized Time Zone" —
-    /// resolves by its VTIMEZONE and keeps its own name.
-    #[test]
-    fn a_zone_only_the_body_defines_resolves_by_its_definition() {
-        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
-BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n\
+    /// Outlook's "Customized Time Zone": Berlin's clock under a name of its
+    /// own, which only the body defines.
+    const CUSTOM_ZONE: &str = "BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n\
 BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
 RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
 BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
-RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n\
-BEGIN:VEVENT\r\nUID:custom-1\r\nSUMMARY:Sommerfest\r\n\
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n";
+
+    /// A calendar of `CUSTOM_ZONE` and `events`.
+    fn in_custom_zone(events: &str) -> String {
+        format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{CUSTOM_ZONE}{events}END:VCALENDAR\r\n")
+    }
+
+    /// Read `body` on the device zone `device`.
+    fn read_on(body: &str, device: Option<&str>) -> Vec<Event> {
+        parse_calendar_data_on(body, "cal", None, &OwnIdentity::default(), device).unwrap()
+    }
+
+    /// A zone only the body defines resolves by its VTIMEZONE and is named by
+    /// the zone that runs its clock, the device's zone first (decision F5): a
+    /// device in Berlin reads Berlin, one in Paris Paris, one without a zone
+    /// the core's first, Budapest. Singles and series alike, on both edges;
+    /// the instants stay as the definition gives them.
+    #[test]
+    fn a_zone_only_the_body_defines_is_named_by_its_clock() {
+        let body = in_custom_zone(
+            "BEGIN:VEVENT\r\nUID:custom-1\r\nSUMMARY:Sommerfest\r\n\
 DTSTART;TZID=Customized Time Zone:20260701T180000\r\n\
 DTEND;TZID=Customized Time Zone:20260701T220000\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:custom-2\r\nSUMMARY:Jour fixe\r\n\
+DTSTART;TZID=Customized Time Zone:20260706T090000\r\n\
+DTEND;TZID=Customized Time Zone:20260706T093000\r\n\
+RRULE:FREQ=WEEKLY\r\n\
+END:VEVENT\r\n",
+        );
+        for (device, zone) in [
+            (Some("Europe/Berlin"), "Europe/Berlin"),
+            (Some("Europe/Paris"), "Europe/Paris"),
+            (None, "Europe/Budapest"),
+        ] {
+            let events = read_on(&body, device);
+            assert_eq!(events.len(), 2);
+            for event in &events {
+                assert_eq!(event.tzid.as_deref(), Some(zone), "{}", event.title);
+                assert_eq!(event.end_tzid.as_deref(), Some(zone), "{}", event.title);
+            }
+            assert_eq!(events[0].start, instant("2026-07-01T16:00:00Z"));
+            assert_eq!(events[0].end, instant("2026-07-01T20:00:00Z"));
+            assert_eq!(events[1].start, instant("2026-07-06T07:00:00Z"));
+            assert!(events[1].recurrence.is_some());
+        }
+    }
+
+    /// Each edge is named on its own, both from the event's start: an end in
+    /// the defined zone beside a start in Berlin, a missing end with the
+    /// start's. An all-day event and a changed occurrence carry none (46a,
+    /// F1), and the occurrence's slot is the definition's instant.
+    #[test]
+    fn each_edge_of_a_defined_zone_is_named_and_all_day_and_occurrences_have_none() {
+        let body = in_custom_zone(
+            "BEGIN:VEVENT\r\nUID:mixed\r\nSUMMARY:Gemischt\r\n\
+DTSTART;TZID=Europe/Berlin:20260701T180000\r\n\
+DTEND;TZID=Customized Time Zone:20260701T220000\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:open\r\nSUMMARY:Ohne Ende\r\n\
+DTSTART;TZID=Customized Time Zone:20260702T180000\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:day\r\nSUMMARY:Ganztag\r\n\
+DTSTART;VALUE=DATE:20260703\r\n\
+DTEND;TZID=Customized Time Zone:20260704T000000\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series\r\nSUMMARY:Serie\r\n\
+DTSTART;TZID=Customized Time Zone:20260706T090000\r\n\
+DTEND;TZID=Customized Time Zone:20260706T093000\r\n\
+RRULE:FREQ=WEEKLY\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:series\r\nSUMMARY:Verschoben\r\n\
+RECURRENCE-ID;TZID=Customized Time Zone:20260713T090000\r\n\
+DTSTART;TZID=Customized Time Zone:20260713T100000\r\n\
+DTEND;TZID=Customized Time Zone:20260713T103000\r\n\
+END:VEVENT\r\n",
+        );
+        let events = read_on(&body, Some("Europe/Berlin"));
+        let by_title = |title: &str| events.iter().find(|e| e.title == title).unwrap();
+        let zones = |e: &Event| (e.tzid.clone(), e.end_tzid.clone());
+        let berlin = Some("Europe/Berlin".to_string());
+        assert_eq!(
+            zones(by_title("Gemischt")),
+            (berlin.clone(), berlin.clone())
+        );
+        assert_eq!(
+            zones(by_title("Ohne Ende")),
+            (berlin.clone(), berlin.clone())
+        );
+        assert_eq!(zones(by_title("Ganztag")), (None, None));
+        let moved = by_title("Verschoben");
+        assert_eq!(zones(moved), (None, None));
+        assert!(
+            moved.id.ends_with("::rid::2026-07-13T07:00:00Z"),
+            "{}",
+            moved.id
+        );
+        assert_eq!(moved.start, instant("2026-07-13T08:00:00Z"));
+    }
+
+    /// A clock no zone runs keeps its name, as before F5: a save writes that
+    /// edge in UTC and says so in the log. A clock that reads +00:00
+    /// throughout is no zone, as a `TZID=UTC` reads, even where the device's
+    /// zone runs it.
+    #[test]
+    fn a_defined_clock_no_zone_runs_keeps_its_name_and_utc_is_no_zone() {
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Krumm\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:+0317\r\nTZOFFSETTO:+0317\r\nEND:STANDARD\r\n\
+END:VTIMEZONE\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Null\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0000\r\nEND:STANDARD\r\n\
+END:VTIMEZONE\r\n\
+BEGIN:VEVENT\r\nUID:odd\r\nSUMMARY:Krumm\r\n\
+DTSTART;TZID=Krumm:20260701T180000\r\n\
+DTEND;TZID=Krumm:20260701T190000\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:null\r\nSUMMARY:Null\r\n\
+DTSTART;TZID=Null:20260701T180000\r\n\
+DTEND;TZID=Null:20260701T190000\r\n\
 END:VEVENT\r\nEND:VCALENDAR\r\n";
-        let events = parse_calendar_data(body, "cal").unwrap();
-        assert_eq!(events[0].start, instant("2026-07-01T16:00:00Z"));
-        assert_eq!(events[0].end, instant("2026-07-01T20:00:00Z"));
+        let events = read_on(body, Some("Africa/Abidjan"));
+        assert_eq!(events[0].tzid.as_deref(), Some("Krumm"));
+        assert_eq!(events[0].end_tzid.as_deref(), Some("Krumm"));
+        assert_eq!(events[0].start, instant("2026-07-01T14:43:00Z"));
+        assert_eq!(
+            (events[1].tzid.as_deref(), events[1].end_tzid.as_deref()),
+            (None, None)
+        );
+        assert_eq!(events[1].start, instant("2026-07-01T18:00:00Z"));
+    }
+
+    /// A series read in a defined zone saves on the zone that was named, with
+    /// Aperio's own VTIMEZONE for it, and reads back the same: the server
+    /// then holds a zone every reader knows instead of UTC (F5).
+    #[test]
+    fn a_series_in_a_defined_zone_saves_on_the_zone_named_for_it() {
+        let body = in_custom_zone(
+            "BEGIN:VEVENT\r\nUID:custom-2\r\nSUMMARY:Jour fixe\r\n\
+DTSTART;TZID=Customized Time Zone:20260706T090000\r\n\
+DTEND;TZID=Customized Time Zone:20260706T093000\r\n\
+RRULE:FREQ=WEEKLY\r\n\
+END:VEVENT\r\n",
+        );
+        let ev = read_on(&body, Some("Europe/Berlin")).remove(0);
+        let ical = event_to_ical(&ev);
+        assert!(
+            ical.contains("DTSTART;TZID=Europe/Berlin:20260706T090000"),
+            "{ical}"
+        );
+        assert!(
+            ical.contains("DTEND;TZID=Europe/Berlin:20260706T093000"),
+            "{ical}"
+        );
+        assert_eq!(ical.matches("BEGIN:VTIMEZONE").count(), 1, "{ical}");
+        assert!(!ical.contains("Customized"), "{ical}");
+        let again = read_on(&ical, Some("Europe/Paris")).remove(0);
+        assert_eq!((again.start, again.end), (ev.start, ev.end));
+        assert_eq!(
+            (again.tzid.as_deref(), again.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
+    }
+
+    /// A file names a defined zone the same way (F4 then keeps that name).
+    #[test]
+    fn a_file_names_a_defined_zone_by_its_clock() {
+        let body = in_custom_zone(
+            "BEGIN:VEVENT\r\nUID:custom-1\r\nSUMMARY:Sommerfest\r\n\
+DTSTART;TZID=Customized Time Zone:20260701T180000\r\n\
+DTEND;TZID=Customized Time Zone:20260701T220000\r\n\
+END:VEVENT\r\n",
+        );
+        let file = read_calendar_file_on(&body, Some("Europe/Paris")).unwrap();
+        assert_eq!(file.events[0].tzid.as_deref(), Some("Europe/Paris"));
+        assert_eq!(file.events[0].end_tzid.as_deref(), Some("Europe/Paris"));
+        assert_eq!(file.events[0].start, instant("2026-07-01T16:00:00Z"));
     }
 
     /// RFC 6638 §7.1: `SCHEDULE-AGENT` says who sends the scheduling

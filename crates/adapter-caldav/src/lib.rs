@@ -30,6 +30,7 @@ mod http;
 // The iCalendar mapping is shared with the iCal feeds and Exchange
 // (`ical-mapping`); its modules keep their old paths here.
 use ical_mapping::ical_raw;
+use ical_mapping::zone_definitions;
 pub use ical_mapping::{identity, mapping};
 mod scheduling;
 
@@ -117,6 +118,9 @@ pub struct CaldavAdapter {
     /// addressbook-home-set, so a calendar-only server still shows
     /// up correctly with zero contact books.
     capabilities: Vec<Capability>,
+    /// The device's zone, asked once for every events read
+    /// ([`zone_definitions::device_zone`]); a test pins one.
+    device_zone: fn() -> Option<&'static str>,
 }
 
 impl CaldavAdapter {
@@ -164,6 +168,7 @@ impl CaldavAdapter {
             task_lists_cache: Mutex::new(None),
             contact_lists_cache: Mutex::new(None),
             listing_ttl: chrono::Duration::minutes(5),
+            device_zone: zone_definitions::device_zone,
             capabilities: vec![
                 Capability::Calendar,
                 Capability::Tasks,
@@ -267,6 +272,7 @@ impl CaldavAdapter {
         &self,
         cal_url: &Url,
         range: DateRange,
+        device: Option<&str>,
     ) -> CoreResult<ChangeSet<Event>> {
         match sync::list_resource_hrefs(&self.http, cal_url, &self.credentials).await {
             Ok(hrefs) => {
@@ -276,7 +282,7 @@ impl CaldavAdapter {
                 // window and serves any later range from the snapshot
                 // instead of forcing a fresh cold sync per view.
                 let (changes, skipped) = self
-                    .multiget_events_windowed(cal_url, &hrefs, whole_collection_range())
+                    .multiget_events_windowed(cal_url, &hrefs, whole_collection_range(), device)
                     .await?;
                 // Persist the sync-token ONLY when the snapshot is complete. If the
                 // server wouldn't serve some resources, leave the token unset: the
@@ -320,7 +326,7 @@ impl CaldavAdapter {
                     "CalDAV PROPFIND enumeration failed; falling back to a windowed \
                      range read (bounded cache window, complete=false)"
                 );
-                let events = self.read_events(cal_url, range).await?;
+                let events = self.read_events(cal_url, range, device).await?;
                 let new_token = self.bootstrap_token(cal_url).await?;
                 Ok(ChangeSet {
                     changes: events,
@@ -350,6 +356,7 @@ impl CaldavAdapter {
         cal_url: &Url,
         hrefs: &[String],
         range: DateRange,
+        device: Option<&str>,
     ) -> CoreResult<(Vec<Event>, Vec<String>)> {
         // 50 resources per REPORT: small enough that even a body-heavy
         // batch lands well inside the 30s client timeout, large enough to
@@ -364,7 +371,7 @@ impl CaldavAdapter {
         let mut skipped: Vec<String> = Vec::new();
         let mut last_err: Option<CoreError> = None;
         for batch in hrefs.chunks(MULTIGET_BATCH) {
-            match self.multiget_batch(cal_url, batch, range).await {
+            match self.multiget_batch(cal_url, batch, range, device).await {
                 Ok((mut evs, n)) => {
                     changes.append(&mut evs);
                     fetched += n;
@@ -378,7 +385,7 @@ impl CaldavAdapter {
                 Err(_) if batch.len() > 1 => {
                     for href in batch {
                         match self
-                            .multiget_batch(cal_url, std::slice::from_ref(href), range)
+                            .multiget_batch(cal_url, std::slice::from_ref(href), range, device)
                             .await
                         {
                             Ok((mut evs, n)) => {
@@ -450,6 +457,7 @@ impl CaldavAdapter {
         cal_url: &Url,
         hrefs: &[String],
         range: DateRange,
+        device: Option<&str>,
     ) -> CoreResult<(Vec<Event>, usize)> {
         let calendar_id = cal_url.as_str();
         let entries = sync::calendar_multiget(&self.http, cal_url, hrefs, &self.credentials)
@@ -462,9 +470,13 @@ impl CaldavAdapter {
             let Some(ical) = entry.calendar_data else {
                 continue;
             };
-            let Ok(mut evs) =
-                mapping::parse_calendar_data_as(&ical, calendar_id, Some(&entry.href), &own)
-            else {
+            let Ok(mut evs) = mapping::parse_calendar_data_on(
+                &ical,
+                calendar_id,
+                Some(&entry.href),
+                &own,
+                device,
+            ) else {
                 continue;
             };
             for ev in &mut evs {
@@ -685,6 +697,7 @@ impl CaldavAdapter {
         cal_url: &Url,
         range: DateRange,
         prev_ctag: Option<&str>,
+        device: Option<&str>,
     ) -> CoreResult<ChangeSet<Event>> {
         let ctag = ctag::read_ctag(&self.http, cal_url, &self.credentials)
             .await
@@ -701,7 +714,7 @@ impl CaldavAdapter {
                 });
             }
         }
-        let events = self.read_events(cal_url, range).await?;
+        let events = self.read_events(cal_url, range, device).await?;
         Ok(ChangeSet {
             changes: events,
             deletions: Vec::new(),
@@ -723,13 +736,14 @@ impl CaldavAdapter {
         cal_url: &Url,
         range: DateRange,
         sync_token: &str,
+        device: Option<&str>,
     ) -> CoreResult<ChangeSet<Event>> {
         let result =
             match sync::sync_collection(&self.http, cal_url, sync_token, &self.credentials).await {
                 Ok(r) => r,
                 // A busy server starts no full read (decision 270).
                 Err(err) if busy_detail(&err).is_some() => return Err(to_core_error(err)),
-                Err(_) => return self.events_bootstrap(cal_url, range).await,
+                Err(_) => return self.events_bootstrap(cal_url, range, device).await,
             };
         let next_token = result
             .sync_token
@@ -741,7 +755,7 @@ impl CaldavAdapter {
         // resources in at any date — no view-window filter — and keep the
         // set marked complete.
         let (changes, skipped) = self
-            .multiget_events_windowed(cal_url, &result.changed, whole_collection_range())
+            .multiget_events_windowed(cal_url, &result.changed, whole_collection_range(), device)
             .await?;
         // If a changed resource couldn't be fetched, keep the OLD sync-token so the
         // next delta re-runs from here and retries it — advancing past it would drop
@@ -834,13 +848,36 @@ impl CaldavAdapter {
     }
 
     /// Every event in `range` of the calendar at `cal_url`, read for this
-    /// account (see [`Self::identity_for`]).
-    async fn read_events(&self, cal_url: &Url, range: DateRange) -> CoreResult<Vec<Event>> {
+    /// account (see [`Self::identity_for`]) on the device zone `device`.
+    async fn read_events(
+        &self,
+        cal_url: &Url,
+        range: DateRange,
+        device: Option<&str>,
+    ) -> CoreResult<Vec<Event>> {
         let entries = events::report_events(&self.http, cal_url, range, &self.credentials)
             .await
             .map_err(to_core_error)?;
         let own = self.identity_for(&entries).await?;
-        events::events_from_entries(entries, cal_url.as_str(), &own).map_err(to_core_error)
+        events::events_from_entries(entries, cal_url.as_str(), &own, device).map_err(to_core_error)
+    }
+
+    /// The front of every events token this adapter mints,
+    /// `zt-{reading}~{device}:`, before the `sync:` or `ctag:` token. A zone
+    /// only a body defines is named by its clock, the device's zone first
+    /// (DESIGN-event-time-zone.md, F5), so the cached events depend on the
+    /// device's zone and on the naming rule
+    /// ([`zone_definitions::zone_reading`]) as well as on the server. A token
+    /// with another front, or from a build before it, starts a bootstrap, and
+    /// the host replaces the calendar's events once: a device that moved
+    /// reads its calendars again, as Exchange re-emits its folders (decision
+    /// 216). Tasks and contacts keep bare tokens.
+    fn events_token_front(device: Option<&str>) -> String {
+        format!(
+            "zt-{}~{}:",
+            zone_definitions::zone_reading(),
+            device.unwrap_or_default()
+        )
     }
 
     /// The account's calendar-user addresses; see [`Self::discovery_with_scheduling`].
@@ -1120,7 +1157,8 @@ impl CalendarFeature for CaldavAdapter {
         // a join against the discovered home would be too lax.
         let cal_url =
             Url::parse(calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
-        self.read_events(&cal_url, range).await
+        self.read_events(&cal_url, range, (self.device_zone)())
+            .await
     }
 
     async fn get_events_delta(
@@ -1131,24 +1169,34 @@ impl CalendarFeature for CaldavAdapter {
     ) -> CoreResult<ChangeSet<Event>> {
         let cal_url =
             Url::parse(calendar_id).map_err(|err| CoreError::InvalidInput(err.to_string()))?;
-        // The token is tagged so we know which mechanism minted it:
+        // The device's zone, asked once for every body of this delta and named
+        // in the token it mints ([`Self::events_token_front`]).
+        let device = (self.device_zone)();
+        let front = Self::events_token_front(device);
+        // Behind the front, the token is tagged so we know which mechanism
+        // minted it:
         //   `sync:<token>` → RFC 6578 per-resource sync-collection,
         //   `ctag:<ctag>`  → the CTag gate (server lacks sync-collection),
         //   None / bare    → bootstrap (legacy CTag tokens land here too,
         //                     and upgrade to `sync:` if the server supports it).
-        let changes = match since_token {
+        // A token without this front (another device zone, another naming
+        // rule, an older build) bootstraps too. Never split at a `:`: a
+        // sync-token is a URI.
+        let mut changes = match since_token.and_then(|t| t.strip_prefix(front.as_str())) {
             Some(t) => {
                 if let Some(sync_token) = t.strip_prefix("sync:") {
-                    self.events_sync_incremental(&cal_url, range, sync_token)
+                    self.events_sync_incremental(&cal_url, range, sync_token, device)
                         .await
                 } else if let Some(ctag) = t.strip_prefix("ctag:") {
-                    self.events_ctag_gated(&cal_url, range, Some(ctag)).await
+                    self.events_ctag_gated(&cal_url, range, Some(ctag), device)
+                        .await
                 } else {
-                    self.events_bootstrap(&cal_url, range).await
+                    self.events_bootstrap(&cal_url, range, device).await
                 }
             }
-            None => self.events_bootstrap(&cal_url, range).await,
+            None => self.events_bootstrap(&cal_url, range, device).await,
         }?;
+        changes.new_token = changes.new_token.map(|token| format!("{front}{token}"));
         Ok(changes)
     }
 
@@ -2215,7 +2263,7 @@ mod tests {
             .get_events_delta(
                 &format!("{}/calendars/alice/work/", server.url()),
                 range,
-                Some("sync:tok-1"),
+                Some(&events_token("sync:tok-1")),
             )
             .await
             .unwrap_err();
@@ -2295,7 +2343,7 @@ mod tests {
             .get_events_delta(
                 &format!("{}/calendars/alice/work/", server.url()),
                 range,
-                Some("sync:tok-1"),
+                Some(&events_token("sync:tok-1")),
             )
             .await
             .unwrap_err();
@@ -2320,7 +2368,7 @@ mod tests {
             .get_events_delta(
                 &format!("{}/calendars/alice/work/", server.url()),
                 range,
-                Some("sync:tok-1"),
+                Some(&events_token("sync:tok-1")),
             )
             .await
             .unwrap_err();
@@ -2440,6 +2488,15 @@ mod tests {
     </d:prop></d:propstat>
   </d:response>
 </d:multistatus>"#;
+
+    /// An events token as this device mints it: `inner` behind the front that
+    /// names the device's zone and the naming rule (F5).
+    fn events_token(inner: &str) -> String {
+        format!(
+            "{}{inner}",
+            CaldavAdapter::events_token_front(zone_definitions::device_zone())
+        )
+    }
 
     fn build_adapter(server: &Server) -> CaldavAdapter {
         CaldavAdapter::new(
@@ -2818,16 +2875,16 @@ END:VCALENDAR</c:calendar-data>
             .unwrap();
         assert!(first.full_resync);
         assert_eq!(first.changes.len(), 1);
-        assert_eq!(first.new_token.as_deref(), Some("ctag:v1"));
+        assert_eq!(first.new_token, Some(events_token("ctag:v1")));
 
         // Tagged ctag token, unchanged CTag → empty no-op, no REPORT.
         let second = adapter
-            .get_events_delta(&cal_url, delta_range(), Some("ctag:v1"))
+            .get_events_delta(&cal_url, delta_range(), Some(&events_token("ctag:v1")))
             .await
             .unwrap();
         assert!(!second.full_resync);
         assert!(second.changes.is_empty());
-        assert_eq!(second.new_token.as_deref(), Some("ctag:v1"));
+        assert_eq!(second.new_token, Some(events_token("ctag:v1")));
 
         report_mock.assert_async().await;
     }
@@ -2910,7 +2967,7 @@ END:VCALENDAR</c:calendar-data>
         // window (no per-range cold re-sync on later views).
         assert!(first.complete);
         assert_eq!(first.changes.len(), 1);
-        assert_eq!(first.new_token.as_deref(), Some("sync:ST1"));
+        assert_eq!(first.new_token, Some(events_token("sync:ST1")));
         no_query.assert_async().await;
     }
 
@@ -2947,7 +3004,7 @@ END:VCALENDAR</c:calendar-data>
         let adapter = build_adapter(&server);
         let cal_url = format!("{}/calendars/alice/work/", server.url());
         let cs = adapter
-            .get_events_delta(&cal_url, delta_range(), Some("sync:ST1"))
+            .get_events_delta(&cal_url, delta_range(), Some(&events_token("sync:ST1")))
             .await
             .unwrap();
         assert!(!cs.full_resync);
@@ -2956,7 +3013,7 @@ END:VCALENDAR</c:calendar-data>
         // date and the window stays unbounded.
         assert!(cs.complete);
         assert_eq!(cs.changes.len(), 1);
-        assert_eq!(cs.new_token.as_deref(), Some("sync:ST2"));
+        assert_eq!(cs.new_token, Some(events_token("sync:ST2")));
     }
 
     #[tokio::test]
@@ -2997,7 +3054,7 @@ END:VCALENDAR</c:calendar-data>
         let adapter = build_adapter(&server);
         let cal_url = format!("{}/calendars/alice/work/", server.url());
         let cs = adapter
-            .get_events_delta(&cal_url, delta_range(), Some("sync:ST1"))
+            .get_events_delta(&cal_url, delta_range(), Some(&events_token("sync:ST1")))
             .await
             .unwrap();
         assert!(!cs.full_resync);
@@ -3008,7 +3065,163 @@ END:VCALENDAR</c:calendar-data>
             cs.deletions,
             vec!["/calendars/alice/work/gone.ics".to_string()]
         );
-        assert_eq!(cs.new_token.as_deref(), Some("sync:ST3"));
+        assert_eq!(cs.new_token, Some(events_token("sync:ST3")));
+    }
+
+    /// An event in Outlook's "Customized Time Zone", which only its
+    /// VTIMEZONE defines.
+    const CUSTOM_ZONE_BODY: &str = "BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VTIMEZONE
+TZID:Customized Time Zone
+BEGIN:STANDARD
+DTSTART:16010101T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:16010101T020000
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:evt-1
+SUMMARY:Standup
+DTSTART;TZID=Customized Time Zone:20260520T100000
+DTEND;TZID=Customized Time Zone:20260520T103000
+END:VEVENT
+END:VCALENDAR";
+
+    /// [`CUSTOM_ZONE_BODY`] as a multiget answers it.
+    fn custom_zone_report() -> String {
+        format!(
+            r#"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:response>
+    <d:href>/calendars/alice/work/e1.ics</d:href>
+    <d:propstat><d:prop>
+      <d:getetag>"e1"</d:getetag>
+      <c:calendar-data>{CUSTOM_ZONE_BODY}</c:calendar-data>
+    </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+</d:multistatus>"#
+        )
+    }
+
+    /// A token without this device's front, from a build before it or from
+    /// another device zone, reads the whole calendar again, once (F5): the
+    /// token that read mints carries the front, the read names a zone only
+    /// the body defines on the device's zone, and the next delta with that
+    /// token is incremental, with no second enumeration.
+    #[tokio::test]
+    async fn an_events_token_without_this_front_reads_the_calendar_again_once() {
+        // Paris runs the definition's clock and is not the core's first
+        // choice (Budapest), so only the device's zone names it Paris.
+        let paris = || Some("Europe/Paris");
+        let token = |inner: &str| {
+            format!(
+                "{}{inner}",
+                CaldavAdapter::events_token_front(Some("Europe/Paris"))
+            )
+        };
+        let other_zone = format!(
+            "zt-{}~Europe/Berlin:sync:ST1",
+            zone_definitions::zone_reading()
+        );
+        let other_rule = "zt-0.20261021.0~Europe/Paris:sync:ST1".to_string();
+        for stale in ["sync:ST1".to_string(), other_zone, other_rule] {
+            let mut server = Server::new_async().await;
+            let enumerate = server
+                .mock("PROPFIND", "/calendars/alice/work/")
+                .match_body(mockito::Matcher::Regex("getetag".into()))
+                .with_status(207)
+                .with_body(
+                    r#"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/calendars/alice/work/e1.ics</d:href>
+    <d:propstat><d:prop><d:getetag>"e1"</d:getetag></d:prop>
+    <d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+</d:multistatus>"#,
+                )
+                .expect(1)
+                .create_async()
+                .await;
+            let _multiget = server
+                .mock("REPORT", "/calendars/alice/work/")
+                .match_body(mockito::Matcher::Regex("calendar-multiget".into()))
+                .with_status(207)
+                .with_body(custom_zone_report())
+                .create_async()
+                .await;
+            let _token = server
+                .mock("PROPFIND", "/calendars/alice/work/")
+                .match_body(mockito::Matcher::Regex("sync-token".into()))
+                .with_status(207)
+                .with_body(
+                    r#"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/calendars/alice/work/</d:href>
+    <d:propstat><d:prop><d:sync-token>ST1</d:sync-token></d:prop>
+    <d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+</d:multistatus>"#,
+                )
+                .create_async()
+                .await;
+            let _sync = server
+                .mock("REPORT", "/calendars/alice/work/")
+                .match_body(mockito::Matcher::Regex("sync-collection".into()))
+                .with_status(207)
+                .with_body(
+                    r#"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/calendars/alice/work/e1.ics</d:href>
+    <d:propstat><d:prop><d:getetag>"e2"</d:getetag></d:prop>
+    <d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+  <d:sync-token>ST2</d:sync-token>
+</d:multistatus>"#,
+                )
+                .create_async()
+                .await;
+
+            let mut adapter = build_adapter(&server);
+            adapter.device_zone = paris;
+            let cal_url = format!("{}/calendars/alice/work/", server.url());
+            let first = adapter
+                .get_events_delta(&cal_url, delta_range(), Some(&stale))
+                .await
+                .unwrap();
+            assert!(first.full_resync, "{stale}");
+            assert_eq!(first.changes.len(), 1, "{stale}");
+            assert_eq!(first.new_token, Some(token("sync:ST1")), "{stale}");
+            // Read on the device zone the token names, in the bootstrap and
+            // in the incremental read after it.
+            assert_eq!(
+                first.changes[0].tzid.as_deref(),
+                Some("Europe/Paris"),
+                "{stale}"
+            );
+            let second = adapter
+                .get_events_delta(&cal_url, delta_range(), first.new_token.as_deref())
+                .await
+                .unwrap();
+            assert!(!second.full_resync, "{stale}");
+            assert_eq!(second.new_token, Some(token("sync:ST2")), "{stale}");
+            assert_eq!(
+                second.changes[0].tzid.as_deref(),
+                Some("Europe/Paris"),
+                "{stale}"
+            );
+            enumerate.assert_async().await;
+        }
     }
 
     #[tokio::test]

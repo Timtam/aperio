@@ -465,6 +465,49 @@ mod tests {
         assert_eq!(counter.skipped[0].kind, SkippedKind::Reply);
     }
 
+    /// A zone only the file defines, Outlook's "Customized Time Zone", comes
+    /// in under the name of a zone that runs its clock (F5): Berlin's here,
+    /// whatever the device's zone (F4 then keeps that name).
+    #[test]
+    fn a_zone_only_the_file_defines_comes_in_under_a_zone_on_its_clock() {
+        let import = import_ics(
+            b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+            BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n\
+            BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\n\
+            TZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+            RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+            BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\n\
+            TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+            RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\n\
+            END:VTIMEZONE\r\n\
+            BEGIN:VEVENT\r\nUID:fest@example.org\r\nSUMMARY:Sommerfest\r\n\
+            DTSTART;TZID=Customized Time Zone:20260701T180000\r\n\
+            DTEND;TZID=Customized Time Zone:20260701T220000\r\n\
+            END:VEVENT\r\nEND:VCALENDAR\r\n",
+        )
+        .unwrap();
+        let [event] = import.events.as_slice() else {
+            panic!("{:?}", import.events);
+        };
+        assert_eq!(
+            event.start,
+            "2026-07-01T16:00:00Z".parse::<DateTime<Utc>>().unwrap()
+        );
+        let zone = event.tzid.as_deref().expect("named");
+        assert_ne!(zone, "Customized Time Zone");
+        assert_eq!(event.end_tzid.as_deref(), Some(zone));
+        let clock = |name| cal_core::TzClock(cal_core::zone_of(name).unwrap());
+        assert_eq!(
+            cal_core::first_clock_difference(
+                &clock(zone),
+                &clock("Europe/Berlin"),
+                cal_core::clock_window(event.start)
+            ),
+            None,
+            "{zone}"
+        );
+    }
+
     #[test]
     fn a_file_without_a_calendar_says_so() {
         let err = import_ics(b"BEGIN:VCARD\r\nFN:Max\r\nEND:VCARD\r\n").unwrap_err();

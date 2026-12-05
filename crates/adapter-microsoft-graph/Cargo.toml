@@ -25,6 +25,11 @@ tracing.workspace = true
 url = "2"
 rand = "0.8"
 open = "5"
+# Windows zone ids read, the rules Exchange shares (DESIGN-event-time-zone.md,
+# G1). A path dependency: an extracted adapter repository needs its own
+# `microsoft-zones = { path = "../crates/microsoft-zones" }` line beside
+# cal-core's.
+microsoft-zones.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

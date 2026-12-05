@@ -21,6 +21,9 @@ members = [
     # iCalendar text to events and back, shared by CalDAV, the iCal feeds and
     # file import, and Exchange's invitations.
     "crates/ical-mapping",
+    # Microsoft's zone names (Windows ids) and tzdata's: the rules Exchange and
+    # Microsoft 365 share on top of the core's CLDR table.
+    "crates/microsoft-zones",
     # RFC 5545 recurrence expansion: rrule 0.14.0, forked so its zones are
     # cal-zone's (see crates/rrule/SOURCE).
     "crates/rrule",
@@ -142,6 +145,7 @@ aperio-db = { path = "crates/aperio-db" }
 cal-core = { path = "crates/cal-core" }
 cal-zone = { path = "crates/cal-zone" }
 ical-mapping = { path = "crates/ical-mapping" }
+microsoft-zones = { path = "crates/microsoft-zones" }
 builtin-oauth = { path = "crates/builtin-oauth" }
 adapter-local = { path = "crates/adapter-local" }
 adapter-device-calendar = { path = "crates/adapter-device-calendar" }

@@ -474,8 +474,9 @@ Siehe DESIGN §4.2.
   `written_end_day` und liest es mit `until_through` zurück. Zu messen: ob
   Graph `endDate` ganz auf der Uhr der Serie zählt, und ob POST und PATCH in
   `start.timeZone` und `recurrenceTimeZone` den IANA-Namen oder einen
-  Windows-Namen zurückgeben. Ein Windows-Name behält `…T235959Z`, und
-  `map_event` lehnt ihn schon ab. Wichtig wird es erst ganz, wenn der Adapter
+  Windows-Namen zurückgeben. Seit 3c-2 (DESIGN-event-time-zone.md) liest
+  `map_event` einen Windows-Namen als seine Zone, auch in `start.timeZone`,
+  und das Ende auf ihrer Uhr. Wichtig wird es erst ganz, wenn der Adapter
   Serienköpfe liest; bis dahin schneidet Aperio keine Microsoft-365-Serie.
   🚩 **Microsoft 365: „jeden 2. Sonntag“ wird „jeden 14.“** (gefunden bei
   Stufe 5, älter): `rrule_to_recurrence` kennt beim Schreiben keine relative
@@ -796,17 +797,30 @@ Vorschläge sind nicht aufgenommen.
       Beginns, Stunden, Minuten und Sekunden als feste Zeit; Test für Lesen
       und Speichern. Gefunden in Prüfrunde 1 von Schritt 3b
       (DESIGN-event-time-zone.md), auf main schon so.
-- [ ] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Die
-      Regel dafür liegt seit 2026-11-09 im Kern (`cal_core::zone_with_clock`,
-      Entscheidung 279; der EWS-Adapter nutzt sie); der iCal-Leser bräuchte
-      nur noch die `VTIMEZONE` als `cal_core::Clock`. Der
-      iCal-Leser löst eine `TZID`, die weder tzdata noch die Windows-Tabelle
-      kennt (Outlooks „Customized Time Zone“), über die `VTIMEZONE` der Datei
-      auf: Die Zeiten stimmen. Die Serie behält aber den eigenen Namen, den
-      keine Erweiterung kennt, und läuft nach einer Zeitumstellung eine
-      Stunde versetzt. Abhilfe: der Definition eine tzdata-Zone mit denselben
-      Regeln zuordnen, vorhersagbar statt geraten. Aus I2b des Datei-Imports
-      (2026-10-26).
+- [x] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Gebaut
+      mit F5 (DESIGN-event-time-zone.md, 2026-12-05): Der iCal-Leser benennt
+      eine solche Zone nach der tzdata-Zone, die ihre Uhr fährt, die
+      Gerätezone zuerst (`ZoneDefinitions::zone_with_clock`), für CalDAV,
+      iCal-Abos und den Datei-Import. Die Sync-Marke der CalDAV-Termine nennt
+      Gerätezone und Lesart. Aus I2b des Datei-Imports (2026-10-26).
+- [ ] **Ein Vorkommen einer Serie in einer Zone, die nur der Server
+      definiert, lässt sich nicht zum ersten Mal einzeln ändern.** Ein schon
+      geändertes Vorkommen geht. `mint_recurrence_id`
+      (ical-mapping `mapping.rs`) kennt nur tzdata-Namen und Windows-Ids und
+      lehnt mit `unknown-zone` ab, solange der Kopf der Serie beim Server
+      noch `DTSTART;TZID=Customized Time Zone` trägt. Seit F5 liest Aperio
+      die Serie unter einer tzdata-Zone, und sobald der Kopf einmal
+      gespeichert ist, geht es. Abhilfe: die `RECURRENCE-ID` über die
+      `VTIMEZONE` derselben Ressource auflösen, wie der Leser es tut. Aus der
+      F5-Kartierung (wf_c88c7d40-9db).
+- [ ] **VTIMEZONE-Definitionen: drei Lesefehler** (`zone_definitions.rs`).
+      Ein `UNTIL` in der Regel einer Definition steht in UTC, wird aber als
+      Ortszeit verglichen; eine Regel wird nur im Jahr davor und im selben
+      Jahr gesucht, sodass eine Definition, deren Regel mit `UNTIL` vor Jahren
+      endete, den falschen Stand liest; und eine Uhrzeit in der Lücke der
+      Frühjahrsumstellung liest mit dem Versatz danach statt davor (RFC 5545
+      §3.3.5). Seit F5 entscheidet dieselbe Lesung auch den Namen der Zone.
+      Aus der F5-Kartierung.
 - [ ] **iPhone: Deckblatt der App-Sperre über einem Blatt.** Ein RN-Modal
       erscheint auf iOS über dem Bildschirm, in dem es steht
       (`reactViewController`). Die Editoren, Verschieben/Kopieren und das
@@ -1074,12 +1088,12 @@ Vorschläge sind nicht aufgenommen.
       (T3, T4, T7). Seit 2026-12-05 reichen die Editoren die Zonen durch (3a),
       und CalDAV, iCal-Abos, Datei-Import und Einladungsdatei lesen und
       schreiben sie für jeden Termin mit Uhrzeit außer geänderten Vorkommen
-      (3b, F1). Bei den übrigen Anbietern verliert
-      ein einmaliger Termin mit Uhrzeit beim Speichern noch die Zeitzone, die
-      der Kalenderdienst geschickt hat. Google schreibt `Etc/UTC`
-      (crates/adapter-google/src/mapping.rs, range_to_write), Graph `UTC`
-      (crates/adapter-microsoft-graph/src/mapping.rs, write_datetime),
-      Android `UTC`, EWS gar keine Zone. Der Kern-`Event`
+      (3b, F1); Google und Microsoft 365 ebenso (3c-2), deren geänderte
+      Vorkommen (bei Microsoft 365 alle Vorkommen) weiter in `Etc/UTC` bzw.
+      `UTC` hinausgehen (F1). Bei den
+      übrigen Anbietern verliert ein einmaliger Termin mit Uhrzeit beim
+      Speichern noch die Zeitzone, die der Kalenderdienst geschickt hat:
+      Android schreibt `UTC`, EWS gar keine Zone. Der Kern-`Event`
       (crates/cal-core/src/types.rs) kannte nur `recurrence.tzid`. Zu tun nach
       Entscheidung 18a, ohne Auswahl-UI: ein optionales Feld (etwa
       `start_tzid`) beim Lesen merken, durch Kern, ts-rs-Typen, DB-Migration,
@@ -1104,7 +1118,9 @@ Vorschläge sind nicht aufgenommen.
       (`seriesMasterId`). In Aperio lässt sich eine Microsoft-365-Serie
       deshalb weder als Serie bearbeiten noch auf „wiederholt sich nicht“
       setzen. Der Graph-Teil von Entscheidung 280 ruht, bis der Adapter
-      Serienköpfe liest. Erst klären, ob und wie das in den Cache passt.
+      Serienköpfe liest. Erst klären, ob und wie das in den Cache passt. Bis
+      dahin tragen die Vorkommen auch keine Zone (F1,
+      DESIGN-event-time-zone.md 3c-2).
 - [ ] **Gerätekalender: ein einzelnes Vorkommen bearbeiten oder löschen.** Im
       Gerätekalender des Handys trifft das Bearbeiten oder Löschen eines
       einzelnen Vorkommens vermutlich das falsche Ziel. iOS

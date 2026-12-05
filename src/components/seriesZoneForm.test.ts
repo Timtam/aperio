@@ -210,8 +210,8 @@ describe('the zones a save writes (zonesToSave)', () => {
   it("keeps a stored single event's zones exactly as read", () => {
     const form = openZoneForm('single', undefined, false);
     expect(zonesToSave(form, single(), flight)).toEqual(flight);
-    // Never canonical, never UTC made none, never a name dropped: Google
-    // answers `Etc/UTC` for a single written without a zone.
+    // Never canonical, never UTC made none, never a name dropped: a row may
+    // carry a UTC name, from an older reader or a copy (F4).
     for (const zones of [
       { tzid: 'Asia/Calcutta', end_tzid: 'asia/calcutta' },
       { tzid: 'Etc/UTC', end_tzid: 'UTC' },

@@ -18,8 +18,8 @@ und steht deshalb in Berlin im anderen Sommerzeit-Halbjahr eine Stunde daneben.
 
 Ob so eine Serie UTC wirklich meint oder ihre Zone unterwegs verloren hat, lässt
 sich aus den Daten nicht erkennen. Aperio liest `Etc/UTC` von Google und `UTC`
-von Microsoft 365 als „keine Zone“, und eine CalDAV-Zeit mit `Z` hat nie eine
-Zone. Aperio selbst hat Google bisher für jede zonenlose Serie `Etc/UTC`
+von Microsoft 365, wie jeden der 18 UTC-Namen, als „keine Zone“, und eine
+CalDAV-Zeit mit `Z` hat nie eine Zone. Aperio selbst hat Google bisher für jede zonenlose Serie `Etc/UTC`
 geschickt.
 
 Toni wollte deshalb eine Auswahl im Editor, statt Aperio raten zu lassen.
@@ -2267,7 +2267,8 @@ Handy im selben PR.
 - **Große Editor-Stufe ohne Handy-Tests.** Stufe 12 berührt zwei große Editoren.
   Die Parität ruht darauf, dass die Logik in shared liegt und dort getestet ist.
 - **Microsoft 365.** Eine dort mit Zone angelegte Serie lässt sich danach in
-  Aperio weder zeigen noch korrigieren.
+  Aperio weder zeigen noch korrigieren. Ihre Vorkommen tragen bis PR 4 auch
+  keine Zone (DESIGN-event-time-zone.md, F1, seit 3c-2).
 - **Kosten im Aufklappen.** Die Tür läuft in jedem Aufklappen, einmal pro Serie.
   Gemessen in Node:
   - etwa 0,4 µs pro Aufruf;

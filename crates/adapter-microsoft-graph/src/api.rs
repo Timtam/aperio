@@ -1172,6 +1172,56 @@ mod tests {
         patch.assert_async().await;
     }
 
+    /// A single in Berlin is PATCHed in Berlin, at its wall time, and an
+    /// answer that names the zone by its Windows id is read
+    /// (DESIGN-event-time-zone.md, T3 and T4): a write that landed must not
+    /// read as failed.
+    #[tokio::test]
+    async fn a_single_is_updated_in_its_zone_and_a_windows_answer_is_read() {
+        let mut server = mockito::Server::new_async().await;
+        let get = server
+            .mock("GET", "/me/events/ev1")
+            .with_status(200)
+            .with_body(SERVER_EVENT_HTML)
+            .create_async()
+            .await;
+        let patch = server
+            .mock("PATCH", "/me/events/ev1")
+            .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+                "start": {"dateTime": "2026-05-25T12:00:00", "timeZone": "Europe/Berlin"},
+                "end": {"dateTime": "2026-05-25T12:30:00", "timeZone": "Europe/Berlin"}
+            })))
+            .with_status(200)
+            .with_body(
+                r#"{
+                    "id": "ev1",
+                    "subject": "Weekly",
+                    "isAllDay": false,
+                    "start": {"dateTime": "2026-05-25T12:00:00.0000000", "timeZone": "W. Europe Standard Time"},
+                    "end":   {"dateTime": "2026-05-25T12:30:00.0000000", "timeZone": "W. Europe Standard Time"},
+                    "originalStartTimeZone": "W. Europe Standard Time",
+                    "originalEndTimeZone": "W. Europe Standard Time"
+                }"#,
+            )
+            .create_async()
+            .await;
+
+        let state = fixture_state(&server.url());
+        let ev = Event {
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
+            ..event_fixture(None)
+        };
+        let updated = update_event(&state, &ev).await.unwrap();
+        get.assert_async().await;
+        patch.assert_async().await;
+        assert_eq!(updated.start, ev.start);
+        assert_eq!(
+            (updated.tzid.as_deref(), updated.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
+    }
+
     #[test]
     fn description_matches_ignores_line_endings_and_empty_versus_absent() {
         assert!(description_matches(Some("a\r\nb"), Some("a\nb")));

@@ -107,6 +107,7 @@ dependencies = [
  "futures",
  "iana-time-zone",
  "ical-mapping",
+ "microsoft-zones",
  "mockito",
  "quick-xml 0.36.2",
  "reqwest 0.12.28",
@@ -284,6 +285,7 @@ dependencies = [
  "cal-core",
  "chrono",
  "hex",
+ "microsoft-zones",
  "mockito",
  "open",
  "rand 0.8.6",
@@ -3278,6 +3280,7 @@ version = "0.3.0"
 dependencies = [
  "cal-core",
  "chrono",
+ "iana-time-zone",
  "icalendar",
  "serde_json",
  "thiserror 1.0.69",
@@ -4052,6 +4055,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "microsoft-zones"
+version = "0.3.0"
+dependencies = [
+ "cal-core",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

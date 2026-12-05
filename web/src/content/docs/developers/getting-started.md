@@ -114,7 +114,8 @@ cargo xtask ts-types --check                            # what CI runs
 # After a jiff-tzdb bump (with backward, etcetera and version from the same
 # tzdata release in crates/cal-core/tzdata/), or a new CLDR windowsZones file
 # in crates/cal-core/cldr/: regenerate the zone tables, in this order.
-# CI checks both are current.
+# CI checks both are current. A new windowsZones table changes its TABLE_ID,
+# so Exchange and Microsoft 365 read their calendars again once after it ships.
 cargo xtask tz-list
 cargo xtask windows-zones
 cargo xtask tz-list --check && cargo xtask windows-zones --check   # what CI runs
@@ -136,6 +137,7 @@ Pick the layer that matches your interest:
 | The UI | `src/` (React/TS) |
 | A specific provider (Google, iCloud, …) | `crates/adapter-*` — see [Adapters](/developers/adapters/overview/) |
 | iCalendar text ↔ events (CalDAV, feeds, file import, Exchange's imported invitations) | `crates/ical-mapping` |
+| Windows zone ids ↔ tzdata (Exchange, Microsoft 365) | `crates/microsoft-zones` |
 | The sync engine (event log, CRDT-ish merge) | `crates/sync-core`, `src-tauri/src/event_log`, `src-tauri/src/sync` |
 | Writing a *new* provider as a plugin | the [Plugin Developer docs](/plugins/) |
 

@@ -3235,7 +3235,7 @@ fn id_names_a_clock(id: Option<&str>) -> bool {
     let Some(id) = id.map(str::trim) else {
         return false;
     };
-    id.eq_ignore_ascii_case("tzone://Microsoft/Utc")
+    microsoft_zones::is_no_zone_marker(id)
         || !matches!(read_windows_zone(id), WindowsZoneRead::Unknown)
         || tzdata_own_zone(id).is_some()
 }
@@ -3502,7 +3502,7 @@ fn keeps_its_definition(stored: &StoredZones, windows: &str, from: DateTime<Utc>
 fn made_without_zone(item: &ParsedItem) -> bool {
     item.end_time_zone
         .as_deref()
-        .is_some_and(|end| end.trim().eq_ignore_ascii_case("tzone://Microsoft/Utc"))
+        .is_some_and(microsoft_zones::is_no_zone_marker)
 }
 
 /// The zone an all-day item's START (and its slots) are midnights in:
