@@ -3554,6 +3554,63 @@ ORGANIZER:mailto:bob@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         assert_eq!(body.matches("ATTENDEE").count(), 2, "{body}");
     }
 
+    /// Live round 6 (18a): renaming an iCloud single in Berlin wrote its
+    /// times in UTC, and iCloud showed it without its zone from then on. It
+    /// keeps the zones of its start and end now, with the VTIMEZONE they need
+    /// (DESIGN-event-time-zone.md, T3, T4). A save that changes nothing sends
+    /// nothing: the zones read and the zones sent back are the same names.
+    #[tokio::test]
+    async fn a_title_edit_of_a_zoned_single_keeps_its_zone() {
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) = serve_series(
+            &mut server,
+            ical_mapping::fixtures::ICLOUD_MEETING,
+            "\"server-etag\"",
+            1,
+        )
+        .await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = icloud_meeting(&cal_url);
+        assert!(edit.recurrence.is_none());
+        assert_eq!(edit.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(edit.end_tzid.as_deref(), Some("Europe/Berlin"));
+        edit.title = "Aperio R6 renamed".into();
+        update_event(&client(), edit, &creds(&server.url()), &icloud_ctx())
+            .await
+            .unwrap();
+        put.assert_async().await;
+        let body = seen.lock().unwrap()[0].clone();
+        assert!(
+            body.contains("DTSTART;TZID=Europe/Berlin:20261109T160000\r\n"),
+            "{body}"
+        );
+        assert!(
+            body.contains("DTEND;TZID=Europe/Berlin:20261109T163000\r\n"),
+            "{body}"
+        );
+        assert_eq!(body.matches("BEGIN:VTIMEZONE").count(), 1, "{body}");
+        assert!(
+            body.find("BEGIN:VTIMEZONE").unwrap() < body.find("BEGIN:VEVENT").unwrap(),
+            "{body}"
+        );
+
+        let mut server = Server::new_async().await;
+        let (_seen, get, put) = serve_series(
+            &mut server,
+            ical_mapping::fixtures::ICLOUD_MEETING,
+            "\"server-etag\"",
+            0,
+        )
+        .await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let unchanged = icloud_meeting(&cal_url);
+        update_event(&client(), unchanged, &creds(&server.url()), &icloud_ctx())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+    }
+
     /// Adding a guest keeps the other rows verbatim and writes one new row.
     #[tokio::test]
     async fn a_new_guest_joins_the_rows_the_server_wrote() {
@@ -3657,6 +3714,16 @@ ORGANIZER:mailto:bob@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
                 "signal {signal}: {body}"
             );
             assert_eq!(body.contains(block_of(SERIES_BODY, "Retitled")), !signal);
+            // The single keeps the series' zones (F2), defined once.
+            assert!(
+                body.contains("DTSTART;TZID=Europe/Berlin:20260608T090000"),
+                "{body}"
+            );
+            assert!(
+                body.contains("DTEND;TZID=Europe/Berlin:20260608T093000"),
+                "{body}"
+            );
+            assert_eq!(body.matches("TZID:Europe/Berlin\r\n").count(), 1, "{body}");
         }
     }
 
@@ -3819,6 +3886,53 @@ ORGANIZER:mailto:bob@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             sent.matches("ATTENDEE;CN=Boss").count(),
             1,
             "the people are not rewritten: {sent}"
+        );
+    }
+
+    /// A reminder edit of a zoned single someone else organizes is the
+    /// account's own change: the zones it read are the zones it sends back,
+    /// so `reply_only_verdict` sees no change of the organizer's
+    /// (DESIGN-event-time-zone.md, T5), and the block goes back with its
+    /// times as the organizer wrote them.
+    #[tokio::test]
+    async fn a_reminder_edit_of_a_zoned_single_invitation_is_the_accounts_own() {
+        use ical_mapping::fixtures::ICLOUD_INVITATION;
+        let end = "END:VEVENT\r\n";
+        let master_end = ICLOUD_INVITATION.find(end).unwrap() + end.len();
+        let single = format!("{}END:VCALENDAR\r\n", &ICLOUD_INVITATION[..master_end]).replacen(
+            "RRULE:FREQ=WEEKLY;COUNT=4\r\n",
+            "",
+            1,
+        );
+        let single: &'static str = Box::leak(single.into_boxed_str());
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) = serve_series(&mut server, single, "\"server-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = invitation_master(&cal_url, single);
+        assert!(edit.organized_elsewhere);
+        assert!(edit.recurrence.is_none());
+        assert_eq!(edit.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(edit.end_tzid.as_deref(), Some("Europe/Berlin"));
+        edit.reminders.push(cal_core::Reminder {
+            kind: cal_core::ReminderKind::Relative { minutes_before: 60 },
+            sound: Some(cal_core::SoundConfig {
+                source: cal_core::SoundSource::Silent,
+                volume: 20,
+            }),
+        });
+        update_event(&client(), edit, &creds(&server.url()), &icloud_ctx())
+            .await
+            .unwrap();
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        assert!(sent.contains("TRIGGER:-PT3600S"), "{sent}");
+        assert!(
+            sent.contains("DTSTART;TZID=Europe/Berlin:20261109T160000\r\n"),
+            "{sent}"
+        );
+        assert!(
+            sent.contains("DTEND;TZID=Europe/Berlin:20261109T163000\r\n"),
+            "{sent}"
         );
     }
 

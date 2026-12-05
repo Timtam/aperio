@@ -27,11 +27,17 @@
 //!                    `ACTION:NONE` above all), and a rewrite carries every
 //!                    alarm the read did not show back as the server's text
 //!
-//! On WRITE, a zoned recurring master emits `DTSTART;TZID=<zone>` together with
-//! a derived `VTIMEZONE` (see [`vtimezone`](crate::vtimezone)) so RFC 5545 §3.6.5
-//! is satisfied; the reader still takes `RRULE`/`DTSTART` verbatim and resolves
-//! the zone itself, so it doesn't parse the `VTIMEZONE` body back. ATTENDEE
-//! mapping on read still lives behind a follow-up task.
+//! DTSTART's and DTEND's `TZID` → Event.tzid and Event.end_tzid, for every
+//! event with times except a changed occurrence (DESIGN-event-time-zone.md,
+//! T3 and F1); a missing DTEND has the start's zone.
+//!
+//! On WRITE, each zoned edge emits `DTSTART;TZID=<zone>` or `DTEND;TZID=<zone>`
+//! together with a derived `VTIMEZONE` for each zone written (see
+//! [`vtimezone`](crate::vtimezone)) so RFC 5545 §3.6.5 is satisfied; the
+//! reader still takes `RRULE`/`DTSTART` verbatim and resolves the zone
+//! itself, so it doesn't parse the `VTIMEZONE` body back unless the zone is
+//! one only the body defines. ATTENDEE mapping on read still lives behind a
+//! follow-up task.
 
 use cal_core::{AttendeeStatus, Event, EventRecurrence, NewEvent, Reminder, ReminderKind};
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
@@ -274,7 +280,7 @@ fn map_event(
     let description = ev.get_description().map(|s| s.to_string());
     let location = ev.get_location().map(|s| s.to_string());
 
-    let (start, end, all_day, start_tzid) = resolve_range(ev, zones)?;
+    let (start, end, all_day, start_tzid, end_tzid) = resolve_range(ev, zones)?;
 
     // RFC 5545 RECURRENCE-ID marks this VEVENT as a single *modified instance*
     // (an override) of a recurring series — not the master. iCloud packs the
@@ -295,11 +301,17 @@ fn map_event(
             exceptions: collect_exdates(ev, zones),
         })
     };
-    // A series carries its master DTSTART's zone, so the frontend expands the
-    // rule in local wall-clock time (DST-correct); `None` for floating, `Z`
-    // and all-day. A single event's zone is read in the next step of
-    // DESIGN-event-time-zone.md (T3).
-    let series_tzid = recurrence.as_ref().and(start_tzid);
+    // Every event with times carries the zone of its DTSTART and that of its
+    // DTEND (DESIGN-event-time-zone.md, T3); a series expands on the first, in
+    // local wall-clock time (DST-correct). `None` for floating, `Z` and
+    // all-day. A changed occurrence (a RECURRENCE-ID block) carries none
+    // until stage 1's PR 4 (F1): the editors write none there yet, and a zone
+    // read here would read as a change nobody made.
+    let (tzid, end_tzid) = if recurrence_id.is_some() {
+        (None, None)
+    } else {
+        (start_tzid, end_tzid)
+    };
 
     // Created / updated fallback chain. icalendar exposes a few
     // typed accessors but they don't always give us UTC straight,
@@ -431,8 +443,8 @@ fn map_event(
         end,
         all_day,
         recurrence,
-        tzid: series_tzid.clone(),
-        end_tzid: series_tzid,
+        tzid,
+        end_tzid,
         color_label: None,
         color_hex,
         reminders,
@@ -1003,37 +1015,56 @@ fn parse_iso_duration_to_minutes_before(raw: &str) -> Option<i64> {
 ///   - DATE-TIME with a TZID — converted to UTC via cal_core::Zone
 ///     (icalendar already does this when it can; we accept naive
 ///     and assume UTC as a last-resort fallback)
-///   - DATE without time — all-day event; we anchor at 00:00 UTC
+///   - DATE without time — all-day event; we anchor at local midnight
+///
+/// Also the zone of each edge ([`datetime_to_utc`]): an all-day event has
+/// none on either (46a), even where a server wrote a `TZID` on its DTEND; a
+/// missing DTEND has the start's, so the next save does not write the end in
+/// UTC.
+#[allow(clippy::type_complexity)]
 fn resolve_range(
     ev: &icalendar::Event,
     zones: &ZoneDefinitions,
-) -> IcalResult<(DateTime<Utc>, DateTime<Utc>, bool, Option<String>)> {
+) -> IcalResult<(
+    DateTime<Utc>,
+    DateTime<Utc>,
+    bool,
+    Option<String>,
+    Option<String>,
+)> {
     let start = ev
         .get_start()
         .ok_or_else(|| IcalError::Protocol("VEVENT without DTSTART".into()))?;
     let (start_utc, all_day, start_tzid) = datetime_to_utc(start, zones);
-    // Fall back to DTSTART when DTEND is missing — RFC 5545 §3.8.2.2
+    // Fall back to DTSTART when DTEND is missing — RFC 5545 §3.6.1
     // says a missing DTEND means a zero-duration event for date-time
     // and "until end of day" for date. We honour both.
-    let end_utc = match ev.get_end() {
-        Some(end) => datetime_to_utc(end, zones).0,
+    let (end_utc, end_tzid) = match ev.get_end() {
+        Some(end) => {
+            let (end_utc, _, end_tzid) = datetime_to_utc(end, zones);
+            (end_utc, end_tzid)
+        }
         None => {
             if all_day {
-                start_utc + chrono::Duration::days(1)
+                (start_utc + chrono::Duration::days(1), None)
             } else {
-                start_utc
+                (start_utc, start_tzid.clone())
             }
         }
     };
-    Ok((start_utc, end_utc, all_day, start_tzid))
+    let end_tzid = if all_day { None } else { end_tzid };
+    Ok((start_utc, end_utc, all_day, start_tzid, end_tzid))
 }
 
 /// Resolve a DATE/DATE-TIME to a UTC instant, the all-day flag, and — only for
-/// the zoned (`WithTimezone`) shape — the IANA tzid, so a recurring master can
-/// be expanded in its own zone (DST-correct) rather than flattened to UTC. A
-/// Windows id ("W. Europe Standard Time") reads as its tzdata zone, and is
-/// the series' zone under that name; a zone only the body defines resolves
-/// by its `VTIMEZONE` and keeps its own name, which no expansion knows.
+/// the zoned (`WithTimezone`) shape — the zone it names, so a recurring master
+/// can be expanded in its own zone (DST-correct) rather than flattened to UTC,
+/// and a save writes back the zone it read. A Windows id ("W. Europe Standard
+/// Time") reads as its tzdata zone, under that name; a zone only the body
+/// defines resolves by its `VTIMEZONE` and keeps its own name, which no
+/// expansion knows. The core's [`cal_core::read_zone`] has the last word: a
+/// blank name and the names tzdata gives UTC (a literal `TZID=UTC`) read as no
+/// zone, as a `Z` value does.
 fn datetime_to_utc(
     value: DatePerhapsTime,
     zones: &ZoneDefinitions,
@@ -1058,7 +1089,8 @@ fn datetime_to_utc(
                             .map(str::to_string)
                             .unwrap_or(tzid)
                     };
-                    (resolved, false, Some(named))
+                    let named = cal_core::read_zone(Some(&named)).map(str::to_string);
+                    (resolved, false, named)
                 }
                 icalendar::CalendarDateTime::Floating(naive) => {
                     (Utc.from_utc_datetime(&naive), false, None)
@@ -1234,10 +1266,10 @@ pub fn new_event_to_ical(uid: &str, event: &NewEvent) -> String {
     // ours to forge. (Apple's SILENT alarm, which keeps an iPhone from adding
     // that default, is the CalDAV adapter's to add, on iCloud only:
     // `apple_alarm::with_silent_alarm`.)
-    apply_common(&mut ical_ev, uid, event, &mut PriorAlarms::default());
+    let written = apply_common(&mut ical_ev, uid, event, &mut PriorAlarms::default());
     let mut cal = ICalendar::new();
     cal.push(ical_ev.done());
-    with_vtimezone(cal.to_string(), event)
+    with_vtimezone(cal.to_string(), event.start.year(), written)
 }
 
 /// A meeting someone else organizes, as the request its organizer would have
@@ -1272,34 +1304,88 @@ pub fn invitation_request(
     }
 }
 
-/// Inject the `VTIMEZONE` that `apply_common` implies. When the event is a
-/// zoned recurring master we emit `DTSTART;TZID=<zone>` — and RFC 5545 §3.6.5
-/// requires the referenced `TZID` to be DEFINED by a `VTIMEZONE` in the same
+/// Inject the `VTIMEZONE`s that `apply_common` implies. A zoned edge is
+/// written `DTSTART;TZID=<zone>` or `DTEND;TZID=<zone>`, and RFC 5545 §3.6.5
+/// requires each referenced `TZID` to be DEFINED by a `VTIMEZONE` in the same
 /// `VCALENDAR`. Without it iCloud can't resolve the zone to compute a
 /// `COUNT`-bounded rule's Nth occurrence and silently drops the whole
 /// recurrence (a "repeat 2×" event lands only on day one). The `icalendar`
-/// crate has no timezone component, so we splice the generated block in front
+/// crate has no timezone component, so we splice the generated blocks in front
 /// of the first `VEVENT` (timezones must precede the components referencing
-/// them). No `TZID` emitted → nothing to inject, so the string is returned
-/// unchanged for all-day and non-recurring (bare-UTC) events.
-fn with_vtimezone(mut ical: String, event: &NewEvent) -> String {
-    // The core's rule: an all-day series writes no zone (decision 46a).
-    let Some(tzid) = cal_core::written_zone(event.series_zone(), event.all_day) else {
+/// them): one for each zone written, once, by the name it is written under.
+/// No `TZID` emitted → nothing to inject, so the string is returned unchanged
+/// for all-day and bare-UTC events.
+///
+/// `written` is what `apply_common` answered: the zone each edge was written
+/// in, `None` for one written as a UTC instant. Taking its answer, rather than
+/// asking again, defines every `TZID` written and nothing else. `ref_year` is
+/// the event's start year, as `apply_common` took it: a yearly rule is stable
+/// across adjacent years for every modern zone, so the exact year only has to
+/// be in the right era, and the same year makes `vtimezone_for` and
+/// `zoned_datetime` refuse the same zones (`writable_zone`).
+fn with_vtimezone(mut ical: String, ref_year: i32, written: [Option<&str>; 2]) -> String {
+    let mut zones: Vec<&str> = Vec::with_capacity(2);
+    for zone in written.into_iter().flatten() {
+        if !zones.contains(&zone) {
+            zones.push(zone);
+        }
+    }
+    let definitions: String = zones
+        .into_iter()
+        .filter_map(|tzid| crate::vtimezone::vtimezone_for(tzid, ref_year))
+        .collect();
+    if definitions.is_empty() {
         return ical;
-    };
-    // Seed the DST-rule probe with the event's start year. A yearly rule is
-    // stable across adjacent years for every modern zone, so the exact year
-    // only has to be in the right era. `vtimezone_for` parses `tzid` itself and
-    // yields `None` for UTC / an unresolvable zone — the same zones for which
-    // `apply_common` falls back to a bare-UTC `DTSTART` (no `TZID` to define).
-    let ref_year = event.start.year();
-    let Some(vtz) = crate::vtimezone::vtimezone_for(tzid, ref_year) else {
-        return ical;
-    };
+    }
     if let Some(pos) = ical.find("BEGIN:VEVENT") {
-        ical.insert_str(pos, &vtz);
+        ical.insert_str(pos, &definitions);
     }
     ical
+}
+
+/// How one edge of an event with times is written: as a wall time in `zone`,
+/// with that zone's name, or as a UTC instant, with none
+/// (DESIGN-event-time-zone.md, T4). `zone` is the edge's own (`Event::tzid`
+/// for the start, `Event::end_tzid` for the end); `ref_year` is the event's
+/// start year for both edges. A zone that cannot be written is said in the log
+/// (decision F3) unless it is a name for UTC, which the instant says anyway.
+/// Also the instant every reader takes the written value as: `instant` itself,
+/// except where [`zoned_datetime`] keeps a repeated hour.
+fn written_edge<'a>(
+    instant: DateTime<Utc>,
+    zone: Option<&'a str>,
+    ref_year: i32,
+    edge: &'static str,
+    keeps_a_repeated_hour: bool,
+) -> (DatePerhapsTime, Option<&'a str>, DateTime<Utc>) {
+    let Some(tzid) = cal_core::written_zone(zone, false) else {
+        return (instant.into(), None, instant);
+    };
+    match zoned_datetime(instant, tzid, ref_year, keeps_a_repeated_hour) {
+        Ok((value, reads_as)) => (value, Some(tzid), reads_as),
+        Err(why) => {
+            if cal_core::read_zone(Some(tzid)).is_some() {
+                tracing::warn!(
+                    edge,
+                    zone = tzid,
+                    ?why,
+                    "an edge's zone cannot be written; it goes out as a UTC instant"
+                );
+            }
+            (instant.into(), None, instant)
+        }
+    }
+}
+
+/// Why [`zoned_datetime`] wrote no zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unwritten {
+    /// [`crate::vtimezone::writable_zone`] refuses the zone: the literal name
+    /// `UTC` (any case), one the core does not know, a year beyond the
+    /// bundled data.
+    Zone,
+    /// The instant is the second pass of an hour the clock shows twice.
+    RepeatedHour,
 }
 
 /// Render an existing event back to iCal for the update PUT.
@@ -1352,10 +1438,14 @@ pub fn event_to_ical_preserving(event: &Event, mut prior: PriorAlarms) -> String
     // bare uid for both composite and legacy bare ids.
     let (_, uid) = decode_event_id(&event.id);
     let mut ical_ev = icalendar::Event::new();
-    apply_common(&mut ical_ev, uid, &new, &mut prior);
+    let written = apply_common(&mut ical_ev, uid, &new, &mut prior);
     let mut cal = ICalendar::new();
     cal.push(ical_ev.done());
-    with_vtimezone(with_hidden_alarms(cal.to_string(), &prior.hidden), &new)
+    with_vtimezone(
+        with_hidden_alarms(cal.to_string(), &prior.hidden),
+        new.start.year(),
+        written,
+    )
 }
 
 /// `vcal` (one VEVENT, as this crate writes it) with `hidden` — the alarms the
@@ -1391,8 +1481,12 @@ pub fn override_to_vevent(
 ) -> String {
     let mut occurrence = event.clone();
     occurrence.id = series_id.to_string();
-    // One occurrence carries no rule of its own.
+    // One occurrence carries no rule of its own, and no zone until stage 1's
+    // PR 4 (F1): an occurrence row inherits its series' zones, and this block
+    // goes out without the VTIMEZONE a zone would need (it is cut away below).
     occurrence.recurrence = None;
+    occurrence.tzid = None;
+    occurrence.end_tzid = None;
     let vcal = event_to_ical_preserving(&occurrence, prior);
     let begin = "BEGIN:VEVENT\r\n";
     let end = "END:VEVENT\r\n";
@@ -1414,12 +1508,15 @@ pub fn override_to_vevent(
     block
 }
 
-fn apply_common(
+/// Also says which zone each edge was written in, start first (`None` for a
+/// date or a UTC instant), for [`with_vtimezone`] to define.
+fn apply_common<'e>(
     ical_ev: &mut icalendar::Event,
     uid: &str,
-    event: &NewEvent,
+    event: &'e NewEvent,
     prior: &mut PriorAlarms,
-) {
+) -> [Option<&'e str>; 2] {
+    let mut written = [None, None];
     ical_ev.uid(uid);
     ical_ev.summary(&event.title);
     if let Some(desc) = &event.description {
@@ -1440,36 +1537,45 @@ fn apply_common(
         // the local day of `event.end` is exactly the right exclusive
         // boundary.
         ical_ev.ends(event.end.with_timezone(&Local).date_naive());
-    } else if let Some(tzid) = cal_core::written_zone(event.series_zone(), event.all_day)
-        .filter(|t| !t.eq_ignore_ascii_case("UTC"))
-    {
-        // A zoned recurring master must keep its TZID on write-back, else the
-        // next read flattens DTSTART to a bare UTC instant, drops the zone, and
-        // the rule re-expands in UTC — the DST drift returns. Emit
-        // DTSTART/DTEND;TZID=<zone>:<local wall-clock>. UNTIL + EXDATE stay UTC
-        // `Z` (RFC 5545 requires UTC there), which the read side already parses.
-        // A literal `TZID=UTC` (a server can round-trip one) is excluded here so
-        // it takes the bare-UTC `else` branch: `vtimezone_for` emits no VTIMEZONE
-        // for UTC, so writing `DTSTART;TZID=UTC` would be an undefined reference
-        // (the very RFC 5545 §3.6.5 violation this path exists to avoid).
-        let ref_year = event.start.year();
-        match (
-            zoned_datetime(event.start, tzid, ref_year),
-            zoned_datetime(event.end, tzid, ref_year),
-        ) {
-            (Some(start), Some(end)) => {
-                ical_ev.starts(start);
-                ical_ev.ends(end);
-            }
-            // A zone we can't resolve — fall back to UTC rather than a broken value.
-            _ => {
-                ical_ev.starts(event.start);
-                ical_ev.ends(event.end);
-            }
-        }
     } else {
-        ical_ev.starts(event.start);
-        ical_ev.ends(event.end);
+        // Each edge keeps its own zone on write-back (DESIGN-event-time-zone.md,
+        // T4): DTSTART on `tzid`, DTEND on `end_tzid`, as
+        // `;TZID=<zone>:<local wall-clock>`. Else the next read flattens it to
+        // a bare UTC instant and drops the zone — for a series the rule then
+        // re-expands in UTC and the DST drift returns; for any event the zone
+        // the provider showed is gone. UNTIL + EXDATE stay UTC `Z` (RFC 5545
+        // requires UTC there), which the read side already parses. An edge
+        // `zoned_datetime` refuses is written as a bare UTC instant, the other
+        // edge keeping its own. A zone it cannot write (the literal `UTC`, a
+        // zone the core does not know, a year beyond the bundled data) has no
+        // `VTIMEZONE`, and a `TZID` nothing defines breaks RFC 5545 §3.6.5;
+        // an instant in the second pass of a repeated hour would read back as
+        // the first pass, an hour early (§3.3.5). A series' start keeps its
+        // zone even there: its rule repeats on that wall clock, and in UTC the
+        // series would drift with every clock change (see `zoned_datetime`).
+        // The start's year for both edges, as `with_vtimezone` takes it.
+        let ref_year = event.start.year();
+        let repeats = event.recurrence.is_some();
+        let (start, start_zone, start_reads_as) = written_edge(
+            event.start,
+            event.tzid.as_deref(),
+            ref_year,
+            "start",
+            repeats,
+        );
+        // A series' start kept in a repeated hour reads back early by the
+        // repeated stretch (an hour in Berlin), so its end moves with it:
+        // every reader takes an occurrence's length as DTEND minus DTSTART
+        // (RFC 5545 §3.8.5.3), and every occurrence keeps it. The first
+        // occurrence moves as a whole; before 3b its start moved alone, and
+        // every occurrence grew by that stretch (review rounds 2 and 3). Any
+        // other start reads back as itself, and the end stays.
+        let end_at = event.end - (event.start - start_reads_as);
+        let (end, end_zone, _) =
+            written_edge(end_at, event.end_tzid.as_deref(), ref_year, "end", false);
+        ical_ev.starts(start);
+        ical_ev.ends(end);
+        written = [start_zone, end_zone];
     }
     if let Some(rec) = &event.recurrence {
         if event.all_day {
@@ -1551,6 +1657,7 @@ fn apply_common(
     }
     // DTSTAMP is mandatory per RFC 5545 — icalendar adds it
     // automatically on serialise.
+    written
 }
 
 /// Translate a `cal_core::Reminder` into a VALARM component. Returns
@@ -1711,18 +1818,40 @@ pub fn format_utc_compact(dt: DateTime<Utc>) -> String {
 }
 
 /// A `DTSTART`/`DTEND` value carrying its IANA zone (`;TZID=<zone>:<local
-/// wall-clock>`), so a zoned recurring master round-trips with its zone intact.
-/// Returns `None` for a zone [`crate::vtimezone::writable_zone`] refuses — the
-/// same zones `vtimezone_for` writes no definition for — so the caller falls
-/// back to a plain UTC instant rather than emit a TZID nothing defines.
-fn zoned_datetime(instant: DateTime<Utc>, tzid: &str, ref_year: i32) -> Option<DatePerhapsTime> {
-    let tz = crate::vtimezone::writable_zone(tzid, ref_year)?;
-    Some(DatePerhapsTime::DateTime(
-        icalendar::CalendarDateTime::WithTimezone {
-            date_time: tz.wall(instant),
-            tzid: tzid.to_string(),
-        },
-    ))
+/// wall-clock>`), so a zoned edge round-trips with its zone intact.
+///
+/// Refused for a zone [`crate::vtimezone::writable_zone`] refuses — the same
+/// zones `vtimezone_for` writes no definition for —, and for an instant in
+/// the second pass of an hour the clock shows twice (in autumn, 02:30 winter
+/// time in Berlin): every reader takes such a wall time as its first pass
+/// (RFC 5545 §3.3.5), an hour early, so the edge would move. The caller then
+/// writes a plain UTC instant rather than a TZID nothing defines or a time
+/// that reads back as another.
+///
+/// `keeps_a_repeated_hour` writes the wall time anyway: a series' start,
+/// whose rule repeats on that clock. Every reader, Aperio's expansion
+/// included, reads that one start as the first pass, as Aperio wrote it
+/// before; in UTC the whole series would repeat on UTC.
+///
+/// Also the instant every reader takes the value as: `instant`, or the first
+/// pass of a kept repeated hour.
+fn zoned_datetime(
+    instant: DateTime<Utc>,
+    tzid: &str,
+    ref_year: i32,
+    keeps_a_repeated_hour: bool,
+) -> Result<(DatePerhapsTime, DateTime<Utc>), Unwritten> {
+    let tz = crate::vtimezone::writable_zone(tzid, ref_year).ok_or(Unwritten::Zone)?;
+    let wall = tz.wall(instant);
+    let reads_as = tz.to_utc(wall, cal_core::WallPolicy::Rfc5545);
+    if !keeps_a_repeated_hour && reads_as != Some(instant) {
+        return Err(Unwritten::RepeatedHour);
+    }
+    let value = DatePerhapsTime::DateTime(icalendar::CalendarDateTime::WithTimezone {
+        date_time: wall,
+        tzid: tzid.to_string(),
+    });
+    Ok((value, reads_as.unwrap_or(instant)))
 }
 
 /// Parse an RFC 7986 `COLOR` property value into a normalised `#rrggbb`
@@ -2014,6 +2143,7 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         assert_eq!(events[0].end, instant("2026-11-16T09:30:00Z"));
         let recurrence = events[0].recurrence.as_ref().unwrap();
         assert_eq!(events[0].tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(events[0].end_tzid.as_deref(), Some("Europe/Berlin"));
         assert_eq!(recurrence.exceptions, [instant("2026-11-23T09:00:00Z")]);
     }
 
@@ -2337,9 +2467,10 @@ END:VCALENDAR\r
     #[test]
     fn zoned_recurring_master_carries_its_dtstart_timezone() {
         // The reporter's "oagdu" shape: a monthly 2nd-Sunday 19:00 Eastern series.
-        // The DTSTART tzid must ride onto EventRecurrence so the frontend expands
-        // in local wall-clock time instead of flattening to UTC and drifting an
-        // hour (and a day) once the series crosses the EST->EDT boundary.
+        // The DTSTART tzid must ride onto the event (`Event::tzid`) so the
+        // frontend expands in local wall-clock time instead of flattening to
+        // UTC and drifting an hour (and a day) once the series crosses the
+        // EST->EDT boundary.
         let body = "BEGIN:VCALENDAR\r
 VERSION:2.0\r
 PRODID:-//test//EN\r
@@ -2457,8 +2588,9 @@ END:VCALENDAR\r
     }
 
     #[test]
-    fn non_recurring_and_all_day_events_get_no_vtimezone() {
-        // A bare-UTC single event references no TZID, so it needs no VTIMEZONE.
+    fn bare_utc_singles_and_all_day_events_get_no_vtimezone() {
+        // A bare-UTC single event references no TZID, so it needs no VTIMEZONE
+        // (a zoned one does: `a_zoned_single_keeps_its_zone_both_ways`).
         let single = "BEGIN:VCALENDAR\r
 VERSION:2.0\r
 PRODID:-//test//EN\r
@@ -2497,7 +2629,8 @@ END:VCALENDAR\r
 
     /// Decision 46a: an all-day series that stores a zone, for example one
     /// kept after switching a timed series to all-day, still writes DATE
-    /// values with no TZID and no VTIMEZONE (the core's `written_zone`).
+    /// values with no TZID and no VTIMEZONE (`apply_common`'s all-day branch
+    /// writes no zone, so `with_vtimezone` defines none).
     #[test]
     fn an_all_day_series_with_a_stored_zone_gets_no_vtimezone() {
         let all_day = "BEGIN:VCALENDAR\r
@@ -2593,10 +2726,11 @@ END:VCALENDAR
 
     #[test]
     fn literal_tzid_utc_recurring_writes_bare_utc_not_an_undefined_tzid() {
-        // A server can round-trip a recurring master with a literal TZID=UTC. We
-        // must NOT write DTSTART;TZID=UTC (vtimezone_for emits no VTIMEZONE for
-        // UTC, so that would be an undefined TZID reference — RFC 5545 §3.6.5).
-        // Instead it takes the bare-UTC path: DTSTART:...Z, no TZID, no VTIMEZONE.
+        // A server can round-trip a recurring master with a literal TZID=UTC. It
+        // reads as no zone, and we must NOT write DTSTART;TZID=UTC (vtimezone_for
+        // emits no VTIMEZONE for UTC, so that would be an undefined TZID
+        // reference — RFC 5545 §3.6.5). Instead it takes the bare-UTC path:
+        // DTSTART:...Z, no TZID, no VTIMEZONE.
         let body = "BEGIN:VCALENDAR\r
 VERSION:2.0\r
 PRODID:-//test//EN\r
@@ -2610,21 +2744,321 @@ END:VEVENT\r
 END:VCALENDAR\r
 ";
         let ev = parse_calendar_data(body, "cal-1").unwrap().remove(0);
-        // Precondition: the reader really did surface tzid = Some("UTC").
-        assert_eq!(ev.tzid.as_deref(), Some("UTC"));
+        // A UTC name read back is no zone, as a `Z` value is
+        // (`cal_core::read_zone`; DESIGN-event-time-zone.md, T2).
+        assert_eq!(ev.tzid, None);
+        assert_eq!(ev.end_tzid, None);
+
+        // A row that still carries the name (stored before the read rule)
+        // writes the same bare UTC.
+        for spelled in [None, Some("UTC"), Some("utc")] {
+            let mut ev = ev.clone();
+            ev.tzid = spelled.map(str::to_string);
+            ev.end_tzid = spelled.map(str::to_string);
+            let ical = event_to_ical(&ev);
+            assert!(!ical.contains("VTIMEZONE"), "no VTIMEZONE for UTC:\n{ical}");
+            assert!(
+                !ical.to_ascii_uppercase().contains("TZID=UTC"),
+                "no dangling TZID=UTC ref:\n{ical}"
+            );
+            assert!(
+                ical.contains("DTSTART:20260520T170000Z"),
+                "writes a bare-UTC DTSTART:\n{ical}"
+            );
+            assert!(
+                ical.contains("DTEND:20260520T173000Z"),
+                "writes a bare-UTC DTEND:\n{ical}"
+            );
+            // The recurrence itself still round-trips.
+            assert!(ical.contains("RRULE:FREQ=DAILY;COUNT=2"), "{ical}");
+        }
+    }
+
+    /// One VEVENT with times, without a rule: `dtstart` and, where given,
+    /// `dtend` as whole lines.
+    fn single(dtstart: &str, dtend: Option<&str>) -> String {
+        let end = dtend.map(|line| format!("{line}\r\n")).unwrap_or_default();
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\n\
+             UID:single@aperio\r\nSUMMARY:Single\r\n{dtstart}\r\n{end}\
+             END:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    }
+
+    /// Every event with times carries the zone of its start and of its end,
+    /// not only a series (DESIGN-event-time-zone.md, T3, T4): a single in
+    /// Berlin is written back in Berlin, with the one VTIMEZONE it needs, and
+    /// reads back the same. Before, it was read without a zone and written in
+    /// UTC, and the zone iCloud showed was gone after a save in Aperio (18a).
+    #[test]
+    fn a_zoned_single_keeps_its_zone_both_ways() {
+        let body = single(
+            "DTSTART;TZID=Europe/Berlin:20261204T100000",
+            Some("DTEND;TZID=Europe/Berlin:20261204T110000"),
+        );
+        let ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+        assert!(ev.recurrence.is_none());
+        assert_eq!(ev.start, instant("2026-12-04T09:00:00Z"));
+        assert_eq!(ev.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(ev.end_tzid.as_deref(), Some("Europe/Berlin"));
 
         let ical = event_to_ical(&ev);
-        assert!(!ical.contains("VTIMEZONE"), "no VTIMEZONE for UTC:\n{ical}");
         assert!(
-            !ical.contains("TZID=UTC"),
-            "no dangling TZID=UTC ref:\n{ical}"
+            ical.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
+            "{ical}"
         );
         assert!(
-            ical.contains("DTSTART:20260520T170000Z"),
-            "writes a bare-UTC DTSTART:\n{ical}"
+            ical.contains("DTEND;TZID=Europe/Berlin:20261204T110000"),
+            "{ical}"
         );
-        // The recurrence itself still round-trips.
-        assert!(ical.contains("RRULE:FREQ=DAILY;COUNT=2"), "{ical}");
+        assert_eq!(ical.matches("BEGIN:VTIMEZONE").count(), 1, "{ical}");
+        assert!(
+            ical.find("BEGIN:VTIMEZONE").unwrap() < ical.find("BEGIN:VEVENT").unwrap(),
+            "{ical}"
+        );
+        let again = parse_calendar_data(&ical, "cal-1").unwrap().remove(0);
+        assert_eq!((again.start, again.end), (ev.start, ev.end));
+        assert_eq!(
+            (again.tzid.as_deref(), again.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
+    }
+
+    /// A flight: it leaves Berlin and lands in New York. Each edge is written
+    /// on its own zone, each zone defined once, and both read back, for a
+    /// single and for a series alike (E7, T4).
+    #[test]
+    fn a_start_and_an_end_in_two_zones_are_each_written_in_their_own() {
+        let body = single(
+            "DTSTART;TZID=Europe/Berlin:20261204T100000",
+            Some("DTEND;TZID=America/New_York:20261204T130000"),
+        );
+        let series = body.replace("END:VEVENT", "RRULE:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT");
+        for body in [body, series] {
+            let ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+            assert_eq!(ev.end, instant("2026-12-04T18:00:00Z"));
+            assert_eq!(ev.tzid.as_deref(), Some("Europe/Berlin"));
+            assert_eq!(ev.end_tzid.as_deref(), Some("America/New_York"));
+
+            let ical = event_to_ical(&ev);
+            assert!(
+                ical.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
+                "{ical}"
+            );
+            assert!(
+                ical.contains("DTEND;TZID=America/New_York:20261204T130000"),
+                "{ical}"
+            );
+            assert_eq!(ical.matches("BEGIN:VTIMEZONE").count(), 2, "{ical}");
+            assert!(ical.contains("TZID:Europe/Berlin\r\n"), "{ical}");
+            assert!(ical.contains("TZID:America/New_York\r\n"), "{ical}");
+            let again = parse_calendar_data(&ical, "cal-1").unwrap().remove(0);
+            assert_eq!((again.start, again.end), (ev.start, ev.end));
+            assert_eq!(again.tzid.as_deref(), Some("Europe/Berlin"));
+            assert_eq!(again.end_tzid.as_deref(), Some("America/New_York"));
+        }
+    }
+
+    /// An end in UTC has no zone, though its start has one; a missing DTEND
+    /// has the start's (RFC 5545 §3.6.1: the event ends where it starts),
+    /// so the next save does not write that end in UTC. Neither edge is
+    /// written with a zone it did not have.
+    #[test]
+    fn an_end_in_utc_has_no_zone_and_a_missing_end_has_the_starts() {
+        let body = single(
+            "DTSTART;TZID=Europe/Berlin:20261204T100000",
+            Some("DTEND:20261204T100000Z"),
+        );
+        let ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+        assert_eq!(ev.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(ev.end_tzid, None);
+        let ical = event_to_ical(&ev);
+        assert!(
+            ical.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
+            "{ical}"
+        );
+        assert!(ical.contains("DTEND:20261204T100000Z"), "{ical}");
+        assert_eq!(ical.matches("BEGIN:VTIMEZONE").count(), 1, "{ical}");
+
+        let body = single("DTSTART;TZID=Europe/Berlin:20261204T100000", None);
+        let ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+        assert_eq!(ev.end, ev.start);
+        assert_eq!(ev.end_tzid.as_deref(), Some("Europe/Berlin"));
+    }
+
+    /// An all-day event has no zone on either edge (46a), even where a
+    /// server wrote its end as a time in a zone.
+    #[test]
+    fn an_all_day_event_reads_no_zone_even_from_a_zoned_end() {
+        let body = single(
+            "DTSTART;VALUE=DATE:20261204",
+            Some("DTEND;TZID=Europe/Berlin:20261205T000000"),
+        );
+        let ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+        assert!(ev.all_day);
+        assert_eq!((ev.tzid, ev.end_tzid), (None, None));
+    }
+
+    /// A changed occurrence (a RECURRENCE-ID block) carries no zone until
+    /// stage 1's PR 4 (F1), while its series carries both of its own. Written
+    /// back it goes out in UTC even where its row inherited the series'
+    /// zones, as the block carries no VTIMEZONE.
+    #[test]
+    fn a_changed_occurrence_carries_no_zone_until_pr_4() {
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:weekly@aperio\r\nSUMMARY:Weekly\r\n\
+DTSTART;TZID=Europe/Berlin:20261204T100000\r\nDTEND;TZID=Europe/Berlin:20261204T110000\r\n\
+RRULE:FREQ=WEEKLY;COUNT=4\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:weekly@aperio\r\nSUMMARY:Weekly later\r\n\
+RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000\r\n\
+DTSTART;TZID=Europe/Berlin:20261211T140000\r\nDTEND;TZID=Europe/Berlin:20261211T150000\r\n\
+END:VEVENT\r\nEND:VCALENDAR\r\n";
+        let events = parse_calendar_data(body, "cal-1").unwrap();
+        let master = events.iter().find(|e| e.recurrence.is_some()).unwrap();
+        let changed = events.iter().find(|e| e.recurrence.is_none()).unwrap();
+        assert_eq!(master.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(master.end_tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(changed.start, instant("2026-12-11T13:00:00Z"));
+        assert_eq!(
+            (changed.tzid.as_deref(), changed.end_tzid.as_deref()),
+            (None, None)
+        );
+
+        // Its row as the views hand it on carries the series' zones.
+        let mut row = changed.clone();
+        row.tzid = master.tzid.clone();
+        row.end_tzid = master.end_tzid.clone();
+        let block = override_to_vevent(
+            &row,
+            "weekly@aperio",
+            "RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000",
+            PriorAlarms::default(),
+        );
+        assert!(block.contains("DTSTART:20261211T130000Z"), "{block}");
+        assert!(block.contains("DTEND:20261211T140000Z"), "{block}");
+        assert!(!block.contains("DTSTART;TZID"), "{block}");
+        assert!(!block.contains("DTEND;TZID"), "{block}");
+        assert!(!block.contains("VTIMEZONE"), "{block}");
+    }
+
+    /// A zone that cannot be written (one tzdata does not know) leaves its
+    /// own edge in UTC, and the other edge keeps its zone and its
+    /// definition. Before, one unwritable zone wrote both edges in UTC.
+    #[test]
+    fn an_edge_whose_zone_cannot_be_written_falls_back_alone() {
+        let body = single(
+            "DTSTART;TZID=Europe/Berlin:20261204T100000",
+            Some("DTEND;TZID=Europe/Berlin:20261204T110000"),
+        );
+        let read = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+
+        let mut ev = read.clone();
+        ev.end_tzid = Some("Mars/Olympus_Mons".into());
+        let ical = event_to_ical(&ev);
+        assert!(
+            ical.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
+            "{ical}"
+        );
+        assert!(ical.contains("DTEND:20261204T100000Z"), "{ical}");
+        assert_eq!(ical.matches("BEGIN:VTIMEZONE").count(), 1, "{ical}");
+        assert!(!ical.contains("Mars"), "{ical}");
+
+        let mut ev = read;
+        ev.tzid = Some("Mars/Olympus_Mons".into());
+        let ical = event_to_ical(&ev);
+        assert!(ical.contains("DTSTART:20261204T090000Z"), "{ical}");
+        assert!(
+            ical.contains("DTEND;TZID=Europe/Berlin:20261204T110000"),
+            "{ical}"
+        );
+        assert_eq!(ical.matches("BEGIN:VTIMEZONE").count(), 1, "{ical}");
+        assert!(!ical.contains("Mars"), "{ical}");
+    }
+
+    /// A single whose start and end lie on the two sides of a clock change:
+    /// each edge is written on its own offset, and both read back where they
+    /// were.
+    #[test]
+    fn a_zoned_single_across_a_clock_change_stays_where_it_is() {
+        let body = single(
+            "DTSTART;TZID=Europe/Berlin:20261025T013000",
+            Some("DTEND;TZID=Europe/Berlin:20261025T043000"),
+        );
+        let ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+        // 01:30 summer time, 04:30 winter time.
+        assert_eq!(ev.start, instant("2026-10-24T23:30:00Z"));
+        assert_eq!(ev.end, instant("2026-10-25T03:30:00Z"));
+        let ical = event_to_ical(&ev);
+        assert!(
+            ical.contains("DTSTART;TZID=Europe/Berlin:20261025T013000"),
+            "{ical}"
+        );
+        assert!(
+            ical.contains("DTEND;TZID=Europe/Berlin:20261025T043000"),
+            "{ical}"
+        );
+        let again = parse_calendar_data(&ical, "cal-1").unwrap().remove(0);
+        assert_eq!((again.start, again.end), (ev.start, ev.end));
+    }
+
+    /// The hour Berlin shows twice in autumn: 02:30 summer time is 00:30
+    /// UTC, 02:30 winter time 01:30 UTC, and every reader takes the wall time
+    /// as the first (RFC 5545 §3.3.5). An edge in the second pass goes out as
+    /// its UTC instant, the other edge keeping its zone; written as 02:30 it
+    /// would read back an hour early (review round 1 of 3b). A series' start
+    /// keeps its zone, which its rule repeats on.
+    #[test]
+    fn an_edge_in_the_second_pass_of_a_repeated_hour_goes_out_in_utc() {
+        let body = single(
+            "DTSTART;TZID=Europe/Berlin:20261025T021500",
+            Some("DTEND;TZID=Europe/Berlin:20261025T023000"),
+        );
+        let mut ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+        assert_eq!(ev.start, instant("2026-10-25T00:15:00Z"));
+        // An end kept an hour and a quarter after the start: 02:30 again.
+        ev.end = instant("2026-10-25T01:30:00Z");
+        let ical = event_to_ical(&ev);
+        assert!(
+            ical.contains("DTSTART;TZID=Europe/Berlin:20261025T021500"),
+            "{ical}"
+        );
+        assert!(ical.contains("DTEND:20261025T013000Z"), "{ical}");
+        assert_eq!(ical.matches("BEGIN:VTIMEZONE").count(), 1, "{ical}");
+        let again = parse_calendar_data(&ical, "cal-1").unwrap().remove(0);
+        assert_eq!((again.start, again.end), (ev.start, ev.end));
+
+        // Both edges in the second pass: no TZID, so no definition either.
+        ev.start = instant("2026-10-25T01:15:00Z");
+        let ical = event_to_ical(&ev);
+        assert!(ical.contains("DTSTART:20261025T011500Z"), "{ical}");
+        assert!(ical.contains("DTEND:20261025T013000Z"), "{ical}");
+        assert!(!ical.contains("VTIMEZONE"), "{ical}");
+
+        // A series' start keeps its zone, and its end moves with it.
+        let series = body.replace("END:VEVENT", "RRULE:FREQ=DAILY;COUNT=3\r\nEND:VEVENT");
+        let mut ev = parse_calendar_data(&series, "cal-1").unwrap().remove(0);
+        ev.start = instant("2026-10-25T01:15:00Z");
+        ev.end = instant("2026-10-25T01:30:00Z");
+        let ical = event_to_ical(&ev);
+        assert!(
+            ical.contains("DTSTART;TZID=Europe/Berlin:20261025T021500"),
+            "{ical}"
+        );
+        assert!(
+            ical.contains("DTEND;TZID=Europe/Berlin:20261025T023000"),
+            "{ical}"
+        );
+        assert_eq!(ical.matches("BEGIN:VTIMEZONE").count(), 1, "{ical}");
+        let again = parse_calendar_data(&ical, "cal-1").unwrap().remove(0);
+        assert_eq!(again.start, instant("2026-10-25T00:15:00Z"));
+        assert_eq!(again.end - again.start, ev.end - ev.start);
+        // An end past the repeated hour moves too, into its second pass,
+        // which goes out in UTC: the length still holds.
+        ev.end = instant("2026-10-25T02:15:00Z");
+        let ical = event_to_ical(&ev);
+        assert!(ical.contains("DTEND:20261025T011500Z"), "{ical}");
+        let again = parse_calendar_data(&ical, "cal-1").unwrap().remove(0);
+        assert_eq!(again.end - again.start, ev.end - ev.start);
     }
 
     #[test]

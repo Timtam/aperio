@@ -3,11 +3,14 @@
 Status: **entschieden (2026-12-01), Stufe 1 im Bau.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
-2026-12-04), vorerst nur für Serien: Ein Einzeltermin trägt noch keine Zone,
-bis die Leser sie liefern (T3, T4, T7). Die Anbieter kommen in fünf Schritten
-(„PR 3 in fünf Schritten“, Entscheidungen F1 bis F7 vom 5. Dezember); mit 3a
-reichen die Editoren die Zonen eines Einzeltermins schon durch. Toni hat die
-Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
+2026-12-04), zuerst nur für Serien: Ein Einzeltermin trägt eine Zone erst,
+wenn der Leser seines Anbieters sie liefert (T3, T4, T7). Die Anbieter kommen
+in fünf Schritten („PR 3 in fünf Schritten“, Entscheidungen F1 bis F7 vom
+5. Dezember); mit 3a reichen die Editoren die Zonen eines Einzeltermins
+schon durch, mit 3b lesen und schreiben CalDAV, iCal-Abos, der Datei-Import
+und die Einladungsdatei die Zonen jedes Termins mit Uhrzeit, am Beginn und am
+Ende, außer bei geänderten Vorkommen (F1). Toni
+hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
 folgt. Gebaut wird in drei Stufen (E8).
@@ -232,8 +235,13 @@ Einzeltermins durchreichen, bevor ein Leser sie liefert. Sonst sieht
 `changed_fields` eine Zonenänderung, die niemand gemacht hat (gelesen „Berlin“,
 gesendet `null`), und Google, Exchange und CalDAV schreiben beim ersten
 Speichern UTC über die Zone des Anbieters. Ein Leser ohne Neubau ist dagegen
-nicht schlechter als heute: Eine alte Zeile trägt `null`, der Editor sendet
-`null`, geschrieben wird UTC wie bisher.
+fast nicht schlechter als heute: Eine alte Zeile trägt `null`, der Editor
+sendet `null`, geschrieben wird UTC wie bisher. Zwei Wege vergleichen aber
+mit der frischen Kopie des Servers statt mit der Zeile (CalDAV, 3b; Prüfrunde
+1): Ein Speichern, das nichts ändert, schreibt dann UTC, wo main nichts
+schrieb, und eine Erinnerung an einer fremden Einladung wird als
+Zonenänderung abgelehnt. Das gilt nur, bis der Kalender nach dem Neubau
+einmal gelesen ist; der erste Abruf ersetzt alle seine Zeilen.
 
 **T8 — Was ein Kalender über Zonen erklärt.** Die Angabe wandert von
 `recurrence.time_zones` an den Kalender selbst, denn sie gilt jetzt für jeden
@@ -345,8 +353,19 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   jedes Termins mit Uhrzeit, Beginn und Ende; ganztägige tragen keine.
 - **3b — CalDAV, iCal-Abo, Datei-Import, Einladungsdatei**, dazu
   `CACHE_GENERATION` 11. Behebt den iCloud-Fall aus Live-Runde 6 (18a).
-  Danach als eigener kleiner Schritt die Zonen, die nur eine VTIMEZONE
-  definiert (F5).
+  Gebaut: Der iCal-Leser gibt jedem Termin mit Uhrzeit die Zone seines
+  `DTSTART` und die seines `DTEND` (über `read_zone`; ein fehlendes Ende hat
+  die des Beginns, ein Ende in `Z` keine, ganztägige keine), ein Block mit
+  `RECURRENCE-ID` keine (F1). Der Schreiber schreibt jeden Rand auf seiner
+  eigenen Zone, mit einer `VTIMEZONE` je geschriebener Zone; ein Rand, dessen
+  Zone sich nicht schreiben lässt, geht allein in UTC und wird protokolliert.
+  Ebenso ein Rand in der zweiten Runde einer doppelten Stunde (im Herbst
+  02:30 Winterzeit), den jeder Leser eine Stunde früher läse; nur der Beginn
+  einer Serie behält dort seine Zone, weil ihre Regel auf ihr läuft, und ihr
+  Ende rückt um dieselbe Stunde mit, damit jedes Vorkommen seine Dauer
+  behält (Prüfrunde 2). Ein geändertes Vorkommen geht ohne Zone hinaus, beim CalDAV-Schreiben wie in
+  der Einladungsdatei (F1). Danach als eigener kleiner Schritt die Zonen,
+  die nur eine VTIMEZONE definiert (F5).
 - **3c — Google und Microsoft 365**, `CACHE_GENERATION` eins höher. Dazu
   die Regel für Windows-Zonen, die Graph und Exchange dann teilen (bisher
   nur in `adapter-ews`). Wo sie liegt, entscheidet dieser Schritt: Windows-
@@ -447,6 +466,6 @@ mit Protokollzeile.
   der Serie jetzt eigens (`invitationOffer`); mit T3, T4 und T7 auch die Zone
   eines Einzeltermins und die am Ende.
 - Ein Konflikt um die Zone einer Serie sind zwei Zeilen (Beginn und Ende).
-  Wer sie verschieden beantwortet, hat bis zum nächsten Speichern zwei Zonen
-  an der Serie; in Stufe 1 liest niemand die am Ende, ab Stufe 2 ist das
-  erlaubt.
+  Wer sie verschieden beantwortet, hat danach zwei Zonen an der Serie, und
+  das ist erlaubt (E7): Seit 3b schreiben CalDAV und die Einladungsdatei
+  beide; die Editoren zeigen sie erst ab Stufe 2.
