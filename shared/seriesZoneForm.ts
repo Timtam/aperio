@@ -355,9 +355,10 @@ export function zoneFormView(form: SeriesZoneForm, facts: ZoneFormFacts): ZoneFo
 }
 
 /**
- * The zone a save writes for the series, `null` for none ("Prüfen und
- * Speichern"):
- * - a form that does not repeat writes none;
+ * The zone a series repeats on as a save writes it, `null` for none ("Prüfen
+ * und Speichern"): the zone of its start. Which zones a save writes on both
+ * edges, also for an event that does not repeat, is `zonesToSave`'s answer.
+ * - a form that does not repeat has no series zone;
  * - an all-day series writes none where all-day was switched on here, and its
  *   stored value, literally, where it opened all-day (46a);
  * - a chosen zone is written canonically, or in the device's spelling where
@@ -377,28 +378,91 @@ export function zoneToSave(form: SeriesZoneForm, facts: ZoneFormFacts): string |
   return zoneInEffect(form, facts);
 }
 
-/** The repeat and the zones a save writes on the event. */
-export interface SavedSeries {
-  recurrence: { rrule: string; exceptions: string[] } | null;
+/** The zones a save writes on the event: of its start and of its end
+ *  (DESIGN-event-time-zone.md, T1). */
+export interface EventZones {
   tzid: string | null;
   end_tzid: string | null;
 }
 
+/** The zones of what the editor opened, as stored or as a file names them. */
+export interface OpenedZones {
+  tzid?: string | null;
+  end_tzid?: string | null;
+}
+
+const NO_ZONES: EventZones = Object.freeze({ tzid: null, end_tzid: null });
+
+/**
+ * The zones a save writes for the start and the end of the event
+ * (DESIGN-event-time-zone.md, "PR 3 in fünf Schritten", 3a). `opened` is the
+ * row the save writes over — the stored event, the whole series an occurrence
+ * was opened from — or the appointment read from a file; `null` for a new
+ * event.
+ *
+ * - A form that repeats writes the zone `zoneToSave` names on both edges,
+ *   except that a stored series nobody chose a zone for, and that stays timed
+ *   or stays all-day, keeps the end zone it stored, literally (E7) — only
+ *   beside the start zone it stored: a row the form reads as a series without
+ *   a zone (a whole series that stopped repeating elsewhere, saved from one
+ *   of its occurrences) is written on one clock, as before.
+ * - A form that does not repeat keeps the zones it opened with, exactly as
+ *   read — never renamed, never made canonical, UTC kept as spelled — so a
+ *   save changes nothing nobody changed (`changed_fields` compares the names
+ *   as text): a stored single event, a series whose repeat was switched off
+ *   here (F2), an appointment read from a file (F4). A zone chosen here before
+ *   the repeat went off is written as chosen (E6).
+ * - None for a new event nobody chose a zone for, for an event made all-day
+ *   here, and for an all-day one that gets times here: a single event takes
+ *   the device's zone only with stage 2 (E1).
+ */
+export function zonesToSave(
+  form: SeriesZoneForm,
+  facts: ZoneFormFacts,
+  opened: OpenedZones | null | undefined,
+): EventZones {
+  if (facts.repeats) {
+    const zone = zoneToSave(form, facts);
+    const keepsStoredEnd =
+      opened != null &&
+      form.stored !== undefined &&
+      form.chosen === undefined &&
+      !form.allDayTurnedOn &&
+      form.openedAllDay === facts.allDay &&
+      zone === (opened.tzid ?? null);
+    return { tzid: zone, end_tzid: keepsStoredEnd ? (opened.end_tzid ?? null) : zone };
+  }
+  if (facts.allDay) {
+    return opened != null && form.openedAllDay
+      ? { tzid: opened.tzid ?? null, end_tzid: opened.end_tzid ?? null }
+      : NO_ZONES;
+  }
+  if (form.chosen !== undefined) {
+    const zone = form.chosen === null ? null : writtenZone(form.chosen);
+    return { tzid: zone, end_tzid: zone };
+  }
+  if (opened == null || form.openedAllDay) return NO_ZONES;
+  return { tzid: opened.tzid ?? null, end_tzid: opened.end_tzid ?? null };
+}
+
+/** The repeat and the zones a save writes on the event. */
+export interface SavedSeries extends EventZones {
+  recurrence: { rrule: string; exceptions: string[] } | null;
+}
+
 /**
  * The repeat and the zones a save writes: the form's rule, the exceptions it
- * holds, and the zone `zoneToSave` names, as the zone of the start and of the
- * end (DESIGN-event-time-zone.md, T1: a series' end runs on its start's
- * clock). An event that does not repeat is saved without a zone, as before.
- * `exceptions` are the series' stored ones, or the ones a zone change moved
- * (`ClockChangeApplied`).
+ * holds, and the zones `zonesToSave` names. `exceptions` are the series'
+ * stored ones, or the ones a zone change moved (`ClockChangeApplied`).
  */
 export function savedSeries(
   rrule: string | null | undefined,
   exceptions: string[] | null | undefined,
-  zone: string | null,
+  zones: EventZones,
 ): SavedSeries {
-  if (!rrule) return { recurrence: null, tzid: null, end_tzid: null };
-  return { recurrence: { rrule, exceptions: exceptions ?? [] }, tzid: zone, end_tzid: zone };
+  const { tzid, end_tzid } = zones;
+  if (!rrule) return { recurrence: null, tzid, end_tzid };
+  return { recurrence: { rrule, exceptions: exceptions ?? [] }, tzid, end_tzid };
 }
 
 /**

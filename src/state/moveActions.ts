@@ -585,8 +585,9 @@ export async function moveEventToSlot(
       id: write.id,
       start: newStart,
       end: newEnd,
-      // Stays null: an exception is one instance and owns no rule, and
-      // until an event that does not repeat carries a zone, none (stage 1).
+      // Stays null: an exception is one instance and owns no rule, and a
+      // changed occurrence carries no zone until stage 1's PR 4 gives it one
+      // (DESIGN-event-time-zone.md, F1).
       recurrence: null,
       tzid: null,
       end_tzid: null,

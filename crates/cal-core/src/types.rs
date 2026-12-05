@@ -521,9 +521,13 @@ impl Event {
     /// The zone a series repeats on: [`tzid`](Self::tzid) where the event
     /// repeats, `None` for a single one.
     ///
-    /// The adapters read and write a zone only for a series so far, as they
-    /// did while it lived in the rule. Every event's zones reach the providers
-    /// in the next step of DESIGN-event-time-zone.md (T3, T4).
+    /// This is the clock the rule is read on (its occurrences, its end, its
+    /// reminders), never the zone an edge is written in: a single event's
+    /// zone labels its start and changes none of that. The writers hand each
+    /// edge its own zone ([`tzid`](Self::tzid), [`end_tzid`](Self::end_tzid))
+    /// through `cal_core::written_zone`, one provider at a time
+    /// (DESIGN-event-time-zone.md, "PR 3 in fünf Schritten"); until a
+    /// provider's step, it still writes this one.
     pub fn series_zone(&self) -> Option<&str> {
         self.recurrence.as_ref().and(self.tzid.as_deref())
     }

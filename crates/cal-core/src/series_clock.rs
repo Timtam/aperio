@@ -129,16 +129,44 @@ pub fn series_clock_zone(tzid: Option<&str>) -> Option<&str> {
     }
 }
 
-/// The zone a series hands a provider when it is written: none for an all-day
-/// series, otherwise its stored zone as stored, for the adapter's own rule
-/// (such as [`series_clock_zone`]) to read.
+/// The zone a provider's edge of an event is read as: none for a blank name
+/// and for the eighteen names tzdata gives UTC, otherwise the name exactly as
+/// the provider wrote it, known to tzdata or not (DESIGN-event-time-zone.md,
+/// T2, T3).
 ///
-/// An all-day series has no zone of its own (DESIGN-series-time-zone.md, 13b),
-/// and a zone does harm on the wire: Exchange moves an all-day series to that
-/// zone's midnights and stretches it over more days (live test round 2,
-/// decision 46a). Every adapter that writes a series' zone asks this —
-/// Exchange, Microsoft 365, Google and CalDAV — so the rule lives here once.
-pub fn written_series_zone(tzid: Option<&str>, all_day: bool) -> Option<&str> {
+/// A UTC read back is no choice: Google answers `Etc/UTC` for everything
+/// Aperio wrote without a zone, Graph `UTC`, and a timestamp in `Z` names none
+/// at all. Exchange's Windows ids go through its own rule first
+/// (`adapter-ews`, decision 43b). Every other name is kept as read, so a
+/// save writes back what was read and the change detection (which compares
+/// the names as text, `event_diff`) sees no change nobody made. A name tzdata
+/// does not know stays too: the clock it stands for is [`series_clock_zone`]'s
+/// question, asked where the zone is used, and dropping it here would write
+/// UTC over the provider's zone on the next save.
+pub fn read_zone(tzid: Option<&str>) -> Option<&str> {
+    let tzid = tzid?;
+    if tzid.trim().is_empty() {
+        return None;
+    }
+    match canonical_zone(tzid) {
+        Some("Etc/UTC" | "Etc/GMT") => None,
+        _ => Some(tzid),
+    }
+}
+
+/// The zone an event hands a provider for one of its edges when it is
+/// written: none for an all-day event, otherwise the zone stored for that edge
+/// (`Event::tzid` for the start, `Event::end_tzid` for the end) as stored, for
+/// the adapter's own rule (such as [`series_clock_zone`]) to read
+/// (DESIGN-event-time-zone.md, T4).
+///
+/// An all-day event has no zone of its own (DESIGN-series-time-zone.md, 13b;
+/// DESIGN-event-time-zone.md, T2), and a zone does harm on the wire: Exchange
+/// moves an all-day series to that zone's midnights and stretches it over more
+/// days (live test round 2, decision 46a). Every adapter that writes a zone
+/// asks this — Exchange, Microsoft 365, Google and CalDAV — so the rule lives
+/// here once.
+pub fn written_zone(tzid: Option<&str>, all_day: bool) -> Option<&str> {
     if all_day {
         None
     } else {
@@ -341,18 +369,53 @@ mod table {
         }
     }
 
-    /// Decision 46a: an all-day series writes no zone, whatever it stores; any
-    /// other series hands its stored zone on unchanged, in its own spelling.
+    /// Decision 46a: an all-day event writes no zone, whatever it stores; any
+    /// other event hands the zone of each edge on unchanged, in its own
+    /// spelling (T4).
     #[test]
-    fn an_all_day_series_writes_no_zone() {
+    fn an_all_day_event_writes_no_zone() {
         for tzid in [
             Some("Europe/Berlin"),
             Some("asia/calcutta"),
             Some("UTC"),
+            Some("Mars/Olympus"),
             None,
         ] {
-            assert_eq!(written_series_zone(tzid, true), None, "all-day {tzid:?}");
-            assert_eq!(written_series_zone(tzid, false), tzid, "timed {tzid:?}");
+            assert_eq!(written_zone(tzid, true), None, "all-day {tzid:?}");
+            assert_eq!(written_zone(tzid, false), tzid, "timed {tzid:?}");
+        }
+    }
+
+    /// T2, T3: what a provider names an edge is read as no zone where it is
+    /// blank or one of tzdata's names for UTC, and otherwise kept exactly as
+    /// written, known or not, in its own case.
+    #[test]
+    fn a_read_zone_drops_only_blank_names_and_utc() {
+        let utc_names: Vec<&str> = zone_names::NAMES
+            .iter()
+            .filter(|(_, target, _)| matches!(*target, "Etc/UTC" | "Etc/GMT"))
+            .map(|(name, _, _)| *name)
+            .collect();
+        assert_eq!(utc_names.len(), 18, "tzdata's names for UTC");
+        for name in utc_names {
+            assert_eq!(read_zone(Some(name)), None, "{name}");
+            let lower = name.to_ascii_lowercase();
+            assert_eq!(read_zone(Some(&lower)), None, "{lower}");
+        }
+        for blank in ["", " ", "\t"] {
+            assert_eq!(read_zone(Some(blank)), None, "{blank:?}");
+        }
+        assert_eq!(read_zone(None), None);
+        for kept in [
+            "Europe/Berlin",
+            "europe/berlin",
+            "Asia/Calcutta",
+            "Etc/GMT+8",
+            "Mars/Olympus",
+            "W. Europe Standard Time",
+            " Europe/Berlin ",
+        ] {
+            assert_eq!(read_zone(Some(kept)), Some(kept), "{kept}");
         }
     }
 

@@ -895,6 +895,32 @@
       ]
     },
     {
+      "name": "a-plain-event-with-zones-passes-through",
+      "note": "An event that does not repeat carries the zones of its start and end (DESIGN-event-time-zone.md, T1). They name no clock to repeat on: the event passes through at its own instant, on both surfaces, whatever the zones.",
+      "input": {
+        "events": [
+          {
+            "id": "p",
+            "start": "2026-05-20T23:30:00Z",
+            "end": "2026-05-21T08:30:00Z",
+            "recurrence": null,
+            "tzid": "Pacific/Auckland",
+            "end_tzid": "America/New_York"
+          }
+        ],
+        "range": {
+          "start": "2026-05-01T00:00:00Z",
+          "end": "2026-06-01T00:00:00Z"
+        }
+      },
+      "expect": [
+        {
+          "event": 0,
+          "start": "2026-05-20T23:30:00Z"
+        }
+      ]
+    },
+    {
       "name": "both-range-ends-are-inclusive",
       "note": "Occurrences sit exactly on both ends and both are kept.",
       "input": {

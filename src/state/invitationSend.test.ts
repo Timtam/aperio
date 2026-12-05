@@ -66,10 +66,14 @@ describe('removedGuests and sendsAfterSave', () => {
     // The rule the expanded row carries, and another spelling of the same
     // instant, are no change.
     expect(occurrenceUpdateOffer(landed, before, true)).toBeNull();
-    // Nor is the series' zone the expanded row carries and the occurrence
-    // does not (T1).
+    // Nor are the series' zones the expanded row carries and the occurrence
+    // does not (T1; an occurrence carries none until PR 4, F1).
     expect(
-      occurrenceUpdateOffer({ ...landed, tzid: null }, { ...before, tzid: 'Europe/Berlin' }, true),
+      occurrenceUpdateOffer(
+        { ...landed, tzid: null, end_tzid: null },
+        { ...before, tzid: 'Europe/Berlin', end_tzid: 'America/New_York' },
+        true,
+      ),
     ).toBeNull();
     const moved = { ...landed, start: '2026-12-14T10:00:00Z' };
     // The update carries the occurrence as the guests know it: its series is
@@ -191,6 +195,29 @@ describe('invitationOffer', () => {
       invitationOffer({ ...series, tzid: 'Asia/Calcutta' }, { ...series, tzid: 'Asia/Kolkata' }),
     ).toBeNull();
     expect(invitationOffer({ ...series, tzid: 'UTC' }, { ...series, tzid: null })).toBeNull();
+  });
+
+  it('offers an update where the zone of a single event or of its end changed (3a)', () => {
+    // Every event with times carries its zones now, and the guests' copy
+    // shows its times on them (DESIGN-event-time-zone.md, T1).
+    const flight = { ...meeting, tzid: 'Europe/Berlin', end_tzid: 'America/New_York' };
+    expect(invitationOffer(flight, flight)).toBeNull();
+    expect(invitationOffer({ ...flight, tzid: 'Europe/London' }, flight)).toBe('update');
+    expect(invitationOffer({ ...flight, end_tzid: 'America/Chicago' }, flight)).toBe('update');
+    expect(invitationOffer({ ...flight, end_tzid: null }, flight)).toBe('update');
+    // Another spelling of the same clock is no change, on either edge.
+    expect(
+      invitationOffer(
+        { ...flight, tzid: 'UTC', end_tzid: 'Asia/Calcutta' },
+        { ...flight, tzid: null, end_tzid: 'Asia/Kolkata' },
+      ),
+    ).toBeNull();
+  });
+
+  it('reads no zone on an all-day event', () => {
+    // An all-day event has no zone (T2): what it carries is no change.
+    const day = { ...meeting, all_day: true, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' };
+    expect(invitationOffer({ ...day, tzid: null, end_tzid: 'America/New_York' }, day)).toBeNull();
   });
 
   it('offers nothing where the provider invites, or nobody is invited', () => {

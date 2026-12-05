@@ -511,9 +511,9 @@ impl EwsAdapter {
     }
 
     /// Whether writing this event could name a zone: a series with one that is
-    /// not all-day (`cal_core::written_series_zone`, decision 46a).
+    /// not all-day (`cal_core::written_zone`, decision 46a).
     fn writes_a_zone(zone: Option<&str>, all_day: bool) -> bool {
-        cal_core::written_series_zone(zone, all_day).is_some()
+        cal_core::written_zone(zone, all_day).is_some()
     }
 
     /// A folder state filled by an older item parser is dropped, so the folder

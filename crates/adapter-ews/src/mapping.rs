@@ -2254,7 +2254,7 @@ fn series_zone_of(event: &Event) -> Option<&'static str> {
 const UTC_WINDOWS_ZONE: &str = "UTC";
 
 /// What Exchange gets for a series' zone, by `windows_tz`'s rule. An all-day
-/// series writes none (the core's `written_series_zone`, decision 46a):
+/// series writes none (the core's `written_zone`, decision 46a):
 /// Exchange would move it to the zone's midnights and stretch it over more
 /// days.
 fn series_zone_write(
@@ -2262,7 +2262,7 @@ fn series_zone_write(
     zone: Option<&str>,
     server_zones: Option<&ServerTimeZones>,
 ) -> crate::windows_tz::WindowsZoneWrite {
-    let tzid = cal_core::written_series_zone(zone, all_day);
+    let tzid = cal_core::written_zone(zone, all_day);
     crate::windows_tz::windows_zone_for(tzid, server_zones)
 }
 
@@ -3325,9 +3325,9 @@ fn inherited_override_event(
     let mut row = master_ev.clone();
     row.id = encode_override_event_id(&master_ev.id, override_slot(master_item, ov));
     row.recurrence = None;
-    // Nor the series' zone: until an event that does not repeat has one, an
-    // occurrence carries none, as its own item's row does
-    // (DESIGN-event-time-zone.md, stage 1).
+    // Nor the series' zone: an occurrence carries none until stage 1's PR 4
+    // gives it one, as its own item's row does (DESIGN-event-time-zone.md,
+    // F1).
     row.tzid = None;
     row.end_tzid = None;
     if master_item.is_all_day {
@@ -3614,7 +3614,7 @@ fn day_zone_refusal(detail: &str) -> EwsError {
 /// the Windows id [`series_windows_zone`] wrote. `None` where it wrote none.
 fn written_clock(all_day: bool, zone: Option<&str>, written: Option<&str>) -> Option<DayZone> {
     written?;
-    let tzid = cal_core::written_series_zone(zone, all_day);
+    let tzid = cal_core::written_zone(zone, all_day);
     cal_core::series_clock_zone(tzid)
         .and_then(cal_core::zone_of)
         .map(DayZone::Tz)
@@ -5935,7 +5935,7 @@ mod tests {
         let create = |name: &str, what: &str, event: NewEvent| {
             let tzid = event.series_zone().map(str::to_string);
             let zone = crate::windows_tz::windows_zone_for(
-                cal_core::written_series_zone(tzid.as_deref(), event.all_day),
+                cal_core::written_zone(tzid.as_deref(), event.all_day),
                 None,
             );
             let envelope = crate::soap::create_calendar_item(
@@ -5960,7 +5960,7 @@ mod tests {
         let update = |name: &str, what: &str, event: Event| {
             let tzid = event.series_zone().map(str::to_string);
             let zone = crate::windows_tz::windows_zone_for(
-                cal_core::written_series_zone(tzid.as_deref(), event.all_day),
+                cal_core::written_zone(tzid.as_deref(), event.all_day),
                 None,
             );
             let (set, del) = event_to_update_field_xml(&event).unwrap();
@@ -9970,9 +9970,9 @@ mod tests {
     }
 
     /// An occurrence's row, inherited from the series or its own, carries no
-    /// zone: until an event that does not repeat has one, only the series
-    /// does (DESIGN-event-time-zone.md, stage 1). The inherited row is the
-    /// series' copy, and the zone no longer leaves with the rule.
+    /// zone until stage 1's PR 4 gives it one (DESIGN-event-time-zone.md, F1).
+    /// The inherited row is the series' copy, and the zone no longer leaves
+    /// with the rule.
     #[test]
     fn an_occurrence_row_carries_no_zone() {
         let mut master = ParsedItem {

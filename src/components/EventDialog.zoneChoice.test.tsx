@@ -345,6 +345,7 @@ describe('EventDialog → the zone in effect chosen again', () => {
       end: '2026-11-23T08:00:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
       tzid: 'Europe/Kiev',
+      end_tzid: 'Europe/Kiev',
     } as unknown as CalendarEvent);
     await pick('Aktuell');
     await settle();

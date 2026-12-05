@@ -1284,7 +1284,7 @@ pub fn invitation_request(
 /// unchanged for all-day and non-recurring (bare-UTC) events.
 fn with_vtimezone(mut ical: String, event: &NewEvent) -> String {
     // The core's rule: an all-day series writes no zone (decision 46a).
-    let Some(tzid) = cal_core::written_series_zone(event.series_zone(), event.all_day) else {
+    let Some(tzid) = cal_core::written_zone(event.series_zone(), event.all_day) else {
         return ical;
     };
     // Seed the DST-rule probe with the event's start year. A yearly rule is
@@ -1440,7 +1440,7 @@ fn apply_common(
         // the local day of `event.end` is exactly the right exclusive
         // boundary.
         ical_ev.ends(event.end.with_timezone(&Local).date_naive());
-    } else if let Some(tzid) = cal_core::written_series_zone(event.series_zone(), event.all_day)
+    } else if let Some(tzid) = cal_core::written_zone(event.series_zone(), event.all_day)
         .filter(|t| !t.eq_ignore_ascii_case("UTC"))
     {
         // A zoned recurring master must keep its TZID on write-back, else the
@@ -2497,7 +2497,7 @@ END:VCALENDAR\r
 
     /// Decision 46a: an all-day series that stores a zone, for example one
     /// kept after switching a timed series to all-day, still writes DATE
-    /// values with no TZID and no VTIMEZONE (the core's `written_series_zone`).
+    /// values with no TZID and no VTIMEZONE (the core's `written_zone`).
     #[test]
     fn an_all_day_series_with_a_stored_zone_gets_no_vtimezone() {
         let all_day = "BEGIN:VCALENDAR\r

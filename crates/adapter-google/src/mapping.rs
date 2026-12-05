@@ -955,7 +955,7 @@ pub struct EventRemindersWrite {
 /// Convert a `NewEvent` (caller's payload) into Google's wire body.
 pub fn new_event_to_body(new: &NewEvent) -> EventWriteBody {
     // The core's rule: an all-day series hands Google no zone (decision 46a).
-    let tzid = cal_core::written_series_zone(new.series_zone(), new.all_day);
+    let tzid = cal_core::written_zone(new.series_zone(), new.all_day);
     EventWriteBody {
         id: None,
         summary: Some(new.title.clone()),
@@ -1009,7 +1009,7 @@ pub(crate) fn written_attendees(new: &NewEvent) -> bool {
 /// the invitees (decision 71a), and the start, end and repeat (205).
 pub fn event_to_body(ev: &Event) -> EventWriteBody {
     // The core's rule: an all-day series hands Google no zone (decision 46a).
-    let tzid = cal_core::written_series_zone(ev.series_zone(), ev.all_day);
+    let tzid = cal_core::written_zone(ev.series_zone(), ev.all_day);
     // The start, end, all-day flag, repeat and zones go together, or not at
     // all: Google expands the lines from the start's wall clock in its zone, and
     // a deletion names an occurrence the start makes. Left out together

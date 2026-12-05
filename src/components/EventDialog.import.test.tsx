@@ -148,6 +148,7 @@ const SERIES: ImportedEvent = {
     exceptions: ['2026-11-09T09:00:00Z', '2026-11-16T09:00:00Z'],
   },
   tzid: 'Europe/Berlin',
+  end_tzid: 'Europe/Berlin',
   reminders: [{ kind: { type: 'relative', minutes_before: 15 }, sound: null }],
   attendees: [],
 };
@@ -210,12 +211,31 @@ describe('EventDialog → an appointment from a file', () => {
     const request = (create?.[1] as { request: Record<string, unknown> }).request;
     expect(request.recurrence).toEqual(SERIES.recurrence);
     expect(request.tzid ?? null).toBe(SERIES.tzid ?? null);
+    expect(request.end_tzid ?? null).toBe(SERIES.end_tzid ?? null);
     expect(request.start).toBe('2026-11-02T09:00:00.000Z');
     expect(request.calendar_id).toBe('cal-local');
     expect(request.reminders).toEqual(SERIES.reminders);
     // The file's UID, so importing it again finds it (I4).
     expect(request.uid_to_keep).toBe('teams-series-0001@example.org');
     await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the file’s zones of an appointment that does not repeat (F4)', async () => {
+    // A flight from Berlin to New York, as the file names its edges.
+    await openImport(() => {}, {
+      ...SERIES,
+      uid: 'flight-0001@example.org',
+      recurrence: undefined,
+      tzid: 'Europe/Berlin',
+      end_tzid: 'America/New_York',
+    });
+    await asked();
+    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    await waitFor(() => expect(createRequest()).toBeTruthy());
+    const request = createRequest();
+    expect(request.recurrence ?? null).toBeNull();
+    expect(request.tzid).toBe('Europe/Berlin');
+    expect(request.end_tzid).toBe('America/New_York');
   });
 
   it('tells the list a create that may stand, so it is not offered again', async () => {

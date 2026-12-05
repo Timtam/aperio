@@ -121,8 +121,8 @@ const ZONE_FIELDS: &[&str] = &["tzid", "end_tzid"];
 /// are one clock, and an alias is its zone (`Asia/Calcutta` is
 /// `Asia/Kolkata`). Two devices that spell one clock differently raise no
 /// conflict. A name tzdata does not know stays as written, so two different
-/// unknown names still conflict. Until only a series carries a zone, this is
-/// the rule of a series' clock.
+/// unknown names still conflict. The rule is a series' clock's, and every
+/// event's zone is read on it (DESIGN-event-time-zone.md, T3).
 fn same_zone_clock(local: &Value, remote: &Value) -> bool {
     match (local, remote) {
         (Value::String(_) | Value::Null, Value::String(_) | Value::Null) => {

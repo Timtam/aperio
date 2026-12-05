@@ -6,7 +6,7 @@
  */
 
 import { joinNames } from './listWords';
-import { RECURRENCE_ID_MARKER, seriesZoneOf } from './recurrence';
+import { RECURRENCE_ID_MARKER } from './recurrence';
 import { canonicalZone, seriesClockZone } from './seriesClock';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -239,15 +239,28 @@ export interface OfferEvent {
   description?: string | null;
   recurrence?: unknown;
   tzid?: string | null;
+  end_tzid?: string | null;
   attendees?: readonly string[] | null;
   invites_by_file?: boolean;
 }
 
-/** The clock a series repeats on, so two spellings of one zone compare
- *  equal: none and every name of UTC are one clock, an alias is its zone. */
-function seriesClockOf(event: OfferEvent): string | null {
-  const zone = seriesClockZone(seriesZoneOf(event));
-  return zone === null ? null : (canonicalZone(zone) ?? zone);
+/** The clock a zone names, so two spellings of one zone compare equal: none,
+ *  every name of UTC and a name tzdata does not know are one clock, an alias
+ *  is its zone. */
+function clockOf(zone: string | null | undefined): string | null {
+  const named = seriesClockZone(zone ?? null);
+  return named === null ? null : (canonicalZone(named) ?? named);
+}
+
+/** Whether the start or the end of an event with times of day moved to
+ *  another clock. An all-day event has no zone (DESIGN-event-time-zone.md,
+ *  T2); one that became all-day, or got times, changed anyway. */
+function zonesChanged(saved: OfferEvent, before: OfferEvent): boolean {
+  if ((saved.all_day ?? false) || (before.all_day ?? false)) return false;
+  return (
+    clockOf(saved.tzid) !== clockOf(before.tzid) ||
+    clockOf(saved.end_tzid) !== clockOf(before.end_tzid)
+  );
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
@@ -278,10 +291,9 @@ export function invitationOffer(
     (saved.location ?? '') !== (before.location ?? '') ||
     (saved.description ?? '') !== (before.description ?? '') ||
     JSON.stringify(saved.recurrence ?? null) !== JSON.stringify(before.recurrence ?? null) ||
-    // The series' zone sits beside its rule now (DESIGN-event-time-zone.md,
-    // T1), and the guests' copy repeats on it. Only a series has one until an
-    // event that does not repeat carries its zone (T3, T4, T7).
-    seriesClockOf(saved) !== seriesClockOf(before) ||
+    // The zones sit on the event (DESIGN-event-time-zone.md, T1), and the
+    // guests' copy shows its times on them and repeats on the start's.
+    zonesChanged(saved, before) ||
     !sameList(guests, before.attendees ?? []);
   return changed ? 'update' : null;
 }
@@ -403,8 +415,10 @@ export function occurrenceUpdateOffer<E extends OfferEvent>(
     (landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0
       ? { event: offered, offer: 'update' }
       : invitationOffer(
-            { ...landed, recurrence: null, invites_by_file: true },
-            { ...before, recurrence: null, invites_by_file: true },
+            // An occurrence carries no zone until stage 1's PR 4 (F1): the
+            // series' on the row it was opened from is no change of it.
+            { ...landed, recurrence: null, tzid: null, end_tzid: null, invites_by_file: true },
+            { ...before, recurrence: null, tzid: null, end_tzid: null, invites_by_file: true },
           )
         ? { event: offered, offer: 'update' }
         : null;

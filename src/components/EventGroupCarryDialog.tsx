@@ -478,7 +478,7 @@ export function EventGroupCarryDialog({
               end: row.end,
               all_day: row.all_day,
               recurrence: null,
-              // A single event carries no zone until stage 1 gives it one.
+              // An occurrence carries no zone until stage 1's PR 4 (F1).
               tzid: null,
               end_tzid: null,
               // The copy keeps its own: what travels is what the appointment IS.

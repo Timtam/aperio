@@ -3258,9 +3258,9 @@ Vorteil.
     welches Outlook und welcher Aperio-Stand, den Tokio-Termin in Outlook, die
     Termine, die das Skript nennt, und vier Blicke in Aperio.
   Der Schutz aus 46a ist gebaut. Die Regel steht im Kern
-  (`written_series_zone`), und Exchange, Microsoft 365, Google und CalDAV
-  fragen sie. Exchange fragt für eine ganztägige Serie auch keine Serverzonen
-  mehr ab. Microsoft 365, Google und CalDAV schrieben ganztägige Tage schon
+  (`written_zone`, bis Dezember 2026 `written_series_zone`), und Exchange,
+  Microsoft 365, Google und CalDAV fragen sie. Exchange fragt für eine
+  ganztägige Serie auch keine Serverzonen mehr ab. Microsoft 365, Google und CalDAV schrieben ganztägige Tage schon
   vorher ohne Zone.
   ↳ **Kalender melden ihre Serien-Zonen (Zeitzonen-Auswahl, Stufe 6,
   2026-11-21, 97a):** Das Manifest sagt in `recurrence.time_zones`, welche

@@ -23,6 +23,7 @@ import {
   zoneFacts,
   zoneChoiceWait,
   zoneToSave,
+  zonesToSave,
   nextZoneAnswer,
   seriesZoneChanged,
   zoneMoveOf,
@@ -172,20 +173,135 @@ describe('what a save writes ("Prüfen und Speichern")', () => {
     });
   });
 
-  it('builds the repeat with the exceptions the form holds, and the zone on the event', () => {
-    // The zone of the start and of the end alike (DESIGN-event-time-zone.md, T1).
-    expect(savedSeries('FREQ=DAILY', ['2026-11-03T08:00:00Z'], 'Europe/Berlin')).toEqual({
+  it('builds the repeat with the exceptions the form holds, and the zones on the event', () => {
+    // The zone of the start and of the end (DESIGN-event-time-zone.md, T1).
+    const berlin = { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' };
+    expect(savedSeries('FREQ=DAILY', ['2026-11-03T08:00:00Z'], berlin)).toEqual({
       recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2026-11-03T08:00:00Z'] },
       tzid: 'Europe/Berlin',
       end_tzid: 'Europe/Berlin',
     });
-    expect(savedSeries('FREQ=DAILY', null, null)).toEqual({
+    expect(savedSeries('FREQ=DAILY', null, { tzid: null, end_tzid: null })).toEqual({
       recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
       tzid: null,
       end_tzid: null,
     });
-    // An event that does not repeat is saved without a zone, as before.
-    expect(savedSeries(null, null, 'Europe/Berlin')).toEqual({ recurrence: null, tzid: null, end_tzid: null });
+    // An event that does not repeat carries the zones it is given
+    // (`zonesToSave` names them).
+    expect(savedSeries(null, null, { tzid: 'Europe/Berlin', end_tzid: 'America/New_York' })).toEqual({
+      recurrence: null,
+      tzid: 'Europe/Berlin',
+      end_tzid: 'America/New_York',
+    });
+  });
+});
+
+/**
+ * DESIGN-event-time-zone.md, "PR 3 in fünf Schritten", 3a: what a save writes
+ * for the zone of the start and of the end. A stored event keeps its zones
+ * exactly as read, so the change detection (which compares names as text)
+ * sees no change nobody made.
+ */
+describe('the zones a save writes (zonesToSave)', () => {
+  const single = (over: Partial<ZoneFormFacts> = {}) => facts({ repeats: false, ...over });
+  const flight = { tzid: 'Europe/Berlin', end_tzid: 'America/New_York' };
+  const none = { tzid: null, end_tzid: null };
+
+  it("keeps a stored single event's zones exactly as read", () => {
+    const form = openZoneForm('single', undefined, false);
+    expect(zonesToSave(form, single(), flight)).toEqual(flight);
+    // Never canonical, never UTC made none, never a name dropped: Google
+    // answers `Etc/UTC` for a single written without a zone.
+    for (const zones of [
+      { tzid: 'Asia/Calcutta', end_tzid: 'asia/calcutta' },
+      { tzid: 'Etc/UTC', end_tzid: 'UTC' },
+      { tzid: 'Mars/Olympus', end_tzid: null },
+      { tzid: 'W. Europe Standard Time', end_tzid: 'W. Europe Standard Time' },
+    ]) {
+      expect(zonesToSave(form, single(), zones)).toEqual(zones);
+    }
+    // A row without zones keeps none; a field the row leaves out reads as none.
+    expect(zonesToSave(form, single(), none)).toEqual(none);
+    expect(zonesToSave(form, single(), { tzid: 'Europe/Berlin' })).toEqual({
+      tzid: 'Europe/Berlin',
+      end_tzid: null,
+    });
+  });
+
+  it('writes none for a new event, and none for an event made all-day here', () => {
+    expect(zonesToSave(openZoneForm('new', undefined, false), single(), null)).toEqual(none);
+    const madeAllDay = withAllDay(openZoneForm('single', undefined, false), true);
+    expect(zonesToSave(madeAllDay, single({ allDay: true }), flight)).toEqual(none);
+  });
+
+  it("keeps an all-day event's zones while it stays all-day, and gives none once it gets times (E1 is stage 2)", () => {
+    const allDay = openZoneForm('single', undefined, true);
+    const stored = { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' };
+    expect(zonesToSave(allDay, single({ allDay: true }), stored)).toEqual(stored);
+    expect(zonesToSave(withAllDay(allDay, false), single(), stored)).toEqual(none);
+  });
+
+  it("keeps a series' zones where its repeat is switched off (F2)", () => {
+    const series = openZoneForm('series', 'Europe/Berlin', false);
+    expect(zonesToSave(series, single(), flight)).toEqual(flight);
+    // A zone chosen before the repeat went off is the one the form held last
+    // (E6), written as a choice is.
+    expect(zonesToSave({ ...series, chosen: 'Asia/Calcutta' }, single(), flight)).toEqual({
+      tzid: 'Asia/Kolkata',
+      end_tzid: 'Asia/Kolkata',
+    });
+    expect(zonesToSave({ ...series, chosen: null }, single(), flight)).toEqual(none);
+    // Made all-day here, it carries none.
+    expect(zonesToSave(withAllDay(series, true), single({ allDay: true }), flight)).toEqual(none);
+  });
+
+  it('keeps an appointment read from a file with its zones (F4)', () => {
+    const imported = openZoneForm('single', undefined, false);
+    const zones = { tzid: 'America/New_York', end_tzid: 'Europe/London' };
+    expect(zonesToSave(imported, single(), zones)).toEqual(zones);
+  });
+
+  it("keeps an untouched series' own end zone, and gives a chosen zone to both edges (E7)", () => {
+    const series = openZoneForm('series', 'Europe/Berlin', false);
+    expect(zonesToSave(series, facts(), flight)).toEqual(flight);
+    expect(zonesToSave({ ...series, chosen: 'America/New_York' }, facts(), flight)).toEqual({
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    });
+    expect(zonesToSave({ ...series, chosen: null }, facts(), flight)).toEqual(none);
+    // An all-day series that stays all-day keeps both as stored (46a); one
+    // made all-day here writes none.
+    const allDay = openZoneForm('series', 'Europe/Berlin', true);
+    expect(zonesToSave(allDay, facts({ allDay: true }), flight)).toEqual(flight);
+    expect(zonesToSave(withAllDay(series, true), facts({ allDay: true }), flight)).toEqual(none);
+    // An all-day series that gets times takes the new series' default on
+    // both edges ("Ganztägig aus").
+    expect(zonesToSave(withAllDay(allDay, false), facts(), flight)).toEqual({
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    });
+  });
+
+  it('keeps a stored end zone only beside the stored start zone', () => {
+    // A row the form reads as a series without a zone (a whole series that
+    // stopped repeating elsewhere, saved from one of its occurrences): the
+    // start goes out on UTC, and so does the end, not half on its own zone.
+    const series = openZoneForm('series', null, false);
+    expect(zonesToSave(series, facts(), flight)).toEqual(none);
+    // A series stored without a zone keeps an end that has none either.
+    expect(zonesToSave(series, facts(), none)).toEqual(none);
+  });
+
+  it('gives a single event that becomes a series the default on both edges, until stage 2', () => {
+    const london = facts({ deviceZone: 'Europe/London' });
+    expect(zonesToSave(openZoneForm('single', undefined, false), london, flight)).toEqual({
+      tzid: 'Europe/London',
+      end_tzid: 'Europe/London',
+    });
+    expect(zonesToSave(openZoneForm('new', undefined, false), london, null)).toEqual({
+      tzid: 'Europe/London',
+      end_tzid: 'Europe/London',
+    });
   });
 });
 
@@ -266,7 +382,8 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     const result = chooseZone(form, facts(), fields, 'America/New_York', series);
     const applied = applyClockChange(result.fields, result.change!.asNow)!;
     expect(applied.exceptions).toEqual(['2027-03-17T07:00:00Z']);
-    expect(savedSeries(applied.rrule, applied.exceptions, zoneToSave(result.form, facts()))).toEqual({
+    const opened = { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' };
+    expect(savedSeries(applied.rrule, applied.exceptions, zonesToSave(result.form, facts(), opened))).toEqual({
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,WE', exceptions: ['2027-03-17T07:00:00Z'] },
       tzid: 'America/New_York',
       end_tzid: 'America/New_York',

@@ -748,13 +748,16 @@ export function movedTailRule({
  *   the repeat field (`rule.form`, when `rule.touched` or it differs from
  *   `rule.opened`, what the field was filled with), its COUNT counted from the
  *   series' first occurrence as the field showed it (decision 121). A cleared
- *   field gives no rule, and no zone with it: the edit writes a single event.
+ *   field gives no rule: the edit writes a single event, which keeps the
+ *   series' zones while it keeps its kind (F2) and gets none where it changes
+ *   it (a single event takes the device's zone only with stage 2, E1).
  *   The series' own rule moves with a new date and time read against
  *   `opened` (`movedTailRule`, decisions 189, 192-194), and one that cannot
  *   throws {@link TailShiftRefusedError}.
- * - The zone: kept as it is while the series stays timed or stays all-day (a
- *   continuation expands as its other half does); none once it becomes all-day;
- *   the device's once it gets a time of day, as a created series does
+ * - The zones: kept as they are while the series stays timed or stays
+ *   all-day, the series' own end zone included (a continuation expands as its
+ *   other half does, E7); none once it becomes all-day; the device's on both
+ *   edges once it gets a time of day, as a created series does
  *   (DESIGN-series-time-zone.md, "Ganztägig aus").
  * - The exceptions: the deleted occurrences (`plan.deleted`) go along with the
  *   edit — by their place when every occurrence moves with the date, the rule
@@ -809,7 +812,17 @@ export function tailSeriesFor(input: {
   let rrule = ruleChanged
     ? rule.form && ruleFromCut(rule.form, plan.occurrencesBefore)
     : plan.tail.rrule;
-  if (!rrule) return { recurrence: null, tzid: null, end_tzid: null };
+  // The tail keeps the master's zones while it stays timed or stays all-day,
+  // its own end zone included (E7); it takes a new one where it changes kind
+  // (`tailZone`). Without a rule it is a single event, which keeps them too
+  // (F2) but takes none where it changes kind: a single event gets the
+  // device's zone only with stage 2 (E1).
+  const keepsZones = tail.all_day === master.all_day;
+  if (!rrule) {
+    return keepsZones
+      ? { recurrence: null, tzid: plan.tail.tzid ?? null, end_tzid: master.end_tzid ?? null }
+      : { recurrence: null, tzid: null, end_tzid: null };
+  }
   const tzid = tailZone(plan.tail.tzid, master.all_day, tail.all_day, calendarZones);
   const masterZone = seriesZoneOf(master);
   if (!ruleChanged) {
@@ -904,7 +917,11 @@ export function tailSeriesFor(input: {
     old_start: whole === true ? cutoffIso : undefined,
   });
   const zone = tzid ?? null;
-  return { recurrence: { rrule, exceptions: answer.exceptions }, tzid: zone, end_tzid: zone };
+  return {
+    recurrence: { rrule, exceptions: answer.exceptions },
+    tzid: zone,
+    end_tzid: keepsZones ? (master.end_tzid ?? null) : zone,
+  };
 }
 
 /**

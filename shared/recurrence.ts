@@ -37,6 +37,9 @@ export interface RecurringEventLike {
    *  absent/null, a UTC name, or a name tzdata does not know → expand in UTC
    *  (see `seriesClock.ts`). */
   tzid?: string | null;
+  /** The zone of the event's end (T1), as stored; the expansion never reads
+   *  it, a split hands it on to the series it writes. */
+  end_tzid?: string | null;
 }
 
 /** What the series helpers read of an event: whether it repeats, and the zone

@@ -107,8 +107,8 @@ function namedZones(
  * on a repeat that differs in the series' zone and in nothing else. `null`
  * for any other conflict, which shows its values as they are. Two names of
  * one clock (UTC and none, an alias and its zone) are no difference: the sync
- * engine raises no such conflict. Until an event that does not repeat carries
- * a zone, a zone on either side is a series' zone, and none is UTC.
+ * engine raises no such conflict. None is UTC, for a series and for an event
+ * that does not repeat alike.
  */
 export function zoneConflict(conflict: ZoneConflictLike): ZoneConflict | null {
   if (conflict.row_kind !== 'event') return null;
