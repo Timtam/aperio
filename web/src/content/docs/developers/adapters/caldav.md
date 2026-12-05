@@ -175,12 +175,26 @@ Apple's well-known endpoints.
   reminder in 1976 and DAVx5 rewrites it.
 - **A `TZID` resolves three ways.** A tzdata name as it is; a Windows id
   (`W. Europe Standard Time`, what Outlook, Teams and Exchange write) through
-  the core's CLDR table (`cal_core::windows_zone`), and then the series'
+  the core's CLDR table (`cal_core::windows_zone`), and then the event's
   zone is the tzdata name; any other name by the body's own `VTIMEZONE`
   (`zone_definitions.rs`: observances with a yearly nth-weekday rule or
   `RDATE`s). Such a zone keeps its own name, which no expansion knows, so its
   series repeats in UTC. A time none of the three resolves still reads as UTC.
   The same reader serves the iCal feeds and the `.ics` import.
+- **Every event with times keeps the zones of its start and end**
+  (`DESIGN-event-time-zone.md`, T3 and T4). The reader gives `Event::tzid`
+  the zone of `DTSTART` and `Event::end_tzid` that of `DTEND`, through the
+  core's `read_zone`: a `Z` value and a UTC name (a literal `TZID=UTC`) are no
+  zone, a missing `DTEND` has the start's, an all-day event has none. The
+  writer puts each edge on its own zone, with one `VTIMEZONE` for each zone
+  it writes; an edge whose zone it cannot write (a name tzdata does not know,
+  a year beyond the bundled data) goes out as a UTC value on its own, and so
+  does an edge in the second pass of an hour the clock shows twice, which
+  every reader takes as the first pass (RFC 5545 §3.3.5). A series' start
+  keeps its zone there, because its rule repeats on it, and its end moves
+  with it, so every occurrence keeps its length. A changed occurrence (a
+  `RECURRENCE-ID` block) carries no zone yet, read or written (decision F1,
+  until stage 1's PR 4).
 - **`getctag` fast-path.** When the collection's ctag is unchanged, the
   adapter can skip a full enumeration.
 - **The account is every href of its `calendar-user-address-set`.** A server

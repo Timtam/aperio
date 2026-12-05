@@ -101,8 +101,9 @@ pub fn invitation_sequence(now: DateTime<Utc>) -> u32 {
 }
 
 /// The invitation file for `event`: the appointment as Aperio writes it
-/// (series, deleted occurrences, zone), with the method, the organizer, the
-/// attendees this file goes to, its `SEQUENCE` and `DTSTAMP`.
+/// (series, deleted occurrences, the zones of its start and end), with the
+/// method, the organizer, the attendees this file goes to, its `SEQUENCE` and
+/// `DTSTAMP`.
 ///
 /// Nothing that is the user's own goes along: no reminders (the recipients
 /// set their own), no colour, no sound.
@@ -251,8 +252,11 @@ pub fn invitation_file(
             end: occurrence.end,
             all_day: occurrence.all_day,
             recurrence: None,
-            tzid: occurrence.tzid.clone(),
-            end_tzid: occurrence.end_tzid.clone(),
+            // No zone until stage 1's PR 4 (F1), as the CalDAV writer's
+            // `override_to_vevent`: an occurrence row inherits its series'
+            // zones, and this block goes out without a VTIMEZONE of its own.
+            tzid: None,
+            end_tzid: None,
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -463,6 +467,85 @@ mod tests {
             text.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
             "{text}"
         );
+    }
+
+    /// A single event goes out in the zones of its start and end, each
+    /// defined once (DESIGN-event-time-zone.md, T4), and reads back with
+    /// them: the recipient's calendar knows the clock it was made on.
+    #[test]
+    fn a_single_goes_out_in_its_zones() {
+        let ev = event(serde_json::json!({
+            "tzid": "Europe/Berlin", "end_tzid": "Europe/Berlin"
+        }));
+        let attendees = ev.attendees.clone();
+        let file = invitation_file(&ev, &invitation(InvitationMethod::Request, &attendees))
+            .expect("a file");
+        let text = unfolded(&file);
+        assert!(
+            text.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
+            "{text}"
+        );
+        assert!(
+            text.contains("DTEND;TZID=Europe/Berlin:20261204T110000"),
+            "{text}"
+        );
+        assert_eq!(text.matches("BEGIN:VTIMEZONE").count(), 1, "{text}");
+        let method = text.find("METHOD:REQUEST").unwrap();
+        let zone = text.find("BEGIN:VTIMEZONE").unwrap();
+        let vevent = text.find("BEGIN:VEVENT").unwrap();
+        assert!(method < zone && zone < vevent, "{text}");
+
+        // A flight: two zones, two definitions.
+        let flight = event(serde_json::json!({
+            "end": "2026-12-04T18:00:00Z",
+            "tzid": "Europe/Berlin", "end_tzid": "America/New_York"
+        }));
+        let file = invitation_file(&flight, &invitation(InvitationMethod::Request, &attendees))
+            .expect("a file");
+        let text = unfolded(&file);
+        assert!(
+            text.contains("DTEND;TZID=America/New_York:20261204T130000"),
+            "{text}"
+        );
+        assert_eq!(text.matches("BEGIN:VTIMEZONE").count(), 2, "{text}");
+        let read = crate::mapping::read_calendar_file(&file).expect("a calendar");
+        let back = &read.events[0];
+        assert_eq!((back.start, back.end), (flight.start, flight.end));
+        assert_eq!(back.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(back.end_tzid.as_deref(), Some("America/New_York"));
+    }
+
+    /// A changed occurrence goes out in UTC until stage 1's PR 4 (F1), even
+    /// where its row carries its series' zones: its block has no VTIMEZONE of
+    /// its own, and the editors write it no zone yet.
+    #[test]
+    fn a_changed_occurrence_goes_out_without_a_zone() {
+        let ev = event(serde_json::json!({
+            "recurrence": { "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6", "exceptions": [] },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "America/New_York"
+        }));
+        let moved = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-11T09:00:00Z",
+            "start": "2026-12-11T13:00:00Z", "end": "2026-12-11T14:00:00Z",
+            "tzid": "Europe/Berlin",
+            "end_tzid": "America/New_York"
+        }));
+        let overrides = [moved];
+        let attendees = ev.attendees.clone();
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        let text = unfolded(&invitation_file(&ev, &with).expect("a file"));
+        let at = text.find("RECURRENCE-ID").expect("a changed occurrence");
+        let (series, occurrence) = text.split_at(at);
+        assert!(
+            series.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
+            "{text}"
+        );
+        assert!(occurrence.contains("DTSTART:20261211T130000Z"), "{text}");
+        assert!(occurrence.contains("DTEND:20261211T140000Z"), "{text}");
+        assert!(!occurrence.contains("DTSTART;TZID"), "{text}");
+        assert!(!occurrence.contains("DTEND;TZID"), "{text}");
     }
 
     /// A series' changed occurrences go along: a moved one as its own VEVENT

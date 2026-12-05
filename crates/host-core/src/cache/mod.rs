@@ -89,7 +89,17 @@ mod tests;
 ///    101b): "through 5 November" on a New York series at 20:00 reaches
 ///    6 November 01:00 UTC, past the end of the UTC day a row's reach stood
 ///    at, and a range starting in between dropped that last occurrence.
-pub const CACHE_GENERATION: u32 = 10;
+/// 11: CalDAV, iCal subscriptions and files read the zones of the start and
+///    end of every event with times but a changed occurrence (decision F1),
+///    not only a series' start (DESIGN-event-time-zone.md, T3, T7). A row cached under 10 carries none on a single event and the
+///    start's zone at a series' end, so the first save of it would write UTC
+///    over the server's zone, and an end zone of its own would be lost. Until
+///    a calendar is read again, a save from such a row is compared with the
+///    server's fresh copy, which has zones: a save that changes nothing writes
+///    the same instants in UTC, and a reminder added to someone else's
+///    invitation is refused as a change of its zone. The first read replaces
+///    every row of the calendar.
+pub const CACHE_GENERATION: u32 = 11;
 
 /// `user_prefs` key holding the cache generation last applied on this device.
 pub const CACHE_GENERATION_KEY: &str = "cache.generation";

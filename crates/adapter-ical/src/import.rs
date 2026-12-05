@@ -231,6 +231,10 @@ mod tests {
         assert_eq!(event.start, at("2026-11-18T13:00:00Z"));
         assert_eq!(event.end, at("2026-11-18T14:00:00Z"));
         assert!(!event.all_day);
+        // A single's zones, start and end, under their tzdata name
+        // (DESIGN-event-time-zone.md, T3): the editor keeps them (F4).
+        assert_eq!(event.tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(event.end_tzid.as_deref(), Some("Europe/Berlin"));
         assert_eq!(event.location.as_deref(), Some("Raum 3.14"));
         assert!(
             event
@@ -297,6 +301,12 @@ mod tests {
         assert_eq!(moved.uid, None);
         assert!(moved.recurrence.is_none());
         assert_eq!(moved.start, at("2026-11-17T13:30:00Z"));
+        // A changed occurrence is read without a zone until stage 1's PR 4
+        // (F1), also where it is imported as an appointment of its own.
+        assert_eq!(
+            (moved.tzid.as_deref(), moved.end_tzid.as_deref()),
+            (None, None)
+        );
     }
 
     /// A Google invitation: UTC times, the organizer's own row is no invitee,

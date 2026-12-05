@@ -447,7 +447,10 @@ Siehe DESIGN §4.2.
     `DTSTART;TZID=Europe/Berlin:20261109T160000` durch
     `DTSTART:20261109T150000Z` (derselbe Zeitpunkt, aber die `VTIMEZONE` ist
     weg — das ist 18a) und verwarf `TRANSP`, `X-APPLE-CREATOR-IDENTITY` und
-    `X-APPLE-CREATOR-TEAM-IDENTITY`.
+    `X-APPLE-CREATOR-TEAM-IDENTITY`. Die Zone bleibt seit Schritt 3b von
+    `DESIGN-event-time-zone.md` (2026-12-05): CalDAV schreibt `DTSTART;TZID`
+    und `DTEND;TZID` mit ihrer `VTIMEZONE` auch bei Einzelterminen. Die drei
+    Eigenschaften gehen weiter verloren.
   🚩 **Den Organisator zeigen** (73a), eigene Aufgabe: eine Zeile
   „Organisiert von …“ im Editor, die Suche über `$.organizer` und der
   Organisator in der Verfügbarkeitsprüfung. Seit PR #83 fragt die Prüfung ihn
@@ -782,6 +785,17 @@ Vorschläge sind nicht aufgenommen.
       (Entscheidungen 202-213, 263-269). Messen; beachtet Google sie nicht, die
       Löschungen der importierten Serie danach absagen wie `series_create`.
       Aus dem Merge von main in PR 7 (#128, Prüfrunde 15, 2026-10-31).
+- [ ] **iCal: `DURATION` statt `DTEND` wird als Länge null gelesen.** RFC 5545
+      §3.6.1 erlaubt einem VEVENT `DURATION` an Stelle von `DTEND`. Der
+      iCal-Leser (crates/ical-mapping/src/mapping.rs, `resolve_range`) fragt
+      nur `get_end()`, das nur `DTEND` liest; ohne `DTEND` endet ein Termin
+      mit Uhrzeit bei seinem Beginn. Ein Speichern aus Aperio schreibt dann
+      `DTEND` gleich `DTSTART` und verwirft `DURATION`: Die Dauer ist beim
+      Server für alle weg. Betrifft CalDAV, iCal-Abos und den Datei-Import.
+      Abhilfe: Ende = Beginn + Dauer, Tage und Wochen auf der Uhr der Zone des
+      Beginns, Stunden, Minuten und Sekunden als feste Zeit; Test für Lesen
+      und Speichern. Gefunden in Prüfrunde 1 von Schritt 3b
+      (DESIGN-event-time-zone.md), auf main schon so.
 - [ ] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Die
       Regel dafür liegt seit 2026-11-09 im Kern (`cal_core::zone_with_clock`,
       Entscheidung 279; der EWS-Adapter nutzt sie); der iCal-Leser bräuchte
@@ -1057,12 +1071,15 @@ Vorschläge sind nicht aufgenommen.
       jedes Termins, mit Auswahl; die Zone wandert an den Termin). Seit
       2026-12-04 liegt die Zone am Termin (`Event::tzid`, `end_tzid`,
       Migration 0053), vorerst nur bei Serien; die Leser je Anbieter folgen
-      (T3, T4, T7). Ein
-      einmaliger Termin mit Uhrzeit verliert beim Speichern die Zeitzone, die
+      (T3, T4, T7). Seit 2026-12-05 reichen die Editoren die Zonen durch (3a),
+      und CalDAV, iCal-Abos, Datei-Import und Einladungsdatei lesen und
+      schreiben sie für jeden Termin mit Uhrzeit außer geänderten Vorkommen
+      (3b, F1). Bei den übrigen Anbietern verliert
+      ein einmaliger Termin mit Uhrzeit beim Speichern noch die Zeitzone, die
       der Kalenderdienst geschickt hat. Google schreibt `Etc/UTC`
       (crates/adapter-google/src/mapping.rs, range_to_write), Graph `UTC`
-      (crates/adapter-microsoft-graph/src/mapping.rs, write_datetime), CalDAV
-      `Z`, Android `UTC`, EWS gar keine Zone. Der Kern-`Event`
+      (crates/adapter-microsoft-graph/src/mapping.rs, write_datetime),
+      Android `UTC`, EWS gar keine Zone. Der Kern-`Event`
       (crates/cal-core/src/types.rs) kannte nur `recurrence.tzid`. Zu tun nach
       Entscheidung 18a, ohne Auswahl-UI: ein optionales Feld (etwa
       `start_tzid`) beim Lesen merken, durch Kern, ts-rs-Typen, DB-Migration,
