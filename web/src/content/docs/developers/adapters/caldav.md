@@ -15,7 +15,12 @@ iCloud is just CalDAV with Apple's endpoints.
   (`displayname`, `calendar-color`, `getctag`, `sync-token`).
 - **Incremental sync:** `REPORT` with `sync-collection` returns the
   resources changed since a `sync-token`, plus per-resource deletions. An
-  invalid token triggers a full re-bootstrap.
+  invalid token triggers a full re-bootstrap. The events token the host keeps
+  is `zt-{reading}~{device zone}:sync:<token>` (or `…:ctag:<ctag>`): a zone
+  only a body defines is named after the device's zone where it runs that
+  clock (see below), so a device that moved, a new naming rule
+  (`zone_definitions::zone_reading`) or a token from an older build reads the
+  calendar again once. Tasks and contacts keep bare tokens.
 - **Bootstrap / bulk read:** a depth-1 `PROPFIND` lists every resource href,
   then `calendar-multiget` / `addressbook-multiget` fetches their bodies in
   **chunks** (so a large iCloud calendar doesn't time out on one giant
@@ -178,9 +183,13 @@ Apple's well-known endpoints.
   the core's CLDR table (`cal_core::windows_zone`), and then the event's
   zone is the tzdata name; any other name by the body's own `VTIMEZONE`
   (`zone_definitions.rs`: observances with a yearly nth-weekday rule or
-  `RDATE`s). Such a zone keeps its own name, which no expansion knows, so its
-  series repeats in UTC. A time none of the three resolves still reads as UTC.
-  The same reader serves the iCal feeds and the `.ics` import.
+  `RDATE`s). Such a zone is named by the tzdata zone that runs its clock, the
+  device's zone first, then the core's order (`cal_core::zone_with_clock`,
+  decision F5 of `DESIGN-event-time-zone.md`), both edges from the event's
+  start; a clock that reads +00:00 throughout is no zone. A clock no zone
+  runs, and a definition with a part the reader could not read, keep their
+  own name, which no expansion knows. A time none of the three resolves still
+  reads as UTC. The same reader serves the iCal feeds and the `.ics` import.
 - **Every event with times keeps the zones of its start and end**
   (`DESIGN-event-time-zone.md`, T3 and T4). The reader gives `Event::tzid`
   the zone of `DTSTART` and `Event::end_tzid` that of `DTEND`, through the

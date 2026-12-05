@@ -3278,6 +3278,7 @@ version = "0.3.0"
 dependencies = [
  "cal-core",
  "chrono",
+ "iana-time-zone",
  "icalendar",
  "serde_json",
  "thiserror 1.0.69",
