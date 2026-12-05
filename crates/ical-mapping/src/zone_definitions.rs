@@ -10,20 +10,66 @@
 //! before and after, and a yearly rule on the nth weekday of a month or a list
 //! of `RDATE`s. Anything else in a definition is ignored, and a zone it cannot
 //! read stays unresolved, as before.
+//!
+//! Such a zone is named by the tzdata zone that runs its clock, the device's
+//! zone first (decision F5 of DESIGN-event-time-zone.md, as Exchange names a
+//! zone it defines in full, 232/279): [`ZoneDefinitions::zone_with_clock`]. A
+//! series then repeats on a clock the expander knows, and a save writes a
+//! zone every reader knows instead of UTC.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
 
 use crate::ical_raw::all_lines;
 
+/// The naming rule's version, in every CalDAV events token
+/// ([`zone_reading`]). Bump it when a zone only a body defines gets another
+/// name without the core's zone table changing, so every CalDAV calendar is
+/// read again.
+///
+/// 1: decision F5. A zone only a body defines is named by its clock, the
+/// device's zone first. Before, it kept its own name, which no expansion
+/// knew, and a save wrote its edges in UTC.
+pub const NAMING_RULE: u32 = 1;
+
+/// What the name of a zone only a body defines depends on besides the body:
+/// the core's zone table, the first day its clocks are compared from, and
+/// [`NAMING_RULE`]. Not the tzdata release, unlike Exchange's translation: a
+/// CalDAV account reads every calendar from the server again when this
+/// changes, and would after every update that brings a new release.
+pub fn zone_reading() -> String {
+    let (y, m, d) = cal_core::windows_zone::CLOCKS_COMPARED_FROM;
+    format!(
+        "{}.{y:04}{m:02}{d:02}.{NAMING_RULE}",
+        cal_core::windows_zone::TABLE_ID
+    )
+}
+
+/// The device's zone in tzdata's canonical spelling, `None` where the system
+/// does not say or names a zone tzdata does not know. The canonical spelling
+/// is the one [`cal_core::zone_with_clock`] compares, so a link and its
+/// target give the same CalDAV token.
+pub fn device_zone() -> Option<&'static str> {
+    iana_time_zone::get_timezone()
+        .ok()
+        .and_then(|name| cal_core::canonical_zone(name.trim()))
+}
+
 /// The zones one body defines, by `TZID`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ZoneDefinitions(HashMap<String, Vec<Observance>>);
+pub struct ZoneDefinitions {
+    zones: HashMap<String, Vec<Observance>>,
+    /// The zones with an observance that could not be read. They resolve by
+    /// what was read, as before, but are not named: their clock would be the
+    /// part that is left, not the zone's.
+    partial: HashSet<String>,
+}
 
 /// One `STANDARD` or `DAYLIGHT` block: from each onset on, the clock runs at
 /// `offset_to`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Observance {
     /// The first onset, in the local time before it.
     start: NaiveDateTime,
@@ -34,7 +80,7 @@ struct Observance {
 }
 
 /// `FREQ=YEARLY;BYMONTH=m;BYDAY=nWD`, optionally bounded by `UNTIL`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct YearlyRule {
     month: u32,
     weekday: Weekday,
@@ -45,11 +91,14 @@ struct YearlyRule {
 
 impl ZoneDefinitions {
     /// The `VTIMEZONE`s of `body`. A definition without a `TZID`, or without
-    /// an observance it can read, is left out.
+    /// an observance it can read, is left out; one that lost an observance is
+    /// kept, and marked so it is not named.
     pub fn from_body(body: &str) -> Self {
         let mut zones = HashMap::new();
+        let mut partial = HashSet::new();
         let mut tzid: Option<String> = None;
         let mut observances: Vec<Observance> = Vec::new();
+        let mut lost = false;
         let mut current: Option<Draft> = None;
         let mut in_zone = false;
         for (name, params, value) in all_lines(body) {
@@ -58,6 +107,7 @@ impl ZoneDefinitions {
                     in_zone = true;
                     tzid = None;
                     observances.clear();
+                    lost = false;
                 }
                 "BEGIN"
                     if in_zone
@@ -71,13 +121,17 @@ impl ZoneDefinitions {
                         && (value.eq_ignore_ascii_case("STANDARD")
                             || value.eq_ignore_ascii_case("DAYLIGHT")) =>
                 {
-                    if let Some(observance) = current.take().and_then(Draft::finish) {
-                        observances.push(observance);
+                    match current.take().and_then(Draft::finish) {
+                        Some(observance) => observances.push(observance),
+                        None => lost = true,
                     }
                 }
                 "END" if value.eq_ignore_ascii_case("VTIMEZONE") => {
                     if let Some(id) = tzid.take() {
                         if !observances.is_empty() {
+                            if lost {
+                                partial.insert(id.clone());
+                            }
                             zones.insert(id, std::mem::take(&mut observances));
                         }
                     }
@@ -92,19 +146,24 @@ impl ZoneDefinitions {
                 }
             }
         }
-        Self(zones)
+        Self { zones, partial }
     }
 
     /// Whether `tzid` is defined here.
     #[cfg(test)]
     pub fn defines(&self, tzid: &str) -> bool {
-        self.0.contains_key(tzid)
+        self.zones.contains_key(tzid)
+    }
+
+    /// The `TZID` of every zone defined here.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.zones.keys().map(String::as_str)
     }
 
     /// The instant the wall-clock time `local` names in the zone `tzid`, by
     /// its definition here. `None` when the body does not define it.
     pub fn resolve(&self, tzid: &str, local: NaiveDateTime) -> Option<DateTime<Utc>> {
-        let observances = self.0.get(tzid)?;
+        let observances = self.zones.get(tzid)?;
         // The latest onset at or before `local` decides the clock.
         let mut best: Option<(NaiveDateTime, i64)> = None;
         for observance in observances {
@@ -120,6 +179,68 @@ impl ZoneDefinitions {
             None => observances.iter().min_by_key(|o| o.start)?.offset_from,
         };
         Some(Utc.from_utc_datetime(&(local - Duration::seconds(offset))))
+    }
+
+    /// Which tzdata zone runs the clock `tzid` is defined with here, for an
+    /// event first starting at `first_start`, by the core's rule
+    /// ([`cal_core::zone_with_clock`]: UTC, then `device`, then the Windows
+    /// ids' zones, then every listed zone). `None` when `tzid` is not defined
+    /// here, or lost an observance.
+    ///
+    /// Remembered per definition, first start and device zone, as Exchange
+    /// remembers its definitions (`read_series_definition`): a refresh reads
+    /// one zone for many events, and the comparison walks five years of days
+    /// for each zone it tries.
+    pub fn zone_with_clock(
+        &self,
+        tzid: &str,
+        first_start: DateTime<Utc>,
+        device: Option<&str>,
+    ) -> Option<cal_core::ClockMatch> {
+        type Key = (Vec<Observance>, DateTime<Utc>, Option<String>);
+        static NAMED: OnceLock<Mutex<HashMap<Key, cal_core::ClockMatch>>> = OnceLock::new();
+        if self.partial.contains(tzid) {
+            return None;
+        }
+        let observances = self.zones.get(tzid)?;
+        let key = (observances.clone(), first_start, device.map(str::to_string));
+        let named = NAMED.get_or_init(Default::default);
+        if let Some(known) = named.lock().ok().and_then(|known| known.get(&key).copied()) {
+            return Some(known);
+        }
+        let answer = cal_core::zone_with_clock(&DefinedClock(observances), first_start, device);
+        if let Ok(mut known) = named.lock() {
+            known.insert(key, answer);
+        }
+        Some(answer)
+    }
+}
+
+/// One defined zone as a [`cal_core::Clock`]: the offset in force at an
+/// instant, from the same onsets [`ZoneDefinitions::resolve`] reads.
+struct DefinedClock<'a>(&'a [Observance]);
+
+impl cal_core::Clock for DefinedClock<'_> {
+    fn offset_at(&self, at: DateTime<Utc>) -> Option<i32> {
+        // An onset is a wall time on the clock before it, so it falls at that
+        // time less the offset it changes from. The latest onset at or before
+        // `at` decides the clock.
+        let mut best: Option<(NaiveDateTime, i64)> = None;
+        for observance in self.0 {
+            let shift = Duration::seconds(observance.offset_from);
+            for onset in observance.onsets_through(at.naive_utc() + shift) {
+                let falls = onset - shift;
+                if best.is_none_or(|(when, _)| falls > when) {
+                    best = Some((falls, observance.offset_to));
+                }
+            }
+        }
+        // Before every onset: the clock the earliest one changes from.
+        let offset = match best {
+            Some((_, offset)) => offset,
+            None => self.0.iter().min_by_key(|o| o.start)?.offset_from,
+        };
+        i32::try_from(offset).ok()
     }
 }
 
@@ -308,6 +429,7 @@ fn nth_weekday(value: &str) -> Option<(i64, Weekday)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cal_core::{Clock, ClockMatch};
 
     /// What Outlook writes for a zone it has no id for: Berlin's clock under
     /// a name of its own.
@@ -402,6 +524,134 @@ BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0
 RRULE:FREQ=MONTHLY;BYDAY=-1SU\r\nEND:STANDARD\r\n\
 END:VTIMEZONE\r\n";
         assert!(!ZoneDefinitions::from_body(body).defines("Odd"));
+    }
+
+    fn clock<'a>(zones: &'a ZoneDefinitions, tzid: &str) -> DefinedClock<'a> {
+        DefinedClock(zones.zones.get(tzid).expect("defined"))
+    }
+
+    /// A defined clock changes at the instant of each onset, an onset being a
+    /// wall time on the clock before it, and runs Berlin's clock through a
+    /// whole comparison window (decision F5).
+    #[test]
+    fn a_defined_clock_changes_at_each_onset() {
+        let zones = ZoneDefinitions::from_body(CUSTOM);
+        let custom = clock(&zones, "Customized Time Zone");
+        // Spring: 02:00 at +01:00 is 01:00 UTC on 29 March 2026.
+        assert_eq!(custom.offset_at(utc("2026-03-29 00:59")), Some(3600));
+        assert_eq!(custom.offset_at(utc("2026-03-29 01:00")), Some(7200));
+        // Autumn: 03:00 at +02:00 is 01:00 UTC on 25 October 2026.
+        assert_eq!(custom.offset_at(utc("2026-10-25 00:59")), Some(7200));
+        assert_eq!(custom.offset_at(utc("2026-10-25 01:00")), Some(3600));
+        let berlin = cal_core::TzClock(cal_core::zone_of("Europe/Berlin").unwrap());
+        let window = cal_core::clock_window(utc("2026-01-01 00:00"));
+        assert_eq!(
+            cal_core::first_clock_difference(&custom, &berlin, window),
+            None
+        );
+    }
+
+    /// A definition without a rule runs one offset; one with dates runs the
+    /// clock its onsets give, and the one the earliest changes from before.
+    #[test]
+    fn a_clock_without_a_rule_and_one_with_dates_read_their_offsets() {
+        let body = "BEGIN:VTIMEZONE\r\nTZID:Fixed\r\n\
+BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0530\r\nTZOFFSETTO:+0530\r\nEND:STANDARD\r\n\
+END:VTIMEZONE\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Dated\r\n\
+BEGIN:STANDARD\r\nDTSTART:20261025T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:20260329T020000\r\nRDATE:20270328T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nEND:DAYLIGHT\r\n\
+END:VTIMEZONE\r\n";
+        let zones = ZoneDefinitions::from_body(body);
+        let fixed = clock(&zones, "Fixed");
+        assert_eq!(fixed.offset_at(utc("1960-01-01 00:00")), Some(19800));
+        assert_eq!(fixed.offset_at(utc("2026-11-16 10:00")), Some(19800));
+        let dated = clock(&zones, "Dated");
+        assert_eq!(dated.offset_at(utc("2026-01-15 10:00")), Some(3600));
+        assert_eq!(dated.offset_at(utc("2026-07-01 10:00")), Some(7200));
+        assert_eq!(dated.offset_at(utc("2026-12-01 10:00")), Some(3600));
+        assert_eq!(dated.offset_at(utc("2027-04-01 10:00")), Some(7200));
+        assert_eq!(dated.offset_at(utc("2030-01-01 10:00")), Some(7200));
+        // The fixed one runs India's clock; the dated one, on +02:00 for
+        // good from 2027 on, runs no zone's clock.
+        assert_eq!(
+            zones.zone_with_clock("Fixed", utc("2026-07-01 10:00"), Some("Asia/Kolkata")),
+            Some(ClockMatch::Zone("Asia/Kolkata"))
+        );
+        assert_eq!(
+            zones.zone_with_clock("Dated", utc("2026-07-01 10:00"), Some("Europe/Berlin")),
+            Some(ClockMatch::NoZone)
+        );
+    }
+
+    /// A defined zone is named by the zone that runs its clock (decision F5,
+    /// as Exchange names a zone it defines, 279): the device's own where it
+    /// does, Berlin and Paris alike, else the first in the core's order,
+    /// Budapest for Windows' "Central Europe". The answer is remembered per
+    /// device: Berlin again after Paris is Berlin.
+    #[test]
+    fn a_defined_zone_is_named_by_its_clock_the_devices_zone_first() {
+        let zones = ZoneDefinitions::from_body(CUSTOM);
+        let start = utc("2026-07-01 16:00");
+        let named = |device| zones.zone_with_clock("Customized Time Zone", start, device);
+        let zone = |name| Some(ClockMatch::Zone(name));
+        assert_eq!(named(Some("Europe/Berlin")), zone("Europe/Berlin"));
+        assert_eq!(named(Some("Europe/Paris")), zone("Europe/Paris"));
+        assert_eq!(named(Some("Europe/Berlin")), zone("Europe/Berlin"));
+        assert_eq!(named(Some("America/New_York")), zone("Europe/Budapest"));
+        assert_eq!(named(None), zone("Europe/Budapest"));
+        assert_eq!(zones.zone_with_clock("Unbekannt", start, None), None);
+
+        // The southern summer, from October to April.
+        let sydney = "BEGIN:VTIMEZONE\r\nTZID:Eigene Zone\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+1100\r\nTZOFFSETTO:+1000\r\n\
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+1000\r\nTZOFFSETTO:+1100\r\n\
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=10\r\nEND:DAYLIGHT\r\n\
+END:VTIMEZONE\r\n";
+        assert_eq!(
+            ZoneDefinitions::from_body(sydney).zone_with_clock(
+                "Eigene Zone",
+                start,
+                Some("Australia/Sydney")
+            ),
+            zone("Australia/Sydney")
+        );
+    }
+
+    /// +00:00 throughout is no zone, even where the device's zone runs it; a
+    /// clock no zone runs gets no name, and neither does a definition that
+    /// lost an observance, whose clock would be the part that is left.
+    #[test]
+    fn a_utc_clock_is_no_zone_and_an_unknown_or_partial_clock_gets_no_name() {
+        let body = "BEGIN:VTIMEZONE\r\nTZID:Null\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0000\r\nEND:STANDARD\r\n\
+END:VTIMEZONE\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Krumm\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:+0317\r\nTZOFFSETTO:+0317\r\nEND:STANDARD\r\n\
+END:VTIMEZONE\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Halb\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+RRULE:FREQ=MONTHLY;BYDAY=-1SU\r\nEND:DAYLIGHT\r\n\
+END:VTIMEZONE\r\n";
+        let zones = ZoneDefinitions::from_body(body);
+        let start = utc("2026-07-01 16:00");
+        assert_eq!(
+            zones.zone_with_clock("Null", start, Some("Africa/Abidjan")),
+            Some(ClockMatch::Utc)
+        );
+        assert_eq!(
+            zones.zone_with_clock("Krumm", start, None),
+            Some(ClockMatch::NoZone)
+        );
+        // The partial zone still resolves by what was read, as before.
+        assert!(zones.defines("Halb"));
+        assert_eq!(
+            zones.zone_with_clock("Halb", start, Some("Europe/Berlin")),
+            None
+        );
     }
 
     #[test]
