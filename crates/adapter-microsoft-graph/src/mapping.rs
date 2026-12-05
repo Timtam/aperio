@@ -3059,7 +3059,12 @@ mod series_clock_tests {
         ));
         ev.clear_recurrence = true;
         let json = serde_json::to_value(event_to_body_in(&ev, &device(0)).unwrap()).unwrap();
-        assert_eq!(json["recurrence"], serde_json::Value::Null, "{json}");
+        // `null` itself, Graph's delete value: a missing key keeps the pattern.
+        assert_eq!(
+            json.get("recurrence"),
+            Some(&serde_json::Value::Null),
+            "{json}"
+        );
         assert_eq!(
             edge(&json, "start"),
             wall("2026-06-05T10:00:00", "Europe/Berlin")

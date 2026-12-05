@@ -102,8 +102,9 @@ mod tests;
 /// 12: Google (`start.timeZone`, `end.timeZone`) and Microsoft 365
 ///    (`originalStartTimeZone`, `originalEndTimeZone`, through the
 ///    `microsoft-zones` rule) read the zones of both edges of every event with
-///    times but a changed occurrence (decision F1; DESIGN-event-time-zone.md,
-///    T3, T7). A row cached under 11 carries none on a single event, and
+///    times (DESIGN-event-time-zone.md, T3, T7), but a changed occurrence at
+///    Google and any occurrence or exception at Microsoft 365, whose reads
+///    return no series master (decision F1). A row cached under 11 carries none on a single event, and
 ///    neither adapter compares a save with the server's copy, so until the
 ///    calendar is read again such a row writes what 11 wrote: `Etc/UTC` at
 ///    Google where it writes start and end, `UTC` at Microsoft 365. The reset

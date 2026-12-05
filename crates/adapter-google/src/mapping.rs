@@ -962,7 +962,21 @@ pub struct EventRemindersWrite {
 pub fn new_event_to_body(new: &NewEvent) -> EventWriteBody {
     let repeats = new.recurrence.is_some();
     let start_zone = created_zone(new.tzid.as_deref(), new.all_day, repeats, "start");
-    let end_zone = created_zone(new.end_tzid.as_deref(), new.all_day, repeats, "end");
+    let end_zone = match created_zone(new.end_tzid.as_deref(), new.all_day, repeats, "end") {
+        // A series' end in a zone tzdata does not know goes out on the start's
+        // zone, as before each edge had its own: sent as it is, Google would
+        // refuse the whole create, and the editor refuses only a start's zone.
+        Some(name)
+            if repeats && start_zone != Some(name) && cal_core::tzdata_spelling(name).is_none() =>
+        {
+            warn!(
+                zone = name,
+                "a series' end in a zone tzdata does not know goes out in its start's zone"
+            );
+            start_zone
+        }
+        zone => zone,
+    };
     EventWriteBody {
         id: None,
         summary: Some(new.title.clone()),
@@ -988,8 +1002,9 @@ pub fn new_event_to_body(new: &NewEvent) -> EventWriteBody {
 /// goes out as "Europe/Berlin", a link stays a link). A name tzdata does not
 /// know falls away from a single and the edge goes out in `Etc/UTC`, with a
 /// log line (decision F3), where Google would refuse the whole create; a
-/// series keeps it as before, its zone refused in the editor (E4). Only a
-/// create: an update writes the names Google gave, as read.
+/// series keeps it at its start as before, its zone refused in the editor
+/// (E4), and its end goes out on the start's zone ([`new_event_to_body`]).
+/// Only a create: an update writes the names Google gave, as read.
 fn created_zone<'a>(
     stored: Option<&'a str>,
     all_day: bool,
@@ -2973,7 +2988,12 @@ mod tests {
             ..zoned_single("Europe/Berlin", "Europe/Berlin")
         };
         let json = serde_json::to_value(event_to_body(&ev)).unwrap();
-        assert_eq!(json["recurrence"], serde_json::Value::Null, "{json}");
+        // `null` itself, Google's delete value: a missing key keeps the repeat.
+        assert_eq!(
+            json.get("recurrence"),
+            Some(&serde_json::Value::Null),
+            "{json}"
+        );
         assert_eq!(json["start"]["timeZone"], "Europe/Berlin", "{json}");
         assert_eq!(json["end"]["timeZone"], "Europe/Berlin", "{json}");
     }
@@ -3007,6 +3027,17 @@ mod tests {
         };
         let json = serde_json::to_value(new_event_to_body(&series)).unwrap();
         assert_eq!(json["start"]["timeZone"], "Customized Time Zone", "{json}");
+        assert_eq!(json["end"]["timeZone"], "Customized Time Zone", "{json}");
+        // A series' end in a zone tzdata does not know goes out on its start's
+        // zone, as before each edge had its own: sent as it is, Google would
+        // refuse the whole create (review round 1).
+        let end_unknown = NewEvent {
+            recurrence: series.recurrence.clone(),
+            ..new_single(Some("Europe/Berlin"), Some("Customized Time Zone"))
+        };
+        let json = serde_json::to_value(new_event_to_body(&end_unknown)).unwrap();
+        assert_eq!(json["start"]["timeZone"], "Europe/Berlin", "{json}");
+        assert_eq!(json["end"]["timeZone"], "Europe/Berlin", "{json}");
         let as_read = serde_json::to_value(event_to_body(&zoned_single(
             "europe/berlin",
             "europe/berlin",

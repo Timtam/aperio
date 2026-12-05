@@ -1089,7 +1089,8 @@ Vorschläge sind nicht aufgenommen.
       und CalDAV, iCal-Abos, Datei-Import und Einladungsdatei lesen und
       schreiben sie für jeden Termin mit Uhrzeit außer geänderten Vorkommen
       (3b, F1); Google und Microsoft 365 ebenso (3c-2), deren geänderte
-      Vorkommen weiter in `Etc/UTC` bzw. `UTC` hinausgehen (F1). Bei den
+      Vorkommen (bei Microsoft 365 alle Vorkommen) weiter in `Etc/UTC` bzw.
+      `UTC` hinausgehen (F1). Bei den
       übrigen Anbietern verliert ein einmaliger Termin mit Uhrzeit beim
       Speichern noch die Zeitzone, die der Kalenderdienst geschickt hat:
       Android schreibt `UTC`, EWS gar keine Zone. Der Kern-`Event`

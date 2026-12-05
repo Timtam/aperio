@@ -14,8 +14,9 @@ eine VTIMEZONE definiert, den Namen der Zone, die ihre Uhr fährt; mit 3c-1
 liegt die Regel für Windows-Zonen in der Bibliothek `microsoft-zones` (G1),
 die Exchange und Microsoft 365 teilen; mit 3c-2 lesen und schreiben Google
 und Microsoft 365 die Zonen jedes Termins mit Uhrzeit, wieder außer bei
-geänderten Vorkommen, und jedes Konto liest einmal neu (`CACHE_GENERATION`
-12). Toni
+geänderten Vorkommen (bei Microsoft 365 jedem Vorkommen, weil es nur
+Vorkommen liest), und jedes Konto liest einmal neu (`CACHE_GENERATION` 12).
+Toni
 hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -446,13 +447,18 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   seiner Sync-Marke), bleibt in `windows_tz.rs`.
   3c-2, gebaut: Google und Microsoft 365 lesen und schreiben die Zonen jedes
   Termins mit Uhrzeit, am Beginn und am Ende, außer bei geänderten Vorkommen
-  (F1); `CACHE_GENERATION` 12. Google liest jeden Rand über `read_zone` und
+  (F1); bei Microsoft 365 trägt jedes Vorkommen einer Serie keine: Der
+  Adapter liest keine Serienköpfe, die Ansichten zeigen jedes Vorkommen wie
+  einen Einzeltermin, und eine gelesene Zone ginge beim Speichern,
+  Verschieben und Kopieren mit. `CACHE_GENERATION` 12. Google liest jeden Rand über `read_zone` und
   schreibt jeden mit seinem Namen, die Wiederholungszeilen auf der Zone des
   Beginns; eine Ausnahme-Id geht ohne Zone hinaus, weil die Ansicht einem
   aufgeklappten Vorkommen die Zonen seiner Serie gibt. Ein neuer Termin
   schickt die Namen in tzdatas Schreibweise; eine Zone, die tzdata nicht
   kennt, fällt bei einem Einzeltermin weg, und der Rand geht in `Etc/UTC`
-  (F3), wo Google sonst das ganze Anlegen ablehnte. Microsoft 365 liest die
+  (F3), wo Google sonst das ganze Anlegen ablehnte; bei einer Serie bleibt
+  sie am Beginn (E4 lehnt sie im Editor ab), und ein solches Ende geht wie
+  vor 3c-2 auf der Zone des Beginns hinaus (Prüfrunde 1). Microsoft 365 liest die
   ursprünglichen Zonen über `read_edges` (T3), schreibt jeden Rand als
   Wanduhrzeit auf seiner Zone und den Wiederholungsbereich auf der Zone des
   Beginns; ein Rand in einer doppelten Stunde geht bei einem Termin ohne
@@ -555,7 +561,9 @@ kann es ändern):
 - Google bekommt immer ein `timeZone`, `Etc/UTC` wo ein Rand keine Zone hat
   (T4), und den Zeitpunkt genau in UTC; darum braucht Google keine Regel für
   die doppelte Stunde. Ein Update schreibt die Namen, wie sie gelesen wurden;
-  nur ein neuer Termin schickt sie in tzdatas Schreibweise.
+  nur ein neuer Termin schickt sie in tzdatas Schreibweise. Das Ende einer
+  neuen Serie in einer Zone, die tzdata nicht kennt, geht auf der Zone des
+  Beginns hinaus, mit Protokollzeile.
 - Microsoft 365 liest `original*` als Paar und fällt nur ohne ursprüngliche
   Startzone auf `start`/`end` zurück; Namen kommen in tzdatas kanonischer
   Schreibweise. Das Ende einer Serie liest es auf der Zone des Beginns, und

@@ -170,7 +170,8 @@ Colours: Google calendars expose a `backgroundColor` hex, taken directly.
   views hand an expanded occurrence its series' zones. A create sends the
   names as tzdata spells them, and a zone tzdata does not know falls away
   from a single, logged, where Google would refuse the whole create (F3); a
-  series keeps it. An update writes the names as read.
+  series keeps it at its start, and its end goes out on the start's zone,
+  as before each edge had its own. An update writes the names as read.
 - **Zone data.** Wall clocks are read and written with the tzdata Aperio
   bundles (jiff-tzdb, tzdata 2026f, `cal_core::Zone`). For a zone whose
   rules Google's data reads differently (a release newer or older than
