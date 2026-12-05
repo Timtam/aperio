@@ -46,14 +46,23 @@ import {
   type WholeSeriesPlan,
 } from '@aperio/shared';
 
-/** The tail's repeat with its zone in one object, as these cases read it;
- *  the zone is written on the event, of its start and of its end alike. */
+/** The tail's repeat with its zone in one object, as these cases read it.
+ *  A case that names only the master's start zone stands for a stored row,
+ *  whose end runs on it; the tail writes the zone on the event, of its start
+ *  and of its end alike. */
 function tailRecurrenceFor(input: Parameters<typeof tailSeriesFor>[0]): TailRecurrence | null {
-  const series = tailSeriesFor(input);
+  const { master } = input;
+  const series = tailSeriesFor({
+    ...input,
+    master: { ...master, end_tzid: master.end_tzid === undefined ? (master.tzid ?? null) : master.end_tzid },
+  });
   expect(series.end_tzid).toBe(series.tzid);
   if (series.recurrence === null) {
-    // No rule, no series: and no zone with it.
-    expect(series.tzid).toBeNull();
+    // No rule, no series: a single event, which keeps the master's zone
+    // while it keeps its kind (F2) and takes none where it changes it.
+    expect(series.tzid).toBe(
+      input.tail.all_day === master.all_day ? (input.plan.tail.tzid ?? null) : null,
+    );
     return null;
   }
   return { ...series.recurrence, tzid: series.tzid };
@@ -1990,6 +1999,57 @@ describe('tailRecurrenceFor: a whole series moved from its own start (198)', () 
       whole: true,
     });
     expect(tail?.exceptions).toEqual(['2026-08-03T09:00:00.000Z']);
+  });
+});
+
+describe("tailSeriesFor: the master's own end zone (3a)", () => {
+  /** A weekly flight that leaves Berlin and lands in New York. */
+  const flight = {
+    ...weekly,
+    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] as string[] },
+    tzid: 'Europe/Berlin' as string | null,
+    end_tzid: 'America/New_York' as string | null,
+  };
+  const cut = '2026-08-17T08:00:00.000Z';
+
+  it('keeps the end zone while the tail stays timed (E7)', () => {
+    const series = tailSeriesFor({
+      endsByDate: false,
+      master: flight,
+      cutoffIso: cut,
+      plan: planSeriesSplit(flight, cut, [])!,
+      tail: { start: cut, all_day: false },
+    });
+    expect(series.tzid).toBe('Europe/Berlin');
+    expect(series.end_tzid).toBe('America/New_York');
+  });
+
+  it('gives both edges none where the tail becomes all-day', () => {
+    const series = tailSeriesFor({
+      endsByDate: false,
+      master: flight,
+      cutoffIso: cut,
+      plan: planSeriesSplit(flight, cut, [])!,
+      tail: { start: '2026-08-16T22:00:00.000Z', all_day: true },
+    });
+    expect(series.tzid).toBeNull();
+    expect(series.end_tzid).toBeNull();
+  });
+
+  it('keeps both zones where the repeat is cleared (F2)', () => {
+    const series = tailSeriesFor({
+      endsByDate: false,
+      master: flight,
+      cutoffIso: cut,
+      plan: planSeriesSplit(flight, cut, [])!,
+      tail: { start: cut, all_day: false },
+      rule: { form: null, opened: 'FREQ=WEEKLY;BYDAY=MO' },
+    });
+    expect(series).toEqual({
+      recurrence: null,
+      tzid: 'Europe/Berlin',
+      end_tzid: 'America/New_York',
+    });
   });
 });
 

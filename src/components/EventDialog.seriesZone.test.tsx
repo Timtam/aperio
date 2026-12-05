@@ -76,6 +76,7 @@ const SERIES: CalendarEvent = {
     exceptions: ['2026-06-22T07:00:00.000Z'],
   },
   tzid: 'Europe/Berlin',
+  end_tzid: 'Europe/Berlin',
   color_label: null,
   reminders: [],
   attendees: [],
@@ -134,6 +135,9 @@ vi.mock('./RecurrenceSelector', () => ({
       </button>
       <button type="button" onClick={() => onChange('FREQ=WEEKLY;BYDAY=TU')}>
         tuesdays
+      </button>
+      <button type="button" onClick={() => onChange(null)}>
+        never
       </button>
     </>
   ),
@@ -205,6 +209,7 @@ describe('EventDialog → editing a series as a whole', () => {
       ...SERIES,
       recurrence: { ...SERIES.recurrence },
       tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
     } as unknown as CalendarEvent;
     const sent = await saveEdited(inNewYork);
     expect(sent?.tzid).toBe('America/New_York');
@@ -223,6 +228,7 @@ describe('EventDialog → editing a series as a whole', () => {
       end: '2026-06-16T00:30:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: ['2026-06-22T23:30:00.000Z'] },
       tzid: null,
+      end_tzid: null,
     } as unknown as CalendarEvent;
     const sent = await saveEdited(utc);
     expect(sent?.tzid ?? null).toBeNull();
@@ -230,8 +236,15 @@ describe('EventDialog → editing a series as a whole', () => {
   });
 
   it("gives a one-off event that becomes a series the device's zone", async () => {
+    // Zones of its own, so the device's can be told apart: a single event
+    // that becomes a series stays on the device's until stage 2.
     deviceInBerlin();
-    const oneOff = { ...SERIES, recurrence: null } as unknown as CalendarEvent;
+    const oneOff = {
+      ...SERIES,
+      recurrence: null,
+      tzid: 'America/New_York',
+      end_tzid: 'Europe/London',
+    } as unknown as CalendarEvent;
     const sent = await saveEdited(oneOff, () => {
       fireEvent.click(screen.getByRole('button', { name: 'weekly' }));
     });
@@ -291,6 +304,84 @@ describe('EventDialog → editing a series as a whole', () => {
   });
 });
 
+/**
+ * DESIGN-event-time-zone.md, "PR 3 in fünf Schritten", 3a: a save writes back
+ * the zones it read, so the change detection, which compares the names as
+ * text, sees no change nobody made, and no provider writes UTC over its own
+ * zone on the first save.
+ */
+describe('EventDialog → the zones a stored event keeps', () => {
+  /** A one-off flight: leaves Berlin, lands in New York. */
+  const FLIGHT = {
+    ...SERIES,
+    id: 'ev-flight',
+    title: 'Flug',
+    recurrence: null,
+    tzid: 'Europe/Berlin',
+    end_tzid: 'America/New_York',
+  } as unknown as CalendarEvent;
+
+  it("sends a single event's zones exactly as read", async () => {
+    deviceInBerlin();
+    const sent = await saveEditedEvent(FLIGHT);
+    expect(sent.recurrence).toBeNull();
+    expect(sent.tzid).toBe('Europe/Berlin');
+    expect(sent.end_tzid).toBe('America/New_York');
+  });
+
+  it('keeps a UTC name and an alias as spelled', async () => {
+    // Google answers `Etc/UTC` for a single written without a zone; written
+    // back as none, it would read as a change.
+    deviceInBerlin();
+    const sent = await saveEditedEvent({
+      ...FLIGHT,
+      tzid: 'Etc/UTC',
+      end_tzid: 'Asia/Calcutta',
+    } as unknown as CalendarEvent);
+    expect(sent.tzid).toBe('Etc/UTC');
+    expect(sent.end_tzid).toBe('Asia/Calcutta');
+  });
+
+  it('sends no zone for a single event made all-day', async () => {
+    deviceInBerlin();
+    const sent = await saveEditedEvent(FLIGHT, () => {
+      fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
+    });
+    expect(sent.all_day).toBe(true);
+    expect(sent.tzid ?? null).toBeNull();
+    expect(sent.end_tzid ?? null).toBeNull();
+  });
+
+  it('keeps the own end zone of an untouched series (E7)', async () => {
+    deviceInBerlin();
+    const sent = await saveEdited({
+      ...SERIES,
+      recurrence: { ...SERIES.recurrence },
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent);
+    expect(sent?.tzid).toBe('Europe/Berlin');
+    expect(sent?.end_tzid).toBe('America/New_York');
+  });
+
+  it('keeps the zones of a series whose repeat is switched off (F2)', async () => {
+    deviceInBerlin();
+    const sent = await saveEditedEvent(
+      {
+        ...SERIES,
+        recurrence: { ...SERIES.recurrence },
+        tzid: 'America/New_York',
+        end_tzid: 'Europe/London',
+      } as unknown as CalendarEvent,
+      () => {
+        fireEvent.click(screen.getByRole('button', { name: 'never' }));
+      },
+    );
+    expect(sent.recurrence).toBeNull();
+    expect(sent.tzid).toBe('America/New_York');
+    expect(sent.end_tzid).toBe('Europe/London');
+  });
+});
+
 describe('EventDialog → a row of a series saved as the whole series', () => {
   it('keeps the series start when the dates are untouched', async () => {
     // The form holds the July occurrence; writing it as it is moved the series
@@ -303,6 +394,17 @@ describe('EventDialog → a row of a series saved as the whole series', () => {
     expect(sent.end).toBe(SERIES.end);
     expect(sent.recurrence).toEqual(SERIES.recurrence);
     expect(sent.tzid ?? null).toBe(SERIES.tzid ?? null);
+  });
+
+  it("keeps the series' own end zone when nothing is changed (E7)", async () => {
+    // The row opened is the occurrence; the series written is the one
+    // loaded, with the end zone it stores.
+    deviceInBerlin();
+    onFile.series = { ...SERIES, end_tzid: 'America/New_York' } as CalendarEvent;
+    const sent = await saveEditedEvent(JULY_OCCURRENCE, undefined, 'series');
+    expect(sent.id).toBe('ev-series');
+    expect(sent.tzid).toBe('Europe/Berlin');
+    expect(sent.end_tzid).toBe('America/New_York');
   });
 
   it('gives the whole series a new time and takes its exceptions along', async () => {

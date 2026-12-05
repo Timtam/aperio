@@ -4,7 +4,9 @@ Status: **entschieden (2026-12-01), Stufe 1 im Bau.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
 2026-12-04), vorerst nur für Serien: Ein Einzeltermin trägt noch keine Zone,
-bis die Leser sie liefern (T3, T4, T7). Toni hat die
+bis die Leser sie liefern (T3, T4, T7). Die Anbieter kommen in fünf Schritten
+(„PR 3 in fünf Schritten“, Entscheidungen F1 bis F7 vom 5. Dezember); mit 3a
+reichen die Editoren die Zonen eines Einzeltermins schon durch. Toni hat die
 Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -185,8 +187,8 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
 - Lokale Kalender: zwei Spalten (T6).
 
 **T4 — Schreiben je Anbieter.** Jeder Schreiber schreibt `tzid` und `end_tzid`,
-wo gesetzt, sonst UTC wie heute (`written_series_zone` wird zu einer Regel für
-alle Termine und beide Ränder). Exchange schreibt die Zonen vor Beginn und
+wo gesetzt, sonst UTC wie heute (`written_series_zone` ist seit 3a
+`written_zone`, eine Regel für alle Termine und beide Ränder). Exchange schreibt die Zonen vor Beginn und
 Ende (240, sonst verschiebt eine neue Zone die gespeicherte Uhrzeit) und beim
 Entfernen ausdrücklich `UTC` (99a). CalDAV schreibt `TZID` mit `VTIMEZONE`
 (`vtimezone_for`), für DTEND die eigene. Android hört auf, bei jedem Speichern
@@ -217,9 +219,21 @@ bekommt ihre Namen.
 
 **T7 — Zwischenspeicher neu füllen.** Ohne das tragen alle schon gelesenen
 Termine „keine Zone“, und das erste Speichern schriebe UTC über die Zone des
-Anbieters. Also `CACHE_GENERATION` 11, Exchange `ITEM_PARSER`/`READ_RULE`
-eins höher, Graphs Delta-Marken verworfen (neues `$select`), im selben Schritt,
-in dem die Leser die Zonen liefern.
+Anbieters. Also `CACHE_GENERATION` eins höher im selben Schritt, in dem die
+Leser die Zonen liefern; das verwirft auch Graphs Delta-Marken und Googles
+Sync-Marken (`reset_account_sync`). Graph setzt kein `$select`. Exchange füllt
+sich über `READ_RULE` selbst neu (ein Stand aus einer anderen Übersetzung gibt
+jedes gespeicherte Element neu aus, ohne alles neu zu holen); `ITEM_PARSER`
+bleibt, weil der Parser `StartTimeZone`/`EndTimeZone` schon liest. Die
+Gerätekalender lesen bei jedem Durchgang das ganze Fenster und brauchen nichts.
+Jede Erhöhung von `CACHE_GENERATION` holt auch jeden Exchange-Ordner neu.
+Härter als der Neubau ist die Reihenfolge: Die Editoren müssen die Zone eines
+Einzeltermins durchreichen, bevor ein Leser sie liefert. Sonst sieht
+`changed_fields` eine Zonenänderung, die niemand gemacht hat (gelesen „Berlin“,
+gesendet `null`), und Google, Exchange und CalDAV schreiben beim ersten
+Speichern UTC über die Zone des Anbieters. Ein Leser ohne Neubau ist dagegen
+nicht schlechter als heute: Eine alte Zeile trägt `null`, der Editor sendet
+`null`, geschrieben wird UTC wie bisher.
 
 **T8 — Was ein Kalender über Zonen erklärt.** Die Angabe wandert von
 `recurrence.time_zones` an den Kalender selbst, denn sie gilt jetzt für jeden
@@ -304,11 +318,87 @@ Gerätezeit, die die Ansicht zeigt.
    - Kann jeder Anbieter ein Vorkommen mit eigener Zone schreiben (E11, T8)?
    - Was zeigen die Einladungsmails der Anbieter und die Einladungsdatei beim
      Empfänger?
+   Zu Stufe 1 gehören außerdem die Messpunkte, die die Kartierung für PR 3
+   gefunden hat (F7, siehe „PR 3 in fünf Schritten“).
 2. **Auswahl in beiden Editoren** (E1, E2, E4, E6, E7, E9 bis E11; T10, T12),
    Desktop und Handy im selben PR, Regeln in `shared` und im Kern.
 3. **Die übrigen Wege:** Schnell-Hinzufügen, Siri und Magic Tap (Vorgabe E1),
    Ziehen in den Ansichten (E13, T13), Kopieren, Duplizieren, Verschieben,
    Import, Mitziehen bei Gruppen (E12), die Einladung zum Lesen (E3).
+
+## PR 3 in fünf Schritten (2026-12-05)
+
+Die Kartierung (wf_b50b4c78-a0b, nur lesend, auf main c3da2729) hat T3, T4
+und T7 in fünf Schritte geteilt. 3a wird zuerst gemergt; danach ist die
+Reihenfolge frei, und jeder Schritt ist für sich sicher.
+
+- **3a — Kernregeln und Durchreichen, ohne sichtbare Änderung.**
+  `cal_core::written_zone` (bisher `written_series_zone`) für jeden Termin
+  und jeden Rand; `cal_core::read_zone` als eine Leseregel für alle Leser
+  (leer und die 18 UTC-Namen heißen keine Zone, jeder andere Name bleibt, wie
+  er gelesen wurde). Die Editoren reichen die Zonen eines gespeicherten
+  Einzeltermins unverändert durch (nie umbenannt, nie kanonisiert;
+  `zonesToSave`), auch die einer Serie, deren Wiederholung ausgeschaltet wird
+  (F2), und die eines Termins aus einer Datei (F4). Eine Serie, deren Zone
+  niemand anfasst, behält ihre eigene Endzone, beim Speichern wie beim Teilen
+  („diesen und alle folgenden“). Die Einladungsdatei vergleicht die Zonen
+  jedes Termins mit Uhrzeit, Beginn und Ende; ganztägige tragen keine.
+- **3b — CalDAV, iCal-Abo, Datei-Import, Einladungsdatei**, dazu
+  `CACHE_GENERATION` 11. Behebt den iCloud-Fall aus Live-Runde 6 (18a).
+  Danach als eigener kleiner Schritt die Zonen, die nur eine VTIMEZONE
+  definiert (F5).
+- **3c — Google und Microsoft 365**, `CACHE_GENERATION` eins höher. Dazu
+  die Regel für Windows-Zonen, die Graph und Exchange dann teilen (bisher
+  nur in `adapter-ews`). Wo sie liegt, entscheidet dieser Schritt: Windows-
+  Namen sind ein Anbieter-Detail und gehören nicht in den Kern, eher in eine
+  gemeinsame Bibliothek der beiden Adapter. Ursprünglich für 3a geplant.
+- **3d — Exchange**, `READ_RULE` 9.
+- **3e — Gerätekalender**: Rust, Swift und Kotlin zusammen, sonst löscht
+  Android eine Endzone, die der Leser noch nicht liefert. Braucht einen
+  App-Build.
+
+Entscheidungen (Toni, 2026-12-05, per Rückfrage):
+
+- **F1 — Geänderte Vorkommen bleiben bis PR 4 ohne Zone** (Google-Ausnahmen,
+  CalDAV-Blöcke mit RECURRENCE-ID, Vorkommen und Ausnahmen bei Microsoft 365,
+  Exchange). Die Editoren schreiben dort weiter keine Zone; T9 und E11 kommen
+  mit PR 4. Die Gerätekalender lesen sie trotzdem, weil dort jedes Vorkommen
+  als Einzeltermin erscheint.
+- **F2 — Eine Serie, deren Wiederholung ausgeschaltet wird, behält ihre
+  Zonen** (E6 in dieser Richtung schon jetzt). Die andere Richtung, ein
+  Einzeltermin wird Serie, bleibt bis Stufe 2 bei der Gerätezone.
+- **F3 — Eine Zone, die der Zielkalender nicht speichern kann, fällt beim
+  Speichern eines Einzeltermins weg und wird protokolliert.** Die Ablehnung
+  nach E4 kommt mit Stufe 2 (T10), mit Sätzen ohne „Serie“.
+- **F4 — Kopieren, Duplizieren, Verschieben und Import nehmen die Zone eines
+  Einzeltermins mit**, auch der Import über den Editor (136a).
+- **F5 — Zonen, die nur eine VTIMEZONE definiert** (etwa Outlooks
+  „Customized Time Zone“), bekommen ihren Namen wie bei Exchange (279): die
+  Gerätezone zuerst, wenn ihre Uhr passt. Die Gerätezone geht deshalb in die
+  Sync-Marke von CalDAV ein, damit ein gereistes Gerät neu liest.
+- **F6 — iPhone: Ein Termin mit Uhrzeit ohne eigene Zone lässt die Zone von
+  EventKit unangetastet.** Ein geänderter Termin behält seine, ein neuer
+  bekommt die Vorgabe von Apple.
+- **F7 — Die Live-Runde nach Stufe 1** umfasst die Liste im Stufenplan, die
+  Gerätekalender und diese ungemessenen Punkte:
+  - Microsoft 365: Ändert ein PATCH `originalStartTimeZone`? Welche Namen
+    kommen zurück, und lehnt Graph Namen wie `Etc/GMT+11` ab?
+  - Exchange: Behält ein Einzeltermin seine Zone, wenn Aperio ihn ohne Zone
+    speichert? Verwirft eine reine Änderung von `EndTimeZone` an einer Serie
+    ihre Ausnahmen? Wie sieht `invitation_request` für Einzeltermine aus?
+  - iPhone: Welche Zone gibt EventKit einem neuen Termin?
+  - Android: Bleibt eine eigene Endzone erhalten?
+
+Ohne Rückfrage festgelegt (die Kartierung schlug es vor; Toni kann es
+ändern): Ein fehlendes Ende hat die Zone des Beginns. Ganztägige Termine
+tragen bei keinem Anbieter eine Zone, auch nicht bei Exchange. Exchange
+schreibt für einen Rand ohne Zone ausdrücklich `UTC` und entfernt die Zone
+eines Einzeltermins (99a) nur, wenn die Entfernung bewiesen ist (gleiches
+ETag). Microsoft 365 liest immer `original*`, schreibt tzdata-Namen und liest
+eigene Zonen als keine. Google schreibt Namen so, wie sie gelesen wurden.
+Android schreibt einen Termin ohne Zone als `UTC` (T4); einen Namen, den
+Android nicht kennt, ersetzt es durch UTC, das iPhone lässt ihn stehen, beide
+mit Protokollzeile.
 
 ## Fallen, die still etwas kaputt machen würden
 

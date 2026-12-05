@@ -186,6 +186,7 @@ import {
   zoneEditingFor,
   zoneFacts,
   zoneFormView,
+  zonesToSave,
   DEVICE_ZONE_VIEW,
   calendarMoveMode,
   prefillMoveMode,
@@ -2407,14 +2408,16 @@ export function EventDialog({
       }
       if (askSaveAnyway(view.calendarRefuses)) return;
 
-      // The series keeps its exceptions; its zone is the one the form holds
-      // (`zoneToSave`): the stored one as it is written while untouched, and
-      // for an event that becomes a series here the one a new series starts
-      // with. A row of a series (an expanded occurrence, or a provider
-      // override that carries no rule of its own) is never a new series:
-      // saved as the whole series it lands on the master, which may recur
-      // without a zone on purpose. An imported series keeps the file's gaps
-      // and zone, as a series edited here keeps its own (136a).
+      // The series keeps its exceptions; its zones are the ones the form
+      // holds (`zonesToSave`): the stored ones as they are written while
+      // untouched, and for an event that becomes a series here the one a new
+      // series starts with. A stored single event keeps its zones exactly as
+      // read, and so does a series whose repeat is switched off here (F2). A
+      // row of a series (an expanded occurrence, or a provider override that
+      // carries no rule of its own) is never a new series: saved as the whole
+      // series it lands on the master, which may recur without a zone on
+      // purpose. An imported appointment keeps the file's gaps and zones, as
+      // an event edited here keeps its own (136a, F4).
       const storedExceptions =
         (isOccurrence ? event?.recurrence : (event?.recurrence ?? imported?.recurrence))
           ?.exceptions ?? [];
@@ -2429,7 +2432,11 @@ export function EventDialog({
       const savedRepeat = savedSeries(
         ruleToSave,
         form.exceptions ?? storedExceptions,
-        savedZone,
+        zonesToSave(
+          zoneForm,
+          zoneFactsOf(form),
+          isEdit ? (isOccurrence ? null : event) : imported,
+        ),
       );
 
       setSubmitting(true);
@@ -2520,8 +2527,8 @@ export function EventDialog({
               location: form.location.trim() || null,
               description: form.description.trim() || null,
               // Stays null: an override is one instance and owns no rule, and
-              // until an event that does not repeat carries a zone, none
-              // (DESIGN-event-time-zone.md, stage 1).
+              // a changed occurrence carries no zone until stage 1's PR 4
+              // gives it one (DESIGN-event-time-zone.md, F1).
               recurrence: null,
               tzid: null,
               end_tzid: null,
@@ -3077,8 +3084,8 @@ export function EventDialog({
               )
             : { start, end };
           // A row of a series saves the series as loaded: its rule where the
-          // form did not change the row's, its exceptions, and its zone as
-          // the form holds it, read against the zone it stores.
+          // form did not change the row's, its exceptions, and its zones as
+          // the form holds them, read against the zones it stores.
           const seriesRule =
             form.rrule === (event.recurrence?.rrule ?? null)
               ? (series.recurrence?.rrule ?? form.rrule)
@@ -3087,9 +3094,10 @@ export function EventDialog({
             ? savedSeries(
                 seriesRule,
                 form.exceptions ?? series.recurrence?.exceptions ?? [],
-                zoneToSave(
+                zonesToSave(
                   { ...zoneForm, stored: seriesZoneOf(series), openedAllDay: series.all_day },
                   zoneFactsOf(form, seriesRule),
+                  series,
                 ),
               )
             : savedRepeat;
@@ -3406,13 +3414,13 @@ export function EventDialog({
             // with a UID of its own.
             uid_to_keep: importIsHeld ? null : (imported?.uid ?? null),
           };
-          // The zone is the form's (`zoneToSave`): an imported series keeps
-          // the file's, or none, as a copy does (decisions 136a, 262), and a
-          // new one gets the zone a new series starts with — never a device
-          // stamp over a UTC the form chose ("Prüfen und Speichern"). One
-          // whose calendar writes its deletions one by one is created in
-          // steps (decisions 227, 265), unless it goes in as someone else's
-          // meeting (I6).
+          // The zones are the form's (`zonesToSave`): an imported appointment
+          // keeps the file's, or none, as a copy does (decisions 136a, 262,
+          // F4), and a new series gets the zone a new series starts with —
+          // never a device stamp over a UTC the form chose ("Prüfen und
+          // Speichern"). One whose calendar writes its deletions one by one
+          // is created in steps (decisions 227, 265), unless it goes in as
+          // someone else's meeting (I6).
           const created = await wait(
             createRunsInSteps(
               calendars.find((c) => c.id === form.calendarId),

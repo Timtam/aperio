@@ -57,6 +57,7 @@ import {
   zoneEditingFor,
   zoneFacts,
   zoneFormView,
+  zonesToSave,
   DEVICE_ZONE_VIEW,
   calendarMoveMode,
   prefillMoveMode,
@@ -622,7 +623,7 @@ export default function EventEditorModal({
   // form, what it shows of the zone and the clock its fields stand on. Read on
   // every render, as a lock or an import's way in can settle after the load.
   // A form that only shows the event stays on the device's clock; its save
-  // still writes the zone the series has (`zoneToSave`).
+  // still writes the zones the event has (`zonesToSave`).
   const zoneEditing =
     zoneEditingOf({
       editing,
@@ -2126,11 +2127,14 @@ export default function EventEditorModal({
     // them would promote the default into a per-event VALARM that then lives on
     // independently of it. Send `[]` instead (same rule as the desktop).
     const remindersForWire = keepRemindersAsDefault ? [] : attachedRows(reminders);
-    // Keep the series' EXDATE exceptions when editing, and write the zone the
-    // form stands on ("Prüfen und Speichern"): an untouched stored one as
-    // stored, a new series' default (the device's, canonically), none for a
-    // series made all-day here. An imported series keeps the file's gaps and
-    // zone, as a series edited here keeps its own (136a).
+    // Keep the series' EXDATE exceptions when editing, and write the zones the
+    // form stands on ("Prüfen und Speichern", `zonesToSave`): untouched stored
+    // ones as stored, a new series' default (the device's, canonically), none
+    // for a series made all-day here. A stored single event keeps its zones
+    // exactly as read, and so does a series whose repeat is switched off here
+    // (F2). An imported appointment keeps the file's gaps and zones, as an
+    // event edited here keeps its own (136a, F4). `original` is the row this
+    // save writes over: the event, or the series an occurrence belongs to.
     // A rule that is no stored series' own — a file's included, whose end was
     // read once as a day (`importedRule`) — holds its end as the typed day
     // until here: spelled through that day on the facts saved (141a, D3), the
@@ -2139,7 +2143,7 @@ export default function EventEditorModal({
     const seriesToSend = savedSeries(
       storedRule ? recurrence : settledEnd(recurrence, { start, allDay, tzid: savedZone }),
       times.exceptions ?? (original?.recurrence ?? imported?.recurrence)?.exceptions,
-      savedZone,
+      zonesToSave(zoneForm, facts, editing ? original : imported),
     );
     setError(null);
     setSaving(true);
@@ -2181,8 +2185,8 @@ export default function EventEditorModal({
           location: location.trim() || null,
           description: description.trim() || null,
           // Stays null: an override is one instance and owns no rule, and
-          // until an event that does not repeat carries a zone, none
-          // (DESIGN-event-time-zone.md, stage 1). Mirrors the desktop.
+          // a changed occurrence carries no zone until stage 1's PR 4 gives
+          // it one (DESIGN-event-time-zone.md, F1). Mirrors the desktop.
           recurrence: null,
           tzid: null,
           end_tzid: null,
@@ -2988,8 +2992,8 @@ export default function EventEditorModal({
             request,
             importOwn,
           ),
-          // The zone is the form's (`zoneToSave`), never a device stamp over a
-          // chosen UTC.
+          // The zones are the form's (`zonesToSave`), never a device stamp over
+          // a chosen UTC.
           () => createEvent(request, { preserveRecurrenceZone: true }),
         );
         await savePrivate(created);

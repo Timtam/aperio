@@ -374,7 +374,7 @@ the iCalendar reader):
   (decision 99a). A new series in UTC still writes no zone (26a), and an
   edit without the server's copy writes as before. A server whose zone list
   lacks `UTC` refuses the switch by name.
-- **Writing.** An all-day series writes no zone (`cal_core::written_series_zone`).
+- **Writing.** An all-day series writes no zone (`cal_core::written_zone`).
   A zone makes Exchange move an all-day series to that zone's midnights and
   stretch it over more days (live test). Any other series' stored zone goes
   through the core's rule for zones (`series_clock_zone`, then

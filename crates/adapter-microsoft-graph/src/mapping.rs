@@ -1048,7 +1048,7 @@ pub fn new_event_to_body(new: &NewEvent) -> GraphResult<EventWriteBody> {
 /// [`new_event_to_body`] on a given device clock, so tests can pin one.
 fn new_event_to_body_in<D: TimeZone>(new: &NewEvent, device: &D) -> GraphResult<EventWriteBody> {
     // The core's rule: an all-day series hands Graph no zone (decision 46a).
-    let tzid = cal_core::written_series_zone(new.series_zone(), new.all_day);
+    let tzid = cal_core::written_zone(new.series_zone(), new.all_day);
     let reminder_minutes = first_reminder_minutes(&new.reminders);
     let body = EventWriteBody {
         subject: Some(new.title.clone()),
@@ -1089,7 +1089,7 @@ pub fn event_to_body(ev: &Event) -> GraphResult<EventWriteBody> {
 /// [`event_to_body`] on a given device clock, so tests can pin one.
 fn event_to_body_in<D: TimeZone>(ev: &Event, device: &D) -> GraphResult<EventWriteBody> {
     // The core's rule: an all-day series hands Graph no zone (decision 46a).
-    let tzid = cal_core::written_series_zone(ev.series_zone(), ev.all_day);
+    let tzid = cal_core::written_zone(ev.series_zone(), ev.all_day);
     let reminder_minutes = first_reminder_minutes(&ev.reminders);
     Ok(EventWriteBody {
         subject: Some(ev.title.clone()),
