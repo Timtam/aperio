@@ -273,6 +273,7 @@ jobs:
           cargo check -p cal-zone
           cargo check -p rrule
           cargo check -p ical-mapping
+          cargo check -p microsoft-zones
           cargo check -p adapter-caldav
           cargo check -p adapter-google
           cargo check -p adapter-microsoft-graph

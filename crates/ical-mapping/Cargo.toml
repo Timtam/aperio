@@ -18,6 +18,9 @@ test-fixtures = []
 # tzdata bundled with jiff-tzdb).
 cal-core = { workspace = true, features = ["zones"] }
 chrono.workspace = true
+# The device's zone, the first a zone only a body defines is named after when
+# it runs that clock (DESIGN-event-time-zone.md, F5).
+iana-time-zone.workspace = true
 icalendar.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

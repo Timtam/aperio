@@ -692,9 +692,10 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   A series a calendar writes in steps shows the “please wait” dialog meanwhile.
 
 Times keep their zone, including the Windows zone names Outlook writes. A
-zone only the file itself defines (Outlook's "Customized Time Zone") gives
-the right times, but for now a series in it repeats in UTC, an hour off after
-a clock change.
+zone only the file itself defines (Outlook's "Customized Time Zone") comes in
+under the name of a zone that runs the same clock, your own zone first where
+it does, so a series in it repeats correctly after a clock change too. Where
+no named time zone runs that clock, the series still repeats in UTC.
 
 ## Time steps
 

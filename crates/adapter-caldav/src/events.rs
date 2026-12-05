@@ -33,8 +33,8 @@ use crate::identity::OwnIdentity;
 use crate::mapping::{
     decode_event_id, dtstart_form, event_to_ical_preserving, format_utc_compact,
     mint_recurrence_id, new_event_to_ical, override_recurrence_id, override_to_vevent,
-    parse_calendar_data_as, same_calendar_user, strip_mailto_scheme, PriorAlarms, SlotForm,
-    SlotRefusal,
+    parse_calendar_data_as, parse_calendar_data_on, same_calendar_user, strip_mailto_scheme,
+    PriorAlarms, SlotForm, SlotRefusal,
 };
 use crate::scheduling::{
     apply_to_block, attendee_copy, attendee_line, invitees_of, plan_block,
@@ -84,20 +84,23 @@ pub async fn report_events(
     parse_multistatus(&text)
 }
 
-/// The events of REPORT or multiget `entries`, for the account `own`, one
-/// per VEVENT, each with the `calendar_id` stamped to `calendar_id` and the
-/// server's ETag so the write layer can use If-Match.
+/// The events of REPORT or multiget `entries`, for the account `own` on the
+/// device zone `device` (`mapping::parse_calendar_data_on`), one per VEVENT,
+/// each with the `calendar_id` stamped to `calendar_id` and the server's ETag
+/// so the write layer can use If-Match.
 pub fn events_from_entries(
     entries: Vec<ResponseEntry>,
     calendar_id: &str,
     own: &OwnIdentity,
+    device: Option<&str>,
 ) -> CaldavResult<Vec<Event>> {
     let mut out = Vec::new();
     for entry in entries {
         let Some(ical) = entry.calendar_data else {
             continue;
         };
-        let mut events = parse_calendar_data_as(&ical, calendar_id, Some(&entry.href), own)?;
+        let mut events =
+            parse_calendar_data_on(&ical, calendar_id, Some(&entry.href), own, device)?;
         if let Some(etag) = entry.etag {
             for ev in &mut events {
                 ev.etag = Some(etag.clone());
@@ -2499,7 +2502,7 @@ END:VCALENDAR</c:calendar-data>
         let events = report_events(&client(), &cal_url, range, &creds(&server.url()))
             .await
             .and_then(|entries| {
-                events_from_entries(entries, cal_url.as_str(), &OwnIdentity::default())
+                events_from_entries(entries, cal_url.as_str(), &OwnIdentity::default(), None)
             })
             .unwrap();
         assert_eq!(events.len(), 2);
@@ -3604,6 +3607,101 @@ ORGANIZER:mailto:bob@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         .await;
         let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
         let unchanged = icloud_meeting(&cal_url);
+        update_event(&client(), unchanged, &creds(&server.url()), &icloud_ctx())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+    }
+
+    /// A weekly series in Outlook's "Customized Time Zone", which only its
+    /// VTIMEZONE defines, with one moved occurrence.
+    const CUSTOM_ZONE_SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n\
+BEGIN:VEVENT\r\nUID:custom-series\r\nDTSTAMP:20260701T000000Z\r\nSUMMARY:Jour fixe\r\n\
+DTSTART;TZID=Customized Time Zone:20260706T090000\r\n\
+DTEND;TZID=Customized Time Zone:20260706T093000\r\n\
+RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:custom-series\r\nDTSTAMP:20260701T000000Z\r\nSUMMARY:Jour fixe\r\n\
+RECURRENCE-ID;TZID=Customized Time Zone:20260713T090000\r\n\
+DTSTART;TZID=Customized Time Zone:20260713T100000\r\n\
+DTEND;TZID=Customized Time Zone:20260713T103000\r\n\
+END:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    /// The series of [`CUSTOM_ZONE_SERIES`] and its moved occurrence, as this
+    /// device reads them.
+    fn custom_zone_series(cal_url: &Url) -> Vec<Event> {
+        crate::mapping::parse_calendar_data_as(
+            CUSTOM_ZONE_SERIES,
+            cal_url.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &OwnIdentity::default(),
+        )
+        .unwrap()
+    }
+
+    /// A series in a zone only its body defines saves its master on the zone
+    /// it was named after (F5) instead of UTC, while its moved occurrence keeps
+    /// the server's custom TZID and the VTIMEZONE that defines it, and reads
+    /// back at its slot. A save that changes nothing sends nothing: the
+    /// server's copy is named the same way.
+    #[tokio::test]
+    async fn a_series_in_a_defined_zone_saves_on_its_named_zone_beside_its_occurrence() {
+        let mut server = Server::new_async().await;
+        let (seen, _get, put) =
+            serve_series(&mut server, CUSTOM_ZONE_SERIES, "\"server-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let read = custom_zone_series(&cal_url);
+        let mut edit = read
+            .iter()
+            .find(|e| e.recurrence.is_some())
+            .unwrap()
+            .clone();
+        let zone = edit.tzid.clone().expect("named by its clock");
+        assert_ne!(zone, "Customized Time Zone");
+        assert_eq!(edit.end_tzid.as_deref(), Some(zone.as_str()));
+        edit.title = "Jour fixe neu".into();
+        update_event(&client(), edit, &creds(&server.url()), &icloud_ctx())
+            .await
+            .unwrap();
+        put.assert_async().await;
+        let body = seen.lock().unwrap()[0].clone();
+        assert!(
+            body.contains(&format!("DTSTART;TZID={zone}:20260706T090000\r\n")),
+            "{body}"
+        );
+        assert!(
+            body.contains("RECURRENCE-ID;TZID=Customized Time Zone:20260713T090000"),
+            "{body}"
+        );
+        assert!(body.contains("TZID:Customized Time Zone\r\n"), "{body}");
+        assert!(body.contains(&format!("TZID:{zone}\r\n")), "{body}");
+        let again = crate::mapping::parse_calendar_data_as(
+            &body,
+            cal_url.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &OwnIdentity::default(),
+        )
+        .unwrap();
+        let moved = again.iter().find(|e| e.recurrence.is_none()).unwrap();
+        assert!(
+            moved.id.ends_with("::rid::2026-07-13T07:00:00Z"),
+            "{}",
+            moved.id
+        );
+
+        let mut server = Server::new_async().await;
+        let (_seen, get, put) =
+            serve_series(&mut server, CUSTOM_ZONE_SERIES, "\"server-etag\"", 0).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let unchanged = custom_zone_series(&cal_url)
+            .into_iter()
+            .find(|e| e.recurrence.is_some())
+            .unwrap();
         update_event(&client(), unchanged, &creds(&server.url()), &icloud_ctx())
             .await
             .unwrap();
@@ -5864,7 +5962,7 @@ Buenos_Aires:20260615T090000\r\nSUMMARY:x\r\nEND:VEVENT\r\n";
         let err = report_events(&client(), &cal_url, range, &creds(&server.url()))
             .await
             .and_then(|entries| {
-                events_from_entries(entries, cal_url.as_str(), &OwnIdentity::default())
+                events_from_entries(entries, cal_url.as_str(), &OwnIdentity::default(), None)
             })
             .unwrap_err();
         match err {

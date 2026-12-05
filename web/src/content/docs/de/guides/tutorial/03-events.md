@@ -751,8 +751,10 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
 
 Zeiten behalten ihre Zone, auch die Windows-Zonennamen, die Outlook schreibt.
 Eine Zone, die nur die Datei selbst festlegt (Outlooks „Customized Time
-Zone“), ergibt die richtigen Zeiten, aber eine Serie darin wiederholt sich
-vorerst in UTC und liegt nach einer Zeitumstellung eine Stunde daneben.
+Zone“), kommt unter dem Namen einer Zone mit derselben Uhr herein, deiner
+eigenen zuerst, wo sie passt. So wiederholt sich eine Serie darin auch nach
+einer Zeitumstellung richtig. Hat keine benannte Zeitzone diese Uhr,
+wiederholt sich die Serie weiter in UTC.
 
 ## Zeitschritte
 

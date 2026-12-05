@@ -307,8 +307,10 @@ The endpoint is discovered or user-supplied.
 ## Time zones
 
 EWS names a recurring series' zone by a **Windows id** (`W. Europe Standard
-Time`); the rest of Aperio uses tzdata names. The translation lives in
-`windows_tz.rs`, over a table generated from the Unicode CLDR
+Time`); the rest of Aperio uses tzdata names. The translation lives in the
+`microsoft-zones` crate, which the Microsoft 365 adapter is to share, and in
+`windows_tz.rs` for what is Exchange's alone (a zone it defines in full, the
+translation id), over a table generated from the Unicode CLDR
 `windowsZones.xml` that the core keeps (`cal_core::windows_zone`, shared with
 the iCalendar reader):
 
@@ -536,7 +538,9 @@ the iCalendar reader):
   is `zt-{translation}:{cookie}`, where the translation is the generated
   `TABLE_ID` (hashed from the table's rows) plus `READ_RULE` in
   `windows_tz.rs`. Bump `READ_RULE` whenever an id becomes a series' zone
-  differently without the table changing, or a cached item otherwise turns
+  differently without the table changing (also when the shared rule in
+  `microsoft-zones` changes: its own `READ_RULE` is pinned by a test in
+  `windows_tz.rs`, which fails until both move), or a cached item otherwise turns
   into a different event (3: the range's date; 5: a series' zone named by
   tzdata; 6: a series' zone defined in full). The token also names the
   device's zone, which a defined zone's reading depends on too. A delta whose
@@ -560,7 +564,8 @@ the kind of request and its turn (busy, a lost answer, a slow one, a delete
 that did nothing or hit another date). Tests cover the
 id-only folder-sync probe/drain, the count parsing, and the
 folder-complete emit. The zone translation is pinned by
-`fixtures/windowsZones.json`, whose rows are named in the test; the adapter
+`crates/microsoft-zones/fixtures/windowsZones.json`, whose rows are named in
+that crate's tests; the adapter
 tests ask the mocked server for its zones once and drain an older parser's
 state again. Live testing
 needs an Exchange/365 mailbox that still exposes EWS. The ignored tests
