@@ -369,5 +369,25 @@ them through `cal_core` and never writes the token text itself.
 There is also an iCal/ICS subscription adapter (`adapter-ical`,
 read-only calendar feeds).
 
+And on the phones, the device calendar adapter (`adapter-device-calendar`)
+reads and writes the calendars of the iPhone's EventKit and Android's
+`CalendarProvider`. It talks JSON with the native bridges through
+`DeviceCalendarProvider`; UniFFI's `DeviceEventStoreBridge` only hands the
+strings across. Device events carry no ETag and the adapter has no delta:
+every pass reads the whole window, and no proof (`keep_fields`,
+`clear_zone`) ever holds for a device row. An event's zones cross raw, as
+`tzid` and, on Android, `end_tzid`, and the adapter reads them with
+`cal_core::read_edge_zones`, the rule Google reads with; every occurrence
+reads like a single. `shared/contracts/deviceEventZones.json` pins the keys,
+and a Rust test in `cal-ffi` and `mobile/scripts/check-ffi-bridges.mjs` hold
+both bridges to it. A write always sends both zones, `null` where Aperio
+knows none: the iPhone then keeps EventKit's zone and never sets `nil`,
+which would float the event; Android keeps the zone it stores (decision A1
+in DESIGN-event-time-zone.md), and only a new Android event gets `UTC` for
+an edge without a zone Android lists. A create sends tzdata's spelling, and
+`UTC` for an end without a zone beside a start with one; an update sends the
+names as read. A zone or an instant the device's answer does not carry, the
+adapter logs (F3).
+
 Each page below covers the protocol, the authentication flow, provider
 quirks worth knowing, and how to test the adapter.

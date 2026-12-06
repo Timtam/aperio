@@ -371,6 +371,21 @@ Aperio reads the appointment from the server before saving. When that fails,
 for instance because the server is not answering right now, Aperio sends
 nothing. Try again in a moment.
 
+## An Android appointment shows the time zone UTC in another app
+
+Until this version, Aperio saved every appointment you changed in a calendar
+on an Android phone with the time zone UTC. Its time stayed right, but other
+apps, such as Google Calendar, show UTC as its time zone from then on.
+
+Now Aperio keeps the time zone an appointment has on the phone when you
+change it. To fix an appointment that already shows UTC, set its time zone
+again in the other app; Aperio leaves it as it is from then on. On the
+iPhone, Aperio never changed an appointment's time zone this way.
+
+A new appointment you create in Aperio on an Android phone still gets UTC,
+until Aperio lets you choose an appointment's time zone. Its time is right
+here too, and once you set its time zone in the other app, Aperio keeps it.
+
 ## An occurrence is back after a series was moved, copied or duplicated
 
 When you move a whole series to another calendar, copy it, duplicate it with

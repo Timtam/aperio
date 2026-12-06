@@ -373,7 +373,7 @@ fn no_crate_embeds_a_file_from_outside_itself() {
 /// fix — a crate that owns the contracts and hands out their bytes — is the
 /// same move every `plugin.json` already made, and it is worth making once the
 /// mechanism is chosen rather than twice.
-const KNOWN_REACHES: [(&str, &str); 17] = [
+const KNOWN_REACHES: [(&str, &str); 18] = [
     // The app reading its own file: the near end of the chain, a stored pref
     // parsing into reminders.
     (
@@ -424,6 +424,12 @@ const KNOWN_REACHES: [(&str, &str); 17] = [
     (
         "crates/cal-ffi/src/host.rs",
         "shared/contracts/deviceAccessStatus.json",
+    ),
+    // A device event's zone keys, which the same two bridges write into a row
+    // and read from a write (3e). Same crate, same reason.
+    (
+        "crates/cal-ffi/src/host.rs",
+        "shared/contracts/deviceEventZones.json",
     ),
     // The phone's doors into the series-clock rule, driven by the core's own
     // table: each door writes "none" as "", which the core cannot get wrong and

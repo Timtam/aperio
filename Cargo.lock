@@ -52,6 +52,7 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]

@@ -676,14 +676,14 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
     // read. A missing or blank end has the start's zone. An all-day event has
     // none (46a), and a changed occurrence keeps none until PR 4 (decision
     // F1): its series' zone is the one its slot is read on.
-    let (tzid, end_tzid) = if all_day || is_instance {
+    let (tzid, end_tzid) = if is_instance {
         (None, None)
     } else {
-        let start_zone = cal_core::read_zone(entry.start.time_zone.as_deref());
-        let end_zone = match entry.end.time_zone.as_deref() {
-            Some(name) if !name.trim().is_empty() => cal_core::read_zone(Some(name)),
-            _ => start_zone,
-        };
+        let (start_zone, end_zone) = cal_core::read_edge_zones(
+            entry.start.time_zone.as_deref(),
+            entry.end.time_zone.as_deref(),
+            all_day,
+        );
         (start_zone.map(str::to_string), end_zone.map(str::to_string))
     };
 

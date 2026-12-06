@@ -404,6 +404,23 @@ liest Aperio den Termin vor dem Speichern vom Server. Gelingt das nicht, etwa
 weil der Server gerade nicht antwortet, schickt Aperio nichts. Versuche es
 nach einem Moment noch einmal.
 
+## Ein Android-Termin zeigt in einer anderen App die Zeitzone UTC
+
+Bis zu dieser Version hat Aperio jeden Termin, den du in einem Kalender auf
+einem Android-Handy geändert hast, mit der Zeitzone UTC gespeichert. Die
+Uhrzeit blieb richtig, aber andere Apps wie Google Kalender zeigen danach UTC
+als seine Zeitzone.
+
+Jetzt behält Aperio die Zeitzone, die ein Termin auf dem Handy hat, wenn du
+ihn änderst. Zeigt ein Termin schon UTC, stelle seine Zeitzone in der anderen
+App wieder ein; Aperio lässt sie danach stehen. Auf dem iPhone hat Aperio die
+Zeitzone eines Termins nie so geändert.
+
+Einen neuen Termin, den du in Aperio auf einem Android-Handy anlegst, speichert
+Aperio weiter in UTC, bis du in Aperio die Zeitzone eines Termins wählen
+kannst. Auch hier stimmt die Uhrzeit, und stellst du seine Zeitzone in der
+anderen App ein, behält Aperio sie.
+
 ## Nach dem Verschieben, Kopieren oder Duplizieren einer Serie ist ein Termin wieder da
 
 Verschiebst du eine ganze Serie in einen anderen Kalender, kopierst sie,

@@ -176,8 +176,8 @@ pub use recurrence_summary::{
 pub use reminder::{Reminder, ReminderKind, SoundConfig, SoundSource};
 pub use rrule_parts::{rule_until_text, with_until};
 pub use series_clock::{
-    canonical_zone, expansion_clock, listed_zones, read_zone, series_clock_zone, tzdata_spelling,
-    written_zone, ExpansionClock, NameKind, TZDATA_VERSION,
+    canonical_zone, expansion_clock, listed_zones, read_edge_zones, read_zone, series_clock_zone,
+    tzdata_spelling, written_zone, ExpansionClock, NameKind, TZDATA_VERSION,
 };
 #[cfg(feature = "zones")]
 pub use series_clock_change::{

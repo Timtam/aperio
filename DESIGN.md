@@ -1424,6 +1424,12 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   Einzeltermins nur mit dem Signal; ohne es behält der Rand die Zone des
   Servers, weil eine Zeile von vor dem Neulesen keine Zone trägt und
   Exchange den ChangeKey nicht prüft.
+- **Ein Gerätekalender nimmt ohne Beweis keine Zone weg (3e, A1 in
+  DESIGN-event-time-zone.md).** Gerätetermine tragen kein ETag, also setzt
+  `guard_update` dort nie `clear_zone` oder `keep_fields`. Eine Zone, die
+  Aperio nicht kennt, geht als `null` hinaus, und das Gerät lässt seine
+  gespeicherte stehen; nur ein neuer Android-Termin ohne Zone bekommt `UTC`
+  (Toni, 2026-12-06).
 - **„Nur dieser Termin" bleibt in seiner Serie (79b).** Bisher schnitt jede
   Oberfläche ein geändertes Vorkommen aus seiner Serie heraus: eine `EXDATE`
   auf die Serie und ein eigenständiger Termin daneben. Damit verliert es, was

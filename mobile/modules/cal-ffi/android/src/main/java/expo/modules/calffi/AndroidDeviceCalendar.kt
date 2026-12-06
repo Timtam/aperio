@@ -5,7 +5,11 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
+import android.database.sqlite.SQLiteException
+import android.net.Uri
 import android.provider.CalendarContract
+import android.util.Log
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.time.Instant
@@ -25,6 +29,11 @@ import uniffi.cal_ffi.DeviceEventStoreBridge
  * (`id`/`name`/`read_only`/`color_hex` for calendars; `id`/`calendar_id`/`title`/
  * `start`/`end`/… for events); the Rust adapter maps it onto `cal_core`. Dates
  * cross as RFC-3339 (UTC `Instant`s); CalendarProvider stores epoch millis.
+ * An event's zones cross raw as `tzid` (`EVENT_TIMEZONE`) and `end_tzid`
+ * (`EVENT_END_TIMEZONE`): the rule that reads them, and the one that decides
+ * what to write, is the Rust adapter's. [applyZones] applies it, keeps the
+ * stored zone where a write names none Android lists (A1), and gives a new
+ * row UTC where the provider needs a zone.
  *
  * The runtime permission REQUEST happens in the RN layer (`PermissionsAndroid`)
  * — when the account is added, at start (once per device, decision 172) and on
@@ -68,6 +77,12 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
   }
 
   companion object {
+    private const val TAG = "CalFfi"
+
+    /** The zone names this device's CalendarProvider can store: the ones Java
+     *  lists (`java.util.TimeZone`, every API level), exactly as spelled. */
+    private val listedZones: Set<String> by lazy { java.util.TimeZone.getAvailableIDs().toHashSet() }
+
     /** Aperio's record that it asked for the calendar permission on THIS device.
      *  In noBackupFilesDir on purpose: Auto Backup and a move to a new phone must
      *  not carry it, because the grant does not travel either. */
@@ -161,10 +176,9 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
     val out = JSONArray()
     // The Instances table is already recurrence-expanded for the window (the
     // CalendarProvider analogue of EventKit's predicate fetch).
-    context.contentResolver.query(
-      builder.build(), projection,
-      "${CalendarContract.Instances.CALENDAR_ID} = ?", arrayOf(calendarId), null,
-    )?.use { cursor ->
+    queryInstances(builder.build(), projection, calendarId)?.use { cursor ->
+      val startZone = cursor.getColumnIndex(CalendarContract.Instances.EVENT_TIMEZONE)
+      val endZone = cursor.getColumnIndex(CalendarContract.Instances.EVENT_END_TIMEZONE)
       while (cursor.moveToNext()) {
         val eventId = cursor.getLong(0)
         val begin = cursor.getLong(4)
@@ -179,10 +193,40 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
         obj.put("start", iso(begin))
         obj.put("end", iso(cursor.getLong(5)))
         obj.put("all_day", cursor.getInt(6) == 1)
+        putZone(obj, "tzid", cursor, startZone)
+        putZone(obj, "end_tzid", cursor, endZone)
         out.put(obj)
       }
     }
     return out.toString()
+  }
+
+  /**
+   * The window's instances with their zones (3e). The Instances view carries
+   * every Events column, the two zones among them; should a provider refuse
+   * them all the same (unmeasured: a projection map refuses a column with an
+   * IllegalArgumentException, SQLite itself with an SQLiteException), the
+   * rows are read without zones, and the Rust adapter then writes none either
+   * (A1): a calendar read without its zones, never a calendar not read.
+   */
+  private fun queryInstances(uri: Uri, projection: Array<String>, calendarId: String): Cursor? {
+    val selection = "${CalendarContract.Instances.CALENDAR_ID} = ?"
+    val args = arrayOf(calendarId)
+    val zones = arrayOf(
+      CalendarContract.Instances.EVENT_TIMEZONE,
+      CalendarContract.Instances.EVENT_END_TIMEZONE,
+    )
+    fun withoutZones(refusal: RuntimeException): Cursor? {
+      Log.w(TAG, "the calendar provider refused the zone columns; reading without them", refusal)
+      return context.contentResolver.query(uri, projection, selection, args, null)
+    }
+    return try {
+      context.contentResolver.query(uri, projection + zones, selection, args, null)
+    } catch (e: IllegalArgumentException) {
+      withoutZones(e)
+    } catch (e: SQLiteException) {
+      withoutZones(e)
+    }
   }
 
   // ── Calendar writes ──
@@ -192,7 +236,7 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
     val write = JSONObject(eventJson)
     val values = ContentValues()
     values.put(CalendarContract.Events.CALENDAR_ID, calendarId.toLong())
-    applyEventValues(write, values)
+    applyEventValues(write, values, creating = true)
     val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
       ?: throw DeviceCalException.Backend("insert event failed")
     return readEventById(ContentUris.parseId(uri), calendarId)
@@ -205,7 +249,7 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
       ?: throw DeviceCalException.Backend("event id required for update")
     val calendarId = write.getString("calendar_id")
     val values = ContentValues()
-    applyEventValues(write, values)
+    applyEventValues(write, values, creating = false)
     context.contentResolver.update(
       ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), values, null, null,
     )
@@ -234,7 +278,7 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
 
   // ── Helpers ──
 
-  private fun applyEventValues(write: JSONObject, values: ContentValues) {
+  private fun applyEventValues(write: JSONObject, values: ContentValues, creating: Boolean) {
     values.put(CalendarContract.Events.TITLE, write.getString("title"))
     if (write.has("description")) {
       values.put(CalendarContract.Events.DESCRIPTION, write.getString("description"))
@@ -244,9 +288,60 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
     }
     values.put(CalendarContract.Events.DTSTART, parseInstant(write.getString("start")))
     values.put(CalendarContract.Events.DTEND, parseInstant(write.getString("end")))
-    values.put(CalendarContract.Events.ALL_DAY, if (write.optBoolean("all_day", false)) 1 else 0)
-    // Required for inserts. The cal_core instants are UTC, so anchor the row to UTC.
-    values.put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+    val allDay = write.optBoolean("all_day", false)
+    values.put(CalendarContract.Events.ALL_DAY, if (allDay) 1 else 0)
+    applyZones(write, values, allDay, creating)
+  }
+
+  /**
+   * The zones the Rust adapter decided (DESIGN-event-time-zone.md, 3e). An
+   * all-day event is stored in UTC, as CalendarProvider asks, and has no end
+   * zone: all-day has no zone (46a). A timed edge takes the zone sent where
+   * Android lists that name; an edge sent without one, or with a name Android
+   * does not list, keeps the zone the row stores, since nothing proves a zone
+   * removed (A1). A new row without a start zone Android lists gets UTC
+   * there, as the provider asks; beside a start it lists, an end without one
+   * gets UTC too, since left empty it would read back as the start's.
+   * Otherwise the end stays empty and reads as the start's, as before 3e.
+   * The Rust adapter logs every zone the answer does not carry (F3).
+   */
+  private fun applyZones(
+    write: JSONObject,
+    values: ContentValues,
+    allDay: Boolean,
+    creating: Boolean,
+  ) {
+    if (allDay) {
+      values.put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+      values.putNull(CalendarContract.Events.EVENT_END_TIMEZONE)
+      return
+    }
+    val start = listedZone(write, "tzid")
+    when {
+      start != null -> values.put(CalendarContract.Events.EVENT_TIMEZONE, start)
+      creating -> values.put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+    }
+    val end = listedZone(write, "end_tzid")
+    when {
+      end != null -> values.put(CalendarContract.Events.EVENT_END_TIMEZONE, end)
+      creating && start != null ->
+        values.put(CalendarContract.Events.EVENT_END_TIMEZONE, "UTC")
+    }
+  }
+
+  /** The zone a write names under [key], where Android lists it, exactly as
+   *  written: the rule runs in Rust, which never sends a blank name, and a
+   *  name with spaces is refused here as on the iPhone. A JSON null is
+   *  checked first: org.json's `optString` turns it into the text "null". */
+  private fun listedZone(write: JSONObject, key: String): String? {
+    if (!write.has(key) || write.isNull(key)) return null
+    val name = write.optString(key, "")
+    return name.takeIf { it.isNotEmpty() && it in listedZones }
+  }
+
+  /** A zone column as the provider names it, raw, where the row has one. */
+  private fun putZone(obj: JSONObject, key: String, cursor: Cursor, column: Int) {
+    if (column >= 0 && !cursor.isNull(column)) obj.put(key, cursor.getString(column))
   }
 
   private fun readEventById(id: Long, calendarId: String): String {
@@ -257,6 +352,8 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
       CalendarContract.Events.DTSTART,
       CalendarContract.Events.DTEND,
       CalendarContract.Events.ALL_DAY,
+      CalendarContract.Events.EVENT_TIMEZONE,
+      CalendarContract.Events.EVENT_END_TIMEZONE,
     )
     context.contentResolver.query(
       ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id),
@@ -273,6 +370,10 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
         obj.put("start", iso(dtStart))
         obj.put("end", iso(if (cursor.isNull(4)) dtStart else cursor.getLong(4)))
         obj.put("all_day", cursor.getInt(5) == 1)
+        // The answer carries the zones too: the host keeps it, and hands it
+        // to the editor that saved.
+        putZone(obj, "tzid", cursor, 6)
+        putZone(obj, "end_tzid", cursor, 7)
         return obj.toString()
       }
     }

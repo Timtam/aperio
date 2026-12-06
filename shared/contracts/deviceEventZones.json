@@ -1,0 +1,102 @@
+{
+  "what": "The wire contract for a device event's zones (DESIGN-event-time-zone.md, 3e): the keys the native bridges write into an event row and read from a write (IosDeviceEventStore.swift, AndroidDeviceCalendar.kt), and how the device adapter reads each row. Rust's test reads these samples through the provider the Host builds and checks that a write names every key a bridge reads from it; mobile/scripts/check-ffi-bridges.mjs holds the keys each bridge writes and reads to the keys named here, both ways. So a key renamed in a bridge, in the adapter or here fails a check instead of going silent.",
+  "why": "Nothing compiles Swift outside the iOS release workflow, and serde ignores a key it does not know: a misspelled zone key would read every device event as one without a zone, and the next save would leave the platform's zone or write UTC where Aperio knew one.",
+  "writtenBy": [
+    "mobile/modules/cal-ffi/ios/IosDeviceEventStore.swift (eventDict)",
+    "mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi/AndroidDeviceCalendar.kt (getEvents, readEventById)"
+  ],
+  "readBy": [
+    "crates/adapter-device-calendar/src/lib.rs (DeviceEvent, map_event)",
+    "crates/cal-ffi/src/host.rs (reads_the_event_zones_contract, through the Host's provider)"
+  ],
+  "keys": {
+    "ios": {
+      "read": ["tzid"],
+      "write": ["tzid"],
+      "note": "EventKit keeps one zone per event: no end key either way. The adapter gives the end the start's zone, and logs an end zone it sent that the answer does not carry (F3)."
+    },
+    "android": {
+      "read": ["tzid", "end_tzid"],
+      "write": ["tzid", "end_tzid"],
+      "note": "EVENT_TIMEZONE and EVENT_END_TIMEZONE, raw."
+    }
+  },
+
+  "samples": [
+    {
+      "name": "ios-named",
+      "platform": "ios",
+      "row": { "tzid": "Europe/Berlin" },
+      "allDay": false,
+      "tzid": "Europe/Berlin",
+      "endTzid": "Europe/Berlin"
+    },
+    {
+      "name": "ios-floating",
+      "platform": "ios",
+      "note": "EventKit's timeZone is nil: the event floats, and has no zone (F6).",
+      "row": {},
+      "allDay": false,
+      "tzid": null,
+      "endTzid": null
+    },
+    {
+      "name": "ios-all-day",
+      "platform": "ios",
+      "row": { "tzid": "Europe/Berlin" },
+      "allDay": true,
+      "tzid": null,
+      "endTzid": null
+    },
+    {
+      "name": "ios-a-name-tzdata-does-not-know",
+      "platform": "ios",
+      "row": { "tzid": "GMT+0200" },
+      "allDay": false,
+      "tzid": "GMT+0200",
+      "endTzid": "GMT+0200"
+    },
+    {
+      "name": "android-named-without-an-end",
+      "platform": "android",
+      "row": { "tzid": "Europe/Berlin" },
+      "allDay": false,
+      "tzid": "Europe/Berlin",
+      "endTzid": "Europe/Berlin"
+    },
+    {
+      "name": "android-flight",
+      "platform": "android",
+      "row": { "tzid": "Europe/Berlin", "end_tzid": "America/New_York" },
+      "allDay": false,
+      "tzid": "Europe/Berlin",
+      "endTzid": "America/New_York"
+    },
+    {
+      "name": "android-end-in-utc",
+      "platform": "android",
+      "row": { "tzid": "Europe/Berlin", "end_tzid": "UTC" },
+      "allDay": false,
+      "tzid": "Europe/Berlin",
+      "endTzid": null
+    },
+    {
+      "name": "android-saved-by-aperio-before-3e",
+      "platform": "android",
+      "note": "Every save wrote EVENT_TIMEZONE = UTC until 3e.",
+      "row": { "tzid": "UTC" },
+      "allDay": false,
+      "tzid": null,
+      "endTzid": null
+    },
+    {
+      "name": "android-all-day",
+      "platform": "android",
+      "note": "CalendarProvider stores an all-day event in UTC.",
+      "row": { "tzid": "UTC" },
+      "allDay": true,
+      "tzid": null,
+      "endTzid": null
+    }
+  ]
+}
