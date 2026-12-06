@@ -28,8 +28,9 @@
 //!                    alarm the read did not show back as the server's text
 //!
 //! DTSTART's and DTEND's `TZID` → Event.tzid and Event.end_tzid, for every
-//! event with times except a changed occurrence (DESIGN-event-time-zone.md,
-//! T3 and F1); a missing DTEND has the start's zone.
+//! event with times, a changed occurrence (a RECURRENCE-ID block) included
+//! (DESIGN-event-time-zone.md, T3 and T9); a missing DTEND has the start's
+//! zone.
 //!
 //! On WRITE, each zoned edge emits `DTSTART;TZID=<zone>` or `DTEND;TZID=<zone>`
 //! together with a derived `VTIMEZONE` for each zone written (see
@@ -42,6 +43,7 @@
 use cal_core::{AttendeeStatus, Event, EventRecurrence, NewEvent, Reminder, ReminderKind};
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use icalendar::{Calendar as ICalendar, Component, DatePerhapsTime, EventLike, Property};
+use std::ops::RangeInclusive;
 
 use crate::error::{IcalError, IcalResult};
 use crate::ical_raw::{component_lines, fold};
@@ -355,21 +357,15 @@ fn map_event(
         })
     };
     // Every event with times carries the zone of its DTSTART and that of its
-    // DTEND (DESIGN-event-time-zone.md, T3); a series expands on the first, in
-    // local wall-clock time (DST-correct). `None` for floating, `Z` and
-    // all-day. A changed occurrence (a RECURRENCE-ID block) carries none
-    // until stage 1's PR 4 (F1): the writer (`override_to_vevent`) writes
-    // none there yet, so a zone read here would be one Aperio cannot write
-    // back. A zone only the body defines is named by its clock from the
-    // event's start, on both edges (F5).
-    let (tzid, end_tzid) = if recurrence_id.is_some() {
-        (None, None)
-    } else {
-        (
-            named_by_clock(start_tzid, zones, start, device),
-            named_by_clock(end_tzid, zones, start, device),
-        )
-    };
+    // DTEND (DESIGN-event-time-zone.md, T3), a changed occurrence (a
+    // RECURRENCE-ID block) its own as well (T9, 4c); a series expands on the
+    // first, in local wall-clock time (DST-correct). `None` for floating, `Z`
+    // and all-day. A zone only the body defines is named by its clock from
+    // the event's start, on both edges (F5).
+    let (tzid, end_tzid) = (
+        named_by_clock(start_tzid, zones, start, device),
+        named_by_clock(end_tzid, zones, start, device),
+    );
 
     // Created / updated fallback chain. icalendar exposes a few
     // typed accessors but they don't always give us UTC straight,
@@ -1566,22 +1562,29 @@ fn with_hidden_alarms(mut vcal: String, hidden: &[String]) -> String {
 /// to be sure it still does. The rest is rebuilt from core fields, as for a
 /// master, and keeps the alarms `prior` recognises.
 ///
-/// Returns the VEVENT block alone, without the VCALENDAR around it.
+/// Returns the VEVENT block alone, without the VCALENDAR around it, and the
+/// definitions of the zones its edges name (DESIGN-event-time-zone.md, T9):
+/// the block keeps the occurrence's own zones, each edge its own, as a single
+/// does. The caller adds each definition the resource lacks
+/// ([`crate::ical_raw::with_missing_vtimezones`]). `years` are the years
+/// the resource's blocks start in: a resource defines each zone once for all
+/// its blocks, so each definition serves every one of them
+/// ([`definitions_spanning`]); the occurrence's own year is added.
 pub fn override_to_vevent(
     event: &Event,
     series_id: &str,
     recurrence_id: &str,
     prior: PriorAlarms,
-) -> String {
+    years: RangeInclusive<i32>,
+) -> RenderedOverride {
     let mut occurrence = event.clone();
     occurrence.id = series_id.to_string();
-    // One occurrence carries no rule of its own, and no zone until stage 1's
-    // PR 4 (F1): an occurrence row inherits its series' zones, and this block
-    // goes out without the VTIMEZONE a zone would need (it is cut away below).
+    // One occurrence carries no rule of its own.
     occurrence.recurrence = None;
-    occurrence.tzid = None;
-    occurrence.end_tzid = None;
     let vcal = event_to_ical_preserving(&occurrence, prior);
+    let own = event.start.year();
+    let vtimezones =
+        definitions_spanning(&vcal, (*years.start()).min(own)..=(*years.end()).max(own));
     let begin = "BEGIN:VEVENT\r\n";
     let end = "END:VEVENT\r\n";
     // The LAST `END:VEVENT`: a text value can end in those very characters, and
@@ -1590,7 +1593,10 @@ pub fn override_to_vevent(
     let (Some(from), Some(to)) = (vcal.find(begin), vcal.rfind(end)) else {
         // `icalendar` always writes both lines; this is unreachable short of a
         // change in that crate, and the caller's PUT would then fail loudly.
-        return vcal;
+        return RenderedOverride {
+            vevent: vcal,
+            vtimezones,
+        };
     };
     let mut block = String::with_capacity(to + end.len() - from + recurrence_id.len() + 2);
     block.push_str(begin);
@@ -1599,7 +1605,39 @@ pub fn override_to_vevent(
         block.push_str("\r\n");
     }
     block.push_str(&vcal[from + begin.len()..to + end.len()]);
-    block
+    RenderedOverride {
+        vevent: block,
+        vtimezones,
+    }
+}
+
+/// One changed occurrence as [`override_to_vevent`] renders it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedOverride {
+    /// The VEVENT block, from its `BEGIN` line to its `END` line.
+    pub vevent: String,
+    /// A VTIMEZONE block for each zone the block's edges name, by the name
+    /// they name it; empty for an all-day occurrence or one in UTC.
+    pub vtimezones: String,
+}
+
+/// The VTIMEZONE blocks `vcal` holds, each built again to serve every event
+/// of `years` ([`crate::vtimezone::vtimezone_spanning`]), for a resource or
+/// file that defines each zone once for all its blocks; one whose TZID
+/// cannot be read again, or that cannot be built for those years, stays as
+/// written.
+pub(crate) fn definitions_spanning(vcal: &str, years: RangeInclusive<i32>) -> String {
+    crate::ical_raw::component_ranges(vcal, "VTIMEZONE")
+        .into_iter()
+        .map(|range| {
+            let written = &vcal[range];
+            crate::ical_raw::vtimezone_tzid(written)
+                .and_then(|tzid| {
+                    crate::vtimezone::vtimezone_spanning(&tzid, *years.start(), *years.end())
+                })
+                .unwrap_or_else(|| written.to_string())
+        })
+        .collect()
 }
 
 /// Also says which zone each edge was written in, start first (`None` for a
@@ -2297,10 +2335,11 @@ END:VEVENT\r\n",
 
     /// Each edge is named on its own, both from the event's start: an end in
     /// the defined zone beside a start in Berlin, a missing end with the
-    /// start's. An all-day event and a changed occurrence carry none (46a,
-    /// F1), and the occurrence's slot is the definition's instant.
+    /// start's, a changed occurrence's as any event's (T9, 4c). An all-day
+    /// event carries none (46a), and the occurrence's slot is the
+    /// definition's instant.
     #[test]
-    fn each_edge_of_a_defined_zone_is_named_and_all_day_and_occurrences_have_none() {
+    fn each_edge_of_a_defined_zone_is_named_and_all_day_has_none() {
         let body = in_custom_zone(
             "BEGIN:VEVENT\r\nUID:mixed\r\nSUMMARY:Gemischt\r\n\
 DTSTART;TZID=Europe/Berlin:20260701T180000\r\n\
@@ -2338,7 +2377,7 @@ END:VEVENT\r\n",
         );
         assert_eq!(zones(by_title("Ganztag")), (None, None));
         let moved = by_title("Verschoben");
-        assert_eq!(zones(moved), (None, None));
+        assert_eq!(zones(moved), (berlin.clone(), berlin.clone()));
         assert!(
             moved.id.ends_with("::rid::2026-07-13T07:00:00Z"),
             "{}",
@@ -3159,19 +3198,20 @@ END:VCALENDAR\r
         assert_eq!((ev.tzid, ev.end_tzid), (None, None));
     }
 
-    /// A changed occurrence (a RECURRENCE-ID block) carries no zone until
-    /// stage 1's PR 4 (F1), while its series carries both of its own. Written
-    /// back it goes out in UTC even where its row inherited the series'
-    /// zones, as the block carries no VTIMEZONE.
+    /// A changed occurrence (a RECURRENCE-ID block) reads the zones of its
+    /// own DTSTART and DTEND, as its series does (T9, 4c), and is written
+    /// back in them, each edge its own. The definitions come beside the
+    /// block, one for each zone it names, for the resource to add where it
+    /// lacks them; the block itself carries none.
     #[test]
-    fn a_changed_occurrence_carries_no_zone_until_pr_4() {
+    fn a_changed_occurrence_reads_and_writes_its_own_zones() {
         let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
 BEGIN:VEVENT\r\nUID:weekly@aperio\r\nSUMMARY:Weekly\r\n\
 DTSTART;TZID=Europe/Berlin:20261204T100000\r\nDTEND;TZID=Europe/Berlin:20261204T110000\r\n\
 RRULE:FREQ=WEEKLY;COUNT=4\r\nEND:VEVENT\r\n\
 BEGIN:VEVENT\r\nUID:weekly@aperio\r\nSUMMARY:Weekly later\r\n\
 RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000\r\n\
-DTSTART;TZID=Europe/Berlin:20261211T140000\r\nDTEND;TZID=Europe/Berlin:20261211T150000\r\n\
+DTSTART;TZID=Europe/Berlin:20261211T140000\r\nDTEND;TZID=America/New_York:20261211T090000\r\n\
 END:VEVENT\r\nEND:VCALENDAR\r\n";
         let events = parse_calendar_data(body, "cal-1").unwrap();
         let master = events.iter().find(|e| e.recurrence.is_some()).unwrap();
@@ -3179,26 +3219,81 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         assert_eq!(master.tzid.as_deref(), Some("Europe/Berlin"));
         assert_eq!(master.end_tzid.as_deref(), Some("Europe/Berlin"));
         assert_eq!(changed.start, instant("2026-12-11T13:00:00Z"));
+        assert_eq!(changed.end, instant("2026-12-11T14:00:00Z"));
         assert_eq!(
             (changed.tzid.as_deref(), changed.end_tzid.as_deref()),
-            (None, None)
+            (Some("Europe/Berlin"), Some("America/New_York"))
         );
 
-        // Its row as the views hand it on carries the series' zones.
-        let mut row = changed.clone();
-        row.tzid = master.tzid.clone();
-        row.end_tzid = master.end_tzid.clone();
-        let block = override_to_vevent(
-            &row,
+        let rendered = override_to_vevent(
+            changed,
             "weekly@aperio",
             "RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000",
             PriorAlarms::default(),
+            2026..=2026,
         );
-        assert!(block.contains("DTSTART:20261211T130000Z"), "{block}");
-        assert!(block.contains("DTEND:20261211T140000Z"), "{block}");
-        assert!(!block.contains("DTSTART;TZID"), "{block}");
-        assert!(!block.contains("DTEND;TZID"), "{block}");
+        let block = &rendered.vevent;
+        assert!(
+            block.contains("DTSTART;TZID=Europe/Berlin:20261211T140000"),
+            "{block}"
+        );
+        assert!(
+            block.contains("DTEND;TZID=America/New_York:20261211T090000"),
+            "{block}"
+        );
         assert!(!block.contains("VTIMEZONE"), "{block}");
+        let zones = &rendered.vtimezones;
+        assert_eq!(zones.matches("BEGIN:VTIMEZONE").count(), 2, "{zones}");
+        assert!(zones.contains("TZID:Europe/Berlin\r\n"), "{zones}");
+        assert!(zones.contains("TZID:America/New_York\r\n"), "{zones}");
+        // A resource whose first block began earlier gets definitions that
+        // serve it from then on: it defines each zone once.
+        let earlier = override_to_vevent(
+            changed,
+            "weekly@aperio",
+            "RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000",
+            PriorAlarms::default(),
+            2024..=2026,
+        );
+        let new_york = crate::vtimezone::vtimezone_for("America/New_York", 2024).unwrap();
+        assert!(
+            earlier.vtimezones.contains(&new_york),
+            "{}",
+            earlier.vtimezones
+        );
+
+        // One in UTC, and an all-day one, name no zone and bring no
+        // definition.
+        let mut utc = changed.clone();
+        (utc.tzid, utc.end_tzid) = (None, None);
+        let rendered = override_to_vevent(
+            &utc,
+            "weekly@aperio",
+            "RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000",
+            PriorAlarms::default(),
+            2026..=2026,
+        );
+        assert!(
+            rendered.vevent.contains("DTSTART:20261211T130000Z"),
+            "{}",
+            rendered.vevent
+        );
+        assert_eq!(rendered.vtimezones, "");
+        let mut day = changed.clone();
+        day.all_day = true;
+        let rendered = override_to_vevent(
+            &day,
+            "weekly@aperio",
+            "RECURRENCE-ID;TZID=Europe/Berlin:20261211T100000",
+            PriorAlarms::default(),
+            2026..=2026,
+        );
+        assert!(
+            rendered.vevent.contains("DTSTART;VALUE=DATE:"),
+            "{}",
+            rendered.vevent
+        );
+        assert_eq!(rendered.vtimezones, "");
     }
 
     /// A zone that cannot be written (one tzdata does not know) leaves its
@@ -4916,7 +5011,9 @@ END:VCALENDAR\r
             "/cal/e.ics|series-1",
             "RECURRENCE-ID:20260615T070000Z\r\n",
             PriorAlarms::default(),
-        );
+            2026..=2026,
+        )
+        .vevent;
         assert!(
             block.starts_with("BEGIN:VEVENT\r\nRECURRENCE-ID:"),
             "{block}"

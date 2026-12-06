@@ -1097,8 +1097,10 @@ Vorschläge sind nicht aufgenommen.
       weg, A1). Seit 4b reichen die Editoren, das Verschieben, Kopieren
       und Ziehen eines Vorkommens und das Mitziehen bei Gruppen die Zonen
       eines Vorkommens durch, und ein herausgelöstes behält die seiner Serie
-      (T9, E6). Offen bleibt das geänderte Vorkommen bei Google und CalDAV:
-      Es trägt keine eigene Zone, bis 4d und 4c sie lesen und schreiben. Bei
+      (T9, E6). Seit 4c liest und schreibt CalDAV (mit iCloud, iCal-Abos,
+      Datei-Import und Einladungsdatei) die Zonen eines geänderten
+      Vorkommens. Offen bleibt das geänderte Vorkommen bei Google: Es trägt
+      keine eigene Zone, bis 4d sie liest und schreibt. Bei
       Exchange bekommt es mit 4e die Zonen seiner Serie, nur zum Lesen; der
       Schreiber bleibt gesperrt (E11, P3). Bei Microsoft 365 trägt jedes
       Vorkommen erst eine Zone, wenn der Graph-Adapter Serienköpfe liest

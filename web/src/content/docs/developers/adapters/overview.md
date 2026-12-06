@@ -163,7 +163,9 @@ when caching:
 > EWS page). `end_zone` says whether an event's end keeps a zone of its own
 > (not on the iPhone: EventKit keeps one zone per event). `occurrence_zone`
 > says whether a changed occurrence of a series can carry a zone of its own
-> (decision E11; false everywhere until PR 4's CalDAV and Google steps).
+> (decision E11; true for CalDAV and iCloud, false for Google until its own
+> step). An iCal feed says false, since nothing writes to it; its rows still
+> carry the zones its reader reads.
 > A listing without the fields reads as every zone, an end zone and no
 > occurrence zone. The manifest no longer names zones:
 > `recurrence.time_zones` in a `plugin.json` is refused.

@@ -212,8 +212,9 @@ pub fn clears_recurrence(edit: &Event, opened: Option<&Event>) -> bool {
 /// saw a zone and removed it. A blank name and a UTC name are no zone, as the
 /// readers read them ([`crate::read_zone`]).
 ///
-/// Never for an occurrence, which carries no zone of its own until stage 1's
-/// PR 4 (F1), nor for an all-day event, which has none (T2).
+/// Never for an occurrence: no control takes its zone away in stage 1 (T9),
+/// and a writer that keeps one (CalDAV since step 4c) rewrites its whole
+/// block anyway. Nor for an all-day event, which has none (T2).
 pub fn clears_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
     let Some(opened) = opened else {
         return (false, false);
@@ -870,8 +871,8 @@ mod tests {
         assert_eq!(clears_zones(&all_day, Some(&read)), (false, false));
     }
 
-    /// An occurrence carries no zone of its own until PR 4 (F1), even when its
-    /// row says so, and an id that only looks like one is no event either.
+    /// An occurrence never proves a removal (T9), even when its row once
+    /// named a zone, and an id that only looks like one is no event either.
     #[test]
     fn an_occurrence_never_clears_a_zone() {
         let read = Event {

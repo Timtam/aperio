@@ -18,7 +18,7 @@ iCloud is just CalDAV with Apple's endpoints.
   invalid token triggers a full re-bootstrap. The events token the host keeps
   is `zt-{reading}~{device zone}:sync:<token>` (or `…:ctag:<ctag>`): a zone
   only a body defines is named after the device's zone where it runs that
-  clock (see below), so a device that moved, a new naming rule
+  clock (see below), so a device that moved, a new reading rule
   (`zone_definitions::zone_reading`) or a token from an older build reads the
   calendar again once. Tasks and contacts keep bare tokens.
 - **Bootstrap / bulk read:** a depth-1 `PROPFIND` lists every resource href,
@@ -142,6 +142,13 @@ Apple's well-known endpoints.
     exactly as the server wrote it, because it has to match the master's
     `DTSTART` in kind and zone. If the resource cannot be read block by
     block, or the slot holds no override any more, nothing is written.
+  - The rewritten block, and one minted for a first change, keeps the
+    occurrence's own zones. Each zone the resource does not define yet gets
+    its `VTIMEZONE` in front of the first VEVENT, built to serve the years of
+    every block of the resource (`vtimezone_spanning`): the earliest year's
+    yearly rules where they still hold in the latest, else each change
+    across those years. One the server defines keeps the server's
+    definition.
   - Skipping an occurrence (`add_event_exdate`, and `delete_event` with an
     override id) adds the `EXDATE` to the master and drops the override in
     that slot. The master is rebuilt from core fields, as for any master
@@ -202,8 +209,9 @@ Apple's well-known endpoints.
   every reader takes as the first pass (RFC 5545 §3.3.5). A series' start
   keeps its zone there, because its rule repeats on it, and its end moves
   with it, so every occurrence keeps its length. A changed occurrence (a
-  `RECURRENCE-ID` block) carries no zone yet, read or written (decision F1,
-  until stage 1's PR 4).
+  `RECURRENCE-ID` block) reads and writes its own zones the same way
+  (decision T9, step 4c). The reading rule in the events token (`zt-…`)
+  rose to 2 with it, so every calendar is read once more after the update.
 - **`getctag` fast-path.** When the collection's ctag is unchanged, the
   adapter can skip a full enumeration.
 - **The account is every href of its `calendar-user-address-set`.** A server

@@ -24,25 +24,29 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, U
 
 use crate::ical_raw::all_lines;
 
-/// The naming rule's version, in every CalDAV events token
-/// ([`zone_reading`]). Bump it when a zone only a body defines gets another
-/// name without the core's zone table changing, so every CalDAV calendar is
-/// read again.
+/// The reading rule's version, in every CalDAV events token
+/// ([`zone_reading`]). Bump it when the zones a body reads as change without
+/// the core's zone table changing (a zone only a body defines gets another
+/// name, a block reads zones it did not), so every CalDAV calendar is read
+/// again.
 ///
 /// 1: decision F5. A zone only a body defines is named by its clock, the
 /// device's zone first. Before, it kept its own name, which no expansion
 /// knew, and a save wrote its edges in UTC.
-pub const NAMING_RULE: u32 = 1;
+/// 2: step 4c (DESIGN-event-time-zone.md, T9). A changed occurrence (a
+/// RECURRENCE-ID block) reads the zones of its own DTSTART and DTEND. Before,
+/// it read none.
+pub const READING_RULE: u32 = 2;
 
 /// What the name of a zone only a body defines depends on besides the body:
 /// the core's zone table, the first day its clocks are compared from, and
-/// [`NAMING_RULE`]. Not the tzdata release, unlike Exchange's translation: a
+/// [`READING_RULE`]. Not the tzdata release, unlike Exchange's translation: a
 /// CalDAV account reads every calendar from the server again when this
 /// changes, and would after every update that brings a new release.
 pub fn zone_reading() -> String {
     let (y, m, d) = cal_core::windows_zone::CLOCKS_COMPARED_FROM;
     format!(
-        "{}.{y:04}{m:02}{d:02}.{NAMING_RULE}",
+        "{}.{y:04}{m:02}{d:02}.{READING_RULE}",
         cal_core::windows_zone::TABLE_ID
     )
 }
@@ -447,6 +451,15 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
 
     fn utc(text: &str) -> DateTime<Utc> {
         Utc.from_utc_datetime(&at(text))
+    }
+
+    /// The reading this build mints names rule 2, which reads a changed
+    /// occurrence's own zones (4c): a token minted under rule 1 reads its
+    /// calendar again.
+    #[test]
+    fn the_reading_names_rule_two() {
+        assert_eq!(READING_RULE, 2);
+        assert!(zone_reading().ends_with(".2"), "{}", zone_reading());
     }
 
     #[test]

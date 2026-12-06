@@ -26,7 +26,9 @@ Mit 4a, dem ersten Schritt von PR 4, sagt jeder Kalender selbst, welche
 Zonen er speichert, ob er am Ende eine eigene trägt und ob ein Vorkommen eine
 eigene tragen kann (T8; Entscheidungen P1 bis P4 vom 6. Dezember). Mit 4b
 reichen die Editoren die Zonen eines Vorkommens durch, und ein herausgelöstes
-Vorkommen behält die Zonen, auf denen es stand (T9, E6).
+Vorkommen behält die Zonen, auf denen es stand (T9, E6). Mit 4c lesen und
+schreiben CalDAV, iCloud, iCal-Abos, der Datei-Import und die Einladungsdatei
+auch die Zonen geänderter Vorkommen (T9, Lesart 2).
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -209,7 +211,9 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
   Definition daneben schickt (früher stand hier `zone_with_clock`). Vorkommen
   und Ausnahmen (`type` oder `seriesMasterId`) tragen keine (F1).
 - CalDAV und Datei: `DTSTART;TZID`, `DTEND;TZID`; eine Zone, die nur die
-  VTIMEZONE der Datei kennt, über `zone_with_clock` (F5, gebaut).
+  VTIMEZONE der Datei kennt, über `zone_with_clock` (F5, gebaut). Seit 4c
+  liest ein Block mit `RECURRENCE-ID` (ein geändertes Vorkommen) seine
+  eigenen ebenso (T9).
 - Exchange (3d, gebaut): `StartTimeZone` und `EndTimeZone`, jeder Rand für
   sich über die geteilte Regel (`microsoft_zones::read_edges`, G1); eine
   Zone, die Exchange vollständig definiert, über 279, jeder Rand mit seiner
@@ -233,7 +237,10 @@ mit Zone als `UTC` (3d), die Zonen vor Beginn und Ende (240, sonst verschiebt
 eine neue Zone die gespeicherte Uhrzeit) und beim Entfernen ausdrücklich `UTC`
 (99a); die Zone eines Einzeltermins nimmt es nur auf den Beweis des Hosts weg
 (D1). CalDAV schreibt `TZID` mit `VTIMEZONE`
-(`vtimezone_for`), für DTEND die eigene. Android hört auf, bei jedem Speichern
+(`vtimezone_for`), für DTEND die eigene; seit 4c auch im Block eines
+geänderten Vorkommens, und jede Zone, die die Ressource noch nicht
+definiert, bekommt dort ihre `VTIMEZONE` (eine, die der Server schon hält,
+bleibt Byte für Byte). Android hört auf, bei jedem Speichern
 `UTC` zu setzen (3e): Es schreibt jeden Rand mit der Zone, die Aperio kennt
 und Android führt, und lässt sonst die gespeicherte stehen (A1); nur ein
 neuer Termin ohne Zone bekommt `UTC`. Die
@@ -294,7 +301,9 @@ schrieb, und eine Erinnerung an einer fremden Einladung wird als
 Zonenänderung abgelehnt. Das gilt nur, bis der Kalender nach dem Neubau
 einmal gelesen ist; der erste Abruf ersetzt alle seine Zeilen. CalDAV liest
 seit F5 außerdem jeden Kalender einmal neu, wenn sich die Gerätezone oder die
-Lesart ändert: Beide stehen in seiner Sync-Marke.
+Lesart ändert: Beide stehen in seiner Sync-Marke. So kommen mit 4c auch die
+Zonen geänderter Vorkommen in den Zwischenspeicher (Lesart 2), ohne
+`CACHE_GENERATION`.
 Google und Microsoft 365 (3c-2, `CACHE_GENERATION` 12) vergleichen kein
 Speichern mit der Kopie des Servers: Bis zum ersten Abruf nach dem Update
 schreibt eine alte Zeile, was main schrieb (`Etc/UTC` bei Google, `UTC` bei
@@ -340,8 +349,10 @@ eines Adapters (140a).
 
 **T9 — Vorkommen.** Wo der Kalender `occurrence_zone` erklärt, trägt ein
 geändertes Vorkommen seine eigenen Zonen, Vorgabe die der Serie; sonst die der
-Serie, nur zum Lesen (E11). Ein herausgelöster Termin (Exchange `detach`, das
-Herauslösen lokaler Vorkommen) bekommt die Zonen der Serie als seine eigenen
+Serie, nur zum Lesen (E11; seit 4c zeigt ein Kalender, der nur gelesen wird,
+wie ein iCal-Abo, trotzdem die Zonen, die sein Leser liest). Ein
+herausgelöster Termin (Exchange `detach`, das Herauslösen lokaler Vorkommen)
+bekommt die Zonen der Serie als seine eigenen
 (E6). Für die Editoren gebaut mit 4b: Jeder Weg, der ein Vorkommen schreibt
 oder herauslöst (beide Editoren, das Ziehen, Verschieben und Kopieren eines
 Vorkommens, das Mitziehen bei Gruppen), fragt `occurrenceZonesToSave`
@@ -444,15 +455,17 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   Gebaut: Der iCal-Leser gibt jedem Termin mit Uhrzeit die Zone seines
   `DTSTART` und die seines `DTEND` (über `read_zone`; ein fehlendes Ende hat
   die des Beginns, ein Ende in `Z` keine, ganztägige keine), ein Block mit
-  `RECURRENCE-ID` keine (F1). Der Schreiber schreibt jeden Rand auf seiner
-  eigenen Zone, mit einer `VTIMEZONE` je geschriebener Zone; ein Rand, dessen
+  `RECURRENCE-ID` keine (F1; seit 4c seine eigenen, T9). Der Schreiber
+  schreibt jeden Rand auf seiner eigenen Zone, mit einer `VTIMEZONE` je
+  geschriebener Zone; ein Rand, dessen
   Zone sich nicht schreiben lässt, geht allein in UTC und wird protokolliert.
   Ebenso ein Rand in der zweiten Runde einer doppelten Stunde (im Herbst
   02:30 Winterzeit), den jeder Leser eine Stunde früher läse; nur der Beginn
   einer Serie behält dort seine Zone, weil ihre Regel auf ihr läuft, und ihr
   Ende rückt um dieselbe Stunde mit, damit jedes Vorkommen seine Dauer
-  behält (Prüfrunde 2). Ein geändertes Vorkommen geht ohne Zone hinaus,
-  beim CalDAV-Schreiben wie in der Einladungsdatei (F1).
+  behält (Prüfrunde 2). Ein geändertes Vorkommen ging ohne Zone hinaus,
+  beim CalDAV-Schreiben wie in der Einladungsdatei (F1; seit 4c in seinen
+  eigenen Zonen, mit den fehlenden `VTIMEZONE`s, T9).
   Danach als eigener kleiner Schritt gebaut: die Zonen, die nur eine
   VTIMEZONE definiert (F5). Der iCal-Leser benennt eine solche Zone nach der
   tzdata-Zone, die ihre Uhr fährt (`ZoneDefinitions::zone_with_clock` über
@@ -468,7 +481,8 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   Lesart oder aus einem Build davor liest den Kalender einmal neu (auch nach
   diesem Update), so wie Exchange nach einem Umzug des Geräts neu ausgibt
   (216). Die Lesart nennt die Zonentabelle des Kerns, ihren ersten
-  Vergleichstag und `NAMING_RULE`, aber nicht die tzdata-Ausgabe: Sonst läse
+  Vergleichstag und `READING_RULE` (bis 4c `NAMING_RULE`), aber nicht die
+  tzdata-Ausgabe: Sonst läse
   jedes Update mit neuer tzdata alle CalDAV-Kalender neu. iCal-Abos lesen
   bei jedem Abruf alles und brauchen keine Marke; der Datei-Import benennt
   ebenso, und F4 behält den Namen. `CACHE_GENERATION` bleibt 11. Gemessen:
@@ -598,9 +612,9 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
   Exchange). Die Editoren schreiben dort weiter keine Zone; T9 und E11 kommen
   mit PR 4. Die Gerätekalender lesen sie trotzdem, weil dort jedes Vorkommen
   als Einzeltermin erscheint. (Seit 4b reichen die Editoren die Zonen eines
-  Vorkommens durch; die Schreiber von CalDAV und Google lassen sie bei einem
-  Vorkommen weg, bis 4c und 4d sie schreiben; der von Exchange bleibt
-  gesperrt, P3.)
+  Vorkommens durch, und seit 4c liest und schreibt CalDAV sie; der
+  Schreiber von Google lässt sie bei einem Vorkommen weg, bis 4d sie
+  schreibt; der von Exchange bleibt gesperrt, P3.)
 - **F2 — Eine Serie, deren Wiederholung ausgeschaltet wird, behält ihre
   Zonen** (E6 in dieser Richtung schon jetzt). Die andere Richtung, ein
   Einzeltermin wird Serie, bleibt bis Stufe 2 bei der Gerätezone.
@@ -940,12 +954,13 @@ T8 und T9 in fünf Schritte geteilt:
   TypeScript, kein neuer Leser; gebaut wie 3a. Die Regel steht einmal in
   `shared`, neben `zonesToSave`: Ein aufgeklapptes Vorkommen hat die Zonen
   seiner Serie, ein schon geändertes seine eigenen, ein ganztägiges keine.
-  Gebaut kam eine Zeile Rust dazu: Der CalDAV-Schreiber nimmt die Zonen eines
-  Vorkommens vor seinem Vergleich heraus (siehe „4b ist gebaut“).
+  Gebaut kam eine Zeile Rust dazu: Der CalDAV-Schreiber nahm die Zonen eines
+  Vorkommens vor seinem Vergleich heraus (siehe „4b ist gebaut“; bis 4c, das
+  es zurücknahm).
 - **4c — CalDAV, iCloud, iCal-Abo, Datei-Import und Einladungsdatei** lesen
   und schreiben die Zonen geänderter Vorkommen; jede `TZID` bekommt ihre
   `VTIMEZONE`. Die Lesart steigt (`READING_RULE` 2), `occurrence_zone` wird
-  wahr.
+  wahr. Gebaut, siehe „4c ist gebaut“.
 - **4d — Google** liest und schreibt die Zonen seiner Ausnahmen;
   `occurrence_zone` wird wahr.
 - **4e — Exchange** zeigt an Ausnahmen die Zonen der Serie, nur zum Lesen;
@@ -1002,7 +1017,7 @@ Ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann es ändern):
   ihn durch `DeviceAdapter::list_calendars`. Ein fehlender Schlüssel liest
   als nein. Der UniFFI-Trait bleibt.
 - Werte: CalDAV und Google sagen „Vorkommen-Zone ja“ erst in ihrem eigenen
-  Schritt (4c, 4d). Microsoft 365, lokale Kalender, Gerätekalender, iCal-Abos,
+  Schritt (4c, 4d); CalDAV seit 4c. Microsoft 365, lokale Kalender, Gerätekalender, iCal-Abos,
   Geburtstage und Videokonferenz-Kalender sagen nein; Microsoft 365 bleibt
   bei F1, bis der Adapter Serienköpfe liest. Ob Android-Sync-Konten eine
   eigene Endzone behalten, ist ungemessen (F7).
@@ -1049,11 +1064,56 @@ Zu 4b ohne Rückfrage festgelegt (Toni kann es ändern):
   „nichts geändert, nichts senden“ prüft (76a), nicht erst beim Schreiben:
   Sonst zählten sie als Änderung, die er gar nicht schreibt, und ein Speichern
   ohne andere Änderung ginge doch hinaus (Prüfrunde 1 von 4b). 4c nimmt das
-  zurück, wenn er sie schreibt.
+  zurück, wenn er sie schreibt (geschehen).
+
+4c ist gebaut (2026-12-06). Der iCal-Leser gibt einem Block mit
+`RECURRENCE-ID` die Zonen seines `DTSTART` und `DTEND` wie jedem Termin, F5
+eingeschlossen; das gilt für CalDAV und iCloud, iCal-Abos und den
+Datei-Import (ein importiertes geändertes Vorkommen behält sie, F4).
+`override_to_vevent` schreibt sie und gibt die `VTIMEZONE`s daneben zurück
+(`RenderedOverride`); `update_override` und `mint_override` setzen jede, die
+der Ressource fehlt, vor die erste VEVENT (`ical_raw::with_missing_vtimezones`,
+aus dem CalDAV-Adapter nach ical-mapping gezogen), und eine, die der Server
+schon hält, bleibt seine. Eine Ressource definiert jede Zone einmal für alle
+ihre Blöcke; darum gilt eine Definition, die ein Vorkommen mitbringt, für die
+Jahre aller ihrer Blöcke (`vtimezone_spanning`, Prüfrunde 1 von 4c und ihre
+Nachkontrolle): die Jahresregeln des frühesten Jahres, wo sie bis zum
+spätesten gleich sind, die Uhrzeit jedes Wechsels eingeschlossen; sonst jeder
+einzelne Wechsel vom Jahr vor dem frühesten Block bis zehn Jahre nach dem
+spätesten (eine Zone, die ihre Regeln geändert hat, wie Vancouver 2026, oder
+die keiner festen Regel folgt). Für das Jahr des Vorkommens allein gebaut,
+stünde ein früherer Block in dieser Zone vor ihrem ersten Wechsel, den ein
+strenger Leser (iCloud) nicht auflöst. Die Einladungsdatei schreibt den Block
+eines Vorkommens in dessen Zonen und definiert jede Zone einmal, ebenso für
+die Jahre der Serie und aller ihrer Vorkommen, gleich welches zuerst steht.
+Der CalDAV-Kalender
+sagt `occurrence_zone: true`. `READING_RULE` (vorher `NAMING_RULE`) steigt
+auf 2, so liest jeder CalDAV-Kalender einmal neu. Die Sperre aus 4b vor dem
+Vergleich fällt weg, weil der Block die Zonen jetzt selbst trägt. Bis ein
+Kalender nach dem Update einmal gelesen ist, gilt das Fenster aus 3b und T7:
+Eine alte Zeile ohne Zone schreibt ihr Vorkommen beim Speichern in UTC, auch
+bei einem Speichern ohne Änderung, wo 4b nichts schrieb, und eine Erinnerung
+an einem eingeladenen Vorkommen wird als Zonenänderung abgelehnt.
+Zu 4c ohne Rückfrage festgelegt (Toni kann es ändern):
+- iCal-Abos sagen weiter `occurrence_zone: false`, die Vorgabe eines
+  Kalenders, der nur gelesen wird; ihre Zeilen tragen die Zonen trotzdem,
+  weil derselbe Leser sie liest.
+- `with_missing_vtimezones` nimmt eine Zone nur einmal auf, auch wo die
+  Ressource des Servers sie zweimal definiert (vorher kamen beide mit).
+- Wo eine Definition jeden Wechsel einzeln nennt, endet sie zehn Jahre nach
+  dem spätesten Block; danach gilt ihr letzter Versatz, wie bei einer Zone
+  ohne feste Regel. Eine Definition, die der Server hält, wird nie ersetzt,
+  auch wo sie ein neues Vorkommen nicht abdeckt.
 
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
+- Eine `TZID` ohne ihre `VTIMEZONE` in derselben Ressource (RFC 5545
+  §3.6.5): iCloud kann die Zone dann nicht auflösen. Darum setzt jeder
+  Schreiber eines Vorkommens die fehlenden Definitionen dazu (4c), und eine
+  Definition, die der Server hält, wird nie ersetzt. Eine Definition gilt für
+  alle Blöcke ihrer Ressource: Für das Jahr eines Vorkommens allein gebaut,
+  stünde ein früherer Block vor ihrem ersten Wechsel (`vtimezone_spanning`).
 - Ohne `EventField::Zone`/`EndZone` (T5) geht eine reine Zonenänderung
   verloren.
 - `skip_serializing_if` oder `COALESCE` beim Sync (T1, T6) machen eine
