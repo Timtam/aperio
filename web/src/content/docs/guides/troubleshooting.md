@@ -371,6 +371,43 @@ Aperio reads the appointment from the server before saving. When that fails,
 for instance because the server is not answering right now, Aperio sends
 nothing. Try again in a moment.
 
+## An appointment shows the time zone UTC after saving in Aperio
+
+Until this version, when you saved an appointment with a time of day that was
+not a series, Aperio wrote it without its time zone to iCloud and other CalDAV
+calendars, to Google and to Microsoft 365. Its time stayed right, but Outlook,
+Google Calendar, Apple's Calendar and your guests' calendars showed UTC as its
+time zone from then on. Copying an appointment, moving it to another calendar
+or importing it lost the time zone as well.
+
+Now Aperio keeps an appointment's time zone when you save, move, copy or
+import it, at its start and at its end, so a flight keeps both. All-day
+appointments have none. Some calendars keep less:
+
+- **iCloud, other CalDAV calendars and Google** also keep the time zone of an
+  occurrence of a series that you changed on its own. An occurrence you change
+  for the first time takes the series' time zone.
+- **Exchange**: Aperio writes no time zone for an occurrence changed on its
+  own. An occurrence that Aperio turns into an appointment of its own takes the
+  series' time zone: when you change an occurrence for the first time, or move
+  a changed one past another occurrence of its series.
+- **Microsoft 365**: Aperio reads series there only as single occurrences.
+  Every occurrence of a series still goes out in UTC, at the right time, until
+  Aperio reads Microsoft 365 series.
+- **iPhone**: a calendar on the iPhone keeps one time zone per appointment, so
+  an appointment that ends in another time zone keeps only the start's.
+- **Android**: see the next section.
+- A time zone a calendar cannot store is left out of an appointment that is
+  not a series, and the log names it.
+
+The calendar views, reminders and the widget still show every appointment on
+your device's clock. Right after the update, an appointment you opened before
+Aperio had read its calendar once can still be saved in UTC.
+
+What you can do: set the time zone again in the other app, for example in
+Outlook or Google Calendar. Aperio keeps it from then on, except on an
+occurrence of an Exchange or Microsoft 365 series (see above).
+
 ## An Android appointment shows the time zone UTC in another app
 
 Until this version, Aperio saved every appointment you changed in a calendar

@@ -111,7 +111,8 @@ flow and token refresh; the adapter sends a `Bearer` token.
   has the start's zone. Only a row without an original start reads the zones
   of its `start` and `end`, as a POST or PATCH answer may. An all-day event
   has none, and so do occurrences and exceptions (`type`, or a
-  `seriesMasterId`) until PR 4 (decision F1). A series' end is read on its
+  `seriesMasterId`) until the adapter reads series heads (decision F1). A
+  series' end is read on its
   start's zone, and an answer that names a Windows id in `start.timeZone` is
   read too: refused, a write that landed would read as failed.
 

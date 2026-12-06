@@ -1899,8 +1899,10 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
     //    series exactly like CalDAV/iCal.
     // Both zones of an event with times, each edge on its own
     // (DESIGN-event-time-zone.md, T3). An all-day event has none (T2), and an
-    // occurrence or a changed one none until stage 1's PR 4 (F1). A series
-    // repeats on its start's zone.
+    // item typed as an occurrence or a changed one none: Exchange keeps no
+    // zone of an occurrence's own (E11), and a changed occurrence's row takes
+    // its series' zones in `override_event` (4e, P3). A series repeats on its
+    // start's zone.
     let (tzid, end_tzid) = if item.is_all_day || kind.is_occurrence_like() {
         (None, None)
     } else {
@@ -2980,9 +2982,10 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         && named_or_utc(end_zone, stored.end.as_ref());
     let rule_rides = rule_changed && repeats;
     // Never on an occurrence or a changed one: Exchange keeps no zone of an
-    // occurrence's own (E11), and this gate stays closed (P3); the views hand
-    // an expanded occurrence its series' zones, and since 4b the editors send
-    // them back.
+    // occurrence's own (E11), and this gate stays closed (P3). The views hand
+    // an expanded occurrence its series' zones, the reader gives a changed
+    // one's row its series' zones too (4e), and the editors send them back
+    // (4b): this gate keeps them off the wire.
     let pair = if !target.is_occurrence_like() && (rule_rides || zones_change || insurance) {
         zone_pair_for_update(
             (start_zone, end_zone),
@@ -3602,7 +3605,8 @@ fn tzdata_own_zone(id: &str) -> Option<cal_core::Zone> {
 /// [`to_event`] every other row goes through, so the all-day anchor, the
 /// organizer and attendee rules (67a, 70a) and the timestamp fallbacks are the
 /// ones already written down, not a second copy of them. Only what the SERIES
-/// owns, or what no provider stores, is taken from the master.
+/// owns, or what no provider stores, is taken from the master: its zones among
+/// them, as Exchange keeps none of an occurrence's own (E11, P3; step 4e).
 ///
 /// Without it the row is the master's content at the occurrence's own slot,
 /// exactly as before decision 58a: a row with an INHERITED subject is wrong,
@@ -3620,10 +3624,17 @@ pub fn override_event(
     row.id = encode_override_event_id(&master_ev.id, override_slot(master_item, ov));
     // An exception carries no rule of its own; the master keeps the series.
     row.recurrence = None;
-    // Nor a zone until stage 1's PR 4 gives it one (DESIGN-event-time-zone.md,
-    // F1). Its own item is read typed `Exception`, which reads none, but an
-    // item without its type reads as a single.
-    (row.tzid, row.end_tzid) = (None, None);
+    // Its zones are the series' (DESIGN-event-time-zone.md, T9, P3; step 4e):
+    // Exchange keeps none of an occurrence's own (E11). Its own item is read
+    // typed `Exception`, which reads none, and one read without its type
+    // reads as a single, whose zones are not the occurrence's either. An
+    // all-day occurrence has none (T2), and neither has an occurrence of an
+    // all-day series given a time of day: the series has none to give.
+    (row.tzid, row.end_tzid) = if row.all_day {
+        (None, None)
+    } else {
+        (master_ev.tzid.clone(), master_ev.end_tzid.clone())
+    };
     // The slot comes from the master's own list, which is what the expander
     // vacated. All-day is read off the OCCURRENCE now, so a row's flag and its
     // boundaries always agree — the master's flag decided this before, and a
@@ -3671,11 +3682,9 @@ fn inherited_override_event(
     let mut row = master_ev.clone();
     row.id = encode_override_event_id(&master_ev.id, override_slot(master_item, ov));
     row.recurrence = None;
-    // Nor the series' zone: an occurrence carries none until stage 1's PR 4
-    // gives it one, as its own item's row does (DESIGN-event-time-zone.md,
-    // F1).
-    row.tzid = None;
-    row.end_tzid = None;
+    // The series' zones stay, as on the row of the occurrence's own item
+    // (DESIGN-event-time-zone.md, T9, P3; step 4e); an all-day series has
+    // none (T2).
     if master_item.is_all_day {
         row.start = all_day_anchor(ov.start, all_day_zone(master_item).as_ref());
         row.end = all_day_anchor(ov.end, all_day_end_zone(master_item).as_ref());
@@ -10368,8 +10377,9 @@ mod tests {
         }
     }
 
-    /// F1: an item typed as an occurrence or a changed one reads no zone until
-    /// stage 1's PR 4.
+    /// E11, P3: an item typed as an occurrence or a changed one reads no zone
+    /// of its own; a changed occurrence's row takes its series' zones in
+    /// `override_event` (4e).
     #[test]
     fn an_exception_or_occurrence_item_reads_no_zone() {
         for kind in ["Exception", "Occurrence"] {
@@ -10777,12 +10787,13 @@ mod tests {
         }
     }
 
-    /// An occurrence's row, inherited from the series or its own, carries no
-    /// zone until stage 1's PR 4 gives it one (DESIGN-event-time-zone.md, F1).
-    /// The inherited row is the series' copy, and the zone no longer leaves
-    /// with the rule.
+    /// An occurrence's row, inherited from the series or its own, carries its
+    /// series' zones, each edge its own (DESIGN-event-time-zone.md, T9, P3;
+    /// step 4e): Exchange keeps none of an occurrence's own (E11), so the ids
+    /// its own item names, read without its type, are not taken either. An
+    /// all-day one has none (T2).
     #[test]
-    fn an_occurrence_row_carries_no_zone() {
+    fn an_occurrence_row_carries_its_series_zones() {
         let mut master = ParsedItem {
             item_id: "M".into(),
             subject: "Weekly".into(),
@@ -10791,6 +10802,7 @@ mod tests {
             is_recurring: true,
             item_type: Some("RecurringMaster".into()),
             start_time_zone: Some("W. Europe Standard Time".into()),
+            end_time_zone: Some("Eastern Standard Time".into()),
             ..ParsedItem::default()
         };
         master.recurrence = Some(EwsRecurrence {
@@ -10798,7 +10810,12 @@ mod tests {
             range: EwsRecurrenceRange::NoEnd,
         });
         let master_ev = to_event(master.clone(), "cal").unwrap();
-        assert!(master_ev.tzid.is_some(), "the series has its zone");
+        let series = (Some("Europe/Berlin"), Some("America/New_York"));
+        assert_eq!(
+            (master_ev.tzid.as_deref(), master_ev.end_tzid.as_deref()),
+            series,
+            "the series has its zones"
+        );
         let inherited = ModifiedOccurrence {
             item_id: "OCC".into(),
             change_key: None,
@@ -10820,26 +10837,100 @@ mod tests {
             })),
             ..inherited.clone()
         };
-        // Its own item read without its type reads as a single, with zones;
-        // the row still carries none.
+        // Its own item read without its type reads as a single, with zones of
+        // its own; the row still carries the series'.
         let untyped = ModifiedOccurrence {
             own: own.own.clone().map(|item| {
                 Box::new(ParsedItem {
                     item_type: None,
-                    end_time_zone: Some("W. Europe Standard Time".into()),
+                    start_time_zone: Some("Tokyo Standard Time".into()),
+                    end_time_zone: Some("Hawaiian Standard Time".into()),
                     ..*item
                 })
             }),
             ..inherited.clone()
         };
-        for ov in [inherited, own, untyped] {
+        for (what, ov) in [("inherited", inherited), ("own", own), ("untyped", untyped)] {
             let row = override_event(&master_ev, &master, &ov, "cal").unwrap();
             assert_eq!(
                 (row.tzid.as_deref(), row.end_tzid.as_deref()),
-                (None, None),
-                "own copy: {}",
-                ov.own.is_some()
+                series,
+                "{what}"
             );
+        }
+
+        // An occurrence changed to all day has none.
+        let local = |d: &str| local_midnight_in(d.parse().unwrap(), &Local).unwrap();
+        let all_day = ModifiedOccurrence {
+            start: local("2026-01-07"),
+            end: local("2026-01-08"),
+            own: Some(Box::new(ParsedItem {
+                item_id: "OCC".into(),
+                subject: "Weekly".into(),
+                start: Some(local("2026-01-07")),
+                end: Some(local("2026-01-08")),
+                item_type: Some("Exception".into()),
+                ..all_day_item(
+                    Some("W. Europe Standard Time"),
+                    Some("Eastern Standard Time"),
+                )
+            })),
+            ..own_template()
+        };
+        let row = override_event(&master_ev, &master, &all_day, "cal").unwrap();
+        assert!(row.all_day);
+        assert_eq!((row.tzid, row.end_tzid), (None, None), "all day");
+
+        // An all-day series has none to give, inherited or to a changed
+        // occurrence that has a time of day.
+        let all_day_master = ParsedItem {
+            item_id: "M".into(),
+            subject: "Weekly".into(),
+            start: Some(local("2026-01-05")),
+            end: Some(local("2026-01-06")),
+            is_recurring: true,
+            item_type: Some("RecurringMaster".into()),
+            recurrence: master.recurrence.clone(),
+            ..all_day_item(
+                Some("W. Europe Standard Time"),
+                Some("W. Europe Standard Time"),
+            )
+        };
+        let all_day_master_ev = to_event(all_day_master.clone(), "cal").unwrap();
+        assert!(all_day_master_ev.all_day);
+        for (what, ov) in [("inherited", own_template()), ("timed own", own_timed())] {
+            let row = override_event(&all_day_master_ev, &all_day_master, &ov, "cal").unwrap();
+            assert_eq!(
+                (row.tzid.as_deref(), row.end_tzid.as_deref()),
+                (None, None),
+                "all-day series, {what}"
+            );
+        }
+
+        fn own_template() -> ModifiedOccurrence {
+            ModifiedOccurrence {
+                item_id: "OCC".into(),
+                change_key: None,
+                start: utc("2026-01-07T10:00:00Z"),
+                end: utc("2026-01-07T11:00:00Z"),
+                original_start: utc("2026-01-07T08:00:00Z"),
+                cancelled: false,
+                own: None,
+            }
+        }
+
+        fn own_timed() -> ModifiedOccurrence {
+            ModifiedOccurrence {
+                own: Some(Box::new(ParsedItem {
+                    item_id: "OCC".into(),
+                    subject: "Weekly".into(),
+                    start: Some(utc("2026-01-07T10:00:00Z")),
+                    end: Some(utc("2026-01-07T11:00:00Z")),
+                    item_type: Some("Exception".into()),
+                    ..ParsedItem::default()
+                })),
+                ..own_template()
+            }
         }
     }
 
@@ -14589,8 +14680,8 @@ mod tests {
         assert_eq!(uris_of(&plan), SLOT, "{}", plan.set);
     }
 
-    /// F1: an occurrence, changed or not, writes no zone, whatever its copy
-    /// carries.
+    /// E11, P3: an occurrence, changed or not, writes no zone, whatever its
+    /// copy carries.
     #[test]
     fn a_changed_occurrence_writes_no_zone() {
         let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
@@ -14603,6 +14694,40 @@ mod tests {
                 let plan = plan_of(&edit, &before, &w_europe_zones(), None, kind).unwrap();
                 assert!(!plan.set.contains("TimeZone"), "{kind:?}: {}", plan.set);
             }
+        }
+    }
+
+    /// 4e: a changed occurrence's row carries its series' zones, while the
+    /// copy a write reads first (the exception's own item) carries none. That
+    /// difference writes nothing: a retitle writes its title alone, a move
+    /// its slot alone, also where Exchange defines the stored zone in full.
+    #[test]
+    fn a_changed_occurrence_row_with_its_series_zones_writes_only_what_changed() {
+        let before = single_in(None, None);
+        let row = single_in(Some("Europe/Berlin"), Some("America/New_York"));
+        let retitled = Event {
+            title: "Call, later".into(),
+            ..row.clone()
+        };
+        for stored in [w_europe_zones(), defined_w_europe_zones()] {
+            let plan = plan_of(
+                &proven(retitled.clone(), &before),
+                &before,
+                &stored,
+                None,
+                EventIdKind::Exception,
+            )
+            .unwrap();
+            assert_eq!(uris_of(&plan), ["item:Subject"], "{}", plan.set);
+            let plan = plan_of(
+                &proven(moved(&row), &before),
+                &before,
+                &stored,
+                None,
+                EventIdKind::Exception,
+            )
+            .unwrap();
+            assert_eq!(uris_of(&plan), SLOT, "{}", plan.set);
         }
     }
 

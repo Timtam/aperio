@@ -1,6 +1,7 @@
 # Zeitzone jedes Termins — Entwurf
 
-Status: **entschieden (2026-12-01), Stufe 1 im Bau.** Erledigt: T11 (die
+Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06),
+Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
 2026-12-04), zuerst nur für Serien: Ein Einzeltermin trägt eine Zone erst,
@@ -29,7 +30,10 @@ reichen die Editoren die Zonen eines Vorkommens durch, und ein herausgelöstes
 Vorkommen behält die Zonen, auf denen es stand (T9, E6). Mit 4c lesen und
 schreiben CalDAV, iCloud, iCal-Abos, der Datei-Import und die Einladungsdatei
 auch die Zonen geänderter Vorkommen (T9, Lesart 2), mit 4d auch Google (eigene
-Lesemarke, P4).
+Lesemarke, P4). Mit 4e gibt Exchange der Zeile einer Ausnahme die Zonen ihrer
+Serie, nur zum Lesen (`READ_RULE` 10, P3), und eine Ausnahme, die es nicht
+verschieben will, geht als Einzeltermin in ihnen hinaus (E6). Damit sind PR 4
+und Stufe 1 gebaut; offen sind die Live-Messungen (F7), die Toni startet.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -221,8 +225,9 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
   Zone, die Exchange vollständig definiert, über 279, jeder Rand mit seiner
   eigenen Definition, beide vom Beginn des Termins aus benannt. Ein Ende mit
   derselben Id wie der Beginn, aber ohne eigene Definition, liest die des
-  Beginns (D5). Ganztägige Termine, Vorkommen und geänderte Vorkommen tragen
-  keine (T2, F1).
+  Beginns (D5). Ganztägige Termine und Vorkommen tragen keine eigene (T2,
+  E11); die Zeile eines geänderten Vorkommens trägt seit 4e die Zonen seiner
+  Serie, nur zum Lesen (P3).
 - iPhone (3e, gebaut): `EKEvent.timeZone` für beide (EventKit kennt keine
   eigene Zone am Ende; `nil` heißt schwebend, also keine Zone).
 - Android (3e, gebaut): `EVENT_TIMEZONE`, `EVENT_END_TIMEZONE`. Beide
@@ -336,6 +341,13 @@ Einzeltermin bekommt `UTC` an beiden Rändern, mit „Gäste benachrichtigen“
 geht eine Mail, und das eigene Ende einer Serie geht auf die Zone des Beginns
 (W2). Kein Zeitpunkt verschiebt sich dabei, weil die Zonen vor Beginn und Ende
 gehen (240). Beide Fenster enden mit dem ersten Abruf nach dem Update.
+Mit 4e steigt `READ_RULE` auf 10: Der erste Abruf gibt jede Serie mit ihren
+Ausnahmen neu aus, jetzt mit den Zonen der Serie, wieder ohne Exchange neu zu
+lesen. Bis dahin trägt eine alte Ausnahme-Zeile keine Zone. An Ort und Stelle
+schreibt ihr Speichern deshalb nichts anderes (der Schreiber ist gesperrt, und
+`clears_zones` übergeht Vorkommen): kein leeres Ändern, keine Mail an Gäste.
+Nur eine Ausnahme, die in diesem Fenster herausgelöst wird, wird ohne Zone
+angelegt, wie vor 4e (die Entscheidung aus 4b).
 
 **T8 — Was ein Kalender über Zonen erklärt.** Die Angabe ist von
 `recurrence.time_zones` im Manifest an den Kalender selbst gewandert
@@ -349,7 +361,8 @@ Jeder Adapter setzt sie je Kalender:
 - `end_zone`: ob er am Ende eine eigene Zone speichert (EventKit nicht; die
   Brücke sagt es je Plattform).
 - `occurrence_zone`: ob er ein Vorkommen einer Serie mit eigener Zone schreiben
-  kann (E11; iCloud/CalDAV seit 4c und Google seit 4d ja; Exchange nein).
+  kann (E11; iCloud/CalDAV seit 4c und Google seit 4d ja; Exchange nein,
+  seine Ausnahmen tragen seit 4e die Zonen der Serie, nur zum Lesen).
 Eine Kalenderliste ohne die Felder liest als alle Zonen, Endzone ja und
 Vorkommen-Zone nein. Die Oberfläche liest nur diese Angaben, nie den Namen
 eines Adapters (140a).
@@ -357,10 +370,12 @@ eines Adapters (140a).
 **T9 — Vorkommen.** Wo der Kalender `occurrence_zone` erklärt, trägt ein
 geändertes Vorkommen seine eigenen Zonen, Vorgabe die der Serie; sonst die der
 Serie, nur zum Lesen (E11; seit 4c zeigt ein Kalender, der nur gelesen wird,
-wie ein iCal-Abo, trotzdem die Zonen, die sein Leser liest). Ein
+wie ein iCal-Abo, trotzdem die Zonen, die sein Leser liest; Exchange gibt der
+Zeile einer Ausnahme seit 4e die Zonen der Serie, P3). Ein
 herausgelöster Termin (Exchange `detach`, das Herauslösen lokaler Vorkommen)
 bekommt die Zonen der Serie als seine eigenen
-(E6). Für die Editoren gebaut mit 4b: Jeder Weg, der ein Vorkommen schreibt
+(E6; bei Exchange seit 4e auch eine Ausnahme, die Exchange nicht verschieben
+will). Für die Editoren gebaut mit 4b: Jeder Weg, der ein Vorkommen schreibt
 oder herauslöst (beide Editoren, das Ziehen, Verschieben und Kopieren eines
 Vorkommens, das Mitziehen bei Gruppen), fragt `occurrenceZonesToSave`
 (`shared/seriesZoneForm.ts`): die Zonen der Zeile, aus der das Vorkommen
@@ -551,7 +566,8 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   (D5). Die Gerätezone fragt er nur für eine Definition, höchstens einmal je
   Termin. Ganztägige Termine, Vorkommen und geänderte Vorkommen tragen keine,
   auch eine Ausnahme, deren eigenes Element der Adapter liest
-  (`override_event`, F1). Die Sync-Marke nennt `READ_RULE` 9: Eine Marke mit
+  (`override_event`, F1; seit 4e trägt ihre Zeile die Zonen der Serie, P3).
+  Die Sync-Marke nennt `READ_RULE` 9: Eine Marke mit
   8 gibt jedes gespeicherte Element neu aus, jetzt mit den Zonen der
   Einzeltermine, ohne Exchange neu zu lesen. `ITEM_PARSER` bleibt, weil der
   Parser beide Ids und beide Definitionen schon liest; `CACHE_GENERATION`
@@ -586,7 +602,9 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   und ohne eigene Definition gilt auch beim Schreiben als auf der Uhr des
   Beginns gespeichert (D5). Nach seinen Zonen wird der Server
   gefragt, wenn ein neuer Termin an einem Rand eine Zone hat, und bei jedem
-  Ändern eines Termins mit Uhrzeit, der kein Vorkommen ist.
+  Ändern eines Termins mit Uhrzeit, der kein Vorkommen ist (seit 4e auch beim
+  Speichern eines geänderten Vorkommens mit Zone, das als Einzeltermin
+  herausgelöst werden kann).
 - **3e — Gerätekalender**, gebaut (Bauplan nach vier Kartierungen und einer
   Prüfung, nur lesend, wf_4fcb1e8a-6ba; Entscheidung A1 unten). Rust, Swift
   und Kotlin kommen zusammen, sonst löschte Android eine Endzone, die der
@@ -620,7 +638,8 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
   mit PR 4. Die Gerätekalender lesen sie trotzdem, weil dort jedes Vorkommen
   als Einzeltermin erscheint. (Seit 4b reichen die Editoren die Zonen eines
   Vorkommens durch, seit 4c liest und schreibt CalDAV sie und seit 4d
-  Google; der Schreiber von Exchange bleibt gesperrt, P3.)
+  Google; Exchange liest seit 4e die der Serie, sein Schreiber bleibt
+  gesperrt, P3.)
 - **F2 — Eine Serie, deren Wiederholung ausgeschaltet wird, behält ihre
   Zonen** (E6 in dieser Richtung schon jetzt). Die andere Richtung, ein
   Einzeltermin wird Serie, bleibt bis Stufe 2 bei der Gerätezone.
@@ -692,6 +711,13 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
     - L-k: Server ohne `UTC` in ihrer Liste, Kerio und Zimbra.
     - L-m: Wie lange das erste Lesen braucht, um Einzeltermine mit eigener
       Zone zu benennen.
+  - Exchange, aus 4e:
+    - L-n: Eine Ausnahme, die Aperio über ein Nachbarvorkommen hinaus
+      verschiebt, wird als Einzeltermin herausgelöst: Zeigt Outlook ihn in
+      der Zone der Serie, an beiden Rändern?
+    - L-o: Eine Ausnahme, die an Ort und Stelle verschoben wird, bekommt keine
+      Zone mit (P3): Behält Exchange ihre Zone, oder setzt es sie auf UTC?
+      Aperio sähe das nicht, weil ihre Zeile die Zonen der Serie liest.
   - iPhone: Welche Zone gibt EventKit einem neuen Termin ohne Zone
     (Systemzone, Zeitzonen-Override oder schwebend)?
   - iPhone, aus 3e: Behält ein bestehender Termin seinen Zeitpunkt, wenn
@@ -772,7 +798,8 @@ kann es ändern):
   bei Microsoft 365 nicht.
 - Die Kalender-Angaben blieben unverändert (kein `time_zones` im Manifest;
   seit 4a stehen sie am Kalender, T8); ein Hinweis für Nutzer kommt erst
-  nach 3e.
+  nach 3e (gekommen mit 4e: „Ein Termin zeigt nach dem Speichern in Aperio
+  die Zeitzone UTC“ in der Fehlersuche).
 
 Entscheidungen zu 3d (Toni, 2026-12-06, per Rückfrage):
 
@@ -862,7 +889,10 @@ es ändern):
   weg, die der Server hält.
 - Ein geändertes Vorkommen hat zwei Sperren: den Leser (die Art des Elements,
   dazu `override_event`) und den Schreiber (kein Zonenpaar für ein Vorkommen
-  oder eine Ausnahme).
+  oder eine Ausnahme). Seit 4e gibt `override_event` der Zeile die Zonen der
+  Serie; die Sperre nach der Art des Elements bleibt (rohe `O:`- und `E:`-Ids
+  zielen beim Schreiben auf die Serie), und gegen eine Zone an der Ausnahme
+  steht nur noch der Schreiber (P3).
 - Die geteilte Regel für die Endmarke (43b) bleibt bis zur Antwort aus L-c.
 
 Entscheidung zu 3e (Toni, 2026-12-06, per Rückfrage):
@@ -970,7 +1000,8 @@ T8 und T9 in fünf Schritte geteilt:
 - **4d — Google** liest und schreibt die Zonen seiner Ausnahmen;
   `occurrence_zone` wird wahr. Gebaut, siehe „4d ist gebaut“.
 - **4e — Exchange** zeigt an Ausnahmen die Zonen der Serie, nur zum Lesen;
-  das Herauslösen nimmt sie mit (E6). `READ_RULE` 10.
+  das Herauslösen nimmt sie mit (E6). `READ_RULE` 10. Gebaut, siehe „4e ist
+  gebaut“.
 
 4a und 4b kommen zuerst, untereinander in beliebiger Reihenfolge; 4c bis 4e
 danach, untereinander frei. Sie brauchen 4b, weil die Lehre aus T7 gilt: Die
@@ -1023,7 +1054,8 @@ Ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann es ändern):
   ihn durch `DeviceAdapter::list_calendars`. Ein fehlender Schlüssel liest
   als nein. Der UniFFI-Trait bleibt.
 - Werte: CalDAV und Google sagen „Vorkommen-Zone ja“ erst in ihrem eigenen
-  Schritt (4c, 4d); CalDAV seit 4c, Google seit 4d. Microsoft 365, lokale
+  Schritt (4c, 4d); CalDAV seit 4c, Google seit 4d. Exchange (P3),
+  Microsoft 365, lokale
   Kalender, Gerätekalender, iCal-Abos,
   Geburtstage und Videokonferenz-Kalender sagen nein; Microsoft 365 bleibt
   bei F1, bis der Adapter Serienköpfe liest. Ob Android-Sync-Konten eine
@@ -1038,6 +1070,11 @@ Ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann es ändern):
   TODO keinen vorläufigen Verweis mehr findet, auch nicht „until stage 1's
   PR 4“, „PR 4's … step“ oder eine über zwei Zeilen umbrochene Form; die
   Entscheidungen in diesem Entwurf (etwa F1) behalten ihren Wortlaut.
+  Erfüllt mit 4e. Es bleiben Verweise, die Geschichte sind: zweimal „Seit PR
+  4“ in der TODO, „DESIGN-event-time-zone.md, PR 4, decision P1“ in
+  `builtin_adapters.rs` und vier Kommentare „PR 4 review round N“ aus dem
+  Bogen der Serien-Zeitzone (`EventDialog.zoneChoice.test.tsx`,
+  `EventGroupCarryDialog.zone.test.tsx` zweimal, `groupZoneCarry.test.ts`).
 
 4a ist gebaut (2026-12-06). Die Oberfläche liest die Zonen eines Kalenders
 nur über `calendarZonesOf` (`shared/seriesZoneForm.ts`), am Kalender selbst.
@@ -1066,7 +1103,7 @@ Zu 4b ohne Rückfrage festgelegt (Toni kann es ändern):
   (`occurrenceUpdateOffer`): In Stufe 1 ändert keine Bedienung sie, und eine
   Zeile von vor 4c bis 4e trägt keine.
 - Die Hilfeseite für Nutzer kommt mit dem letzten Anbieter-Schritt, wenn sie
-  für jedes Konto stimmt.
+  für jedes Konto stimmt (gekommen mit 4e).
 - Der CalDAV-Schreiber nimmt die Zonen eines Vorkommens schon heraus, bevor er
   „nichts geändert, nichts senden“ prüft (76a), nicht erst beim Schreiben:
   Sonst zählten sie als Änderung, die er gar nicht schreibt, und ein Speichern
@@ -1084,13 +1121,16 @@ aus dem CalDAV-Adapter nach ical-mapping gezogen), und eine, die der Server
 schon hält, bleibt seine. Eine Ressource definiert jede Zone einmal für alle
 ihre Blöcke; darum gilt eine Definition, die ein Vorkommen mitbringt, für die
 Jahre aller ihrer Blöcke (`vtimezone_spanning`, Prüfrunde 1 von 4c und ihre
-Nachkontrolle): die Jahresregeln des frühesten Jahres, wo sie bis zum
-spätesten gleich sind, die Uhrzeit jedes Wechsels eingeschlossen; sonst jeder
-einzelne Wechsel vom Jahr vor dem frühesten Block bis zehn Jahre nach dem
-spätesten (eine Zone, die ihre Regeln geändert hat, wie Vancouver 2026, oder
-die keiner festen Regel folgt). Für das Jahr des Vorkommens allein gebaut,
-stünde ein früherer Block in dieser Zone vor ihrem ersten Wechsel, den ein
-strenger Leser (iCloud) nicht auflöst. Die Einladungsdatei schreibt den Block
+Nachkontrolle). In 4c waren das die Jahresregeln des frühesten Jahres, wo
+sie bis zum spätesten gleich sind, die Uhrzeit jedes Wechsels eingeschlossen,
+sonst jeder einzelne Wechsel vom Jahr vor dem frühesten Block bis zehn Jahre
+nach dem spätesten (eine Zone, die ihre Regeln geändert hat, wie Vancouver
+2026, oder die keiner festen Regel folgt). Seit 4e gilt eine Regel für alle:
+jeder Wechsel vom Jahr vor dem frühesten Block bis zu dem Jahr, ab dem die
+Wechsel der Zone gleich bleiben, auch wo es später liegt, und von dort die
+Regel dieses Jahres für immer („4e ist gebaut“). Für das Jahr des Vorkommens
+allein gebaut, stünde ein früherer Block in dieser Zone vor ihrem ersten
+Wechsel, den ein strenger Leser (iCloud) nicht auflöst. Die Einladungsdatei schreibt den Block
 eines Vorkommens in dessen Zonen und definiert jede Zone einmal, ebenso für
 die Jahre der Serie und aller ihrer Vorkommen, gleich welches zuerst steht.
 Der CalDAV-Kalender
@@ -1109,8 +1149,13 @@ Zu 4c ohne Rückfrage festgelegt (Toni kann es ändern):
   Ressource des Servers sie zweimal definiert (vorher kamen beide mit).
 - Wo eine Definition jeden Wechsel einzeln nennt, endet sie zehn Jahre nach
   dem spätesten Block; danach gilt ihr letzter Versatz, wie bei einer Zone
-  ohne feste Regel. Eine Definition, die der Server hält, wird nie ersetzt,
-  auch wo sie ein neues Vorkommen nicht abdeckt.
+  ohne feste Regel (seit 4e nur noch, wo die Wechsel der Zone nie gleich
+  bleiben). Eine Definition, die der Server hält, wird beim Schreiben eines
+  Vorkommens nie ersetzt, auch wo sie ein neues Vorkommen nicht abdeckt.
+  Das Speichern der Serie selbst schreibt die Definition ihrer Zone neu, für
+  ihr Startjahr, und die gewinnt (`with_vtimezone`, dann
+  `with_missing_vtimezones`); das steht in der TODO („Die Zonen-Definition
+  einer Serie für ihre späteren Jahre bauen“).
 
 4d ist gebaut (2026-12-06). Eine Google-Ausnahme liest `start.timeZone` und
 `end.timeZone` wie jeder Termin über `read_edge_zones`, und `event_to_body`
@@ -1132,6 +1177,118 @@ Zu 4d ohne Rückfrage festgelegt (Toni kann es ändern):
   steigt, wann immer sich das Lesen einer Zone bei Google ändert.
 - Eine abgesagte Ausnahme liest Zonen, wenn Google ihr doch ein `start`
   mitgibt; sie bleibt verborgen, und nichts schreibt sie.
+
+4e ist gebaut (2026-12-06). `override_event` gibt der Zeile einer
+Exchange-Ausnahme die Zonen ihrer Serie, jeden Rand für sich, ob ihr eigenes
+Element gelesen wurde oder sie den Inhalt der Serie erbt
+(`inherited_override_event`); eine ganztägige Ausnahme und die Vorkommen einer
+ganztägigen Serie tragen keine (T2). Die Sperre nach der Art des Elements in
+`to_event` bleibt, ebenso die des Schreibers (P3): An Ort und Stelle geht
+keine Zone hinaus. Die Kopie, die das Schreiben vorher liest, trägt weiter
+keine, die Zeile die der Serie; dieser Unterschied schreibt nichts (ein Test
+hält es fest). Eine Ausnahme, die Exchange nicht verschieben will, wird in den
+Zonen ihrer Zeile als Einzeltermin angelegt (`detach_exception`, E6); eine
+Zone, die Exchange nicht speichern kann oder die der Server nicht kennt,
+fällt dabei weg (F3, 41a). Darum fragt der Adapter den Server nach seinen
+Zonen auch, wenn ein geändertes Vorkommen mit einer Zone gespeichert wird:
+Sonst schlüge ein Herauslösen auf einem Server fehl, der die Id der
+Serienzone nicht kennt (`ErrorTimeZone`), wo es vor 4e gelang. `READ_RULE`
+steigt auf 10: Der erste Abruf nach dem Update gibt jede Serie mit ihren
+Ausnahmen neu aus, ohne Exchange neu zu lesen; bis dahin gilt das Fenster aus
+T7. Die Einladungsdatei schreibt den Block einer Exchange-Ausnahme jetzt in
+den Zonen der Serie. Dafür baut sie auch die Definitionen, die die Serie
+selbst mitbringt, für die Jahre aller Blöcke (`with_definitions_spanning`):
+Eine Zone, die die Serie schon definiert, nimmt sie von einem Vorkommen nicht
+noch einmal, und vorher galt die Spanne nur für Zonen, die allein ein
+Vorkommen nennt („4c ist gebaut“ versprach sie für alle). Prüfrunde 1 von 4e
+fand, dass die Spanne die ewige Jahresregel einer offenen Serie gegen eine
+Liste tauschen konnte, die zehn Jahre nach dem spätesten geänderten Vorkommen
+endet (New York ab 2000 mit einer Änderung 2010: jeder Sommer nach 2020 eine
+Stunde daneben). Seitdem sucht `vtimezone_spanning` das Jahr, ab dem die
+Wechsel der Zone jedes Jahr gleich sind, Monat, Wochentag, Uhrzeit, beide
+Versätze und Kürzel eingeschlossen, geprüft bis 2100 und mindestens 28 Jahre
+lang (`lasting_rule`). Die Liste endet davor, auch wo dieses Jahr mehr als
+zehn Jahre nach dem spätesten Block liegt, und die Regel dieses Jahres läuft
+von dort für immer; stellt die Zone ab dann die Uhr nicht mehr, gilt der
+Versatz, auf dem die Liste endet. Nur eine Zone, deren Wechsel nie gleich
+bleiben, behält die zehn Jahre. Eine erste Fassung nahm die Jahresregel, die
+`vtimezone_for` für das späteste Jahr schreibt; die Nachkontrolle der
+Prüfrunde fand drei Fälle, in denen deren Stichprobe von sechs Jahren ohne
+Uhrzeit danebenlag (New York 2000 bis 2005, Vancouver 2005 bis 2019,
+St. John's 2009 bis 2012). Eine Messung danach fand zwei weitere: Schon 4c
+ließ die Liste für Vancouver mit Blöcken 2005 und 2012 im Jahr 2022 enden
+(jeder Sommer danach und jeder Tag ab März 2026 eine Stunde daneben), und
+ein paar Jahre kurz vor 2100 können zufällig gleich sein (Jerusalem ab 2097),
+ohne eine Regel zu sein. Ein Test über alle Zonen von tzdata
+(`every_zone_reads_its_spanning_definition_as_tzdata_does`) liest seitdem
+fünf Spannen je Zone gegen tzdata bis 2060, eine davon ab 1960: mittags am 1.
+und 15. jedes Monats, eine halbe Stunde vor jedem Wechsel auf der Uhr davor
+und eine halbe Stunde danach auf der Uhr danach (wo die Uhr zurückgeht, nach
+der wiederholten Stunde). Zonen, die sich nie setzen (`NEVER_SETTLED`), prüft
+er bloß bis zehn Jahre nach dem spätesten Jahr. Er fand eine Abkürzung aus
+4c: Wo weder das früheste noch das späteste Jahr noch das Jahr davor die Uhr
+stellt, ist die Definition beider Jahre derselbe feste Versatz, und die
+Spanne nahm ihn, auch wo die Jahre dazwischen die Uhr stellen (Karachi 2002,
+Perth 2006 bis 2009). Die Abkürzung ist weg; eine Zone, die die Uhr nie
+stellt, bekommt ihren einen Versatz als einzige Beobachtung am Anfang der
+Liste, und `lasting_rule` fügt nichts hinzu. Prüfrunde 3 (`wf_ee62bf43-aba`)
+fand nur Niedriges, alles behoben: Der feste Versatz am Anfang galt erst ab
+1970 und verdeckte frühere Wechsel (eine Serie in Jakarta ab 1960 stand für
+immer auf +07:30, Jakarta hat seit 1964 +07); er beginnt jetzt im Jahr vor
+der Spanne, wo das früher ist, auch in `vtimezone_for`. Wo eine Zone nach
+ihrer letzten Änderung nur Namen oder Sommerzeit-Merkmal wechselt (Vancouver:
+PDT wird am 1. November 2026 MST, Istanbul 2016), endete die Liste auf der
+Sommerzeit; jede Liste einzelner Wechsel schließt jetzt mit einer Beobachtung
+für den Namen, den die Uhr behält (`renamed_after`). Ein Blockjahr nahe dem
+Ende der Daten (9980) ließ die Prüfung über das Jahr 9998 laufen und schrieb
+Tausende Jahre einzeln; sie endet jetzt dort. Und der Test prüfte nach einer
+Rückstellung die Uhr danach nicht. Die Fehlersuche (de, en) erklärt jetzt
+je Anbieter, warum ein Termin nach dem Speichern UTC zeigte („Ein Termin
+zeigt nach dem Speichern in Aperio die Zeitzone UTC“).
+Damit ist PR 4 fertig (das Kriterium oben).
+Zu 4e ohne Rückfrage festgelegt (Toni kann es ändern):
+- Die Zeile einer Ausnahme trägt immer die Zonen der Serie, nie die ihres
+  eigenen Elements, auch wo es ohne seine Art gelesen wird und Ids nennt:
+  Exchange hält keine eigene Zone eines Vorkommens (E11).
+- Die Kopie, die das Schreiben einer Ausnahme vorher liest, trägt weiter
+  keine Zone. Solange der Schreiber gesperrt ist, schreibt der Unterschied
+  nichts; wer die Sperre lockert, muss der Kopie die Zonen der Serie geben.
+- Der Server wird schon vor dem Ändern einer Ausnahme mit Zone gefragt, nicht
+  erst nach der Ablehnung (`ErrorOccurrenceCrossingBoundary`): eine Abfrage
+  je Adapter, die zwischengespeichert bleibt, und kein Rückweg aus `api` in
+  den Zwischenspeicher des Adapters.
+- Ein Herauslösen nimmt die Zonen der Zeile wörtlich; einer alten Zeile ohne
+  Zone (vor dem ersten Abruf) schlägt es die der Serie nicht nach, wie in 4b
+  entschieden.
+- `take_kept_content` nimmt die Zonen aus der Änderung, nie aus der Kopie des
+  Servers, deren Ausnahme keine trägt; sein Kommentar sagt es.
+- Die Hilfeseite sagt für Exchange nur, was Aperio tut (keine Zone an einem
+  einzeln geänderten Termin schreiben), nicht, was Exchange danach hält: Das
+  misst erst L-o (Prüfrunde 1 von 4e).
+- Dass CalDAV die Definition der Zone einer Serie beim Speichern der Serie
+  für ihr Startjahr baut, auch wo geänderte Vorkommen in späteren Jahren
+  liegen, stand schon vor 4e so und steht jetzt in der TODO („Die
+  Zonen-Definition einer Serie für ihre späteren Jahre bauen“). Nur die
+  Einladungsdatei spannt sie seit 4e über die Jahre aller Blöcke.
+- `lasting_rule` prüft bis 2100 (zic schreibt die Wechsel bis 2037 aus und
+  danach eine Regel; die Wechsel einer Zone, die dem Ramadan folgt, sagt
+  tzdata nur einige Jahrzehnte voraus), höchstens bis 9998, dem letzten
+  Jahr, das die Daten ganz abdecken. Die Strecke gleicher Jahre muss
+  mindestens 28 Jahre über ihr erstes hinaus reichen, einen
+  Wochentagszyklus. Gemessen an 21 Zonen: Jede, die sich setzt, tut es bis
+  2028 (Casablanca, Vancouver, Havanna), ihre Liste endet also spätestens
+  2027 statt zehn Jahre nach dem spätesten Block. Der Test über alle Zonen
+  findet Abweichungen von tzdata nur nach diesen zehn Jahren und nur bei
+  Zonen, die sich nie setzen: Gaza, Hebron, Jerusalem, Kairo, Santiago, Nuuk
+  und Scoresbysund (Jerusalems Wechsel ist ein Freitag ab dem 23. März, kein
+  fester n-ter Wochentag; TODO „Zonen-Wechsel wie ‚Freitag ab dem 23.‘ als
+  Jahresregel schreiben“).
+- Der Test über alle Zonen lässt weniger als eine Minute Abweichung zu: Ein
+  Versatz steht in ganzen Minuten (`fmt_offset`), und Monrovias −00:44:30 bis
+  1972 liest sich 30 Sekunden daneben.
+- Einen Wechsel nur des Namens schreibt `renamed_after` nach der letzten
+  Änderung einer Liste, nicht mitten in ihr; mehrere solche Wechsel nach der
+  letzten Änderung findet es nicht alle (bisher keiner bekannt).
 
 ## Fallen, die still etwas kaputt machen würden
 
@@ -1163,10 +1320,14 @@ Zu 4d ohne Rückfrage festgelegt (Toni kann es ändern):
   4c, Google seit 4d), ist das die Vorgabe aus T9 und geht beim ersten Ändern
   zum Anbieter; wo nicht (Exchange, P3), muss der Schreiber die Zonen eines
   Vorkommens weglassen, sonst trüge er die Zone der Serie als eigene hinaus.
-  Microsoft 365 liest an einem Vorkommen gar keine (F1).
+  Seit 4e trägt auch die Zeile einer Exchange-Ausnahme die Zonen der Serie,
+  und der Schreiber ist dort die einzige Sperre: Gelockert, tauschte er eine
+  Zone, die Exchange vollständig definiert (279), gegen eine Id. Microsoft 365
+  liest an einem Vorkommen gar keine (F1).
 - Eine Lesart, die sich ändert, ohne dass sie in der Sync-Marke steht, lässt
   schon gelesene Termine mit den alten Zonen stehen: Eine Sync-Marke schickt
-  nur, was sich geändert hat (CalDAV `zt-`, Microsoft 365 G3, Google P4).
+  nur, was sich geändert hat (CalDAV `zt-`, Microsoft 365 G3, Google P4,
+  Exchange `READ_RULE`).
 - Graphs `original*` mit `read_zone` statt mit der geteilten Regel gelesen,
   behielte die Windows-Ids wörtlich; der Schreiber kann sie nicht nennen und
   schriebe jeden in Outlook angelegten Termin in UTC um.
@@ -1218,10 +1379,10 @@ Zu 4d ohne Rückfrage festgelegt (Toni kann es ändern):
   weil die neue Wiederholung keine trug; jetzt bleibt die Zone der Serie
   stehen. Wo „ohne Zone“ gemeint ist, steht `tzid: null` daneben.
 - Ebenso in Rust: Wo ein Vorkommen aus seiner Serie kopiert und nur die
-  Wiederholung geleert wird (`row.recurrence = None`), ging die Zone früher
-  mit; jetzt wird sie eigens geleert, solange ein geändertes Vorkommen keine
-  trägt (F1; Exchange, `inherited_override_event` und seit 3d auch
-  `override_event`).
+  Wiederholung geleert wird (`row.recurrence = None`), geht die Zone mit. Bei
+  Exchange wurde sie bis 4e eigens geleert (F1; `inherited_override_event` und
+  seit 3d auch `override_event`); seit 4e ist sie gewollt (P3), ganztägig
+  keine. Wo ein Vorkommen keine tragen soll, muss sie eigens geleert werden.
 - Die alte Form kommt nicht nur über den Sync-Verlauf: Auch ein
   Schnappschuss, den ein Build vor 0.3.0 geschrieben hat, und ein Konflikt,
   den er aufgezeichnet hat, tragen die Zone in der Regel. Ein typisiertes

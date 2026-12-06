@@ -2285,8 +2285,9 @@ Handy im selben PR.
 - **Große Editor-Stufe ohne Handy-Tests.** Stufe 12 berührt zwei große Editoren.
   Die Parität ruht darauf, dass die Logik in shared liegt und dort getestet ist.
 - **Microsoft 365.** Eine dort mit Zone angelegte Serie lässt sich danach in
-  Aperio weder zeigen noch korrigieren. Ihre Vorkommen tragen bis PR 4 auch
-  keine Zone (DESIGN-event-time-zone.md, F1, seit 3c-2).
+  Aperio weder zeigen noch korrigieren. Ihre Vorkommen tragen auch keine
+  Zone, bis der Adapter Serienköpfe liest (DESIGN-event-time-zone.md, F1, seit
+  3c-2).
 - **Kosten im Aufklappen.** Die Tür läuft in jedem Aufklappen, einmal pro Serie.
   Gemessen in Node:
   - etwa 0,4 µs pro Aufruf;

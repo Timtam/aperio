@@ -240,10 +240,10 @@ pub fn clears_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
 /// For a write that CREATES what the edit describes rather than updating a
 /// field at a time — an Exchange exception Exchange will not move is created
 /// again as a single — so what the user did not touch is the provider's, not
-/// whatever this device's copy said. The slot is always the edit's: it is one
-/// fact, and a create exists to put it somewhere new. A reminder only this
-/// device keeps (app start) stays with the edit, since the provider never had
-/// it.
+/// whatever this device's copy said. The slot is always the edit's, its zones
+/// too: it is one fact, and a create exists to put it somewhere new. A
+/// reminder only this device keeps (app start) stays with the edit, since the
+/// provider never had it.
 pub fn take_kept_content(edit: &Event, provider: &Event) -> Event {
     let kept = |field: EventField| edit.keep_fields.contains(&field);
     let mut out = edit.clone();
