@@ -113,6 +113,9 @@ fn fixture_calendar(id: &str) -> Calendar {
         default_sound: None,
         invitation_import: Default::default(),
         keeps_uid: false,
+        time_zones: cal_core::CalendarZones::Every,
+        end_zone: true,
+        occurrence_zone: false,
     }
 }
 

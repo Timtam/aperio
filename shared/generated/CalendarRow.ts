@@ -109,11 +109,13 @@ invitations_reply_only: boolean,
  * before this flag (decision 79b).
  *
  * CalDAV sets it (RFC 5545 §3.8.4.4 `RECURRENCE-ID` in the series' own
- * resource, with and without RFC 6638 scheduling), as do Exchange
- * (`ModifiedOccurrences`) and Google (`events/{master}/instances`).
- * Microsoft Graph could hold one but Aperio has no id for it, the local
- * store has no exception row at all (decision 91), and an iCal feed, a
- * device calendar and a synthesised calendar have nothing to write to.
+ * resource, with and without RFC 6638 scheduling), as does Google
+ * (`events/{master}/instances`). Exchange keeps changed occurrences
+ * (`ModifiedOccurrences`) but carves out, as it writes no exception
+ * itself; Microsoft Graph could hold one but Aperio has no id for it,
+ * the local store has no exception row at all (decision 91), and an iCal
+ * feed, a device calendar and a synthesised calendar have nothing to
+ * write to.
  * `#[serde(default)]` keeps older payloads and stored listings
  * deserialising as `false`, which is the carve-out — the direction of
  * failure is yesterday's behaviour, never a write the adapter cannot
@@ -154,4 +156,30 @@ notifier_name?: string,
  * editors offer the choice only here. `#[serde(default)]` reads older
  * payloads as not offering it.
  */
-invites_by_file: boolean, };
+invites_by_file: boolean, 
+/**
+ * Which time zones an event with a time of day keeps here, a single as
+ * well as a series (DESIGN-event-time-zone.md, T8; decision 97a): every
+ * zone, none, or only the listed ones. The adapter says it for each
+ * calendar it lists, and the editors read only this, never the
+ * adapter's name (140a). `#[serde(default)]` reads older payloads and
+ * stored listings as every zone, as the manifest's default was.
+ */
+time_zones: "all" | "none" | Array<string>, 
+/**
+ * Whether an event here keeps a zone of its own at its end (a flight
+ * from Berlin to New York), apart from the start's (T8). EventKit keeps
+ * one zone per event and says no. `#[serde(default)]` reads older
+ * payloads as yes: nothing refused an end zone before the calendars
+ * said so.
+ */
+end_zone: boolean, 
+/**
+ * Whether a changed occurrence of a series keeps zones of its own here,
+ * apart from the series' (T8, T9, decision E11): CalDAV and Google once
+ * their readers carry them. Where not, the occurrence shows the series'
+ * zones and only reads them. `#[serde(default)]` reads older payloads as
+ * no, the direction of F1: nothing written that the reader would not
+ * keep.
+ */
+occurrence_zone: boolean, };

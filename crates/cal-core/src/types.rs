@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::color::{ColorLabelId, ContainerColor};
 use crate::reminder::{Reminder, SoundConfig};
+use crate::CalendarZones;
 
 /// Time interval (half-open: `[start, end)`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,11 +97,13 @@ pub struct Calendar {
     /// before this flag (decision 79b).
     ///
     /// CalDAV sets it (RFC 5545 §3.8.4.4 `RECURRENCE-ID` in the series' own
-    /// resource, with and without RFC 6638 scheduling), as do Exchange
-    /// (`ModifiedOccurrences`) and Google (`events/{master}/instances`).
-    /// Microsoft Graph could hold one but Aperio has no id for it, the local
-    /// store has no exception row at all (decision 91), and an iCal feed, a
-    /// device calendar and a synthesised calendar have nothing to write to.
+    /// resource, with and without RFC 6638 scheduling), as does Google
+    /// (`events/{master}/instances`). Exchange keeps changed occurrences
+    /// (`ModifiedOccurrences`) but carves out, as it writes no exception
+    /// itself; Microsoft Graph could hold one but Aperio has no id for it,
+    /// the local store has no exception row at all (decision 91), and an iCal
+    /// feed, a device calendar and a synthesised calendar have nothing to
+    /// write to.
     /// `#[serde(default)]` keeps older payloads and stored listings
     /// deserialising as `false`, which is the carve-out — the direction of
     /// failure is yesterday's behaviour, never a write the adapter cannot
@@ -139,6 +142,35 @@ pub struct Calendar {
     /// payloads as not offering it.
     #[serde(default)]
     pub invites_by_file: bool,
+    /// Which time zones an event with a time of day keeps here, a single as
+    /// well as a series (DESIGN-event-time-zone.md, T8; decision 97a): every
+    /// zone, none, or only the listed ones. The adapter says it for each
+    /// calendar it lists, and the editors read only this, never the
+    /// adapter's name (140a). `#[serde(default)]` reads older payloads and
+    /// stored listings as every zone, as the manifest's default was.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"all\" | \"none\" | Array<string>"))]
+    pub time_zones: CalendarZones,
+    /// Whether an event here keeps a zone of its own at its end (a flight
+    /// from Berlin to New York), apart from the start's (T8). EventKit keeps
+    /// one zone per event and says no. `#[serde(default)]` reads older
+    /// payloads as yes: nothing refused an end zone before the calendars
+    /// said so.
+    #[serde(default = "end_zone_kept")]
+    pub end_zone: bool,
+    /// Whether a changed occurrence of a series keeps zones of its own here,
+    /// apart from the series' (T8, T9, decision E11): CalDAV and Google once
+    /// their readers carry them. Where not, the occurrence shows the series'
+    /// zones and only reads them. `#[serde(default)]` reads older payloads as
+    /// no, the direction of F1: nothing written that the reader would not
+    /// keep.
+    #[serde(default)]
+    pub occurrence_zone: bool,
+}
+
+/// [`Calendar::end_zone`]'s default for a payload that does not say it.
+fn end_zone_kept() -> bool {
+    true
 }
 
 /// What creating a meeting someone else organizes does in a calendar — see
@@ -1406,6 +1438,52 @@ fn deserialize_b64<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error>
     base64::engine::general_purpose::STANDARD
         .decode(s.as_bytes())
         .map_err(serde::de::Error::custom)
+}
+
+#[cfg(test)]
+mod calendar_zone_tests {
+    use super::*;
+
+    /// A listing or snapshot written before the calendars said anything about
+    /// zones (T8) reads as every zone, an end zone and no occurrence zone:
+    /// what nothing refused before, and nothing written that a reader would
+    /// not keep (F1).
+    #[test]
+    fn an_older_calendar_reads_every_zone_an_end_zone_and_no_occurrence_zone() {
+        let old: Calendar = serde_json::from_value(serde_json::json!({
+            "id": "work", "name": "Work", "color": null, "read_only": false
+        }))
+        .unwrap();
+        assert_eq!(old.time_zones, CalendarZones::Every);
+        assert!(old.end_zone);
+        assert!(!old.occurrence_zone);
+    }
+
+    /// What a calendar says goes out under the names the editors read
+    /// (`calendarZonesOf`, `shared/seriesZoneForm.ts`) and comes back as said.
+    #[test]
+    fn a_calendar_says_its_zones_under_the_names_the_editors_read() {
+        let said: Calendar = serde_json::from_value(serde_json::json!({
+            "id": "work", "name": "Work", "color": null, "read_only": false,
+            "time_zones": ["Europe/Berlin"], "end_zone": false, "occurrence_zone": true
+        }))
+        .unwrap();
+        assert_eq!(
+            said.time_zones,
+            CalendarZones::Only(vec!["Europe/Berlin".to_string()])
+        );
+        assert!(!said.end_zone);
+        assert!(said.occurrence_zone);
+        let json = serde_json::to_value(&said).unwrap();
+        assert_eq!(json["time_zones"], serde_json::json!(["Europe/Berlin"]));
+        assert_eq!(json["end_zone"], serde_json::json!(false));
+        assert_eq!(json["occurrence_zone"], serde_json::json!(true));
+        let none = Calendar {
+            time_zones: CalendarZones::NoZone,
+            ..said
+        };
+        assert_eq!(serde_json::to_value(&none).unwrap()["time_zones"], "none");
+    }
 }
 
 #[cfg(test)]

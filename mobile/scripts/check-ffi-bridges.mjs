@@ -47,8 +47,8 @@
  * `accessStatusKeys`).
  *
  * And the zone keys of a device event, which both bridges write into a row and
- * read from a write, against `shared/contracts/deviceEventZones.json` (see
- * `eventZoneKeys`).
+ * read from a write, and what each bridge's calendar listing says about zones,
+ * against `shared/contracts/deviceEventZones.json` (see `eventZoneKeys`).
  *
  * Only methods a bridge actually calls are checked, so a Rust method no phone
  * uses is nobody's problem here.
@@ -1261,9 +1261,62 @@ const ZONE_SITES = [
   },
 ];
 
+/**
+ * What each bridge's listCalendars says on a calendar row about zones (T8):
+ * held to the contract's `calendar.facts`, key and value, as the value is the
+ * platform's own statement (EventKit keeps no end zone, Android does). A key
+ * left out reads in Rust as no end zone without a word.
+ */
+const CALENDAR_SITES = [
+  {
+    platform: 'ios',
+    label: "the iOS bridge's listCalendars()",
+    file: join(NATIVE_DIR.swift, 'IosDeviceEventStore.swift'),
+    header: /\bfunc\s+listCalendars\s*\(/,
+    fact: /"(\w+)"\s*:\s*(true|false)\b/g,
+  },
+  {
+    platform: 'android',
+    label: "the Android bridge's listCalendars()",
+    file: join(NATIVE_DIR.kotlin, 'AndroidDeviceCalendar.kt'),
+    header: /\bfun\s+listCalendars\s*\(/,
+    fact: /\bobj\.put\(\s*"(\w+)"\s*,\s*(true|false)\s*\)/g,
+  },
+];
+
 function eventZoneKeys() {
   const out = [];
-  const contract = JSON.parse(readFileSync(ZONE_CONTRACT, 'utf8')).keys ?? {};
+  const whole = JSON.parse(readFileSync(ZONE_CONTRACT, 'utf8'));
+  const contract = whole.keys ?? {};
+  for (const site of CALENDAR_SITES) {
+    const facts = Object.entries(whole.calendar?.facts?.[site.platform] ?? {});
+    const code = withoutComments(readFileSync(site.file, 'utf8'), { nested: true });
+    const head = site.header.exec(code);
+    const open = head ? code.indexOf('{', head.index + head[0].length) : -1;
+    const body = open >= 0 ? braced(code, open) : null;
+    if (facts.length === 0 || body === null) {
+      out.push(
+        facts.length === 0
+          ? `shared/contracts/deviceEventZones.json names no ${site.platform} calendar facts`
+          : `this check cannot find ${site.label}`,
+      );
+      continue;
+    }
+    const said = new Map([...body.matchAll(site.fact)].map((m) => [m[1], m[2] === 'true']));
+    for (const [key, value] of facts) {
+      if (!said.has(key)) {
+        out.push(
+          `${site.label} does not say "${key}" on a calendar row, which ` +
+            'shared/contracts/deviceEventZones.json names (Rust reads it as false)',
+        );
+      } else if (said.get(key) !== value) {
+        out.push(
+          `${site.label} says "${key}": ${said.get(key)}, but ` +
+            `shared/contracts/deviceEventZones.json says ${value} for ${site.platform}`,
+        );
+      }
+    }
+  }
   for (const site of ZONE_SITES) {
     const expected = new Set(contract[site.platform]?.[site.use] ?? []);
     const code = withoutComments(readFileSync(site.file, 'utf8'), { nested: true });
@@ -1417,7 +1470,8 @@ if (eventZones.length > 0) {
   console.error(
     '\nRust reads and writes the keys the contract names, and serde ignores any other\n' +
       'without a word. Change the bridge, the contract and DeviceEvent /\n' +
-      'DeviceEventWrite in crates/adapter-device-calendar/src/lib.rs together.',
+      'DeviceEventWrite / DeviceCalendar in crates/adapter-device-calendar/src/lib.rs\n' +
+      'together.',
   );
 }
 
@@ -1454,5 +1508,6 @@ console.log(
     `registrations (the largest of its ${kotlinGroups.methods.length}: ` +
     `${Math.max(...kotlinGroups.methods.map((x) => x.count))}); both bridges write ` +
     'the access status key paths shared/contracts/deviceAccessStatus.json names, and ' +
-    `use the zone keys shared/contracts/deviceEventZones.json names (${ZONE_SITES.length} sites).`,
+    `use the zone keys shared/contracts/deviceEventZones.json names (${ZONE_SITES.length} sites) ` +
+    `and say what it says of their calendars (${CALENDAR_SITES.length} sites).`,
 );

@@ -23,6 +23,7 @@ import {
   zoneOffsets,
   zonePickerList,
   zoneRegionNames,
+  type CalendarZones,
   type ZonePick,
 } from '@aperio/shared';
 
@@ -33,8 +34,8 @@ import { useThemedStyles, type ThemeColors } from '../theme';
  *  Android reads it from the live region. */
 const COUNT_PAUSE_MS = 800;
 
-/** The zones the series' calendar stores, in the manifest's form (97a). */
-export type CalendarZones = 'all' | 'none' | string[];
+/** The zones the series' calendar stores (97a, T8). */
+export type { CalendarZones };
 
 /**
  * The series time zone picker on the phone (DESIGN-series-time-zone.md, stage

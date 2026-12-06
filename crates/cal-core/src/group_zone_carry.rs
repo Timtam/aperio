@@ -81,8 +81,8 @@ use serde::{Deserialize, Serialize};
 use crate::series_clock_change::{ClockMove, StartMove};
 use crate::wall_clock::clock_of;
 use crate::{
-    canonical_zone, series_clock_change, series_clock_zone, ClockChangeAnswer, ClockChangeQuestion,
-    ClockChangeRefusal, SeriesTimeZones,
+    canonical_zone, series_clock_change, series_clock_zone, CalendarZones, ClockChangeAnswer,
+    ClockChangeQuestion, ClockChangeRefusal,
 };
 
 /// A series as stored: its rule, start and zone.
@@ -139,10 +139,10 @@ pub struct ZoneCarryQuestion {
     #[cfg_attr(feature = "ts-export", ts(type = "number | null"))]
     pub new_length_ms: Option<i64>,
     pub copy: CopyFacts,
-    /// The zones the copy's calendar stores for a series (97a), in the
-    /// manifest's form.
+    /// The zones the copy's calendar stores, as the calendar says
+    /// (`Calendar::time_zones`; 97a, T8).
     #[cfg_attr(feature = "ts-export", ts(type = "\"all\" | \"none\" | Array<string>"))]
-    pub time_zones: SeriesTimeZones,
+    pub time_zones: CalendarZones,
     /// The copy's calendar stores a series' end as a date (manifest
     /// `recurrence.ends_by_date`, 140a). JSON without the field reads
     /// `false`.
@@ -894,7 +894,7 @@ mod tests {
                 tzid: copy_tzid.map(str::to_string),
                 all_day: false,
             },
-            time_zones: SeriesTimeZones::Every,
+            time_zones: CalendarZones::Every,
             ends_by_date: false,
             today: "2026-11-28T12:00:00Z".parse().expect("an instant"),
         }
@@ -941,7 +941,7 @@ mod tests {
     fn row_facts_come_before_calendar_facts() {
         let mut q = question(None);
         q.copy.all_day = true;
-        q.time_zones = SeriesTimeZones::NoZone;
+        q.time_zones = CalendarZones::NoZone;
         assert_eq!(
             zone_carry(&q),
             ZoneCarry::Refused {

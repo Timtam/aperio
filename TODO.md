@@ -1120,16 +1120,34 @@ Vorschläge sind nicht aufgenommen.
       Serienköpfe liest. Erst klären, ob und wie das in den Cache passt. Bis
       dahin tragen die Vorkommen auch keine Zone (F1,
       DESIGN-event-time-zone.md 3c-2).
-- [ ] **Gerätekalender: Wiederholung wird still verworfen.** Die
-      Gerätekalender bieten im Editor eine Wiederholung an (das Manifest
-      nennt keine Grenzen, also gelten alle Frequenzen), aber kein Schreiber
-      des Gerätekalenders schickt eine Regel (crates/adapter-device-calendar/
-      src/lib.rs, `event_write_create`/`event_write_update`). Das Speichern
-      meldet Erfolg, und die Wiederholung fehlt. Entweder die Wiederholung im
-      Manifest abschalten (die Editoren verbergen sie dann), oder sie auf
-      beiden Plattformen schreiben (EventKit `EKRecurrenceRule`, Android
-      `RRULE` mit `DURATION`). Seit 3e kostet so ein Speichern wenigstens
-      nicht mehr die Zone (A1).
+- [ ] **Gerätekalender: eine Wiederholung fällt auf Umwegen noch still
+      weg.** Kein Schreiber des Gerätekalenders schickt eine Regel
+      (crates/adapter-device-calendar/src/lib.rs,
+      `event_write_create`/`event_write_update`). Seit PR 4 (4a, P1,
+      2026-12-06) bietet der Editor dort keine Wiederholung mehr an
+      (Manifest `frequencies: []`; das Handy bietet unter „Wiederholung“
+      nur „Keine“ an, der Desktop sperrt die Frequenzen). Jeder Weg, der
+      eine Regel in einen Gerätekalender trägt, verliert sie weiter ohne
+      Hinweis, denn nichts zwischen Formular und Brücke prüft die Angabe des
+      Kalenders:
+      - eine Serie, die man in einen Gerätekalender verschiebt oder kopiert;
+      - eine Wiederholung, die man erst in einem anderen Kalender wählt,
+        bevor man zu einem Gerätekalender wechselt (das Handy liest das Feld
+        dann leer vor, und die Zonen-Auswahl der Serie erscheint, weil der
+        Kalender „alle“ Zonen sagt);
+      - die Importliste des Handys (mobile/src/screens/FileImportScreen.tsx
+        → `importedCreate`), die eine Serie aus der Datei als Einzeltermin
+        schreibt und als importiert meldet;
+      - die Übernahme einer Datei in den Editor und ein Vorschlag aus dem
+        Schnell-Hinzufügen mit fest gewähltem Gerätekalender.
+      Eine Sperre für alle Wege: Der Adapter des Gerätekalenders lehnt beim
+      Anlegen und Ändern einen Termin mit Wiederholung ab (eine
+      `WriteRefusal`, aus der die Oberflächen eine Frage machen), oder der
+      geteilte Schreibweg prüft vorher `recurrence_capabilities.frequencies`
+      des Ziels. Oder die Wiederholung auf beiden Plattformen schreiben
+      (EventKit `EKRecurrenceRule`, Android `RRULE` mit `DURATION`) und die
+      Frequenzen im Manifest wieder öffnen. Seit 3e kostet so ein Speichern
+      wenigstens nicht mehr die Zone (A1).
 - [ ] **Android: ganztägige Gerätetermine vielleicht einen Tag daneben.**
       Aperio schickt Beginn und Ende eines ganztägigen Termins als
       Mitternacht des Geräts (in Berlin 22:00 oder 23:00 UTC am Vortag).
@@ -3324,7 +3342,8 @@ Vorteil.
   Liste. Die Exchange-Liste (334 Zonen) schreibt `cargo xtask windows-zones`
   aus der CLDR-Tabelle. Desktop und Handy fragen dieselbe Regel im Kern, die
   die eingebauten Manifeste zuerst liest. Die Editoren lesen es mit den
-  Stufen 10 und 11.
+  Stufen 10 und 11. Seit PR 4 des Zonen-Bogens (2026-12-06, T8) steht die
+  Angabe am Kalender selbst, und die Exchange-Liste berechnet der Adapter.
   ↳ **CalDAV und Google räumen nach einem Schnitt bis zum Ende auf der Uhr
   der Serie auf (116a, 2026-11-22):** über `cal_core::series_end_instant`,
   dieselbe Kern-Regel wie Ansichten und Erinnerungen.

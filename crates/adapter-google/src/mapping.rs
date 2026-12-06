@@ -98,6 +98,11 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         // invitation imported into the primary calendar keeps the file's, and
         // that import asks Google itself first (I6f).
         keeps_uid: false,
+        // Every zone, each edge its own (3c-2); a changed occurrence keeps
+        // none until its reader carries them (T9, F1).
+        time_zones: cal_core::CalendarZones::Every,
+        end_zone: true,
+        occurrence_zone: false,
     }
 }
 
@@ -1328,6 +1333,11 @@ mod tests {
         assert_eq!(primary.invitation_import, cal_core::InvitationImport::Kept);
         // An ordinary create gets Google's own iCalUID: no file's UID is kept.
         assert!(!primary.keeps_uid);
+        // Every zone, at both edges; no exception zone of its own until
+        // PR 4's Google step (T8, T9).
+        assert_eq!(primary.time_zones, cal_core::CalendarZones::Every);
+        assert!(primary.end_zone);
+        assert!(!primary.occurrence_zone);
         let entry: CalendarListEntry = serde_json::from_value(serde_json::json!({
             "id": "abc@group.calendar.google.com", "summary": "Verein", "accessRole": "owner"
         }))

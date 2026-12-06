@@ -58,8 +58,9 @@ export type ZoneEditing =
   /** The scope picker inside the form, without the question before it. */
   | 'scope-in-form';
 
-/** The zones the target calendar can store for a series (its manifest's
- *  `recurrence.time_zones`, decision 97a). */
+/** The zones the target calendar can store for an event with a time of day,
+ *  as the calendar itself says (`Calendar.time_zones`, decision 97a;
+ *  DESIGN-event-time-zone.md, T8). */
 export type CalendarZones = 'all' | 'none' | string[];
 
 /** What an editor opened, as the table in "Wo die Auswahl erscheint" asks. */
@@ -105,16 +106,19 @@ export function zoneEditingFor(q: ZoneEditingQuestion): ZoneEditing | null {
   }
 }
 
-/** The zones a calendar stores for a series (97a); every zone for a calendar
- *  not known (yet), as the list says nothing against it. */
+/** The zones a calendar stores (97a), read from the calendar itself (T8);
+ *  every zone for a calendar not known (yet), as the list says nothing
+ *  against it. Every field of the shape is optional, so a row that names its
+ *  zones anywhere else would read as every zone without a word: the test with
+ *  an Exchange-like row holds the path. */
 export function calendarZonesOf(
-  calendar: { recurrence_capabilities?: { time_zones?: CalendarZones } | null } | null | undefined,
+  calendar: { time_zones?: CalendarZones } | null | undefined,
 ): CalendarZones {
-  return calendar?.recurrence_capabilities?.time_zones ?? 'all';
+  return calendar?.time_zones ?? 'all';
 }
 
 /** Whether `calendarZones` stores `zone`, compared canonically as the core
- *  compares it (`SeriesTimeZones::stores`). UTC is no zone and always fits,
+ *  compares it (`CalendarZones::stores`). UTC is no zone and always fits,
  *  under any of its names; so does a name tzdata does not know, which the
  *  series repeats on as UTC and the adapter judges when it writes. */
 function storesZone(calendarZones: CalendarZones, zone: string | null): boolean {
@@ -254,8 +258,8 @@ function placement(form: SeriesZoneForm, facts: ZoneFormFacts): 'picker' | 'hint
     case 'new':
     case 'single':
     case 'series':
-      // A calendar that stores no zones (the device's calendars) shows no
-      // choice; its series stand on the device's clock, as today.
+      // A calendar that says it stores no zones (`time_zones: "none"`) shows
+      // no choice; its series stand on the device's clock, as today.
       return facts.calendarZones === 'none' ? 'device' : 'picker';
     case 'following':
       return 'hint';

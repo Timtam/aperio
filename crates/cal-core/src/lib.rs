@@ -6,6 +6,7 @@
 pub mod adapter;
 pub mod attendee;
 pub mod calendar_week;
+mod calendar_zones;
 // Behind the `collation` feature: it carries about a megabyte of baked ICU
 // data, and the twelve adapter repositories that compile this crate never
 // sort a list a person reads. Only the two frontend bindings switch it on.
@@ -75,7 +76,6 @@ pub mod series_clock;
 pub mod series_clock_change;
 pub mod series_end;
 pub mod series_shift;
-mod series_time_zones;
 pub mod step_write;
 pub mod tail_exceptions;
 pub mod task_occurrences;
@@ -275,7 +275,7 @@ pub use zone_clock::{
 pub use cal_zone::{
     tzdata_version, OffsetChange, OffsetInfo, Reading, UnknownZone, WallPolicy, Zone, COVERED_YEARS,
 };
-pub use series_time_zones::SeriesTimeZones;
+pub use calendar_zones::CalendarZones;
 pub use zone_list::{
     listed_zone_labels, zone_choice, zone_choice_json, zone_labels_json, zone_search,
     zone_search_json, GroupClock, GroupPick, HeadEntry, HeadKind, ListedOffset, ListedZone,

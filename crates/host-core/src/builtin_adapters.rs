@@ -301,14 +301,16 @@ pub fn reminder_capabilities_for_account(
         .unwrap_or_default()
 }
 
-/// The recurrence shapes and series time zones the calendars of one account
-/// keep ([`PluginManifest::recurrence`]), read as
+/// The recurrence shapes the calendars of one account keep
+/// ([`PluginManifest::recurrence`]), read as
 /// [`reminder_capabilities_for_account`] reads reminders: the built-in store's
 /// own manifest for [`crate::registry::LOCAL_ID`], the built-in manifests next
 /// (the device adapter), then the plugin that serves the account's kind. One
 /// answer for both hosts (DESIGN-series-time-zone.md, stage 6). The phone
 /// asked only the loaded plugins before, so its own calendars, which are
-/// linked rather than loaded, reported every zone.
+/// linked rather than loaded, reported every shape. The zones a calendar
+/// keeps are no longer here but on the calendar itself
+/// (`cal_core::Calendar::time_zones`, DESIGN-event-time-zone.md, T8).
 ///
 /// An account whose adapter is not known gets full support, unlike a
 /// reminder: a missing manifest must not take away options the source may
@@ -470,33 +472,39 @@ mod tests {
         assert!(!google.reminders.after_start);
     }
 
-    /// Stage 6 of DESIGN-series-time-zone.md: the phone's own calendars store
-    /// no series zone, the local store and an account no manifest declares
-    /// store every zone. The device adapter is linked, not loaded, so the
-    /// built-in manifests are asked before the plugins, as for reminders.
+    /// The phone's own calendars write no repeat rule, so they offer none
+    /// (DESIGN-event-time-zone.md, PR 4, decision P1); the local store and an
+    /// account no manifest declares keep every shape. The device adapter is
+    /// linked, not loaded, so the built-in manifests are asked before the
+    /// plugins, as for reminders.
     #[test]
-    fn series_time_zones_come_from_the_built_in_manifests_first() {
+    fn recurrence_comes_from_the_built_in_manifests_first() {
         let manager = plugin_core::PluginManager::new("0.1.0");
         let kinds = std::collections::HashMap::from([(
             "phone".to_string(),
             AdapterKind::new(AdapterKind::DEVICE_CALENDAR),
         )]);
-        let zones = |account: &str| {
-            recurrence_capabilities_for_account(&manager, account, &kinds).time_zones
-        };
-        assert_eq!(zones("phone"), plugin_core::SeriesTimeZones::NoZone);
-        assert_eq!(
-            zones(crate::registry::LOCAL_ID),
-            plugin_core::SeriesTimeZones::Every
-        );
-        assert_eq!(zones("unknown"), plugin_core::SeriesTimeZones::Every);
+        let recurrence =
+            |account: &str| recurrence_capabilities_for_account(&manager, account, &kinds);
+        let phone = recurrence("phone");
+        assert!(phone.frequencies.is_empty());
+        assert!(phone.interval_frequencies.is_empty());
         // The rest of the device calendar's recurrence block stays the default.
-        let phone = recurrence_capabilities_for_account(&manager, "phone", &kinds);
         assert_eq!(
             plugin_core::RecurrenceCapabilities {
-                time_zones: plugin_core::SeriesTimeZones::Every,
+                frequencies: plugin_core::RecurrenceCapabilities::default().frequencies,
+                interval_frequencies: plugin_core::RecurrenceCapabilities::default()
+                    .interval_frequencies,
                 ..phone
             },
+            plugin_core::RecurrenceCapabilities::default()
+        );
+        assert_eq!(
+            recurrence(crate::registry::LOCAL_ID),
+            plugin_core::RecurrenceCapabilities::default()
+        );
+        assert_eq!(
+            recurrence("unknown"),
             plugin_core::RecurrenceCapabilities::default()
         );
     }

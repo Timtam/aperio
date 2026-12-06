@@ -61,7 +61,7 @@ const CALENDARS = [
     name: 'Exchange',
     read_only: false,
     account_id: 'acc-c',
-    recurrence_capabilities: { time_zones: ['America/New_York'] },
+    time_zones: ['America/New_York'],
   },
   { id: 'device', name: 'Gerät', read_only: false, account_id: 'acc-d' },
 ] as unknown as Calendar[];

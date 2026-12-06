@@ -191,6 +191,14 @@ pub fn to_calendar(folder: ParsedFolder, read_only: bool) -> Calendar {
         // tentative afterwards (I6, live rounds ICS-3 and ICS-4).
         invitation_import: cal_core::InvitationImport::KeptTentative,
         keeps_uid: true,
+        // The zones the Windows table writes (97a, T8); a zone one server
+        // does not know refuses a series when it is written (41a, 98a) and
+        // falls away from a single (F3).
+        time_zones: cal_core::CalendarZones::Only(crate::windows_tz::stored_zones().to_vec()),
+        // `StartTimeZone` and `EndTimeZone` (3d).
+        end_zone: true,
+        // A changed occurrence keeps the series' zones (E11).
+        occurrence_zone: false,
     }
 }
 
@@ -5680,6 +5688,56 @@ mod tests {
         // Both ways to invite, the provider's named (DESIGN-invitation-file.md).
         assert!(cal.supports_scheduling && cal.invites_by_file);
         assert_eq!(cal.notifier_name.as_deref(), Some("Exchange"));
+    }
+
+    /// Decision 97a, T8: a calendar Exchange lists keeps exactly the zones
+    /// the adapter writes with a Windows id, over every zone tzdata names, in
+    /// their canonical names; of the zones the list offers, the four the
+    /// design names are left out (22a). Its end keeps a zone of its own (3d),
+    /// a changed occurrence none (E11).
+    #[test]
+    fn a_calendar_lists_the_zones_the_adapter_writes() {
+        use crate::windows_tz::{windows_zone_for, WindowsZoneWrite};
+        use std::collections::BTreeSet;
+
+        let folder = ParsedFolder {
+            folder_id: "FID".into(),
+            change_key: None,
+            display_name: "Work".into(),
+        };
+        let cal = to_calendar(folder, false);
+        let cal_core::CalendarZones::Only(listed) = &cal.time_zones else {
+            panic!("Exchange stores only some zones");
+        };
+        let listed: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
+        let written: BTreeSet<&str> = cal_core::Zone::all()
+            .filter_map(|zone| cal_core::canonical_zone(zone.name()))
+            .filter(|zone| matches!(windows_zone_for(Some(zone), None), WindowsZoneWrite::Id(_)))
+            .collect();
+        assert_eq!(listed, written);
+        for zone in &listed {
+            assert_eq!(
+                cal_core::canonical_zone(zone),
+                Some(*zone),
+                "{zone} is canonical"
+            );
+        }
+        let left_out: BTreeSet<&str> = cal_core::listed_zones()
+            .iter()
+            .copied()
+            .filter(|zone| !cal.time_zones.stores(zone))
+            .collect();
+        assert_eq!(
+            left_out,
+            BTreeSet::from([
+                "America/Scoresbysund",
+                "Antarctica/Casey",
+                "Antarctica/Troll",
+                "Antarctica/Vostok"
+            ])
+        );
+        assert!(cal.end_zone);
+        assert!(!cal.occurrence_zone);
     }
 
     #[test]

@@ -290,6 +290,13 @@ struct DeviceCalendar {
     /// `#RRGGBB`, when the platform exposes a per-calendar colour.
     #[serde(default)]
     color_hex: Option<String>,
+    /// Whether the platform keeps a zone of its own at an event's end
+    /// (DESIGN-event-time-zone.md, T8): Android's `EVENT_END_TIMEZONE` yes,
+    /// EventKit, which keeps one zone per event, no. Each bridge says it for
+    /// itself, as iPhone and Android share one manifest. Absent reads as no,
+    /// the direction that refuses rather than drops.
+    #[serde(default)]
+    end_zone: bool,
 }
 
 /// One device event (an already-expanded occurrence within the queried window —
@@ -353,6 +360,16 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         invitation_import: Default::default(),
         // The device calendar reads no UID at all: nothing could be found by it.
         keeps_uid: false,
+        // A zone per event on both platforms (3e). The phones' own lists come
+        // with stage 2 (P2); until then a name the platform does not know is
+        // dropped and logged (F3).
+        time_zones: cal_core::CalendarZones::Every,
+        end_zone: d.end_zone,
+        // Every device occurrence reads as a standalone single (F1, 3e) and
+        // nothing here repeats (P1), so no zone of a changed occurrence is
+        // declared. Writing an occurrence hits the series on Android and the
+        // first occurrence on iOS (TODO).
+        occurrence_zone: false,
     }
 }
 
@@ -1110,6 +1127,7 @@ mod tests {
             name: "Work".into(),
             read_only: true,
             color_hex: Some("#4285f4".into()),
+            end_zone: true,
         });
         assert_eq!(c.id, "cal-1");
         assert_eq!(c.name, "Work");
@@ -1118,6 +1136,10 @@ mod tests {
         assert_eq!(color.hex, "#4285f4");
         assert!(c.color_label.is_none());
         assert!(!c.supports_event_color);
+        // T8: what the bridge says of the end; every zone, none per occurrence.
+        assert!(c.end_zone);
+        assert_eq!(c.time_zones, cal_core::CalendarZones::Every);
+        assert!(!c.occurrence_zone);
     }
 
     #[test]
@@ -1127,9 +1149,11 @@ mod tests {
             name: "Personal".into(),
             read_only: false,
             color_hex: None,
+            end_zone: false,
         });
         assert!(c.color.is_none());
         assert!(!c.read_only);
+        assert!(!c.end_zone);
     }
 
     #[test]
@@ -1204,14 +1228,17 @@ mod tests {
     #[test]
     fn parses_native_calendar_json_omitting_default_fields() {
         // The exact shape the native side emits — omitting the serde-default
-        // fields (read_only, color_hex) must still deserialise.
+        // fields (read_only, color_hex, end_zone) must still deserialise.
         let json = r##"[{"id":"c1","name":"Home"},
-            {"id":"c2","name":"Work","read_only":true,"color_hex":"#ff0000"}]"##;
+            {"id":"c2","name":"Work","read_only":true,"color_hex":"#ff0000","end_zone":true}]"##;
         let devices: Vec<DeviceCalendar> = parse(json).expect("parses");
         assert_eq!(devices.len(), 2);
         assert!(!devices[0].read_only);
         assert!(devices[0].color_hex.is_none());
         assert_eq!(devices[1].color_hex.as_deref(), Some("#ff0000"));
+        // A bridge that does not say keeps no end zone: refused, never dropped.
+        assert!(!devices[0].end_zone);
+        assert!(devices[1].end_zone);
     }
 
     fn reminder(completed: bool) -> DeviceReminder {

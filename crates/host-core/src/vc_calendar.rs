@@ -195,6 +195,10 @@ impl CalendarFeature for VcCalendar {
             invites_by_file: false,
             invitation_import: Default::default(),
             keeps_uid: false,
+            // Synthesised and read-only: the defaults (T8).
+            time_zones: cal_core::CalendarZones::Every,
+            end_zone: true,
+            occurrence_zone: false,
         }])
     }
 

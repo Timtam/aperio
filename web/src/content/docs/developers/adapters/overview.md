@@ -149,8 +149,24 @@ when caching:
 > not ask what the calendar holds, as nothing could be found, and says so. An
 > adapter that starts reading a field the cache holds needs a
 > `CACHE_GENERATION` bump (`host_core::cache`), or unchanged rows never get it
-> (generation 8 did this for the UID; 9 for the calendars' `invitation_import`
-> and `keeps_uid`).
+> (generation 8 did this for the UID). A calendar listing is not such a field:
+> every pass reads it anew and replaces what changed, so a new field on
+> `Calendar` reaches every account on the next pass (generation 9 bumped for
+> `invitation_import` and `keeps_uid` anyway).
+
+> **What a calendar says about time zones.** Three fields on `Calendar`
+> (DESIGN-event-time-zone.md, T8), which each adapter sets per calendar; the
+> editors read only these, never an adapter's name. `time_zones`
+> (`cal_core::CalendarZones`) names the zones an event with a time of day
+> can carry there: `"all"`, `"none"` or a list of canonical tzdata names
+> (Exchange lists the zones its CLDR table writes with a Windows id; see the
+> EWS page). `end_zone` says whether an event's end keeps a zone of its own
+> (not on the iPhone: EventKit keeps one zone per event). `occurrence_zone`
+> says whether a changed occurrence of a series can carry a zone of its own
+> (decision E11; false everywhere until PR 4's CalDAV and Google steps).
+> A listing without the fields reads as every zone, an end zone and no
+> occurrence zone. The manifest no longer names zones:
+> `recurrence.time_zones` in a `plugin.json` is refused.
 
 > **Invitations from a file.** `Calendar::invitation_import` says what
 > creating a meeting someone else organizes does in a calendar: `kept`
@@ -371,7 +387,12 @@ read-only calendar feeds).
 
 And on the phones, the device calendar adapter (`adapter-device-calendar`)
 reads and writes the calendars of the iPhone's EventKit and Android's
-`CalendarProvider`. It talks JSON with the native bridges through
+`CalendarProvider`. It writes no repeat rule, so its manifest names no
+frequency and the editors offer no repeat there (decision P1 in
+DESIGN-event-time-zone.md). Its calendars say every zone; whether an end
+keeps a zone of its own comes from each bridge's calendar listing as
+`end_zone` (false on the iPhone, true on Android), held by the same contract
+below. It talks JSON with the native bridges through
 `DeviceCalendarProvider`; UniFFI's `DeviceEventStoreBridge` only hands the
 strings across. Device events carry no ETag and the adapter has no delta:
 every pass reads the whole window, and no proof (`keep_fields`,

@@ -376,6 +376,10 @@ impl CalendarFeature for IcalAdapter {
             invites_by_file: false,
             invitation_import: Default::default(),
             keeps_uid: false,
+            // Read-only: what a feed names is read, nothing written (T8 defaults).
+            time_zones: cal_core::CalendarZones::Every,
+            end_zone: true,
+            occurrence_zone: false,
         }])
     }
 
@@ -608,6 +612,10 @@ mod tests {
         assert_eq!(cals.len(), 1);
         assert_eq!(cals[0].name, "Schulkalender");
         assert!(cals[0].read_only);
+        // A feed is only read: the defaults (T8).
+        assert_eq!(cals[0].time_zones, cal_core::CalendarZones::Every);
+        assert!(cals[0].end_zone);
+        assert!(!cals[0].occurrence_zone);
     }
 
     /// A feed's attendees without an ORGANIZER are somebody else's data, not

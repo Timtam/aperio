@@ -307,6 +307,9 @@ final class IosDeviceEventStore: DeviceEventStoreBridge, @unchecked Sendable {
         "id": cal.calendarIdentifier,
         "name": cal.title,
         "read_only": !cal.allowsContentModifications,
+        // EventKit keeps one zone per event: no zone of its own at the end
+        // (DESIGN-event-time-zone.md, T8; shared/contracts/deviceEventZones.json).
+        "end_zone": false,
       ]
       if let hex = Self.hexString(from: cal.cgColor) {
         dict["color_hex"] = hex

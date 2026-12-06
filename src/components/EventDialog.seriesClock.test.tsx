@@ -117,6 +117,7 @@ afterEach(() => {
   (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities = {
     ...DEFAULT_RECURRENCE_CAPABILITIES,
   };
+  delete (CALENDARS[0] as { time_zones?: unknown }).time_zones;
   vi.restoreAllMocks();
 });
 
@@ -335,10 +336,8 @@ describe('EventDialog → a new series', () => {
     deviceInBerlin();
     // A calendar that cannot store Berlin: the new series starts on UTC
     // (22a), and the save asks first (Toni, 2026-11-30: "Serie auf UTC").
-    (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities = {
-      ...DEFAULT_RECURRENCE_CAPABILITIES,
-      time_zones: ['America/New_York'],
-    };
+    // The calendar says so itself (T8).
+    (CALENDARS[0] as { time_zones?: unknown }).time_zones = ['America/New_York'];
     await open(null);
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Neu' },
@@ -372,10 +371,7 @@ describe('EventDialog → a new series', () => {
 
   it('writes nothing when the answer is no', async () => {
     deviceInBerlin();
-    (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities = {
-      ...DEFAULT_RECURRENCE_CAPABILITIES,
-      time_zones: ['America/New_York'],
-    };
+    (CALENDARS[0] as { time_zones?: unknown }).time_zones = ['America/New_York'];
     await open(null);
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Neu' },

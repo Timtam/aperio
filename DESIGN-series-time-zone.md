@@ -486,6 +486,11 @@ wieder aufgenommen wurde (97a bis 99a später am Tag, zu den Stufen 6 und 7):
   auflöst (dann kennte der Kern einen Microsoft-Begriff), und eine Liste,
   die der Adapter zur Laufzeit je Server meldet (ein neuer Plugin-Aufruf
   mit Zwischenspeicher; ohne Netz wüsste der Editor es erst später).
+  Seit PR 4 des Bogens „Zeitzone jedes Termins“ (2026-12-06, T8 in
+  DESIGN-event-time-zone.md) steht die Angabe am Kalender selbst
+  (`Calendar::time_zones`, Typ `CalendarZones`) und gilt für jeden Termin;
+  das Manifest lehnt `recurrence.time_zones` ab, und die Exchange-Liste
+  berechnet der Adapter aus derselben Tabelle.
 - **98a — eine Zone, die der Kalender nicht speichern kann, lehnt das
   Speichern ab** (Stufe 7). Kann Exchange die Zone einer Serie nicht
   speichern (keine Windows-Kennung in CLDR, eine Kennung mit anderer Uhr,
@@ -722,7 +727,9 @@ bestätigt**:
 - **129a — Versätze und Gruppen kommen auf dem Desktop aus WebAssembly**,
   synchron wie auf dem Handy; der Host-Befehl `zone_offsets` entfällt. Wie
   ein Kalender Zonen speichert (`SeriesTimeZones`, 97a), steht dafür im
-  Kern; plugin-core führt es unter dem alten Pfad weiter.
+  Kern; plugin-core führte es unter dem alten Pfad weiter, bis Schritt 4a
+  des Bogens „Zeitzone jedes Termins“ es als `CalendarZones` an den
+  Kalender legte (T8).
 
 Toni hat am 2026-11-22 abends für die Stufen 11 und 12 entschieden, nach den
 Desktop-Messungen und einer Bestandsaufnahme beider Editoren:
@@ -887,7 +894,9 @@ stehen.
 
 Die Auswahl hat ihre **eigene** Sichtbarkeit nach dieser Tabelle. Sie folgt nicht
 dem Wiederholungs-Block, denn der Desktop zeigt diesen in jedem Umfang. In
-Kalendern, die keine Zone speichern (Handy-Kalender), ist sie ebenfalls nicht da.
+Kalendern, die keine Zone speichern, ist sie ebenfalls nicht da. (Die
+Handy-Kalender sagten das bis zum Schritt 4a des Bogens „Zeitzone jedes
+Termins“; seitdem bieten sie keine Wiederholung an, P1.)
 
 **Diesen und alle folgenden (21a):** Der Desktop lädt dafür die ganze Serie schon
 beim Öffnen, wie das Handy. Gelingt das nicht, sagt der Editor es mit der
@@ -1678,7 +1687,10 @@ Handy im selben PR.
    fragte vorher nur die Plugins; seine eigenen Kalender meldeten deshalb
    jede Zone. Die Antwort steht in der Kalenderzeile
    (`recurrence_capabilities`); die Editoren lesen sie mit dem
-   Formular-Modell und den Auswahldialogen (Stufen 10 und 11).
+   Formular-Modell und den Auswahldialogen (Stufen 10 und 11). Seit
+   2026-12-06 (PR 4 des Bogens „Zeitzone jedes Termins“, T8) steht sie am
+   Kalender (`Calendar::time_zones`), nicht mehr im Manifest, und die
+   Exchange-Liste berechnet der Adapter.
 7. **Exchange sagt, was es nicht speichern kann** — `fix(ews): keep what Exchange can store, and say when it cannot`.
    Nach der Messung aus Stufe 4, und vor den Editoren, damit ein Wechsel auf UTC
    oder eine nicht speicherbare Zone nie still verpufft. Gebaut (2026-11-21):

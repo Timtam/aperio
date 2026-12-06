@@ -767,6 +767,9 @@ mod tests {
                 default_sound: None,
                 invitation_import: Default::default(),
                 keeps_uid: false,
+                time_zones: cal_core::CalendarZones::Every,
+                end_zone: true,
+                occurrence_zone: false,
             },
             cal_core::Calendar {
                 color_label: None,
@@ -784,6 +787,9 @@ mod tests {
                 default_sound: None,
                 invitation_import: Default::default(),
                 keeps_uid: false,
+                time_zones: cal_core::CalendarZones::Every,
+                end_zone: true,
+                occurrence_zone: false,
             },
         ];
         apply_to_calendars(&repo, &mut cals);
@@ -831,6 +837,9 @@ mod tests {
                 default_sound: None,
                 invitation_import: Default::default(),
                 keeps_uid: false,
+                time_zones: cal_core::CalendarZones::Every,
+                end_zone: true,
+                occurrence_zone: false,
             },
             cal_core::Calendar {
                 color_label: None,
@@ -848,6 +857,9 @@ mod tests {
                 default_sound: None,
                 invitation_import: Default::default(),
                 keeps_uid: false,
+                time_zones: cal_core::CalendarZones::Every,
+                end_zone: true,
+                occurrence_zone: false,
             },
         ];
         apply_color_to_calendars(&repo, &mut cals);

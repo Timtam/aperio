@@ -16,6 +16,11 @@ import type { RecurrenceFreq } from "./RecurrenceFreq";
  * "monthly"]}` keeps all the other axes at full support. That
  * keeps the common case (full RFC-5545) zero-config and existing
  * manifests working unchanged.
+ *
+ * A key it does not know refuses the manifest: the time zones a calendar
+ * keeps moved to the calendar itself (`cal_core::Calendar::time_zones`,
+ * DESIGN-event-time-zone.md, T8), and a `time_zones` left here would
+ * otherwise vanish without a word, reading every zone.
  */
 export type RecurrenceCapabilities = { 
 /**
@@ -79,14 +84,4 @@ deletions_in_steps: boolean,
  * Defaults to `false`, as `deletions_in_steps`: it says how the store
  * counts, not a shape the source restricts.
  */
-ends_by_date: boolean, 
-/**
- * The time zones a series in this calendar can repeat on
- * (DESIGN-series-time-zone.md, stage 6, decision 97a): every zone, none
- * (the calendar stores no zone, as the phone's own calendars), or only
- * the listed ones. UTC is no zone and is in no list: a calendar that
- * stores a repeat rule stores a series in UTC (26a). The zone picker of
- * stage 11 is to mark the others and not offer them (22a). Every zone by
- * default, as the other axes.
- */
-time_zones: "all" | "none" | Array<string>, };
+ends_by_date: boolean, };

@@ -1390,7 +1390,7 @@ mod contract {
     #[cfg(feature = "zones")]
     mod groups {
         use super::*;
-        use crate::SeriesTimeZones;
+        use crate::CalendarZones;
 
         const TODAY: &str = "2026-11-22T12:00:00Z";
 
@@ -1400,9 +1400,9 @@ mod contract {
 
         fn question(row: &Value) -> ZoneGroupsQuestion {
             let calendar_zones = match row.get("calendar") {
-                None => SeriesTimeZones::Every,
-                Some(Value::String(word)) if word == "all" => SeriesTimeZones::Every,
-                Some(Value::String(word)) if word == "none" => SeriesTimeZones::NoZone,
+                None => CalendarZones::Every,
+                Some(Value::String(word)) if word == "all" => CalendarZones::Every,
+                Some(Value::String(word)) if word == "none" => CalendarZones::NoZone,
                 Some(written) => {
                     let except: Vec<&str> = written["except"]
                         .as_array()
@@ -1410,7 +1410,7 @@ mod contract {
                         .iter()
                         .map(|zone| zone.as_str().expect("a zone"))
                         .collect();
-                    SeriesTimeZones::Only(
+                    CalendarZones::Only(
                         series_clock::listed_zones()
                             .iter()
                             .filter(|zone| !except.contains(zone))

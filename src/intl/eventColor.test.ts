@@ -24,6 +24,9 @@ function calendar(id: string, hex: string | null): Calendar {
   invitation_import: 'not-kept',
   keeps_uid: false,
   invites_by_file: false,
+  time_zones: 'all',
+  end_zone: true,
+  occurrence_zone: false,
   };
 }
 

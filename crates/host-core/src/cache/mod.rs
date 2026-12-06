@@ -109,6 +109,12 @@ mod tests;
 ///    calendar is read again such a row writes what 11 wrote: `Etc/UTC` at
 ///    Google where it writes start and end, `UTC` at Microsoft 365. The reset
 ///    also drops Google's sync tokens and Graph's delta links.
+///
+/// A new field on `Calendar` (a container listing) needs no bump: every
+/// refresh pass lists the calendars again and replaces what changed
+/// (`replace_listing`), so the field reaches every reachable account on the
+/// next pass. The notes on 4, 6 and 9, and the calendar half of 3, predate
+/// that reading (DESIGN-event-time-zone.md, T8, 4a).
 pub const CACHE_GENERATION: u32 = 12;
 
 /// `user_prefs` key holding the cache generation last applied on this device.

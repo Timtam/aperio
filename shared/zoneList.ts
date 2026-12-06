@@ -173,7 +173,8 @@ export function zoneOffsets(at: string, today: string): ZoneOffsets {
 /**
  * The list as groups of zones with the same rules from `today` on (decision
  * 118a), the rows above it, and every listed zone's marks. `calendar_zones`
- * is the calendar's manifest list (97a); `unusable` the names this device's
+ * is what the calendar says it stores (`Calendar.time_zones`, 97a, T8);
+ * `unusable` the names this device's
  * clock library refuses: every listed name it refuses, and the series' stored
  * name in its own spelling when it refuses that (a group keeps the stored
  * zone as it is spelled, 120a).
