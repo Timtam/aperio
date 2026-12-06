@@ -1414,6 +1414,16 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   Datei. Mit dem Signal schreibt es den Einzeltermin ohne sie, ohne das
   Signal bleiben sie wie bisher. EWS vergleicht mit seiner eigenen Kopie und
   braucht das Signal nicht.
+- **Die entfernte Zone eines Einzeltermins erreicht Exchange nur bewiesen
+  (3d, D1 in DESIGN-event-time-zone.md);** eine Serie, die Serie bleibt,
+  braucht den Beweis nicht (99a). Nach derselben Regel setzt `guard_update`
+  `clear_zone` und `clear_end_zone` (`event_diff::clears_zones`): Die Kopie,
+  aus der die Änderung stammt, trug an diesem Rand eine Zone, die Änderung
+  trägt keine, dasselbe bekannte ETag, kein Vorkommen, kein ganztägiger
+  Termin (Toni, 2026-12-06). Exchange schreibt das Entfernen der Zone eines
+  Einzeltermins nur mit dem Signal; ohne es behält der Rand die Zone des
+  Servers, weil eine Zeile von vor dem Neulesen keine Zone trägt und
+  Exchange den ChangeKey nicht prüft.
 - **„Nur dieser Termin" bleibt in seiner Serie (79b).** Bisher schnitt jede
   Oberfläche ein geändertes Vorkommen aus seiner Serie heraus: eine `EXDATE`
   auf die Serie und ein eigenständiger Termin daneben. Damit verliert es, was

@@ -15,8 +15,10 @@ liegt die Regel für Windows-Zonen in der Bibliothek `microsoft-zones` (G1),
 die Exchange und Microsoft 365 teilen; mit 3c-2 lesen und schreiben Google
 und Microsoft 365 die Zonen jedes Termins mit Uhrzeit, wieder außer bei
 geänderten Vorkommen (bei Microsoft 365 jedem Vorkommen, weil es nur
-Vorkommen liest), und jedes Konto liest einmal neu (`CACHE_GENERATION` 12).
-Toni
+Vorkommen liest), und jedes Konto liest einmal neu (`CACHE_GENERATION` 12);
+mit 3d liest und schreibt Exchange die Zonen jedes Termins mit Uhrzeit, jeden
+Rand für sich, wieder außer bei geänderten Vorkommen (`READ_RULE` 9,
+Entscheidungen D1 bis D5 vom 6. Dezember). Toni
 hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -176,7 +178,8 @@ Zusammenführen den alten Wert behält.
 kennt, heißen „keine Zone“. Ein zurückgelesenes UTC gilt nicht als Absicht
 (TODO): Google liefert `Etc/UTC` für alles, was Aperio bisher geschrieben hat,
 Graph `UTC`, CalDAV `Z`, Exchange `Greenwich` mit Ende `tzone://Microsoft/Utc`
-(43b). Ein Einzeltermin ohne Zone steht im Editor auf der Uhr des Geräts (wie
+(43b; gemessen an Serien und an einem ganztägigen Einzeltermin, für einen
+Einzeltermin mit Uhrzeit offen, L-b in F7). Ein Einzeltermin ohne Zone steht im Editor auf der Uhr des Geräts (wie
 heute, E10), eine Serie ohne Zone auf UTC (wie heute). Ganztägige Termine
 haben nie eine Zone (46a); die gespeicherte Zone eines ganztägigen
 Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
@@ -199,8 +202,13 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
   und Ausnahmen (`type` oder `seriesMasterId`) tragen keine (F1).
 - CalDAV und Datei: `DTSTART;TZID`, `DTEND;TZID`; eine Zone, die nur die
   VTIMEZONE der Datei kennt, über `zone_with_clock` (F5, gebaut).
-- Exchange: `StartTimeZone`, `EndTimeZone` (schon in `ParsedItem`), eigene
-  Definitionen über 279.
+- Exchange (3d, gebaut): `StartTimeZone` und `EndTimeZone`, jeder Rand für
+  sich über die geteilte Regel (`microsoft_zones::read_edges`, G1); eine
+  Zone, die Exchange vollständig definiert, über 279, jeder Rand mit seiner
+  eigenen Definition, beide vom Beginn des Termins aus benannt. Ein Ende mit
+  derselben Id wie der Beginn, aber ohne eigene Definition, liest die des
+  Beginns (D5). Ganztägige Termine, Vorkommen und geänderte Vorkommen tragen
+  keine (T2, F1).
 - iPhone: `EKEvent.timeZone` für beide (EventKit kennt keine eigene Zone am
   Ende; `nil` heißt schwebend, also keine Zone).
 - Android: `EVENT_TIMEZONE`, `EVENT_END_TIMEZONE`.
@@ -208,9 +216,12 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
 
 **T4 — Schreiben je Anbieter.** Jeder Schreiber schreibt `tzid` und `end_tzid`,
 wo gesetzt, sonst UTC wie heute (`written_series_zone` ist seit 3a
-`written_zone`, eine Regel für alle Termine und beide Ränder). Exchange schreibt die Zonen vor Beginn und
-Ende (240, sonst verschiebt eine neue Zone die gespeicherte Uhrzeit) und beim
-Entfernen ausdrücklich `UTC` (99a). CalDAV schreibt `TZID` mit `VTIMEZONE`
+`written_zone`, eine Regel für alle Termine und beide Ränder). Exchange
+schreibt jeden Rand mit seiner eigenen Zone, einen Rand ohne Zone neben einem
+mit Zone als `UTC` (3d), die Zonen vor Beginn und Ende (240, sonst verschiebt
+eine neue Zone die gespeicherte Uhrzeit) und beim Entfernen ausdrücklich `UTC`
+(99a); die Zone eines Einzeltermins nimmt es nur auf den Beweis des Hosts weg
+(D1). CalDAV schreibt `TZID` mit `VTIMEZONE`
 (`vtimezone_for`), für DTEND die eigene. Android hört auf, bei jedem Speichern
 `UTC` zu setzen (heute ein Fehler, auch ohne dieses Vorhaben). Die
 Einladungsdatei schreibt `DTSTART;TZID`/`DTEND;TZID` mit `VTIMEZONE` auch für
@@ -275,6 +286,21 @@ Ende gehen dann in `Etc/UTC` hinaus, und mit „Gäste benachrichtigen“ geht
 eine Mail. Das betrifft nur die ersten Minuten nach dem Update. Microsoft 365
 liest außerdem jeden Kalender einmal neu, wenn sich die Windows-Tabelle oder
 die geteilte Regel ändert: Beide stehen in seiner Sync-Marke (G3).
+Exchange (3d) liest über `READ_RULE` 9 neu: Der erste Abruf nach dem Update
+gibt jedes gespeicherte Element neu aus, ohne Exchange neu zu lesen. Bis dahin
+bleiben zwei Fenster, die Toni hingenommen hat (D2). Erstens trägt eine
+zwischengespeicherte Serie am Ende noch die Zone ihres Beginns; ein Speichern,
+das nicht belegen kann, dass die Endzone unverändert blieb (106), setzt ein
+eigenes Ende aus Outlook auf die Zone des Beginns (eine Regeländerung, die
+beide Zonen lässt, behält das Ende des Servers), wie main es bei jedem
+Schreiben einer Zone tat, und wo dabei Vorkommen verloren gingen, fragt Aperio
+vorher (W1). Zweitens trägt ein Editor, der auf einer alten Zeile geöffnet und
+erst nach dem Neulesen gespeichert wird, dasselbe ETag wie die frische Zeile:
+Der Beweis aus D1 hält dann, obwohl niemand eine Zone entfernt hat. Ein
+Einzeltermin bekommt `UTC` an beiden Rändern, mit „Gäste benachrichtigen“
+geht eine Mail, und das eigene Ende einer Serie geht auf die Zone des Beginns
+(W2). Kein Zeitpunkt verschiebt sich dabei, weil die Zonen vor Beginn und Ende
+gehen (240). Beide Fenster enden mit dem ersten Abruf nach dem Update.
 
 **T8 — Was ein Kalender über Zonen erklärt.** Die Angabe wandert von
 `recurrence.time_zones` an den Kalender selbst, denn sie gilt jetzt für jeden
@@ -467,7 +493,50 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   wiederholtes Anlegen legte den Termin doppelt an. Microsofts Sync-Marke
   beginnt mit `zt-{TABLE_ID}.{READ_RULE}:` (G3); eine Delta-Marke aus einem
   Build davor liest den Kalender einmal neu.
-- **3d — Exchange**, `READ_RULE` 9.
+- **3d — Exchange**, `READ_RULE` 9, gebaut (Bauplan nach vier Kartierungen,
+  nur lesend, auf 3c-2 3597fce2; Entscheidungen D1 bis D5 unten). Der Leser
+  gibt jedem Termin mit Uhrzeit die Zonen seiner zwei Ränder, jeden für sich
+  über `read_edges` (T3); eine eigene Definition am Ende liest er über die
+  eigene des Endes, oder über die des Beginns, wenn beide dieselbe Id tragen
+  (D5). Die Gerätezone fragt er nur für eine Definition, höchstens einmal je
+  Termin. Ganztägige Termine, Vorkommen und geänderte Vorkommen tragen keine,
+  auch eine Ausnahme, deren eigenes Element der Adapter liest
+  (`override_event`, F1). Die Sync-Marke nennt `READ_RULE` 9: Eine Marke mit
+  8 gibt jedes gespeicherte Element neu aus, jetzt mit den Zonen der
+  Einzeltermine, ohne Exchange neu zu lesen. `ITEM_PARSER` bleibt, weil der
+  Parser beide Ids und beide Definitionen schon liest; `CACHE_GENERATION`
+  bleibt 12.
+  Anlegen schreibt jeden Rand mit seiner Id, einen Rand ohne Zone neben einem
+  mit Zone als `UTC`; kennt der Server `UTC` nicht, bekommt dieser Rand die
+  Zone des anderen, nur am Beginn einer Serie lehnt Aperio ab. Eine Zone, die
+  Exchange nicht speichern kann, fällt bei einem Einzeltermin weg (F3) und
+  lehnt bei einer Serie das Anlegen ab, am Beginn wie am Ende (98a, D4). Der
+  angelegte Termin nennt die Zonen, die geschrieben wurden.
+  Ändern schreibt die Zonen zuerst (240), jeden Rand mit seiner eigenen
+  gespeicherten Uhr verglichen: Wechselt eine der beiden, folgen Beginn und
+  Ende. Ein Zonenpaar geht ganz oder gar nicht hinaus. Ein verschobener
+  Einzeltermin schickt seine Zonen mit (D3), nie über einen Rand, den
+  Exchange in einer Form speichert, die Aperio nicht benennen kann. Eine
+  Zone, die die Änderung wegnimmt, geht nur auf den Beweis des Hosts als
+  `UTC` hinaus (D1: `Event::clear_zone` und `clear_end_zone`, gesetzt wie
+  `clear_recurrence` in 280); ohne ihn behält der Rand die Zone des Servers,
+  und ohne die Kopie des Servers geht dann kein Paar. Eine Serie, die Serie
+  bleibt, braucht den Beweis nicht (99a). Ohne die Kopie gehen Zonen, die
+  der Host als unverändert markiert hat (106), nur aus der Fassung dieses
+  Geräts hinaus: mit einem verschobenen Einzeltermin (D3), mit der Regel
+  einer Serie (wie eine behaltene Regel in #89) oder als Teil des Paares
+  neben der anderen, geänderten Zone. Ein geändertes Vorkommen schreibt
+  keine Zone. Eine Endzone, die Exchange nicht speichern kann, lehnt das
+  Speichern einer Serie ab, wo sie hinausginge und der Server sie nicht schon
+  hält (D4). Eine Zone, die Exchange am Beginn vollständig definiert, bleibt,
+  solange jeder Rand dieselbe Uhr fährt (279, der Vergleich jetzt je Rand;
+  ein Ende, das niemand lesen kann, zählt nur, solange die Änderung es
+  lässt); eine Definition nur am Ende neben einem benannten Beginn ersetzt
+  ein Schreiben der Zonen durch die Id. Ein Ende mit derselben Id wie der Beginn
+  und ohne eigene Definition gilt auch beim Schreiben als auf der Uhr des
+  Beginns gespeichert (D5). Nach seinen Zonen wird der Server
+  gefragt, wenn ein neuer Termin an einem Rand eine Zone hat, und bei jedem
+  Ändern eines Termins mit Uhrzeit, der kein Vorkommen ist.
 - **3e — Gerätekalender**: Rust, Swift und Kotlin zusammen, sonst löscht
   Android eine Endzone, die der Leser noch nicht liefert. Braucht einen
   App-Build.
@@ -519,8 +588,37 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
     des Endes ändert, die Gäste (E14)? Behält eine Ausnahme ihre eigene
     Zone, wenn Aperio sie mit `Etc/UTC` schreibt?
   - Exchange: Behält ein Einzeltermin seine Zone, wenn Aperio ihn ohne Zone
-    speichert? Verwirft eine reine Änderung von `EndTimeZone` an einer Serie
-    ihre Ausnahmen? Wie sieht `invitation_request` für Einzeltermine aus?
+    speichert (D3)? Verwirft eine reine Änderung von `EndTimeZone` an einer
+    Serie ihre Ausnahmen (L6)? Wie sieht `invitation_request` für
+    Einzeltermine aus (L7)?
+  - Exchange, aus 3d (das Testprogramm `ews-zones` baut noch gegen main und
+    braucht Modi für Einzeltermine, Paare und Endzonen):
+    - L-a: Tragen die Zeilen von `SyncFolderItems` für Einzeltermine mit
+      Uhrzeit beide Ids und ihre Definitionen? Wenn nicht, lesen
+      Einzeltermine aus dem Zwischenspeicher keine Zone, was dank D1 sicher
+      ist; dann führte die Anreicherung die Zonen zusammen (`ITEM_PARSER` 9).
+    - L-b: Was melden Einzeltermine, die Aperio ohne Zone angelegt hat?
+      Greenwich mit der Endmarke liest als keine, Greenwich an beiden
+      Rändern als Abidjan.
+    - L-c: Kommt `EndTimeZone Id="UTC"` neben einem Beginn mit Zone als `UTC`
+      zurück oder als 43b-Marke, die dann auch den Beginn leert?
+    - L-d: Ein Flug (W. Europe nach Eastern): Bleiben beide Ids und die
+      Zeiten der Kalenderansicht?
+    - L-e: Eine reine Zonenänderung an einem Einzeltermin, Zone zuerst, dann
+      Beginn und Ende: Bleibt der Zeitpunkt?
+    - L-f: Ein bewiesenes Entfernen als `UTC` an beiden Rändern: Was
+      speichert Exchange, und bleiben die Zeitpunkte?
+    - L-g: Ein `EndTimeZone` allein; ändert ein `StartTimeZone` allein das
+      Ende?
+    - L-h: Ein kurzer Termin, der in einem Update auf weit auseinander
+      liegende Zonen wechselt (kurz Ende vor Beginn?).
+    - L-i: Eine eigene Zone aus Outlook oder vom iPhone: Trägt
+      `EndTimeZone` eine eigene Definition (D5)?
+    - L-j: Benachrichtigt eine reine Zonenänderung an einer Besprechung die
+      Gäste (E14)?
+    - L-k: Server ohne `UTC` in ihrer Liste, Kerio und Zimbra.
+    - L-m: Wie lange das erste Lesen braucht, um Einzeltermine mit eigener
+      Zone zu benennen.
   - iPhone: Welche Zone gibt EventKit einem neuen Termin?
   - Android: Bleibt eine eigene Endzone erhalten?
 
@@ -577,6 +675,97 @@ kann es ändern):
 - Die Kalender-Angaben bleiben unverändert (kein `time_zones` im Manifest);
   ein Hinweis für Nutzer kommt erst nach 3e.
 
+Entscheidungen zu 3d (Toni, 2026-12-06, per Rückfrage):
+
+- **D1 — Ein neues Signal im Kern beweist das Entfernen einer Zone.**
+  `cal_core::event_diff::clears_zones` setzt in `guard_update`
+  `Event::clear_zone` und `clear_end_zone`, so wie `clear_recurrence` (280):
+  dieselbe bekannte ETag wie die Kopie, aus der die Änderung stammt, kein
+  Vorkommen, kein ganztägiger Termin, und die Kopie trug an diesem Rand eine
+  Zone. Das beweist ein Entfernen auch gleich nach dem eigenen Speichern. Die
+  Felder werden nie gespeichert und nie synchronisiert (`as_read` leert sie).
+  Exchange schreibt das Entfernen der Zone eines Einzeltermins nur mit
+  diesem Signal, denn Exchange prüft den ChangeKey nicht
+  (`AlwaysOverwrite`), und eine Zeile von vor dem Neulesen trägt keine Zone.
+- **D2 — Die zwei Fenster vor dem ersten Neulesen werden hingenommen** und in
+  T7 beschrieben (W1, W2), wie bei Google in 3c-2 (Empfehlung).
+- **D3 — Ein verschobener Einzeltermin schickt seine Zonen mit**, als
+  Versicherung wie bei Serien (Empfehlung). Gemessen ist, dass Exchange einen
+  ganztägigen Einzeltermin auf `tzone://Microsoft/Utc` umschreibt, wenn Beginn
+  und Ende ohne Zone kommen (DESIGN-series-time-zone.md, Runde 3); für einen
+  Termin mit Uhrzeit ist es ungemessen (F7).
+- **D4 — Eine Endzone, die Exchange nicht speichern kann, lehnt das
+  Speichern einer Serie ab**, wie 98a am Beginn: beim Anlegen immer, beim
+  Ändern nur, wo die Zone hinausginge und der Server sie nicht schon hält.
+  Empfohlen war, das Ende auf die Zone des Beginns zu setzen.
+- **D5 — Ein Ende mit derselben Id wie der Beginn, aber ohne eigene
+  Definition, liest die Definition des Beginns** (Empfehlung). Ob Exchange
+  dem Ende eine eigene schickt, ist ungemessen (L-i).
+
+Zu 3d ebenso ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann
+es ändern):
+- Nur Exchanges `READ_RULE` steigt, auf 9, und der Test hält `(1, 9)` fest;
+  `microsoft_zones::READ_RULE` bleibt 1, `ITEM_PARSER` 8 und
+  `CACHE_GENERATION` 12. Die Kalender-Angaben bleiben, wie sie sind (T8 kommt
+  mit PR 4).
+- Beide Ränder werden vom Beginn des Termins aus benannt, die Gerätezone
+  zuerst. Regel, Enddatum und erster Tag einer Serie bleiben auf der Zone des
+  Beginns.
+- Das Ende einer Serie wird entfernt wie ihr Beginn (99a): mit der Kopie des
+  Servers, ohne Beweis. Den Beweis braucht ein Einzeltermin, auch einer, der
+  Serie wird, und eine Serie, die Einzeltermin wird.
+- Ein Zonenpaar geht ganz oder gar nicht: Hält der Server einen Rand in
+  seiner eigenen Form (eine Id, die er nicht listet, eine Definition, ein
+  Name, den nur tzdata kennt) und kann Aperio dort nichts schreiben, bleibt
+  das Paar, wie der Server es hält, mit einer Protokollzeile auf
+  Debug-Ebene. Ein Paar, das dem des Servers gleicht, geht nur als
+  Versicherung (D3) oder mit der Regel einer Serie hinaus.
+- Ohne die Kopie des Servers nimmt ein Schreiben eine Zone nur auf den
+  Beweis des Hosts weg (dann `UTC`, an einem Rand wie an beiden); ein Rand,
+  den die Änderung ohne Beweis leert, gilt als unbekannt, und kein Paar geht
+  hinaus. Zonen, die der Host als unverändert markiert hat (106), gehen ohne
+  Kopie nur aus der Fassung dieses Geräts hinaus: mit einem verschobenen
+  Einzeltermin (D3), mit der Regel einer Serie (wie eine behaltene Regel in
+  #89) oder als Teil des Paares neben der anderen, geänderten Zone.
+- Lässt die Änderung beide Zonen unverändert und nimmt eine Regeländerung
+  die Zone des Beginns aus der Änderung mit, während der Server inzwischen
+  einen anderen Beginn hält, kommt auch das Ende aus der Änderung: Ein Ende
+  aus der Kopie des Servers daneben mischte zwei Fassungen. Neben dem Beginn
+  des Servers bleibt sein Ende, auch wo die Zeile dieses Geräts ein anderes
+  trägt (eine Zeile von vor `READ_RULE` 9).
+- Die Versicherung schreibt nur, wo jeder Rand eine Zone hat oder als UTC
+  gespeichert ist.
+- Kennt der Server `UTC` nicht: Der Beginn einer Serie lehnt ab (99a); das
+  Ende einer Serie und ein Rand eines Einzeltermins behalten beim Ändern die
+  Zone des Servers, sonst nehmen sie die Id des anderen Randes, mit
+  Protokollzeile.
+- Einen Rand eines Einzeltermins, den Exchange nicht speichern kann, lässt
+  das Anlegen weg (F3); beim Ändern bleibt dort die Zone des Servers, `UTC`,
+  wo der Server den Rand so speichert, und das ganze Paar, wie es ist, wo er
+  ihn in einer Form speichert, die Aperio nicht benennen kann. Beides mit
+  Protokollzeile.
+- Anlegen behält die Reihenfolge des Schemas (die Zonen nach `Recurrence`);
+  Ändern schreibt beide Zonen zuerst. Wechselt nur die Uhr des Endes, zählt
+  das als Neuschreiben, das vor dem Verlust von Vorkommen fragt, bis L6
+  gemessen ist.
+- `keeps_its_definition` vergleicht jeden Rand für sich (279), greift aber
+  wie bisher nur, wo Exchange den Beginn vollständig definiert. Ein Ende, das
+  niemand lesen kann, zählt dort nur als dieselbe Uhr, solange die Änderung
+  es lässt, wie der Server es liest: Eine Regeländerung schreibt dann keine
+  Zone (245), ein Ende, das jemand geändert hat, geht hinaus.
+- D5 gilt auch für die Zonen, in denen Exchange die Ränder speichert
+  (`StoredZones`), mit derselben Regel wie beim Lesen; ebenso ein Ende mit
+  leerer Id und ohne Definition, das beim Lesen schon die Zone des Beginns
+  hat.
+- Ein Ändern gibt die Zonen der Änderung zurück, nicht die, die der Server
+  behält (etwa an einem Rand, den Exchange nicht speichern kann). Bis zum
+  nächsten Abruf zeigt die Zeile sie; ein Entfernen daraus nimmt die Zone
+  weg, die der Server hält.
+- Ein geändertes Vorkommen hat zwei Sperren: den Leser (die Art des Elements,
+  dazu `override_event`) und den Schreiber (kein Zonenpaar für ein Vorkommen
+  oder eine Ausnahme).
+- Die geteilte Regel für die Endmarke (43b) bleibt bis zur Antwort aus L-c.
+
 Zu F5 ebenso ohne Rückfrage festgelegt: Die Sync-Marke nennt die Lesart ohne
 tzdata-Ausgabe. Eine Uhr, die keine Zone fährt, und eine nur teilweise
 lesbare Definition behalten ihren Namen. Beide Ränder werden vom Beginn des
@@ -616,6 +805,20 @@ VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
   schriebe jeden in Outlook angelegten Termin in UTC um.
 - Exchange verschiebt einen Termin, wenn die neue Zone nach Beginn und Ende
   kommt (T4).
+- Exchange prüft beim Ändern den ChangeKey nicht (`AlwaysOverwrite`). Eine
+  Zeile von vor dem Neulesen trägt keine Zone eines Einzeltermins; ohne den
+  Beweis des Hosts (D1) schriebe ihr Speichern `UTC` über die Zone aus
+  Outlook.
+- Ein Ende mit derselben Id wie der Beginn, aber ohne eigene Definition, läse
+  ohne D5 als keine Zone, und das nächste Schreiben schickte dort `UTC`. Ein
+  Ende mit einer anderen Id, die niemand kennt, ohne Definition, liest weiter
+  als keine Zone: Ändert sich die Regel der Serie oder die Zone am Beginn,
+  geht dort `UTC` hinaus, und an einer Serie fragt Aperio vorher, wo
+  Vorkommen verloren gingen (wie vor 3d, als dort die Zone des Beginns
+  hinausging). Neben einem Beginn, den Exchange vollständig definiert,
+  schreibt eine Regeländerung keine Zone, solange das Ende bleibt (279).
+- Ein `UTC` am Ende neben einer Zone am Beginn kann als 43b-Marke
+  zurückkommen und dann auch den Beginn leeren (L-c, ungemessen).
 - Das Ziehen in der Ansicht rechnet heute mit `setDate` in Gerätezeit (T13).
 - Die heutigen Tests halten das alte Verhalten fest (Einzeltermin ohne Zone,
   Zone nach der Wiederholung, Einzeltermin → Serie nimmt die Gerätezone); sie
@@ -633,7 +836,8 @@ VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
 - Ebenso in Rust: Wo ein Vorkommen aus seiner Serie kopiert und nur die
   Wiederholung geleert wird (`row.recurrence = None`), ging die Zone früher
   mit; jetzt wird sie eigens geleert, solange ein geändertes Vorkommen keine
-  trägt (F1; Exchange, `inherited_override_event`).
+  trägt (F1; Exchange, `inherited_override_event` und seit 3d auch
+  `override_event`).
 - Die alte Form kommt nicht nur über den Sync-Verlauf: Auch ein
   Schnappschuss, den ein Build vor 0.3.0 geschrieben hat, und ein Konflikt,
   den er aufgezeichnet hat, tragen die Zone in der Regel. Ein typisiertes

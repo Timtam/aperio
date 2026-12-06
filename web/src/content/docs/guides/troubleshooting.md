@@ -297,10 +297,11 @@ again afterwards, Aperio names its day; then delete it on its own.
 
 When you choose another time zone under **Series time zone**, the question
 comes on saving as well, where something would be lost. Without your choice,
-Aperio asks about another time zone only for a series from another program
-whose end is in another time zone than its start, or when the series' time zone
-was changed elsewhere since Aperio last read it; in the second case, open the
-series again once Aperio has refreshed the calendar. On such a series, if something would be
+Aperio asks about another time zone only when the series' time zone was
+changed elsewhere since Aperio last read it, or when Exchange stores the
+series' end in a time zone Aperio cannot write back the same way (such as a
+custom time zone from another program). In the first case, open the series
+again once Aperio has refreshed the calendar. On such a series, if something would be
 lost — occurrences changed on their own, or deleted ones Aperio cannot place —,
 the question comes whenever you change its repeat, even only the number of
 appointments or the end; changing or deleting it from a later appointment on is

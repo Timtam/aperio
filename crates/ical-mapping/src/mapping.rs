@@ -486,6 +486,8 @@ fn map_event(
         keep_fields: Vec::new(),
         clear_attendees: false,
         clear_recurrence: false,
+        clear_zone: false,
+        clear_end_zone: false,
         organized_elsewhere: people.organized_elsewhere,
         send_invitations: false,
         truncate_tail_overrides: false,

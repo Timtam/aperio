@@ -276,9 +276,13 @@ keinen, dort ist die Wahl Tonis Sache.
   Serie mit einzeln geänderten Vorkommen fragt Aperio (gelöschte löscht es
   danach wieder). Kein Editor wählt in diesem Stand die Zone einer Serie
   (Stufen 11 und 12). Die Frage nach der Zone trifft deshalb nur ein Ändern
-  der Regel, bei dem Aperio selbst eine andere Zone schreiben würde, etwa an
-  einer Serie, deren gespeicherte Endzone eine andere als ihre Startzone ist,
-  oder aus einer Kopie mit veralteter Zone. Eine Kopie, die sich vom Server
+  der Regel, bei dem Aperio selbst eine andere Zone schreiben würde, etwa aus
+  einer Kopie mit veralteter Zone. Eine Serie, deren gespeicherte Endzone eine
+  andere als ihre Startzone ist, fragt seit 3d von
+  DESIGN-event-time-zone.md nicht mehr, wenn Aperio beide Zonen lesen kann:
+  Jeder Rand behält seine eigene Zone. Ein Ende in einer Zone, die niemand
+  kennt, neben einem benannten Beginn, oder eine Definition nur am Ende neben
+  einem benannten Beginn fragt weiter. Eine Kopie, die sich vom Server
   nur in den Ausnahmen unterscheidet, ändert keine Regel: Ein Update schreibt
   sie nie, deshalb schreibt sie weder Zone noch Beginn und Ende (sechste
   Prüfung des Zonen-PRs). Gemessen mit Aperios Anfrage: Die Ablehnung schickt
@@ -502,7 +506,9 @@ wieder aufgenommen wurde (97a bis 99a später am Tag, zu den Stufen 6 und 7):
   Picker kann UTC auch bei Exchange anbieten. Eine neue Serie in UTC
   schreibt weiter keine Zone (26a). Verworfen: den Wechsel mit Grund
   ablehnen. Der Live-Test vor dem Merge hat es an Tonis Server bestätigt
-  (Stufe 7).
+  (Stufe 7). Seit 3d von DESIGN-event-time-zone.md gilt das für jeden Termin
+  mit Uhrzeit und für jeden Rand; die Zone eines Einzeltermins nimmt Aperio
+  nur auf den Beweis des Hosts weg (D1 dort).
 
 Fünf Entscheidungen zu Stufe 8 traf Toni am 22. November 2026, nach einer
 Bestandsaufnahme der Editoren, des Kerns und der zwei Messungen:
@@ -2441,6 +2447,8 @@ wie bei Aperio.
   gespeicherte Uhrzeit behält (siehe Stufe 4, „Gemessen“). Ungeprüft ist auch, ob Exchanges eigene
   Zeitzonen-Regeln denen von Windows gleichen, an denen der Uhr-Wächter über die
   Standardzonen gemessen ist.
+- Was Exchange mit den Zonen von Einzelterminen und mit eigenen Endzonen
+  tut (3d von DESIGN-event-time-zone.md): die Punkte L-a bis L-m in F7 dort.
 - Wie Microsoft 365 recurrenceTimeZone nach Stufe 5 beim Zurücklesen behandelt,
   und ob es das Enddatum einer Serie wie Exchange ganz auf deren Uhr zählt.
 - Ob Google und Microsoft 365 alle 312 kanonischen Namen annehmen und

@@ -12715,6 +12715,8 @@ mod tests {
                 keep_fields: Vec::new(),
                 clear_attendees: false,
                 clear_recurrence: false,
+                clear_zone: false,
+                clear_end_zone: false,
                 organized_elsewhere: false,
                 id: id.to_string(),
                 calendar_id: "cal".into(),

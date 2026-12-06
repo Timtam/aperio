@@ -198,6 +198,39 @@ pub fn clears_recurrence(edit: &Event, opened: Option<&Event>) -> bool {
         && !occurrence
 }
 
+/// Whether `edit` takes the zone away from an event with times, at its start
+/// and at its end (DESIGN-event-time-zone.md, 3d, decision D1): the edge has
+/// none in the edit, the copy the host last read has one there, and that copy
+/// is the version the edit was made from (the same known ETag), as for a
+/// repeat (decision 280, [`clears_recurrence`]).
+///
+/// An adapter whose provider keeps a zone it is not given (Exchange: an update
+/// writes only the fields it names) cannot tell "no zone" from "a copy read
+/// before its reader named zones": both are a missing zone. Writing `UTC` for
+/// every missing zone would cost an event the zone its provider keeps on a
+/// save from such a copy. So the removal goes out only on this proof: the user
+/// saw a zone and removed it. A blank name and a UTC name are no zone, as the
+/// readers read them ([`crate::read_zone`]).
+///
+/// Never for an occurrence, which carries no zone of its own until stage 1's
+/// PR 4 (F1), nor for an all-day event, which has none (T2).
+pub fn clears_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
+    let Some(opened) = opened else {
+        return (false, false);
+    };
+    let occurrence = !matches!(crate::split_override_id(&edit.id), Ok(None));
+    let proven = opened.etag.is_some() && opened.etag == edit.etag && !occurrence && !edit.all_day;
+    let removed = |edit: &Option<String>, opened: &Option<String>| {
+        proven
+            && crate::read_zone(edit.as_deref()).is_none()
+            && crate::read_zone(opened.as_deref()).is_some()
+    };
+    (
+        removed(&edit.tzid, &opened.tzid),
+        removed(&edit.end_tzid, &opened.end_tzid),
+    )
+}
+
 /// `edit`, with the content it left alone taken from `provider`: the title,
 /// description, location and reminders named in [`Event::keep_fields`], and
 /// the invitees when [`Event::keep_attendees`] says the edit did not change
@@ -332,6 +365,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "ev".into(),
             calendar_id: "cal".into(),
@@ -753,6 +788,113 @@ mod tests {
                 ..read.clone()
             };
             assert!(!clears_recurrence(&occurrence, Some(&opened)), "{id}");
+        }
+    }
+
+    /// 3d, D1: a zone is taken away only when the user saw it and removed it,
+    /// on the very version the host read, each edge on its own.
+    #[test]
+    fn a_zone_is_cleared_only_from_the_copy_the_edit_was_made_from() {
+        let read = Event {
+            etag: Some("v1".into()),
+            recurrence: None,
+            end_tzid: Some("America/New_York".into()),
+            ..event()
+        };
+        let none = Event {
+            tzid: None,
+            end_tzid: None,
+            ..read.clone()
+        };
+        assert_eq!(clears_zones(&none, Some(&read)), (true, true));
+        let start_only = Event {
+            tzid: None,
+            ..read.clone()
+        };
+        assert_eq!(clears_zones(&start_only, Some(&read)), (true, false));
+        let end_only = Event {
+            end_tzid: None,
+            ..read.clone()
+        };
+        assert_eq!(clears_zones(&end_only, Some(&read)), (false, true));
+
+        // A blank name and a UTC name are no zone, as the readers read them.
+        let utc = Event {
+            tzid: Some("Etc/UTC".into()),
+            end_tzid: Some("  ".into()),
+            ..read.clone()
+        };
+        assert_eq!(clears_zones(&utc, Some(&read)), (true, true));
+
+        // Nothing read, or read without a zone (a copy from before its reader
+        // named zones looks like that): nothing to remove.
+        assert_eq!(clears_zones(&none, None), (false, false));
+        assert_eq!(clears_zones(&none, Some(&none)), (false, false));
+        let read_utc = Event {
+            tzid: Some("UTC".into()),
+            ..none.clone()
+        };
+        assert_eq!(clears_zones(&none, Some(&read_utc)), (false, false));
+
+        // The edit keeps a zone, changed or not.
+        assert_eq!(clears_zones(&read, Some(&read)), (false, false));
+        let moved = Event {
+            tzid: Some("Asia/Tokyo".into()),
+            end_tzid: Some("Asia/Tokyo".into()),
+            ..read.clone()
+        };
+        assert_eq!(clears_zones(&moved, Some(&read)), (false, false));
+
+        // Made from another version, or from one nobody can name.
+        let older = Event {
+            etag: Some("v0".into()),
+            ..none.clone()
+        };
+        assert_eq!(clears_zones(&older, Some(&read)), (false, false));
+        let unnamed = Event {
+            etag: None,
+            ..read.clone()
+        };
+        let unnamed_none = Event {
+            tzid: None,
+            end_tzid: None,
+            ..unnamed.clone()
+        };
+        assert_eq!(clears_zones(&unnamed_none, Some(&unnamed)), (false, false));
+
+        // An all-day event has no zone to take away.
+        let all_day = Event {
+            all_day: true,
+            ..none.clone()
+        };
+        assert_eq!(clears_zones(&all_day, Some(&read)), (false, false));
+    }
+
+    /// An occurrence carries no zone of its own until PR 4 (F1), even when its
+    /// row says so, and an id that only looks like one is no event either.
+    #[test]
+    fn an_occurrence_never_clears_a_zone() {
+        let read = Event {
+            etag: Some("v1".into()),
+            recurrence: None,
+            ..event()
+        };
+        for id in ["ev::rid::2026-11-16T15:00:00Z", "ev::rid::not-a-slot"] {
+            let occurrence = Event {
+                id: id.into(),
+                tzid: None,
+                end_tzid: None,
+                ..read.clone()
+            };
+            let opened = Event {
+                id: id.into(),
+                ..read.clone()
+            };
+            assert_eq!(
+                clears_zones(&occurrence, Some(&opened)),
+                (false, false),
+                "{id}"
+            );
         }
     }
 }

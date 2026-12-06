@@ -56,6 +56,8 @@ fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         keep_fields: Vec::new(),
         clear_attendees: false,
         clear_recurrence: false,
+        clear_zone: false,
+        clear_end_zone: false,
         organized_elsewhere: false,
         id: id.into(),
         calendar_id: CAL.into(),
@@ -1722,6 +1724,58 @@ fn the_write_guard_clears_a_repeat_only_from_the_copy_it_read() {
     moved.clear_recurrence = false;
     let _ = crate::event_write::guard_update(&store, ACC, "other-cal", &mut moved);
     assert!(!moved.clear_recurrence);
+}
+
+/// 3d, D1: the guard tells the adapter to take a zone away only when the
+/// cached copy has one there and the edit was made from that very copy. A copy
+/// read before its reader named zones arrives without them too, and must not
+/// take the provider's away.
+#[test]
+fn the_write_guard_clears_a_zone_only_from_the_copy_it_read() {
+    let store = setup();
+    let mut read = event("ev-1", 9, 10);
+    read.tzid = Some("Europe/Berlin".into());
+    read.end_tzid = Some("America/New_York".into());
+    store.upsert_event(ACC, CAL, &read).unwrap();
+
+    let mut none = read.clone();
+    none.tzid = None;
+    none.end_tzid = None;
+    let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut none);
+    assert_eq!((none.clear_zone, none.clear_end_zone), (true, true));
+
+    let mut end_only = read.clone();
+    end_only.end_tzid = None;
+    let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut end_only);
+    assert_eq!(
+        (end_only.clear_zone, end_only.clear_end_zone),
+        (false, true)
+    );
+
+    let mut stale = none.clone();
+    stale.etag = Some("etag-older".into());
+    let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut stale);
+    assert_eq!(
+        (stale.clear_zone, stale.clear_end_zone),
+        (false, false),
+        "a different server state"
+    );
+
+    // Always assigned: a flag an event brings along never survives the guard.
+    let mut kept = read.clone();
+    kept.clear_zone = true;
+    kept.clear_end_zone = true;
+    let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut kept);
+    assert_eq!(
+        (kept.clear_zone, kept.clear_end_zone),
+        (false, false),
+        "the zones are still there"
+    );
+
+    // Nothing cached in the calendar it moved from: nothing proves the clear.
+    let mut moved = none.clone();
+    let _ = crate::event_write::guard_update(&store, ACC, "other-cal", &mut moved);
+    assert_eq!((moved.clear_zone, moved.clear_end_zone), (false, false));
 }
 
 /// Stage 13, 95a: the shift a zone change made reaches the adapter as the

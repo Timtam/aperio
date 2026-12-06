@@ -3175,6 +3175,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "master-1::rid::2026-06-01T18:00:00Z".into(),
             calendar_id: "primary".into(),

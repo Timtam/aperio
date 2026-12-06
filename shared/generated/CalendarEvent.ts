@@ -164,7 +164,23 @@ clear_attendees?: boolean,
  * not read, and so holds as no repeat, never loses it to an unrelated
  * save. Never on an occurrence. NOT persisted and meaningless on a read.
  */
-clear_recurrence?: boolean, created_at: string, updated_at: string, 
+clear_recurrence?: boolean, 
+/**
+ * Transient write-only signal: the edit took the zone away from the
+ * start of an event with times, and the copy it was made from is the one
+ * the host last read (`event_diff::clears_zones`; DESIGN-event-time-zone.md,
+ * 3d, D1). An adapter whose provider keeps a zone it is not given
+ * (Exchange, whose update writes only the fields it names) writes the
+ * removal only with this, so a save from a copy read without the zone
+ * never takes the provider's away. Never on an occurrence or an all-day
+ * event. NOT persisted and meaningless on a read.
+ */
+clear_zone?: boolean, 
+/**
+ * The same as [`clear_zone`](Self::clear_zone), for the end's zone
+ * ([`end_tzid`](Self::end_tzid)).
+ */
+clear_end_zone?: boolean, created_at: string, updated_at: string, 
 /**
  * Provider ETag / sync tag, used for optimistic-concurrency on push.
  */

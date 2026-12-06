@@ -327,11 +327,12 @@ es dann einzeln.
 
 Wählst du unter **Zeitzone der Serie** eine andere Zeitzone, kommt die Frage
 beim Speichern ebenso, wenn dabei etwas verloren ginge. Ohne deine Wahl fragt
-Aperio nach einer anderen Zeitzone nur bei einer Serie aus einem anderen
-Programm, deren Ende in einer anderen Zeitzone steht als ihr Beginn, oder wenn
-die Zeitzone der Serie anderswo geändert wurde, seit Aperio sie zuletzt gelesen
-hat; im zweiten Fall öffne die Serie neu, sobald Aperio den Kalender
-aktualisiert hat. Würde bei einer solchen Serie etwas verloren gehen —
+Aperio nach einer anderen Zeitzone nur, wenn die Zeitzone der Serie anderswo
+geändert wurde, seit Aperio sie zuletzt gelesen hat, oder wenn Exchange das
+Ende der Serie in einer Zeitzone speichert, die Aperio nicht genauso
+zurückschreiben kann (etwa eine eigene Zeitzone aus einem anderen Programm).
+Im ersten Fall öffne die Serie neu, sobald Aperio den Kalender aktualisiert
+hat. Würde bei einer solchen Serie etwas verloren gehen —
 einzeln geänderte Vorkommen oder gelöschte, die Aperio nicht zuordnen kann —,
 kommt die Frage, sobald du ihre Wiederholung änderst, auch nur die Anzahl der
 Termine oder ihr Ende; sie ab einem späteren Termin zu ändern oder zu löschen

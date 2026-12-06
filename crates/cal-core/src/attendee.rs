@@ -475,6 +475,8 @@ mod tests {
                 keep_fields: Vec::new(),
                 clear_attendees: false,
                 clear_recurrence: false,
+                clear_zone: false,
+                clear_end_zone: false,
                 created_at: at,
                 updated_at: at,
                 etag: None,

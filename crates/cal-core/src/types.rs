@@ -324,6 +324,20 @@ pub struct Event {
     /// save. Never on an occurrence. NOT persisted and meaningless on a read.
     #[serde(default, skip_serializing_if = "is_false")]
     pub clear_recurrence: bool,
+    /// Transient write-only signal: the edit took the zone away from the
+    /// start of an event with times, and the copy it was made from is the one
+    /// the host last read (`event_diff::clears_zones`; DESIGN-event-time-zone.md,
+    /// 3d, D1). An adapter whose provider keeps a zone it is not given
+    /// (Exchange, whose update writes only the fields it names) writes the
+    /// removal only with this, so a save from a copy read without the zone
+    /// never takes the provider's away. Never on an occurrence or an all-day
+    /// event. NOT persisted and meaningless on a read.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub clear_zone: bool,
+    /// The same as [`clear_zone`](Self::clear_zone), for the end's zone
+    /// ([`end_tzid`](Self::end_tzid)).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub clear_end_zone: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// Provider ETag / sync tag, used for optimistic-concurrency on push.
@@ -554,6 +568,8 @@ impl Event {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             ..self.clone()
         }
     }
@@ -1411,6 +1427,7 @@ mod as_read_tests {
             "deletions_not_restored": ["2026-12-07T09:00:00Z"],
             "original_left_in": "private", "keep_attendees": true,
             "keep_fields": ["title"], "clear_attendees": true, "clear_recurrence": true,
+            "clear_zone": true, "clear_end_zone": true,
             "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
             "etag": "ck2"
         }))
@@ -1428,6 +1445,8 @@ mod as_read_tests {
             "keep_fields",
             "clear_attendees",
             "clear_recurrence",
+            "clear_zone",
+            "clear_end_zone",
         ] {
             assert!(json.get(signal).is_none(), "{signal} stayed: {json}");
         }

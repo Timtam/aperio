@@ -182,6 +182,8 @@ pub fn events_for_contacts(
                 keep_fields: Vec::new(),
                 clear_attendees: false,
                 clear_recurrence: false,
+                clear_zone: false,
+                clear_end_zone: false,
                 organized_elsewhere: false,
                 send_invitations: false,
                 truncate_tail_overrides: false,

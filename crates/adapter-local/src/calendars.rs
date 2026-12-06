@@ -655,6 +655,8 @@ fn persist_new_event(
         keep_fields: Vec::new(),
         clear_attendees: false,
         clear_recurrence: false,
+        clear_zone: false,
+        clear_end_zone: false,
         send_invitations: false,
         truncate_tail_overrides: false,
         accepts_exception_loss: false,
@@ -734,6 +736,8 @@ pub(crate) fn row_to_event(row: &rusqlite::Row<'_>) -> cal_core::Result<Event> {
         keep_fields: Vec::new(),
         clear_attendees: false,
         clear_recurrence: false,
+        clear_zone: false,
+        clear_end_zone: false,
         // Someone else's meeting kept from a file (I6) is the only kind with
         // an organizer here.
         organized_elsewhere: organizer.is_some(),

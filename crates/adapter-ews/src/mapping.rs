@@ -444,14 +444,16 @@ pub struct ParsedItem {
     /// honour the property request).
     pub item_type: Option<String>,
     /// Windows zone id from `<t:StartTimeZone>` (e.g. "Eastern Standard Time"),
-    /// when requested + present. Translated to IANA for a recurring master's
-    /// zone (`Event::tzid`) so the series expands DST-correctly. `#[serde(default)]`
-    /// so older persisted sync state loads without forcing a full re-sync.
+    /// when requested + present. Translated to IANA for the start's zone of
+    /// every timed event (`Event::tzid`), on which a series expands
+    /// DST-correctly. `#[serde(default)]` so older persisted sync state loads
+    /// without forcing a full re-sync.
     #[serde(default)]
     pub start_time_zone: Option<String>,
-    /// Windows zone id from `<t:EndTimeZone>`. Exchange writes
-    /// `tzone://Microsoft/Utc` here for a series created without a zone, while
-    /// its start zone reads `Greenwich Standard Time` (decision 43b).
+    /// Windows zone id from `<t:EndTimeZone>`, the end's zone of every timed
+    /// event (`Event::end_tzid`). Exchange writes `tzone://Microsoft/Utc` here
+    /// for an item created without a zone, while its start zone reads
+    /// `Greenwich Standard Time` (decision 43b).
     /// `#[serde(default)]` so older persisted state loads; that state is
     /// drained again anyway (`api::ITEM_PARSER`).
     #[serde(default)]
@@ -1887,11 +1889,15 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
     //    into `item.recurrence`. We translate it to a cal_core
     //    RRULE + EXDATE list so the frontend expander handles the
     //    series exactly like CalDAV/iCal.
-    // The zone a series repeats in. Only a series carries a zone for now.
-    let series_tzid = item
-        .recurrence
-        .as_ref()
-        .and_then(|_| series_zone(&item, start, || iana_time_zone::get_timezone().ok()));
+    // Both zones of an event with times, each edge on its own
+    // (DESIGN-event-time-zone.md, T3). An all-day event has none (T2), and an
+    // occurrence or a changed one none until stage 1's PR 4 (F1). A series
+    // repeats on its start's zone.
+    let (tzid, end_tzid) = if item.is_all_day || kind.is_occurrence_like() {
+        (None, None)
+    } else {
+        event_zones(&item, start, || iana_time_zone::get_timezone().ok())
+    };
     let recurrence: Option<EventRecurrence> = item.recurrence.as_ref().map(|r| {
         // Each modified occurrence DISPLACES the RRULE slot at
         // `original_start`; the moved instance is emitted as a
@@ -1921,7 +1927,7 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
             exceptions.push(anchor(o.original_start));
         }
         EventRecurrence {
-            rrule: spelled_end(r.to_rrule(), &r.range, start, item.is_all_day, series_tzid),
+            rrule: spelled_end(r.to_rrule(), &r.range, start, item.is_all_day, tzid),
             exceptions,
         }
     });
@@ -1968,6 +1974,8 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         keep_fields: Vec::new(),
         clear_attendees: false,
         clear_recurrence: false,
+        clear_zone: false,
+        clear_end_zone: false,
         organized_elsewhere: people.organized_elsewhere,
         send_invitations: false,
         truncate_tail_overrides: false,
@@ -1983,8 +1991,8 @@ pub fn to_event(item: ParsedItem, calendar_id: &str) -> EwsResult<Event> {
         end,
         all_day: item.is_all_day,
         recurrence,
-        tzid: series_tzid.map(str::to_string),
-        end_tzid: series_tzid.map(str::to_string),
+        tzid: tzid.map(str::to_string),
+        end_tzid: end_tzid.map(str::to_string),
         color_label: None,
         // EWS has no native COLOR; per-event colors are host-local overrides.
         color_hex: None,
@@ -2122,9 +2130,11 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     server_zones: Option<&ServerTimeZones>,
     device: &D,
 ) -> EwsResult<String> {
-    // The zone is looked up once: it decides the rule's first day as well as
-    // what is written, and a zone Exchange cannot store refuses the create.
-    let written = series_windows_zone(event.all_day, event.series_zone(), server_zones)?;
+    // The zones are looked up once: the start's decides the rule's first day
+    // as well as what is written, and a zone Exchange cannot store refuses
+    // the create of a series and falls away from a single.
+    let zones = created_zones(event, server_zones)?;
+    let written = zones.ids.map(|(start, _)| start);
     let mut out = String::new();
     out.push_str("        <t:CalendarItem>\n");
     out.push_str(&format!(
@@ -2225,39 +2235,40 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
         out.push_str(&rec_xml);
         out.push('\n');
     }
-    // A zoned recurring master: tell Exchange the series' zone as a Windows id,
-    // so it expands the series on that clock server-side. Per the EWS
+    // Each edge's zone as a Windows id (DESIGN-event-time-zone.md, T4, 3d); a
+    // series expands on its start's clock server-side. Per the EWS
     // CalendarItemType element order, StartTimeZone/EndTimeZone follow
     // <t:Recurrence>.
-    if let Some(windows) = written {
+    if let Some((start, end)) = zones.ids {
         out.push_str(&format!(
             "          <t:StartTimeZone Id=\"{}\"/>\n",
-            escape_xml(windows)
+            escape_xml(start)
         ));
         out.push_str(&format!(
             "          <t:EndTimeZone Id=\"{}\"/>\n",
-            escape_xml(windows)
+            escape_xml(end)
         ));
     }
     out.push_str("        </t:CalendarItem>");
     Ok(out)
 }
 
-/// The canonical zone a series repeats on, or `None` for UTC, none, or a
+/// The canonical zone a stored zone name runs, or `None` for none, UTC, or a
 /// name tzdata does not know (`cal_core::series_clock_zone`).
-fn series_zone_of(event: &Event) -> Option<&'static str> {
-    cal_core::series_clock_zone(event.series_zone()).and_then(cal_core::canonical_zone)
+fn clock_zone(zone: Option<&str>) -> Option<&'static str> {
+    cal_core::series_clock_zone(zone).and_then(cal_core::canonical_zone)
 }
 
-/// Exchange's own UTC zone, written where a series that repeated on a zone is
-/// switched to UTC (decision 99a). The read side takes it for no zone.
+/// Exchange's own UTC zone, written for an edge without a zone beside one with
+/// a zone (DESIGN-event-time-zone.md, T4), and where a zone is taken away
+/// (decision 99a). The read side takes it for no zone.
 const UTC_WINDOWS_ZONE: &str = "UTC";
 
-/// What Exchange gets for a series' zone, by `windows_tz`'s rule. An all-day
-/// series writes none (the core's `written_zone`, decision 46a):
+/// What Exchange gets for one edge's stored zone, by `windows_tz`'s rule. An
+/// all-day item writes none (the core's `written_zone`, decision 46a):
 /// Exchange would move it to the zone's midnights and stretch it over more
 /// days.
-fn series_zone_write(
+fn edge_zone_write(
     all_day: bool,
     zone: Option<&str>,
     server_zones: Option<&ServerTimeZones>,
@@ -2266,23 +2277,269 @@ fn series_zone_write(
     crate::windows_tz::windows_zone_for(tzid, server_zones)
 }
 
-/// The Windows id a series is written with ([`series_zone_write`]); `None`
-/// writes no zone. A zone Exchange cannot store — here, or on this server —
-/// refuses the write by name (decision 98a): written without one, the series
-/// would stand on UTC and slide by the zone's daylight saving.
-fn series_windows_zone(
-    all_day: bool,
-    zone: Option<&str>,
+/// The zones a create writes (DESIGN-event-time-zone.md, T4, 3d).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CreatedZones {
+    /// The Windows ids of `StartTimeZone` and `EndTimeZone`; `None` writes
+    /// neither (26a).
+    pub(crate) ids: Option<(&'static str, &'static str)>,
+    /// The event's zones as created ([`Event::tzid`], [`Event::end_tzid`]),
+    /// for the row a create returns: none where a zone fell away or went out
+    /// as `UTC`, the other edge's where an edge took it.
+    pub(crate) tzid: Option<String>,
+    pub(crate) end_tzid: Option<String>,
+}
+
+/// The zones a create writes, each edge its own ([`CreatedZones`]).
+///
+/// - A zone Exchange cannot store, here or on this server, refuses the create
+///   of a series by name, at its start (98a: written without it, the series
+///   would slide by the zone's daylight saving) and at its end (3d, D4); it
+///   falls away from a single, with a log line (F3).
+/// - Neither edge with a zone: none is written (26a).
+/// - An edge without a zone beside one with a zone goes out as Exchange's own
+///   `UTC` (T4). A server that does not list `UTC` refuses that at a series'
+///   start; elsewhere the edge takes the other edge's zone, with a log line.
+pub(crate) fn created_zones(
+    event: &NewEvent,
     server_zones: Option<&ServerTimeZones>,
-) -> EwsResult<Option<&'static str>> {
+) -> EwsResult<CreatedZones> {
     use crate::windows_tz::WindowsZoneWrite;
-    match series_zone_write(all_day, zone, server_zones) {
-        WindowsZoneWrite::Id(windows) => Ok(Some(windows)),
-        WindowsZoneWrite::NoZone => Ok(None),
-        WindowsZoneWrite::NotStorable { zone, reason } => {
-            Err(EwsError::Protocol(reason.refusal(zone)))
+    use microsoft_zones::Edge;
+    let repeats = event.recurrence.is_some();
+    let edge_of = |zone: Option<&str>, edge: Edge| -> EwsResult<Option<(&'static str, String)>> {
+        match edge_zone_write(event.all_day, zone, server_zones) {
+            WindowsZoneWrite::Id(id) => Ok(zone.map(|zone| (id, zone.to_string()))),
+            WindowsZoneWrite::NoZone => Ok(None),
+            WindowsZoneWrite::NotStorable { zone, reason } if repeats => {
+                Err(EwsError::Protocol(reason.refusal(zone)))
+            }
+            WindowsZoneWrite::NotStorable { zone, reason } => {
+                tracing::warn!(
+                    target: "adapter_ews::zones",
+                    ?edge,
+                    zone,
+                    reason = reason.token(),
+                    "a zone Exchange cannot store falls away from a single",
+                );
+                Ok(None)
+            }
         }
+    };
+    let start = edge_of(event.tzid.as_deref(), Edge::Start)?;
+    let end = edge_of(event.end_tzid.as_deref(), Edge::End)?;
+    if start.is_none() && end.is_none() {
+        return Ok(CreatedZones::default());
     }
+    let utc_listed =
+        server_zones.is_none_or(|known| known.is_empty() || known.knows(UTC_WINDOWS_ZONE));
+    let fill = |own: &Option<(&'static str, String)>,
+                other: &Option<(&'static str, String)>,
+                edge: Edge|
+     -> EwsResult<(&'static str, Option<String>)> {
+        match (own, other) {
+            (Some((id, zone)), _) => Ok((id, Some(zone.clone()))),
+            (None, _) if utc_listed => Ok((UTC_WINDOWS_ZONE, None)),
+            (None, _) if repeats && edge == Edge::Start => Err(EwsError::Protocol(
+                crate::windows_tz::NotStorable::NotOnServer {
+                    windows: UTC_WINDOWS_ZONE,
+                }
+                .refusal("UTC"),
+            )),
+            (None, Some((id, zone))) => {
+                tracing::warn!(
+                    target: "adapter_ews::zones",
+                    ?edge,
+                    zone = zone.as_str(),
+                    "this server does not list `UTC`; the edge without a zone takes the other edge's",
+                );
+                Ok((id, Some(zone.clone())))
+            }
+            (None, None) => Ok((UTC_WINDOWS_ZONE, None)),
+        }
+    };
+    let (start_id, tzid) = fill(&start, &end, Edge::Start)?;
+    let (end_id, end_tzid) = fill(&end, &start, Edge::End)?;
+    Ok(CreatedZones {
+        ids: Some((start_id, end_id)),
+        tzid,
+        end_tzid,
+    })
+}
+
+/// One edge's zone after an update: the edit's, unless the edit takes away a
+/// zone the server holds there without the host's proof that the user removed
+/// it (`unproven`; DESIGN-event-time-zone.md, 3d, D1), then the server's. The
+/// outer `None` where that is unknown: there is no server copy to keep it
+/// from.
+fn edge_after_update<'a>(
+    edit: Option<&'a str>,
+    server: Option<Option<&'a str>>,
+    unproven: bool,
+) -> Option<Option<&'a str>> {
+    if !unproven || clock_zone(edit).is_some() {
+        return Some(edit);
+    }
+    match server {
+        Some(server) if clock_zone(server).is_some() => Some(server),
+        Some(_) => Some(edit),
+        None => None,
+    }
+}
+
+/// The Windows ids an update writes at the two edges, `(start, end)`, or
+/// `None` where it writes no zone (DESIGN-event-time-zone.md, T4, 3d).
+/// `zones` are the edges' zones after the update ([`edge_after_update`]; an
+/// unknown one writes none), `server` the server's copy, `stored` the zones
+/// Exchange stores the copy's edges in, `repeats` whether the item is a series
+/// after it, `needs_proof` whether an edge without a zone stands on the host's
+/// proof (3d, D1) rather than on a series that stays one (99a).
+///
+/// - An all-day item gets none (46a).
+/// - A zone Exchange cannot store: where the server already holds it at that
+///   edge, in its own form (an id this server does not list, a definition,
+///   232, or tzdata's own name, 236), the pair stays as the server holds it; a
+///   series refuses the update by name, at its start (98a) and at its end (3d,
+///   D4); a single keeps the server's zone at that edge, `UTC` where the server
+///   stores it so, with a log line (F3). An edge the server stores in a form
+///   Aperio cannot name keeps the pair as the server holds it.
+/// - Neither edge with a zone: none, unless the server's copy has one, which is
+///   then taken away as Exchange's own `UTC` at both edges (99a): an update
+///   that names no zone leaves the old one standing (live round 1, B3).
+///   Without the copy, both edges reach here only on the host's proof
+///   ([`edge_after_update`], 3d, D1), and are taken away the same way.
+/// - One edge without a zone: `UTC` there (T4). A server that does not list
+///   `UTC` refuses that at a series' start (99a); elsewhere the edge keeps the
+///   server's zone, else takes the other edge's, with a log line.
+fn zone_pair_for_update(
+    zones: (Option<Option<&str>>, Option<Option<&str>>),
+    server: Option<&Event>,
+    stored: &StoredZones,
+    all_day: bool,
+    repeats: bool,
+    needs_proof: bool,
+    server_zones: Option<&ServerTimeZones>,
+) -> EwsResult<Option<(&'static str, &'static str)>> {
+    use crate::windows_tz::WindowsZoneWrite;
+    use microsoft_zones::Edge;
+    enum EdgeId {
+        Id(&'static str),
+        NoZone,
+        Held,
+    }
+    let (Some(start), Some(end)) = zones else {
+        return Ok(None);
+    };
+    if all_day {
+        return Ok(None);
+    }
+    let servers = |edge: Edge| {
+        server.map(|server| match edge {
+            Edge::Start => server.tzid.as_deref(),
+            Edge::End => server.end_tzid.as_deref(),
+        })
+    };
+    let stored_as_utc = |edge: Edge| {
+        let stored = match edge {
+            Edge::Start => stored.start.as_ref(),
+            Edge::End => stored.end.as_ref(),
+        };
+        stored == Some(&DayZone::Tz(cal_core::Zone::UTC))
+    };
+    let id_of = |zone: Option<&str>| match edge_zone_write(false, zone, server_zones) {
+        WindowsZoneWrite::Id(id) => EdgeId::Id(id),
+        WindowsZoneWrite::NoZone => EdgeId::NoZone,
+        WindowsZoneWrite::NotStorable { .. } => EdgeId::Held,
+    };
+    let edge_id = |zone: Option<&str>, edge: Edge| -> EwsResult<EdgeId> {
+        let WindowsZoneWrite::NotStorable { zone, reason } =
+            edge_zone_write(false, zone, server_zones)
+        else {
+            return Ok(id_of(zone));
+        };
+        let held = servers(edge);
+        if held.is_some_and(|held| clock_zone(held) == Some(zone)) {
+            return Ok(EdgeId::Held);
+        }
+        if repeats {
+            return Err(EwsError::Protocol(reason.refusal(zone)));
+        }
+        tracing::warn!(
+            target: "adapter_ews::zones",
+            ?edge,
+            zone,
+            reason = reason.token(),
+            "a zone Exchange cannot store does not go out; the edge keeps the server's",
+        );
+        Ok(match held {
+            Some(held) if clock_zone(held).is_some() => id_of(held),
+            // Stored as `UTC`: the edge stays without a zone.
+            Some(None) if stored_as_utc(edge) => EdgeId::NoZone,
+            _ => EdgeId::Held,
+        })
+    };
+    let start_id = edge_id(start, Edge::Start)?;
+    let end_id = edge_id(end, Edge::End)?;
+    let (start_id, end_id) = match (start_id, end_id) {
+        (EdgeId::Held, _) | (_, EdgeId::Held) => {
+            tracing::debug!(
+                target: "adapter_ews::zones",
+                "an edge Exchange holds in its own form keeps the pair as it is",
+            );
+            return Ok(None);
+        }
+        (EdgeId::NoZone, EdgeId::NoZone) => {
+            let taken_away = match server {
+                Some(server) => {
+                    clock_zone(server.tzid.as_deref()).is_some()
+                        || clock_zone(server.end_tzid.as_deref()).is_some()
+                }
+                None => needs_proof,
+            };
+            if !taken_away {
+                return Ok(None);
+            }
+            (None, None)
+        }
+        (EdgeId::Id(start), EdgeId::NoZone) => (Some(start), None),
+        (EdgeId::NoZone, EdgeId::Id(end)) => (None, Some(end)),
+        (EdgeId::Id(start), EdgeId::Id(end)) => (Some(start), Some(end)),
+    };
+    let utc_listed =
+        server_zones.is_none_or(|known| known.is_empty() || known.knows(UTC_WINDOWS_ZONE));
+    let fill = |own: Option<&'static str>,
+                other: Option<&'static str>,
+                edge: Edge|
+     -> EwsResult<Option<&'static str>> {
+        if let Some(id) = own {
+            return Ok(Some(id));
+        }
+        if utc_listed {
+            return Ok(Some(UTC_WINDOWS_ZONE));
+        }
+        if repeats && edge == Edge::Start {
+            return Err(EwsError::Protocol(
+                crate::windows_tz::NotStorable::NotOnServer {
+                    windows: UTC_WINDOWS_ZONE,
+                }
+                .refusal("UTC"),
+            ));
+        }
+        let kept = match servers(edge).flatten().map(Some).map(id_of) {
+            Some(EdgeId::Id(id)) => Some(id),
+            _ => other,
+        };
+        tracing::warn!(
+            target: "adapter_ews::zones",
+            ?edge,
+            kept,
+            "this server does not list `UTC`; the edge without a zone keeps the server's, else the other edge's",
+        );
+        Ok(kept)
+    };
+    let start = fill(start_id, end_id, Edge::Start)?;
+    let end = fill(end_id, start_id, Edge::End)?;
+    Ok(start.zip(end))
 }
 
 /// Render the `<t:RequiredAttendees>` block for a CalendarItem from Aperio's
@@ -2349,17 +2606,23 @@ pub fn event_to_update_field_xml(event: &Event) -> EwsResult<(String, String)> {
 /// in #89's blind write: another device's COUNT, UNTIL or zone can then go.
 ///
 /// Without `before`, every field not kept is written, and so is a kept rule
-/// whose slot is written. With `before`, what is emitted
-/// is a SUBSET of what the same event emits without — never a superset, and
-/// never another value — except that a kept rule and its zone are the server's
-/// own, written with a slot that takes them along even where the edit has no
-/// rule (an all-day series given a time always takes its rule, M7), so is a
-/// slot written only because the zone moves the clock (decision
-/// 240), and a zone and a rule written over a slot the edit keeps are read from
-/// that kept slot: its all-day flag (a timed server item gets its zone, an
-/// all-day one none, 46a) and its first day. So a field the COMPARISON suppresses is one whose value the
-/// server already has; a field `keep_fields` suppresses may differ from the
-/// server's, on purpose.
+/// whose slot is written; a zone the edit takes away without the host's
+/// proof is not (3d, D1): that edge is unknown, and no zone goes out. With
+/// `before`, what is emitted is a SUBSET of what the same event emits
+/// without — never a superset, and never another value — except that a kept
+/// rule and its zone are the server's own, written with a slot that takes
+/// them along even where the edit has no rule (an all-day series given a
+/// time always takes its rule, M7), so is a slot written only because the
+/// zone moves the clock (decision 240), a zone and a rule written over a slot
+/// the edit keeps are read from that kept slot: its all-day flag (a timed
+/// server item gets its zone, an all-day one none, 46a) and its first day, a
+/// series switched to no zone writes Exchange's own `UTC` (99a), and only the
+/// copy knows the zone an edge holds (3d): an edge the edit empties without
+/// the proof, or whose zone it keeps (106), takes the server's, and the pair,
+/// the insurance pair too (D3), can then go out where a write without the
+/// copy sends none. So a field the COMPARISON suppresses is one whose value
+/// the server already has; a field `keep_fields` suppresses may differ from
+/// the server's, on purpose.
 ///
 /// It takes every item as stored in UTC, as Aperio creates them, on this
 /// device's clock: the production path, `api::update_event`, calls
@@ -2643,91 +2906,130 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         Some(server) if !slot_changed => server,
         _ => event,
     };
-    // The zone a zoned recurring master is written with, by the same rule as a
-    // create, looked up once: a zone Exchange cannot store refuses the update
-    // where the zone would go out (98a), below. It goes out when the series'
-    // zone, its all-day flag or its slot may change. `series_zone_write` is a
-    // pure function of (all_day, recurrence), so those are the exact gate; the slot rides along as
-    // insurance for the unmeasured claim that a server-side edit can drop the
-    // zone. A time-only gate would drop it on a rule-only change — weekly to
-    // daily without moving the series. The rule itself never opens the gate:
-    // a rule this edit writes comes from a change to it, to the slot or to the
-    // zone, all of them here already, and a gate that waited on the rule would
-    // wait on the clock the zone decides. The all-day flag it reads is the
-    // one the server keeps after this update (`landed`): a kept all-day flag
-    // stays, and an all-day item never gets a zone (46a).
-    let zone_write = series_zone_write(landed.all_day, rule_of.series_zone(), server_zones);
-    let written = match zone_write {
-        crate::windows_tz::WindowsZoneWrite::Id(windows) => Some(windows),
-        _ => None,
-    };
-    // A series whose start zone Exchange defines in full (232) reads as the
-    // zone that runs that clock, and keeps its zones while the zone written
-    // would run the same clock (Toni, 2026-11-09): the clock does not change,
-    // and to Exchange an id in place of the definition is a new zone, which
-    // may drop the series' exceptions (unmeasured for this case, 245).
-    let keeps_definition =
-        written.is_some_and(|windows| keeps_its_definition(stored, windows, landed.start));
-    let zone_goes_out =
-        !keeps_definition && (rule_changed || touches(EventField::AllDay) || slot_changed);
-    // A zone Exchange cannot store, where it would go out, refuses the whole
-    // update (decision 98a) instead of leaving the series on the zone the
-    // server holds or on UTC. Not where the server's copy already repeats on
-    // that zone: Exchange holds it in its own form (an id this server does
-    // not list, a definition, 232, or tzdata's name, 236), nothing goes out
-    // for it, and Exchange keeps it, as before. An edit that writes no zone —
-    // the title, a reminder — saves anyway.
-    if zone_goes_out {
-        if let crate::windows_tz::WindowsZoneWrite::NotStorable { zone, reason } = zone_write {
-            if !before.is_some_and(|server| series_zone_of(server) == Some(zone)) {
-                return Err(EwsError::Protocol(reason.refusal(zone)));
-            }
+    // The zones the update leaves at the two edges (DESIGN-event-time-zone.md,
+    // T4, 3d). The start's comes from the same copy as the rule (`rule_of`), as
+    // a series repeats on it; the end's is the edit's unless the edit left it
+    // alone, then the server's (decision 106). Where the edit left both alone
+    // and a rule change takes the edit's start zone with it while the server
+    // now holds another start, the end comes from the edit too: an end from
+    // the server beside it would mix two copies, as when another device
+    // changed the zones meanwhile. Beside the server's own start the server's
+    // end stays, even where this device's copy holds another.
+    let repeats = rule_of.recurrence.is_some();
+    let end_zone = match before {
+        Some(server)
+            if !may(EventField::EndZone)
+                && !may(EventField::Zone)
+                && clock_zone(rule_of.tzid.as_deref()) != clock_zone(server.tzid.as_deref()) =>
+        {
+            rule_of.end_tzid.as_deref()
         }
-    }
-    // A series that repeated on a zone and is switched to UTC gets Exchange's
-    // own `UTC` zone (decision 99a): an update without a zone leaves the old
-    // one standing (live round 1, B3), so the series would go on repeating on
-    // it. Only on a series master whose server copy repeats on a named zone,
-    // and that stays a series; a new series in UTC still writes none (26a),
-    // and an edit without the server's copy writes as before.
-    let to_utc = zone_goes_out
-        && target == EventIdKind::RecurringMaster
-        && matches!(zone_write, crate::windows_tz::WindowsZoneWrite::NoZone)
-        && !landed.all_day
-        && rule_of.recurrence.is_some()
-        && before.is_some_and(|server| !server.all_day && series_zone_of(server).is_some());
-    if to_utc
-        && server_zones.is_some_and(|known| !known.is_empty() && !known.knows(UTC_WINDOWS_ZONE))
-    {
-        return Err(EwsError::Protocol(
-            crate::windows_tz::NotStorable::NotOnServer {
-                windows: UTC_WINDOWS_ZONE,
-            }
-            .refusal("UTC"),
-        ));
-    }
-    let written = if to_utc {
-        Some(UTC_WINDOWS_ZONE)
-    } else {
-        written
+        Some(server) if !may(EventField::EndZone) => server.end_tzid.as_deref(),
+        _ => event.end_tzid.as_deref(),
     };
-    let zone_written = zone_goes_out && written.is_some();
+    // A zone the edit takes away goes out only on the host's proof that the
+    // user removed it (`Event::clear_zone`, `Event::clear_end_zone`; 3d, D1): a
+    // copy read before the reader named zones carries none either, and
+    // Exchange keeps a zone an update does not name. A series that stays one
+    // needs no proof (99a): its zone was always read.
+    let needs_proof = !(target == EventIdKind::RecurringMaster && repeats);
+    let start_zone = edge_after_update(
+        rule_of.tzid.as_deref(),
+        before.map(|server| server.tzid.as_deref()),
+        needs_proof && !event.clear_zone,
+    );
+    let end_zone = edge_after_update(
+        end_zone,
+        before.map(|server| server.end_tzid.as_deref()),
+        needs_proof && !event.clear_end_zone,
+    );
+    // Whether the zones change, compared as the clocks they run. Without the
+    // server's copy they may, wherever the host did not mark them left alone
+    // (decision 106): a title saved blind writes no zone.
+    let zones_change = match before {
+        Some(server) => {
+            clock_zone(start_zone.flatten()) != clock_zone(server.tzid.as_deref())
+                || clock_zone(end_zone.flatten()) != clock_zone(server.end_tzid.as_deref())
+        }
+        None => may(EventField::Zone) || may(EventField::EndZone),
+    };
+    // The zones ride along where the slot or the all-day flag is written, as
+    // insurance for the unmeasured claim that a server-side edit can drop a
+    // zone (measured for an all-day single, DESIGN-series-time-zone.md round
+    // 3; 3d, D3); the all-day flag read is the one the server keeps after
+    // this update (`landed`), and an all-day item never gets a zone (46a).
+    // Never over an edge Exchange stores in a form Aperio cannot name (an id
+    // it cannot read): only where each edge has a zone or is stored as UTC. A
+    // start Exchange defines in full keeps its definition while the clocks
+    // stay (279, `keeps_its_definition` below). A series' rule change writes
+    // them as before: a rule and its zone go together.
+    let utc = DayZone::Tz(cal_core::Zone::UTC);
+    let named_or_utc = |zone: Option<Option<&str>>, stored: Option<&DayZone>| {
+        clock_zone(zone.flatten()).is_some() || stored == Some(&utc)
+    };
+    let insurance = (slot_changed || touches(EventField::AllDay))
+        && named_or_utc(start_zone, stored.start.as_ref())
+        && named_or_utc(end_zone, stored.end.as_ref());
+    let rule_rides = rule_changed && repeats;
+    // Never on an occurrence or a changed one: it carries no zone of its own
+    // until stage 1's PR 4 (F1), and the views hand an expanded occurrence its
+    // series' zones.
+    let pair = if !target.is_occurrence_like() && (rule_rides || zones_change || insurance) {
+        zone_pair_for_update(
+            (start_zone, end_zone),
+            before,
+            stored,
+            landed.all_day,
+            repeats,
+            needs_proof,
+            server_zones,
+        )?
+    } else {
+        None
+    };
+    // A pair that is the server's own goes out only as insurance or with a
+    // series' rule: a zone that fell back to the server's (one Exchange
+    // cannot store, a server without `UTC`) changes nothing.
+    let servers_pair = |server: &Event| {
+        let id = |zone: Option<&str>| match edge_zone_write(false, zone, server_zones) {
+            crate::windows_tz::WindowsZoneWrite::Id(id) => Some(id),
+            crate::windows_tz::WindowsZoneWrite::NoZone => Some(UTC_WINDOWS_ZONE),
+            crate::windows_tz::WindowsZoneWrite::NotStorable { .. } => None,
+        };
+        id(server.tzid.as_deref()).zip(id(server.end_tzid.as_deref()))
+    };
+    let pair = pair.filter(|ids| {
+        insurance || rule_rides || before.is_none_or(|server| Some(*ids) != servers_pair(server))
+    });
+    // An item whose start zone Exchange defines in full (232) reads as the
+    // zone that runs that clock, and keeps its zones while the zones written
+    // would run the same clocks, each edge its own (Toni, 2026-11-09; 279):
+    // the clock does not change, and to Exchange an id in place of the
+    // definition is a new zone, which may drop a series' exceptions
+    // (unmeasured for this case, 245).
+    let end_changes = before.is_some_and(|server| {
+        clock_zone(end_zone.flatten()) != clock_zone(server.end_tzid.as_deref())
+    });
+    let pair = pair.filter(|(start, end)| {
+        !keeps_its_definition(stored, start, end, end_changes, landed.start)
+    });
+    let zone_written = pair.is_some();
     // An update that writes a NEW zone keeps the item's stored wall clock and
     // relabels it in that zone, so the item moves by the offset (live round 1,
-    // B2; the 8a live test, step 9). The zone therefore goes first, and when
-    // the clock it names is not the one Exchange stores the item on — either
-    // boundary, compared as the read side maps an id, so W. Europe and a stored
-    // `Europe/Berlin` are the same clock (decision 240) — the slot follows it
+    // B2; the 8a live test, step 9). The zones therefore go first, and when
+    // the clock an edge's zone names is not the one Exchange stores that edge
+    // on — compared as the read side maps an id, so W. Europe and a stored
+    // `Europe/Berlin` are the same clock (decision 240) — the slot follows them
     // even where it did not change, putting the instants the server keeps
-    // (`landed`, decision 106) on the new clock. A stored zone Aperio cannot
-    // read counts as another clock.
-    let new_clock = written
-        .filter(|_| zone_written)
-        .and_then(|id| boundary_zone(Some(id), None));
+    // (`landed`, decision 106) on the new clocks. A stored zone Aperio cannot
+    // read counts as another clock. The rule is written on the start's.
+    let new_clock = pair.and_then(|(start, _)| boundary_zone(Some(start), None));
+    let end_clock = pair.and_then(|(_, end)| boundary_zone(Some(end), None));
     let clock_moves = zone_written
         && (new_clock.is_none()
             || new_clock.as_ref() != stored.start.as_ref()
-            || new_clock.as_ref() != stored.end.as_ref());
+            || end_clock.is_none()
+            || end_clock.as_ref() != stored.end.as_ref());
     // An all-day item given a time of day (the zone-first live test): a zone
     // written first onto an all-day daily series makes Exchange put its days
     // on the new zone's midnights, two days long, and refuse the whole update
@@ -2951,14 +3253,12 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // read on it. Only an item leaving all-day puts its timed slot ahead of it
     // (`leaves_all_day`). A create writes it last, in schema order, which is
     // fine there: CreateItem sets everything at once.
-    if let Some(windows) = written.filter(|_| zone_written) {
-        let win = escape_xml(windows);
-        set.insert_str(
-            0,
-            &format!(
-                "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"calendar:StartTimeZone\"/>\n              <t:CalendarItem>\n                <t:StartTimeZone Id=\"{win}\"/>\n              </t:CalendarItem>\n            </t:SetItemField>\n            <t:SetItemField>\n              <t:FieldURI FieldURI=\"calendar:EndTimeZone\"/>\n              <t:CalendarItem>\n                <t:EndTimeZone Id=\"{win}\"/>\n              </t:CalendarItem>\n            </t:SetItemField>\n",
-            ),
+    if let Some((start_id, end_id)) = pair {
+        let (start_id, end_id) = (escape_xml(start_id), escape_xml(end_id));
+        let zones_xml = format!(
+            "            <t:SetItemField>\n              <t:FieldURI FieldURI=\"calendar:StartTimeZone\"/>\n              <t:CalendarItem>\n                <t:StartTimeZone Id=\"{start_id}\"/>\n              </t:CalendarItem>\n            </t:SetItemField>\n            <t:SetItemField>\n              <t:FieldURI FieldURI=\"calendar:EndTimeZone\"/>\n              <t:CalendarItem>\n                <t:EndTimeZone Id=\"{end_id}\"/>\n              </t:CalendarItem>\n            </t:SetItemField>\n",
         );
+        set.insert_str(0, &zones_xml);
         if leaves_all_day {
             let mut lead = String::new();
             push_set_bool(&mut lead, "calendar:IsAllDayEvent", "IsAllDayEvent", false);
@@ -3184,47 +3484,80 @@ fn finish_zone(
     *slot = definition.filter(|_| !id_names_a_clock(id.as_deref()));
 }
 
-/// The zone a series repeats on, from the zones Exchange names its master with
-/// (`windows_tz`): the end zone `tzone://Microsoft/Utc` marks a series created
-/// without a zone (43b); otherwise the start zone's Windows id, or an id that
-/// is tzdata's own name (236). Where neither names a clock and Exchange sends
-/// the zone's definition (232), the zone that runs that clock from the series'
-/// first start, the device's zone first (`windows_tz::read_series_definition`;
-/// `device` is asked only then). The id `UTC`, an id nothing reads, or none at
-/// all: no zone, so the series repeats in UTC.
-fn series_zone(
+/// Both zones of an event with times, from the zones Exchange names its item
+/// with, each edge on its own (`microsoft_zones::read_edges`,
+/// DESIGN-event-time-zone.md T3): the end zone `tzone://Microsoft/Utc` marks
+/// an item created without a zone and clears both edges (43b); otherwise an
+/// edge's Windows id, or an id that is tzdata's own name (236). Where an edge's
+/// id names no clock and Exchange sends that zone's definition (232), the zone
+/// that runs that clock from the event's start, the device's zone first
+/// (`windows_tz::read_series_definition`; `device` is asked at most once, and
+/// only then). An end with the start's id but no definition of its own reads
+/// the start's (3d, D5): whether Exchange sends one for both is not measured.
+/// The id `UTC`, an id nothing reads, or none at all: no zone at that edge;
+/// a missing end has the start's.
+fn event_zones(
     item: &ParsedItem,
-    first_start: DateTime<Utc>,
+    start: DateTime<Utc>,
     device: impl FnOnce() -> Option<String>,
-) -> Option<&'static str> {
-    use crate::windows_tz::{read_series_definition, read_series_zone, WindowsZoneRead};
-    let named = read_series_zone(
+) -> (Option<&'static str>, Option<&'static str>) {
+    use crate::windows_tz::{read_series_definition, WindowsZoneRead};
+    use microsoft_zones::Edge;
+    let (start_id, end_id) = (
         item.start_time_zone.as_deref(),
         item.end_time_zone.as_deref(),
     );
-    let read =
-        match (named, item.start_zone_definition.as_ref()) {
-            (Some(WindowsZoneRead::Unknown) | None, Some(definition)) => Some(
-                read_series_definition(definition, first_start, device().as_deref()),
+    let start_beside_same_id = start_definition_for_the_end(item);
+    let mut ask = Some(device);
+    let mut known: Option<Option<String>> = None;
+    let define = |edge: Edge| {
+        let (id, definition) = match edge {
+            Edge::Start => (start_id, item.start_zone_definition.as_ref()),
+            Edge::End => (
+                end_id,
+                item.end_zone_definition.as_ref().or(start_beside_same_id),
             ),
-            (named, _) => named,
         };
-    match read {
-        Some(WindowsZoneRead::Zone(zone)) => Some(zone),
-        Some(WindowsZoneRead::Utc) | None => None,
-        Some(WindowsZoneRead::Unknown) => {
+        let read = match definition {
+            Some(definition) => {
+                let device = known.get_or_insert_with(|| ask.take().and_then(|ask| ask()));
+                read_series_definition(definition, start, device.as_deref())
+            }
+            None => WindowsZoneRead::Unknown,
+        };
+        if read == WindowsZoneRead::Unknown && id.is_some_and(|id| !id.trim().is_empty()) {
             // Debug, not warn: this runs for every cached item on every
             // reminder scan.
             tracing::debug!(
                 target: "adapter_ews::zones",
                 item_id = %item.item_id,
-                windows_zone = ?item.start_time_zone,
-                defined = item.start_zone_definition.is_some(),
-                "no zone runs this series' clock; it repeats in UTC",
+                ?edge,
+                windows_zone = ?id,
+                defined = definition.is_some(),
+                "no zone runs this edge's clock; it reads as none",
             );
-            None
         }
-    }
+        read
+    };
+    microsoft_zones::read_edges(start_id, end_id, define)
+}
+
+/// The start's definition, for an end with the start's id but no definition of
+/// its own (trimmed, any ASCII case; DESIGN-event-time-zone.md, 3d, D5).
+/// ONE rule for the reader ([`event_zones`]) and the stored zones
+/// ([`all_day_end_zone`]): if they differed, a change at the end would be
+/// compared with a clock the reader did not read.
+fn start_definition_for_the_end(
+    item: &ParsedItem,
+) -> Option<&crate::zone_definition::ZoneDefinition> {
+    let same_id = match (
+        item.start_time_zone.as_deref(),
+        item.end_time_zone.as_deref(),
+    ) {
+        (Some(start), Some(end)) => start.trim().eq_ignore_ascii_case(end.trim()),
+        _ => false,
+    };
+    item.start_zone_definition.as_ref().filter(|_| same_id)
 }
 
 /// Whether a zone id names a clock by itself — through the CLDR table, as the
@@ -3278,6 +3611,10 @@ pub fn override_event(
     row.id = encode_override_event_id(&master_ev.id, override_slot(master_item, ov));
     // An exception carries no rule of its own; the master keeps the series.
     row.recurrence = None;
+    // Nor a zone until stage 1's PR 4 gives it one (DESIGN-event-time-zone.md,
+    // F1). Its own item is read typed `Exception`, which reads none, but an
+    // item without its type reads as a single.
+    (row.tzid, row.end_tzid) = (None, None);
     // The slot comes from the master's own list, which is what the expander
     // vacated. All-day is read off the OCCURRENCE now, so a row's flag and its
     // boundaries always agree — the master's flag decided this before, and a
@@ -3471,30 +3808,45 @@ fn boundary_zone(
 }
 
 /// Whether an item whose START zone Exchange defines in full (232) keeps its
-/// stored zones when `windows` would be written: the start's definition runs
-/// the clock of the zone behind `windows` over the series'
-/// [`cal_core::clock_window`] (`cal_core::first_clock_difference`), and so does
-/// the end's zone, a definition or a named one, unless it cannot be read at
-/// all. Writing `windows` would then change no time, and leaving the zones
-/// alone writes what this series wrote before it read as a zone: none. A
-/// series whose start zone is named keeps the rule it always had (it writes
-/// its zone again, N3).
-fn keeps_its_definition(stored: &StoredZones, windows: &str, from: DateTime<Utc>) -> bool {
-    let Some(DayZone::Tz(zone)) = boundary_zone(Some(windows), None) else {
-        return false;
-    };
+/// stored zones when `start_id` and `end_id` would be written: the start's
+/// definition runs the clock of the zone behind `start_id` over the item's
+/// [`cal_core::clock_window`] (`cal_core::first_clock_difference`), and the
+/// end's zone, a definition or a named one, runs the clock of the zone behind
+/// `end_id` (each edge its own, 3d). An end that cannot be read at all counts
+/// as the same clock only where the update leaves the end's zone as the
+/// server's copy reads it (`end_changes` false): a change the user made there
+/// goes out. Writing the ids would then change no time, and leaving the zones
+/// alone writes what this item wrote before it read as a zone: none. An item
+/// whose start zone is named keeps the rule it always had (it writes its
+/// zones again, N3).
+fn keeps_its_definition(
+    stored: &StoredZones,
+    start_id: &str,
+    end_id: &str,
+    end_changes: bool,
+    from: DateTime<Utc>,
+) -> bool {
     let window = cal_core::clock_window(from);
-    let written = cal_core::TzClock(zone);
-    let same_clock = |boundary: &DayZone| match boundary {
-        DayZone::Rules(rules) => {
-            cal_core::first_clock_difference(rules.as_ref(), &written, window).is_none()
-        }
-        DayZone::Tz(tz) => {
-            cal_core::first_clock_difference(&cal_core::TzClock(*tz), &written, window).is_none()
+    let same_clock = |boundary: &DayZone, windows: &str| {
+        let Some(DayZone::Tz(zone)) = boundary_zone(Some(windows), None) else {
+            return false;
+        };
+        let written = cal_core::TzClock(zone);
+        match boundary {
+            DayZone::Rules(rules) => {
+                cal_core::first_clock_difference(rules.as_ref(), &written, window).is_none()
+            }
+            DayZone::Tz(tz) => {
+                cal_core::first_clock_difference(&cal_core::TzClock(*tz), &written, window)
+                    .is_none()
+            }
         }
     };
-    matches!(&stored.start, Some(start @ DayZone::Rules(_)) if same_clock(start))
-        && stored.end.as_ref().is_none_or(same_clock)
+    matches!(&stored.start, Some(start @ DayZone::Rules(_)) if same_clock(start, start_id))
+        && stored
+            .end
+            .as_ref()
+            .map_or(!end_changes, |end| same_clock(end, end_id))
 }
 
 /// Whether Exchange marks an item as made without a zone: the end zone
@@ -3520,17 +3872,26 @@ pub(crate) fn all_day_zone(item: &ParsedItem) -> Option<DayZone> {
 
 /// The zone an all-day item's END is a midnight in: its own end zone where
 /// Exchange names one (an item can carry two, and Exchange rounds each
-/// boundary in its own, decision 233), else the start's.
+/// boundary in its own, decision 233), else the start's. An end with the
+/// start's id but no definition of its own has the start's (3d, D5), and so
+/// has one with a blank id and no definition, as the reader reads it
+/// (`microsoft_zones::read_edges`).
 pub(crate) fn all_day_end_zone(item: &ParsedItem) -> Option<DayZone> {
     if made_without_zone(item) {
         return Some(DayZone::Tz(cal_core::Zone::UTC));
     }
-    if item.end_time_zone.is_none() && item.end_zone_definition.is_none() {
+    let blank_id = item
+        .end_time_zone
+        .as_deref()
+        .is_none_or(|id| id.trim().is_empty());
+    if blank_id && item.end_zone_definition.is_none() {
         return all_day_zone(item);
     }
     boundary_zone(
         item.end_time_zone.as_deref(),
-        item.end_zone_definition.as_ref(),
+        item.end_zone_definition
+            .as_ref()
+            .or(start_definition_for_the_end(item)),
     )
 }
 
@@ -3611,7 +3972,8 @@ fn day_zone_refusal(detail: &str) -> EwsError {
 }
 
 /// The zone a create writes a series with, as a clock: the tzdata zone behind
-/// the Windows id [`series_windows_zone`] wrote. `None` where it wrote none.
+/// the Windows id [`created_zones`] wrote at its start. `None` where it wrote
+/// none.
 fn written_clock(all_day: bool, zone: Option<&str>, written: Option<&str>) -> Option<DayZone> {
     written?;
     let tzid = cal_core::written_zone(zone, all_day);
@@ -5650,6 +6012,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "IID|CK".into(),
             calendar_id: "FID|FK".into(),
@@ -6314,7 +6678,8 @@ mod tests {
             .recurrence
             .clone()
             .expect("a master reads with its rule");
-        assert_eq!(master.tzid.as_deref(), Some("Europe/Berlin"));
+        // An all-day series reads no zone (DESIGN-event-time-zone.md, T2).
+        assert_eq!(master.tzid, None);
         for part in ["FREQ=WEEKLY", "BYDAY=MO", "COUNT=4"] {
             assert!(rule.rrule.contains(part), "{}", rule.rrule);
         }
@@ -6566,6 +6931,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "IID|CK".into(),
             calendar_id: "FID|FK".into(),
@@ -6886,6 +7253,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "IID|CK".into(),
             calendar_id: "FID|FK".into(),
@@ -7125,6 +7494,23 @@ mod tests {
         blocks
     }
 
+    /// The Windows id a series' start zone went out with before 3d, for the
+    /// subset invariant's exceptions: a zone Exchange cannot store refuses.
+    fn series_windows_zone(
+        all_day: bool,
+        zone: Option<&str>,
+        server_zones: Option<&ServerTimeZones>,
+    ) -> EwsResult<Option<&'static str>> {
+        use crate::windows_tz::WindowsZoneWrite;
+        match edge_zone_write(all_day, zone, server_zones) {
+            WindowsZoneWrite::Id(windows) => Ok(Some(windows)),
+            WindowsZoneWrite::NoZone => Ok(None),
+            WindowsZoneWrite::NotStorable { zone, reason } => {
+                Err(EwsError::Protocol(reason.refusal(zone)))
+            }
+        }
+    }
+
     /// **The subset invariant.** Whatever the pair and whatever the target,
     /// every block an update holds WITH a before — field and value — is one the
     /// same update holds WITHOUT one. The comparison can make an update
@@ -7208,6 +7594,8 @@ mod tests {
                     attendees: Vec::new(),
                     clear_attendees: true,
                     clear_recurrence: false,
+                    clear_zone: false,
+                    clear_end_zone: false,
                     ..base.clone()
                 },
             ),
@@ -7280,10 +7668,37 @@ mod tests {
                     ..base.clone()
                 },
             ),
+            // Every timed event has its zones (3d).
+            (
+                "in Berlin",
+                Event {
+                    tzid: Some("Europe/Berlin".into()),
+                    end_tzid: Some("Europe/Berlin".into()),
+                    ..base.clone()
+                },
+            ),
+            (
+                "flight",
+                Event {
+                    tzid: Some("Europe/Berlin".into()),
+                    end_tzid: Some("America/New_York".into()),
+                    ..base.clone()
+                },
+            ),
+            (
+                // Taken away, on the host's proof (3d, D1).
+                "zones taken away",
+                Event {
+                    clear_zone: true,
+                    clear_end_zone: true,
+                    ..base.clone()
+                },
+            ),
         ];
-        let server = ServerTimeZones::new(["w. europe standard time", "UTC"]);
+        let server =
+            ServerTimeZones::new(["w. europe standard time", "eastern standard time", "UTC"]);
         // What the host may mark kept (decision 106): nothing, some, all.
-        let keeps: [Vec<EventField>; 5] = [
+        let keeps: [Vec<EventField>; 6] = [
             Vec::new(),
             vec![
                 EventField::Title,
@@ -7292,6 +7707,7 @@ mod tests {
             ],
             vec![EventField::Start, EventField::End, EventField::AllDay],
             vec![EventField::Recurrence, EventField::Zone, EventField::Start],
+            vec![EventField::Zone, EventField::EndZone, EventField::Title],
             EventField::ALL
                 .into_iter()
                 .filter(|f| !matches!(f, EventField::Attendees | EventField::ColorHex))
@@ -7324,12 +7740,18 @@ mod tests {
                         );
                         // `_on` stores every item in UTC, so a written W. Europe
                         // zone moves the clock: the rule is then built on
-                        // Berlin's (decision 241).
-                        let clock_moved = with.iter().any(|b| {
+                        // Berlin's, the start's (decision 241), and a zone at
+                        // either edge moves the slot (3d).
+                        let start_moved = with.iter().any(|b| {
                             b.contains(r#"FieldURI="calendar:StartTimeZone""#)
                                 && !b.contains(r#"<t:StartTimeZone Id="UTC"/>"#)
                         });
-                        let rule_clock = if clock_moved {
+                        let clock_moved = start_moved
+                            || with.iter().any(|b| {
+                                b.contains(r#"FieldURI="calendar:EndTimeZone""#)
+                                    && !b.contains(r#"<t:EndTimeZone Id="UTC"/>"#)
+                            });
+                        let rule_clock = if start_moved {
                             DayZone::Tz(crate::test_zone("Europe/Berlin"))
                         } else {
                             DayZone::Tz(cal_core::Zone::UTC)
@@ -7350,6 +7772,45 @@ mod tests {
                             let zone_field = block.contains(r#"FieldURI="calendar:StartTimeZone""#)
                                 || block.contains(r#"FieldURI="calendar:EndTimeZone""#);
                             if zone_field && switched_to_utc && block.contains(r#"Id="UTC""#) {
+                                continue;
+                            }
+                            // The sixth and seventh exceptions, on purpose (3d):
+                            // only the server's copy knows the zone an edge
+                            // holds. Where the edit takes it away on the host's
+                            // proof (D1), it goes as Exchange's own `UTC`; where
+                            // it takes it away without that proof, or keeps the
+                            // edge's zone (decision 106), the edge keeps the
+                            // SERVER's, and the pair goes with it. Without the
+                            // copy, a zone goes only on that proof.
+                            let windows = |zone: Option<&str>| {
+                                series_windows_zone(false, zone, Some(&server))
+                                    .ok()
+                                    .flatten()
+                                    .unwrap_or("UTC")
+                            };
+                            let named = |zone: Option<&str>| clock_zone(zone).is_some();
+                            let edges = [
+                                (
+                                    before.tzid.as_deref(),
+                                    edit.tzid.as_deref(),
+                                    EventField::Zone,
+                                ),
+                                (
+                                    before.end_tzid.as_deref(),
+                                    edit.end_tzid.as_deref(),
+                                    EventField::EndZone,
+                                ),
+                            ];
+                            let servers_somewhere = edges.iter().any(|(held, edited, field)| {
+                                (named(*held) && !named(*edited)) || keep.contains(field)
+                            });
+                            if zone_field
+                                && servers_somewhere
+                                && edges.iter().any(|(held, edited, _)| {
+                                    block.contains(&format!(r#"Id="{}""#, windows(*held)))
+                                        || block.contains(&format!(r#"Id="{}""#, windows(*edited)))
+                                })
+                            {
                                 continue;
                             }
                             // The second exception, on purpose: a slot written
@@ -7426,13 +7887,13 @@ mod tests {
                             // its zone are the SERVER's, rebuilt on the start
                             // being written (decision 106) — so they are the
                             // server's own values, not this device's.
-                            let rule_or_zone = [
-                                "calendar:Recurrence",
-                                "calendar:StartTimeZone",
-                                "calendar:EndTimeZone",
-                            ]
-                            .iter()
-                            .any(|f| block.contains(&format!(r#"FieldURI="{f}""#)));
+                            // The end's zone is kept on its own (3d): with the
+                            // rule only where the edit left it alone too.
+                            let rule_or_zone = ["calendar:Recurrence", "calendar:StartTimeZone"]
+                                .iter()
+                                .any(|f| block.contains(&format!(r#"FieldURI="{f}""#)))
+                                || (keep.contains(&EventField::EndZone)
+                                    && block.contains(r#"FieldURI="calendar:EndTimeZone""#));
                             if rule_or_zone && keep.contains(&EventField::Recurrence) {
                                 let rule = before.recurrence.as_ref().map(|r| {
                                     rrule_to_ews_recurrence(
@@ -7452,9 +7913,18 @@ mod tests {
                                     Some(&server),
                                 )
                                 .unwrap();
+                                // Each edge its own (3d): the server's zone at
+                                // either edge, or its `UTC` where it has none.
+                                let servers_edge =
+                                    [before.tzid.as_deref(), before.end_tzid.as_deref()]
+                                        .into_iter()
+                                        .any(|held| {
+                                            block.contains(&format!(r#"Id="{}""#, windows(held)))
+                                        });
                                 assert!(
                                     rule.is_some_and(|rule| block.contains(&rule))
-                                        || zone.is_some_and(|zone| block.contains(zone)),
+                                        || zone.is_some_and(|zone| block.contains(zone))
+                                        || servers_edge,
                                     "{kind:?}, {before_name} -> {edit_name}, kept {keep:?}: a \
                                      kept rule or zone that is not the server's:\n{block}",
                                 );
@@ -7622,6 +8092,16 @@ mod tests {
                     ..before.clone()
                 },
                 vec!["calendar:Recurrence"],
+            ),
+            (
+                // Each edge its own (3d): the end's zone alone opens the
+                // zones, and its clock moves the slot.
+                "end zone only",
+                Event {
+                    end_tzid: Some("America/New_York".into()),
+                    ..before.clone()
+                },
+                [zone, slot].concat(),
             ),
         ];
         for (name, edit, expected) in cases {
@@ -7971,7 +8451,11 @@ mod tests {
         assert!(set.contains(r#"FieldURI="calendar:Start""#), "{set}");
         assert!(!set.contains("calendar:Recurrence"), "{set}");
         assert!(!del.contains("calendar:Recurrence"), "{del}");
-        assert!(!set.contains("TimeZone"), "no zone for a single: {set}");
+        // The single's own zones ride along with its slot (3d, D3).
+        assert!(
+            set.contains(r#"<t:StartTimeZone Id="W. Europe Standard Time"/>"#),
+            "{set}"
+        );
     }
 
     /// A kept rule's zone is the server's too: another device moved the series
@@ -9444,6 +9928,7 @@ mod tests {
         let tzid = |end: &str| {
             let event = to_event(master(end), "FID|CK").unwrap();
             assert!(event.recurrence.is_some(), "a master keeps its recurrence");
+            assert_eq!(event.end_tzid, event.tzid, "{end}");
             event.tzid
         };
         assert_eq!(tzid("tzone://Microsoft/Utc"), None);
@@ -9489,9 +9974,14 @@ mod tests {
             }],
         };
         let zone = |definition: Option<ZoneDefinition>, device: Option<&str>| {
-            series_zone(&master(definition, "Customized Time Zone"), start, || {
-                device.map(str::to_string)
-            })
+            let (start_zone, end_zone) =
+                event_zones(&master(definition, "Customized Time Zone"), start, || {
+                    device.map(str::to_string)
+                });
+            // The end names the start's id without a definition of its own,
+            // so it reads the start's (3d, D5).
+            assert_eq!(end_zone, start_zone);
+            start_zone
         };
         let runs_the_clock_of = |zone: &str, other: cal_core::Zone| {
             cal_core::first_clock_difference(
@@ -9537,11 +10027,12 @@ mod tests {
         // another offset then.
         let winter = utc("2025-12-01T15:00:00Z");
         let fixed_since_winter = |bias: &str| {
-            series_zone(
+            event_zones(
                 &master(Some(fixed(bias)), "Customized Time Zone"),
                 winter,
                 || None,
             )
+            .0
         };
         assert_eq!(fixed_since_winter("PT6H"), Some("America/Regina"));
         assert_eq!(fixed_since_winter("PT7H"), Some("America/Mazatlan"));
@@ -9554,23 +10045,281 @@ mod tests {
         assert_eq!(zone(None, Some("Europe/Berlin")), None);
         // Made without a zone (43b) whatever the definition says.
         assert_eq!(
-            series_zone(
+            event_zones(
                 &master(Some(w_europe.clone()), "tzone://Microsoft/Utc"),
                 start,
                 || { Some("Europe/Berlin".into()) }
             ),
-            None
+            (None, None)
         );
 
         // to_event asks this device's own zone; whichever it is, the series'
         // zone runs Berlin's clock.
         let event = to_event(master(Some(w_europe), "Customized Time Zone"), "FID|CK").unwrap();
         assert!(event.recurrence.is_some(), "a master keeps its recurrence");
+        assert_eq!(event.end_tzid, event.tzid);
         let tzid = event.tzid.expect("a zone runs the definition's clock");
         assert!(
             runs_the_clock_of(&tzid, crate::test_zone("Europe/Berlin")),
             "{tzid}"
         );
+    }
+
+    /// A timed item as Exchange reads it, of one type, with its two zone ids.
+    fn timed_item(kind: &str, start_id: Option<&str>, end_id: Option<&str>) -> ParsedItem {
+        ParsedItem {
+            item_id: "S".into(),
+            change_key: Some("CK".into()),
+            subject: "Call".into(),
+            start: Some(utc("2026-05-20T08:00:00Z")),
+            end: Some(utc("2026-05-20T09:00:00Z")),
+            item_type: Some(kind.into()),
+            start_time_zone: start_id.map(str::to_string),
+            end_time_zone: end_id.map(str::to_string),
+            ..ParsedItem::default()
+        }
+    }
+
+    fn read_zones(item: ParsedItem) -> (Option<String>, Option<String>) {
+        let event = to_event(item, "FID|CK").unwrap();
+        (event.tzid, event.end_tzid)
+    }
+
+    fn named(start: Option<&str>, end: Option<&str>) -> (Option<String>, Option<String>) {
+        (start.map(str::to_string), end.map(str::to_string))
+    }
+
+    const W_EUROPE: &str = "W. Europe Standard Time";
+
+    /// 3d: every timed event reads both zones, each edge on its own, through
+    /// the rule Exchange shares with Microsoft 365 (`read_edges`): a missing
+    /// end has the start's, an end `UTC` has none, the 43b marker clears both
+    /// (DESIGN-event-time-zone.md, T3). Before, a single read none.
+    #[test]
+    fn a_timed_single_reads_both_zones() {
+        let zones =
+            |start: Option<&str>, end: Option<&str>| read_zones(timed_item("Single", start, end));
+        let berlin = Some("Europe/Berlin");
+        assert_eq!(zones(Some(W_EUROPE), Some(W_EUROPE)), named(berlin, berlin));
+        assert_eq!(
+            zones(Some(W_EUROPE), Some("Eastern Standard Time")),
+            named(berlin, Some("America/New_York"))
+        );
+        assert_eq!(
+            zones(
+                Some("Greenwich Standard Time"),
+                Some("tzone://Microsoft/Utc")
+            ),
+            named(None, None)
+        );
+        assert_eq!(zones(Some(W_EUROPE), Some("UTC")), named(berlin, None));
+        assert_eq!(zones(Some(W_EUROPE), None), named(berlin, berlin));
+        assert_eq!(
+            zones(
+                Some("Greenwich Standard Time"),
+                Some("Greenwich Standard Time")
+            ),
+            named(Some("Africa/Abidjan"), Some("Africa/Abidjan"))
+        );
+        assert_eq!(zones(None, None), named(None, None));
+        // An item without its type is a single.
+        let mut untyped = timed_item("Single", Some(W_EUROPE), Some(W_EUROPE));
+        untyped.item_type = None;
+        assert_eq!(read_zones(untyped), named(berlin, berlin));
+    }
+
+    /// 3d: a series' end reads its own zone; the rule, its end date included,
+    /// stays on the start's clock.
+    #[test]
+    fn a_series_end_reads_its_own_zone() {
+        let master = |end_id: &str| ParsedItem {
+            is_recurring: true,
+            recurrence: Some(EwsRecurrence {
+                pattern: EwsRecurrencePattern::Daily { interval: 7 },
+                range: EwsRecurrenceRange::EndDate {
+                    end: "2026-06-30".into(),
+                },
+            }),
+            ..timed_item("RecurringMaster", Some(W_EUROPE), Some(end_id))
+        };
+        let read = |end_id: &str| to_event(master(end_id), "FID|CK").unwrap();
+        let same = read(W_EUROPE);
+        let flight = read("Eastern Standard Time");
+        assert_eq!(
+            (flight.tzid.clone(), flight.end_tzid.clone()),
+            named(Some("Europe/Berlin"), Some("America/New_York"))
+        );
+        let utc_end = read("UTC");
+        assert_eq!(
+            (utc_end.tzid.clone(), utc_end.end_tzid.clone()),
+            named(Some("Europe/Berlin"), None)
+        );
+        assert_eq!(flight.recurrence, same.recurrence);
+        assert_eq!(utc_end.recurrence, same.recurrence);
+        let rule = same.recurrence.expect("a master keeps its rule").rrule;
+        assert!(rule.contains("UNTIL="), "{rule}");
+    }
+
+    /// A zone definition with one fixed offset all year (`bias` as Exchange
+    /// spells it: the minutes WEST of UTC).
+    fn fixed_definition(bias: &str) -> crate::zone_definition::ZoneDefinition {
+        use crate::zone_definition::{PeriodDef, TransitionDef, ZoneDefinition};
+        ZoneDefinition {
+            periods: vec![PeriodDef {
+                id: "only".into(),
+                bias: bias.into(),
+            }],
+            groups: vec![],
+            transitions: vec![TransitionDef::Plain {
+                to_kind: "Period".into(),
+                to: "only".into(),
+            }],
+        }
+    }
+
+    fn custom_item(
+        start_definition: Option<crate::zone_definition::ZoneDefinition>,
+        end_id: Option<&str>,
+        end_definition: Option<crate::zone_definition::ZoneDefinition>,
+    ) -> ParsedItem {
+        ParsedItem {
+            start_zone_definition: start_definition,
+            end_zone_definition: end_definition,
+            ..timed_item("Single", Some("Customized Time Zone"), end_id)
+        }
+    }
+
+    /// 3d: each edge of an item in zones Exchange defines in full (232) is
+    /// named by its own definition.
+    #[test]
+    fn each_edge_reads_its_own_definition() {
+        let item = custom_item(
+            Some(crate::zone_definition::tests::w_europe()),
+            Some("Customized Time Zone"),
+            Some(fixed_definition("-PT3H")),
+        );
+        let start = utc("2026-05-20T08:00:00Z");
+        let (start_zone, end_zone) = event_zones(&item, start, || Some("Europe/Berlin".into()));
+        assert_eq!(start_zone, Some("Europe/Berlin"));
+        let end_zone = end_zone.expect("+03:00 is a zone's clock");
+        assert!(
+            cal_core::first_clock_difference(
+                &cal_core::TzClock(crate::test_zone(end_zone)),
+                &cal_core::TzClock(crate::test_zone("Europe/Moscow")),
+                cal_core::clock_window(start),
+            )
+            .is_none(),
+            "{end_zone}"
+        );
+    }
+
+    /// 3d, D5: an end that names the start's own id without a definition of
+    /// its own reads the start's, as before 3d; an end with another unknown
+    /// id reads none, and a missing end the start's.
+    #[test]
+    fn a_custom_end_without_its_definition_reads_as_the_start() {
+        let start = utc("2026-05-20T08:00:00Z");
+        let zones = |end_id: Option<&str>| {
+            event_zones(
+                &custom_item(
+                    Some(crate::zone_definition::tests::w_europe()),
+                    end_id,
+                    None,
+                ),
+                start,
+                || Some("Europe/Berlin".into()),
+            )
+        };
+        let berlin = Some("Europe/Berlin");
+        assert_eq!(zones(Some("Customized Time Zone")), (berlin, berlin));
+        assert_eq!(zones(Some(" customized time zone ")), (berlin, berlin));
+        assert_eq!(zones(Some("Kamchatka Standard Time")), (berlin, None));
+        assert_eq!(zones(None), (berlin, berlin));
+    }
+
+    /// The device's zone is asked at most once, and only for a definition: the
+    /// reminder scan reads every cached item every few minutes.
+    #[test]
+    fn the_device_is_asked_only_for_a_defined_zone() {
+        let start = utc("2026-05-20T08:00:00Z");
+        let asked = |item: &ParsedItem| {
+            let count = std::cell::Cell::new(0);
+            let _ = event_zones(item, start, || {
+                count.set(count.get() + 1);
+                Some("Europe/Berlin".into())
+            });
+            count.get()
+        };
+        assert_eq!(
+            asked(&timed_item("Single", Some(W_EUROPE), Some(W_EUROPE))),
+            0
+        );
+        let w_europe = crate::zone_definition::tests::w_europe;
+        assert_eq!(
+            asked(&custom_item(
+                Some(w_europe()),
+                Some("Customized Time Zone"),
+                Some(w_europe())
+            )),
+            1
+        );
+        assert_eq!(
+            asked(&custom_item(
+                Some(w_europe()),
+                Some("Customized Time Zone"),
+                None
+            )),
+            1
+        );
+        assert_eq!(
+            asked(&custom_item(
+                Some(w_europe()),
+                Some("tzone://Microsoft/Utc"),
+                None
+            )),
+            0
+        );
+    }
+
+    /// An all-day event has no zone (T2), a single or a series, whatever its
+    /// item names.
+    #[test]
+    fn an_all_day_event_reads_no_zone() {
+        for (kind, recurrence) in [
+            ("Single", None),
+            (
+                "RecurringMaster",
+                Some(EwsRecurrence {
+                    pattern: EwsRecurrencePattern::Daily { interval: 7 },
+                    range: EwsRecurrenceRange::NoEnd,
+                }),
+            ),
+        ] {
+            let item = ParsedItem {
+                start: Some(utc("2026-10-18T22:00:00Z")),
+                end: Some(utc("2026-10-19T22:00:00Z")),
+                is_all_day: true,
+                is_recurring: recurrence.is_some(),
+                recurrence,
+                ..timed_item(kind, Some(W_EUROPE), Some(W_EUROPE))
+            };
+            let event = to_event(item, "FID|CK").unwrap();
+            assert!(event.all_day, "{kind}");
+            assert_eq!((event.tzid, event.end_tzid), (None, None), "{kind}");
+        }
+    }
+
+    /// F1: an item typed as an occurrence or a changed one reads no zone until
+    /// stage 1's PR 4.
+    #[test]
+    fn an_exception_or_occurrence_item_reads_no_zone() {
+        for kind in ["Exception", "Occurrence"] {
+            assert_eq!(
+                read_zones(timed_item(kind, Some(W_EUROPE), Some(W_EUROPE))),
+                named(None, None),
+                "{kind}"
+            );
+        }
     }
 
     #[test]
@@ -10012,7 +10761,19 @@ mod tests {
             })),
             ..inherited.clone()
         };
-        for ov in [inherited, own] {
+        // Its own item read without its type reads as a single, with zones;
+        // the row still carries none.
+        let untyped = ModifiedOccurrence {
+            own: own.own.clone().map(|item| {
+                Box::new(ParsedItem {
+                    item_type: None,
+                    end_time_zone: Some("W. Europe Standard Time".into()),
+                    ..*item
+                })
+            }),
+            ..inherited.clone()
+        };
+        for ov in [inherited, own, untyped] {
             let row = override_event(&master_ev, &master, &ov, "cal").unwrap();
             assert_eq!(
                 (row.tzid.as_deref(), row.end_tzid.as_deref()),
@@ -13169,9 +13930,12 @@ mod tests {
         }
     }
 
-    /// Both boundaries count (233): a series whose start is stored in W.
-    /// Europe and its end in UTC moves its end's clock when the zone is
-    /// written, so the slot follows the zone even on a rule-only change.
+    /// Both boundaries count (233): an end the edit puts on another clock
+    /// than the stored one (here Berlin against a stored `UTC` end) moves the
+    /// slot even on a rule-only change. A series read under READ_RULE 9 keeps
+    /// its own `UTC` end instead
+    /// (`a_series_keeps_its_own_utc_end_on_a_count_change`); this copy, with
+    /// the start's zone at its end, is what READ_RULE 8 read.
     #[test]
     fn a_different_stored_end_zone_moves_the_clock() {
         let before = timed_series(
@@ -13193,10 +13957,9 @@ mod tests {
         );
 
         // That slot drops the series' occurrences (245): the rule change
-        // rewrites the zone, though the edit keeps the series' zone — the
-        // shape the troubleshooting guide names for this build, where no
-        // editor picks a zone — so the write path asks first (247). The cut of
-        // a split is such a rule change too.
+        // rewrites the zone, though the edit keeps the series' zone, so the
+        // write path asks first (247). The cut of a split is such a rule
+        // change too.
         for rrule in ["FREQ=WEEKLY;COUNT=5", "FREQ=WEEKLY;UNTIL=20261115T225959Z"] {
             let mut edit = before.clone();
             edit.recurrence.as_mut().unwrap().rrule = rrule.into();
@@ -13375,5 +14138,847 @@ mod tests {
         };
         assert_eq!(zone.name(), "Europe/Berlin");
         assert!(id_names_a_clock(Some(" W. Europe Standard Time ")));
+    }
+
+    // ---- 3d: Exchange writes each edge's own zone (DESIGN-event-time-zone.md).
+
+    /// The ids a create writes, `(StartTimeZone, EndTimeZone)`.
+    fn written_ids(xml: &str) -> (Option<String>, Option<String>) {
+        let id = |tag: &str| {
+            xml.split(&format!("<t:{tag} Id=\""))
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .map(str::to_string)
+        };
+        (id("StartTimeZone"), id("EndTimeZone"))
+    }
+
+    fn new_in(start: Option<&str>, end: Option<&str>) -> NewEvent {
+        NewEvent {
+            tzid: start.map(str::to_string),
+            end_tzid: end.map(str::to_string),
+            ..new_event_min("Call")
+        }
+    }
+
+    fn new_series_in(start: Option<&str>, end: Option<&str>) -> NewEvent {
+        NewEvent {
+            recurrence: Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+            }),
+            ..new_in(start, end)
+        }
+    }
+
+    const EASTERN: &str = "Eastern Standard Time";
+
+    fn without_utc() -> ServerTimeZones {
+        ServerTimeZones::new([W_EUROPE, EASTERN])
+    }
+
+    fn create_xml(event: &NewEvent, server: Option<&ServerTimeZones>) -> EwsResult<String> {
+        new_event_to_calendar_item_xml_on(event, server)
+    }
+
+    #[test]
+    fn a_single_is_created_with_both_zones() {
+        let both = create_xml(&new_in(Some("Europe/Berlin"), Some("Europe/Berlin")), None).unwrap();
+        assert_eq!(written_ids(&both), named(Some(W_EUROPE), Some(W_EUROPE)));
+        let flight = create_xml(
+            &new_in(Some("Europe/Berlin"), Some("America/New_York")),
+            None,
+        )
+        .unwrap();
+        assert_eq!(written_ids(&flight), named(Some(W_EUROPE), Some(EASTERN)));
+        // The instants stay exact.
+        assert!(
+            flight.contains("<t:Start>2026-05-20T08:00:00Z</t:Start>"),
+            "{flight}"
+        );
+        assert!(
+            flight.contains("<t:End>2026-05-20T09:00:00Z</t:End>"),
+            "{flight}"
+        );
+    }
+
+    #[test]
+    fn a_single_without_a_zone_is_created_without_one() {
+        for (start, end) in [(None, None), (Some("UTC"), Some("Etc/UTC"))] {
+            let xml = create_xml(&new_in(start, end), None).unwrap();
+            assert!(!xml.contains("TimeZone"), "{start:?} {end:?}: {xml}");
+        }
+    }
+
+    /// T4: an edge without a zone beside one with a zone is Exchange's own
+    /// `UTC`; a server that does not list it gives that edge the other's.
+    #[test]
+    fn an_edge_without_a_zone_beside_one_goes_out_as_utc() {
+        let ids = |start: Option<&str>, end: Option<&str>, server: Option<&ServerTimeZones>| {
+            written_ids(&create_xml(&new_in(start, end), server).unwrap())
+        };
+        assert_eq!(
+            ids(Some("Europe/Berlin"), None, None),
+            named(Some(W_EUROPE), Some("UTC"))
+        );
+        assert_eq!(
+            ids(None, Some("America/New_York"), None),
+            named(Some("UTC"), Some(EASTERN))
+        );
+        assert_eq!(
+            ids(Some("Europe/Berlin"), None, Some(&without_utc())),
+            named(Some(W_EUROPE), Some(W_EUROPE))
+        );
+        assert_eq!(
+            ids(None, Some("America/New_York"), Some(&without_utc())),
+            named(Some(EASTERN), Some(EASTERN))
+        );
+        // A series repeats on its start's zone: without `UTC` on the server,
+        // one without a zone there is refused.
+        match create_xml(
+            &new_series_in(None, Some("America/New_York")),
+            Some(&without_utc()),
+        ) {
+            Err(EwsError::Protocol(message)) => assert_eq!(
+                message,
+                cal_core::WriteRefusal::SeriesZoneNotStorable.message("UTC not-on-server")
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// F3: a zone Exchange cannot store falls away from a single, and the
+    /// create goes ahead.
+    #[test]
+    fn a_single_drops_a_zone_exchange_cannot_store() {
+        let troll = create_xml(
+            &new_in(Some("Antarctica/Troll"), Some("Antarctica/Troll")),
+            None,
+        )
+        .unwrap();
+        assert!(!troll.contains("TimeZone"), "{troll}");
+        let server = ServerTimeZones::new([W_EUROPE, "UTC"]);
+        let tokyo = create_xml(
+            &new_in(Some("Europe/Berlin"), Some("Asia/Tokyo")),
+            Some(&server),
+        )
+        .unwrap();
+        assert_eq!(written_ids(&tokyo), named(Some(W_EUROPE), Some("UTC")));
+    }
+
+    /// 3d, D4: a series whose end is in a zone Exchange cannot store is
+    /// refused by name, as one whose start is (98a).
+    #[test]
+    fn a_series_end_exchange_cannot_store_refuses_the_create() {
+        let server = ServerTimeZones::new([W_EUROPE, "UTC"]);
+        for (start, end, server, detail) in [
+            (
+                "Europe/Berlin",
+                "Asia/Tokyo",
+                Some(&server),
+                "Asia/Tokyo not-on-server",
+            ),
+            (
+                "Europe/Berlin",
+                "Antarctica/Troll",
+                None,
+                "Antarctica/Troll no-windows-zone",
+            ),
+            (
+                "Antarctica/Troll",
+                "Europe/Berlin",
+                None,
+                "Antarctica/Troll no-windows-zone",
+            ),
+        ] {
+            match create_xml(&new_series_in(Some(start), Some(end)), server) {
+                Err(EwsError::Protocol(message)) => assert_eq!(
+                    message,
+                    cal_core::WriteRefusal::SeriesZoneNotStorable.message(detail),
+                    "{start} {end}"
+                ),
+                other => panic!("{start} {end}: {other:?}"),
+            }
+        }
+        // Its own zones at both edges go out as they are.
+        let flight = create_xml(
+            &new_series_in(Some("Europe/Berlin"), Some("America/New_York")),
+            None,
+        )
+        .unwrap();
+        assert_eq!(written_ids(&flight), named(Some(W_EUROPE), Some(EASTERN)));
+    }
+
+    // ---- Updates.
+
+    fn single_in(start: Option<&str>, end: Option<&str>) -> Event {
+        Event {
+            tzid: start.map(str::to_string),
+            end_tzid: end.map(str::to_string),
+            ..saved_single("Call")
+        }
+    }
+
+    fn series_in(start: Option<&str>, end: Option<&str>) -> Event {
+        Event {
+            end_tzid: end.map(str::to_string),
+            ..zoned_master(start)
+        }
+    }
+
+    fn proven(edit: Event, before: &Event) -> Event {
+        let keep_fields = cal_core::event_diff::kept_fields(&edit, Some(before), true);
+        let (clear_zone, clear_end_zone) = cal_core::event_diff::clears_zones(&edit, Some(before));
+        Event {
+            keep_fields,
+            clear_zone,
+            clear_end_zone,
+            ..edit
+        }
+    }
+
+    fn moved(event: &Event) -> Event {
+        Event {
+            start: event.start + chrono::Duration::hours(1),
+            end: event.end + chrono::Duration::hours(1),
+            ..event.clone()
+        }
+    }
+
+    fn plan_of(
+        edit: &Event,
+        before: &Event,
+        stored: &StoredZones,
+        server: Option<&ServerTimeZones>,
+        target: EventIdKind,
+    ) -> EwsResult<UpdatePlan> {
+        plan_update_in(
+            edit,
+            Some(before),
+            stored,
+            server,
+            target,
+            &crate::test_zone("Europe/Berlin"),
+        )
+    }
+
+    fn uris_of(plan: &UpdatePlan) -> Vec<String> {
+        field_uris(&plan.set)
+            .into_iter()
+            .chain(field_uris(&plan.del))
+            .collect()
+    }
+
+    fn zone_ids(plan: &UpdatePlan) -> (Option<String>, Option<String>) {
+        written_ids(&plan.set)
+    }
+
+    const ZONES_THEN_SLOT: [&str; 5] = [
+        "calendar:StartTimeZone",
+        "calendar:EndTimeZone",
+        "calendar:Start",
+        "calendar:End",
+        "calendar:IsAllDayEvent",
+    ];
+
+    fn berlin_and(end: Option<DayZone>) -> StoredZones {
+        StoredZones {
+            start: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
+            end,
+        }
+    }
+
+    /// 240 for a single: a zone given to it goes first, and the slot it
+    /// already has follows it onto the new clock.
+    #[test]
+    fn a_single_given_a_zone_writes_the_zone_then_the_slot() {
+        let before = single_in(None, None);
+        let edit = proven(
+            single_in(Some("Europe/Berlin"), Some("Europe/Berlin")),
+            &before,
+        );
+        let plan = plan_of(
+            &edit,
+            &before,
+            &StoredZones::utc(),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(W_EUROPE)));
+        assert!(
+            plan.set.contains(&format_ews_datetime(before.start)),
+            "{}",
+            plan.set
+        );
+    }
+
+    #[test]
+    fn a_flight_writes_each_edge_on_its_own_clock() {
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(
+            single_in(Some("Europe/Berlin"), Some("America/New_York")),
+            &before,
+        );
+        let plan = plan_of(&edit, &before, &w_europe_zones(), None, EventIdKind::Single).unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(EASTERN)));
+    }
+
+    /// 99a for a single, on the host's proof (3d, D1): Exchange's own `UTC`
+    /// at both edges first, then the slot on it.
+    #[test]
+    fn a_proven_removal_writes_utc_first_then_the_slot() {
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(single_in(None, None), &before);
+        assert!(edit.clear_zone && edit.clear_end_zone);
+        let plan = plan_of(&edit, &before, &w_europe_zones(), None, EventIdKind::Single).unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
+        assert_eq!(zone_ids(&plan), named(Some("UTC"), Some("UTC")));
+        // One edge alone.
+        let end_only = proven(single_in(Some("Europe/Berlin"), None), &before);
+        let plan = plan_of(
+            &end_only,
+            &before,
+            &w_europe_zones(),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some("UTC")));
+    }
+
+    /// 3d, D1: without the host's proof a missing zone is no removal, and
+    /// Exchange keeps the zone it holds.
+    #[test]
+    fn an_unproven_removal_keeps_the_servers_zone() {
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let retitled = Event {
+            title: "Call, later".into(),
+            ..single_in(None, None)
+        };
+        let plan = plan_of(
+            &retitled,
+            &before,
+            &w_europe_zones(),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(uris_of(&plan), ["item:Subject"], "{}", plan.set);
+        let plan = plan_of(
+            &single_in(None, None),
+            &before,
+            &w_europe_zones(),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert!(plan.set.is_empty() && plan.del.is_empty(), "{}", plan.set);
+    }
+
+    /// Window W1 (3d, D2): a row read before the re-read names no zone, the
+    /// server's copy does. A title-only save writes the title; a move writes
+    /// the server's zones with its slot, as insurance (D3).
+    #[test]
+    fn a_save_from_a_row_read_before_the_re_read_writes_no_zone() {
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let row = single_in(None, None);
+        let retitled = Event {
+            title: "Call, later".into(),
+            ..row.clone()
+        };
+        let plan = plan_of(
+            &retitled,
+            &before,
+            &w_europe_zones(),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(uris_of(&plan), ["item:Subject"], "{}", plan.set);
+        let plan = plan_of(
+            &moved(&row),
+            &before,
+            &w_europe_zones(),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(W_EUROPE)));
+    }
+
+    /// 3d, D3: a moved single writes its zones again, the slot once.
+    #[test]
+    fn a_moved_single_writes_its_zones_again() {
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(moved(&before), &before);
+        let plan = plan_of(&edit, &before, &w_europe_zones(), None, EventIdKind::Single).unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(W_EUROPE)));
+    }
+
+    /// The insurance never writes over an edge Exchange stores in a form
+    /// Aperio cannot name: here an end id it cannot read.
+    #[test]
+    fn a_moved_single_leaves_a_zone_aperio_cannot_name_alone() {
+        let before = single_in(Some("Europe/Berlin"), None);
+        let edit = proven(moved(&before), &before);
+        let plan = plan_of(&edit, &before, &berlin_and(None), None, EventIdKind::Single).unwrap();
+        assert_eq!(uris_of(&plan), SLOT, "{}", plan.set);
+    }
+
+    /// F1: an occurrence, changed or not, writes no zone, whatever its copy
+    /// carries.
+    #[test]
+    fn a_changed_occurrence_writes_no_zone() {
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        for kind in [EventIdKind::Exception, EventIdKind::Occurrence] {
+            for edit in [
+                moved(&single_in(None, None)),
+                moved(&single_in(Some("Europe/Berlin"), Some("America/New_York"))),
+            ] {
+                let edit = proven(edit, &before);
+                let plan = plan_of(&edit, &before, &w_europe_zones(), None, kind).unwrap();
+                assert!(!plan.set.contains("TimeZone"), "{kind:?}: {}", plan.set);
+            }
+        }
+    }
+
+    /// An end's zone alone: both zones, then the slot on the new clocks, and
+    /// a series asks first, as for a zone change (245).
+    #[test]
+    fn an_end_zone_change_alone_writes_both_zones_then_the_slot() {
+        let before = series_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(
+            series_in(Some("Europe/Berlin"), Some("America/New_York")),
+            &before,
+        );
+        let plan = plan_of(
+            &edit,
+            &before,
+            &w_europe_zones(),
+            None,
+            EventIdKind::RecurringMaster,
+        )
+        .unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(EASTERN)));
+        assert_eq!(plan.rewrite, Some(cal_core::SeriesRewrite::Zone));
+    }
+
+    /// A series whose end Exchange stores in `UTC` keeps it: a count change
+    /// writes both zones as they are and the rule, but no slot, so nothing
+    /// asks. Before 3d, the start's zone went on both edges and moved the end.
+    #[test]
+    fn a_series_keeps_its_own_utc_end_on_a_count_change() {
+        let mut before = series_in(Some("Europe/Berlin"), None);
+        before.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;COUNT=4".into();
+        let mut edit = before.clone();
+        edit.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;COUNT=5".into();
+        let edit = proven(edit, &before);
+        let plan = plan_of(
+            &edit,
+            &before,
+            &berlin_and(Some(DayZone::Tz(cal_core::Zone::UTC))),
+            None,
+            EventIdKind::RecurringMaster,
+        )
+        .unwrap();
+        assert_eq!(
+            uris_of(&plan),
+            [
+                "calendar:StartTimeZone",
+                "calendar:EndTimeZone",
+                "calendar:Recurrence"
+            ],
+            "{}",
+            plan.set
+        );
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some("UTC")));
+        assert_eq!(plan.rewrite, None);
+    }
+
+    /// F3 on an update: a single edge Exchange cannot store keeps the
+    /// server's zone, and the save goes ahead.
+    #[test]
+    fn a_single_edge_exchange_cannot_store_keeps_the_servers_zone() {
+        let server = ServerTimeZones::new([W_EUROPE, "UTC"]);
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(
+            single_in(Some("Europe/Berlin"), Some("Asia/Tokyo")),
+            &before,
+        );
+        let plan = plan_of(
+            &edit,
+            &before,
+            &w_europe_zones(),
+            Some(&server),
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
+        // Beside a start that does change, the end keeps the server's.
+        let edit = proven(
+            single_in(Some("America/New_York"), Some("Asia/Tokyo")),
+            &before,
+        );
+        let server = ServerTimeZones::new([W_EUROPE, EASTERN, "UTC"]);
+        let plan = plan_of(
+            &edit,
+            &before,
+            &w_europe_zones(),
+            Some(&server),
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(zone_ids(&plan), named(Some(EASTERN), Some(W_EUROPE)));
+    }
+
+    /// 3d, D4 on an update: a series' end Exchange cannot store refuses the
+    /// save by name, unless the server already holds it there.
+    #[test]
+    fn a_series_end_exchange_cannot_store_refuses_the_update() {
+        let server = ServerTimeZones::new([W_EUROPE, "UTC"]);
+        let before = series_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(
+            series_in(Some("Europe/Berlin"), Some("Asia/Tokyo")),
+            &before,
+        );
+        match plan_of(
+            &edit,
+            &before,
+            &w_europe_zones(),
+            Some(&server),
+            EventIdKind::RecurringMaster,
+        ) {
+            Err(EwsError::Protocol(message)) => assert_eq!(
+                message,
+                cal_core::WriteRefusal::SeriesZoneNotStorable.message("Asia/Tokyo not-on-server")
+            ),
+            other => panic!("{other:?}"),
+        }
+        let held = series_in(Some("Europe/Berlin"), Some("Asia/Tokyo"));
+        let edit = proven(moved(&held), &held);
+        let plan = plan_of(
+            &edit,
+            &held,
+            &berlin_and(Some(DayZone::Tz(crate::test_zone("Asia/Tokyo")))),
+            Some(&server),
+            EventIdKind::RecurringMaster,
+        )
+        .unwrap();
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
+    }
+
+    /// A proven removal on a server without `UTC`: the edges keep the
+    /// server's zones, so nothing changes and nothing is refused.
+    #[test]
+    fn a_single_removal_on_a_server_without_utc_keeps_its_zone() {
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(single_in(None, None), &before);
+        let plan = plan_of(
+            &edit,
+            &before,
+            &w_europe_zones(),
+            Some(&without_utc()),
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
+    }
+
+    /// 279 for a single: a zone Exchange defines in full stays while the
+    /// clock stays.
+    #[test]
+    fn a_single_in_a_custom_zone_keeps_its_definition_while_the_clock_stays() {
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(moved(&before), &before);
+        let plan = plan_of(
+            &edit,
+            &before,
+            &defined_w_europe_zones(),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(uris_of(&plan), SLOT, "{}", plan.set);
+    }
+
+    /// 279 at each edge: a defined start beside a named end on another clock
+    /// keeps both.
+    #[test]
+    fn a_defined_start_beside_a_named_end_keeps_both() {
+        let before = series_in(Some("Europe/Berlin"), Some("America/New_York"));
+        let stored = StoredZones {
+            end: Some(DayZone::Tz(crate::test_zone("America/New_York"))),
+            ..defined_w_europe_zones()
+        };
+        let edit = proven(moved(&before), &before);
+        let plan = plan_of(&edit, &before, &stored, None, EventIdKind::RecurringMaster).unwrap();
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
+    }
+
+    /// 3d: without the server's copy a zone goes only on the host's proof
+    /// (D1), as `UTC`. An edge the edit leaves without a zone, unproven, is
+    /// unknown, and no pair goes out. A title saved blind on the host's proof
+    /// writes the title alone (106).
+    #[test]
+    fn a_blind_single_takes_a_zone_away_only_on_proof() {
+        let blind = |edit: &Event| {
+            plan_update_in(
+                edit,
+                None,
+                &StoredZones::default(),
+                None,
+                EventIdKind::Single,
+                &crate::test_zone("Europe/Berlin"),
+            )
+            .unwrap()
+        };
+        let start_only = moved(&single_in(Some("Europe/Berlin"), None));
+        let plan = blind(&start_only);
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
+        let both = moved(&single_in(Some("Europe/Berlin"), Some("Europe/Berlin")));
+        assert_eq!(
+            zone_ids(&blind(&both)),
+            named(Some(W_EUROPE), Some(W_EUROPE))
+        );
+        let cleared = Event {
+            clear_end_zone: true,
+            ..start_only
+        };
+        assert_eq!(
+            zone_ids(&blind(&cleared)),
+            named(Some(W_EUROPE), Some("UTC"))
+        );
+        let both_cleared = Event {
+            clear_zone: true,
+            clear_end_zone: true,
+            ..moved(&single_in(None, None))
+        };
+        assert_eq!(
+            zone_ids(&blind(&both_cleared)),
+            named(Some("UTC"), Some("UTC"))
+        );
+        let opened = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let retitled = proven(
+            Event {
+                title: "Call, later".into(),
+                ..opened.clone()
+            },
+            &opened,
+        );
+        assert_eq!(uris_of(&blind(&retitled)), ["item:Subject"]);
+    }
+
+    /// A race: another device moved the series to Tokyo after this edit was
+    /// opened in Berlin, and the edit changes only the count. The rule takes
+    /// the edit's start zone with it; the end comes from the same copy, so the
+    /// pair is never Berlin beside Tokyo.
+    #[test]
+    fn a_rule_change_never_mixes_two_copies_zones() {
+        let opened = series_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let server = series_in(Some("Asia/Tokyo"), Some("Asia/Tokyo"));
+        let mut edit = opened.clone();
+        edit.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;COUNT=5".into();
+        let edit = proven(edit, &opened);
+        let tokyo = DayZone::Tz(crate::test_zone("Asia/Tokyo"));
+        let stored = StoredZones {
+            start: Some(tokyo.clone()),
+            end: Some(tokyo),
+        };
+        let plan = plan_of(&edit, &server, &stored, None, EventIdKind::RecurringMaster).unwrap();
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(W_EUROPE)));
+    }
+
+    /// W1 narrowed: a row read before READ_RULE 9 gives the series the
+    /// start's zone at both edges, while Outlook stores its own end. Beside
+    /// the server's own start, a rule change keeps that end, and a repeat
+    /// removal writes no zone.
+    #[test]
+    fn a_rule_change_keeps_the_servers_end_beside_the_same_start() {
+        let opened = series_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let server = series_in(Some("Europe/Berlin"), Some("America/New_York"));
+        let stored = berlin_and(Some(DayZone::Tz(crate::test_zone("America/New_York"))));
+        let mut count = opened.clone();
+        count.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;COUNT=5".into();
+        let count = proven(count, &opened);
+        let plan = plan_of(&count, &server, &stored, None, EventIdKind::RecurringMaster).unwrap();
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(EASTERN)));
+        let single = proven(
+            Event {
+                recurrence: None,
+                ..opened.clone()
+            },
+            &opened,
+        );
+        let plan = plan_of(
+            &single,
+            &server,
+            &stored,
+            None,
+            EventIdKind::RecurringMaster,
+        )
+        .unwrap();
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
+    }
+
+    /// D5 for the zones Exchange stores: an end with the start's id but no
+    /// definition of its own runs the start's clock, so a change at the end
+    /// alone goes out.
+    #[test]
+    fn a_custom_end_without_its_definition_is_stored_on_the_starts_clock() {
+        let item = custom_item(
+            Some(crate::zone_definition::tests::w_europe()),
+            Some("Customized Time Zone"),
+            None,
+        );
+        let stored = StoredZones::of(&item);
+        assert!(matches!(stored.end, Some(DayZone::Rules(_))), "{stored:?}");
+        assert_eq!(stored.end, stored.start);
+        let before = single_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
+        let edit = proven(
+            single_in(Some("Europe/Berlin"), Some("America/New_York")),
+            &before,
+        );
+        let plan = plan_of(&edit, &before, &stored, None, EventIdKind::Single).unwrap();
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(EASTERN)));
+        // Another id without a definition stays unknown.
+        let kamchatka = custom_item(
+            Some(crate::zone_definition::tests::w_europe()),
+            Some("Kamchatka Standard Time"),
+            None,
+        );
+        assert_eq!(StoredZones::of(&kamchatka).end, None);
+    }
+
+    /// Beside a start Exchange defines in full, an end it stores in a form
+    /// nobody can read keeps the definition only while the update leaves
+    /// that end alone: a series' rule change writes no zone (245), and an
+    /// end the user changed goes out.
+    #[test]
+    fn an_unreadable_end_keeps_the_definition_only_while_left_alone() {
+        let kamchatka = custom_item(
+            Some(crate::zone_definition::tests::w_europe()),
+            Some("Kamchatka Standard Time"),
+            None,
+        );
+        let stored = StoredZones::of(&kamchatka);
+        assert_eq!(stored.end, None);
+        let before = single_in(Some("Europe/Berlin"), None);
+        let edit = proven(
+            single_in(Some("Europe/Berlin"), Some("America/New_York")),
+            &before,
+        );
+        let plan = plan_of(&edit, &before, &stored, None, EventIdKind::Single).unwrap();
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(EASTERN)));
+        let series = series_in(Some("Europe/Berlin"), None);
+        let mut count = series.clone();
+        count.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;COUNT=5".into();
+        let count = proven(count, &series);
+        let plan = plan_of(&count, &series, &stored, None, EventIdKind::RecurringMaster).unwrap();
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
+        assert_eq!(uris_of(&plan), ["calendar:Recurrence"], "{}", plan.set);
+    }
+
+    /// A blank end id without a definition is the start's zone, as the
+    /// reader reads it, beside a named start and beside a defined one.
+    #[test]
+    fn a_blank_end_id_is_stored_on_the_starts_zone() {
+        let named_start = ParsedItem {
+            start_time_zone: Some("W. Europe Standard Time".into()),
+            end_time_zone: Some(String::new()),
+            ..ParsedItem::default()
+        };
+        let stored = StoredZones::of(&named_start);
+        assert!(stored.end.is_some(), "{stored:?}");
+        assert_eq!(stored.end, stored.start);
+        let defined = custom_item(
+            Some(crate::zone_definition::tests::w_europe()),
+            Some(" "),
+            None,
+        );
+        let stored = StoredZones::of(&defined);
+        assert!(matches!(stored.end, Some(DayZone::Rules(_))), "{stored:?}");
+        assert_eq!(stored.end, stored.start);
+    }
+
+    /// F3 beside an end the server stores as `UTC`: the start's change goes
+    /// out, the end stays `UTC`.
+    #[test]
+    fn an_unstorable_edge_beside_a_utc_end_keeps_utc_there() {
+        let before = single_in(Some("Europe/Berlin"), None);
+        let edit = proven(
+            single_in(Some("America/New_York"), Some("Antarctica/Troll")),
+            &before,
+        );
+        let plan = plan_of(
+            &edit,
+            &before,
+            &berlin_and(Some(DayZone::Tz(cal_core::Zone::UTC))),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(zone_ids(&plan), named(Some(EASTERN), Some("UTC")));
+        // An end stored in a form Aperio cannot name keeps the pair as it is.
+        let plan = plan_of(&edit, &before, &berlin_and(None), None, EventIdKind::Single).unwrap();
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
+    }
+
+    /// T4 beside an edge the server holds without a zone: a start moved to
+    /// another zone, without any proof, writes `UTC` at that end.
+    #[test]
+    fn a_zone_change_beside_an_edge_without_one_writes_utc_there() {
+        let before = single_in(Some("Europe/Berlin"), None);
+        let edit = single_in(Some("America/New_York"), None);
+        let plan = plan_of(
+            &edit,
+            &before,
+            &berlin_and(Some(DayZone::Tz(cal_core::Zone::UTC))),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(zone_ids(&plan), named(Some(EASTERN), Some("UTC")));
+    }
+
+    /// D3 over an end Exchange stores as `UTC`: the insurance writes it again
+    /// with the start's zone.
+    #[test]
+    fn a_moved_single_with_a_utc_end_writes_its_zones_again() {
+        let before = single_in(Some("Europe/Berlin"), None);
+        let edit = proven(moved(&before), &before);
+        let plan = plan_of(
+            &edit,
+            &before,
+            &berlin_and(Some(DayZone::Tz(cal_core::Zone::UTC))),
+            None,
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
+        assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some("UTC")));
+    }
+
+    /// A proven end removal on a server without `UTC`: the end keeps the zone
+    /// the server holds there, not the start's, so nothing changes.
+    #[test]
+    fn an_end_removal_on_a_server_without_utc_keeps_the_servers_end() {
+        let before = single_in(Some("Europe/Berlin"), Some("America/New_York"));
+        let edit = proven(single_in(Some("Europe/Berlin"), None), &before);
+        assert!(edit.clear_end_zone);
+        let plan = plan_of(
+            &edit,
+            &before,
+            &berlin_and(Some(DayZone::Tz(crate::test_zone("America/New_York")))),
+            Some(&without_utc()),
+            EventIdKind::Single,
+        )
+        .unwrap();
+        assert!(!plan.set.contains("TimeZone"), "{}", plan.set);
     }
 }
