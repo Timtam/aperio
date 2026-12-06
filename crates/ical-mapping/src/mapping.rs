@@ -358,10 +358,10 @@ fn map_event(
     // DTEND (DESIGN-event-time-zone.md, T3); a series expands on the first, in
     // local wall-clock time (DST-correct). `None` for floating, `Z` and
     // all-day. A changed occurrence (a RECURRENCE-ID block) carries none
-    // until stage 1's PR 4 (F1): the editors write none there yet, and a zone
-    // read here would read as a change nobody made. A zone only the body
-    // defines is named by its clock from the event's start, on both edges
-    // (F5).
+    // until stage 1's PR 4 (F1): the writer (`override_to_vevent`) writes
+    // none there yet, so a zone read here would be one Aperio cannot write
+    // back. A zone only the body defines is named by its clock from the
+    // event's start, on both edges (F5).
     let (tzid, end_tzid) = if recurrence_id.is_some() {
         (None, None)
     } else {

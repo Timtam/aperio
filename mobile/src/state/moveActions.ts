@@ -12,6 +12,7 @@ import {
   newSeriesRecurrence,
   occurrenceIsoOf,
   organizerOf,
+  occurrenceZonesToSave,
   inviteWayOf,
   readSeriesRows,
   seriesIdOf,
@@ -248,10 +249,18 @@ export async function moveOrCopyEvent(
         start: source.start,
         end: source.end,
         all_day: source.all_day,
-        // Occurrence scope detaches into a single event; series keeps the
-        // rule and the zones it repeats on (T1).
+        // Occurrence scope detaches into a single event with the zones the
+        // occurrence stood on (E6, T9); series keeps the rule and the zones it
+        // repeats on (T1). Mirrors the desktop.
         ...(asOccurrence
-          ? { recurrence: null, tzid: null, end_tzid: null }
+          ? {
+              recurrence: null,
+              ...occurrenceZonesToSave({
+                row: source,
+                allDay: source.all_day,
+                openedAllDay: source.all_day,
+              }),
+            }
           : { recurrence: source.recurrence, tzid: source.tzid, end_tzid: source.end_tzid }),
         color_label: source.color_label,
         reminders: source.reminders,

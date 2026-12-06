@@ -415,8 +415,9 @@ export function occurrenceUpdateOffer<E extends OfferEvent>(
     (landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0
       ? { event: offered, offer: 'update' }
       : invitationOffer(
-            // An occurrence carries no zone until stage 1's PR 4 (F1): the
-            // series' on the row it was opened from is no change of it.
+            // No control changes an occurrence's zone in stage 1 (T9), and a
+            // row read before its provider carried an occurrence's zones has
+            // none: the zones on either row are no change of it.
             { ...landed, recurrence: null, tzid: null, end_tzid: null, invites_by_file: true },
             { ...before, recurrence: null, tzid: null, end_tzid: null, invites_by_file: true },
           )

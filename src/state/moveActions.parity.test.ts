@@ -229,6 +229,52 @@ describe('an occurrence moved: a busy cancel after its copy landed keeps the ori
 });
 
 /**
+ * One occurrence moved or copied to another calendar keeps the zones it stood
+ * on, on both surfaces (T9, E6): an expanded occurrence its series', a changed
+ * one its own.
+ */
+describe('an occurrence moved or copied keeps its zones, on the desktop and the phone alike', () => {
+  const zonedMaster = asEvent({ ...BASE, tzid: 'Europe/Berlin', end_tzid: 'America/New_York' });
+  const FROM_ZONED = {
+    expanded: {
+      row: asEvent({
+        ...zonedMaster,
+        id: 'e1@2026-06-08T09:00:00.000Z',
+        series_id: 'e1',
+        occurrence_start: '2026-06-08T09:00:00.000Z',
+        start: '2026-06-08T09:00:00.000Z',
+        end: '2026-06-08T09:30:00.000Z',
+      }),
+      zones: { tzid: 'Europe/Berlin', end_tzid: 'America/New_York' },
+    },
+    exception: {
+      row: rowAt('2026-06-05T09:00:00Z', {
+        start: '2026-06-05T11:00:00.000Z',
+        end: '2026-06-05T11:30:00.000Z',
+        tzid: 'Asia/Calcutta',
+        end_tzid: null,
+      }),
+      zones: { tzid: 'Asia/Calcutta', end_tzid: null },
+    },
+  };
+  for (const [fromName, from] of Object.entries(FROM_ZONED)) {
+    for (const mode of ['move', 'copy'] as const) {
+      it(`${mode} an ${fromName} occurrence`, async () => {
+        serve(zonedMaster, []);
+        phone.addEventExdate.mockResolvedValue(null);
+        await desktopMoveOrCopy(from.row, 'c2', mode, 'occurrence');
+        await phoneMoveOrCopy(from.row, 'c2', mode, 'occurrence');
+        const desktop = invokeMock.mock.calls.find((c) => c[0] === 'create_event')?.[1].request;
+        const onPhone = phone.createEvent.mock.calls[0]?.[0];
+        expect({ tzid: desktop?.tzid, end_tzid: desktop?.end_tzid }).toEqual(from.zones);
+        expect({ tzid: onPhone?.tzid, end_tzid: onPhone?.end_tzid }).toEqual(from.zones);
+        expect(onPhone?.recurrence).toBeNull();
+      });
+    }
+  }
+});
+
+/**
  * The reminders the question before a move counts are the ones the move
  * writes (review round 6): from a changed occurrence, the whole series'
  * master's; for only that occurrence, its own. Both surfaces.

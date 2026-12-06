@@ -573,6 +573,95 @@ describe('moveEventToDay (planner drag-and-drop)', () => {
   });
 });
 
+describe('an occurrence moved, copied or dragged keeps the zones it stood on (T9, E6)', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue({});
+  });
+
+  /** Local YYYY-MM-DD of an instant, a few days on. */
+  const localKey = (iso: string, plusDays = 0) => {
+    const d = new Date(iso);
+    d.setDate(d.getDate() + plusDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  /** An occurrence of a series that starts in Berlin and ends in New York. */
+  const zoned = (extra: object = {}) =>
+    ({
+      ...occurrence(),
+      tzid: 'Europe/Berlin',
+      end_tzid: 'America/New_York',
+      ...extra,
+    }) as unknown as CalendarEvent;
+  const sent = (cmd: string) => {
+    const args = invokeMock.mock.calls.find((call) => call[0] === cmd)?.[1];
+    return (args?.event ?? args?.request) as CalendarEvent;
+  };
+
+  it("copies and moves an occurrence to another calendar with its series' zones", async () => {
+    for (const mode of ['copy', 'move'] as const) {
+      invokeMock.mockClear();
+      await moveOrCopyEvent(zoned(), 'c2', mode, 'occurrence');
+      const created = sent('create_event');
+      expect(created.recurrence).toBeNull();
+      expect(created.tzid).toBe('Europe/Berlin');
+      expect(created.end_tzid).toBe('America/New_York');
+    }
+  });
+
+  it('carves a dragged occurrence out as a single with its zones', async () => {
+    const occ = zoned();
+    await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence');
+    const created = sent('create_event');
+    expect(created.tzid).toBe('Europe/Berlin');
+    expect(created.end_tzid).toBe('America/New_York');
+  });
+
+  it('writes a dragged occurrence in place with its zones, an exception with its own', async () => {
+    const occ = zoned();
+    await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence', {
+      stores_occurrence_exceptions: true,
+    });
+    expect(sent('update_event').tzid).toBe('Europe/Berlin');
+    expect(sent('update_event').end_tzid).toBe('America/New_York');
+    invokeMock.mockClear();
+    // A changed occurrence the provider holds: its own zones, as read.
+    const exception = zoned({
+      id: 'e1::rid::2026-06-15T09:00:00.000Z',
+      series_id: null,
+      occurrence_start: null,
+      recurrence: null,
+      tzid: 'Asia/Calcutta',
+      end_tzid: null,
+    });
+    await moveEventToDay(exception, localKey(exception.start, 3), 'occurrence');
+    expect(sent('update_event').tzid).toBe('Asia/Calcutta');
+    expect(sent('update_event').end_tzid).toBeNull();
+  });
+
+  it('gives an all-day occurrence no zone', async () => {
+    const occ = zoned({
+      all_day: true,
+      start: '2026-06-15T00:00:00.000Z',
+      end: '2026-06-16T00:00:00.000Z',
+    });
+    await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence');
+    expect(sent('create_event').tzid ?? null).toBeNull();
+    expect(sent('create_event').end_tzid ?? null).toBeNull();
+    invokeMock.mockClear();
+    // Dragged in place, where the calendar holds a changed occurrence.
+    await moveEventToDay(occ, localKey(occ.start, 3), 'occurrence', {
+      stores_occurrence_exceptions: true,
+    });
+    expect(sent('update_event').tzid ?? null).toBeNull();
+    expect(sent('update_event').end_tzid ?? null).toBeNull();
+    invokeMock.mockClear();
+    await moveOrCopyEvent(occ, 'c2', 'copy', 'occurrence');
+    expect(sent('create_event').tzid ?? null).toBeNull();
+    expect(sent('create_event').end_tzid ?? null).toBeNull();
+  });
+});
+
 describe('moving a whole series (dragged with the whole-series scope)', () => {
   /** A weekly Monday series with an end date and one excluded Monday. */
   const master = {

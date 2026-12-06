@@ -1094,11 +1094,15 @@ Vorschläge sind nicht aufgenommen.
       2026-12-06); die Gerätekalender auf iPhone und Android ebenso, jedes
       Vorkommen wie einen Einzeltermin (3e, seit 2026-12-06; Android setzt
       nicht mehr bei jedem Speichern `UTC` und nimmt ohne Beweis keine Zone
-      weg, A1). Offen bleibt das geänderte Vorkommen bei Google, CalDAV und
-      Exchange und bei Microsoft 365 jedes Vorkommen: Es trägt keine eigene
-      Zone, bis PR 4 (T9, E11) sie bringt, bei Microsoft 365 erst, wenn der
-      Graph-Adapter Serienköpfe liest („Microsoft 365 zeigt Serien nur als
-      einzelne Vorkommen“).
+      weg, A1). Seit 4b reichen die Editoren, das Verschieben, Kopieren
+      und Ziehen eines Vorkommens und das Mitziehen bei Gruppen die Zonen
+      eines Vorkommens durch, und ein herausgelöstes behält die seiner Serie
+      (T9, E6). Offen bleibt das geänderte Vorkommen bei Google und CalDAV:
+      Es trägt keine eigene Zone, bis 4d und 4c sie lesen und schreiben. Bei
+      Exchange bekommt es mit 4e die Zonen seiner Serie, nur zum Lesen; der
+      Schreiber bleibt gesperrt (E11, P3). Bei Microsoft 365 trägt jedes
+      Vorkommen erst eine Zone, wenn der Graph-Adapter Serienköpfe liest
+      („Microsoft 365 zeigt Serien nur als einzelne Vorkommen“).
 - [ ] **EWS-Ordnerzustand bei einem Fehler behalten.** In
       crates/adapter-ews/src/lib.rs nehmen `refresh_and_read_events` (~410)
       und `refresh_events_delta` (~610) den Ordnerzustand mit

@@ -121,6 +121,7 @@ import {
   offerOptions,
   offerUsable,
   organizerOf,
+  occurrenceZonesToSave,
   originalKeptSentence,
   pickerMisreadsRule,
   planSeriesSplit,
@@ -2184,12 +2185,15 @@ export default function EventEditorModal({
           all_day: allDay,
           location: location.trim() || null,
           description: description.trim() || null,
-          // Stays null: an override is one instance and owns no rule, and
-          // a changed occurrence carries no zone until stage 1's PR 4 gives
-          // it one (DESIGN-event-time-zone.md, F1). Mirrors the desktop.
+          // An override is one instance and owns no rule. Its zones are the
+          // row's: the series' on an expanded slot (`original` is the series
+          // then), its own on an exception (T9). Mirrors the desktop.
           recurrence: null,
-          tzid: null,
-          end_tzid: null,
+          ...occurrenceZonesToSave({
+            row: original,
+            allDay,
+            openedAllDay: original.all_day,
+          }),
           color_label: colorToSend,
           reminders: remindersForWire,
           attendees,
@@ -2279,8 +2283,13 @@ export default function EventEditorModal({
           end,
           all_day: allDay,
           recurrence: null,
-          tzid: null,
-          end_tzid: null,
+          // The standalone event keeps the zones the occurrence stood on (E6,
+          // T9). Mirrors the desktop.
+          ...occurrenceZonesToSave({
+            row: original,
+            allDay,
+            openedAllDay: original.all_day,
+          }),
           color_label: colorToSend,
           reminders: remindersForWire,
           sound: null,

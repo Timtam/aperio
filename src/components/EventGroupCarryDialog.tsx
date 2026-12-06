@@ -8,6 +8,7 @@ import {
   invitationLocked,
   occurrenceCarryRow,
   organizerOf,
+  occurrenceZonesToSave,
   inviteWayOf,
   planCarry,
   planSeriesSplit,
@@ -478,9 +479,13 @@ export function EventGroupCarryDialog({
               end: row.end,
               all_day: row.all_day,
               recurrence: null,
-              // An occurrence carries no zone until stage 1's PR 4 (F1).
-              tzid: null,
-              end_tzid: null,
+              // The standalone keeps the zones of the copy's series, where the
+              // occurrence stood (E6, T9).
+              ...occurrenceZonesToSave({
+                row,
+                allDay: row.all_day,
+                openedAllDay: current.all_day,
+              }),
               // The copy keeps its own: what travels is what the appointment IS.
               color_label: current.color_label,
               reminders: current.reminders,

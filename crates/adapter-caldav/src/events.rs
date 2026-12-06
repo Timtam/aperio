@@ -956,6 +956,16 @@ async fn update_override(
     credentials: &Credentials,
     ctx: &WriteCtx,
 ) -> CaldavResult<Event> {
+    // The editors send the zones the occurrence stood on (4b, T9), but an
+    // occurrence's block carries none until stage 1's PR 4 (F1):
+    // `override_to_vevent` writes none and the reader reads none. Taken out
+    // here, not only when written, so a save that changes nothing else sends
+    // nothing (76a) and the row comes back as the server holds it.
+    let event = Event {
+        tzid: None,
+        end_tzid: None,
+        ..event
+    };
     let cal_url = Url::parse(&event.calendar_id)
         .map_err(|e| CaldavError::Config(format!("event.calendar_id is not a URL: {e}")))?;
     let resource = resource_url_for_event(&cal_url, series_id)?;
@@ -5235,6 +5245,40 @@ ATTENDEE;PARTSTAT=ACCEPTED:mailto:carol@example.net\r\nEND:VEVENT\r\nEND:VCALEND
             etag: Some("\"res-etag\"".into()),
             ..sample_existing_event(cal_url)
         }
+    }
+
+    /// The editors send the zones an occurrence stood on (4b), which its block
+    /// does not carry until stage 1's PR 4 (F1). A save that changes nothing
+    /// else still sends nothing (76a), and the row comes back as the server
+    /// holds it.
+    #[tokio::test]
+    async fn an_occurrence_save_that_brings_only_zones_sends_nothing() {
+        let mut server = Server::new_async().await;
+        let (_seen, get, put) = serve_series(&mut server, SERIES_BODY, "\"res-etag\"", 0).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        // The 22 June block as the reader reads it, with the series' zones the
+        // expanded row carried.
+        let slot = Utc.with_ymd_and_hms(2026, 6, 22, 7, 0, 0).unwrap();
+        let blocks = vevent_blocks(SERIES_BODY, cal_url.as_str(), &OwnIdentity::default()).unwrap();
+        let read = blocks
+            .iter()
+            .find(|b| override_recurrence_id(&b.event.id) == Some(slot))
+            .unwrap();
+        let edit = Event {
+            id: "/calendars/alice/work/series.ics|series-1::rid::2026-06-22T07:00:00Z".into(),
+            calendar_id: cal_url.to_string(),
+            etag: Some("\"res-etag\"".into()),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
+            ..read.event.clone()
+        };
+
+        let saved = update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        assert_eq!((saved.tzid, saved.end_tzid), (None, None));
     }
 
     #[tokio::test]
