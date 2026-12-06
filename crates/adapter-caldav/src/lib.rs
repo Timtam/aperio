@@ -866,7 +866,7 @@ impl CaldavAdapter {
     /// `zt-{reading}~{device}:`, before the `sync:` or `ctag:` token. A zone
     /// only a body defines is named by its clock, the device's zone first
     /// (DESIGN-event-time-zone.md, F5), so the cached events depend on the
-    /// device's zone and on the naming rule
+    /// device's zone and on the reading rule
     /// ([`zone_definitions::zone_reading`]) as well as on the server. A token
     /// with another front, or from a build before it, starts a bootstrap, and
     /// the host replaces the calendar's events once: a device that moved
@@ -1179,7 +1179,7 @@ impl CalendarFeature for CaldavAdapter {
         //   `ctag:<ctag>`  → the CTag gate (server lacks sync-collection),
         //   None / bare    → bootstrap (legacy CTag tokens land here too,
         //                     and upgrade to `sync:` if the server supports it).
-        // A token without this front (another device zone, another naming
+        // A token without this front (another device zone, another reading
         // rule, an older build) bootstraps too. Never split at a `:`: a
         // sync-token is a URI.
         let mut changes = match since_token.and_then(|t| t.strip_prefix(front.as_str())) {
@@ -2490,7 +2490,7 @@ mod tests {
 </d:multistatus>"#;
 
     /// An events token as this device mints it: `inner` behind the front that
-    /// names the device's zone and the naming rule (F5).
+    /// names the device's zone and the reading rule (F5, 4c).
     fn events_token(inner: &str) -> String {
         format!(
             "{}{inner}",
@@ -3132,7 +3132,12 @@ END:VCALENDAR";
             zone_definitions::zone_reading()
         );
         let other_rule = "zt-0.20261021.0~Europe/Paris:sync:ST1".to_string();
-        for stale in ["sync:ST1".to_string(), other_zone, other_rule] {
+        // The rule before a changed occurrence read its own zones (4c).
+        let rule_one = format!(
+            "zt-{}.1~Europe/Paris:sync:ST1",
+            zone_definitions::zone_reading().rsplit_once('.').unwrap().0
+        );
+        for stale in ["sync:ST1".to_string(), other_zone, other_rule, rule_one] {
             let mut server = Server::new_async().await;
             let enumerate = server
                 .mock("PROPFIND", "/calendars/alice/work/")

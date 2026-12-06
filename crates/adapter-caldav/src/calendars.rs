@@ -159,11 +159,11 @@ fn to_calendar(home_url: &Url, entry: ResponseEntry, supports_scheduling: bool) 
         // told to stay out (`SCHEDULE-AGENT`, I6).
         invitation_import: InvitationImport::Kept,
         keeps_uid: true,
-        // Every zone, each edge its own (3b); a changed occurrence keeps none
-        // until its reader carries them (T9, F1).
+        // Every zone, each edge its own (3b), and a changed occurrence its own
+        // (T9, 4c): its RECURRENCE-ID block names them.
         time_zones: cal_core::CalendarZones::Every,
         end_zone: true,
-        occurrence_zone: false,
+        occurrence_zone: true,
     }
 }
 
@@ -341,11 +341,10 @@ mod tests {
         assert_eq!(cals[0].invitation_import, InvitationImport::Kept);
         // The UID names the resource: an import finds it again.
         assert!(cals[0].keeps_uid);
-        // Every zone, at both edges; no occurrence zone of its own until
-        // PR 4's CalDAV step (T8, T9).
+        // Every zone, at both edges, and a changed occurrence's own (T8, T9).
         assert_eq!(cals[0].time_zones, cal_core::CalendarZones::Every);
         assert!(cals[0].end_zone);
-        assert!(!cals[0].occurrence_zone);
+        assert!(cals[0].occurrence_zone);
     }
 
     #[tokio::test]

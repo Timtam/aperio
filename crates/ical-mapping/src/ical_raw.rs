@@ -34,6 +34,66 @@ impl ContentLine {
     }
 }
 
+/// `vcal` with every VTIMEZONE of `body` it does not define yet, copied
+/// verbatim in front of its first VEVENT, where RFC 5545 wants a zone: before
+/// the components that name it. A zone `vcal` defines already keeps its own
+/// definition, byte for byte. `body` may be a whole calendar or the
+/// VTIMEZONE blocks alone.
+pub fn with_missing_vtimezones(mut vcal: String, body: &str) -> String {
+    let mut defined: Vec<String> = component_ranges(&vcal, "VTIMEZONE")
+        .into_iter()
+        .filter_map(|r| vtimezone_tzid(&vcal[r]))
+        .collect();
+    let mut missing = String::new();
+    for range in component_ranges(body, "VTIMEZONE") {
+        let Some(tzid) = vtimezone_tzid(&body[range.clone()]) else {
+            continue;
+        };
+        if defined.contains(&tzid) {
+            continue;
+        }
+        missing.push_str(&body[range]);
+        defined.push(tzid);
+    }
+    if missing.is_empty() {
+        return vcal;
+    }
+    if let Some(pos) = vcal.find("BEGIN:VEVENT") {
+        vcal.insert_str(pos, &missing);
+    }
+    vcal
+}
+
+/// The TZID a VTIMEZONE block defines, unfolded. Only the component itself
+/// carries one; its STANDARD and DAYLIGHT parts do not.
+pub fn vtimezone_tzid(block: &str) -> Option<String> {
+    let mut lines = block.split_inclusive('\n').peekable();
+    while let Some(line) = lines.next() {
+        // `get`, not slicing: a line of server text may hold a multi-byte
+        // character across byte 4.
+        let named_tzid = line
+            .get(..4)
+            .is_some_and(|n| n.eq_ignore_ascii_case("TZID"))
+            && line
+                .get(4..)
+                .is_some_and(|rest| rest.starts_with([':', ';']));
+        if !named_tzid {
+            continue;
+        }
+        let (_, value) = line.split_once(':')?;
+        let mut tzid = value.trim_end_matches(['\r', '\n']).to_string();
+        while let Some(next) = lines.peek() {
+            if !(next.starts_with(' ') || next.starts_with('\t')) {
+                break;
+            }
+            tzid.push_str(next[1..].trim_end_matches(['\r', '\n']));
+            lines.next();
+        }
+        return Some(tzid);
+    }
+    None
+}
+
 /// The properties of the VEVENT (or other component) that `block` holds,
 /// never those of a component nested inside it: an ATTENDEE inside a VALARM
 /// is the recipient of an email alarm, not a guest. BEGIN and END lines are
@@ -305,6 +365,35 @@ ACTION:EMAIL\r\n\
 ATTENDEE:mailto:alarm@example.org\r\n\
 END:VALARM\r\n\
 END:VEVENT\r\n";
+
+    /// A zone is added once, however often the source defines it, and never
+    /// where the target defines it already, whatever line endings the target
+    /// was written in (4c).
+    #[test]
+    fn a_missing_zone_is_added_once_and_a_defined_one_never() {
+        let target = concat!(
+            "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VTIMEZONE\nTZID:Europe/Berlin\n",
+            "END:VTIMEZONE\nBEGIN:VEVENT\nUID:a\nEND:VEVENT\nEND:VCALENDAR\n",
+        );
+        let berlin = "BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nEND:VTIMEZONE\r\n";
+        let tokyo = concat!(
+            "BEGIN:VTIMEZONE\r\nTZID:Asia/Tokyo\r\nBEGIN:STANDARD\r\n",
+            "DTSTART:19700101T000000\r\nTZOFFSETFROM:+0900\r\nTZOFFSETTO:+0900\r\n",
+            "END:STANDARD\r\nEND:VTIMEZONE\r\n",
+        );
+        let merged =
+            with_missing_vtimezones(target.to_string(), &format!("{berlin}{tokyo}{tokyo}"));
+        assert_eq!(merged.matches("TZID:Asia/Tokyo").count(), 1, "{merged}");
+        assert_eq!(merged.matches("TZID:Europe/Berlin").count(), 1, "{merged}");
+        assert!(
+            merged.contains("TZID:Europe/Berlin\nEND:VTIMEZONE\n"),
+            "{merged}"
+        );
+        assert!(
+            merged.find("TZID:Asia/Tokyo").unwrap() < merged.find("BEGIN:VEVENT").unwrap(),
+            "{merged}"
+        );
+    }
 
     #[test]
     fn component_lines_unfold_and_skip_nested_components() {

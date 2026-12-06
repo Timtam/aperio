@@ -13,7 +13,7 @@
 //! ID/etag tracking concern (completed_at vs start_utc).
 
 use cal_core::{rrule_until_instant, AttendeeStatus, DateRange, Event, EventRecurrence, NewEvent};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use reqwest::{
     header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH},
     Client, Method, StatusCode,
@@ -27,7 +27,7 @@ use crate::error::{CaldavError, CaldavResult};
 use crate::http::SendRetrying;
 use crate::ical_raw::{
     component_lines, component_ranges, fold, insert_after_head, insert_before_end, line_ending,
-    unfold, without_ranges,
+    unfold, with_missing_vtimezones, without_ranges,
 };
 use crate::identity::OwnIdentity;
 use crate::mapping::{
@@ -45,7 +45,7 @@ use cal_core::attendee::same_address;
 use cal_core::event_diff::changed_fields;
 use cal_core::invitation::{reply_only_verdict, ReplyOnlyVerdict};
 use cal_core::{Reminder, ReminderKind, WriteRefusal};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 /// The `calendar-query` REPORT for every event in `range` of the calendar
 /// collection at `calendar_url`: one entry per resource, with its href, ETag
@@ -956,16 +956,6 @@ async fn update_override(
     credentials: &Credentials,
     ctx: &WriteCtx,
 ) -> CaldavResult<Event> {
-    // The editors send the zones the occurrence stood on (4b, T9), but an
-    // occurrence's block carries none until stage 1's PR 4 (F1):
-    // `override_to_vevent` writes none and the reader reads none. Taken out
-    // here, not only when written, so a save that changes nothing else sends
-    // nothing (76a) and the row comes back as the server holds it.
-    let event = Event {
-        tzid: None,
-        end_tzid: None,
-        ..event
-    };
     let cal_url = Url::parse(&event.calendar_id)
         .map_err(|e| CaldavError::Config(format!("event.calendar_id is not a URL: {e}")))?;
     let resource = resource_url_for_event(&cal_url, series_id)?;
@@ -1052,13 +1042,20 @@ async fn update_override(
         series_id,
         &recurrence_id,
         PriorAlarms::read_occurrence(&body, slot),
+        resource_years(&blocks, &event),
     );
+    // The block names its own zones (T9): each one the resource does not
+    // define yet gets its definition, built to serve every block of it, and
+    // one it defines keeps the server's.
     let new_body = with_apples_silent_alarm(
-        format!(
-            "{}{}{}",
-            &body[..block.range.start],
-            insert_after_head(&rendered, &plan.lines),
-            &body[block.range.end..]
+        with_missing_vtimezones(
+            format!(
+                "{}{}{}",
+                &body[..block.range.start],
+                insert_after_head(&rendered.vevent, &plan.lines),
+                &body[block.range.end..]
+            ),
+            &rendered.vtimezones,
         ),
         ctx,
     );
@@ -1146,9 +1143,18 @@ async fn mint_override(
     })?;
     // A new block carries no alarms of its own yet: the reminders the edit
     // holds are rendered fresh, and the master's VALARMs stay the master's.
-    let rendered = override_to_vevent(&event, series_id, &recurrence_id, PriorAlarms::default());
+    let rendered = override_to_vevent(
+        &event,
+        series_id,
+        &recurrence_id,
+        PriorAlarms::default(),
+        resource_years(blocks, &event),
+    );
     let new_body = with_apples_silent_alarm(
-        insert_before_end(body, &insert_after_head(&rendered, &plan.lines)),
+        with_missing_vtimezones(
+            insert_before_end(body, &insert_after_head(&rendered.vevent, &plan.lines)),
+            &rendered.vtimezones,
+        ),
         ctx,
     );
     let if_match = event.etag.as_deref().or(server_etag.as_deref());
@@ -1166,6 +1172,23 @@ async fn mint_override(
         recurrence: None,
         ..event
     })
+}
+
+/// The years the blocks of a resource start in, the one being written
+/// (`event`) included. A resource defines each zone once for all its blocks,
+/// so a definition a changed occurrence brings serves every one of them
+/// (`vtimezone_spanning`; DESIGN-event-time-zone.md, 4c): built for the
+/// occurrence's year alone, it could leave an earlier block in that zone
+/// before its first onset.
+fn resource_years(blocks: &[VeventBlock], event: &Event) -> RangeInclusive<i32> {
+    let own = event.start.year();
+    let (first, last) = blocks
+        .iter()
+        .map(|block| block.event.start.year())
+        .fold((own, own), |(first, last), year| {
+            (first.min(year), last.max(year))
+        });
+    first..=last
 }
 
 /// `body` with Apple's silent alarm in every VEVENT, on iCloud
@@ -1478,58 +1501,6 @@ fn split_vevent_blocks(body: &str) -> Vec<String> {
         .into_iter()
         .map(|r| body[r].to_string())
         .collect()
-}
-
-/// `vcal` with every VTIMEZONE of `body` it does not define yet, copied
-/// verbatim in front of its first VEVENT, where RFC 5545 wants a zone: before
-/// the components that name it.
-fn with_missing_vtimezones(mut vcal: String, body: &str) -> String {
-    let defined: Vec<String> = component_ranges(&vcal, "VTIMEZONE")
-        .into_iter()
-        .filter_map(|r| vtimezone_tzid(&vcal[r]))
-        .collect();
-    let missing: String = component_ranges(body, "VTIMEZONE")
-        .into_iter()
-        .filter(|r| vtimezone_tzid(&body[r.clone()]).is_some_and(|tzid| !defined.contains(&tzid)))
-        .map(|r| body[r].to_string())
-        .collect();
-    if missing.is_empty() {
-        return vcal;
-    }
-    if let Some(pos) = vcal.find("BEGIN:VEVENT") {
-        vcal.insert_str(pos, &missing);
-    }
-    vcal
-}
-
-/// The TZID a VTIMEZONE block defines, unfolded. Only the component itself
-/// carries one; its STANDARD and DAYLIGHT parts do not.
-fn vtimezone_tzid(block: &str) -> Option<String> {
-    let mut lines = block.split_inclusive('\n').peekable();
-    while let Some(line) = lines.next() {
-        // `get`, not slicing: a line of server text may hold a multi-byte
-        // character across byte 4.
-        let named_tzid = line
-            .get(..4)
-            .is_some_and(|n| n.eq_ignore_ascii_case("TZID"))
-            && line
-                .get(4..)
-                .is_some_and(|rest| rest.starts_with([':', ';']));
-        if !named_tzid {
-            continue;
-        }
-        let (_, value) = line.split_once(':')?;
-        let mut tzid = value.trim_end_matches(['\r', '\n']).to_string();
-        while let Some(next) = lines.peek() {
-            if !(next.starts_with(' ') || next.starts_with('\t')) {
-                break;
-            }
-            tzid.push_str(next[1..].trim_end_matches(['\r', '\n']));
-            lines.next();
-        }
-        return Some(tzid);
-    }
-    None
 }
 
 /// Insert the `overrides` VEVENT blocks just before the final `END:VCALENDAR` of
@@ -3723,6 +3694,57 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         put.assert_async().await;
     }
 
+    /// A changed occurrence in a zone only its body defines (F5) is written
+    /// back on the zone it was named after, its RECURRENCE-ID as the server
+    /// wrote it. The named zone gets its definition before the first VEVENT,
+    /// and the server's own stays byte for byte (4c).
+    #[tokio::test]
+    async fn an_occurrence_in_a_defined_zone_saves_on_its_named_zone() {
+        let mut server = Server::new_async().await;
+        let (seen, get, put) =
+            serve_series(&mut server, CUSTOM_ZONE_SERIES, "\"server-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = custom_zone_series(&cal_url)
+            .into_iter()
+            .find(|e| e.recurrence.is_none())
+            .unwrap();
+        let zone = edit.tzid.clone().expect("named by its clock");
+        assert_ne!(zone, "Customized Time Zone");
+        assert_eq!(edit.end_tzid.as_deref(), Some(zone.as_str()));
+        edit.title = "Jour fixe, verschoben".into();
+
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        let block = block_of(
+            &sent,
+            "RECURRENCE-ID;TZID=Customized Time Zone:20260713T090000",
+        );
+        assert!(
+            block.contains(&format!("DTSTART;TZID={zone}:20260713T100000\r\n")),
+            "{block}"
+        );
+        assert!(
+            block.contains(&format!("DTEND;TZID={zone}:20260713T103000\r\n")),
+            "{block}"
+        );
+        assert_eq!(
+            sent.matches(&format!("TZID:{zone}\r\n")).count(),
+            1,
+            "{sent}"
+        );
+        let server_custom =
+            &CUSTOM_ZONE_SERIES[component_ranges(CUSTOM_ZONE_SERIES, "VTIMEZONE")[0].clone()];
+        assert!(sent.contains(server_custom), "{sent}");
+        assert!(
+            sent.rfind("END:VTIMEZONE").unwrap() < sent.find("BEGIN:VEVENT").unwrap(),
+            "{sent}"
+        );
+    }
+
     /// Adding a guest keeps the other rows verbatim and writes one new row.
     #[tokio::test]
     async fn a_new_guest_joins_the_rows_the_server_wrote() {
@@ -5247,38 +5269,217 @@ ATTENDEE;PARTSTAT=ACCEPTED:mailto:carol@example.net\r\nEND:VEVENT\r\nEND:VCALEND
         }
     }
 
-    /// The editors send the zones an occurrence stood on (4b), which its block
-    /// does not carry until stage 1's PR 4 (F1). A save that changes nothing
-    /// else still sends nothing (76a), and the row comes back as the server
-    /// holds it.
-    #[tokio::test]
-    async fn an_occurrence_save_that_brings_only_zones_sends_nothing() {
-        let mut server = Server::new_async().await;
-        let (_seen, get, put) = serve_series(&mut server, SERIES_BODY, "\"res-etag\"", 0).await;
-        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
-        // The 22 June block as the reader reads it, with the series' zones the
-        // expanded row carried.
+    /// The 22 June block of [`SERIES_BODY`] as the reader reads it, as the
+    /// row a save of it starts from.
+    fn retitled_override(cal_url: &Url) -> Event {
         let slot = Utc.with_ymd_and_hms(2026, 6, 22, 7, 0, 0).unwrap();
         let blocks = vevent_blocks(SERIES_BODY, cal_url.as_str(), &OwnIdentity::default()).unwrap();
         let read = blocks
             .iter()
             .find(|b| override_recurrence_id(&b.event.id) == Some(slot))
             .unwrap();
-        let edit = Event {
+        Event {
             id: "/calendars/alice/work/series.ics|series-1::rid::2026-06-22T07:00:00Z".into(),
             calendar_id: cal_url.to_string(),
             etag: Some("\"res-etag\"".into()),
-            tzid: Some("Europe/Berlin".into()),
-            end_tzid: Some("Europe/Berlin".into()),
             ..read.event.clone()
-        };
+        }
+    }
+
+    /// A changed occurrence's block names its zones, and its row carries
+    /// them (T9, 4c): a save that changes nothing sends nothing (76a).
+    #[tokio::test]
+    async fn an_occurrence_save_that_changes_nothing_sends_nothing() {
+        let mut server = Server::new_async().await;
+        let (_seen, get, put) = serve_series(&mut server, SERIES_BODY, "\"res-etag\"", 0).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let edit = retitled_override(&cal_url);
+        assert_eq!(
+            (edit.tzid.as_deref(), edit.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
 
         let saved = update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
             .await
             .unwrap();
         get.assert_async().await;
         put.assert_async().await;
-        assert_eq!((saved.tzid, saved.end_tzid), (None, None));
+        assert_eq!(saved.end_tzid.as_deref(), Some("Europe/Berlin"));
+    }
+
+    /// An occurrence ending in a zone the resource does not define yet: its
+    /// block names it, and the resource gets its definition once, before the
+    /// first VEVENT. The zone the server defined keeps the server's
+    /// definition, byte for byte.
+    #[tokio::test]
+    async fn an_occurrence_in_a_zone_the_resource_lacks_brings_its_definition() {
+        let mut server = Server::new_async().await;
+        let (seen, get, put) = serve_series(&mut server, SERIES_BODY, "\"res-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = retitled_override(&cal_url);
+        edit.end_tzid = Some("America/New_York".into());
+
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        let block = block_of(&sent, "RECURRENCE-ID;TZID=Europe/Berlin:20260622");
+        assert!(
+            block.contains("DTSTART;TZID=Europe/Berlin:20260622T090000"),
+            "{block}"
+        );
+        assert!(
+            block.contains("DTEND;TZID=America/New_York:20260622T033000"),
+            "{block}"
+        );
+        assert_eq!(sent.matches("BEGIN:VTIMEZONE").count(), 2, "{sent}");
+        assert_eq!(
+            sent.matches("TZID:America/New_York\r\n").count(),
+            1,
+            "{sent}"
+        );
+        let server_berlin = &SERIES_BODY[component_ranges(SERIES_BODY, "VTIMEZONE")[0].clone()];
+        assert!(sent.contains(server_berlin), "{sent}");
+        assert!(
+            sent.rfind("END:VTIMEZONE").unwrap() < sent.find("BEGIN:VEVENT").unwrap(),
+            "{sent}"
+        );
+    }
+
+    /// The first change to an occurrence in its own zone (79b): the new block
+    /// names it, and the resource gets its definition.
+    #[tokio::test]
+    async fn a_new_occurrence_block_in_its_own_zone_brings_its_definition() {
+        let mut server = Server::new_async().await;
+        let (seen, get, put) = serve_series(&mut server, SERIES_BODY, "\"res-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let edit = Event {
+            id: "/calendars/alice/work/series.ics|series-1::rid::2026-06-29T07:00:00Z".into(),
+            title: "Weekly sync, from Tokyo".into(),
+            start: Utc.with_ymd_and_hms(2026, 6, 29, 8, 0, 0).unwrap(),
+            end: Utc.with_ymd_and_hms(2026, 6, 29, 8, 30, 0).unwrap(),
+            tzid: Some("Asia/Tokyo".into()),
+            end_tzid: Some("Asia/Tokyo".into()),
+            etag: Some("\"res-etag\"".into()),
+            ..sample_existing_event(&cal_url)
+        };
+
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        let block = block_of(&sent, "RECURRENCE-ID;TZID=Europe/Berlin:20260629");
+        assert!(
+            block.contains("DTSTART;TZID=Asia/Tokyo:20260629T170000"),
+            "{block}"
+        );
+        assert_eq!(sent.matches("TZID:Asia/Tokyo\r\n").count(), 1, "{sent}");
+        assert_eq!(sent.matches("TZID:Europe/Berlin\r\n").count(), 1, "{sent}");
+        assert!(
+            sent.rfind("END:VTIMEZONE").unwrap() < sent.find("BEGIN:VEVENT").unwrap(),
+            "{sent}"
+        );
+    }
+
+    /// The first change to an occurrence that stays in its series' zone: the
+    /// resource keeps the server's definition of it, byte for byte, and no
+    /// second one joins it.
+    #[tokio::test]
+    async fn a_new_occurrence_block_in_the_series_zone_keeps_the_servers_definition() {
+        let mut server = Server::new_async().await;
+        let (seen, get, put) = serve_series(&mut server, SERIES_BODY, "\"res-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let edit = Event {
+            id: "/calendars/alice/work/series.ics|series-1::rid::2026-06-29T07:00:00Z".into(),
+            title: "Weekly sync, retitled".into(),
+            start: Utc.with_ymd_and_hms(2026, 6, 29, 7, 0, 0).unwrap(),
+            end: Utc.with_ymd_and_hms(2026, 6, 29, 7, 30, 0).unwrap(),
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
+            etag: Some("\"res-etag\"".into()),
+            ..sample_existing_event(&cal_url)
+        };
+
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        let block = block_of(&sent, "RECURRENCE-ID;TZID=Europe/Berlin:20260629");
+        assert!(
+            block.contains("DTSTART;TZID=Europe/Berlin:20260629T090000"),
+            "{block}"
+        );
+        assert_eq!(sent.matches("BEGIN:VTIMEZONE").count(), 1, "{sent}");
+        let server_berlin = &SERIES_BODY[component_ranges(SERIES_BODY, "VTIMEZONE")[0].clone()];
+        assert!(sent.contains(server_berlin), "{sent}");
+    }
+
+    /// A definition a changed occurrence brings serves its whole resource:
+    /// moved a year on into a zone the resource lacks, updated or minted, its
+    /// definition still begins before the series does. A resource defines a
+    /// zone once, and a strict client resolves no time before the zone's
+    /// first onset (review round 1 of 4c).
+    #[tokio::test]
+    async fn an_occurrence_moved_a_year_on_brings_a_definition_for_its_whole_series() {
+        let from_the_series =
+            ical_mapping::vtimezone::vtimezone_for("America/New_York", 2026).unwrap();
+        let new_york = |start: DateTime<Utc>, event: Event| Event {
+            start,
+            end: start + chrono::Duration::minutes(30),
+            tzid: Some("America/New_York".into()),
+            end_tzid: Some("America/New_York".into()),
+            ..event
+        };
+
+        let mut server = Server::new_async().await;
+        let (seen, get, put) = serve_series(&mut server, SERIES_BODY, "\"res-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let edit = new_york(
+            Utc.with_ymd_and_hms(2027, 6, 21, 13, 0, 0).unwrap(),
+            retitled_override(&cal_url),
+        );
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        let block = block_of(&sent, "RECURRENCE-ID;TZID=Europe/Berlin:20260622");
+        assert!(
+            block.contains("DTSTART;TZID=America/New_York:20270621T090000"),
+            "{block}"
+        );
+        assert!(sent.contains(&from_the_series), "{sent}");
+
+        let mut server = Server::new_async().await;
+        let (seen, get, put) = serve_series(&mut server, SERIES_BODY, "\"res-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let edit = new_york(
+            Utc.with_ymd_and_hms(2027, 6, 28, 13, 0, 0).unwrap(),
+            Event {
+                id: "/calendars/alice/work/series.ics|series-1::rid::2026-06-29T07:00:00Z".into(),
+                etag: Some("\"res-etag\"".into()),
+                ..sample_existing_event(&cal_url)
+            },
+        );
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        let block = block_of(&sent, "RECURRENCE-ID;TZID=Europe/Berlin:20260629");
+        assert!(
+            block.contains("DTSTART;TZID=America/New_York:20270628T090000"),
+            "{block}"
+        );
+        assert!(sent.contains(&from_the_series), "{sent}");
     }
 
     #[tokio::test]

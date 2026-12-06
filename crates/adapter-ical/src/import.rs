@@ -301,11 +301,11 @@ mod tests {
         assert_eq!(moved.uid, None);
         assert!(moved.recurrence.is_none());
         assert_eq!(moved.start, at("2026-11-17T13:30:00Z"));
-        // A changed occurrence is read without a zone until stage 1's PR 4
-        // (F1), also where it is imported as an appointment of its own.
+        // A changed occurrence keeps the zones of its own block (T9, F4),
+        // also where it is imported as an appointment of its own.
         assert_eq!(
             (moved.tzid.as_deref(), moved.end_tzid.as_deref()),
-            (None, None)
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
         );
     }
 

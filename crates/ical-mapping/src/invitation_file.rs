@@ -13,7 +13,7 @@
 //! from mailing anyone itself (M1, 2026-11-28).
 
 use cal_core::{Event, NewEvent};
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, TimeZone, Utc};
 
 use crate::ical_raw::{fold, insert_after_head, line_ending, param_value};
 
@@ -241,6 +241,17 @@ pub fn invitation_file(
         _ => return Ok(ical),
     };
     let mut blocks = String::new();
+    // The VTIMEZONEs the occurrences' blocks name, for the file to define:
+    // the file defines each zone once for all its blocks, so each serves the
+    // years of all of them, whichever block brings it first (4c).
+    let mut definitions = String::new();
+    let own = event.start.year();
+    let (first_year, last_year) = changed
+        .iter()
+        .map(|(_, occurrence)| occurrence.start.year())
+        .fold((own, own), |(first, last), year| {
+            (first.min(year), last.max(year))
+        });
     for (slot, occurrence) in changed {
         let single = NewEvent {
             organized_elsewhere: false,
@@ -252,11 +263,10 @@ pub fn invitation_file(
             end: occurrence.end,
             all_day: occurrence.all_day,
             recurrence: None,
-            // No zone until stage 1's PR 4 (F1), as the CalDAV writer's
-            // `override_to_vevent`: an occurrence row inherits its series'
-            // zones, and this block goes out without a VTIMEZONE of its own.
-            tzid: None,
-            end_tzid: None,
+            // Its own zones, as the CalDAV writer's `override_to_vevent`
+            // keeps them (T4, T9); their definitions join the file below.
+            tzid: occurrence.tzid.clone(),
+            end_tzid: occurrence.end_tzid.clone(),
             color_label: None,
             color_hex: None,
             reminders: Vec::new(),
@@ -275,6 +285,10 @@ pub fn invitation_file(
             continue;
         };
         let block = &written[from..to + end_line.len()];
+        definitions.push_str(&crate::mapping::definitions_spanning(
+            &written,
+            first_year..=last_year,
+        ));
         let recurrence_id = crate::mapping::mint_recurrence_id(&master, slot, ending)
             .unwrap_or_else(|_| {
                 fold(
@@ -314,10 +328,13 @@ pub fn invitation_file(
         ical
     };
     let end_calendar = "END:VCALENDAR";
-    Ok(match body.rfind(end_calendar) {
+    let body = match body.rfind(end_calendar) {
         Some(at) => format!("{}{blocks}{}", &body[..at], &body[at..]),
         None => body,
-    })
+    };
+    // Every TZID an occurrence names is defined in the file (RFC 5545
+    // §3.6.5), once; a zone the series named already keeps its definition.
+    Ok(crate::ical_raw::with_missing_vtimezones(body, &definitions))
 }
 
 /// `ical` without the lines whose property is one of `names` (each line as
@@ -515,11 +532,12 @@ mod tests {
         assert_eq!(back.end_tzid.as_deref(), Some("America/New_York"));
     }
 
-    /// A changed occurrence goes out in UTC until stage 1's PR 4 (F1), even
-    /// where its row carries its series' zones: its block has no VTIMEZONE of
-    /// its own, as the CalDAV writer's `override_to_vevent` writes it none.
+    /// A changed occurrence goes out in its own zones, each edge its own (T4,
+    /// T9, 4c), and the file defines every zone it names once, before the
+    /// first VEVENT, one the series names too as well as one only the
+    /// occurrence names.
     #[test]
-    fn a_changed_occurrence_goes_out_without_a_zone() {
+    fn a_changed_occurrence_goes_out_in_its_own_zones() {
         let ev = event(serde_json::json!({
             "recurrence": { "rrule": "FREQ=WEEKLY;BYDAY=FR;COUNT=6", "exceptions": [] },
             "tzid": "Europe/Berlin",
@@ -528,7 +546,7 @@ mod tests {
         let moved = event(serde_json::json!({
             "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-11T09:00:00Z",
             "start": "2026-12-11T13:00:00Z", "end": "2026-12-11T14:00:00Z",
-            "tzid": "Europe/Berlin",
+            "tzid": "Asia/Tokyo",
             "end_tzid": "America/New_York"
         }));
         let overrides = [moved];
@@ -542,10 +560,104 @@ mod tests {
             series.contains("DTSTART;TZID=Europe/Berlin:20261204T100000"),
             "{text}"
         );
-        assert!(occurrence.contains("DTSTART:20261211T130000Z"), "{text}");
-        assert!(occurrence.contains("DTEND:20261211T140000Z"), "{text}");
-        assert!(!occurrence.contains("DTSTART;TZID"), "{text}");
-        assert!(!occurrence.contains("DTEND;TZID"), "{text}");
+        assert!(
+            occurrence.contains("DTSTART;TZID=Asia/Tokyo:20261211T220000"),
+            "{text}"
+        );
+        assert!(
+            occurrence.contains("DTEND;TZID=America/New_York:20261211T090000"),
+            "{text}"
+        );
+        for zone in ["Europe/Berlin", "America/New_York", "Asia/Tokyo"] {
+            assert_eq!(
+                text.matches(&format!("TZID:{zone}\r\n")).count(),
+                1,
+                "{zone}: {text}"
+            );
+        }
+        let first_event = text.find("BEGIN:VEVENT").unwrap();
+        assert!(text.rfind("END:VTIMEZONE").unwrap() < first_event, "{text}");
+    }
+
+    /// Every zone the file names is defined once, in a definition that
+    /// serves the series from its first year: a later occurrence listed first
+    /// leaves no earlier one before its zone's first onset, and two
+    /// occurrences in one zone bring one definition (review round 1 of 4c).
+    #[test]
+    fn each_zone_is_defined_once_for_the_whole_series() {
+        let ev = event(serde_json::json!({
+            "recurrence": { "rrule": "FREQ=YEARLY;COUNT=3", "exceptions": [] },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
+        }));
+        let later = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2028-12-04T09:00:00Z",
+            "start": "2028-12-04T13:00:00Z", "end": "2028-12-04T14:00:00Z",
+            "tzid": "Asia/Tokyo",
+            "end_tzid": "America/New_York"
+        }));
+        let first = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2026-12-04T09:00:00Z",
+            "start": "2026-12-04T13:00:00Z", "end": "2026-12-04T14:00:00Z",
+            "tzid": "Asia/Tokyo",
+            "end_tzid": "America/New_York"
+        }));
+        let overrides = [later, first];
+        let attendees = ev.attendees.clone();
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        let text = invitation_file(&ev, &with).expect("a file");
+        assert_eq!(text.matches("RECURRENCE-ID").count(), 2, "{text}");
+        for zone in ["Europe/Berlin", "America/New_York", "Asia/Tokyo"] {
+            assert_eq!(
+                text.matches(&format!("TZID:{zone}\r\n")).count(),
+                1,
+                "{zone}: {text}"
+            );
+        }
+        let new_york = crate::vtimezone::vtimezone_for("America/New_York", 2026).unwrap();
+        assert!(text.contains(&new_york), "{text}");
+        let first_event = text.find("BEGIN:VEVENT").unwrap();
+        assert!(text.rfind("END:VTIMEZONE").unwrap() < first_event, "{text}");
+    }
+
+    /// A zone whose rules changed over the years of the file is defined by
+    /// each of its changes across them, whichever occurrence comes first:
+    /// Vancouver changed its clock twice a year until 2026 and then stayed
+    /// on -07 (review of 4c).
+    #[test]
+    fn a_zone_whose_rules_changed_is_defined_for_every_year_of_the_file() {
+        let ev = event(serde_json::json!({
+            "start": "2020-11-20T09:00:00Z", "end": "2020-11-20T10:00:00Z",
+            "recurrence": { "rrule": "FREQ=YEARLY;COUNT=8", "exceptions": [] },
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin"
+        }));
+        let early = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2020-11-20T09:00:00Z",
+            "start": "2020-11-20T18:00:00Z", "end": "2020-11-20T19:00:00Z",
+            "tzid": "America/Vancouver",
+            "end_tzid": "America/Vancouver"
+        }));
+        let late = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2027-11-20T09:00:00Z",
+            "start": "2027-11-20T17:00:00Z", "end": "2027-11-20T18:00:00Z",
+            "tzid": "America/Vancouver",
+            "end_tzid": "America/Vancouver"
+        }));
+        let overrides = [early, late];
+        let attendees = ev.attendees.clone();
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        let text = invitation_file(&ev, &with).expect("a file");
+        assert_eq!(
+            text.matches("TZID:America/Vancouver\r\n").count(),
+            1,
+            "{text}"
+        );
+        let every_change =
+            crate::vtimezone::vtimezone_spanning("America/Vancouver", 2020, 2027).unwrap();
+        assert!(text.contains(&every_change), "{text}");
     }
 
     /// A series' changed occurrences go along: a moved one as its own VEVENT

@@ -144,6 +144,64 @@ pub fn vtimezone_for(tzid: &str, ref_year: i32) -> Option<String> {
     Some(out)
 }
 
+/// A `VTIMEZONE` for `tzid` that serves every event from `first_year` to
+/// `last_year`. A resource defines each zone once, for all its blocks, and a
+/// changed occurrence shares its resource with a series that may have begun
+/// years before it (DESIGN-event-time-zone.md, 4c).
+///
+/// Where the yearly rules built for `first_year` are the ones built for
+/// `last_year`, the time of day of each change included, or the zone keeps
+/// one offset, that definition: it holds from then on. Else (the rules
+/// changed in between, or the zone's changes follow no fixed rule) every
+/// real change from the year before `first_year` to
+/// [`IRREGULAR_HORIZON_YEARS`] after `last_year`, so every year between
+/// resolves; beyond that a reader keeps the last offset, as for an irregular
+/// zone. `None` where [`vtimezone_for`] refuses either year.
+pub fn vtimezone_spanning(tzid: &str, first_year: i32, last_year: i32) -> Option<String> {
+    let (first_year, last_year) = (first_year.min(last_year), first_year.max(last_year));
+    let first = vtimezone_for(tzid, first_year)?;
+    if first_year == last_year {
+        return Some(first);
+    }
+    let last = vtimezone_for(tzid, last_year)?;
+    // A yearly rule takes its month and weekday from its RRULE and its time
+    // of day from its DTSTART: only the date of each DTSTART, the year its
+    // rule begins in, may differ.
+    fn rules(vtz: &str) -> Vec<&str> {
+        vtz.split("\r\n")
+            .map(|line| match line.strip_prefix("DTSTART:") {
+                Some(onset) => onset.get(8..).unwrap_or(onset),
+                None => line,
+            })
+            .collect()
+    }
+    if first == last || (first.contains("\r\nRRULE:") && rules(&first) == rules(&last)) {
+        return Some(first);
+    }
+    let tz = writable_zone(tzid, first_year)?;
+    let base_year = first_year - 1;
+    let mut out = String::new();
+    out.push_str("BEGIN:VTIMEZONE\r\n");
+    out.push_str(&format!("TZID:{tzid}\r\n"));
+    // The year before changed nothing: its offset first, so an event of the
+    // first year before its first change still has an onset (as for Cairo in
+    // `vtimezone_for`).
+    if year_transitions(tz, base_year)?.is_empty() {
+        let info = tz.offset_info(utc_midnight(base_year)?);
+        out.push_str(&fixed_standard(
+            info.offset.local_minus_utc(),
+            &info.abbreviation,
+        ));
+    }
+    out.push_str(&explicit_observances(
+        tz,
+        base_year,
+        last_year + IRREGULAR_HORIZON_YEARS,
+    ));
+    out.push_str("END:VTIMEZONE\r\n");
+    Some(out)
+}
+
 /// One STANDARD observance at a fixed offset from 1970 on.
 fn fixed_standard(offset: i32, name: &str) -> String {
     format!(
@@ -571,6 +629,54 @@ mod tests {
         assert!(writable_zone("Europe/Berlin", first).is_none());
         assert!(writable_zone("UTC", 2026).is_none());
         assert!(writable_zone("Etc/UTC", 2026).is_some());
+    }
+
+    /// The `DTSTART` values of a definition's observances, in order.
+    fn onsets(vtz: &str) -> Vec<&str> {
+        vtz.lines()
+            .filter_map(|l| l.trim_end().strip_prefix("DTSTART:"))
+            .collect()
+    }
+
+    /// A definition for every block of a resource, the earliest years back
+    /// (4c): the earliest year's yearly rules where they held all along,
+    /// else every change across the years.
+    #[test]
+    fn a_spanning_definition_serves_every_year_between() {
+        // Berlin's rules held: the one built for 2020, its onsets in 2019.
+        let berlin = vtimezone_spanning("Europe/Berlin", 2020, 2027);
+        assert_eq!(berlin, vtimezone_for("Europe/Berlin", 2020));
+        assert_ne!(berlin, vtimezone_for("Europe/Berlin", 2027));
+        // A fixed offset is one definition either way.
+        assert_eq!(
+            vtimezone_spanning("Asia/Tokyo", 2000, 2027),
+            vtimezone_for("Asia/Tokyo", 2027)
+        );
+        // Vancouver changed its clock twice a year until it stayed on -07
+        // from March 2026: every change, from 2023 to the last one.
+        let vancouver = vtimezone_spanning("America/Vancouver", 2024, 2027).unwrap();
+        assert!(!vancouver.contains("RRULE"), "{vancouver}");
+        let changes = onsets(&vancouver);
+        assert_eq!(changes.first(), Some(&"20230312T020000"), "{vancouver}");
+        assert_eq!(changes.last(), Some(&"20260308T020000"), "{vancouver}");
+        let last = vancouver.rfind("TZOFFSETTO:").unwrap();
+        assert!(
+            vancouver[last..].starts_with("TZOFFSETTO:-0700"),
+            "{vancouver}"
+        );
+        // St. John's kept its months and weekdays but moved its changes
+        // from 00:01 to 02:00 in 2011: no yearly rule serves both years.
+        let st_johns = vtimezone_spanning("America/St_Johns", 2009, 2027).unwrap();
+        assert!(!st_johns.contains("RRULE"), "{st_johns}");
+        let changes = onsets(&st_johns);
+        assert!(changes.contains(&"20090308T000100"), "{st_johns}");
+        assert!(changes.contains(&"20270314T020000"), "{st_johns}");
+        // The years in either order; no zone, none.
+        assert_eq!(
+            vtimezone_spanning("Europe/Berlin", 2027, 2020),
+            vtimezone_spanning("Europe/Berlin", 2020, 2027)
+        );
+        assert_eq!(vtimezone_spanning("Not/AZone", 2020, 2027), None);
     }
 
     #[test]
