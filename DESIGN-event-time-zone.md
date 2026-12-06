@@ -9,7 +9,8 @@ in fünf Schritten („PR 3 in fünf Schritten“, Entscheidungen F1 bis F7 vom
 5. Dezember); mit 3a reichen die Editoren die Zonen eines Einzeltermins
 schon durch, mit 3b lesen und schreiben CalDAV, iCal-Abos, der Datei-Import
 und die Einladungsdatei die Zonen jedes Termins mit Uhrzeit, am Beginn und am
-Ende, außer bei geänderten Vorkommen (F1). Toni
+Ende, außer bei geänderten Vorkommen (F1); mit F5 bekommt eine Zone, die nur
+eine VTIMEZONE definiert, den Namen der Zone, die ihre Uhr fährt. Toni
 hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -180,8 +181,7 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
   `start.timeZone` kommt ohne `Prefer`-Kopf als UTC. Windows-, IANA- und
   eigene Zonen über die Windows-Tabelle und `zone_with_clock` (279).
 - CalDAV und Datei: `DTSTART;TZID`, `DTEND;TZID`; eine Zone, die nur die
-  VTIMEZONE der Datei kennt, über `zone_with_clock` (TODO „Eine Zone, die nur
-  die Datei kennt“).
+  VTIMEZONE der Datei kennt, über `zone_with_clock` (F5, gebaut).
 - Exchange: `StartTimeZone`, `EndTimeZone` (schon in `ParsedItem`), eigene
   Definitionen über 279.
 - iPhone: `EKEvent.timeZone` für beide (EventKit kennt keine eigene Zone am
@@ -241,7 +241,9 @@ mit der frischen Kopie des Servers statt mit der Zeile (CalDAV, 3b; Prüfrunde
 1): Ein Speichern, das nichts ändert, schreibt dann UTC, wo main nichts
 schrieb, und eine Erinnerung an einer fremden Einladung wird als
 Zonenänderung abgelehnt. Das gilt nur, bis der Kalender nach dem Neubau
-einmal gelesen ist; der erste Abruf ersetzt alle seine Zeilen.
+einmal gelesen ist; der erste Abruf ersetzt alle seine Zeilen. CalDAV liest
+seit F5 außerdem jeden Kalender einmal neu, wenn sich die Gerätezone oder die
+Lesart ändert: Beide stehen in seiner Sync-Marke.
 
 **T8 — Was ein Kalender über Zonen erklärt.** Die Angabe wandert von
 `recurrence.time_zones` an den Kalender selbst, denn sie gilt jetzt für jeden
@@ -363,9 +365,39 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   02:30 Winterzeit), den jeder Leser eine Stunde früher läse; nur der Beginn
   einer Serie behält dort seine Zone, weil ihre Regel auf ihr läuft, und ihr
   Ende rückt um dieselbe Stunde mit, damit jedes Vorkommen seine Dauer
-  behält (Prüfrunde 2). Ein geändertes Vorkommen geht ohne Zone hinaus, beim CalDAV-Schreiben wie in
-  der Einladungsdatei (F1). Danach als eigener kleiner Schritt die Zonen,
-  die nur eine VTIMEZONE definiert (F5).
+  behält (Prüfrunde 2). Ein geändertes Vorkommen geht ohne Zone hinaus,
+  beim CalDAV-Schreiben wie in der Einladungsdatei (F1).
+  Danach als eigener kleiner Schritt gebaut: die Zonen, die nur eine
+  VTIMEZONE definiert (F5). Der iCal-Leser benennt eine solche Zone nach der
+  tzdata-Zone, die ihre Uhr fährt (`ZoneDefinitions::zone_with_clock` über
+  `cal_core::zone_with_clock`, die Gerätezone zuerst), beide Ränder vom Beginn
+  des Termins aus. Eine Uhr, die durchweg +00:00 liest, ist keine Zone. Eine
+  Uhr, die keine Zone fährt, und eine Definition, von der ein Teil nicht
+  lesbar war, behalten ihren Namen wie in 3b; ein Speichern schreibt diesen
+  Rand dann in UTC und protokolliert es. Der Leser fragt das System nach der
+  Gerätezone nur, wenn ein Text eine solche Zone definiert; der CalDAV-Abruf
+  fragt einmal je Abruf, für seine Sync-Marke. Die Sync-Marke der
+  CalDAV-Termine beginnt mit `zt-{Lesart}~{Gerätezone}:`, dahinter stehen
+  wie bisher `sync:` oder `ctag:`. Eine Marke mit anderer Gerätezone, anderer
+  Lesart oder aus einem Build davor liest den Kalender einmal neu (auch nach
+  diesem Update), so wie Exchange nach einem Umzug des Geräts neu ausgibt
+  (216). Die Lesart nennt die Zonentabelle des Kerns, ihren ersten
+  Vergleichstag und `NAMING_RULE`, aber nicht die tzdata-Ausgabe: Sonst läse
+  jedes Update mit neuer tzdata alle CalDAV-Kalender neu. iCal-Abos lesen
+  bei jedem Abruf alles und brauchen keine Marke; der Datei-Import benennt
+  ebenso, und F4 behält den Namen. `CACHE_GENERATION` bleibt 11. Gemessen:
+  eine Benennung kostet im Release-Build etwa 2,6 ms, 200 Einzeltermine mit
+  verschiedenen Beginnen also eine halbe Sekunde beim ersten Lesen; danach
+  merkt sich der Leser die Antwort je Definition, Beginn und Gerätezone.
+  Zwischen einem Umzug des Geräts und dem nächsten Abruf vergleicht ein
+  Speichern die alte Zeile (Berlin) mit der frischen Kopie des Servers
+  (Paris): Ein Speichern ohne Änderung schreibt dann die Zone neu, und eine
+  Erinnerung an einer fremden Einladung wird als Zonenänderung abgelehnt.
+  Das betrifft nur Zonen, die der Server allein definiert. Dasselbe Fenster
+  (T7) hat bis zum ersten Abruf nach diesem Update jede Zeile, die ein Build
+  davor unter dem eigenen Namen des Servers gespeichert hat: Ein Speichern
+  ohne Änderung schreibt dann diesen Rand in UTC, eine Serie wiederholt sich
+  danach in UTC, wo main nichts schrieb (Prüfrunde 1 zu F5).
 - **3c — Google und Microsoft 365**, `CACHE_GENERATION` eins höher. Dazu
   die Regel für Windows-Zonen, die Graph und Exchange dann teilen (bisher
   nur in `adapter-ews`). Wo sie liegt, entscheidet dieser Schritt: Windows-
@@ -418,6 +450,18 @@ eigene Zonen als keine. Google schreibt Namen so, wie sie gelesen wurden.
 Android schreibt einen Termin ohne Zone als `UTC` (T4); einen Namen, den
 Android nicht kennt, ersetzt es durch UTC, das iPhone lässt ihn stehen, beide
 mit Protokollzeile.
+
+Zu F5 ebenso ohne Rückfrage festgelegt: Die Sync-Marke nennt die Lesart ohne
+tzdata-Ausgabe. Eine Uhr, die keine Zone fährt, und eine nur teilweise
+lesbare Definition behalten ihren Namen. Beide Ränder werden vom Beginn des
+Termins aus benannt. Beim Speichern ersetzt der benannte Name samt Aperios
+VTIMEZONE den eigenen Namen des Servers (anders als bei Exchange, das eine
+Definition behält, solange ihre Uhr gleich bleibt). iCal-Abos und der
+Datei-Import nehmen die Gerätezone ebenso zuerst. Kein Neubau über
+`CACHE_GENERATION`. Ein Vorkommen einer solchen Serie lässt sich nicht zum
+ersten Mal einzeln ändern, solange ihr Kopf beim Server noch die eigene Zone
+trägt; ein schon geändertes lässt sich weiter ändern. Die Lesefehler der
+VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
 
 ## Fallen, die still etwas kaputt machen würden
 

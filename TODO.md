@@ -796,17 +796,30 @@ Vorschläge sind nicht aufgenommen.
       Beginns, Stunden, Minuten und Sekunden als feste Zeit; Test für Lesen
       und Speichern. Gefunden in Prüfrunde 1 von Schritt 3b
       (DESIGN-event-time-zone.md), auf main schon so.
-- [ ] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Die
-      Regel dafür liegt seit 2026-11-09 im Kern (`cal_core::zone_with_clock`,
-      Entscheidung 279; der EWS-Adapter nutzt sie); der iCal-Leser bräuchte
-      nur noch die `VTIMEZONE` als `cal_core::Clock`. Der
-      iCal-Leser löst eine `TZID`, die weder tzdata noch die Windows-Tabelle
-      kennt (Outlooks „Customized Time Zone“), über die `VTIMEZONE` der Datei
-      auf: Die Zeiten stimmen. Die Serie behält aber den eigenen Namen, den
-      keine Erweiterung kennt, und läuft nach einer Zeitumstellung eine
-      Stunde versetzt. Abhilfe: der Definition eine tzdata-Zone mit denselben
-      Regeln zuordnen, vorhersagbar statt geraten. Aus I2b des Datei-Imports
-      (2026-10-26).
+- [x] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Gebaut
+      mit F5 (DESIGN-event-time-zone.md, 2026-12-05): Der iCal-Leser benennt
+      eine solche Zone nach der tzdata-Zone, die ihre Uhr fährt, die
+      Gerätezone zuerst (`ZoneDefinitions::zone_with_clock`), für CalDAV,
+      iCal-Abos und den Datei-Import. Die Sync-Marke der CalDAV-Termine nennt
+      Gerätezone und Lesart. Aus I2b des Datei-Imports (2026-10-26).
+- [ ] **Ein Vorkommen einer Serie in einer Zone, die nur der Server
+      definiert, lässt sich nicht zum ersten Mal einzeln ändern.** Ein schon
+      geändertes Vorkommen geht. `mint_recurrence_id`
+      (ical-mapping `mapping.rs`) kennt nur tzdata-Namen und Windows-Ids und
+      lehnt mit `unknown-zone` ab, solange der Kopf der Serie beim Server
+      noch `DTSTART;TZID=Customized Time Zone` trägt. Seit F5 liest Aperio
+      die Serie unter einer tzdata-Zone, und sobald der Kopf einmal
+      gespeichert ist, geht es. Abhilfe: die `RECURRENCE-ID` über die
+      `VTIMEZONE` derselben Ressource auflösen, wie der Leser es tut. Aus der
+      F5-Kartierung (wf_c88c7d40-9db).
+- [ ] **VTIMEZONE-Definitionen: drei Lesefehler** (`zone_definitions.rs`).
+      Ein `UNTIL` in der Regel einer Definition steht in UTC, wird aber als
+      Ortszeit verglichen; eine Regel wird nur im Jahr davor und im selben
+      Jahr gesucht, sodass eine Definition, deren Regel mit `UNTIL` vor Jahren
+      endete, den falschen Stand liest; und eine Uhrzeit in der Lücke der
+      Frühjahrsumstellung liest mit dem Versatz danach statt davor (RFC 5545
+      §3.3.5). Seit F5 entscheidet dieselbe Lesung auch den Namen der Zone.
+      Aus der F5-Kartierung.
 - [ ] **iPhone: Deckblatt der App-Sperre über einem Blatt.** Ein RN-Modal
       erscheint auf iOS über dem Bildschirm, in dem es steht
       (`reactViewController`). Die Editoren, Verschieben/Kopieren und das
