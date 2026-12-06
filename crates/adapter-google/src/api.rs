@@ -3227,8 +3227,8 @@ mod tests {
                 *sink.lock().unwrap() = request.utf8_lossy_body().unwrap().into_owned();
                 br##"{"id":"master-1_20260601T180000Z","status":"confirmed",
                      "summary":"Moved again","recurringEventId":"master-1",
-                     "start":{"dateTime":"2026-06-05T18:00:00Z"},
-                     "end":{"dateTime":"2026-06-05T19:00:00Z"},
+                     "start":{"dateTime":"2026-06-05T18:00:00Z","timeZone":"Europe/Berlin"},
+                     "end":{"dateTime":"2026-06-05T19:00:00Z","timeZone":"America/New_York"},
                      "originalStartTime":{"dateTime":"2026-06-01T18:00:00Z"}}"##
                     .to_vec()
             })
@@ -3236,10 +3236,10 @@ mod tests {
             .await;
 
         let state = fixture_state(&server.url());
-        // The row carries its series' zones, which are not its own (F1).
+        // The row carries the occurrence's zones, each edge its own (T9).
         let moved = Event {
             tzid: Some("Europe/Berlin".into()),
-            end_tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("America/New_York".into()),
             ..moved_override()
         };
         let updated = update_event(&state, &moved).await.unwrap();
@@ -3253,12 +3253,18 @@ mod tests {
         let body: serde_json::Value = serde_json::from_str(&sent).unwrap();
         assert_eq!(
             (&body["start"]["timeZone"], &body["end"]["timeZone"]),
-            (&serde_json::json!("Etc/UTC"), &serde_json::json!("Etc/UTC")),
-            "an occurrence goes out without a zone until PR 4: {sent}"
+            (
+                &serde_json::json!("Europe/Berlin"),
+                &serde_json::json!("America/New_York")
+            ),
+            "an occurrence goes out in its own zones (T9, 4d): {sent}"
         );
         assert_eq!(updated.id, moved_override().id, "keeps its override id");
         assert_eq!(updated.title, "Moved again");
-        assert_eq!((updated.tzid, updated.end_tzid), (None, None));
+        assert_eq!(
+            (updated.tzid.as_deref(), updated.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("America/New_York"))
+        );
     }
 
     /// A single read in its zones is written back in them, each edge in its
@@ -3717,7 +3723,7 @@ mod tests {
                    "status":"confirmed",
                    "originalStartTime":{"dateTime":"2031-06-02T09:00:00+02:00"},
                    "start":{"dateTime":"2031-06-02T12:00:00+02:00","timeZone":"Europe/Berlin"},
-                   "end":{"dateTime":"2031-06-02T13:00:00+02:00","timeZone":"Europe/Berlin"}},
+                   "end":{"dateTime":"2031-06-02T13:00:00+02:00","timeZone":"America/New_York"}},
                   {"id":"m1_20300603T070000Z","recurringEventId":"m1","status":"cancelled",
                    "originalStartTime":{"dateTime":"2030-06-03T09:00:00+02:00"}},
                   {"id":"other_20300603T070000Z","recurringEventId":"other","status":"cancelled",
@@ -3743,13 +3749,21 @@ mod tests {
         );
         assert!(rows.iter().any(|r| !r.cancelled && r.start.year() == 2031));
         assert!(rows.iter().any(|r| r.cancelled && r.start.year() == 2030));
-        // The head reads its zones; a changed occurrence none until PR 4 (F1).
+        // The head and a changed occurrence read their own zones (T9, 4d); a
+        // cancelled one Google sends without a `start` has none.
         for row in &rows {
             let zones = (row.tzid.as_deref(), row.end_tzid.as_deref());
             if row.id == "m1" {
                 assert_eq!(zones, (Some("Europe/Berlin"), Some("Europe/Berlin")));
-            } else {
+            } else if row.cancelled {
                 assert_eq!(zones, (None, None), "{}", row.id);
+            } else {
+                assert_eq!(
+                    zones,
+                    (Some("Europe/Berlin"), Some("America/New_York")),
+                    "{}",
+                    row.id
+                );
             }
         }
     }

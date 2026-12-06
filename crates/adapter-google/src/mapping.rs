@@ -98,11 +98,11 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         // invitation imported into the primary calendar keeps the file's, and
         // that import asks Google itself first (I6f).
         keeps_uid: false,
-        // Every zone, each edge its own (3c-2); a changed occurrence keeps
-        // none until its reader carries them (T9, F1).
+        // Every zone, each edge its own (3c-2), and a changed occurrence
+        // its own (T9, step 4d).
         time_zones: cal_core::CalendarZones::Every,
         end_zone: true,
-        occurrence_zone: false,
+        occurrence_zone: true,
     }
 }
 
@@ -619,6 +619,17 @@ fn event_id_for(
     }
 }
 
+/// The rule an event's zones are read by. It stands in the front of every
+/// events token (`zt-{rule}:`, see `GoogleAdapter::events_token_front`): a
+/// sync token sends only what changed, so a row read by an older rule would
+/// keep the zones it was read with, and a token with another rule reads the
+/// calendar again (DESIGN-event-time-zone.md, P4). Raise it, with a line
+/// below, whenever the reading of a zone changes.
+///
+/// - 1: a changed occurrence reads its own zones (step 4d, T9). Tokens
+///   before it had no front.
+pub(crate) const READING_RULE: u32 = 1;
+
 /// Convert one EventEntry into a cal_core::Event. Returns `Ok(None)` only for a
 /// cancelled WHOLE event (a tombstone the caller removes). A cancelled recurring
 /// INSTANCE is surfaced as a `cancelled` RECURRENCE-ID override: the master's
@@ -679,18 +690,14 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GoogleResult<Option<Ev
     // read by the core's one rule: blank and the UTC names are none, every
     // other name stays as Google wrote it, so a save writes back what was
     // read. A missing or blank end has the start's zone. An all-day event has
-    // none (46a), and a changed occurrence keeps none until PR 4 (decision
-    // F1): its series' zone is the one its slot is read on.
-    let (tzid, end_tzid) = if is_instance {
-        (None, None)
-    } else {
-        let (start_zone, end_zone) = cal_core::read_edge_zones(
-            entry.start.time_zone.as_deref(),
-            entry.end.time_zone.as_deref(),
-            all_day,
-        );
-        (start_zone.map(str::to_string), end_zone.map(str::to_string))
-    };
+    // none (46a). A changed occurrence reads its own like any event (T9,
+    // step 4d); a cancelled one Google sends without a `start` has none.
+    let (start_zone, end_zone) = cal_core::read_edge_zones(
+        entry.start.time_zone.as_deref(),
+        entry.end.time_zone.as_deref(),
+        all_day,
+    );
+    let (tzid, end_tzid) = (start_zone.map(str::to_string), end_zone.map(str::to_string));
 
     let created = entry.created.unwrap_or_else(Utc::now);
     let updated = entry.updated.unwrap_or(created);
@@ -1068,18 +1075,12 @@ pub(crate) fn written_attendees(new: &NewEvent) -> bool {
 ///
 /// Each edge goes out in its own zone, as Google gave it, and the repeat on
 /// the start's (DESIGN-event-time-zone.md, T4); none for an all-day event
-/// (46a). A changed occurrence goes out without one until PR 4 (decision F1):
-/// its row may carry its series' zones, which are not its own.
+/// (46a). A changed occurrence the same (T9, step 4d): its row carries the
+/// zones Google gave the instance, and one changed for the first time its
+/// series' zones, which the views hand it and the editors pass on (4b).
 pub fn event_to_body(ev: &Event) -> EventWriteBody {
-    let occurrence = !matches!(cal_core::split_override_id(&ev.id), Ok(None));
-    let (start_zone, end_zone) = if occurrence {
-        (None, None)
-    } else {
-        (
-            cal_core::written_zone(ev.tzid.as_deref(), ev.all_day),
-            cal_core::written_zone(ev.end_tzid.as_deref(), ev.all_day),
-        )
-    };
+    let start_zone = cal_core::written_zone(ev.tzid.as_deref(), ev.all_day);
+    let end_zone = cal_core::written_zone(ev.end_tzid.as_deref(), ev.all_day);
     // The start, end, all-day flag, repeat and zones go together, or not at
     // all: Google expands the lines from the start's wall clock in its zone, and
     // a deletion names an occurrence the start makes. Left out together
@@ -1333,11 +1334,10 @@ mod tests {
         assert_eq!(primary.invitation_import, cal_core::InvitationImport::Kept);
         // An ordinary create gets Google's own iCalUID: no file's UID is kept.
         assert!(!primary.keeps_uid);
-        // Every zone, at both edges; no exception zone of its own until
-        // PR 4's Google step (T8, T9).
+        // Every zone, at both edges, and an exception's own (T8, T9, 4d).
         assert_eq!(primary.time_zones, cal_core::CalendarZones::Every);
         assert!(primary.end_zone);
-        assert!(!primary.occurrence_zone);
+        assert!(primary.occurrence_zone);
         let entry: CalendarListEntry = serde_json::from_value(serde_json::json!({
             "id": "abc@group.calendar.google.com", "summary": "Verein", "accessRole": "owner"
         }))
@@ -2810,22 +2810,38 @@ mod tests {
         assert_eq!(zones(&mixed), (None, None));
     }
 
-    /// A changed occurrence keeps no zone until PR 4 (decision F1), nor does
-    /// a cancelled one; a row with `recurringEventId` but no
-    /// `originalStartTime` is no occurrence and reads like a single.
+    /// A changed occurrence reads its own zones, each edge its own, as any
+    /// event does (T9, step 4d), not its slot's; one changed to all day has
+    /// none, nor has a cancelled one Google sends without a `start`. A row
+    /// with `recurringEventId` but no `originalStartTime` is no occurrence and
+    /// reads like a single.
     #[test]
-    fn a_changed_occurrence_reads_no_zone() {
+    fn a_changed_occurrence_reads_its_own_zones() {
         let changed = read_entry(
             r#"{
                 "id": "master-1_20260614T100000Z",
-                "start": { "dateTime": "2026-06-14T14:00:00Z", "timeZone": "Europe/Berlin" },
-                "end":   { "dateTime": "2026-06-14T14:30:00Z", "timeZone": "Europe/Berlin" },
+                "start": { "dateTime": "2026-06-14T14:00:00Z", "timeZone": "Asia/Tokyo" },
+                "end":   { "dateTime": "2026-06-14T14:30:00Z", "timeZone": "America/New_York" },
                 "recurringEventId": "master-1",
                 "originalStartTime": { "dateTime": "2026-06-14T10:00:00Z", "timeZone": "Europe/Berlin" }
             }"#,
         );
         assert_eq!(changed.id, "master-1::rid::2026-06-14T10:00:00Z");
-        assert_eq!(zones(&changed), (None, None));
+        assert_eq!(
+            zones(&changed),
+            (Some("Asia/Tokyo"), Some("America/New_York"))
+        );
+        let all_day = read_entry(
+            r#"{
+                "id": "master-1_20260628T100000Z",
+                "start": { "date": "2026-06-28", "timeZone": "Europe/Berlin" },
+                "end":   { "date": "2026-06-29", "timeZone": "Europe/Berlin" },
+                "recurringEventId": "master-1",
+                "originalStartTime": { "dateTime": "2026-06-28T10:00:00Z", "timeZone": "Europe/Berlin" }
+            }"#,
+        );
+        assert!(all_day.all_day);
+        assert_eq!(zones(&all_day), (None, None));
         let cancelled = read_entry(
             r#"{
                 "id": "master-1_20260621T100000Z",
@@ -2957,15 +2973,26 @@ mod tests {
         );
     }
 
-    /// A changed occurrence is written without a zone (F1), whatever its row
-    /// carries: a series' occurrences inherit its zones in the views.
+    /// A changed occurrence is written in its row's zones, each edge its own,
+    /// the instants exact (T9, step 4d); one whose row has none writes
+    /// `Etc/UTC` on both, as before.
     #[test]
-    fn an_occurrence_is_written_without_a_zone() {
+    fn an_occurrence_is_written_in_its_own_zones() {
         let occurrence = Event {
             id: "master-1::rid::2026-06-01T18:00:00Z".into(),
-            ..zoned_single("Europe/Berlin", "Europe/Berlin")
+            ..zoned_single("Asia/Tokyo", "America/New_York")
         };
         let json = serde_json::to_value(event_to_body(&occurrence)).unwrap();
+        assert_eq!(json["start"]["timeZone"], "Asia/Tokyo", "{json}");
+        assert_eq!(json["end"]["timeZone"], "America/New_York", "{json}");
+        assert_eq!(json["start"]["dateTime"], "2026-05-25T08:00:00Z", "{json}");
+        assert_eq!(json["end"]["dateTime"], "2026-05-25T09:00:00Z", "{json}");
+        assert!(json.get("recurrence").is_none(), "{json}");
+        let bare = Event {
+            id: occurrence.id.clone(),
+            ..single_in(None, None)
+        };
+        let json = serde_json::to_value(event_to_body(&bare)).unwrap();
         assert_eq!(json["start"]["timeZone"], "Etc/UTC", "{json}");
         assert_eq!(json["end"]["timeZone"], "Etc/UTC", "{json}");
     }

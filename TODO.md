@@ -1090,7 +1090,7 @@ Vorschläge sind nicht aufgenommen.
       schreiben sie für jeden Termin mit Uhrzeit außer geänderten Vorkommen
       (3b, F1); Google und Microsoft 365 ebenso (3c-2), deren geänderte
       Vorkommen (bei Microsoft 365 alle Vorkommen) weiter in `Etc/UTC` bzw.
-      `UTC` hinausgehen (F1); Exchange ebenso (3d, `READ_RULE` 9, seit
+      `UTC` hinausgehen (F1; bei Google nur bis 4d); Exchange ebenso (3d, `READ_RULE` 9, seit
       2026-12-06); die Gerätekalender auf iPhone und Android ebenso, jedes
       Vorkommen wie einen Einzeltermin (3e, seit 2026-12-06; Android setzt
       nicht mehr bei jedem Speichern `UTC` und nimmt ohne Beweis keine Zone
@@ -1099,8 +1099,7 @@ Vorschläge sind nicht aufgenommen.
       eines Vorkommens durch, und ein herausgelöstes behält die seiner Serie
       (T9, E6). Seit 4c liest und schreibt CalDAV (mit iCloud, iCal-Abos,
       Datei-Import und Einladungsdatei) die Zonen eines geänderten
-      Vorkommens. Offen bleibt das geänderte Vorkommen bei Google: Es trägt
-      keine eigene Zone, bis 4d sie liest und schreibt. Bei
+      Vorkommens, seit 4d auch Google (eigene Lesemarke, P4). Bei
       Exchange bekommt es mit 4e die Zonen seiner Serie, nur zum Lesen; der
       Schreiber bleibt gesperrt (E11, P3). Bei Microsoft 365 trägt jedes
       Vorkommen erst eine Zone, wenn der Graph-Adapter Serienköpfe liest
