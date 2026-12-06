@@ -1,16 +1,18 @@
 {
-  "what": "What Exchange gets for a series' stored zone, and what a Windows zone id read from Exchange means — the answers crates/adapter-ews/src/windows_tz.rs must give.",
+  "what": "What Exchange gets for a series' stored zone, what a Windows zone id read from Exchange or Microsoft 365 means, and the two zones an event's pair of ids gives — the answers crates/microsoft-zones/src/lib.rs must give.",
   "why": "Exchange names a series' zone by a Windows id, the rest of Aperio by tzdata. The translation decides whether a series reaches Exchange with its clock, with another city's, or with none, and what a series from Outlook repeats on. A hand-kept table had drifted: three wrong rows, and 174 of the 312 listed zones written without a zone.",
-  "decidedBy": "DESIGN-series-time-zone.md, stage 4, and decisions 14a (no zone repeats in UTC), 22a (zones Exchange cannot store), 25b (a merged place is stored as its target), 26a (one rule for zones) and 236 (an id that is tzdata's own name); DESIGN-file-import.md, I6 (an imported file's series keeps its TZID).",
+  "decidedBy": "DESIGN-series-time-zone.md, stage 4, and decisions 14a (no zone repeats in UTC), 22a (zones Exchange cannot store), 25b (a merged place is stored as its target), 26a (one rule for zones) and 236 (an id that is tzdata's own name); DESIGN-file-import.md, I6 (an imported file's series keeps its TZID); DESIGN-event-time-zone.md, T3 and step 3c (both zones of every event, a missing end has the start's).",
   "writtenBy": [
-    "By hand, from the CLDR release-48-2 windowsZones.xml then pinned in crates/cal-core/cldr/ and from tzdata 2025b; checked again against release-49 and tzdata 2026f, the pins since 2026-11-21: every row holds. Chosen, not measured: each row pins one reason the rule exists. The generated table they are checked against is crates/cal-core/src/windows_zone/table.rs."
+    "By hand, from the CLDR release-48-2 windowsZones.xml then pinned in crates/cal-core/cldr/ and from tzdata 2025b; checked again against release-49 and tzdata 2026f, the pins since 2026-11-21: every row holds. Chosen, not measured: each row pins one reason the rule exists. The generated table they are checked against is crates/cal-core/src/windows_zone/table.rs.",
+    "The edges rows by hand on 2026-12-05 (step 3c), when the rule moved from crates/adapter-ews to crates/microsoft-zones for Exchange and Microsoft 365 to share: each pins one reason of read_edges. Chosen, not measured."
   ],
   "readBy": [
-    "crates/adapter-ews/src/windows_tz.rs (the `every_contract_row_holds` test; its MUST_RUN list names every row)"
+    "crates/microsoft-zones/src/lib.rs (the `every_contract_row_holds` test, whose MUST_RUN list names every write and read row, and the `every_edge_row_holds` test, whose EDGES_MUST_RUN names every edges row)"
   ],
   "shape": {
     "write": "[{name, tzid, expect, note}]: tzid is the series' stored zone or null; expect is {id} (StartTimeZone and EndTimeZone with this id), {no_zone: true}, or {not_storable: no_windows_zone | other_clock, windows?}",
-    "read": "[{name, windows, expect, note}]: windows is the StartTimeZone Id Exchange reports, or its Name where the Id is empty; expect is {zone}, {utc: true} or {unknown: true}"
+    "read": "[{name, windows, expect, note}]: windows is the StartTimeZone Id Exchange reports, or its Name where the Id is empty; expect is {zone}, {utc: true} or {unknown: true}",
+    "edges": "[{name, start?, end?, expect, note}]: start and end are the zone ids an event reports for its two edges (absent where it reports none), read with no definition beside them, as Microsoft 365 reads them; expect is {start, end}, each a zone or null for none"
   },
   "write": [
     { "name": "berlin-default", "tzid": "Europe/Berlin", "expect": { "id": "W. Europe Standard Time" }, "note": "The default zone of its id." },
@@ -58,5 +60,26 @@
     { "name": "tzdata-name-any-case", "windows": "europe/berlin", "expect": { "zone": "Europe/Berlin" }, "note": "tzdata's name in any ASCII case, canonical." },
     { "name": "tzdata-name-link", "windows": "Europe/Kiev", "expect": { "zone": "Europe/Kyiv" }, "note": "A tzdata link reads as the zone it names." },
     { "name": "tzdata-name-utc", "windows": "Etc/UTC", "expect": { "utc": true }, "note": "A UTC name is no zone, as the UTC id is." }
+  ],
+  "edges": [
+    { "name": "edges-same-id", "start": "W. Europe Standard Time", "end": "W. Europe Standard Time", "expect": { "start": "Europe/Berlin", "end": "Europe/Berlin" }, "note": "Each edge reads its own id." },
+    { "name": "edges-end-absent", "start": "W. Europe Standard Time", "expect": { "start": "Europe/Berlin", "end": "Europe/Berlin" }, "note": "A missing end has the start's zone." },
+    { "name": "edges-end-blank", "start": "W. Europe Standard Time", "end": "", "expect": { "start": "Europe/Berlin", "end": "Europe/Berlin" }, "note": "A blank end is a missing one." },
+    { "name": "edges-flight", "start": "W. Europe Standard Time", "end": "Eastern Standard Time", "expect": { "start": "Europe/Berlin", "end": "America/New_York" }, "note": "A flight: each edge in its own zone." },
+    { "name": "edges-made-without-zone", "start": "Greenwich Standard Time", "end": "tzone://Microsoft/Utc", "expect": { "start": null, "end": null }, "note": "The end marker clears both edges (43b), so Greenwich does not read as Abidjan." },
+    { "name": "edges-marker-padded-any-case", "start": "W. Europe Standard Time", "end": " TZONE://microsoft/utc ", "expect": { "start": null, "end": null }, "note": "The marker trimmed, in any ASCII case, wins over the start's id." },
+    { "name": "edges-utc-ids", "start": "UTC", "end": "UTC", "expect": { "start": null, "end": null }, "note": "The UTC id is no zone at either edge." },
+    { "name": "edges-etc-utc", "start": "Etc/UTC", "end": "Etc/UTC", "expect": { "start": null, "end": null }, "note": "tzdata's UTC names are no zone too." },
+    { "name": "edges-utc-end-is-no-zone", "start": "W. Europe Standard Time", "end": "UTC", "expect": { "start": "Europe/Berlin", "end": null }, "note": "An end that says UTC has no zone; it does not take the start's." },
+    { "name": "edges-custom-twice", "start": "tzone://Microsoft/Custom", "end": "tzone://Microsoft/Custom", "expect": { "start": null, "end": null }, "note": "A custom zone without its definition is no zone." },
+    { "name": "edges-custom-start", "start": "Customized Time Zone", "end": "W. Europe Standard Time", "expect": { "start": null, "end": "Europe/Berlin" }, "note": "An unknown start does not touch the end's zone." },
+    { "name": "edges-unknown-end-is-no-zone", "start": "W. Europe Standard Time", "end": "Kamchatka Standard Time", "expect": { "start": "Europe/Berlin", "end": null }, "note": "An unknown end has no zone; it does not take the start's." },
+    { "name": "edges-tzdata-names", "start": "Europe/Berlin", "end": "America/New_York", "expect": { "start": "Europe/Berlin", "end": "America/New_York" }, "note": "tzdata's own names (236), as Microsoft 365 may answer them." },
+    { "name": "edges-tzdata-any-case", "start": "europe/berlin", "end": "europe/berlin", "expect": { "start": "Europe/Berlin", "end": "Europe/Berlin" }, "note": "In any ASCII case, canonical." },
+    { "name": "edges-tzdata-link", "start": "Asia/Calcutta", "expect": { "start": "Asia/Kolkata", "end": "Asia/Kolkata" }, "note": "A link reads as the zone it names, at both edges." },
+    { "name": "edges-padded-id", "start": " W. Europe Standard Time ", "end": " Eastern Standard Time ", "expect": { "start": "Europe/Berlin", "end": "America/New_York" }, "note": "Ids are trimmed." },
+    { "name": "edges-none", "expect": { "start": null, "end": null }, "note": "No ids, no zones." },
+    { "name": "edges-start-absent", "end": "W. Europe Standard Time", "expect": { "start": null, "end": "Europe/Berlin" }, "note": "An end without a start keeps its own zone." },
+    { "name": "edges-marker-as-start", "start": "tzone://Microsoft/Utc", "end": "W. Europe Standard Time", "expect": { "start": null, "end": "Europe/Berlin" }, "note": "The marker is no zone where it stands; only at the end does it clear both." }
   ]
 }

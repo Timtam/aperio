@@ -1,0 +1,22 @@
+[package]
+name = "microsoft-zones"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Microsoft's time-zone names and tzdata's — the rules Exchange (EWS) and Microsoft 365 (Graph) share on top of the core's CLDR table."
+
+[dependencies]
+# The CLDR table and the core's zone names. No `zones` feature: this crate
+# reads names, never offsets.
+cal-core.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Reading `fixtures/windowsZones.json`, the rows the rules must hold.
+serde_json.workspace = true
+
+[lints]
+workspace = true

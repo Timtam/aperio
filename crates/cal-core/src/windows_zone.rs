@@ -10,9 +10,12 @@
 //! without a zone.
 //!
 //! The tables live in the core because more than one reader needs them: the
-//! Exchange adapter, which reads and writes Windows ids (its rules, which id
-//! means no zone and which zone Exchange cannot store, stay in its
-//! `windows_tz`), and the iCalendar reader, which meets them in a `TZID`.
+//! Exchange adapter, which reads and writes Windows ids, and the iCalendar
+//! reader, which meets them in a `TZID`; Microsoft 365 reads them from step
+//! 3c-2 on (DESIGN-event-time-zone.md). Microsoft's rules on top of the table
+//! — which id means no zone, how an event's two ids are read, which zone
+//! Exchange cannot store — are a provider's detail and live in the
+//! `microsoft-zones` crate, not here.
 
 #[rustfmt::skip]
 mod table;

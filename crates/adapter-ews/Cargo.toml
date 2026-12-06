@@ -33,6 +33,11 @@ url = "2"
 base64 = "0.22"
 # The request an imported invitation goes in as (I6).
 ical-mapping.workspace = true
+# Windows zone ids read and written, the rules Microsoft 365 is to share. A path
+# dependency: an extracted adapter repository needs its own
+# `microsoft-zones = { path = "../crates/microsoft-zones" }` line beside
+# cal-core's.
+microsoft-zones.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
