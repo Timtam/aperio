@@ -17,7 +17,7 @@ stored: string | null,
  */
 device: string | null, 
 /**
- * The zones the series' calendar stores, in the manifest's form (97a).
+ * The zones the series' calendar stores, as the calendar says (97a, T8).
  */
 calendar_zones: "all" | "none" | Array<string>, 
 /**

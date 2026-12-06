@@ -77,6 +77,11 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         invitation_import: Default::default(),
         // Graph mints its own `uid` on a create: a file's is not kept.
         keeps_uid: false,
+        // Every zone, each edge its own (3c-2); an occurrence keeps none until
+        // the adapter reads series masters (F1).
+        time_zones: cal_core::CalendarZones::Every,
+        end_zone: true,
+        occurrence_zone: false,
     }
 }
 
@@ -1598,6 +1603,11 @@ mod tests {
         let cal = map_calendar(entry);
         assert!(cal.read_only);
         assert_eq!(cal.color.unwrap().hex, "#0078d4");
+        // Every zone, at both edges; no occurrence of its own until the
+        // adapter reads series heads (T8, F1).
+        assert_eq!(cal.time_zones, cal_core::CalendarZones::Every);
+        assert!(cal.end_zone);
+        assert!(!cal.occurrence_zone);
     }
 
     #[test]

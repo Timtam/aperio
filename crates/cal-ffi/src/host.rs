@@ -1720,8 +1720,10 @@ impl Host {
 
     /// An account's recurrence capabilities, by the host's one rule
     /// ([`host_core::builtin_adapters::recurrence_capabilities_for_account`]):
-    /// the built-in manifests first, so the phone's own calendars say they
-    /// store no series zone, then the loaded plugins.
+    /// the built-in manifests first, so the phone's own calendars offer no
+    /// repeat (DESIGN-event-time-zone.md, P1), then the loaded plugins. The
+    /// zones a calendar keeps are on the calendar itself
+    /// (`cal_core::Calendar::time_zones`, T8).
     fn recurrence_caps_for_account(
         &self,
         account_id: &str,
@@ -15954,6 +15956,8 @@ mod tests {
     /// event row and records the JSON an update hands it.
     struct RowBridge {
         row: String,
+        /// The calendar listing the bridge answers; empty, none.
+        calendars: String,
         written: Mutex<Vec<String>>,
     }
 
@@ -15965,7 +15969,10 @@ mod tests {
             false
         }
         fn list_calendars(&self) -> Result<String, DeviceCalError> {
-            Err(DeviceCalError::Unavailable)
+            if self.calendars.is_empty() {
+                return Err(DeviceCalError::Unavailable);
+            }
+            Ok(self.calendars.clone())
         }
         fn get_events(&self, _: String, _: String, _: String) -> Result<String, DeviceCalError> {
             Ok(format!("[{}]", self.row))
@@ -16044,6 +16051,7 @@ mod tests {
             row.as_object_mut().unwrap().extend(row_keys.clone());
             let bridge = Arc::new(RowBridge {
                 row: row.to_string(),
+                calendars: String::new(),
                 written: Mutex::new(Vec::new()),
             });
             let adapter =
@@ -16072,6 +16080,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn reads_the_calendar_zone_facts_of_the_contract() {
+        // What each bridge's listCalendars says of a calendar's zones (T8,
+        // DESIGN-event-time-zone.md), read through the provider the host
+        // builds: the end zone is the platform's own statement, every zone
+        // and no occurrence zone the adapter's (P2, T9). A bridge that leaves
+        // the key out keeps no end zone. check-ffi-bridges.mjs holds each
+        // bridge's listing to the same file.
+        use cal_core::CalendarFeature;
+        const CONTRACT: &str = include_str!("../../../shared/contracts/deviceEventZones.json");
+        let contract: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
+        let facts = contract["calendar"]["facts"].as_object().unwrap();
+        assert_eq!(
+            facts.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["android", "ios"]
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let listed = |said: &serde_json::Map<String, serde_json::Value>| {
+            let mut row = serde_json::json!({ "id": "7", "name": "Kalender" });
+            row.as_object_mut().unwrap().extend(said.clone());
+            let bridge = Arc::new(RowBridge {
+                row: String::new(),
+                calendars: format!("[{row}]"),
+                written: Mutex::new(Vec::new()),
+            });
+            let adapter =
+                adapter_device_calendar::DeviceAdapter::new(Arc::new(BridgeDeviceProvider {
+                    bridge,
+                }));
+            runtime
+                .block_on(adapter.list_calendars())
+                .unwrap()
+                .remove(0)
+        };
+        for (platform, said) in facts {
+            let said = said.as_object().unwrap();
+            let calendar = listed(said);
+            assert_eq!(
+                calendar.end_zone,
+                said["end_zone"].as_bool().unwrap(),
+                "{platform}"
+            );
+            assert_eq!(calendar.time_zones, cal_core::CalendarZones::Every);
+            assert!(!calendar.occurrence_zone, "{platform}");
+        }
+        assert!(!listed(&serde_json::Map::new()).end_zone);
     }
 
     #[test]

@@ -90,6 +90,10 @@ pub fn synthesise_calendar(contact_list_id: &str, list_name: &str) -> Calendar {
         default_sound: None,
         invitation_import: Default::default(),
         keeps_uid: false,
+        // Synthesised and read-only: the defaults (T8).
+        time_zones: cal_core::CalendarZones::Every,
+        end_zone: true,
+        occurrence_zone: false,
     }
 }
 

@@ -2,12 +2,12 @@
   "what": "The wire contract for a device event's zones (DESIGN-event-time-zone.md, 3e): the keys the native bridges write into an event row and read from a write (IosDeviceEventStore.swift, AndroidDeviceCalendar.kt), and how the device adapter reads each row. Rust's test reads these samples through the provider the Host builds and checks that a write names every key a bridge reads from it; mobile/scripts/check-ffi-bridges.mjs holds the keys each bridge writes and reads to the keys named here, both ways. So a key renamed in a bridge, in the adapter or here fails a check instead of going silent.",
   "why": "Nothing compiles Swift outside the iOS release workflow, and serde ignores a key it does not know: a misspelled zone key would read every device event as one without a zone, and the next save would leave the platform's zone or write UTC where Aperio knew one.",
   "writtenBy": [
-    "mobile/modules/cal-ffi/ios/IosDeviceEventStore.swift (eventDict)",
-    "mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi/AndroidDeviceCalendar.kt (getEvents, readEventById)"
+    "mobile/modules/cal-ffi/ios/IosDeviceEventStore.swift (eventDict, listCalendars)",
+    "mobile/modules/cal-ffi/android/src/main/java/expo/modules/calffi/AndroidDeviceCalendar.kt (getEvents, readEventById, listCalendars)"
   ],
   "readBy": [
-    "crates/adapter-device-calendar/src/lib.rs (DeviceEvent, map_event)",
-    "crates/cal-ffi/src/host.rs (reads_the_event_zones_contract, through the Host's provider)"
+    "crates/adapter-device-calendar/src/lib.rs (DeviceEvent, map_event, DeviceCalendar, map_calendar)",
+    "crates/cal-ffi/src/host.rs (reads_the_event_zones_contract, reads_the_calendar_zone_facts_of_the_contract, through the Host's provider)"
   ],
   "keys": {
     "ios": {
@@ -20,6 +20,15 @@
       "write": ["tzid", "end_tzid"],
       "note": "EVENT_TIMEZONE and EVENT_END_TIMEZONE, raw."
     }
+  },
+
+  "calendar": {
+    "what": "What each bridge's listCalendars says on a calendar row about zones (DESIGN-event-time-zone.md, T8), read into DeviceCalendar and Calendar::end_zone. The value is the platform's own statement, so the check holds key and value. A bridge that leaves the key out reads as no end zone.",
+    "facts": {
+      "ios": { "end_zone": false },
+      "android": { "end_zone": true }
+    },
+    "note": "EventKit keeps one zone per event; Android keeps EVENT_END_TIMEZONE. Every zone and no occurrence zone are the adapter's own (P2, T9), not the bridge's."
   },
 
   "samples": [

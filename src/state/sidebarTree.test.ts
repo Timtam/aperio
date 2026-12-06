@@ -47,6 +47,9 @@ stores_occurrence_exceptions: false,
 invitation_import: 'not-kept',
 keeps_uid: false,
 invites_by_file: false,
+time_zones: 'all',
+end_zone: true,
+occurrence_zone: false,
 });
 
 const makeTaskList = (

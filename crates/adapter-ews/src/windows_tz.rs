@@ -43,6 +43,27 @@ pub use microsoft_zones::{
     WindowsZoneWrite,
 };
 
+/// The zones Exchange keeps for an event, which the adapter states on every
+/// calendar it lists (`Calendar::time_zones`, decision 97a;
+/// DESIGN-event-time-zone.md, T8): each canonical tzdata zone the Windows
+/// table writes with an id, sorted. Computed once from the table, so it
+/// cannot drift from what a write sends. A zone one server does not know
+/// still refuses a series by name when it is written (41a, 98a, D4); a
+/// single's save drops it with a log line (F3).
+pub fn stored_zones() -> &'static [String] {
+    static ZONES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    ZONES.get_or_init(|| {
+        let mut zones: Vec<String> = cal_core::Zone::all()
+            .filter_map(|zone| cal_core::canonical_zone(zone.name()))
+            .filter(|zone| matches!(windows_zone_for(Some(zone), None), WindowsZoneWrite::Id(_)))
+            .map(str::to_string)
+            .collect();
+        zones.sort();
+        zones.dedup();
+        zones
+    })
+}
+
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 

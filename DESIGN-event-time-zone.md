@@ -22,6 +22,9 @@ Entscheidungen D1 bis D5 vom 6. Dezember); mit 3e lesen und schreiben die
 Gerätekalender auf iPhone und Android die Zonen jedes Termins mit Uhrzeit,
 jedes Vorkommen wie einen Einzeltermin, und nehmen ohne Beweis keine Zone
 weg (Entscheidung A1 vom 6. Dezember). Damit liefert jeder Leser die Zonen.
+Mit 4a, dem ersten Schritt von PR 4, sagt jeder Kalender selbst, welche
+Zonen er speichert, ob er am Ende eine eigene trägt und ob ein Vorkommen eine
+eigene tragen kann (T8; Entscheidungen P1 bis P4 vom 6. Dezember).
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -316,17 +319,22 @@ geht eine Mail, und das eigene Ende einer Serie geht auf die Zone des Beginns
 (W2). Kein Zeitpunkt verschiebt sich dabei, weil die Zonen vor Beginn und Ende
 gehen (240). Beide Fenster enden mit dem ersten Abruf nach dem Update.
 
-**T8 — Was ein Kalender über Zonen erklärt.** Die Angabe wandert von
-`recurrence.time_zones` an den Kalender selbst, denn sie gilt jetzt für jeden
-Termin:
-- `time_zones`: welche Zonen er speichert („alle“, „keine“ oder eine Liste;
-  Exchange behält seine Liste, 97a, und die Abfrage beim Server, 41a). Die
-  Gerätekalender speichern keine Regel, aber eine Zone je Termin: Sie werden
-  „alle“.
-- `end_zone`: ob er am Ende eine eigene Zone speichert (EventKit nicht).
+**T8 — Was ein Kalender über Zonen erklärt.** Die Angabe ist von
+`recurrence.time_zones` im Manifest an den Kalender selbst gewandert
+(`cal_core::Calendar`, gebaut mit 4a), denn sie gilt jetzt für jeden Termin.
+Jeder Adapter setzt sie je Kalender:
+- `time_zones` (`CalendarZones`): welche Zonen er speichert („alle“, „keine“
+  oder eine Liste; Exchange nennt seine Liste, 97a, die der Adapter jetzt
+  selbst berechnet, und fragt beim Schreiben weiter den Server, 41a). Die
+  Gerätekalender speichern keine Regel, aber eine Zone je Termin: Sie sagen
+  „alle“ (P2).
+- `end_zone`: ob er am Ende eine eigene Zone speichert (EventKit nicht; die
+  Brücke sagt es je Plattform).
 - `occurrence_zone`: ob er ein Vorkommen einer Serie mit eigener Zone schreiben
-  kann (E11; iCloud/CalDAV und Google ja, Exchange nein).
-Die Oberfläche liest nur diese Angaben, nie den Namen eines Adapters (140a).
+  kann (E11; iCloud/CalDAV und Google ja, ab 4c und 4d; Exchange nein).
+Eine Kalenderliste ohne die Felder liest als alle Zonen, Endzone ja und
+Vorkommen-Zone nein. Die Oberfläche liest nur diese Angaben, nie den Namen
+eines Adapters (140a).
 
 **T9 — Vorkommen.** Wo der Kalender `occurrence_zone` erklärt, trägt ein
 geändertes Vorkommen seine eigenen Zonen, Vorgabe die der Serie; sonst die der
@@ -573,8 +581,8 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   der Rust-Adapter für beide Plattformen. Die Schlüssel stehen im Vertrag
   `shared/contracts/deviceEventZones.json`, den ein Rust-Test und
   `check-ffi-bridges.mjs` gegen beide Brücken halten, wie den Zugriffsstatus
-  (187). `CACHE_GENERATION` bleibt 12, und `plugin.json` erklärt bis PR 4
-  weiter `time_zones: "none"`.
+  (187). `CACHE_GENERATION` bleibt 12, und `plugin.json` erklärte bis 4a
+  weiter `time_zones: "none"` (seitdem sagt es der Kalender selbst, T8).
 
 Entscheidungen (Toni, 2026-12-05, per Rückfrage):
 
@@ -732,8 +740,9 @@ kann es ändern):
   schreibt wie bisher. Ein Vorkommen bekommt beim Schreiben keine eigene
   Sperre: Der Leser gibt ihm keine Zone, und eine aufgeklappte Serie gibt es
   bei Microsoft 365 nicht.
-- Die Kalender-Angaben bleiben unverändert (kein `time_zones` im Manifest);
-  ein Hinweis für Nutzer kommt erst nach 3e.
+- Die Kalender-Angaben blieben unverändert (kein `time_zones` im Manifest;
+  seit 4a stehen sie am Kalender, T8); ein Hinweis für Nutzer kommt erst
+  nach 3e.
 
 Entscheidungen zu 3d (Toni, 2026-12-06, per Rückfrage):
 
@@ -766,8 +775,8 @@ Zu 3d ebenso ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann
 es ändern):
 - Nur Exchanges `READ_RULE` steigt, auf 9, und der Test hält `(1, 9)` fest;
   `microsoft_zones::READ_RULE` bleibt 1, `ITEM_PARSER` 8 und
-  `CACHE_GENERATION` 12. Die Kalender-Angaben bleiben, wie sie sind (T8 kommt
-  mit PR 4).
+  `CACHE_GENERATION` 12. Die Kalender-Angaben blieben, wie sie waren; T8 kam
+  mit 4a.
 - Beide Ränder werden vom Beginn des Termins aus benannt, die Gerätezone
   zuerst. Regel, Enddatum und erster Tag einer Serie bleiben auf der Zone des
   Beginns.
@@ -890,10 +899,10 @@ kann es ändern):
 - Eine Android-Zeile ohne Endzone liest als Zone des Beginns; das nächste
   Speichern schreibt diese Zone dann auch in `EVENT_END_TIMEZONE`. Das
   ändert die Zeile, nicht ihre Zeit.
-- Die Kalender-Angaben (`time_zones`, `end_zone`, `occurrence_zone`) warten
-  auf PR 4. Dort müssen `end_zone` und die speicherbaren Zonen je Plattform
-  aus der Kalenderliste der Brücke kommen, nicht aus `plugin.json`, das
-  iPhone und Android teilen.
+- Die Kalender-Angaben (`time_zones`, `end_zone`, `occurrence_zone`) warteten
+  auf PR 4. Mit 4a kommt `end_zone` je Plattform aus der Kalenderliste der
+  Brücke, nicht aus `plugin.json`, das iPhone und Android teilen; die
+  speicherbaren Zonen sind bis Stufe 2 „alle“ (P2).
 - Der UniFFI-Trait und seine Doc-Kommentare bleiben unverändert (die Brücke
   reicht JSON).
 
@@ -908,6 +917,96 @@ Datei-Import nehmen die Gerätezone ebenso zuerst. Kein Neubau über
 ersten Mal einzeln ändern, solange ihr Kopf beim Server noch die eigene Zone
 trägt; ein schon geändertes lässt sich weiter ändern. Die Lesefehler der
 VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
+
+## PR 4 in fünf Schritten (2026-12-06)
+
+Die Kartierung (wf_6738a4e6-f00, nur lesend, auf
+`feat/event-zone-device-calendar` 0018c9ea, also main fb50b5a6 mit 3e) hat
+T8 und T9 in fünf Schritte geteilt:
+
+- **4a — die Angaben am Kalender (T8).** Rust, TypeScript, Swift und Kotlin;
+  braucht einen App-Build.
+- **4b — Vorkommen und herausgelöste Termine in den Editoren (T9, E6).** Nur
+  TypeScript, kein neuer Leser; gebaut wie 3a. Die Regel steht einmal in
+  `shared`, neben `zonesToSave`: Ein aufgeklapptes Vorkommen hat die Zonen
+  seiner Serie, ein schon geändertes seine eigenen, ein ganztägiges keine.
+- **4c — CalDAV, iCloud, iCal-Abo, Datei-Import und Einladungsdatei** lesen
+  und schreiben die Zonen geänderter Vorkommen; jede `TZID` bekommt ihre
+  `VTIMEZONE`. Die Lesart steigt (`READING_RULE` 2), `occurrence_zone` wird
+  wahr.
+- **4d — Google** liest und schreibt die Zonen seiner Ausnahmen;
+  `occurrence_zone` wird wahr.
+- **4e — Exchange** zeigt an Ausnahmen die Zonen der Serie, nur zum Lesen;
+  das Herauslösen nimmt sie mit (E6). `READ_RULE` 10.
+
+4a und 4b kommen zuerst, untereinander in beliebiger Reihenfolge; 4c bis 4e
+danach, untereinander frei. Sie brauchen 4b, weil die Lehre aus T7 gilt: Die
+Editoren reichen die Zonen durch, bevor ein Leser sie liefert, sonst sieht
+`changed_fields` eine Zonenänderung, die niemand gemacht hat. 4b bis 4e gehen
+in einen App-Build.
+
+Entscheidungen (Toni, 2026-12-06, per Rückfrage):
+
+- **P1 — Die Kalender von „Dieses Gerät“ bieten keine Wiederholung mehr an**
+  (Manifest `frequencies: []`, `interval_frequencies: []`). Kein Schreiber
+  des Gerätekalenders schickt eine Regel; bisher meldete das Speichern
+  Erfolg, und die Wiederholung fehlte. Mit „alle Zonen“ (P2) erschiene sonst
+  die Zonen-Auswahl einer Serie, die nie gespeichert wird. Wege, die eine
+  Regel trotzdem dorthin tragen (Verschieben, Kopieren, der Import des
+  Handys, eine vorher gewählte Wiederholung), verlieren sie weiter still; sie
+  stehen in der TODO.
+- **P2 — Die Gerätekalender sagen jetzt „alle Zonen“, wie T8 sagt;** die
+  genaue Liste je Handy kommt mit Stufe 2, die sie als erste liest (E4).
+- **P3 — Exchange: Der Leser gibt jeder Ausnahme die Zonen ihrer Serie, der
+  Schreiber bleibt gesperrt** (4e). Editor, Herauslösen und Einladungsdatei
+  lesen so eine Quelle.
+- **P4 — Google liest seine Ausnahmen über eine eigene Lesemarke neu** (wie
+  Microsoft 365, G3), nicht über `CACHE_GENERATION` 13.
+
+Ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann es ändern):
+
+- Die drei Angaben stehen an `cal_core::Calendar` (T8, 140a); jeder Adapter
+  setzt sie je Kalender, und nur so können iPhone und Android verschiedene
+  Werte haben. Der Host stempelt keine Zonen-Angabe mehr aus dem Manifest.
+- Eine Kalenderliste oder ein Schnappschuss ohne die Felder liest als alle
+  Zonen, eigene Endzone ja (nichts lehnt sie heute ab) und Vorkommen-Zone
+  nein (die sichere Richtung nach F1).
+- Der Typ heißt `CalendarZones` (vorher `SeriesTimeZones`), wie sein
+  TypeScript-Gegenstück. `WriteRefusal::SeriesZoneNotStorable` behält seinen
+  Namen bis T10.
+- Die Exchange-Liste (97a) berechnet der Adapter einmal je Prozess
+  (`windows_tz::stored_zones`): jede kanonische Zone, die die CLDR-Tabelle
+  mit einer Windows-Id schreibt, 334 mit CLDR 49 und tzdata 2026f, ohne
+  Troll, Scoresbysund, Casey und Vostok. `cargo xtask windows-zones` schreibt
+  nur noch die Tabelle. 41a bleibt eine Abfrage beim Schreiben.
+- `RecurrenceCapabilities` lehnt unbekannte Schlüssel ab
+  (`deny_unknown_fields`): Ein `time_zones`, das in einer `plugin.json`
+  stehen bliebe, fiele sonst still weg.
+- Das Ende kommt als roher Schlüssel `end_zone` aus der Kalenderliste der
+  Brücke (iPhone nein, Android ja), nicht aus `plugin.json`, das beide
+  teilen. Der Vertrag steht als Abschnitt `calendar` in
+  `shared/contracts/deviceEventZones.json`; `check-ffi-bridges.mjs` hält
+  Schlüssel und Wert in beiden `listCalendars`, ein Test in `cal-ffi` liest
+  ihn durch `DeviceAdapter::list_calendars`. Ein fehlender Schlüssel liest
+  als nein. Der UniFFI-Trait bleibt.
+- Werte: CalDAV und Google sagen „Vorkommen-Zone ja“ erst in ihrem eigenen
+  Schritt (4c, 4d). Microsoft 365, lokale Kalender, Gerätekalender, iCal-Abos,
+  Geburtstage und Videokonferenz-Kalender sagen nein; Microsoft 365 bleibt
+  bei F1, bis der Adapter Serienköpfe liest. Ob Android-Sync-Konten eine
+  eigene Endzone behalten, ist ungemessen (F7).
+- Kein `CACHE_GENERATION`, keine DB-Migration, kein Sync-Schema: Die
+  Kalenderliste wird bei jedem Durchgang neu gelesen (`replace_listing`).
+  Bis zum ersten Durchgang nach dem Update gelten die Vorgaben, bei Exchange
+  also „alle“; der Adapter lehnt eine Zone, die er nicht speichern kann, bei
+  einer Serie weiter ab (98a, D4), und ein Einzeltermin verliert sie mit
+  einer Protokollzeile (F3).
+- Fertig ist PR 4, wenn `git grep -n -i "PR 4"` in Code, Tests, `web/` und
+  TODO keinen vorläufigen Verweis mehr findet, auch nicht „until stage 1's
+  PR 4“, „PR 4's … step“ oder eine über zwei Zeilen umbrochene Form; die
+  Entscheidungen in diesem Entwurf (etwa F1) behalten ihren Wortlaut.
+
+4a ist gebaut (2026-12-06). Die Oberfläche liest die Zonen eines Kalenders
+nur über `calendarZonesOf` (`shared/seriesZoneForm.ts`), am Kalender selbst.
 
 ## Fallen, die still etwas kaputt machen würden
 
@@ -955,6 +1054,16 @@ VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
   Beginn und Ende und nie `nil`, sonst würde der Termin schwebend. Ein
   Gerätetermin trägt kein ETag, also hält dort kein Beweis aus 106 oder D1:
   Wer eine Zone entfernen will, braucht erst einen (A1).
+- Ein `time_zones`, das in einer `plugin.json` unter `recurrence` stehen
+  bliebe, fiele ohne `deny_unknown_fields` still weg; Exchange läse dann
+  „alle“, und erst das Schreiben merkte es: Eine Serie lehnt der Adapter ab,
+  ein Einzeltermin verliert die Zone mit einer Protokollzeile (F3) (4a).
+- `calendarZonesOf` nimmt eine Form, deren Felder alle optional sind: Ein
+  falscher Lesepfad kompiliert und antwortet still „all“. Nur der Test mit
+  einer Exchange-ähnlichen Zeile fängt das (4a).
+- Ein Schlüssel, den eine Brücke in `listCalendars` weglässt oder umbenennt,
+  liest in Rust still als „keine Endzone“; `check-ffi-bridges.mjs` hält ihn
+  mit dem Vertrag (4a).
 - Ein `UTC` am Ende neben einer Zone am Beginn kann als 43b-Marke
   zurückkommen und dann auch den Beginn leeren (L-c, ungemessen).
 - Das Ziehen in der Ansicht rechnet heute mit `setDate` in Gerätezeit (T13).

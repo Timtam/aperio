@@ -222,6 +222,10 @@ Im Termin-Dialog unter **Wiederholung** wählst du ein Muster:
 - täglich, wöchentlich (mit Wochentagen), monatlich, jährlich,
 - ein **Ende** (nie, nach X Malen, bis zu einem Datum).
 
+Die Kalender unter **Dieses Gerät** auf dem Handy bieten keine Wiederholung
+an: Dort schreibt Aperio noch keine Wiederholungen. Lege eine Serie in einem
+anderen Kalender an.
+
 Beim Bearbeiten oder Löschen eines wiederkehrenden Termins fragt Aperio vorab,
 ob sich die Änderung auf **nur diesen Termin**, **diesen und alle folgenden**
 oder die **ganze Serie** beziehen soll – dieselben drei Umfänge wie bei anderen

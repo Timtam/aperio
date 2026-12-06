@@ -20,7 +20,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::{ZoneChoice, ZoneOffset, ZoneRef};
-use crate::SeriesTimeZones;
+use crate::CalendarZones;
 
 /// How far "from today on" reaches when zones are grouped: two years, the end
 /// included. One year let Havana, a month before its last summer-time change,
@@ -171,10 +171,10 @@ pub struct ZoneGroupsQuestion {
     /// The zone name the device reports, as it reports it.
     #[serde(default)]
     pub device: Option<String>,
-    /// The zones the series' calendar stores, in the manifest's form (97a).
+    /// The zones the series' calendar stores, as the calendar says (97a, T8).
     #[serde(default)]
     #[cfg_attr(feature = "ts-export", ts(type = "\"all\" | \"none\" | Array<string>"))]
-    pub calendar_zones: SeriesTimeZones,
+    pub calendar_zones: CalendarZones,
     /// Names this device's clock library refuses: every listed name it
     /// refuses, and the series' stored name in its own spelling when it
     /// refuses that. A stored zone is kept as it is spelled (120a), so its

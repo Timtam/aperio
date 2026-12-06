@@ -31,8 +31,8 @@ movedMinutes: number,
  */
 newLengthMs: number | null, copy: CopyFacts, 
 /**
- * The zones the copy's calendar stores for a series (97a), in the
- * manifest's form.
+ * The zones the copy's calendar stores, as the calendar says
+ * (`Calendar::time_zones`; 97a, T8).
  */
 timeZones: "all" | "none" | Array<string>, 
 /**

@@ -11,7 +11,8 @@
   "adapter_kind": "device_calendar",
   "single_instance": true,
   "recurrence": {
-    "time_zones": "none"
+    "frequencies": [],
+    "interval_frequencies": []
   },
   "kind_names": {
     "device_calendar": {

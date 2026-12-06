@@ -203,6 +203,9 @@ Under **Recurrence** in the event dialog you choose a pattern:
 - daily, weekly (with weekdays), monthly, yearly,
 - an **end** (never, after X times, until a date).
 
+The calendars under **This device** on the phone offer no repeat: Aperio does
+not write repeat rules there yet. Create a series in another calendar.
+
 When editing or deleting a recurring event, Aperio asks up front whether the
 change should apply to **only this occurrence**, **this and all following**, or
 the **whole series** — the same three scopes other calendars (Google, Outlook)

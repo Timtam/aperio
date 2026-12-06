@@ -214,6 +214,9 @@ impl LocalAdapter {
                 // keep invitations from a file (I6).
                 invitation_import: cal_core::InvitationImport::Kept,
                 keeps_uid: true,
+                time_zones: cal_core::CalendarZones::Every,
+                end_zone: true,
+                occurrence_zone: false,
             });
         }
         Ok(out)
@@ -879,6 +882,9 @@ mod tests {
             default_sound: None,
             invitation_import: Default::default(),
             keeps_uid: false,
+            time_zones: cal_core::CalendarZones::Every,
+            end_zone: true,
+            occurrence_zone: false,
         }
     }
 

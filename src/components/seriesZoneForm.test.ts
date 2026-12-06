@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  DEFAULT_RECURRENCE_CAPABILITIES,
   DEVICE_CLOCK,
   DEVICE_ZONE_VIEW,
   calendarMoveMode,
@@ -228,16 +229,15 @@ describe('the zones a save writes (zonesToSave)', () => {
     });
   });
 
-  it('keeps a stored single\'s zones in a calendar that stores no series zone (3e)', () => {
-    // The device calendars declare `time_zones: "none"` until PR 4 (T8). A
-    // single there keeps its zones as read; with a repeat switched on, the
-    // save names none, which the device calendar reads as "leave the zone
-    // the platform stores" (A1) and writes no repeat either.
-    const deviceCalendar = (over: Partial<ZoneFormFacts> = {}) =>
+  it('keeps a stored single\'s zones in a calendar that stores no zone', () => {
+    // A calendar that says `time_zones: "none"` (T8): a single there keeps its
+    // zones as read, and with a repeat switched on the save names none, which
+    // a calendar without a proof reads as "leave the zone you store" (A1).
+    const noZoneCalendar = (over: Partial<ZoneFormFacts> = {}) =>
       facts({ calendarZones: 'none', ...over });
     const form = openZoneForm('single', undefined, false);
-    expect(zonesToSave(form, deviceCalendar({ repeats: false }), flight)).toEqual(flight);
-    expect(zonesToSave(form, deviceCalendar(), flight)).toEqual(none);
+    expect(zonesToSave(form, noZoneCalendar({ repeats: false }), flight)).toEqual(flight);
+    expect(zonesToSave(form, noZoneCalendar(), flight)).toEqual(none);
   });
 
   it('writes none for a new event, and none for an event made all-day here', () => {
@@ -590,7 +590,7 @@ describe('the facts of a form (zoneFacts)', () => {
       zoneFacts({
         rrule: 'FREQ=WEEKLY',
         allDay: false,
-        calendar: { recurrence_capabilities: { time_zones: ['Europe/Berlin'] } },
+        calendar: { time_zones: ['Europe/Berlin'] },
         deviceZone: 'Europe/Berlin',
       }),
     ).toEqual({
@@ -602,7 +602,17 @@ describe('the facts of a form (zoneFacts)', () => {
     });
     const blank = zoneFacts({ rrule: ' ', allDay: true, calendar: undefined, deviceZone: null, calendarMoved: true });
     expect(blank).toMatchObject({ repeats: false, calendarZones: 'all', calendarMoved: true });
-    expect(calendarZonesOf({ recurrence_capabilities: null })).toBe('all');
+    expect(calendarZonesOf({})).toBe('all');
+    expect(calendarZonesOf(null)).toBe('all');
+    // T8: the calendar row names its zones itself; a list left in the
+    // recurrence capabilities, where the manifest kept it, is not read.
+    const exchangeRow = {
+      time_zones: ['Europe/Berlin', 'Asia/Kolkata'],
+      recurrence_capabilities: { ...DEFAULT_RECURRENCE_CAPABILITIES },
+    };
+    expect(calendarZonesOf(exchangeRow)).toEqual(['Europe/Berlin', 'Asia/Kolkata']);
+    const oldShape = { recurrence_capabilities: { time_zones: ['Europe/Berlin'] } };
+    expect(calendarZonesOf(oldShape as Parameters<typeof calendarZonesOf>[0])).toBe('all');
   });
 });
 
@@ -697,8 +707,9 @@ describe('a title suggestion (prefillMoveMode)', () => {
     expect(onUtc.clock).toEqual({ kind: 'series', tzid: null });
     expect(prefillMoveMode(untouchedNew, onUtc, repeating)).toBe(calendarMoveMode(untouchedNew, onUtc));
     expect(prefillMoveMode(untouchedNew, onUtc, repeating)).toBe('values');
-    // A repeating new event in a device calendar stands on the device's clock
-    // (DEVICE_ZONE_VIEW) and still repeats.
+    // A repeating new event in a calendar that stores no zone (`time_zones:
+    // "none"`) stands on the device's clock (DEVICE_ZONE_VIEW) and still
+    // repeats.
     expect(zoneFormView(untouchedNew, facts({ calendarZones: 'none' }))).toBe(DEVICE_ZONE_VIEW);
     const series = openZoneForm('series', 'Europe/Berlin', false);
     expect(prefillMoveMode(series, onUtc, repeating)).toBe('instants');

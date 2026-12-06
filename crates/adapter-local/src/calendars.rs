@@ -80,6 +80,11 @@ impl LocalAdapter {
             // it is (I6).
             invitation_import: InvitationImport::Kept,
             keeps_uid: true,
+            // The local store keeps every zone at each edge; it has no exception
+            // row for an occurrence (decision 91).
+            time_zones: cal_core::CalendarZones::Every,
+            end_zone: true,
+            occurrence_zone: false,
         })
     }
 
@@ -234,6 +239,11 @@ impl LocalAdapter {
             // it is (I6).
             invitation_import: InvitationImport::Kept,
             keeps_uid: true,
+            // The local store keeps every zone at each edge; it has no exception
+            // row for an occurrence (decision 91).
+            time_zones: cal_core::CalendarZones::Every,
+            end_zone: true,
+            occurrence_zone: false,
         }))
     }
 
@@ -342,6 +352,11 @@ impl CalendarFeature for LocalAdapter {
                     // it is (I6).
                     invitation_import: InvitationImport::Kept,
                     keeps_uid: true,
+                    // The local store keeps every zone at each edge; it has no exception
+                    // row for an occurrence (decision 91).
+                    time_zones: cal_core::CalendarZones::Every,
+                    end_zone: true,
+                    occurrence_zone: false,
                 });
             }
             Ok(out)
@@ -830,7 +845,12 @@ mod tests {
     async fn an_own_meeting_here_is_invited_by_file() {
         let a = make_adapter();
         let cal = a.create_calendar("Work", None, None, None).unwrap();
-        assert!(a.list_calendars().await.unwrap()[0].invites_by_file);
+        let listed = a.list_calendars().await.unwrap().remove(0);
+        assert!(listed.invites_by_file);
+        // Every zone, at both edges; no occurrence zone of its own (T8).
+        assert_eq!(listed.time_zones, cal_core::CalendarZones::Every);
+        assert!(listed.end_zone);
+        assert!(!listed.occurrence_zone);
         let start = Utc::now();
         let created = a
             .create_event(

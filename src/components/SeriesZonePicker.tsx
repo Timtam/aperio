@@ -16,6 +16,7 @@ import {
   zoneOffsets,
   zonePickerList,
   zoneRegionNames,
+  type CalendarZones,
   type ZonePick,
 } from '@aperio/shared';
 
@@ -27,8 +28,8 @@ const COUNT_PAUSE_MS = 600;
 /** How far Page Up and Page Down move the marking. */
 const PAGE = 10;
 
-/** The zones the series' calendar stores, in the manifest's form (97a). */
-export type CalendarZones = 'all' | 'none' | string[];
+/** The zones the series' calendar stores (97a, T8). */
+export type { CalendarZones };
 
 export interface SeriesZonePickerProps {
   isOpen: boolean;
