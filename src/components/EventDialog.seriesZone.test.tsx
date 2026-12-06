@@ -330,8 +330,8 @@ describe('EventDialog → the zones a stored event keeps', () => {
   });
 
   it('keeps a UTC name and an alias as spelled', async () => {
-    // Google answers `Etc/UTC` for a single written without a zone; written
-    // back as none, it would read as a change.
+    // A row may carry a UTC name (an older reader's, or a copy's, F4);
+    // written back as none, it would read as a change.
     deviceInBerlin();
     const sent = await saveEditedEvent({
       ...FLIGHT,

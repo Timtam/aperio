@@ -19,7 +19,9 @@ use cal_core::{
     Reminder, ReminderKind,
 };
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveTime, TimeZone, Utc};
+use microsoft_zones::WindowsZoneRead;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
 use crate::error::{GraphError, GraphResult};
 
@@ -169,6 +171,23 @@ pub struct EventEntry {
     /// `singleInstance`, `occurrence`, `exception` or `seriesMaster`.
     #[serde(default, rename = "type")]
     pub event_type: Option<String>,
+    /// The series an occurrence or exception belongs to.
+    #[serde(default, rename = "seriesMasterId")]
+    pub series_master_id: Option<String>,
+    /// The zone the event's start was made in, as Microsoft names it: a
+    /// Windows id (`W. Europe Standard Time`), a tzdata name, `UTC`, or
+    /// `tzone://Microsoft/Custom` for a zone defined in full. Rows give
+    /// `start` and `end` in UTC (the adapter sends no `Prefer:
+    /// outlook.timezone`), so an event's zones are read here
+    /// (DESIGN-event-time-zone.md, T3). Part of the default property set: a
+    /// `$select` must name it, with `originalEndTimeZone`, `type`,
+    /// `seriesMasterId` and `isAllDay`.
+    #[serde(default, rename = "originalStartTimeZone")]
+    pub original_start_time_zone: Option<String>,
+    /// The zone the event's end was made in; `tzone://Microsoft/Utc` for an
+    /// event made without a zone (43b).
+    #[serde(default, rename = "originalEndTimeZone")]
+    pub original_end_time_zone: Option<String>,
     /// The iCalendar UID of the event — but of each OCCURRENCE on its own, so
     /// `calendarView` rows of a series carry one each (Graph docs). Taken for
     /// a single appointment only.
@@ -444,9 +463,13 @@ impl GraphDateTime {
     /// Convert to UTC. For `timeZone == "UTC"` we just append `Z`
     /// before parsing; anything else is a name the core knows
     /// (`cal_core::zone_of`: any ASCII case, links followed; Graph speaks
-    /// the IANA names natively). A wall time the zone skips or shows twice
-    /// is read as RFC 5545 reads it (`WallPolicy::Rfc5545`: the first of a
-    /// repeated hour, a skipped one with the offset from before).
+    /// the IANA names natively) or a Windows id Microsoft's shared rule
+    /// reads (`microsoft_zones::read_zone_id`), as an answer to a write may
+    /// carry one: refused, a write that landed would read as failed, and a
+    /// retried create would make the event twice. A wall time the zone
+    /// skips or shows twice is read as RFC 5545 reads it
+    /// (`WallPolicy::Rfc5545`: the first of a repeated hour, a skipped one
+    /// with the offset from before).
     pub(crate) fn to_utc(&self) -> GraphResult<DateTime<Utc>> {
         // Strip the seven-digit fractional second Graph likes to
         // emit but chrono rejects past three digits.
@@ -459,9 +482,15 @@ impl GraphDateTime {
                 .parse::<DateTime<Utc>>()
                 .map_err(|e| GraphError::Protocol(format!("graph datetime: {e}: {with_z}")));
         }
-        let tz = cal_core::zone_of(&self.time_zone).ok_or_else(|| {
-            GraphError::Protocol(format!("unknown timezone '{}'", self.time_zone))
-        })?;
+        let tz = cal_core::zone_of(&self.time_zone)
+            .or_else(|| match microsoft_zones::read_zone_id(&self.time_zone) {
+                WindowsZoneRead::Zone(zone) => cal_core::zone_of(zone),
+                WindowsZoneRead::Utc => Some(cal_core::Zone::UTC),
+                WindowsZoneRead::Unknown => None,
+            })
+            .ok_or_else(|| {
+                GraphError::Protocol(format!("unknown timezone '{}'", self.time_zone))
+            })?;
         let naive = chrono::NaiveDateTime::parse_from_str(&trimmed, "%Y-%m-%dT%H:%M:%S")
             .map_err(|e| GraphError::Protocol(format!("graph naive datetime: {e}")))?;
         // A wall time a change skips or shows twice is read as RFC 5545 reads
@@ -575,16 +604,43 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
     } else {
         (entry.start.to_utc()?, entry.end.to_utc()?)
     };
-    // Graph attaches the IANA zone to start/end (it speaks IANA natively);
-    // carry it for a timed recurring master so the frontend expands
-    // DST-correctly. All-day + plain UTC stay on the UTC path. A zone the
-    // core does not know (`cal_core::zone_of`, any case) was already refused
-    // by `start.to_utc()` above; only POST/PATCH responses carry masters.
-    let tzid = (!entry.is_all_day)
-        .then(|| entry.start.time_zone.clone())
-        .filter(|t| !t.is_empty() && t != "UTC");
+    // The zones of the event's two edges (DESIGN-event-time-zone.md, T3),
+    // by Microsoft's rule Exchange shares (`microsoft_zones::read_edges`): a
+    // Windows id or a tzdata name is its zone in tzdata's canonical spelling;
+    // `UTC`, an id no table knows and a zone defined in full (Graph sends no
+    // definition beside it) are none; the end marker `tzone://Microsoft/Utc`
+    // is none at both edges (43b). Rows give start and end in UTC, so the
+    // ids come from `originalStartTimeZone` and `originalEndTimeZone`, read
+    // as a pair; only a row without an original start reads the zones of
+    // its `start` and `end`, as an answer to a write may name them there. A
+    // missing end has the start's zone. An all-day event has none (46a), and
+    // an occurrence or exception of a series none until PR 4 (decision F1).
+    // Never fails: an id no rule reads is no zone.
+    let in_series = entry
+        .series_master_id
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty());
+    let occurrence = matches!(
+        entry.event_type.as_deref(),
+        Some("occurrence" | "exception")
+    ) || in_series;
+    let (tzid, end_tzid) = if entry.is_all_day || occurrence {
+        (None, None)
+    } else {
+        let (start_id, end_id) = match entry.original_start_time_zone.as_deref() {
+            Some(id) if !id.trim().is_empty() => {
+                (Some(id), entry.original_end_time_zone.as_deref())
+            }
+            _ => (
+                Some(entry.start.time_zone.as_str()),
+                Some(entry.end.time_zone.as_str()),
+            ),
+        };
+        microsoft_zones::read_edges(start_id, end_id, |_| WindowsZoneRead::Unknown)
+    };
+    // A master's end is read on the clock its start is written on.
     let recurrence = match entry.recurrence {
-        Some(r) => read_back_rrule(&r, start, entry.is_all_day, tzid.as_deref()).map(|rrule| {
+        Some(r) => read_back_rrule(&r, start, entry.is_all_day, tzid).map(|rrule| {
             EventRecurrence {
                 rrule,
                 exceptions: Vec::new(), // Graph models exceptions separately
@@ -592,8 +648,6 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
         }),
         None => None,
     };
-    // Only a series carries its zone for now; a single event stays without.
-    let tzid = recurrence.as_ref().and(tzid);
 
     let reminders = if entry.is_reminder_on {
         match entry.reminder_minutes_before_start {
@@ -669,8 +723,8 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
         end,
         all_day: entry.is_all_day,
         recurrence,
-        end_tzid: tzid.clone(),
-        tzid,
+        tzid: tzid.map(str::to_string),
+        end_tzid: end_tzid.map(str::to_string),
         color_label: None,
         // Graph's per-event color isn't mapped; colors are host-local overrides.
         color_hex: None,
@@ -1047,8 +1101,21 @@ pub fn new_event_to_body(new: &NewEvent) -> GraphResult<EventWriteBody> {
 
 /// [`new_event_to_body`] on a given device clock, so tests can pin one.
 fn new_event_to_body_in<D: TimeZone>(new: &NewEvent, device: &D) -> GraphResult<EventWriteBody> {
-    // The core's rule: an all-day series hands Graph no zone (decision 46a).
-    let tzid = cal_core::written_zone(new.series_zone(), new.all_day);
+    let repeats = new.recurrence.is_some();
+    let start_zone = edge_zone(
+        new.start,
+        new.all_day,
+        new.tzid.as_deref(),
+        repeats,
+        "start",
+    );
+    let end_zone = edge_zone(
+        new.end,
+        new.all_day,
+        new.end_tzid.as_deref(),
+        repeats,
+        "end",
+    );
     let reminder_minutes = first_reminder_minutes(&new.reminders);
     let body = EventWriteBody {
         subject: Some(new.title.clone()),
@@ -1056,8 +1123,8 @@ fn new_event_to_body_in<D: TimeZone>(new: &NewEvent, device: &D) -> GraphResult<
             content_type: "text".into(),
             content: c,
         }),
-        start: write_datetime_in(new.start, new.all_day, tzid, device),
-        end: write_datetime_in(new.end, new.all_day, tzid, device),
+        start: write_datetime_in(new.start, new.all_day, start_zone, device),
+        end: write_datetime_in(new.end, new.all_day, end_zone, device),
         is_all_day: new.all_day,
         location: new
             .location
@@ -1070,7 +1137,7 @@ fn new_event_to_body_in<D: TimeZone>(new: &NewEvent, device: &D) -> GraphResult<
                 &r.rrule,
                 new.start,
                 new.all_day,
-                tzid,
+                start_zone,
                 false,
                 device,
             )?)),
@@ -1088,8 +1155,9 @@ pub fn event_to_body(ev: &Event) -> GraphResult<EventWriteBody> {
 
 /// [`event_to_body`] on a given device clock, so tests can pin one.
 fn event_to_body_in<D: TimeZone>(ev: &Event, device: &D) -> GraphResult<EventWriteBody> {
-    // The core's rule: an all-day series hands Graph no zone (decision 46a).
-    let tzid = cal_core::written_zone(ev.series_zone(), ev.all_day);
+    let repeats = ev.recurrence.is_some();
+    let start_zone = edge_zone(ev.start, ev.all_day, ev.tzid.as_deref(), repeats, "start");
+    let end_zone = edge_zone(ev.end, ev.all_day, ev.end_tzid.as_deref(), repeats, "end");
     let reminder_minutes = first_reminder_minutes(&ev.reminders);
     Ok(EventWriteBody {
         subject: Some(ev.title.clone()),
@@ -1097,8 +1165,8 @@ fn event_to_body_in<D: TimeZone>(ev: &Event, device: &D) -> GraphResult<EventWri
             content_type: "text".into(),
             content: c,
         }),
-        start: write_datetime_in(ev.start, ev.all_day, tzid, device),
-        end: write_datetime_in(ev.end, ev.all_day, tzid, device),
+        start: write_datetime_in(ev.start, ev.all_day, start_zone, device),
+        end: write_datetime_in(ev.end, ev.all_day, end_zone, device),
         is_all_day: ev.all_day,
         location: ev
             .location
@@ -1111,7 +1179,7 @@ fn event_to_body_in<D: TimeZone>(ev: &Event, device: &D) -> GraphResult<EventWri
                 &r.rrule,
                 ev.start,
                 ev.all_day,
-                tzid,
+                start_zone,
                 ev.truncate_tail_overrides,
                 device,
             )?)),
@@ -1133,14 +1201,51 @@ fn event_to_body_in<D: TimeZone>(ev: &Event, device: &D) -> GraphResult<EventWri
     })
 }
 
-/// The zone a timed series' boundaries and repeat range are written in: its
+/// The zone one edge of an event goes out in (DESIGN-event-time-zone.md,
+/// T4): its stored zone, but none for an all-day event (46a). A zone Graph
+/// cannot be given goes out in UTC, the instant kept, with a log line
+/// (decision F3).
+///
+/// So does an edge of an event without a repeat whose time falls in an hour
+/// its zone shows twice: Graph gets a wall time, which names two instants
+/// there, and which one Exchange reads is not measured, so the edge could
+/// move by an hour. A series keeps its zone there, as before: its start is
+/// the clock it repeats on.
+fn edge_zone<'a>(
+    when: DateTime<Utc>,
+    all_day: bool,
+    stored: Option<&'a str>,
+    repeats: bool,
+    edge: &str,
+) -> Option<&'a str> {
+    let name = cal_core::written_zone(stored, all_day)?;
+    let Some((_, zone)) = graph_zone(false, Some(name)) else {
+        warn!(
+            edge,
+            zone = name,
+            "a zone Microsoft 365 cannot be given; the edge goes out in UTC"
+        );
+        return None;
+    };
+    if !repeats && zone.to_utc(zone.wall(when), cal_core::WallPolicy::Strict) != Some(when) {
+        warn!(
+            edge,
+            zone = name,
+            "an edge in an hour its zone shows twice goes out in UTC"
+        );
+        return None;
+    }
+    Some(name)
+}
+
+/// The zone a timed edge, and a series' repeat range, are written in: the
 /// stored zone where the core knows it (`cal_core::zone_of`, any case), sent
 /// as tzdata spells the name (`cal_core::tzdata_spelling`; a link stays a
 /// link): Graph takes IANA names, and whether it matches them in any case is
 /// unmeasured, so "europe/berlin" goes out as "Europe/Berlin" (review round
-/// 1). `None` for an all-day series (decision 46a; its `tzid` is `None`
-/// already) and where there is no such zone: that series is written in UTC.
-fn written_zone(all_day: bool, tzid: Option<&str>) -> Option<(&'static str, cal_core::Zone)> {
+/// 1). `None` for an all-day event (decision 46a) and where there is no such
+/// zone: that edge is written in UTC.
+fn graph_zone(all_day: bool, tzid: Option<&str>) -> Option<(&'static str, cal_core::Zone)> {
     if all_day {
         return None;
     }
@@ -1174,10 +1279,10 @@ fn write_datetime_in<D: TimeZone>(
                 .to_string(),
             time_zone: "UTC".into(),
         }
-    } else if let Some((name, tz)) = written_zone(all_day, tzid) {
-        // A zoned recurring master: send the LOCAL wall-clock + its IANA zone so
-        // Graph expands the series DST-correctly on its side (Graph accepts IANA
-        // names). A one-off is an exact instant, so it stays on the UTC branch.
+    } else if let Some((name, tz)) = graph_zone(all_day, tzid) {
+        // A zoned edge: its wall time and the zone's IANA name, so Graph
+        // shows the event on that clock and expands a series DST-correctly on
+        // its side (Graph accepts IANA names).
         GraphDateTimeWrite {
             date_time: tz.wall(when).format("%Y-%m-%dT%H:%M:%S").to_string(),
             time_zone: name.to_string(),
@@ -1227,7 +1332,7 @@ fn series_recurrence<D: TimeZone>(
     cut: bool,
     device: &D,
 ) -> GraphResult<RecurrenceObject> {
-    let zone = written_zone(all_day, tzid).map(|(_, zone)| zone);
+    let zone = graph_zone(all_day, tzid).map(|(_, zone)| zone);
     let first_day = match zone {
         _ if all_day => device_day(start, device),
         Some(zone) => zone.wall(start).date(),
@@ -1527,6 +1632,7 @@ mod tests {
             ev.start,
             Utc.with_ymd_and_hms(2026, 5, 25, 10, 0, 0).unwrap()
         );
+        assert_eq!((ev.tzid, ev.end_tzid), (None, None));
         assert_eq!(ev.reminders.len(), 1);
         match ev.reminders[0].kind {
             ReminderKind::Relative { minutes_before } => assert_eq!(minutes_before, 15),
@@ -1719,6 +1825,12 @@ mod tests {
             ev.start,
             Utc.with_ymd_and_hms(2026, 5, 25, 10, 0, 0).unwrap()
         );
+        // With no original zones beside them, the zones of start and end
+        // are the event's.
+        assert_eq!(
+            (ev.tzid.as_deref(), ev.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
     }
 
     #[test]
@@ -1809,6 +1921,7 @@ mod tests {
         let entry: EventEntry = serde_json::from_str(raw).unwrap();
         let ev = map_event(entry, "primary").unwrap().unwrap();
         assert_eq!(ev.tzid.as_deref(), Some("America/New_York"));
+        assert_eq!(ev.end_tzid.as_deref(), Some("America/New_York"));
     }
 
     #[test]
@@ -2460,6 +2573,541 @@ mod series_clock_tests {
             Utc.with_ymd_and_hms(2026, 3, 29, 1, 30, 0).unwrap()
         );
         assert_eq!(ev.end, Utc.with_ymd_and_hms(2026, 3, 29, 1, 30, 0).unwrap());
-        assert!(written_zone(false, Some("europe/berlin")).is_some());
+        // The zone reads in tzdata's spelling, so it goes back out as such.
+        assert_eq!(ev.tzid.as_deref(), Some("Europe/Berlin"));
+        assert!(graph_zone(false, Some("europe/berlin")).is_some());
+    }
+
+    // ---- Each event's zones (DESIGN-event-time-zone.md, step 3c-2) ----
+
+    /// A row as a list gives it: start and end in UTC (no `Prefer` header is
+    /// sent), the ids of the zones the event was made in beside them, and
+    /// `extra`'s fields over that.
+    fn listed(start_id: Option<&str>, end_id: Option<&str>, extra: serde_json::Value) -> Event {
+        let mut row = serde_json::json!({
+            "id": "ev-zone",
+            "subject": "Zone",
+            "start": { "dateTime": "2026-05-25T08:00:00.0000000", "timeZone": "UTC" },
+            "end":   { "dateTime": "2026-05-25T09:00:00.0000000", "timeZone": "UTC" },
+            "isAllDay": false
+        });
+        if let Some(id) = start_id {
+            row["originalStartTimeZone"] = id.into();
+        }
+        if let Some(id) = end_id {
+            row["originalEndTimeZone"] = id.into();
+        }
+        for (key, value) in extra.as_object().expect("fields") {
+            row[key] = value.clone();
+        }
+        let entry: EventEntry = serde_json::from_value(row).unwrap();
+        map_event(entry, "primary").unwrap().unwrap()
+    }
+
+    fn zones(ev: &Event) -> (Option<&str>, Option<&str>) {
+        (ev.tzid.as_deref(), ev.end_tzid.as_deref())
+    }
+
+    fn listed_zones(
+        start_id: Option<&str>,
+        end_id: Option<&str>,
+    ) -> (Option<String>, Option<String>) {
+        let ev = listed(start_id, end_id, serde_json::json!({}));
+        (ev.tzid, ev.end_tzid)
+    }
+
+    fn named(start: &str, end: &str) -> (Option<String>, Option<String>) {
+        (Some(start.into()), Some(end.into()))
+    }
+
+    const NONE: (Option<String>, Option<String>) = (None, None);
+
+    #[test]
+    fn a_windows_original_zone_reads_as_its_zone() {
+        let ev = listed(
+            Some("W. Europe Standard Time"),
+            Some("W. Europe Standard Time"),
+            serde_json::json!({}),
+        );
+        assert_eq!(zones(&ev), (Some("Europe/Berlin"), Some("Europe/Berlin")));
+        // The times still come from start and end.
+        assert_eq!(ev.start, at("2026-05-25T08:00:00Z"));
+        assert_eq!(ev.end, at("2026-05-25T09:00:00Z"));
+    }
+
+    #[test]
+    fn a_flight_reads_two_zones() {
+        assert_eq!(
+            listed_zones(
+                Some("W. Europe Standard Time"),
+                Some("Eastern Standard Time")
+            ),
+            named("Europe/Berlin", "America/New_York")
+        );
+    }
+
+    /// 43b: the end marker says the event was made without a zone, whatever
+    /// its start names; in any case and padded.
+    #[test]
+    fn a_zone_made_without_one_reads_none() {
+        assert_eq!(
+            listed_zones(
+                Some("Greenwich Standard Time"),
+                Some("tzone://Microsoft/Utc")
+            ),
+            NONE
+        );
+        assert_eq!(
+            listed_zones(
+                Some("W. Europe Standard Time"),
+                Some(" TZONE://microsoft/utc ")
+            ),
+            NONE
+        );
+    }
+
+    /// UTC is no zone, and a zone defined in full is none either: Graph
+    /// sends no definition beside it.
+    #[test]
+    fn custom_and_utc_ids_read_none() {
+        for (start, end) in [
+            ("UTC", "UTC"),
+            ("Etc/UTC", "Etc/UTC"),
+            ("", ""),
+            ("tzone://Microsoft/Custom", "tzone://Microsoft/Custom"),
+            ("Customized Time Zone", "Customized Time Zone"),
+        ] {
+            assert_eq!(listed_zones(Some(start), Some(end)), NONE, "{start:?}");
+        }
+        assert_eq!(
+            listed_zones(
+                Some("tzone://Microsoft/Custom"),
+                Some("W. Europe Standard Time")
+            ),
+            (None, Some("Europe/Berlin".into()))
+        );
+    }
+
+    /// The original ids are read as a pair: a missing or blank original end
+    /// has the start's zone, never the UTC of the row's `end`.
+    #[test]
+    fn the_original_pair_is_never_mixed() {
+        let berlin = named("Europe/Berlin", "Europe/Berlin");
+        assert_eq!(listed_zones(Some("W. Europe Standard Time"), None), berlin);
+        assert_eq!(
+            listed_zones(Some("W. Europe Standard Time"), Some("")),
+            berlin
+        );
+        assert_eq!(
+            listed_zones(Some("W. Europe Standard Time"), Some("  ")),
+            berlin
+        );
+        // Without an original start, the row's own pair is read: here UTC.
+        assert_eq!(listed_zones(None, Some("W. Europe Standard Time")), NONE);
+    }
+
+    /// Names come in tzdata's canonical spelling, a Windows id's and a
+    /// tzdata name's alike.
+    #[test]
+    fn an_iana_original_reads_canonical() {
+        assert_eq!(
+            listed_zones(Some("Asia/Calcutta"), Some("asia/calcutta")),
+            named("Asia/Kolkata", "Asia/Kolkata")
+        );
+        assert_eq!(
+            listed_zones(Some("UTC-11"), Some("UTC-11")),
+            named("Etc/GMT+11", "Etc/GMT+11")
+        );
+    }
+
+    /// F1: an occurrence or exception of a series carries no zone until
+    /// PR 4, whatever it names; a single does.
+    #[test]
+    fn occurrences_and_exceptions_read_no_zone() {
+        let berlin = |extra: serde_json::Value| {
+            let ev = listed(
+                Some("W. Europe Standard Time"),
+                Some("W. Europe Standard Time"),
+                extra,
+            );
+            (ev.tzid, ev.end_tzid)
+        };
+        assert_eq!(berlin(serde_json::json!({ "type": "occurrence" })), NONE);
+        assert_eq!(berlin(serde_json::json!({ "type": "exception" })), NONE);
+        assert_eq!(berlin(serde_json::json!({ "seriesMasterId": "m1" })), NONE);
+        assert_eq!(
+            berlin(serde_json::json!({ "type": "singleInstance" })),
+            named("Europe/Berlin", "Europe/Berlin")
+        );
+        assert_eq!(
+            berlin(serde_json::json!({ "seriesMasterId": " " })),
+            named("Europe/Berlin", "Europe/Berlin")
+        );
+    }
+
+    #[test]
+    fn an_all_day_row_reads_no_zone() {
+        let ev = listed(
+            Some("W. Europe Standard Time"),
+            Some("W. Europe Standard Time"),
+            serde_json::json!({
+                "isAllDay": true,
+                "start": { "dateTime": "2026-05-25T00:00:00.0000000", "timeZone": "W. Europe Standard Time" },
+                "end":   { "dateTime": "2026-05-26T00:00:00.0000000", "timeZone": "W. Europe Standard Time" }
+            }),
+        );
+        assert!(ev.all_day);
+        assert_eq!(zones(&ev), (None, None));
+    }
+
+    /// A master as a POST or PATCH answer may carry it, in a Windows id: its
+    /// end is read on that zone's clock, as for a tzdata name.
+    #[test]
+    fn a_master_on_a_windows_zone_reads_its_end_on_that_clock() {
+        let raw = r#"{
+            "id": "ev",
+            "type": "seriesMaster",
+            "start": { "dateTime": "2026-11-02T19:00:00.0000000", "timeZone": "Eastern Standard Time" },
+            "end":   { "dateTime": "2026-11-02T20:00:00.0000000", "timeZone": "Eastern Standard Time" },
+            "originalStartTimeZone": "Eastern Standard Time",
+            "originalEndTimeZone": "Eastern Standard Time",
+            "isAllDay": false,
+            "recurrence": {
+                "pattern": { "type": "daily", "interval": 1 },
+                "range": { "type": "endDate", "startDate": "2026-11-02", "endDate": "2026-11-10" }
+            }
+        }"#;
+        let entry: EventEntry = serde_json::from_str(raw).unwrap();
+        let ev = map_event(entry, "primary").unwrap().unwrap();
+        assert_eq!(ev.start, at("2026-11-03T00:00:00Z"));
+        assert_eq!(
+            zones(&ev),
+            (Some("America/New_York"), Some("America/New_York"))
+        );
+        assert_eq!(
+            ev.recurrence.expect("a master keeps its rule").rrule,
+            "FREQ=DAILY;UNTIL=20261111T045959Z"
+        );
+    }
+
+    /// An id no rule reads is no zone; the row is read all the same, since
+    /// one row that fails stops the whole read.
+    #[test]
+    fn an_unreadable_original_zone_never_fails_the_read() {
+        for (start, end) in [
+            ("Not/AZone", "Not/AZone"),
+            ("Mars Standard Time", ""),
+            ("\u{0}", "tzone://Microsoft/Other"),
+        ] {
+            let row = serde_json::json!({
+                "id": "ev",
+                "start": { "dateTime": "2026-05-25T08:00:00", "timeZone": "UTC" },
+                "end":   { "dateTime": "2026-05-25T09:00:00", "timeZone": "UTC" },
+                "originalStartTimeZone": start,
+                "originalEndTimeZone": end,
+                "isAllDay": false
+            });
+            let entry: EventEntry = serde_json::from_value(row).unwrap();
+            let ev = map_event(entry, "primary")
+                .expect("read")
+                .expect("an event");
+            assert_eq!(zones(&ev), (None, None), "{start:?}");
+        }
+    }
+
+    /// An answer that names a Windows id in `start` or `end` is read: the
+    /// write landed, and a failure here would make a retry write it twice.
+    #[test]
+    fn an_echo_in_a_windows_zone_is_read() {
+        let time = |date_time: &str, zone: &str| GraphDateTime {
+            date_time: date_time.into(),
+            time_zone: zone.into(),
+        };
+        assert_eq!(
+            time("2026-05-25T12:00:00.0000000", "W. Europe Standard Time")
+                .to_utc()
+                .unwrap(),
+            at("2026-05-25T10:00:00Z")
+        );
+        assert_eq!(
+            time("2026-05-25T12:00:00", "UTC-08").to_utc().unwrap(),
+            at("2026-05-25T20:00:00Z")
+        );
+        assert_eq!(
+            time("2026-05-25T12:00:00", "Greenwich Standard Time")
+                .to_utc()
+                .unwrap(),
+            at("2026-05-25T12:00:00Z")
+        );
+        // A padded UTC id is read by the shared rule, as UTC.
+        assert_eq!(
+            time("2026-05-25T12:00:00", " UTC ").to_utc().unwrap(),
+            at("2026-05-25T12:00:00Z")
+        );
+        assert!(time("2026-05-25T12:00:00", "Not/AZone").to_utc().is_err());
+    }
+
+    /// A single with times, `start` to `end` in the given zones.
+    fn single(
+        start: &str,
+        end: &str,
+        start_zone: Option<&str>,
+        end_zone: Option<&str>,
+    ) -> NewEvent {
+        let mut new = series(start, false, "FREQ=DAILY", None);
+        new.recurrence = None;
+        new.end = at(end);
+        new.tzid = start_zone.map(str::to_string);
+        new.end_tzid = end_zone.map(str::to_string);
+        new
+    }
+
+    /// The same single as an event already stored.
+    fn stored(new: &NewEvent) -> Event {
+        let mut ev = listed(None, None, serde_json::json!({}));
+        ev.start = new.start;
+        ev.end = new.end;
+        ev.all_day = new.all_day;
+        ev.recurrence = new.recurrence.clone();
+        ev.tzid = new.tzid.clone();
+        ev.end_tzid = new.end_tzid.clone();
+        ev
+    }
+
+    /// Both bodies Graph may get for `new`, on a device at UTC: a create's
+    /// and an update's.
+    fn bodies(new: &NewEvent) -> [serde_json::Value; 2] {
+        [
+            serde_json::to_value(new_event_to_body_in(new, &device(0)).unwrap()).unwrap(),
+            serde_json::to_value(event_to_body_in(&stored(new), &device(0)).unwrap()).unwrap(),
+        ]
+    }
+
+    fn edge(json: &serde_json::Value, side: &str) -> (String, String) {
+        (
+            json[side]["dateTime"].as_str().expect("a time").to_string(),
+            json[side]["timeZone"].as_str().expect("a zone").to_string(),
+        )
+    }
+
+    fn wall(date_time: &str, zone: &str) -> (String, String) {
+        (date_time.to_string(), zone.to_string())
+    }
+
+    #[test]
+    fn a_single_writes_each_wall_clock_in_its_own_zone() {
+        let flight = single(
+            "2026-06-05T08:00:00Z",
+            "2026-06-05T16:00:00Z",
+            Some("Europe/Berlin"),
+            Some("America/New_York"),
+        );
+        for json in bodies(&flight) {
+            assert_eq!(
+                edge(&json, "start"),
+                wall("2026-06-05T10:00:00", "Europe/Berlin")
+            );
+            assert_eq!(
+                edge(&json, "end"),
+                wall("2026-06-05T12:00:00", "America/New_York")
+            );
+        }
+    }
+
+    #[test]
+    fn a_single_without_zones_writes_utc() {
+        for json in bodies(&single(
+            "2026-06-05T08:00:00Z",
+            "2026-06-05T09:00:00Z",
+            None,
+            None,
+        )) {
+            assert_eq!(edge(&json, "start"), wall("2026-06-05T08:00:00", "UTC"));
+            assert_eq!(edge(&json, "end"), wall("2026-06-05T09:00:00", "UTC"));
+        }
+    }
+
+    #[test]
+    fn one_edge_zoned_writes_the_other_in_utc() {
+        let start_only = single(
+            "2026-06-05T08:00:00Z",
+            "2026-06-05T16:00:00Z",
+            Some("Europe/Berlin"),
+            None,
+        );
+        for json in bodies(&start_only) {
+            assert_eq!(
+                edge(&json, "start"),
+                wall("2026-06-05T10:00:00", "Europe/Berlin")
+            );
+            assert_eq!(edge(&json, "end"), wall("2026-06-05T16:00:00", "UTC"));
+        }
+        let end_only = single(
+            "2026-06-05T08:00:00Z",
+            "2026-06-05T16:00:00Z",
+            None,
+            Some("America/New_York"),
+        );
+        for json in bodies(&end_only) {
+            assert_eq!(edge(&json, "start"), wall("2026-06-05T08:00:00", "UTC"));
+            assert_eq!(
+                edge(&json, "end"),
+                wall("2026-06-05T12:00:00", "America/New_York")
+            );
+        }
+    }
+
+    /// F3: a zone Graph cannot be given goes out in UTC, the instant kept.
+    #[test]
+    fn a_zone_graph_cannot_be_given_goes_out_in_utc() {
+        let unknown = single(
+            "2026-06-05T08:00:00Z",
+            "2026-06-05T09:00:00Z",
+            Some("Customized Time Zone"),
+            Some("Not/AZone"),
+        );
+        for json in bodies(&unknown) {
+            assert_eq!(edge(&json, "start"), wall("2026-06-05T08:00:00", "UTC"));
+            assert_eq!(edge(&json, "end"), wall("2026-06-05T09:00:00", "UTC"));
+        }
+    }
+
+    /// Berlin shows 02:00 to 03:00 twice on 25 October 2026 (00:00 to 02:00
+    /// UTC). A wall time there names two instants, and which one Exchange
+    /// reads is not measured, so that edge goes out in UTC; the other keeps
+    /// its zone.
+    #[test]
+    fn an_edge_in_the_repeated_hour_goes_out_in_utc() {
+        let berlin = Some("Europe/Berlin");
+        let first_pass = single(
+            "2026-10-25T00:30:00Z",
+            "2026-10-25T03:00:00Z",
+            berlin,
+            berlin,
+        );
+        for json in bodies(&first_pass) {
+            assert_eq!(edge(&json, "start"), wall("2026-10-25T00:30:00", "UTC"));
+            assert_eq!(
+                edge(&json, "end"),
+                wall("2026-10-25T04:00:00", "Europe/Berlin")
+            );
+        }
+        let second_pass = single(
+            "2026-10-24T22:00:00Z",
+            "2026-10-25T01:30:00Z",
+            berlin,
+            berlin,
+        );
+        for json in bodies(&second_pass) {
+            assert_eq!(
+                edge(&json, "start"),
+                wall("2026-10-25T00:00:00", "Europe/Berlin")
+            );
+            assert_eq!(edge(&json, "end"), wall("2026-10-25T01:30:00", "UTC"));
+        }
+    }
+
+    /// A series keeps its zone there: its start is the clock it repeats on.
+    #[test]
+    fn a_series_start_in_the_repeated_hour_keeps_its_zone() {
+        let json = written(
+            &series(
+                "2026-10-25T00:30:00Z",
+                false,
+                "FREQ=DAILY",
+                Some("Europe/Berlin"),
+            ),
+            0,
+        );
+        assert_eq!(
+            edge(&json, "start"),
+            wall("2026-10-25T02:30:00", "Europe/Berlin")
+        );
+    }
+
+    /// The range starts on the day the start is written on, in the start's
+    /// zone, whatever zone the end has.
+    #[test]
+    fn a_series_range_starts_on_the_starts_day() {
+        let mut new = series(
+            "2026-11-01T23:30:00Z",
+            false,
+            "FREQ=WEEKLY",
+            Some("Europe/Berlin"),
+        );
+        new.end_tzid = Some("Europe/London".into());
+        let json = written(&new, 0);
+        assert_eq!(
+            edge(&json, "start"),
+            wall("2026-11-02T00:30:00", "Europe/Berlin")
+        );
+        assert_eq!(
+            edge(&json, "end"),
+            wall("2026-11-02T00:30:00", "Europe/London")
+        );
+        assert_eq!(json["recurrence"]["range"]["startDate"], "2026-11-02");
+    }
+
+    /// F2: a series made single keeps its zones.
+    #[test]
+    fn a_series_made_single_keeps_its_zones() {
+        let mut ev = stored(&single(
+            "2026-06-05T08:00:00Z",
+            "2026-06-05T09:00:00Z",
+            Some("Europe/Berlin"),
+            Some("Europe/Berlin"),
+        ));
+        ev.clear_recurrence = true;
+        let json = serde_json::to_value(event_to_body_in(&ev, &device(0)).unwrap()).unwrap();
+        // `null` itself, Graph's delete value: a missing key keeps the pattern.
+        assert_eq!(
+            json.get("recurrence"),
+            Some(&serde_json::Value::Null),
+            "{json}"
+        );
+        assert_eq!(
+            edge(&json, "start"),
+            wall("2026-06-05T10:00:00", "Europe/Berlin")
+        );
+        assert_eq!(
+            edge(&json, "end"),
+            wall("2026-06-05T11:00:00", "Europe/Berlin")
+        );
+    }
+
+    /// 46a: an all-day single hands Graph no zone, whatever it stores.
+    #[test]
+    fn an_all_day_single_with_a_zone_writes_utc_midnights() {
+        let mut day = single(
+            "2026-06-05T00:00:00Z",
+            "2026-06-06T00:00:00Z",
+            Some("Europe/Berlin"),
+            Some("Europe/Berlin"),
+        );
+        day.all_day = true;
+        for json in bodies(&day) {
+            assert_eq!(edge(&json, "start"), wall("2026-06-05T00:00:00", "UTC"));
+            assert_eq!(edge(&json, "end"), wall("2026-06-06T00:00:00", "UTC"));
+        }
+    }
+
+    /// What was read in a Windows id goes back out in tzdata's name, at the
+    /// same wall time.
+    #[test]
+    fn a_read_zone_is_written_back_as_tzdata_spells_it() {
+        let ev = listed(
+            Some("W. Europe Standard Time"),
+            Some("W. Europe Standard Time"),
+            serde_json::json!({}),
+        );
+        let json = serde_json::to_value(event_to_body_in(&ev, &device(0)).unwrap()).unwrap();
+        assert_eq!(
+            edge(&json, "start"),
+            wall("2026-05-25T10:00:00", "Europe/Berlin")
+        );
+        assert_eq!(
+            edge(&json, "end"),
+            wall("2026-05-25T11:00:00", "Europe/Berlin")
+        );
     }
 }

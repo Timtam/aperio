@@ -138,8 +138,9 @@ Colours: Google calendars expose a `backgroundColor` hex, taken directly.
   series' deletions are cancelled once it stands (see below).
 - **A kept start, end and repeat stay out of the PATCH, together.** A PATCH
   replaces the whole `recurrence` array, so an update that kept the start,
-  the end, the all-day flag and the repeat (`keep_fields`) leaves all four
-  out, and lines the adapter does not read stay on Google. They go
+  the end, the all-day flag, the repeat and both zones (`keep_fields`) leaves
+  start, end and repeat out, and lines the adapter does not read stay on
+  Google. They go
   together: Google expands the lines from the start, and a kept field may
   be another device's newer change, which this device's start must not be
   paired with. Before, every save, a rename included, wrote the array anew
@@ -157,6 +158,20 @@ Colours: Google calendars expose a `backgroundColor` hex, taken directly.
   `sendUpdates=none`, best-effort, as after a cut. Only when the PATCH
   answer carries no `recurrence` lines any more: deleting an instance of a
   series Google kept would cancel that occurrence.
+- **Every event's zones** (DESIGN-event-time-zone.md, step 3c-2). An event
+  with times reads `start.timeZone` and `end.timeZone` as the zones of its
+  two edges, through `cal_core::read_zone`: a UTC name is none, any other
+  name stays as Google wrote it, and a missing or blank end has the start's.
+  An all-day event has none, and so does a changed or cancelled occurrence
+  (an instance with `recurringEventId` and `originalStartTime`) until PR 4
+  (decision F1). Each edge is written as its exact instant with its own
+  zone's name, `Etc/UTC` where it has none; the repeat lines are written on
+  the start's zone. An override id is written without a zone, since the
+  views hand an expanded occurrence its series' zones. A create sends the
+  names as tzdata spells them, and a zone tzdata does not know falls away
+  from a single, logged, where Google would refuse the whole create (F3); a
+  series keeps it at its start, and its end goes out on the start's zone,
+  as before each edge had its own. An update writes the names as read.
 - **Zone data.** Wall clocks are read and written with the tzdata Aperio
   bundles (jiff-tzdb, tzdata 2026f, `cal_core::Zone`). For a zone whose
   rules Google's data reads differently (a release newer or older than

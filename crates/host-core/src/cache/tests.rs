@@ -1614,13 +1614,14 @@ fn reconcile_cache_generation_resets_external_accounts_once() {
         0,
     );
 
-    // A device that applied an older generation re-reads once more: 2 (the
-    // organizer is never an invitee, 67a), 3 (CalDAV knows the account by
-    // every address it has, live round 5) and 4 (calendars say whether an
-    // invitation is read-only, 77a) and 11 (CalDAV, iCal subscriptions and
-    // files read the zones of every event with times but a changed
-    // occurrence, DESIGN-event-time-zone.md, T7).
-    for older in ["1", "2", "3", "10"] {
+    // A device that applied an older generation re-reads once more: from 1,
+    // for 2 (the organizer is never an invitee, 67a); from 2, for 3 (CalDAV
+    // knows the account by every address it has, live round 5); from 3, for
+    // 4 (calendars say whether an invitation is read-only, 77a); from 10, for
+    // 11 (CalDAV, iCal subscriptions and files read the zones of every event
+    // with times but a changed occurrence); and from 11, for 12 (Google and
+    // Microsoft 365 read them too; DESIGN-event-time-zone.md, T7).
+    for older in ["1", "2", "3", "10", "11"] {
         db.with_conn(|c| {
             c.execute(
                 "UPDATE cache_sync_state SET window_start = '2026-01-01T00:00:00Z' WHERE account_id = 'ext'",
