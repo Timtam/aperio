@@ -18,8 +18,11 @@ geänderten Vorkommen (bei Microsoft 365 jedem Vorkommen, weil es nur
 Vorkommen liest), und jedes Konto liest einmal neu (`CACHE_GENERATION` 12);
 mit 3d liest und schreibt Exchange die Zonen jedes Termins mit Uhrzeit, jeden
 Rand für sich, wieder außer bei geänderten Vorkommen (`READ_RULE` 9,
-Entscheidungen D1 bis D5 vom 6. Dezember). Toni
-hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
+Entscheidungen D1 bis D5 vom 6. Dezember); mit 3e lesen und schreiben die
+Gerätekalender auf iPhone und Android die Zonen jedes Termins mit Uhrzeit,
+jedes Vorkommen wie einen Einzeltermin, und nehmen ohne Beweis keine Zone
+weg (Entscheidung A1 vom 6. Dezember). Damit liefert jeder Leser die Zonen.
+Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
 folgt. Gebaut wird in drei Stufen (E8).
@@ -209,9 +212,12 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
   derselben Id wie der Beginn, aber ohne eigene Definition, liest die des
   Beginns (D5). Ganztägige Termine, Vorkommen und geänderte Vorkommen tragen
   keine (T2, F1).
-- iPhone: `EKEvent.timeZone` für beide (EventKit kennt keine eigene Zone am
-  Ende; `nil` heißt schwebend, also keine Zone).
-- Android: `EVENT_TIMEZONE`, `EVENT_END_TIMEZONE`.
+- iPhone (3e, gebaut): `EKEvent.timeZone` für beide (EventKit kennt keine
+  eigene Zone am Ende; `nil` heißt schwebend, also keine Zone).
+- Android (3e, gebaut): `EVENT_TIMEZONE`, `EVENT_END_TIMEZONE`. Beide
+  Plattformen geben die Namen roh weiter, und der Rust-Adapter liest sie mit
+  derselben Regel wie Google (`cal_core::read_edge_zones`); jedes Vorkommen
+  liest wie ein Einzeltermin (F1).
 - Lokale Kalender: zwei Spalten (T6).
 
 **T4 — Schreiben je Anbieter.** Jeder Schreiber schreibt `tzid` und `end_tzid`,
@@ -223,7 +229,9 @@ eine neue Zone die gespeicherte Uhrzeit) und beim Entfernen ausdrücklich `UTC`
 (99a); die Zone eines Einzeltermins nimmt es nur auf den Beweis des Hosts weg
 (D1). CalDAV schreibt `TZID` mit `VTIMEZONE`
 (`vtimezone_for`), für DTEND die eigene. Android hört auf, bei jedem Speichern
-`UTC` zu setzen (heute ein Fehler, auch ohne dieses Vorhaben). Die
+`UTC` zu setzen (3e): Es schreibt jeden Rand mit der Zone, die Aperio kennt
+und Android führt, und lässt sonst die gespeicherte stehen (A1); nur ein
+neuer Termin ohne Zone bekommt `UTC`. Die
 Einladungsdatei schreibt `DTSTART;TZID`/`DTEND;TZID` mit `VTIMEZONE` auch für
 Einzeltermine und geänderte Vorkommen. Google bekommt jeden Rand als genauen
 Zeitpunkt mit dem Namen seiner Zone, `Etc/UTC` wo keine (3c-2); Microsoft 365
@@ -231,7 +239,8 @@ die Wanduhrzeit mit dem tzdata-Namen, und ein Rand eines Termins ohne
 Wiederholung, der in eine doppelte Stunde fällt, geht dort in UTC, weil
 ungemessen ist, welche der beiden Runden Exchange liest. Ein Kalender, der nur eine Zone je
 Termin kennt (EventKit), erklärt das (T8); zwei verschiedene Zonen lehnt das
-Speichern dort ab (E4).
+Speichern dort ab (E4), ab Stufe 2. Bis dahin speichert das iPhone die Zone
+des Beginns, und Aperio protokolliert das Ende (F3, 3e).
 
 **T5 — Änderungen erkennen.** `EventField` (event_diff.rs) bekommt `Zone` und
 `EndZone`. Sonst schreibt eine Änderung nur der Zone nichts: Der Zeitpunkt ist
@@ -260,7 +269,12 @@ Sync-Marken (`reset_account_sync`). Graph setzt kein `$select`. Exchange füllt
 sich über `READ_RULE` selbst neu (ein Stand aus einer anderen Übersetzung gibt
 jedes gespeicherte Element neu aus, ohne alles neu zu holen); `ITEM_PARSER`
 bleibt, weil der Parser `StartTimeZone`/`EndTimeZone` schon liest. Die
-Gerätekalender lesen bei jedem Durchgang das ganze Fenster und brauchen nichts.
+Gerätekalender lesen bei jedem Durchgang das ganze Fenster und brauchen nichts:
+Eine Zeile von vor 3e trägt keine Zone, bis ihr Zeitraum neu gelesen ist, und
+ihr Ändern schreibt dann keine (A1). Nur ein Verschieben in einen anderen
+Kalender oder eine Kopie legt bis dahin neu an wie vor 3e (Android `UTC`, das
+iPhone die Standardzone von EventKit); das endet mit dem Neulesen des
+Zeitraums.
 Jede Erhöhung von `CACHE_GENERATION` holt auch jeden Exchange-Ordner neu.
 Härter als der Neubau ist die Reihenfolge: Die Editoren müssen die Zone eines
 Einzeltermins durchreichen, bevor ein Leser sie liefert. Sonst sieht
@@ -537,9 +551,30 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   Beginns gespeichert (D5). Nach seinen Zonen wird der Server
   gefragt, wenn ein neuer Termin an einem Rand eine Zone hat, und bei jedem
   Ändern eines Termins mit Uhrzeit, der kein Vorkommen ist.
-- **3e — Gerätekalender**: Rust, Swift und Kotlin zusammen, sonst löscht
-  Android eine Endzone, die der Leser noch nicht liefert. Braucht einen
-  App-Build.
+- **3e — Gerätekalender**, gebaut (Bauplan nach vier Kartierungen und einer
+  Prüfung, nur lesend, wf_4fcb1e8a-6ba; Entscheidung A1 unten). Rust, Swift
+  und Kotlin kommen zusammen, sonst löschte Android eine Endzone, die der
+  Leser noch nicht liefert; das braucht einen App-Build. Die Brücken geben
+  die Zonen roh weiter (`tzid`, auf Android auch `end_tzid`), und der
+  Rust-Adapter liest sie über `cal_core::read_edge_zones`, dieselbe Regel wie
+  Google: Ein ganztägiger Termin hat keine Zone, ein fehlendes Ende die des
+  Beginns, ein Ende in `UTC` keine. Jedes Vorkommen liest wie ein
+  Einzeltermin (F1), weil die Gerätekalender nur aufgeklappte Vorkommen
+  liefern. Ein Schreiben schickt immer beide Zonen; `null` heißt „keine, die
+  Aperio kennt“: Das iPhone lässt dann die Zone von EventKit (F6), Android
+  die gespeicherte (A1), und ein neuer Android-Termin ohne Zone bekommt
+  `UTC`, weil der Kalenderdienst eine verlangt. Ein neuer Termin schickt die
+  Namen in tzdatas Schreibweise, ein geänderter so, wie sie gelesen wurden
+  (3a); ein Ende ohne Zone neben einem Beginn mit Zone geht beim Anlegen als
+  `UTC` hinaus, wie bei Exchange. Das iPhone setzt die Zone vor Beginn und
+  Ende und nur, wenn sie sich ändert, und speichert nur die des Beginns;
+  Android schreibt nur Namen, die `java.util.TimeZone` führt. Was die Antwort
+  des Geräts nicht trägt, eine Zone (F3) oder einen Zeitpunkt, protokolliert
+  der Rust-Adapter für beide Plattformen. Die Schlüssel stehen im Vertrag
+  `shared/contracts/deviceEventZones.json`, den ein Rust-Test und
+  `check-ffi-bridges.mjs` gegen beide Brücken halten, wie den Zugriffsstatus
+  (187). `CACHE_GENERATION` bleibt 12, und `plugin.json` erklärt bis PR 4
+  weiter `time_zones: "none"`.
 
 Entscheidungen (Toni, 2026-12-05, per Rückfrage):
 
@@ -619,8 +654,32 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
     - L-k: Server ohne `UTC` in ihrer Liste, Kerio und Zimbra.
     - L-m: Wie lange das erste Lesen braucht, um Einzeltermine mit eigener
       Zone zu benennen.
-  - iPhone: Welche Zone gibt EventKit einem neuen Termin?
-  - Android: Bleibt eine eigene Endzone erhalten?
+  - iPhone: Welche Zone gibt EventKit einem neuen Termin ohne Zone
+    (Systemzone, Zeitzonen-Override oder schwebend)?
+  - iPhone, aus 3e: Behält ein bestehender Termin seinen Zeitpunkt, wenn
+    Aperio die Zone vor den Zeiten setzt? Ändert ein Speichern nur des
+    Titels nichts an der Zone, und bleibt ein schwebender Termin schwebend?
+    Welche Zone meldet EventKit für einen ganztägigen Termin, und welche
+    bekommt ein ganztägiger, der in Aperio Uhrzeiten bekommt? Ein Flug,
+    kopiert oder verschoben in einen iPhone-Kalender, landet auf der Zone
+    des Beginns, mit Protokollzeile. Gibt EventKit die Id so zurück, wie sie
+    geschrieben wurde (Schreibweise, Links)? Wahlweise: Kommt eine Zone, die
+    über EventKit in einen iCloud-Kalender geht, als `DTSTART;TZID` und
+    `DTEND;TZID` an?
+  - Android: Bleibt eine eigene Endzone erhalten (ein Flug aus Google
+    Kalender, nach dem Speichern in Aperio und dem nächsten Google-Sync)?
+  - Android, aus 3e, vor dem Release: Nimmt die Instances-Abfrage
+    `EVENT_TIMEZONE` und `EVENT_END_TIMEZONE`? Behält ein mit Google
+    synchronisierter Termin in Berlin nach einem Speichern nur des Titels
+    seine Zone? Was speichern die Sync-Adapter von Google und Samsung in
+    `EVENT_END_TIMEZONE`, und bleibt ein Ende, das Aperio danach füllt, bei
+    Google gleich? Behält ein Ändern ohne `EVENT_TIMEZONE` (eine Zeile ohne
+    Zone in Aperio) Zone und Zeitpunkt, beim Einzeltermin wie bei der
+    Grundzeile einer Serie? Liegt ein neuer Aperio-Termin ohne Zone in UTC
+    (Beginn `UTC`, Ende leer)? Was geschieht beim Ändern eines Vorkommens einer Serie (siehe
+    TODO; vermutlich lehnt der Kalenderdienst `DTEND` neben `DURATION` ab,
+    und das Speichern scheitert)? Und ganztägig, angelegt auf einem Handy in
+    Berlin und gelesen in New York: derselbe Tag?
 
 Entscheidungen zu 3c (Toni, 2026-12-05, per Rückfrage, alle nach
 Empfehlung):
@@ -646,9 +705,10 @@ schreibt für einen Rand ohne Zone ausdrücklich `UTC` und entfernt die Zone
 eines Einzeltermins (99a) nur, wenn die Entfernung bewiesen ist (gleiches
 ETag). Microsoft 365 liest immer `original*`, schreibt tzdata-Namen und liest
 eigene Zonen als keine. Google schreibt Namen so, wie sie gelesen wurden.
-Android schreibt einen Termin ohne Zone als `UTC` (T4); einen Namen, den
-Android nicht kennt, ersetzt es durch UTC, das iPhone lässt ihn stehen, beide
-mit Protokollzeile.
+Android schreibt einen neuen Termin ohne Zone als `UTC` (T4); einen Namen, den
+Android nicht kennt, ersetzt es bei einem neuen Termin durch UTC und lässt beim
+Ändern die gespeicherte Zone stehen (A1, seit 3e); das iPhone lässt seine
+stehen, beide mit Protokollzeile.
 
 Zu 3c-2 ebenso ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni
 kann es ändern):
@@ -766,6 +826,77 @@ es ändern):
   oder eine Ausnahme).
 - Die geteilte Regel für die Endmarke (43b) bleibt bis zur Antwort aus L-c.
 
+Entscheidung zu 3e (Toni, 2026-12-06, per Rückfrage):
+
+- **A1 — Ein Gerätekalender nimmt ohne Beweis nie eine Zone weg**, wie das
+  iPhone (F6) und Exchange (D1) (Empfehlung). Gerätetermine tragen kein
+  Versionskennzeichen (`etag` bleibt leer), also kann der Host nie beweisen,
+  dass jemand eine Zone entfernt hat. Android behält beim Ändern die Zone,
+  die es speichert, wo Aperio keine schickt oder eine, die Android nicht
+  führt; nur ein neuer Termin bekommt dort `UTC`. So setzen eine Zeile von
+  vor 3e, ein Speichern mit eingeschalteter Wiederholung (`time_zones:
+  "none"` nennt dann keine Zone) und das Ändern eines Vorkommens eine Serie
+  nicht mehr auf UTC. Der Preis: Ab Stufe 2 kann „Keine eigene Zeitzone“
+  auf keinem der beiden Handys eine Zone entfernen, bis es für Gerätezeilen
+  einen Beweis gibt (ein Versionskennzeichen, etwa `lastModifiedDate` auf
+  dem iPhone oder ein Fingerabdruck der Zeile auf Android, oder eine Angabe
+  nach T8). Das ersetzt für geänderte Termine die Festlegung vom
+  5. Dezember, dass Android einen unbekannten Namen durch UTC ersetzt.
+
+Zu 3e ebenso ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni
+kann es ändern):
+- Die Schlüssel heißen `tzid` und `end_tzid` und tragen die Namen roh; die
+  Regel läuft nur in Rust. Das iPhone schickt kein Ende.
+- `cal_core::read_edge_zones` ist neu und gilt für Anbieter, die einfache
+  Namen schicken; Google nutzt sie jetzt auch, ohne Änderung im Verhalten.
+  Exchange, Microsoft 365 und iCalendar-Dateien behalten ihre eigenen
+  Regeln.
+- Ein Name, den der Kern als UTC liest, geht als `null` hinaus, ebenso jede
+  Zone eines ganztägigen Termins; nur das Ende beim Anlegen geht als `UTC`
+  hinaus (nächster Punkt).
+- Ein neuer Termin schickt die Namen in tzdatas Schreibweise
+  (`tzdata_spelling`; ein Link bleibt ein Link, einen unbekannten Namen
+  entscheidet das Gerät, F3); ein geänderter schickt sie wie gelesen. Ein
+  Ende ohne Zone neben einem Beginn mit Zone geht beim Anlegen als `UTC`
+  hinaus, entschieden in Rust; Android gibt einem neuen Termin außerdem
+  `UTC` am Ende, wo es neben einem Beginn, den es führt, den Namen des Endes
+  nicht führt (unten).
+- Das Protokoll für eine nicht gespeicherte Zone (F3) und für einen
+  verschobenen Zeitpunkt schreibt der Rust-Adapter nach der Antwort des
+  Geräts, für beide Plattformen; es lehnt nichts ab. Ein Name, der unter
+  einem anderen Namen derselben Zone zurückkommt, gilt als gespeichert.
+- iPhone: Ein Name, den Foundation nicht kennt, lässt die Zone von EventKit
+  stehen; so ist „das iPhone lässt seine stehen“ (oben) gemeint, denn den Namen
+  selbst kann EventKit nicht speichern. Nie wird `nil` gesetzt.
+- Zwei verschiedene Zonen an einem iPhone-Termin (nur über Kopieren,
+  Verschieben oder Import, F4): Die des Beginns wird gespeichert, das Ende
+  protokolliert (F3); E4 lehnt erst mit Stufe 2 ab (T10, `end_zone` aus T8).
+- Android: Ganztägig bleibt `EVENT_TIMEZONE = UTC`, wie der Kalenderdienst
+  verlangt, und `EVENT_END_TIMEZONE` wird geleert, weil ein ganztägiger
+  Termin keine Zone hat. Namen prüft Android mit
+  `java.util.TimeZone.getAvailableIDs()`, genau wie geschrieben, ohne zu
+  kürzen (die Regel läuft in Rust). Ein neuer Termin ohne einen Beginn,
+  dessen Zone Android führt, bekommt dort `UTC`, wie der Kalenderdienst
+  verlangt. Neben einem Beginn, den Android führt, bekommt auch ein Ende ohne
+  eine solche Zone `UTC`, denn leer gelassen läse es sich als Zone des
+  Beginns; sonst bleibt das Ende leer und liest sich wie vor 3e als Zone des
+  Beginns.
+- Android liest die Zonen aus der Instances-Abfrage. Lehnt der
+  Kalenderdienst die zwei Spalten ab (ungemessen; eine Projektionstabelle
+  mit `IllegalArgumentException`, SQLite selbst mit `SQLiteException`),
+  liest es ohne sie weiter, mit einer Zeile im Logcat: ein Kalender ohne Zonen statt eines
+  Kalenders, der nicht liest. Auch die Antwort auf ein Schreiben
+  (`readEventById`) trägt die Zonen, weil der Host sie behält.
+- Eine Android-Zeile ohne Endzone liest als Zone des Beginns; das nächste
+  Speichern schreibt diese Zone dann auch in `EVENT_END_TIMEZONE`. Das
+  ändert die Zeile, nicht ihre Zeit.
+- Die Kalender-Angaben (`time_zones`, `end_zone`, `occurrence_zone`) warten
+  auf PR 4. Dort müssen `end_zone` und die speicherbaren Zonen je Plattform
+  aus der Kalenderliste der Brücke kommen, nicht aus `plugin.json`, das
+  iPhone und Android teilen.
+- Der UniFFI-Trait und seine Doc-Kommentare bleiben unverändert (die Brücke
+  reicht JSON).
+
 Zu F5 ebenso ohne Rückfrage festgelegt: Die Sync-Marke nennt die Lesart ohne
 tzdata-Ausgabe. Eine Uhr, die keine Zone fährt, und eine nur teilweise
 lesbare Definition behalten ihren Namen. Beide Ränder werden vom Beginn des
@@ -817,6 +948,13 @@ VTIMEZONE-Definitionen bleiben, wie sie sind. Beides steht in der TODO.
   Vorkommen verloren gingen (wie vor 3d, als dort die Zone des Beginns
   hinausging). Neben einem Beginn, den Exchange vollständig definiert,
   schreibt eine Regeländerung keine Zone, solange das Ende bleibt (279).
+- Gerätekalender (3e): org.json macht aus einem JSON-Null über `optString`
+  den Text "null"; Kotlin prüft `isNull` zuerst. Die Antwort auf ein
+  Schreiben (`readEventById`, Swifts `eventDict`) muss die Zonen tragen,
+  sonst behält der Host eine Zeile ohne Zone. EventKit bekommt die Zone vor
+  Beginn und Ende und nie `nil`, sonst würde der Termin schwebend. Ein
+  Gerätetermin trägt kein ETag, also hält dort kein Beweis aus 106 oder D1:
+  Wer eine Zone entfernen will, braucht erst einen (A1).
 - Ein `UTC` am Ende neben einer Zone am Beginn kann als 43b-Marke
   zurückkommen und dann auch den Beginn leeren (L-c, ungemessen).
 - Das Ziehen in der Ansicht rechnet heute mit `setDate` in Gerätezeit (T13).

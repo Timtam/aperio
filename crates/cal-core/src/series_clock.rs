@@ -155,6 +155,30 @@ pub fn read_zone(tzid: Option<&str>) -> Option<&str> {
     }
 }
 
+/// The zones of an event's two edges as a provider names them, each read by
+/// [`read_zone`]: none at both edges for an all-day event (46a), and a
+/// missing or blank end has the start's zone, while an end the provider names
+/// as UTC has none (DESIGN-event-time-zone.md, T2, T3; "Ohne Rückfrage
+/// festgelegt": a missing end has the start's zone). For a provider that
+/// hands over plain names; Exchange and Microsoft 365 read their Windows ids
+/// through `microsoft_zones::read_edges`, and an iCalendar file reads its
+/// `DTEND` through its own rules.
+pub fn read_edge_zones<'a>(
+    start: Option<&'a str>,
+    end: Option<&'a str>,
+    all_day: bool,
+) -> (Option<&'a str>, Option<&'a str>) {
+    if all_day {
+        return (None, None);
+    }
+    let start = read_zone(start);
+    let end = match end {
+        Some(name) if !name.trim().is_empty() => read_zone(Some(name)),
+        _ => start,
+    };
+    (start, end)
+}
+
 /// The zone an event hands a provider for one of its edges when it is
 /// written: none for an all-day event, otherwise the zone stored for that edge
 /// (`Event::tzid` for the start, `Event::end_tzid` for the end) as stored, for
@@ -418,6 +442,37 @@ mod table {
         ] {
             assert_eq!(read_zone(Some(kept)), Some(kept), "{kept}");
         }
+    }
+
+    /// T3: both edges of an event, each by `read_zone`; a missing or blank
+    /// end has the start's zone, an end named UTC has none, and an all-day
+    /// event has none at either edge.
+    #[test]
+    fn the_edges_of_an_event_read_their_zones() {
+        let berlin = Some("Europe/Berlin");
+        assert_eq!(read_edge_zones(berlin, None, false), (berlin, berlin));
+        for blank in ["", " ", "\t"] {
+            assert_eq!(
+                read_edge_zones(berlin, Some(blank), false),
+                (berlin, berlin),
+                "{blank:?}"
+            );
+        }
+        assert_eq!(read_edge_zones(berlin, Some("UTC"), false), (berlin, None));
+        assert_eq!(
+            read_edge_zones(Some("Etc/UTC"), Some("America/New_York"), false),
+            (None, Some("America/New_York"))
+        );
+        assert_eq!(read_edge_zones(Some("UTC"), None, false), (None, None));
+        assert_eq!(
+            read_edge_zones(Some("Mars/Olympus"), Some("europe/berlin"), false),
+            (Some("Mars/Olympus"), Some("europe/berlin"))
+        );
+        assert_eq!(
+            read_edge_zones(berlin, Some("America/New_York"), true),
+            (None, None)
+        );
+        assert_eq!(read_edge_zones(None, None, false), (None, None));
     }
 
     #[test]

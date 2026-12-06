@@ -228,6 +228,18 @@ describe('the zones a save writes (zonesToSave)', () => {
     });
   });
 
+  it('keeps a stored single\'s zones in a calendar that stores no series zone (3e)', () => {
+    // The device calendars declare `time_zones: "none"` until PR 4 (T8). A
+    // single there keeps its zones as read; with a repeat switched on, the
+    // save names none, which the device calendar reads as "leave the zone
+    // the platform stores" (A1) and writes no repeat either.
+    const deviceCalendar = (over: Partial<ZoneFormFacts> = {}) =>
+      facts({ calendarZones: 'none', ...over });
+    const form = openZoneForm('single', undefined, false);
+    expect(zonesToSave(form, deviceCalendar({ repeats: false }), flight)).toEqual(flight);
+    expect(zonesToSave(form, deviceCalendar(), flight)).toEqual(none);
+  });
+
   it('writes none for a new event, and none for an event made all-day here', () => {
     expect(zonesToSave(openZoneForm('new', undefined, false), single(), null)).toEqual(none);
     const madeAllDay = withAllDay(openZoneForm('single', undefined, false), true);

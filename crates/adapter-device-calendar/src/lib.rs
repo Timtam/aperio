@@ -2,7 +2,7 @@
 //!
 //! Unlike the network adapters, this one owns no protocol code: it reads and
 //! writes the **device's own** calendar and reminder stores — iOS EventKit
-//! (`EKEvent` / `EKReminder`) and, later, Android `CalendarProvider`. Because
+//! (`EKEvent` / `EKReminder`) and Android `CalendarProvider`. Because
 //! those native APIs are only reachable from Swift/Kotlin, the adapter holds a
 //! [`DeviceCalendarProvider`] — a small, synchronous, JSON-in/JSON-out seam the
 //! mobile layer (`cal-ffi`) backs with a UniFFI foreign trait whose Swift/Kotlin
@@ -276,7 +276,9 @@ fn to_json<T: serde::Serialize>(value: &T) -> Result<String> {
 // instants). The shape-correctness then lives in this (unit-tested) Rust
 // mapping, not the un-typed native bridge — only the handful of fields EventKit
 // natively provides cross the boundary; the adapter fills the rest with the
-// "local-/read-only-source" defaults.
+// "local-/read-only-source" defaults. An event's zones cross as the platform
+// names them, raw; the rule that reads them (`cal_core::read_edge_zones`) runs
+// here, never in Swift or Kotlin (DESIGN-event-time-zone.md, 3e).
 
 /// One device calendar as the native side reports it.
 #[derive(Debug, Clone, Deserialize)]
@@ -292,7 +294,8 @@ struct DeviceCalendar {
 
 /// One device event (an already-expanded occurrence within the queried window —
 /// EventKit's predicate fetch returns concrete occurrences, so the adapter
-/// treats each as standalone, `recurrence: None`).
+/// treats each as standalone, `recurrence: None`). Each occurrence therefore
+/// reads its zones as a single does (decision F1 names this exception).
 #[derive(Debug, Clone, Deserialize)]
 struct DeviceEvent {
     id: String,
@@ -313,6 +316,15 @@ struct DeviceEvent {
     created_at: Option<String>,
     #[serde(default)]
     updated_at: Option<String>,
+    /// The zone the platform stores the event in, as it names it: EventKit's
+    /// `timeZone.identifier` (absent for a floating event), Android's
+    /// `EVENT_TIMEZONE`. Absent, null and blank are no zone.
+    #[serde(default)]
+    tzid: Option<String>,
+    /// Android's `EVENT_END_TIMEZONE`; EventKit keeps one zone per event and
+    /// never sends it. Absent, null or blank, the end has the start's zone.
+    #[serde(default)]
+    end_tzid: Option<String>,
 }
 
 fn parse_instant(s: &str) -> Result<DateTime<Utc>> {
@@ -355,6 +367,15 @@ fn map_event(d: DeviceEvent) -> Result<Event> {
         Some(s) => parse_instant(s)?,
         None => created_at,
     };
+    // The core's one rule for plain names (T3): blank and the UTC names are
+    // none, every other name stays as the platform wrote it, a missing end has
+    // the start's zone, and an all-day event has none (Android stores `UTC`
+    // there). No version tag crosses the bridge (`etag: None` below), so the
+    // host never proves a field kept or a zone removed (106, D1): a write
+    // sends every field, and a zone it does not know is left alone (3e, A1).
+    let (tzid, end_tzid) =
+        cal_core::read_edge_zones(d.tzid.as_deref(), d.end_tzid.as_deref(), d.all_day);
+    let (tzid, end_tzid) = (tzid.map(str::to_string), end_tzid.map(str::to_string));
     Ok(Event {
         original_left_in: None,
         keep_attendees: false,
@@ -373,8 +394,8 @@ fn map_event(d: DeviceEvent) -> Result<Event> {
         end,
         all_day: d.all_day,
         recurrence: None,
-        tzid: None,
-        end_tzid: None,
+        tzid,
+        end_tzid,
         color_label: None,
         color_hex: None,
         reminders: Vec::new(),
@@ -552,6 +573,14 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
 // resulting `DeviceEvent` / `DeviceReminder` (which maps back through the tested
 // read path). Recurrence, colour, attendees, reminders and sections are out of
 // P3 scope — they are not written (consistent with the reads dropping them).
+//
+// Both zones are written (DESIGN-event-time-zone.md, 3e). A null zone is one
+// Aperio does not know, and the platform leaves the zone it stores alone: the
+// iPhone keeps EventKit's (F6), Android its `EVENT_TIMEZONE` and
+// `EVENT_END_TIMEZONE` (A1; a new Android event without a zone is stored in
+// `UTC`, which the provider asks for). A zone the platform cannot store is not
+// stored (F3): the iPhone keeps one zone per event, the start's, and neither
+// platform stores a name it does not know. [`unkept_zones`] logs each.
 
 #[derive(Debug, Clone, Serialize)]
 struct DeviceEventWrite {
@@ -569,6 +598,13 @@ struct DeviceEventWrite {
     start: String,
     end: String,
     all_day: bool,
+    /// The start's zone, always serialised: `null` leaves the platform's zone
+    /// alone. Never one of the UTC names, never for an all-day event.
+    tzid: Option<String>,
+    /// The end's zone, always serialised, `null` as for the start; except that
+    /// a create sends `UTC` for an end without a zone beside a start with one
+    /// ([`zones_to_create`]). EventKit does not store it (F3).
+    end_tzid: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -596,7 +632,32 @@ fn priority_to_ek(priority: TaskPriority) -> u8 {
     }
 }
 
+/// The zone an edge hands the platform: [`cal_core::written_zone`] (none for an
+/// all-day event), and none for a name the core reads as no zone (blank, the
+/// UTC names), so a null always means "no zone Aperio knows".
+fn zone_to_write(tzid: Option<&str>, all_day: bool) -> Option<&str> {
+    cal_core::written_zone(tzid, all_day).and_then(|name| cal_core::read_zone(Some(name)))
+}
+
+/// A new event's zones: each name in tzdata's spelling where tzdata knows it
+/// (a link stays a link), as Google and Microsoft 365 get them; a name tzdata
+/// does not know goes as it is, and the platform decides (F3). An end without
+/// a zone beside a start with one has none, which the platform is told as
+/// `UTC` (as Exchange is, 3d): left null, Android would read it back as the
+/// start's.
+fn zones_to_create(event: &NewEvent) -> (Option<String>, Option<String>) {
+    let spelled = |name: &str| cal_core::tzdata_spelling(name).unwrap_or(name).to_string();
+    let start = zone_to_write(event.tzid.as_deref(), event.all_day).map(spelled);
+    let end = match zone_to_write(event.end_tzid.as_deref(), event.all_day) {
+        Some(name) => Some(spelled(name)),
+        None if start.is_some() => Some("UTC".to_string()),
+        None => None,
+    };
+    (start, end)
+}
+
 fn event_write_create(calendar_id: &str, event: &NewEvent) -> DeviceEventWrite {
+    let (tzid, end_tzid) = zones_to_create(event);
     DeviceEventWrite {
         id: None,
         calendar_id: calendar_id.to_string(),
@@ -606,10 +667,17 @@ fn event_write_create(calendar_id: &str, event: &NewEvent) -> DeviceEventWrite {
         start: event.start.to_rfc3339(),
         end: event.end.to_rfc3339(),
         all_day: event.all_day,
+        tzid,
+        end_tzid,
     }
 }
 
+/// An update sends each zone exactly as it was read (3a), and null where
+/// Aperio knows none, which leaves the platform's alone (A1): with no version
+/// tag, nothing proves a zone removed (`keep_fields`, `clear_zone` and
+/// `clear_end_zone` are never set for a device row).
 fn event_write_update(event: &Event) -> DeviceEventWrite {
+    let zone = |tzid: Option<&str>| zone_to_write(tzid, event.all_day).map(str::to_string);
     DeviceEventWrite {
         id: Some(event.id.clone()),
         calendar_id: event.calendar_id.clone(),
@@ -619,6 +687,66 @@ fn event_write_update(event: &Event) -> DeviceEventWrite {
         start: event.start.to_rfc3339(),
         end: event.end.to_rfc3339(),
         all_day: event.all_day,
+        tzid: zone(event.tzid.as_deref()),
+        end_tzid: zone(event.end_tzid.as_deref()),
+    }
+}
+
+/// The edges whose zone the platform did not store as sent, read from its
+/// answer (F3): `(edge, sent, stored)`. A zone counts as stored under the same
+/// name or another name for the same zone (`Asia/Calcutta` is
+/// `Asia/Kolkata`); an edge sent without a zone, or as `UTC`, never counts.
+fn unkept_zones(
+    sent: &DeviceEventWrite,
+    stored: &Event,
+) -> Vec<(&'static str, String, Option<String>)> {
+    let edges = [
+        ("start", sent.tzid.as_deref(), stored.tzid.as_deref()),
+        ("end", sent.end_tzid.as_deref(), stored.end_tzid.as_deref()),
+    ];
+    edges
+        .into_iter()
+        .filter_map(|(edge, sent, stored)| {
+            let sent = cal_core::read_zone(sent)?;
+            let same_zone = |stored: &str| {
+                cal_core::canonical_zone(stored)
+                    .is_some_and(|zone| cal_core::canonical_zone(sent) == Some(zone))
+            };
+            let kept = stored.is_some_and(|stored| stored == sent || same_zone(stored));
+            (!kept).then(|| (edge, sent.to_string(), stored.map(str::to_string)))
+        })
+        .collect()
+}
+
+/// Logs what a create or an update asked for and the platform's answer did
+/// not keep: a zone (F3), or a timed event's instant, to the second (an aid
+/// for the live round, F7). The answer itself is what the caller keeps.
+fn report_unkept(
+    sent: &DeviceEventWrite,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    stored: &Event,
+) {
+    for (edge, sent, stored) in unkept_zones(sent, stored) {
+        tracing::warn!(
+            edge,
+            sent = %sent,
+            stored = ?stored,
+            "the device calendar did not store this zone",
+        );
+    }
+    if sent.all_day || stored.all_day {
+        return;
+    }
+    for (edge, sent, stored) in [("start", start, stored.start), ("end", end, stored.end)] {
+        if sent.timestamp() != stored.timestamp() {
+            tracing::warn!(
+                edge,
+                sent = %sent.to_rfc3339(),
+                stored = %stored.to_rfc3339(),
+                "the device calendar stored this edge at another instant",
+            );
+        }
     }
 }
 
@@ -694,14 +822,18 @@ impl CalendarFeature for DeviceAdapter {
         self.require(Store::Calendars)?;
         let write = event_write_create(calendar_id, &event);
         let json = self.provider.create_event(calendar_id, &to_json(&write)?)?;
-        map_event(parse(&json)?)
+        let created = map_event(parse(&json)?)?;
+        report_unkept(&write, event.start, event.end, &created);
+        Ok(created)
     }
 
     async fn update_event(&self, event: Event) -> Result<Event> {
         self.require(Store::Calendars)?;
         let write = event_write_update(&event);
         let json = self.provider.update_event(&to_json(&write)?)?;
-        map_event(parse(&json)?)
+        let updated = map_event(parse(&json)?)?;
+        report_unkept(&write, event.start, event.end, &updated);
+        Ok(updated)
     }
 
     async fn delete_event(&self, event_id: &str, _send_cancellations: bool) -> Result<()> {
@@ -1013,6 +1145,8 @@ mod tests {
             all_day: false,
             created_at: None,
             updated_at: None,
+            tzid: None,
+            end_tzid: None,
         })
         .expect("event maps");
         assert_eq!(e.id, "ev-1");
@@ -1039,6 +1173,8 @@ mod tests {
             all_day: false,
             created_at: Some("2026-06-01T10:00:00Z".into()),
             updated_at: Some("2026-06-10T11:00:00Z".into()),
+            tzid: None,
+            end_tzid: None,
         })
         .expect("event maps");
         assert_eq!(e.start.to_rfc3339(), "2026-06-21T12:00:00+00:00");
@@ -1059,6 +1195,8 @@ mod tests {
             all_day: false,
             created_at: None,
             updated_at: None,
+            tzid: None,
+            end_tzid: None,
         });
         assert!(result.is_err());
     }
@@ -1241,6 +1379,8 @@ mod tests {
             all_day: false,
             created_at: None,
             updated_at: None,
+            tzid: None,
+            end_tzid: None,
         })
         .unwrap();
         let w = event_write_update(&event);
@@ -1277,5 +1417,266 @@ mod tests {
         assert_eq!(priority_to_ek(TaskPriority::High), 1);
         assert_eq!(priority_to_ek(TaskPriority::Medium), 5);
         assert_eq!(priority_to_ek(TaskPriority::Low), 9);
+    }
+
+    /// A timed event as the native side sends it, with `zones` spliced into
+    /// the JSON object (`r#""tzid":"Europe/Berlin""#`, or empty for none).
+    fn native_event(zones: &str, all_day: bool) -> Event {
+        let separator = if zones.is_empty() { "" } else { "," };
+        let json = format!(
+            r#"{{"id":"ev-1#1782032400","calendar_id":"cal-1","title":"Call",
+                "start":"2026-06-21T09:00:00Z","end":"2026-06-21T10:00:00Z",
+                "all_day":{all_day}{separator}{zones}}}"#
+        );
+        map_event(parse(&json).expect("the native shape parses")).expect("event maps")
+    }
+
+    fn zones_of(event: &Event) -> (Option<&str>, Option<&str>) {
+        (event.tzid.as_deref(), event.end_tzid.as_deref())
+    }
+
+    const BERLIN: Option<&str> = Some("Europe/Berlin");
+
+    /// 3e, T3: the zones as each platform sends them, read by the core's
+    /// rule. The iPhone sends one zone; an occurrence (`base#epoch`) reads
+    /// its own, as a single does (F1).
+    #[test]
+    fn reads_the_zones_each_platform_sends() {
+        let ios = native_event(r#""tzid":"Europe/Berlin""#, false);
+        assert_eq!(zones_of(&ios), (BERLIN, BERLIN));
+        let flight = native_event(
+            r#""tzid":"Europe/Berlin","end_tzid":"America/New_York""#,
+            false,
+        );
+        assert_eq!(zones_of(&flight), (BERLIN, Some("America/New_York")));
+        for end in [r#""""#, r#"" ""#, "null"] {
+            let event = native_event(
+                &format!(r#""tzid":"Europe/Berlin","end_tzid":{end}"#),
+                false,
+            );
+            assert_eq!(zones_of(&event), (BERLIN, BERLIN), "{end}");
+        }
+        let utc_end = native_event(r#""tzid":"Europe/Berlin","end_tzid":"UTC""#, false);
+        assert_eq!(zones_of(&utc_end), (BERLIN, None));
+        for utc in ["UTC", "GMT", "Etc/UTC"] {
+            let event = native_event(&format!(r#""tzid":"{utc}""#), false);
+            assert_eq!(zones_of(&event), (None, None), "{utc}");
+        }
+        for kept in ["GMT+0200", "Customized Time Zone", "europe/berlin"] {
+            let event = native_event(&format!(r#""tzid":"{kept}""#), false);
+            assert_eq!(zones_of(&event), (Some(kept), Some(kept)), "{kept}");
+        }
+        let all_day = native_event(r#""tzid":"UTC","end_tzid":"Europe/Berlin""#, true);
+        assert_eq!(zones_of(&all_day), (None, None));
+        let floating = native_event("", false);
+        assert_eq!(zones_of(&floating), (None, None));
+        assert_eq!(ios.id, "ev-1#1782032400");
+    }
+
+    fn zoned(tzid: Option<&str>, end_tzid: Option<&str>) -> NewEvent {
+        NewEvent {
+            tzid: tzid.map(str::to_string),
+            end_tzid: end_tzid.map(str::to_string),
+            ..new_event()
+        }
+    }
+
+    fn zones_written(write: &DeviceEventWrite) -> (Option<&str>, Option<&str>) {
+        (write.tzid.as_deref(), write.end_tzid.as_deref())
+    }
+
+    /// A new event's zones go in tzdata's spelling (a link stays a link), a
+    /// name tzdata does not know as it is; an end without a zone beside a
+    /// start with one is `UTC`; the UTC names and an all-day event send none.
+    #[test]
+    fn a_create_writes_the_zones_in_tzdatas_spelling() {
+        let write = |tzid, end_tzid| event_write_create("cal-1", &zoned(tzid, end_tzid));
+        assert_eq!(
+            zones_written(&write(Some("europe/berlin"), Some("asia/calcutta"))),
+            (BERLIN, Some("Asia/Calcutta"))
+        );
+        assert_eq!(
+            zones_written(&write(
+                Some("Customized Time Zone"),
+                Some("Customized Time Zone")
+            )),
+            (Some("Customized Time Zone"), Some("Customized Time Zone"))
+        );
+        assert_eq!(zones_written(&write(BERLIN, None)), (BERLIN, Some("UTC")));
+        assert_eq!(
+            zones_written(&write(BERLIN, Some("Etc/UTC"))),
+            (BERLIN, Some("UTC"))
+        );
+        assert_eq!(zones_written(&write(Some("Etc/UTC"), None)), (None, None));
+        assert_eq!(
+            zones_written(&write(None, Some("America/New_York"))),
+            (None, Some("America/New_York"))
+        );
+        let all_day = NewEvent {
+            all_day: true,
+            ..zoned(BERLIN, BERLIN)
+        };
+        assert_eq!(
+            zones_written(&event_write_create("cal-1", &all_day)),
+            (None, None)
+        );
+    }
+
+    /// An update sends each zone as it was read (3a), and null where Aperio
+    /// knows none, which leaves the platform's alone (A1); the JSON always
+    /// names both keys.
+    #[test]
+    fn an_update_sends_the_zones_as_read() {
+        let read = native_event(
+            r#""tzid":"europe/berlin","end_tzid":"Asia/Calcutta""#,
+            false,
+        );
+        let write = event_write_update(&read);
+        assert_eq!(
+            zones_written(&write),
+            (Some("europe/berlin"), Some("Asia/Calcutta"))
+        );
+        let utc_end = native_event(r#""tzid":"Europe/Berlin","end_tzid":"UTC""#, false);
+        assert_eq!(zones_written(&event_write_update(&utc_end)), (BERLIN, None));
+        let all_day = Event {
+            all_day: true,
+            ..read.clone()
+        };
+        assert_eq!(zones_written(&event_write_update(&all_day)), (None, None));
+        let none = event_write_update(&native_event("", false));
+        let json = to_json(&none).unwrap();
+        assert!(json.contains(r#""tzid":null"#), "{json}");
+        assert!(json.contains(r#""end_tzid":null"#), "{json}");
+    }
+
+    /// F3: an edge counts as stored under its own name or another name for
+    /// the same zone; an edge sent without a zone, or as `UTC`, never counts.
+    #[test]
+    fn names_the_zones_the_platform_did_not_store() {
+        let sent = |tzid: Option<&str>, end_tzid: Option<&str>| DeviceEventWrite {
+            tzid: tzid.map(str::to_string),
+            end_tzid: end_tzid.map(str::to_string),
+            ..event_write_create("cal-1", &new_event())
+        };
+        let kolkata = native_event(r#""tzid":"Asia/Kolkata""#, false);
+        assert!(unkept_zones(
+            &sent(Some("Asia/Calcutta"), Some("Asia/Calcutta")),
+            &kolkata
+        )
+        .is_empty());
+        let berlin = native_event(r#""tzid":"Europe/Berlin""#, false);
+        assert_eq!(
+            unkept_zones(&sent(BERLIN, Some("America/New_York")), &berlin),
+            [(
+                "end",
+                "America/New_York".to_string(),
+                Some("Europe/Berlin".to_string())
+            )]
+        );
+        let none = native_event("", false);
+        assert!(unkept_zones(&sent(None, Some("UTC")), &none).is_empty());
+        assert_eq!(
+            unkept_zones(&sent(BERLIN, BERLIN), &none),
+            [
+                ("start", "Europe/Berlin".to_string(), None),
+                ("end", "Europe/Berlin".to_string(), None)
+            ]
+        );
+    }
+
+    /// A provider with full access that records what it is asked to write
+    /// and answers with a canned row.
+    struct Recording {
+        answer: String,
+        written: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Recording {
+        fn answering(zones: &str) -> Self {
+            Self {
+                answer: format!(
+                    r#"{{"id":"ev-9","calendar_id":"cal-1","title":"Meeting",
+                        "start":"2026-06-21T09:00:00Z","end":"2026-06-21T10:00:00Z",
+                        {zones}}}"#
+                ),
+                written: Default::default(),
+            }
+        }
+
+        fn record(&self, json: &str) -> Result<String> {
+            self.written.lock().unwrap().push(json.to_string());
+            Ok(self.answer.clone())
+        }
+
+        fn last_written(&self) -> serde_json::Value {
+            serde_json::from_str(self.written.lock().unwrap().last().expect("a write")).unwrap()
+        }
+    }
+
+    impl DeviceCalendarProvider for Recording {
+        fn request_access(&self, _: bool, _: bool) -> Result<bool> {
+            unreachable!()
+        }
+        fn supports_reminders(&self) -> bool {
+            false
+        }
+        fn access_status(&self) -> String {
+            r#"{"events":"full_access"}"#.to_string()
+        }
+        fn list_calendars(&self) -> Result<String> {
+            unreachable!()
+        }
+        fn get_events(&self, _: &str, _: &str, _: &str) -> Result<String> {
+            unreachable!()
+        }
+        fn create_event(&self, _: &str, json: &str) -> Result<String> {
+            self.record(json)
+        }
+        fn update_event(&self, json: &str) -> Result<String> {
+            self.record(json)
+        }
+        fn delete_event(&self, _: &str) -> Result<()> {
+            unreachable!()
+        }
+        fn list_reminder_lists(&self) -> Result<String> {
+            unreachable!()
+        }
+        fn get_reminders(&self, _: &str) -> Result<String> {
+            unreachable!()
+        }
+        fn create_reminder(&self, _: &str, _: &str) -> Result<String> {
+            unreachable!()
+        }
+        fn update_reminder(&self, _: &str) -> Result<String> {
+            unreachable!()
+        }
+        fn delete_reminder(&self, _: &str) -> Result<()> {
+            unreachable!()
+        }
+    }
+
+    /// End to end: a create and an update hand the zones to the platform, and
+    /// the event they return is the platform's answer, also where it kept
+    /// another zone (the iPhone keeps one zone per event).
+    #[test]
+    fn hands_the_zones_to_the_platform_and_keeps_its_answer() {
+        let provider = std::sync::Arc::new(Recording::answering(r#""tzid":"Europe/Berlin""#));
+        let adapter = DeviceAdapter::new(provider.clone());
+        let flight = zoned(BERLIN, Some("America/New_York"));
+        let created = ready(adapter.create_event("cal-1", flight)).unwrap();
+        let written = provider.last_written();
+        assert_eq!(written["tzid"], "Europe/Berlin");
+        assert_eq!(written["end_tzid"], "America/New_York");
+        assert_eq!(zones_of(&created), (BERLIN, BERLIN));
+        let updated = ready(adapter.update_event(Event {
+            tzid: None,
+            end_tzid: None,
+            ..created
+        }))
+        .unwrap();
+        let written = provider.last_written();
+        assert!(written["tzid"].is_null(), "{written}");
+        assert!(written["end_tzid"].is_null(), "{written}");
+        assert_eq!(zones_of(&updated), (BERLIN, BERLIN));
     }
 }

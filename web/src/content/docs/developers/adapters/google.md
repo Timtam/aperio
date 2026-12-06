@@ -160,7 +160,8 @@ Colours: Google calendars expose a `backgroundColor` hex, taken directly.
   series Google kept would cancel that occurrence.
 - **Every event's zones** (DESIGN-event-time-zone.md, step 3c-2). An event
   with times reads `start.timeZone` and `end.timeZone` as the zones of its
-  two edges, through `cal_core::read_zone`: a UTC name is none, any other
+  two edges, through `cal_core::read_edge_zones` (the device calendars read
+  with it too, 3e): a UTC name is none, any other
   name stays as Google wrote it, and a missing or blank end has the start's.
   An all-day event has none, and so does a changed or cancelled occurrence
   (an instance with `recurringEventId` and `originalStartTime`) until PR 4

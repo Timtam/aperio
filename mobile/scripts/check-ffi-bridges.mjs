@@ -46,6 +46,10 @@
  * Rust reads, against `shared/contracts/deviceAccessStatus.json` (see
  * `accessStatusKeys`).
  *
+ * And the zone keys of a device event, which both bridges write into a row and
+ * read from a write, against `shared/contracts/deviceEventZones.json` (see
+ * `eventZoneKeys`).
+ *
  * Only methods a bridge actually calls are checked, so a Rust method no phone
  * uses is nobody's problem here.
  *
@@ -1198,6 +1202,110 @@ function accessStatusKeys() {
 
 const accessStatus = accessStatusKeys();
 
+/**
+ * The zone keys of a device event (DESIGN-event-time-zone.md, 3e): each
+ * bridge's reader writes them into the row Rust reads, and each bridge's
+ * writer reads them from the write Rust sends. Held to the keys
+ * `shared/contracts/deviceEventZones.json` names per platform, both ways.
+ *
+ * Rust's test reads the contract's samples and checks a write names every key
+ * a bridge reads, so this closes the native end, where nothing compiles Swift.
+ * A zone key spelled differently on either side reads as "no zone" without a
+ * word: every device event would lose its zone in Aperio, and a save would
+ * leave the platform's zone or write UTC where Aperio knew one.
+ */
+const ZONE_CONTRACT = join(root, 'shared/contracts/deviceEventZones.json');
+const snakeCase = (name) => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+const ZONE_SITES = [
+  {
+    platform: 'ios',
+    use: 'read',
+    label: "the iOS bridge's eventDict()",
+    file: join(NATIVE_DIR.swift, 'IosDeviceEventStore.swift'),
+    header: /\bfunc\s+eventDict\s*\(/,
+    key: /\bdict\[\s*"(\w*tzid)"\s*\]/g,
+  },
+  {
+    platform: 'ios',
+    use: 'write',
+    label: "the iOS bridge's EventWrite",
+    file: join(NATIVE_DIR.swift, 'IosDeviceEventStore.swift'),
+    header: /\bstruct\s+EventWrite\b/,
+    // Decoded with `.convertFromSnakeCase`: `endTzid` reads `end_tzid`.
+    key: /\blet\s+(\w*[Tt]zid)\s*:/g,
+    name: snakeCase,
+  },
+  {
+    platform: 'android',
+    use: 'read',
+    label: "the Android bridge's getEvents()",
+    file: join(NATIVE_DIR.kotlin, 'AndroidDeviceCalendar.kt'),
+    header: /\bfun\s+getEvents\s*\(/,
+    key: /\bputZone\(\s*obj\s*,\s*"(\w*tzid)"/g,
+  },
+  {
+    platform: 'android',
+    use: 'read',
+    label: "the Android bridge's readEventById()",
+    file: join(NATIVE_DIR.kotlin, 'AndroidDeviceCalendar.kt'),
+    header: /\bfun\s+readEventById\s*\(/,
+    key: /\bputZone\(\s*obj\s*,\s*"(\w*tzid)"/g,
+  },
+  {
+    platform: 'android',
+    use: 'write',
+    label: "the Android bridge's applyZones()",
+    file: join(NATIVE_DIR.kotlin, 'AndroidDeviceCalendar.kt'),
+    header: /\bfun\s+applyZones\s*\(/,
+    key: /\blistedZone\(\s*write\s*,\s*"(\w*tzid)"/g,
+  },
+];
+
+function eventZoneKeys() {
+  const out = [];
+  const contract = JSON.parse(readFileSync(ZONE_CONTRACT, 'utf8')).keys ?? {};
+  for (const site of ZONE_SITES) {
+    const expected = new Set(contract[site.platform]?.[site.use] ?? []);
+    const code = withoutComments(readFileSync(site.file, 'utf8'), { nested: true });
+    const head = site.header.exec(code);
+    const open = head ? code.indexOf('{', head.index + head[0].length) : -1;
+    const body = open >= 0 ? braced(code, open) : null;
+    if (expected.size === 0 || body === null) {
+      out.push(
+        expected.size === 0
+          ? `shared/contracts/deviceEventZones.json names no ${site.platform} ${site.use} keys`
+          : `this check cannot find ${site.label}`,
+      );
+      continue;
+    }
+    const found = new Set(
+      [...body.matchAll(site.key)].map((m) => (site.name ? site.name(m[1]) : m[1])),
+    );
+    for (const key of expected) {
+      if (!found.has(key)) {
+        out.push(
+          `${site.label} does not ${
+            site.use === 'read'
+              ? `put the zone key "${key}" into the rows it hands Rust`
+              : `take the zone key "${key}" from the writes Rust sends`
+          }, which shared/contracts/deviceEventZones.json names`,
+        );
+      }
+    }
+    for (const key of found) {
+      if (!expected.has(key)) {
+        out.push(
+          `${site.label} uses the zone key "${key}", which ` +
+            'shared/contracts/deviceEventZones.json does not name, so Rust does not use it',
+        );
+      }
+    }
+  }
+  return out;
+}
+
+const eventZones = eventZoneKeys();
+
 // A parse that matched nothing would report no problems and mean nothing.
 const floors = [
   ['exported Rust methods', rust.size, 100],
@@ -1299,7 +1407,27 @@ if (accessStatus.length > 0) {
   );
 }
 
-if (problems.length > 0 || surface.length > 0 || methodIssues > 0 || accessStatus.length > 0) {
+if (eventZones.length > 0) {
+  console.error(
+    `${problems.length > 0 || surface.length > 0 || methodIssues > 0 || accessStatus.length > 0 ? '\n' : ''}` +
+      `The zone keys the native bridges use and ` +
+      `shared/contracts/deviceEventZones.json disagree in ${eventZones.length} place(s):\n`,
+  );
+  for (const p of eventZones) console.error(`  ${p}`);
+  console.error(
+    '\nRust reads and writes the keys the contract names, and serde ignores any other\n' +
+      'without a word. Change the bridge, the contract and DeviceEvent /\n' +
+      'DeviceEventWrite in crates/adapter-device-calendar/src/lib.rs together.',
+  );
+}
+
+if (
+  problems.length > 0 ||
+  surface.length > 0 ||
+  methodIssues > 0 ||
+  accessStatus.length > 0 ||
+  eventZones.length > 0
+) {
   process.exit(1);
 }
 
@@ -1325,5 +1453,6 @@ console.log(
     `of the Android module holds more than ${MAX_REGISTRATIONS_PER_METHOD} ` +
     `registrations (the largest of its ${kotlinGroups.methods.length}: ` +
     `${Math.max(...kotlinGroups.methods.map((x) => x.count))}); both bridges write ` +
-    'the access status key paths shared/contracts/deviceAccessStatus.json names.',
+    'the access status key paths shared/contracts/deviceAccessStatus.json names, and ' +
+    `use the zone keys shared/contracts/deviceEventZones.json names (${ZONE_SITES.length} sites).`,
 );

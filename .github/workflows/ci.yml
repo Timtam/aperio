@@ -108,6 +108,8 @@ jobs:
               - 'mobile/scripts/kotlin-bindings.mjs'
               # The access status both bridges write; the check holds them to it.
               - 'shared/contracts/deviceAccessStatus.json'
+              # The zone keys both bridges use; the check holds them to it (3e).
+              - 'shared/contracts/deviceEventZones.json'
               - '.github/workflows/ci.yml'
             frontend:
               - 'src/**'

@@ -1080,7 +1080,7 @@ Vorschläge sind nicht aufgenommen.
       aus Daten, auf parseDayKey umstellen und null behandeln; kommt er aus
       localDateKey, begründet so lassen. Außerdem prüfen, ob parseDayKey in
       shared überhaupt noch einen Aufrufer hat.
-- [ ] **Eigene Zone eines Einzeltermins beim Speichern behalten.**
+- [~] **Eigene Zone eines Einzeltermins beim Speichern behalten.**
       ↳ Seit 2026-12-01 Stufe 1 von `DESIGN-event-time-zone.md` (Toni: Zone
       jedes Termins, mit Auswahl; die Zone wandert an den Termin). Seit
       2026-12-04 liegt die Zone am Termin (`Event::tzid`, `end_tzid`,
@@ -1091,15 +1091,14 @@ Vorschläge sind nicht aufgenommen.
       (3b, F1); Google und Microsoft 365 ebenso (3c-2), deren geänderte
       Vorkommen (bei Microsoft 365 alle Vorkommen) weiter in `Etc/UTC` bzw.
       `UTC` hinausgehen (F1); Exchange ebenso (3d, `READ_RULE` 9, seit
-      2026-12-06). Nur auf Android verliert ein einmaliger Termin mit Uhrzeit
-      beim Speichern noch die Zeitzone, die der Kalenderdienst geschickt hat:
-      Android schreibt `UTC` (3e). Der Kern-`Event`
-      (crates/cal-core/src/types.rs) kannte nur `recurrence.tzid`. Zu tun nach
-      Entscheidung 18a, ohne Auswahl-UI: ein optionales Feld (etwa
-      `start_tzid`) beim Lesen merken, durch Kern, ts-rs-Typen, DB-Migration,
-      Sync und Cache tragen und von jedem Schreiber zurückschicken. Ein
-      zurückgelesenes UTC gilt dabei nicht als Absicht, und ganztägige Termine
-      bekommen keine Zone.
+      2026-12-06); die Gerätekalender auf iPhone und Android ebenso, jedes
+      Vorkommen wie einen Einzeltermin (3e, seit 2026-12-06; Android setzt
+      nicht mehr bei jedem Speichern `UTC` und nimmt ohne Beweis keine Zone
+      weg, A1). Offen bleibt das geänderte Vorkommen bei Google, CalDAV und
+      Exchange und bei Microsoft 365 jedes Vorkommen: Es trägt keine eigene
+      Zone, bis PR 4 (T9, E11) sie bringt, bei Microsoft 365 erst, wenn der
+      Graph-Adapter Serienköpfe liest („Microsoft 365 zeigt Serien nur als
+      einzelne Vorkommen“).
 - [ ] **EWS-Ordnerzustand bei einem Fehler behalten.** In
       crates/adapter-ews/src/lib.rs nehmen `refresh_and_read_events` (~410)
       und `refresh_events_delta` (~610) den Ordnerzustand mit
@@ -1121,14 +1120,38 @@ Vorschläge sind nicht aufgenommen.
       Serienköpfe liest. Erst klären, ob und wie das in den Cache passt. Bis
       dahin tragen die Vorkommen auch keine Zone (F1,
       DESIGN-event-time-zone.md 3c-2).
+- [ ] **Gerätekalender: Wiederholung wird still verworfen.** Die
+      Gerätekalender bieten im Editor eine Wiederholung an (das Manifest
+      nennt keine Grenzen, also gelten alle Frequenzen), aber kein Schreiber
+      des Gerätekalenders schickt eine Regel (crates/adapter-device-calendar/
+      src/lib.rs, `event_write_create`/`event_write_update`). Das Speichern
+      meldet Erfolg, und die Wiederholung fehlt. Entweder die Wiederholung im
+      Manifest abschalten (die Editoren verbergen sie dann), oder sie auf
+      beiden Plattformen schreiben (EventKit `EKRecurrenceRule`, Android
+      `RRULE` mit `DURATION`). Seit 3e kostet so ein Speichern wenigstens
+      nicht mehr die Zone (A1).
+- [ ] **Android: ganztägige Gerätetermine vielleicht einen Tag daneben.**
+      Aperio schickt Beginn und Ende eines ganztägigen Termins als
+      Mitternacht des Geräts (in Berlin 22:00 oder 23:00 UTC am Vortag).
+      CalendarProvider speichert ganztägige Termine auf UTC-Mitternacht und
+      rundet eine andere Uhrzeit vermutlich ab (`fixAllDayTime` in AOSP), also
+      östlich von Greenwich auf den Vortag. Gegen die AOSP-Quelle bestätigen,
+      dann in AndroidDeviceCalendar.kt den Tag als UTC-Mitternacht schreiben
+      und beim Lesen zurück auf die Mitternacht des Geräts legen.
 - [ ] **Gerätekalender: ein einzelnes Vorkommen bearbeiten oder löschen.** Im
       Gerätekalender des Handys trifft das Bearbeiten oder Löschen eines
       einzelnen Vorkommens vermutlich das falsche Ziel. iOS
       (mobile/modules/cal-ffi/ios/IosDeviceEventStore.swift ~405-436) sucht
       per event(withIdentifier:) und bekommt damit das erste Vorkommen.
-      Android (AndroidDeviceCalendar.kt ~201-221) ändert oder löscht die
-      Basiszeile, also die ganze Serie, und erzwingt EVENT_TIMEZONE=UTC. Gegen
-      Apple- und Android-Doku bestätigen, dann reparieren: iOS das Vorkommen
+      Android (AndroidDeviceCalendar.kt ~243-263) ändert oder löscht die
+      Basiszeile, also die ganze Serie; es schreibt dabei DTEND auf eine
+      Zeile, die als Serie DURATION trägt, was der Kalenderdienst vermutlich
+      ablehnt (`Cannot have both DTEND and DURATION`); dann scheitert das
+      Speichern. Nimmt er es an, rückt die ganze Serie auf den Beginn des
+      Vorkommens, und die Antwort stimmt mit dem Gesendeten überein, also
+      meldet der Rust-Adapter nichts. Die Zone nimmt Android dabei seit 3e
+      nicht mehr weg. Gegen Apple- und Android-Doku bestätigen, dann reparieren: iOS das
+      Vorkommen
       über seinen Beginn suchen, Android eine Ausnahmezeile über
       CONTENT_EXCEPTION_URI mit ORIGINAL_INSTANCE_TIME bzw. STATUS_CANCELED.
       Toni muss auf dem Gerät testen.
@@ -1147,8 +1170,8 @@ Vorschläge sind nicht aufgenommen.
       ändern eine nie gesetzte Aufgabenpriorität.
       crates/adapter-caldav/src/tasks.rs (~672-679) liest PRIORITY:0 (laut RFC
       „undefiniert“) als Hoch und schreibt immer eine PRIORITY.
-      crates/adapter-device-calendar/src/lib.rs liest in map_priority (~451)
-      EventKit 0 als Mittel und schreibt sie in priority_to_ek (~575) als 5
+      crates/adapter-device-calendar/src/lib.rs liest in map_priority (~487)
+      EventKit 0 als Mittel und schreibt sie in priority_to_ek (~627) als 5
       zurück. Mit Toni klären, wie „keine Priorität“ dargestellt wird (z. B.
       Mittel anzeigen, aber nichts zurückschreiben, solange der Nutzer sie
       nicht ändert). Dann beide Adapter mit Lese- und Round-trip-Tests

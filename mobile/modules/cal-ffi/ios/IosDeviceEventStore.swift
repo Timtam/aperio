@@ -498,6 +498,10 @@ final class IosDeviceEventStore: DeviceEventStoreBridge, @unchecked Sendable {
     let start: String
     let end: String
     let allDay: Bool
+    /// The start's zone, null where Aperio knows none (3e). `end_tzid` is not
+    /// read: EventKit keeps one zone per event, and the Rust adapter logs an
+    /// end it could not store (F3).
+    let tzid: String?
   }
 
   private struct ReminderWrite: Decodable {
@@ -519,6 +523,16 @@ final class IosDeviceEventStore: DeviceEventStoreBridge, @unchecked Sendable {
     event.notes = write.description
     event.location = write.location
     event.isAllDay = write.allDay
+    // The zone before the dates, so they are set on the clock the event keeps
+    // (the trap Exchange showed, decision 240). Only a zone this device knows,
+    // and only where it changes. Never nil: without a zone from Aperio the
+    // event keeps EventKit's, and a new one gets Apple's default (F6); a name
+    // Foundation does not know leaves it as it is, too.
+    if !write.allDay, let name = write.tzid, let zone = TimeZone(identifier: name),
+      event.timeZone?.identifier != zone.identifier
+    {
+      event.timeZone = zone
+    }
     event.startDate = start
     event.endDate = end
   }
@@ -565,6 +579,10 @@ final class IosDeviceEventStore: DeviceEventStoreBridge, @unchecked Sendable {
     if let location = event.location { dict["location"] = location }
     if let created = event.creationDate { dict["created_at"] = iso.string(from: created) }
     if let modified = event.lastModifiedDate { dict["updated_at"] = iso.string(from: modified) }
+    // The event's zone as EventKit names it; none for a floating event (3e).
+    // One zone per event, so no end key: the Rust adapter gives the end the
+    // start's.
+    if let zone = event.timeZone { dict["tzid"] = zone.identifier }
     return dict
   }
 

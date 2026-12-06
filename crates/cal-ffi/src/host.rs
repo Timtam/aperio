@@ -15950,6 +15950,130 @@ mod tests {
         }
     }
 
+    /// A bridge with full access that answers every read with one canned
+    /// event row and records the JSON an update hands it.
+    struct RowBridge {
+        row: String,
+        written: Mutex<Vec<String>>,
+    }
+
+    impl DeviceEventStoreBridge for RowBridge {
+        fn request_access(&self, _: bool, _: bool) -> Result<bool, DeviceCalError> {
+            unreachable!("reading events asks nobody")
+        }
+        fn supports_reminders(&self) -> bool {
+            false
+        }
+        fn list_calendars(&self) -> Result<String, DeviceCalError> {
+            Err(DeviceCalError::Unavailable)
+        }
+        fn get_events(&self, _: String, _: String, _: String) -> Result<String, DeviceCalError> {
+            Ok(format!("[{}]", self.row))
+        }
+        fn create_event(&self, _: String, _: String) -> Result<String, DeviceCalError> {
+            Err(DeviceCalError::Unavailable)
+        }
+        fn update_event(&self, json: String) -> Result<String, DeviceCalError> {
+            self.written.lock().unwrap().push(json);
+            Ok(self.row.clone())
+        }
+        fn delete_event(&self, _: String) -> Result<(), DeviceCalError> {
+            Err(DeviceCalError::Unavailable)
+        }
+        fn list_reminder_lists(&self) -> Result<String, DeviceCalError> {
+            Err(DeviceCalError::Unavailable)
+        }
+        fn get_reminders(&self, _: String) -> Result<String, DeviceCalError> {
+            Err(DeviceCalError::Unavailable)
+        }
+        fn create_reminder(&self, _: String, _: String) -> Result<String, DeviceCalError> {
+            Err(DeviceCalError::Unavailable)
+        }
+        fn update_reminder(&self, _: String) -> Result<String, DeviceCalError> {
+            Err(DeviceCalError::Unavailable)
+        }
+        fn delete_reminder(&self, _: String) -> Result<(), DeviceCalError> {
+            Err(DeviceCalError::Unavailable)
+        }
+        fn access_status(&self) -> String {
+            r#"{"events":"granted","reminders":null}"#.to_string()
+        }
+    }
+
+    #[test]
+    fn reads_the_event_zones_contract() {
+        // The zone keys both native bridges write into an event row and read
+        // from a write (3e), through the provider the host builds over them.
+        // Here and not in the adapter, as for the access status: the adapter
+        // may leave this repository, the contract does not.
+        // check-ffi-bridges.mjs holds each bridge's keys to the same file.
+        use cal_core::CalendarFeature;
+        const CONTRACT: &str = include_str!("../../../shared/contracts/deviceEventZones.json");
+        let contract: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
+        let samples = contract["samples"].as_array().unwrap();
+        assert!(samples.len() >= 9, "the contract lost its samples");
+        let keys = |platform: &str, use_: &str| -> Vec<String> {
+            serde_json::from_value(contract["keys"][platform][use_].clone()).unwrap()
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let range = cal_core::DateRange::new(
+            "2026-06-01T00:00:00Z".parse().unwrap(),
+            "2026-07-01T00:00:00Z".parse().unwrap(),
+        );
+        for sample in samples {
+            let name = sample["name"].as_str().unwrap();
+            let platform = sample["platform"].as_str().unwrap();
+            assert!(matches!(platform, "ios" | "android"), "{name}: {platform}");
+            let row_keys = sample["row"].as_object().unwrap();
+            for key in row_keys.keys() {
+                assert!(
+                    keys(platform, "read").contains(key),
+                    "{name}: {key} is no key the {platform} bridge reads"
+                );
+            }
+            let mut row = serde_json::json!({
+                "id": "41#1782032400",
+                "calendar_id": "7",
+                "title": "Call",
+                "start": "2026-06-21T09:00:00Z",
+                "end": "2026-06-21T10:00:00Z",
+                "all_day": sample["allDay"].as_bool().unwrap(),
+            });
+            row.as_object_mut().unwrap().extend(row_keys.clone());
+            let bridge = Arc::new(RowBridge {
+                row: row.to_string(),
+                written: Mutex::new(Vec::new()),
+            });
+            let adapter =
+                adapter_device_calendar::DeviceAdapter::new(Arc::new(BridgeDeviceProvider {
+                    bridge: bridge.clone(),
+                }));
+            let read = runtime
+                .block_on(adapter.get_events("7", range))
+                .unwrap()
+                .remove(0);
+            assert_eq!(read.tzid.as_deref(), sample["tzid"].as_str(), "{name}");
+            assert_eq!(
+                read.end_tzid.as_deref(),
+                sample["endTzid"].as_str(),
+                "{name}"
+            );
+            // A save names every key the bridge reads from a write, null or
+            // not: a key it does not find reads as "no zone".
+            runtime.block_on(adapter.update_event(read)).unwrap();
+            let written: serde_json::Value =
+                serde_json::from_str(&bridge.written.lock().unwrap()[0]).unwrap();
+            for key in keys(platform, "write") {
+                assert!(
+                    written.get(&key).is_some(),
+                    "{name}: a save does not name {key}: {written}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_grant_this_run_settles_reminders_stated_as_never_asked() {
         // The field case (decision 187): both granted at the start prompt,
