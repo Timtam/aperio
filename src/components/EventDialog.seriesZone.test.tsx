@@ -487,6 +487,171 @@ describe('EventDialog → one changed occurrence saved in place', () => {
   });
 });
 
+describe('EventDialog → an occurrence keeps the zones it stood on (T9, E6)', () => {
+  /** The July Monday of a series that ends in another zone of its own. */
+  const occurrenceOfFlightSeries = {
+    ...JULY_OCCURRENCE,
+    end_tzid: 'America/New_York',
+  } as unknown as CalendarEvent;
+  /** The calendar keeps a changed occurrence inside its series (79b). */
+  const holdingExceptions = () => {
+    const calendar = CALENDARS[0] as { stores_occurrence_exceptions?: boolean };
+    calendar.stores_occurrence_exceptions = true;
+    return () => {
+      delete calendar.stores_occurrence_exceptions;
+    };
+  };
+
+  /** Open `event` for only this occurrence, change the title, save, and
+   *  return what `command` sent. */
+  async function saveOccurrence(
+    event: CalendarEvent,
+    command: 'update_event' | 'create_event',
+    change?: () => void,
+  ): Promise<CalendarEvent> {
+    const { EventDialog } = await import('./EventDialog');
+    render(
+      <StrictMode>
+        <EventDialog isOpen onClose={() => {}} event={event} initialScope="occurrence" />
+      </StrictMode>,
+    );
+    await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+    fireEvent.change(screen.getByRole('combobox', { name: /titel|title/i }), {
+      target: { value: 'Teamrunde, verlegt' },
+    });
+    change?.();
+    fireEvent.click(screen.getByRole('button', { name: /speichern|save/i }));
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some((call) => call[0] === command)).toBe(true),
+    );
+    const call = invokeMock.mock.calls.find((c) => c[0] === command)?.[1] as {
+      event?: CalendarEvent;
+      request?: CalendarEvent;
+    };
+    return (call.event ?? call.request) as CalendarEvent;
+  }
+
+  it("writes an expanded occurrence in place with its series' zones", async () => {
+    deviceInBerlin();
+    const restore = holdingExceptions();
+    try {
+      const sent = await saveOccurrence(occurrenceOfFlightSeries, 'update_event');
+      // The occurrence the save creates, addressed by its slot.
+      expect(sent.id).toBe('ev-series::rid::2026-07-06T07:00:00Z');
+      expect(sent.recurrence).toBeNull();
+      expect(sent.tzid).toBe('Europe/Berlin');
+      expect(sent.end_tzid).toBe('America/New_York');
+    } finally {
+      restore();
+    }
+  });
+
+  /** A changed occurrence the provider holds, at 07:30 instead of 07:00. */
+  const exception = {
+    ...SERIES,
+    id: 'ev-series::rid::2026-07-06T07:00:00Z',
+    start: '2026-07-06T07:30:00.000Z',
+    end: '2026-07-06T08:30:00.000Z',
+    recurrence: null,
+    tzid: 'Asia/Calcutta',
+    end_tzid: null,
+  } as unknown as CalendarEvent;
+
+  it('writes an exception in place with its own zones, as read', async () => {
+    deviceInBerlin();
+    const own = await saveOccurrence(exception, 'update_event');
+    expect(own.id).toBe(exception.id);
+    expect(own.tzid).toBe('Asia/Calcutta');
+    expect(own.end_tzid).toBeNull();
+  });
+
+  it("gives an exception read without zones none, not its series'", async () => {
+    // A row read before its provider carried an occurrence's zones (F1). The
+    // series stands on zones neither null nor the device's, so a save that
+    // fell back to them would show.
+    deviceInBerlin();
+    onFile.series = { ...SERIES, tzid: 'America/Chicago', end_tzid: 'America/Chicago' };
+    const bare = await saveOccurrence(
+      { ...exception, tzid: null, end_tzid: null } as unknown as CalendarEvent,
+      'update_event',
+    );
+    expect(bare.tzid).toBeNull();
+    expect(bare.end_tzid).toBeNull();
+  });
+
+  it("carves an occurrence out as a single that keeps its series' zones (E6)", async () => {
+    // The calendar keeps no exceptions: the occurrence leaves its series.
+    deviceInBerlin();
+    const created = await saveOccurrence(occurrenceOfFlightSeries, 'create_event');
+    expect(created.recurrence).toBeNull();
+    expect(created.start).toBe(occurrenceOfFlightSeries.start);
+    expect(created.tzid).toBe('Europe/Berlin');
+    expect(created.end_tzid).toBe('America/New_York');
+  });
+
+  it('carves an occurrence made all-day out without a zone', async () => {
+    deviceInBerlin();
+    const created = await saveOccurrence(occurrenceOfFlightSeries, 'create_event', () => {
+      fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
+    });
+    expect(created.all_day).toBe(true);
+    expect(created.tzid).toBeNull();
+    expect(created.end_tzid).toBeNull();
+  });
+
+  it('writes an occurrence made all-day in place without a zone', async () => {
+    deviceInBerlin();
+    const restore = holdingExceptions();
+    try {
+      const sent = await saveOccurrence(occurrenceOfFlightSeries, 'update_event', () => {
+        fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
+      });
+      expect(sent.all_day).toBe(true);
+      // Strict: the row the save starts from carries the series' zones.
+      expect(sent.tzid).toBeNull();
+      expect(sent.end_tzid).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  /** An all-day occurrence whose row carries zones all the same. */
+  const allDayOccurrence = {
+    ...occurrenceOfFlightSeries,
+    all_day: true,
+    start: new Date(2026, 6, 6).toISOString(),
+    end: new Date(2026, 6, 7).toISOString(),
+  } as unknown as CalendarEvent;
+  const givenATime = () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
+    fireEvent.change(screen.getByLabelText(/startzeit|start time/i), {
+      target: { value: '09:00' },
+    });
+  };
+
+  it('gives an occurrence opened all-day and saved with a time no zone, in place', async () => {
+    // It stands on the device's clock, as a single given a time does.
+    deviceInBerlin();
+    const restore = holdingExceptions();
+    try {
+      const sent = await saveOccurrence(allDayOccurrence, 'update_event', givenATime);
+      expect(sent.all_day).toBe(false);
+      expect(sent.tzid).toBeNull();
+      expect(sent.end_tzid).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it('gives an occurrence opened all-day and saved with a time no zone, carved out', async () => {
+    deviceInBerlin();
+    const created = await saveOccurrence(allDayOccurrence, 'create_event', givenATime);
+    expect(created.all_day).toBe(false);
+    expect(created.tzid).toBeNull();
+    expect(created.end_tzid).toBeNull();
+  });
+});
+
 describe('EventDialog → the scope chosen up front', () => {
   it('is named by the title and by a read-only field Tab reaches', async () => {
     // The title is read out when the dialog opens. The line in the form was

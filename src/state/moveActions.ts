@@ -16,6 +16,7 @@ import {
   newSeriesRecurrence,
   occurrenceWrite,
   organizerOf,
+  occurrenceZonesToSave,
   inviteWayOf,
   readSeriesRows,
   seriesDayKey,
@@ -420,10 +421,18 @@ export async function moveOrCopyEvent(
           start: source.start,
           end: source.end,
           all_day: source.all_day,
-          // Occurrence scope detaches into a single event; series keeps the
-          // rule and the zones it repeats on (T1).
+          // Occurrence scope detaches into a single event with the zones the
+          // occurrence stood on (E6, T9); series keeps the rule and the zones
+          // it repeats on (T1).
           ...(asOccurrence
-            ? { recurrence: null, tzid: null, end_tzid: null }
+            ? {
+                recurrence: null,
+                ...occurrenceZonesToSave({
+                  row: source,
+                  allDay: source.all_day,
+                  openedAllDay: source.all_day,
+                }),
+              }
             : { recurrence: source.recurrence, tzid: source.tzid, end_tzid: source.end_tzid }),
           color_label: source.color_label,
           reminders: source.reminders,
@@ -585,12 +594,15 @@ export async function moveEventToSlot(
       id: write.id,
       start: newStart,
       end: newEnd,
-      // Stays null: an exception is one instance and owns no rule, and a
-      // changed occurrence carries no zone until stage 1's PR 4 gives it one
-      // (DESIGN-event-time-zone.md, F1).
+      // An exception is one instance and owns no rule. Its zones are the
+      // row's: the series' on an expanded occurrence, its own on an
+      // exception (T9).
       recurrence: null,
-      tzid: null,
-      end_tzid: null,
+      ...occurrenceZonesToSave({
+        row: event,
+        allDay: event.all_day,
+        openedAllDay: event.all_day,
+      }),
     });
     // Exchange will not move an exception past a neighbouring occurrence and
     // detaches it as a single with an id of its own. A colour Aperio keeps on
@@ -614,8 +626,12 @@ export async function moveEventToSlot(
       end: newEnd,
       all_day: event.all_day,
       recurrence: null,
-      tzid: null,
-      end_tzid: null,
+      // The standalone event keeps the zones the occurrence stood on (E6, T9).
+      ...occurrenceZonesToSave({
+        row: event,
+        allDay: event.all_day,
+        openedAllDay: event.all_day,
+      }),
       color_label: event.color_label,
       reminders: event.reminders,
       sound: event.sound,

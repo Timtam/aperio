@@ -449,6 +449,32 @@ export function zonesToSave(
   return { tzid: opened.tzid ?? null, end_tzid: opened.end_tzid ?? null };
 }
 
+/**
+ * The zones a save writes on ONE occurrence of a series, in place or as a
+ * single of its own (DESIGN-event-time-zone.md, T9, decision E6; step 4b):
+ * the zones of the row it comes from, as read. An expanded occurrence
+ * carries its series' (`expandEvent`), a changed one its own, also none. The
+ * names go out as read, never respelled. None where the occurrence is
+ * all-day now or was opened all-day: an all-day event has no zone (T2), and
+ * one given a time of day stands on the device's clock, as a single does
+ * (`zonesToSave`).
+ *
+ * Not `zonesToSave`: an occurrence's form carries its series' rule, so that
+ * one would take the series' branch and write the series' zone over an
+ * exception's own. No control changes an occurrence's zone in stage 1; a
+ * calendar that cannot keep it drops it when it writes (the writers' gates,
+ * F1, and F3), which the declaration `occurrence_zone` (T8) will say to the
+ * editors in stage 2.
+ */
+export function occurrenceZonesToSave(args: {
+  row: { tzid?: string | null; end_tzid?: string | null };
+  allDay: boolean;
+  openedAllDay: boolean;
+}): EventZones {
+  if (args.allDay || args.openedAllDay) return NO_ZONES;
+  return { tzid: args.row.tzid ?? null, end_tzid: args.row.end_tzid ?? null };
+}
+
 /** The repeat and the zones a save writes on the event. */
 export interface SavedSeries extends EventZones {
   recurrence: { rrule: string; exceptions: string[] } | null;

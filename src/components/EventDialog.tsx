@@ -187,6 +187,7 @@ import {
   zoneFacts,
   zoneFormView,
   zonesToSave,
+  occurrenceZonesToSave,
   DEVICE_ZONE_VIEW,
   calendarMoveMode,
   prefillMoveMode,
@@ -2526,12 +2527,15 @@ export function EventDialog({
               all_day: form.allDay,
               location: form.location.trim() || null,
               description: form.description.trim() || null,
-              // Stays null: an override is one instance and owns no rule, and
-              // a changed occurrence carries no zone until stage 1's PR 4
-              // gives it one (DESIGN-event-time-zone.md, F1).
+              // An override is one instance and owns no rule. Its zones are
+              // the row's: the series' on an expanded occurrence, its own on
+              // an exception (T9).
               recurrence: null,
-              tzid: null,
-              end_tzid: null,
+              ...occurrenceZonesToSave({
+                row: event,
+                allDay: form.allDay,
+                openedAllDay: event.all_day,
+              }),
               color_label: form.colorLabel,
               reminders: remindersForWire,
               attendees: form.attendees,
@@ -2608,8 +2612,13 @@ export function EventDialog({
                 end,
                 all_day: form.allDay,
                 recurrence: null,
-                tzid: null,
-                end_tzid: null,
+                // The standalone event keeps the zones the occurrence stood
+                // on (E6, T9).
+                ...occurrenceZonesToSave({
+                  row: event,
+                  allDay: form.allDay,
+                  openedAllDay: event.all_day,
+                }),
                 color_label: form.colorLabel,
                 reminders: remindersForWire,
                 sound: null,

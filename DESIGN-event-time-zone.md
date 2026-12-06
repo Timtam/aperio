@@ -24,7 +24,9 @@ jedes Vorkommen wie einen Einzeltermin, und nehmen ohne Beweis keine Zone
 weg (Entscheidung A1 vom 6. Dezember). Damit liefert jeder Leser die Zonen.
 Mit 4a, dem ersten Schritt von PR 4, sagt jeder Kalender selbst, welche
 Zonen er speichert, ob er am Ende eine eigene trägt und ob ein Vorkommen eine
-eigene tragen kann (T8; Entscheidungen P1 bis P4 vom 6. Dezember).
+eigene tragen kann (T8; Entscheidungen P1 bis P4 vom 6. Dezember). Mit 4b
+reichen die Editoren die Zonen eines Vorkommens durch, und ein herausgelöstes
+Vorkommen behält die Zonen, auf denen es stand (T9, E6).
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -340,7 +342,12 @@ eines Adapters (140a).
 geändertes Vorkommen seine eigenen Zonen, Vorgabe die der Serie; sonst die der
 Serie, nur zum Lesen (E11). Ein herausgelöster Termin (Exchange `detach`, das
 Herauslösen lokaler Vorkommen) bekommt die Zonen der Serie als seine eigenen
-(E6).
+(E6). Für die Editoren gebaut mit 4b: Jeder Weg, der ein Vorkommen schreibt
+oder herauslöst (beide Editoren, das Ziehen, Verschieben und Kopieren eines
+Vorkommens, das Mitziehen bei Gruppen), fragt `occurrenceZonesToSave`
+(`shared/seriesZoneForm.ts`): die Zonen der Zeile, aus der das Vorkommen
+stammt, wörtlich; keine, wo es jetzt ganztägig ist oder ganztägig geöffnet
+wurde.
 
 **T10 — Beim Speichern ablehnen (E4).** `zoneSaveRefusal` gilt für jeden Termin
 und beide Zonen; die Sätze verlieren das Wort „Serie“, wo es nicht um eine
@@ -590,7 +597,10 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
   CalDAV-Blöcke mit RECURRENCE-ID, Vorkommen und Ausnahmen bei Microsoft 365,
   Exchange). Die Editoren schreiben dort weiter keine Zone; T9 und E11 kommen
   mit PR 4. Die Gerätekalender lesen sie trotzdem, weil dort jedes Vorkommen
-  als Einzeltermin erscheint.
+  als Einzeltermin erscheint. (Seit 4b reichen die Editoren die Zonen eines
+  Vorkommens durch; die Schreiber von CalDAV und Google lassen sie bei einem
+  Vorkommen weg, bis 4c und 4d sie schreiben; der von Exchange bleibt
+  gesperrt, P3.)
 - **F2 — Eine Serie, deren Wiederholung ausgeschaltet wird, behält ihre
   Zonen** (E6 in dieser Richtung schon jetzt). Die andere Richtung, ein
   Einzeltermin wird Serie, bleibt bis Stufe 2 bei der Gerätezone.
@@ -926,10 +936,12 @@ T8 und T9 in fünf Schritte geteilt:
 
 - **4a — die Angaben am Kalender (T8).** Rust, TypeScript, Swift und Kotlin;
   braucht einen App-Build.
-- **4b — Vorkommen und herausgelöste Termine in den Editoren (T9, E6).** Nur
+- **4b — Vorkommen und herausgelöste Termine in den Editoren (T9, E6).**
   TypeScript, kein neuer Leser; gebaut wie 3a. Die Regel steht einmal in
   `shared`, neben `zonesToSave`: Ein aufgeklapptes Vorkommen hat die Zonen
   seiner Serie, ein schon geändertes seine eigenen, ein ganztägiges keine.
+  Gebaut kam eine Zeile Rust dazu: Der CalDAV-Schreiber nimmt die Zonen eines
+  Vorkommens vor seinem Vergleich heraus (siehe „4b ist gebaut“).
 - **4c — CalDAV, iCloud, iCal-Abo, Datei-Import und Einladungsdatei** lesen
   und schreiben die Zonen geänderter Vorkommen; jede `TZID` bekommt ihre
   `VTIMEZONE`. Die Lesart steigt (`READING_RULE` 2), `occurrence_zone` wird
@@ -1007,6 +1019,37 @@ Ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann es ändern):
 
 4a ist gebaut (2026-12-06). Die Oberfläche liest die Zonen eines Kalenders
 nur über `calendarZonesOf` (`shared/seriesZoneForm.ts`), am Kalender selbst.
+
+4b ist gebaut (2026-12-06), ohne neuen Leser: Die Editoren, das Ziehen, das
+Verschieben und Kopieren eines Vorkommens und das Mitziehen bei Gruppen geben
+einem Vorkommen die Zonen der Zeile, aus der es stammt
+(`occurrenceZonesToSave`, T9). Sofort wirken E6 und, für die Kopie eines
+Vorkommens, F4: Ein Vorkommen, das herausgelöst wird (im lokalen Kalender,
+bei Exchange beim ersten Ändern, beim Verschieben in einen anderen Kalender,
+beim Mitziehen) oder in einen anderen Kalender kopiert wird, behält die
+Zonen, auf denen es stand: ein noch nicht geändertes die seiner Serie statt
+der Uhr des Geräts, ein schon geändertes seine eigenen, bei CalDAV, Google
+und Exchange bis 4c bis 4e also keine. Kann der Zielkalender eine Zone
+nicht speichern,
+lässt der Adapter sie weg und protokolliert das (F3). An Ort und Stelle
+sperren die Schreiber von CalDAV und Google die Zone eines Vorkommens weiter,
+bis 4c und 4d sie schreiben; der von Exchange bleibt gesperrt (P3). Zeilen
+geänderter Vorkommen tragen bis 4c bis 4e keine.
+Zu 4b ohne Rückfrage festgelegt (Toni kann es ändern):
+- Ein geändertes Vorkommen, dessen Zeile keine Zone trägt, bekommt keine,
+  auch nicht die der Serie: Die Zeile sagt, was der Anbieter hält.
+- Ein Vorkommen, das ganztägig geöffnet und mit Uhrzeit gespeichert wird,
+  steht wie ein Einzeltermin auf der Uhr des Geräts (keine Zone).
+- Die Einladungsdatei vergleicht die Zonen eines Vorkommens weiter nicht
+  (`occurrenceUpdateOffer`): In Stufe 1 ändert keine Bedienung sie, und eine
+  Zeile von vor 4c bis 4e trägt keine.
+- Die Hilfeseite für Nutzer kommt mit dem letzten Anbieter-Schritt, wenn sie
+  für jedes Konto stimmt.
+- Der CalDAV-Schreiber nimmt die Zonen eines Vorkommens schon heraus, bevor er
+  „nichts geändert, nichts senden“ prüft (76a), nicht erst beim Schreiben:
+  Sonst zählten sie als Änderung, die er gar nicht schreibt, und ein Speichern
+  ohne andere Änderung ginge doch hinaus (Prüfrunde 1 von 4b). 4c nimmt das
+  zurück, wenn er sie schreibt.
 
 ## Fallen, die still etwas kaputt machen würden
 

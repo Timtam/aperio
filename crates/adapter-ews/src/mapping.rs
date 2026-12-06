@@ -2979,9 +2979,10 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         && named_or_utc(start_zone, stored.start.as_ref())
         && named_or_utc(end_zone, stored.end.as_ref());
     let rule_rides = rule_changed && repeats;
-    // Never on an occurrence or a changed one: it carries no zone of its own
-    // until stage 1's PR 4 (F1), and the views hand an expanded occurrence its
-    // series' zones.
+    // Never on an occurrence or a changed one: Exchange keeps no zone of an
+    // occurrence's own (E11), and this gate stays closed (P3); the views hand
+    // an expanded occurrence its series' zones, and since 4b the editors send
+    // them back.
     let pair = if !target.is_occurrence_like() && (rule_rides || zones_change || insurance) {
         zone_pair_for_update(
             (start_zone, end_zone),

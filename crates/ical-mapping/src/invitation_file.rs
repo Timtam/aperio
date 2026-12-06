@@ -517,7 +517,7 @@ mod tests {
 
     /// A changed occurrence goes out in UTC until stage 1's PR 4 (F1), even
     /// where its row carries its series' zones: its block has no VTIMEZONE of
-    /// its own, and the editors write it no zone yet.
+    /// its own, as the CalDAV writer's `override_to_vevent` writes it none.
     #[test]
     fn a_changed_occurrence_goes_out_without_a_zone() {
         let ev = event(serde_json::json!({

@@ -156,6 +156,21 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(order).toEqual(['create_event', 'add_event_exdate']);
   });
 
+  it("gives the standalone the zones of the copy's series (E6, T9)", async () => {
+    const stood = { tzid: COPY.tzid, end_tzid: (COPY as { end_tzid?: string | null }).end_tzid };
+    Object.assign(COPY, { tzid: 'America/New_York', end_tzid: 'Europe/London' });
+    try {
+      await carry();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+      expect(request.recurrence).toBeNull();
+      expect(request.tzid).toBe('America/New_York');
+      expect(request.end_tzid).toBe('Europe/London');
+    } finally {
+      Object.assign(COPY, stood);
+    }
+  });
+
   it('says a copy "not changed" when its standalone could not be created, and skips nothing', async () => {
     createFails.current = BUSY;
     await carry();

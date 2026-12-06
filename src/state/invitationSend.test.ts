@@ -66,8 +66,8 @@ describe('removedGuests and sendsAfterSave', () => {
     // The rule the expanded row carries, and another spelling of the same
     // instant, are no change.
     expect(occurrenceUpdateOffer(landed, before, true)).toBeNull();
-    // Nor are the series' zones the expanded row carries and the occurrence
-    // does not (T1; an occurrence carries none until PR 4, F1).
+    // Nor are the series' zones the expanded row carries and a row of the
+    // occurrence read before its provider carried them does not (T1, T9).
     expect(
       occurrenceUpdateOffer(
         { ...landed, tzid: null, end_tzid: null },

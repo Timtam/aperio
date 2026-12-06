@@ -25,6 +25,7 @@ import {
   zoneChoiceWait,
   zoneToSave,
   zonesToSave,
+  occurrenceZonesToSave,
   nextZoneAnswer,
   seriesZoneChanged,
   zoneMoveOf,
@@ -313,6 +314,49 @@ describe('the zones a save writes (zonesToSave)', () => {
     expect(zonesToSave(openZoneForm('new', undefined, false), london, null)).toEqual({
       tzid: 'Europe/London',
       end_tzid: 'Europe/London',
+    });
+  });
+});
+
+describe('the zones one occurrence keeps (occurrenceZonesToSave, T9, E6)', () => {
+  const series = { tzid: 'Europe/Berlin', end_tzid: 'America/New_York' };
+  const timed = { allDay: false, openedAllDay: false };
+
+  it("gives an expanded occurrence its series' zones, an exception its own", () => {
+    // The expanded row carries the series' zones (`expandEvent`); written in
+    // place or carved out, the occurrence keeps standing on them.
+    expect(occurrenceZonesToSave({ row: series, ...timed })).toEqual(series);
+    // An exception that carries no zone (read before its provider carried
+    // them, or written so) keeps none: it is not given the series'.
+    expect(occurrenceZonesToSave({ row: { tzid: null, end_tzid: null }, ...timed })).toEqual({
+      tzid: null,
+      end_tzid: null,
+    });
+    expect(occurrenceZonesToSave({ row: {}, ...timed })).toEqual({ tzid: null, end_tzid: null });
+    // Its own end zone stays its own, and a missing end stays missing.
+    expect(occurrenceZonesToSave({ row: { tzid: 'Europe/Berlin' }, ...timed })).toEqual({
+      tzid: 'Europe/Berlin',
+      end_tzid: null,
+    });
+  });
+
+  it('sends the names as read, never respelled', () => {
+    // A link name and a UTC name as a provider spelled them: respelled, they
+    // would read as a change of the occurrence's zone.
+    expect(
+      occurrenceZonesToSave({ row: { tzid: 'Asia/Calcutta', end_tzid: 'Etc/UTC' }, ...timed }),
+    ).toEqual({ tzid: 'Asia/Calcutta', end_tzid: 'Etc/UTC' });
+  });
+
+  it('gives an occurrence that is all-day now, or was opened all-day, no zone', () => {
+    expect(occurrenceZonesToSave({ row: series, allDay: true, openedAllDay: false })).toEqual({
+      tzid: null,
+      end_tzid: null,
+    });
+    // Given a time of day, it stands on the device's clock, as a single does.
+    expect(occurrenceZonesToSave({ row: series, allDay: false, openedAllDay: true })).toEqual({
+      tzid: null,
+      end_tzid: null,
     });
   });
 });
