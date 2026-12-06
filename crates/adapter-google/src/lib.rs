@@ -940,6 +940,8 @@ mod delta_tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "master-1".into(),
             calendar_id: "primary".into(),

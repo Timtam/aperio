@@ -9,7 +9,8 @@ repository.workspace = true
 description = "Aperio — local calendar and task adapter backed by SQLite."
 
 [dependencies]
-aperio-db.workspace = true
+# Only for the in-memory fixtures (`test_support`): the migration runner.
+aperio-db = { workspace = true, optional = true }
 cal-core.workspace = true
 # The store's sync half — `mirror` implements `SyncAdapter` against a
 # folder. One crate per provider, and this provider is the device itself.
@@ -25,6 +26,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+aperio-db.workspace = true
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
@@ -33,7 +35,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 # integration tests (notably the event-log applier in src-tauri)
 # can spin up a fully-migrated SQLite without re-implementing
 # the schema replay. Off by default in production builds.
-test-support = []
+test-support = ["dep:aperio-db"]
 
 [lints]
 workspace = true

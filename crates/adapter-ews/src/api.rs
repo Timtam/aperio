@@ -810,6 +810,9 @@ pub async fn create_event(
     }
     let (folder_id, folder_change_key) = split_calendar_id(calendar_id);
     let item_xml = new_event_to_calendar_item_xml_on(&event, server_zones)?;
+    // The zones it wrote, for the row it returns: none where one fell away
+    // from a single (F3), the other edge's where an edge took it.
+    let zones = crate::mapping::created_zones(&event, server_zones)?;
     // Only ask Exchange to send when the user opted in AND there are
     // attendees to notify — `SendToAllAndSaveCopy` on an attendee-less item
     // would still drop a stray copy into Sent Items for nothing. Never for a
@@ -828,13 +831,10 @@ pub async fn create_event(
     } else {
         EventIdKind::Single
     };
-    Ok(build_event_from_new(
-        &event,
-        calendar_id,
-        kind,
-        &item_ref.id,
-        item_ref.change_key,
-    ))
+    let mut created =
+        build_event_from_new(&event, calendar_id, kind, &item_ref.id, item_ref.change_key);
+    (created.tzid, created.end_tzid) = (zones.tzid, zones.end_tzid);
+    Ok(created)
 }
 
 /// The mailbox's own SMTP address, as far as the account says it.
@@ -2291,6 +2291,8 @@ pub(crate) fn build_event_from_new(
         keep_fields: Vec::new(),
         clear_attendees: false,
         clear_recurrence: false,
+        clear_zone: false,
+        clear_end_zone: false,
         organized_elsewhere: false,
         send_invitations: false,
         truncate_tail_overrides: false,
@@ -2995,6 +2997,56 @@ mod tests {
         assert_eq!(event.etag.as_deref(), Some("NEW-CK"));
     }
 
+    /// 3d: the row a create returns names the zones it wrote: none where they
+    /// fell away from a single (F3), the start's at the end where a server
+    /// without `UTC` gave the end the start's zone (T4).
+    #[tokio::test]
+    async fn a_create_returns_the_zones_it_wrote() {
+        let mut server = Server::new_async().await;
+        let _m = server
+            .mock("POST", "/")
+            .with_status(200)
+            .with_body(create_item_success_body())
+            .create_async()
+            .await;
+        let client = client_for(&server);
+        let without_utc = ServerTimeZones::new(["W. Europe Standard Time"]);
+        for (start, end, zones, expected) in [
+            (
+                Some("Antarctica/Troll"),
+                Some("Antarctica/Troll"),
+                None,
+                (None, None),
+            ),
+            (
+                Some("Europe/Berlin"),
+                None,
+                Some(&without_utc),
+                (Some("Europe/Berlin"), Some("Europe/Berlin")),
+            ),
+            (
+                Some("Europe/Berlin"),
+                Some("America/New_York"),
+                None,
+                (Some("Europe/Berlin"), Some("America/New_York")),
+            ),
+        ] {
+            let event = NewEvent {
+                tzid: start.map(str::to_string),
+                end_tzid: end.map(str::to_string),
+                ..new_event("Call")
+            };
+            let created = create_event(&client, "FOLDER-ID|FCK", event, zones)
+                .await
+                .unwrap();
+            assert_eq!(
+                (created.tzid.as_deref(), created.end_tzid.as_deref()),
+                expected,
+                "{start:?} {end:?}"
+            );
+        }
+    }
+
     /// The mailbox's own meeting from a file is no invitation: whatever the
     /// import marked, it goes in as an ordinary create, never as somebody's
     /// request (live round ICS-5, ICS5-5).
@@ -3144,6 +3196,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "S:ITEM-ID|CK-V1".into(),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -3637,6 +3691,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             // Occurrence-prefixed id — update_event should resolve
             // master via GetItem before issuing the UpdateItem.
@@ -3774,6 +3830,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: override_id.clone(),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -3968,6 +4026,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: crate::mapping::encode_override_event_id("M:MASTER-ID|MCK-V1", original_start),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -4112,6 +4172,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: crate::mapping::encode_override_event_id("M:MASTER-ID|MCK-V1", start),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -4285,6 +4347,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: crate::mapping::encode_override_event_id("M:MASTER-ID|MCK-V1", original_start),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -4510,6 +4574,8 @@ mod tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "S:ITEM-ID|CK-V1".into(),
             calendar_id: "FOLDER-ID|FCK".into(),

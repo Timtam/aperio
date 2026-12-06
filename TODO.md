@@ -1090,10 +1090,10 @@ Vorschläge sind nicht aufgenommen.
       schreiben sie für jeden Termin mit Uhrzeit außer geänderten Vorkommen
       (3b, F1); Google und Microsoft 365 ebenso (3c-2), deren geänderte
       Vorkommen (bei Microsoft 365 alle Vorkommen) weiter in `Etc/UTC` bzw.
-      `UTC` hinausgehen (F1). Bei den
-      übrigen Anbietern verliert ein einmaliger Termin mit Uhrzeit beim
-      Speichern noch die Zeitzone, die der Kalenderdienst geschickt hat:
-      Android schreibt `UTC`, EWS gar keine Zone. Der Kern-`Event`
+      `UTC` hinausgehen (F1); Exchange ebenso (3d, `READ_RULE` 9, seit
+      2026-12-06). Nur auf Android verliert ein einmaliger Termin mit Uhrzeit
+      beim Speichern noch die Zeitzone, die der Kalenderdienst geschickt hat:
+      Android schreibt `UTC` (3e). Der Kern-`Event`
       (crates/cal-core/src/types.rs) kannte nur `recurrence.tzid`. Zu tun nach
       Entscheidung 18a, ohne Auswahl-UI: ein optionales Feld (etwa
       `start_tzid`) beim Lesen merken, durch Kern, ts-rs-Typen, DB-Migration,

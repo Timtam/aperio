@@ -510,8 +510,8 @@ impl EwsAdapter {
         Ok(out)
     }
 
-    /// Whether writing this event could name a zone: a series with one that is
-    /// not all-day (`cal_core::written_zone`, decision 46a).
+    /// Whether writing this edge could name a zone: one with a zone on an event
+    /// that is not all-day (`cal_core::written_zone`, decision 46a).
     fn writes_a_zone(zone: Option<&str>, all_day: bool) -> bool {
         cal_core::written_zone(zone, all_day).is_some()
     }
@@ -1006,8 +1006,11 @@ impl CalendarFeature for EwsAdapter {
     }
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
-        // Only a series with a zone asks the server which zones it knows.
-        let zones = if Self::writes_a_zone(event.series_zone(), event.all_day) {
+        // Only an event with a zone at either edge asks the server which zones
+        // it knows (DESIGN-event-time-zone.md, 3d).
+        let zones = if Self::writes_a_zone(event.tzid.as_deref(), event.all_day)
+            || Self::writes_a_zone(event.end_tzid.as_deref(), event.all_day)
+        {
             self.server_zones().await
         } else {
             None
@@ -1018,10 +1021,14 @@ impl CalendarFeature for EwsAdapter {
     }
 
     async fn update_event(&self, event: Event) -> CoreResult<Event> {
-        // Every timed series asks, not only one with a zone: a series switched
-        // to UTC writes Exchange's own `UTC` zone (decision 99a), which a
-        // server may not list.
-        let zones = if event.recurrence.is_some() && !event.all_day {
+        // Every timed event but an occurrence asks, not only one with a zone:
+        // a zone taken away, or an edge without one beside an edge with one,
+        // writes Exchange's own `UTC` zone (decision 99a, T4), which a server
+        // may not list; and a moved one writes its zones again (3d).
+        let occurrence = crate::mapping::addresses_single_occurrence(
+            &crate::mapping::decode_event_id(&event.id),
+        );
+        let zones = if !event.all_day && !occurrence {
             self.server_zones().await
         } else {
             None
@@ -2321,6 +2328,79 @@ mod delta_read_tests {
         assert_eq!(cs.new_token, EwsAdapter::events_token(Some("COOKIE-3")));
     }
 
+    /// READ_RULE 9 reads every timed event's zones, a single's too: a token
+    /// from READ_RULE 8, which read a zone only for a series, emits every
+    /// cached single again with its zones (DESIGN-event-time-zone.md, 3d).
+    #[tokio::test]
+    async fn a_token_from_an_older_read_rule_emits_singles_with_their_zones() {
+        use mockito::Matcher;
+        let mut server = Server::new_async().await;
+        let _sync = server
+            .mock("POST", "/")
+            .match_body(Matcher::AllOf(vec![
+                Matcher::Regex("SyncFolderItems".into()),
+                Matcher::Regex("HOST-TOKEN".into()),
+            ]))
+            .with_status(200)
+            .with_body(sync_page("COOKIE-2", ""))
+            .expect(1)
+            .create_async()
+            .await;
+        let _enrich = server
+            .mock("POST", "/")
+            .match_body(Matcher::Regex("GetItem".into()))
+            .with_status(200)
+            .with_body(getitem_body(
+                r#"<t:CalendarItem><t:ItemId Id="S" ChangeKey="CKS"/></t:CalendarItem>"#,
+            ))
+            .create_async()
+            .await;
+        let adapter = EwsAdapter::new(server.url(), creds());
+        {
+            let mut guard = adapter.events_sync.lock().await;
+            let mut state = SyncedFolderState {
+                sync_state: Some("HOST-TOKEN".into()),
+                parser: api::ITEM_PARSER,
+                ..Default::default()
+            };
+            state.items.insert(
+                "S".into(),
+                ParsedItem {
+                    item_id: "S".into(),
+                    change_key: Some("CKS".into()),
+                    subject: "Call".into(),
+                    start: Some("2026-05-21T08:00:00Z".parse().unwrap()),
+                    end: Some("2026-05-21T09:00:00Z".parse().unwrap()),
+                    item_type: Some("Single".into()),
+                    start_time_zone: Some("W. Europe Standard Time".into()),
+                    end_time_zone: Some("W. Europe Standard Time".into()),
+                    ..ParsedItem::default()
+                },
+            );
+            guard.insert("FA|FCK".into(), state);
+        }
+        let current = EwsAdapter::emitted_with();
+        let rule = format!(".{}~", crate::windows_tz::READ_RULE);
+        assert!(current.contains(&rule), "{current}");
+        let older = current.replacen(&rule, &format!(".{}~", crate::windows_tz::READ_RULE - 1), 1);
+        let cs = adapter
+            .get_events_delta("FA|FCK", range(), Some(&format!("zt-{older}:HOST-TOKEN")))
+            .await
+            .expect("delta");
+        assert!(
+            cs.full_resync,
+            "an older reading rule replaces the host's snapshot"
+        );
+        assert_eq!(cs.changes.len(), 1);
+        assert_eq!(
+            (
+                cs.changes[0].tzid.as_deref(),
+                cs.changes[0].end_tzid.as_deref()
+            ),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
+    }
+
     /// A token from another zone translation — an older build's has no prefix
     /// at all — means the host's snapshot holds zones another translation
     /// read. The delta emits EVERY cached item again (from the raw Windows ids
@@ -2333,10 +2413,10 @@ mod delta_read_tests {
     #[tokio::test]
     async fn a_token_from_another_zone_translation_emits_every_cached_item() {
         use mockito::Matcher;
-        // READ_RULE 8 trims a series' zone ids: every cached item is
+        // READ_RULE 9 reads every timed event's zones: every cached item is
         // translated again under it.
         assert!(
-            crate::windows_tz::translation_id().ends_with(".8"),
+            crate::windows_tz::translation_id().ends_with(".9"),
             "{}",
             crate::windows_tz::translation_id()
         );
@@ -3164,6 +3244,158 @@ mod server_zone_tests {
         assert!(requests[3].contains(start), "Berlin again: {}", requests[3]);
     }
 
+    /// 3d: a single with a zone at either edge asks too, once, before its
+    /// first create; a single without one never asks.
+    #[tokio::test]
+    async fn a_single_with_a_zone_asks_the_server_once() {
+        for (title, start, end, expected) in [
+            ("none", None, None, &["no zone", "no zone"][..]),
+            (
+                "start only",
+                Some("Europe/Berlin"),
+                None,
+                &["zones", "other zone", "other zone"][..],
+            ),
+            (
+                "end only",
+                None,
+                Some("Europe/Berlin"),
+                &["zones", "other zone", "other zone"][..],
+            ),
+        ] {
+            let mut server = Server::new_async().await;
+            let (_mock, requests) = recording_server(&mut server, |_| ZONES.to_string()).await;
+            let adapter = EwsAdapter::new(server.url(), alice());
+            let single = NewEvent {
+                recurrence: None,
+                tzid: start.map(str::to_string),
+                end_tzid: end.map(str::to_string),
+                ..event(title, None)
+            };
+            // Twice: the second create asks no more.
+            for _ in 0..2 {
+                adapter
+                    .create_event("FA|FCK", single.clone())
+                    .await
+                    .unwrap_or_else(|err| panic!("create {title}: {err:?}"));
+            }
+            assert_eq!(shapes(&requests.lock().unwrap()), expected, "{title}");
+        }
+    }
+
+    /// A timed single as Exchange stores it, in W. Europe at both edges.
+    const STORED_TIMED: &str = r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+            xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <s:Body><m:GetItemResponse><m:ResponseMessages>
+    <m:GetItemResponseMessage ResponseClass="Success">
+      <m:ResponseCode>NoError</m:ResponseCode>
+      <m:Items><t:CalendarItem>
+        <t:ItemId Id="IID" ChangeKey="CK"/>
+        <t:Subject>Call</t:Subject>
+        <t:Start>2026-05-20T08:00:00Z</t:Start>
+        <t:End>2026-05-20T09:00:00Z</t:End>
+        <t:IsAllDayEvent>false</t:IsAllDayEvent>
+        <t:CalendarItemType>Single</t:CalendarItemType>
+        <t:StartTimeZone Id="W. Europe Standard Time"/>
+        <t:EndTimeZone Id="W. Europe Standard Time"/>
+      </t:CalendarItem></m:Items>
+    </m:GetItemResponseMessage>
+  </m:ResponseMessages></m:GetItemResponse></s:Body>
+</s:Envelope>"#;
+
+    /// Serves zone requests with `ZONES`, every read with the timed single,
+    /// anything else with `CREATED`; records each request body.
+    async fn timed_single_server(
+        server: &mut Server,
+    ) -> (mockito::Mock, Arc<StdMutex<Vec<String>>>) {
+        let requests = Arc::new(StdMutex::new(Vec::<String>::new()));
+        let seen = Arc::clone(&requests);
+        let mock = server
+            .mock("POST", "/")
+            .with_status(200)
+            .with_body_from_request(move |request| {
+                let body = request.utf8_lossy_body().unwrap().into_owned();
+                let answer = if body.contains("GetServerTimeZones") {
+                    ZONES
+                } else if body.contains("<m:GetItem>") {
+                    STORED_TIMED
+                } else {
+                    CREATED
+                };
+                seen.lock().unwrap().push(body);
+                answer.as_bytes().to_vec()
+            })
+            .create_async()
+            .await;
+        (mock, requests)
+    }
+
+    /// The timed single, retitled, with `zone` at both edges.
+    fn retitled_single(id: &str, zone: Option<&str>) -> Event {
+        Event {
+            id: id.into(),
+            title: "Call, later".into(),
+            start: "2026-05-20T08:00:00Z".parse().unwrap(),
+            end: "2026-05-20T09:00:00Z".parse().unwrap(),
+            all_day: false,
+            tzid: zone.map(str::to_string),
+            end_tzid: zone.map(str::to_string),
+            ..moved_to_tuesday()
+        }
+    }
+
+    fn zone_requests(requests: &StdMutex<Vec<String>>) -> usize {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|body| body.contains("GetServerTimeZones"))
+            .count()
+    }
+
+    /// 3d: updating a timed single asks the server which zones it knows (a
+    /// moved one writes its zones again, a zone taken away writes `UTC`); an
+    /// occurrence never asks.
+    #[tokio::test]
+    async fn updating_a_timed_single_asks_for_the_servers_zones() {
+        let mut server = Server::new_async().await;
+        let (_mock, requests) = timed_single_server(&mut server).await;
+        let adapter = EwsAdapter::new(server.url(), alice());
+        // Whether the occurrence's write itself goes through does not matter
+        // here, only that it does not ask.
+        let _ = adapter
+            .update_event(retitled_single("O:OID|CK", Some("Europe/Berlin")))
+            .await;
+        assert_eq!(zone_requests(&requests), 0, "an occurrence never asks");
+        adapter
+            .update_event(retitled_single("S:IID|CK", Some("Europe/Berlin")))
+            .await
+            .expect("update");
+        assert_eq!(zone_requests(&requests), 1);
+    }
+
+    /// 3d, D1: a single saved from a row read without its zones takes none
+    /// away: the update goes out without a zone.
+    #[tokio::test]
+    async fn a_single_saved_from_an_old_row_takes_no_zone_away() {
+        let mut server = Server::new_async().await;
+        let (_mock, requests) = timed_single_server(&mut server).await;
+        let adapter = EwsAdapter::new(server.url(), alice());
+        adapter
+            .update_event(retitled_single("S:IID|CK", None))
+            .await
+            .expect("update");
+        let requests = requests.lock().unwrap();
+        let update = requests
+            .iter()
+            .find(|body| body.contains("UpdateItem"))
+            .expect("an UpdateItem");
+        assert!(update.contains("Call, later"), "{update}");
+        assert!(!update.contains("TimeZone"), "{update}");
+    }
+
     /// Serves each zone request from `zones(how many were asked before)` and
     /// every other POST with `CREATED`, and records each request body.
     async fn recording_server(
@@ -3360,6 +3592,8 @@ mod server_zone_tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "S:IID|CK".into(),
             calendar_id: "FA|FCK".into(),
@@ -3458,6 +3692,8 @@ mod server_zone_tests {
             keep_fields: Vec::new(),
             clear_attendees: false,
             clear_recurrence: false,
+            clear_zone: false,
+            clear_end_zone: false,
             organized_elsewhere: false,
             id: "S:IID|CK".into(),
             calendar_id: "FA|FCK".into(),

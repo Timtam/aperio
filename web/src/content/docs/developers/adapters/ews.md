@@ -306,8 +306,8 @@ The endpoint is discovered or user-supplied.
 
 ## Time zones
 
-EWS names a recurring series' zone by a **Windows id** (`W. Europe Standard
-Time`); the rest of Aperio uses tzdata names. The translation lives in the
+EWS names an event's zones, one at each edge, by a **Windows id** (`W.
+Europe Standard Time`); the rest of Aperio uses tzdata names. The translation lives in the
 `microsoft-zones` crate, which the Microsoft 365 adapter shares, and in
 `windows_tz.rs` for what is Exchange's alone (a zone it defines in full, the
 translation id), over a table generated from the Unicode CLDR
@@ -319,9 +319,13 @@ the iCalendar reader):
   sha256). `cargo xtask windows-zones` generates
   `crates/cal-core/src/windows_zone/table.rs` from it; CI runs it with
   `--check`.
-- **Reading.** A series created without a zone comes back with the start zone
+- **Reading.** Every timed event reads both its zones, each edge on its own
+  (`microsoft_zones::read_edges`, READ_RULE 9); an all-day event, an
+  occurrence and a changed occurrence read none (DESIGN-event-time-zone.md,
+  T2, F1). A series created without a zone comes back with the start zone
   `Greenwich Standard Time` and the end zone `tzone://Microsoft/Utc`; that end
-  zone means no zone. Otherwise the start zone's id reads as the zone of its
+  zone means no zone at either edge (measured for series and an all-day
+  single). Otherwise each edge's id reads as the zone of its
   default ("001") row, in tzdata's canonical spelling (`India Standard Time` →
   `Asia/Kolkata`). Exchange keeps one id for a group of cities on one clock, so
   a Vienna series reads back as Berlin. An id the table does not know that is
@@ -344,19 +348,30 @@ the iCalendar reader):
   occurrence repeats that wall time: a fixed UTC−06:00 definition first used
   in December 2025 is `America/Regina`, not `America/Edmonton`, which ran
   −07:00 then. The answer is remembered per definition, first start and
-  device zone. `UTC`, a UTC name, an unknown id
+  device zone. Each edge reads its own definition; an end with the start's
+  id but no definition of its own reads the start's (D5). Both edges are
+  named from the event's start, and the device is asked only for a
+  definition. `UTC`, a UTC name, an unknown id
   without its definition, a definition that cannot be read, and one no zone
-  runs mean no zone; the series repeats in UTC.
+  runs mean no zone at that edge; a series without a start zone repeats in
+  UTC.
 - **Ids the server knows.** A server refuses a save naming an id it does not
   know (`ErrorTimeZone`, and the whole save fails); Exchange 2019 does not know
   `Sao Tome Standard Time`, nor, in November 2026, CLDR release-49's
   `British Columbia`, `Alberta` and `Manitoba Standard Time` (live test). The adapter asks each server once
-  (`GetServerTimeZones`) and writes only ids it knows. A zone with an id the
+  (`GetServerTimeZones`: on the first create with a zone at either timed
+  edge, or the first update of a timed item that is not an occurrence) and
+  writes only ids it knows. A zone with an id the
   server does not know, like one CLDR names no id for or an id on another
-  clock, refuses the save by name (`series-zone-not-storable: <zone>
-  <reason>`, decision 98a): written without a zone, the series would stand
-  on UTC, and an update without a zone keeps the series' old zone in
-  Exchange. An update that writes no zone (a title, a reminder) still
+  clock, refuses a series' save by name, at its start and at its end
+  (`series-zone-not-storable: <zone> <reason>`, decision 98a, 3d D4): written
+  without a zone, the series would stand on UTC, and an update without a
+  zone keeps the series' old zone in Exchange. An update refuses only where
+  that zone would go out and the server does not already hold it. A single
+  drops such a zone on create and keeps the server's zone at that edge on an
+  update (`UTC` where the server stores that edge so; the whole pair as it is
+  where the server stores it in a form Aperio cannot name), with a log line
+  (F3). An update that writes no zone (a title, a reminder) still
   saves.
   If the server cannot be asked, or its answer cannot be read, the CLDR ids are
   written and the next save asks again.
@@ -375,21 +390,43 @@ the iCalendar reader):
   `UTC` zone written first, then its slot on the new clock and its rule
   (decision 99a). A new series in UTC still writes no zone (26a), and an
   edit without the server's copy writes as before. A server whose zone list
-  lacks `UTC` refuses the switch by name.
-- **Writing.** An all-day series writes no zone (`cal_core::written_zone`).
+  lacks `UTC` refuses the switch by name at a series' start; elsewhere the
+  edge keeps the server's zone, else takes the other edge's id. Since 3d the
+  same holds for every timed event and each edge, but a single's zone is
+  taken away only on the host's proof that the user removed it
+  (`Event::clear_zone`, `clear_end_zone`, set by `guard_update` like
+  `clear_recurrence`: the same known ETag as the copy the edit came from):
+  Exchange does not check the ChangeKey (`AlwaysOverwrite`), and a row read
+  before READ_RULE 9 carries no single's zone. Without the proof the edge
+  keeps the server's zone; without the server's copy a zone is taken away
+  only on the proof, and an edge emptied without it is unknown, so no zone
+  goes out. A series that stays one needs no proof (99a).
+- **Writing.** An all-day event writes no zone (`cal_core::written_zone`).
   A zone makes Exchange move an all-day series to that zone's midnights and
-  stretch it over more days (live test). Any other series' stored zone goes
-  through the core's rule for zones (`series_clock_zone`, then
-  `canonical_zone`): no zone, a UTC name or an unknown name writes no zone; any
-  spelling of a zone writes that zone's id.
+  stretch it over more days (live test). Any other event writes each edge's
+  zone through the core's rule for zones (`series_clock_zone`, then
+  `canonical_zone`): no zone at either edge, a UTC name or an unknown name
+  writes no zone; any spelling of a zone writes that zone's id; an edge
+  without a zone beside one with a zone writes Exchange's own `UTC` (on a
+  server without it, on an update the server's zone at that edge, else the
+  other edge's id; a series' start refuses). The zones go out as a pair or
+  not at all: where an edge's zone is one Exchange cannot store and the
+  server holds that edge in its own form (an id it does not list, a
+  definition, a name only tzdata knows), the pair stays as the server holds
+  it; a zone Exchange can store replaces a definition or a tzdata name with
+  its id (except where `keeps_its_definition` holds, below). A create returns the
+  zones it wrote. A changed occurrence writes no zone.
 - **An update writes the zone first** (decisions 240, 241). A new zone keeps
   the item's stored wall clock and relabels it: Start and End written before
   it moved by the offset (round 1, B2), and so did an update that sent the
   zone without them — a single created in Aperio, Monday 00:30 in Berlin,
-  made weekly landed on Sundays at 23:30 (the 8a live test). So the zone
-  goes first, when the series' zone, its all-day flag or its slot changes.
-  Where it names another clock than the stored one (compared as the read
-  side maps an id, both boundaries, so `W. Europe Standard Time` and a stored
+  made weekly landed on Sundays at 23:30 (the 8a live test). So the zones
+  go first, when an edge's zone, the all-day flag or the slot changes; a
+  moved single sends its zones again, as insurance (3d, D3), only where each
+  edge has a zone or is stored as UTC.
+  Where an edge's zone names another clock than that edge's stored one
+  (compared as the read
+  side maps an id, each boundary on its own, so `W. Europe Standard Time` and a stored
   `Europe/Berlin` are one clock, and `Romance Standard Time`, Paris, is
   another, though it shows the same time today), Start, End and
   IsAllDayEvent follow it even where they did not change; a slot written
@@ -463,15 +500,18 @@ the iCalendar reader):
   zone — the repeat edited, which asks, or the old rule cut when a series is
   changed or deleted from a later occurrence on, which is refused with the
   sentence; both only where something would be lost, otherwise the update goes
-  out and the deleted ones are deleted again —: a series whose stored end zone
-  is not its start zone, or a copy whose zone is stale. A copy that differs
+  out and the deleted ones are deleted again —: a copy whose zone is stale.
+  A clock that moves at the end alone counts as a rewrite too, until it is
+  measured (L6). A copy that differs
   from the server's only in its exceptions changes no rule: an update never
   writes them, so it opens neither the zone nor the slot.
 - **A series is never written blind** (decision 248). Without its copy, what
   a series holds, and so what a rewrite would drop, is unknown: an update of
   a series head whose copy cannot be read sends nothing and is refused as
   `copy-unreadable`, as an all-day day is (below). A single is still written
-  without a comparison.
+  without a comparison: it writes its zones only where the host did not mark
+  them left alone or where its slot moved (D3), and takes one away only on
+  the host's proof.
 - **A series starts on its first day** (PR 8a). `rrule_to_ews_recurrence`
   takes the day the series starts on, on the clock Exchange repeats it on
   (`rule_first_day`): the device's day for an all-day series, the written
@@ -494,7 +534,9 @@ the iCalendar reader):
   stretched an Outlook item over two days; that it rounds each boundary in
   its own zone when the two differ is the decision (233), which R3-2
   suggests and nobody has measured. `read_before` returns the zones with the copy
-  (`StoredZones`); an exception takes its series' ids and definitions. A
+  (`StoredZones`; an end with the start's id but no definition of its own is
+  stored on the start's, D5, and so is a blank end id without one, as the
+  reader reads it); an exception takes its series' ids and definitions. A
   create still writes UTC midnights: Aperio creates without a zone, so
   Exchange stores the item in UTC. Where a boundary's zone cannot be read,
   the day is not written: the update is refused as `day-zone-unreadable`
@@ -503,11 +545,13 @@ the iCalendar reader):
   as `Forbidden`, so the phone keeps the sentence and a split knows nothing
   landed. A read that failed on the sign-in or found the item gone keeps its
   own error (`Authentication`, `NotFound`; `names_sign_in_or_gone`), as the
-  same edit of a timed appointment reports it: a retry mends neither. A
-  series whose start zone Exchange defines in full keeps its stored zones
-  while the zone written would run the same clock as that definition and as
-  the end zone, defined or named, an unreadable end not counting
-  (`keeps_its_definition`, decision 279): no zone goes out, nothing moves,
+  same edit of a timed appointment reports it: a retry mends neither. An
+  item whose start zone Exchange defines in full keeps its stored zones
+  while each zone written would run the same clock as that edge's stored
+  zone, defined or named; an end nobody can read counts as the same clock
+  only while the update leaves it as the server's copy reads it
+  (`keeps_its_definition`, decision 279, each edge on its own since 3d): no
+  zone goes out, nothing moves,
   and Exchange is not asked to swap a definition for an id, which is
   unmeasured for its exceptions. A
   single's save that leaves the day alone still goes out; a series head
@@ -523,8 +567,10 @@ the iCalendar reader):
   a custom zone's day moved on its definition's midnight lands as one day
   (the 8a live test, on an item created through EWS with a definition). An
   item with a custom zone from an iPhone or an invitation is unmeasured.
-- **Zones Exchange cannot store** refuse the write by name (decision 98a;
-  until then they were written without a zone): CLDR has no id
+- **Zones Exchange cannot store** refuse a series' write by name (decision
+  98a, at its end too since 3d D4; until 98a they were written without a
+  zone); a single drops them on create and keeps the server's zone on an
+  update (F3). CLDR has no id
   for them (`Antarctica/Troll`, and the POSIX-style `EST5EDT`, `CST6CDT`,
   `MST7MDT` and `PST8PDT`, zones of their own since tzdata 2026d, which
   Aperio follows: DESIGN-series-time-zone.md, 32a), or the id runs another clock in the five
@@ -537,12 +583,13 @@ the iCalendar reader):
 - **Cached events follow the translation.** The events token the host keeps
   is `zt-{translation}:{cookie}`, where the translation is the generated
   `TABLE_ID` (hashed from the table's rows) plus `READ_RULE` in
-  `windows_tz.rs`. Bump `READ_RULE` whenever an id becomes a series' zone
-  differently without the table changing (also when the shared rule in
+  `windows_tz.rs`. Bump `READ_RULE` whenever an id becomes an event's zone
+  (at either edge) differently without the table changing (also when the shared rule in
   `microsoft-zones` changes: its own `READ_RULE` is pinned by a test in
   `windows_tz.rs`, which fails until both move), or a cached item otherwise turns
   into a different event (3: the range's date; 5: a series' zone named by
-  tzdata; 6: a series' zone defined in full). The token also names the
+  tzdata; 6: a series' zone defined in full; 9: every timed event's zones,
+  each edge on its own). The token also names the
   device's zone, which a defined zone's reading depends on too. A delta whose
   token names another
   translation emits every cached item again, without re-reading Exchange, so

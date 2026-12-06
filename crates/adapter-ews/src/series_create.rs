@@ -152,6 +152,9 @@ where
 
     let (folder_id, folder_change_key) = crate::mapping::split_calendar_id(calendar_id);
     let item_xml = crate::mapping::new_event_to_calendar_item_xml_in(&event, server_zones, device)?;
+    // The zones it wrote, for the row it returns (3d): the other edge's where
+    // an end took the start's on a server without `UTC`.
+    let zones = crate::mapping::created_zones(&event, server_zones)?;
     // Invited only where the request names someone to invite: the attendee
     // block the create writes (critique 12).
     let attendees_xml = crate::mapping::required_attendees_xml(&event.attendees);
@@ -176,6 +179,7 @@ where
         );
         return Ok(created_event(
             &event,
+            &zones,
             calendar_id,
             &created.id,
             created.change_key,
@@ -206,6 +210,7 @@ where
                 .collect::<Vec<_>>();
             Ok(created_event(
                 &event,
+                &zones,
                 calendar_id,
                 &created.id,
                 change_key,
@@ -399,10 +404,11 @@ async fn plain_create<M: Mailbox + Sync>(
 
 /// The event a create returns, minted from the request (as
 /// [`crate::api::create_event`] always has), with the deletions really
-/// written: one skipped or past shows on the next read, and the series says
-/// what Exchange holds.
+/// written and the zones it wrote: one skipped or past shows on the next
+/// read, and the series says what Exchange holds.
 fn created_event(
     event: &NewEvent,
+    zones: &crate::mapping::CreatedZones,
     calendar_id: &str,
     item_id: &str,
     change_key: Option<String>,
@@ -412,6 +418,8 @@ fn created_event(
     if let Some(recurrence) = written_event.recurrence.as_mut() {
         recurrence.exceptions = written;
     }
+    written_event.tzid = zones.tzid.clone();
+    written_event.end_tzid = zones.end_tzid.clone();
     crate::api::build_event_from_new(
         &written_event,
         calendar_id,
@@ -2057,6 +2065,46 @@ mod tests {
         );
         assert_eq!(fake.deleted(), vec![9]);
         assert_eq!(created.recurrence.unwrap().exceptions, vec![last]);
+    }
+
+    /// 3d: the series a create returns names the zones it wrote, not the
+    /// ones it was asked for: on a server without `UTC`, an end without a
+    /// zone took the start's.
+    #[tokio::test]
+    async fn the_created_series_names_the_zones_it_wrote() {
+        let shape = mondays();
+        let second = shape.slots[1];
+        let fake = Fake::new(shape, Vec::new());
+        let mut event = series(vec![second], false);
+        event.end_tzid = None;
+        let without_utc = ServerTimeZones::new(["W. Europe Standard Time"]);
+        let created = create_keeping_deletions(
+            &fake,
+            "FOLDER|FCK",
+            event,
+            Some(&without_utc),
+            &Utc,
+            today(),
+            BUDGET,
+            PACING,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (created.tzid.as_deref(), created.end_tzid.as_deref()),
+            (Some("Europe/Berlin"), Some("Europe/Berlin"))
+        );
+        assert!(
+            fake.bodies(Create)[0].contains(r#"<t:EndTimeZone Id="W. Europe Standard Time""#),
+            "{}",
+            fake.bodies(Create)[0]
+        );
+        // An end in its own zone keeps it.
+        let fake = Fake::new(mondays(), Vec::new());
+        let mut flight = series(vec![second], false);
+        flight.end_tzid = Some("America/New_York".into());
+        let created = run(&fake, flight).await.unwrap();
+        assert_eq!(created.end_tzid.as_deref(), Some("America/New_York"));
     }
 
     #[tokio::test]

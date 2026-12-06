@@ -1,7 +1,7 @@
 //! Windows ↔ tzdata time-zone names for Exchange.
 //!
-//! Exchange (EWS) names a series' zone by its WINDOWS id ("W. Europe Standard
-//! Time"); the rest of Aperio speaks tzdata ("Europe/Berlin"). The translation
+//! Exchange (EWS) names an event's zones by their WINDOWS ids ("W. Europe
+//! Standard Time"); the rest of Aperio speaks tzdata ("Europe/Berlin"). The translation
 //! is the Unicode CLDR `windowsZones` mapping in the core
 //! (`cal_core::windows_zone`), which the iCalendar reader shares. Microsoft's
 //! rules on top of it — which id means no zone (43b), how an id is read, which
@@ -19,7 +19,8 @@
 //! `cal_core::zone_with_clock`, decision 279): the device's own zone where it
 //! does, else the first Windows id's default zone, else the first listed zone
 //! (Toni, 2026-11-09). An unknown id without its definition, a definition that
-//! cannot be read and one no zone runs mean no zone: the series repeats in UTC.
+//! cannot be read and one no zone runs mean no zone at that edge: a series
+//! with no zone at its start repeats in UTC.
 //!
 //! ## The translation id
 //!
@@ -30,7 +31,7 @@
 //! a series on a zone Exchange defines in full is matched to a tzdata zone by
 //! its clock (decision 232), and new data or a new window can match another
 //! zone without any row changing; and [`READ_RULE`], which is bumped
-//! by hand whenever the way an id becomes a series' zone changes outside the
+//! by hand whenever the way an id becomes an event's zone changes outside the
 //! table — in `microsoft-zones`, or in the read path of `mapping.rs` — or a
 //! cached item otherwise turns into a different event.
 //! The EWS delta sync compares it with the one in the host's token and emits
@@ -38,8 +39,8 @@
 
 pub use cal_core::windows_zone::{CLDR_RELEASE, TZDATA_VERSION};
 pub use microsoft_zones::{
-    read_series_zone, read_windows_zone, windows_zone_for, NotStorable, ServerTimeZones,
-    WindowsZoneRead, WindowsZoneWrite,
+    read_windows_zone, windows_zone_for, NotStorable, ServerTimeZones, WindowsZoneRead,
+    WindowsZoneWrite,
 };
 
 use std::collections::HashMap;
@@ -52,7 +53,7 @@ use crate::zone_definition::{ZoneDefinition, ZoneRules};
 use cal_core::windows_zone::{CLOCKS_COMPARED_FROM, TABLE_ID};
 
 /// The reading rule's version. Bump it when an id read from Exchange becomes
-/// a series' zone differently without the generated table changing — here,
+/// an event's zone differently without the generated table changing — here,
 /// in the read path of `mapping.rs`, or in the shared rule of
 /// `microsoft-zones` (its own `READ_RULE`, which a test here pins) — or when
 /// a cached item turns into an event differently, so every cached event is
@@ -80,7 +81,10 @@ use cal_core::windows_zone::{CLOCKS_COMPARED_FROM, TABLE_ID};
 /// 8: a series' start and end zone ids are trimmed, as every other reader
 /// trims them. Before, a padded Windows id read as no zone, and the series
 /// repeated in UTC.
-pub const READ_RULE: u32 = 8;
+/// 9: every timed event reads both zones, each edge on its own; all-day events
+/// and changed occurrences read none (DESIGN-event-time-zone.md, 3d). Before,
+/// only a series read a zone, its start's at both edges.
+pub const READ_RULE: u32 = 9;
 
 /// Which translation cached events were made with: the table's rows, the
 /// tzdata release and clock-guard window behind them, and the reading rule.
@@ -89,9 +93,9 @@ pub fn translation_id() -> String {
     format!("{TABLE_ID}.{TZDATA_VERSION}.{y:04}{m:02}{d:02}.{READ_RULE}")
 }
 
-/// A series' zone from the definition Exchange sends of it (decision 232): the
+/// An edge's zone from the definition Exchange sends of it (decision 232): the
 /// tzdata zone that runs the definition's clock over the
-/// [`cal_core::clock_window`] of a series first starting at `first_start`.
+/// [`cal_core::clock_window`] of an event first starting at `first_start`.
 /// `device` is the device's own zone, which comes first where it runs that
 /// clock. A definition that reads +00:00 throughout is no zone; one that
 /// cannot be read, or that no zone runs, is [`WindowsZoneRead::Unknown`].
@@ -123,7 +127,7 @@ pub fn read_series_definition(
             tracing::warn!(
                 target: "adapter_ews::zones",
                 %error,
-                "an Exchange zone definition cannot be read; the series repeats in UTC",
+                "an Exchange zone definition cannot be read; the zone reads as none",
             );
             WindowsZoneRead::Unknown
         }
@@ -155,14 +159,14 @@ mod tests {
 
     /// The version of the shared rule in `microsoft-zones` stands beside
     /// Exchange's [`READ_RULE`]. A change there reads Exchange's ids
-    /// differently, so it must bump [`READ_RULE`] too, or cached series keep
-    /// the old reading; a bump of [`READ_RULE`] alone (step 3d) needs only
-    /// this pin moved.
+    /// differently, so it must bump [`READ_RULE`] too, or cached events keep
+    /// the old reading; a bump of [`READ_RULE`] alone (as step 3d's) needs
+    /// only this pin moved.
     #[test]
     fn the_shared_rule_is_pinned_beside_exchanges() {
         assert_eq!(
             (microsoft_zones::READ_RULE, READ_RULE),
-            (1, 8),
+            (1, 9),
             "a READ_RULE moved: a change of the shared rule bumps windows_tz's too; then move this pin"
         );
     }
