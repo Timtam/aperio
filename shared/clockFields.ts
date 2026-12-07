@@ -12,12 +12,13 @@
 //   exactly that. Moving the fields to another clock keeps it as well, so a
 //   switch away and back returns the starting values.
 // - A typed time reads once, and takes the earlier instant where the clock
-//   shows it twice. On a series' clock it has no instant where the clock skips
+//   shows it twice. On a zone's clock it has no instant where the clock skips
 //   it: the answer is a gap carrying the parts of the message, not a guess. The
 //   device's clock keeps today's reading, where the runtime moves a skipped
 //   time forward.
-// - A pair with a value that names no instant moves to another clock as typed,
-//   both values, and stays so on the way back until someone changes either.
+// - Where both edges move to another clock and either names no instant, both
+//   move as typed, and stay so on the way back until someone changes either.
+//   An edge that moves alone keeps its own instant where it names one.
 // - Moving the start moves the end by the same elapsed time (decision 102a).
 //   The end is then read from an instant, so it never lands in a gap by itself;
 //   an end typed into a gap stays there until the person changes it.
@@ -98,8 +99,8 @@ export interface ClockFields {
 export type FieldInstant =
   /** An instant: the one the field holds, or the reading of what was typed. */
   | { kind: 'at'; at: string }
-  /** The typed time does not exist on the series' clock, which skips it on
-   *  that date: the parts of „{Zeit} gibt es am {Datum} in {Uhr} nicht“, and
+  /** The typed time does not exist on the field's clock, a zone's, which
+   *  skips it on that date: the parts of „{Zeit} gibt es am {Datum} in {Uhr} nicht“, and
    *  the offsets in seconds east of UTC before and after the change. */
   | {
       kind: 'gap';
@@ -223,6 +224,13 @@ function heldAt(ms: number, clock: FieldClock): ClockField | null {
   return field.at === null ? null : field;
 }
 
+/** The field showing `at` verbatim on `clock`, or `null` where that clock
+ *  cannot read it (off the calendar it reads). */
+function shownOn(at: string, clock: FieldClock): ClockField | null {
+  const field = fieldAt(at, clock);
+  return field.at === null ? null : field;
+}
+
 /** The field as it was, without the mark of values carried as typed. */
 function uncarried(field: ClockField): ClockField {
   return field.carried ? typedValues(field) : field;
@@ -284,7 +292,7 @@ export function changeClockField(
         ? heldAt(startMs, endClock)
         : sameFieldClock(startClock, endClock)
           ? { ...start }
-          : fieldAt(named.at, endClock);
+          : shownOn(named.at, endClock);
     if (atStart !== null) return { startClock, endClock, start, end: atStart };
   }
   return { startClock, endClock, start, end: typed };
@@ -298,37 +306,37 @@ export function changeClockField(
  * shows exactly what was there before. An edge `to` leaves out stays as it
  * is, on its clock.
  *
- * Where either field names no instant (a time its clock skips, or half a
- * value), each edge that moves keeps its values as typed, carried: the pair
- * has no moment to keep, and moving only one of them by its instant would put
- * the end on another day than the start. Carried values move on as typed, so
+ * Where both edges move and either names no instant (a time its clock skips,
+ * or half a value), both keep their values as typed, carried: the pair has no
+ * moment to keep, and moving only one of them by its instant would put the
+ * end on another day than the start. Carried values move on as typed, so
  * switching back returns them, gap and all ("Wiederholung aus" in
- * DESIGN-series-time-zone.md keeps such values the same way). Where both edges
- * move, both are carried or neither: a change in either field ends the carry
- * for the pair ({@link changeClockField}), and from then on it moves by its
- * instants again.
+ * DESIGN-series-time-zone.md keeps such values the same way). Both are
+ * carried or neither: a change in either field ends the carry for the pair
+ * ({@link changeClockField}), and from then on it moves by its instants
+ * again.
+ *
+ * An edge that moves alone keeps its own instant where it names one, whatever
+ * the other edge names: the edges stand on two clocks anyway, and a stored
+ * edge keeps its moment (DESIGN-event-time-zone.md, "Die Bedienung"). Only an
+ * edge that names no instant itself moves as typed, carried.
  */
 export function keepingInstants(fields: ClockFields, to: Partial<EdgeClocks>): ClockFields {
   const carry = (field: ClockField): ClockField => ({ ...typedValues(field), carried: true });
   const start = fieldInstant(fields.start, fields.startClock);
   const end = fieldInstant(fields.end, fields.endClock);
-  const startClock = to.start ?? fields.startClock;
-  const endClock = to.end ?? fields.endClock;
-  if (start.kind !== 'at' || end.kind !== 'at') {
-    return {
-      startClock,
-      endClock,
-      start: to.start ? carry(fields.start) : fields.start,
-      end: to.end ? carry(fields.end) : fields.end,
-    };
-  }
-  const move = (field: ClockField, at: string, clock: FieldClock | undefined): ClockField =>
-    clock === undefined || field.carried ? field : fieldAt(at, clock);
+  const pairMoves = to.start !== undefined && to.end !== undefined;
+  const pairNamesInstants = start.kind === 'at' && end.kind === 'at';
+  const move = (field: ClockField, named: FieldInstant, clock: FieldClock | undefined): ClockField => {
+    if (clock === undefined) return field;
+    if (named.kind !== 'at' || (pairMoves && !pairNamesInstants)) return carry(field);
+    return field.carried ? field : fieldAt(named.at, clock);
+  };
   return {
-    startClock,
-    endClock,
-    start: move(fields.start, start.at, to.start),
-    end: move(fields.end, end.at, to.end),
+    startClock: to.start ?? fields.startClock,
+    endClock: to.end ?? fields.endClock,
+    start: move(fields.start, start, to.start),
+    end: move(fields.end, end, to.end),
   };
 }
 

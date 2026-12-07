@@ -435,10 +435,11 @@ Gerätezeit, die die Ansicht zeigt.
   (Berlin): …“, wo die Uhren abweichen.
 - **Wiederholung an und aus:** Die Felder bleiben auf ihrer Uhr (E6). Die
   heutige Ansage „Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr
-  dieses Geräts“ entfällt, außer wo die Uhr der Felder wirklich wechselt
-  (H2): eine Serie auf UTC, die zum Einzeltermin wird, und ein Einzeltermin
-  ohne Zone, der zur Serie auf UTC wird, weil der Kalender die Zone des
-  Geräts nicht speichert.
+  dieses Geräts“ und ihr Gegenstück beim Einschalten („Zeitzone der Serie:
+  …“) entfallen, außer wo die Uhr der Felder wirklich wechselt (H2): Eine
+  Serie auf UTC, die zum Einzeltermin wird, sagt den ersten Satz; ein
+  Einzeltermin ohne Zone, der zur Serie auf UTC wird, weil der Kalender die
+  Zone des Geräts nicht speichert, sagt den zweiten.
 - **Kalender wechseln:** wie bei Serien (139a): Die gewählten Zonen bleiben;
   speichert der neue Kalender eine nicht, lehnt das Speichern ab (E4).
 
@@ -465,8 +466,9 @@ Gerätezeit, die die Ansicht zeigt.
    Schritten“). Die Formulare zum Lesen gehören dazu (H1).
 3. **Die übrigen Wege:** Schnell-Hinzufügen, Siri und Magic Tap (Vorgabe E1),
    Ziehen in den Ansichten (E13, T13), Kopieren, Duplizieren, Verschieben,
-   Import, Mitziehen bei Gruppen (E12), Zonen auf Flächen außerhalb des
-   Editors, etwa der Importliste (E3, H1).
+   Import, Mitziehen bei Gruppen (E12). Die Importliste lehnt dann eine
+   Zone, die der Kalender nicht speichert, ab, statt sie wegzulassen (E4
+   statt F3); genannt wird eine Zone weiter nur im Editor (E3).
 
 ## PR 3 in fünf Schritten (2026-12-05)
 
@@ -1441,8 +1443,9 @@ Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
   Termins, dazu die Zeilen „Zeitzone Beginn“ und „Zeitzone Ende“ zum Lesen
   und „Auf diesem Gerät (Berlin): …“, wo die Uhren abweichen. Das löst den
   Widerspruch zwischen „Die Bedienung“ (Stufe 2) und dem Stufenplan (E3 in
-  Stufe 3). Stufe 3 behält nur Flächen außerhalb des Editors, etwa die
-  Importliste.
+  Stufe 3). Außerhalb des Editors nennt Aperio weiter keine Zone (E3); für
+  die Importliste bleibt in Stufe 3 nur, eine Zone, die der Kalender nicht
+  speichert, abzulehnen statt wegzulassen (E4 statt F3).
 - **H2 — Wiederholung an und aus bei einem Termin ohne eigene Zone:** Ein
   Einzeltermin ohne Zone, der zur Serie wird, bekommt die Zone des Geräts wie
   jede neue Serie (117a); seine Felder bleiben, wo sie sind. Kann der Kalender
@@ -1450,9 +1453,12 @@ Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
   speichern?“ kommt (22a). Eine Serie auf UTC, die zum Einzeltermin wird,
   behält keine Zone; ihre Felder gehen mit denselben Zeitpunkten auf die Uhr
   des Geräts. Nur wo die Uhr der Felder so wirklich wechselt, sagt ein Satz es
-  an; jedes andere Umschalten bleibt still. Damit fällt die heutige Ansage
-  („Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts“)
-  bis auf diese beiden Fälle weg.
+  an; jedes andere Umschalten bleibt still. Es bleiben zwei Sätze: „Keine
+  Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts …“, wenn
+  eine Serie auf UTC zum Einzeltermin wird, und „Zeitzone der Serie: UTC. Die
+  Zeiten stehen jetzt auf dieser Uhr …“, wenn ein Einzeltermin ohne Zone zur
+  Serie auf UTC wird. Jedes andere Ein- und Ausschalten sagt nichts mehr zur
+  Uhr.
 - **H3 — „Keine eigene Zeitzone“ auf den Handy-Kalendern:** Ein Kalender
   erklärt neu, ob ein Speichern einem Termin seine Zone nehmen kann (T8,
   Vorgabe ja). Die Gerätekalender auf iPhone und Android sagen nein (A1). Dort
@@ -1537,6 +1543,13 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   `dialogs.seriesTimeZone` behält die Wörter der Liste und der Fragen.
   Deutsch und Englisch ändern sich im selben Commit, und ein Test hält fest,
   dass beide dieselben Schlüssel haben.
+- **Ein Rand wechselt allein die Uhr** (eine Wahl nur am Beginn oder nur am
+  Ende, getrennte Ränder): Er behält seinen Zeitpunkt, wo er einen nennt, auch
+  wenn der andere Rand in einer Lücke steht oder nur halb getippt ist. Nur
+  wenn beide Ränder wechseln, gehen sie ohne gemeinsamen Zeitpunkt beide wie
+  getippt mit („Die Zone wechseln“ in `DESIGN-series-time-zone.md`). Sonst
+  spränge etwa die Ankunft eines Flugs still um den Abstand der beiden
+  Zonen.
 - **Gruppen:** Das Mitziehen bei Gruppen bleibt bis E12 (Stufe 3) bei der
   Startzone einer Serie.
 - **Abschluss:** `git grep -n -i -E "stage 2|Stufe 2|in stage 1"` in Code,
@@ -1552,7 +1565,9 @@ Die Schritte, jeder lässt main lauffähig:
   des Beginns auf der Uhr des Endes, eine Lücke gilt nur auf der Uhr ihres
   Feldes, und „Auf diesem Gerät“ erscheint, sobald ein Rand abweicht. Ein
   Wechsel der Uhr kann einen Rand allein bewegen (`keepingInstants`,
-  `keepingWallTimes`). Die Editoren stellen beide Ränder weiter auf eine Uhr.
+  `keepingWallTimes`); ein Rand, der allein wechselt, behält seinen
+  Zeitpunkt, wo er einen nennt, auch wenn der andere Rand keinen nennt. Die
+  Editoren stellen beide Ränder weiter auf eine Uhr.
   Die Ansage nach „Wiederholung“ vergleicht beide Uhren, nennt aber die des
   Beginns; wie sie zwei verschiedene Uhren nennt, legt 2e fest.
 - **2b — Gerätekalender:** ihre Zonenliste (P2) und die Angabe, dass sie keine
@@ -1582,7 +1597,8 @@ Die Schritte, jeder lässt main lauffähig:
   entfernte Zone unentfernbar.
 - Eine vergessene Spaltenliste vor `row_to_event` liefert falsche Werte ohne
   Compilerfehler.
-- `{kind:'series', tzid:null}`, `defaultSeriesZone(...) === null` und
+- `{kind:'zone', tzid:null}` (bis 2a `{kind:'series', …}`),
+  `defaultSeriesZone(...) === null` und
   `ZonePick.zone === null` heißen heute UTC; für einen Einzeltermin ohne Zone
   muss es die Uhr des Geräts bleiben (T2, E10).
 - Ausdrückliche `NewEvent`-Literale lassen ein neues Feld fallen (T11).

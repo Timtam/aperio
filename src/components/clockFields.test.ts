@@ -404,6 +404,17 @@ describe('a start and an end on two clocks (E7)', () => {
     expect(next.end).toEqual({ date: '2027-03-27', time: '21:15', at: '2027-03-28T01:15:00.000Z' });
   });
 
+  it("keeps a typed end where the end's clock cannot show the start it would clamp to", () => {
+    // The device reads 1 January 10000; the core's zone clock does not.
+    const fields = typedOn(
+      { start: DEVICE_CLOCK, end: BERLIN },
+      ['10000-01-01', '10:00'],
+      ['9999-12-31', '09:00'],
+    );
+    const next = changeClockField(fields, 'endTime', '08:00');
+    expect(next.end).toEqual({ date: '9999-12-31', time: '08:00', at: null });
+  });
+
   it("reads the end on its own clock: a time only the end's clock skips stays where it is", () => {
     // 02:30 on 14 March 2027 does not exist in New York; in Berlin it does.
     const fields = typedOn(
@@ -428,7 +439,9 @@ describe('a start and an end on two clocks (E7)', () => {
     expect(keepingInstants(moved, { end: BERLIN })).toEqual(fields);
   });
 
-  it('carries only the moving edge as typed where the start names no instant', () => {
+  it('moves a lone edge by its own instant where only the other edge names none', () => {
+    // 02:30 on 28 March 2027 does not exist in Berlin. The end, 04:00 there,
+    // is 02:00Z: 22:00 on 27 March in New York (EDT), not 04:00 New York.
     const fields = typedOn(
       { start: BERLIN, end: BERLIN },
       ['2027-03-28', '02:30'],
@@ -437,7 +450,20 @@ describe('a start and an end on two clocks (E7)', () => {
     const moved = keepingInstants(fields, { end: NEW_YORK });
     expect(clocksOf(moved)).toEqual({ start: BERLIN, end: NEW_YORK });
     expect(moved.start).toBe(fields.start);
-    expect(moved.end).toEqual({ date: '2027-03-28', time: '04:00', at: null, carried: true });
+    expect(moved.end).toEqual({ date: '2027-03-27', time: '22:00', at: '2027-03-28T02:00:00Z' });
+  });
+
+  it('carries a lone edge as typed where it names no instant itself', () => {
+    // 02:30 on 14 March 2027 does not exist in New York; in Berlin it does.
+    const fields = typedOn(
+      { start: BERLIN, end: NEW_YORK },
+      ['2027-03-14', '07:00'],
+      ['2027-03-14', '02:30'],
+    );
+    const moved = keepingInstants(fields, { end: BERLIN });
+    expect(clocksOf(moved)).toEqual(bothOn(BERLIN));
+    expect(moved.start).toBe(fields.start);
+    expect(moved.end).toEqual({ date: '2027-03-14', time: '02:30', at: null, carried: true });
   });
 
   it("keeps the end's typed values on its new clock, the start untouched", () => {

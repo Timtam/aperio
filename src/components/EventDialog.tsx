@@ -1368,7 +1368,7 @@ export function EventDialog({
   // they stay as they are, so what depends on them (the availability check,
   // the rule's frame) does not run again for another field's keystroke.
   const clockKey =
-    view.clock.kind === 'device' ? 'device' : `series:${JSON.stringify(view.clock.tzid)}`;
+    view.clock.kind === 'device' ? 'device' : `zone:${JSON.stringify(view.clock.tzid)}`;
   /** The fields on the clock the view names, as the dialog shows them. */
   const fields = useMemo(
     () => fieldsOnView(form.fields, view, 'instants'),

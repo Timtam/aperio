@@ -209,6 +209,19 @@ describe('what the repeat field says once it switched the clock (134a)', () => {
     expect(repeatClockAnnouncement(bothOn(NEW_YORK), nineInNewYork(), BERLIN, 'de', de)).toBeNull();
   });
 
+  it('speaks where only the end clock changed (the words for two clocks follow in step 2e)', () => {
+    const fields = fieldsAt(
+      '2026-09-14T13:00:00.000Z',
+      '2026-09-14T14:00:00.000Z',
+      DEVICE_CLOCK,
+      NEW_YORK,
+    );
+    expect(repeatClockAnnouncement(bothOn(DEVICE_CLOCK), fields, BERLIN, 'de', de)).not.toBeNull();
+    expect(
+      repeatClockAnnouncement({ start: DEVICE_CLOCK, end: NEW_YORK }, fields, BERLIN, 'de', de),
+    ).toBeNull();
+  });
+
   it('leaves out the times where the fields name none on the new clock', () => {
     // Carried as typed into the hour New York skips on 14 March 2027.
     const carried: ClockFields = {

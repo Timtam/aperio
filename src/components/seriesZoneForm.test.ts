@@ -433,6 +433,32 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     expect(applied.fields.end).toMatchObject({ date: '2026-11-01', time: '01:30' });
   });
 
+  it("moves an end on another clock with the answer's start, shown on the end's clock", () => {
+    // 09:00 Berlin to 08:00 New York on Monday 2 November 2026; the answer
+    // moves the start a day on, and the end keeps its elapsed time.
+    const fields = fieldsAt(
+      '2026-11-02T08:00:00Z',
+      '2026-11-02T13:00:00Z',
+      { kind: 'zone', tzid: 'Europe/Berlin' },
+      { kind: 'zone', tzid: 'America/New_York' },
+    );
+    const applied = applyClockChange(fields, {
+      outcome: 'changed',
+      rrule: 'FREQ=WEEKLY;BYDAY=TU',
+      start: '2026-11-03T08:00:00Z',
+      exceptions: [],
+      movedMinutes: 0,
+    })!;
+    expect(applied.fields.startClock).toEqual({ kind: 'zone', tzid: 'Europe/Berlin' });
+    expect(applied.fields.endClock).toEqual({ kind: 'zone', tzid: 'America/New_York' });
+    expect(applied.fields.start).toMatchObject({ date: '2026-11-03', time: '09:00' });
+    expect(applied.fields.end).toEqual({
+      date: '2026-11-03',
+      time: '08:00',
+      at: '2026-11-03T13:00:00.000Z',
+    });
+  });
+
   it('hands on the exceptions the answer moved, for the save', () => {
     const form = openZoneForm('series', 'Europe/Berlin', false);
     const fields = fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T09:00:00Z', { kind: 'zone', tzid: 'Europe/Berlin' });

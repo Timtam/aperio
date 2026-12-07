@@ -282,7 +282,8 @@ function isoToLocalParts(iso: string): { date: string; time: string } {
 const NO_FIELD: ClockField = { date: '', time: '', at: null };
 
 /**
- * The form's date and time state: the four fields on one clock, all-day, the
+ * The form's date and time state: the four fields, the start's two on the
+ * start's clock and the end's two on the end's (`ClockFields`), all-day, the
  * series' zone part, and the exceptions a zone change moved (`null`: the
  * stored ones). They live in ONE state object because they are coupled:
  * moving the start slides the end along, the end never precedes the start
