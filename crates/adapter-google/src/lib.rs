@@ -252,8 +252,10 @@ impl GoogleAdapter {
     }
 
     /// Full window sync wrapped as a `full_resync` ChangeSet: every live
-    /// event in `range` plus the fresh `nextSyncToken`. Used on the
-    /// bootstrap (no token) and the 410-token-expired recovery paths.
+    /// event in `range` plus the fresh `nextSyncToken`, still bare (the
+    /// caller adds the front). Used on the bootstrap (no token), for a token
+    /// without this build's front (a reading rule changed, P4) and on the
+    /// 410-token-expired recovery path.
     async fn full_events_changeset(
         &self,
         calendar_id: &str,
@@ -271,6 +273,52 @@ impl GoogleAdapter {
             complete: false,
             unfetched: Vec::new(),
         })
+    }
+
+    /// The front of every events token this adapter mints, `zt-{rule}:`,
+    /// before Google's sync token: the rule its events' zones were read by
+    /// ([`mapping::READING_RULE`], DESIGN-event-time-zone.md, P4). A sync
+    /// token sends only what changed, so an event read by another rule would
+    /// keep the zones it was read with. A token with another front, or a bare
+    /// one from a build before it, reads the calendar again, and the host
+    /// replaces its events once. Contacts keep bare sync tokens.
+    fn events_token_front() -> String {
+        format!("zt-{}:", mapping::READING_RULE)
+    }
+
+    /// One incremental round from a stored sync token (the token behind its
+    /// front): changed and created events in `changes` (singles
+    /// range-filtered, masters kept), cancelled rows in `deletions` (their ids
+    /// are already native), and the refreshed token. A `410 Gone` means Google
+    /// expired the token, and a full read starts clean.
+    async fn follow_events(
+        &self,
+        calendar_id: &str,
+        range: DateRange,
+        token: &str,
+    ) -> CoreResult<ChangeSet<Event>> {
+        match api::list_events_incremental(&self.state, calendar_id, token, range.start, range.end)
+            .await
+        {
+            Ok(delta) => Ok(ChangeSet {
+                changes: delta.changes,
+                deletions: delta.deletions,
+                new_token: delta.new_token,
+                full_resync: false,
+                complete: false,
+                unfetched: Vec::new(),
+            }),
+            // Token expired / invalidated by Google — drop it and resync.
+            Err(GoogleError::Http { status: 410, .. }) => {
+                tracing::warn!(
+                    target: "adapter_google",
+                    calendar = %calendar_id,
+                    "Google sync token expired (410); doing a full re-sync",
+                );
+                self.full_events_changeset(calendar_id, range).await
+            }
+            Err(err) => Err(to_core_error(err)),
+        }
     }
 
     /// Full Other-Contacts sync wrapped as a `full_resync` ChangeSet: the
@@ -324,42 +372,24 @@ impl CalendarFeature for GoogleAdapter {
     ///
     /// No prior token → a full window sync that also returns the
     /// `nextSyncToken` (the host stores it and replaces wholesale).
-    /// With a token → an incremental sync: changed/created events in
-    /// `changes` (singles range-filtered, masters kept), cancelled rows
-    /// in `deletions` (their ids are already native), and the refreshed
-    /// token. A `410 Gone` means Google expired the token — we transparently
-    /// fall back to a full resync so the next round starts clean.
+    /// With a token → an incremental sync (`GoogleAdapter::follow_events`);
+    /// a `410 Gone` there falls back to a full resync transparently, so the
+    /// next round starts clean. Every token carries
+    /// [`GoogleAdapter::events_token_front`]; one without this build's front
+    /// reads the calendar again.
     async fn get_events_delta(
         &self,
         calendar_id: &str,
         range: DateRange,
         since_token: Option<&str>,
     ) -> CoreResult<ChangeSet<Event>> {
-        let Some(token) = since_token else {
-            return self.full_events_changeset(calendar_id, range).await;
+        let front = Self::events_token_front();
+        let mut changes = match since_token.and_then(|t| t.strip_prefix(front.as_str())) {
+            Some(token) => self.follow_events(calendar_id, range, token).await?,
+            None => self.full_events_changeset(calendar_id, range).await?,
         };
-        match api::list_events_incremental(&self.state, calendar_id, token, range.start, range.end)
-            .await
-        {
-            Ok(delta) => Ok(ChangeSet {
-                changes: delta.changes,
-                deletions: delta.deletions,
-                new_token: delta.new_token,
-                full_resync: false,
-                complete: false,
-                unfetched: Vec::new(),
-            }),
-            // Token expired / invalidated by Google — drop it and resync.
-            Err(GoogleError::Http { status: 410, .. }) => {
-                tracing::warn!(
-                    target: "adapter_google",
-                    calendar = %calendar_id,
-                    "Google sync token expired (410); doing a full re-sync",
-                );
-                self.full_events_changeset(calendar_id, range).await
-            }
-            Err(err) => Err(to_core_error(err)),
-        }
+        changes.new_token = changes.new_token.map(|token| format!("{front}{token}"));
+        Ok(changes)
     }
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> CoreResult<Event> {
@@ -2039,6 +2069,13 @@ mod delta_tests {
         delete.assert_async().await;
     }
 
+    /// The front of an events token this build mints: the rule its events'
+    /// zones were read by (P4), spelled here on its own so a change to the
+    /// adapter's shows.
+    fn marked(token: &str) -> String {
+        format!("zt-{}:{token}", crate::mapping::READING_RULE)
+    }
+
     #[tokio::test]
     async fn no_token_does_full_resync_and_returns_sync_token() {
         let mut server = Server::new_async().await;
@@ -2068,7 +2105,55 @@ mod delta_tests {
         assert!(cs.full_resync);
         assert_eq!(cs.changes.len(), 1);
         assert!(cs.deletions.is_empty());
-        assert_eq!(cs.new_token.as_deref(), Some("TOK-1"));
+        assert_eq!(cs.new_token, Some(marked("TOK-1")));
+    }
+
+    /// P4: a bare token from a build before the front, or one minted under
+    /// another reading rule, reads the calendar again, so every event's
+    /// zones, a changed occurrence's included, are read by this build's rule;
+    /// the sync token behind it is never followed.
+    #[tokio::test]
+    async fn a_token_from_another_reading_reads_the_calendar_again() {
+        let mut server = Server::new_async().await;
+        let followed = server
+            .mock(
+                "GET",
+                Matcher::Regex(r"^/calendars/primary/events\?.*syncToken=".to_string()),
+            )
+            .expect(0)
+            .create_async()
+            .await;
+        let full = server
+            .mock(
+                "GET",
+                Matcher::Regex(r"^/calendars/primary/events\?.*timeMin=".to_string()),
+            )
+            .with_status(200)
+            .with_body(
+                r##"{
+                  "items": [
+                    {"id":"e1","summary":"One",
+                     "start":{"dateTime":"2026-05-10T08:00:00Z"},
+                     "end":{"dateTime":"2026-05-10T09:00:00Z"}}
+                  ],
+                  "nextSyncToken":"TOK-2"
+                }"##,
+            )
+            .expect(3)
+            .create_async()
+            .await;
+
+        let other_rule = format!("zt-{}:TOK-1", crate::mapping::READING_RULE + 1);
+        for token in ["TOK-1".to_string(), other_rule, "zt-TOK-1".to_string()] {
+            let cs = adapter_for(&server)
+                .get_events_delta("primary", range(), Some(&token))
+                .await
+                .unwrap();
+            assert!(cs.full_resync, "{token}");
+            assert_eq!(cs.new_token, Some(marked("TOK-2")), "{token}");
+        }
+        followed.assert_async().await;
+        full.assert_async().await;
     }
 
     #[tokio::test]
@@ -2097,7 +2182,7 @@ mod delta_tests {
             .await;
 
         let cs = adapter_for(&server)
-            .get_events_delta("primary", range(), Some("TOK-1"))
+            .get_events_delta("primary", range(), Some(&marked("TOK-1")))
             .await
             .unwrap();
         assert!(!cs.full_resync);
@@ -2106,7 +2191,7 @@ mod delta_tests {
             ["e1"]
         );
         assert_eq!(cs.deletions, vec!["e2".to_string()]);
-        assert_eq!(cs.new_token.as_deref(), Some("TOK-2"));
+        assert_eq!(cs.new_token, Some(marked("TOK-2")));
     }
 
     #[tokio::test]
@@ -2143,13 +2228,13 @@ mod delta_tests {
             .await;
 
         let cs = adapter_for(&server)
-            .get_events_delta("primary", range(), Some("STALE"))
+            .get_events_delta("primary", range(), Some(&marked("STALE")))
             .await
             .unwrap();
         // Transparent recovery: the caller sees a clean full resync.
         assert!(cs.full_resync);
         assert_eq!(cs.changes.len(), 1);
-        assert_eq!(cs.new_token.as_deref(), Some("TOK-3"));
+        assert_eq!(cs.new_token, Some(marked("TOK-3")));
     }
 
     #[tokio::test]

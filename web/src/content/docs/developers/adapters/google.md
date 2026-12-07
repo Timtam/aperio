@@ -44,7 +44,11 @@ switches an account to the narrow set.
 - **Events:** `events.list` with `singleEvents=false`, so recurring
   **masters** come through with their `recurrence` (RRULE/EXDATE) intact —
   the frontend expands occurrences. Incremental updates use a `syncToken`
-  (no time bound); a `410 Gone` means the token expired → full resync.
+  (no time bound); a `410 Gone` means the token expired → full resync. An
+  events token is `zt-{READING_RULE}:{syncToken}`, naming the rule its
+  events' zones were read by (DESIGN-event-time-zone.md, decision P4); a
+  token with another front, or a bare sync token from an older build, reads
+  the calendar again. Contacts keep bare sync tokens.
   `iCalUID`, which a series' instances share, is the event's `ical_uid`.
 - **Tasks:** the Tasks API per task list.
 - **Contacts:** the People API, including *Other Contacts* via its own
@@ -163,12 +167,14 @@ Colours: Google calendars expose a `backgroundColor` hex, taken directly.
   two edges, through `cal_core::read_edge_zones` (the device calendars read
   with it too, 3e): a UTC name is none, any other
   name stays as Google wrote it, and a missing or blank end has the start's.
-  An all-day event has none, and so does a changed or cancelled occurrence
-  (an instance with `recurringEventId` and `originalStartTime`) until PR 4
-  (decision F1). Each edge is written as its exact instant with its own
-  zone's name, `Etc/UTC` where it has none; the repeat lines are written on
-  the start's zone. An override id is written without a zone, since the
-  views hand an expanded occurrence its series' zones. A create sends the
+  An all-day event has none. A changed occurrence (an instance with
+  `recurringEventId` and `originalStartTime`) reads its own like any event
+  (step 4d, T9); a cancelled one Google sends without a `start` has none.
+  Each edge is written as its exact instant with its own zone's name,
+  `Etc/UTC` where it has none; the repeat lines are written on the start's
+  zone. An override id is written in its row's zones too: one changed for
+  the first time carries its series' zones, which the views hand an
+  expanded occurrence (T9's default). A create sends the
   names as tzdata spells them, and a zone tzdata does not know falls away
   from a single, logged, where Google would refuse the whole create (F3); a
   series keeps it at its start, and its end goes out on the start's zone,

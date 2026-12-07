@@ -28,7 +28,8 @@ eigene tragen kann (T8; Entscheidungen P1 bis P4 vom 6. Dezember). Mit 4b
 reichen die Editoren die Zonen eines Vorkommens durch, und ein herausgelöstes
 Vorkommen behält die Zonen, auf denen es stand (T9, E6). Mit 4c lesen und
 schreiben CalDAV, iCloud, iCal-Abos, der Datei-Import und die Einladungsdatei
-auch die Zonen geänderter Vorkommen (T9, Lesart 2).
+auch die Zonen geänderter Vorkommen (T9, Lesart 2), mit 4d auch Google (eigene
+Lesemarke, P4).
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -197,9 +198,10 @@ Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
 **T3 — Lesen je Anbieter (Stufe 1).**
 - Google (3c-2, gebaut): `start.timeZone`, `end.timeZone`, über `read_zone`:
   Jeder Name außer den UTC-Namen bleibt, wie Google ihn schreibt; ein
-  fehlendes oder leeres Ende hat die Zone des Beginns. Eine Ausnahme (eine
-  Zeile mit `recurringEventId` und `originalStartTime`, in Aperio die
-  `::rid::`-Zeilen, auch eine abgesagte) trägt keine (F1).
+  fehlendes oder leeres Ende hat die Zone des Beginns. Seit 4d liest eine
+  Ausnahme (eine Zeile mit `recurringEventId` und `originalStartTime`, in
+  Aperio die `::rid::`-Zeilen) ihre eigenen ebenso (T9; bis dahin keine, F1);
+  eine abgesagte, die Google ohne `start` schickt, trägt keine.
 - Microsoft 365 (Graph, 3c-2, gebaut): `originalStartTimeZone` und
   `originalEndTimeZone` als Paar, denn `start.timeZone` kommt ohne
   `Prefer`-Kopf als UTC; nur eine Zeile ohne ursprüngliche Startzone liest
@@ -246,7 +248,8 @@ und Android führt, und lässt sonst die gespeicherte stehen (A1); nur ein
 neuer Termin ohne Zone bekommt `UTC`. Die
 Einladungsdatei schreibt `DTSTART;TZID`/`DTEND;TZID` mit `VTIMEZONE` auch für
 Einzeltermine und geänderte Vorkommen. Google bekommt jeden Rand als genauen
-Zeitpunkt mit dem Namen seiner Zone, `Etc/UTC` wo keine (3c-2); Microsoft 365
+Zeitpunkt mit dem Namen seiner Zone, `Etc/UTC` wo keine (3c-2), seit 4d auch
+an einer Ausnahme; Microsoft 365
 die Wanduhrzeit mit dem tzdata-Namen, und ein Rand eines Termins ohne
 Wiederholung, der in eine doppelte Stunde fällt, geht dort in UTC, weil
 ungemessen ist, welche der beiden Runden Exchange liest. Ein Kalender, der nur eine Zone je
@@ -311,7 +314,11 @@ Microsoft 365), und nichts wird abgelehnt. Neu und schmal: Ein Editor, der
 auf einer alten Zeile (keine Zone) geöffnet und erst nach dem Neulesen
 (Berlin) gespeichert wird, sieht bei Google eine Zonenänderung; Beginn und
 Ende gehen dann in `Etc/UTC` hinaus, und mit „Gäste benachrichtigen“ geht
-eine Mail. Das betrifft nur die ersten Minuten nach dem Update. Microsoft 365
+eine Mail. Das betrifft nur die ersten Minuten nach dem Update. Google liest
+seit 4d außerdem jeden Kalender einmal neu, wenn sich seine Lesart ändert: Sie
+steht vor seiner Sync-Marke (`zt-{Lesart}:`, P4). So bekommen schon gelesene
+Ausnahmen ihre Zonen ohne `CACHE_GENERATION`; bis dahin gilt für sie dasselbe
+Fenster (`Etc/UTC` beim Speichern einer alten Zeile). Microsoft 365
 liest außerdem jeden Kalender einmal neu, wenn sich die Windows-Tabelle oder
 die geteilte Regel ändert: Beide stehen in seiner Sync-Marke (G3).
 Exchange (3d) liest über `READ_RULE` 9 neu: Der erste Abruf nach dem Update
@@ -342,7 +349,7 @@ Jeder Adapter setzt sie je Kalender:
 - `end_zone`: ob er am Ende eine eigene Zone speichert (EventKit nicht; die
   Brücke sagt es je Plattform).
 - `occurrence_zone`: ob er ein Vorkommen einer Serie mit eigener Zone schreiben
-  kann (E11; iCloud/CalDAV und Google ja, ab 4c und 4d; Exchange nein).
+  kann (E11; iCloud/CalDAV seit 4c und Google seit 4d ja; Exchange nein).
 Eine Kalenderliste ohne die Felder liest als alle Zonen, Endzone ja und
 Vorkommen-Zone nein. Die Oberfläche liest nur diese Angaben, nie den Namen
 eines Adapters (140a).
@@ -521,8 +528,8 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   einen Einzeltermin, und eine gelesene Zone ginge beim Speichern,
   Verschieben und Kopieren mit. `CACHE_GENERATION` 12. Google liest jeden Rand über `read_zone` und
   schreibt jeden mit seinem Namen, die Wiederholungszeilen auf der Zone des
-  Beginns; eine Ausnahme-Id geht ohne Zone hinaus, weil die Ansicht einem
-  aufgeklappten Vorkommen die Zonen seiner Serie gibt. Ein neuer Termin
+  Beginns; eine Ausnahme-Id ging bis 4d ohne Zone hinaus, weil die Ansicht
+  einem aufgeklappten Vorkommen die Zonen seiner Serie gibt. Ein neuer Termin
   schickt die Namen in tzdatas Schreibweise; eine Zone, die tzdata nicht
   kennt, fällt bei einem Einzeltermin weg, und der Rand geht in `Etc/UTC`
   (F3), wo Google sonst das ganze Anlegen ablehnte; bei einer Serie bleibt
@@ -612,9 +619,8 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
   Exchange). Die Editoren schreiben dort weiter keine Zone; T9 und E11 kommen
   mit PR 4. Die Gerätekalender lesen sie trotzdem, weil dort jedes Vorkommen
   als Einzeltermin erscheint. (Seit 4b reichen die Editoren die Zonen eines
-  Vorkommens durch, und seit 4c liest und schreibt CalDAV sie; der
-  Schreiber von Google lässt sie bei einem Vorkommen weg, bis 4d sie
-  schreibt; der von Exchange bleibt gesperrt, P3.)
+  Vorkommens durch, seit 4c liest und schreibt CalDAV sie und seit 4d
+  Google; der Schreiber von Exchange bleibt gesperrt, P3.)
 - **F2 — Eine Serie, deren Wiederholung ausgeschaltet wird, behält ihre
   Zonen** (E6 in dieser Richtung schon jetzt). Die andere Richtung, ein
   Einzeltermin wird Serie, bleibt bis Stufe 2 bei der Gerätezone.
@@ -962,7 +968,7 @@ T8 und T9 in fünf Schritte geteilt:
   `VTIMEZONE`. Die Lesart steigt (`READING_RULE` 2), `occurrence_zone` wird
   wahr. Gebaut, siehe „4c ist gebaut“.
 - **4d — Google** liest und schreibt die Zonen seiner Ausnahmen;
-  `occurrence_zone` wird wahr.
+  `occurrence_zone` wird wahr. Gebaut, siehe „4d ist gebaut“.
 - **4e — Exchange** zeigt an Ausnahmen die Zonen der Serie, nur zum Lesen;
   das Herauslösen nimmt sie mit (E6). `READ_RULE` 10.
 
@@ -1017,7 +1023,8 @@ Ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann es ändern):
   ihn durch `DeviceAdapter::list_calendars`. Ein fehlender Schlüssel liest
   als nein. Der UniFFI-Trait bleibt.
 - Werte: CalDAV und Google sagen „Vorkommen-Zone ja“ erst in ihrem eigenen
-  Schritt (4c, 4d); CalDAV seit 4c. Microsoft 365, lokale Kalender, Gerätekalender, iCal-Abos,
+  Schritt (4c, 4d); CalDAV seit 4c, Google seit 4d. Microsoft 365, lokale
+  Kalender, Gerätekalender, iCal-Abos,
   Geburtstage und Videokonferenz-Kalender sagen nein; Microsoft 365 bleibt
   bei F1, bis der Adapter Serienköpfe liest. Ob Android-Sync-Konten eine
   eigene Endzone behalten, ist ungemessen (F7).
@@ -1105,6 +1112,27 @@ Zu 4c ohne Rückfrage festgelegt (Toni kann es ändern):
   ohne feste Regel. Eine Definition, die der Server hält, wird nie ersetzt,
   auch wo sie ein neues Vorkommen nicht abdeckt.
 
+4d ist gebaut (2026-12-06). Eine Google-Ausnahme liest `start.timeZone` und
+`end.timeZone` wie jeder Termin über `read_edge_zones`, und `event_to_body`
+schreibt die Zonen ihrer Zeile so, wie sie gelesen wurden; die Sperre für
+Ausnahme-Ids fällt weg. Ein Vorkommen, das zum ersten Mal geändert wird,
+trägt die Zonen seiner Serie (die Vorgabe aus T9, 4b reicht sie durch), und
+Google bekommt sie an der Instanz. Ganztägige Vorkommen und abgesagte ohne
+`start` tragen keine. Der Google-Kalender sagt `occurrence_zone: true`. Neu
+ist eine Lesemarke vor jeder Sync-Marke für Termine, `zt-{Lesart}:`
+(`mapping::READING_RULE` 1, P4): Eine Marke ohne sie (aus einem Build davor)
+oder mit einer anderen Lesart liest den Kalender einmal ganz neu, der Host
+ersetzt seine Termine. Kontakte behalten ihre Marken ohne Vorsatz. Bis ein
+Kalender neu gelesen ist, gilt das Fenster aus 3c-2 (T7): Eine alte
+Ausnahme-Zeile ohne Zone schreibt beim Speichern `Etc/UTC`, wie vor 4d; ein
+Editor, der auf ihr geöffnet und erst nach dem Neulesen gespeichert wird,
+sieht eine Zonenänderung.
+Zu 4d ohne Rückfrage festgelegt (Toni kann es ändern):
+- Die Lesemarke beginnt bei 1 und steht nur vor den Marken für Termine; sie
+  steigt, wann immer sich das Lesen einer Zone bei Google ändert.
+- Eine abgesagte Ausnahme liest Zonen, wenn Google ihr doch ein `start`
+  mitgibt; sie bleibt verborgen, und nichts schreibt sie.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
@@ -1130,9 +1158,15 @@ Zu 4c ohne Rückfrage festgelegt (Toni kann es ändern):
   Antwort auf POST oder PATCH nennt die geschriebene Zone, auch als
   Windows-Id; `to_utc` muss sie lesen, sonst gilt ein gelandetes Schreiben
   als gescheitert.
-- Google gibt einem aufgeklappten Vorkommen die Zonen seiner Serie (die
-  Ansicht kopiert die Serie); der Schreiber schreibt eine Ausnahme-Id darum
-  ohne Zone (F1), sonst trüge das Vorkommen die Zone der Serie zu Google.
+- Die Ansicht gibt einem aufgeklappten Vorkommen die Zonen seiner Serie (sie
+  kopiert die Serie). Wo der Kalender `occurrence_zone` erklärt (CalDAV seit
+  4c, Google seit 4d), ist das die Vorgabe aus T9 und geht beim ersten Ändern
+  zum Anbieter; wo nicht (Exchange, P3), muss der Schreiber die Zonen eines
+  Vorkommens weglassen, sonst trüge er die Zone der Serie als eigene hinaus.
+  Microsoft 365 liest an einem Vorkommen gar keine (F1).
+- Eine Lesart, die sich ändert, ohne dass sie in der Sync-Marke steht, lässt
+  schon gelesene Termine mit den alten Zonen stehen: Eine Sync-Marke schickt
+  nur, was sich geändert hat (CalDAV `zt-`, Microsoft 365 G3, Google P4).
 - Graphs `original*` mit `read_zone` statt mit der geteilten Regel gelesen,
   behielte die Windows-Ids wörtlich; der Schreiber kann sie nicht nennen und
   schriebe jeden in Outlook angelegten Termin in UTC um.
