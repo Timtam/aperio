@@ -45,7 +45,8 @@ Sync-Marke; mit 2d-1 liest der Kern einen gespeicherten Namen an einer Stelle
 als Uhr (`named_clock`, `one_clock`) und urteilt je Rand, ob ein Kalender eine
 Zone behält (`CalendarZones::fits`); mit 2d-2 beantwortet der Kern
 (`event_zone_form`), wie die Ränder eines Formulars öffnen, was es je Rand
-zeigt und was ein Speichern schreibt, noch ohne Tür zu den Plattformen.
+zeigt und was ein Speichern schreibt, mit 2d-3 auch, was eine Wahl und ein
+Umschalten tun, noch ohne Tür zu den Plattformen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -1670,7 +1671,8 @@ Die Schritte, jeder lässt main lauffähig:
     `stores`. Das ist das Urteil, das `storesZone` in `shared` nachbaut; die
     Zonen-Übernahme bei Gruppen nutzt es schon, die Editoren ab 2f.
   - **2d-2 — Das Formular, Teil 1.** Gebaut: ein Modul `event_zone_form` im
-    Kern, ohne tzdata, mit einer Frage in JSON und fünf Operationen. Öffnen
+    Kern, ohne tzdata (seit 2d-3 mit, hinter `zones`), mit einer Frage in
+    JSON und fünf Operationen. Öffnen
     (E9): verbunden, wo beide Ränder eine Uhr sind, sonst getrennt, ohne
     dass etwas als gewählt gilt. Ansicht: die Art (Einzeltermin oder Serie,
     aus dem, was bearbeitet wird, und der Wiederholung im Formular), je Rand
@@ -1719,9 +1721,148 @@ Die Schritte, jeder lässt main lauffähig:
       Vorkommens für „Nur dieser Termin“. Gemessen wird (138a) am Beginn,
       mit dem die Felder öffneten, für die ganze Serie aus einem Vorkommen
       also an dem des Vorkommens.
-  - **2d-3 — Teil 2:** Wählen (das Mitziehen E9, 120a, und wann der Kern nach
-    der Serie gefragt wird) und Umschalten (Wiederholung, ganztägig,
-    Kalender, Umfang; H2).
+  - **2d-3 — Teil 2.** Gebaut: zwei weitere Operationen derselben Frage.
+    Wählen (`choose`): Die Zeile der geltenden Zone ändert nichts und trennt
+    nichts (120a), auch in einer anderen Schreibweise derselben Zone. Jede
+    andere Zone, so geschrieben, wie dieses Gerät sie nutzen kann (117a),
+    gilt am Rand als einzeln gewählt; der andere Rand zieht mit, solange er
+    nicht selbst einzeln gewählt wurde (E9). Jeder Rand, dessen Uhr sich
+    ändert, zieht um: ein neuer Termin mit den getippten Zeiten, alles
+    Gespeicherte mit seinen Zeitpunkten. Gefragt wird nach der Serie, wo
+    Gespeichertes bearbeitet wird und wiederholt, die Wahl die Zone des
+    Beginns auf eine andere Uhr setzt als die, auf der die Regel steht, und
+    der Beginn einen Zeitpunkt nennt (das Ende auch, wo es mitzieht). Nie
+    bei einem neuen Termin, einem Einzeltermin, „Nur dieser Termin“ oder
+    einer Wahl am getrennten Ende. Umschalten (`switch`): Wiederholung,
+    ganztägig, Kalender oder Umfang; der Kern sagt, welcher Rand wie
+    umzieht, holt eine Frage nach, die eine Wahl nicht stellen konnte (bei
+    ausgeschalteter Wiederholung, bei „Nur dieser Termin“ vor der ganzen
+    Serie, bei „Dieses und alle folgenden“ nach einer Antwort für die ganze
+    Serie), oder sagt, warum sie warten muss (138a), und welchen der beiden
+    Sätze der H2 die Zeile sagt.
+
+    Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
+    - **Eine Wahl, die nicht geht, antwortet `null`:** wo kein Wähler steht,
+      wo die Wahl wartet (138a) und wo „Keine eigene Zeitzone“ eine
+      gespeicherte Zone wegnähme (H3). Die Ansicht sagt schon, warum.
+    - **Ein mitziehender Rand auf derselben Uhr bleibt, wie er ist,** wenn
+      dieses Gerät seine Schreibweise nutzen kann: Er gilt nicht als
+      gewählt und wird in seinem eigenen Kalender nicht abgelehnt (98a).
+      Eine andere Schreibweise derselben Uhr ist auch kein Umzug der
+      Felder.
+    - **Die Uhr der Regel** (`rule_clock`) hält die Zone, auf die die letzte
+      Antwort des Kerns Regel und Ausnahmen gesetzt hat. Ohne sie steht eine
+      gespeicherte Serie auf der gespeicherten Zone ihres Beginns (die einer
+      Datei auch, nach der ersten Prüfrunde) und eine hier getippte Regel
+      auf der Zone des Beginns; eine getippte Regel wird darum beim
+      Umschalten nur nach einer solchen Antwort gefragt und wartet nie,
+      denn sie hat keine gespeicherten Ausnahmen.
+    - **Wie ein Umschalten die Felder bewegt,** die erste passende Regel
+      gilt: ganztägig ein oder aus behält die getippten Daten und Zeiten;
+      die Wiederholung ein oder aus behält die Zeitpunkte (H2); auf die Uhr
+      des Geräts bleiben die Zeitpunkte; ein unberührter Rand eines neuen
+      Termins behält die getippten Zeiten auf der Uhr, die sein Kalender ihm
+      gibt (22a); alles andere behält die Zeitpunkte.
+    - **Die Sätze der H2** sagt die Zeile nur, wo die Wiederholung
+      umschaltet und die Uhr des Beginns wirklich zwischen der des Geräts
+      und UTC wechselt; auf einem Gerät auf UTC nie.
+
+    Ohne Rückfrage festgelegt, nach der ersten Prüfrunde:
+    - **Eine Serie, die ganztägig geöffnet wurde,** steht auf keiner Uhr,
+      ihre Regel auf Tagen. Schaltet „Ganztägig“ aus, steht sie auf der
+      Vorgabe (46a), die dann auch ihr Beginn bekommt: nichts wird gefragt,
+      nichts wartet. Erst eine andere Zone danach wartet aufs Speichern
+      (138a), auch eine, die bei ausgeschalteter Wiederholung oder bei „Nur
+      dieser Termin“ gewählt wurde, sobald wieder die Serie gilt (nach der
+      zweiten Prüfrunde); die einer Datei wird gefragt.
+    - **Die Serie aus einer Datei** steht auf der Zone der Datei wie eine
+      gespeicherte, denn ihre Ausnahmen stehen dort: Eine Wahl bei
+      ausgeschalteter Wiederholung wird gefragt, sobald sie wieder
+      wiederholt. Sie wartet nie, denn der Kern wird an keinem gespeicherten
+      Beginn gemessen, und ihr Ende bleibt das getippte (141a).
+    - **„Dieses und alle folgenden“ nach einer Antwort für die ganze Serie:**
+      Der Rest steht auf der Zone der Serie zum Lesen, die Regel aber noch
+      dort, wohin die Antwort sie gesetzt hat. Der Wechsel fragt, zurück auf
+      die Zone der Serie, oder wartet wie die ganze Serie (138a); das Ende
+      ist das der Serie, kein getipptes. Ganztägig und in einem Kalender
+      ohne Zonen steht der Rest auf keiner Uhr: Gefragt wird erst, wenn er
+      wieder eine Zone zeigt (nach der zweiten Prüfrunde).
+    - **Tauscht der Umfang die Zeile** (das Vorkommen und der Serienkopf),
+      verknüpft der Kern jeden Rand, den keine Wahl berührt hat, wie die
+      neue Zeile öffnet (E9). Gewählte Ränder und die Uhr der Regel bleiben.
+    - **Das getippte Ende** gilt nur, wo die Regel höchstens einmal am Tag
+      wiederholt (`endIsADay`, wie `chooseZone` in `shared`): Eine Regel nach
+      Stunden hält einen Zeitpunkt als Ende, den der Kern mitbewegt.
+    - **Die Sätze der H2 nur beim Umschalten der Wiederholung,** nie beim
+      Umfang, auch wo dabei aus einer Serie ein Einzeltermin wird. Ein Gerät
+      auf einer Zone, die tzdata nicht kennt, sagt sie (seine Serie steht
+      auf UTC, 26a, seine Felder nicht); still bleibt nur ein Gerät auf UTC.
+    - **Ein Umschalten fragt nur,** wo der Beginn einen Zeitpunkt nennt, und
+      das Ende auch, wo beide Ränder umziehen, wie bei einer Wahl.
+
+    Ohne Rückfrage festgelegt, nach der zweiten Prüfrunde:
+    - **Ein Name, den tzdata nicht kennt, ist keine Schreibweise von UTC,**
+      auch wenn der Kern ihn so liest (26a): Die Zeile UTC oder „Keine eigene
+      Zeitzone“ ersetzt ihn, am gewählten Rand wie am mitziehenden, wo der
+      Kalender eine Zone nehmen kann (H3, nach der dritten Prüfrunde). Die
+      Zonenliste zeigt ihn als eigene Zeile „nicht lesbar“, die ihn behält.
+
+    Ohne Rückfrage festgelegt, nach der dritten Prüfrunde:
+    - **Ein Umschalten misst die Felder dort, wo sie landen:** Behält ein
+      Rand beim Umzug die getippten Daten und Zeiten (ganztägig aus), nennt
+      er auf der neuen Uhr einen anderen Zeitpunkt, und Warten und Frage
+      (138a) richten sich nach diesem. Eine Zeit, die die neue Uhr
+      überspringt, nennt keinen; zeigt die Uhr sie zweimal, gilt die
+      frühere, wie beim Tippen. Ein Gerät auf einer Zone, die tzdata nicht
+      kennt, behält ohne getippte Werte (vierte Prüfrunde) die Zeitpunkte,
+      wie die Hülle sie gibt. Dafür liest das Formular tzdata und steht
+      wie die Wanduhr hinter dem Merkmal `zones`; beide Türen schalten es
+      ein.
+    - **Eine ganztägig geöffnete Serie bleibt auf der Vorgabe, die ihr Beginn
+      bekam,** als „Ganztägig“ zuletzt ausging: Ändert ein anderer
+      Kalender danach die Vorgabe (22a), zieht nur der Beginn um, und das
+      wird gefragt oder wartet wie jeder Uhrwechsel des Beginns. Wechselt
+      der Kalender, solange sie ganztägig ist, steht sie auf der Vorgabe
+      des neuen.
+    - **H3 zählt jeden gespeicherten Namen außer denen für UTC als Zone,**
+      auch einen, den tzdata nicht kennt, wie die Leser und `clears_zones`:
+      Dort ist „Keine eigene Zeitzone“ nicht wählbar, und ein Formular, das
+      ihn wegnimmt, wird abgelehnt. Auch die eigene Zeile eines Geräts auf
+      einem solchen Namen ist eine Zone.
+
+    Ohne Rückfrage festgelegt, nach der vierten Prüfrunde:
+    - **Die Vorgabe der ganztägig geöffneten Serie gilt unter jedem
+      Umfang:** Das Formular merkt sich die Vorgabe, die der Beginn beim
+      letzten „Ganztägig aus“ bekam, auch unter „Nur dieser Termin“, und
+      misst die Regel daran, sobald der Umfang wieder die Serie ist; ein
+      Umfangswechsel verliert sie nicht. Schaltet ein Vorschlag Ganztägig
+      und Kalender zugleich, ist es die Vorgabe des neuen Kalenders.
+      „Ganztägig an“ vergisst sie.
+    - **H3 gilt auch am Rand, der mitzieht:** Sind Beginn und Ende
+      verbunden (E9) und verlöre der andere Rand bei „Keine eigene
+      Zeitzone“ einen gespeicherten Namen, ist die Wahl auch hier nicht
+      möglich und die Zeile markiert, auch an einem Rand, der selbst ohne
+      Zone gespeichert ist. Das Verbinden selbst bleibt, wie E9 es
+      entschieden hat: Ein UTC-Name, ein unbekannter Name und keine Zone
+      sind für das Verbinden eine Uhr.
+    - **Die Hülle nennt die getippten Daten und Zeiten mit**
+      (`start_typed`, `end_typed`, `JJJJ-MM-TTTHH:MM`): Ein Umschalten
+      liest sie auf der neuen Uhr. So zählt auch eine Zeit, die die Uhr
+      des Geräts überspringt und die die Laufzeit darum verschoben hat,
+      und ein Gerät auf einer Zone, die tzdata nicht kennt, stört nicht.
+      Fehlen sie, liest der Kern die Zeitpunkte auf der alten Uhr wie nach
+      der dritten Prüfrunde.
+
+    Ohne Rückfrage festgelegt, nach der fünften Prüfrunde (danach endete
+    die Prüfung nach der Abbruchregel: zwei Runden in Folge brachten nur
+    Folgen der Runde davor):
+    - **Die Vorgabe merkt sich das Formular, sobald es Zeiten bekommt:**
+      bei „Ganztägig aus“ auch auf der eigenen Zeile eines geänderten
+      Vorkommens, die keine Regel trägt (ein Anbieter speichert es so),
+      und wenn ein Umfangswechsel ein Formular mit Zeiten auf die Zeile
+      der ganztägigen Serie bringt. Ganztägig vergisst sie, auf jeder
+      Zeile. So urteilt ein geändertes Vorkommen wie eines, das nur aus
+      der Serie errechnet ist.
   - **2d-4 — Türen:** WebAssembly und UniFFI (Kotlin, Swift) und ein Test
     durch das echte WebAssembly; `shared` hängt sie erst in 2e ein.
 
@@ -1742,10 +1883,15 @@ Die Schritte, jeder lässt main lauffähig:
     steht jetzt auf seiner Zone.
   - **H3 im Kern, gemessen am gespeicherten Rand:** „Keine eigene Zeitzone“
     lässt sich nicht wählen, wo der Kalender keine Zone nehmen kann und der
-    Rand mit einer Zone gespeichert ist. Ein neuer Termin, ein Rand ohne
-    gespeicherte Zone (auch nach einer versehentlichen Wahl) und ein Termin,
-    der in einen anderen Kalender geht, behalten die Zeile wählbar: Dort
-    nimmt das Speichern keine Zone weg. Gilt am Rand schon keine Zone, ist
+    Rand mit einer Zone gespeichert ist. Eine Zone ist dabei jeder
+    gespeicherte Name außer denen für UTC, auch einer, den tzdata nicht
+    kennt (nach der dritten Prüfrunde von 2d-3). Ein neuer Termin, ein Rand
+    ohne gespeicherte Zone (auch nach einer versehentlichen Wahl) und ein
+    Termin, der in einen anderen Kalender geht, behalten die Zeile
+    wählbar: Dort nimmt das Speichern keine Zone weg. Ausnahme: Zöge der
+    verbundene andere Rand mit und verlöre dabei einen gespeicherten
+    Namen, ist sie auch an einem Rand ohne gespeicherte Zone markiert
+    (nach der vierten Prüfrunde von 2d-3). Gilt am Rand schon keine Zone, ist
     die Zeile der Stand und nicht markiert. Wer einem gespeicherten Rand in
     einem anderen Kalender „keine“ gibt und in den eigenen zurückwechselt,
     dessen Speichern wird abgelehnt.

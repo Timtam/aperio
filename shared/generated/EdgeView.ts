@@ -27,10 +27,14 @@ unusable: string | null,
 notStorable: string | null, 
 /**
  * The calendar cannot take this edge's stored zone away (H3): "Keine
- * eigene Zeitzone" is marked and cannot be chosen. False for a new
- * event, an edge stored without a zone and an event going into another
- * calendar, and where no zone is in effect at the edge: the row is then
- * the current one.
+ * eigene Zeitzone" is marked and cannot be chosen; so too where the
+ * other edge follows a pick here and would lose its stored zone, even
+ * at an edge stored without one. A zone is any stored name but one of
+ * UTC's, also one tzdata does not know, as the readers keep it. False
+ * for a new event, an edge stored without a zone whose other edge
+ * does not follow it or keeps nothing, an event going into another
+ * calendar, and where no zone is in effect at the edge: the row is
+ * then the current one.
  */
 keepsZone: boolean, 
 /**

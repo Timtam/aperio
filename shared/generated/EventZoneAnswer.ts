@@ -3,8 +3,10 @@ import type { DeviceDefault } from "./DeviceDefault";
 import type { EventZoneState } from "./EventZoneState";
 import type { EventZoneView } from "./EventZoneView";
 import type { SavedZones } from "./SavedZones";
+import type { ZoneChosen } from "./ZoneChosen";
+import type { ZoneSwitched } from "./ZoneSwitched";
 
 /**
  * The answer to an [`EventZoneQuestion`], in the shape its op names.
  */
-export type EventZoneAnswer = EventZoneState | EventZoneView | SavedZones | DeviceDefault | string;
+export type EventZoneAnswer = EventZoneState | EventZoneView | SavedZones | DeviceDefault | string | ZoneChosen | ZoneSwitched;

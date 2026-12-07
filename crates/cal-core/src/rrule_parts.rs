@@ -159,6 +159,27 @@ pub fn with_until(rrule: &str, value: &str) -> String {
         .join(";")
 }
 
+/// Whether a rule's end is a day (`endIsADay`): it repeats at most once a
+/// day, so the end an editor types is that day. A rule by the hour or
+/// faster, or with more than one hour, minute or second, keeps a moment as
+/// its end, which a clock change moves with its occurrences. A rule that
+/// does not read counts as a day. Asked by the event zone form only, so
+/// behind `zones` with it.
+#[cfg(feature = "zones")]
+pub(crate) fn end_is_a_day(rrule: &str) -> bool {
+    let Ok((_, parts)) = parse_parts(rrule) else {
+        return true;
+    };
+    let sub_daily = matches!(
+        part(&parts, "FREQ").and_then(parse_freq),
+        Some(Freq::Hourly | Freq::Minutely | Freq::Secondly)
+    );
+    !sub_daily
+        && ["BYHOUR", "BYMINUTE", "BYSECOND"]
+            .iter()
+            .all(|key| part(&parts, key).is_none_or(|value| !value.contains(',')))
+}
+
 /// An instant as a rule's `UNTIL` spells it, `YYYYMMDDTHHMMSSZ`.
 pub fn rule_until_text(at: chrono::DateTime<chrono::Utc>) -> String {
     at.format("%Y%m%dT%H%M%SZ").to_string()
@@ -187,6 +208,29 @@ mod tests {
         assert!(parse_parts("FREQ=WEEKLY;BYDAY").is_err());
         assert_eq!(parse_freq("Monthly"), Some(Freq::Monthly));
         assert_eq!(parse_freq("FORTNIGHTLY"), None);
+    }
+
+    #[test]
+    #[cfg(feature = "zones")]
+    fn an_end_is_a_day_where_the_rule_repeats_at_most_once_a_day() {
+        for rule in [
+            "FREQ=WEEKLY;UNTIL=20261231T235959Z",
+            "RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30",
+            "FREQ=MONTHLY;BYDAY=1MO",
+            "not a rule",
+        ] {
+            assert!(end_is_a_day(rule), "{rule}");
+        }
+        for rule in [
+            "FREQ=HOURLY;UNTIL=20261231T120000Z",
+            "freq=minutely",
+            "FREQ=SECONDLY",
+            "FREQ=DAILY;BYHOUR=9,17",
+            "FREQ=WEEKLY;BYMINUTE=0,30",
+            "FREQ=DAILY;BYSECOND=0,30",
+        ] {
+            assert!(!end_is_a_day(rule), "{rule}");
+        }
     }
 
     #[test]
