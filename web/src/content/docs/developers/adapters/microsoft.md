@@ -28,10 +28,13 @@ flow and token refresh; the adapter sends a `Bearer` token.
   (unmeasured whether the default property set carries it).
 - **Delta:** `/calendarView/delta` and contacts delta, each with the same
   `410/invalid token → full resync` rule. An events token is
-  `zt-{TABLE_ID}.{READ_RULE}:{delta link}`, naming the CLDR table and the
-  `microsoft-zones` rule its events' zones were read with (decision G3); a
-  token with another front, or a bare delta link from an older build, reads
-  the calendar again. Contacts keep bare delta links.
+  `zt-{TABLE_ID}.{READ_RULE}.{READING_RULE}:{delta link}`, naming the CLDR
+  table and the `microsoft-zones` rule its events' zones were read with
+  (decision G3) and the adapter's own reading (`mapping::READING_RULE`,
+  decision H4), which changes without reading Exchange again. A token with
+  another front, the two-part one from before H4 included, or a bare delta
+  link from an older build, reads the calendar again. Contacts keep bare
+  delta links.
 
 ## Quirks
 
@@ -111,7 +114,10 @@ flow and token refresh; the adapter sends a `Bearer` token.
   has the start's zone. Only a row without an original start reads the zones
   of its `start` and `end`, as a POST or PATCH answer may. An all-day event
   has none, and so do occurrences and exceptions (`type`, or a
-  `seriesMasterId`) until the adapter reads series heads (decision F1). A
+  `seriesMasterId`) until the adapter reads series heads (decision F1).
+  Those rows carry `zones_read_only` (decision H4, step 2c), so the editors
+  are to show their zones read-only; a copy or move into another calendar
+  does not carry it. A
   series' end is read on its
   start's zone, and an answer that names a Windows id in `start.timeZone` is
   read too: refused, a write that landed would read as failed.

@@ -333,7 +333,8 @@ steht vor seiner Sync-Marke (`zt-{Lesart}:`, P4). So bekommen schon gelesene
 Ausnahmen ihre Zonen ohne `CACHE_GENERATION`; bis dahin gilt für sie dasselbe
 Fenster (`Etc/UTC` beim Speichern einer alten Zeile). Microsoft 365
 liest außerdem jeden Kalender einmal neu, wenn sich die Windows-Tabelle oder
-die geteilte Regel ändert: Beide stehen in seiner Sync-Marke (G3).
+die geteilte Regel ändert: Beide stehen in seiner Sync-Marke (G3), seit 2c
+dazu seine eigene Lesart (H4).
 Exchange (3d) liest über `READ_RULE` 9 neu: Der erste Abruf nach dem Update
 gibt jedes gespeicherte Element neu aus, ohne Exchange neu zu lesen. Bis dahin
 bleiben zwei Fenster, die Toni hingenommen hat (D2). Erstens trägt eine
@@ -383,7 +384,9 @@ eines Adapters (140a).
 geändertes Vorkommen seine eigenen Zonen, Vorgabe die der Serie; sonst die der
 Serie, nur zum Lesen (E11; seit 4c zeigt ein Kalender, der nur gelesen wird,
 wie ein iCal-Abo, trotzdem die Zonen, die sein Leser liest; Exchange gibt der
-Zeile einer Ausnahme seit 4e die Zonen der Serie, P3). Ein
+Zeile einer Ausnahme seit 4e die Zonen der Serie, P3; Microsoft 365 markiert
+jede Vorkommen-Zeile, `zones_read_only`, 2c, H4: ihre Zonen, keine, stehen ab
+2g nur zum Lesen da). Ein
 herausgelöster Termin (Exchange `detach`, das Herauslösen lokaler Vorkommen)
 bekommt die Zonen der Serie als seine eigenen
 (E6; bei Exchange seit 4e auch eine Ausnahme, die Exchange nicht verschieben
@@ -577,7 +580,8 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   Wiederholung in UTC. Eine Antwort, die eine Windows-Id nennt, wird
   gelesen; abgelehnt galt ein gelandetes Schreiben als gescheitert, und ein
   wiederholtes Anlegen legte den Termin doppelt an. Microsofts Sync-Marke
-  beginnt mit `zt-{TABLE_ID}.{READ_RULE}:` (G3); eine Delta-Marke aus einem
+  beginnt mit `zt-{TABLE_ID}.{READ_RULE}:` (G3), seit 2c mit
+  `zt-{TABLE_ID}.{READ_RULE}.{READING_RULE}:` (H4); eine Delta-Marke aus einem
   Build davor liest den Kalender einmal neu.
 - **3d — Exchange**, `READ_RULE` 9, gebaut (Bauplan nach vier Kartierungen,
   nur lesend, auf 3c-2 3597fce2; Entscheidungen D1 bis D5 unten). Der Leser
@@ -661,7 +665,8 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
   als Einzeltermin erscheint. (Seit 4b reichen die Editoren die Zonen eines
   Vorkommens durch, seit 4c liest und schreibt CalDAV sie und seit 4d
   Google; Exchange liest seit 4e die der Serie, sein Schreiber bleibt
-  gesperrt, P3.)
+  gesperrt, P3; Microsoft 365 markiert seine Vorkommen-Zeilen seit 2c,
+  `zones_read_only`, H4.)
 - **F2 — Eine Serie, deren Wiederholung ausgeschaltet wird, behält ihre
   Zonen** (E6 in dieser Richtung schon jetzt). Die andere Richtung, ein
   Einzeltermin wird Serie, bleibt bis Stufe 2 bei der Gerätezone.
@@ -1480,7 +1485,7 @@ Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
   Exchange. Graph bekommt dafür eine eigene Lesart in seiner Sync-Marke, wie
   Google mit P4; die geteilte `microsoft_zones::READ_RULE` bleibt, sonst
   läse auch Exchange neu. Die Markierung fällt, sobald Graph Serienköpfe
-  liest.
+  liest. Gebaut mit 2c (Feld `zones_read_only`).
 - **H5 — Eine Uhrzeit in der Lücke wird abgelehnt, bei jedem Termin mit
   Zone:** Neue Einzeltermine (E1, die Zone des Geräts) und gespeicherte mit
   Zone stehen über den Kern auf der Uhr ihrer Zone. Eine Uhrzeit, die es in
@@ -1616,7 +1621,29 @@ Die Schritte, jeder lässt main lauffähig:
   auf Umwegen noch still weg“: eine Wiederholung aus einem anderen Kalender,
   eine verschobene Serie, eine Datei im Editor) zeigt die Zonen-Auswahl der
   Serie schon die Liste der Plattform.
-- **2c — Microsoft 365:** Vorkommen-Zeilen nur zum Lesen (H4).
+- **2c — Microsoft 365:** Vorkommen-Zeilen nur zum Lesen (H4). Gebaut: Neues
+  Feld `zones_read_only` an `cal_core::Event`, nicht an `NewEvent`. Graphs
+  Leser setzt es genau dort, wo er die Zonen weglässt (Art `occurrence` oder
+  `exception` oder eine `seriesMasterId`, F1), ganztägige und abgesagte
+  Vorkommen eingeschlossen, nie an der Antwort einer Serie (`seriesMaster`);
+  ein Wahrheitswert legt beides fest. Das Feld lebt nur im Zwischenspeicher
+  fremder Termine, der die ganze Zeile als JSON hält: keine Migration, kein
+  `CACHE_GENERATION`, nichts im Sync. Kopieren, Verschieben, Duplizieren und
+  Herauslösen bauen ein `NewEvent` und lassen es fallen. Graphs Sync-Marke
+  nennt seine eigene Lesart (`mapping::READING_RULE` 1):
+  `zt-{TABLE_ID}.{READ_RULE}.{READING_RULE}:`. Eine Marke aus 2b liest jeden
+  Microsoft-365-Kalender einmal neu; erst danach tragen früher gelesene
+  Zeilen die Markierung. `microsoft_zones::READ_RULE` bleibt 1, Exchange
+  liest nicht neu. Die Editoren lesen das Feld erst ab 2f und 2g. Der
+  Schreiber bleibt, wie er ist: Eine markierte Zeile trägt keine Zone, ein
+  Speichern schreibt UTC wie bisher. Ohne Rückfrage festgelegt (Toni kann es
+  ändern): der Name `zones_read_only` (allgemein, ohne Anbieter; nicht
+  `occurrence_…`, das sich mit `Calendar::occurrence_zone` verwechseln
+  ließe), auf dem Draht nur, wo wahr (es synct nie, T1 gilt nicht; jede
+  andere Zeile bleibt Byte für Byte gleich, und in TypeScript ist es
+  optional), es bleibt beim Lesen nach dem Speichern (`as_read`) und zählt
+  nie als Änderung (`event_diff`), und Graphs Lesart heißt wie Googles
+  `READING_RULE`.
 - **2d — Kern:** die Urteile je Rand, die Uhr je Rand und das Mitziehen (H7),
   mit Türen für beide Plattformen; getestet, noch nicht eingebaut.
 - **2e — `shared` und die Wörter** (deutsch und englisch); noch nicht
@@ -1650,6 +1677,10 @@ Die Schritte, jeder lässt main lauffähig:
   `ZonePick.zone === null` heißen heute UTC; für einen Einzeltermin ohne Zone
   muss es die Uhr des Geräts bleiben (T2, E10).
 - Ausdrückliche `NewEvent`-Literale lassen ein neues Feld fallen (T11).
+- Umgekehrt `zones_read_only` (2c): In `NewEvent` aufgenommen, oder ein Weg,
+  der beim Kopieren ein ganzes `Event` weiterreicht, trüge die Markierung in
+  einen anderen Kalender, wo der Termin ein Einzeltermin mit eigenen Zonen
+  ist.
 - Graphs `start.timeZone` ist in Listen immer UTC (T3); die Zonen stehen in
   `original*`, als Paar zu lesen: Ein Beginn aus `original*` mit einem Ende
   aus `end.timeZone` setzte das Ende beim nächsten Speichern auf UTC. Eine
@@ -1667,8 +1698,8 @@ Die Schritte, jeder lässt main lauffähig:
   liest an einem Vorkommen gar keine (F1).
 - Eine Lesart, die sich ändert, ohne dass sie in der Sync-Marke steht, lässt
   schon gelesene Termine mit den alten Zonen stehen: Eine Sync-Marke schickt
-  nur, was sich geändert hat (CalDAV `zt-`, Microsoft 365 G3, Google P4,
-  Exchange `READ_RULE`).
+  nur, was sich geändert hat (CalDAV `zt-`, Microsoft 365 G3 und H4,
+  Google P4, Exchange `READ_RULE`).
 - Graphs `original*` mit `read_zone` statt mit der geteilten Regel gelesen,
   behielte die Windows-Ids wörtlich; der Schreiber kann sie nicht nennen und
   schriebe jeden in Outlook angelegten Termin in UTC um.

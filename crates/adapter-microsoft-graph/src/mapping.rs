@@ -78,7 +78,8 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         // Graph mints its own `uid` on a create: a file's is not kept.
         keeps_uid: false,
         // Every zone, each edge its own (3c-2); an occurrence keeps none until
-        // the adapter reads series masters (F1).
+        // the adapter reads series masters (F1), and its row is marked
+        // `zones_read_only` (H4).
         time_zones: cal_core::CalendarZones::Every,
         end_zone: true,
         occurrence_zone: false,
@@ -174,10 +175,13 @@ pub struct EventEntry {
     /// the default property set.
     #[serde(default, rename = "isOrganizer")]
     pub is_organizer: Option<bool>,
-    /// `singleInstance`, `occurrence`, `exception` or `seriesMaster`.
+    /// `singleInstance`, `occurrence`, `exception` or `seriesMaster`. An
+    /// occurrence or exception reads without zones and marked
+    /// `zones_read_only` (F1, H4).
     #[serde(default, rename = "type")]
     pub event_type: Option<String>,
-    /// The series an occurrence or exception belongs to.
+    /// The series an occurrence or exception belongs to; a row naming one
+    /// reads like an occurrence (F1, H4).
     #[serde(default, rename = "seriesMasterId")]
     pub series_master_id: Option<String>,
     /// The zone the event's start was made in, as Microsoft names it: a
@@ -591,6 +595,20 @@ pub struct RecurrenceRange {
     pub number_of_occurrences: Option<u32>,
 }
 
+/// The reading of an event this adapter does on its own, beside the CLDR
+/// table and Microsoft's rule Exchange shares. It stands in the front of
+/// every events token (`zt-{table}.{rule}.{reading}:`, see
+/// `MicrosoftGraphAdapter::events_token_front`): a delta link sends only what
+/// changed, so a row read by an older reading would keep what it was read
+/// with, and a token with another reading reads the calendar again
+/// (DESIGN-event-time-zone.md, H4, like Google's with P4). Raise it, with a
+/// line below, whenever only Graph's reading changes; the shared
+/// `microsoft_zones::READ_RULE` would read Exchange again too.
+///
+/// - 1: an occurrence or exception row is marked `zones_read_only` (step 2c,
+///   H4). Tokens before it named only the table and the shared rule.
+pub(crate) const READING_RULE: u32 = 1;
+
 pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Event>> {
     // A cancelled meeting stays VISIBLE (flagged `cancelled`, reminder-free,
     // hidden only by the user's show-cancelled setting) rather than being
@@ -621,7 +639,8 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
     // its `start` and `end`, as an answer to a write may name them there. A
     // missing end has the start's zone. An all-day event has none (46a), and
     // an occurrence or exception of a series none until the adapter reads
-    // series heads (decision F1).
+    // series heads (decision F1); its row is marked `zones_read_only`, so the
+    // editors show its zones read-only (H4). One boolean strips and marks.
     // Never fails: an id no rule reads is no zone.
     let in_series = entry
         .series_master_id
@@ -712,6 +731,7 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
         clear_recurrence: false,
         clear_zone: false,
         clear_end_zone: false,
+        zones_read_only: occurrence,
         organized_elsewhere: people.organized_elsewhere,
         send_invitations: false,
         truncate_tail_overrides: false,
@@ -2759,6 +2779,27 @@ mod series_clock_tests {
         );
     }
 
+    /// H4: the rows whose zones the reader drops for a series it does not
+    /// read are marked, so the editors show their zones read-only; a single,
+    /// a row naming no series and a blank series id are not.
+    #[test]
+    fn occurrences_and_exceptions_are_marked_zones_read_only() {
+        let marked = |extra: serde_json::Value| {
+            listed(
+                Some("W. Europe Standard Time"),
+                Some("W. Europe Standard Time"),
+                extra,
+            )
+            .zones_read_only
+        };
+        assert!(marked(serde_json::json!({ "type": "occurrence" })));
+        assert!(marked(serde_json::json!({ "type": "exception" })));
+        assert!(marked(serde_json::json!({ "seriesMasterId": "m1" })));
+        assert!(!marked(serde_json::json!({ "type": "singleInstance" })));
+        assert!(!marked(serde_json::json!({})));
+        assert!(!marked(serde_json::json!({ "seriesMasterId": " " })));
+    }
+
     #[test]
     fn an_all_day_row_reads_no_zone() {
         let ev = listed(
@@ -2772,6 +2813,27 @@ mod series_clock_tests {
         );
         assert!(ev.all_day);
         assert_eq!(zones(&ev), (None, None));
+        assert!(!ev.zones_read_only, "a single all-day row is its own");
+    }
+
+    /// An all-day occurrence is marked too: saved with times later, it is
+    /// still an occurrence of a series the reader does not hold (H4).
+    #[test]
+    fn an_all_day_occurrence_is_marked_zones_read_only() {
+        let ev = listed(
+            Some("W. Europe Standard Time"),
+            Some("W. Europe Standard Time"),
+            serde_json::json!({
+                "isAllDay": true,
+                "type": "occurrence",
+                "seriesMasterId": "m1",
+                "start": { "dateTime": "2026-05-25T00:00:00.0000000", "timeZone": "W. Europe Standard Time" },
+                "end":   { "dateTime": "2026-05-26T00:00:00.0000000", "timeZone": "W. Europe Standard Time" }
+            }),
+        );
+        assert!(ev.all_day);
+        assert_eq!(zones(&ev), (None, None));
+        assert!(ev.zones_read_only);
     }
 
     /// A master as a POST or PATCH answer may carry it, in a Windows id: its
@@ -2798,6 +2860,7 @@ mod series_clock_tests {
             zones(&ev),
             (Some("America/New_York"), Some("America/New_York"))
         );
+        assert!(!ev.zones_read_only, "a series' zones are its own");
         assert_eq!(
             ev.recurrence.expect("a master keeps its rule").rrule,
             "FREQ=DAILY;UNTIL=20261111T045959Z"

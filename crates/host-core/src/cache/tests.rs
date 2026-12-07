@@ -58,6 +58,7 @@ fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         clear_recurrence: false,
         clear_zone: false,
         clear_end_zone: false,
+        zones_read_only: false,
         organized_elsewhere: false,
         id: id.into(),
         calendar_id: CAL.into(),
@@ -241,6 +242,27 @@ fn events_roundtrip_and_window_coverage() {
     assert_eq!(
         store.event_window(ACC, CAL).unwrap(),
         Some((range(8, 18).start, range(8, 18).end))
+    );
+}
+
+/// The reader's mark that a row's zones are not its own (H4) is kept with
+/// the row, and a row without it reads unmarked, as one cached before it.
+#[test]
+fn a_row_marked_on_read_keeps_its_mark_in_the_cache() {
+    let store = setup();
+    let marked = Event {
+        zones_read_only: true,
+        ..event("e1", 8, 9)
+    };
+    store
+        .replace_calendar_events(ACC, CAL, range(8, 18), &[marked, event("e2", 12, 13)])
+        .unwrap();
+    let read = store.read_events(ACC, CAL, range(8, 18)).unwrap();
+    assert_eq!(
+        read.iter()
+            .map(|e| (e.id.as_str(), e.zones_read_only))
+            .collect::<Vec<_>>(),
+        [("e1", true), ("e2", false)]
     );
 }
 

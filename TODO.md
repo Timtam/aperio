@@ -1119,7 +1119,10 @@ Vorschläge sind nicht aufgenommen.
       Schritten“). 2a gebaut: Die Felder eines Formulars tragen eine Uhr
       je Rand; sichtbar ändert sich nichts. 2b gebaut: Die Gerätekalender
       nennen die Zonen ihrer Plattform und sagen, dass ein Speichern dort
-      keine Zone nehmen kann; sichtbar nur auf den Umwegen unten.
+      keine Zone nehmen kann; sichtbar nur auf den Umwegen unten. 2c
+      gebaut: Microsoft 365 markiert jede Vorkommen-Zeile
+      (`zones_read_only`, H4), mit eigener Lesart in seiner Sync-Marke;
+      sichtbar ändert sich nichts.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
@@ -1197,7 +1200,11 @@ Vorschläge sind nicht aufgenommen.
       setzen. Der Graph-Teil von Entscheidung 280 ruht, bis der Adapter
       Serienköpfe liest. Erst klären, ob und wie das in den Cache passt. Bis
       dahin tragen die Vorkommen auch keine Zone (F1,
-      DESIGN-event-time-zone.md 3c-2).
+      DESIGN-event-time-zone.md 3c-2). Seit 2c sind die Vorkommen-Zeilen
+      markiert (`zones_read_only`, H4); der Editor zeigt ihre Zonen ab 2g
+      nur zum Lesen. Liest der Adapter Serienköpfe, fällt die Markierung,
+      und Graphs `mapping::READING_RULE` steigt, damit jeder Kalender
+      einmal neu gelesen wird.
 - [ ] **Gerätekalender: eine Wiederholung fällt auf Umwegen noch still
       weg.** Kein Schreiber des Gerätekalenders schickt eine Regel
       (crates/adapter-device-calendar/src/lib.rs,

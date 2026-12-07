@@ -214,19 +214,22 @@ impl MicrosoftGraphAdapter {
     }
 
     /// The front of every events token this adapter mints,
-    /// `zt-{table}.{rule}:`, before Graph's delta link. An event's zones are
-    /// read through the CLDR table (`cal_core::windows_zone::TABLE_ID`) and
-    /// Microsoft's rule Exchange shares (`microsoft_zones::READ_RULE`)
-    /// (DESIGN-event-time-zone.md, G3), and a delta link sends only what
-    /// changed, so an event read under another table or rule would keep the
-    /// zones it was read with. A token with another front, or a bare delta
-    /// link from a build before it, reads the calendar again, and the host
+    /// `zt-{table}.{rule}.{reading}:`, before Graph's delta link. An event's
+    /// zones are read through the CLDR table (`cal_core::windows_zone::TABLE_ID`)
+    /// and Microsoft's rule Exchange shares (`microsoft_zones::READ_RULE`)
+    /// (DESIGN-event-time-zone.md, G3), and the rest of the row by this
+    /// adapter's own reading (`mapping::READING_RULE`, H4), which changes
+    /// without reading Exchange again. A delta link sends only what changed,
+    /// so an event read under another table, rule or reading would keep what
+    /// it was read with. A token with another front, or a bare delta link
+    /// from a build before it, reads the calendar again, and the host
     /// replaces its events once. Contacts keep bare delta links.
     fn events_token_front() -> String {
         format!(
-            "zt-{}.{}:",
+            "zt-{}.{}.{}:",
             cal_core::windows_zone::TABLE_ID,
-            microsoft_zones::READ_RULE
+            microsoft_zones::READ_RULE,
+            mapping::READING_RULE
         )
     }
 
@@ -763,6 +766,7 @@ mod delta_tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             id: "ev-1".into(),
             calendar_id: "cal-1".into(),
@@ -1112,9 +1116,10 @@ mod delta_tests {
     /// here on its own so a change to the adapter's shows.
     fn marked(link: &str) -> String {
         format!(
-            "zt-{}.{}:{link}",
+            "zt-{}.{}.{}:{link}",
             cal_core::windows_zone::TABLE_ID,
-            microsoft_zones::READ_RULE
+            microsoft_zones::READ_RULE,
+            crate::mapping::READING_RULE
         )
     }
 
@@ -1159,10 +1164,11 @@ mod delta_tests {
         assert_eq!(cs.new_token, Some(marked(&link)));
     }
 
-    /// G3: a token minted under another table or reading rule, or a bare
-    /// delta link from a build before the marker, reads the calendar again,
-    /// so every event's zones are read by this build's rule; the delta link
-    /// behind it is never followed.
+    /// G3, H4: a token minted under another table, shared rule or Graph
+    /// reading, one from before Graph named its own reading (2b and earlier),
+    /// or a bare delta link from a build before the marker, reads the
+    /// calendar again, so every event is read by this build's rules; the
+    /// delta link behind it is never followed.
     #[tokio::test]
     async fn a_token_from_another_reading_reads_the_calendar_again() {
         let mut server = Server::new_async().await;
@@ -1188,17 +1194,38 @@ mod delta_tests {
             )
             .with_status(200)
             .with_body(one_event_with_delta_link(&fresh))
-            .expect(3)
+            .expect(5)
             .create_async()
             .await;
 
-        let other_table = format!("zt-0000000000000000.{}:{prev}", microsoft_zones::READ_RULE);
+        let reading = crate::mapping::READING_RULE;
+        let other_table = format!(
+            "zt-0000000000000000.{}.{reading}:{prev}",
+            microsoft_zones::READ_RULE
+        );
         let other_rule = format!(
-            "zt-{}.{}:{prev}",
+            "zt-{}.{}.{reading}:{prev}",
             cal_core::windows_zone::TABLE_ID,
             microsoft_zones::READ_RULE + 1
         );
-        for token in [other_table, other_rule, prev.clone()] {
+        let other_reading = format!(
+            "zt-{}.{}.{}:{prev}",
+            cal_core::windows_zone::TABLE_ID,
+            microsoft_zones::READ_RULE,
+            reading + 1
+        );
+        let before_its_own_reading = format!(
+            "zt-{}.{}:{prev}",
+            cal_core::windows_zone::TABLE_ID,
+            microsoft_zones::READ_RULE
+        );
+        for token in [
+            other_table,
+            other_rule,
+            other_reading,
+            before_its_own_reading,
+            prev.clone(),
+        ] {
             let cs = adapter_for(&server)
                 .get_events_delta("cal-1", range(), Some(&token))
                 .await

@@ -115,6 +115,11 @@ mod tests;
 /// (`replace_listing`), so the field reaches every reachable account on the
 /// next pass. The notes on 4, 6 and 9, and the calendar half of 3, predate
 /// that reading (DESIGN-event-time-zone.md, T8, 4a).
+///
+/// Nor does a change in one adapter's reading that its events token names
+/// (CalDAV's zone reading, Google's and Microsoft 365's `READING_RULE`,
+/// Exchange's `READ_RULE`): raising that reads only that adapter's
+/// calendars again (DESIGN-event-time-zone.md, G3, P4, H4).
 pub const CACHE_GENERATION: u32 = 12;
 
 /// `user_prefs` key holding the cache generation last applied on this device.

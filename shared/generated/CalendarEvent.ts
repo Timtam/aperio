@@ -30,7 +30,23 @@ tzid: string | null,
  * zone; whether the two are linked is a state of the editor, not of the
  * event (E9). `None` and always written as for [`tzid`](Self::tzid).
  */
-end_tzid: string | null, color_label: ColorLabelId | null, 
+end_tzid: string | null, 
+/**
+ * The reader holds this row as one occurrence of a series whose rule it
+ * does not read, so the row's zones ([`tzid`](Self::tzid),
+ * [`end_tzid`](Self::end_tzid)) are not its own to change, whether it
+ * carries any or not (DESIGN-event-time-zone.md, H4): the editors are to
+ * show them read-only (stages 2f and 2g; nothing reads this before). An
+ * occurrence whose series the reader holds is not marked; there the
+ * calendar's [`occurrence_zone`](Calendar::occurrence_zone) decides.
+ *
+ * Read-only, set by the adapter on read; kept only in the cache of
+ * external events, never synced. `false` on a single event, on a series
+ * and on every row of a local calendar. Not part of [`NewEvent`]: a copy
+ * or a move into another calendar is a single event there, with zones of
+ * its own.
+ */
+zones_read_only?: boolean, color_label: ColorLabelId | null, 
 /**
  * Transport-only native per-event color as `#RRGGBB`, used only with
  * providers that store a color on the event itself (RFC 7986 `COLOR`,

@@ -526,6 +526,7 @@ fn map_event(d: DeviceEvent) -> Result<Event> {
         clear_recurrence: false,
         clear_zone: false,
         clear_end_zone: false,
+        zones_read_only: false,
         organized_elsewhere: false,
         id: d.id,
         calendar_id: d.calendar_id,

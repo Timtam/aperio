@@ -477,6 +477,7 @@ mod tests {
                 clear_recurrence: false,
                 clear_zone: false,
                 clear_end_zone: false,
+                zones_read_only: false,
                 created_at: at,
                 updated_at: at,
                 etag: None,

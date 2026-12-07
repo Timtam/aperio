@@ -1220,6 +1220,50 @@ mod tests {
             (updated.tzid.as_deref(), updated.end_tzid.as_deref()),
             (Some("Europe/Berlin"), Some("Europe/Berlin"))
         );
+        assert!(!updated.zones_read_only, "a single's zones are its own");
+    }
+
+    /// H4: the answer to a saved occurrence is read like every row, so the
+    /// row the host caches after the save is marked and has no zones, as the
+    /// next read gives it.
+    #[tokio::test]
+    async fn an_occurrence_patched_reads_back_marked_without_zones() {
+        let mut server = mockito::Server::new_async().await;
+        let get = server
+            .mock("GET", "/me/events/ev1")
+            .with_status(200)
+            .with_body(SERVER_EVENT_HTML)
+            .create_async()
+            .await;
+        let patch = server
+            .mock("PATCH", "/me/events/ev1")
+            .with_status(200)
+            .with_body(
+                r#"{
+                    "id": "ev1",
+                    "subject": "Weekly",
+                    "type": "exception",
+                    "seriesMasterId": "master-1",
+                    "isAllDay": false,
+                    "start": {"dateTime": "2026-05-25T12:00:00.0000000", "timeZone": "W. Europe Standard Time"},
+                    "end":   {"dateTime": "2026-05-25T12:30:00.0000000", "timeZone": "W. Europe Standard Time"},
+                    "originalStartTimeZone": "W. Europe Standard Time",
+                    "originalEndTimeZone": "W. Europe Standard Time"
+                }"#,
+            )
+            .create_async()
+            .await;
+
+        let state = fixture_state(&server.url());
+        let ev = Event {
+            zones_read_only: true,
+            ..event_fixture(None)
+        };
+        let updated = update_event(&state, &ev).await.unwrap();
+        get.assert_async().await;
+        patch.assert_async().await;
+        assert!(updated.zones_read_only);
+        assert_eq!((updated.tzid, updated.end_tzid), (None, None));
     }
 
     #[test]

@@ -972,6 +972,7 @@ mod delta_tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             id: "master-1".into(),
             calendar_id: "primary".into(),
