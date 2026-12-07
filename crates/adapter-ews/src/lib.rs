@@ -1616,8 +1616,9 @@ const REFUSED_UPDATE_CODES: &[&str] = &[
     // A property the save would leave invalid, named in `MessageXml`: an end
     // before the start once the update is applied (live round F7, run 080806:
     // a zone written alone relabels its edge's wall clock, and every refusal
-    // named `calendar:End`). The item kept its ChangeKey, its times and, on a
-    // series, its changed and deleted occurrences: nothing was saved.
+    // named `calendar:End`). The item kept its ChangeKey (the run's SOAP
+    // protocol, Z7 and S1: the same ChangeKey before and after the refused
+    // update): nothing was saved.
     "ErrorItemSavePropertyError",
 ];
 

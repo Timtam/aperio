@@ -2689,10 +2689,12 @@ pub(crate) struct UpdatePlan {
     /// `Some` when the update writes a series' start and end at new instants,
     /// the clock of its start's zone or its pattern again: Exchange then drops
     /// every changed and deleted occurrence of it (the zone-first live test,
-    /// L3a, M3, M6; round 6, P1, P2). `None` for anything else — its range,
-    /// its end's zone alone (live round F7, B8, C1 to C4) —, for an
-    /// exception, for a copy that is no series or one that is unknown, and
-    /// for an edit that ends the series (decisions 243-253).
+    /// L3a, M3, M6; round 6, P1, P2), or its end's zone where Exchange
+    /// stores the end in a form no round measured (one Aperio cannot name,
+    /// only defines, or `UTC`). `None` for anything else — its range, its
+    /// end's zone alone from a named one (live round F7, B8, C1 to C4) —,
+    /// for an exception, for a copy that is no series or one that is
+    /// unknown, and for an edit that ends the series (decisions 243-253).
     pub(crate) rewrite: Option<cal_core::SeriesRewrite>,
     /// Where the series' deleted occurrences stand once the update has
     /// written it again, so they can be deleted again (decision 253).
@@ -3289,11 +3291,11 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // slot (round 6, P1, P2). Exchange drops them where the series' start
     // time on its start zone, its length or its pattern changes (live round
     // F7). Its range alone keeps them (M5; round 8, U1-U3; round 9, V1, V2;
-    // F7, C4, C5, D1, D2), and so does its end's clock alone: the slot then
-    // goes out again at the instants it had, so start time and length stay
-    // (F7, B8, C1 to C4 and D3: an end east or west of the start, over a
-    // switch, its zone taken away, beside a new count, beside a start whose
-    // zone was a name only; a moved occurrence stays moved).
+    // F7: C4, C5, f7d D1, f7d D2), and so does its end's clock alone: the
+    // slot then goes out again at the instants it had, so start time and
+    // length stay (F7: B8, C1 to C4, f7d D3: an end east or west of the
+    // start, over a switch, its zone taken away, beside a new count, beside
+    // a start whose zone was a name only; a moved occurrence stays moved).
     // Only a series the server holds, written as a series again, and never an
     // exception.
     let server_rule = before.and_then(|b| b.recurrence.as_ref());
@@ -3309,9 +3311,11 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     let pattern_changes =
         rule_written && written_pattern.is_some() && written_pattern != server_pattern.as_deref();
     // The end's clock alone was measured where Exchange stores the end on a
-    // zone Aperio names (F7: B8, C1 to C4, D3). An end it cannot name, or
-    // only defines, beside a start Aperio keeps, still asks first.
-    let end_named = matches!(stored.end, Some(DayZone::Tz(_)));
+    // zone Aperio names other than UTC (F7: B8, C1 to C4 from Eastern, f7d
+    // D3 from the id `Europe/Berlin`). An end it cannot name, only defines,
+    // or stores as `UTC` or under the 43b marker (both read as UTC here),
+    // beside a start Aperio keeps, still asks first: no round started there.
+    let end_named = matches!(&stored.end, Some(DayZone::Tz(zone)) if *zone != cal_core::Zone::UTC);
     let rewrite = if !stays_a_series {
         None
     } else if slot_changed {
@@ -14182,10 +14186,11 @@ mod tests {
             "{set}"
         );
 
-        // That slot goes out at the instants the series had, beside a new
-        // range: Exchange keeps the series' occurrences (live round F7, C4),
-        // so the write path does not ask (decision 247 asks only before a
-        // loss). The cut of a split is such a rule change too.
+        // Only the end's clock moves, but from an end stored as `UTC`: no
+        // live round started from there (F7 changed ends from Eastern and
+        // from `Europe/Berlin`), so the rule change still counts as a zone
+        // rewrite and the write path asks first (245, 247). The cut of a
+        // split is such a rule change too.
         for rrule in ["FREQ=WEEKLY;COUNT=5", "FREQ=WEEKLY;UNTIL=20261115T225959Z"] {
             let mut edit = before.clone();
             edit.recurrence.as_mut().unwrap().rrule = rrule.into();
@@ -14196,7 +14201,7 @@ mod tests {
                 "{rrule}: {}",
                 plan.set
             );
-            assert_eq!(plan.rewrite, None, "{rrule}");
+            assert_eq!(plan.rewrite, Some(cal_core::SeriesRewrite::Zone), "{rrule}");
         }
     }
 
@@ -14837,9 +14842,15 @@ mod tests {
         assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(EASTERN)));
         assert_eq!(plan.rewrite, None);
 
-        // Measured only for an end Exchange stores on a zone Aperio names:
-        // one it cannot name, or only defines, still asks first.
-        for end in [None, defined_w_europe_zones().end] {
+        // Measured only for an end Exchange stores on a zone Aperio names
+        // other than UTC: one it cannot name, only defines, or stores as
+        // `UTC` (or under the 43b marker, which reads as UTC) still asks
+        // first.
+        for end in [
+            None,
+            defined_w_europe_zones().end,
+            Some(DayZone::Tz(cal_core::Zone::UTC)),
+        ] {
             let stored = StoredZones {
                 end: end.clone(),
                 ..w_europe_zones()
@@ -14849,6 +14860,16 @@ mod tests {
             assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{end:?}: {}", plan.set);
             assert_eq!(plan.rewrite, Some(cal_core::SeriesRewrite::Zone), "{end:?}");
         }
+
+        // A start Exchange only defines gets an id in place of its
+        // definition when the end changes (279, unmeasured): still asks.
+        let stored = StoredZones {
+            end: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
+            ..defined_w_europe_zones()
+        };
+        let plan = plan_of(&edit, &before, &stored, None, EventIdKind::RecurringMaster).unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
+        assert_eq!(plan.rewrite, Some(cal_core::SeriesRewrite::Zone));
     }
 
     /// Live round F7 (L-g, L-h): a zone written alone relabels the wall clock
@@ -14866,7 +14887,7 @@ mod tests {
         let series = series_in(berlin, berlin);
         let count_change = |before: &Event| {
             let mut edit = before.clone();
-            edit.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;COUNT=7".into();
+            edit.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;COUNT=7".into();
             edit
         };
         let utc_end = StoredZones {

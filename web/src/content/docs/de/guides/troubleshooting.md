@@ -305,17 +305,20 @@ Ende der Serie neu. Exchange verwirft dabei ein Vorkommen, das einzeln geändert
 wurde: Es nimmt wieder die Angaben der Serie an. Trotzdem speichern?“
 
 Exchange verwirft jedes einzeln geänderte und jedes gelöschte Vorkommen einer
-Serie, sobald Aperio ihren Beginn und ihr Ende, die Zeitzone ihres Beginns oder
-das Muster ihrer Wiederholung neu schreibt: wenn du die Serie auf eine andere
-Uhrzeit oder einen anderen Tag legst, ihre Dauer änderst, sie ganztägig machst
-oder andere Wochentage, einen anderen Abstand oder eine andere Häufigkeit wählst
-(täglich statt wöchentlich). Titel, Ort und Erinnerung ändern daran nichts, und
-in aller Regel auch die Anzahl der Termine und ihr Ende nicht; dann fragt Aperio
-nicht. Ebenso wenig eine andere Zeitzone nur für das Ende der Termine, etwa bei
-einem Flug: Die Termine bleiben dabei zu denselben Zeiten, und Exchange behält
-die Vorkommen.
-Nur bei einer Serie, deren Zeitzone Aperio mit ihrer Wiederholung neu schreibt
-(siehe unten), bringen auch sie die Frage.
+Serie, sobald sich die Uhrzeit ihres Beginns, ihre Dauer oder das Muster ihrer
+Wiederholung ändert: wenn du die Serie auf eine andere Uhrzeit oder einen
+anderen Tag legst, ihre Dauer änderst, sie ganztägig machst, ihr eine andere
+Zeitzone gibst oder andere Wochentage, einen anderen Abstand oder eine andere
+Häufigkeit wählst (täglich statt wöchentlich). Titel, Ort und Erinnerung ändern
+daran nichts, und in aller Regel auch die Anzahl der Termine und ihr Ende nicht;
+dann fragt Aperio nicht. Nur bei einer Serie, deren Zeitzone Aperio mit ihrer
+Wiederholung neu schreibt (siehe unten), bringen auch sie die Frage.
+
+Eine andere Zeitzone nur für das Ende der Termine, etwa bei einem Flug, ändert
+daran ebenfalls nichts: Die Termine bleiben zu denselben Zeiten, und Exchange
+behält die Vorkommen; Aperio fragt nicht. Nur wenn Exchange das Ende bisher
+ohne Zeitzone oder in einer Form speichert, die Aperio nicht lesen kann, fragt
+es weiter.
 
 Gelöschte Vorkommen löscht Aperio nach dem Speichern selbst wieder, dort, wo sie
 jetzt stehen. Nur wenn du das Muster und die Uhrzeit oder den Tag zugleich

@@ -1123,8 +1123,9 @@ Vorschläge sind nicht aufgenommen.
       Mitternacht des Endes vor der des Beginns, und Exchange lehnt das
       Speichern ab (`ErrorItemSavePropertyError`, F7, L-h); Aperio meldet
       es seit F7 als Ablehnung. Selten: Aperio schreibt einem ganztägigen
-      Termin keine Zone (46a), und in Tonis Kalender hat kein Termin zwei
-      verschiedene Uhren (F7, V3). Weg, falls es vorkommt: das Ende eines
+      Termin keine Zone (46a), und in Tonis Kalender hat kein Termin mit
+      Uhrzeit zwei verschiedene Uhren (F7, V3; die ganztägigen zählte V3
+      nicht). Weg, falls es vorkommt: das Ende eines
       ganztägigen Termins nie vor die Mitternacht des Beginns legen und
       vorher an einem solchen Termin messen, welchen Tag Outlook dann zeigt.
 - [ ] **Die Zonen-Definition einer Serie für ihre späteren Jahre bauen.**

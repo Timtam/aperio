@@ -248,7 +248,7 @@ keinen, dort ist die Wahl Tonis Sache.
   ein anderer Abstand, bei gleichem Beginn (Runde 6, P1, P2). Beginn und Ende
   zu denselben Zeitpunkten neu zu schreiben, auch neben einer anderen Zone
   nur am Ende, behält sie (DESIGN-event-time-zone.md, Live-Runde F7: B8, C1
-  bis C4, D3). Nur den Titel (M4), die Anzahl (M5) oder das Ende
+  bis C4, f7d-D3). Nur den Titel (M4), die Anzahl (M5) oder das Ende
   (ein Enddatum statt der Anzahl, kein Ende; Runde 8, U1 bis U3), auch so,
   dass Vorkommen wegfallen (ein früheres Ende oder eine kleinere Anzahl; Runde
   9, V1, V2), zu ändern, behält sie. Bevor Aperio so schreibt, sagt es das und
@@ -285,9 +285,10 @@ keinen, dort ist die Wahl Tonis Sache.
   DESIGN-event-time-zone.md nicht mehr, wenn Aperio beide Zonen lesen kann:
   Jeder Rand behält seine eigene Zone. Wechselt nur die Uhr des Endes, fragt
   Aperio seit der Live-Runde F7 nicht mehr (Exchange behält die Vorkommen,
-  B8, C1 bis C4, D3). Ein Ende in einer Zone, die niemand
-  kennt, neben einem benannten Beginn, oder eine Definition nur am Ende neben
-  einem benannten Beginn fragt weiter. Eine Kopie, die sich vom Server
+  B8, C1 bis C4, f7d-D3). Ein Ende in einer Zone, die niemand
+  kennt, neben einem benannten Beginn, eine Definition nur am Ende neben
+  einem benannten Beginn oder ein Ende, das als `UTC` oder unter der
+  43b-Marke steht, fragt weiter (ungemessen). Eine Kopie, die sich vom Server
   nur in den Ausnahmen unterscheidet, ändert keine Regel: Ein Update schreibt
   sie nie, deshalb schreibt sie weder Zone noch Beginn und Ende (sechste
   Prüfung des Zonen-PRs). Gemessen mit Aperios Anfrage: Die Ablehnung schickt
@@ -2256,10 +2257,11 @@ Handy im selben PR.
   bekommt (244). Beginn und Ende neu verwerfen die Ausnahmen einer Serie
   (Live-Test Zone, 243), ein neues Muster ebenso (Runde 6); Aperio fragt
   vorher und löscht gelöschte danach wieder (246-253). Dieselbe Windows-Zone
-  allein lässt sie stehen (N3). Eine andere Zone allein, ohne Beginn und Ende,
-  verschiebt den Rand und mit ihm die Dauer oder die Uhrzeit, und die
-  Ausnahmen fallen (Live-Runde F7, B4); deshalb folgen Beginn und Ende jedem
-  Paar, das eine Uhr wechselt.
+  allein lässt sie stehen (N3). Eine andere Endzone allein, ohne Beginn und
+  Ende, verschiebt das Ende und mit ihm die Dauer, und die Ausnahmen fallen
+  (Live-Runde F7, B4); eine andere Startzone allein ist nur an einem
+  Einzeltermin gemessen (B1b: Sie verschiebt den Beginn). Deshalb folgen
+  Beginn und Ende jedem Paar, das eine Uhr wechselt.
 - **EWS in Exchange Online endet** ab Oktober 2026, ganz im April 2027. Eigene
   Exchange-Server sind nicht betroffen.
 - **Die Exchange-Tabelle hängt am Monorepo.** Verlässt der EWS-Adapter das

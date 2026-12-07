@@ -276,16 +276,20 @@ start and end again. Exchange then drops one occurrence that was changed on its
 own: it takes the series' details again. Save anyway?"
 
 Exchange drops every occurrence of a series that was changed or deleted on its
-own as soon as Aperio writes the series' start and end, the time zone of its
-start or its repeat pattern again: when you move the series to another time or
-another day, change how long it lasts, make it all-day, or choose other
+own as soon as the time of its start, how long it lasts or its repeat pattern
+changes: when you move the series to another time or another day, change how
+long it lasts, make it all-day, give it another time zone, or choose other
 weekdays, another interval or another frequency (daily instead of weekly). The
 title, the place and the reminder change nothing about that, and neither, as a
 rule, do the number of appointments and when the series ends; then Aperio does
-not ask. Nor does another time zone for the end of the appointments alone, as
-for a flight: the appointments stay at the same times, and Exchange keeps the
-occurrences. Only on a series whose time zone Aperio writes again with its
-repeat (see below) do they bring the question too.
+not ask. Only on a series whose time zone Aperio writes again with its repeat
+(see below) do they bring the question too.
+
+Another time zone for the end of the appointments alone, as for a flight,
+changes nothing about that either: the appointments stay at the same times,
+and Exchange keeps the occurrences, so Aperio does not ask. Only where
+Exchange has so far stored the end without a time zone, or in a form Aperio
+cannot read, does it still ask.
 
 Deleted occurrences Aperio deletes again itself after saving, where they now
 stand. Only when you change the pattern and the time or the day together, or
