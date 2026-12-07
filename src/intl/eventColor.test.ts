@@ -27,6 +27,7 @@ function calendar(id: string, hex: string | null): Calendar {
   time_zones: 'all',
   end_zone: true,
   occurrence_zone: false,
+  clears_zone: true,
   };
 }
 

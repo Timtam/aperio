@@ -184,4 +184,16 @@ end_zone: boolean,
  * `#[serde(default)]` reads older payloads as no, the direction of F1:
  * nothing written that the reader would not keep.
  */
-occurrence_zone: boolean, };
+occurrence_zone: boolean, 
+/**
+ * Whether a save here can take an event's zone away, leaving it without
+ * a zone of its own ("Keine eigene Zeitzone", E10; T8, decision H3 of
+ * DESIGN-event-time-zone.md). The device calendars say no: their rows
+ * carry no version tag, so nothing proves a zone removed, and an update
+ * leaves the platform's zone where Aperio sends none (A1). Where not, the
+ * editors are to keep that row in the zone list, marked, and not let it
+ * be chosen (stage 2f; nothing reads this before). `#[serde(default)]`
+ * reads older payloads as yes: nothing refused it before the calendars
+ * said so.
+ */
+clears_zone: boolean, };

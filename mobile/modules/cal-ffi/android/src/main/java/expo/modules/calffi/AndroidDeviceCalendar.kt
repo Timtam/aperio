@@ -83,6 +83,11 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
      *  lists (`java.util.TimeZone`, every API level), exactly as spelled. */
     private val listedZones: Set<String> by lazy { java.util.TimeZone.getAvailableIDs().toHashSet() }
 
+    /** The same names, sorted, as every calendar row lists them for Rust: the
+     *  zones an event here can keep (DESIGN-event-time-zone.md, P2;
+     *  shared/contracts/deviceEventZones.json). */
+    private val zoneNames: List<String> by lazy { listedZones.sorted() }
+
     /** Aperio's record that it asked for the calendar permission on THIS device.
      *  In noBackupFilesDir on purpose: Auto Backup and a move to a new phone must
      *  not carry it, because the grant does not travel either. */
@@ -138,6 +143,7 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
         // EVENT_END_TIMEZONE: an event's end keeps a zone of its own
         // (DESIGN-event-time-zone.md, T8; shared/contracts/deviceEventZones.json).
         obj.put("end_zone", true)
+        obj.put("zone_names", JSONArray(zoneNames))
         rows.add(obj)
       }
     }

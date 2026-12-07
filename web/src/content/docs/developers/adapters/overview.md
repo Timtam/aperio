@@ -154,21 +154,27 @@ when caching:
 > `Calendar` reaches every account on the next pass (generation 9 bumped for
 > `invitation_import` and `keeps_uid` anyway).
 
-> **What a calendar says about time zones.** Three fields on `Calendar`
+> **What a calendar says about time zones.** Four fields on `Calendar`
 > (DESIGN-event-time-zone.md, T8), which each adapter sets per calendar; the
 > editors read only these, never an adapter's name. `time_zones`
 > (`cal_core::CalendarZones`) names the zones an event with a time of day
 > can carry there: `"all"`, `"none"` or a list of canonical tzdata names
 > (Exchange lists the zones its CLDR table writes with a Windows id; see the
-> EWS page). `end_zone` says whether an event's end keeps a zone of its own
+> EWS page; the device calendars list the zones their platform names, P2).
+> `end_zone` says whether an event's end keeps a zone of its own
 > (not on the iPhone: EventKit keeps one zone per event). `occurrence_zone`
 > says whether a changed occurrence of a series can carry a zone of its own
 > (decision E11; true for CalDAV, iCloud and Google; Exchange says false, and
 > a changed occurrence's row there carries its series' zones). An iCal feed says
 > false, since nothing writes to it; its rows still
-> carry the zones its reader reads.
-> A listing without the fields reads as every zone, an end zone and no
-> occurrence zone. The manifest no longer names zones:
+> carry the zones its reader reads. `clears_zone` says whether a save can
+> take an event's zone away, leaving it without a zone of its own (decision
+> H3); the device calendars say false, since nothing proves a device row's
+> zone removed (A1). The editors are to read it from stage 2f on and then
+> not offer "no zone of its own".
+> A listing without the fields reads as every zone, an end zone, no
+> occurrence zone and a zone a save can take away. The manifest no longer
+> names zones:
 > `recurrence.time_zones` in a `plugin.json` is refused.
 
 > **Invitations from a file.** `Calendar::invitation_import` says what
@@ -392,10 +398,15 @@ And on the phones, the device calendar adapter (`adapter-device-calendar`)
 reads and writes the calendars of the iPhone's EventKit and Android's
 `CalendarProvider`. It writes no repeat rule, so its manifest names no
 frequency and the editors offer no repeat there (decision P1 in
-DESIGN-event-time-zone.md). Its calendars say every zone; whether an end
-keeps a zone of its own comes from each bridge's calendar listing as
-`end_zone` (false on the iPhone, true on Android), held by the same contract
-below. It talks JSON with the native bridges through
+DESIGN-event-time-zone.md). Its calendars list the zones the platform
+names (P2): each bridge puts the platform's zone names on every calendar
+row as `zone_names` (Foundation's `TimeZone.knownTimeZoneIdentifiers`,
+Java's `TimeZone.getAvailableIDs()`), Rust keeps each zone named under any
+name, canonical, and a write sends the name the platform lists for the zone
+(`Europe/Kiev` for `Europe/Kyiv` on older tzdata). Whether an end keeps a
+zone of its own comes from the same listing as `end_zone` (false on the
+iPhone, true on Android), and its calendars say `clears_zone` false (A1,
+H3). The contract below holds both keys. It talks JSON with the native bridges through
 `DeviceCalendarProvider`; UniFFI's `DeviceEventStoreBridge` only hands the
 strings across. Device events carry no ETag and the adapter has no delta:
 every pass reads the whole window, and no proof (`keep_fields`,

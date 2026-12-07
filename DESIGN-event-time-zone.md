@@ -37,7 +37,9 @@ und Stufe 1 gebaut. Die Live-Runde F7 ist bei Exchange gemessen (Ergebnisse
 nach der Liste in F7); offen sind dort Microsoft 365, Google, iCloud, iPhone,
 Android und die Fragen zu Einladungen. Stufe 2 ist entschieden (H1 bis H7,
 7. Dezember) und kommt in sieben Schritten („Stufe 2 in sieben Schritten“);
-mit 2a stehen die Felder eines Formulars auf zwei Uhren, eine je Rand.
+mit 2a stehen die Felder eines Formulars auf zwei Uhren, eine je Rand; mit
+2b nennen die Gerätekalender die Zonen ihrer Plattform (P2) und sagen, dass
+ein Speichern dort keine Zone nehmen kann (H3).
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -362,15 +364,19 @@ Jeder Adapter setzt sie je Kalender:
 - `time_zones` (`CalendarZones`): welche Zonen er speichert („alle“, „keine“
   oder eine Liste; Exchange nennt seine Liste, 97a, die der Adapter jetzt
   selbst berechnet, und fragt beim Schreiben weiter den Server, 41a). Die
-  Gerätekalender speichern keine Regel, aber eine Zone je Termin: Sie sagen
-  „alle“ (P2).
+  Gerätekalender speichern keine Regel, aber eine Zone je Termin: Seit 2b
+  nennen sie jede Zone, die ihre Plattform unter irgendeinem Namen kennt
+  (P2).
 - `end_zone`: ob er am Ende eine eigene Zone speichert (EventKit nicht; die
   Brücke sagt es je Plattform).
 - `occurrence_zone`: ob er ein Vorkommen einer Serie mit eigener Zone schreiben
   kann (E11; iCloud/CalDAV seit 4c und Google seit 4d ja; Exchange nein,
   seine Ausnahmen tragen seit 4e die Zonen der Serie, nur zum Lesen).
-Eine Kalenderliste ohne die Felder liest als alle Zonen, Endzone ja und
-Vorkommen-Zone nein. Die Oberfläche liest nur diese Angaben, nie den Namen
+- `clears_zone`: ob ein Speichern einem Termin seine Zone nehmen kann, so
+  dass er keine eigene mehr hat (H3, gebaut mit 2b; die Gerätekalender
+  nein, A1).
+Eine Kalenderliste ohne die Felder liest als alle Zonen, Endzone ja,
+Vorkommen-Zone nein und Zone nehmen ja. Die Oberfläche liest nur diese Angaben, nie den Namen
 eines Adapters (140a).
 
 **T9 — Vorkommen.** Wo der Kalender `occurrence_zone` erklärt, trägt ein
@@ -1160,6 +1166,7 @@ Entscheidungen (Toni, 2026-12-06, per Rückfrage):
   stehen in der TODO.
 - **P2 — Die Gerätekalender sagen jetzt „alle Zonen“, wie T8 sagt;** die
   genaue Liste je Handy kommt mit Stufe 2, die sie als erste liest (E4).
+  Gebaut mit 2b („Stufe 2 in sieben Schritten“).
 - **P3 — Exchange: Der Leser gibt jeder Ausnahme die Zonen ihrer Serie, der
   Schreiber bleibt gesperrt** (4e). Editor, Herauslösen und Einladungsdatei
   lesen so eine Quelle.
@@ -1571,7 +1578,26 @@ Die Schritte, jeder lässt main lauffähig:
   Die Ansage nach „Wiederholung“ vergleicht beide Uhren, nennt aber die des
   Beginns; wie sie zwei verschiedene Uhren nennt, legt 2e fest.
 - **2b — Gerätekalender:** ihre Zonenliste (P2) und die Angabe, dass sie keine
-  Zone nehmen können (H3).
+  Zone nehmen können (H3). Gebaut: Jede Brücke legt die Zonennamen ihrer
+  Plattform auf jede Kalenderzeile (`zone_names`: Foundations
+  `TimeZone.knownTimeZoneIdentifiers`, Javas `TimeZone.getAvailableIDs()`).
+  Rust liest daraus `time_zones` als Liste kanonischer Namen, ohne die
+  UTC-Namen, und eine Zone zählt, wo die Plattform irgendeinen Namen für sie
+  kennt. Beim Anlegen und Ändern schickt der Adapter den Namen, den die
+  Plattform für die Zone führt: den Namen selbst, wo sie ihn kennt (eine
+  gelesene Zone geht so zurück, wie sie kam, 3a), sonst den kanonischen,
+  dann tzdatas Schreibweise, dann den ersten in der Liste (`Europe/Kiev` für
+  `Europe/Kyiv` bei älteren Zonendaten). Die Liste merkt er sich aus jeder
+  Kalenderliste, die neueste gilt; schreibt er vor der ersten, fragt er die
+  Brücke einmal. Ohne Rückfrage festgelegt (Toni kann es ändern): diese
+  Reihenfolge der Schreibweisen, dass die UTC-Namen nicht als Zone zählen
+  (sie heißen „keine Zone“, T2), und dass der Adapter die Liste behält,
+  statt vor jedem Schreiben neu zu fragen.
+  Neue Kalender-Angabe `clears_zone` (Vorgabe ja; Gerätekalender nein). Der
+  Vertrag `shared/contracts/deviceEventZones.json` nennt den Schlüssel, das
+  Prüfskript hält beide Brücken daran, und der Test in `cal-ffi` liest das
+  Beispiel. Sichtbar wird das erst mit 2f: Bis dahin bieten die
+  Gerätekalender keine Wiederholung (P1) und Einzeltermine keine Auswahl.
 - **2c — Microsoft 365:** Vorkommen-Zeilen nur zum Lesen (H4).
 - **2d — Kern:** die Urteile je Rand, die Uhr je Rand und das Mitziehen (H7),
   mit Türen für beide Plattformen; getestet, noch nicht eingebaut.

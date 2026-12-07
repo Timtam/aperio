@@ -23,12 +23,23 @@
   },
 
   "calendar": {
-    "what": "What each bridge's listCalendars says on a calendar row about zones (DESIGN-event-time-zone.md, T8), read into DeviceCalendar and Calendar::end_zone. The value is the platform's own statement, so the check holds key and value. A bridge that leaves the key out reads as no end zone.",
+    "what": "What each bridge's listCalendars says on a calendar row about zones (DESIGN-event-time-zone.md, T8, P2), read into DeviceCalendar, Calendar::end_zone and Calendar::time_zones. The end zone is the platform's own statement, so the check holds key and value; a bridge that leaves the key out reads as no end zone. The zone names are the platform's own list, the same on every row; the check holds the key, and Rust's test reads the sample.",
     "facts": {
       "ios": { "end_zone": false },
       "android": { "end_zone": true }
     },
-    "note": "EventKit keeps one zone per event; Android keeps EVENT_END_TIMEZONE. Every zone and no occurrence zone are the adapter's own (P2, T9), not the bridge's."
+    "zoneNames": {
+      "key": "zone_names",
+      "from": {
+        "ios": "TimeZone.knownTimeZoneIdentifiers",
+        "android": "java.util.TimeZone.getAvailableIDs()"
+      },
+      "sample": ["Europe/Kiev", "Asia/Calcutta", "Europe/Berlin", "UTC", "GMT+0200"],
+      "keeps": ["Asia/Kolkata", "Europe/Berlin", "Europe/Kyiv"],
+      "writes": { "Europe/Kyiv": "Europe/Kiev", "Asia/Kolkata": "Asia/Calcutta" },
+      "note": "Rust keeps each zone the platform names under any name, canonical and without the UTC names (Calendar::time_zones), and a write sends the name the platform lists for the zone. A bridge that leaves the key out keeps every zone, as before P2."
+    },
+    "note": "EventKit keeps one zone per event; Android keeps EVENT_END_TIMEZONE. No occurrence zone and no zone taken away are the adapter's own (T9, A1, H3), not the bridge's."
   },
 
   "samples": [

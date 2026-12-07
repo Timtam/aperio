@@ -1210,7 +1210,7 @@ Vorschläge sind nicht aufgenommen.
       - eine Wiederholung, die man erst in einem anderen Kalender wählt,
         bevor man zu einem Gerätekalender wechselt (das Handy liest das Feld
         dann leer vor, und die Zonen-Auswahl der Serie erscheint, weil der
-        Kalender „alle“ Zonen sagt);
+        Kalender Zonen speichert, seit 2b die Liste seiner Plattform);
       - die Importliste des Handys (mobile/src/screens/FileImportScreen.tsx
         → `importedCreate`), die eine Serie aus der Datei als Einzeltermin
         schreibt und als importiert meldet;

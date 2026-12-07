@@ -1265,7 +1265,9 @@ const ZONE_SITES = [
  * What each bridge's listCalendars says on a calendar row about zones (T8):
  * held to the contract's `calendar.facts`, key and value, as the value is the
  * platform's own statement (EventKit keeps no end zone, Android does). A key
- * left out reads in Rust as no end zone without a word.
+ * left out reads in Rust as no end zone without a word. The row also lists
+ * the platform's zone names under the contract's `calendar.zoneNames.key`
+ * (P2); left out, Rust keeps every zone without a word.
  */
 const CALENDAR_SITES = [
   {
@@ -1274,6 +1276,7 @@ const CALENDAR_SITES = [
     file: join(NATIVE_DIR.swift, 'IosDeviceEventStore.swift'),
     header: /\bfunc\s+listCalendars\s*\(/,
     fact: /"(\w+)"\s*:\s*(true|false)\b/g,
+    lists: (key) => new RegExp(`"${key}"\\s*:`),
   },
   {
     platform: 'android',
@@ -1281,6 +1284,7 @@ const CALENDAR_SITES = [
     file: join(NATIVE_DIR.kotlin, 'AndroidDeviceCalendar.kt'),
     header: /\bfun\s+listCalendars\s*\(/,
     fact: /\bobj\.put\(\s*"(\w+)"\s*,\s*(true|false)\s*\)/g,
+    lists: (key) => new RegExp(`\\bobj\\.put\\(\\s*"${key}"\\s*,`),
   },
 ];
 
@@ -1315,6 +1319,16 @@ function eventZoneKeys() {
             `shared/contracts/deviceEventZones.json says ${value} for ${site.platform}`,
         );
       }
+    }
+    const zoneNames = whole.calendar?.zoneNames?.key;
+    if (!zoneNames) {
+      out.push('shared/contracts/deviceEventZones.json names no calendar.zoneNames.key');
+    } else if (!site.lists(zoneNames).test(body)) {
+      out.push(
+        `${site.label} does not list the zone names under "${zoneNames}" on a ` +
+          'calendar row, which shared/contracts/deviceEventZones.json names ' +
+          '(Rust keeps every zone)',
+      );
     }
   }
   for (const site of ZONE_SITES) {

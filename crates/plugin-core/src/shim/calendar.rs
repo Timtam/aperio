@@ -587,6 +587,7 @@ mod tests {
                 time_zones: cal_core::CalendarZones::Every,
                 end_zone: true,
                 occurrence_zone: false,
+                clears_zone: true,
             },
             Calendar {
                 color_label: None,
@@ -607,6 +608,7 @@ mod tests {
                 time_zones: cal_core::CalendarZones::Every,
                 end_zone: true,
                 occurrence_zone: false,
+                clears_zone: true,
             },
         ];
         let json = serde_json::to_vec(&cals).expect("serialise");

@@ -164,6 +164,7 @@ fn to_calendar(home_url: &Url, entry: ResponseEntry, supports_scheduling: bool) 
         time_zones: cal_core::CalendarZones::Every,
         end_zone: true,
         occurrence_zone: true,
+        clears_zone: true,
     }
 }
 

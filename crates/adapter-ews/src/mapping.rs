@@ -199,6 +199,7 @@ pub fn to_calendar(folder: ParsedFolder, read_only: bool) -> Calendar {
         end_zone: true,
         // A changed occurrence keeps the series' zones (E11).
         occurrence_zone: false,
+        clears_zone: true,
     }
 }
 

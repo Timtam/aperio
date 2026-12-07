@@ -27,14 +27,14 @@
 /// (DESIGN.md section 20).
 pub const MANIFEST: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/plugin.json"));
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cal_core::os_access::{settled_by_grant, OsAccess};
 use cal_core::{
     rrule_to_task_recurrence, Adapter, AdapterSource, AuthToken, Calendar, CalendarFeature,
-    Capability, ContainerColor, Credentials, DateRange, Error, Event, FreeBusy, NewEvent, NewTask,
-    Result, Task, TaskList, TaskPriority, TaskStatus, TasksFeature,
+    CalendarZones, Capability, ContainerColor, Credentials, DateRange, Error, Event, FreeBusy,
+    NewEvent, NewTask, Result, Task, TaskList, TaskPriority, TaskStatus, TasksFeature,
 };
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -96,6 +96,10 @@ pub struct DeviceAdapter {
     provider: Arc<dyn DeviceCalendarProvider>,
     source: AdapterSource,
     capabilities: Vec<Capability>,
+    /// The zone names the platform listed last (P2), for the spelling a write
+    /// sends ([`PlatformZones::spelling`]). Read from every calendar listing;
+    /// a write before the first one in this run asks the bridge for a listing.
+    zones: Mutex<Option<Arc<PlatformZones>>>,
 }
 
 impl DeviceAdapter {
@@ -111,6 +115,7 @@ impl DeviceAdapter {
             provider,
             source: AdapterSource::new(SOURCE_ID),
             capabilities,
+            zones: Mutex::new(None),
         }
     }
 
@@ -121,6 +126,29 @@ impl DeviceAdapter {
     /// Run the native permission prompt for the selected entity types.
     pub fn request_access(&self, events: bool, reminders: bool) -> Result<bool> {
         self.provider.request_access(events, reminders)
+    }
+
+    /// Keeps the zone names the first row of a listing names, for the writes
+    /// that follow (P2), and returns them. A listing without them leaves
+    /// what was kept: an older bridge says nothing new.
+    fn remember_zones(&self, devices: &[DeviceCalendar]) -> Option<Arc<PlatformZones>> {
+        let names = devices.iter().find_map(|d| d.zone_names.clone())?;
+        let zones = Arc::new(PlatformZones::new(names));
+        *self.zones.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&zones));
+        Some(zones)
+    }
+
+    /// The zone names the platform lists, for a write's spelling (P2): those
+    /// the last listing named, or, before any listing in this run, those of
+    /// a listing asked for now. `None` where the bridge names none or the
+    /// listing fails; the write then spells as before.
+    fn platform_zones(&self) -> Option<Arc<PlatformZones>> {
+        if let Some(zones) = self.zones.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Some(zones);
+        }
+        let json = self.provider.list_calendars().ok()?;
+        let devices: Vec<DeviceCalendar> = parse(&json).ok()?;
+        self.remember_zones(&devices)
     }
 
     /// Refuse unless the OS grants full access to `store` right now.
@@ -297,6 +325,102 @@ struct DeviceCalendar {
     /// the direction that refuses rather than drops.
     #[serde(default)]
     end_zone: bool,
+    /// The zone names the platform can keep an event in, exactly as it spells
+    /// them (DESIGN-event-time-zone.md, P2): Foundation's
+    /// `TimeZone.knownTimeZoneIdentifiers` on the iPhone, Java's
+    /// `TimeZone.getAvailableIDs()` on Android. The same list on every row.
+    /// Absent, the calendar reads as keeping every zone, as before the bridges
+    /// said it.
+    #[serde(default)]
+    zone_names: Option<Vec<String>>,
+}
+
+/// The zone names a phone's platform can keep an event in, as its bridge
+/// lists them on a calendar row (P2). The platform's own tzdata can be older
+/// or newer than Aperio's, and its spelling of a zone another (`Europe/Kiev`
+/// for `Europe/Kyiv`), so a zone counts as kept where the platform lists any
+/// name for it, and a write sends that name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PlatformZones {
+    /// Each name as the platform spells it, sorted, once.
+    names: Vec<String>,
+}
+
+impl PlatformZones {
+    fn new(mut names: Vec<String>) -> Self {
+        names.sort();
+        names.dedup();
+        Self { names }
+    }
+
+    fn listed(&self, name: &str) -> Option<&str> {
+        self.names
+            .binary_search_by(|listed| listed.as_str().cmp(name))
+            .ok()
+            .map(|at| self.names[at].as_str())
+    }
+
+    /// The zones an event here can keep ([`Calendar::time_zones`]): every
+    /// listed name that names a zone, canonical and sorted. The UTC names and
+    /// the names tzdata does not know name none ([`cal_core::series_clock_zone`],
+    /// T2), which [`CalendarZones::stores`] is never asked about. A zone the
+    /// platform knows only under another name counts, as a write sends that
+    /// name ([`Self::spelling`]).
+    fn kept(&self) -> CalendarZones {
+        let mut zones: Vec<String> = self
+            .names
+            .iter()
+            .filter_map(|name| cal_core::series_clock_zone(Some(name.as_str())))
+            .filter_map(cal_core::canonical_zone)
+            .map(str::to_string)
+            .collect();
+        zones.sort();
+        zones.dedup();
+        CalendarZones::Only(zones)
+    }
+
+    /// The name a write hands the platform for the zone `name` names: `name`
+    /// itself where the platform lists it, so a zone read from the platform
+    /// goes back exactly as read (3a); otherwise a listed name for the same
+    /// zone, the canonical name first, then tzdata's spelling of `name`, then
+    /// the first in order (`Europe/Kiev` for `Europe/Kyiv` on a platform with
+    /// older tzdata). `None` where the platform lists no name for the zone.
+    fn spelling<'a>(&'a self, name: &str) -> Option<&'a str> {
+        if let Some(listed) = self.listed(name) {
+            return Some(listed);
+        }
+        let zone = cal_core::canonical_zone(name)?;
+        self.listed(zone)
+            .or_else(|| cal_core::tzdata_spelling(name).and_then(|spelled| self.listed(spelled)))
+            .or_else(|| {
+                self.names
+                    .iter()
+                    .find(|listed| cal_core::canonical_zone(listed) == Some(zone))
+                    .map(String::as_str)
+            })
+    }
+}
+
+/// The name a write sends for `name` (a zone [`zone_to_write`] gave): the
+/// platform's spelling where its list is known and names the zone
+/// ([`PlatformZones::spelling`]), else what `otherwise` makes of it, and the
+/// platform decides (F3).
+fn sent_name(zones: Option<&PlatformZones>, name: &str, otherwise: fn(&str) -> &str) -> String {
+    zones
+        .and_then(|zones| zones.spelling(name))
+        .unwrap_or_else(|| otherwise(name))
+        .to_string()
+}
+
+/// A name in tzdata's spelling where tzdata knows it (a link stays a link),
+/// else as it is: what a create sends without the platform's list.
+fn in_tzdatas_spelling(name: &str) -> &str {
+    cal_core::tzdata_spelling(name).unwrap_or(name)
+}
+
+/// A name as it is: what an update sends without the platform's list (3a).
+fn as_given(name: &str) -> &str {
+    name
 }
 
 /// One device event (an already-expanded occurrence within the queried window —
@@ -341,6 +465,10 @@ fn parse_instant(s: &str) -> Result<DateTime<Utc>> {
 }
 
 fn map_calendar(d: DeviceCalendar) -> Calendar {
+    let time_zones = d
+        .zone_names
+        .map(|names| PlatformZones::new(names).kept())
+        .unwrap_or_default();
     Calendar {
         id: d.id,
         name: d.name,
@@ -360,16 +488,20 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         invitation_import: Default::default(),
         // The device calendar reads no UID at all: nothing could be found by it.
         keeps_uid: false,
-        // A zone per event on both platforms (3e). The phones' own lists come
-        // with stage 2 (P2); until then a name the platform does not know is
-        // dropped and logged (F3).
-        time_zones: cal_core::CalendarZones::Every,
+        // A zone per event on both platforms (3e), from the zones the platform
+        // lists (P2): the editors refuse one it does not know (E4) instead of
+        // the platform dropping it (F3). A bridge that lists none keeps every
+        // zone, as before.
+        time_zones,
         end_zone: d.end_zone,
         // Every device occurrence reads as a standalone single (F1, 3e) and
         // nothing here repeats (P1), so no zone of a changed occurrence is
         // declared. Writing an occurrence hits the series on Android and the
         // first occurrence on iOS (TODO).
         occurrence_zone: false,
+        // Nothing proves a device row's zone removed (A1, H3): an update that
+        // sends none leaves the platform's.
+        clears_zone: false,
     }
 }
 
@@ -656,14 +788,18 @@ fn zone_to_write(tzid: Option<&str>, all_day: bool) -> Option<&str> {
     cal_core::written_zone(tzid, all_day).and_then(|name| cal_core::read_zone(Some(name)))
 }
 
-/// A new event's zones: each name in tzdata's spelling where tzdata knows it
-/// (a link stays a link), as Google and Microsoft 365 get them; a name tzdata
-/// does not know goes as it is, and the platform decides (F3). An end without
-/// a zone beside a start with one has none, which the platform is told as
-/// `UTC` (as Exchange is, 3d): left null, Android would read it back as the
-/// start's.
-fn zones_to_create(event: &NewEvent) -> (Option<String>, Option<String>) {
-    let spelled = |name: &str| cal_core::tzdata_spelling(name).unwrap_or(name).to_string();
+/// A new event's zones: each name as the platform spells it where its list is
+/// known (P2, [`PlatformZones::spelling`]); otherwise in tzdata's spelling
+/// where tzdata knows it (a link stays a link), as Google and Microsoft 365
+/// get them, and a name tzdata does not know goes as it is, and the platform
+/// decides (F3). An end without a zone beside a start with one has none, which
+/// the platform is told as `UTC` (as Exchange is, 3d): left null, Android
+/// would read it back as the start's.
+fn zones_to_create(
+    event: &NewEvent,
+    zones: Option<&PlatformZones>,
+) -> (Option<String>, Option<String>) {
+    let spelled = |name: &str| sent_name(zones, name, in_tzdatas_spelling);
     let start = zone_to_write(event.tzid.as_deref(), event.all_day).map(spelled);
     let end = match zone_to_write(event.end_tzid.as_deref(), event.all_day) {
         Some(name) => Some(spelled(name)),
@@ -673,8 +809,12 @@ fn zones_to_create(event: &NewEvent) -> (Option<String>, Option<String>) {
     (start, end)
 }
 
-fn event_write_create(calendar_id: &str, event: &NewEvent) -> DeviceEventWrite {
-    let (tzid, end_tzid) = zones_to_create(event);
+fn event_write_create(
+    calendar_id: &str,
+    event: &NewEvent,
+    zones: Option<&PlatformZones>,
+) -> DeviceEventWrite {
+    let (tzid, end_tzid) = zones_to_create(event, zones);
     DeviceEventWrite {
         id: None,
         calendar_id: calendar_id.to_string(),
@@ -689,12 +829,16 @@ fn event_write_create(calendar_id: &str, event: &NewEvent) -> DeviceEventWrite {
     }
 }
 
-/// An update sends each zone exactly as it was read (3a), and null where
-/// Aperio knows none, which leaves the platform's alone (A1): with no version
-/// tag, nothing proves a zone removed (`keep_fields`, `clear_zone` and
-/// `clear_end_zone` are never set for a device row).
-fn event_write_update(event: &Event) -> DeviceEventWrite {
-    let zone = |tzid: Option<&str>| zone_to_write(tzid, event.all_day).map(str::to_string);
+/// An update sends each zone exactly as it was read (3a), and a zone the
+/// editor chose as the platform spells it where its list is known (P2); null
+/// where Aperio knows none, which leaves the platform's alone (A1): with no
+/// version tag, nothing proves a zone removed (`keep_fields`, `clear_zone` and
+/// `clear_end_zone` are never set for a device row, and its calendar says
+/// [`Calendar::clears_zone`] no).
+fn event_write_update(event: &Event, zones: Option<&PlatformZones>) -> DeviceEventWrite {
+    let zone = |tzid: Option<&str>| {
+        zone_to_write(tzid, event.all_day).map(|name| sent_name(zones, name, as_given))
+    };
     DeviceEventWrite {
         id: Some(event.id.clone()),
         calendar_id: event.calendar_id.clone(),
@@ -821,6 +965,7 @@ impl CalendarFeature for DeviceAdapter {
     async fn list_calendars(&self) -> Result<Vec<Calendar>> {
         self.require(Store::Calendars)?;
         let devices: Vec<DeviceCalendar> = parse(&self.provider.list_calendars()?)?;
+        self.remember_zones(&devices);
         Ok(devices.into_iter().map(map_calendar).collect())
     }
 
@@ -837,7 +982,8 @@ impl CalendarFeature for DeviceAdapter {
 
     async fn create_event(&self, calendar_id: &str, event: NewEvent) -> Result<Event> {
         self.require(Store::Calendars)?;
-        let write = event_write_create(calendar_id, &event);
+        let zones = self.platform_zones();
+        let write = event_write_create(calendar_id, &event, zones.as_deref());
         let json = self.provider.create_event(calendar_id, &to_json(&write)?)?;
         let created = map_event(parse(&json)?)?;
         report_unkept(&write, event.start, event.end, &created);
@@ -846,7 +992,8 @@ impl CalendarFeature for DeviceAdapter {
 
     async fn update_event(&self, event: Event) -> Result<Event> {
         self.require(Store::Calendars)?;
-        let write = event_write_update(&event);
+        let zones = self.platform_zones();
+        let write = event_write_update(&event, zones.as_deref());
         let json = self.provider.update_event(&to_json(&write)?)?;
         let updated = map_event(parse(&json)?)?;
         report_unkept(&write, event.start, event.end, &updated);
@@ -1128,6 +1275,7 @@ mod tests {
             read_only: true,
             color_hex: Some("#4285f4".into()),
             end_zone: true,
+            zone_names: None,
         });
         assert_eq!(c.id, "cal-1");
         assert_eq!(c.name, "Work");
@@ -1136,10 +1284,12 @@ mod tests {
         assert_eq!(color.hex, "#4285f4");
         assert!(c.color_label.is_none());
         assert!(!c.supports_event_color);
-        // T8: what the bridge says of the end; every zone, none per occurrence.
+        // T8: what the bridge says of the end; every zone where it lists
+        // none, none per occurrence, and never a zone taken away (A1, H3).
         assert!(c.end_zone);
         assert_eq!(c.time_zones, cal_core::CalendarZones::Every);
         assert!(!c.occurrence_zone);
+        assert!(!c.clears_zone);
     }
 
     #[test]
@@ -1150,10 +1300,65 @@ mod tests {
             read_only: false,
             color_hex: None,
             end_zone: false,
+            zone_names: Some(
+                [
+                    "Europe/Kiev",
+                    "Asia/Calcutta",
+                    "Europe/Berlin",
+                    "America/New_York",
+                    "US/Eastern",
+                    "UTC",
+                    "Etc/GMT",
+                    "GMT+0200",
+                ]
+                .map(str::to_string)
+                .to_vec(),
+            ),
         });
         assert!(c.color.is_none());
         assert!(!c.read_only);
         assert!(!c.end_zone);
+        assert!(!c.clears_zone);
+        // P2: each zone the platform names, under any name, canonical and
+        // once; the UTC names are no zone, and a name tzdata does not know
+        // is left out.
+        assert_eq!(
+            c.time_zones,
+            cal_core::CalendarZones::Only(
+                ["America/New_York", "Asia/Kolkata", "Europe/Berlin", "Europe/Kyiv"]
+                    .map(str::to_string)
+                    .to_vec()
+            )
+        );
+    }
+
+    fn platform(names: &[&str]) -> PlatformZones {
+        PlatformZones::new(names.iter().map(|name| name.to_string()).collect())
+    }
+
+    /// P2: a write names a zone as the platform lists it: the name itself
+    /// where listed, else the canonical name, tzdata's spelling, or the first
+    /// listed name for the same zone; none where the platform has no name
+    /// for the zone.
+    #[test]
+    fn spells_a_zone_as_the_platform_lists_it() {
+        let zones = platform(&[
+            "Europe/Uzhgorod",
+            "Europe/Kiev",
+            "Asia/Calcutta",
+            "Europe/Berlin",
+            "US/Eastern",
+            "America/New_York",
+        ]);
+        assert_eq!(zones.spelling("Europe/Kyiv"), Some("Europe/Kiev"));
+        assert_eq!(zones.spelling("Asia/Kolkata"), Some("Asia/Calcutta"));
+        assert_eq!(zones.spelling("Europe/Berlin"), Some("Europe/Berlin"));
+        assert_eq!(zones.spelling("europe/berlin"), Some("Europe/Berlin"));
+        assert_eq!(zones.spelling("US/Eastern"), Some("US/Eastern"));
+        // Not listed as written: the canonical name comes before the link.
+        assert_eq!(zones.spelling("us/eastern"), Some("America/New_York"));
+        assert_eq!(zones.spelling("Europe/Paris"), None);
+        assert_eq!(zones.spelling("Customized Time Zone"), None);
     }
 
     #[test]
@@ -1384,7 +1589,7 @@ mod tests {
 
     #[test]
     fn event_write_create_has_no_id_and_maps_fields() {
-        let w = event_write_create("cal-1", &new_event());
+        let w = event_write_create("cal-1", &new_event(), None);
         assert!(w.id.is_none());
         assert_eq!(w.calendar_id, "cal-1");
         assert_eq!(w.title, "Meeting");
@@ -1410,7 +1615,7 @@ mod tests {
             end_tzid: None,
         })
         .unwrap();
-        let w = event_write_update(&event);
+        let w = event_write_update(&event, None);
         assert_eq!(w.id.as_deref(), Some("ev#123"));
         assert_eq!(w.calendar_id, "cal-1");
     }
@@ -1517,7 +1722,7 @@ mod tests {
     /// start with one is `UTC`; the UTC names and an all-day event send none.
     #[test]
     fn a_create_writes_the_zones_in_tzdatas_spelling() {
-        let write = |tzid, end_tzid| event_write_create("cal-1", &zoned(tzid, end_tzid));
+        let write = |tzid, end_tzid| event_write_create("cal-1", &zoned(tzid, end_tzid), None);
         assert_eq!(
             zones_written(&write(Some("europe/berlin"), Some("asia/calcutta"))),
             (BERLIN, Some("Asia/Calcutta"))
@@ -1544,8 +1749,54 @@ mod tests {
             ..zoned(BERLIN, BERLIN)
         };
         assert_eq!(
-            zones_written(&event_write_create("cal-1", &all_day)),
+            zones_written(&event_write_create("cal-1", &all_day, None)),
             (None, None)
+        );
+    }
+
+    /// P2: where the platform's list is known, a create sends each zone as
+    /// the platform spells it, and one it does not list as before; `UTC` for
+    /// an end without a zone stays `UTC`.
+    #[test]
+    fn a_create_writes_the_zones_as_the_platform_spells_them() {
+        let zones = platform(&["Europe/Kiev", "Asia/Calcutta", "UTC"]);
+        let write = |tzid, end_tzid| {
+            let sent = event_write_create("cal-1", &zoned(tzid, end_tzid), Some(&zones));
+            (sent.tzid, sent.end_tzid)
+        };
+        assert_eq!(
+            write(Some("Europe/Kyiv"), Some("Asia/Kolkata")),
+            (Some("Europe/Kiev".into()), Some("Asia/Calcutta".into()))
+        );
+        assert_eq!(
+            write(Some("Europe/Kyiv"), None),
+            (Some("Europe/Kiev".into()), Some("UTC".into()))
+        );
+        assert_eq!(
+            write(Some("europe/paris"), None),
+            (Some("Europe/Paris".into()), Some("UTC".into()))
+        );
+    }
+
+    /// P2: an update sends a zone read from the platform as read, and a zone
+    /// the editor chose as the platform spells it; one the platform does not
+    /// list as given (3a).
+    #[test]
+    fn an_update_writes_a_chosen_zone_as_the_platform_spells_it() {
+        let zones = platform(&["Europe/Kiev", "Europe/Berlin"]);
+        let read = native_event(r#""tzid":"Europe/Kiev","end_tzid":"Europe/Berlin""#, false);
+        assert_eq!(
+            zones_written(&event_write_update(&read, Some(&zones))),
+            (Some("Europe/Kiev"), BERLIN)
+        );
+        let chosen = Event {
+            tzid: Some("Europe/Kyiv".into()),
+            end_tzid: Some("europe/paris".into()),
+            ..read
+        };
+        assert_eq!(
+            zones_written(&event_write_update(&chosen, Some(&zones))),
+            (Some("Europe/Kiev"), Some("europe/paris"))
         );
     }
 
@@ -1558,19 +1809,25 @@ mod tests {
             r#""tzid":"europe/berlin","end_tzid":"Asia/Calcutta""#,
             false,
         );
-        let write = event_write_update(&read);
+        let write = event_write_update(&read, None);
         assert_eq!(
             zones_written(&write),
             (Some("europe/berlin"), Some("Asia/Calcutta"))
         );
         let utc_end = native_event(r#""tzid":"Europe/Berlin","end_tzid":"UTC""#, false);
-        assert_eq!(zones_written(&event_write_update(&utc_end)), (BERLIN, None));
+        assert_eq!(
+            zones_written(&event_write_update(&utc_end, None)),
+            (BERLIN, None)
+        );
         let all_day = Event {
             all_day: true,
             ..read.clone()
         };
-        assert_eq!(zones_written(&event_write_update(&all_day)), (None, None));
-        let none = event_write_update(&native_event("", false));
+        assert_eq!(
+            zones_written(&event_write_update(&all_day, None)),
+            (None, None)
+        );
+        let none = event_write_update(&native_event("", false), None);
         let json = to_json(&none).unwrap();
         assert!(json.contains(r#""tzid":null"#), "{json}");
         assert!(json.contains(r#""end_tzid":null"#), "{json}");
@@ -1583,7 +1840,7 @@ mod tests {
         let sent = |tzid: Option<&str>, end_tzid: Option<&str>| DeviceEventWrite {
             tzid: tzid.map(str::to_string),
             end_tzid: end_tzid.map(str::to_string),
-            ..event_write_create("cal-1", &new_event())
+            ..event_write_create("cal-1", &new_event(), None)
         };
         let kolkata = native_event(r#""tzid":"Asia/Kolkata""#, false);
         assert!(unkept_zones(
@@ -1616,6 +1873,9 @@ mod tests {
     struct Recording {
         answer: String,
         written: std::sync::Mutex<Vec<String>>,
+        /// What a calendar listing answers, and how often one was asked.
+        calendars: std::sync::Mutex<String>,
+        listings: std::sync::atomic::AtomicUsize,
     }
 
     impl Recording {
@@ -1627,7 +1887,24 @@ mod tests {
                         {zones}}}"#
                 ),
                 written: Default::default(),
+                calendars: std::sync::Mutex::new("[]".to_string()),
+                listings: Default::default(),
             }
+        }
+
+        fn listing(self, calendars: &str) -> Self {
+            self.relist(calendars);
+            self
+        }
+
+        /// What the next listing answers, as after the platform's zone data
+        /// changed.
+        fn relist(&self, calendars: &str) {
+            *self.calendars.lock().unwrap() = calendars.to_string();
+        }
+
+        fn listings(&self) -> usize {
+            self.listings.load(std::sync::atomic::Ordering::SeqCst)
         }
 
         fn record(&self, json: &str) -> Result<String> {
@@ -1651,7 +1928,9 @@ mod tests {
             r#"{"events":"full_access"}"#.to_string()
         }
         fn list_calendars(&self) -> Result<String> {
-            unreachable!()
+            self.listings
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self.calendars.lock().unwrap().clone())
         }
         fn get_events(&self, _: &str, _: &str, _: &str) -> Result<String> {
             unreachable!()
@@ -1705,5 +1984,38 @@ mod tests {
         assert!(written["tzid"].is_null(), "{written}");
         assert!(written["end_tzid"].is_null(), "{written}");
         assert_eq!(zones_of(&updated), (BERLIN, BERLIN));
+    }
+
+    /// P2 end to end: a write before any listing in this run asks the bridge
+    /// for one, once, and spells as the platform lists; a listing keeps the
+    /// newest list for the writes after it.
+    #[test]
+    fn spells_a_write_as_the_last_listing_names_the_zones() {
+        let provider = std::sync::Arc::new(
+            Recording::answering(r#""tzid":"Europe/Kiev""#)
+                .listing(r#"[{"id":"cal-1","name":"Work","zone_names":["Europe/Kiev","UTC"]}]"#),
+        );
+        let adapter = DeviceAdapter::new(provider.clone());
+        let kyiv = zoned(Some("Europe/Kyiv"), None);
+        ready(adapter.create_event("cal-1", kyiv.clone())).unwrap();
+        assert_eq!(provider.last_written()["tzid"], "Europe/Kiev");
+        assert_eq!(provider.last_written()["end_tzid"], "UTC");
+        assert_eq!(provider.listings(), 1);
+        ready(adapter.create_event("cal-1", kyiv)).unwrap();
+        assert_eq!(provider.listings(), 1);
+        let calendars = ready(adapter.list_calendars()).unwrap();
+        assert_eq!(provider.listings(), 2);
+        assert_eq!(
+            calendars[0].time_zones,
+            cal_core::CalendarZones::Only(vec!["Europe/Kyiv".to_string()])
+        );
+        assert!(!calendars[0].clears_zone);
+        // Newer zone data on the phone: the next listing names Kyiv, and the
+        // writes after it say so without asking again.
+        provider.relist(r#"[{"id":"cal-1","name":"Work","zone_names":["Europe/Kyiv","UTC"]}]"#);
+        ready(adapter.list_calendars()).unwrap();
+        ready(adapter.create_event("cal-1", zoned(Some("Europe/Kyiv"), None))).unwrap();
+        assert_eq!(provider.last_written()["tzid"], "Europe/Kyiv");
+        assert_eq!(provider.listings(), 3);
     }
 }
