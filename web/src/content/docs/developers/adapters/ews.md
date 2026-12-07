@@ -56,8 +56,8 @@ The endpoint is discovered or user-supplied.
   measured in live round 5). The per-occurrence `GetItem` now keeps the item
   (`ModifiedOccurrence::own`) and `mapping::override_event` builds the row from
   it through the same `to_event` every other row goes through; only what the
-  SERIES owns — the calendar, the colour, the slot in the pattern — still comes
-  from the master. An item that cannot be read, or that answers for another
+  SERIES owns — the calendar, the colour, the slot in the pattern, and since
+  step 4e the zones — still comes from the master. An item that cannot be read, or that answers for another
   slot, leaves the row inheriting the series' content and says so in the log:
   an inherited value is wrong, a guessed one would be worse.
 - **An all-day exception names its slot by its day.** EWS reports an
@@ -103,7 +103,9 @@ The endpoint is discovered or user-supplied.
   it creates a single at the new time and deletes the exception's item
   without a cancellation. The event that comes back is the new single. If the
   delete fails, the move stands and the failure is logged; a duplicate may
-  remain.
+  remain. The single is created in the zones the exception's row carries, its
+  series' (DESIGN-event-time-zone.md, E6; step 4e); one the server cannot
+  store or does not list falls away (F3, 41a).
 - **A range's dates carry a zone.** Exchange appends a zone to a series'
   `StartDate`. Measured is `Z`, both times `2026-10-19Z` on an all-day
   series: once on one Aperio created without a zone (live round 2), and once
@@ -320,9 +322,10 @@ the iCalendar reader):
   `crates/cal-core/src/windows_zone/table.rs` from it; CI runs it with
   `--check`.
 - **Reading.** Every timed event reads both its zones, each edge on its own
-  (`microsoft_zones::read_edges`, READ_RULE 9); an all-day event, an
-  occurrence and a changed occurrence read none (DESIGN-event-time-zone.md,
-  T2, F1). A series created without a zone comes back with the start zone
+  (`microsoft_zones::read_edges`); an all-day event, an occurrence and a
+  changed occurrence read none of their own (DESIGN-event-time-zone.md, T2,
+  E11). A changed occurrence's row carries its series' zones, read only
+  (`override_event`, READ_RULE 10, step 4e, P3); an all-day one none. A series created without a zone comes back with the start zone
   `Greenwich Standard Time` and the end zone `tzone://Microsoft/Utc`; that end
   zone means no zone at either edge (measured for series and an all-day
   single). Otherwise each edge's id reads as the zone of its
@@ -360,7 +363,9 @@ the iCalendar reader):
   `Sao Tome Standard Time`, nor, in November 2026, CLDR release-49's
   `British Columbia`, `Alberta` and `Manitoba Standard Time` (live test). The adapter asks each server once
   (`GetServerTimeZones`: on the first create with a zone at either timed
-  edge, or the first update of a timed item that is not an occurrence) and
+  edge, the first update of a timed item that is not an occurrence, or the
+  first save of a changed occurrence with a zone, which may be created as a
+  single, see above) and
   writes only ids it knows. A zone with an id the
   server does not know, like one CLDR names no id for or an id on another
   clock, refuses a series' save by name, at its start and at its end
@@ -386,7 +391,9 @@ the iCalendar reader):
   editors read the list as the calendar's own statement and name no
   provider. UTC is no zone and is not listed; Exchange stores a UTC series
   without one. What one server does not know is not in it either; a series'
-  save refuses it and a single drops it, as the bullet above says.
+  save refuses it and a single drops it, as the bullet above says. Each
+  calendar says `occurrence_zone: false`: a changed occurrence keeps no zone
+  of its own there (E11, P3).
 - **Switching to UTC.** An update without a zone leaves a series its zone
   (live round 1). So a series master whose server copy repeats on a named
   zone and that an edit puts on UTC, or on no zone, gets Exchange's own
@@ -418,7 +425,8 @@ the iCalendar reader):
   definition, a name only tzdata knows), the pair stays as the server holds
   it; a zone Exchange can store replaces a definition or a tzdata name with
   its id (except where `keeps_its_definition` holds, below). A create returns the
-  zones it wrote. A changed occurrence writes no zone.
+  zones it wrote. A changed occurrence writes no zone, though its row carries
+  its series' (P3).
 - **An update writes the zone first** (decisions 240, 241). A new zone keeps
   the item's stored wall clock and relabels it: Start and End written before
   it moved by the offset (round 1, B2), and so did an update that sent the
@@ -592,7 +600,8 @@ the iCalendar reader):
   `windows_tz.rs`, which fails until both move), or a cached item otherwise turns
   into a different event (3: the range's date; 5: a series' zone named by
   tzdata; 6: a series' zone defined in full; 9: every timed event's zones,
-  each edge on its own). The token also names the
+  each edge on its own; 10: a changed occurrence's series' zones). The token
+  also names the
   device's zone, which a defined zone's reading depends on too. A delta whose
   token names another
   translation emits every cached item again, without re-reading Exchange, so

@@ -145,10 +145,15 @@ Apple's well-known endpoints.
   - The rewritten block, and one minted for a first change, keeps the
     occurrence's own zones. Each zone the resource does not define yet gets
     its `VTIMEZONE` in front of the first VEVENT, built to serve the years of
-    every block of the resource (`vtimezone_spanning`): the earliest year's
-    yearly rules where they still hold in the latest, else each change
-    across those years. One the server defines keeps the server's
-    definition.
+    every block of the resource (`vtimezone_spanning`): each change from
+    the year before the earliest block up to the year from which the zone's
+    changes stay the same, however late, and that year's rules from there
+    on (only the rules, or only the offset, where they already held then).
+    Where they never settle, each change up to ten years after the latest
+    block. A resource whose blocks all start in one year gets that year's
+    definition. One the server defines keeps the server's definition when
+    an occurrence is written; saving the series writes its zone's definition
+    again, built for the series' start year.
   - Skipping an occurrence (`add_event_exdate`, and `delete_event` with an
     override id) adds the `EXDATE` to the master and drops the override in
     that slot. The master is rebuilt from core fields, as for any master

@@ -1116,7 +1116,9 @@ pub async fn update_event(
             // The detached single is CREATED, and a create writes everything
             // it has. What the user did not touch is the occurrence's own, not
             // whatever this device's row said (decision 106): an exception is
-            // never written without its own copy, so `before` is here.
+            // never written without its own copy, so `before` is here. Its
+            // zones are the edit's, the series' its row was read with (E6,
+            // 4e): that copy carries none.
             let detached = match before.as_ref() {
                 Some(own) => cal_core::event_diff::take_kept_content(event, own),
                 None => event.clone(),
@@ -1474,6 +1476,11 @@ async fn current_change_key(client: &EwsClient, item_id: &str) -> EwsResult<Opti
 /// moved. A delete that fails is logged and the move stands, as for a move to
 /// another calendar; the event that comes back is the new single. One turned
 /// away by a busy server is said: the change stands in part (decision 277).
+///
+/// The single is created in the zones `event` carries, each edge its own: a
+/// changed occurrence's row reads its series' (DESIGN-event-time-zone.md, E6;
+/// step 4e). One the server cannot store falls away from it (F3, 41a), as
+/// from any single; a series' zone is never looked up in its place.
 async fn detach_exception(
     client: &EwsClient,
     event: &Event,
@@ -1492,8 +1499,8 @@ async fn detach_exception(
         end: event.end,
         all_day: event.all_day,
         recurrence: None,
-        tzid: None,
-        end_tzid: None,
+        tzid: event.tzid.clone(),
+        end_tzid: event.end_tzid.clone(),
         color_label: event.color_label.clone(),
         color_hex: event.color_hex.clone(),
         reminders: event.reminders.clone(),
@@ -4427,6 +4434,84 @@ mod tests {
             encode_event_id(EventIdKind::Single, "NEW-ID", Some("NCK")),
             "the event that comes back is the new single"
         );
+    }
+
+    /// E6, 4e: the detached single is created in the zones the exception's
+    /// row carries, its series', each edge its own; the refused update wrote
+    /// none (P3). One Exchange cannot store falls away from the single (F3),
+    /// as does one the server does not list (41a); without any the create
+    /// names none.
+    #[tokio::test]
+    async fn a_detached_exception_keeps_its_zones() {
+        let in_zones = |start: &str, end: &str| Event {
+            tzid: Some(start.into()),
+            end_tzid: Some(end.into()),
+            ..exception_moved_to_thursday()
+        };
+        let only_utc = ServerTimeZones::new(["UTC"]);
+        for (what, edit, server_zones, wire, returned) in [
+            (
+                "both zones",
+                in_zones("Europe/Berlin", "America/New_York"),
+                None,
+                Some(("W. Europe Standard Time", "Eastern Standard Time")),
+                (Some("Europe/Berlin"), Some("America/New_York")),
+            ),
+            (
+                "a zone Exchange cannot store",
+                in_zones("Antarctica/Troll", "Antarctica/Troll"),
+                None,
+                None,
+                (None, None),
+            ),
+            (
+                "zones the server does not list",
+                in_zones("Europe/Berlin", "America/New_York"),
+                Some(&only_utc),
+                None,
+                (None, None),
+            ),
+            (
+                "no zone",
+                exception_moved_to_thursday(),
+                None,
+                None,
+                (None, None),
+            ),
+        ] {
+            let mut server = Server::new_async().await;
+            let requests =
+                refuse_exception_update(&mut server, "ErrorOccurrenceCrossingBoundary").await;
+            let updated = update_event(&client_for(&server), &edit, server_zones)
+                .await
+                .expect(what);
+            let requests = requests.lock().unwrap();
+            assert!(
+                !requests[2].contains("TimeZone"),
+                "{what}: the refused update named no zone: {}",
+                requests[2]
+            );
+            let create = &requests[3];
+            assert!(create.contains("CreateItem"), "{what}: {create}");
+            match wire {
+                Some((start, end)) => {
+                    assert!(
+                        create.contains(&format!(r#"<t:StartTimeZone Id="{start}"/>"#)),
+                        "{what}: {create}"
+                    );
+                    assert!(
+                        create.contains(&format!(r#"<t:EndTimeZone Id="{end}"/>"#)),
+                        "{what}: {create}"
+                    );
+                }
+                None => assert!(!create.contains("TimeZone"), "{what}: {create}"),
+            }
+            assert_eq!(
+                (updated.tzid.as_deref(), updated.end_tzid.as_deref()),
+                returned,
+                "{what}"
+            );
+        }
     }
 
     /// The single stands, and a busy server kept the exception beside it: the

@@ -177,10 +177,11 @@ end_zone: boolean,
 /**
  * Whether a changed occurrence of a series keeps zones of its own here,
  * apart from the series' (T8, T9, decision E11): CalDAV and iCloud since
- * step 4c, Google since step 4d. Where not, nothing writes an
- * occurrence's own zones; a calendar that is only read (an iCal feed)
- * still shows the zones its reader reads. `#[serde(default)]` reads
- * older payloads as no, the direction of F1: nothing written that the
- * reader would not keep.
+ * step 4c, Google since step 4d. Exchange says no: there a changed
+ * occurrence's row reads its series' zones (step 4e, P3). Where not,
+ * nothing writes an occurrence's own zones; a calendar that is only read
+ * (an iCal feed) still shows the zones its reader reads.
+ * `#[serde(default)]` reads older payloads as no, the direction of F1:
+ * nothing written that the reader would not keep.
  */
 occurrence_zone: boolean, };

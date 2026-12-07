@@ -163,7 +163,8 @@ when caching:
 > EWS page). `end_zone` says whether an event's end keeps a zone of its own
 > (not on the iPhone: EventKit keeps one zone per event). `occurrence_zone`
 > says whether a changed occurrence of a series can carry a zone of its own
-> (decision E11; true for CalDAV, iCloud and Google). An iCal feed says
+> (decision E11; true for CalDAV, iCloud and Google; Exchange says false, and
+> a changed occurrence's row there carries its series' zones). An iCal feed says
 > false, since nothing writes to it; its rows still
 > carry the zones its reader reads.
 > A listing without the fields reads as every zone, an end zone and no

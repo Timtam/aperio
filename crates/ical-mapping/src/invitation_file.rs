@@ -252,6 +252,10 @@ pub fn invitation_file(
         .fold((own, own), |(first, last), year| {
             (first.min(year), last.max(year))
         });
+    // The series' own definitions serve those years too: a zone it names is
+    // kept for an occurrence that names it as well (`with_missing_vtimezones`
+    // below), as an Exchange exception names its series' zones (4e).
+    let ical = crate::mapping::with_definitions_spanning(&ical, first_year..=last_year);
     for (slot, occurrence) in changed {
         let single = NewEvent {
             organized_elsewhere: false,
@@ -658,6 +662,55 @@ mod tests {
         let every_change =
             crate::vtimezone::vtimezone_spanning("America/Vancouver", 2020, 2027).unwrap();
         assert!(text.contains(&every_change), "{text}");
+    }
+
+    /// A zone the series names is defined for every year of the file too, as
+    /// one only an occurrence names is: the file keeps the series' definition
+    /// for an occurrence in the same zone, as an Exchange exception is, which
+    /// reads its series' zones (4e). Vancouver changed its clock twice a year
+    /// until 2026 and then stayed on -07. Built for 2018 alone, the series'
+    /// definition takes that year's rule for every year after (the rule held
+    /// for the six years it samples) and would put the 2027 occurrence an hour
+    /// off.
+    #[test]
+    fn a_zone_the_series_names_is_defined_for_every_year_of_the_file() {
+        let ev = event(serde_json::json!({
+            "id": "M:ITEM|CK",
+            "start": "2018-11-20T17:00:00Z", "end": "2018-11-20T18:00:00Z",
+            "recurrence": { "rrule": "FREQ=YEARLY;COUNT=12", "exceptions": [] },
+            "tzid": "America/Vancouver",
+            "end_tzid": "America/Vancouver"
+        }));
+        let later = event(serde_json::json!({
+            "id": "M:ITEM|CK::rid::2027-11-20T16:00:00Z",
+            "start": "2027-11-20T18:00:00Z", "end": "2027-11-20T19:00:00Z",
+            "tzid": "America/Vancouver",
+            "end_tzid": "America/Vancouver"
+        }));
+        let overrides = [later];
+        let attendees = ev.attendees.clone();
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        let text = invitation_file(&ev, &with).expect("a file");
+        assert_eq!(
+            text.matches("TZID:America/Vancouver\r\n").count(),
+            1,
+            "{text}"
+        );
+        let every_change =
+            crate::vtimezone::vtimezone_spanning("America/Vancouver", 2018, 2027).unwrap();
+        assert_ne!(
+            every_change,
+            crate::vtimezone::vtimezone_for("America/Vancouver", 2018).unwrap(),
+            "the series' own year alone would define another clock"
+        );
+        assert!(text.contains(&every_change), "{text}");
+        let text = unfolded(&text);
+        let at = text.find("RECURRENCE-ID").expect("a changed occurrence");
+        assert!(
+            text[at..].contains("DTSTART;TZID=America/Vancouver:20271120T110000"),
+            "{text}"
+        );
     }
 
     /// A series' changed occurrences go along: a moved one as its own VEVENT

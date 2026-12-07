@@ -453,7 +453,8 @@ export function zonesToSave(
  * The zones a save writes on ONE occurrence of a series, in place or as a
  * single of its own (DESIGN-event-time-zone.md, T9, decision E6; step 4b):
  * the zones of the row it comes from, as read. An expanded occurrence
- * carries its series' (`expandEvent`), a changed one its own, also none. The
+ * carries its series' (`expandEvent`), a changed one what its calendar read:
+ * its own, its series' at Exchange (4e), or none. The
  * names go out as read, never respelled. None where the occurrence is
  * all-day now or was opened all-day: an all-day event has no zone (T2), and
  * one given a time of day stands on the device's clock, as a single does

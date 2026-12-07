@@ -619,7 +619,8 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
     // as a pair; only a row without an original start reads the zones of
     // its `start` and `end`, as an answer to a write may name them there. A
     // missing end has the start's zone. An all-day event has none (46a), and
-    // an occurrence or exception of a series none until PR 4 (decision F1).
+    // an occurrence or exception of a series none until the adapter reads
+    // series heads (decision F1).
     // Never fails: an id no rule reads is no zone.
     let in_series = entry
         .series_master_id
@@ -2732,8 +2733,8 @@ mod series_clock_tests {
         );
     }
 
-    /// F1: an occurrence or exception of a series carries no zone until
-    /// PR 4, whatever it names; a single does.
+    /// F1: an occurrence or exception of a series carries no zone until the
+    /// adapter reads series heads, whatever it names; a single does.
     #[test]
     fn occurrences_and_exceptions_read_no_zone() {
         let berlin = |extra: serde_json::Value| {

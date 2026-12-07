@@ -1024,11 +1024,18 @@ impl CalendarFeature for EwsAdapter {
         // Every timed event but an occurrence asks, not only one with a zone:
         // a zone taken away, or an edge without one beside an edge with one,
         // writes Exchange's own `UTC` zone (decision 99a, T4), which a server
-        // may not list; and a moved one writes its zones again (3d).
-        let occurrence = crate::mapping::addresses_single_occurrence(
-            &crate::mapping::decode_event_id(&event.id),
-        );
-        let zones = if !event.all_day && !occurrence {
+        // may not list; and a moved one writes its zones again (3d). An
+        // occurrence writes no zone in place (P3), but a changed one Exchange
+        // will not move is created as a single of its own, in the zones its
+        // row carries (E6, `api::detach_exception`): one saved with a zone
+        // asks too (4e), so an id the server does not know falls away from
+        // that single (F3, 41a) rather than refuse it.
+        let decoded = crate::mapping::decode_event_id(&event.id);
+        let occurrence = crate::mapping::addresses_single_occurrence(&decoded);
+        let detached_with_a_zone = decoded.recurrence_id.is_some()
+            && (Self::writes_a_zone(event.tzid.as_deref(), event.all_day)
+                || Self::writes_a_zone(event.end_tzid.as_deref(), event.all_day));
+        let zones = if !event.all_day && (!occurrence || detached_with_a_zone) {
             self.server_zones().await
         } else {
             None
@@ -2401,6 +2408,128 @@ mod delta_read_tests {
         );
     }
 
+    /// READ_RULE 10 gives a changed occurrence's row its series' zones (4e,
+    /// P3): a token from READ_RULE 9 emits the series again from the cache,
+    /// each changed occurrence, its own item read or not, with the series'
+    /// zones, and nothing is fetched again: the cache holds what it needs.
+    #[tokio::test]
+    async fn a_token_from_an_older_read_rule_emits_changed_occurrences_in_their_series_zones() {
+        use crate::mapping::{
+            EwsRecurrence, EwsRecurrencePattern, EwsRecurrenceRange, ModifiedOccurrence,
+        };
+        use mockito::Matcher;
+        let at = |s: &str| -> chrono::DateTime<chrono::Utc> { s.parse().unwrap() };
+        let mut server = Server::new_async().await;
+        let _sync = server
+            .mock("POST", "/")
+            .match_body(Matcher::AllOf(vec![
+                Matcher::Regex("SyncFolderItems".into()),
+                Matcher::Regex("HOST-TOKEN".into()),
+            ]))
+            .with_status(200)
+            .with_body(sync_page("COOKIE-2", ""))
+            .expect(1)
+            .create_async()
+            .await;
+        let fetched = server
+            .mock("POST", "/")
+            .match_body(Matcher::Regex("GetItem".into()))
+            .expect(0)
+            .create_async()
+            .await;
+        let adapter = EwsAdapter::new(server.url(), creds());
+        {
+            let mut guard = adapter.events_sync.lock().await;
+            let mut state = SyncedFolderState {
+                sync_state: Some("HOST-TOKEN".into()),
+                parser: api::ITEM_PARSER,
+                ..Default::default()
+            };
+            let own = ParsedItem {
+                item_id: "OCC".into(),
+                change_key: Some("CK-OCC".into()),
+                subject: "Weekly, later".into(),
+                start: Some(at("2026-05-20T10:00:00Z")),
+                end: Some(at("2026-05-20T11:00:00Z")),
+                item_type: Some("Exception".into()),
+                detail_fetched: true,
+                ..ParsedItem::default()
+            };
+            state.items.insert(
+                "M".into(),
+                ParsedItem {
+                    item_id: "M".into(),
+                    change_key: Some("CKM".into()),
+                    subject: "Weekly".into(),
+                    start: Some(at("2026-05-18T08:00:00Z")),
+                    end: Some(at("2026-05-18T09:00:00Z")),
+                    is_recurring: true,
+                    item_type: Some("RecurringMaster".into()),
+                    start_time_zone: Some("W. Europe Standard Time".into()),
+                    end_time_zone: Some("Eastern Standard Time".into()),
+                    recurrence: Some(EwsRecurrence {
+                        pattern: EwsRecurrencePattern::Daily { interval: 1 },
+                        range: EwsRecurrenceRange::NoEnd,
+                    }),
+                    modified_occurrences: vec![
+                        ModifiedOccurrence {
+                            item_id: "OCC".into(),
+                            change_key: Some("CK-OCC".into()),
+                            start: at("2026-05-20T10:00:00Z"),
+                            end: at("2026-05-20T11:00:00Z"),
+                            original_start: at("2026-05-20T08:00:00Z"),
+                            cancelled: false,
+                            own: Some(Box::new(own)),
+                        },
+                        ModifiedOccurrence {
+                            item_id: "OCC-2".into(),
+                            change_key: Some("CK-OCC-2".into()),
+                            start: at("2026-05-20T14:00:00Z"),
+                            end: at("2026-05-20T15:00:00Z"),
+                            original_start: at("2026-05-21T08:00:00Z"),
+                            cancelled: false,
+                            own: None,
+                        },
+                    ],
+                    detail_fetched: true,
+                    ..ParsedItem::default()
+                },
+            );
+            guard.insert("FA|FCK".into(), state);
+        }
+        let current = EwsAdapter::emitted_with();
+        let rule = format!(".{}~", crate::windows_tz::READ_RULE);
+        assert!(current.contains(&rule), "{current}");
+        let older = current.replacen(&rule, &format!(".{}~", crate::windows_tz::READ_RULE - 1), 1);
+        let cs = adapter
+            .get_events_delta("FA|FCK", range(), Some(&format!("zt-{older}:HOST-TOKEN")))
+            .await
+            .expect("delta");
+        assert!(
+            cs.full_resync,
+            "an older reading rule replaces the host's snapshot"
+        );
+        let mut occurrences: Vec<_> = cs
+            .changes
+            .iter()
+            .filter(|e| e.id.contains("::rid::"))
+            .map(|e| (e.title.as_str(), e.tzid.as_deref(), e.end_tzid.as_deref()))
+            .collect();
+        occurrences.sort();
+        assert_eq!(
+            occurrences,
+            [
+                ("Weekly", Some("Europe/Berlin"), Some("America/New_York")),
+                (
+                    "Weekly, later",
+                    Some("Europe/Berlin"),
+                    Some("America/New_York")
+                ),
+            ]
+        );
+        fetched.assert_async().await;
+    }
+
     /// A token from another zone translation — an older build's has no prefix
     /// at all — means the host's snapshot holds zones another translation
     /// read. The delta emits EVERY cached item again (from the raw Windows ids
@@ -2413,10 +2542,10 @@ mod delta_read_tests {
     #[tokio::test]
     async fn a_token_from_another_zone_translation_emits_every_cached_item() {
         use mockito::Matcher;
-        // READ_RULE 9 reads every timed event's zones: every cached item is
-        // translated again under it.
+        // READ_RULE 10 gives a changed occurrence's row its series' zones:
+        // every cached item is translated again under it.
         assert!(
-            crate::windows_tz::translation_id().ends_with(".9"),
+            crate::windows_tz::translation_id().ends_with(".10"),
             "{}",
             crate::windows_tz::translation_id()
         );
@@ -3104,8 +3233,11 @@ mod occurrence_cancellation_tests {
 #[cfg(test)]
 mod server_zone_tests {
     //! Decision 41a through the adapter: the server is asked once which
-    //! Windows zones it knows, only when a series with a zone is written, and
-    //! an id it does not know refuses the write by name (decision 98a).
+    //! Windows zones it knows, before the first write that may name one (an
+    //! event created with a zone, a timed single or series updated, a changed
+    //! occurrence saved with a zone, which may be created as a single of its
+    //! own). An id it does not know refuses a series' write by name (decision
+    //! 98a) and falls away from a single's (F3).
     use super::*;
     use cal_core::EventRecurrence;
     use chrono::{DateTime, Utc};
@@ -3373,6 +3505,29 @@ mod server_zone_tests {
             .update_event(retitled_single("S:IID|CK", Some("Europe/Berlin")))
             .await
             .expect("update");
+        assert_eq!(zone_requests(&requests), 1);
+    }
+
+    /// 4e: a changed occurrence saved with a zone asks too: Exchange may
+    /// refuse to move it in place, and then it is created as a single of its
+    /// own in those zones (E6), where an id the server does not know falls
+    /// away (F3, 41a). One without a zone never asks.
+    #[tokio::test]
+    async fn a_changed_occurrence_saved_with_a_zone_asks_for_the_servers_zones() {
+        let mut server = Server::new_async().await;
+        let (_mock, requests) = timed_single_server(&mut server).await;
+        let adapter = EwsAdapter::new(server.url(), alice());
+        let id = crate::mapping::encode_override_event_id(
+            "M:MID|MCK",
+            "2026-05-20T08:00:00Z".parse().unwrap(),
+        );
+        // Whether the writes themselves go through does not matter here, only
+        // whether they ask.
+        let _ = adapter.update_event(retitled_single(&id, None)).await;
+        assert_eq!(zone_requests(&requests), 0, "no zone, no question");
+        let _ = adapter
+            .update_event(retitled_single(&id, Some("Europe/Berlin")))
+            .await;
         assert_eq!(zone_requests(&requests), 1);
     }
 

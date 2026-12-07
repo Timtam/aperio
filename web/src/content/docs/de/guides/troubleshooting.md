@@ -404,6 +404,45 @@ liest Aperio den Termin vor dem Speichern vom Server. Gelingt das nicht, etwa
 weil der Server gerade nicht antwortet, schickt Aperio nichts. Versuche es
 nach einem Moment noch einmal.
 
+## Ein Termin zeigt nach dem Speichern in Aperio die Zeitzone UTC
+
+Bis zu dieser Version hat Aperio einen Termin mit Uhrzeit, der keine Serie
+war, beim Speichern ohne seine Zeitzone in iCloud und andere CalDAV-Kalender,
+zu Google und zu Microsoft 365 geschrieben. Die Uhrzeit blieb richtig, aber
+Outlook, Google Kalender, Apples Kalender und die Kalender deiner Gäste
+zeigten danach UTC als seine Zeitzone. Auch beim Kopieren, beim Verschieben in
+einen anderen Kalender und beim Import ging die Zeitzone verloren.
+
+Jetzt behält Aperio die Zeitzone eines Termins, wenn du ihn speicherst,
+verschiebst, kopierst oder importierst, am Beginn und am Ende; ein Flug behält
+also beide. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
+
+- **iCloud, andere CalDAV-Kalender und Google** behalten auch die Zeitzone
+  eines einzeln geänderten Termins einer Serie. Ein Termin der Serie, den du
+  zum ersten Mal änderst, bekommt die Zeitzone der Serie.
+- **Exchange**: Für einen einzeln geänderten Termin schreibt Aperio keine
+  Zeitzone. Ein Termin der Serie, den Aperio zu einem eigenen Termin macht,
+  bekommt die Zeitzone der Serie: wenn du ihn zum ersten Mal änderst oder
+  einen schon geänderten über einen anderen Termin der Serie hinaus
+  verschiebst.
+- **Microsoft 365**: Dort liest Aperio Serien nur als einzelne Termine. Jeder
+  Termin einer Serie geht weiter in UTC hinaus, zur richtigen Uhrzeit, bis
+  Aperio Serien von Microsoft 365 liest.
+- **iPhone**: Ein Kalender auf dem iPhone behält eine Zeitzone je Termin; ein
+  Termin, der in einer anderen Zeitzone endet, behält nur die des Beginns.
+- **Android**: siehe den nächsten Abschnitt.
+- Eine Zeitzone, die ein Kalender nicht speichern kann, lässt Aperio bei
+  einem Termin, der keine Serie ist, weg, und das Protokoll nennt sie.
+
+Die Kalenderansichten, Erinnerungen und das Widget zeigen weiter jeden Termin
+auf der Uhr deines Geräts. Direkt nach dem Update kann ein Termin, den du
+geöffnet hast, bevor Aperio seinen Kalender einmal gelesen hat, noch in UTC
+gespeichert werden.
+
+Was du tun kannst: Stelle die Zeitzone in der anderen App wieder ein, etwa in
+Outlook oder Google Kalender. Aperio behält sie danach, außer an einem Termin
+einer Serie von Exchange oder Microsoft 365 (siehe oben).
+
 ## Ein Android-Termin zeigt in einer anderen App die Zeitzone UTC
 
 Bis zu dieser Version hat Aperio jeden Termin, den du in einem Kalender auf

@@ -105,7 +105,10 @@ use cal_core::windows_zone::{CLOCKS_COMPARED_FROM, TABLE_ID};
 /// 9: every timed event reads both zones, each edge on its own; all-day events
 /// and changed occurrences read none (DESIGN-event-time-zone.md, 3d). Before,
 /// only a series read a zone, its start's at both edges.
-pub const READ_RULE: u32 = 9;
+/// 10: a changed occurrence's row, read from its own item or inherited from
+/// the series, carries its series' zones, read only (DESIGN-event-time-zone.md,
+/// 4e; E11, T9, P3); an all-day one none. Before, it carried none.
+pub const READ_RULE: u32 = 10;
 
 /// Which translation cached events were made with: the table's rows, the
 /// tzdata release and clock-guard window behind them, and the reading rule.
@@ -181,13 +184,13 @@ mod tests {
     /// The version of the shared rule in `microsoft-zones` stands beside
     /// Exchange's [`READ_RULE`]. A change there reads Exchange's ids
     /// differently, so it must bump [`READ_RULE`] too, or cached events keep
-    /// the old reading; a bump of [`READ_RULE`] alone (as step 3d's) needs
-    /// only this pin moved.
+    /// the old reading; a bump of [`READ_RULE`] alone (as step 3d's and
+    /// 4e's) needs only this pin moved.
     #[test]
     fn the_shared_rule_is_pinned_beside_exchanges() {
         assert_eq!(
             (microsoft_zones::READ_RULE, READ_RULE),
-            (1, 9),
+            (1, 10),
             "a READ_RULE moved: a change of the shared rule bumps windows_tz's too; then move this pin"
         );
     }

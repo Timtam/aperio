@@ -1640,6 +1640,22 @@ pub(crate) fn definitions_spanning(vcal: &str, years: RangeInclusive<i32>) -> St
         .collect()
 }
 
+/// `vcal` with each VTIMEZONE block it holds built again to serve every event
+/// of `years`, in place ([`definitions_spanning`]): for a file whose series
+/// names a zone its changed occurrences name too, which keeps the series'
+/// definition for all of them.
+pub(crate) fn with_definitions_spanning(vcal: &str, years: RangeInclusive<i32>) -> String {
+    let mut out = String::with_capacity(vcal.len());
+    let mut at = 0;
+    for range in crate::ical_raw::component_ranges(vcal, "VTIMEZONE") {
+        out.push_str(&vcal[at..range.start]);
+        out.push_str(&definitions_spanning(&vcal[range.clone()], years.clone()));
+        at = range.end;
+    }
+    out.push_str(&vcal[at..]);
+    out
+}
+
 /// Also says which zone each edge was written in, start first (`None` for a
 /// date or a UTC instant), for [`with_vtimezone`] to define.
 fn apply_common<'e>(

@@ -1099,11 +1099,57 @@ Vorschläge sind nicht aufgenommen.
       eines Vorkommens durch, und ein herausgelöstes behält die seiner Serie
       (T9, E6). Seit 4c liest und schreibt CalDAV (mit iCloud, iCal-Abos,
       Datei-Import und Einladungsdatei) die Zonen eines geänderten
-      Vorkommens, seit 4d auch Google (eigene Lesemarke, P4). Bei
-      Exchange bekommt es mit 4e die Zonen seiner Serie, nur zum Lesen; der
-      Schreiber bleibt gesperrt (E11, P3). Bei Microsoft 365 trägt jedes
-      Vorkommen erst eine Zone, wenn der Graph-Adapter Serienköpfe liest
-      („Microsoft 365 zeigt Serien nur als einzelne Vorkommen“).
+      Vorkommens, seit 4d auch Google (eigene Lesemarke, P4). Seit 4e trägt
+      es bei Exchange die Zonen seiner Serie, nur zum Lesen (`READ_RULE`
+      10); der Schreiber bleibt gesperrt (E11, P3), und eine Ausnahme, die
+      Exchange nicht verschieben will, geht in diesen Zonen als Einzeltermin
+      hinaus (E6). Die Fehlersuche (de, en) erklärt es je Anbieter. Bei
+      Microsoft 365 trägt jedes Vorkommen erst eine Zone, wenn der
+      Graph-Adapter Serienköpfe liest („Microsoft 365 zeigt Serien nur als
+      einzelne Vorkommen“). Damit ist Stufe 1 gebaut; offen bleiben die
+      Auswahl in den Editoren (Stufe 2) und die übrigen Wege (Stufe 3).
+- [ ] **Die Zonen-Definition einer Serie für ihre späteren Jahre bauen.**
+      `with_vtimezone` (crates/ical-mapping/src/mapping.rs) baut die
+      VTIMEZONE einer Serie für ihr Startjahr (`vtimezone_for`). Hielt die
+      Regel der Zone die sechs Jahre danach, schreibt sie diese Jahresregel
+      für immer, auch wenn die Zone sie später ändert. Beispiel: Eine
+      jährliche Vancouver-Serie ab 2018 steht ab Ende 2026 in jedem
+      Kalender, der die Definition liest, eine Stunde daneben, weil Vancouver
+      seit 2026 auf -07 bleibt. Das betrifft jedes Speichern einer Serie
+      über CalDAV und iCloud, auch mit geänderten Vorkommen in späteren
+      Jahren: `update_master` (crates/adapter-caldav/src/events.rs) schreibt
+      die Definition aus `with_vtimezone`, und `with_missing_vtimezones`
+      behält sie statt der des Servers; das Schreiben eines Vorkommens lässt
+      eine Definition, die die Ressource schon hat, stehen. Nur die
+      Einladungsdatei spannt die Definition der Serie seit 4e über die Jahre
+      aller Blöcke (`with_definitions_spanning`), bis zu dem Jahr, ab dem die
+      Wechsel der Zone gleich bleiben (`lasting_rule`). Ebenso schreibt
+      `vtimezone_for` einen festen Versatz, wo weder das Startjahr noch das
+      Jahr davor die Uhr stellt, auch wenn spätere Jahre es tun: Eine Serie
+      in Karachi ab 2000 steht in der Sommerzeit 2002, 2008 und 2009 eine
+      Stunde daneben. Weg: die Definition einer Serie in `with_vtimezone`
+      wie `vtimezone_spanning` bauen, über die Jahre der Serie, in
+      `update_master` über die Jahre aller Blöcke der Ressource
+      (`resource_years`); bei einer Serie mit Ende (UNTIL, COUNT) reicht ihr
+      letztes Jahr. Gefunden in Prüfrunde 1 von 4e und mit dem Test über
+      alle Zonen (DESIGN-event-time-zone.md, „4e ist gebaut“).
+- [ ] **Zonen-Wechsel wie „Freitag ab dem 23.“ als Jahresregel schreiben.**
+      `vtimezone_for` und `vtimezone_spanning`
+      (crates/ical-mapping/src/vtimezone.rs) schreiben als Jahresregel nur
+      einen festen n-ten Wochentag im Monat (`BYDAY=2SU`, `BYDAY=-1SU`).
+      Jerusalem stellt die Uhr am Freitag ab dem 23. März, mal in der
+      vierten, mal in der letzten Woche; der Test über alle Zonen nennt
+      ebenso Santiago, Kairo, Nuuk und Scoresbysund. Für sie steht jeder
+      Wechsel einzeln bis zehn Jahre nach dem spätesten Block, danach gilt
+      der letzte Versatz: Eine offene Serie in Jerusalem steht danach jeden
+      Sommer eine Stunde daneben. Weg: solche Wechsel als
+      `BYMONTHDAY=23,24,25,26,27,28,29;BYDAY=FR` schreiben; vorher prüfen,
+      ob `ZoneDefinitions` (crates/ical-mapping/src/zone_definitions.rs) und
+      iCloud das lesen. Kairos Herbstwechsel (Freitag nach dem letzten
+      Donnerstag im Oktober, manchmal am 1. November) passt auch so in keinen
+      einzelnen Monat und braucht einen eigenen Weg. Gefunden mit dem Test
+      über alle Zonen in 4e
+      (`every_zone_reads_its_spanning_definition_as_tzdata_does`).
 - [ ] **EWS-Ordnerzustand bei einem Fehler behalten.** In
       crates/adapter-ews/src/lib.rs nehmen `refresh_and_read_events` (~410)
       und `refresh_events_delta` (~610) den Ordnerzustand mit
