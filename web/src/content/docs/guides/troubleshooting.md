@@ -288,8 +288,9 @@ not ask. Only on a series whose time zone Aperio writes again with its repeat
 Another time zone for the end of the appointments alone, as for a flight,
 changes nothing about that either: the appointments stay at the same times,
 and Exchange keeps the occurrences, so Aperio does not ask. Only where
-Exchange has so far stored the end without a time zone, or in a form Aperio
-cannot read, does it still ask.
+Exchange has so far stored the start or the end without a time zone, or in one
+Aperio cannot write back the same way (such as a custom time zone from another
+program), does it still ask.
 
 Deleted occurrences Aperio deletes again itself after saving, where they now
 stand. Only when you change the pattern and the time or the day together, or

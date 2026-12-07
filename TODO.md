@@ -1111,7 +1111,8 @@ Vorschläge sind nicht aufgenommen.
       ↳ Live-Runde F7 bei Exchange gemessen (2026-12-07, `ews-zones` `f7`
       bis `f7d`, vier Läufe, alles bestanden; Ergebnisse in
       DESIGN-event-time-zone.md nach der F7-Liste). Seither fragt Aperio
-      vor einem Wechsel nur der Endzone einer Serie nicht mehr, und
+      vor einem Wechsel nur der Endzone einer Serie nicht mehr, wo
+      Exchange beide Ränder unter einer benannten Zone speichert, und
       `ErrorItemSavePropertyError` gilt als Ablehnung des Servers.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`

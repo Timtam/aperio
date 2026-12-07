@@ -316,9 +316,10 @@ Wiederholung neu schreibt (siehe unten), bringen auch sie die Frage.
 
 Eine andere Zeitzone nur für das Ende der Termine, etwa bei einem Flug, ändert
 daran ebenfalls nichts: Die Termine bleiben zu denselben Zeiten, und Exchange
-behält die Vorkommen; Aperio fragt nicht. Nur wenn Exchange das Ende bisher
-ohne Zeitzone oder in einer Form speichert, die Aperio nicht lesen kann, fragt
-es weiter.
+behält die Vorkommen; Aperio fragt nicht. Nur wenn Exchange Beginn oder Ende
+bisher ohne Zeitzone speichert oder in einer Zeitzone, die Aperio nicht genauso
+zurückschreiben kann (etwa eine eigene Zeitzone aus einem anderen Programm),
+fragt es weiter.
 
 Gelöschte Vorkommen löscht Aperio nach dem Speichern selbst wieder, dort, wo sie
 jetzt stehen. Nur wenn du das Muster und die Uhrzeit oder den Tag zugleich

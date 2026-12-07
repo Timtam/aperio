@@ -752,11 +752,11 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
 Ergebnisse der Live-Runde F7 bei Exchange (Exchange 2019, 15.2.2562; das
 Testprogramm `ews-zones` in den Modi `f7` bis `f7d`, Läufe 080806, 093100,
 103826 und 104547 am 7. Dezember 2026, Tonis Konto, jede Prüfung bestanden).
-Die Schritte heißen nach ihrem Modus: Z, S und V1/V2 in `f7`, B und V3 in
-`f7b`, C in `f7c`, D in `f7d` (hier „f7d-D1“ bis „f7d-D3“, damit sie nicht mit
-den Entscheidungen D1 bis D5 verwechselt werden). L3a, M3, M6, N3 und P1, P2
-sind die älteren Runden in DESIGN-series-time-zone.md (Live-Test Zone und
-Runde 6). Offen bleiben die übrigen Punkte der Liste oben (Microsoft 365,
+Die Schritte heißen nach ihrem Modus: Z und S in `f7`, B und V3 in `f7b`, C
+in `f7c`, D in `f7d` (hier „f7d-D1“ bis „f7d-D3“, damit sie nicht mit den
+Entscheidungen D1 bis D5 verwechselt werden). L3a, L3b, M3 und M6 (Live-Test
+Zone), P1 und P2 (Runde 6), U1 bis U3 (Runde 8) und V1, V2 der Runde 9 sind
+ältere Runden in DESIGN-series-time-zone.md. Offen bleiben die übrigen Punkte der Liste oben (Microsoft 365,
 Google, iPhone, Android) und aus dem Stufenplan die Messungen bei iCloud und
 die Fragen zu Einladungen.
 
@@ -791,8 +791,9 @@ die Fragen zu Einladungen.
 - **L-i und D5:** Im Standardkalender (175 Termine mit Uhrzeit) trägt jedes
   Ende eine eigene Definition; D5 greift dort nie. Kein Termin mit Uhrzeit
   hat zwei verschiedene Uhren. Die Zonen: W. Europe 144, die Id
-  `Europe/Berlin` 18, ein Beginn nur als Name `Europe/Berlin` 6 (die Form der
-  Termine aus Einladungen, I6), `tzone://Microsoft/Utc` 5,
+  `Europe/Berlin` 18, ein Beginn mit leerer Id 6 (davon gezeigt 4, jeder nur
+  als Name `Europe/Berlin`: die Form der Termine aus Einladungen, siehe
+  „Serien aus Einladungen“), `tzone://Microsoft/Utc` 5,
   `Customized Time Zone` 2. Eine davon liest als keine Zone, weil ihre
   Sommerzeit am vierten Sonntag im Oktober endet: richtig, nicht geraten.
   Ob ein Termin eine Serie ist, liest dieser Durchgang nicht.
@@ -810,19 +811,20 @@ die Fragen zu Einladungen.
   gelöschten Vorkommen einer Serie, wenn sich die Uhrzeit ihres Beginns auf
   der Zone des Beginns, ihre Dauer oder ihr Muster ändert (L3a, L3b, M3, M6,
   P1, P2; B4: ein `EndTimeZone` allein verschob das Ende um drei Stunden und
-  machte jedes Vorkommen vier Stunden lang). Es behält sie, wenn Beginn und
-  Ende zu denselben Zeitpunkten neu geschrieben werden (B8, Aperios
-  Anfrage), bei einer anderen Endzone mit dem Ende zum selben Zeitpunkt (B5,
+  machte jedes Vorkommen vier Stunden lang). Es behält sie, wenn Aperio nur
+  die Endzone wechselt und Beginn und Ende dazu zu denselben Zeitpunkten neu
+  schreibt (B8, Aperios Anfrage; ohne eine andere Zone schrieb kein Schritt
+  sie neu), bei einer anderen Endzone mit dem Ende zum selben Zeitpunkt (B5,
   B6), bei derselben Uhr unter einer anderen Id (B7), bei einem Paar mit der
   Regel ohne Beginn und Ende (B9) und bei einer neuen Anzahl (C4, C5,
-  f7d-D1, f7d-D2; ein neues Ende der Serie allein maßen schon die Runden 8
-  und 9, U1 bis U3, V1, V2). Ein Wechsel nur der Endzone durch Aperio behält
+  f7d-D1, f7d-D2; ein neues Ende der Serie allein maßen schon Runde 8, U1
+  bis U3, und Runde 9, V1, V2). Ein Wechsel nur der Endzone durch Aperio behält
   sie auch, wenn das Ende östlich des Beginns liegt, ein Vorkommen
   verschoben ist und die Serie über eine Zeitumstellung läuft (C1, C2), wenn
   Aperio dem Ende die Zone nimmt (C3), zusammen mit einer neuen Anzahl (C4)
   und neben einem Beginn, dessen Zone nur ein Name war (f7d-D3). Jedes Mal
-  stand das Ende vorher auf einer benannten Zone (Eastern, die Id
-  `Europe/Berlin`). Die Vorkommen behalten dabei ihre Dauer, auch nach der
+  standen vorher beide Ränder auf einer benannten Zone (Eastern; der Name
+  und die Id `Europe/Berlin`), das Ende unter einer eigenen Id. Die Vorkommen behalten dabei ihre Dauer, auch nach der
   Umstellung (C1), so wie Aperio rechnet (Kopf dieses Entwurfs).
 - **Serien aus Einladungen (der Beginn nur als Name):** Über EWS mit
   Zonenelementen angelegt, verwirft Exchange den Namen (C5); als
@@ -842,11 +844,13 @@ Folgen, gebaut mit den Ergebnissen:
   vorher. Die Zonen und danach Beginn und Ende gehen zu ihren Zeitpunkten
   hinaus. Wechselt die Uhr des Beginns, bleibt die Frage (245).
 - Ohne Rückfrage festgelegt (Toni kann es ändern): Das gilt nur, wo Exchange
-  das Ende unter einer Zone speichert, die Aperio benennen kann und die
-  nicht UTC ist; von dort aus ist gemessen. Ein Ende, das Aperio nicht lesen
-  kann, das Exchange nur definiert oder das als `UTC` oder unter der 43b-Marke
-  steht, fragt weiter; in Tonis Kalender steht keines neben einem benannten
-  Beginn.
+  beide Ränder unter einer Zone speichert, die Aperio benennen kann und die
+  nicht UTC ist, und das Ende unter einer eigenen Id; von dort aus ist
+  gemessen. Steht ein Rand in einer Form, die Aperio nicht lesen kann oder
+  die Exchange nur definiert, oder als UTC (unter jedem Namen, den tzdata UTC
+  gibt, oder unter der 43b-Marke), oder hat das Ende keine eigene Zone und
+  liest als die des Beginns, fragt Aperio weiter. In Tonis Standardkalender
+  steht keine dieser Formen neben einem benannten Rand (V3).
 - `ErrorItemSavePropertyError` gilt als Ablehnung des Servers (L-h).
 - Die Hilfeseite sagt, dass ein einzeln geänderter Termin bei Exchange immer
   die Zone seiner Serie hat (L-o).
@@ -854,8 +858,9 @@ Folgen, gebaut mit den Ergebnissen:
 Weiter ungemessen und hingenommen: L-j (Gäste), L-k bei Kerio und Zimbra, L7
 (Stufe 3), andere Kalenderordner als der Standardkalender (V3); eine Serie,
 deren Beginn Exchange nur definiert und die eine Id statt der Definition
-bekommt (279), und ein Ende, das als `UTC`, unter der 43b-Marke oder in einer
-unlesbaren Form steht und eine Zone bekommt (Aperio fragt dort weiter; als
+bekommt (279), und jede andere gespeicherte Form, an der nur die Endzone
+wechselt: ein Rand als UTC (unter jedem Namen dafür oder der 43b-Marke) oder in
+einer unlesbaren Form, ein Ende ohne eigene Zone (Aperio fragt dort weiter; als
 Messung dafür: je eine Serie mit einem geänderten und einem gelöschten
 Vorkommen); ein neues Ende der Serie zusammen mit einem Wechsel nur der
 Endzone ist abgeleitet aus C4 und den Runden 8 und 9 (Aperio fragt dort
@@ -992,9 +997,10 @@ es ändern):
   Ändern schreibt beide Zonen zuerst. Wechselt nur die Uhr des Endes, zählte
   das als Neuschreiben, das vor dem Verlust von Vorkommen fragt, bis L6
   gemessen war. Seit F7 fragt Aperio dort nicht mehr: Exchange behält die
-  Vorkommen (B8, C1 bis C4, f7d-D3). Ein Ende, das als `UTC`, unter der
-  43b-Marke oder in einer Form steht, die Aperio nicht benennen kann, fragt
-  weiter (ungemessen).
+  Vorkommen (B8, C1 bis C4, f7d-D3). Steht ein Rand als UTC (unter jedem
+  Namen dafür oder der 43b-Marke) oder in einer Form, die Aperio nicht
+  benennen kann oder die Exchange nur definiert, oder hat das Ende keine
+  eigene Zone, fragt es weiter (ungemessen).
 - `keeps_its_definition` vergleicht jeden Rand für sich (279), greift aber
   wie bisher nur, wo Exchange den Beginn vollständig definiert. Ein Ende, das
   niemand lesen kann, zählt dort nur als dieselbe Uhr, solange die Änderung

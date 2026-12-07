@@ -1045,10 +1045,10 @@ pub async fn update_event(
     // Decisions 243-253: an update that writes a series' start and end at
     // new instants, the clock of its start's zone or its pattern again makes
     // Exchange drop every changed and deleted occurrence of it (the zone-first
-    // live test, L3a, M3, M6; round 6, P1, P2); its end's zone alone, moved
-    // from a named zone, does not (live round F7, B8, C1 to C4). The deleted
-    // ones Aperio deletes again
-    // afterwards where it can tell where they stand (253); the changed ones,
+    // live test, L3a, M3, M6; round 6, P1, P2); its end's zone alone, where
+    // both edges are stored on a named zone, does not (live round F7, B8, C1
+    // to C4). The deleted ones Aperio deletes again afterwards where it can
+    // tell where they stand (253); the changed ones,
     // and deleted ones it cannot place, are lost, and that is asked first:
     // without the user's consent nothing is sent, and the refusal says what
     // would be rewritten and how many changed and deleted ones would be lost,

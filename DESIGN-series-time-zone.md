@@ -245,10 +245,11 @@ keinen, dort ist die Wahl Tonis Sache.
   Uhrzeit ihres Beginns auf der Zone des Beginns oder ihre Dauer ändert: beim
   Zonenwechsel des Beginns (L3a, L3b), auch mit der Regel dazu (M6), und beim
   Verschieben ohne Zone (M3); ebenso ein neues Muster, andere Wochentage oder
-  ein anderer Abstand, bei gleichem Beginn (Runde 6, P1, P2). Beginn und Ende
-  zu denselben Zeitpunkten neu zu schreiben, auch neben einer anderen Zone
-  nur am Ende, behält sie (DESIGN-event-time-zone.md, Live-Runde F7: B8, C1
-  bis C4, f7d-D3). Nur den Titel (M4), die Anzahl (M5) oder das Ende
+  ein anderer Abstand, bei gleichem Beginn (Runde 6, P1, P2). Eine andere
+  Zone nur am Ende, mit Beginn und Ende zu denselben Zeitpunkten neu
+  geschrieben, behält sie (DESIGN-event-time-zone.md, Live-Runde F7: B8, C1
+  bis C4, f7d-D3; ohne eine solche Zone schrieb kein Schritt Beginn und Ende
+  neu). Nur den Titel (M4), die Anzahl (M5) oder das Ende
   (ein Enddatum statt der Anzahl, kein Ende; Runde 8, U1 bis U3), auch so,
   dass Vorkommen wegfallen (ein früheres Ende oder eine kleinere Anzahl; Runde
   9, V1, V2), zu ändern, behält sie. Bevor Aperio so schreibt, sagt es das und
@@ -285,10 +286,11 @@ keinen, dort ist die Wahl Tonis Sache.
   DESIGN-event-time-zone.md nicht mehr, wenn Aperio beide Zonen lesen kann:
   Jeder Rand behält seine eigene Zone. Wechselt nur die Uhr des Endes, fragt
   Aperio seit der Live-Runde F7 nicht mehr (Exchange behält die Vorkommen,
-  B8, C1 bis C4, f7d-D3). Ein Ende in einer Zone, die niemand
-  kennt, neben einem benannten Beginn, eine Definition nur am Ende neben
-  einem benannten Beginn oder ein Ende, das als `UTC` oder unter der
-  43b-Marke steht, fragt weiter (ungemessen). Eine Kopie, die sich vom Server
+  B8, C1 bis C4, f7d-D3), wo Exchange beide Ränder unter einer benannten
+  Zone speichert und das Ende unter einer eigenen Id. Ein Rand in einer Zone,
+  die niemand kennt, eine Definition an einem Rand, ein Rand als UTC
+  (unter jedem Namen dafür oder der 43b-Marke) und ein Ende ohne eigene Zone
+  fragen weiter (ungemessen). Eine Kopie, die sich vom Server
   nur in den Ausnahmen unterscheidet, ändert keine Regel: Ein Update schreibt
   sie nie, deshalb schreibt sie weder Zone noch Beginn und Ende (sechste
   Prüfung des Zonen-PRs). Gemessen mit Aperios Anfrage: Die Ablehnung schickt
@@ -1355,10 +1357,12 @@ der Serie (21a), der Rest behält die Zone der ganzen Serie.
   Servers (240), und die Regel kommt zuletzt, nur wenn sich ihre gebaute Form
   ändert (241). Bekommt eine ganztägige Serie Uhrzeiten, kommen Beginn und
   Ende vor und nach der Zone und die Regel immer (244). Schreibt ein Ändern
-  Beginn und Ende, die Zone oder das Muster einer Serie neu, fragt Aperio
-  vorher, was dabei verloren ginge: einzeln geänderte Vorkommen und gelöschte,
-  die es nicht wieder zuordnen kann; die übrigen gelöschten löscht es danach
-  wieder (243, 246-253). **Microsoft 365** liest seit Stufe 5 Start- und
+  Beginn und Ende einer Serie zu neuen Zeitpunkten, die Uhr ihres Beginns oder
+  ihr Muster neu, fragt Aperio vorher, was dabei verloren ginge: einzeln
+  geänderte Vorkommen und gelöschte, die es nicht wieder zuordnen kann; die
+  übrigen gelöschten löscht es danach wieder (243, 246-253). Ein Wechsel nur
+  der Zone des Endes fragt seit der Live-Runde F7 nicht mehr, wo Exchange
+  beide Ränder unter einer benannten Zone speichert (245). **Microsoft 365** liest seit Stufe 5 Start- und
   Enddatum und die Standard-Tage auf der Uhr, auf der der Beginn geschrieben
   wird: ganztägig der Tag des Geräts, mit Zone der Tag dieser Zone, sonst
   UTC.
@@ -2254,14 +2258,17 @@ Handy im selben PR.
 - **Feldreihenfolge im Update.** Beginn und Ende vor einer neuen Zone
   verschoben die Zeitpunkte (Runde 1, B2). Seit dem Zonen-PR schreibt ein
   Ändern die Zone zuerst (240), außer wenn eine ganztägige Serie Uhrzeiten
-  bekommt (244). Beginn und Ende neu verwerfen die Ausnahmen einer Serie
-  (Live-Test Zone, 243), ein neues Muster ebenso (Runde 6); Aperio fragt
+  bekommt (244). Beginn und Ende zu neuen Zeitpunkten verwerfen die
+  Ausnahmen einer Serie (Live-Test Zone, 243), ein neues Muster ebenso
+  (Runde 6); Aperio fragt
   vorher und löscht gelöschte danach wieder (246-253). Dieselbe Windows-Zone
   allein lässt sie stehen (N3). Eine andere Endzone allein, ohne Beginn und
   Ende, verschiebt das Ende und mit ihm die Dauer, und die Ausnahmen fallen
   (Live-Runde F7, B4); eine andere Startzone allein ist nur an einem
   Einzeltermin gemessen (B1b: Sie verschiebt den Beginn). Deshalb folgen
-  Beginn und Ende jedem Paar, das eine Uhr wechselt.
+  Beginn und Ende jedem Paar, das eine Uhr wechselt, zu ihren bisherigen
+  Zeitpunkten; wechselt nur die Uhr des Endes, behält Exchange so die
+  Ausnahmen (F7, B8, C1 bis C4).
 - **EWS in Exchange Online endet** ab Oktober 2026, ganz im April 2027. Eigene
   Exchange-Server sind nicht betroffen.
 - **Die Exchange-Tabelle hängt am Monorepo.** Verlässt der EWS-Adapter das
@@ -2458,7 +2465,7 @@ wie bei Aperio.
   Ungeprüft ist auch, was ein Wechsel der Häufigkeit (täglich
   statt wöchentlich) mit den Ausnahmen tut (gemessen: Anzahl und Ende
   behalten beide Arten, auch wenn sie Vorkommen abschneiden, M5, Runden 8
-  und 9; Beginn und Ende neu verwerfen sie, 243,
+  und 9; Beginn und Ende zu neuen Zeitpunkten verwerfen sie, 243,
   ein neues Muster ebenso, Runde 6); ein Termin mit
   eigener Zone vom iPhone oder aus einer Einladung und
   die Ablehnung nach 237 am echten Server; ob Exchange ein Ende in der Endzone
