@@ -38,7 +38,7 @@ use cal_zone::{Reading, WallPolicy, Zone};
 /// The clock a series' fields stand on: the zone its stored name names, by
 /// the core's one rule, or UTC.
 pub(crate) fn clock_of(tzid: Option<&str>) -> (Zone, Option<&'static str>) {
-    match crate::series_clock_zone(tzid).and_then(crate::canonical_zone) {
+    match crate::named_clock(tzid) {
         Some(name) => match Zone::named(name) {
             Some(zone) => (zone, Some(name)),
             None => (Zone::UTC, None),

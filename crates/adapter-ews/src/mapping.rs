@@ -2105,7 +2105,7 @@ fn ews_response_type(s: &str) -> AttendeeStatus {
 // stub `<t:CalendarItem>`. We render those blocks into raw strings
 // here and let `soap::update_calendar_item` wrap them in an envelope.
 
-use cal_core::NewEvent;
+use cal_core::{named_clock, NewEvent};
 
 use crate::soap::escape_xml;
 
@@ -2265,12 +2265,6 @@ pub(crate) fn new_event_to_calendar_item_xml_in<D: TimeZone>(
     Ok(out)
 }
 
-/// The canonical zone a stored zone name runs, or `None` for none, UTC, or a
-/// name tzdata does not know (`cal_core::series_clock_zone`).
-fn clock_zone(zone: Option<&str>) -> Option<&'static str> {
-    cal_core::series_clock_zone(zone).and_then(cal_core::canonical_zone)
-}
-
 /// Exchange's own UTC zone, written for an edge without a zone beside one with
 /// a zone (DESIGN-event-time-zone.md, T4), and where a zone is taken away
 /// (decision 99a). The read side takes it for no zone.
@@ -2389,11 +2383,11 @@ fn edge_after_update<'a>(
     server: Option<Option<&'a str>>,
     unproven: bool,
 ) -> Option<Option<&'a str>> {
-    if !unproven || clock_zone(edit).is_some() {
+    if !unproven || named_clock(edit).is_some() {
         return Some(edit);
     }
     match server {
-        Some(server) if clock_zone(server).is_some() => Some(server),
+        Some(server) if named_clock(server).is_some() => Some(server),
         Some(_) => Some(edit),
         None => None,
     }
@@ -2470,7 +2464,7 @@ fn zone_pair_for_update(
             return Ok(id_of(zone));
         };
         let held = servers(edge);
-        if held.is_some_and(|held| clock_zone(held) == Some(zone)) {
+        if held.is_some_and(|held| named_clock(held) == Some(zone)) {
             return Ok(EdgeId::Held);
         }
         if repeats {
@@ -2484,7 +2478,7 @@ fn zone_pair_for_update(
             "a zone Exchange cannot store does not go out; the edge keeps the server's",
         );
         Ok(match held {
-            Some(held) if clock_zone(held).is_some() => id_of(held),
+            Some(held) if named_clock(held).is_some() => id_of(held),
             // Stored as `UTC`: the edge stays without a zone.
             Some(None) if stored_as_utc(edge) => EdgeId::NoZone,
             _ => EdgeId::Held,
@@ -2503,8 +2497,8 @@ fn zone_pair_for_update(
         (EdgeId::NoZone, EdgeId::NoZone) => {
             let taken_away = match server {
                 Some(server) => {
-                    clock_zone(server.tzid.as_deref()).is_some()
-                        || clock_zone(server.end_tzid.as_deref()).is_some()
+                    named_clock(server.tzid.as_deref()).is_some()
+                        || named_clock(server.end_tzid.as_deref()).is_some()
                 }
                 None => needs_proof,
             };
@@ -2936,7 +2930,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         Some(server)
             if !may(EventField::EndZone)
                 && !may(EventField::Zone)
-                && clock_zone(rule_of.tzid.as_deref()) != clock_zone(server.tzid.as_deref()) =>
+                && named_clock(rule_of.tzid.as_deref()) != named_clock(server.tzid.as_deref()) =>
         {
             rule_of.end_tzid.as_deref()
         }
@@ -2964,8 +2958,8 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // (decision 106): a title saved blind writes no zone.
     let zones_change = match before {
         Some(server) => {
-            clock_zone(start_zone.flatten()) != clock_zone(server.tzid.as_deref())
-                || clock_zone(end_zone.flatten()) != clock_zone(server.end_tzid.as_deref())
+            named_clock(start_zone.flatten()) != named_clock(server.tzid.as_deref())
+                || named_clock(end_zone.flatten()) != named_clock(server.end_tzid.as_deref())
         }
         None => may(EventField::Zone) || may(EventField::EndZone),
     };
@@ -2983,7 +2977,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // them as before: a rule and its zone go together.
     let utc = DayZone::Tz(cal_core::Zone::UTC);
     let named_or_utc = |zone: Option<Option<&str>>, stored: Option<&DayZone>| {
-        clock_zone(zone.flatten()).is_some() || stored == Some(&utc)
+        named_clock(zone.flatten()).is_some() || stored == Some(&utc)
     };
     let insurance = (slot_changed || touches(EventField::AllDay))
         && named_or_utc(start_zone, stored.start.as_ref())
@@ -3028,7 +3022,7 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // definition is a new zone, which may drop a series' exceptions
     // (unmeasured for this case, 245).
     let end_changes = before.is_some_and(|server| {
-        clock_zone(end_zone.flatten()) != clock_zone(server.end_tzid.as_deref())
+        named_clock(end_zone.flatten()) != named_clock(server.end_tzid.as_deref())
     });
     let pair = pair.filter(|(start, end)| {
         !keeps_its_definition(stored, start, end, end_changes, landed.start)
@@ -7899,7 +7893,7 @@ mod tests {
                                     .flatten()
                                     .unwrap_or("UTC")
                             };
-                            let named = |zone: Option<&str>| clock_zone(zone).is_some();
+                            let named = |zone: Option<&str>| named_clock(zone).is_some();
                             let edges = [
                                 (
                                     before.tzid.as_deref(),

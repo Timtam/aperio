@@ -2002,7 +2002,7 @@ fn expand_occurrences(
     // get (`cal_core::series_clock`): a name tzdata knows, in any ASCII case and
     // untrimmed, that is not a UTC name. Anything else repeats in UTC rather
     // than dropping the series.
-    let zone = match cal_core::series_clock_zone(tzid).and_then(cal_core::canonical_zone) {
+    let zone = match cal_core::named_clock(tzid) {
         Some(canonical) => match RruleTz::named(canonical) {
             Some(tz) => tz,
             None => {

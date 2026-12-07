@@ -33,7 +33,7 @@
 //! ## Writing a zone
 //!
 //! A stored zone goes through the core's one rule for zones first
-//! (`cal_core::series_clock_zone`, then `cal_core::canonical_zone`): no zone, a
+//! (`cal_core::named_clock`): no zone, a
 //! UTC name or a name tzdata does not know writes no zone (decisions 14a, 26a);
 //! any spelling of a zone writes that zone's id, `Asia/Calcutta` as
 //! `India Standard Time`, and a merged place its target's (25b).
@@ -289,7 +289,7 @@ fn zone_of(read: WindowsZoneRead) -> Option<&'static str> {
 /// The Windows id Exchange gets for a series' stored zone. `server` is the
 /// list the server knows; `None`, or an empty list, when it could not be asked.
 pub fn windows_zone_for(tzid: Option<&str>, server: Option<&ServerTimeZones>) -> WindowsZoneWrite {
-    let Some(zone) = cal_core::series_clock_zone(tzid).and_then(cal_core::canonical_zone) else {
+    let Some(zone) = cal_core::named_clock(tzid) else {
         return WindowsZoneWrite::NoZone;
     };
     if let Some(windows) = lookup(ZONE_WINDOWS, zone) {

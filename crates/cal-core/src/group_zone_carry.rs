@@ -81,7 +81,7 @@ use serde::{Deserialize, Serialize};
 use crate::series_clock_change::{ClockMove, StartMove};
 use crate::wall_clock::clock_of;
 use crate::{
-    canonical_zone, series_clock_change, series_clock_zone, CalendarZones, ClockChangeAnswer,
+    named_clock, series_clock_change, series_clock_zone, CalendarZones, ClockChangeAnswer,
     ClockChangeQuestion, ClockChangeRefusal,
 };
 
@@ -228,12 +228,6 @@ fn instant(text: &str) -> Option<DateTime<Utc>> {
 
 fn instant_text(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::AutoSi, true)
-}
-
-/// The canonical zone a series' clock is, `None` for UTC (every UTC name,
-/// none, and a name tzdata does not know).
-fn named_clock(tzid: Option<&str>) -> Option<&'static str> {
-    series_clock_zone(tzid).and_then(canonical_zone)
 }
 
 /// Whether two stored zones are one clock (120a): both UTC, the same
@@ -609,12 +603,8 @@ pub fn zone_carry(q: &ZoneCarryQuestion) -> ZoneCarry {
 
     // (7) Calendar facts: the series' zone where the copy takes it. UTC is
     // stored by every calendar that stores a rule.
-    if !keeps_clock {
-        if let Some(zone) = named_clock(q.anchor_after.tzid.as_deref()) {
-            if !q.time_zones.stores(zone) {
-                return refused(ZoneCarryRefusal::ZoneNotStorable);
-            }
-        }
+    if !keeps_clock && !q.time_zones.fits(q.anchor_after.tzid.as_deref()) {
+        return refused(ZoneCarryRefusal::ZoneNotStorable);
     }
 
     // (8) The move, composed as the series' was: first the zone, then the
