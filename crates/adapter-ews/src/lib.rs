@@ -1613,6 +1613,12 @@ const REFUSED_UPDATE_CODES: &[&str] = &[
     // against its pattern before it saves anything (the zone-first live test,
     // an all-day daily series given a time).
     "ErrorOccurrenceTimeSpanTooBig",
+    // A property the save would leave invalid, named in `MessageXml`: an end
+    // before the start once the update is applied (live round F7, run 080806:
+    // a zone written alone relabels its edge's wall clock, and every refusal
+    // named `calendar:End`). The item kept its ChangeKey, its times and, on a
+    // series, its changed and deleted occurrences: nothing was saved.
+    "ErrorItemSavePropertyError",
 ];
 
 /// The code, without the namespace prefix a fault's `faultcode` carries
@@ -1876,7 +1882,11 @@ mod update_refusal_tests {
     /// which trying later helps (decision 270).
     #[test]
     fn a_soap_error_answer_to_an_update_is_a_refusal() {
-        for code in ["ErrorInvalidPropertySet", "ErrorCalendarInvalidRecurrence"] {
+        for code in [
+            "ErrorInvalidPropertySet",
+            "ErrorCalendarInvalidRecurrence",
+            "ErrorItemSavePropertyError",
+        ] {
             match to_update_error(soap(code)) {
                 CoreError::Forbidden(msg) => assert_eq!(msg, format!("server-refused: {code}")),
                 other => panic!("{code}: {other:?}"),

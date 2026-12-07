@@ -14753,6 +14753,195 @@ mod tests {
         assert_eq!(plan.rewrite, Some(cal_core::SeriesRewrite::Zone));
     }
 
+    /// Live round F7 (L-g, L-h): a zone written alone relabels the wall clock
+    /// Exchange stores at its edge, and Exchange refuses a save that leaves
+    /// the end before the start (`ErrorItemSavePropertyError`), judged on
+    /// the saved state only. So wherever a pair goes out that moves either
+    /// edge off the clock Exchange stores there, the slot follows the zones
+    /// in the same update, whatever opened the pair. A pair that moves no
+    /// clock may go alone: it relabels nothing (B1c, B9, B10).
+    #[test]
+    fn a_pair_that_moves_a_clock_always_brings_the_slot_after_it() {
+        use EventIdKind::{RecurringMaster, Single};
+        let (berlin, ny) = (Some("Europe/Berlin"), Some("America/New_York"));
+        let single = single_in(berlin, berlin);
+        let series = series_in(berlin, berlin);
+        let count_change = |before: &Event| {
+            let mut edit = before.clone();
+            edit.recurrence.as_mut().unwrap().rrule = "FREQ=DAILY;COUNT=7".into();
+            edit
+        };
+        let utc_end = StoredZones {
+            end: Some(DayZone::Tz(cal_core::Zone::UTC)),
+            ..w_europe_zones()
+        };
+        let mut all_day = timed_series(
+            "2026-11-01T23:00:00Z",
+            "FREQ=DAILY;COUNT=3",
+            "Europe/Berlin",
+        );
+        all_day.all_day = true;
+        all_day.end = "2026-11-02T23:00:00Z".parse().unwrap();
+        all_day.tzid = None;
+        let mut timed = all_day.clone();
+        timed.all_day = false;
+        timed.start = "2026-11-01T23:30:00Z".parse().unwrap();
+        timed.end = "2026-11-02T00:30:00Z".parse().unwrap();
+        timed.tzid = berlin.map(str::to_string);
+        let without_utc = ServerTimeZones::new([W_EUROPE]);
+        let storable = ServerTimeZones::new([W_EUROPE, "UTC"]);
+        // (case, edit, server copy, stored zones, server list, target, whether
+        // the pair must move a clock: None where either is allowed).
+        let cases: Vec<(
+            &str,
+            Event,
+            Event,
+            StoredZones,
+            Option<&ServerTimeZones>,
+            _,
+            _,
+        )> = vec![
+            (
+                "zone given",
+                single.clone(),
+                single_in(None, None),
+                StoredZones::utc(),
+                None,
+                Single,
+                Some(true),
+            ),
+            (
+                "flight",
+                single_in(berlin, ny),
+                single.clone(),
+                w_europe_zones(),
+                None,
+                Single,
+                Some(true),
+            ),
+            (
+                "removed",
+                single_in(None, None),
+                single.clone(),
+                w_europe_zones(),
+                None,
+                Single,
+                Some(true),
+            ),
+            (
+                "end removed",
+                single_in(berlin, None),
+                single.clone(),
+                w_europe_zones(),
+                None,
+                Single,
+                Some(true),
+            ),
+            (
+                "removed, no UTC listed",
+                single_in(None, None),
+                single.clone(),
+                w_europe_zones(),
+                Some(&without_utc),
+                Single,
+                None,
+            ),
+            (
+                "end not storable",
+                single_in(berlin, Some("Asia/Tokyo")),
+                single.clone(),
+                w_europe_zones(),
+                Some(&storable),
+                Single,
+                None,
+            ),
+            (
+                "moved",
+                moved(&single),
+                single.clone(),
+                w_europe_zones(),
+                None,
+                Single,
+                Some(false),
+            ),
+            (
+                "moved, end unreadable",
+                moved(&single_in(berlin, None)),
+                single_in(berlin, None),
+                berlin_and(None),
+                None,
+                Single,
+                None,
+            ),
+            (
+                "series end zone",
+                series_in(berlin, ny),
+                series.clone(),
+                w_europe_zones(),
+                None,
+                RecurringMaster,
+                Some(true),
+            ),
+            (
+                "series count, stored end UTC",
+                count_change(&series),
+                series.clone(),
+                utc_end,
+                None,
+                RecurringMaster,
+                Some(true),
+            ),
+            (
+                "series count",
+                count_change(&series),
+                series.clone(),
+                w_europe_zones(),
+                None,
+                RecurringMaster,
+                Some(false),
+            ),
+            (
+                "series count, defined",
+                count_change(&series),
+                series.clone(),
+                defined_w_europe_zones(),
+                None,
+                RecurringMaster,
+                None,
+            ),
+            (
+                "all-day series given a time",
+                timed,
+                all_day,
+                StoredZones::utc(),
+                None,
+                RecurringMaster,
+                Some(true),
+            ),
+        ];
+        for (case, edit, before, stored, server, kind, must_move) in cases {
+            let edit = proven(edit, &before);
+            let plan = plan_of(&edit, &before, &stored, server, kind).unwrap();
+            let uris = uris_of(&plan);
+            let last_zone = uris.iter().rposition(|u| u.ends_with("TimeZone"));
+            let (start_id, end_id) = zone_ids(&plan);
+            let moves = last_zone.is_some()
+                && (boundary_zone(start_id.as_deref(), None) != stored.start
+                    || boundary_zone(end_id.as_deref(), None) != stored.end);
+            if let Some(must_move) = must_move {
+                assert_eq!(moves, must_move, "{case}: {uris:?}");
+            }
+            if let (true, Some(last_zone)) = (moves, last_zone) {
+                let after = &uris[last_zone + 1..];
+                assert!(
+                    after.iter().any(|u| u == "calendar:Start")
+                        && after.iter().any(|u| u == "calendar:End"),
+                    "{case}: {uris:?}"
+                );
+            }
+        }
+    }
+
     /// A series whose end Exchange stores in `UTC` keeps it: a count change
     /// writes both zones as they are and the rule, but no slot, so nothing
     /// asks. Before 3d, the start's zone went on both edges and moved the end.
