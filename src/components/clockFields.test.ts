@@ -206,7 +206,9 @@ describe('changing a field on a series clock', () => {
 
   it('never lets the end come before the seconds a held start keeps', () => {
     for (const clock of [BERLIN, DEVICE_CLOCK]) {
-      const fields = fieldsAt('2026-11-02T08:00:30Z', '2026-11-02T09:00:30Z', clock);
+      // A minute long, so the end is on the start's day on every device clock
+      // (offsets are whole quarter hours: the start never shows hh:59).
+      const fields = fieldsAt('2026-11-02T08:00:30Z', '2026-11-02T08:01:30Z', clock);
       // The start's own minute, typed: 30 seconds before the instant it holds.
       const next = changeClockField(fields, 'endTime', fields.start.time);
       expect(next.end).toEqual(fields.start);
@@ -405,10 +407,12 @@ describe('a start and an end on two clocks (E7)', () => {
   });
 
   it("keeps a typed end where the end's clock cannot show the start it would clamp to", () => {
-    // The device reads 1 January 10000; the core's zone clock does not.
+    // The device reads 2 January 10000, which is after 9999 on every clock;
+    // the core's zone clock does not. (1 January would still be 9999 in UTC
+    // where the device is east of it.)
     const fields = typedOn(
       { start: DEVICE_CLOCK, end: BERLIN },
-      ['10000-01-01', '10:00'],
+      ['10000-01-02', '10:00'],
       ['9999-12-31', '09:00'],
     );
     const next = changeClockField(fields, 'endTime', '08:00');
