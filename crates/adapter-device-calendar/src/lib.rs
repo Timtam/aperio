@@ -96,9 +96,9 @@ pub struct DeviceAdapter {
     provider: Arc<dyn DeviceCalendarProvider>,
     source: AdapterSource,
     capabilities: Vec<Capability>,
-    /// The zone names the platform listed last (P2), for the spelling a write
+    /// The zone names the platform listed last (P2), for the spelling a create
     /// sends ([`PlatformZones::spelling`]). Read from every calendar listing;
-    /// a write before the first one in this run asks the bridge for a listing.
+    /// a create before the first one in this run asks the bridge for a listing.
     zones: Mutex<Option<Arc<PlatformZones>>>,
 }
 
@@ -339,7 +339,8 @@ struct DeviceCalendar {
 /// lists them on a calendar row (P2). The platform's own tzdata can be older
 /// or newer than Aperio's, and its spelling of a zone another (`Europe/Kiev`
 /// for `Europe/Kyiv`), so a zone counts as kept where the platform lists any
-/// name for it, and a write sends that name.
+/// name for it, and a create sends that name (an update a chosen zone from
+/// stage 2f on).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PlatformZones {
     /// Each name as the platform spells it, sorted, once.
@@ -364,8 +365,9 @@ impl PlatformZones {
     /// listed name that names a zone, canonical and sorted. The UTC names and
     /// the names tzdata does not know name none ([`cal_core::series_clock_zone`],
     /// T2), which [`CalendarZones::stores`] is never asked about. A zone the
-    /// platform knows only under another name counts, as a write sends that
-    /// name ([`Self::spelling`]).
+    /// platform knows only under another name counts, as a create sends that
+    /// name ([`Self::spelling`]); an update sends a chosen zone that way from
+    /// stage 2f on, and a read zone as read (3a).
     fn kept(&self) -> CalendarZones {
         let mut zones: Vec<String> = self
             .names
@@ -1317,9 +1319,14 @@ mod tests {
         assert_eq!(
             c.time_zones,
             cal_core::CalendarZones::Only(
-                ["America/New_York", "Asia/Kolkata", "Europe/Berlin", "Europe/Kyiv"]
-                    .map(str::to_string)
-                    .to_vec()
+                [
+                    "America/New_York",
+                    "Asia/Kolkata",
+                    "Europe/Berlin",
+                    "Europe/Kyiv"
+                ]
+                .map(str::to_string)
+                .to_vec()
             )
         );
     }
@@ -1328,7 +1335,7 @@ mod tests {
         PlatformZones::new(names.iter().map(|name| name.to_string()).collect())
     }
 
-    /// P2: a write names a zone as the platform lists it: the name itself
+    /// P2: a create names a zone as the platform lists it: the name itself
     /// where listed, else the canonical name, tzdata's spelling, or the first
     /// listed name for the same zone; none where the platform has no name
     /// for the zone.
@@ -1353,7 +1360,10 @@ mod tests {
         // Neither the name nor its zone listed: tzdata's spelling of the name
         // before the first other name for the zone.
         let merged = platform(&["Europe/Kiev", "Europe/Zaporozhye"]);
-        assert_eq!(merged.spelling("europe/zaporozhye"), Some("Europe/Zaporozhye"));
+        assert_eq!(
+            merged.spelling("europe/zaporozhye"),
+            Some("Europe/Zaporozhye")
+        );
         assert_eq!(zones.spelling("Customized Time Zone"), None);
     }
 
@@ -1789,18 +1799,12 @@ mod tests {
             (Some("europe/berlin"), Some("Asia/Calcutta"))
         );
         let utc_end = native_event(r#""tzid":"Europe/Berlin","end_tzid":"UTC""#, false);
-        assert_eq!(
-            zones_written(&event_write_update(&utc_end)),
-            (BERLIN, None)
-        );
+        assert_eq!(zones_written(&event_write_update(&utc_end)), (BERLIN, None));
         let all_day = Event {
             all_day: true,
             ..read.clone()
         };
-        assert_eq!(
-            zones_written(&event_write_update(&all_day)),
-            (None, None)
-        );
+        assert_eq!(zones_written(&event_write_update(&all_day)), (None, None));
         let none = event_write_update(&native_event("", false));
         let json = to_json(&none).unwrap();
         assert!(json.contains(r#""tzid":null"#), "{json}");
@@ -1960,11 +1964,11 @@ mod tests {
         assert_eq!(zones_of(&updated), (BERLIN, BERLIN));
     }
 
-    /// P2 end to end: a write before any listing in this run asks the bridge
+    /// P2 end to end: a create before any listing in this run asks the bridge
     /// for one, once, and spells as the platform lists; a listing keeps the
-    /// newest list for the writes after it.
+    /// newest list for the creates after it.
     #[test]
-    fn spells_a_write_as_the_last_listing_names_the_zones() {
+    fn spells_a_create_as_the_last_listing_names_the_zones() {
         let provider = std::sync::Arc::new(
             Recording::answering(r#""tzid":"Europe/Kiev""#)
                 .listing(r#"[{"id":"cal-1","name":"Work","zone_names":["Europe/Kiev","UTC"]}]"#),

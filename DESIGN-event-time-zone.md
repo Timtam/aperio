@@ -1545,8 +1545,10 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   mit Protokollzeile weg (F3).
 - **Zonenlisten der Handys (P2):** Jede Brücke liefert die Zonennamen ihrer
   Plattform je Kalender. Rust liest sie kanonisch, und der
-  Gerätekalender-Adapter schickt beim Anlegen und Ändern eine Schreibweise,
-  die die Plattform kennt (etwa `Europe/Kiev` für `Europe/Kyiv`).
+  Gerätekalender-Adapter schickt beim Anlegen eine Schreibweise, die die
+  Plattform kennt (etwa `Europe/Kiev` für `Europe/Kyiv`); ein Ändern schickt
+  eine gelesene Zone wie gelesen (3a) und eine gewählte ab 2f in der
+  Schreibweise der Plattform (2b).
 - **Wörter:** Die Zonen-Wörter des Editors ziehen nach `dialogs.event.zone`;
   `dialogs.seriesTimeZone` behält die Wörter der Liste und der Fragen.
   Deutsch und Englisch ändern sich im selben Commit, und ein Test hält fest,
@@ -1599,14 +1601,21 @@ Die Schritte, jeder lässt main lauffähig:
   Reihenfolge der Schreibweisen, dass die UTC-Namen nicht als Zone zählen
   (sie heißen „keine Zone“, T2), dass der Adapter die Liste behält, statt
   vor jedem Anlegen neu zu fragen, und dass ein Ändern bis 2f nichts
-  umschreibt (die Prüfrunde fand den Umbenennungsfall).
+  umschreibt (die Prüfrunde fand den Umbenennungsfall). Offen, auf einem
+  iPhone zu messen: ob `TimeZone.knownTimeZoneIdentifiers` Links wie
+  `US/Eastern` und die Zonen `Etc/GMT+2` usw. führt. Wenn nicht, benennt
+  ein Anlegen dort (auch Verschieben und Kopieren) einen gelesenen Link in
+  den kanonischen Namen um, obwohl EventKit ihn behielte, und die Liste
+  nennt `Etc/GMT±N` nicht, die EventKit speichert; Android führt beides.
   Neue Kalender-Angabe `clears_zone` (Vorgabe ja; Gerätekalender nein). Der
   Vertrag `shared/contracts/deviceEventZones.json` nennt den Schlüssel, das
   Prüfskript hält beide Brücken daran, und der Test in `cal-ffi` liest das
   Beispiel. Sichtbar wird das erst mit 2f: Bis dahin bieten die
   Gerätekalender keine Wiederholung (P1) und Einzeltermine keine Auswahl;
-  nur auf dem Umweg „Wiederholung erst in einem anderen Kalender gewählt“
-  (TODO) zeigt die Zonen-Auswahl der Serie schon die Liste der Plattform.
+  nur auf den Umwegen aus der TODO („Gerätekalender: eine Wiederholung fällt
+  auf Umwegen noch still weg“: eine Wiederholung aus einem anderen Kalender,
+  eine verschobene Serie, eine Datei im Editor) zeigt die Zonen-Auswahl der
+  Serie schon die Liste der Plattform.
 - **2c — Microsoft 365:** Vorkommen-Zeilen nur zum Lesen (H4).
 - **2d — Kern:** die Urteile je Rand, die Uhr je Rand und das Mitziehen (H7),
   mit Türen für beide Plattformen; getestet, noch nicht eingebaut.
@@ -1614,7 +1623,9 @@ Die Schritte, jeder lässt main lauffähig:
   eingebaut.
 - **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“
   nach ihrer Zeit bei jedem Termin mit Uhrzeit (E1, E2, E4, E6, E7, E9, E10,
-  T10, T12, H2, H5); die Hilfe neu („Die Zeitzone eines Termins“). Dazu
+  T10, T12, H2, H3, H5); die Hilfe neu („Die Zeitzone eines Termins“). Die
+  Zeile „Keine eigene Zeitzone“ bleibt markiert und gesperrt in der Liste, wo
+  der Kalender `clears_zone` nein sagt (H3). Dazu
   schickt ein Ändern im Gerätekalender eine gewählte Zone in der Schreibweise
   der Plattform, eine gelesene weiter wie gelesen (2b).
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der Abschluss.

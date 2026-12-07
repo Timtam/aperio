@@ -171,7 +171,8 @@ when caching:
 > take an event's zone away, leaving it without a zone of its own (decision
 > H3); the device calendars say false, since nothing proves a device row's
 > zone removed (A1). The editors are to read it from stage 2f on and then
-> not offer "no zone of its own".
+> keep "no zone of its own" in the zone list, marked with the reason, but not
+> let it be chosen (H3).
 > A listing without the fields reads as every zone, an end zone, no
 > occurrence zone and a zone a save can take away. The manifest no longer
 > names zones:

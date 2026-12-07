@@ -1119,7 +1119,7 @@ Vorschläge sind nicht aufgenommen.
       Schritten“). 2a gebaut: Die Felder eines Formulars tragen eine Uhr
       je Rand; sichtbar ändert sich nichts. 2b gebaut: Die Gerätekalender
       nennen die Zonen ihrer Plattform und sagen, dass ein Speichern dort
-      keine Zone nehmen kann; sichtbar nur auf dem Umweg unten.
+      keine Zone nehmen kann; sichtbar nur auf den Umwegen unten.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

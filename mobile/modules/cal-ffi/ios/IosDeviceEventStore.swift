@@ -301,7 +301,7 @@ final class IosDeviceEventStore: DeviceEventStoreBridge, @unchecked Sendable {
 
   /// The zone names Foundation knows, exactly as it spells them: the zones an
   /// event here can keep (DESIGN-event-time-zone.md, P2). Rust reads them into
-  /// the calendar's zones and spells a write with them; the same list on every
+  /// the calendar's zones and spells a create with them; the same list on every
   /// calendar row (shared/contracts/deviceEventZones.json).
   private static let zoneNames: [String] = TimeZone.knownTimeZoneIdentifiers
 

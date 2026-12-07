@@ -16218,7 +16218,11 @@ mod tests {
                 .unwrap()
                 .remove(0);
             runtime.block_on(adapter.update_event(read)).unwrap();
-            assert_eq!(last_written(&bridge)["tzid"], serde_json::json!(chosen), "{chosen}");
+            assert_eq!(
+                last_written(&bridge)["tzid"],
+                serde_json::json!(chosen),
+                "{chosen}"
+            );
         }
     }
 
