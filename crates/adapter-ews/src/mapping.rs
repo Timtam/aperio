@@ -2686,12 +2686,16 @@ pub(crate) fn event_to_update_field_xml_in<D: TimeZone>(
 pub(crate) struct UpdatePlan {
     pub(crate) set: String,
     pub(crate) del: String,
-    /// `Some` when the update writes a series' start and end, the clock of its
-    /// zone or its pattern again: Exchange then drops every changed and
-    /// deleted occurrence of it (the zone-first live test, L3a, M3, M6; round
-    /// 6, P1, P2). `None` for anything else, for an exception, for a copy that
-    /// is no series or one that is unknown, and for an edit that ends the
-    /// series (decisions 243-253).
+    /// `Some` when the update writes a series' start and end at new instants,
+    /// the clock of its start's zone or its pattern again: Exchange then drops
+    /// every changed and deleted occurrence of it (the zone-first live test,
+    /// L3a, M3, M6; round 6, P1, P2), or its end's zone where Exchange
+    /// stores the edges in a form no round measured (an edge Aperio cannot
+    /// name, only defines or stores as UTC, or an end with no zone of its
+    /// own). `None` for anything else — its range, its end's zone alone
+    /// where both edges are named (live round F7, B8, C1 to C4) —,
+    /// for an exception, for a copy that is no series or one that is
+    /// unknown, and for an edit that ends the series (decisions 243-253).
     pub(crate) rewrite: Option<cal_core::SeriesRewrite>,
     /// Where the series' deleted occurrences stand once the update has
     /// written it again, so they can be deleted again (decision 253).
@@ -2964,10 +2968,12 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         None => may(EventField::Zone) || may(EventField::EndZone),
     };
     // The zones ride along where the slot or the all-day flag is written, as
-    // insurance for the unmeasured claim that a server-side edit can drop a
-    // zone (measured for an all-day single, DESIGN-series-time-zone.md round
-    // 3; 3d, D3); the all-day flag read is the one the server keeps after
-    // this update (`landed`), and an all-day item never gets a zone (46a).
+    // insurance for the claim that a server-side edit can drop a zone
+    // (measured for an all-day single, DESIGN-series-time-zone.md round 3;
+    // 3d, D3; a timed single keeps its zone through a move without one, and
+    // the insurance is harmless: live round F7, Z9, B10); the all-day flag
+    // read is the one the server keeps after this update (`landed`), and an
+    // all-day item never gets a zone (46a).
     // Never over an edge Exchange stores in a form Aperio cannot name (an id
     // it cannot read): only where each edge has a zone or is stored as UTC. A
     // start Exchange defines in full keeps its definition while the clocks
@@ -3037,11 +3043,11 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     // read counts as another clock. The rule is written on the start's.
     let new_clock = pair.and_then(|(start, _)| boundary_zone(Some(start), None));
     let end_clock = pair.and_then(|(_, end)| boundary_zone(Some(end), None));
-    let clock_moves = zone_written
-        && (new_clock.is_none()
-            || new_clock.as_ref() != stored.start.as_ref()
-            || end_clock.is_none()
-            || end_clock.as_ref() != stored.end.as_ref());
+    let start_clock_moves =
+        zone_written && (new_clock.is_none() || new_clock.as_ref() != stored.start.as_ref());
+    let end_clock_moves =
+        zone_written && (end_clock.is_none() || end_clock.as_ref() != stored.end.as_ref());
+    let clock_moves = start_clock_moves || end_clock_moves;
     // An all-day item given a time of day (the zone-first live test): a zone
     // written first onto an all-day daily series makes Exchange put its days
     // on the new zone's midnights, two days long, and refuse the whole update
@@ -3281,9 +3287,16 @@ pub(crate) fn plan_update_in<D: TimeZone>(
     }
 
     // What the update writes again that makes Exchange drop the series'
-    // changed and deleted occurrences: its start and end (L3a, M3, M6), only
-    // its zone's clock (245), or its pattern under the same slot (round 6, P1,
-    // P2). Its range alone keeps them (M5; round 8, U1-U3; round 9, V1, V2).
+    // changed and deleted occurrences: its start and end at new instants
+    // (L3a, M3, M6), its start's clock (245), or its pattern under the same
+    // slot (round 6, P1, P2). Exchange drops them where the series' start
+    // time on its start zone, its length or its pattern changes (live round
+    // F7). Its range alone keeps them (M5; round 8, U1-U3; round 9, V1, V2;
+    // F7: C4, C5, f7d D1, f7d D2), and so does its end's clock alone: the
+    // slot then goes out again at the instants it had, so start time and
+    // length stay (F7: B8, C1 to C4, f7d D3: an end east or west of the
+    // start, over a switch, its zone taken away, beside a new count, beside
+    // a start whose zone was a name only; a moved occurrence stays moved).
     // Only a series the server holds, written as a series again, and never an
     // exception.
     let server_rule = before.and_then(|b| b.recurrence.as_ref());
@@ -3298,11 +3311,24 @@ pub(crate) fn plan_update_in<D: TimeZone>(
         .and_then(|rule| rule.map(|xml| pattern_of(&xml).to_string()));
     let pattern_changes =
         rule_written && written_pattern.is_some() && written_pattern != server_pattern.as_deref();
+    // The end's clock alone was measured where Exchange stores both edges on
+    // a zone Aperio names, other than UTC, and the end under its own id (F7:
+    // B8, C1 to C4 from Eastern, f7d D3 from a start named `Europe/Berlin`
+    // and an end with that id). Any other stored form still asks first, as
+    // no round started there: an edge Aperio cannot name or that Exchange
+    // only defines, one stored as UTC under any of tzdata's names for it or
+    // under the 43b marker, and an end with no zone of its own, which reads
+    // as the start's.
+    let named = |zone: &Option<DayZone>| {
+        matches!(zone, Some(DayZone::Tz(zone))
+            if cal_core::series_clock_zone(Some(zone.name())).is_some())
+    };
+    let end_named = named(&stored.start) && named(&stored.end) && !stored.end_borrowed;
     let rewrite = if !stays_a_series {
         None
     } else if slot_changed {
         Some(cal_core::SeriesRewrite::Slot)
-    } else if clock_moves {
+    } else if start_clock_moves || (end_clock_moves && !end_named) {
         Some(cal_core::SeriesRewrite::Zone)
     } else if pattern_changes {
         Some(cal_core::SeriesRewrite::Pattern)
@@ -3898,11 +3924,7 @@ pub(crate) fn all_day_end_zone(item: &ParsedItem) -> Option<DayZone> {
     if made_without_zone(item) {
         return Some(DayZone::Tz(cal_core::Zone::UTC));
     }
-    let blank_id = item
-        .end_time_zone
-        .as_deref()
-        .is_none_or(|id| id.trim().is_empty());
-    if blank_id && item.end_zone_definition.is_none() {
+    if end_borrows_the_start(item) {
         return all_day_zone(item);
     }
     boundary_zone(
@@ -3913,6 +3935,17 @@ pub(crate) fn all_day_end_zone(item: &ParsedItem) -> Option<DayZone> {
     )
 }
 
+/// Whether Exchange stores no zone of the end's own: a blank id and no
+/// definition, outside the 43b marker. The end then reads as the start's.
+fn end_borrows_the_start(item: &ParsedItem) -> bool {
+    !made_without_zone(item)
+        && item
+            .end_time_zone
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
+        && item.end_zone_definition.is_none()
+}
+
 /// The zones Exchange stores an item's two boundaries in, read with its copy
 /// at write time (`api::read_before`): [`all_day_zone`] and
 /// [`all_day_end_zone`]. `None` where Exchange names none Aperio can read, or
@@ -3921,6 +3954,9 @@ pub(crate) fn all_day_end_zone(item: &ParsedItem) -> Option<DayZone> {
 pub(crate) struct StoredZones {
     pub(crate) start: Option<DayZone>,
     pub(crate) end: Option<DayZone>,
+    /// Exchange stores no zone of the end's own (a blank id and no
+    /// definition), so `end` is the start's, as the reader reads it.
+    pub(crate) end_borrowed: bool,
 }
 
 impl StoredZones {
@@ -3928,6 +3964,7 @@ impl StoredZones {
         Self {
             start: all_day_zone(item),
             end: all_day_end_zone(item),
+            end_borrowed: end_borrows_the_start(item),
         }
     }
 
@@ -3936,6 +3973,7 @@ impl StoredZones {
         Self {
             start: Some(DayZone::Tz(cal_core::Zone::UTC)),
             end: Some(DayZone::Tz(cal_core::Zone::UTC)),
+            end_borrowed: false,
         }
     }
 }
@@ -9806,6 +9844,8 @@ mod tests {
             assert_eq!(item.end_time_zone.as_deref(), Some("Europe/Berlin"));
             // A name that is a clock by itself keeps no definition either.
             assert_eq!(item.start_zone_definition, None);
+            // The end has an id of its own (f7d, D3 started here).
+            assert!(!StoredZones::of(&item).end_borrowed);
             let event = to_event(item, "FID|CK").unwrap();
             let recurrence = event.recurrence.expect("the series' rule");
             assert_eq!(recurrence.rrule, "FREQ=WEEKLY;BYDAY=MO;COUNT=4");
@@ -9826,6 +9866,10 @@ mod tests {
                 Some("W. Europe Standard Time")
             );
             assert_eq!(item.end_time_zone.as_deref(), Some(""));
+            // No zone of the end's own: it is stored as the start's.
+            let stored = StoredZones::of(&item);
+            assert!(stored.end_borrowed);
+            assert_eq!(stored.end, stored.start);
         }
     }
 
@@ -12116,6 +12160,7 @@ mod tests {
         StoredZones {
             start: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
             end: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
+            end_borrowed: false,
         }
     }
 
@@ -12129,6 +12174,7 @@ mod tests {
         StoredZones {
             start: Some(DayZone::Rules(rules.clone())),
             end: Some(DayZone::Rules(rules)),
+            end_borrowed: false,
         }
     }
 
@@ -12321,6 +12367,7 @@ mod tests {
         let zones = |start: cal_core::Zone, end: cal_core::Zone| StoredZones {
             start: Some(DayZone::Tz(start)),
             end: Some(DayZone::Tz(end)),
+            end_borrowed: false,
         };
         let cases = [
             // Measured good live (R3-3): W. Europe, Berlin device.
@@ -12407,6 +12454,7 @@ mod tests {
         let stored = StoredZones {
             start: Some(custom.clone()),
             end: Some(custom),
+            end_borrowed: false,
         };
         let (before, edit) = moved_single(&device);
         let (set, _) = event_to_update_field_xml_in(
@@ -12727,6 +12775,7 @@ mod tests {
             let mixed = StoredZones {
                 start: start.clone(),
                 end: end.clone(),
+                end_borrowed: false,
             };
             let plan = planned(&longer, &before, &mixed, EventIdKind::RecurringMaster);
             assert_eq!(field_uris(&plan.set), ["calendar:Recurrence"], "{end:?}");
@@ -12736,15 +12785,16 @@ mod tests {
         let far_end = StoredZones {
             start,
             end: Some(DayZone::Tz(crate::test_zone("Asia/Tokyo"))),
+            end_borrowed: false,
         };
         let plan = planned(&longer, &before, &far_end, EventIdKind::RecurringMaster);
         assert_eq!(zone_fields(&plan.set), 2, "{}", plan.set);
     }
 
-    /// Exchange drops a series' changed and deleted occurrences when its slot
-    /// is written again (the zone-first live test, L3a, M3), and a zone switch
-    /// that moves the clock writes it: the plan says it rewrites the zone, so
-    /// the write path asks first (decisions 245, 247). Paris shows Berlin's
+    /// Exchange drops a series' changed and deleted occurrences when a save
+    /// moves its start time on its start zone (the zone-first live test, L3a,
+    /// M3), and a zone switch that moves the start's clock does: the plan says
+    /// it rewrites the zone, so the write path asks first (decisions 245, 247). Paris shows Berlin's
     /// time, but Exchange stores it as another zone (`Romance Standard Time`),
     /// which counts as another clock (240): a rewrite too. Every occurrence
     /// moves as the first one, so a deleted one keeps its place (253). Under
@@ -12852,6 +12902,7 @@ mod tests {
         StoredZones {
             start: Some(DayZone::Tz(crate::test_zone("America/New_York"))),
             end: Some(DayZone::Tz(crate::test_zone("America/New_York"))),
+            end_borrowed: false,
         }
     }
 
@@ -13611,13 +13662,15 @@ mod tests {
     /// the slot and keep every occurrence's place; a day move that keeps the
     /// old weekday cannot be placed. The days or the interval alone rewrite
     /// the pattern, and a deleted occurrence stays at its instant (round 6,
-    /// P1, P2). How many times or until when (M5; round 8, U1-U3; round 9,
-    /// V1, V2), the title,
-    /// a rule removed, an exception and a single made a series rewrite
-    /// nothing.
+    /// P1, P2). A start on another clock rewrites the zone and keeps every
+    /// place (245). How many times or until when (M5; round 8, U1-U3; round
+    /// 9, V1, V2), the end's zone alone (live round F7, B8, C1 to C3) or
+    /// beside a new count (C4; beside an end date it is derived from C4 and
+    /// round 8, unmeasured), the title, a rule removed, an exception and a
+    /// single made a series rewrite nothing.
     #[test]
     fn each_save_says_what_it_rewrites_and_where_deleted_ones_stand() {
-        use cal_core::SeriesRewrite::{Pattern, Slot};
+        use cal_core::SeriesRewrite::{Pattern, Slot, Zone};
         let before = timed_series(
             "2026-11-02T09:00:00Z",
             "FREQ=WEEKLY;BYDAY=MO;COUNT=4",
@@ -13689,6 +13742,77 @@ mod tests {
                 with(&rule("FREQ=WEEKLY;BYDAY=MO;UNTIL=20261116T225959Z")),
                 None,
                 Placement::Unknown,
+            ),
+            (
+                "its start in Tokyo",
+                with(&|e| e.tzid = Some("Asia/Tokyo".into())),
+                Some(Zone),
+                Placement::Shifted,
+            ),
+            (
+                "its end in New York",
+                with(&|e| e.end_tzid = Some("America/New_York".into())),
+                None,
+                Placement::Unknown,
+            ),
+            (
+                "its end in London",
+                with(&|e| e.end_tzid = Some("Europe/London".into())),
+                None,
+                Placement::Unknown,
+            ),
+            (
+                "its end without a zone",
+                with(&|e| e.end_tzid = None),
+                None,
+                Placement::Unknown,
+            ),
+            (
+                "its end in New York, five times",
+                with(&|e| {
+                    e.end_tzid = Some("America/New_York".into());
+                    e.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;BYDAY=MO;COUNT=5".into();
+                }),
+                None,
+                Placement::Unknown,
+            ),
+            (
+                "its end in New York, until the 16th",
+                with(&|e| {
+                    e.end_tzid = Some("America/New_York".into());
+                    e.recurrence.as_mut().unwrap().rrule =
+                        "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261116T225959Z".into();
+                }),
+                None,
+                Placement::Unknown,
+            ),
+            (
+                "its end in New York, Mondays and Wednesdays",
+                with(&|e| {
+                    e.end_tzid = Some("America/New_York".into());
+                    e.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4".into();
+                }),
+                Some(Pattern),
+                Placement::Same,
+            ),
+            (
+                "its end in New York, an hour later",
+                with(&|e| {
+                    e.end_tzid = Some("America/New_York".into());
+                    e.start += chrono::Duration::hours(1);
+                    e.end += chrono::Duration::hours(1);
+                }),
+                Some(Slot),
+                Placement::Shifted,
+            ),
+            (
+                "its start in Tokyo, its end in New York",
+                with(&|e| {
+                    e.tzid = Some("Asia/Tokyo".into());
+                    e.end_tzid = Some("America/New_York".into());
+                }),
+                Some(Zone),
+                Placement::Shifted,
             ),
             (
                 "renamed",
@@ -13779,6 +13903,7 @@ mod tests {
         let end_in_utc = StoredZones {
             start: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
             end: Some(DayZone::Tz(cal_core::Zone::UTC)),
+            end_borrowed: false,
         };
         for zones in [w_europe_zones(), end_in_utc, StoredZones::default()] {
             let mut renamed = reordered.clone();
@@ -14106,14 +14231,21 @@ mod tests {
             "{set}"
         );
 
-        // That slot drops the series' occurrences (245): the rule change
-        // rewrites the zone, though the edit keeps the series' zone, so the
-        // write path asks first (247). The cut of a split is such a rule
-        // change too.
+        // Only the end's clock moves, but from an end stored as `UTC`: no
+        // live round started from there (F7 changed ends from Eastern and
+        // from `Europe/Berlin`), so the rule change still counts as a zone
+        // rewrite and the write path asks first (245, 247). The cut of a
+        // split is such a rule change too.
         for rrule in ["FREQ=WEEKLY;COUNT=5", "FREQ=WEEKLY;UNTIL=20261115T225959Z"] {
             let mut edit = before.clone();
             edit.recurrence.as_mut().unwrap().rrule = rrule.into();
             let plan = planned(&edit, &before, &stored, EventIdKind::RecurringMaster);
+            assert_eq!(
+                field_uris(&plan.set),
+                [&ZONE[..], &SLOT[..], &["calendar:Recurrence"][..]].concat(),
+                "{rrule}: {}",
+                plan.set
+            );
             assert_eq!(plan.rewrite, Some(cal_core::SeriesRewrite::Zone), "{rrule}");
         }
     }
@@ -14535,6 +14667,7 @@ mod tests {
         StoredZones {
             start: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
             end,
+            end_borrowed: false,
         }
     }
 
@@ -14731,8 +14864,11 @@ mod tests {
         }
     }
 
-    /// An end's zone alone: both zones, then the slot on the new clocks, and
-    /// a series asks first, as for a zone change (245).
+    /// An end's zone alone: both zones, then the slot on the new clocks. A
+    /// series does not ask first: the slot goes out at the instants it had,
+    /// and Exchange keeps its changed and deleted occurrences (live round F7,
+    /// B8, C1 to C3). Its start's zone is another matter (245, below in
+    /// `each_save_says_what_it_rewrites_and_where_deleted_ones_stand`).
     #[test]
     fn an_end_zone_change_alone_writes_both_zones_then_the_slot() {
         let before = series_in(Some("Europe/Berlin"), Some("Europe/Berlin"));
@@ -14750,7 +14886,267 @@ mod tests {
         .unwrap();
         assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
         assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(EASTERN)));
+        assert_eq!(plan.rewrite, None);
+
+        // Measured only for an end Exchange stores on a zone Aperio names
+        // other than UTC: one it cannot name, only defines, or stores as
+        // `UTC` (or under the 43b marker, which reads as UTC) still asks
+        // first.
+        for end in [
+            None,
+            defined_w_europe_zones().end,
+            Some(DayZone::Tz(cal_core::Zone::UTC)),
+        ] {
+            let stored = StoredZones {
+                end: end.clone(),
+                ..w_europe_zones()
+            };
+            let plan =
+                plan_of(&edit, &before, &stored, None, EventIdKind::RecurringMaster).unwrap();
+            assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{end:?}: {}", plan.set);
+            assert_eq!(plan.rewrite, Some(cal_core::SeriesRewrite::Zone), "{end:?}");
+        }
+
+        // A start Exchange only defines gets an id in place of its
+        // definition when the end changes (279, unmeasured): still asks.
+        let stored = StoredZones {
+            end: Some(DayZone::Tz(crate::test_zone("Europe/Berlin"))),
+            ..defined_w_europe_zones()
+        };
+        let plan = plan_of(&edit, &before, &stored, None, EventIdKind::RecurringMaster).unwrap();
+        assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{}", plan.set);
         assert_eq!(plan.rewrite, Some(cal_core::SeriesRewrite::Zone));
+
+        // Neither did a round start from an end under another of tzdata's
+        // names for UTC, nor from an end with no zone of its own, read as
+        // the start's.
+        for stored in [
+            StoredZones {
+                end: Some(DayZone::Tz(crate::test_zone("Etc/UTC"))),
+                ..w_europe_zones()
+            },
+            StoredZones {
+                end: Some(DayZone::Tz(crate::test_zone("GMT"))),
+                ..w_europe_zones()
+            },
+            StoredZones {
+                end_borrowed: true,
+                ..w_europe_zones()
+            },
+        ] {
+            let plan =
+                plan_of(&edit, &before, &stored, None, EventIdKind::RecurringMaster).unwrap();
+            assert_eq!(uris_of(&plan), ZONES_THEN_SLOT, "{stored:?}: {}", plan.set);
+            assert_eq!(
+                plan.rewrite,
+                Some(cal_core::SeriesRewrite::Zone),
+                "{stored:?}"
+            );
+        }
+
+        // Nor from a start stored as UTC beside a named end.
+        let before = series_in(None, Some("Europe/Berlin"));
+        let edit = proven(series_in(None, Some("America/New_York")), &before);
+        let stored = StoredZones {
+            start: Some(DayZone::Tz(cal_core::Zone::UTC)),
+            ..w_europe_zones()
+        };
+        let plan = plan_of(&edit, &before, &stored, None, EventIdKind::RecurringMaster).unwrap();
+        assert_eq!(
+            plan.rewrite,
+            Some(cal_core::SeriesRewrite::Zone),
+            "{}",
+            plan.set
+        );
+    }
+
+    /// Live round F7 (L-g, L-h): a zone written alone relabels the wall clock
+    /// Exchange stores at its edge, and Exchange refuses a save that leaves
+    /// the end before the start (`ErrorItemSavePropertyError`), judged on
+    /// the saved state only. So wherever a pair goes out that moves either
+    /// edge off the clock Exchange stores there, the slot follows the zones
+    /// in the same update, whatever opened the pair. A pair that moves no
+    /// clock may go alone: it relabels nothing (B1c, B9, B10).
+    #[test]
+    fn a_pair_that_moves_a_clock_always_brings_the_slot_after_it() {
+        use EventIdKind::{RecurringMaster, Single};
+        let (berlin, ny) = (Some("Europe/Berlin"), Some("America/New_York"));
+        let single = single_in(berlin, berlin);
+        let series = series_in(berlin, berlin);
+        let count_change = |before: &Event| {
+            let mut edit = before.clone();
+            edit.recurrence.as_mut().unwrap().rrule = "FREQ=WEEKLY;COUNT=7".into();
+            edit
+        };
+        let utc_end = StoredZones {
+            end: Some(DayZone::Tz(cal_core::Zone::UTC)),
+            ..w_europe_zones()
+        };
+        let mut all_day = timed_series(
+            "2026-11-01T23:00:00Z",
+            "FREQ=DAILY;COUNT=3",
+            "Europe/Berlin",
+        );
+        all_day.all_day = true;
+        all_day.end = "2026-11-02T23:00:00Z".parse().unwrap();
+        all_day.tzid = None;
+        let mut timed = all_day.clone();
+        timed.all_day = false;
+        timed.start = "2026-11-01T23:30:00Z".parse().unwrap();
+        timed.end = "2026-11-02T00:30:00Z".parse().unwrap();
+        timed.tzid = berlin.map(str::to_string);
+        let without_utc = ServerTimeZones::new([W_EUROPE]);
+        let storable = ServerTimeZones::new([W_EUROPE, "UTC"]);
+        // (case, edit, server copy, stored zones, server list, target, whether
+        // the pair must move a clock: None where either is allowed).
+        let cases: Vec<(
+            &str,
+            Event,
+            Event,
+            StoredZones,
+            Option<&ServerTimeZones>,
+            _,
+            _,
+        )> = vec![
+            (
+                "zone given",
+                single.clone(),
+                single_in(None, None),
+                StoredZones::utc(),
+                None,
+                Single,
+                Some(true),
+            ),
+            (
+                "flight",
+                single_in(berlin, ny),
+                single.clone(),
+                w_europe_zones(),
+                None,
+                Single,
+                Some(true),
+            ),
+            (
+                "removed",
+                single_in(None, None),
+                single.clone(),
+                w_europe_zones(),
+                None,
+                Single,
+                Some(true),
+            ),
+            (
+                "end removed",
+                single_in(berlin, None),
+                single.clone(),
+                w_europe_zones(),
+                None,
+                Single,
+                Some(true),
+            ),
+            (
+                "removed, no UTC listed",
+                single_in(None, None),
+                single.clone(),
+                w_europe_zones(),
+                Some(&without_utc),
+                Single,
+                None,
+            ),
+            (
+                "end not storable",
+                single_in(berlin, Some("Asia/Tokyo")),
+                single.clone(),
+                w_europe_zones(),
+                Some(&storable),
+                Single,
+                None,
+            ),
+            (
+                "moved",
+                moved(&single),
+                single.clone(),
+                w_europe_zones(),
+                None,
+                Single,
+                Some(false),
+            ),
+            (
+                "moved, end unreadable",
+                moved(&single_in(berlin, None)),
+                single_in(berlin, None),
+                berlin_and(None),
+                None,
+                Single,
+                None,
+            ),
+            (
+                "series end zone",
+                series_in(berlin, ny),
+                series.clone(),
+                w_europe_zones(),
+                None,
+                RecurringMaster,
+                Some(true),
+            ),
+            (
+                "series count, stored end UTC",
+                count_change(&series),
+                series.clone(),
+                utc_end,
+                None,
+                RecurringMaster,
+                Some(true),
+            ),
+            (
+                "series count",
+                count_change(&series),
+                series.clone(),
+                w_europe_zones(),
+                None,
+                RecurringMaster,
+                Some(false),
+            ),
+            (
+                "series count, defined",
+                count_change(&series),
+                series.clone(),
+                defined_w_europe_zones(),
+                None,
+                RecurringMaster,
+                None,
+            ),
+            (
+                "all-day series given a time",
+                timed,
+                all_day,
+                StoredZones::utc(),
+                None,
+                RecurringMaster,
+                Some(true),
+            ),
+        ];
+        for (case, edit, before, stored, server, kind, must_move) in cases {
+            let edit = proven(edit, &before);
+            let plan = plan_of(&edit, &before, &stored, server, kind).unwrap();
+            let uris = uris_of(&plan);
+            let last_zone = uris.iter().rposition(|u| u.ends_with("TimeZone"));
+            let (start_id, end_id) = zone_ids(&plan);
+            let moves = last_zone.is_some()
+                && (boundary_zone(start_id.as_deref(), None) != stored.start
+                    || boundary_zone(end_id.as_deref(), None) != stored.end);
+            if let Some(must_move) = must_move {
+                assert_eq!(moves, must_move, "{case}: {uris:?}");
+            }
+            if let (true, Some(last_zone)) = (moves, last_zone) {
+                let after = &uris[last_zone + 1..];
+                assert!(
+                    after.iter().any(|u| u == "calendar:Start")
+                        && after.iter().any(|u| u == "calendar:End"),
+                    "{case}: {uris:?}"
+                );
+            }
+        }
     }
 
     /// A series whose end Exchange stores in `UTC` keeps it: a count change
@@ -14973,6 +15369,7 @@ mod tests {
         let stored = StoredZones {
             start: Some(tokyo.clone()),
             end: Some(tokyo),
+            end_borrowed: false,
         };
         let plan = plan_of(&edit, &server, &stored, None, EventIdKind::RecurringMaster).unwrap();
         assert_eq!(zone_ids(&plan), named(Some(W_EUROPE), Some(W_EUROPE)));

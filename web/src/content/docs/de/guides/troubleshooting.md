@@ -305,14 +305,21 @@ Ende der Serie neu. Exchange verwirft dabei ein Vorkommen, das einzeln geändert
 wurde: Es nimmt wieder die Angaben der Serie an. Trotzdem speichern?“
 
 Exchange verwirft jedes einzeln geänderte und jedes gelöschte Vorkommen einer
-Serie, sobald Aperio ihren Beginn und ihr Ende, ihre Zeitzone oder das Muster
-ihrer Wiederholung neu schreibt: wenn du die Serie auf eine andere Uhrzeit oder
-einen anderen Tag legst, ihre Dauer änderst, sie ganztägig machst oder andere
-Wochentage, einen anderen Abstand oder eine andere Häufigkeit wählst (täglich
-statt wöchentlich). Titel, Ort und Erinnerung ändern daran nichts, und in aller
-Regel auch die Anzahl der Termine und ihr Ende nicht; dann fragt Aperio nicht.
-Nur bei einer Serie, deren Zeitzone Aperio mit ihrer Wiederholung neu schreibt
-(siehe unten), bringen auch sie die Frage.
+Serie, sobald sich die Uhrzeit ihres Beginns, ihre Dauer oder das Muster ihrer
+Wiederholung ändert: wenn du die Serie auf eine andere Uhrzeit oder einen
+anderen Tag legst, ihre Dauer änderst, sie ganztägig machst, ihr eine andere
+Zeitzone gibst oder andere Wochentage, einen anderen Abstand oder eine andere
+Häufigkeit wählst (täglich statt wöchentlich). Titel, Ort und Erinnerung ändern
+daran nichts, und in aller Regel auch die Anzahl der Termine und ihr Ende nicht;
+dann fragt Aperio nicht. Nur bei einer Serie, deren Zeitzone Aperio mit ihrer
+Wiederholung neu schreibt (siehe unten), bringen auch sie die Frage.
+
+Eine andere Zeitzone nur für das Ende der Termine, etwa bei einem Flug, ändert
+daran ebenfalls nichts: Die Termine bleiben zu denselben Zeiten, und Exchange
+behält die Vorkommen; Aperio fragt nicht. Nur wenn Exchange Beginn oder Ende
+bisher ohne Zeitzone speichert oder in einer Zeitzone, die Aperio nicht genauso
+zurückschreiben kann (etwa eine eigene Zeitzone aus einem anderen Programm),
+fragt es weiter.
 
 Gelöschte Vorkommen löscht Aperio nach dem Speichern selbst wieder, dort, wo sie
 jetzt stehen. Nur wenn du das Muster und die Uhrzeit oder den Tag zugleich
@@ -420,11 +427,11 @@ also beide. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
 - **iCloud, andere CalDAV-Kalender und Google** behalten auch die Zeitzone
   eines einzeln geänderten Termins einer Serie. Ein Termin der Serie, den du
   zum ersten Mal änderst, bekommt die Zeitzone der Serie.
-- **Exchange**: Für einen einzeln geänderten Termin schreibt Aperio keine
-  Zeitzone. Ein Termin der Serie, den Aperio zu einem eigenen Termin macht,
-  bekommt die Zeitzone der Serie: wenn du ihn zum ersten Mal änderst oder
-  einen schon geänderten über einen anderen Termin der Serie hinaus
-  verschiebst.
+- **Exchange**: Ein einzeln geänderter Termin einer Serie hat dort immer die
+  Zeitzone der Serie; eine eigene kann Exchange für ihn nicht speichern. Ein
+  Termin der Serie, den Aperio zu einem eigenen Termin macht, bekommt ebenfalls
+  die Zeitzone der Serie: wenn du ihn zum ersten Mal änderst oder einen schon
+  geänderten über einen anderen Termin der Serie hinaus verschiebst.
 - **Microsoft 365**: Dort liest Aperio Serien nur als einzelne Termine. Jeder
   Termin einer Serie geht weiter in UTC hinaus, zur richtigen Uhrzeit, bis
   Aperio Serien von Microsoft 365 liest.

@@ -1108,6 +1108,27 @@ Vorschläge sind nicht aufgenommen.
       Graph-Adapter Serienköpfe liest („Microsoft 365 zeigt Serien nur als
       einzelne Vorkommen“). Damit ist Stufe 1 gebaut; offen bleiben die
       Auswahl in den Editoren (Stufe 2) und die übrigen Wege (Stufe 3).
+      ↳ Live-Runde F7 bei Exchange gemessen (2026-12-07, `ews-zones` `f7`
+      bis `f7d`, vier Läufe, alles bestanden; Ergebnisse in
+      DESIGN-event-time-zone.md nach der F7-Liste). Seither fragt Aperio
+      vor einem Wechsel nur der Endzone einer Serie nicht mehr, wo
+      Exchange beide Ränder unter einer benannten Zone speichert, und
+      `ErrorItemSavePropertyError` gilt als Ablehnung des Servers.
+- [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
+      liegenden Zonen.** `plan_update_in`
+      (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
+      ganztägigen Termins als Mitternacht ihres Tages, jeden Rand in der
+      Zone, in der Exchange ihn speichert (`all_day_boundary`, 47a, 233).
+      Speichert Exchange den Beginn westlich und das Ende weit östlich (etwa
+      UTC-12 und UTC+14, ein ganztägig gemachter Flug), liegt die
+      Mitternacht des Endes vor der des Beginns, und Exchange lehnt das
+      Speichern ab (`ErrorItemSavePropertyError`, F7, L-h); Aperio meldet
+      es seit F7 als Ablehnung. Selten: Aperio schreibt einem ganztägigen
+      Termin keine Zone (46a), und in Tonis Kalender hat kein Termin mit
+      Uhrzeit zwei verschiedene Uhren (F7, V3; die ganztägigen zählte V3
+      nicht). Weg, falls es vorkommt: das Ende eines
+      ganztägigen Termins nie vor die Mitternacht des Beginns legen und
+      vorher an einem solchen Termin messen, welchen Tag Outlook dann zeigt.
 - [ ] **Die Zonen-Definition einer Serie für ihre späteren Jahre bauen.**
       `with_vtimezone` (crates/ical-mapping/src/mapping.rs) baut die
       VTIMEZONE einer Serie für ihr Startjahr (`vtimezone_for`). Hielt die

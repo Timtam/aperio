@@ -1613,6 +1613,13 @@ const REFUSED_UPDATE_CODES: &[&str] = &[
     // against its pattern before it saves anything (the zone-first live test,
     // an all-day daily series given a time).
     "ErrorOccurrenceTimeSpanTooBig",
+    // A property the save would leave invalid, named in `MessageXml`: an end
+    // before the start once the update is applied (live round F7, run 080806:
+    // a zone written alone relabels its edge's wall clock, and every refusal
+    // named `calendar:End`). The item kept its ChangeKey (the run's SOAP
+    // protocol, Z7 and S1: the same ChangeKey before and after the refused
+    // update): nothing was saved.
+    "ErrorItemSavePropertyError",
 ];
 
 /// The code, without the namespace prefix a fault's `faultcode` carries
@@ -1876,7 +1883,11 @@ mod update_refusal_tests {
     /// which trying later helps (decision 270).
     #[test]
     fn a_soap_error_answer_to_an_update_is_a_refusal() {
-        for code in ["ErrorInvalidPropertySet", "ErrorCalendarInvalidRecurrence"] {
+        for code in [
+            "ErrorInvalidPropertySet",
+            "ErrorCalendarInvalidRecurrence",
+            "ErrorItemSavePropertyError",
+        ] {
             match to_update_error(soap(code)) {
                 CoreError::Forbidden(msg) => assert_eq!(msg, format!("server-refused: {code}")),
                 other => panic!("{code}: {other:?}"),
@@ -4188,6 +4199,53 @@ mod server_zone_tests {
                 .iter()
                 .any(|b| b.contains("<m:UpdateItem")),
             "the update goes out"
+        );
+    }
+
+    /// Live round F7 through the adapter (B8, C1 to C4): the same series with
+    /// a changed and a deleted occurrence, only its end put in London. Both
+    /// zones and then the slot go out, the slot at the instants it had, and
+    /// Exchange keeps both occurrences: nothing is asked, no occurrence is
+    /// looked up, none is deleted again.
+    #[tokio::test]
+    async fn an_end_zone_change_on_a_series_with_changes_goes_out_unasked() {
+        let stored = stored_with_occurrences(true, true);
+        let mut server = Server::new_async().await;
+        let stored_again = stored.clone();
+        let requests = serve_routed(&mut server, move |body, _| {
+            if body.contains("<m:UpdateItem") {
+                updated("CK2")
+            } else {
+                stored_again.clone()
+            }
+        })
+        .await;
+        let adapter = EwsAdapter::new(server.url(), alice());
+        let saved = adapter
+            .update_event(opened_and_edited(&stored, |e| {
+                e.end_tzid = Some("Europe/London".into());
+            }))
+            .await
+            .expect("no question first");
+        assert!(saved.deletions_not_restored.is_empty());
+        let requests = requests.lock().unwrap();
+        let update = requests
+            .iter()
+            .find(|b| b.contains("<m:UpdateItem"))
+            .expect("the update goes out");
+        assert!(
+            update.contains(r#"<t:EndTimeZone Id="GMT Standard Time"/>"#),
+            "{update}"
+        );
+        assert!(
+            update.contains("<t:Start>2026-11-02T09:00:00Z</t:Start>"),
+            "{update}"
+        );
+        assert!(
+            !requests
+                .iter()
+                .any(|b| b.contains("InstanceIndex") || b.contains("<m:DeleteItem")),
+            "no occurrence is looked up or deleted again"
         );
     }
 
