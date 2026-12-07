@@ -170,7 +170,8 @@ impl BusyDetail {
 pub enum SeriesRewrite {
     /// Start and end: a move, a new length, all-day on or off.
     Slot,
-    /// Only the zone, whose clock is another than the stored one.
+    /// Only the start's zone, whose clock is another than the stored one (a
+    /// series repeats on it).
     Zone,
     /// The pattern: its frequency, the days, the interval it repeats on.
     Pattern,

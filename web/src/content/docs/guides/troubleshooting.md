@@ -276,14 +276,16 @@ start and end again. Exchange then drops one occurrence that was changed on its
 own: it takes the series' details again. Save anyway?"
 
 Exchange drops every occurrence of a series that was changed or deleted on its
-own as soon as Aperio writes the series' start and end, its time zone or its
-repeat pattern again: when you move the series to another time or another day,
-change how long it lasts, make it all-day, or choose other weekdays, another
-interval or another frequency (daily instead of weekly). The title, the place
-and the reminder change nothing about that, and neither, as a rule, do the
-number of appointments and when the series ends; then Aperio does not ask. Only
-on a series whose time zone Aperio writes again with its repeat (see below) do
-they bring the question too.
+own as soon as Aperio writes the series' start and end, the time zone of its
+start or its repeat pattern again: when you move the series to another time or
+another day, change how long it lasts, make it all-day, or choose other
+weekdays, another interval or another frequency (daily instead of weekly). The
+title, the place and the reminder change nothing about that, and neither, as a
+rule, do the number of appointments and when the series ends; then Aperio does
+not ask. Nor does another time zone for the end of the appointments alone, as
+for a flight: the appointments stay at the same times, and Exchange keeps the
+occurrences. Only on a series whose time zone Aperio writes again with its
+repeat (see below) do they bring the question too.
 
 Deleted occurrences Aperio deletes again itself after saving, where they now
 stand. Only when you change the pattern and the time or the day together, or
@@ -387,10 +389,11 @@ appointments have none. Some calendars keep less:
 - **iCloud, other CalDAV calendars and Google** also keep the time zone of an
   occurrence of a series that you changed on its own. An occurrence you change
   for the first time takes the series' time zone.
-- **Exchange**: Aperio writes no time zone for an occurrence changed on its
-  own. An occurrence that Aperio turns into an appointment of its own takes the
-  series' time zone: when you change an occurrence for the first time, or move
-  a changed one past another occurrence of its series.
+- **Exchange**: an occurrence of a series changed on its own always has the
+  series' time zone there; Exchange cannot keep one of its own for it. An
+  occurrence that Aperio turns into an appointment of its own takes the
+  series' time zone as well: when you change an occurrence for the first time,
+  or move a changed one past another occurrence of its series.
 - **Microsoft 365**: Aperio reads series there only as single occurrences.
   Every occurrence of a series still goes out in UTC, at the right time, until
   Aperio reads Microsoft 365 series.

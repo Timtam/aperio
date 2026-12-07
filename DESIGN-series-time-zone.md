@@ -241,11 +241,14 @@ keinen, dort ist die Wahl Tonis Sache.
   Runde (N1, N1b, N2, N3; O1, O2).
 - **243 — warnen und fragen.** *(PR A gebaut: Kern, Exchange-Adapter, beide
   Editoren; PR B gebaut: Ziehen und Übertragen)* Exchange verwirft alle
-  geänderten und gelöschten Vorkommen einer Serie, sobald ein Ändern Beginn
-  und Ende des Serienkopfs neu schreibt: beim Zonenwechsel (L3a, L3b), auch
-  mit der Regel dazu (M6), und beim Verschieben ohne Zone (M3); ebenso ein
-  neues Muster, andere Wochentage oder ein anderer Abstand, bei gleichem
-  Beginn (Runde 6, P1, P2). Nur den Titel (M4), die Anzahl (M5) oder das Ende
+  geänderten und gelöschten Vorkommen einer Serie, sobald ein Ändern die
+  Uhrzeit ihres Beginns auf der Zone des Beginns oder ihre Dauer ändert: beim
+  Zonenwechsel des Beginns (L3a, L3b), auch mit der Regel dazu (M6), und beim
+  Verschieben ohne Zone (M3); ebenso ein neues Muster, andere Wochentage oder
+  ein anderer Abstand, bei gleichem Beginn (Runde 6, P1, P2). Beginn und Ende
+  zu denselben Zeitpunkten neu zu schreiben, auch neben einer anderen Zone
+  nur am Ende, behält sie (DESIGN-event-time-zone.md, Live-Runde F7: B8, C1
+  bis C4, D3). Nur den Titel (M4), die Anzahl (M5) oder das Ende
   (ein Enddatum statt der Anzahl, kein Ende; Runde 8, U1 bis U3), auch so,
   dass Vorkommen wegfallen (ein früheres Ende oder eine kleinere Anzahl; Runde
   9, V1, V2), zu ändern, behält sie. Bevor Aperio so schreibt, sagt es das und
@@ -280,7 +283,9 @@ keinen, dort ist die Wahl Tonis Sache.
   einer Kopie mit veralteter Zone. Eine Serie, deren gespeicherte Endzone eine
   andere als ihre Startzone ist, fragt seit 3d von
   DESIGN-event-time-zone.md nicht mehr, wenn Aperio beide Zonen lesen kann:
-  Jeder Rand behält seine eigene Zone. Ein Ende in einer Zone, die niemand
+  Jeder Rand behält seine eigene Zone. Wechselt nur die Uhr des Endes, fragt
+  Aperio seit der Live-Runde F7 nicht mehr (Exchange behält die Vorkommen,
+  B8, C1 bis C4, D3). Ein Ende in einer Zone, die niemand
   kennt, neben einem benannten Beginn, oder eine Definition nur am Ende neben
   einem benannten Beginn fragt weiter. Eine Kopie, die sich vom Server
   nur in den Ausnahmen unterscheidet, ändert keine Regel: Ein Update schreibt
@@ -2251,7 +2256,10 @@ Handy im selben PR.
   bekommt (244). Beginn und Ende neu verwerfen die Ausnahmen einer Serie
   (Live-Test Zone, 243), ein neues Muster ebenso (Runde 6); Aperio fragt
   vorher und löscht gelöschte danach wieder (246-253). Dieselbe Windows-Zone
-  allein lässt sie stehen (N3); eine andere allein ist nicht gemessen.
+  allein lässt sie stehen (N3). Eine andere Zone allein, ohne Beginn und Ende,
+  verschiebt den Rand und mit ihm die Dauer oder die Uhrzeit, und die
+  Ausnahmen fallen (Live-Runde F7, B4); deshalb folgen Beginn und Ende jedem
+  Paar, das eine Uhr wechselt.
 - **EWS in Exchange Online endet** ab Oktober 2026, ganz im April 2027. Eigene
   Exchange-Server sind nicht betroffen.
 - **Die Exchange-Tabelle hängt am Monorepo.** Verlässt der EWS-Adapter das

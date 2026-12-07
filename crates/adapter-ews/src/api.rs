@@ -1042,15 +1042,16 @@ pub async fn update_event(
             ..event.clone()
         });
     }
-    // Decisions 243-253: an update that writes a series' start and end, the
-    // clock of its zone or its pattern again makes Exchange drop every changed
-    // and deleted occurrence of it (the zone-first live test, L3a, M3, M6;
-    // round 6, P1, P2). The deleted ones Aperio deletes again afterwards where
-    // it can tell where they stand (253); the changed ones, and deleted ones it
-    // cannot place, are lost, and that is asked first: without the user's
-    // consent nothing is sent, and the refusal says what would be rewritten
-    // and how many changed and deleted ones would be lost, counted from the
-    // copy just read (252).
+    // Decisions 243-253: an update that writes a series' start and end at
+    // new instants, the clock of its start's zone or its pattern again makes
+    // Exchange drop every changed and deleted occurrence of it (the zone-first
+    // live test, L3a, M3, M6; round 6, P1, P2); its end's zone alone does not
+    // (live round F7, B8, C1 to C4). The deleted ones Aperio deletes again
+    // afterwards where it can tell where they stand (253); the changed ones,
+    // and deleted ones it cannot place, are lost, and that is asked first:
+    // without the user's consent nothing is sent, and the refusal says what
+    // would be rewritten and how many changed and deleted ones would be lost,
+    // counted from the copy just read (252).
     let restore = match (plan.rewrite, series.as_ref()) {
         (Some(rewrite), Some(shape)) if shape.changed > 0 || !shape.deleted.is_empty() => {
             let placeable = plan.placement != crate::mapping::Placement::Unknown;

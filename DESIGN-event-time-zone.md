@@ -33,7 +33,9 @@ auch die Zonen geänderter Vorkommen (T9, Lesart 2), mit 4d auch Google (eigene
 Lesemarke, P4). Mit 4e gibt Exchange der Zeile einer Ausnahme die Zonen ihrer
 Serie, nur zum Lesen (`READ_RULE` 10, P3), und eine Ausnahme, die es nicht
 verschieben will, geht als Einzeltermin in ihnen hinaus (E6). Damit sind PR 4
-und Stufe 1 gebaut; offen sind die Live-Messungen (F7), die Toni startet.
+und Stufe 1 gebaut. Die Live-Runde F7 ist bei Exchange gemessen (Ergebnisse
+nach der Liste in F7); offen sind dort Microsoft 365, Google, iPhone und
+Android.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -135,7 +137,8 @@ bleibt, wie sie ist.
   Zone liefern (T2). Bei Serien bleibt „UTC (ohne Sommerzeit)“.
 - **E11 — „Nur dieser Termin“: Der Kalender sagt, ob es geht.** Ein Adapter
   erklärt, ob er ein Vorkommen einer Serie mit eigener Zone schreiben kann
-  (iCloud und Google können es, Exchange nicht). Wenn ja, hat „Nur dieser
+  (iCloud und Google können es, Exchange nicht: Es nimmt eine solche Zone
+  an und verwirft sie still, F7, L-o). Wenn ja, hat „Nur dieser
   Termin“ die beiden Zonen-Knöpfe; wenn nein, nennt der Editor die Zone der
   Serie nur zum Lesen.
 - **E12 — Mitziehen bei Gruppen: Die Zone zieht mit wie die Zeit.** Eine
@@ -193,8 +196,8 @@ Zusammenführen den alten Wert behält.
 kennt, heißen „keine Zone“. Ein zurückgelesenes UTC gilt nicht als Absicht
 (TODO): Google liefert `Etc/UTC` für alles, was Aperio bisher geschrieben hat,
 Graph `UTC`, CalDAV `Z`, Exchange `Greenwich` mit Ende `tzone://Microsoft/Utc`
-(43b; gemessen an Serien und an einem ganztägigen Einzeltermin, für einen
-Einzeltermin mit Uhrzeit offen, L-b in F7). Ein Einzeltermin ohne Zone steht im Editor auf der Uhr des Geräts (wie
+(43b; gemessen an Serien, an einem ganztägigen Einzeltermin und in F7 an
+einem mit Uhrzeit, L-b). Ein Einzeltermin ohne Zone steht im Editor auf der Uhr des Geräts (wie
 heute, E10), eine Serie ohne Zone auf UTC (wie heute). Ganztägige Termine
 haben nie eine Zone (46a); die gespeicherte Zone eines ganztägigen
 Exchange-Termins bleibt trotzdem beim Anbieter unberührt (47a, 233).
@@ -745,6 +748,100 @@ Entscheidungen (Toni, 2026-12-05, per Rückfrage):
     und das Speichern scheitert)? Und ganztägig, angelegt auf einem Handy in
     Berlin und gelesen in New York: derselbe Tag?
 
+Ergebnisse der Live-Runde F7 bei Exchange (Exchange 2019, 15.2.2562; das
+Testprogramm `ews-zones` in den Modi `f7` bis `f7d`, Läufe 080806, 093100,
+103826 und 104547 am 7. Dezember 2026, Tonis Konto, jede Prüfung bestanden).
+Die übrigen Punkte der Liste oben (Microsoft 365, Google, iPhone, Android)
+bleiben offen.
+
+- **L-a:** Die Zeilen von `SyncFolderItems` tragen beide Ids mit ihren
+  Definitionen. Schon das erste Lesen nennt die Zonen.
+- **L-b:** Ein Einzeltermin, den Aperio ohne Zone anlegt, steht an beiden
+  Rändern auf `tzone://Microsoft/Utc` und liest als keine Zone (T2).
+- **L-c:** Ein Ende `UTC` neben einem Beginn mit Zone kommt als `UTC` zurück,
+  nicht als 43b-Marke, und der Beginn bleibt. Die Regel für die Endmarke
+  bleibt, wie sie ist.
+- **L-d:** Ein Flug behält beide Ids und die Zeiten der Kalenderansicht.
+- **L-e (240):** Zonen zuerst, dann Beginn und Ende: Der Zeitpunkt bleibt.
+- **L-f:** Ein bewiesenes Entfernen speichert `UTC` an beiden Rändern; die
+  Zeitpunkte bleiben.
+- **L-g:** Exchange nimmt eine Zone allein an und behält dabei die
+  Wanduhrzeit ihres Randes: Der Rand rückt um den Unterschied der Zonen
+  (B1a nur das Ende, B1b nur der Beginn, das Ende bleibt). Dieselbe Uhr unter
+  einer anderen Id verschiebt nichts (B1c). Deshalb folgen Beginn und Ende
+  jedem Paar, das eine Uhr wechselt, in derselben Anfrage (Test
+  `a_pair_that_moves_a_clock_always_brings_the_slot_after_it`).
+- **L-h:** Exchange lehnt ein Ändern nur ab, wenn nach dem ganzen Ändern das
+  Ende vor dem Beginn läge (`ErrorItemSavePropertyError`, `MessageXml` nennt
+  `calendar:End`); ein Zwischenstand zählt nicht (B2, B3, Z8). Bei der
+  Ablehnung speichert es nichts: ChangeKey, Zeiten und Ausnahmen bleiben.
+  Aperio zählt den Code seither zu den Ablehnungen des Servers
+  (`REFUSED_UPDATE_CODES`).
+- **D3:** Ein Einzeltermin mit Uhrzeit behält seine Zone, wenn er ohne Zone
+  verschoben wird (Z9). Die Versicherung schadet nicht: Ein unverändertes
+  Paar ergibt nicht einmal einen neuen ChangeKey (B10). D3 bleibt.
+- **L-i und D5:** Im Standardkalender (175 Termine mit Uhrzeit) trägt jedes
+  Ende eine eigene Definition; D5 greift dort nie. Kein Termin hat zwei
+  verschiedene Uhren. Die Zonen: W. Europe 144, die Id `Europe/Berlin` 18
+  (alles Einzeltermine), ein Beginn nur als Name `Europe/Berlin` 6 (alles
+  Serien aus Einladungen, I6e), `tzone://Microsoft/Utc` 5,
+  `Customized Time Zone` 2. Eine davon liest als keine Zone, weil ihre
+  Sommerzeit am vierten Sonntag im Oktober endet: richtig, nicht geraten.
+- **L-k:** Tonis Server listet `UTC` (143 Zonen). Kerio und Zimbra bleiben
+  ungemessen.
+- **L-m:** Das erste Lesen dauerte 9,8 Sekunden, mit 4 Anfragen für 197
+  Zeilen.
+- **L-n:** Ein herausgelöstes Vorkommen steht an beiden Rändern in der Zone
+  der Serie (S3).
+- **L-o und E11:** Exchange nimmt eine Zone an einem Vorkommen mit `NoError`
+  an und verwirft sie still; das Vorkommen zeigt die Zone der Serie, auch
+  nach einem Verschieben durch Aperio (S2, B11). E11 und P3 stimmen.
+- **L6, die Regel für Ausnahmen:** Exchange verwirft die geänderten und
+  gelöschten Vorkommen einer Serie, wenn sich die Uhrzeit ihres Beginns auf
+  der Zone des Beginns, ihre Dauer oder ihr Muster ändert (L3a, L3b, M3, M6,
+  P1, P2; B4: ein `EndTimeZone` allein macht das Ende vier Stunden lang). Es
+  behält sie, wenn Beginn und Ende zu denselben Zeitpunkten neu geschrieben
+  werden (B8, Aperios Anfrage), bei einer anderen Endzone mit dem Ende zum
+  selben Zeitpunkt (B5, B6), bei derselben Uhr unter einer anderen Id (B7),
+  bei einem Paar mit der Regel ohne Beginn und Ende (B9) und bei einer neuen
+  Anzahl oder einem neuen Ende der Serie (C4, C5, D1, D2). Ein Wechsel nur
+  der Endzone durch Aperio behält sie auch, wenn das Ende östlich des Beginns
+  liegt, ein Vorkommen verschoben ist und die Serie über eine Zeitumstellung
+  läuft (C1, C2), wenn Aperio dem Ende die Zone nimmt (C3), zusammen mit einer
+  neuen Anzahl (C4) und neben einem Beginn, dessen Zone nur ein Name war
+  (D3). Die Vorkommen behalten dabei ihre Dauer, auch nach der Umstellung
+  (C1), so wie Aperio rechnet (Kopf dieses Entwurfs).
+- **Serien aus Einladungen (der Beginn nur als Name):** Über EWS mit
+  Zonenelementen angelegt, verwirft Exchange den Namen (C5); als
+  iCalendar-Datei angelegt (`MimeContent`), entsteht genau die Form der
+  eingeladenen Serien (`f7d`). Ihre Felder `StartTimeZoneId` und
+  `EndTimeZoneId` sagen dort `tzone://Microsoft/Utc`; die Zone steht nur in
+  den Elementen, und nur diese liest Aperio. Bei einer neuen Anzahl schreibt
+  Aperio „W. Europe Standard Time“ über beide Zonen und die Regel, ohne zu
+  fragen: Die Ausnahmen bleiben, und nach der Umstellung bleibt die Serie um
+  10:00 (D1); ebenso mit der Regel allein (D2). Eine Serie, deren Beginn
+  Exchange nur definiert (232), behält bei einer neuen Anzahl ihre Zonen und
+  bekommt nur die Regel; auch dort bleiben die Ausnahmen (C5).
+
+Folgen, gebaut mit den Ergebnissen:
+
+- Wechselt an einer Serie nur die Uhr des Endes, fragt Aperio nicht mehr
+  vorher. Die Zonen und danach Beginn und Ende gehen zu ihren Zeitpunkten
+  hinaus. Wechselt die Uhr des Beginns, bleibt die Frage (245).
+- Ohne Rückfrage festgelegt (Toni kann es ändern): Das gilt nur, wo Exchange
+  das Ende unter einer Zone speichert, die Aperio benennen kann. Ein Ende,
+  das Aperio nicht lesen kann oder das Exchange nur definiert, fragt weiter,
+  weil diese Form nicht gemessen ist; in Tonis Kalender steht keines neben
+  einem benannten Beginn.
+- `ErrorItemSavePropertyError` gilt als Ablehnung des Servers (L-h).
+- Die Hilfeseite sagt, dass ein einzeln geänderter Termin bei Exchange immer
+  die Zone seiner Serie hat (L-o).
+
+Weiter ungemessen und hingenommen: L-j (Gäste), L-k bei Kerio und Zimbra, L7
+(Stufe 3), andere Kalenderordner als der Standardkalender (V3), und eine
+Serie, deren Beginn Exchange nur definiert und die eine Id statt der
+Definition bekommt (279; Aperio fragt dort weiter).
+
 Entscheidungen zu 3c (Toni, 2026-12-05, per Rückfrage, alle nach
 Empfehlung):
 
@@ -818,15 +915,17 @@ Entscheidungen zu 3d (Toni, 2026-12-06, per Rückfrage):
 - **D3 — Ein verschobener Einzeltermin schickt seine Zonen mit**, als
   Versicherung wie bei Serien (Empfehlung). Gemessen ist, dass Exchange einen
   ganztägigen Einzeltermin auf `tzone://Microsoft/Utc` umschreibt, wenn Beginn
-  und Ende ohne Zone kommen (DESIGN-series-time-zone.md, Runde 3); für einen
-  Termin mit Uhrzeit ist es ungemessen (F7).
+  und Ende ohne Zone kommen (DESIGN-series-time-zone.md, Runde 3). Ein
+  Termin mit Uhrzeit behält seine Zone, und die Versicherung schadet nicht
+  (F7, Z9, B10).
 - **D4 — Eine Endzone, die Exchange nicht speichern kann, lehnt das
   Speichern einer Serie ab**, wie 98a am Beginn: beim Anlegen immer, beim
   Ändern nur, wo die Zone hinausginge und der Server sie nicht schon hält.
   Empfohlen war, das Ende auf die Zone des Beginns zu setzen.
 - **D5 — Ein Ende mit derselben Id wie der Beginn, aber ohne eigene
-  Definition, liest die Definition des Beginns** (Empfehlung). Ob Exchange
-  dem Ende eine eigene schickt, ist ungemessen (L-i).
+  Definition, liest die Definition des Beginns** (Empfehlung). Im
+  Standardkalender trägt jedes Ende eine eigene; D5 greift dort nie (F7,
+  L-i).
 
 Zu 3d ebenso ohne Rückfrage festgelegt (der Bauplan schlug es vor; Toni kann
 es ändern):
@@ -871,9 +970,10 @@ es ändern):
   ihn in einer Form speichert, die Aperio nicht benennen kann. Beides mit
   Protokollzeile.
 - Anlegen behält die Reihenfolge des Schemas (die Zonen nach `Recurrence`);
-  Ändern schreibt beide Zonen zuerst. Wechselt nur die Uhr des Endes, zählt
+  Ändern schreibt beide Zonen zuerst. Wechselt nur die Uhr des Endes, zählte
   das als Neuschreiben, das vor dem Verlust von Vorkommen fragt, bis L6
-  gemessen ist.
+  gemessen war. Seit F7 fragt Aperio dort nicht mehr: Exchange behält die
+  Vorkommen (B8, C1 bis C4, D3).
 - `keeps_its_definition` vergleicht jeden Rand für sich (279), greift aber
   wie bisher nur, wo Exchange den Beginn vollständig definiert. Ein Ende, das
   niemand lesen kann, zählt dort nur als dieselbe Uhr, solange die Änderung
@@ -893,7 +993,8 @@ es ändern):
   Serie; die Sperre nach der Art des Elements bleibt (rohe `O:`- und `E:`-Ids
   zielen beim Schreiben auf die Serie), und gegen eine Zone an der Ausnahme
   steht nur noch der Schreiber (P3).
-- Die geteilte Regel für die Endmarke (43b) bleibt bis zur Antwort aus L-c.
+- Die geteilte Regel für die Endmarke (43b) bleibt: Ein Ende `UTC` kommt
+  bei Exchange als `UTC` zurück, nicht als Marke (F7, L-c).
 
 Entscheidung zu 3e (Toni, 2026-12-06, per Rückfrage):
 
@@ -1262,9 +1363,9 @@ Zu 4e ohne Rückfrage festgelegt (Toni kann es ändern):
   entschieden.
 - `take_kept_content` nimmt die Zonen aus der Änderung, nie aus der Kopie des
   Servers, deren Ausnahme keine trägt; sein Kommentar sagt es.
-- Die Hilfeseite sagt für Exchange nur, was Aperio tut (keine Zone an einem
-  einzeln geänderten Termin schreiben), nicht, was Exchange danach hält: Das
-  misst erst L-o (Prüfrunde 1 von 4e).
+- Die Hilfeseite sagte für Exchange zuerst nur, was Aperio tut (keine Zone
+  an einem einzeln geänderten Termin schreiben), nicht, was Exchange danach
+  hält: Das maß erst L-o (Prüfrunde 1 von 4e). Seit F7 sagt sie auch das.
 - Dass CalDAV die Definition der Zone einer Serie beim Speichern der Serie
   für ihr Startjahr baut, auch wo geänderte Vorkommen in späteren Jahren
   liegen, stand schon vor 4e so und steht jetzt in der TODO („Die
@@ -1363,7 +1464,8 @@ Zu 4e ohne Rückfrage festgelegt (Toni kann es ändern):
   liest in Rust still als „keine Endzone“; `check-ffi-bridges.mjs` hält ihn
   mit dem Vertrag (4a).
 - Ein `UTC` am Ende neben einer Zone am Beginn kann als 43b-Marke
-  zurückkommen und dann auch den Beginn leeren (L-c, ungemessen).
+  zurückkommen und dann auch den Beginn leeren (L-c). Exchange gibt es als
+  `UTC` zurück (F7); bei Microsoft 365 ist es ungemessen.
 - Das Ziehen in der Ansicht rechnet heute mit `setDate` in Gerätezeit (T13).
 - Die heutigen Tests halten das alte Verhalten fest (Einzeltermin ohne Zone,
   Zone nach der Wiederholung, Einzeltermin → Serie nimmt die Gerätezone); sie

@@ -4201,6 +4201,53 @@ mod server_zone_tests {
         );
     }
 
+    /// Live round F7 through the adapter (B8, C1 to C4): the same series with
+    /// a changed and a deleted occurrence, only its end put in London. Both
+    /// zones and then the slot go out, the slot at the instants it had, and
+    /// Exchange keeps both occurrences: nothing is asked, no occurrence is
+    /// looked up, none is deleted again.
+    #[tokio::test]
+    async fn an_end_zone_change_on_a_series_with_changes_goes_out_unasked() {
+        let stored = stored_with_occurrences(true, true);
+        let mut server = Server::new_async().await;
+        let stored_again = stored.clone();
+        let requests = serve_routed(&mut server, move |body, _| {
+            if body.contains("<m:UpdateItem") {
+                updated("CK2")
+            } else {
+                stored_again.clone()
+            }
+        })
+        .await;
+        let adapter = EwsAdapter::new(server.url(), alice());
+        let saved = adapter
+            .update_event(opened_and_edited(&stored, |e| {
+                e.end_tzid = Some("Europe/London".into());
+            }))
+            .await
+            .expect("no question first");
+        assert!(saved.deletions_not_restored.is_empty());
+        let requests = requests.lock().unwrap();
+        let update = requests
+            .iter()
+            .find(|b| b.contains("<m:UpdateItem"))
+            .expect("the update goes out");
+        assert!(
+            update.contains(r#"<t:EndTimeZone Id="GMT Standard Time"/>"#),
+            "{update}"
+        );
+        assert!(
+            update.contains("<t:Start>2026-11-02T09:00:00Z</t:Start>"),
+            "{update}"
+        );
+        assert!(
+            !requests
+                .iter()
+                .any(|b| b.contains("InstanceIndex") || b.contains("<m:DeleteItem")),
+            "no occurrence is looked up or deleted again"
+        );
+    }
+
     /// Decision 253 through the adapter, as live round 6 measured it (R1): a
     /// series with only a deleted occurrence, two hours later. Nothing is lost,
     /// so nothing is asked: the update goes out, and the occurrence Exchange
