@@ -84,12 +84,12 @@ describe('where the choice shows (the table in "Wo die Auswahl erscheint")', () 
 
   it('puts the fields on the series clock where it shows, on the device elsewhere', () => {
     const series = openZoneForm('series', 'America/New_York', false);
-    expect(zoneFormView(series, facts()).clock).toEqual({ kind: 'series', tzid: 'America/New_York' });
+    expect(zoneFormView(series, facts()).clock).toEqual({ kind: 'zone', tzid: 'America/New_York' });
     expect(zoneFormView(series, facts({ repeats: false })).clock).toEqual(DEVICE_CLOCK);
     expect(zoneFormView(series, facts({ allDay: true })).clock).toEqual(DEVICE_CLOCK);
     // A series without a zone opens on UTC.
     expect(zoneFormView(openZoneForm('series', null, false), facts())).toMatchObject({
-      clock: { kind: 'series', tzid: null },
+      clock: { kind: 'zone', tzid: null },
       zone: null,
     });
   });
@@ -120,7 +120,7 @@ describe('the zone a new series starts with', () => {
     expect(defaultSeriesZone('Europe/Kiev', 'all')).toBe('Europe/Kiev');
     expect(defaultSeriesZone('Europe/Kiev', ['Europe/Kyiv'])).toBe('Europe/Kiev');
     const view = zoneFormView(openZoneForm('new', undefined, false), facts({ deviceZone: 'Europe/Kiev' }));
-    expect(view).toMatchObject({ clock: { kind: 'series', tzid: 'Europe/Kiev' }, unusable: null });
+    expect(view).toMatchObject({ clock: { kind: 'zone', tzid: 'Europe/Kiev' }, unusable: null });
   });
 
   it('is UTC for a device on UTC or an unknown zone (26a), or a calendar that cannot store it (22a)', () => {
@@ -170,7 +170,7 @@ describe('what a save writes ("Prüfen und Speichern")', () => {
     expect(zoneToSave(zoned, facts({ allDay: true }))).toBe('America/New_York');
     expect(zoneToSave(withAllDay(zoned, false), facts())).toBe('Europe/Berlin');
     expect(zoneFormView(withAllDay(zoned, false), facts()).clock).toEqual({
-      kind: 'series',
+      kind: 'zone',
       tzid: 'Europe/Berlin',
     });
   });
@@ -366,7 +366,7 @@ describe('a zone this device cannot use', () => {
     deviceRefuses('America/Ciudad_Juarez');
     const form = openZoneForm('series', 'America/Ciudad_Juarez', false);
     const view = zoneFormView(form, facts());
-    expect(view).toMatchObject({ clock: { kind: 'series', tzid: null }, unusable: 'America/Ciudad_Juarez' });
+    expect(view).toMatchObject({ clock: { kind: 'zone', tzid: null }, unusable: 'America/Ciudad_Juarez' });
     expect(unusableZoneRefusal(view, form, { times: true, rule: false })).toBe('America/Ciudad_Juarez');
     expect(unusableZoneRefusal(view, form, { times: false, rule: true })).toBe('America/Ciudad_Juarez');
     expect(unusableZoneRefusal(view, form, { times: false, rule: false })).toBeNull();
@@ -393,7 +393,8 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
   it('keeps the typed times of a new event, now on the new clock, without asking', () => {
     const form = openZoneForm('new', undefined, false);
     const fields = {
-      clock: { kind: 'series' as const, tzid: 'Europe/Berlin' },
+      startClock: { kind: 'zone' as const, tzid: 'Europe/Berlin' },
+      endClock: { kind: 'zone' as const, tzid: 'Europe/Berlin' },
       start: { date: '2026-09-14', time: '09:00', at: null },
       end: { date: '2026-09-14', time: '10:00', at: null },
     };
@@ -401,7 +402,8 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     expect(result.change).toBeNull();
     expect(result.form.chosen).toBe('America/New_York');
     expect(result.fields).toEqual({
-      clock: { kind: 'series', tzid: 'America/New_York' },
+      startClock: { kind: 'zone', tzid: 'America/New_York' },
+      endClock: { kind: 'zone', tzid: 'America/New_York' },
       start: { date: '2026-09-14', time: '09:00', at: null },
       end: { date: '2026-09-14', time: '10:00', at: null },
     });
@@ -410,7 +412,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
   it('keeps the instant of a stored series and asks the core about its days', () => {
     // A series that lost its Berlin zone: Mondays from Sunday 23:30 UTC.
     const form = openZoneForm('series', null, false);
-    const fields = fieldsAt('2026-11-01T23:30:00Z', '2026-11-02T00:30:00Z', { kind: 'series', tzid: null });
+    const fields = fieldsAt('2026-11-01T23:30:00Z', '2026-11-02T00:30:00Z', { kind: 'zone', tzid: null });
     const result = chooseZone(form, facts(), fields, 'Europe/Berlin', { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [], endsByDate: false });
     expect(result.fields.start).toEqual({ date: '2026-11-02', time: '00:30', at: '2026-11-01T23:30:00Z' });
     expect(result.change).toMatchObject({ asks: true, fit: 'after' });
@@ -423,7 +425,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     // Sundays from Sunday 23:30 UTC: as the rule says, it starts Sunday 00:30
     // Berlin, a day earlier.
     const form = openZoneForm('series', null, false);
-    const fields = fieldsAt('2026-11-01T23:30:00Z', '2026-11-02T00:30:00Z', { kind: 'series', tzid: null });
+    const fields = fieldsAt('2026-11-01T23:30:00Z', '2026-11-02T00:30:00Z', { kind: 'zone', tzid: null });
     const result = chooseZone(form, facts(), fields, 'Europe/Berlin', { rrule: 'FREQ=WEEKLY;BYDAY=SU', exceptions: [], endsByDate: false });
     expect(result.change?.asks).toBe(false);
     const applied = applyClockChange(result.fields, result.change!.asRule)!;
@@ -433,7 +435,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
 
   it('hands on the exceptions the answer moved, for the save', () => {
     const form = openZoneForm('series', 'Europe/Berlin', false);
-    const fields = fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T09:00:00Z', { kind: 'series', tzid: 'Europe/Berlin' });
+    const fields = fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T09:00:00Z', { kind: 'zone', tzid: 'Europe/Berlin' });
     const series = { rrule: 'FREQ=WEEKLY;BYDAY=MO,WE', exceptions: ['2027-03-17T08:00:00Z'], endsByDate: false };
     const result = chooseZone(form, facts(), fields, 'America/New_York', series);
     const applied = applyClockChange(result.fields, result.change!.asNow)!;
@@ -448,7 +450,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
 
   it('refuses a change no answer can write, and leaves the zone and the fields', () => {
     const form = openZoneForm('series', 'Europe/Berlin', false);
-    const fields = fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T09:00:00Z', { kind: 'series', tzid: 'Europe/Berlin' });
+    const fields = fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T09:00:00Z', { kind: 'zone', tzid: 'Europe/Berlin' });
     const result = chooseZone(form, facts(), fields, 'America/New_York', { rrule: 'FREQ=DAILY;BYHOUR=9', exceptions: [], endsByDate: false });
     expect(result.refused).toBe('time_of_day');
     expect(result.form).toBe(form);
@@ -461,7 +463,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     // ends on 10 November itself, and the end moves to Chicago so.
     const form = openZoneForm('series', 'America/New_York', false);
     const fields = fieldsAt('2026-11-03T00:00:00Z', '2026-11-03T01:00:00Z', {
-      kind: 'series',
+      kind: 'zone',
       tzid: 'America/New_York',
     });
     const rule = (endsByDate: boolean) => {
@@ -484,7 +486,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     const typedIn = (deviceZone: string, at: string, zone: string, endsByDate: boolean) => {
       const form = openZoneForm('single', undefined, false);
       const fields = fieldsAt(at, new Date(Date.parse(at) + 3_600_000).toISOString(), {
-        kind: 'series',
+        kind: 'zone',
         tzid: deviceZone,
       });
       const result = chooseZone(form, facts({ deviceZone }), fields, zone, {
@@ -521,7 +523,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     // that day state on New York's clock, guarded, as 9 November.
     const form = openZoneForm('series', 'America/New_York', false);
     const fields = fieldsAt('2026-11-03T00:00:00Z', '2026-11-03T01:00:00Z', {
-      kind: 'series',
+      kind: 'zone',
       tzid: 'America/New_York',
     });
     const result = chooseZone(form, facts({ calendarMoved: true }), fields, 'America/Chicago', {
@@ -541,7 +543,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
     // Mondays 01:00 Berlin become Sundays 19:00 New York as they fall now.
     const form = openZoneForm('single', undefined, false);
     const fields = fieldsAt('2026-11-02T00:00:00Z', '2026-11-02T01:00:00Z', {
-      kind: 'series',
+      kind: 'zone',
       tzid: 'Europe/Berlin',
     });
     const result = chooseZone(form, facts(), fields, 'America/New_York', {
@@ -558,7 +560,7 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
   it('does not ask the core for fields carried as typed', () => {
     const form = openZoneForm('series', null, false);
     const fields = changeClockField(
-      fieldsAt('2026-11-01T23:30:00Z', '2026-11-02T00:30:00Z', { kind: 'series', tzid: null }),
+      fieldsAt('2026-11-01T23:30:00Z', '2026-11-02T00:30:00Z', { kind: 'zone', tzid: null }),
       'endTime',
       '',
     );
@@ -571,9 +573,9 @@ describe('choosing a zone ("Die Zone wechseln")', () => {
 describe('switching repeat or all-day', () => {
   it('keeps the instants when repeat is switched off and on', () => {
     const form = openZoneForm('series', 'America/New_York', false);
-    const fields = fieldsAt('2026-11-02T14:00:00Z', '2026-11-02T15:00:00Z', { kind: 'series', tzid: 'America/New_York' });
+    const fields = fieldsAt('2026-11-02T14:00:00Z', '2026-11-02T15:00:00Z', { kind: 'zone', tzid: 'America/New_York' });
     const off = fieldsOnView(fields, zoneFormView(form, facts({ repeats: false })), 'instants');
-    expect(off.clock).toEqual(DEVICE_CLOCK);
+    expect(off).toMatchObject({ startClock: DEVICE_CLOCK, endClock: DEVICE_CLOCK });
     const on = fieldsOnView(off, zoneFormView(form, facts()), 'instants');
     expect(on).toEqual(fields);
   });
@@ -581,13 +583,16 @@ describe('switching repeat or all-day', () => {
   it('keeps the dates when all-day is switched on, and the times as typed when it is switched off', () => {
     const form = openZoneForm('series', 'America/New_York', false);
     // 2 November 21:00 New York is 3 November on every clock east of it.
-    const fields = fieldsAt('2026-11-03T02:00:00Z', '2026-11-03T03:00:00Z', { kind: 'series', tzid: 'America/New_York' });
+    const fields = fieldsAt('2026-11-03T02:00:00Z', '2026-11-03T03:00:00Z', { kind: 'zone', tzid: 'America/New_York' });
     const allDay = withAllDay(form, true);
     const on = fieldsOnView(fields, zoneFormView(allDay, facts({ allDay: true })), 'values');
     expect(on.start).toEqual({ date: '2026-11-02', time: '21:00', at: null });
     const moved = changeClockField(on, 'startDate', '2026-11-10');
     const off = fieldsOnView(moved, zoneFormView(withAllDay(allDay, false), facts()), 'values');
-    expect(off.clock).toEqual({ kind: 'series', tzid: 'America/New_York' });
+    expect(off).toMatchObject({
+      startClock: { kind: 'zone', tzid: 'America/New_York' },
+      endClock: { kind: 'zone', tzid: 'America/New_York' },
+    });
     expect(off.start).toEqual({ date: '2026-11-10', time: '21:00', at: null });
   });
 
@@ -700,7 +705,7 @@ describe('a typed end on a zone choice', () => {
       exceptions: [],
       endsByDate: false,
     };
-    const NY = { kind: 'series', tzid: 'America/New_York' } as const;
+    const NY = { kind: 'zone', tzid: 'America/New_York' } as const;
     const fields = fieldsAt('2026-10-01T14:00:00Z', '2026-10-01T15:00:00Z', NY);
     const form = openZoneForm('series', 'America/New_York', false);
     const typed = chooseZone(form, facts(), fields, 'Europe/Berlin', { ...series, typedEnd: true });
@@ -748,7 +753,7 @@ describe('a title suggestion (prefillMoveMode)', () => {
   });
 
   it('moves as its calendar would where the form already repeats, from a calendar without zones too', () => {
-    expect(onUtc.clock).toEqual({ kind: 'series', tzid: null });
+    expect(onUtc.clock).toEqual({ kind: 'zone', tzid: null });
     expect(prefillMoveMode(untouchedNew, onUtc, repeating)).toBe(calendarMoveMode(untouchedNew, onUtc));
     expect(prefillMoveMode(untouchedNew, onUtc, repeating)).toBe('values');
     // A repeating new event in a calendar that stores no zone (`time_zones:
@@ -761,7 +766,7 @@ describe('a title suggestion (prefillMoveMode)', () => {
 });
 
 describe('when a zone choice waits (zoneChoiceWait)', () => {
-  const NY = { kind: 'series', tzid: 'America/New_York' } as const;
+  const NY = { kind: 'zone', tzid: 'America/New_York' } as const;
   const stored = '2026-09-14T13:00:00.000Z';
   const fields = fieldsAt(stored, '2026-09-14T14:00:00.000Z', NY);
   const series = openZoneForm('series', 'America/New_York', false);

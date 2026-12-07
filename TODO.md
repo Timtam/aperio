@@ -1114,6 +1114,10 @@ Vorschläge sind nicht aufgenommen.
       vor einem Wechsel nur der Endzone einer Serie nicht mehr, wo
       Exchange beide Ränder unter einer benannten Zone speichert, und
       `ErrorItemSavePropertyError` gilt als Ablehnung des Servers.
+      ↳ Stufe 2 entschieden (H1 bis H7, 2026-12-07) und in sieben
+      Schritten geplant (DESIGN-event-time-zone.md, „Stufe 2 in sieben
+      Schritten“). 2a gebaut: Die Felder eines Formulars tragen eine Uhr
+      je Rand; sichtbar ändert sich nichts.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

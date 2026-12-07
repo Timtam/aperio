@@ -218,8 +218,8 @@ export function zoneChoiceAnnouncement(args: {
 }): string {
   const { kind, zone, fields, rewritten, language, t } = args;
   const clock = zoneCityName(zone);
-  const start = fieldInstant(fields.start, fields.clock);
-  const end = fieldInstant(fields.end, fields.clock);
+  const start = fieldInstant(fields.start, fields.startClock);
+  const end = fieldInstant(fields.end, fields.endClock);
   const both = start.kind === 'at' && end.kind === 'at' ? { start: start.at, end: end.at } : null;
   const times = both && clockRangeText(both.start, both.end, language, clockIntlZone(zone), t);
   const first =

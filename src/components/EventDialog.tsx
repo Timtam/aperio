@@ -159,6 +159,8 @@ import {
 } from '@aperio/shared';
 import {
   DEVICE_CLOCK,
+  bothOn,
+  clocksOf,
   answerMovesStart,
   applyClockChange,
   asTypedEnd,
@@ -215,6 +217,7 @@ import {
   type ClockField,
   type ClockFieldKey,
   type ClockFields,
+  type EdgeClocks,
   type FieldClock,
   type SeriesClockChange,
   type SeriesZoneForm,
@@ -413,12 +416,13 @@ interface ZoneQuestionAsk {
 /** Fields holding typed values, no instant: a new event's default slot, or an
  *  all-day event's days. */
 function typedFields(
-  clock: FieldClock,
+  clocks: EdgeClocks,
   start: { date: string; time: string },
   end: { date: string; time: string },
 ): ClockFields {
   return {
-    clock,
+    startClock: clocks.start,
+    endClock: clocks.end,
     start: { date: start.date, time: start.time, at: null },
     end: { date: end.date, time: end.time, at: null },
   };
@@ -431,7 +435,7 @@ function storedFields(start: string, end: string, allDay: boolean): ClockFields 
   const from = new Date(start);
   const to = new Date(end);
   return typedFields(
-    DEVICE_CLOCK,
+    bothOn(DEVICE_CLOCK),
     { date: dateInput(from), time: timeInput(from) },
     { date: allDayFormEndDate(from, to), time: timeInput(to) },
   );
@@ -455,7 +459,10 @@ function formInstants(
   if (allDay) {
     return { start: toIso(fields.start.date, '', true), end: allDayWireEnd(fields.end.date) };
   }
-  return { start: wireInstant(fields.start, fields.clock), end: wireInstant(fields.end, fields.clock) };
+  return {
+    start: wireInstant(fields.start, fields.startClock),
+    end: wireInstant(fields.end, fields.endClock),
+  };
 }
 
 /**
@@ -1060,12 +1067,12 @@ export function EventDialog({
           zoneRef.current.viewOf,
         );
         if (fill.all_day) return moved;
-        const { clock } = moved.fields;
-        const start = fieldInstant(moved.fields.start, clock);
+        const { startClock, endClock } = moved.fields;
+        const start = fieldInstant(moved.fields.start, startClock);
         if (start.kind !== 'at') return moved;
         const end = new Date(Date.parse(start.at) + fill.durationMinutes * 60_000);
         if (Number.isNaN(end.getTime())) return moved;
-        return { ...moved, fields: { ...moved.fields, end: fieldAt(end.toISOString(), clock) } };
+        return { ...moved, fields: { ...moved.fields, end: fieldAt(end.toISOString(), endClock) } };
       });
       // The offer named a calendar and the editor is not going to use it.
       //
@@ -1403,7 +1410,7 @@ export function EventDialog({
         event,
         { start, end },
         form.allDay,
-        fields.clock,
+        fields.startClock,
       ).start;
       return { from: wholeSeriesMaster.start, opened: wholeSeriesMaster.start, written };
     }
@@ -1911,7 +1918,7 @@ export function EventDialog({
       return {
         ...prev,
         fields: typedFields(
-          shown.clock,
+          clocksOf(shown),
           { date: next.startDate, time: next.startTime },
           { date: next.endDate, time: next.endTime },
         ),
@@ -1976,7 +1983,7 @@ export function EventDialog({
    * field is left — or the form saved from it —, what the labels now name is
    * said once, if it is another clock than on entering.
    */
-  const repeatClockAtFocus = useRef<FieldClock | null>(null);
+  const repeatClockAtFocus = useRef<EdgeClocks | null>(null);
   const repeatArea = useRef<HTMLDivElement>(null);
   const isRepeatSelect = (target: EventTarget) =>
     target instanceof HTMLSelectElement &&
@@ -2010,7 +2017,7 @@ export function EventDialog({
   const zoneToday = useMemo(() => (isOpen ? new Date().toISOString() : ''), [isOpen]);
   /** The series' start as the fields name it, where the picker's cities show
    *  their offsets; today where the fields name no instant. */
-  const zoneStartAt = wireInstant(fields.start, fields.clock) ?? zoneToday;
+  const zoneStartAt = wireInstant(fields.start, fields.startClock) ?? zoneToday;
   // One synchronous call into the core per start instant.
   const zoneOffsetsAtStart = useMemo(() => {
     if (!zoneButtonShown || zoneToday === '') return null;
@@ -2107,7 +2114,7 @@ export function EventDialog({
       return;
     }
     const { change } = result;
-    const startBefore = fieldInstant(shown.start, shown.clock);
+    const startBefore = fieldInstant(shown.start, shown.startClock);
     if (change === null || startBefore.kind !== 'at') {
       // A new event keeps its typed times on the new clock; fields that name
       // no instant move as typed.
@@ -3089,7 +3096,7 @@ export function EventDialog({
                 event,
                 { start, end },
                 form.allDay,
-                fields.clock,
+                fields.startClock,
               )
             : { start, end };
           // A row of a series saves the series as loaded: its rule where the
@@ -4057,7 +4064,7 @@ export function EventDialog({
         <div className="form__row">
           <label className="form__field">
             <span className="form__label">
-              {clockFieldLabel('startDate', fields.clock, deviceZone, t)}
+              {clockFieldLabel('startDate', fields.startClock, deviceZone, t)}
             </span>
             <input
               type="date"
@@ -4069,7 +4076,7 @@ export function EventDialog({
           {!form.allDay && (
             <label className="form__field">
               <span className="form__label">
-                {clockFieldLabel('startTime', fields.clock, deviceZone, t)}
+                {clockFieldLabel('startTime', fields.startClock, deviceZone, t)}
               </span>
               <input
                 type="time"
@@ -4094,7 +4101,7 @@ export function EventDialog({
         <div className="form__row">
           <label className="form__field">
             <span className="form__label">
-              {clockFieldLabel('endDate', fields.clock, deviceZone, t)}
+              {clockFieldLabel('endDate', fields.endClock, deviceZone, t)}
             </span>
             <input
               type="date"
@@ -4106,7 +4113,7 @@ export function EventDialog({
           {!form.allDay && (
             <label className="form__field">
               <span className="form__label">
-                {clockFieldLabel('endTime', fields.clock, deviceZone, t)}
+                {clockFieldLabel('endTime', fields.endClock, deviceZone, t)}
               </span>
               <input
                 type="time"
@@ -4480,7 +4487,7 @@ export function EventDialog({
             onFocus={(e) => {
               // Each entry starts afresh: a dialog closed from the field
               // never left it.
-              if (isRepeatSelect(e.target)) repeatClockAtFocus.current = fieldsRef.current.clock;
+              if (isRepeatSelect(e.target)) repeatClockAtFocus.current = clocksOf(fieldsRef.current);
             }}
             onBlur={(e) => {
               if (isRepeatSelect(e.target)) sayRepeatClock();
@@ -5015,7 +5022,7 @@ function buildInitialState(
     // Typed, as if by hand: nothing is stored yet, and a new series' default
     // zone takes them as they stand.
     fields: typedFields(
-      DEVICE_CLOCK,
+      bothOn(DEVICE_CLOCK),
       { date: dateInput(start), time: timeInput(start) },
       { date: dateInput(end), time: timeInput(end) },
     ),

@@ -843,7 +843,7 @@ describe('EventDialog → a new series keeps its typed times on the new clock', 
     }).request;
     const expected = fieldInstant(
       { ...typed, at: null },
-      { kind: 'series', tzid: 'America/New_York' },
+      { kind: 'zone', tzid: 'America/New_York' },
     );
     expect(expected.kind).toBe('at');
     expect(Date.parse(request.start)).toBe(Date.parse((expected as { at: string }).at));

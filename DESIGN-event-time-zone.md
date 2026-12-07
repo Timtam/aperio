@@ -1,7 +1,7 @@
 # Zeitzone jedes Termins — Entwurf
 
-Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06),
-Live-Messungen offen.** Erledigt: T11 (die
+Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
+in Arbeit, Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
 2026-12-04), zuerst nur für Serien: Ein Einzeltermin trägt eine Zone erst,
@@ -35,7 +35,9 @@ Serie, nur zum Lesen (`READ_RULE` 10, P3), und eine Ausnahme, die es nicht
 verschieben will, geht als Einzeltermin in ihnen hinaus (E6). Damit sind PR 4
 und Stufe 1 gebaut. Die Live-Runde F7 ist bei Exchange gemessen (Ergebnisse
 nach der Liste in F7); offen sind dort Microsoft 365, Google, iCloud, iPhone,
-Android und die Fragen zu Einladungen.
+Android und die Fragen zu Einladungen. Stufe 2 ist entschieden (H1 bis H7,
+7. Dezember) und kommt in sieben Schritten („Stufe 2 in sieben Schritten“);
+mit 2a stehen die Felder eines Formulars auf zwei Uhren, eine je Rand.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -414,10 +416,11 @@ Gerätezeit, die die Ansicht zeigt.
 
 - **Wo (E2):** Startdatum, Startzeit, „Zeitzone Beginn: {Eintrag}“, Enddatum,
   Endzeit, „Zeitzone Ende: {Eintrag}“, für jeden Termin mit Uhrzeit, Einzeltermin
-  wie Serie. Nicht bei ganztägigen Terminen. Bei gesperrten Einladungen und
-  bei „Nur dieser Termin“ ohne `occurrence_zone` stehen dort Lesefelder mit
-  der Zone (E3, E11). „Dieses und alle folgenden“ zeigt die Zonen der Serie
-  zum Lesen (21a).
+  wie Serie. Nicht bei ganztägigen Terminen. Bei gesperrten Einladungen, bei
+  Terminen in Kalendern nur zum Lesen, bei Einladungen aus einer Datei (E3,
+  H1) und bei „Nur dieser Termin“ ohne `occurrence_zone` (E11, H6) stehen
+  dort Lesefelder mit der Zone. „Dieses und alle folgenden“ zeigt die Zonen
+  der Serie zum Lesen (21a).
 - **Liste:** dieselbe wie für Serien (118a bis 131a: Regelgruppen, Städte,
   Suche, „Aktuell“, „Dieses Gerät“), mit den Versätzen am jeweiligen Rand des
   Termins. Bei Einzelterminen heißt die UTC-Zeile „Keine eigene Zeitzone (Uhr
@@ -432,7 +435,10 @@ Gerätezeit, die die Ansicht zeigt.
   (Berlin): …“, wo die Uhren abweichen.
 - **Wiederholung an und aus:** Die Felder bleiben auf ihrer Uhr (E6). Die
   heutige Ansage „Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr
-  dieses Geräts“ entfällt.
+  dieses Geräts“ entfällt, außer wo die Uhr der Felder wirklich wechselt
+  (H2): eine Serie auf UTC, die zum Einzeltermin wird, und ein Einzeltermin
+  ohne Zone, der zur Serie auf UTC wird, weil der Kalender die Zone des
+  Geräts nicht speichert.
 - **Kalender wechseln:** wie bei Serien (139a): Die gewählten Zonen bleiben;
   speichert der neue Kalender eine nicht, lehnt das Speichern ab (E4).
 
@@ -453,11 +459,14 @@ Gerätezeit, die die Ansicht zeigt.
      Empfänger?
    Zu Stufe 1 gehören außerdem die Messpunkte, die die Kartierung für PR 3
    gefunden hat (F7, siehe „PR 3 in fünf Schritten“).
-2. **Auswahl in beiden Editoren** (E1, E2, E4, E6, E7, E9 bis E11; T10, T12),
-   Desktop und Handy im selben PR, Regeln in `shared` und im Kern.
+2. **Auswahl in beiden Editoren** (E1 bis E4, E6, E7, E9 bis E11; T10, T12;
+   H1 bis H7), Desktop und Handy in jedem Schritt zusammen, Regeln im Kern
+   und Sätze in `shared`; in sieben Schritten („Stufe 2 in sieben
+   Schritten“). Die Formulare zum Lesen gehören dazu (H1).
 3. **Die übrigen Wege:** Schnell-Hinzufügen, Siri und Magic Tap (Vorgabe E1),
    Ziehen in den Ansichten (E13, T13), Kopieren, Duplizieren, Verschieben,
-   Import, Mitziehen bei Gruppen (E12), die Einladung zum Lesen (E3).
+   Import, Mitziehen bei Gruppen (E12), Zonen auf Flächen außerhalb des
+   Editors, etwa der Importliste (E3, H1).
 
 ## PR 3 in fünf Schritten (2026-12-05)
 
@@ -1417,6 +1426,146 @@ Zu 4e ohne Rückfrage festgelegt (Toni kann es ändern):
 - Einen Wechsel nur des Namens schreibt `renamed_after` nach der letzten
   Änderung einer Liste, nicht mitten in ihr; mehrere solche Wechsel nach der
   letzten Änderung findet es nicht alle (bisher keiner bekannt).
+
+## Stufe 2 in sieben Schritten (2026-12-07)
+
+Grundlage ist eine Kartierung beider Editoren, der Regeln in `shared`, der
+Wörter und Hilfe und des Kerns, mit Bauplan und Gegenprüfung
+(wf_5b70ce97-289, nur lesend, auf main 6d5cbb9f).
+
+Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
+
+- **H1 — Formulare zum Lesen nennen ihre Zonen schon in Stufe 2:** die
+  gesperrte Einladung, ein Termin in einem Kalender nur zum Lesen und eine
+  Einladung aus einer Datei. Datum und Uhrzeit stehen auf den Uhren des
+  Termins, dazu die Zeilen „Zeitzone Beginn“ und „Zeitzone Ende“ zum Lesen
+  und „Auf diesem Gerät (Berlin): …“, wo die Uhren abweichen. Das löst den
+  Widerspruch zwischen „Die Bedienung“ (Stufe 2) und dem Stufenplan (E3 in
+  Stufe 3). Stufe 3 behält nur Flächen außerhalb des Editors, etwa die
+  Importliste.
+- **H2 — Wiederholung an und aus bei einem Termin ohne eigene Zone:** Ein
+  Einzeltermin ohne Zone, der zur Serie wird, bekommt die Zone des Geräts wie
+  jede neue Serie (117a); seine Felder bleiben, wo sie sind. Kann der Kalender
+  sie nicht speichern, steht die Serie auf UTC, und die Frage „Trotzdem
+  speichern?“ kommt (22a). Eine Serie auf UTC, die zum Einzeltermin wird,
+  behält keine Zone; ihre Felder gehen mit denselben Zeitpunkten auf die Uhr
+  des Geräts. Nur wo die Uhr der Felder so wirklich wechselt, sagt ein Satz es
+  an; jedes andere Umschalten bleibt still. Damit fällt die heutige Ansage
+  („Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts“)
+  bis auf diese beiden Fälle weg.
+- **H3 — „Keine eigene Zeitzone“ auf den Handy-Kalendern:** Ein Kalender
+  erklärt neu, ob ein Speichern einem Termin seine Zone nehmen kann (T8,
+  Vorgabe ja). Die Gerätekalender auf iPhone und Android sagen nein (A1). Dort
+  bleibt die Zeile in der Liste, mit dem Grund markiert wie eine Zone, die der
+  Kalender nicht speichern kann, und lässt sich nicht wählen. Der Satz nennt
+  keinen Anbieter (132a). Kommt später ein Beweis, sagen die Gerätekalender ja.
+- **H4 — Vorkommen bei Microsoft 365 zum Lesen:** Graph liest die Vorkommen
+  einer Serie als einzelne Termine ohne Zone, bis es Serienköpfe liest (F1).
+  Sein Leser markiert diese Zeilen (ein neues Feld am Termin, im
+  Zwischenspeicher), und der Editor zeigt ihre Zonen nur zum Lesen, wie bei
+  Exchange. Graph bekommt dafür eine eigene Lesart in seiner Sync-Marke, wie
+  Google mit P4; die geteilte `microsoft_zones::READ_RULE` bleibt, sonst
+  läse auch Exchange neu. Die Markierung fällt, sobald Graph Serienköpfe
+  liest.
+- **H5 — Eine Uhrzeit in der Lücke wird abgelehnt, bei jedem Termin mit
+  Zone:** Neue Einzeltermine (E1, die Zone des Geräts) und gespeicherte mit
+  Zone stehen über den Kern auf der Uhr ihrer Zone. Eine Uhrzeit, die es in
+  der Frühjahrsnacht nicht gibt, wird unter ihrem Feld abgelehnt, bis eine
+  andere getippt ist (100a, wie bei Serien). Bisher rückte ein Einzeltermin
+  sie still nach vorn.
+- **H6 — „Nur dieser Termin“ nach dem Kalender (E11 wörtlich):** Nur wo der
+  Kalender `occurrence_zone` erklärt (CalDAV und iCloud, Google), hat ein
+  Vorkommen beide Knöpfe. Sonst (Exchange, lokale Kalender, Gerätekalender)
+  stehen die Zonen der Serie zum Lesen da, auch wo Aperio das Vorkommen beim
+  Speichern als Einzeltermin herauslöst. Jedes Vorkommen desselben Kalenders
+  verhält sich gleich.
+- **H7 — Alle neuen Regeln im Kern:** ob ein Kalender eine Zone an einem Rand
+  speichern kann, ob er ein eigenes Ende speichert, ob er einem Termin seine
+  Zone nehmen kann, auf welcher Uhr ein Rand steht (nach Art: Einzeltermin
+  oder Serie), und das Mitziehen (E9). Sie leben in `cal-core`, mit Türen für
+  den Desktop (WebAssembly) und das Handy (UniFFI); `shared` ruft sie und baut
+  die Sätze. Keine zweite Fassung und keine Vertragsdatei für diese Regeln
+  (Tonis Entscheidung vom 9. September 2026: Was ein Frontend synchron ruft,
+  gehört nach `cal-core`).
+
+Ohne Rückfrage festgelegt (Toni kann es ändern):
+
+- **Das Ende auf dem iPhone** (`end_zone` falsch): beide Knöpfe wie überall
+  (E2, E7). Das Mitziehen hält die Ränder zusammen. Erst wer bewusst ein
+  anderes Ende wählt, bekommt nach der Endzeit den Satz, dass dieser Kalender
+  kein eigenes Ende behält, und Speichern wird abgelehnt (T4, E4), bis beide
+  Zonen gleich sind oder ein anderer Kalender gewählt ist. Keine Markierung in
+  der Liste. Das stand schon in T4; die Kartierung hatte es als Frage.
+- **Ein Vorkommen liest „keine Zone“ wie ein Einzeltermin:** Uhr des Geräts,
+  die E10-Zeile. Die Art eines Formulars kommt aus dem, was bearbeitet wird
+  (Einzeltermin, Vorkommen, Serie, „dieses und alle folgenden“), nicht aus der
+  Regel, die das Formular eines Vorkommens mitträgt.
+- **Die E10-Zeile** steht in der Liste dort, wo bei Serien die UTC-Zeile
+  steht; eine Suche nach „UTC“ findet sie auch.
+- **Verbunden oder getrennt beim Öffnen (E9):** verbunden, wenn beide Ränder
+  dieselbe Uhr sind, kanonisch verglichen. Keine Zone, die UTC-Namen und
+  unbekannte Namen zählen als eine Uhr; ein Verweis zählt als seine Zone.
+- **Eine Wahl am Ende einer verbundenen Serie** ändert auch den Beginn und
+  fragt dann wie eine Wahl am Beginn (138a). Die Zone noch einmal zu wählen,
+  die schon gilt, ändert nichts, auch nicht ihre Schreibweise, und trennt die
+  Ränder nicht (120a).
+- **Feldnamen je Feld:** „Startzeit (New York)“, „Endzeit (London)“, jeder mit
+  der Uhr seines Randes; „Beginn (New York)“ unter „Die Bedienung“ ist
+  Kurzform. Eine Zeile „Auf diesem Gerät (Berlin): …“, sobald ein Rand von der
+  Uhr des Geräts abweicht.
+- **Eine Ansage je Wahl,** die mitgezogene Zone eingeschlossen („Zeitzone
+  Beginn: New York. Zeitzone Ende ebenfalls New York.“), die Zeiten jedes
+  Randes auf seiner Uhr.
+- **Der Konfliktdialog** nennt die Felder wie T12: „Zeitzone Beginn“ und
+  „Zeitzone Ende“ statt „Zeitzone am Beginn/am Ende“.
+- **Bereich im Formular** (der Rückfall ohne vorherige Frage): Die
+  Zonen-Knöpfe folgen dem gewählten Bereich.
+- **Ganztägig geöffnet, mit Uhrzeit gespeichert:** Ein Einzeltermin und ein
+  Vorkommen in einem Kalender mit `occurrence_zone` bekommen die Zone des
+  Geräts (E1).
+- **Wiederholung aus, Startzone geändert, Wiederholung wieder an** (eine
+  gespeicherte Serie): Der Editor fragt den Kern neu, denn Ausnahmen und Regel
+  stehen dann auf einer neuen Uhr.
+- **Import über den Editor:** Eine Zone, die der Kalender nicht speichert,
+  lehnt das Speichern ab (E4). Die Importliste lässt sie bis Stufe 3 weiter
+  mit Protokollzeile weg (F3).
+- **Zonenlisten der Handys (P2):** Jede Brücke liefert die Zonennamen ihrer
+  Plattform je Kalender. Rust liest sie kanonisch, und der
+  Gerätekalender-Adapter schickt beim Anlegen und Ändern eine Schreibweise,
+  die die Plattform kennt (etwa `Europe/Kiev` für `Europe/Kyiv`).
+- **Wörter:** Die Zonen-Wörter des Editors ziehen nach `dialogs.event.zone`;
+  `dialogs.seriesTimeZone` behält die Wörter der Liste und der Fragen.
+  Deutsch und Englisch ändern sich im selben Commit, und ein Test hält fest,
+  dass beide dieselben Schlüssel haben.
+- **Gruppen:** Das Mitziehen bei Gruppen bleibt bis E12 (Stufe 3) bei der
+  Startzone einer Serie.
+- **Abschluss:** `git grep -n -i -E "stage 2|Stufe 2|in stage 1"` in Code,
+  Tests, `web/` und TODO findet keinen vorläufigen Verweis zu Zonen mehr.
+
+Die Schritte, jeder lässt main lauffähig:
+
+- **2a — Felder auf zwei Uhren.** Nur Umbau, nichts sichtbar: Die Felder
+  eines Formulars tragen eine Uhr für den Beginn und eine für das Ende
+  (`startClock`, `endClock`; die Art `series` heißt jetzt `zone`). Jedes
+  Feld liest sich auf der Uhr seines Randes: das Mitrücken des Endes (102a)
+  misst die verstrichene Zeit, ein Ende vor dem Beginn wird zum Zeitpunkt
+  des Beginns auf der Uhr des Endes, eine Lücke gilt nur auf der Uhr ihres
+  Feldes, und „Auf diesem Gerät“ erscheint, sobald ein Rand abweicht. Ein
+  Wechsel der Uhr kann einen Rand allein bewegen (`keepingInstants`,
+  `keepingWallTimes`). Die Editoren stellen beide Ränder weiter auf eine Uhr.
+  Die Ansage nach „Wiederholung“ vergleicht beide Uhren, nennt aber die des
+  Beginns; wie sie zwei verschiedene Uhren nennt, legt 2e fest.
+- **2b — Gerätekalender:** ihre Zonenliste (P2) und die Angabe, dass sie keine
+  Zone nehmen können (H3).
+- **2c — Microsoft 365:** Vorkommen-Zeilen nur zum Lesen (H4).
+- **2d — Kern:** die Urteile je Rand, die Uhr je Rand und das Mitziehen (H7),
+  mit Türen für beide Plattformen; getestet, noch nicht eingebaut.
+- **2e — `shared` und die Wörter** (deutsch und englisch); noch nicht
+  eingebaut.
+- **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“
+  nach ihrer Zeit bei jedem Termin mit Uhrzeit (E1, E2, E4, E6, E7, E9, E10,
+  T10, T12, H2, H5); die Hilfe neu („Die Zeitzone eines Termins“).
+- **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der Abschluss.
 
 ## Fallen, die still etwas kaputt machen würden
 

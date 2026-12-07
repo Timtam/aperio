@@ -15,11 +15,13 @@
 // in stage 12.
 
 import {
+  bothOn,
   DEVICE_CLOCK,
   fieldAt,
   fieldInstant,
   keepingInstants,
   keepingWallTimes,
+  sameFieldClock,
   seriesFieldClock,
   type ClockFields,
   type FieldClock,
@@ -563,12 +565,12 @@ export function chooseZone(
   series: { rrule: string; exceptions: string[]; endsByDate: boolean; typedEnd?: boolean },
 ): ZoneChoiceResult {
   const next: SeriesZoneForm = { ...form, chosen: zone };
-  const clock: FieldClock = { kind: 'series', tzid: zone };
+  const clock: FieldClock = { kind: 'zone', tzid: zone };
   if (form.editing === 'new') {
-    return { form: next, fields: keepingWallTimes(fields, clock), change: null, refused: null };
+    return { form: next, fields: keepingWallTimes(fields, bothOn(clock)), change: null, refused: null };
   }
-  const moved = keepingInstants(fields, clock);
-  const start = fieldInstant(fields.start, fields.clock);
+  const moved = keepingInstants(fields, bothOn(clock));
+  const start = fieldInstant(fields.start, fields.startClock);
   if (start.kind !== 'at' || moved.start.carried) {
     return { form: next, fields: moved, change: null, refused: null };
   }
@@ -625,16 +627,16 @@ export interface ClockChangeApplied {
 export function applyClockChange(fields: ClockFields, answer: ClockChangeAnswer): ClockChangeApplied | null {
   if (answer.outcome !== 'changed') return null;
   const { rrule, exceptions } = answer;
-  const before = fieldInstant(fields.start, fields.clock);
-  const end = fieldInstant(fields.end, fields.clock);
+  const before = fieldInstant(fields.start, fields.startClock);
+  const end = fieldInstant(fields.end, fields.endClock);
   if (before.kind !== 'at' || Date.parse(before.at) === Date.parse(answer.start)) {
     return { fields, rrule, exceptions };
   }
-  const start = fieldAt(answer.start, fields.clock);
+  const start = fieldAt(answer.start, fields.startClock);
   if (end.kind !== 'at') return { fields: { ...fields, start }, rrule, exceptions };
   const movedEnd = new Date(Date.parse(end.at) + (Date.parse(answer.start) - Date.parse(before.at)));
   return {
-    fields: { ...fields, start, end: fieldAt(movedEnd.toISOString(), fields.clock) },
+    fields: { ...fields, start, end: fieldAt(movedEnd.toISOString(), fields.endClock) },
     rrule,
     exceptions,
   };
@@ -660,12 +662,11 @@ export function fieldsOnView(
   view: ZoneFormView,
   keep: 'instants' | 'values',
 ): ClockFields {
-  const same =
-    fields.clock.kind === view.clock.kind &&
-    (fields.clock.kind === 'device' ||
-      (view.clock.kind === 'series' && fields.clock.tzid === view.clock.tzid));
-  if (same) return fields;
-  return keep === 'instants' ? keepingInstants(fields, view.clock) : keepingWallTimes(fields, view.clock);
+  if (sameFieldClock(fields.startClock, view.clock) && sameFieldClock(fields.endClock, view.clock)) {
+    return fields;
+  }
+  const to = bothOn(view.clock);
+  return keep === 'instants' ? keepingInstants(fields, to) : keepingWallTimes(fields, to);
 }
 
 /**
@@ -834,8 +835,8 @@ export function zoneChoiceWait(
 ): 'start' | 'times' | null {
   if (form.editing !== 'series' || baselineStart === null) return null;
   if (form.openedAllDay) return 'start';
-  const start = fieldInstant(fields.start, fields.clock);
-  if (start.kind !== 'at' || fieldInstant(fields.end, fields.clock).kind !== 'at') return 'times';
+  const start = fieldInstant(fields.start, fields.startClock);
+  if (start.kind !== 'at' || fieldInstant(fields.end, fields.endClock).kind !== 'at') return 'times';
   return Date.parse(start.at) === Date.parse(baselineStart) ? null : 'start';
 }
 

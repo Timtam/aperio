@@ -45,7 +45,7 @@ function zoneMovingAgainstMachine(from: string, to: string): string {
 describe('seriesTimesFromOccurrenceEdit on the series clock (stage 12)', () => {
   // The fields of "this and all following" and of the whole series stand on
   // the series' clock: a time is read there, whatever the device reads.
-  const onNewYork = { kind: 'series', tzid: NY } as const;
+  const onNewYork = { kind: 'zone', tzid: NY } as const;
 
   it('takes a typed time the device reads as before', () => {
     // Three weeks on at the time the device read before: on the series'
@@ -53,7 +53,7 @@ describe('seriesTimesFromOccurrenceEdit on the series clock (stage 12)', () => {
     const occurrence = { start: '2026-03-03T15:00:00.000Z', end: '2026-03-03T16:00:00.000Z' };
     const edited = { start: onDevice(occurrence.start, 21), end: onDevice(occurrence.end, 21) };
     const zone = zoneMovingAgainstMachine(occurrence.start, edited.start);
-    const onSeries = { kind: 'series', tzid: zone } as const;
+    const onSeries = { kind: 'zone', tzid: zone } as const;
     expect(seriesTimesFromOccurrenceEdit(occurrence, zone, occurrence, edited, false, onSeries)).toEqual(edited);
     // Read on the device's clock, as before stage 12, the time looks untouched.
     expect(seriesTimesFromOccurrenceEdit(occurrence, zone, occurrence, edited, false).start).not.toBe(
