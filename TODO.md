@@ -1117,7 +1117,9 @@ Vorschläge sind nicht aufgenommen.
       ↳ Stufe 2 entschieden (H1 bis H7, 2026-12-07) und in sieben
       Schritten geplant (DESIGN-event-time-zone.md, „Stufe 2 in sieben
       Schritten“). 2a gebaut: Die Felder eines Formulars tragen eine Uhr
-      je Rand; sichtbar ändert sich nichts.
+      je Rand; sichtbar ändert sich nichts. 2b gebaut: Die Gerätekalender
+      nennen die Zonen ihrer Plattform und sagen, dass ein Speichern dort
+      keine Zone nehmen kann; sichtbar nur auf dem Umweg unten.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

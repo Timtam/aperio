@@ -639,14 +639,15 @@ Reihenfolge frei, und jeder Schritt ist für sich sicher.
   Aperio kennt“: Das iPhone lässt dann die Zone von EventKit (F6), Android
   die gespeicherte (A1), und ein neuer Android-Termin ohne Zone bekommt
   `UTC`, weil der Kalenderdienst eine verlangt. Ein neuer Termin schickt die
-  Namen in tzdatas Schreibweise, ein geänderter so, wie sie gelesen wurden
-  (3a); ein Ende ohne Zone neben einem Beginn mit Zone geht beim Anlegen als
-  `UTC` hinaus, wie bei Exchange. Das iPhone setzt die Zone vor Beginn und
-  Ende und nur, wenn sie sich ändert, und speichert nur die des Beginns;
-  Android schreibt nur Namen, die `java.util.TimeZone` führt. Was die Antwort
-  des Geräts nicht trägt, eine Zone (F3) oder einen Zeitpunkt, protokolliert
-  der Rust-Adapter für beide Plattformen. Die Schlüssel stehen im Vertrag
-  `shared/contracts/deviceEventZones.json`, den ein Rust-Test und
+  Namen in tzdatas Schreibweise (seit 2b in der, die die Plattform für die
+  Zone führt, wo sie ihre Liste nennt), ein geänderter so, wie sie gelesen
+  wurden (3a); ein Ende ohne Zone neben einem Beginn mit Zone geht beim
+  Anlegen als `UTC` hinaus, wie bei Exchange. Das iPhone setzt die Zone vor
+  Beginn und Ende und nur, wenn sie sich ändert, und speichert nur die des
+  Beginns; Android schreibt nur Namen, die `java.util.TimeZone` führt. Was
+  die Antwort des Geräts nicht trägt, eine Zone (F3) oder einen Zeitpunkt,
+  protokolliert der Rust-Adapter für beide Plattformen. Die Schlüssel stehen
+  im Vertrag `shared/contracts/deviceEventZones.json`, den ein Rust-Test und
   `check-ffi-bridges.mjs` gegen beide Brücken halten, wie den Zugriffsstatus
   (187). `CACHE_GENERATION` bleibt 12, und `plugin.json` erklärte bis 4a
   weiter `time_zones: "none"` (seitdem sagt es der Kalender selbst, T8).
@@ -1583,21 +1584,29 @@ Die Schritte, jeder lässt main lauffähig:
   `TimeZone.knownTimeZoneIdentifiers`, Javas `TimeZone.getAvailableIDs()`).
   Rust liest daraus `time_zones` als Liste kanonischer Namen, ohne die
   UTC-Namen, und eine Zone zählt, wo die Plattform irgendeinen Namen für sie
-  kennt. Beim Anlegen und Ändern schickt der Adapter den Namen, den die
-  Plattform für die Zone führt: den Namen selbst, wo sie ihn kennt (eine
-  gelesene Zone geht so zurück, wie sie kam, 3a), sonst den kanonischen,
-  dann tzdatas Schreibweise, dann den ersten in der Liste (`Europe/Kiev` für
-  `Europe/Kyiv` bei älteren Zonendaten). Die Liste merkt er sich aus jeder
-  Kalenderliste, die neueste gilt; schreibt er vor der ersten, fragt er die
-  Brücke einmal. Ohne Rückfrage festgelegt (Toni kann es ändern): diese
+  kennt. Beim Anlegen schickt der Adapter den Namen, den die Plattform für
+  die Zone führt: den Namen selbst, wo sie ihn kennt, sonst den kanonischen,
+  dann tzdatas Schreibweise, dann den ersten in sortierter Folge
+  (`Europe/Kiev` für `Europe/Kyiv` bei älteren Zonendaten). Die Liste merkt
+  er sich aus jeder Kalenderliste, die neueste gilt; legt er vor der ersten
+  an, fragt er die Brücke einmal. Ein Ändern schickt die Zonen weiter so,
+  wie sie gelesen wurden (3a): Der Adapter kann eine gelesene Zone nicht von
+  einer gewählten unterscheiden, und ein gelesener Name, den die Plattform
+  anders führt (`Asia/Calcutta`, wo sie `Asia/Kolkata` nennt), käme sonst
+  umbenannt zurück, auch beim Server. Eine im Editor gewählte Zone in der
+  Schreibweise der Plattform kommt mit 2f, wo der Host sagt, welche Zone
+  sich geändert hat. Ohne Rückfrage festgelegt (Toni kann es ändern): diese
   Reihenfolge der Schreibweisen, dass die UTC-Namen nicht als Zone zählen
-  (sie heißen „keine Zone“, T2), und dass der Adapter die Liste behält,
-  statt vor jedem Schreiben neu zu fragen.
+  (sie heißen „keine Zone“, T2), dass der Adapter die Liste behält, statt
+  vor jedem Anlegen neu zu fragen, und dass ein Ändern bis 2f nichts
+  umschreibt (die Prüfrunde fand den Umbenennungsfall).
   Neue Kalender-Angabe `clears_zone` (Vorgabe ja; Gerätekalender nein). Der
   Vertrag `shared/contracts/deviceEventZones.json` nennt den Schlüssel, das
   Prüfskript hält beide Brücken daran, und der Test in `cal-ffi` liest das
   Beispiel. Sichtbar wird das erst mit 2f: Bis dahin bieten die
-  Gerätekalender keine Wiederholung (P1) und Einzeltermine keine Auswahl.
+  Gerätekalender keine Wiederholung (P1) und Einzeltermine keine Auswahl;
+  nur auf dem Umweg „Wiederholung erst in einem anderen Kalender gewählt“
+  (TODO) zeigt die Zonen-Auswahl der Serie schon die Liste der Plattform.
 - **2c — Microsoft 365:** Vorkommen-Zeilen nur zum Lesen (H4).
 - **2d — Kern:** die Urteile je Rand, die Uhr je Rand und das Mitziehen (H7),
   mit Türen für beide Plattformen; getestet, noch nicht eingebaut.
@@ -1605,7 +1614,9 @@ Die Schritte, jeder lässt main lauffähig:
   eingebaut.
 - **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“
   nach ihrer Zeit bei jedem Termin mit Uhrzeit (E1, E2, E4, E6, E7, E9, E10,
-  T10, T12, H2, H5); die Hilfe neu („Die Zeitzone eines Termins“).
+  T10, T12, H2, H5); die Hilfe neu („Die Zeitzone eines Termins“). Dazu
+  schickt ein Ändern im Gerätekalender eine gewählte Zone in der Schreibweise
+  der Plattform, eine gelesene weiter wie gelesen (2b).
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der Abschluss.
 
 ## Fallen, die still etwas kaputt machen würden

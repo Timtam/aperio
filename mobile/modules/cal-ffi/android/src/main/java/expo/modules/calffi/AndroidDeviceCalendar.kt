@@ -26,7 +26,7 @@ import uniffi.cal_ffi.DeviceEventStoreBridge
  * adapter then declares only `Capability::Calendar`).
  *
  * It emits the same small intermediate shape the iOS bridge does
- * (`id`/`name`/`read_only`/`color_hex`/`end_zone` for calendars; `id`/`calendar_id`/`title`/
+ * (`id`/`name`/`read_only`/`color_hex`/`end_zone`/`zone_names` for calendars; `id`/`calendar_id`/`title`/
  * `start`/`end`/… for events); the Rust adapter maps it onto `cal_core`. Dates
  * cross as RFC-3339 (UTC `Instant`s); CalendarProvider stores epoch millis.
  * An event's zones cross raw as `tzid` (`EVENT_TIMEZONE`) and `end_tzid`

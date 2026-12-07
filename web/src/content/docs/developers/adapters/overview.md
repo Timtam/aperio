@@ -402,8 +402,8 @@ DESIGN-event-time-zone.md). Its calendars list the zones the platform
 names (P2): each bridge puts the platform's zone names on every calendar
 row as `zone_names` (Foundation's `TimeZone.knownTimeZoneIdentifiers`,
 Java's `TimeZone.getAvailableIDs()`), Rust keeps each zone named under any
-name, canonical, and a write sends the name the platform lists for the zone
-(`Europe/Kiev` for `Europe/Kyiv` on older tzdata). Whether an end keeps a
+name, canonical, and a create sends the name the platform lists for the
+zone (`Europe/Kiev` for `Europe/Kyiv` on older tzdata). Whether an end keeps a
 zone of its own comes from the same listing as `end_zone` (false on the
 iPhone, true on Android), and its calendars say `clears_zone` false (A1,
 H3). The contract below holds both keys. It talks JSON with the native bridges through
@@ -419,9 +419,10 @@ both bridges to it. A write always sends both zones, `null` where Aperio
 knows none: the iPhone then keeps EventKit's zone and never sets `nil`,
 which would float the event; Android keeps the zone it stores (decision A1
 in DESIGN-event-time-zone.md), and only a new Android event gets `UTC` for
-an edge without a zone Android lists. A create sends tzdata's spelling, and
-`UTC` for an end without a zone beside a start with one; an update sends the
-names as read. A zone or an instant the device's answer does not carry, the
+an edge without a zone Android lists. A create sends the platform's
+spelling (tzdata's where the platform lists no name for the zone), and `UTC`
+for an end without a zone beside a start with one; an update sends the names
+as read, even one the platform lists under another name (3a). A zone or an instant the device's answer does not carry, the
 adapter logs (F3).
 
 Each page below covers the protocol, the authentication flow, provider
