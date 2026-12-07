@@ -607,9 +607,11 @@ the iCalendar reader):
   translation emits every cached item again, without re-reading Exchange, so
   no view keeps a zone the old translation read. Microsoft 365 reads its
   events' zones through the same table and the shared rule, and its events
-  token names both (`zt-{TABLE_ID}.{READ_RULE}:`, with `microsoft-zones`'
+  token names both beside its own reading
+  (`zt-{TABLE_ID}.{READ_RULE}.{READING_RULE}:`, with `microsoft-zones`'
   `READ_RULE`), so a new CLDR table makes every Microsoft 365 calendar read
-  again once too.
+  again once too. A change in Graph's own `READING_RULE` does not read
+  Exchange again (decision H4).
 - **Cached items follow the parser.** A zone that needs a field older builds
   did not read (the end zone) cannot be re-read from the cache. The folder
   state records `ITEM_PARSER` (`api.rs`); a state from an older parser is

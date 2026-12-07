@@ -117,9 +117,12 @@ mod tests;
 /// that reading (DESIGN-event-time-zone.md, T8, 4a).
 ///
 /// Nor does a change in one adapter's reading that its events token names
-/// (CalDAV's zone reading, Google's and Microsoft 365's `READING_RULE`,
-/// Exchange's `READ_RULE`): raising that reads only that adapter's
-/// calendars again (DESIGN-event-time-zone.md, G3, P4, H4).
+/// (CalDAV's zone reading, Google's and Microsoft 365's `READING_RULE`):
+/// raising that reads only that adapter's calendars again
+/// (DESIGN-event-time-zone.md, G3, P4, H4). Exchange's `READ_RULE` only
+/// re-emits the items its adapter has cached, without asking Exchange; a
+/// field its item parser did not keep needs `ITEM_PARSER` (adapter-ews
+/// `api.rs`), which reads the folders again.
 pub const CACHE_GENERATION: u32 = 12;
 
 /// `user_prefs` key holding the cache generation last applied on this device.

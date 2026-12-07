@@ -39,7 +39,9 @@ Android und die Fragen zu Einladungen. Stufe 2 ist entschieden (H1 bis H7,
 7. Dezember) und kommt in sieben Schritten („Stufe 2 in sieben Schritten“);
 mit 2a stehen die Felder eines Formulars auf zwei Uhren, eine je Rand; mit
 2b nennen die Gerätekalender die Zonen ihrer Plattform (P2) und sagen, dass
-ein Speichern dort keine Zone nehmen kann (H3).
+ein Speichern dort keine Zone nehmen kann (H3); mit 2c markiert Microsoft 365
+jede Vorkommen-Zeile (`zones_read_only`, H4), mit eigener Lesart in seiner
+Sync-Marke.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -1485,7 +1487,8 @@ Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
   Exchange. Graph bekommt dafür eine eigene Lesart in seiner Sync-Marke, wie
   Google mit P4; die geteilte `microsoft_zones::READ_RULE` bleibt, sonst
   läse auch Exchange neu. Die Markierung fällt, sobald Graph Serienköpfe
-  liest. Gebaut mit 2c (Feld `zones_read_only`).
+  liest. Die Markierung ist gebaut mit 2c (Feld `zones_read_only`); der
+  Editor liest sie ab 2g.
 - **H5 — Eine Uhrzeit in der Lücke wird abgelehnt, bei jedem Termin mit
   Zone:** Neue Einzeltermine (E1, die Zone des Geräts) und gespeicherte mit
   Zone stehen über den Kern auf der Uhr ihrer Zone. Eine Uhrzeit, die es in
@@ -1655,7 +1658,8 @@ Die Schritte, jeder lässt main lauffähig:
   der Kalender `clears_zone` nein sagt (H3). Dazu
   schickt ein Ändern im Gerätekalender eine gewählte Zone in der Schreibweise
   der Plattform, eine gelesene weiter wie gelesen (2b).
-- **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der Abschluss.
+- **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1, H4: die
+  Vorkommen-Zeilen mit `zones_read_only`) und der Abschluss.
 
 ## Fallen, die still etwas kaputt machen würden
 

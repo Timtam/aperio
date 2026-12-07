@@ -640,7 +640,8 @@ pub fn map_event(entry: EventEntry, calendar_id: &str) -> GraphResult<Option<Eve
     // missing end has the start's zone. An all-day event has none (46a), and
     // an occurrence or exception of a series none until the adapter reads
     // series heads (decision F1); its row is marked `zones_read_only`, so the
-    // editors show its zones read-only (H4). One boolean strips and marks.
+    // editors are to show its zones read-only (from 2g, H4). The boolean that
+    // strips an occurrence's zones also marks it.
     // Never fails: an id no rule reads is no zone.
     let in_series = entry
         .series_master_id

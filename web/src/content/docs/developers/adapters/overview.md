@@ -151,8 +151,10 @@ when caching:
 > `CACHE_GENERATION` bump (`host_core::cache`), or unchanged rows never get it
 > (generation 8 did this for the UID). An adapter whose events token names
 > its own reading (CalDAV's zone reading, Google's and Microsoft 365's
-> `READING_RULE`, Exchange's `READ_RULE`) raises that instead, which reads
-> only its own calendars again. A calendar listing is not such a field:
+> `READING_RULE`) raises that instead, which reads only its own calendars
+> again. Exchange's `READ_RULE` only re-emits the items the adapter has
+> cached, without asking Exchange; a field its item parser did not keep needs
+> `ITEM_PARSER` (see the Exchange page). A calendar listing is not such a field:
 > every pass reads it anew and replaces what changed, so a new field on
 > `Calendar` reaches every account on the next pass (generation 9 bumped for
 > `invitation_import` and `keeps_uid` anyway).
