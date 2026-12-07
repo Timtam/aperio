@@ -388,7 +388,7 @@ Serie, nur zum Lesen (E11; seit 4c zeigt ein Kalender, der nur gelesen wird,
 wie ein iCal-Abo, trotzdem die Zonen, die sein Leser liest; Exchange gibt der
 Zeile einer Ausnahme seit 4e die Zonen der Serie, P3; Microsoft 365 markiert
 jede Vorkommen-Zeile, `zones_read_only`, 2c, H4: ihre Zonen, keine, stehen ab
-2g nur zum Lesen da). Ein
+2f nur zum Lesen da). Ein
 herausgelöster Termin (Exchange `detach`, das Herauslösen lokaler Vorkommen)
 bekommt die Zonen der Serie als seine eigenen
 (E6; bei Exchange seit 4e auch eine Ausnahme, die Exchange nicht verschieben
@@ -1488,7 +1488,7 @@ Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
   Google mit P4; die geteilte `microsoft_zones::READ_RULE` bleibt, sonst
   läse auch Exchange neu. Die Markierung fällt, sobald Graph Serienköpfe
   liest. Die Markierung ist gebaut mit 2c (Feld `zones_read_only`); der
-  Editor liest sie ab 2g.
+  Editor liest sie ab 2f.
 - **H5 — Eine Uhrzeit in der Lücke wird abgelehnt, bei jedem Termin mit
   Zone:** Neue Einzeltermine (E1, die Zone des Geräts) und gespeicherte mit
   Zone stehen über den Kern auf der Uhr ihrer Zone. Eine Uhrzeit, die es in
@@ -1544,7 +1544,7 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   Zonen-Knöpfe folgen dem gewählten Bereich.
 - **Ganztägig geöffnet, mit Uhrzeit gespeichert:** Ein Einzeltermin und ein
   Vorkommen in einem Kalender mit `occurrence_zone` bekommen die Zone des
-  Geräts (E1).
+  Geräts (E1); eine Zeile mit `zones_read_only` nicht (H4, 2c).
 - **Wiederholung aus, Startzone geändert, Wiederholung wieder an** (eine
   gespeicherte Serie): Der Editor fragt den Kern neu, denn Ausnahmen und Regel
   stehen dann auf einer neuen Uhr.
@@ -1637,7 +1637,7 @@ Die Schritte, jeder lässt main lauffähig:
   `zt-{TABLE_ID}.{READ_RULE}.{READING_RULE}:`. Eine Marke aus 2b liest jeden
   Microsoft-365-Kalender einmal neu; erst danach tragen früher gelesene
   Zeilen die Markierung. `microsoft_zones::READ_RULE` bleibt 1, Exchange
-  liest nicht neu. Die Editoren lesen das Feld erst ab 2f und 2g. Der
+  liest nicht neu. Die Editoren lesen das Feld erst ab 2f. Der
   Schreiber bleibt, wie er ist: Eine markierte Zeile trägt keine Zone, ein
   Speichern schreibt UTC wie bisher. Ohne Rückfrage festgelegt (Toni kann es
   ändern): der Name `zones_read_only` (allgemein, ohne Anbieter; nicht
@@ -1657,9 +1657,16 @@ Die Schritte, jeder lässt main lauffähig:
   Zeile „Keine eigene Zeitzone“ bleibt markiert und gesperrt in der Liste, wo
   der Kalender `clears_zone` nein sagt (H3). Dazu
   schickt ein Ändern im Gerätekalender eine gewählte Zone in der Schreibweise
-  der Plattform, eine gelesene weiter wie gelesen (2b).
-- **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1, H4: die
-  Vorkommen-Zeilen mit `zones_read_only`) und der Abschluss.
+  der Plattform, eine gelesene weiter wie gelesen (2b). Eine Zeile mit
+  `zones_read_only` (die Vorkommen bei Microsoft 365, H4) zeigt ihre Zonen
+  nur zum Lesen, keine Wähler, und bekommt keine Vorgabe (weder die Zone des
+  Geräts nach E1 noch nach H2): Ein Speichern schickt ihre Zonen wie gelesen,
+  also keine, und Graph schreibt UTC wie seit 2c. Ohne Rückfrage festgelegt
+  (Toni kann es ändern): schon in 2f, nicht erst in 2g, denn Graph liest ein
+  Vorkommen als Einzeltermin, und 2f bringt jedem Einzeltermin die Wähler
+  und die Vorgaben; eine gewählte Zone wäre beim Zurücklesen wieder weg.
+- **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
+  Abschluss.
 
 ## Fallen, die still etwas kaputt machen würden
 

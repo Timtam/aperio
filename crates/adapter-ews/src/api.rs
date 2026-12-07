@@ -235,6 +235,14 @@ pub struct SyncedFolderState {
 /// the read rule needs, so a folder state with a lower `parser` is dropped and
 /// the folder drained from scratch once.
 ///
+/// Raise `windows_tz::READ_RULE` with it, or the host's cached rows may never
+/// get the new field: this version is not in the events token, and the
+/// reminder scan's read (`get_events`) shares the folder state, so it can
+/// drain the folder first; the host's next delta then resumes from its cookie
+/// and emits only what changed. A new `READ_RULE` makes that delta emit every
+/// item again. (8 came without one; `READ_RULE` 8, merged a day later,
+/// carried it to the host.)
+///
 /// 1: stage 4 review — items carry `end_time_zone` (decision 43b).
 /// 2: items carry `my_response_type`, whether the mailbox organizes them
 ///    (decision 70a).

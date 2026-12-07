@@ -251,7 +251,7 @@ pub struct Event {
     /// does not read, so the row's zones ([`tzid`](Self::tzid),
     /// [`end_tzid`](Self::end_tzid)) are not its own to change, whether it
     /// carries any or not (DESIGN-event-time-zone.md, H4): the editors are to
-    /// show them read-only (stages 2f and 2g; nothing reads this before). An
+    /// show them read-only (stage 2f; nothing reads this before). An
     /// occurrence whose series the reader holds is not marked; there the
     /// calendar's [`occurrence_zone`](Calendar::occurrence_zone) decides.
     ///

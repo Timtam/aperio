@@ -154,7 +154,8 @@ when caching:
 > `READING_RULE`) raises that instead, which reads only its own calendars
 > again. Exchange's `READ_RULE` only re-emits the items the adapter has
 > cached, without asking Exchange; a field its item parser did not keep needs
-> `ITEM_PARSER` (see the Exchange page). A calendar listing is not such a field:
+> `ITEM_PARSER` and `READ_RULE` together (see the Exchange page). A calendar
+> listing is not such a field:
 > every pass reads it anew and replaces what changed, so a new field on
 > `Calendar` reaches every account on the next pass (generation 9 bumped for
 > `invitation_import` and `keeps_uid` anyway).
@@ -186,7 +187,7 @@ when caching:
 > **A row whose zones are not its own.** `Event::zones_read_only` marks a
 > row the reader holds as one occurrence of a series whose rule it does not
 > read (decision H4): its zones are not its own to change, and the editors
-> are to show them read-only (from stages 2f and 2g). Only a reader sets it,
+> are to show them read-only (from stage 2f). Only a reader sets it,
 > and `NewEvent` has no such field, so a copy or move into another calendar
 > never carries it. Microsoft 365 sets it on every occurrence and exception
 > row; an adapter that reads its series leaves it false and lets

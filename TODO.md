@@ -1201,7 +1201,7 @@ Vorschläge sind nicht aufgenommen.
       Serienköpfe liest. Erst klären, ob und wie das in den Cache passt. Bis
       dahin tragen die Vorkommen auch keine Zone (F1,
       DESIGN-event-time-zone.md 3c-2). Seit 2c sind die Vorkommen-Zeilen
-      markiert (`zones_read_only`, H4); der Editor zeigt ihre Zonen ab 2g
+      markiert (`zones_read_only`, H4); der Editor zeigt ihre Zonen ab 2f
       nur zum Lesen. Liest der Adapter Serienköpfe, fällt die Markierung,
       und Graphs `mapping::READING_RULE` steigt, damit jeder Kalender
       einmal neu gelesen wird.

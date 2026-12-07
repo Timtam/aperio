@@ -1224,8 +1224,9 @@ mod tests {
     }
 
     /// H4: the answer to a saved occurrence is read like every row, so the
-    /// row the host caches after the save is marked and has no zones, as the
-    /// next read gives it.
+    /// row the save returns is marked and has no zones, as the next read
+    /// gives it, even where the row sent is unmarked and carries zones (as an
+    /// editor could send it): the answer decides, not the row sent.
     #[tokio::test]
     async fn an_occurrence_patched_reads_back_marked_without_zones() {
         let mut server = mockito::Server::new_async().await;
@@ -1256,9 +1257,11 @@ mod tests {
 
         let state = fixture_state(&server.url());
         let ev = Event {
-            zones_read_only: true,
+            tzid: Some("Europe/Berlin".into()),
+            end_tzid: Some("Europe/Berlin".into()),
             ..event_fixture(None)
         };
+        assert!(!ev.zones_read_only);
         let updated = update_event(&state, &ev).await.unwrap();
         get.assert_async().await;
         patch.assert_async().await;

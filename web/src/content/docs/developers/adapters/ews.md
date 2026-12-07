@@ -618,7 +618,12 @@ the iCalendar reader):
   dropped and the folder drained again from scratch, once. Bump it whenever
   the item parser starts reading a field the read rule uses, or a field the
   detail enrichment fills (6: the UID): an item already enriched is never
-  asked again. 7: a zone with an empty `Id` is named by its `Name`.
+  asked again. 7: a zone with an empty `Id` is named by its `Name`. Raise
+  `READ_RULE` with it, or the host's rows may never get the field:
+  `ITEM_PARSER` is not in the events token, and the reminder scan's read
+  (`get_events`) shares the folder state, so it can drain the folder first;
+  the host's next delta then resumes from its cookie and emits only what
+  changed. A new `READ_RULE` makes that delta emit every item again.
 
 ## Testing
 
