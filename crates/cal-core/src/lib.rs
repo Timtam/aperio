@@ -23,6 +23,7 @@ pub mod event_diff;
 pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;
+pub mod event_zone_form;
 pub mod extras;
 pub mod file_import;
 pub mod group_carry;
@@ -139,6 +140,14 @@ pub use event_group_fold::{
     collapse_event_groups, collapse_event_groups_json, CollapsedRow, FoldableEvent,
 };
 pub use event_local_reminders::EventLocalReminders;
+pub use event_zone_form::{
+    device_default_zone, event_zone_form, event_zone_form_json, event_zone_view,
+    event_zones_to_save, open_event_zones, spelled_zone, DeviceDefault, EdgeClock, EdgePlacement,
+    EdgeState, EdgeView, EditScope, EventZoneAnswer, EventZoneCalendar, EventZoneDevice,
+    EventZoneEditor, EventZoneForm, EventZoneInstants, EventZoneNow, EventZoneOpened,
+    EventZoneQuestion, EventZoneState, EventZoneView, OpenedRule, PickedZone, SavedZones,
+    ZoneChanges, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneWait,
+};
 pub use extras::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, recurrence_needs_extras,
     AperioExtras,

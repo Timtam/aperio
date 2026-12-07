@@ -135,8 +135,8 @@ pub fn series_clock_zone(tzid: Option<&str>) -> Option<&str> {
 /// `Asia/Calcutta` names `Asia/Kolkata`, `Europe/Kiev` names `Europe/Kyiv`.
 /// The core's one reading of a stored name: the zone carry, the group
 /// carry, the wall clock, Exchange's writer (`microsoft-zones`,
-/// `adapter-ews`) and the reminders' expansion (`host-core`) read through
-/// it.
+/// `adapter-ews`), the reminders' expansion (`host-core`) and the event zone
+/// form ([`crate::event_zone_form`](mod@crate::event_zone_form)) read through it.
 pub fn named_clock(tzid: Option<&str>) -> Option<&'static str> {
     series_clock_zone(tzid).and_then(canonical_zone)
 }
