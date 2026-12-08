@@ -61,6 +61,7 @@ import uniffi.cal_ffi.wallClock as uniffiWallClock
 import uniffi.cal_ffi.seriesClockChange as uniffiSeriesClockChange
 import uniffi.cal_ffi.movedSlots as uniffiMovedSlots
 import uniffi.cal_ffi.zoneCarry as uniffiZoneCarry
+import uniffi.cal_ffi.eventZoneForm as uniffiEventZoneForm
 import uniffi.cal_ffi.seriesShift as uniffiSeriesShift
 import uniffi.cal_ffi.tailExceptions as uniffiTailExceptions
 import uniffi.cal_ffi.collapseEventGroups as uniffiCollapseEventGroups
@@ -699,6 +700,12 @@ class CalFfiModule : Module() {
     // What a copy gets when its series' zone change is carried to it.
     Function("zoneCarry") { questionJson: String ->
       uniffiZoneCarry(questionJson)
+    }
+
+    // The zone part of an event's form: open, view, save, the default, a
+    // spelling, a pick, a switch.
+    Function("eventZoneForm") { questionJson: String ->
+      uniffiEventZoneForm(questionJson)
     }
 
     Function("wallClock") { questionJson: String ->

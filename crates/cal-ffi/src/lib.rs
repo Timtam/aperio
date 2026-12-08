@@ -629,6 +629,19 @@ pub fn zone_carry(question_json: String) -> Result<String, StoreError> {
     })
 }
 
+/// The zone part of an event's form, as JSON: how its edges open, what it
+/// shows, what a save writes, the device's default, a zone's spelling, a
+/// pick and a switch; `null` where an instant is not RFC 3339 or a pick does
+/// not go through (cal_core::event_zone_form): the desktop asks the same
+/// rules through WebAssembly.
+#[uniffi::export]
+pub fn event_zone_form(question_json: String) -> Result<String, StoreError> {
+    cal_core::event_zone_form_json(&question_json).map_err(|e| StoreError::InvalidField {
+        field: "event zone form question".into(),
+        detail: e.to_string(),
+    })
+}
+
 /// The parts a repeat rule takes from the day a series starts on, as JSON,
 /// and JSON `null` for a key that names no day (cal_core::day_parts): the
 /// desktop asks the same rule through WebAssembly.
@@ -1041,6 +1054,41 @@ mod tests {
         match zone_carry("not json".to_string()) {
             Err(StoreError::InvalidField { field, .. }) => {
                 assert_eq!(field, "zone carry question")
+            }
+            other => panic!("expected an invalid-field error, got {other:?}"),
+        }
+    }
+
+    /// Every row of the core's event-zone-form table through the phone's
+    /// door; JSON that is no question at all is the field error the bridge
+    /// throws.
+    #[test]
+    fn event_zone_form_door_answers_every_contract_row() {
+        const CONTRACT: &str = include_str!("../../cal-core/tests/fixtures/eventZoneForm.json");
+        let doc: serde_json::Value = serde_json::from_str(CONTRACT).expect("the contract parses");
+        let rows = doc["rows"].as_array().expect("rows");
+        for needed in [
+            "view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges",
+            "save-a-moved-tail-the-calendar-cannot-keep-is-refused",
+            "choose-at-the-end-of-a-linked-stored-series-asks",
+            "switch-the-whole-series-after-an-occurrence-pick-asks",
+            "an-instant-that-is-not-rfc-3339-answers-null",
+        ] {
+            assert!(
+                rows.iter().any(|r| r["name"] == needed),
+                "the contract lost {needed}"
+            );
+        }
+        for row in rows {
+            let answer: serde_json::Value = serde_json::from_str(
+                &event_zone_form(row["question"].to_string()).expect("a question"),
+            )
+            .expect("json");
+            assert_eq!(answer, row["expect"], "{}", row["name"]);
+        }
+        match event_zone_form("not json".to_string()) {
+            Err(StoreError::InvalidField { field, .. }) => {
+                assert_eq!(field, "event zone form question")
             }
             other => panic!("expected an invalid-field error, got {other:?}"),
         }

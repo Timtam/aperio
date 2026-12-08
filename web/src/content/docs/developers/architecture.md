@@ -133,6 +133,15 @@ Some of the rules that cross today:
   and "as the rule says", each written or refused with a reason. It is a
   JSON door of its own, pinned by `seriesClockChange.json`.
 
+- **the zone part of an event's form**, `cal_core::event_zone_form`:
+  `eventZoneForm` is one JSON question with seven ops. It answers how an
+  editor's two edges open, what each shows (a picker, a line to read or
+  nothing, the clock the fields stand on, the zone in effect and the
+  verdicts), what a save writes and why it is refused, the device's default,
+  how a chosen zone is spelled, and what a pick and a switch do. Pinned by
+  `eventZoneForm.json`; the editors ask it from stage 2f of
+  `DESIGN-event-time-zone.md`.
+
 - **the world zone list**, `cal_core::zone_list`: `zoneLabels`, `zoneSearch`
   and `zoneChoice` give the names, the search and where a stored zone stands;
   `zoneOffsets` the offsets and the order of the cities; `zoneGroups` the list

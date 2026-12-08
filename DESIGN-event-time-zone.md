@@ -46,7 +46,8 @@ als Uhr (`named_clock`, `one_clock`) und urteilt je Rand, ob ein Kalender eine
 Zone behält (`CalendarZones::fits`); mit 2d-2 beantwortet der Kern
 (`event_zone_form`), wie die Ränder eines Formulars öffnen, was es je Rand
 zeigt und was ein Speichern schreibt, mit 2d-3 auch, was eine Wahl und ein
-Umschalten tun, noch ohne Tür zu den Plattformen.
+Umschalten tun; mit 2d-4 hat die Frage ihre Türen zu beiden Plattformen
+(WebAssembly und UniFFI), noch fragt sie niemand.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -1865,6 +1866,30 @@ Die Schritte, jeder lässt main lauffähig:
       der Serie errechnet ist.
   - **2d-4 — Türen:** WebAssembly und UniFFI (Kotlin, Swift) und ein Test
     durch das echte WebAssembly; `shared` hängt sie erst in 2e ein.
+    Gebaut: `eventZoneForm` ist eine Tür mit einer JSON-Frage, auf dem
+    Desktop über WebAssembly (`eventZoneFormJson` in
+    `src/wasm/coreRules.ts`), auf den Handys über UniFFI (`event_zone_form`
+    in `cal-ffi`, Kotlin und Swift im Modul `cal-ffi`). Festgenagelt durch
+    eine Datei mit Antworten, `crates/cal-core/tests/fixtures/eventZoneForm.json`:
+    25 Zeilen, jede eine Frage, wie die Editoren sie stellen, und die
+    Antwort des Kerns, jede Operation mindestens einmal; der Kern, die
+    Handy-Tür und vitest durch das echte WebAssembly lesen dieselbe Datei.
+    Zwei Zeilen kamen mit der vierten Prüfrunde von 2d-3 dazu: H3 am
+    mitziehenden Ende und die getippten Zeiten (`startTyped`, `endTyped`).
+    Die Seite für Entwickler (`architecture.md`) nennt die Tür.
+
+    Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
+    - **Eine Datei mit festgenagelten Antworten ist keine Vertragsdatei im
+      Sinn von H7:** H7 schließt eine zweite Fassung der Regeln aus, die
+      eine Vertragsdatei gegen den Kern hält. Die Regeln stehen nur im Kern;
+      die Datei nagelt seine Antworten fest, damit beide Türen sie
+      unverändert durchreichen, wie `seriesClockChange.json` und
+      `groupZoneCarry.json` für ihre Türen.
+    - **Die Antworten der Datei kommen vom Kern** und wurden Zeile für Zeile
+      gegen die Entscheidungen gelesen, bevor sie festgenagelt wurden.
+    - **JSON, das keine Frage ist,** ist auf dem Handy der Feldfehler
+      „event zone form question“, auf dem Desktop eine Ausnahme; eine Frage
+      mit einem Zeitpunkt, der kein RFC 3339 ist, antwortet `null`.
 
   Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **H5 auch bei einer Zone, die Intl auf diesem Gerät ablehnt** (alte

@@ -388,6 +388,11 @@ pub fn moved_slots(question_json: &str) -> Result<String, WireError> {
     cal_core::moved_slots_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
 }
 
+/// See [`eventZoneForm`](crate::event_zone_form).
+pub fn event_zone_form(question_json: &str) -> Result<String, WireError> {
+    cal_core::event_zone_form_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))
+}
+
 /// See [`zoneCarry`](crate::zone_carry).
 pub fn zone_carry(question_json: &str) -> Result<String, WireError> {
     cal_core::zone_carry_json(question_json).map_err(|e| WireError::BadJson(e.to_string()))

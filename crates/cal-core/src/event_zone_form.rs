@@ -25,8 +25,10 @@
 //! wall clock is.
 //!
 //! Stage 2d-2 answers opening, the view, saving, the device's default and
-//! the spelling of a chosen zone; 2d-3 choosing and switching. No editor
-//! asks before 2f.
+//! the spelling of a chosen zone; 2d-3 choosing and switching; 2d-4 opens
+//! the door to both surfaces (`eventZoneForm` through WebAssembly and
+//! UniFFI), pinned by `tests/fixtures/eventZoneForm.json`. No editor asks
+//! before 2f.
 
 use cal_zone::Zone;
 use chrono::{DateTime, NaiveDateTime, SecondsFormat, TimeZone, Utc};
@@ -4698,5 +4700,69 @@ mod tests {
         assert!(event_zone_form_json("not json").is_err());
         assert!(event_zone_form_json(r#"{"op":"choose"}"#).is_err());
         assert!(event_zone_form_json(r#"{"form":{}}"#).is_err());
+    }
+}
+
+#[cfg(test)]
+mod contract {
+    //! The shared fixture.
+
+    use super::*;
+    use serde_json::Value;
+
+    fn fixture() -> Value {
+        let text = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/eventZoneForm.json"
+        ));
+        serde_json::from_str(text).expect("the fixture parses")
+    }
+
+    #[test]
+    fn every_row_gives_its_answer() {
+        let doc = fixture();
+        let rows = doc["rows"].as_array().expect("rows");
+        // Anti-silence: the rows the rules turn on, by name.
+        for needed in [
+            "open-kiev-beside-kyiv-is-linked",
+            "view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges",
+            "view-a-new-series-in-a-calendar-without-the-device-zone-asks-22a",
+            "view-a-stored-series-waits-for-its-moved-start",
+            "save-a-moved-tail-the-calendar-cannot-keep-is-refused",
+            "save-an-end-zone-comes-before-a-zone-taken-away",
+            "spell-kiev-stays-kiev-where-the-device-refuses-kyiv",
+            "choose-at-the-end-of-a-linked-stored-series-asks",
+            "choose-no-zone-where-a-stored-zone-would-go-answers-null",
+            "switch-the-whole-series-after-an-occurrence-pick-asks",
+            "choose-no-zone-where-the-linked-end-would-lose-its-zone-answers-null",
+            "switch-reads-the-typed-times-on-the-new-clock",
+            "an-instant-that-is-not-rfc-3339-answers-null",
+        ] {
+            assert!(
+                rows.iter().any(|r| r["name"] == needed),
+                "fixture lost {needed}"
+            );
+        }
+        // Every op is asked at least once.
+        for op in [
+            "open",
+            "view",
+            "save",
+            "deviceDefault",
+            "spell",
+            "choose",
+            "switch",
+        ] {
+            assert!(
+                rows.iter().any(|r| r["question"]["op"] == op),
+                "no row asks {op}"
+            );
+        }
+        for row in rows {
+            let answer =
+                event_zone_form_json(&row["question"].to_string()).expect("the question reads");
+            let answer: Value = serde_json::from_str(&answer).expect("the answer is JSON");
+            assert_eq!(answer, row["expect"], "{}", row["name"]);
+        }
     }
 }

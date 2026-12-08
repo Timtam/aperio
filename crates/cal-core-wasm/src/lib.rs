@@ -262,6 +262,15 @@ pub fn moved_slots(question_json: &str) -> Result<String, JsValue> {
     rules::moved_slots(question_json).map_err(to_js)
 }
 
+/// The zone part of an event's form, as JSON: how its edges open, what it
+/// shows, what a save writes, the device's default, a zone's spelling, a
+/// pick and a switch; `null` where an instant is not RFC 3339 or a pick does
+/// not go through. See `cal_core::event_zone_form`.
+#[wasm_bindgen(js_name = eventZoneForm)]
+pub fn event_zone_form(question_json: &str) -> Result<String, JsValue> {
+    rules::event_zone_form(question_json).map_err(to_js)
+}
+
 /// What one copy of a series gets when the series' zone change is carried to
 /// it, as JSON: unchanged, the copy as written on its new clock, or refused
 /// with a reason. See `cal_core::zone_carry`.

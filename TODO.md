@@ -1129,7 +1129,9 @@ Vorschläge sind nicht aufgenommen.
       Formulars öffnen, was es je Rand zeigt und was ein Speichern schreibt;
       noch ohne Tür, sichtbar ändert sich nichts. 2d-3 gebaut: Der Kern
       beantwortet auch, was eine Wahl und ein Umschalten tun (Mitziehen,
-      Umzug der Felder, Frage nach der Serie); noch ohne Tür.
+      Umzug der Felder, Frage nach der Serie). 2d-4 gebaut: Die Frage hat
+      ihre Türen zu WebAssembly und UniFFI, festgenagelt durch
+      `eventZoneForm.json`; noch fragt sie niemand. Weiter mit 2e.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
