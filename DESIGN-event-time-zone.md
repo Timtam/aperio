@@ -2033,8 +2033,64 @@ Die Schritte, jeder lässt main lauffähig:
     - **Auch der Umfang im Formular ist ein Umschalten nach H8:** Er geht
       durch, und was er auslöst, fragt das Speichern. Den Umfang im
       Formular bringt 2g.
-- **2e-2 — `shared` und die Wörter** (deutsch und englisch); noch nicht
-  eingebaut.
+- **2e-2 — `shared` und die Wörter** (deutsch und englisch). Gebaut, von
+  keinem Editor gerufen: `shared/eventZoneForm.ts` ist die Hülle um die Tür
+  (`installEventZoneFormRules` auf dem Desktop, im Handy und in vitest), eine
+  Funktion je Operation, die Eingaben aus dem, was ein Editor hält (Kalender,
+  geöffnete Zeile, Zeitpunkte der Felder, die Namen, die Intl auf diesem
+  Gerät ablehnt), die Felder nach den Umzügen des Kerns (zwei Ränder, die
+  gleich umziehen, als Paar) und die Schritte um die Antworten: eine Wahl
+  fragt sofort (138a), ein Umschalten geht durch, das Speichern fragt oder
+  wartet (H8 bis H10). `shared/zoneEdgeText.ts` hat die Wörter je Rand:
+
+  | Schlüssel | Deutsch |
+  |---|---|
+  | `zone.startTitle`, `endTitle`, `bothTitle` | Zeitzone Beginn, Zeitzone Ende, Zeitzone Beginn und Ende |
+  | `zone.startButton`, `endButton` | Zeitzone Beginn: {Eintrag}, Zeitzone Ende: {Eintrag} |
+  | `zone.announce.picked` + `followed` | „Zeitzone Beginn: New York. Zeitzone Ende ebenfalls New York.“ |
+  | `zone.announce.typed` / `typedStart` / `typedEnd` | „Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: …“, je Rand „Die Startzeit / Endzeit bleibt …“ |
+  | `zone.announce.sameInstantEvent` / `Series` / `Start` / `End` | „Der Termin / Die Serie beginnt zum selben Zeitpunkt: … auf dieser Uhr.“, „Der Beginn / Das Ende bleibt zum selben Zeitpunkt: …“ |
+  | `zone.announce.unchanged`, `refused`, `saveStartFirst`, `validTimesFirst` | „Zeitzone Beginn nicht geändert: …“ |
+  | `zone.endZoneRefused` | „Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle für Beginn und Ende dieselbe Zeitzone oder einen anderen Kalender.“ (T4) |
+  | `zone.keepsZoneSave` | „Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.“ (H3) |
+  | `zone.repeatOnStart` und Verwandte | „Zeitzone Beginn: UTC. Die Zeiten stehen jetzt auf dieser Uhr: …“ (H2) |
+  | `zone.keepRuleZone` | „Ohne neue Zeitzone speichern?“: „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne neue Zeitzone speichern? Die Serie bleibt auf Berlin.“ Ja, Nein (H10) |
+  | `seriesTimeZone.noOwnZone` | „Keine eigene Zeitzone (Uhr dieses Geräts)“ (E10) |
+  | `seriesTimeZone.unreadableSingle` | „… (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)“ |
+  | `seriesTimeZone.mark.keepsZone` | „… (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)“ (H3) |
+  | `seriesTimeZone.groupCountWithNoOwnZone` | „Keine eigene Zeitzone und 4 Gruppen“ |
+
+  Die Wochentag-Frage beim Speichern hat dazu „Abbrechen“
+  (`dialogs.cancel`). Eine Prüfung hält Deutsch und Englisch auf denselben
+  Schlüsseln und die Zonenwörter auf denselben Platzhaltern.
+
+    Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
+    - **Die Zeiten einer Ansage kommen aus den Feldern selbst,** Datum und
+      Uhrzeit auf der Uhr ihres Rands, so wie getippt: So sagt auch ein Rand
+      auf einer Zone, die Intl auf diesem Gerät ablehnt, seine eigenen
+      Zeiten (H5). Wo ein Feld keinen Zeitpunkt nennt, fehlen die Zeiten.
+    - **Eine Wahl, die einen Rand allein umzieht,** nennt nur seine Zeit
+      („Das Ende bleibt zum selben Zeitpunkt: …“); zieht sie beide um, nennt
+      sie die Spanne.
+    - **Der Wiederholungs-Satz auf zwei Uhren** nennt die Uhr des Beginns
+      und nur seine Zeit; „Zeitzone Beginn“ statt „Zeitzone der Serie“, wie
+      der Knopf (T12).
+    - **Die Sätze nach der Endzeit:** eine Zone, die das Gerät ablehnt, und
+      eine, die der Kalender nicht speichert, je Zone einmal, beschriftet mit
+      den Rändern, die sie tragen („Zeitzone Beginn und Ende“); ein eigenes
+      Ende, das der Kalender nicht behält, unter „Zeitzone Ende“.
+    - **Eine Ablehnung kommt vor der Uhränderung:** Wird das Speichern
+      abgelehnt, fragt es nicht erst nach den Wochentagen; „Zeitzone nicht
+      ändern“ wäre ohnehin eine Wahl wie jede andere.
+    - **Eine Uhränderung, deren Antworten nicht geschrieben werden können,**
+      fragt beim Speichern trotzdem: Die Frage nennt die Gründe, und es
+      bleiben „Zeitzone nicht ändern“ und „Abbrechen“. Eine, die nicht zu
+      fragen braucht, gilt still, und das Speichern geht weiter.
+    - **Ein Warten auf gültige Zeiten beim Speichern** ist die Meldung über
+      ungültige Zeiten, die es schon gibt, keine Rückfrage nach H10.
+    - **Die Feldnamen im Konfliktdialog** („Zeitzone Beginn“, „Zeitzone
+      Ende“) kommen erst mit 2f, wenn auch die Editoren so heißen; bis dahin
+      sagen beide die alten Wörter.
 - **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“
   nach ihrer Zeit bei jedem Termin mit Uhrzeit (E1, E2, E4, E6, E7, E9, E10,
   T10, T12, H2, H3, H5); die Hilfe neu („Die Zeitzone eines Termins“). Die

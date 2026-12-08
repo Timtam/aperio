@@ -11,6 +11,7 @@ import { fieldInstant } from './clockFields';
 import { seriesDayKey } from './recurrence';
 import { describeRecurrence, recurrenceDaysText } from './recurrenceSummary';
 import type { ClockChangeAnswer, ClockChangeRefusal, SeriesClockChange } from './seriesClock';
+import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type { ZoneOffsets } from './types';
 import { clockIntlZone, clockRangeText, zoneCityName } from './zoneFormText';
 import { listedZoneLabels, zoneChoice, zoneEntryText } from './zoneList';
@@ -26,11 +27,18 @@ function upperFirst(text: string): string {
 
 /**
  * The zone in effect as the button and the announcements name it, its offset
- * at the series' start (`offsets`, from `zoneOffsets`): „Berlin, Europa,
+ * at the edge's instant (`offsets`, from `zoneOffsets`): „Berlin, Europa,
  * UTC+02:00“, „Europe/Kiev (nicht in Aperios Liste)“, „UTC (ohne
- * Sommerzeit)“.
+ * Sommerzeit)“. A single without a zone, or on a UTC name, stands on the
+ * device's clock (E10): „Keine eigene Zeitzone (Uhr dieses Geräts)“, and a
+ * name Aperio cannot read says so without a series.
  */
-export function zoneChoiceEntry(zone: string | null, offsets: ZoneOffsets, t: Translate): string {
+export function zoneChoiceEntry(
+  zone: string | null,
+  offsets: ZoneOffsets,
+  t: Translate,
+  kind: ZoneFormKind = 'series',
+): string {
   const placed = zoneChoice(zone, null).stored;
   switch (placed.kind) {
     case 'listed':
@@ -38,9 +46,11 @@ export function zoneChoiceEntry(zone: string | null, offsets: ZoneOffsets, t: Tr
     case 'not_listed':
       return t('dialogs.seriesTimeZone.notListed', { name: placed.name });
     case 'unreadable':
-      return t('dialogs.seriesTimeZone.unreadable', { name: placed.name });
+      return t(`dialogs.seriesTimeZone.${kind === 'single' ? 'unreadableSingle' : 'unreadable'}`, {
+        name: placed.name,
+      });
     case 'utc':
-      return zoneEntryText(null, null, t);
+      return kind === 'single' ? t('dialogs.seriesTimeZone.noOwnZone') : zoneEntryText(null, null, t);
   }
 }
 
@@ -57,7 +67,7 @@ function onClock(at: string, zone: string | null, language: string): string {
 /** The days a rule repeats on, starting on `day` (`YYYY-MM-DD` on the
  *  rule's own clock): „jeden Montag“; the rule's own days where it has no
  *  words for them. */
-function daysOn(rrule: string, day: string, language: string, t: Translate): string {
+export function daysOn(rrule: string, day: string, language: string, t: Translate): string {
   const summary = describeRecurrence({ rrule, start: day, last_day: null });
   return recurrenceDaysText(summary, { t, language }) ?? t('dialogs.seriesTimeZone.question.ownDays');
 }
@@ -74,7 +84,7 @@ function closed(sentence: string): string {
 }
 
 /** Why an answer cannot be carried out, as a clause. */
-function refusalText(reason: ClockChangeRefusal, zone: string | null, t: Translate): string {
+export function refusalText(reason: ClockChangeRefusal, zone: string | null, t: Translate): string {
   return t(`dialogs.moveScope.refusal.${reason}`, { clock: zoneCityName(zone) });
 }
 
@@ -92,8 +102,13 @@ export interface WeekdayQuestionText {
    *  no button. Every button has it as its description. */
   message: string;
   /** „Zeitzone nicht ändern“: on the desktop first, with the first focus,
-   *  and Escape does it; on the phone the native alert's Cancel. */
+   *  and Escape does it; on the phone the native alert's Cancel. Asked at a
+   *  save (H9), it puts the start back on the rule's zone and saves on. */
   keep: string;
+  /** „Abbrechen“, only where the question is asked at a save (H9): nothing
+   *  is saved. Escape and the native alert's Cancel do it there, not
+   *  „Zeitzone nicht ändern“. */
+  cancel?: string;
   /** The answers that can be carried out, as the rule says first. */
   answers: WeekdayAnswerButton[];
 }
@@ -120,6 +135,8 @@ export function weekdayQuestion(args: {
   zone: string | null;
   language: string;
   t: Translate;
+  /** Asked at a save after a switch (H8, H9): with „Abbrechen“. */
+  atSave?: boolean;
 }): WeekdayQuestionText {
   const { change, start, rrule, zone, language, t } = args;
   const clock = zoneCityName(zone);
@@ -190,6 +207,7 @@ export function weekdayQuestion(args: {
     title: t('dialogs.seriesTimeZone.question.title'),
     message: lines.join(' '),
     keep: t('dialogs.seriesTimeZone.question.keep'),
+    ...(args.atSave === true ? { cancel: t('dialogs.cancel') } : {}),
     answers,
   };
 }

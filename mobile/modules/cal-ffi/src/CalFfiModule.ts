@@ -223,7 +223,7 @@ declare class CalFfiModule extends NativeModule<CalFfiModuleEvents> {
    *  shows, what a save writes and still asks, the device's default, a zone's
    *  spelling, a pick, a switch and keeping the series' zone; `null` where an
    *  instant is not RFC 3339 or a pick or keeping does not go through
-   *  (`cal_core::event_zone_form`). `shared` asks it from stage 2e.
+   *  (`cal_core::event_zone_form`); `shared/eventZoneForm.ts` asks it.
    *  Synchronous. */
   eventZoneForm(questionJson: string): string;
 

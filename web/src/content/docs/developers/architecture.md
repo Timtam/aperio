@@ -186,7 +186,12 @@ stored instants while untouched), `shared/seriesZoneForm.ts` (which clock the
 fields stand on, by the editor's row of the table in
 DESIGN-series-time-zone.md, and which zone a save writes) and
 `shared/zoneFormText.ts` (the labels, the read-only sentences and the reasons
-a save is refused).
+a save is refused). From stage 2 of DESIGN-event-time-zone.md each edge has a
+zone of its own: `shared/eventZoneForm.ts` is the shell around
+`cal_core::event_zone_form` (installed at startup on both platforms and in
+vitest, like every door), building its questions from what an editor holds
+and sequencing the answers (a pick asks at once, a save settles the series'
+clock), and `shared/zoneEdgeText.ts` has the words for each edge.
 
 **A module behind an optional feature needs `#[cfg(feature = "…")]` on both
 the `pub mod` and its `pub use`.** `cargo build --workspace` will not tell you

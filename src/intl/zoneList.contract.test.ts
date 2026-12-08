@@ -378,5 +378,7 @@ describe('zone group wording', () => {
     expect(zoneCountText(zero.hits.length, '+0', de, zero)).toBe('UTC und 4 Gruppen');
     const city = searchZones('Vienna', regionNames('de'), null, groups);
     expect(zoneCountText(city.hits.length, 'Vienna', de, city)).toBe('Eine Zeitzone');
+    // A single's UTC row is the row without a zone (E10).
+    expect(zoneCountText(zero.hits.length, '+0', de, zero, 'single')).toBe('Keine eigene Zeitzone und 4 Gruppen');
   });
 });

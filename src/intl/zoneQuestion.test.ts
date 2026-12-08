@@ -81,6 +81,15 @@ describe('the weekday question (138a)', () => {
     ]);
   });
 
+  it('offers „Abbrechen“ only where it is asked at a save (H9)', () => {
+    const change = askAbout('FREQ=WEEKLY;BYDAY=SU,WE');
+    const asked = { change, start: SUNDAY_LATE, rrule: 'FREQ=WEEKLY;BYDAY=SU,WE', zone: BERLIN, language: 'de', t: de };
+    expect(weekdayQuestion(asked).cancel).toBeUndefined();
+    const atSave = weekdayQuestion({ ...asked, atSave: true });
+    expect(atSave.cancel).toBe('Abbrechen');
+    expect(atSave.keep).toBe('Zeitzone nicht ändern');
+  });
+
   it('leaves out an answer that cannot be carried out, and says why', () => {
     const change = askAbout('FREQ=WEEKLY;BYDAY=SU,WE');
     const question = weekdayQuestion({

@@ -8,7 +8,7 @@ import { eventZoneFormJson } from '../wasm/coreRules';
  * DESIGN-event-time-zone.md), pinned by
  * `crates/cal-core/tests/fixtures/eventZoneForm.json`: every row through the
  * real WebAssembly module. The core and the phone's bridge read the same
- * file. `shared` asks the door from stage 2e, the editors from 2f.
+ * file. `shared/eventZoneForm.ts` asks the door (2e-2), the editors from 2f.
  */
 describe('eventZoneForm contract', () => {
   // Anti-silence: the rows the rules turn on, by name.

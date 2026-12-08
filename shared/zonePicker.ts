@@ -6,6 +6,7 @@
 // lays the answers out as rows and words them through the surface's
 // translations, so the desktop dialog and the phone's read one list.
 
+import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type { HeadEntry, RegionName, ZoneGroups, ZoneOffsets, ZoneRefusal } from './types';
 import {
   listedZoneLabels,
@@ -66,6 +67,14 @@ export interface ZonePickerQuestion {
   t: Translate;
   /** Writes a `YYYY-MM-DD` day in this surface's language. */
   formatDay: (day: string) => string;
+  /** What the form edits (`EventZoneView.kind`): for a single the UTC row is
+   *  the row without a zone, on the device's clock (E10). `series` where not
+   *  given. */
+  kind?: ZoneFormKind;
+  /** The calendar cannot take this edge's zone away (H3, the core's
+   *  `EdgeView.keepsZone`): the row without a zone is marked and cannot be
+   *  chosen. */
+  keepsZone?: boolean;
 }
 
 const UNCHANGED: ZonePick = { kind: 'unchanged' };
@@ -74,6 +83,7 @@ const UNCHANGED: ZonePick = { kind: 'unchanged' };
  *  zone in effect, the device's zone and UTC; then the hits in list order. */
 export function zonePickerList(q: ZonePickerQuestion): ZonePickerList {
   const { t } = q;
+  const kind = q.kind ?? 'series';
   const labels = listedZoneLabels();
   const answer = searchZones(q.query, q.regionNames, q.offsets, q.groups);
   const placed = zoneChoice(q.stored, q.device);
@@ -96,6 +106,9 @@ export function zonePickerList(q: ZonePickerQuestion): ZonePickerList {
     refusal === null
       ? text
       : t(`dialogs.seriesTimeZone.${group ? 'markGroup' : 'mark'}.${refusal}`, { entry: text });
+  // The row without a zone where the calendar cannot take the zone away (H3).
+  const keeps = q.keepsZone === true;
+  const keepsMarked = (text: string) => (keeps ? t('dialogs.seriesTimeZone.mark.keepsZone', { entry: text }) : text);
 
   const rows: ZonePickerRow[] = [];
   if (q.query.trim() === '') {
@@ -110,8 +123,8 @@ export function zonePickerList(q: ZonePickerQuestion): ZonePickerList {
       case 'utc':
         rows.push({
           key: 'utc',
-          text: zoneHitText(hit, q.offsets, t, q.groups, q.formatDay),
-          selectable: true,
+          text: keepsMarked(zoneHitText(hit, q.offsets, t, q.groups, q.formatDay, kind)),
+          selectable: !keeps,
           pick: utcPick,
           current: onUtc,
         });
@@ -149,7 +162,7 @@ export function zonePickerList(q: ZonePickerQuestion): ZonePickerList {
       }
     }
   }
-  return { rows, count: zoneCountText(answer.hits.length, q.query.trim(), t, answer) };
+  return { rows, count: zoneCountText(answer.hits.length, q.query.trim(), t, answer, kind) };
 
   // The core says what each row above the list is: its mark, whether it says
   // the zone in effect, and whether choosing it keeps that zone. "Aktuell" is
@@ -173,7 +186,9 @@ export function zonePickerList(q: ZonePickerQuestion): ZonePickerList {
             : choice.kind === 'not_listed'
               ? t('dialogs.seriesTimeZone.notListed', { name: choice.name })
               : choice.kind === 'unreadable'
-                ? t('dialogs.seriesTimeZone.unreadable', { name: choice.name })
+                ? t(`dialogs.seriesTimeZone.${kind === 'single' ? 'unreadableSingle' : 'unreadable'}`, {
+                    name: choice.name,
+                  })
                 : null;
         return entry === null ? null : row(t('dialogs.seriesTimeZone.headCurrent', { entry }), UNCHANGED);
       }
@@ -188,8 +203,11 @@ export function zonePickerList(q: ZonePickerQuestion): ZonePickerList {
           ? null
           : row(t('dialogs.seriesTimeZone.headDevice', { entry }), { kind: 'zone', zone: q.device });
       }
-      case 'utc':
-        return row(zoneEntryText(null, null, t), { kind: 'zone', zone: null });
+      case 'utc': {
+        const text = kind === 'single' ? t('dialogs.seriesTimeZone.noOwnZone') : zoneEntryText(null, null, t);
+        const utc = row(keepsMarked(text), { kind: 'zone', zone: null });
+        return keeps ? { ...utc, selectable: false } : utc;
+      }
     }
   }
 }

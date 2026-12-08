@@ -30,9 +30,9 @@ import type { SeriesFacts } from './generated/SeriesFacts';
 import {
   endIsADay,
   ruleWithoutUntil,
-  ruleWithUntil,
   seriesZoneOf,
   untilTextOf,
+  withTypedEnd,
   zoneUsableHere,
 } from './recurrence';
 import {
@@ -600,14 +600,6 @@ export function chooseZone(
     }
   }
   return { form: next, fields: moved, change, refused: null };
-}
-
-/** The core's answers with the typed end, `until` as it stood, written back
- *  into each rule it wrote. */
-function withTypedEnd(change: SeriesClockChange, until: string): SeriesClockChange {
-  const typed = (answer: ClockChangeAnswer): ClockChangeAnswer =>
-    answer.outcome === 'changed' ? { ...answer, rrule: ruleWithUntil(answer.rrule, until) } : answer;
-  return { ...change, asNow: typed(change.asNow), asRule: typed(change.asRule) };
 }
 
 /** The series after an answer of the core: the fields, and the rule and the

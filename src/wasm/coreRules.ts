@@ -410,7 +410,7 @@ export function movedSlotsJson(questionJson: string): string {
   return wasmMovedSlots(questionJson);
 }
 
-/** See `cal_core::event_zone_form_json`. `shared` asks it from stage 2e. */
+/** See `cal_core::event_zone_form_json`; `shared/eventZoneForm.ts` asks it. */
 export function eventZoneFormJson(questionJson: string): string {
   assertReady();
   return wasmEventZoneForm(questionJson);

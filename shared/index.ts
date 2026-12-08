@@ -70,6 +70,8 @@ export * from './seriesZoneForm';
 export * from './zoneFormText';
 export * from './zoneQuestion';
 export * from './zonePicker';
+export * from './eventZoneForm';
+export * from './zoneEdgeText';
 export * from './delayedSay';
 export * from './accountSchema';
 export * from './deviceAccess';

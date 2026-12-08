@@ -1984,7 +1984,44 @@
         "repeatOff": "Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts: {{times}}.",
         "repeatOffTyped": "Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts.",
         "repeatOn": "Zeitzone der Serie: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr: {{times}}.",
-        "repeatOnTyped": "Zeitzone der Serie: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr."
+        "repeatOnTyped": "Zeitzone der Serie: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr.",
+        "startTitle": "Zeitzone Beginn",
+        "endTitle": "Zeitzone Ende",
+        "bothTitle": "Zeitzone Beginn und Ende",
+        "startButton": "Zeitzone Beginn: {{entry}}",
+        "endButton": "Zeitzone Ende: {{entry}}",
+        "endZoneRefused": "Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle für Beginn und Ende dieselbe Zeitzone oder einen anderen Kalender.",
+        "keepsZoneSave": "Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter {{edge}} eine Zeitzone.",
+        "repeatOffStart": "Keine Wiederholung. Die Startzeit steht jetzt auf der Uhr dieses Geräts: {{time}}.",
+        "repeatOnStart": "Zeitzone Beginn: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr: {{times}}.",
+        "repeatOnStartTyped": "Zeitzone Beginn: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr.",
+        "repeatOnStartOnly": "Zeitzone Beginn: {{clock}}. Die Startzeit steht jetzt auf dieser Uhr: {{time}}.",
+        "keepRuleZone": {
+          "title": "Ohne neue Zeitzone speichern?",
+          "reason": "Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist.",
+          "ask": "Ohne neue Zeitzone speichern? Die Serie bleibt auf {{clock}}.",
+          "yes": "Ja",
+          "no": "Nein"
+        },
+        "announce": {
+          "picked": "{{edge}}: {{clock}}.",
+          "followed": "{{edge}} ebenfalls {{clock}}.",
+          "typed": "Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: {{times}}.",
+          "typedNoTimes": "Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr.",
+          "typedStart": "Die Startzeit bleibt wie getippt und gilt jetzt auf dieser Uhr: {{time}}.",
+          "typedEnd": "Die Endzeit bleibt wie getippt und gilt jetzt auf dieser Uhr: {{time}}.",
+          "typedEdgeNoTime": "Die Uhrzeit bleibt wie getippt und gilt jetzt auf dieser Uhr.",
+          "sameInstantEvent": "Der Termin beginnt zum selben Zeitpunkt: {{times}} auf dieser Uhr.",
+          "sameInstantSeries": "Die Serie beginnt zum selben Zeitpunkt: {{times}} auf dieser Uhr.",
+          "sameInstantStart": "Der Beginn bleibt zum selben Zeitpunkt: {{time}} auf dieser Uhr.",
+          "sameInstantEnd": "Das Ende bleibt zum selben Zeitpunkt: {{time}} auf dieser Uhr.",
+          "startMoved": "Die Serie beginnt jetzt am {{start}} auf dieser Uhr.",
+          "repeats": "Wiederholt sich {{days}}.",
+          "unchanged": "{{edge}} nicht geändert: {{entry}}",
+          "refused": "{{edge}} nicht geändert: {{reason}}.",
+          "saveStartFirst": "{{edge}} nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.",
+          "validTimesFirst": "{{edge}} nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein."
+        }
       },
       "prefillCalendarReadOnly": "Der frühere Termin liegt in „{{calendar}}\", und dorthin lassen sich keine neuen Termine schreiben. Der Kalender unten bleibt, wie er ist.",
       "prefillCalendarUnknown": "Der Kalender des früheren Termins steht hier nicht zur Verfügung. Der Kalender unten bleibt, wie er ist.",
@@ -2600,9 +2637,12 @@
       "headDevice": "Dieses Gerät: {{entry}}",
       "notListed": "{{name}} (nicht in Aperios Liste)",
       "unreadable": "{{name}} (Aperio kann diese Zeitzone nicht lesen; die Serie wiederholt sich nach UTC)",
+      "noOwnZone": "Keine eigene Zeitzone (Uhr dieses Geräts)",
+      "unreadableSingle": "{{name}} (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)",
       "mark": {
         "calendar": "{{entry}} (dieser Kalender kann diese Zeitzone nicht speichern)",
-        "device": "{{entry}} (dieses Gerät kann die Zeitzone nicht verwenden)"
+        "device": "{{entry}} (dieses Gerät kann die Zeitzone nicht verwenden)",
+        "keepsZone": "{{entry}} (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)"
       },
       "markGroup": {
         "calendar": "{{entry}} (dieser Kalender kann keine dieser Zeitzonen speichern)",
@@ -2633,6 +2673,8 @@
       "groupCount_other": "{{count}} Gruppen",
       "groupCountWithUtc_one": "UTC und eine Gruppe",
       "groupCountWithUtc_other": "UTC und {{count}} Gruppen",
+      "groupCountWithNoOwnZone_one": "Keine eigene Zeitzone und eine Gruppe",
+      "groupCountWithNoOwnZone_other": "Keine eigene Zeitzone und {{count}} Gruppen",
       "region": {
         "africa": "Afrika",
         "america": "Amerika",

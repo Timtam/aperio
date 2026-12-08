@@ -12,6 +12,7 @@
 // clock and cities, "(auch Oslo)", the count line — are this surface's, from
 // its translations.
 
+import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type {
   GroupClock,
   GroupPick,
@@ -286,19 +287,21 @@ export function zoneGroupText(
 }
 
 /** A hit's text: its entry, and the other name it was found by. A group hit
- *  needs the groups the search was asked with. */
+ *  needs the groups the search was asked with. For a single, the UTC entry
+ *  is the row without a zone (E10), which a search for "UTC" finds too. */
 export function zoneHitText(
   hit: ZoneHit,
   offsets: ZoneOffsets | null,
   t: Translate,
   groups: ZoneGroups | null = null,
   formatDay: (day: string) => string = (day) => day,
+  kind: ZoneFormKind = 'series',
 ): string {
   const found = hit.entry;
   let entry: string;
   switch (found.kind) {
     case 'utc':
-      entry = zoneEntryText(null, null, t);
+      entry = kind === 'single' ? t('dialogs.seriesTimeZone.noOwnZone') : zoneEntryText(null, null, t);
       break;
     case 'zone':
       entry = zoneEntryText(
@@ -322,14 +325,16 @@ export function zoneHitText(
 /**
  * The count line under the search. For cities: "Eine Zeitzone", "12
  * Zeitzonen". For groups (122b, 126a): "62 Gruppen" for the whole list,
- * "8 Gruppen" or "UTC und 4 Gruppen" for an offset search. Nothing found:
- * that nothing matches.
+ * "8 Gruppen" or "UTC und 4 Gruppen" for an offset search, "Keine eigene
+ * Zeitzone und 4 Gruppen" for a single's (E10). Nothing found: that nothing
+ * matches.
  */
 export function zoneCountText(
   count: number,
   query: string,
   t: Translate,
   answer: ZoneSearchAnswer | null = null,
+  kind: ZoneFormKind = 'series',
 ): string {
   if (count === 0) return t('dialogs.seriesTimeZone.noMatch', { query });
   if (answer === null || answer.kind === 'zones') {
@@ -337,7 +342,9 @@ export function zoneCountText(
   }
   const groups = answer.hits.filter((hit) => hit.entry.kind === 'group').length;
   const withUtc = query.trim() !== '' && answer.hits.some((hit) => hit.entry.kind === 'utc');
-  return withUtc
-    ? t('dialogs.seriesTimeZone.groupCountWithUtc', { count: groups })
-    : t('dialogs.seriesTimeZone.groupCount', { count: groups });
+  if (!withUtc) return t('dialogs.seriesTimeZone.groupCount', { count: groups });
+  return t(
+    `dialogs.seriesTimeZone.${kind === 'single' ? 'groupCountWithNoOwnZone' : 'groupCountWithUtc'}`,
+    { count: groups },
+  );
 }

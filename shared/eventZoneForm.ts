@@ -1,0 +1,535 @@
+// The zone part of an event's form — this surface's door into
+// `cal_core::event_zone_form` (DESIGN-event-time-zone.md, Stufe 2).
+//
+// Every rule is the core's (H7): how an editor's two edges open and link
+// (E9), what each shows and which clock its fields stand on, what a save
+// writes and why it is refused, the device's default (E1, 117a), what a pick
+// and a switch do, and the series' clock change a save settles first (H8 to
+// H10). This module builds the questions from what an editor holds, sends
+// them through the door, and sequences what the shell does with the answers:
+// it moves the fields, asks the weekday question (`seriesClockChange`, 138a)
+// and applies its answer. It decides nothing the core answers.
+
+import {
+  fieldInstant,
+  keepingInstants,
+  keepingWallTimes,
+  type ClockFields,
+  type EdgeClocks,
+} from './clockFields';
+import type { DeviceDefault } from './generated/DeviceDefault';
+import type { EdgeMoves } from './generated/EdgeMoves';
+import type { EdgePick } from './generated/EdgePick';
+import type { EdgeView } from './generated/EdgeView';
+import type { EventZoneCalendar } from './generated/EventZoneCalendar';
+import type { EventZoneDevice } from './generated/EventZoneDevice';
+import type { EventZoneEditor } from './generated/EventZoneEditor';
+import type { EventZoneForm } from './generated/EventZoneForm';
+import type { EventZoneInstants } from './generated/EventZoneInstants';
+import type { EventZoneOpened } from './generated/EventZoneOpened';
+import type { EventZoneQuestion } from './generated/EventZoneQuestion';
+import type { EventZoneSituation } from './generated/EventZoneSituation';
+import type { EventZoneState } from './generated/EventZoneState';
+import type { EventZoneView } from './generated/EventZoneView';
+import type { SavedZones } from './generated/SavedZones';
+import type { ZoneAsk } from './generated/ZoneAsk';
+import type { ZoneChanges } from './generated/ZoneChanges';
+import type { ZoneChosen } from './generated/ZoneChosen';
+import type { ZoneEdge } from './generated/ZoneEdge';
+import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
+import type { ZoneSwitched } from './generated/ZoneSwitched';
+import type { ZoneWait } from './generated/ZoneWait';
+import { ruleWithoutUntil, untilTextOf, unusableZones, withTypedEnd, zoneUsableHere } from './recurrence';
+import {
+  seriesClockChange,
+  type ClockChangeAnswer,
+  type ClockChangeRefusal,
+  type SeriesClockChange,
+} from './seriesClock';
+import { applyClockChange, type ClockChangeApplied } from './seriesZoneForm';
+import { listedZoneLabels } from './zoneList';
+
+export type { DeviceDefault } from './generated/DeviceDefault';
+export type { EdgeClock } from './generated/EdgeClock';
+export type { EdgeMove } from './generated/EdgeMove';
+export type { EdgeMoves } from './generated/EdgeMoves';
+export type { EdgePick } from './generated/EdgePick';
+export type { EdgePlacement } from './generated/EdgePlacement';
+export type { EdgeState } from './generated/EdgeState';
+export type { EdgeView } from './generated/EdgeView';
+export type { EditScope } from './generated/EditScope';
+export type { EventZoneCalendar } from './generated/EventZoneCalendar';
+export type { EventZoneDevice } from './generated/EventZoneDevice';
+export type { EventZoneEditor } from './generated/EventZoneEditor';
+export type { EventZoneForm } from './generated/EventZoneForm';
+export type { EventZoneInstants } from './generated/EventZoneInstants';
+export type { EventZoneNow } from './generated/EventZoneNow';
+export type { EventZoneOpened } from './generated/EventZoneOpened';
+export type { EventZoneSituation } from './generated/EventZoneSituation';
+export type { EventZoneState } from './generated/EventZoneState';
+export type { EventZoneView } from './generated/EventZoneView';
+export type { KeepMode } from './generated/KeepMode';
+export type { PickedZone } from './generated/PickedZone';
+export type { RepeatClock } from './generated/RepeatClock';
+export type { SavedZones } from './generated/SavedZones';
+export type { ZoneAsk } from './generated/ZoneAsk';
+export type { ZoneChanges } from './generated/ZoneChanges';
+export type { ZoneChosen } from './generated/ZoneChosen';
+export type { ZoneClockChange } from './generated/ZoneClockChange';
+export type { ZoneEdge } from './generated/ZoneEdge';
+export type { ZoneFormKind } from './generated/ZoneFormKind';
+export type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
+export type { ZoneSwitched } from './generated/ZoneSwitched';
+export type { ZoneWait } from './generated/ZoneWait';
+
+/** This surface's door into `cal_core::event_zone_form`. */
+export interface EventZoneFormRules {
+  /** One question as JSON in, the answer as JSON out; JSON `null` where an
+   *  instant is not RFC 3339, or a pick or keeping the series' zone does not
+   *  go through. */
+  eventZoneFormJson(questionJson: string): string;
+}
+
+let installedRules: EventZoneFormRules | null = null;
+
+/** Bind this surface's door into the core. */
+export function installEventZoneFormRules(rules: EventZoneFormRules): void {
+  installedRules = rules;
+}
+
+function rules(): EventZoneFormRules {
+  if (installedRules === null) {
+    // Loud, not a local fallback: a copy of the rules here is the copy the
+    // core exists to replace (H7).
+    throw new Error(
+      'event zone form rules used before installEventZoneFormRules() — the surface ' +
+        'must bind its door into cal_core::event_zone_form at startup',
+    );
+  }
+  return installedRules;
+}
+
+function ask<T>(question: EventZoneQuestion): T | null {
+  return JSON.parse(rules().eventZoneFormJson(JSON.stringify(question))) as T | null;
+}
+
+/** An answer the core always gives; none is a door out of step with it. */
+function given<T>(answer: T | null, op: string): T {
+  if (answer === null) throw new Error(`the core gave no answer to "${op}", which it always answers`);
+  return answer;
+}
+
+// --- the questions, one per op (the answers carry no op) ---
+
+/** How an editor's two edges open (E9): linked where both are one clock. */
+export function openEventZones(opened: EventZoneOpened | null): EventZoneState {
+  return given(ask<EventZoneState>({ op: 'open', opened }), 'open');
+}
+
+/** What the form shows of each edge, and what the calendar says about it.
+ *  `null` where an instant is not RFC 3339. */
+export function eventZoneView(form: EventZoneForm): EventZoneView | null {
+  return ask<EventZoneView>({ op: 'view', form });
+}
+
+/** The zones a save writes, why it is refused, and the series' clock change
+ *  it settles first (H8). `null` where an instant is not RFC 3339. */
+export function eventZonesToSave(form: EventZoneForm, changed: ZoneChanges): SavedZones | null {
+  return ask<SavedZones>({ op: 'save', form, changed });
+}
+
+/** The zone a new event with a time of day gets (E1), or why it gets none
+ *  (22a). */
+export function deviceDefaultZone(calendar: EventZoneCalendar | null, device: EventZoneDevice): DeviceDefault {
+  return given(ask<DeviceDefault>({ op: 'deviceDefault', calendar, device }), 'deviceDefault');
+}
+
+/** A zone as the form writes it (117a). */
+export function spelledZone(zone: string, device: EventZoneDevice): string {
+  return given(ask<string>({ op: 'spell', zone, device }), 'spell');
+}
+
+/** What a pick at `edge` does (E9); `null` where the form takes no pick
+ *  there (the view says why). */
+export function chooseEdgeZone(form: EventZoneForm, edge: ZoneEdge, pick: EdgePick): ZoneChosen | null {
+  return ask<ZoneChosen>({ op: 'choose', form, edge, pick });
+}
+
+/** What a switch does (H8: it always goes through); `null` where an instant
+ *  is not RFC 3339. `to` is the form after the switch. */
+export function switchEventZones(form: EventZoneForm, to: EventZoneSituation): ZoneSwitched | null {
+  return ask<ZoneSwitched>({ op: 'switch', form, to });
+}
+
+/** "Zeitzone nicht ändern" at a save's clock change (H9, H10): the start
+ *  back on the rule's zone; `null` where the start shows no picker. */
+export function keepRuleZone(form: EventZoneForm): ZoneChosen | null {
+  return ask<ZoneChosen>({ op: 'keepRuleZone', form });
+}
+
+// --- what the editors hold, as the questions name it ---
+
+/** The calendar row's four facts about zones (T8), by their own names;
+ *  `null` where no calendar is known yet, which the core reads as every
+ *  default. A field an older row lacks stays out of the question, and the
+ *  core gives it its default. */
+export function calendarZoneFacts(
+  row: Pick<EventZoneCalendar, 'time_zones' | 'end_zone' | 'occurrence_zone' | 'clears_zone'> | null | undefined,
+): EventZoneCalendar | null {
+  if (row == null) return null;
+  return {
+    time_zones: row.time_zones,
+    end_zone: row.end_zone,
+    occurrence_zone: row.occurrence_zone,
+    clears_zone: row.clears_zone,
+  };
+}
+
+/** The row an editor opened, as the core reads it: its zones, all-day, its
+ *  rule and `zones_read_only`, nothing else; `null` for a new event. */
+export function openedZoneRow(
+  row:
+    | {
+        tzid?: string | null;
+        end_tzid?: string | null;
+        all_day: boolean;
+        recurrence?: { rrule: string } | null;
+        zones_read_only?: boolean;
+      }
+    | null
+    | undefined,
+): EventZoneOpened | null {
+  if (row == null) return null;
+  return {
+    tzid: row.tzid ?? null,
+    end_tzid: row.end_tzid ?? null,
+    all_day: row.all_day,
+    recurrence: row.recurrence ? { rrule: row.recurrence.rrule } : null,
+    zones_read_only: row.zones_read_only === true,
+  };
+}
+
+/** The instants the fields name, as the core reads them: `null` where a
+ *  field names none (a time its clock skips, half a value), never an empty
+ *  text. `baselineStart` is the start a stored series is measured against
+ *  (138a); `null` for a new event. */
+export function zoneInstants(fields: ClockFields, baselineStart: string | null): EventZoneInstants {
+  const start = fieldInstant(fields.start, fields.startClock);
+  const end = fieldInstant(fields.end, fields.endClock);
+  return {
+    startAt: start.kind === 'at' ? start.at : null,
+    endAt: end.kind === 'at' ? end.at : null,
+    startCarried: fields.start.carried === true,
+    endCarried: fields.end.carried === true,
+    baselineStart: baselineStart === '' ? null : baselineStart,
+  };
+}
+
+/**
+ * What this device says about zones: its zone as the runtime reports it, and
+ * the names its `Intl` refuses (old zone data), for every name the core may
+ * test: the listed zones (each zone's canonical name is among them),
+ * and each of `names` (the opened zones, the chosen ones, the device's).
+ * `usable` is the runtime's check; tests inject their own.
+ */
+export function deviceZoneFacts(
+  deviceZone: string | null,
+  names: ReadonlyArray<string | null | undefined>,
+  usable: (zone: string) => boolean = zoneUsableHere,
+): EventZoneDevice {
+  const refused = new Set(
+    usable === zoneUsableHere
+      ? unusableZones(listedZoneLabels().map((label) => label.zone), null)
+      : listedZoneLabels()
+          .map((label) => label.zone)
+          .filter((zone) => !usable(zone)),
+  );
+  for (const name of [deviceZone, ...names]) {
+    if (name != null && name !== '' && !usable(name)) refused.add(name);
+  }
+  return { zone: deviceZone, unusable: [...refused] };
+}
+
+/** The form as the core reads it, from what an editor holds. */
+export function eventZoneFormOf(input: {
+  editor: EventZoneEditor;
+  opened: EventZoneOpened | null;
+  calendar: EventZoneCalendar | null;
+  /** The rule the form holds; `null` or blank for none. */
+  rrule: string | null;
+  allDay: boolean;
+  /** The target calendar is another than the one the event opened in. */
+  calendarMoved: boolean;
+  device: EventZoneDevice;
+  fields: ClockFields;
+  baselineStart: string | null;
+  state: EventZoneState;
+}): EventZoneForm {
+  return {
+    editor: input.editor,
+    opened: input.opened,
+    calendar: input.calendar,
+    now: { rrule: input.rrule, allDay: input.allDay, calendarMoved: input.calendarMoved },
+    device: input.device,
+    instants: zoneInstants(input.fields, input.baselineStart),
+    state: input.state,
+  };
+}
+
+/** What changed in this session, as the refusal of a series whose zone
+ *  this device cannot use reads it (26a): changed times include an all-day
+ *  switch and fields typed in (they hold no stored instant any more), a
+ *  changed rule the form's against the opened one. */
+export function zoneChangesOf(input: {
+  fields: ClockFields;
+  allDay: boolean;
+  openedAllDay: boolean;
+  rrule: string | null;
+  openedRule: string | null;
+}): ZoneChanges {
+  const { fields, allDay, openedAllDay } = input;
+  return {
+    times: allDay !== openedAllDay || fields.start.at === null || fields.end.at === null,
+    rule: (input.rrule ?? null) !== (input.openedRule ?? null),
+  };
+}
+
+/** The names an edge's list marks as refused on this device (`EdgeView.
+ *  marksUnusable`): `listed` and `zone` as `unusableZones` takes them; none
+ *  where the core says the list marks nothing there (a single, H5). */
+export function edgeListUnusable(edge: EdgeView, listed: readonly string[], zone: string | null): string[] {
+  return edge.marksUnusable ? unusableZones(listed, zone) : [];
+}
+
+// --- the fields after an answer ---
+
+/**
+ * The fields with the core's moves applied: each moving edge to its new
+ * clock, keeping its instant or its typed values as the core says. Two edges
+ * that move alike move as a pair (`keepingInstants` carries both as typed
+ * where either names no instant); edges that move by different modes move
+ * one by one, each alone.
+ */
+export function applyEdgeMoves(fields: ClockFields, moves: EdgeMoves): ClockFields {
+  const { start, end } = moves;
+  const by = (keep: 'instants' | 'wall_times') => (keep === 'instants' ? keepingInstants : keepingWallTimes);
+  if (start !== undefined && end !== undefined && start.keep === end.keep) {
+    return by(start.keep)(fields, { start: start.clock, end: end.clock });
+  }
+  let moved = fields;
+  if (start !== undefined) moved = by(start.keep)(moved, { start: start.clock } satisfies Partial<EdgeClocks>);
+  if (end !== undefined) moved = by(end.keep)(moved, { end: end.clock } satisfies Partial<EdgeClocks>);
+  return moved;
+}
+
+// --- the shell's steps around the answers ---
+
+/** What the weekday question needs of the series as the form holds it. */
+export interface RuleFacts {
+  /** The rule the form holds now. */
+  rrule: string;
+  /** The exceptions the form holds (the occurrences left out). */
+  exceptions: string[];
+  /** Whether the series' calendar stores its end as a date
+   *  (`endsByDateOf`, 140a). */
+  endsByDate: boolean;
+}
+
+/**
+ * What moving the series' rule onto the clock the core names writes (138a):
+ * the weekday question and its two answers, asked with the start the fields
+ * name. A rule whose end is a day typed in this form (`ask.typedEnd`, 141a)
+ * is asked without that end, and every answer gets the typed day back.
+ * `null` where the start names no instant.
+ */
+export function clockChangeOf(ask: ZoneAsk, start: string, rule: RuleFacts): SeriesClockChange | null {
+  const until = ask.typedEnd ? untilTextOf(rule.rrule) : null;
+  const asked = seriesClockChange({
+    rrule: until === null ? rule.rrule : ruleWithoutUntil(rule.rrule),
+    start,
+    exceptions: rule.exceptions,
+    fromTzid: ask.fromTzid,
+    toTzid: ask.toTzid,
+    endsByDate: rule.endsByDate,
+  });
+  return asked === null || until === null ? asked : withTypedEnd(asked, until);
+}
+
+/** The answer written without asking, or why none can be written (20a):
+ *  the weekday question is asked only where `change.asks`. */
+function writtenAnswer(
+  change: SeriesClockChange,
+): { kind: 'written'; answer: ClockChangeAnswer } | { kind: 'refused'; reason: ClockChangeRefusal } | null {
+  const answers = change.asks ? [change.asNow, change.asRule] : [change.asNow];
+  const written = answers.find((answer) => answer.outcome === 'changed');
+  if (written !== undefined) return change.asks ? null : { kind: 'written', answer: written };
+  const first = answers[0];
+  return { kind: 'refused', reason: first.outcome === 'refused' ? first.reason : 'unreadable' };
+}
+
+/** What a pick in the zone list does (it asks or waits at once, H8). */
+export type ZonePickStep =
+  /** The form takes no pick here; the view says why (its `wait`, no picker,
+   *  H3). */
+  | { kind: 'none' }
+  /** The zone in effect chosen again: nothing changes and nothing unlinks
+   *  (120a). */
+  | { kind: 'unchanged' }
+  /** No answer of the weekday question can be written (20a): nothing
+   *  applies. */
+  | { kind: 'refused'; reason: ClockChangeRefusal }
+  /** The pick goes through. Where `question` is set, the weekday question is
+   *  asked first, and nothing applies unless it is answered
+   *  (`appliedAnswer`); otherwise `applied` is the form after the pick. */
+  | {
+      kind: 'picked';
+      follower: ZoneEdge | null;
+      moves: EdgeMoves;
+      question: SeriesClockChange | null;
+      applied: ZoneApplied | null;
+      /** The pick's state and fields, before any answer. */
+      state: EventZoneState;
+      fields: ClockFields;
+    };
+
+/** The form after an answer: the zone state, the fields and, where the core
+ *  moved the series' rule onto the new clock, the rule and the exceptions it
+ *  wrote. */
+export interface ZoneApplied {
+  state: EventZoneState;
+  fields: ClockFields;
+  /** The rule and the exceptions as the answer wrote them; `null` where no
+   *  answer was asked for. */
+  series: Omit<ClockChangeApplied, 'fields'> | null;
+}
+
+/** A pick at `edge` (E9, 138a): the core's answer, the fields moved, and the
+ *  weekday question where the core asks it. `fields` and `rule` are the
+ *  form's now. */
+export function pickEdgeZone(
+  form: EventZoneForm,
+  edge: ZoneEdge,
+  pick: EdgePick,
+  fields: ClockFields,
+  rule: RuleFacts,
+): ZonePickStep {
+  const chosen = chooseEdgeZone(form, edge, pick);
+  if (chosen === null) return { kind: 'none' };
+  if (chosen.unchanged) return { kind: 'unchanged' };
+  const moved = applyEdgeMoves(fields, chosen.moves);
+  const step = {
+    kind: 'picked' as const,
+    follower: chosen.follower,
+    moves: chosen.moves,
+    state: chosen.state,
+    fields: moved,
+  };
+  if (chosen.ask === null) {
+    return { ...step, question: null, applied: { state: chosen.state, fields: moved, series: null } };
+  }
+  // The core asks only where the start names an instant it got on its clock.
+  const start = fieldInstant(fields.start, fields.startClock);
+  const change = start.kind === 'at' ? clockChangeOf(chosen.ask, start.at, rule) : null;
+  if (change === null) {
+    return { ...step, question: null, applied: { state: chosen.state, fields: moved, series: null } };
+  }
+  const written = writtenAnswer(change);
+  if (written?.kind === 'refused') return { kind: 'refused', reason: written.reason };
+  if (written === null) return { ...step, question: change, applied: null };
+  return { ...step, question: null, applied: appliedAnswer(chosen.state, moved, written.answer) };
+}
+
+/** The form after the weekday question's answer (`asRule` or `asNow`):
+ *  `state` is the one the question was asked for, `fields` the fields it
+ *  was asked over. `null` for an answer that cannot be written. */
+export function appliedAnswer(
+  state: EventZoneState,
+  fields: ClockFields,
+  answer: ClockChangeAnswer,
+): ZoneApplied | null {
+  const applied = applyClockChange(fields, answer);
+  if (applied === null) return null;
+  const { fields: moved, ...series } = applied;
+  return { state, fields: moved, series };
+}
+
+/** What a switch does (H8): it always goes through; its wait or its
+ *  question comes at the save. `null` where an instant is not RFC 3339. */
+export function switchEdgeZones(
+  form: EventZoneForm,
+  to: EventZoneSituation,
+  fields: ClockFields,
+): (ZoneSwitched & { fields: ClockFields }) | null {
+  const switched = switchEventZones(form, to);
+  if (switched === null) return null;
+  return { ...switched, fields: applyEdgeMoves(fields, switched.moves) };
+}
+
+/** What the save does next, after the gaps (the shell's own check). */
+export type ZoneSaveStep =
+  /** An instant the core cannot read: the editors refuse as for a time the
+   *  clock skips. */
+  | { kind: 'none' }
+  /** The core refuses the save (E4, H3, T4, 26a); nothing is written. */
+  | { kind: 'refused'; refusal: ZoneSaveRefusal }
+  /** The series' new clock waits (138a): asked "Ohne neue Zeitzone
+   *  speichern?" (H10). `ruleZone` is the zone the series stays on. A wait
+   *  for valid times is the refusal of the times instead. */
+  | { kind: 'wait'; wait: ZoneWait; ruleZone: string | null }
+  /** The weekday question first (H9): its answer applies with
+   *  `appliedAnswer`,
+   *  "Zeitzone nicht ändern" with `keepRuleZoneStep`, and Escape saves
+   *  nothing. `ruleZone` and `newZone` are the clocks it moves between. */
+  | {
+      kind: 'ask';
+      question: SeriesClockChange;
+      state: EventZoneState;
+      ruleZone: string | null;
+      newZone: string | null;
+    }
+  /** The series' rule moves onto the new clock without a question: apply
+   *  `applied`, then save again. */
+  | { kind: 'apply'; applied: ZoneApplied }
+  /** Nothing pending: write these zones. */
+  | { kind: 'write'; saved: SavedZones };
+
+/**
+ * The save's zone step (H8 to H10): refused first, else the series' clock
+ * change a switch left pending (it waits or asks), else the zones to write.
+ * A clock change whose answers cannot be written is asked all the same, so
+ * "Zeitzone nicht ändern" and cancelling stay open.
+ */
+export function zoneSaveStep(
+  form: EventZoneForm,
+  changed: ZoneChanges,
+  fields: ClockFields,
+  rule: RuleFacts,
+): ZoneSaveStep {
+  const saved = eventZonesToSave(form, changed);
+  if (saved === null) return { kind: 'none' };
+  if (saved.refusal !== undefined) return { kind: 'refused', refusal: saved.refusal };
+  const pending = saved.clockChange;
+  if (pending === undefined) return { kind: 'write', saved };
+  const ruleZone = pending.ask.fromTzid;
+  if (pending.wait !== null) return { kind: 'wait', wait: pending.wait, ruleZone };
+  const start = fieldInstant(fields.start, fields.startClock);
+  const change = start.kind === 'at' ? clockChangeOf(pending.ask, start.at, rule) : null;
+  // The core settles a change only where the start names an instant.
+  if (change === null) return { kind: 'none' };
+  const written = writtenAnswer(change);
+  if (written?.kind === 'written') {
+    const applied = appliedAnswer(pending.answered, fields, written.answer);
+    if (applied !== null) return { kind: 'apply', applied };
+  }
+  return { kind: 'ask', question: change, state: pending.answered, ruleZone, newZone: pending.ask.toTzid };
+}
+
+/** "Zeitzone nicht ändern" at the save's weekday question (H9), and "Ja" at
+ *  "Ohne neue Zeitzone speichern?" (H10): the start back on the rule's zone,
+ *  the fields moved with it; then the save goes on. `null` where the core
+ *  keeps nothing here (the tail of "Dieses und alle folgenden"). */
+export function keepRuleZoneStep(form: EventZoneForm, fields: ClockFields): ZoneApplied | null {
+  const kept = keepRuleZone(form);
+  if (kept === null) return null;
+  return { state: kept.state, fields: applyEdgeMoves(fields, kept.moves), series: null };
+}

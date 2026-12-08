@@ -1,7 +1,13 @@
 import { RRule, rrulestr } from 'rrule';
 
 import { compareMachineStrings } from './ordering';
-import { expansionClock, seriesClockZone, type SeriesExpansionClock } from './seriesClock';
+import {
+  expansionClock,
+  seriesClockZone,
+  type ClockChangeAnswer,
+  type SeriesClockChange,
+  type SeriesExpansionClock,
+} from './seriesClock';
 import { cutBefore, seriesEnd, untilThrough, wallOf, type SeriesEnd } from './wallClock';
 import type { FieldClock } from './clockFields';
 
@@ -626,6 +632,15 @@ export function ruleWithUntil(rrule: string, value: string): string {
 function untilDigitsDay(until: string): string | null {
   const m = /^(\d{4})(\d{2})(\d{2})/.exec(until);
   return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
+/** The core's answers about a zone change with a typed end (141a), `until`
+ *  as it stood, written back into each rule it wrote: the core was asked
+ *  about the rule without it. */
+export function withTypedEnd(change: SeriesClockChange, until: string): SeriesClockChange {
+  const typed = (answer: ClockChangeAnswer): ClockChangeAnswer =>
+    answer.outcome === 'changed' ? { ...answer, rrule: ruleWithUntil(answer.rrule, until) } : answer;
+  return { ...change, asNow: typed(change.asNow), asRule: typed(change.asRule) };
 }
 
 /**

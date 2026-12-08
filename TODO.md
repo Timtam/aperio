@@ -1136,8 +1136,11 @@ Vorschläge sind nicht aufgenommen.
       durch, Warten und Wochentag-Frage kommen erst beim Speichern. 2e-1
       gebaut: Der Kern antwortet danach (das Speichern nennt die
       ausstehende Uhränderung, „Zeitzone nicht ändern“ ist eine eigene
-      Operation, die Liste markiert nach dem Kern); noch fragt ihn
-      niemand. Weiter mit 2e-2.
+      Operation, die Liste markiert nach dem Kern). 2e-2 gebaut:
+      `shared/eventZoneForm.ts` ist die Hülle um die Tür (auf dem Desktop,
+      im Handy und in vitest eingehängt), `shared/zoneEdgeText.ts` hat die
+      Wörter je Rand, deutsch und englisch; noch ruft sie kein Editor.
+      Weiter mit 2f.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
