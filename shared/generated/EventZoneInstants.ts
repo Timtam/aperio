@@ -27,4 +27,16 @@ endCarried: boolean,
  * occurrence, that occurrence's, never the head's), or where the last
  * zone answer moved it; `None` for a new event.
  */
-baselineStart: string | null, };
+baselineStart: string | null, 
+/**
+ * The start field's date and time as typed, `YYYY-MM-DDTHH:MM`, on
+ * whichever clock it stands: a move that keeps the typed times reads
+ * them on the new clock (`keepingWallTimes`). `None`, or text that is
+ * no date and time: the core reads them back from `start_at` on the
+ * field's clock, as the runtime placed them.
+ */
+startTyped: string | null, 
+/**
+ * The end field's date and time as typed, as `start_typed`.
+ */
+endTyped: string | null, };

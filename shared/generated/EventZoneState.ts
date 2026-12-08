@@ -8,7 +8,21 @@ import type { PickedZone } from "./PickedZone";
  */
 export type EventZoneState = { start: EdgeState, end: EdgeState, 
 /**
- * The zone a stored series' rule and exceptions still stand on after
- * its start zone changed while the form did not repeat (2d-3).
+ * The zone the series' rule and exceptions stand on where the core
+ * moved them with the start (an answered [`ZoneAsk`]); `None`: a series
+ * as stored (a file's too) on its stored start's zone, or where it
+ * opened all-day on [`Self::took_default`] (46a); a rule typed in this
+ * form and the tail of "Dieses und alle folgenden" on the start's zone
+ * in effect.
  */
-ruleClock: PickedZone | null, };
+ruleClock: PickedZone | null, 
+/**
+ * The device's default the start of a series that opened all-day (a
+ * file's too) took when the form last got times, under any scope
+ * (46a): all-day off, also on a changed occurrence's own row, which
+ * carries no rule, or a timed form swapped onto the series' row. Its
+ * rule stands there until an answer moves it, and another calendar's
+ * default later moves only the start. `None` while all-day, and for
+ * every other form.
+ */
+tookDefault: PickedZone | null, };
