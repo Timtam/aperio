@@ -30,6 +30,7 @@ import {
   type EventZoneState,
   type RuleFacts,
   type ZoneReference,
+  type ZoneSaveRefusal,
 } from '../../shared/eventZoneForm';
 import { fieldsAt, type ClockFields, type FieldClock } from '../../shared/clockFields';
 import { installSeriesClockRules } from '../../shared/seriesClock';
@@ -409,7 +410,7 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     const form = formOf('save-after-a-switch-waits-and-names-the-rule-zone');
     const fields = fieldsAt('2026-12-07T09:30:00Z', '2026-12-07T10:00:00Z', TOKYO);
     const step = zoneSaveStep(form, { times: true, rule: false }, fields, WEEKLY);
-    expect(step).toEqual({ kind: 'wait', wait: 'start', ruleZone: 'Europe/Berlin' });
+    expect(step).toEqual({ kind: 'wait', wait: 'start', ruleZone: 'Europe/Berlin', refusal: null });
     const kept = keepRuleZoneStep(form, fields);
     expect(kept).not.toBeNull();
     expect(kept!.fields.startClock).toEqual(BERLIN);
@@ -448,7 +449,7 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     });
     // Another zone this device refuses does not stand in the way.
     const other: EventZoneForm = { ...waits, device: { zone: 'Europe/Berlin', unusable: ['America/New_York'] } };
-    const waitsStill = { kind: 'wait', wait: 'start', ruleZone: 'Europe/Berlin' };
+    const waitsStill = { kind: 'wait', wait: 'start', ruleZone: 'Europe/Berlin', refusal: null };
     expect(zoneSaveStep(other, changed, fields, WEEKLY)).toEqual(waitsStill);
   });
 
@@ -508,14 +509,21 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
   it('a refused new zone that waits for the moved start asks "Ohne neue Zeitzone speichern?" first', () => {
     // No zone can be picked at the start until it is saved: the refusal's
     // "Wähle eine andere Zeitzone" could not be followed, and "Ja" saves.
+    // The question names the refusal it overtakes.
     const waits = formOf('save-after-a-switch-waits-and-names-the-rule-zone');
     const fields = fieldsAt('2026-12-07T09:30:00Z', '2026-12-07T10:00:00Z', TOKYO);
     const changed = { times: true, rule: false };
-    const waitsStill = { kind: 'wait', wait: 'start', ruleZone: 'Europe/Berlin' };
+    const waitsOver = (refusal: ZoneSaveRefusal) => ({
+      kind: 'wait',
+      wait: 'start',
+      ruleZone: 'Europe/Berlin',
+      refusal,
+    });
     // Tokyo cannot be used on this device, with changed times (26a).
     const unusable: EventZoneForm = { ...waits, device: { zone: 'Europe/Berlin', unusable: ['Asia/Tokyo'] } };
-    expect(eventZonesToSave(unusable, changed)?.refusal).toEqual({ reason: 'unusable', zone: 'Asia/Tokyo' });
-    expect(zoneSaveStep(unusable, changed, fields, WEEKLY)).toEqual(waitsStill);
+    const unusableTokyo = { reason: 'unusable', zone: 'Asia/Tokyo' } as const;
+    expect(eventZonesToSave(unusable, changed)?.refusal).toEqual(unusableTokyo);
+    expect(zoneSaveStep(unusable, changed, fields, WEEKLY)).toEqual(waitsOver(unusableTokyo));
     const kept = keepRuleZoneStep(unusable, fields)!;
     expect(zoneSaveStep({ ...unusable, state: kept.state }, changed, kept.fields, WEEKLY)).toEqual({
       kind: 'write',
@@ -527,8 +535,9 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
       calendar: { time_zones: ['Europe/Berlin'], end_zone: true, occurrence_zone: true, clears_zone: true },
       now: { ...waits.now, calendarMoved: true },
     };
-    expect(eventZonesToSave(berlinOnly, changed)?.refusal?.reason).toBe('not_storable');
-    expect(zoneSaveStep(berlinOnly, changed, fields, WEEKLY)).toEqual(waitsStill);
+    const notStorable = { reason: 'not_storable', edge: 'start', zone: 'Asia/Tokyo' } as const;
+    expect(eventZonesToSave(berlinOnly, changed)?.refusal).toEqual(notStorable);
+    expect(zoneSaveStep(berlinOnly, changed, fields, WEEKLY)).toEqual(waitsOver(notStorable));
     // Where Berlin would be refused too, neither saves.
     const neither: EventZoneForm = {
       ...waits,
@@ -537,6 +546,58 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     expect(zoneSaveStep(neither, changed, fields, WEEKLY)).toEqual({
       kind: 'keepRefused',
       refusal: { reason: 'unusable', zone: 'Europe/Berlin' },
+      ruleZone: 'Europe/Berlin',
+      undo: 'start',
+    });
+  });
+
+  it('a refusal at an end that can still be picked comes first, as it can be met there', () => {
+    // A series from Berlin to New York, its end on its own zone: Tokyo picked
+    // at the start alone, the start moved, then moved to a calendar that
+    // stores Berlin and Tokyo only. Keeping Berlin leaves New York at the
+    // end, whose picker does not wait.
+    const waits = formOf('save-after-a-switch-waits-and-names-the-rule-zone');
+    const form: EventZoneForm = {
+      ...waits,
+      opened: { ...waits.opened!, end_tzid: 'America/New_York' },
+      calendar: {
+        time_zones: ['Europe/Berlin', 'Asia/Tokyo'],
+        end_zone: true,
+        occurrence_zone: true,
+        clears_zone: true,
+      },
+      now: { ...waits.now, calendarMoved: true },
+      state: {
+        ...waits.state,
+        start: { chosen: { tzid: 'Asia/Tokyo' }, alone: true },
+        end: { chosen: null, alone: true },
+      },
+    };
+    const fields = fieldsAt('2026-12-07T09:30:00Z', '2026-12-07T15:00:00Z', TOKYO);
+    const changed = { times: true, rule: false };
+    const view = eventZoneView(form)!;
+    expect([view.start.wait, view.end.wait, view.end.placement]).toEqual(['start', null, 'picker']);
+    expect(zoneSaveStep(form, changed, fields, WEEKLY)).toEqual({
+      kind: 'refused',
+      refusal: { reason: 'not_storable', edge: 'end', zone: 'America/New_York' },
+    });
+    // Met at the end, keeping Berlin saves: "Ohne neue Zeitzone speichern?".
+    const picked = pickEdgeZone(form, 'end', { kind: 'zone', zone: 'Asia/Tokyo' }, fields, WEEKLY);
+    if (picked.kind !== 'picked') throw new Error(picked.kind);
+    const after: EventZoneForm = { ...form, state: picked.state };
+    expect(zoneSaveStep(after, changed, picked.fields, WEEKLY)).toEqual({
+      kind: 'wait',
+      wait: 'start',
+      ruleZone: 'Europe/Berlin',
+      refusal: null,
+    });
+    // Where the end waits with the start, nothing can be picked: neither
+    // saves, and the start put back ends the wait.
+    const linked: EventZoneForm = { ...form, state: { ...form.state, start: { ...form.state.start, alone: false } } };
+    expect(eventZoneView(linked)!.end.wait).toBe('start');
+    expect(zoneSaveStep(linked, changed, fields, WEEKLY)).toEqual({
+      kind: 'keepRefused',
+      refusal: { reason: 'not_storable', edge: 'end', zone: 'America/New_York' },
       ruleZone: 'Europe/Berlin',
       undo: 'start',
     });

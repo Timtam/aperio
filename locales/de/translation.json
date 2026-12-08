@@ -2001,6 +2001,11 @@
         "keepRuleZone": {
           "title": "Ohne neue Zeitzone speichern?",
           "reason": "Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist.",
+          "because": {
+            "not_storable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern.",
+            "end_zone": "Dieser Kalender behält für das Ende keine eigene Zeitzone.",
+            "keeps_zone": "Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen."
+          },
           "stays": "Ohne sie bleibt die Serie auf {{clock}}.",
           "ask": "Ohne neue Zeitzone speichern?",
           "yes": "Ja",
@@ -2722,7 +2727,8 @@
           "now": "Die Tage, wo die Termine jetzt liegen, gehen nicht: {{reason}}.",
           "keep": "Auf {{clock}} bleiben geht nicht: {{why}}."
         },
-        "otherZone": "Wähle eine andere Zeitzone oder einen anderen Kalender."
+        "otherZone": "Wähle eine andere Zeitzone oder einen anderen Kalender.",
+        "putBack": "Setze geänderte Zeiten und Wiederholung zurück, dann lässt sie sich auf {{clock}} speichern."
       },
       "announce": {
         "typed": "Zeitzone der Serie: {{clock}}. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: {{times}}.",

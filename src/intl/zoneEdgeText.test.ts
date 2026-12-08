@@ -325,6 +325,22 @@ describe('the question when the new zone waits at the save (H10)', () => {
       ],
       ask: 'Ohne neue Zeitzone speichern?',
     });
+    // Asked over a refusal of the new zone that keeping cures, it says that
+    // refusal instead: the new zone will not apply here once the start is
+    // saved. A zone this device cannot use will, so that keeps the wait.
+    const notStorable = { reason: 'not_storable', edge: 'start', zone: 'Asia/Tokyo' } as const;
+    expect(keepRuleZoneQuestion('Europe/Berlin', de, notStorable).message).toBe(
+      'Dieser Kalender kann die Zeitzone Tokyo nicht speichern. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?',
+    );
+    expect(keepRuleZoneQuestion('Europe/Berlin', de, { reason: 'keeps_zone', edge: 'start' }).reasons[0]).toBe(
+      'Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen.',
+    );
+    expect(keepRuleZoneQuestion('Europe/Berlin', de, { reason: 'end_zone' }).reasons[0]).toBe(
+      'Dieser Kalender behält für das Ende keine eigene Zeitzone.',
+    );
+    expect(keepRuleZoneQuestion('Europe/Berlin', de, { reason: 'unusable', zone: 'Asia/Tokyo' }).reasons[0]).toBe(
+      'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist.',
+    );
   });
 
   it('says why nothing saves where keeping the series\' zone is refused too', () => {

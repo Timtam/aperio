@@ -131,6 +131,17 @@ describe('the weekday question (138a)', () => {
     expect(none.message).toMatch(
       /^Die Serie lässt sich nicht auf Berlin umstellen: .*\. Auf New York bleiben geht nicht: .*\. Wähle eine andere Zeitzone oder einen anderen Kalender\.$/,
     );
+    // For a zone this device cannot use, no calendar helps: the changes put
+    // back keep it (26a).
+    const unusable = weekdayQuestion({
+      ...asked,
+      change: { ...change, asNow: refused, asRule: refused },
+      atSave: true,
+      keepRefused: { refusal: { reason: 'unusable', zone: 'America/New_York' }, ruleZone: 'America/New_York' },
+    });
+    expect(unusable.message).toMatch(
+      /Auf New York bleiben geht nicht: dieses Gerät kann diese Zeitzone nicht verwenden\. Setze geänderte Zeiten und Wiederholung zurück, dann lässt sie sich auf New York speichern\.$/,
+    );
     // Only a save keeps the zone: asked at a pick, it is offered as ever.
     const atPick = weekdayQuestion({ ...asked, keepRefused });
     expect([atPick.keep, atPick.message.includes('bleiben geht nicht')]).toEqual(['Zeitzone nicht ändern', false]);

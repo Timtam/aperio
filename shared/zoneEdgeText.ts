@@ -340,14 +340,26 @@ export function repeatClockSentence(
  * „Ohne neue Zeitzone speichern?“ with why, and that the series stays on its
  * zone. „Ja“ puts the start back and saves (`keepRuleZoneStep`); „Nein“
  * returns to the form, with the focus on „Zeitzone Beginn“. `ruleZone` is
- * the zone the series stays on (`null` for UTC). Both statements are
- * reasons, so a question merged with it (`oneQuestion`) keeps them.
+ * the zone the series stays on (`null` for UTC). Where the new zone is
+ * refused here (the wait step's `refusal`), that is the why: „Dieser
+ * Kalender kann die Zeitzone Tokyo nicht speichern.“; a zone this device
+ * cannot use keeps the wait's why, as it can apply once the start is saved.
+ * Both statements are reasons, so a question merged with it (`oneQuestion`)
+ * keeps them.
  */
-export function keepRuleZoneQuestion(ruleZone: string | null, t: Translate): Question & { cancel: string } {
-  const reasons = [
-    t('dialogs.event.zone.keepRuleZone.reason'),
-    t('dialogs.event.zone.keepRuleZone.stays', { clock: zoneCityName(ruleZone) }),
-  ];
+export function keepRuleZoneQuestion(
+  ruleZone: string | null,
+  t: Translate,
+  refusal: ZoneSaveRefusal | null = null,
+): Question & { cancel: string } {
+  const key = (name: string) => `dialogs.event.zone.keepRuleZone.${name}`;
+  const why =
+    refusal === null || refusal.reason === 'unusable'
+      ? t(key('reason'))
+      : refusal.reason === 'not_storable'
+        ? t(key('because.not_storable'), { clock: zoneCityName(refusal.zone) })
+        : t(key(`because.${refusal.reason}`));
+  const reasons = [why, t(key('stays'), { clock: zoneCityName(ruleZone) })];
   const ask = t('dialogs.event.zone.keepRuleZone.ask');
   return {
     title: t('dialogs.event.zone.keepRuleZone.title'),

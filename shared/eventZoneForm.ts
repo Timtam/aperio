@@ -658,23 +658,29 @@ export type ZoneSaveStep =
   /** The core refuses the save (E4, H3, T4, 26a); nothing is written. */
   | { kind: 'refused'; refusal: ZoneSaveRefusal }
   /** The series' new clock waits (138a): asked "Ohne neue Zeitzone
-   *  speichern?" (H10). `ruleZone` is the zone the series stays on. A wait
-   *  for valid times is the refusal of the times instead. */
-  | { kind: 'wait'; wait: ZoneWait; ruleZone: string | null }
+   *  speichern?" (H10). `ruleZone` is the zone the series stays on;
+   *  `refusal` the refusal of this form that keeping that zone cures (the
+   *  new zone's), said as the question's reason (`keepRuleZoneQuestion`),
+   *  `null` where none. A wait for valid times is the refusal of the times
+   *  instead. */
+  | { kind: 'wait'; wait: ZoneWait; ruleZone: string | null; refusal: ZoneSaveRefusal | null }
   /** The new clock waits for the moved start, and keeping the series' zone
    *  instead (H10's "Ja") would be refused: neither saves now
    *  (`keepRuleZoneRefusedText`). `refusal` is the kept form's; `undo` what
    *  ends the wait: the start put back (the save then asks about the new
-   *  zone), or, for a series that opened all-day, all-day back on (it saves
-   *  without a zone) or another calendar, as the core waits for its start
-   *  whatever it says (138a). */
+   *  zone, or refuses it), or, for a series that opened all-day, all-day
+   *  back on (it saves without a zone) or another calendar, as the core
+   *  waits for its start whatever it says (138a). */
   | { kind: 'keepRefused'; refusal: ZoneSaveRefusal; ruleZone: string | null; undo: 'start' | 'allDay' }
   /** The weekday question first (H9): its answer applies with
    *  `appliedAnswer` and the question, "Zeitzone nicht ändern" with
    *  `keepRuleZoneStep`, and Escape saves nothing. `ruleZone` and `newZone`
    *  are the clocks it moves between. `keepRefusal` is why keeping the
    *  series' zone would be refused too: the question then leaves "Zeitzone
-   *  nicht ändern" out and says why (`weekdayQuestion`'s `keepRefused`). */
+   *  nicht ändern" out and says why (`weekdayQuestion`'s `keepRefused`).
+   *  In the tail of "Dieses und alle folgenden", whose save 2g builds, the
+   *  core keeps no zone: `keepRefusal` is `null` there, and
+   *  `keepRuleZoneStep` too. */
   | {
       kind: 'ask';
       question: AskedClockChange;
@@ -693,11 +699,12 @@ export type ZoneSaveStep =
  * The save's zone step (H8 to H10): refused first, else the series' clock
  * change a switch left pending (it waits or asks), else the zones to write.
  * Where the new clock waits for the moved start, no zone can be picked at the
- * start, so keeping the series' zone (H10) comes before a refusal. A clock
- * change whose answers cannot be written is asked all the same, so
- * cancelling stays open, and "Zeitzone nicht ändern" where keeping can be
- * saved. In the tail of "Dieses und alle folgenden", whose save waits for 2g,
- * the core keeps no zone (`keepRuleZoneStep` is `null`).
+ * start, so keeping the series' zone (H10) comes before a refusal it cures;
+ * a refusal keeping leaves comes first where the end, whose picker does not
+ * wait, can meet it. A clock change whose answers cannot be written is asked
+ * all the same, so cancelling stays open, and "Zeitzone nicht ändern" where
+ * keeping can be saved. In the tail of "Dieses und alle folgenden", whose
+ * save waits for 2g, the core keeps no zone (`keepRuleZoneStep` is `null`).
  */
 export function zoneSaveStep(
   form: EventZoneForm,
@@ -709,20 +716,23 @@ export function zoneSaveStep(
   if (saved === null) return { kind: 'none' };
   const pending = saved.clockChange;
   // The new clock waits for the moved start (138a): until it is saved, no
-  // zone can be picked at the start, so a refusal of this form cannot be met
-  // by another zone. "Ja" keeps the series' zone and saves (H10); where that
-  // save would be refused too, that is said instead of the question.
+  // zone can be picked at the start, so "Wähle eine andere Zeitzone" could
+  // not be followed there. "Ja" keeps the series' zone and saves (H10): it
+  // comes before a refusal that keeping cures, and names it. Where keeping
+  // is refused too, that is said instead, unless the end, whose picker does
+  // not wait while the start stands alone, can meet it.
   const kept = pending?.wait === 'start' ? keptRefusal(form, changed) : undefined;
   if (pending !== undefined && kept !== undefined) {
     const ruleZone = pending.ask.fromTzid;
-    if (kept === null) return { kind: 'wait', wait: 'start', ruleZone };
+    if (kept === null) return { kind: 'wait', wait: 'start', ruleZone, refusal: saved.refusal ?? null };
+    if (metAtTheEnd(form, kept)) return { kind: 'refused', refusal: kept };
     const undo = form.opened?.all_day === true ? 'allDay' : 'start';
     return { kind: 'keepRefused', refusal: kept, ruleZone, undo };
   }
   if (saved.refusal !== undefined) return { kind: 'refused', refusal: saved.refusal };
   if (pending === undefined) return { kind: 'write', saved };
   const ruleZone = pending.ask.fromTzid;
-  if (pending.wait !== null) return { kind: 'wait', wait: pending.wait, ruleZone };
+  if (pending.wait !== null) return { kind: 'wait', wait: pending.wait, ruleZone, refusal: null };
   // The core settles a change only where the start names an instant.
   const question = askedClockChange(pending.ask, fields, rule);
   if (question === null) return { kind: 'none' };
@@ -739,6 +749,16 @@ export function zoneSaveStep(
     newZone: pending.ask.toTzid,
     keepRefusal: keptRefusal(form, changed) ?? null,
   };
+}
+
+/** Whether `refusal` sits at the end and the end's picker takes a pick
+ *  now, as the core's view says: the refusal's own words ("Wähle eine
+ *  andere Zeitzone …") can then be followed there. */
+function metAtTheEnd(form: EventZoneForm, refusal: ZoneSaveRefusal): boolean {
+  const atTheEnd = refusal.reason === 'end_zone' || (refusal.reason !== 'unusable' && refusal.edge === 'end');
+  if (!atTheEnd) return false;
+  const end = eventZoneView(form)?.end;
+  return end !== undefined && end.placement === 'picker' && end.wait === null;
 }
 
 /** Why the save would be refused with the series' zone kept

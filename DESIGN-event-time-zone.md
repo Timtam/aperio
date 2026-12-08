@@ -472,10 +472,12 @@ Gerätezeit, die die Ansicht zeigt.
   das Speichern stattdessen „Ohne neue Zeitzone speichern?“ und sagt, dass
   die Serie ohne sie auf {Zone} bleibt; bis der Beginn gespeichert ist, lässt
   sich am Beginn keine Zone wählen, darum kommt diese Rückfrage auch vor
-  einer Ablehnung der neuen Zone. Würde auch das Speichern ohne sie
-  abgelehnt, sagt es, dass beides nicht geht und was das Warten beendet:
-  ein zurückgesetzter Beginn, bei einer Serie, die ganztägig öffnete,
-  „Ganztägig“ wieder an oder ein anderer Kalender. Würde „Zeitzone nicht
+  einer Ablehnung, die das Bleiben auf {Zone} behebt, und nennt sie. Würde
+  auch das Speichern ohne sie abgelehnt, sagt es, dass beides nicht geht
+  und was das Warten beendet: ein zurückgesetzter Beginn, bei einer Serie,
+  die ganztägig öffnete, „Ganztägig“ wieder an oder ein anderer Kalender;
+  eine Ablehnung an einem Ende, dessen Wähler nicht wartet, kommt selbst,
+  denn dort lässt sie sich beheben. Würde „Zeitzone nicht
   ändern“ in der Wochentag-Frage abgelehnt, fehlt dieser Knopf, und die
   Frage sagt warum. Eine Wahl im Zonenwähler fragt oder wartet weiter
   sofort.
@@ -2074,6 +2076,8 @@ Die Schritte, jeder lässt main lauffähig:
   | `zone.keepRuleZone.undoAllDay` | „Schalte „Ganztägig“ wieder ein oder wähle einen anderen Kalender.“ statt `undo`, bei einer Serie, die ganztägig öffnete |
   | `seriesTimeZone.question.refused.keep` | „Auf Berlin bleiben geht nicht: dieser Kalender kann diese Zeitzone nicht speichern.“, in der Wochentag-Frage beim Speichern statt „Zeitzone nicht ändern“ |
   | `seriesTimeZone.question.otherZone` | „Wähle eine andere Zeitzone oder einen anderen Kalender.“, wo dazu keine Antwort geht |
+  | `seriesTimeZone.question.putBack` | „Setze geänderte Zeiten und Wiederholung zurück, dann lässt sie sich auf Berlin speichern.“, statt `otherZone`, wo das Gerät die alte Zone nicht verwenden kann (26a) |
+  | `zone.keepRuleZone.because` | „Dieser Kalender kann die Zeitzone Tokyo nicht speichern.“, „… behält für das Ende keine eigene Zeitzone.“, „… kann einem Termin seine Zeitzone nicht nehmen.“: der Grund von „Ohne neue Zeitzone speichern?“, wo die Rückfrage eine Ablehnung der neuen Zone überholt |
   | `seriesTimeZone.question.titleNone` + `messageNone` | „Neue Zeitzone nicht möglich“: „Die Serie lässt sich nicht auf Tokyo umstellen: …“, die Wochentag-Frage beim Speichern ohne Antwort, die geht |
   | `seriesTimeZone.noOwnZone` | „Keine eigene Zeitzone (Uhr dieses Geräts)“ (E10) |
   | `seriesTimeZone.unreadableSingle` | „… (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)“ |
@@ -2104,7 +2108,15 @@ Die Schritte, jeder lässt main lauffähig:
       ändern“ wäre ohnehin eine Wahl wie jede andere. Nicht, wo die neue
       Uhr auf den verschobenen Beginn wartet: Dort lässt sich am Beginn
       keine Zone wählen, „Wähle eine andere Zeitzone“ ginge nicht, und
-      „Ohne neue Zeitzone speichern?“ (H10) kommt zuerst.
+      „Ohne neue Zeitzone speichern?“ (H10) kommt zuerst, wo das Bleiben
+      auf der alten Zone die Ablehnung behebt. Die Rückfrage nennt sie
+      dann als Grund: „Dieser Kalender kann die Zeitzone Tokyo nicht
+      speichern. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone
+      speichern?“ (`wait.refusal`). Eine Zone, die das Gerät nicht
+      verwenden kann (26a), behält den Grund des Wartens, denn sie kann
+      gelten, sobald der Beginn gespeichert ist. Eine Ablehnung am Ende,
+      dessen Wähler nicht wartet (der Beginn steht allein), kommt weiter
+      zuerst, denn dort lässt sie sich beheben.
     - **Eine Uhränderung, deren Antworten nicht geschrieben werden können,**
       fragt beim Speichern trotzdem: Die Frage nennt die Gründe, und es
       bleiben „Abbrechen“ und, wo die alte Zone gespeichert werden kann,
@@ -2165,7 +2177,10 @@ Die Schritte, jeder lässt main lauffähig:
       nicht: …“ (`keepRefusal`). Sonst verlöre die Wahl die neue Zone, und
       das Speichern lehnte trotzdem ab. Geht auch keine Antwort, endet die
       Frage mit dem Ausweg: „Wähle eine andere Zeitzone oder einen anderen
-      Kalender.“ Nur beim Speichern (`atSave`); bei einer Wahl im Wähler
+      Kalender.“; kann das Gerät die alte Zone nicht verwenden (26a), hilft
+      kein Kalender, und sie endet mit „Setze geänderte Zeiten und
+      Wiederholung zurück, dann lässt sie sich auf Berlin speichern.“ Nur
+      beim Speichern (`atSave`); bei einer Wahl im Wähler
       heißt „Zeitzone nicht ändern“, die Wahl nicht zu nehmen.
     - **Geänderte Zeiten (26a)** misst die Hülle an den Zeitpunkten und der
       Regel, mit denen das Formular öffnete (`ZoneReference`), nicht an
@@ -2229,7 +2244,10 @@ Die Schritte, jeder lässt main lauffähig:
   Antwort ein zweites Mal, und das Feld sagte „jeden Montag“, wo das
   Speichern Dienstag schreibt.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
-  Abschluss.
+  Abschluss. Im Rest von „Dieses und alle folgenden“ behält der Kern keine
+  Zone (`keepRuleZoneStep` ist `null`, `keepRefusal` trotzdem `null`): Die
+  Wochentag-Frage beim Speichern darf dort kein „Zeitzone nicht ändern“
+  zeigen; das baut 2g mit dessen Speichern.
 
 ## Fallen, die still etwas kaputt machen würden
 
