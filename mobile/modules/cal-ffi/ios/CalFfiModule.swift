@@ -558,6 +558,12 @@ public class CalFfiModule: Module {
       try zoneCarry(questionJson: questionJson)
     }
 
+    // The zone part of an event's form: open, view, save, the default, a
+    // spelling, a pick, a switch.
+    Function("eventZoneForm") { (questionJson: String) -> String in
+      try eventZoneForm(questionJson: questionJson)
+    }
+
     // Dates and times on a series' clock: wallOf, instantOf, untilOn.
     Function("wallClock") { (questionJson: String) -> String in
       try wallClock(questionJson: questionJson)

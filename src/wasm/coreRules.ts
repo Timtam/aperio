@@ -69,6 +69,7 @@ import init, {
   expansionClock as wasmExpansionClock,
   seriesClockChange as wasmSeriesClockChange,
   movedSlots as wasmMovedSlots,
+  eventZoneForm as wasmEventZoneForm,
   zoneLabels as wasmZoneLabels,
   zoneSearch as wasmZoneSearch,
   zoneChoice as wasmZoneChoice,
@@ -407,6 +408,12 @@ export function seriesClockChangeJson(questionJson: string): string {
 export function movedSlotsJson(questionJson: string): string {
   assertReady();
   return wasmMovedSlots(questionJson);
+}
+
+/** See `cal_core::event_zone_form_json`. `shared` asks it from stage 2e. */
+export function eventZoneFormJson(questionJson: string): string {
+  assertReady();
+  return wasmEventZoneForm(questionJson);
 }
 
 /** See `cal_core::expansion_clock`: `device-days`, `zone` or `utc`. */

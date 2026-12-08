@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+
+import contract from '../../crates/cal-core/tests/fixtures/eventZoneForm.json';
+import { eventZoneFormJson } from '../wasm/coreRules';
+
+/**
+ * The zone part of an event's form (step 2d of DESIGN-event-time-zone.md),
+ * pinned by `crates/cal-core/tests/fixtures/eventZoneForm.json`: every row
+ * through the real WebAssembly module. The core and the phone's bridge read
+ * the same file. `shared` asks the door from stage 2e, the editors from 2f.
+ */
+describe('eventZoneForm contract', () => {
+  // Anti-silence: the rows the rules turn on, by name.
+  it('still carries the rows the rules turn on', () => {
+    const names = new Set(contract.rows.map((row) => row.name));
+    for (const needed of [
+      'view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges',
+      'save-a-moved-tail-the-calendar-cannot-keep-is-refused',
+      'choose-at-the-end-of-a-linked-stored-series-asks',
+      'switch-the-whole-series-after-an-occurrence-pick-asks',
+      'an-instant-that-is-not-rfc-3339-answers-null',
+    ]) {
+      expect(names, `fixture lost ${needed}`).toContain(needed);
+    }
+  });
+
+  for (const row of contract.rows) {
+    it(`answers ${row.name}`, () => {
+      const answer: unknown = JSON.parse(eventZoneFormJson(JSON.stringify(row.question)));
+      expect(answer, row.note).toEqual(row.expect);
+    });
+  }
+
+  it('throws for JSON that is no question at all', () => {
+    expect(() => eventZoneFormJson('not json')).toThrow();
+  });
+});
