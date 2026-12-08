@@ -247,9 +247,13 @@ pub fn clears_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
 /// lists.
 ///
 /// No version tag is needed, unlike [`clears_zones`]: a respelling takes
-/// nothing away, and a device row has no tag. Without a read copy nothing is
-/// named, and the writer sends the edge as the edit names it. Never for an
-/// all-day event, which writes no zone (T2).
+/// nothing away, and a device row has no tag. Nor the proof of decision 106:
+/// until the next refresh the copy may be the one from before this app's
+/// last write, and an edit naming exactly its name is not named here, so it
+/// goes literally; naming every edge without that proof would respell read
+/// names the platform does not list after every write. Without a read copy
+/// nothing is named, and the writer sends the edge as the edit names it.
+/// Never for an all-day event, which writes no zone (T2).
 pub fn changed_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
     let Some(opened) = opened else {
         return (false, false);

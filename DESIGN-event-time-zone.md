@@ -1653,11 +1653,12 @@ Die Schritte, jeder lässt main lauffähig:
   dann tzdatas Schreibweise, dann den ersten in sortierter Folge
   (`Europe/Kiev` für `Europe/Kyiv` bei älteren Zonendaten). Die Liste merkt
   er sich aus jeder Kalenderliste, die neueste gilt; legt er vor der ersten
-  an, fragt er die Brücke einmal. Ein Ändern schickt die Zonen weiter so,
-  wie sie gelesen wurden (3a): Der Adapter kann eine gelesene Zone nicht von
-  einer gewählten unterscheiden, und ein gelesener Name, den die Plattform
-  anders führt (`Asia/Calcutta`, wo sie `Asia/Kolkata` nennt), käme sonst
-  umbenannt zurück, auch beim Server. Seit 2f-1 sagt der Host, welche Zone
+  an, fragt er die Brücke einmal. Bis 2f-1 schickte ein Ändern die Zonen
+  so, wie sie gelesen wurden (3a): Der Adapter konnte eine gelesene Zone
+  nicht von einer gewählten unterscheiden, und ein gelesener Name, den die
+  Plattform anders führt (`Asia/Calcutta`, wo sie `Asia/Kolkata` nennt),
+  wäre sonst umbenannt zurückgekommen, auch beim Server. Seit 2f-1 sagt der
+  Host, welche Zone
   sich geändert hat: Vor jedem Ändern vergleicht er jeden Rand mit der
   zuletzt gelesenen Kopie als Text (`event_diff::changed_zones`) und
   markiert einen Rand, der dort eine Zone nennt, die die Kopie nicht so
@@ -1676,10 +1677,19 @@ Die Schritte, jeder lässt main lauffähig:
   gewählte Zone wird umgeschrieben, was sie nur zu einem Namen der
   Plattform macht), und dass ohne gelesene Kopie nichts markiert ist (der
   Rand geht dann, wie der Kern ihn für das Gerät buchstabiert, 117a; lehnt
-  die Plattform ihn ab, nennt die Protokollzeile es, F3). Eine Aktualisierung
-  zwischen Öffnen und Speichern, die einen umbenannten Namen der Plattform
-  bringt, markiert einen unberührten Rand; er geht dann im Namen der
-  Plattform, was ihr eigener ist. Offen, auf einem
+  die Plattform ihn ab, nennt die Protokollzeile es, F3), und dass der
+  Vergleich auch ohne den Beweis von Entscheidung 106 gilt. Bis zur nächsten
+  Aktualisierung kann die Kopie die von vor dem letzten eigenen Schreiben
+  sein; nennt eine Bearbeitung in diesem Fenster genau den Namen dieser
+  alten Kopie, bleibt der Rand unmarkiert und geht wörtlich (führt die
+  Plattform ihn nicht, lehnt sie ihn ab, F3). Ohne Beweis jeden Rand zu
+  markieren, schriebe nach jedem Schreiben gelesene Namen um, die die
+  Plattform nicht führt, etwa einen Link wie `US/Eastern` auf dem iPhone;
+  das wäre die häufigere Änderung, die niemand gemacht hat. Eine
+  Aktualisierung zwischen Öffnen und Speichern, die einen umbenannten Namen
+  der Plattform bringt, markiert einen unberührten Rand; er geht dann im
+  Namen der Bearbeitung, wo die Plattform ihn noch führt, wie er ohne
+  Markierung ginge, sonst in ihrem. Offen, auf einem
   iPhone zu messen: ob `TimeZone.knownTimeZoneIdentifiers` Links wie
   `US/Eastern` und die Zonen `Etc/GMT+2` usw. führt. Wenn nicht, benennt
   ein Anlegen dort (auch Verschieben und Kopieren) einen gelesenen Link in
