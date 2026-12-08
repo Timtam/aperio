@@ -1140,21 +1140,24 @@ Vorschläge sind nicht aufgenommen.
       `shared/eventZoneForm.ts` ist die Hülle um die Tür (auf dem Desktop,
       im Handy und in vitest eingehängt), `shared/zoneEdgeText.ts` hat die
       Wörter je Rand, deutsch und englisch; noch ruft sie kein Editor.
-      2f in drei Teilen; 2f-1 gebaut: Ein Ändern im Gerätekalender schickt
+      2f in fünf Teilen; 2f-1 gebaut: Ein Ändern im Gerätekalender schickt
       eine neu genannte Zone in der Schreibweise der Plattform, eine
       gelesene wie gelesen (der Host markiert die Ränder); sichtbar ändert
       sich nichts. 2f-2 gebaut: beide Editoren unsichtbar umgebaut (Felder
       je Rand, ein Zonenwähler mit Titel vom Aufrufer, der Fokus kehrt zum
       auslösenden Knopf zurück, der Rest einer Serie nimmt die Vorgabe des
-      Kerns). Weiter mit 2f-3 (mit den Feldnamen im
-      Konfliktdialog, auf Android der App-Dialog für die Wochentag-Frage
-      mit vier Knöpfen, und eine
-      ganze Serie aus einem Vorkommen gibt der Hülle ihren eigenen Beginn
-      und ob das Vorkommen geändert ist, erst wenn die Serie geladen ist,
-      und speichert die Serie, wie die Antwort sie lässt, auch in
-      `ruleFrame` (Feld Wiederholung, sein Satz, das Ende) gemessen an
-      `baselineStart`; jede angewandte Antwort rückt den Bezug der
-      Änderungen mit `answeredReference`).
+      Kerns). 2f-3 gebaut: Der Desktop-Editor fragt den Kern; hinter der
+      Startzeit steht „Zeitzone Beginn“, hinter der Endzeit „Zeitzone
+      Ende“, Umschalten geht durch, das Speichern fragt (H8 bis H10), und
+      der Konfliktdialog sagt „Zeitzone Beginn“ und „Zeitzone Ende“. Weiter
+      mit 2f-4 (das Handy, auf Android der App-Dialog für die
+      Wochentag-Frage mit vier Knöpfen), dann 2f-5 (die Hilfe „Die
+      Zeitzone eines Termins“, toter Code). Mit 2g kommt die ganze Serie
+      aus einem Vorkommen: Sie gibt der Hülle ihren eigenen Beginn und ob
+      das Vorkommen geändert ist, erst wenn die Serie geladen ist, und
+      speichert die Serie, wie die Antwort sie lässt, auch in `ruleFrame`
+      (Feld Wiederholung, sein Satz, das Ende) gemessen an
+      `baselineStart`.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

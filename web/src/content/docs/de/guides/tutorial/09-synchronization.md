@@ -81,7 +81,7 @@ selben Netz auf denselben Datensatz zugreifen.
   und löst ihn nachvollziehbar auf bzw. fragt nach, welche Fassung gelten
   soll.
 - Unterscheidet sich bei einem Termin die Zeitzone, zeigt der Konfliktdialog
-  zwei Felder, **Zeitzone am Beginn** und **Zeitzone am Ende**, und auf jeder
+  zwei Felder, **Zeitzone Beginn** und **Zeitzone Ende**, und auf jeder
   Seite steht die Stadt, etwa „Berlin“ oder „New York“. Wähle für beide
   dieselbe Seite, oder entscheide den ganzen Termin auf einmal mit **Alle
   meine Versionen behalten** oder **Alle anderen Versionen nehmen**. Zwei

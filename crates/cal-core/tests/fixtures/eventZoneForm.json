@@ -91,7 +91,8 @@
           "marksUnusable": false
         },
         "calendarRefuses": null,
-        "endZoneRefused": false
+        "endZoneRefused": false,
+        "ruleZone": "Europe/Berlin"
       }
     },
     {
@@ -141,7 +142,8 @@
           "marksUnusable": false
         },
         "calendarRefuses": null,
-        "endZoneRefused": false
+        "endZoneRefused": false,
+        "ruleZone": "UTC"
       }
     },
     {
@@ -209,7 +211,8 @@
           "marksUnusable": false
         },
         "calendarRefuses": null,
-        "endZoneRefused": false
+        "endZoneRefused": false,
+        "ruleZone": "Europe/Kyiv"
       }
     },
     {
@@ -260,7 +263,8 @@
           "marksUnusable": true
         },
         "calendarRefuses": "Europe/Berlin",
-        "endZoneRefused": false
+        "endZoneRefused": false,
+        "ruleZone": null
       }
     },
     {
@@ -322,7 +326,8 @@
           "marksUnusable": true
         },
         "calendarRefuses": null,
-        "endZoneRefused": false
+        "endZoneRefused": false,
+        "ruleZone": "Europe/Berlin"
       }
     },
     {
@@ -387,7 +392,8 @@
           "marksUnusable": false
         },
         "calendarRefuses": null,
-        "endZoneRefused": false
+        "endZoneRefused": false,
+        "ruleZone": "Europe/Berlin"
       }
     },
     {
@@ -446,7 +452,8 @@
           "marksUnusable": false
         },
         "calendarRefuses": null,
-        "endZoneRefused": false
+        "endZoneRefused": false,
+        "ruleZone": "Europe/Berlin"
       }
     },
     {

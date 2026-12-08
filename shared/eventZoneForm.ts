@@ -20,6 +20,7 @@ import {
 import type { DeviceDefault } from './generated/DeviceDefault';
 import type { EdgeMoves } from './generated/EdgeMoves';
 import type { EdgePick } from './generated/EdgePick';
+import type { EdgeClock } from './generated/EdgeClock';
 import type { EdgeView } from './generated/EdgeView';
 import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { EventZoneDevice } from './generated/EventZoneDevice';
@@ -211,6 +212,13 @@ export function openedZoneRow(
   };
 }
 
+/** What a switch goes to (H8): the editor, the row, the calendar and the
+ *  form as `form` holds them; the device, the instants and the zone state
+ *  stay those of the form switched from. */
+export function zoneSituationOf(form: EventZoneForm): EventZoneSituation {
+  return { editor: form.editor, opened: form.opened, calendar: form.calendar, now: form.now };
+}
+
 /** The instants the fields name, as the core reads them: `null` where a
  *  field names none (a time its clock skips, half a value), never an empty
  *  text. `baselineStart` is the start a stored series is measured against
@@ -287,6 +295,13 @@ export interface ZoneReference {
   rrule: string | null;
 }
 
+/** The reference a form opens with: the instants its fields name and its
+ *  rule; `times` `null` for something new (`fields` `null`), or where a
+ *  field names no instant. */
+export function openedZoneReference(fields: ClockFields | null, rrule: string | null): ZoneReference {
+  return { times: fields === null ? null : timesOf(fields), rrule: rrule ?? null };
+}
+
 /** What changed in this session, as the refusal of a series whose zone
  *  this device cannot use reads it (26a): changed times are an all-day
  *  switch and fields that name other instants than `reference`, or none,
@@ -319,6 +334,46 @@ function sameTimes(a: ZoneReference['times'], b: ZoneReference['times']): boolea
   if (a === null || b === null) return false;
   return Date.parse(a.start) === Date.parse(b.start) && Date.parse(a.end) === Date.parse(b.end);
 }
+
+/** The clocks the view puts each edge's fields on. */
+export function edgeClocksOf(view: EventZoneView): EdgeClocks {
+  return { start: view.start.clock, end: view.end.clock };
+}
+
+/**
+ * What a form the core does not answer yet shows of its zones: "Nur dieser
+ * Termin", the scope chosen in the form, a whole series opened from an
+ * occurrence, and a form only shown (H1, E11, H6; 2g brings them). Nothing
+ * to choose or to read; both edges on `clock`, the one the old path puts
+ * the fields on until then (`zoneFormView`): this device's, or for a whole
+ * series opened from an occurrence the series'.
+ */
+export function heldBackZoneView(clock: EdgeClock): EventZoneView {
+  const edge: EdgeView = {
+    placement: 'none',
+    clock,
+    zone: null,
+    unusable: null,
+    notStorable: null,
+    keepsZone: false,
+    wait: null,
+    marksUnusable: false,
+  };
+  return {
+    kind: 'single',
+    start: edge,
+    end: edge,
+    calendarRefuses: null,
+    endZoneRefused: false,
+    ruleZone: null,
+  };
+}
+
+/** A held-back view on this device's clock, as before Stufe 2
+ *  (`heldBackZoneView`). */
+export const HELD_BACK_ZONE_VIEW: EventZoneView = Object.freeze(
+  heldBackZoneView(Object.freeze({ kind: 'device' })),
+);
 
 /** The names an edge's list marks as refused on this device (`EdgeView.
  *  marksUnusable`): `listed` and `zone` as `unusableZones` takes them; none

@@ -119,6 +119,7 @@ afterEach(() => {
   CALENDARS.splice(1);
   STORE.selectedCalendarIds = new Set(['cal-local']);
   delete (CALENDARS[0] as { invitation_import?: string }).invitation_import;
+  delete (CALENDARS[0] as { time_zones?: unknown }).time_zones;
   (CALENDARS[0] as { keeps_uid?: boolean }).keeps_uid = true;
 });
 
@@ -236,6 +237,23 @@ describe('EventDialog → an appointment from a file', () => {
     expect(request.recurrence ?? null).toBeNull();
     expect(request.tzid).toBe('Europe/Berlin');
     expect(request.end_tzid).toBe('America/New_York');
+  });
+
+  it('refuses a file’s zone the calendar cannot store, and says why (E4, 136a)', async () => {
+    (CALENDARS[0] as { time_zones?: unknown }).time_zones = ['Europe/Berlin'];
+    await openImport(() => {}, {
+      ...SERIES,
+      uid: 'flight-0002@example.org',
+      recurrence: undefined,
+      tzid: 'Europe/Berlin',
+      end_tzid: 'America/New_York',
+    });
+    await asked();
+    fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.',
+    );
+    expect(invokeMock.mock.calls.some(([command]) => command === 'create_event')).toBe(false);
   });
 
   it('tells the list a create that may stand, so it is not offered again', async () => {

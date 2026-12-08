@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
 
@@ -222,6 +222,32 @@ describe('EventDialog → who sends the invitations', () => {
     );
     expect(openSendInvitation).not.toHaveBeenCalled();
     expect(said.join(' ')).toMatch(/speichere zuerst|save first/i);
+  });
+
+  it('asks to save first, offering the file, where only a zone was picked (E14)', async () => {
+    await openSaved({ ...MEETING, invites_by_file: true });
+    const zone = screen.getByRole('button', { name: /^zeitzone beginn: /i });
+    zone.focus();
+    fireEvent.click(zone);
+    const picker = await screen.findByRole('dialog', { name: /^zeitzone beginn$/i });
+    // A row of the list as it opens: the announcer here is a new function
+    // each render, which starts a typed search over.
+    const tokyo = within(picker)
+      .getAllByRole('option')
+      .find((option) => option.textContent?.includes('Tokyo'));
+    await act(async () => {
+      fireEvent.mouseDown(tokyo!);
+    });
+    said.length = 0;
+    fireEvent.click(
+      screen.getByRole('button', { name: /einladung verschicken|send invitation/i }),
+    );
+    expect(openSendInvitation).not.toHaveBeenCalled();
+    // The file names the zone: the save offers it (`saveFirst`), not only
+    // asks to save (`saveFirstOnly`).
+    expect(said).toEqual([
+      'Speichere zuerst. Danach bietet Aperio an, die Einladung mit dem neuen Stand zu verschicken.',
+    ]);
   });
 
   it('asks only to save first when the change is not in the file', async () => {

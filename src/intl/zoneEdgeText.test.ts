@@ -62,6 +62,7 @@ const view = (start: Partial<EdgeView> = {}, end: Partial<EdgeView> = {}, endZon
   end: edge(end),
   calendarRefuses: null,
   endZoneRefused,
+  ruleZone: 'Europe/Berlin',
 });
 
 describe('the words of an edge', () => {
