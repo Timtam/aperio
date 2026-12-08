@@ -163,9 +163,7 @@ pub fn with_until(rrule: &str, value: &str) -> String {
 /// day, so the end an editor types is that day. A rule by the hour or
 /// faster, or with more than one hour, minute or second, keeps a moment as
 /// its end, which a clock change moves with its occurrences. A rule that
-/// does not read counts as a day. Asked by the event zone form only, so
-/// behind `zones` with it.
-#[cfg(feature = "zones")]
+/// does not read counts as a day. Asked by the event zone form.
 pub(crate) fn end_is_a_day(rrule: &str) -> bool {
     let Ok((_, parts)) = parse_parts(rrule) else {
         return true;
@@ -211,7 +209,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "zones")]
     fn an_end_is_a_day_where_the_rule_repeats_at_most_once_a_day() {
         for rule in [
             "FREQ=WEEKLY;UNTIL=20261231T235959Z",

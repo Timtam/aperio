@@ -11,4 +11,4 @@ import type { ZoneEdge } from "./ZoneEdge";
 /**
  * One question about the zone part of an event's form.
  */
-export type EventZoneQuestion = { "op": "open", opened: EventZoneOpened | null, } | { "op": "view", form: EventZoneForm, } | { "op": "save", form: EventZoneForm, changed: ZoneChanges, } | { "op": "deviceDefault", calendar: EventZoneCalendar | null, device: EventZoneDevice, } | { "op": "spell", zone: string, device: EventZoneDevice, } | { "op": "choose", form: EventZoneForm, edge: ZoneEdge, pick: EdgePick, } | { "op": "switch", form: EventZoneForm, to: EventZoneSituation, };
+export type EventZoneQuestion = { "op": "open", opened: EventZoneOpened | null, } | { "op": "view", form: EventZoneForm, } | { "op": "save", form: EventZoneForm, changed: ZoneChanges, } | { "op": "deviceDefault", calendar: EventZoneCalendar | null, device: EventZoneDevice, } | { "op": "spell", zone: string, device: EventZoneDevice, } | { "op": "choose", form: EventZoneForm, edge: ZoneEdge, pick: EdgePick, } | { "op": "switch", form: EventZoneForm, to: EventZoneSituation, } | { "op": "keepRuleZone", form: EventZoneForm, };

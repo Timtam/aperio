@@ -459,6 +459,14 @@ Gerätezeit, die die Ansicht zeigt.
   Zone des Geräts nicht speichert, sagt den zweiten.
 - **Kalender wechseln:** wie bei Serien (139a): Die gewählten Zonen bleiben;
   speichert der neue Kalender eine nicht, lehnt das Speichern ab (E4).
+- **Umschalten geht durch, das Speichern fragt (H8, H9, H10):** Wiederholung,
+  Kalender und ganztägig schalten sofort um, auf dem Desktop bei jedem Pfeil,
+  auf dem Handy, wenn die Liste schließt. Setzt das den Beginn einer Serie auf
+  eine andere Uhr als die, auf der ihre Regel steht, fragt erst das Speichern
+  nach den Wochentagen; „Zeitzone nicht ändern“ setzt den Beginn zurück auf
+  die Zone der Regel und speichert weiter. Ist der Beginn verschoben, fragt
+  das Speichern stattdessen „Ohne neue Zeitzone speichern? Die Serie bleibt
+  auf {Zone}.“ Eine Wahl im Zonenwähler fragt oder wartet weiter sofort.
 
 ## Stufenplan
 
@@ -1516,6 +1524,24 @@ Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
   (Tonis Entscheidung vom 9. September 2026: Was ein Frontend synchron ruft,
   gehört nach `cal-core`).
 
+Entscheidungen (Toni, 2026-12-08, per Rückfrage, beim Bauen von 2e):
+
+- **H8 — Ein Umschalten geht immer durch:** Wiederholung, Kalender und
+  ganztägig schalten um, auf dem Desktop bei jedem Pfeil, auf dem Handy, wenn
+  die Liste schließt. Das Warten (138a) und die Frage nach den Wochentagen,
+  die ein Umschalten auslöst, kommen erst beim Speichern. Eine Wahl im
+  Zonenwähler fragt oder wartet weiter sofort. (Tonis Wahl, nicht die
+  Empfehlung.)
+- **H9 — Beim Speichern die Frage nach den Wochentagen:** „Zeitzone nicht
+  ändern“ setzt den Beginn zurück auf die Zone der Regel; das Umschalten gilt
+  trotzdem, und das Speichern geht weiter. Escape oder Schließen ohne Antwort
+  speichert nichts.
+- **H10 — Wartet die neue Zone beim Speichern** (der Beginn ist verschoben,
+  und das Umschalten setzt ihn auf eine andere Uhr): Ja/Nein-Rückfrage „Ohne
+  neue Zeitzone speichern? Die Serie bleibt auf {Zone}.“ Ja behält die alte
+  Zone und speichert; Nein kehrt zum Formular zurück, der Fokus auf
+  „Zeitzone Beginn“.
+
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
 - **Das Ende auf dem iPhone** (`end_zone` falsch): beide Knöpfe wie überall
@@ -1740,7 +1766,8 @@ Die Schritte, jeder lässt main lauffähig:
     ausgeschalteter Wiederholung, bei „Nur dieser Termin“ vor der ganzen
     Serie, bei „Dieses und alle folgenden“ nach einer Antwort für die ganze
     Serie), oder sagt, warum sie warten muss (138a), und welchen der beiden
-    Sätze der H2 die Zeile sagt.
+    Sätze der H2 die Zeile sagt. Seit 2e-1 (H8) fragt und wartet ein
+    Umschalten nicht mehr; das tut das Speichern danach.
 
     Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
     - **Eine Wahl, die nicht geht, antwortet `null`:** wo kein Wähler steht,
@@ -1818,7 +1845,9 @@ Die Schritte, jeder lässt main lauffähig:
       kennt, behält ohne getippte Werte (vierte Prüfrunde) die Zeitpunkte,
       wie die Hülle sie gibt. Dafür liest das Formular tzdata und steht
       wie die Wanduhr hinter dem Merkmal `zones`; beide Türen schalten es
-      ein.
+      ein. Seit 2e-1 abgelöst: Ein Umschalten misst nichts mehr (H8); das
+      Speichern danach misst die Zeitpunkte, die die Felder der Hülle nach
+      dem Umzug nennen, und das Formular liest kein tzdata mehr.
     - **Eine ganztägig geöffnete Serie bleibt auf der Vorgabe, die ihr Beginn
       bekam,** als „Ganztägig“ zuletzt ausging: Ändert ein anderer
       Kalender danach die Vorgabe (22a), zieht nur der Beginn um, und das
@@ -1852,7 +1881,9 @@ Die Schritte, jeder lässt main lauffähig:
       des Geräts überspringt und die die Laufzeit darum verschoben hat,
       und ein Gerät auf einer Zone, die tzdata nicht kennt, stört nicht.
       Fehlen sie, liest der Kern die Zeitpunkte auf der alten Uhr wie nach
-      der dritten Prüfrunde.
+      der dritten Prüfrunde. Seit 2e-1 entfallen: Die Hülle zieht die
+      Felder selbst um und nennt dem Speichern die Zeitpunkte, wo sie
+      gelandet sind.
 
     Ohne Rückfrage festgelegt, nach der fünften Prüfrunde (danach endete
     die Prüfung nach der Abbruchregel: zwei Runden in Folge brachten nur
@@ -1871,11 +1902,12 @@ Die Schritte, jeder lässt main lauffähig:
     `src/wasm/coreRules.ts`), auf den Handys über UniFFI (`event_zone_form`
     in `cal-ffi`, Kotlin und Swift im Modul `cal-ffi`). Festgenagelt durch
     eine Datei mit Antworten, `crates/cal-core/tests/fixtures/eventZoneForm.json`:
-    25 Zeilen, jede eine Frage, wie die Editoren sie stellen, und die
-    Antwort des Kerns, jede Operation mindestens einmal; der Kern, die
-    Handy-Tür und vitest durch das echte WebAssembly lesen dieselbe Datei.
-    Zwei Zeilen kamen mit der vierten Prüfrunde von 2d-3 dazu: H3 am
-    mitziehenden Ende und die getippten Zeiten (`startTyped`, `endTyped`).
+    25 Zeilen (seit 2e-1 28), jede eine Frage, wie die Editoren sie
+    stellen, und die Antwort des Kerns, jede Operation mindestens einmal;
+    der Kern, die Handy-Tür und vitest durch das echte WebAssembly lesen
+    dieselbe Datei. Zwei Zeilen kamen mit der vierten Prüfrunde von 2d-3
+    dazu: H3 am mitziehenden Ende und die getippten Zeiten (`startTyped`,
+    `endTyped`); die getippten Zeiten nahm 2e-1 wieder heraus.
     Die Seite für Entwickler (`architecture.md`) nennt die Tür.
 
     Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
@@ -1941,7 +1973,60 @@ Die Schritte, jeder lässt main lauffähig:
   - **Wer wartet** („Speichere zuerst den geänderten Beginn“, 138a),
     entscheidet der Kern; die Editoren geben jedem gespeicherten Termin den
     Beginn, an dem sie messen.
-- **2e — `shared` und die Wörter** (deutsch und englisch); noch nicht
+- **2e-1 — der Kern nach H8 bis H10.** Gebaut: Ein Umschalten (`switch`)
+  geht immer durch; es sagt, welcher Rand wie umzieht, und fragt und wartet
+  nicht mehr. Das Speichern (`save`) nennt die Uhränderung der Serie, die
+  noch aussteht (`clockChange`): die Frage (von welcher Zone auf welche),
+  ob und woran sie wartet, und den Stand, den die Antwort „ändern“ bringt
+  (`answered`, die Regel auf der neuen Uhr). Gemessen wird an den
+  Zeitpunkten, die die Felder der Hülle nach dem Umzug nennen. Eine neue
+  Operation, `keepRuleZone`, setzt den Beginn zurück auf die Zone der Regel,
+  für „Zeitzone nicht ändern“ (H9) und für Ja bei H10; das Ende zieht mit,
+  wo es verbunden ist, beide mit ihren Zeitpunkten, und gefragt wird
+  nichts. Die Ansicht sagt je Rand, ob seine Liste die Zonen markiert, die
+  Intl auf diesem Gerät ablehnt (`marksUnusable`): am Beginn einer Serie
+  und an ihrem Ende, solange der Beginn ihm folgt; nie bei einem
+  Einzeltermin (H5), nie an einem Ende auf eigener Uhr und nie, wo kein
+  Wähler steht. Die Datei mit den Antworten hat 28 Zeilen.
+
+    Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
+    - **Das Formular liest kein tzdata mehr** und steht nicht mehr hinter
+      dem Merkmal `zones`, in jedem Build: Das Speichern misst die
+      Zeitpunkte, die die Hülle nennt, nachdem sie die Felder umgezogen
+      hat; die getippten Daten (`start_typed`, `end_typed`) entfallen.
+      Behält ein Umzug die getippten Zeiten (ganztägig aus), nennen die
+      Felder auf der neuen Uhr die Zeitpunkte, die das Speichern misst.
+      Nennt ein Rand keinen (eine Zeit in der Lücke), behält die Hülle bei
+      einem Umzug beider Ränder die getippten Zeiten beider.
+    - **Wartet das Speichern, weil ein Feld keinen Zeitpunkt nennt**
+      (`times`), ist das die Ablehnung der Zeiten unter ihrem Feld (H5),
+      die vor dieser Frage kommt, keine Rückfrage nach H10.
+    - **„Zeitzone nicht ändern“ macht einen Rand wieder unberührt,** wo die
+      Zone der Regel die ist, die er ohne Wahl hätte: Er wird dann wie
+      gelesen geschrieben (3a) und in seinem eigenen Kalender nicht
+      abgelehnt (98a). Sonst gilt die Zone der Regel als gewählt und wird
+      gemessen wie jede Wahl: Kann der neue Kalender sie nicht speichern,
+      lehnt das Speichern ab (E4, 139a).
+    - **Ein Ende auf eigener Uhr bleibt,** wo der Beginn zurückgeht (E7);
+      ein verbundenes Ende auf derselben Uhr bleibt, wie es ist (wie beim
+      Wählen).
+    - **`keepRuleZone` antwortet `null` am Rest einer Serie** („Dieses und
+      alle folgenden“): Dort steht kein Wähler, die Zonen der Serie stehen
+      zum Lesen da; was dort beim Speichern gilt, kommt mit 2g. Auch ein
+      Zeitpunkt, der kein RFC 3339 ist, antwortet `null`. Ein Formular, an
+      dem nichts aussteht, antwortet „unverändert“.
+    - **Die Antwort „ändern“ ist ein Stand,** den die Hülle übernimmt und
+      mit dem sie das Speichern wiederholt; danach steht nichts mehr aus.
+    - **Die Markierung der Liste kommt vom Kern** (`marksUnusable`), nicht
+      aus einer Regel in `shared`: Ob der Beginn einer Wahl am Ende folgt,
+      ist E9, und das gehört nach H7 in den Kern.
+    - **Die Frage beim Speichern bekommt einen dritten Knopf „Abbrechen“:**
+      Escape und Schließen speichern nichts (H9), und so geht es auch ohne
+      Escape, auf dem Handy wie auf dem Desktop (kommt mit 2f).
+    - **Auch der Umfang im Formular ist ein Umschalten nach H8:** Er geht
+      durch, und was er auslöst, fragt das Speichern. Den Umfang im
+      Formular bringt 2g.
+- **2e-2 — `shared` und die Wörter** (deutsch und englisch); noch nicht
   eingebaut.
 - **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“
   nach ihrer Zeit bei jedem Termin mit Uhrzeit (E1, E2, E4, E6, E7, E9, E10,

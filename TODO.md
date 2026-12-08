@@ -1131,7 +1131,13 @@ Vorschläge sind nicht aufgenommen.
       beantwortet auch, was eine Wahl und ein Umschalten tun (Mitziehen,
       Umzug der Felder, Frage nach der Serie). 2d-4 gebaut: Die Frage hat
       ihre Türen zu WebAssembly und UniFFI, festgenagelt durch
-      `eventZoneForm.json`; noch fragt sie niemand. Weiter mit 2e.
+      `eventZoneForm.json`; noch fragt sie niemand. Für 2e und 2f
+      entschied Toni H8 bis H10 (2026-12-08): Ein Umschalten geht immer
+      durch, Warten und Wochentag-Frage kommen erst beim Speichern. 2e-1
+      gebaut: Der Kern antwortet danach (das Speichern nennt die
+      ausstehende Uhränderung, „Zeitzone nicht ändern“ ist eine eigene
+      Operation, die Liste markiert nach dem Kern); noch fragt ihn
+      niemand. Weiter mit 2e-2.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

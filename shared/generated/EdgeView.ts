@@ -40,4 +40,12 @@ keepsZone: boolean,
 /**
  * Why a zone choice at this edge waits (138a).
  */
-wait: ZoneWait | null, };
+wait: ZoneWait | null, 
+/**
+ * The list marks the zones this device's `Intl` refuses, and they
+ * cannot be chosen: a pick here puts the series' start on one, and the
+ * series would stand on UTC (26a). A series' start, and its end while
+ * the start follows it (E9); never a single's edge, which the core
+ * reads on its zone (H5), nor an end on a clock of its own.
+ */
+marksUnusable: boolean, };

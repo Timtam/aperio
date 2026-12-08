@@ -4,10 +4,11 @@ import contract from '../../crates/cal-core/tests/fixtures/eventZoneForm.json';
 import { eventZoneFormJson } from '../wasm/coreRules';
 
 /**
- * The zone part of an event's form (step 2d of DESIGN-event-time-zone.md),
- * pinned by `crates/cal-core/tests/fixtures/eventZoneForm.json`: every row
- * through the real WebAssembly module. The core and the phone's bridge read
- * the same file. `shared` asks the door from stage 2e, the editors from 2f.
+ * The zone part of an event's form (steps 2d and 2e-1 of
+ * DESIGN-event-time-zone.md), pinned by
+ * `crates/cal-core/tests/fixtures/eventZoneForm.json`: every row through the
+ * real WebAssembly module. The core and the phone's bridge read the same
+ * file. `shared` asks the door from stage 2e, the editors from 2f.
  */
 describe('eventZoneForm contract', () => {
   // Anti-silence: the rows the rules turn on, by name.
@@ -17,7 +18,9 @@ describe('eventZoneForm contract', () => {
       'view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges',
       'save-a-moved-tail-the-calendar-cannot-keep-is-refused',
       'choose-at-the-end-of-a-linked-stored-series-asks',
-      'switch-the-whole-series-after-an-occurrence-pick-asks',
+      'switch-the-whole-series-after-an-occurrence-pick-goes-through',
+      'save-after-a-switch-asks-the-series-clock-change',
+      'keep-rule-zone-puts-the-start-back-untouched',
       'an-instant-that-is-not-rfc-3339-answers-null',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);

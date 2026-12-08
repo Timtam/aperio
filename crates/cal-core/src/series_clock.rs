@@ -136,7 +136,7 @@ pub fn series_clock_zone(tzid: Option<&str>) -> Option<&str> {
 /// The core's one reading of a stored name: the zone carry, the group
 /// carry, the wall clock, Exchange's writer (`microsoft-zones`,
 /// `adapter-ews`), the reminders' expansion (`host-core`) and the event zone
-/// form (`event_zone_form`, behind `zones`) read through it.
+/// form (`event_zone_form`) read through it.
 pub fn named_clock(tzid: Option<&str>) -> Option<&'static str> {
     series_clock_zone(tzid).and_then(canonical_zone)
 }

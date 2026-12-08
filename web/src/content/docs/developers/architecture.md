@@ -134,11 +134,14 @@ Some of the rules that cross today:
   JSON door of its own, pinned by `seriesClockChange.json`.
 
 - **the zone part of an event's form**, `cal_core::event_zone_form`:
-  `eventZoneForm` is one JSON question with seven ops. It answers how an
+  `eventZoneForm` is one JSON question with eight ops. It answers how an
   editor's two edges open, what each shows (a picker, a line to read or
-  nothing, the clock the fields stand on, the zone in effect and the
-  verdicts), what a save writes and why it is refused, the device's default,
-  how a chosen zone is spelled, and what a pick and a switch do. Pinned by
+  nothing, the clock the fields stand on, the zone in effect, the verdicts
+  and whether its list marks the zones this device refuses), what a save
+  writes, why it is refused and which change of the series' clock it still
+  asks or waits for, the device's default, how a chosen zone is spelled,
+  what a pick and a switch do, and how "keep the series' zone" puts the
+  start back. It reads no tzdata, so it is in every build. Pinned by
   `eventZoneForm.json`; the editors ask it from stage 2f of
   `DESIGN-event-time-zone.md`.
 
