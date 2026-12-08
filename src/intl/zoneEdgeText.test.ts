@@ -12,6 +12,7 @@ import {
   edgeZoneSentences,
   fieldsAt,
   keepRuleZoneQuestion,
+  keepRuleZoneRefusedText,
   keepingWallTimes,
   repeatClockSentence,
   zoneChoiceEntry,
@@ -94,7 +95,7 @@ describe('what a pick says, once', () => {
     expect(
       zonePickAnnouncement({
         edge: 'start',
-        kind: 'single',
+        subject: 'event',
         clock: TOKYO,
         follower: 'end',
         moves: { start: { clock: TOKYO, keep: 'wall_times' }, end: { clock: TOKYO, keep: 'wall_times' } },
@@ -113,7 +114,7 @@ describe('what a pick says, once', () => {
     const fields = fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', { kind: 'device' });
     const said = zonePickAnnouncement({
       edge: 'start',
-      kind: 'single',
+      subject: 'event',
       clock: { kind: 'device' },
       follower: 'end',
       moves: { start: { clock: { kind: 'device' }, keep: 'instants' }, end: { clock: { kind: 'device' }, keep: 'instants' } },
@@ -132,7 +133,7 @@ describe('what a pick says, once', () => {
     const fields = fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', NEW_YORK, BERLIN);
     const said = zonePickAnnouncement({
       edge: 'end',
-      kind: 'series',
+      subject: 'series',
       clock: BERLIN,
       follower: null,
       moves: { end: { clock: BERLIN, keep: 'instants' } },
@@ -150,7 +151,7 @@ describe('what a pick says, once', () => {
     for (const keep of ['instants', 'wall_times'] as const) {
       const said = zonePickAnnouncement({
         edge: 'start',
-        kind: 'single',
+        subject: 'event',
         clock: { kind: 'device' },
         follower: 'end',
         moves: { start: { clock: TOKYO, keep }, end: { clock: TOKYO, keep } },
@@ -168,7 +169,7 @@ describe('what a pick says, once', () => {
     const fields = fieldsAt('2026-09-15T13:00:00.000Z', '2026-09-15T14:00:00.000Z', NEW_YORK);
     const said = zonePickAnnouncement({
       edge: 'start',
-      kind: 'series',
+      subject: 'series',
       clock: NEW_YORK,
       follower: 'end',
       moves: { start: { clock: NEW_YORK, keep: 'instants' }, end: { clock: NEW_YORK, keep: 'instants' } },
@@ -180,6 +181,23 @@ describe('what a pick says, once', () => {
     });
     expect(said).toBe(
       'Zeitzone Beginn: New York. Zeitzone Ende ebenfalls New York. Die Serie beginnt jetzt am Dienstag, 15. September, 09:00 auf dieser Uhr. Wiederholt sich jeden Dienstag.',
+    );
+    // Fields that hold one occurrence (a whole series opened from it) say
+    // the occurrence, not the series' start.
+    const occurrence = zonePickAnnouncement({
+      edge: 'start',
+      subject: 'event',
+      clock: NEW_YORK,
+      follower: 'end',
+      moves: { start: { clock: NEW_YORK, keep: 'instants' }, end: { clock: NEW_YORK, keep: 'instants' } },
+      fields,
+      startMoved: true,
+      rewritten: null,
+      language: 'de',
+      t: de,
+    });
+    expect(occurrence).toBe(
+      'Zeitzone Beginn: New York. Zeitzone Ende ebenfalls New York. Der Termin beginnt jetzt am Dienstag, 15. September, 09:00 auf dieser Uhr.',
     );
   });
 
@@ -307,5 +325,21 @@ describe('the question when the new zone waits at the save (H10)', () => {
       ],
       ask: 'Ohne neue Zeitzone speichern?',
     });
+  });
+
+  it('says why nothing saves where keeping the series\' zone is refused too', () => {
+    expect(keepRuleZoneRefusedText({ reason: 'unusable', zone: 'Europe/Berlin' }, 'Europe/Berlin', de)).toBe(
+      'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieses Gerät kann diese Zeitzone nicht verwenden. Setze den Beginn zurück, dann gilt die neue Zeitzone.',
+    );
+    const notStorable = { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' } as const;
+    expect(keepRuleZoneRefusedText(notStorable, 'Europe/Berlin', de)).toMatch(
+      /Auf Berlin lässt er sich nicht speichern: dieser Kalender kann sie nicht speichern\./,
+    );
+    expect(keepRuleZoneRefusedText({ reason: 'keeps_zone', edge: 'start' }, null, de)).toMatch(
+      /Auf UTC lässt er sich nicht speichern: dieser Kalender kann einem Termin seine Zeitzone nicht nehmen\./,
+    );
+    expect(keepRuleZoneRefusedText({ reason: 'end_zone' }, 'Europe/Berlin', de)).toMatch(
+      /dieser Kalender behält für das Ende keine eigene Zeitzone\./,
+    );
   });
 });

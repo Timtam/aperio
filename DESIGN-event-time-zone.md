@@ -470,9 +470,9 @@ Gerätezeit, die die Ansicht zeigt.
   nach den Wochentagen; „Zeitzone nicht ändern“ setzt den Beginn zurück auf
   die Zone der Regel und speichert weiter. Ist der Beginn verschoben, fragt
   das Speichern stattdessen „Ohne neue Zeitzone speichern?“ und sagt, dass
-  die Serie ohne sie auf {Zone} bleibt; würde auch das abgelehnt, sagt es
-  gleich die Ablehnung. Eine Wahl im Zonenwähler fragt oder wartet weiter
-  sofort.
+  die Serie ohne sie auf {Zone} bleibt; würde auch das abgelehnt, sagt es,
+  dass beides nicht geht und ein zurückgesetzter Beginn die neue Zone
+  gelten lässt. Eine Wahl im Zonenwähler fragt oder wartet weiter sofort.
 
 ## Stufenplan
 
@@ -2056,6 +2056,7 @@ Die Schritte, jeder lässt main lauffähig:
   | `zone.startButton`, `endButton` | Zeitzone Beginn: {Eintrag}, Zeitzone Ende: {Eintrag} |
   | `zone.announce.picked` + `followed` | „Zeitzone Beginn: New York. Zeitzone Ende ebenfalls New York.“; auf die Uhr des Geräts „Zeitzone Ende ebenfalls ohne eigene Zeitzone.“ (`followedNoOwnZone`) |
   | `zone.announce.typed` / `typedStart` / `typedEnd` | „Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: …“, je Rand „Die Startzeit / Endzeit bleibt …“ |
+  | `zone.announce.startMoved` / `startMovedEvent` | „Die Serie / Der Termin beginnt jetzt am … auf dieser Uhr.“ |
   | `zone.announce.sameInstantEvent` / `Series` / `Start` / `End` | „Der Termin / Die Serie beginnt zum selben Zeitpunkt: … auf dieser Uhr.“, „Der Beginn / Das Ende bleibt zum selben Zeitpunkt: …“ |
   | `zone.announce.unchanged`, `saveStartFirst`, `validTimesFirst` | „Zeitzone Beginn nicht geändert: …“ |
   | `zone.announce.refused` | „Zeitzone Beginn nicht geändert, denn die Serie lässt sich so nicht verschieben: sie …“ |
@@ -2063,6 +2064,7 @@ Die Schritte, jeder lässt main lauffähig:
   | `zone.keepsZoneSave` | „Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.“ (H3) |
   | `zone.repeatOnStart` und Verwandte | „Zeitzone Beginn: UTC. Die Zeiten stehen jetzt auf dieser Uhr: …“, auf zwei Uhren „Die Startzeit steht jetzt …“ (H2) |
   | `zone.keepRuleZone` | „Ohne neue Zeitzone speichern?“: „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?“ Ja, Nein (H10) |
+  | `zone.keepRuleZone.refused`, `why`, `undo` | „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieses Gerät kann diese Zeitzone nicht verwenden. Setze den Beginn zurück, dann gilt die neue Zeitzone.“ |
   | `seriesTimeZone.question.titleNone` + `messageNone` | „Neue Zeitzone nicht möglich“: „Die Serie lässt sich nicht auf Tokyo umstellen: …“, die Wochentag-Frage beim Speichern ohne Antwort, die geht |
   | `seriesTimeZone.noOwnZone` | „Keine eigene Zeitzone (Uhr dieses Geräts)“ (E10) |
   | `seriesTimeZone.unreadableSingle` | „… (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)“ |
@@ -2117,14 +2119,31 @@ Die Schritte, jeder lässt main lauffähig:
       Zone nehmen kann, sagt, dass UTC dort keine Zone hieße; Gerätekalender,
       die einzigen solchen Kalender, haben keine Serien (P1).
     - **Eine ganze Serie, aus einem Vorkommen geöffnet,** fragt nach ihrem
-      eigenen Beginn (`RuleFacts.seriesStart`), nicht nach dem des
-      Vorkommens in den Feldern. Eine Antwort rückt das Vorkommen so, wie der
-      Kern jedes Vorkommen der Serie rückt (`movedSlots`): um ihre
-      Wandminuten von seiner Zeit auf der alten Uhr. Einen Beginn, den der
-      Kern nicht rückt oder der kein Vorkommen nennt, lässt sie stehen.
-    - **„Ja“ nach H10 speichert immer:** Würde auch die alte Zone abgelehnt
-      (E4, 139a), sagt das Speichern gleich diese Ablehnung statt der
-      Rückfrage.
+      eigenen Beginn (`RuleFacts.fromOccurrence`), nicht nach dem des
+      Vorkommens in den Feldern, und die Wochentag-Frage nennt ihn. Eine
+      Antwort rückt das Vorkommen so, wie der Kern jedes Vorkommen der
+      Serie rückt (`movedSlots`): um ihre Wandminuten von seiner Zeit auf der
+      alten Uhr. Ihr erstes Vorkommen ist ihr Beginn und steht, wo die
+      Antwort ihn hinsetzt. Ein geändertes Vorkommen behält seine eigenen
+      Zeiten, denn das Speichern rückt nur seinen Platz in der Serie (95a);
+      einen Beginn, den der Kern nicht rückt oder der kein Vorkommen nennt,
+      lässt die Antwort stehen. Wo die Antwort das Vorkommen gerückt hat,
+      misst das Formular danach an seinem neuen Platz
+      (`ZoneApplied.baselineStart`), und die Ansage spricht vom Termin: „Der
+      Termin beginnt jetzt am …“, denn die Felder zeigen ihn, nicht den
+      Beginn der Serie. Solange die Serie nicht geladen ist, fragt der Editor
+      nichts; er lädt sie zuerst, wie sein Speichern.
+    - **„Ja“ nach H10 muss speichern:** Würde auch die alte Zone abgelehnt
+      (26a, E4, 139a), fragt das Speichern nicht, sondern sagt, dass beides
+      nicht geht: „… Auf Berlin lässt er sich nicht speichern: dieses Gerät
+      kann diese Zeitzone nicht verwenden. Setze den Beginn zurück, dann gilt
+      die neue Zeitzone.“ (`keepRefused`). Im Rest von „Dieses und alle
+      folgenden“, dessen Speichern 2g baut, behält der Kern keine Zone.
+    - **Geänderte Zeiten (26a)** misst die Hülle an den Zeitpunkten, mit
+      denen das Formular öffnete, nicht an einem leeren Zeitpunkt: Ein
+      getippter Beginn bleibt geändert, auch nachdem eine Wahl ihn auf eine
+      andere Uhr gesetzt hat, und die Reihenfolge von Tippen und Wählen
+      ändert nichts.
     - **Die Wochentag-Frage ohne Antwort, die geht,** sagt jeden Grund
       einmal: „Die Serie lässt sich nicht auf Tokyo umstellen: …“.
     - **Die Zeile ohne Zone eines Einzeltermins zählt nicht als Zone:** Die
@@ -2150,9 +2169,13 @@ Die Schritte, jeder lässt main lauffähig:
   Knöpfe brauchen („Abbrechen“, „Zeitzone nicht ändern“, zwei Antworten);
   Android zeigt im nativen Pop-up nur drei, dort nimmt das Handy den
   App-Dialog, wie bei der Frage nach dem Umfang. Eine ganze Serie, aus einem
-  Vorkommen geöffnet, gibt der Hülle den Beginn der Serie
-  (`RuleFacts.seriesStart`) und reicht `occurrenceOf` des Schritts an
-  `appliedAnswer` weiter.
+  Vorkommen geöffnet, gibt der Hülle den Beginn der Serie und ob das
+  Vorkommen geändert ist (`RuleFacts.fromOccurrence`), erst wenn die Serie
+  geladen ist; sie reicht `question.occurrenceOf` an `appliedAnswer`, nennt
+  in der Wochentag-Frage `question.start`, misst danach an
+  `ZoneApplied.baselineStart` und sagt die Wahl mit `subject: 'event'`. Die
+  Ansage nimmt `ZoneApplied.startMoved`, und `zoneChangesOf` bekommt die
+  Zeitpunkte, mit denen das Formular öffnete.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
   Abschluss.
 

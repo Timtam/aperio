@@ -17,7 +17,6 @@ import type { EdgeMoves } from './generated/EdgeMoves';
 import type { EventZoneView } from './generated/EventZoneView';
 import type { RepeatClock } from './generated/RepeatClock';
 import type { ZoneEdge } from './generated/ZoneEdge';
-import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneWait } from './generated/ZoneWait';
 import type { ClockChangeRefusal } from './seriesClock';
@@ -93,15 +92,20 @@ export function edgesRangeText(fields: ClockFields, language: string, t: Transla
  *   stored keeps its instant; „Der Termin“ for a single);
  * - an edge that moved alone names only its own time;
  * - „… Die Serie beginnt jetzt am … auf dieser Uhr.“ where the weekday
- *   question's answer moved the start (`startMoved`), and „Wiederholt sich
- *   jeden Dienstag.“ where it rewrote the rule (`rewritten`).
+ *   question's answer moved the start (`startMoved`, `ZoneApplied`'s), and
+ *   „Wiederholt sich jeden Dienstag.“ where it rewrote the rule
+ *   (`rewritten`).
+ *
+ * `subject` is what the fields hold: a series' own start, or one event
+ * („Der Termin“): a single, an occurrence, and also a whole series opened
+ * from an occurrence, whose fields hold that occurrence.
  *
  * `clock` is the clock the picked edge stands on after the pick (the core's
  * view), `fields` the fields after the pick and its answer.
  */
 export function zonePickAnnouncement(args: {
   edge: ZoneEdge;
-  kind: ZoneFormKind;
+  subject: 'series' | 'event';
   clock: EdgeClock;
   follower: ZoneEdge | null;
   moves: EdgeMoves;
@@ -111,7 +115,7 @@ export function zonePickAnnouncement(args: {
   language: string;
   t: Translate;
 }): string {
-  const { edge, kind, follower, moves, fields, language, t } = args;
+  const { edge, subject, follower, moves, fields, language, t } = args;
   const clock = edgeClockName(args.clock, t);
   const parts = [t('dialogs.event.zone.announce.picked', { edge: edgeTitle(edge, t), clock })];
   if (follower !== null) {
@@ -121,7 +125,7 @@ export function zonePickAnnouncement(args: {
         : t('dialogs.event.zone.announce.followed', { edge: edgeTitle(follower, t), clock }),
     );
   }
-  const moved = movedText(args.startMoved, kind, moves, fields, language, t);
+  const moved = movedText(args.startMoved, subject, moves, fields, language, t);
   if (moved !== null) parts.push(moved);
   // The rule's days from the start's day on its own clock.
   if (args.rewritten !== null && edgeTimeText(fields, 'start', language) !== null) {
@@ -139,7 +143,7 @@ export function edgeClockName(clock: EdgeClock, t: Translate): string {
 
 function movedText(
   startMoved: boolean,
-  kind: ZoneFormKind,
+  subject: 'series' | 'event',
   moves: EdgeMoves,
   fields: ClockFields,
   language: string,
@@ -148,7 +152,7 @@ function movedText(
   const key = (name: string) => `dialogs.event.zone.announce.${name}`;
   if (startMoved) {
     const start = edgeTimeText(fields, 'start', language);
-    if (start !== null) return t(key('startMoved'), { start });
+    if (start !== null) return t(key(subject === 'series' ? 'startMoved' : 'startMovedEvent'), { start });
   }
   const { start, end } = moves;
   if (start !== undefined && end !== undefined) {
@@ -156,7 +160,7 @@ function movedText(
     if (start.keep === 'wall_times' || end.keep === 'wall_times' || times === null) {
       return times === null ? t(key('typedNoTimes')) : t(key('typed'), { times });
     }
-    return t(key(kind === 'series' ? 'sameInstantSeries' : 'sameInstantEvent'), { times });
+    return t(key(subject === 'series' ? 'sameInstantSeries' : 'sameInstantEvent'), { times });
   }
   const alone: ZoneEdge | null = start !== undefined ? 'start' : end !== undefined ? 'end' : null;
   if (alone === null) return null;
@@ -271,6 +275,24 @@ export function zoneSaveRefusalText(args: {
     case 'keeps_zone':
       return t('dialogs.event.zone.keepsZoneSave', { edge: edgeTitle(refusal.edge, t) });
   }
+}
+
+/**
+ * Why a save refuses where the new start zone waits for the moved start
+ * (138a) and keeping the series' zone instead would be refused too (the
+ * save step's `keepRefused`): „Die neue Zeitzone Beginn kann erst gelten,
+ * wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht
+ * speichern: dieses Gerät kann diese Zeitzone nicht verwenden. Setze den
+ * Beginn zurück, dann gilt die neue Zeitzone.“ `ruleZone` is the zone the
+ * series would stay on.
+ */
+export function keepRuleZoneRefusedText(refusal: ZoneSaveRefusal, ruleZone: string | null, t: Translate): string {
+  const key = (name: string) => `dialogs.event.zone.keepRuleZone.${name}`;
+  return [
+    t(key('reason')),
+    t(key('refused'), { clock: zoneCityName(ruleZone), why: t(key(`why.${refusal.reason}`)) }),
+    t(key('undo')),
+  ].join(' ');
 }
 
 /**

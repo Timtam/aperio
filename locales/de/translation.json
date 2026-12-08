@@ -2004,7 +2004,15 @@
           "stays": "Ohne sie bleibt die Serie auf {{clock}}.",
           "ask": "Ohne neue Zeitzone speichern?",
           "yes": "Ja",
-          "no": "Nein"
+          "no": "Nein",
+          "refused": "Auf {{clock}} lässt er sich nicht speichern: {{why}}.",
+          "why": {
+            "unusable": "dieses Gerät kann diese Zeitzone nicht verwenden",
+            "not_storable": "dieser Kalender kann sie nicht speichern",
+            "end_zone": "dieser Kalender behält für das Ende keine eigene Zeitzone",
+            "keeps_zone": "dieser Kalender kann einem Termin seine Zeitzone nicht nehmen"
+          },
+          "undo": "Setze den Beginn zurück, dann gilt die neue Zeitzone."
         },
         "announce": {
           "picked": "{{edge}}: {{clock}}.",
@@ -2020,6 +2028,7 @@
           "sameInstantStart": "Der Beginn bleibt zum selben Zeitpunkt: {{time}} auf dieser Uhr.",
           "sameInstantEnd": "Das Ende bleibt zum selben Zeitpunkt: {{time}} auf dieser Uhr.",
           "startMoved": "Die Serie beginnt jetzt am {{start}} auf dieser Uhr.",
+          "startMovedEvent": "Der Termin beginnt jetzt am {{start}} auf dieser Uhr.",
           "repeats": "Wiederholt sich {{days}}.",
           "unchanged": "{{edge}} nicht geändert: {{entry}}",
           "refused": "{{edge}} nicht geändert, denn die Serie lässt sich so nicht verschieben: {{reason}}.",

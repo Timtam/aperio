@@ -2004,7 +2004,15 @@
           "stays": "Without it, the series stays on {{clock}}.",
           "ask": "Save without the new time zone?",
           "yes": "Yes",
-          "no": "No"
+          "no": "No",
+          "refused": "It cannot be saved on {{clock}}: {{why}}.",
+          "why": {
+            "unusable": "this device cannot use that time zone",
+            "not_storable": "this calendar cannot store it",
+            "end_zone": "this calendar keeps no time zone of its own for the end",
+            "keeps_zone": "this calendar cannot take an event's time zone away"
+          },
+          "undo": "Put the start back, then the new time zone applies."
         },
         "announce": {
           "picked": "{{edge}}: {{clock}}.",
@@ -2020,6 +2028,7 @@
           "sameInstantStart": "The start stays at the same moment: {{time}} on this clock.",
           "sameInstantEnd": "The end stays at the same moment: {{time}} on this clock.",
           "startMoved": "The series now starts on {{start}} on this clock.",
+          "startMovedEvent": "The event now starts on {{start}} on this clock.",
           "repeats": "Repeats {{days}}.",
           "unchanged": "{{edge}} not changed: {{entry}}",
           "refused": "{{edge}} not changed, because the series cannot move this way: {{reason}}.",
