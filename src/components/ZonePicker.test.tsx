@@ -3,10 +3,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { AnnouncerContext } from '../a11y/announcerContext';
 import i18n from '../i18n';
-import { SeriesZonePicker, type CalendarZones } from './SeriesZonePicker';
+import { listedZoneLabels, unusableZones } from '@aperio/shared';
+
+import { ZonePicker, type CalendarZones } from './ZonePicker';
 
 /**
- * The series time zone picker on the desktop (stage 11): the search field with
+ * The time zone picker on the desktop (stage 11): the search field with
  * the first focus and the count line as its description, a marking the keys
  * move, a choice only of a marked row that can be chosen, the count said after
  * a pause and never over a choice (measured 2026-11-22).
@@ -23,7 +25,8 @@ function open({
   stored = null,
   deviceZone = 'Europe/Berlin',
   calendarZones = 'all',
-}: { stored?: string | null; deviceZone?: string | null; calendarZones?: CalendarZones } = {}) {
+  title = t('dialogs.seriesTimeZone.title'),
+}: { stored?: string | null; deviceZone?: string | null; calendarZones?: CalendarZones; title?: string } = {}) {
   const announce = vi.fn();
   const onPick = vi.fn();
   const onCancel = vi.fn();
@@ -31,13 +34,18 @@ function open({
   render(
     <AnnouncerContext.Provider value={{ announce }}>
       <form onSubmit={(event) => onSubmit(event.nativeEvent)}>
-        <SeriesZonePicker
+        <ZonePicker
           isOpen
-          startAt="2026-11-22T23:30:00Z"
+          title={title}
+          at="2026-11-22T23:30:00Z"
           today="2026-11-22T12:00:00Z"
           stored={stored}
           deviceZone={deviceZone}
           calendarZones={calendarZones}
+          unusable={unusableZones(
+            listedZoneLabels().map((label) => label.zone),
+            stored,
+          )}
           onPick={onPick}
           onCancel={onCancel}
         />
@@ -53,7 +61,12 @@ function open({
   return { announce, onPick, onCancel, onSubmit, search, options, marked };
 }
 
-describe('SeriesZonePicker', () => {
+describe('ZonePicker', () => {
+  it('takes its title from the caller', () => {
+    open({ title: 'Zeitzone Ende' });
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Zeitzone Ende');
+  });
+
   it('opens on the search field, described by the count line', () => {
     const { search } = open();
     expect(screen.getByRole('dialog')).toHaveAccessibleName(t('dialogs.seriesTimeZone.title'));

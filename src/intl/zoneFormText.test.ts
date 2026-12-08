@@ -9,7 +9,7 @@ import {
   deviceHint,
   fieldClockName,
   fieldsAt,
-  fieldsOnView,
+  onEdgeClocks,
   followingHint,
   keepingInstants,
   openZoneForm,
@@ -234,7 +234,7 @@ describe('what the repeat field says once it switched the clock (134a)', () => {
       'Zeitzone der Serie: New York. Die Zeiten stehen jetzt auf dieser Uhr.',
     );
     // A pair that names an instant on the device's clock says it there.
-    const off = fieldsOnView(carried, view({ choice: 'none', clock: DEVICE_CLOCK, zone: null }), 'instants');
+    const off = onEdgeClocks(carried, bothOn(view({ choice: 'none', clock: DEVICE_CLOCK, zone: null }).clock));
     expect(off).toMatchObject({ startClock: DEVICE_CLOCK, endClock: DEVICE_CLOCK });
     // Read on the runtime's clock, so the day depends on where the test runs.
     expect(repeatClockAnnouncement(bothOn(NEW_YORK), off, BERLIN, 'de', de)).toMatch(

@@ -2247,7 +2247,23 @@ Die Schritte, jeder lässt main lauffähig:
   2f-1 der Host markiert die Ränder, deren Zone ein Ändern neu nennt, und
   der Gerätekalender schreibt nur sie in der Schreibweise der Plattform
   (gebaut, sichtbar ändert sich nichts); 2f-2 beide Editoren unsichtbar
-  umgebaut; 2f-3 beide Editoren schalten um. Eine Zeile mit
+  umgebaut (gebaut: Die Felder stehen je Rand auf ihrer Uhr,
+  `onEdgeClocks` statt `fieldsOnView`, ein Rand, dessen Uhr gleich bleibt,
+  bleibt, wie er ist; die Zonenwähler heißen `ZonePicker` und auf dem Handy
+  weiter `ZonePickerDialog` und bekommen Titel, Zeitpunkt, Art, die
+  H3-Markierung und die gesperrten Zonen vom Aufrufer; der Fokus kehrt zu
+  dem Knopf zurück, den der Editor nennt, auf dem Desktop aus der
+  Wochentag-Frage und dem „Nein“ von „Trotzdem speichern?“, auf dem Handy
+  nach Wähler und Frage; die native Wochentag-Frage des Handys ist ein
+  eigenes Modul, `mobile/src/state/weekdayAlert.ts`, mit der Umkehrung für
+  Android und nur einer Antwort; `zoneAppliedSeries` nimmt die Zonen beider
+  Ränder; der Rest einer Serie, der Uhrzeiten bekommt, fragt den Kern nach
+  der Vorgabe, `deviceDefaultZone` mit den Angaben des Zielkalenders; die
+  Prüfung, ob sich die Einladungsdatei geändert hat, zählt die Zone mit,
+  E14. Ohne Rückfrage festgelegt: Der Dialog „Gruppe übertragen“ nennt dem
+  Rest weiter keinen Kalender, also jede Vorgabe, wie bisher; die Editoren
+  sagen `wall_times` statt `values`, wie der Kern); 2f-3 beide Editoren
+  schalten um. Eine Zeile mit
   `zones_read_only` (die Vorkommen bei Microsoft 365, H4) zeigt ihre Zonen
   nur zum Lesen, keine Wähler, und bekommt keine Vorgabe (weder die Zone des
   Geräts nach E1 noch nach H2): Ein Speichern schickt ihre Zonen wie gelesen,

@@ -120,7 +120,7 @@ function moved(which: 'asRule' | 'asNow', title = STORED.title, laterMs = 0) {
   const answer = change?.[which];
   if (answer?.outcome !== 'changed') throw new Error('the core refused the test series');
   const zoneAnswer = nextZoneAnswer(null, answer);
-  const applied = zoneAppliedSeries(STORED, zoneAnswer, 'Europe/Berlin');
+  const applied = zoneAppliedSeries(STORED, zoneAnswer, { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
   // A date moved after the zone choice, on the new clock.
   const later = (iso: string) => new Date(Date.parse(iso) + laterMs).toISOString();
   const saved = { ...applied, start: later(applied.start), end: later(applied.end), title };

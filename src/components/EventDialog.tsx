@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -161,6 +162,8 @@ import {
   DEVICE_CLOCK,
   bothOn,
   clocksOf,
+  onEdgeClocks,
+  type KeepMode,
   answerMovesStart,
   applyClockChange,
   asTypedEnd,
@@ -170,6 +173,7 @@ import {
   settledEnd,
   type FieldEndFacts,
   calendarZonesOf,
+  calendarZoneFacts,
   chooseZone,
   changeClockField,
   clockFieldGaps,
@@ -179,7 +183,6 @@ import {
   fieldAt,
   fieldInstant,
   fieldsAt,
-  fieldsOnView,
   followingHint,
   openZoneForm,
   repeatClockAnnouncement,
@@ -210,6 +213,8 @@ import {
   zoneChoiceAnnouncement,
   zoneChoiceEntry,
   zoneOffsets,
+  listedZoneLabels,
+  unusableZones,
   zoneRefusedAnnouncement,
   zoneUnchangedAnnouncement,
   weekdayQuestion,
@@ -237,7 +242,7 @@ import { Modal } from './Modal';
 import { ReadOnlyText } from './ReadOnlyText';
 import { RecurrenceSelector } from './RecurrenceSelector';
 import { RemindersEditor, type EditableReminder } from './RemindersEditor';
-import { SeriesZonePicker } from './SeriesZonePicker';
+import { ZonePicker } from './ZonePicker';
 import { SoundPrefField } from './SoundPrefField';
 import { WeekdayQuestionDialog } from './WeekdayQuestionDialog';
 import type { Reminder } from '../api/types';
@@ -351,7 +356,7 @@ interface FormState {
    *  second, while nobody typed in them. An all-day event uses their dates
    *  only, on the device's days, its end date inclusive. The form may keep
    *  them on the clock it stood on before; the dialog reads them on the clock
-   *  the view names now (`fieldsOnView`, keeping the instants). */
+   *  the view names now (`onEdgeClocks`, keeping the instants). */
   fields: ClockFields;
   allDay: boolean;
   location: string;
@@ -408,8 +413,10 @@ interface ZoneQuestionAsk {
   /** The zone in effect as the button names it, said when nothing changes. */
   entry: string;
   text: WeekdayQuestionText;
+  /** The button that opened what asks, where the focus goes back to. */
+  trigger: RefObject<HTMLElement | null>;
   /** Whether the question shows: only once the picker has closed and the
-   *  focus is back on the zone button. */
+   *  focus is back on its trigger. */
   shown: boolean;
 }
 
@@ -475,11 +482,11 @@ function formInstants(
 function withFieldsMoved(
   prev: FormState,
   next: FormState,
-  keep: 'instants' | 'values',
+  keep: KeepMode,
   viewOf: (form: FormState) => ZoneFormView,
 ): FormState {
-  const shown = fieldsOnView(prev.fields, viewOf(prev), 'instants');
-  return { ...next, fields: fieldsOnView(shown, viewOf(next), keep) };
+  const shown = onEdgeClocks(prev.fields, bothOn(viewOf(prev).clock));
+  return { ...next, fields: onEdgeClocks(shown, bothOn(viewOf(next).clock), keep) };
 }
 
 /**
@@ -1153,7 +1160,9 @@ export function EventDialog({
     title: string;
     message: string;
     confirm: string;
-    zone: boolean;
+    /** Where „Nein“ puts the focus: the button that chooses what the
+     *  question was about (the zone's), `null` to leave it on Save. */
+    trigger: RefObject<HTMLElement | null> | null;
   } | null>(null);
   const lastConsentRef = useRef<SaveConsent>({});
   /** The question before a switch the provider answers with a cancellation
@@ -1364,16 +1373,14 @@ export function EventDialog({
   );
   zoneRef.current = { formOf: zoneFormOf, viewOf };
   const view = useMemo(() => viewOf(form), [viewOf, form]);
-  // The clock alone, by value: the fields keep their identity while it and
-  // they stay as they are, so what depends on them (the availability check,
-  // the rule's frame) does not run again for another field's keystroke.
-  const clockKey =
-    view.clock.kind === 'device' ? 'device' : `zone:${JSON.stringify(view.clock.tzid)}`;
-  /** The fields on the clock the view names, as the dialog shows them. */
+  // The clocks of both edges, by value: the fields keep their identity while
+  // they and their clocks stay as they are, so what depends on them (the
+  // availability check, the rule's frame) does not run again for another
+  // field's keystroke.
+  const clockKey = JSON.stringify(bothOn(view.clock));
+  /** The fields on the clocks the view names, as the dialog shows them. */
   const fields = useMemo(
-    () => fieldsOnView(form.fields, view, 'instants'),
-    // `view` is read for its clock, which `clockKey` stands for.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => onEdgeClocks(form.fields, JSON.parse(clockKey) as EdgeClocks),
     [form.fields, clockKey],
   );
   const fieldsRef = useRef(fields);
@@ -1447,7 +1454,7 @@ export function EventDialog({
         from: ruleSetAt ?? ruleFrame.from,
         opened: ruleSetAt ?? ruleFrame.opened,
         tail: { start: ruleFrame.written, all_day: form.allDay },
-        calendarZones: calendarZonesOf(calendars.find((c) => c.id === form.calendarId)),
+        calendar: calendarZoneFacts(calendars.find((c) => c.id === form.calendarId)),
       });
       return answer.outcome === 'shifted'
         ? { rrule: answer.rrule, refused: null }
@@ -1487,14 +1494,16 @@ export function EventDialog({
   const endFactsStart = storedRule
     ? (ruleFrame?.written ?? ruleSetAt ?? endFactsSeries?.start ?? null)
     : null;
-  const endZone = zoneToSave(zoneFormOf(form), zoneFactsOf(form));
-  const endFactsTzid = storedRule ? endZone : null;
+  // The zone the repeat's end day is read on, the series' own; not the
+  // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7).
+  const repeatEndZone = zoneToSave(zoneFormOf(form), zoneFactsOf(form));
+  const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
   const endFacts = useMemo(
     (): FieldEndFacts | null =>
       endFactsStart === null
         ? null
-        : { start: endFactsStart, allDay: form.allDay, tzid: endFactsTzid, deviceZone },
-    [endFactsStart, form.allDay, endFactsTzid, deviceZone],
+        : { start: endFactsStart, allDay: form.allDay, tzid: repeatEndFactsTzid, deviceZone },
+    [endFactsStart, form.allDay, repeatEndFactsTzid, deviceZone],
   );
   // The repeat rule in words (84a): there are no controls to read in a locked
   // invitation, and an expanded occurrence carries its series' rule. Moved
@@ -1899,7 +1908,7 @@ export function EventDialog({
   const updateTime = useCallback((key: ClockFieldKey, value: string) => {
     setForm((prev) => {
       const view = zoneRef.current.viewOf(prev);
-      const shown = fieldsOnView(prev.fields, view, 'instants');
+      const shown = onEdgeClocks(prev.fields, bothOn(view.clock));
       if (!prev.allDay) return { ...prev, fields: changeClockField(shown, key, value) };
       const side = key === 'startDate' || key === 'startTime' ? 'start' : 'end';
       const part = key === 'startDate' || key === 'endDate' ? 'date' : 'time';
@@ -2031,22 +2040,30 @@ export function EventDialog({
   }, [zoneButtonShown, zoneStartAt, zoneToday]);
   const zoneEntry =
     zoneOffsetsAtStart === null ? null : zoneChoiceEntry(view.zone, zoneOffsetsAtStart, t);
+  /** The listed zones this device's `Intl` cannot use, the stored one aside:
+   *  the picker marks them. */
+  const zoneUnusable = useMemo(
+    () => unusableZones(listedZoneLabels().map((label) => label.zone), view.zone),
+    [view.zone],
+  );
   useEffect(() => {
     if (isOpen) return;
     setZonePickerOpen(false);
     setZoneQuestion(null);
   }, [isOpen]);
   // The weekday question opens once the picker has closed: the picker's
-  // Modal gives the focus back to the zone button in a microtask after its
-  // commit, so this waits one more, puts the focus there itself, and only
-  // then opens the question — whose Modal then gives the focus back to the
-  // button when it closes (measured with NVDA, "Gemessen").
+  // Modal gives the focus back to the button that opened it in a microtask
+  // after its commit, so this waits one more, puts the focus on the
+  // question's trigger itself, and only then opens the question — whose
+  // Modal then gives the focus back to that button when it closes (measured
+  // with NVDA, "Gemessen").
   useEffect(() => {
     if (zonePickerOpen || zoneQuestion === null || zoneQuestion.shown) return;
     let live = true;
+    const trigger = zoneQuestion.trigger;
     queueMicrotask(() => {
       if (!live) return;
-      zoneButtonRef.current?.focus({ preventScroll: true });
+      trigger.current?.focus({ preventScroll: true });
       setZoneQuestion((ask) => ask && { ...ask, shown: true });
     });
     return () => {
@@ -2155,6 +2172,7 @@ export function EventDialog({
         language: i18n.language,
         t,
       }),
+      trigger: zoneButtonRef,
       shown: false,
     });
   };
@@ -2214,7 +2232,7 @@ export function EventDialog({
           ),
         );
         if (question === null) return false;
-        setSaveAsk(question);
+        setSaveAsk({ ...question, trigger: question.zone ? zoneButtonRef : null });
         return true;
       };
       // Saving from the repeat field counts as leaving it (134a).
@@ -2707,15 +2725,15 @@ export function EventDialog({
           // keeps its own clock's time where the fields' reading did not
           // change (`seriesTimesFromOccurrenceEdit`), and its rule follows
           // that.
-          // The zones the calendar the series is written to can store: a
-          // series that gets a time of day here starts on its default there.
-          const calendarZones = calendarZonesOf(
+          // The calendar the series is written to: a series that gets a
+          // time of day here starts on the default the core gives there.
+          const tailCalendar = calendarZoneFacts(
             calendars.find((c) => c.id === form.calendarId),
           );
           const tailSeriesForEdit = (
             args: Omit<
               Parameters<typeof tailSeriesFor>[0],
-              'opened' | 'rule' | 'whole' | 'calendarZones' | 'endsByDate' | 'intoAnotherCalendar'
+              'opened' | 'rule' | 'whole' | 'calendar' | 'endsByDate' | 'intoAnotherCalendar'
             >,
             opened: string,
             own: { from: string; refused: 'thisAndFuture' | 'series'; whole?: boolean },
@@ -2738,7 +2756,7 @@ export function EventDialog({
                   from: ruleSetAt ?? own.from,
                   opened: ruleSetAt ?? opened,
                   tail: args.tail,
-                  calendarZones,
+                  calendar: tailCalendar,
                 });
                 if (moved.outcome === 'refused') {
                   throw new TailShiftRefusedError(moved.reason);
@@ -2750,7 +2768,7 @@ export function EventDialog({
                 opened,
                 rule: { form: rule, opened: openedRule, touched: set },
                 whole: own.whole,
-                calendarZones,
+                calendar: tailCalendar,
                 endsByDate: seriesEndsByDate,
                 intoAnotherCalendar: form.calendarId !== event.calendar_id,
               });
@@ -3084,9 +3102,10 @@ export function EventDialog({
                     rrule: loadedRecurrence.rrule,
                     exceptions: loadedRecurrence.exceptions ?? [],
                   },
-                  // The zone the answer was computed on, whatever this save
-                  // writes (all-day switched on afterwards writes none).
-                  answeredZone(zoneForm),
+                  // The zone the answer was computed on, on both edges,
+                  // whatever this save writes (all-day switched on
+                  // afterwards writes none).
+                  { tzid: answeredZone(zoneForm), end_tzid: answeredZone(zoneForm) },
                 )
               : loadedSeries;
           const times = isOccurrence
@@ -4021,7 +4040,7 @@ export function EventDialog({
                   return withFieldsMoved(
                     prev,
                     { ...prev, allDay, zoneChoice: { ...prev.zoneChoice, allDayTurnedOn } },
-                    'values',
+                    'wall_times',
                     zoneRef.current.viewOf,
                   );
                 });
@@ -4306,7 +4325,8 @@ export function EventDialog({
                 if (!unchanged) {
                   // The save offers the file only when the guests have
                   // something to hear; a change outside the file just asks to
-                  // save first (review round 5, finding 3). Mirrors the phone.
+                  // save first (review round 5, finding 3). The zone counts:
+                  // the file names it (E14). Mirrors the phone.
                   const fileOf = (f: FormState | null) =>
                     f == null
                       ? ''
@@ -4315,6 +4335,7 @@ export function EventDialog({
                           f.fields,
                           f.allDay,
                           f.rrule,
+                          f.zoneChoice,
                           f.location,
                           f.description,
                           f.attendees,
@@ -4511,7 +4532,7 @@ export function EventDialog({
                 ?.recurrence_capabilities
             }
             endFacts={endFacts}
-            clockName={seriesEndClockName(endZone, form.allDay, deviceZone)}
+            clockName={seriesEndClockName(repeatEndZone, form.allDay, deviceZone)}
             announce={announce}
           />
           </div>
@@ -4732,13 +4753,15 @@ export function EventDialog({
     </Modal>
     {waitDialog}
     {zoneButtonShown && (
-      <SeriesZonePicker
+      <ZonePicker
         isOpen={zonePickerOpen}
-        startAt={zoneStartAt}
+        title={t('dialogs.seriesTimeZone.title')}
+        at={zoneStartAt}
         today={zoneToday}
         stored={view.zone}
         deviceZone={deviceZone}
         calendarZones={calendarZonesOf(calendars.find((c) => c.id === form.calendarId))}
+        unusable={zoneUnusable}
         onPick={onZonePick}
         onCancel={() => setZonePickerOpen(false)}
       />
@@ -4798,8 +4821,9 @@ export function EventDialog({
           // made here; elsewhere the focus stays on Save). A frame later: the
           // question's Modal gives the focus back to Save in a microtask
           // after its commit, which would otherwise come last.
-          if (!saveAsk.zone) return;
-          requestAnimationFrame(() => zoneButtonRef.current?.focus({ preventScroll: true }));
+          const trigger = saveAsk.trigger;
+          if (trigger === null) return;
+          requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
         }}
         onConfirm={() => {
           setSaveAsk(null);

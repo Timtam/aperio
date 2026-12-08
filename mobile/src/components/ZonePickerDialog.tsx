@@ -17,13 +17,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   delayedSay,
-  listedZoneLabels,
-  unusableZones,
   zoneGroups,
   zoneOffsets,
   zonePickerList,
   zoneRegionNames,
   type CalendarZones,
+  type ZoneFormKind,
   type ZonePick,
 } from '@aperio/shared';
 
@@ -34,12 +33,13 @@ import { useThemedStyles, type ThemeColors } from '../theme';
  *  Android reads it from the live region. */
 const COUNT_PAUSE_MS = 800;
 
-/** The zones the series' calendar stores (97a, T8). */
+/** The zones the event's calendar stores (97a, T8). */
 export type { CalendarZones };
 
 /**
- * The series time zone picker on the phone (DESIGN-series-time-zone.md, stage
- * 11, "Handy-Dialog"): a dialog of its own with its title, the search field
+ * The time zone picker on the phone (DESIGN-series-time-zone.md, stage 11,
+ * "Handy-Dialog"; one per edge from DESIGN-event-time-zone.md, stage 2): a
+ * dialog of its own with the title its caller gives, the search field
  * with the first focus, the count line, the rows and „Abbrechen“. A tapped row
  * is taken and the dialog closes; a row that cannot be chosen says why in its
  * label and does nothing. The rows are the shared `zonePickerList`, the same
@@ -54,22 +54,37 @@ export type { CalendarZones };
  * 62 groups and up to 313 cities, and whether the count line is heard.
  */
 export function ZonePickerDialog({
-  startAt,
+  title,
+  at,
   today,
   stored,
   deviceZone,
   calendarZones,
+  kind = 'series',
+  keepsZone = false,
+  unusable,
   onDone,
 }: {
-  /** The series' start, RFC 3339: a city shows its offset then. */
-  startAt: string;
+  /** The dialog's title: the edge it picks for ("Zeitzone Beginn"). */
+  title: string;
+  /** The instant the offsets are shown at, RFC 3339: the edge's own. */
+  at: string;
   /** Today, RFC 3339, from the phone's clock. */
   today: string;
-  /** The zone the series stores, as stored; `null` for none. */
+  /** The zone in effect at the edge, as stored; `null` for none. */
   stored: string | null;
   /** The device's zone name as the runtime reports it (`deviceZoneName`). */
   deviceZone: string | null;
   calendarZones: CalendarZones;
+  /** What the form edits: for a single the UTC row is the row without a
+   *  zone (E10). `series` where not given. */
+  kind?: ZoneFormKind;
+  /** The calendar cannot take this edge's zone away (H3): the row without a
+   *  zone is marked and cannot be chosen. */
+  keepsZone?: boolean;
+  /** The zones this device's `Intl` cannot use, as the caller marks them
+   *  for this edge (`unusableZones`, `edgeListUnusable`). */
+  unusable: readonly string[];
   /** The choice once the dialog is gone; `null` when it was cancelled. */
   onDone: (pick: ZonePick | null) => void;
 }) {
@@ -95,10 +110,7 @@ export function ZonePickerDialog({
   useEffect(() => () => sayCount.cancel(), [sayCount]);
 
   const calendarKey = JSON.stringify(calendarZones);
-  const unusable = useMemo(
-    () => unusableZones(listedZoneLabels().map((label) => label.zone), stored),
-    [stored],
-  );
+  const unusableKey = JSON.stringify(unusable);
   const groups = useMemo(
     () =>
       zoneGroups({
@@ -106,11 +118,11 @@ export function ZonePickerDialog({
         stored,
         device: deviceZone,
         calendar_zones: JSON.parse(calendarKey) as CalendarZones,
-        unusable,
+        unusable: JSON.parse(unusableKey) as string[],
       }),
-    [today, stored, deviceZone, calendarKey, unusable],
+    [today, stored, deviceZone, calendarKey, unusableKey],
   );
-  const offsets = useMemo(() => zoneOffsets(startAt, today), [startAt, today]);
+  const offsets = useMemo(() => zoneOffsets(at, today), [at, today]);
   const list = useMemo(() => {
     const language = i18n.language;
     const formatDay = (day: string) =>
@@ -129,8 +141,10 @@ export function ZonePickerDialog({
       device: deviceZone,
       t,
       formatDay,
+      kind,
+      keepsZone,
     });
-  }, [groups, offsets, query, stored, deviceZone, t, i18n.language]);
+  }, [groups, offsets, query, stored, deviceZone, t, i18n.language, kind, keepsZone]);
 
   // iOS hears the count line once the typing pauses; Android reads it from
   // the live region. Never for the list as it opens, where it is the search
@@ -177,7 +191,7 @@ export function ZonePickerDialog({
       >
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
-            {t('dialogs.seriesTimeZone.title')}
+            {title}
           </Text>
           {/* At the top, where it is never under the keyboard or after the
               whole list. */}

@@ -795,7 +795,7 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     const answer = change?.asRule;
     if (answer?.outcome !== 'changed') throw new Error('the core refused the test series');
     inGroup({
-      ...zoneAppliedSeries(UTC_SERIES, answer, 'Europe/Berlin'),
+      ...zoneAppliedSeries(UTC_SERIES, answer, { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' }),
       id: 'ev-copy',
     } as CalendarEvent);
     await open(UTC_SERIES);
