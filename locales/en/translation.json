@@ -2008,11 +2008,12 @@
           "refused": "It cannot be saved on {{clock}}: {{why}}.",
           "why": {
             "unusable": "this device cannot use that time zone",
-            "not_storable": "this calendar cannot store it",
+            "not_storable": "this calendar cannot store that time zone",
             "end_zone": "this calendar keeps no time zone of its own for the end",
             "keeps_zone": "this calendar cannot take an event's time zone away"
           },
-          "undo": "Put the start back, then the new time zone applies."
+          "undo": "Put the start back, then the new time zone applies.",
+          "undoAllDay": "Turn “All day” back on, or choose another calendar."
         },
         "announce": {
           "picked": "{{edge}}: {{clock}}.",
@@ -2717,7 +2718,8 @@
         "asNow": "{{days}}, where the events fall now",
         "refused": {
           "rule": "{{days}}, as the rule says, is not possible: {{reason}}.",
-          "now": "The days where the events fall now are not possible: {{reason}}."
+          "now": "The days where the events fall now are not possible: {{reason}}.",
+          "keep": "Staying on {{clock}} is not possible: {{why}}."
         }
       },
       "announce": {

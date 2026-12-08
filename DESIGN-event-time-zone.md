@@ -471,8 +471,12 @@ Gerätezeit, die die Ansicht zeigt.
   die Zone der Regel und speichert weiter. Ist der Beginn verschoben, fragt
   das Speichern stattdessen „Ohne neue Zeitzone speichern?“ und sagt, dass
   die Serie ohne sie auf {Zone} bleibt; würde auch das abgelehnt, sagt es,
-  dass beides nicht geht und ein zurückgesetzter Beginn die neue Zone
-  gelten lässt. Eine Wahl im Zonenwähler fragt oder wartet weiter sofort.
+  dass beides nicht geht und was die neue Zone gelten lässt: ein
+  zurückgesetzter Beginn, bei einer Serie, die ganztägig öffnete,
+  „Ganztägig“ wieder an oder ein anderer Kalender. Würde „Zeitzone nicht
+  ändern“ in der Wochentag-Frage abgelehnt, fehlt dieser Knopf, und die
+  Frage sagt warum. Eine Wahl im Zonenwähler fragt oder wartet weiter
+  sofort.
 
 ## Stufenplan
 
@@ -2064,7 +2068,9 @@ Die Schritte, jeder lässt main lauffähig:
   | `zone.keepsZoneSave` | „Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.“ (H3) |
   | `zone.repeatOnStart` und Verwandte | „Zeitzone Beginn: UTC. Die Zeiten stehen jetzt auf dieser Uhr: …“, auf zwei Uhren „Die Startzeit steht jetzt …“ (H2) |
   | `zone.keepRuleZone` | „Ohne neue Zeitzone speichern?“: „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?“ Ja, Nein (H10) |
-  | `zone.keepRuleZone.refused`, `why`, `undo` | „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieses Gerät kann diese Zeitzone nicht verwenden. Setze den Beginn zurück, dann gilt die neue Zeitzone.“ |
+  | `zone.keepRuleZone.refused`, `why`, `undo` | „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieser Kalender kann diese Zeitzone nicht speichern. Setze den Beginn zurück, dann gilt die neue Zeitzone.“ |
+  | `zone.keepRuleZone.undoAllDay` | „Schalte „Ganztägig“ wieder ein oder wähle einen anderen Kalender.“ statt `undo`, bei einer Serie, die ganztägig öffnete |
+  | `seriesTimeZone.question.refused.keep` | „Auf Berlin bleiben geht nicht: dieser Kalender kann diese Zeitzone nicht speichern.“, in der Wochentag-Frage beim Speichern statt „Zeitzone nicht ändern“ |
   | `seriesTimeZone.question.titleNone` + `messageNone` | „Neue Zeitzone nicht möglich“: „Die Serie lässt sich nicht auf Tokyo umstellen: …“, die Wochentag-Frage beim Speichern ohne Antwort, die geht |
   | `seriesTimeZone.noOwnZone` | „Keine eigene Zeitzone (Uhr dieses Geräts)“ (E10) |
   | `seriesTimeZone.unreadableSingle` | „… (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)“ |
@@ -2095,8 +2101,9 @@ Die Schritte, jeder lässt main lauffähig:
       ändern“ wäre ohnehin eine Wahl wie jede andere.
     - **Eine Uhränderung, deren Antworten nicht geschrieben werden können,**
       fragt beim Speichern trotzdem: Die Frage nennt die Gründe, und es
-      bleiben „Zeitzone nicht ändern“ und „Abbrechen“. Eine, die nicht zu
-      fragen braucht, gilt still, und das Speichern geht weiter.
+      bleiben „Abbrechen“ und, wo die alte Zone gespeichert werden kann,
+      „Zeitzone nicht ändern“. Eine, die nicht zu fragen braucht, gilt
+      still, und das Speichern geht weiter.
     - **Ein Warten auf gültige Zeiten beim Speichern** ist die Meldung über
       ungültige Zeiten, die es schon gibt, keine Rückfrage nach H10.
     - **Die Feldnamen im Konfliktdialog** („Zeitzone Beginn“, „Zeitzone
@@ -2137,13 +2144,26 @@ Die Schritte, jeder lässt main lauffähig:
       (26a, E4, 139a), fragt das Speichern nicht, sondern sagt, dass beides
       nicht geht: „… Auf Berlin lässt er sich nicht speichern: dieses Gerät
       kann diese Zeitzone nicht verwenden. Setze den Beginn zurück, dann gilt
-      die neue Zeitzone.“ (`keepRefused`). Im Rest von „Dieses und alle
+      die neue Zeitzone.“ (`keepRefused`). Bei einer Serie, die ganztägig
+      öffnete, wartet der Kern, was auch ihr Beginn sagt (138a); dort heißt
+      der Ausweg „Schalte „Ganztägig“ wieder ein oder wähle einen anderen
+      Kalender.“ (`undo: 'allDay'`). Im Rest von „Dieses und alle
       folgenden“, dessen Speichern 2g baut, behält der Kern keine Zone.
-    - **Geänderte Zeiten (26a)** misst die Hülle an den Zeitpunkten, mit
-      denen das Formular öffnete, nicht an einem leeren Zeitpunkt: Ein
-      getippter Beginn bleibt geändert, auch nachdem eine Wahl ihn auf eine
-      andere Uhr gesetzt hat, und die Reihenfolge von Tippen und Wählen
-      ändert nichts.
+    - **„Zeitzone nicht ändern“, das abgelehnt würde, fehlt:** Würde das
+      Speichern mit der alten Zone abgelehnt, lässt die Wochentag-Frage beim
+      Speichern den Knopf weg und sagt warum: „Auf Berlin bleiben geht
+      nicht: …“ (`keepRefusal`). Sonst verlöre die Wahl die neue Zone, und
+      das Speichern lehnte trotzdem ab.
+    - **Geänderte Zeiten (26a)** misst die Hülle an den Zeitpunkten und der
+      Regel, mit denen das Formular öffnete (`ZoneReference`), nicht an
+      einem leeren Zeitpunkt: Ein getippter Beginn bleibt geändert, auch
+      nachdem eine Wahl ihn auf eine andere Uhr gesetzt hat, und die
+      Reihenfolge von Tippen und Wählen ändert nichts. Was eine Antwort des
+      Kerns rückt, ist keine Änderung, denn der Kern rechnet es auf der
+      echten Uhr der Serie: Wo das Formular noch auf dem Bezug stand, rückt
+      der Bezug mit (`answeredReference`), Zeiten und Regel je für sich.
+      Sonst lehnte ein Gerät, das die neue Zone nicht kennt, nach der
+      Wochentag-Frage jede Antwort ab.
     - **Die Wochentag-Frage ohne Antwort, die geht,** sagt jeden Grund
       einmal: „Die Serie lässt sich nicht auf Tokyo umstellen: …“.
     - **Die Zeile ohne Zone eines Einzeltermins zählt nicht als Zone:** Die
@@ -2168,14 +2188,27 @@ Die Schritte, jeder lässt main lauffähig:
   „Zeitzone Ende“ (aus 2e-2). Die Wochentag-Frage beim Speichern kann vier
   Knöpfe brauchen („Abbrechen“, „Zeitzone nicht ändern“, zwei Antworten);
   Android zeigt im nativen Pop-up nur drei, dort nimmt das Handy den
-  App-Dialog, wie bei der Frage nach dem Umfang. Eine ganze Serie, aus einem
-  Vorkommen geöffnet, gibt der Hülle den Beginn der Serie und ob das
-  Vorkommen geändert ist (`RuleFacts.fromOccurrence`), erst wenn die Serie
-  geladen ist; sie reicht `question.occurrenceOf` an `appliedAnswer`, nennt
-  in der Wochentag-Frage `question.start`, misst danach an
-  `ZoneApplied.baselineStart` und sagt die Wahl mit `subject: 'event'`. Die
-  Ansage nimmt `ZoneApplied.startMoved`, und `zoneChangesOf` bekommt die
-  Zeitpunkte, mit denen das Formular öffnete.
+  App-Dialog, wie bei der Frage nach dem Umfang. Die Wochentag-Frage beim
+  Speichern bekommt `keepRefusal` und `ruleZone` des Schritts als
+  `keepRefused`; fehlt `keep`, zeigen Desktop und Handy keinen Knopf
+  „Zeitzone nicht ändern“. `zoneChangesOf` bekommt einen `ZoneReference`
+  aus den Zeitpunkten und der Regel, mit denen das Formular öffnete, und
+  der Editor rückt ihn nach jeder Antwort, die er anwendet, mit
+  `answeredReference`; `appliedAnswer` bekommt die Frage des Schritts. Eine
+  ganze Serie, aus einem Vorkommen geöffnet, gibt der Hülle den Beginn der
+  Serie und ob das Vorkommen geändert ist (`RuleFacts.fromOccurrence`),
+  erst wenn die Serie geladen ist; sie nennt in der Wochentag-Frage
+  `question.start`, misst danach an `ZoneApplied.baselineStart` und sagt
+  die Wahl mit `subject: 'event'`. Die Ansage nimmt
+  `ZoneApplied.startMoved`. Nach einer Antwort ist ihr Beginn der der
+  Antwort (`answer.start`), Regel und Ausnahmen die der Antwort. Ihr
+  Speichern liest die Serie, wie die Antwort sie lässt
+  (`zoneAppliedSeries`), und rückt die Plätze der geänderten Vorkommen um
+  die Minuten der Antwort (`zoneShift`, 95a), wie bei der Serie selbst;
+  heute schließen beide Editoren das für `isOccurrence` aus. Die Änderung
+  am Vorkommen (`seriesTimesFromOccurrenceEdit`, auf dem Handy
+  `seededOccurrence`) misst es an `baselineStart` statt am geöffneten
+  Vorkommen, sonst zählte die Antwort ein zweites Mal.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
   Abschluss.
 

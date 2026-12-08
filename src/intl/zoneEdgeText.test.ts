@@ -328,18 +328,26 @@ describe('the question when the new zone waits at the save (H10)', () => {
   });
 
   it('says why nothing saves where keeping the series\' zone is refused too', () => {
-    expect(keepRuleZoneRefusedText({ reason: 'unusable', zone: 'Europe/Berlin' }, 'Europe/Berlin', de)).toBe(
+    const step = { ruleZone: 'Europe/Berlin', undo: 'start' } as const;
+    expect(keepRuleZoneRefusedText({ ...step, refusal: { reason: 'unusable', zone: 'Europe/Berlin' } }, de)).toBe(
       'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieses Gerät kann diese Zeitzone nicht verwenden. Setze den Beginn zurück, dann gilt die neue Zeitzone.',
     );
+    // What the calendar cannot store is said by name, not by a pronoun that
+    // reads as the new zone.
     const notStorable = { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' } as const;
-    expect(keepRuleZoneRefusedText(notStorable, 'Europe/Berlin', de)).toMatch(
-      /Auf Berlin lässt er sich nicht speichern: dieser Kalender kann sie nicht speichern\./,
+    expect(keepRuleZoneRefusedText({ ...step, refusal: notStorable }, de)).toMatch(
+      /Auf Berlin lässt er sich nicht speichern: dieser Kalender kann diese Zeitzone nicht speichern\./,
     );
-    expect(keepRuleZoneRefusedText({ reason: 'keeps_zone', edge: 'start' }, null, de)).toMatch(
-      /Auf UTC lässt er sich nicht speichern: dieser Kalender kann einem Termin seine Zeitzone nicht nehmen\./,
-    );
-    expect(keepRuleZoneRefusedText({ reason: 'end_zone' }, 'Europe/Berlin', de)).toMatch(
+    expect(
+      keepRuleZoneRefusedText({ ...step, ruleZone: null, refusal: { reason: 'keeps_zone', edge: 'start' } }, de),
+    ).toMatch(/Auf UTC lässt er sich nicht speichern: dieser Kalender kann einem Termin seine Zeitzone nicht nehmen\./);
+    expect(keepRuleZoneRefusedText({ ...step, refusal: { reason: 'end_zone' } }, de)).toMatch(
       /dieser Kalender behält für das Ende keine eigene Zeitzone\./,
+    );
+    // A series that opened all-day waits whatever its start says: the way
+    // out is all-day back on, or another calendar.
+    expect(keepRuleZoneRefusedText({ ...step, undo: 'allDay', refusal: notStorable }, de)).toMatch(
+      /nicht speichern\. Schalte „Ganztägig“ wieder ein oder wähle einen anderen Kalender\.$/,
     );
   });
 });

@@ -1143,7 +1143,9 @@ Vorschläge sind nicht aufgenommen.
       Weiter mit 2f (mit den Feldnamen im Konfliktdialog, auf Android
       der App-Dialog für die Wochentag-Frage mit vier Knöpfen, und eine
       ganze Serie aus einem Vorkommen gibt der Hülle ihren eigenen Beginn
-      und ob das Vorkommen geändert ist, erst wenn die Serie geladen ist).
+      und ob das Vorkommen geändert ist, erst wenn die Serie geladen ist,
+      und speichert die Serie, wie die Antwort sie lässt; jede angewandte
+      Antwort rückt den Bezug der Änderungen mit `answeredReference`).
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

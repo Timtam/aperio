@@ -2008,11 +2008,12 @@
           "refused": "Auf {{clock}} lässt er sich nicht speichern: {{why}}.",
           "why": {
             "unusable": "dieses Gerät kann diese Zeitzone nicht verwenden",
-            "not_storable": "dieser Kalender kann sie nicht speichern",
+            "not_storable": "dieser Kalender kann diese Zeitzone nicht speichern",
             "end_zone": "dieser Kalender behält für das Ende keine eigene Zeitzone",
             "keeps_zone": "dieser Kalender kann einem Termin seine Zeitzone nicht nehmen"
           },
-          "undo": "Setze den Beginn zurück, dann gilt die neue Zeitzone."
+          "undo": "Setze den Beginn zurück, dann gilt die neue Zeitzone.",
+          "undoAllDay": "Schalte „Ganztägig“ wieder ein oder wähle einen anderen Kalender."
         },
         "announce": {
           "picked": "{{edge}}: {{clock}}.",
@@ -2717,7 +2718,8 @@
         "asNow": "{{days}}, wo die Termine jetzt liegen",
         "refused": {
           "rule": "{{days}}, wie die Regel sagt, geht nicht: {{reason}}.",
-          "now": "Die Tage, wo die Termine jetzt liegen, gehen nicht: {{reason}}."
+          "now": "Die Tage, wo die Termine jetzt liegen, gehen nicht: {{reason}}.",
+          "keep": "Auf {{clock}} bleiben geht nicht: {{why}}."
         }
       },
       "announce": {

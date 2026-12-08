@@ -2,7 +2,10 @@
 
 /**
  * What changed in this session, for the refusal of a series whose zone
- * (its start's) this device cannot use, as the editors read it: `times`
- * includes an all-day switch and fields that name no instant.
+ * (its start's) this device cannot use, as the editors read it: `times` is
+ * an all-day switch, or fields that name no instant or other instants than
+ * the form opened with; `rule` a rule other than the opened one. What an
+ * answer of the core moved is no change: the shell measures both against
+ * what the form opened with, moved along by each answer (`zoneChangesOf`).
  */
 export type ZoneChanges = { times: boolean, rule: boolean, };

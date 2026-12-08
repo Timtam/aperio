@@ -282,16 +282,21 @@ export function zoneSaveRefusalText(args: {
  * (138a) and keeping the series' zone instead would be refused too (the
  * save step's `keepRefused`): „Die neue Zeitzone Beginn kann erst gelten,
  * wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht
- * speichern: dieses Gerät kann diese Zeitzone nicht verwenden. Setze den
- * Beginn zurück, dann gilt die neue Zeitzone.“ `ruleZone` is the zone the
- * series would stay on.
+ * speichern: dieser Kalender kann diese Zeitzone nicht speichern. Setze den
+ * Beginn zurück, dann gilt die neue Zeitzone.“ For a series that opened
+ * all-day (`undo` `'allDay'`) the way out is „Schalte „Ganztägig“ wieder
+ * ein oder wähle einen anderen Kalender.“ `ruleZone` is the zone the series
+ * would stay on.
  */
-export function keepRuleZoneRefusedText(refusal: ZoneSaveRefusal, ruleZone: string | null, t: Translate): string {
+export function keepRuleZoneRefusedText(
+  step: { refusal: ZoneSaveRefusal; ruleZone: string | null; undo: 'start' | 'allDay' },
+  t: Translate,
+): string {
   const key = (name: string) => `dialogs.event.zone.keepRuleZone.${name}`;
   return [
     t(key('reason')),
-    t(key('refused'), { clock: zoneCityName(ruleZone), why: t(key(`why.${refusal.reason}`)) }),
-    t(key('undo')),
+    t(key('refused'), { clock: zoneCityName(step.ruleZone), why: t(key(`why.${step.refusal.reason}`)) }),
+    t(key(step.undo === 'allDay' ? 'undoAllDay' : 'undo')),
   ].join(' ');
 }
 

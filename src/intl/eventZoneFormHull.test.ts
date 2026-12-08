@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import contract from '../../crates/cal-core/tests/fixtures/eventZoneForm.json';
 import {
+  answeredReference,
   applyEdgeMoves,
   appliedAnswer,
   calendarZoneFacts,
@@ -27,6 +28,7 @@ import {
   type EdgeView,
   type EventZoneForm,
   type RuleFacts,
+  type ZoneReference,
 } from '../../shared/eventZoneForm';
 import { fieldsAt, type ClockFields, type FieldClock } from '../../shared/clockFields';
 import { installSeriesClockRules } from '../../shared/seriesClock';
@@ -222,15 +224,11 @@ describe('what the shell builds from an editor', () => {
 
   it('counts an all-day switch and fields off the opened instants as changed times', () => {
     const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', BERLIN);
-    const openedTimes = { start: '2026-12-07T09:00:00Z', end: '2026-12-07T10:00:00Z' };
-    const base = {
-      fields,
-      openedTimes,
-      allDay: false,
-      openedAllDay: false,
+    const reference: ZoneReference = {
+      times: { start: '2026-12-07T09:00:00Z', end: '2026-12-07T10:00:00Z' },
       rrule: 'FREQ=WEEKLY',
-      openedRule: 'FREQ=WEEKLY',
     };
+    const base = { fields, reference, allDay: false, openedAllDay: false, rrule: 'FREQ=WEEKLY' };
     expect(zoneChangesOf(base)).toEqual({ times: false, rule: false });
     expect(zoneChangesOf({ ...base, openedAllDay: true })).toEqual({ times: true, rule: false });
     expect(zoneChangesOf({ ...base, rrule: null }).rule).toBe(true);
@@ -249,7 +247,7 @@ describe('what the shell builds from an editor', () => {
     expect(moved.start.at).not.toBeNull();
     expect(zoneChangesOf({ ...base, fields: moved }).times).toBe(true);
     // Something new has changed times.
-    expect(zoneChangesOf({ ...base, openedTimes: null }).times).toBe(true);
+    expect(zoneChangesOf({ ...base, reference: { ...reference, times: null } }).times).toBe(true);
   });
 
   it('lists the refused names only where the core marks them', () => {
@@ -385,7 +383,9 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     expect(step.question.change.asks).toBe(true);
     // The answer chosen is applied with its minutes.
     const asRule = step.question.change.asRule;
-    expect(appliedAnswer(step.state, fields, asRule)?.answer).toEqual(asRule);
+    expect(appliedAnswer(step.state, fields, asRule, step.question)?.answer).toEqual(asRule);
+    // Keeping Berlin could be saved: "Zeitzone nicht ändern" is offered.
+    expect(step.keepRefusal).toBeNull();
     // Answered, nothing is pending: the save writes.
     const again = zoneSaveStep({ ...form, state: step.state }, { times: false, rule: false }, fields, rule);
     expect(again).toEqual({ kind: 'write', saved: { tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } });
@@ -430,6 +430,7 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
       kind: 'keepRefused',
       refusal: { reason: 'unusable', zone: 'Europe/Berlin' },
       ruleZone: 'Europe/Berlin',
+      undo: 'start',
     });
     // Moved to a calendar that stores only Tokyo: kept, Berlin could not be
     // stored there (E4, 139a).
@@ -442,11 +443,115 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
       kind: 'keepRefused',
       refusal: { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' },
       ruleZone: 'Europe/Berlin',
+      undo: 'start',
     });
     // Another zone this device refuses does not stand in the way.
     const other: EventZoneForm = { ...waits, device: { zone: 'Europe/Berlin', unusable: ['America/New_York'] } };
     const waitsStill = { kind: 'wait', wait: 'start', ruleZone: 'Europe/Berlin' };
     expect(zoneSaveStep(other, changed, fields, WEEKLY)).toEqual(waitsStill);
+  });
+
+  it('a series that opened all-day waits whatever its start says: all-day back on is the way out', () => {
+    // A weekly series stored all-day, its times switched on here (the start
+    // takes Berlin, this device's), then moved to a calendar that stores
+    // only Tokyo.
+    const opened = { tzid: null, end_tzid: null, all_day: true, recurrence: { rrule: 'FREQ=WEEKLY' } };
+    const editor = { isEdit: true, isOccurrence: false, scope: 'series', imported: false, readOnly: false } as const;
+    const all = { time_zones: 'all', end_zone: true, occurrence_zone: true, clears_zone: true } as const;
+    const tokyoOnly = { ...all, time_zones: ['Asia/Tokyo'] };
+    const fields = fieldsAt('2026-12-07T08:00:00Z', '2026-12-07T09:00:00Z', BERLIN);
+    const formAt = (calendar: EventZoneForm['calendar'], allDay: boolean, state = openEventZones(opened)) =>
+      eventZoneFormOf({
+        editor,
+        opened,
+        calendar,
+        rrule: 'FREQ=WEEKLY',
+        allDay,
+        calendarMoved: calendar !== all,
+        device: { zone: 'Europe/Berlin', unusable: [] },
+        fields,
+        // The start as the form holds it: no typed start stands in the way.
+        baselineStart: '2026-12-07T08:00:00Z',
+        state,
+      });
+    const situation = (calendar: EventZoneForm['calendar'], allDay: boolean) => {
+      const { editor: e, opened: o, calendar: c, now } = formAt(calendar, allDay);
+      return { editor: e, opened: o, calendar: c, now };
+    };
+    const timed = switchEdgeZones(formAt(all, true), situation(all, false), fields);
+    const moved = switchEdgeZones(formAt(all, false, timed!.state), situation(tokyoOnly, false), timed!.fields);
+    const form = formAt(tokyoOnly, false, moved!.state);
+    const step = zoneSaveStep(form, { times: true, rule: false }, moved!.fields, WEEKLY);
+    expect(step).toEqual({
+      kind: 'keepRefused',
+      refusal: { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' },
+      ruleZone: 'Europe/Berlin',
+      undo: 'allDay',
+    });
+  });
+
+  it('the weekday question at the save says where keeping the series\' zone would be refused', () => {
+    // Mondays and Thursdays at 21:00 in Berlin, Tokyo picked, moved to a
+    // calendar that stores only Tokyo: Berlin could not be saved there.
+    const form: EventZoneForm = {
+      ...askForm('2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z'),
+      calendar: { time_zones: ['Asia/Tokyo'], end_zone: true, occurrence_zone: true, clears_zone: true },
+    };
+    const late: EventZoneForm = { ...form, now: { ...form.now, calendarMoved: true } };
+    const fields = fieldsAt('2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z', TOKYO);
+    const rule = { ...WEEKLY, rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' };
+    const step = zoneSaveStep(late, { times: false, rule: false }, fields, rule);
+    if (step.kind !== 'ask') throw new Error(step.kind);
+    expect(step.keepRefusal).toEqual({ reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' });
+  });
+
+  it("an answer's own moves are no change of the user's (26a)", () => {
+    // Tokyo is a zone this device cannot use: the fields stand on UTC, and
+    // changed times or a changed rule are refused there (26a). Mondays and
+    // Thursdays at 21:00 in Berlin fall on Tuesdays and Fridays in Tokyo.
+    const utc: FieldClock = { kind: 'zone', tzid: null };
+    const form: EventZoneForm = {
+      ...askForm('2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z'),
+      device: { zone: 'Europe/Berlin', unusable: ['Asia/Tokyo'] },
+    };
+    const fields = fieldsAt('2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z', utc);
+    const rule = { ...WEEKLY, rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' };
+    const opened: ZoneReference = { times: { start: fields.start.at!, end: fields.end.at! }, rrule: rule.rrule };
+    const changesOf = (f: ClockFields, rrule: string, reference: ZoneReference) =>
+      zoneChangesOf({ fields: f, reference, allDay: false, openedAllDay: false, rrule });
+    const step = zoneSaveStep(form, changesOf(fields, rule.rrule, opened), fields, rule);
+    if (step.kind !== 'ask') throw new Error(step.kind);
+    expect(step.question.rrule).toBe(rule.rrule);
+    // "Wie die Regel sagt" moves the start a day back; "wo die Termine jetzt
+    // liegen" rewrites the rule to Tuesdays and Fridays.
+    const asRule = appliedAnswer(step.state, fields, step.question.change.asRule, step.question)!;
+    const asNow = appliedAnswer(step.state, fields, step.question.change.asNow, step.question)!;
+    expect([asRule.startMoved, asNow.series?.rrule]).toEqual([true, 'FREQ=WEEKLY;BYDAY=TU,FR']);
+    for (const applied of [asRule, asNow]) {
+      const rrule = applied.series!.rrule;
+      const after: EventZoneForm = {
+        ...form,
+        now: { ...form.now, rrule },
+        instants: zoneInstants(applied.fields, applied.baselineStart),
+        state: applied.state,
+      };
+      const saveWith = (reference: ZoneReference) =>
+        zoneSaveStep(after, changesOf(applied.fields, rrule, reference), applied.fields, { ...rule, rrule });
+      // Measured against the opened form, the answer's own moves would be
+      // refused as changes; against the reference it moved, they are none.
+      expect(saveWith(opened).kind).toBe('refused');
+      const reference = answeredReference(opened, applied);
+      expect(changesOf(applied.fields, rrule, reference)).toEqual({ times: false, rule: false });
+      expect(saveWith(reference)).toEqual({ kind: 'write', saved: { tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } });
+    }
+    // A time or a rule changed before the answer stays changed.
+    const typed: ZoneReference = { ...opened, times: { start: '2026-12-07T19:00:00Z', end: opened.times!.end } };
+    expect(answeredReference(typed, asRule).times).toEqual(typed.times);
+    const ruled: ZoneReference = { ...opened, rrule: 'FREQ=WEEKLY;BYDAY=MO' };
+    expect(answeredReference(ruled, asNow)).toEqual({ times: asNow.moved!.to.times, rrule: ruled.rrule });
+    // A pick or a keep that applied no answer moves nothing.
+    const kept = keepRuleZoneStep(form, fields)!;
+    expect([kept.moved, answeredReference(opened, kept)]).toEqual([null, opened]);
   });
 
   it('a refusal comes before the clock change', () => {
@@ -545,7 +650,7 @@ describe('a whole series opened from an occurrence (2d-2)', () => {
     // the occurrence each move to their Monday.
     const asRule = step.question.change.asRule;
     if (asRule.outcome !== 'changed') throw new Error(asRule.outcome);
-    const applied = appliedAnswer(step.state, fields, asRule, step.question.occurrenceOf);
+    const applied = appliedAnswer(step.state, fields, asRule, step.question);
     expect(applied?.answer).toEqual(asRule);
     expect([at(applied?.fields.start.at), at(applied?.fields.end.at)]).toEqual([
       '2026-12-06T20:00:00.000Z',
@@ -553,11 +658,12 @@ describe('a whole series opened from an occurrence (2d-2)', () => {
     ]);
     expect([applied?.startMoved, at(applied?.baselineStart)]).toEqual([true, '2026-12-06T20:00:00.000Z']);
     // "Wo die Termine jetzt liegen": the occurrence stays where it is.
-    const asNow = appliedAnswer(step.state, fields, step.question.change.asNow, step.question.occurrenceOf);
+    const asNow = appliedAnswer(step.state, fields, step.question.change.asNow, step.question);
     expect(at(asNow?.fields.start.at)).toBe('2026-12-07T20:00:00.000Z');
     expect([asNow?.startMoved, at(asNow?.baselineStart)]).toEqual([false, '2026-12-07T20:00:00.000Z']);
     // Without the series, the occurrence would jump to the series' start.
-    expect(at(appliedAnswer(step.state, fields, asRule)?.fields.start.at)).toBe(at(asRule.start));
+    const plain = { ...step.question, occurrenceOf: null };
+    expect(at(appliedAnswer(step.state, fields, asRule, plain)?.fields.start.at)).toBe(at(asRule.start));
   });
 
   it("the series' first occurrence goes where the answer puts the series' start", () => {
@@ -572,7 +678,7 @@ describe('a whole series opened from an occurrence (2d-2)', () => {
       if (step.kind !== 'ask') throw new Error(step.kind);
       const asRule = step.question.change.asRule;
       if (asRule.outcome !== 'changed') throw new Error(asRule.outcome);
-      return { asRule, applied: appliedAnswer(step.state, fields, asRule, step.question.occurrenceOf) };
+      return { asRule, applied: appliedAnswer(step.state, fields, asRule, step.question) };
     };
     const first = ask(head, '2026-11-02T21:00:00Z');
     expect(at(first.asRule.start)).toBe(at(head));
@@ -602,7 +708,8 @@ describe('a whole series opened from an occurrence (2d-2)', () => {
   it('an answer that cannot be written applies nothing', () => {
     const fields = fieldsAt('2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z', TOKYO);
     const form = occurrenceForm('2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z', true);
-    expect(appliedAnswer(form.state, fields, { outcome: 'refused', reason: 'skipped_time' })).toBeNull();
+    const question = { rrule: 'FREQ=DAILY', occurrenceOf: null };
+    expect(appliedAnswer(form.state, fields, { outcome: 'refused', reason: 'skipped_time' }, question)).toBeNull();
   });
 });
 

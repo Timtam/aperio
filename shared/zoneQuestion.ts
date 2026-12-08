@@ -12,6 +12,7 @@ import { seriesDayKey } from './recurrence';
 import { describeRecurrence, recurrenceDaysText } from './recurrenceSummary';
 import type { ClockChangeAnswer, ClockChangeRefusal, SeriesClockChange } from './seriesClock';
 import type { ZoneFormKind } from './generated/ZoneFormKind';
+import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneOffsets } from './types';
 import { clockIntlZone, clockRangeText, zoneCityName } from './zoneFormText';
 import { listedZoneLabels, zoneChoice, zoneEntryText } from './zoneList';
@@ -103,8 +104,10 @@ export interface WeekdayQuestionText {
   message: string;
   /** „Zeitzone nicht ändern“: on the desktop first, with the first focus,
    *  and Escape does it; on the phone the native alert's Cancel. Asked at a
-   *  save (H9), it puts the start back on the rule's zone and saves on. */
-  keep: string;
+   *  save (H9), it puts the start back on the rule's zone and saves on;
+   *  left out there where that save would be refused too (`keepRefused`),
+   *  and the message says why. */
+  keep?: string;
   /** „Abbrechen“, only where the question is asked at a save (H9): nothing
    *  is saved. Escape and the native alert's Cancel do it there, not
    *  „Zeitzone nicht ändern“. */
@@ -137,6 +140,10 @@ export function weekdayQuestion(args: {
   t: Translate;
   /** Asked at a save after a switch (H8, H9): with „Abbrechen“. */
   atSave?: boolean;
+  /** At a save, why keeping the series' zone on `ruleZone` would be refused
+   *  too (the save step's `keepRefusal`): „Auf Berlin bleiben geht nicht:
+   *  …“, and no „Zeitzone nicht ändern“. */
+  keepRefused?: { refusal: ZoneSaveRefusal; ruleZone: string | null } | null;
 }): WeekdayQuestionText {
   const { change, start, rrule, zone, language, t } = args;
   const clock = zoneCityName(zone);
@@ -206,15 +213,27 @@ export function weekdayQuestion(args: {
       t('dialogs.seriesTimeZone.question.refused.now', { reason: refusalText(asNow.reason, zone, t) }),
     );
   }
+  const keepRefused = args.keepRefused ?? null;
+  const keepLine =
+    keepRefused === null
+      ? []
+      : [
+          t('dialogs.seriesTimeZone.question.refused.keep', {
+            clock: zoneCityName(keepRefused.ruleZone),
+            why: t(`dialogs.event.zone.keepRuleZone.why.${keepRefused.refusal.reason}`),
+          }),
+        ];
   // Asked at a save with no answer left (H9), it asks no weekday and says
   // each reason once.
   const none = answers.length === 0;
+  const noneLine = t('dialogs.seriesTimeZone.question.messageNone', {
+    clock,
+    reasons: [...new Set(refusals)].join('; '),
+  });
   return {
     title: t(`dialogs.seriesTimeZone.question.${none ? 'titleNone' : 'title'}`),
-    message: none
-      ? t('dialogs.seriesTimeZone.question.messageNone', { clock, reasons: [...new Set(refusals)].join('; ') })
-      : lines.join(' '),
-    keep: t('dialogs.seriesTimeZone.question.keep'),
+    message: [...(none ? [noneLine] : lines), ...keepLine].join(' '),
+    ...(keepRefused === null ? { keep: t('dialogs.seriesTimeZone.question.keep') } : {}),
     ...(args.atSave === true ? { cancel: t('dialogs.cancel') } : {}),
     answers,
   };
