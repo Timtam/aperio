@@ -10,9 +10,11 @@ import type { ZoneWait } from "./ZoneWait";
  * asks [`ZoneAsk`] with the weekday question: an answer applies and the
  * form takes `answered`; "Zeitzone nicht ändern" puts the start back on the
  * rule's clock ([`keep_rule_zone`]), and the save goes on (H9); closing the
- * question saves nothing. Where it waits, the shell asks whether to save
- * without the new zone, the series staying on `ask.from_tzid`: yes puts the
- * start back and saves, no saves nothing (H10).
+ * question saves nothing. Where it waits for the start to be saved
+ * ([`ZoneWait::Start`]), the shell asks whether to save without the new
+ * zone, the series staying on `ask.from_tzid`: yes puts the start back and
+ * saves, no saves nothing (H10). Where it waits for valid times
+ * ([`ZoneWait::Times`]), the save is refused as for any invalid times.
  */
 export type ZoneClockChange = { ask: ZoneAsk, 
 /**

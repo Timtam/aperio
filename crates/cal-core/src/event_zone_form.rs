@@ -482,9 +482,11 @@ pub struct SavedZones {
 /// asks [`ZoneAsk`] with the weekday question: an answer applies and the
 /// form takes `answered`; "Zeitzone nicht ändern" puts the start back on the
 /// rule's clock ([`keep_rule_zone`]), and the save goes on (H9); closing the
-/// question saves nothing. Where it waits, the shell asks whether to save
-/// without the new zone, the series staying on `ask.from_tzid`: yes puts the
-/// start back and saves, no saves nothing (H10).
+/// question saves nothing. Where it waits for the start to be saved
+/// ([`ZoneWait::Start`]), the shell asks whether to save without the new
+/// zone, the series staying on `ask.from_tzid`: yes puts the start back and
+/// saves, no saves nothing (H10). Where it waits for valid times
+/// ([`ZoneWait::Times`]), the save is refused as for any invalid times.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct ZoneClockChange {
@@ -554,7 +556,7 @@ pub struct EdgeMoves {
 }
 
 /// What the shell asks the series' clock change
-/// ([`crate::series_clock_change`]) before a pick goes through, or before a
+/// (`cal_core::series_clock_change`) before a pick goes through, or before a
 /// save after a switch ([`ZoneClockChange`]): the rule, the start and the
 /// exceptions as the form holds them, from the zone the rule stands on to
 /// the start's new zone.
@@ -693,8 +695,9 @@ pub enum EventZoneAnswer {
     Switch(ZoneSwitched),
 }
 
-/// Answers one question; `None` where an instant is not RFC 3339, and for a
-/// pick the form does not take ([`choose_event_zone`]).
+/// Answers one question; `None` where an instant is not RFC 3339, for a
+/// pick the form does not take ([`choose_event_zone`]), and for keeping the
+/// rule's zone where the start shows no picker ([`keep_rule_zone`]).
 pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> {
     match question {
         EventZoneQuestion::Open { opened } => {
@@ -970,7 +973,8 @@ pub fn keep_rule_zone(form: &EventZoneForm) -> Option<ZoneChosen> {
     }
     let rule = change.ask.from_tzid;
     // The edge as the rule's zone puts it: untouched where that is the
-    // zone it has untouched.
+    // rule's clock untouched, by any of its names this device uses, or by
+    // the very name the rule has.
     let back = |state: &EventZoneState, edge: ZoneEdge| {
         let mut untouched = EventZoneForm {
             state: state.clone(),
@@ -978,7 +982,9 @@ pub fn keep_rule_zone(form: &EventZoneForm) -> Option<ZoneChosen> {
         };
         untouched.state.edge_mut(edge).chosen = None;
         let untouched = Facts::of(&untouched)?.zone_in_effect(edge);
-        Some((untouched != rule).then(|| PickedZone { tzid: rule.clone() }))
+        let on_rule =
+            untouched == rule || kept_on(untouched.as_deref(), rule.as_deref(), &form.device);
+        Some((!on_rule).then(|| PickedZone { tzid: rule.clone() }))
     };
     let mut state = form.state.clone();
     state.start.chosen = back(&state, ZoneEdge::Start)?;
@@ -4891,6 +4897,28 @@ mod tests {
         assert_eq!(c.moves.end, None);
         let form = after(&form, &c);
         assert_eq!(save(&form), saved(Some(BERLIN), Some(NEW_YORK)));
+    }
+
+    #[test]
+    fn an_end_on_another_spelling_of_the_rule_zone_goes_back_untouched() {
+        // Stored Kyiv to Kiev, one clock, linked (E9): put back, the end is
+        // untouched again and written as read, not respelled (3a).
+        let mut form = stored(series_row(Some(KYIV), Some(KIEV)));
+        form.instants = held();
+        let mut off = situation(&form);
+        off.now.rrule = None;
+        let form = switched(&form, &switch(&form, &off), &off);
+        let form = after(&form, &choose(&form, ZoneEdge::Start, Some(TOKYO)));
+        let form = through(&form, &rule_on(&form));
+        assert!(save(&form).clock_change.is_some());
+        let c = keep(&form);
+        assert_eq!(c.follower, Some(ZoneEdge::End));
+        assert_eq!(
+            (c.state.start.chosen.clone(), c.state.end.chosen.clone()),
+            (None, None)
+        );
+        let form = after(&form, &c);
+        assert_eq!(save(&form), saved(Some(KYIV), Some(KIEV)));
     }
 
     #[test]

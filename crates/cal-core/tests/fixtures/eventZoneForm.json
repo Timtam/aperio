@@ -1,5 +1,5 @@
 {
-  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d and 2e-1): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
+  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d and 2e-1): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick or keeping the rule's zone does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
   "rows": [
     {
       "name": "open-kiev-beside-kyiv-is-linked",

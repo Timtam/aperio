@@ -47,7 +47,9 @@ Zone behält (`CalendarZones::fits`); mit 2d-2 beantwortet der Kern
 (`event_zone_form`), wie die Ränder eines Formulars öffnen, was es je Rand
 zeigt und was ein Speichern schreibt, mit 2d-3 auch, was eine Wahl und ein
 Umschalten tun; mit 2d-4 hat die Frage ihre Türen zu beiden Plattformen
-(WebAssembly und UniFFI), noch fragt sie niemand.
+(WebAssembly und UniFFI), noch fragt sie niemand. Beim Bauen von 2e kamen H8
+bis H10 dazu (8. Dezember): Ein Umschalten geht immer durch, Warten und
+Wochentag-Frage kommen beim Speichern; mit 2e-1 antwortet der Kern so.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -486,7 +488,7 @@ Gerätezeit, die die Ansicht zeigt.
    Zu Stufe 1 gehören außerdem die Messpunkte, die die Kartierung für PR 3
    gefunden hat (F7, siehe „PR 3 in fünf Schritten“).
 2. **Auswahl in beiden Editoren** (E1 bis E4, E6, E7, E9 bis E11; T10, T12;
-   H1 bis H7), Desktop und Handy in jedem Schritt zusammen, Regeln im Kern
+   H1 bis H10), Desktop und Handy in jedem Schritt zusammen, Regeln im Kern
    und Sätze in `shared`; in sieben Schritten („Stufe 2 in sieben
    Schritten“). Die Formulare zum Lesen gehören dazu (H1).
 3. **Die übrigen Wege:** Schnell-Hinzufügen, Siri und Magic Tap (Vorgabe E1),
@@ -1579,7 +1581,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   Geräts (E1); eine Zeile mit `zones_read_only` nicht (H4, 2c).
 - **Wiederholung aus, Startzone geändert, Wiederholung wieder an** (eine
   gespeicherte Serie): Der Editor fragt den Kern neu, denn Ausnahmen und Regel
-  stehen dann auf einer neuen Uhr.
+  stehen dann auf einer neuen Uhr. Seit H8 fragt das Speichern danach, nicht
+  das Umschalten.
 - **Import über den Editor:** Eine Zone, die der Kalender nicht speichert,
   lehnt das Speichern ab (E4). Die Importliste lässt sie bis Stufe 3 weiter
   mit Protokollzeile weg (F3).
@@ -1698,8 +1701,8 @@ Die Schritte, jeder lässt main lauffähig:
     `stores`. Das ist das Urteil, das `storesZone` in `shared` nachbaut; die
     Zonen-Übernahme bei Gruppen nutzt es schon, die Editoren ab 2f.
   - **2d-2 — Das Formular, Teil 1.** Gebaut: ein Modul `event_zone_form` im
-    Kern, ohne tzdata (seit 2d-3 mit, hinter `zones`), mit einer Frage in
-    JSON und fünf Operationen. Öffnen
+    Kern, ohne tzdata (seit 2d-3 mit, hinter `zones`; seit 2e-1 wieder ohne
+    und in jedem Build), mit einer Frage in JSON und fünf Operationen. Öffnen
     (E9): verbunden, wo beide Ränder eine Uhr sind, sonst getrennt, ohne
     dass etwas als gewählt gilt. Ansicht: die Art (Einzeltermin oder Serie,
     aus dem, was bearbeitet wird, und der Wiederholung im Formular), je Rand
@@ -1749,6 +1752,8 @@ Die Schritte, jeder lässt main lauffähig:
       mit dem die Felder öffneten, für die ganze Serie aus einem Vorkommen
       also an dem des Vorkommens.
   - **2d-3 — Teil 2.** Gebaut: zwei weitere Operationen derselben Frage.
+    (Was dieser Schritt und seine Festlegungen über ein Umschalten sagen,
+    das fragt oder wartet, gilt seit 2e-1 für das Speichern danach, H8.)
     Wählen (`choose`): Die Zeile der geltenden Zone ändert nichts und trennt
     nichts (120a), auch in einer anderen Schreibweise derselben Zone. Jede
     andere Zone, so geschrieben, wie dieses Gerät sie nutzen kann (117a),
@@ -1969,7 +1974,7 @@ Die Schritte, jeder lässt main lauffähig:
   - **Der Umfang im Formular** („Nur dieser Termin“, alle, „dieses und alle
     folgenden“) wechselt wie ein Umschalten: Die Ränder ziehen um, und der
     Kern fragt wie bei einer Wahl am Beginn, wo jetzt eine gespeicherte Serie
-    auf einer anderen Zone stünde.
+    auf einer anderen Zone stünde. Seit 2e-1 (H8) fragt das Speichern danach.
   - **Wer wartet** („Speichere zuerst den geänderten Beginn“, 138a),
     entscheidet der Kern; die Editoren geben jedem gespeicherten Termin den
     Beginn, an dem sie messen.
@@ -2004,17 +2009,19 @@ Die Schritte, jeder lässt main lauffähig:
     - **„Zeitzone nicht ändern“ macht einen Rand wieder unberührt,** wo die
       Zone der Regel die ist, die er ohne Wahl hätte: Er wird dann wie
       gelesen geschrieben (3a) und in seinem eigenen Kalender nicht
-      abgelehnt (98a). Sonst gilt die Zone der Regel als gewählt und wird
+      abgelehnt (98a). Verglichen wird die Uhr, nicht die Schreibweise:
+      Ein Ende auf `Europe/Kiev` neben einer Regel auf `Europe/Kyiv` bleibt
+      unberührt und wird nicht umbenannt. Sonst gilt die Zone der Regel als gewählt und wird
       gemessen wie jede Wahl: Kann der neue Kalender sie nicht speichern,
       lehnt das Speichern ab (E4, 139a).
     - **Ein Ende auf eigener Uhr bleibt,** wo der Beginn zurückgeht (E7);
       ein verbundenes Ende auf derselben Uhr bleibt, wie es ist (wie beim
       Wählen).
-    - **`keepRuleZone` antwortet `null` am Rest einer Serie** („Dieses und
-      alle folgenden“): Dort steht kein Wähler, die Zonen der Serie stehen
-      zum Lesen da; was dort beim Speichern gilt, kommt mit 2g. Auch ein
-      Zeitpunkt, der kein RFC 3339 ist, antwortet `null`. Ein Formular, an
-      dem nichts aussteht, antwortet „unverändert“.
+    - **`keepRuleZone` antwortet „unverändert“, wo nichts aussteht,** und
+      sonst `null` am Rest einer Serie („Dieses und alle folgenden“): Dort
+      steht kein Wähler, die Zonen der Serie stehen zum Lesen da; was dort
+      beim Speichern gilt, kommt mit 2g. Auch ein Zeitpunkt, der kein
+      RFC 3339 ist, antwortet `null`.
     - **Die Antwort „ändern“ ist ein Stand,** den die Hülle übernimmt und
       mit dem sie das Speichern wiederholt; danach steht nichts mehr aus.
     - **Die Markierung der Liste kommt vom Kern** (`marksUnusable`), nicht
