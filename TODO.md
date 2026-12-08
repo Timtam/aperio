@@ -1125,7 +1125,9 @@ Vorschläge sind nicht aufgenommen.
       sichtbar ändert sich nichts. 2d in vier Teilen geplant; 2d-1 gebaut:
       Der Kern liest einen gespeicherten Namen an einer Stelle als Uhr und
       urteilt je Rand, ob ein Kalender eine Zone behält; sichtbar ändert
-      sich nichts.
+      sich nichts. 2d-2 gebaut: Der Kern beantwortet, wie die Ränder eines
+      Formulars öffnen, was es je Rand zeigt und was ein Speichern schreibt;
+      noch ohne Tür, sichtbar ändert sich nichts.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

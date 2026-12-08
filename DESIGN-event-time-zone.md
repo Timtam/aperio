@@ -43,7 +43,9 @@ ein Speichern dort keine Zone nehmen kann (H3); mit 2c markiert Microsoft 365
 jede Vorkommen-Zeile (`zones_read_only`, H4), mit eigener Lesart in seiner
 Sync-Marke; mit 2d-1 liest der Kern einen gespeicherten Namen an einer Stelle
 als Uhr (`named_clock`, `one_clock`) und urteilt je Rand, ob ein Kalender eine
-Zone behält (`CalendarZones::fits`).
+Zone behält (`CalendarZones::fits`); mit 2d-2 beantwortet der Kern
+(`event_zone_form`), wie die Ränder eines Formulars öffnen, was es je Rand
+zeigt und was ein Speichern schreibt, noch ohne Tür zu den Plattformen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -1667,13 +1669,56 @@ Die Schritte, jeder lässt main lauffähig:
     behält: keine, UTC und unbekannte Namen immer, sonst kanonisch nach
     `stores`. Das ist das Urteil, das `storesZone` in `shared` nachbaut; die
     Zonen-Übernahme bei Gruppen nutzt es schon, die Editoren ab 2f.
-  - **2d-2 — Das Formular, Teil 1:** ein Modul `event_zone_form` im Kern,
-    ohne tzdata, hinter einer Tür mit Operationen: Öffnen (E9, verbunden
-    oder getrennt), Ansicht (je Rand der Platz der Wahl, die Uhr, die
-    geltende Zone und die Urteile; die Art Einzeltermin oder Serie aus dem,
-    was bearbeitet wird), Speichern (die Zonen je Rand und die Ablehnungen in
-    fester Reihenfolge), die Vorgabe des Geräts (E1, 117a, 22a, 26a) und die
-    Schreibweise einer gewählten Zone (117a).
+  - **2d-2 — Das Formular, Teil 1.** Gebaut: ein Modul `event_zone_form` im
+    Kern, ohne tzdata, mit einer Frage in JSON und fünf Operationen. Öffnen
+    (E9): verbunden, wo beide Ränder eine Uhr sind, sonst getrennt, ohne
+    dass etwas als gewählt gilt. Ansicht: die Art (Einzeltermin oder Serie,
+    aus dem, was bearbeitet wird, und der Wiederholung im Formular), je Rand
+    der Platz der Wahl (Wähler, Zeile zum Lesen, nichts), die Uhr der Felder
+    (E10, T2, H5), die geltende Zone mit den Vorgaben (E1, H2 je Rand, 46a,
+    21a), die Urteile (nicht speicherbar E4/139a, eigenes Ende T4, „keine“
+    nicht wählbar H3, Warten 138a) und die Frage 22a. Speichern: je Rand die
+    gewählte Zone, sonst die Vorgabe, wo sie gilt (E1, H2 je Rand, 46a,
+    21a), sonst die gelesene, wörtlich (3a), und die Ablehnungen in fester
+    Reihenfolge. Dazu die Vorgabe des Geräts (E1,
+    117a, 22a, 26a) und die Schreibweise einer gewählten Zone (117a). Die
+    Frage nimmt die Kalender- und die Terminzeile ganz, mit den Vorgaben des
+    Kerns für fehlende Felder.
+
+    Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
+    - **Die Antworten tragen keine Operation:** Jede Operation antwortet in
+      ihrer eigenen Form; die Hülle in 2e weiß, was sie gefragt hat.
+    - **„Keine eigene Zeitzone“ nicht wählbar** ist ein eigenes Feld je Rand
+      (`keeps_zone`), keine neue Art Ablehnung in der Zonenliste, denn deren
+      Arten werden in `shared` zu Schlüsseln der Übersetzung.
+    - **Geänderte Zeiten** schließen wie heute ein Umschalten auf ganztägig
+      und Felder ohne Zeitpunkt ein; die Editoren sagen es dem Kern so.
+    - **Ganztägig** zeigt die Ansicht als geltende Zone, was ein Speichern
+      schreibt: keine, oder die Zonen, mit denen der Termin ganztägig
+      geöffnet wurde (47a); „Nur dieser Termin“ immer keine (T9).
+    - **Die Reihenfolge der Ablehnungen:** eine Zone, die das Gerät nicht
+      nutzen kann, dann nicht speicherbar am Beginn, dann am Ende, dann
+      eigenes Ende, zuletzt eine weggenommene Zone (H3).
+
+    Ohne Rückfrage festgelegt, nach der ersten Prüfrunde:
+    - **Eine Zeile zum Lesen wird beurteilt, wo der Termin umzieht:**
+      „Dieses und alle folgenden“, eine Einladung aus einer Datei und jedes
+      andere Formular zum Lesen, das in einen anderen Kalender geht, wird
+      abgelehnt wie ein Wähler, wenn der Kalender die Zone nicht behält (E4)
+      oder kein eigenes Ende kennt (T4). Im eigenen Kalender nie (98a).
+    - **„Nur dieser Termin“ in einen anderen Kalender** wird dort ein
+      Einzeltermin mit Wählern, wie eine markierte Zeile (2c), denn die
+      Editoren lösen ihn aus der Serie; gewählte Zonen bleiben (139a). H6
+      fragt nur den Kalender, der das Vorkommen behält.
+    - **Ein Kalender ohne Zonen („none“)** schreibt für einen Termin mit
+      Uhrzeit keine Zone und zeigt keine Zeile, auch für einen Termin, der
+      dorthin umzieht, und für ein Formular zum Lesen; abgelehnt wird
+      nichts. Ganztägig gilt weiter 47a.
+    - **Welche Zeile der Kern als geöffnet liest:** den Serienkopf für die
+      ganze Serie und für „Dieses und alle folgenden“, die eigene Zeile des
+      Vorkommens für „Nur dieser Termin“. Gemessen wird (138a) am Beginn,
+      mit dem die Felder öffneten, für die ganze Serie aus einem Vorkommen
+      also an dem des Vorkommens.
   - **2d-3 — Teil 2:** Wählen (das Mitziehen E9, 120a, und wann der Kern nach
     der Serie gefragt wird) und Umschalten (Wiederholung, ganztägig,
     Kalender, Umfang; H2).
@@ -1685,7 +1730,10 @@ Die Schritte, jeder lässt main lauffähig:
     Zonendaten unter Android): Ein Einzeltermin und „Nur dieser Termin“
     stehen über den Kern auf ihrer Uhr und lassen sich ändern. Nur eine
     Serie steht dann auf UTC, an beiden Rändern, wie bisher, denn die
-    Ansichten lesen Serien über Intl. In der Liste eines Einzeltermins fehlt
+    Ansichten lesen Serien über Intl. Das gilt für die Zone der Serie, die
+    ihres Beginns; ein Ende allein auf einer solchen Zone steht über den
+    Kern auf seiner Uhr wie bei einem Einzeltermin, und nichts wird
+    abgelehnt (nach der ersten Prüfrunde). In der Liste eines Einzeltermins fehlt
     darum die Markierung des Geräts (2e, 2f). Wird ein solcher Einzeltermin
     zur Serie, gehen seine Felder mit denselben Zeitpunkten auf UTC, und die
     Zeile der Zone sagt es wie bei jeder Serie auf dieser Zone; Speichern

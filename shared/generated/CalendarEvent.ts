@@ -36,7 +36,8 @@ end_tzid: string | null,
  * does not read, so the row's zones ([`tzid`](Self::tzid),
  * [`end_tzid`](Self::end_tzid)) are not its own to change, whether it
  * carries any or not (DESIGN-event-time-zone.md, H4): the editors are to
- * show them read-only (stage 2f; nothing reads this before). An
+ * show them read-only (the core's event zone form reads it from stage
+ * 2d, the editors ask it from 2f). An
  * occurrence whose series the reader holds is not marked; there the
  * calendar's [`occurrence_zone`](Calendar::occurrence_zone) decides.
  *
