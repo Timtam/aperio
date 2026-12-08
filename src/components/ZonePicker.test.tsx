@@ -26,7 +26,16 @@ function open({
   deviceZone = 'Europe/Berlin',
   calendarZones = 'all',
   title = t('dialogs.seriesTimeZone.title'),
-}: { stored?: string | null; deviceZone?: string | null; calendarZones?: CalendarZones; title?: string } = {}) {
+  kind,
+  keepsZone,
+}: {
+  stored?: string | null;
+  deviceZone?: string | null;
+  calendarZones?: CalendarZones;
+  title?: string;
+  kind?: 'single' | 'series';
+  keepsZone?: boolean;
+} = {}) {
   const announce = vi.fn();
   const onPick = vi.fn();
   const onCancel = vi.fn();
@@ -42,6 +51,8 @@ function open({
           stored={stored}
           deviceZone={deviceZone}
           calendarZones={calendarZones}
+          kind={kind}
+          keepsZone={keepsZone}
           unusable={unusableZones(
             listedZoneLabels().map((label) => label.zone),
             stored,
@@ -65,6 +76,21 @@ describe('ZonePicker', () => {
   it('takes its title from the caller', () => {
     open({ title: 'Zeitzone Ende' });
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Zeitzone Ende');
+  });
+
+  it('hands the kind and the H3 mark on to the list', () => {
+    const noOwnZone = t('dialogs.seriesTimeZone.noOwnZone');
+    const marked = t('dialogs.seriesTimeZone.mark.keepsZone', { entry: noOwnZone });
+    const { options } = open({ stored: 'Europe/Berlin', kind: 'single', keepsZone: true });
+    const row = options().find((option) => option.textContent === marked);
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it("without them, the row without a zone is a series' UTC, and can be chosen", () => {
+    const noOwnZone = t('dialogs.seriesTimeZone.noOwnZone');
+    const { options } = open({ stored: 'Europe/Berlin' });
+    expect(options().some((option) => option.textContent?.startsWith(noOwnZone))).toBe(false);
+    expect(options().every((option) => option.getAttribute('aria-disabled') !== 'true')).toBe(true);
   });
 
   it('opens on the search field, described by the count line', () => {

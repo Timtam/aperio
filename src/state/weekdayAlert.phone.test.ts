@@ -1,4 +1,23 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+/** What the module hands React Native's alert, and the platform it runs on. */
+const native = vi.hoisted(() => ({
+  calls: [] as unknown[][],
+  platform: { OS: 'ios' as 'ios' | 'android' },
+}));
+vi.mock('react-native', () => ({
+  Alert: {
+    alert: (...args: unknown[]) => {
+      native.calls.push(args);
+    },
+  },
+  Platform: native.platform,
+}));
+
+afterEach(() => {
+  native.calls.length = 0;
+  native.platform.OS = 'ios';
+});
 
 /**
  * The weekday question on the phone is one native alert (138a; Toni,
@@ -26,6 +45,7 @@ type AlertModule = {
     os: 'ios' | 'android',
     onAnswer: (answer: Answer) => void,
   ) => { buttons: Button[]; onDismiss: () => void };
+  showWeekdayAlert: (question: Question, onAnswer: (answer: Answer) => void) => void;
 };
 
 const QUESTION: Question = {
@@ -80,5 +100,28 @@ describe('the weekday question as a native alert', () => {
     const cancelled = await buttonsOn('ios');
     cancelled.buttons[0]?.onPress?.();
     expect(cancelled.onAnswer.mock.calls).toEqual([[null]]);
+  });
+
+  it('shows one alert that a tap outside or the back button dismisses, answering nothing', async () => {
+    const { showWeekdayAlert } = (await import(/* @vite-ignore */ ALERT)) as AlertModule;
+    native.platform.OS = 'android';
+    const onAnswer = vi.fn();
+    showWeekdayAlert(QUESTION, onAnswer);
+    expect(native.calls).toHaveLength(1);
+    const [title, message, buttons, options] = native.calls[0] as [
+      string,
+      string,
+      Button[],
+      { cancelable?: boolean; onDismiss?: () => void },
+    ];
+    expect([title, message]).toEqual([QUESTION.title, QUESTION.message]);
+    expect(buttons.map((button) => button.text)).toEqual([
+      'Zeitzone nicht ändern',
+      'Dienstag nehmen',
+      'Montag behalten',
+    ]);
+    expect(options.cancelable).toBe(true);
+    options.onDismiss?.();
+    expect(onAnswer.mock.calls).toEqual([[null]]);
   });
 });

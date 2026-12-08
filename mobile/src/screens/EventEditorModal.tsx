@@ -702,8 +702,8 @@ export default function EventEditorModal({
   }, [allDay, fields]);
   // The zone the series repeats on as the form stands, for its rule moved with
   // a new date: the view's where the fields stand on the series' clock, the
-  // stored one elsewhere. And the zones the target calendar stores, for a
-  // series that gets a time of day here.
+  // stored one elsewhere. And the zones the target calendar stores, which the
+  // zone list offers.
   const seriesZone = view.choice !== 'none' ? view.zone : seriesZoneOf(original ?? {});
   const targetRow = calendars.find((c) => c.id === calId);
   const targetZones = calendarZonesOf(targetRow);

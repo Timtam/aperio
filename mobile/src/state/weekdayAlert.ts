@@ -17,6 +17,10 @@ export type WeekdayAlertAnswer = 'rule' | 'now' | null;
  *
  * `onAnswer` runs once: Android can report a press and then the dismissal it
  * caused, and only the first counts.
+ *
+ * The question a pick asks, which always has „Zeitzone nicht ändern“
+ * (`keep`). The question at a save (H9), with „Abbrechen“ (`cancel`) and
+ * where `keep` may be left out, is not built here.
  */
 export function weekdayAlertButtons(
   question: WeekdayQuestionText,
