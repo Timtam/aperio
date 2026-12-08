@@ -340,12 +340,14 @@ export function repeatClockSentence(
  * „Ohne neue Zeitzone speichern?“ with why, and that the series stays on its
  * zone. „Ja“ puts the start back and saves (`keepRuleZoneStep`); „Nein“
  * returns to the form, with the focus on „Zeitzone Beginn“. `ruleZone` is
- * the zone the series stays on (`null` for UTC). Where the new zone is
- * refused here (the wait step's `refusal`), that is the why: „Dieser
- * Kalender kann die Zeitzone Tokyo nicht speichern.“; a zone this device
- * cannot use keeps the wait's why, as it can apply once the start is saved.
- * Both statements are reasons, so a question merged with it (`oneQuestion`)
- * keeps them.
+ * the zone the series stays on (`null` for UTC). Where this calendar cannot
+ * store the new start zone (the wait step's `refusal`, `not_storable` at the
+ * start), that is the why: „Dieser Kalender kann die Zeitzone Tokyo nicht
+ * speichern.“, and „Ohne sie“ still means that zone. Any other refusal keeps
+ * the wait's why: a zone this device cannot use can apply once the start is
+ * saved, and a refusal of the end or of no zone is not the new zone's, so
+ * „Ohne sie“ would point at another. Both statements are reasons, so a
+ * question merged with it (`oneQuestion`) keeps them.
  */
 export function keepRuleZoneQuestion(
   ruleZone: string | null,
@@ -354,11 +356,9 @@ export function keepRuleZoneQuestion(
 ): Question & { cancel: string } {
   const key = (name: string) => `dialogs.event.zone.keepRuleZone.${name}`;
   const why =
-    refusal === null || refusal.reason === 'unusable'
-      ? t(key('reason'))
-      : refusal.reason === 'not_storable'
-        ? t(key('because.not_storable'), { clock: zoneCityName(refusal.zone) })
-        : t(key(`because.${refusal.reason}`));
+    refusal?.reason === 'not_storable' && refusal.edge === 'start'
+      ? t(key('notStorable'), { clock: zoneCityName(refusal.zone) })
+      : t(key('reason'));
   const reasons = [why, t(key('stays'), { clock: zoneCityName(ruleZone) })];
   const ask = t('dialogs.event.zone.keepRuleZone.ask');
   return {

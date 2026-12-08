@@ -2001,11 +2001,7 @@
         "keepRuleZone": {
           "title": "Save without the new time zone?",
           "reason": "The new start time zone can only apply once the changed start is saved.",
-          "because": {
-            "not_storable": "This calendar cannot store the time zone {{clock}}.",
-            "end_zone": "This calendar keeps no time zone of its own for the end.",
-            "keeps_zone": "This calendar cannot take an event's time zone away."
-          },
+          "notStorable": "This calendar cannot store the time zone {{clock}}.",
           "stays": "Without it, the series stays on {{clock}}.",
           "ask": "Save without the new time zone?",
           "yes": "Yes",
@@ -2728,7 +2724,7 @@
           "keep": "Staying on {{clock}} is not possible: {{why}}."
         },
         "otherZone": "Choose another time zone or another calendar.",
-        "putBack": "Put the changed times and repeat back, then it can be saved on {{clock}}."
+        "putBack": "Choose another time zone, or put the changed times and repeat back; then the series can be saved on {{clock}}."
       },
       "announce": {
         "typed": "Series time zone: {{clock}}. The times stay as typed and now apply on this clock: {{times}}.",

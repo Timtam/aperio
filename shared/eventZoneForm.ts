@@ -659,10 +659,13 @@ export type ZoneSaveStep =
   | { kind: 'refused'; refusal: ZoneSaveRefusal }
   /** The series' new clock waits (138a): asked "Ohne neue Zeitzone
    *  speichern?" (H10). `ruleZone` is the zone the series stays on;
-   *  `refusal` the refusal of this form that keeping that zone cures (the
-   *  new zone's), said as the question's reason (`keepRuleZoneQuestion`),
-   *  `null` where none. A wait for valid times is the refusal of the times
-   *  instead. */
+   *  `refusal` the refusal of this form that keeping that zone cures,
+   *  `null` where none; where it is the new start zone's (`not_storable`),
+   *  the question says it as its reason (`keepRuleZoneQuestion`). A wait
+   *  for valid times is the refusal of the times instead. In the tail of
+   *  "Dieses und alle folgenden", whose save 2g builds, the core keeps no
+   *  zone (`keepRuleZoneStep` is `null`): "Ja" has nothing to apply there,
+   *  and 2g decides what that save asks. */
   | { kind: 'wait'; wait: ZoneWait; ruleZone: string | null; refusal: ZoneSaveRefusal | null }
   /** The new clock waits for the moved start, and keeping the series' zone
    *  instead (H10's "Ja") would be refused: neither saves now
@@ -701,10 +704,12 @@ export type ZoneSaveStep =
  * Where the new clock waits for the moved start, no zone can be picked at the
  * start, so keeping the series' zone (H10) comes before a refusal it cures;
  * a refusal keeping leaves comes first where the end, whose picker does not
- * wait, can meet it. A clock change whose answers cannot be written is asked
- * all the same, so cancelling stays open, and "Zeitzone nicht ändern" where
- * keeping can be saved. In the tail of "Dieses und alle folgenden", whose
- * save waits for 2g, the core keeps no zone (`keepRuleZoneStep` is `null`).
+ * wait, can meet it as it stands (`metAtTheEnd`). A clock change whose
+ * answers cannot be written is asked all the same, so cancelling stays open,
+ * and "Zeitzone nicht ändern" where keeping can be saved. In the tail of
+ * "Dieses und alle folgenden", whose save waits for 2g, the core keeps no
+ * zone (`keepRuleZoneStep` is `null`): the refusal comes first there, and
+ * neither H10's "Ja" nor "Zeitzone nicht ändern" can apply.
  */
 export function zoneSaveStep(
   form: EventZoneForm,
@@ -718,9 +723,9 @@ export function zoneSaveStep(
   // The new clock waits for the moved start (138a): until it is saved, no
   // zone can be picked at the start, so "Wähle eine andere Zeitzone" could
   // not be followed there. "Ja" keeps the series' zone and saves (H10): it
-  // comes before a refusal that keeping cures, and names it. Where keeping
-  // is refused too, that is said instead, unless the end, whose picker does
-  // not wait while the start stands alone, can meet it.
+  // comes before a refusal that keeping cures. Where keeping is refused
+  // too, that is said instead, unless the end, whose picker does not wait
+  // while the start stands alone, can meet it there.
   const kept = pending?.wait === 'start' ? keptRefusal(form, changed) : undefined;
   if (pending !== undefined && kept !== undefined) {
     const ruleZone = pending.ask.fromTzid;
@@ -751,12 +756,16 @@ export function zoneSaveStep(
   };
 }
 
-/** Whether `refusal` sits at the end and the end's picker takes a pick
- *  now, as the core's view says: the refusal's own words ("Wähle eine
- *  andere Zeitzone …") can then be followed there. */
+/** Whether the kept form's `refusal` can be met at the end now: it is the
+ *  end's own zone (`not_storable` or `keeps_zone` there), and the end's
+ *  picker takes a pick, as the core's view says. The end then stands alone,
+ *  so keeping leaves it as it shows, and the refusal's words ("Wähle eine
+ *  andere Zeitzone …") hold for it. Never `end_zone`: kept, it compares the
+ *  end with the series' zone, which no field shows, so a pick of the shown
+ *  start's zone would meet it again. */
 function metAtTheEnd(form: EventZoneForm, refusal: ZoneSaveRefusal): boolean {
-  const atTheEnd = refusal.reason === 'end_zone' || (refusal.reason !== 'unusable' && refusal.edge === 'end');
-  if (!atTheEnd) return false;
+  if (refusal.reason !== 'not_storable' && refusal.reason !== 'keeps_zone') return false;
+  if (refusal.edge !== 'end') return false;
   const end = eventZoneView(form)?.end;
   return end !== undefined && end.placement === 'picker' && end.wait === null;
 }

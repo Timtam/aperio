@@ -140,7 +140,7 @@ describe('the weekday question (138a)', () => {
       keepRefused: { refusal: { reason: 'unusable', zone: 'America/New_York' }, ruleZone: 'America/New_York' },
     });
     expect(unusable.message).toMatch(
-      /Auf New York bleiben geht nicht: dieses Gerät kann diese Zeitzone nicht verwenden\. Setze geänderte Zeiten und Wiederholung zurück, dann lässt sie sich auf New York speichern\.$/,
+      /Auf New York bleiben geht nicht: dieses Gerät kann diese Zeitzone nicht verwenden\. Wähle eine andere Zeitzone, oder setze geänderte Zeiten und Wiederholung zurück; dann lässt sich die Serie auf New York speichern\.$/,
     );
     // Only a save keeps the zone: asked at a pick, it is offered as ever.
     const atPick = weekdayQuestion({ ...asked, keepRefused });

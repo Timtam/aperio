@@ -603,6 +603,78 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     });
   });
 
+  it('a kept refusal the end cannot meet as it shows says to put the start back, never loops', () => {
+    // As above, in a calendar that keeps no end zone of its own (an iPhone
+    // calendar). Kept, the end is compared with Berlin, which no field
+    // shows: picking the start's Tokyo at the end, as the refusal's words
+    // say, would meet it again. So keeping is refused, and the start put
+    // back ends the wait.
+    const waits = formOf('save-after-a-switch-waits-and-names-the-rule-zone');
+    const form: EventZoneForm = {
+      ...waits,
+      opened: { ...waits.opened!, end_tzid: 'America/New_York' },
+      calendar: { time_zones: 'all', end_zone: false, occurrence_zone: true, clears_zone: true },
+      now: { ...waits.now, calendarMoved: true },
+      state: {
+        ...waits.state,
+        start: { chosen: { tzid: 'Asia/Tokyo' }, alone: true },
+        end: { chosen: null, alone: true },
+      },
+    };
+    const fields = fieldsAt('2026-12-07T09:30:00Z', '2026-12-07T15:00:00Z', TOKYO);
+    const changed = { times: true, rule: false };
+    expect(eventZonesToSave(form, changed)?.refusal).toEqual({ reason: 'end_zone' });
+    const putBack = {
+      kind: 'keepRefused',
+      refusal: { reason: 'end_zone' },
+      ruleZone: 'Europe/Berlin',
+      undo: 'start',
+    };
+    expect(zoneSaveStep(form, changed, fields, WEEKLY)).toEqual(putBack);
+    // The end matched to the start's Tokyo: the form as it stands saves,
+    // keeping still does not, and the step says so again, not "Wähle für
+    // Beginn und Ende dieselbe Zeitzone".
+    const matched = pickEdgeZone(form, 'end', { kind: 'zone', zone: 'Asia/Tokyo' }, fields, WEEKLY);
+    if (matched.kind !== 'picked') throw new Error(matched.kind);
+    const after: EventZoneForm = { ...form, state: matched.state };
+    expect(eventZonesToSave(after, changed)?.refusal).toBeUndefined();
+    expect(zoneSaveStep(after, changed, matched.fields, WEEKLY)).toEqual(putBack);
+
+    // A calendar that stores only Berlin and Tokyo: New York at the end is
+    // refused as it stands and kept alike, and can be met there; the end on
+    // Tokyo then leaves keeping refused for the end alone.
+    const listed: EventZoneForm = {
+      ...form,
+      calendar: { ...form.calendar!, time_zones: ['Europe/Berlin', 'Asia/Tokyo'] },
+    };
+    const newYork = { reason: 'not_storable', edge: 'end', zone: 'America/New_York' } as const;
+    expect(eventZonesToSave(listed, changed)?.refusal).toEqual(newYork);
+    expect(zoneSaveStep(listed, changed, fields, WEEKLY)).toEqual({ kind: 'refused', refusal: newYork });
+    const met = pickEdgeZone(listed, 'end', { kind: 'zone', zone: 'Asia/Tokyo' }, fields, WEEKLY);
+    if (met.kind !== 'picked') throw new Error(met.kind);
+    expect(zoneSaveStep({ ...listed, state: met.state }, changed, met.fields, WEEKLY)).toEqual(putBack);
+
+    // A calendar that stores Berlin alone: the form as it stands is refused
+    // for Tokyo at the start, keeping for New York at the end. The end comes
+    // first, as it can be met; Berlin there leaves the question that keeping
+    // cures the start's refusal.
+    const berlin: EventZoneForm = { ...listed, calendar: { ...listed.calendar!, time_zones: ['Europe/Berlin'] } };
+    expect(eventZonesToSave(berlin, changed)?.refusal).toEqual({
+      reason: 'not_storable',
+      edge: 'start',
+      zone: 'Asia/Tokyo',
+    });
+    expect(zoneSaveStep(berlin, changed, fields, WEEKLY)).toEqual({ kind: 'refused', refusal: newYork });
+    const home = pickEdgeZone(berlin, 'end', { kind: 'zone', zone: 'Europe/Berlin' }, fields, WEEKLY);
+    if (home.kind !== 'picked') throw new Error(home.kind);
+    expect(zoneSaveStep({ ...berlin, state: home.state }, changed, home.fields, WEEKLY)).toEqual({
+      kind: 'wait',
+      wait: 'start',
+      ruleZone: 'Europe/Berlin',
+      refusal: { reason: 'not_storable', edge: 'start', zone: 'Asia/Tokyo' },
+    });
+  });
+
   it('the weekday question at the save says where keeping the series\' zone would be refused', () => {
     // Mondays and Thursdays at 21:00 in Berlin, Tokyo picked, moved to a
     // calendar that stores only Tokyo: Berlin could not be saved there.

@@ -159,7 +159,8 @@ export function weekdayQuestion(args: {
    *  be refused too (the save step's `keepRefusal`): „Auf Berlin bleiben geht
    *  nicht: …“, and no „Zeitzone nicht ändern“. With no answer left either,
    *  the message ends with the way out: another zone or another calendar,
-   *  or, for a zone this device cannot use, the changes put back. */
+   *  or, for a zone this device cannot use, another zone or the changes put
+   *  back. */
   keepRefused?: { refusal: ZoneSaveRefusal; ruleZone: string | null } | null;
 }): WeekdayQuestionText {
   const { change, start, rrule, zone, language, t } = args;
@@ -245,7 +246,7 @@ export function weekdayQuestion(args: {
             why: keepRefusedWhy(keepRefused.refusal, keepRefused.ruleZone, t),
           }),
           // Another calendar cannot make a zone this device refuses usable:
-          // what keeps it is the changes put back (26a).
+          // another zone can, or the changes put back keep it (26a).
           ...(!none
             ? []
             : keepRefused.refusal.reason === 'unusable'
