@@ -14,9 +14,10 @@ import { defaultSeriesZone, deviceZoneName } from '@aperio/shared';
  * CalDAV, Google, Graph and EWS alike — and slid an hour at the next clock
  * change, in the views, in its reminders and in every other client.
  *
- * An event that becomes a series in the editor gets the device's zone, as a new
- * series does. A series that already recurs without a zone is left as it is: it
- * may be meant to run in UTC.
+ * An event that becomes a series in the editor keeps the zone each edge has
+ * (E6); an edge without one takes the device's zone when the single starts
+ * repeating (H2). A series that already recurs without a zone is left as it
+ * is: it may be meant to run in UTC.
  *
  * A row of a series opened with the whole-series scope holds that occurrence's
  * fields. It saves onto the series, which it loads: the series keeps its start,

@@ -1158,6 +1158,19 @@ Vorschläge sind nicht aufgenommen.
       speichert die Serie, wie die Antwort sie lässt, auch in `ruleFrame`
       (Feld Wiederholung, sein Satz, das Ende) gemessen an
       `baselineStart`.
+- [ ] **„Ja“ auf „Ohne neue Zeitzone speichern?“ über Mitternacht.** Eine
+      Serie, die ganztägig geöffnet wurde, nimmt beim Ausschalten von
+      „Ganztägig“ die Zone, die der Kalender dann gibt; ein anderer Kalender
+      (oder eine andere Gerätezone, während der Editor offen ist) gibt eine
+      andere, und „Ja“ behält die Zeitpunkte auf der alten (`keep_rule_zone`,
+      `KeepMode::Instants`). Liegt der Beginn auf den zwei Uhren an
+      verschiedenen Tagen (etwa 00:00 in Berlin = 23:00 UTC am Vortag),
+      steht er neben seiner Regel: Das Neuschreiben ab dem Beginn zählt die
+      Tage beim Wechsel der Art auf den Tagen des Geräts und rückt die Regel
+      nicht. Gesehen in der Prüfrunde von 2f-3 (Fund C2, dessen Test darum
+      09:00 tippt); sehr schmal, weil das Gerät seine Zone in einem Kalender
+      nicht speichern können muss. Zu klären: die Wochentag-Frage auch hier,
+      oder die Tage auf der Uhr der Regel zählen.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

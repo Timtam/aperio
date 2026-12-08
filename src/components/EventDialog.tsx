@@ -3003,7 +3003,14 @@ export function EventDialog({
               'opened' | 'rule' | 'whole' | 'calendar' | 'endsByDate' | 'intoAnotherCalendar'
             >,
             opened: string,
-            own: { from: string; refused: 'thisAndFuture' | 'series'; whole?: boolean },
+            own: {
+              from: string;
+              refused: 'thisAndFuture' | 'series';
+              whole?: boolean;
+              /** The zone the core names for a series that gets a time of
+               *  day here (`SavedZones`), where it names one. */
+              zone?: string | null;
+            },
           ) => {
             try {
               const openedRule = event.recurrence?.rrule ?? null;
@@ -3024,6 +3031,7 @@ export function EventDialog({
                   opened: ruleSetAt ?? opened,
                   tail: args.tail,
                   calendar: tailCalendar,
+                  zone: own.zone,
                 });
                 if (moved.outcome === 'refused') {
                   throw new TailShiftRefusedError(moved.reason);
@@ -3036,6 +3044,7 @@ export function EventDialog({
                 rule: { form: rule, opened: openedRule, touched: set },
                 whole: own.whole,
                 calendar: tailCalendar,
+                zone: own.zone,
                 endsByDate: seriesEndsByDate,
                 intoAnotherCalendar: form.calendarId !== event.calendar_id,
               });
@@ -3503,7 +3512,17 @@ export function EventDialog({
                         tail: { start: times.start, all_day: form.allDay },
                       },
                       series.start,
-                      { from: series.start, refused: 'series', whole: true },
+                      {
+                        from: series.start,
+                        refused: 'series',
+                        whole: true,
+                        // A series that gets a time of day here stands on
+                        // the zone the core names, which after "Ja" on
+                        // "Ohne neue Zeitzone speichern?" is the one it took
+                        // when all-day was switched off (H10): its rule, its
+                        // bound and its exceptions are computed there.
+                        ...(isOccurrence ? {} : { zone: seriesWrite.tzid }),
+                      },
                     ),
                     // The series' own form writes the zones the core names,
                     // an end chosen by itself included (E9); a row of a
@@ -4192,15 +4211,15 @@ export function EventDialog({
    * that opens the picker, or says why a pick waits (138a); a line to read
    * where the core shows the zone only (H4, 21a); nothing where it shows
    * none. "Dieses und alle folgenden" whose series could not be loaded says
-   * so at the start's place (135a).
+   * so at the start's place (135a), all-day too.
    */
   const zoneControl = (edge: ZoneEdge) => {
-    if (form.allDay) return null;
     if (zoneEditing === 'following' && seriesLoad === 'failed') {
       return edge === 'start' ? (
         <ReadOnlyText label={edgeTitle('start', t)} value={t('dialogs.event.seriesLoadFailedOpen')} />
       ) : null;
     }
+    if (form.allDay) return null;
     const edgeView = view[edge];
     const entry = zoneEntryOf(edge);
     if (edgeView.placement === 'none' || entry === null) return null;

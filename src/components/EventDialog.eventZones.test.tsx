@@ -679,4 +679,40 @@ describe("EventDialog → the save settles a series' clock change a switch left 
       expect(updated().tzid ?? null).toBeNull();
     });
   });
+
+  it('writes a series that opened all-day, kept on the zone it took, with its bound on that zone', async () => {
+    deviceInBerlin();
+    // Mondays, all-day, until 14 June 2027, in the calendar that keeps New
+    // York's zone only. 10:00 UTC is Monday on Berlin's clock and on every
+    // clock the tests run on, which read an all-day start by its day.
+    await open({
+      ...UTC_SERIES,
+      calendar_id: 'cal-ny',
+      start: '2026-11-23T10:00:00.000Z',
+      end: '2026-11-24T10:00:00.000Z',
+      all_day: true,
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614', exceptions: [] },
+    } as unknown as CalendarEvent);
+    // A time of day here takes UTC: Berlin cannot be stored (22a). The other
+    // calendar would give Berlin, while the rule stays on UTC (H8).
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
+      target: { value: 'cal-work' },
+    });
+    // Monday 09:00 in Berlin: 08:00 UTC.
+    fireEvent.change(input(/^startdatum/i), { target: { value: '2026-11-23' } });
+    fireEvent.change(input(/^startzeit$/i), { target: { value: '09:00' } });
+    fireEvent.change(input(/^enddatum/i), { target: { value: '2026-11-23' } });
+    fireEvent.change(input(/^endzeit$/i), { target: { value: '10:00' } });
+    save();
+    const dialog = await screen.findByRole('dialog', { name: 'Ohne neue Zeitzone speichern?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ja' }));
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe('2026-11-23T08:00:00.000Z');
+    expect(updated().tzid ?? null).toBeNull();
+    expect(updated().end_tzid ?? null).toBeNull();
+    // The last Monday at 08:00 UTC, not at 09:00 in Berlin (07:00 UTC in
+    // June), which would leave it out.
+    expect(updated().recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614T080000Z');
+  });
 });

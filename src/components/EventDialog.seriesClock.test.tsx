@@ -471,9 +471,12 @@ describe('EventDialog → "this and all following" stands on the series clock (2
     await open(occurrence('America/New_York'), 'this_and_future');
     await screen.findByLabelText(/^startzeit \(utc\)$/i);
     expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
-    expect(
-      (screen.getByRole('textbox', { name: /^zeitzone beginn$/i }) as HTMLTextAreaElement).value,
-    ).toMatch(/^.*UTC.*\. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest\.$/);
+    for (const edge of ['beginn', 'ende']) {
+      expect(
+        (screen.getByRole('textbox', { name: new RegExp(`^zeitzone ${edge}$`, 'i') }) as HTMLTextAreaElement)
+          .value,
+      ).toBe('UTC (ohne Sommerzeit). Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.');
+    }
   });
 
   it('says a series that cannot be loaded, refuses the save, and never falls back to the device clock', async () => {
@@ -487,6 +490,9 @@ describe('EventDialog → "this and all following" stands on the series clock (2
     // Still on the clock the occurrence carries, not the device's.
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
     expect(screen.queryByLabelText(/^startzeit$/i)).toBeNull();
+    // All-day, it is still said where the zone would stand.
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    expect(screen.getByDisplayValue(failure).getAttribute('aria-readonly')).toBe('true');
 
     save();
     expect((await screen.findByRole('alert')).textContent).toBe(failure);
