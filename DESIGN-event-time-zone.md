@@ -51,7 +51,8 @@ Umschalten tun; mit 2d-4 hat die Frage ihre Türen zu beiden Plattformen
 bis H10 dazu (8. Dezember): Ein Umschalten geht immer durch, Warten und
 Wochentag-Frage kommen beim Speichern; mit 2e-1 antwortet der Kern so,
 und 2e-2 legt in `shared` die Hülle mit den Wörtern je Rand darum; noch ruft
-sie kein Editor.
+sie kein Editor. Mit 2f-1 schickt ein Ändern im Gerätekalender eine Zone, die
+es neu nennt, in der Schreibweise der Plattform.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -1606,8 +1607,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   Plattform je Kalender. Rust liest sie kanonisch, und der
   Gerätekalender-Adapter schickt beim Anlegen eine Schreibweise, die die
   Plattform kennt (etwa `Europe/Kiev` für `Europe/Kyiv`); ein Ändern schickt
-  eine gelesene Zone wie gelesen (3a) und eine gewählte ab 2f in der
-  Schreibweise der Plattform (2b).
+  eine gelesene Zone wie gelesen (3a) und eine neu genannte in der
+  Schreibweise der Plattform (2b, gebaut in 2f-1).
 - **Wörter:** Die Zonen-Wörter des Editors ziehen nach `dialogs.event.zone`;
   `dialogs.seriesTimeZone` behält die Wörter der Liste und der Fragen.
   Deutsch und Englisch ändern sich im selben Commit, und ein Test hält fest,
@@ -1656,13 +1657,29 @@ Die Schritte, jeder lässt main lauffähig:
   wie sie gelesen wurden (3a): Der Adapter kann eine gelesene Zone nicht von
   einer gewählten unterscheiden, und ein gelesener Name, den die Plattform
   anders führt (`Asia/Calcutta`, wo sie `Asia/Kolkata` nennt), käme sonst
-  umbenannt zurück, auch beim Server. Eine im Editor gewählte Zone in der
-  Schreibweise der Plattform kommt mit 2f, wo der Host sagt, welche Zone
-  sich geändert hat. Ohne Rückfrage festgelegt (Toni kann es ändern): diese
-  Reihenfolge der Schreibweisen, dass die UTC-Namen nicht als Zone zählen
-  (sie heißen „keine Zone“, T2), dass der Adapter die Liste behält, statt
-  vor jedem Anlegen neu zu fragen, und dass ein Ändern bis 2f nichts
-  umschreibt (die Prüfrunde fand den Umbenennungsfall). Offen, auf einem
+  umbenannt zurück, auch beim Server. Seit 2f-1 sagt der Host, welche Zone
+  sich geändert hat: Vor jedem Ändern vergleicht er jeden Rand mit der
+  zuletzt gelesenen Kopie als Text (`event_diff::changed_zones`) und
+  markiert einen Rand, der dort eine Zone nennt, die die Kopie nicht so
+  nannte (`zone_changed`, `end_zone_changed`), ohne den ETag-Beweis, den
+  ein Entfernen braucht: Ein Umschreiben nimmt nichts weg, und eine Zeile
+  des Gerätekalenders hat keinen ETag. Nur einen markierten Rand schickt
+  der Adapter in der Schreibweise der Plattform, wie beim Anlegen, und nur
+  dann fragt er nach der Liste; jeden anderen wie gelesen. Der Kern
+  schreibt einen unberührten Rand ohnehin wörtlich wie gelesen (3a, 2d-2),
+  also bleibt er unmarkiert. Ohne Rückfrage festgelegt (Toni kann es
+  ändern): diese Reihenfolge der Schreibweisen, dass die UTC-Namen nicht
+  als Zone zählen (sie heißen „keine Zone“, T2), dass der Adapter die Liste
+  behält, statt vor jedem Anlegen neu zu fragen, dass ein Ändern nur einen
+  neu genannten Rand umschreibt (die Prüfrunde fand den Umbenennungsfall),
+  dass der Vergleich Text ist, nicht Zone (eine unter anderem Namen
+  gewählte Zone wird umgeschrieben, was sie nur zu einem Namen der
+  Plattform macht), und dass ohne gelesene Kopie nichts markiert ist (der
+  Rand geht dann, wie der Kern ihn für das Gerät buchstabiert, 117a; lehnt
+  die Plattform ihn ab, nennt die Protokollzeile es, F3). Eine Aktualisierung
+  zwischen Öffnen und Speichern, die einen umbenannten Namen der Plattform
+  bringt, markiert einen unberührten Rand; er geht dann im Namen der
+  Plattform, was ihr eigener ist. Offen, auf einem
   iPhone zu messen: ob `TimeZone.knownTimeZoneIdentifiers` Links wie
   `US/Eastern` und die Zonen `Etc/GMT+2` usw. führt. Wenn nicht, benennt
   ein Anlegen dort (auch Verschieben und Kopieren) einen gelesenen Link in
@@ -2216,7 +2233,11 @@ Die Schritte, jeder lässt main lauffähig:
   Zeile „Keine eigene Zeitzone“ bleibt markiert und gesperrt in der Liste, wo
   der Kalender `clears_zone` nein sagt (H3). Dazu
   schickt ein Ändern im Gerätekalender eine gewählte Zone in der Schreibweise
-  der Plattform, eine gelesene weiter wie gelesen (2b). Eine Zeile mit
+  der Plattform, eine gelesene weiter wie gelesen (2b). 2f in drei Teilen:
+  2f-1 der Host markiert die Ränder, deren Zone ein Ändern neu nennt, und
+  der Gerätekalender schreibt nur sie in der Schreibweise der Plattform
+  (gebaut, sichtbar ändert sich nichts); 2f-2 beide Editoren unsichtbar
+  umgebaut; 2f-3 beide Editoren schalten um. Eine Zeile mit
   `zones_read_only` (die Vorkommen bei Microsoft 365, H4) zeigt ihre Zonen
   nur zum Lesen, keine Wähler, und bekommt keine Vorgabe (weder die Zone des
   Geräts nach E1 noch nach H2): Ein Speichern schickt ihre Zonen wie gelesen,

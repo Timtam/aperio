@@ -484,6 +484,8 @@ fn map_event(
         clear_recurrence: false,
         clear_zone: false,
         clear_end_zone: false,
+        zone_changed: false,
+        end_zone_changed: false,
         zones_read_only: false,
         organized_elsewhere: people.organized_elsewhere,
         send_invitations: false,

@@ -437,9 +437,12 @@ which would float the event; Android keeps the zone it stores (decision A1
 in DESIGN-event-time-zone.md), and only a new Android event gets `UTC` for
 an edge without a zone Android lists. A create sends the platform's
 spelling (tzdata's where the platform lists no name for the zone), and `UTC`
-for an end without a zone beside a start with one; an update sends the names
-as read, even one the platform lists under another name (3a). A zone or an instant the device's answer does not carry, the
-adapter logs (F3).
+for an end without a zone beside a start with one. An update sends a zone
+the edit names anew in the platform's spelling, as a create does: the host
+compares each edge with the copy it last read and marks the changed ones
+(`Event::zone_changed`, `Event::end_zone_changed`). Every other zone goes as
+read, even one the platform lists under another name (3a). A zone or an
+instant the device's answer does not carry, the adapter logs (F3).
 
 Each page below covers the protocol, the authentication flow, provider
 quirks worth knowing, and how to test the adapter.

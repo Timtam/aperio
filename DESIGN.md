@@ -1429,7 +1429,12 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   `guard_update` dort nie `clear_zone` oder `keep_fields`. Eine Zone, die
   Aperio nicht kennt, geht als `null` hinaus, und das Gerät lässt seine
   gespeicherte stehen; nur ein neuer Android-Termin ohne Zone bekommt `UTC`
-  (Toni, 2026-12-06).
+  (Toni, 2026-12-06). Eine Zone, die ein Ändern neu nennt, markiert
+  `guard_update` dagegen ohne Beweis (`zone_changed`, `end_zone_changed`,
+  `event_diff::changed_zones`, 2f-1): Der Rand nennt eine Zone, die die
+  zuletzt gelesene Kopie dort nicht so nannte, als Text verglichen. Ein
+  Umschreiben nimmt nichts weg; der Gerätekalender schickt nur diese Ränder
+  in der Schreibweise seiner Plattform, jeden anderen wie gelesen.
 - **„Nur dieser Termin" bleibt in seiner Serie (79b).** Bisher schnitt jede
   Oberfläche ein geändertes Vorkommen aus seiner Serie heraus: eine `EXDATE`
   auf die Serie und ein eigenständiger Termin daneben. Damit verliert es, was

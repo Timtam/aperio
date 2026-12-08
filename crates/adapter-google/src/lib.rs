@@ -972,6 +972,8 @@ mod delta_tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zone_changed: false,
+            end_zone_changed: false,
             zones_read_only: false,
             organized_elsewhere: false,
             id: "master-1".into(),
