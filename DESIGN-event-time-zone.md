@@ -41,7 +41,9 @@ mit 2a stehen die Felder eines Formulars auf zwei Uhren, eine je Rand; mit
 2b nennen die Gerätekalender die Zonen ihrer Plattform (P2) und sagen, dass
 ein Speichern dort keine Zone nehmen kann (H3); mit 2c markiert Microsoft 365
 jede Vorkommen-Zeile (`zones_read_only`, H4), mit eigener Lesart in seiner
-Sync-Marke.
+Sync-Marke; mit 2d-1 liest der Kern einen gespeicherten Namen an einer Stelle
+als Uhr (`named_clock`, `one_clock`) und urteilt je Rand, ob ein Kalender eine
+Zone behält (`CalendarZones::fits`).
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -1562,7 +1564,9 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   Deutsch und Englisch ändern sich im selben Commit, und ein Test hält fest,
   dass beide dieselben Schlüssel haben.
 - **Ein Rand wechselt allein die Uhr** (eine Wahl nur am Beginn oder nur am
-  Ende, getrennte Ränder): Er behält seinen Zeitpunkt, wo er einen nennt, auch
+  Ende, getrennte Ränder, bei einem gespeicherten Termin; ein neuer behält die
+  getippten Uhrzeiten, siehe „Wählen“ und E9): Er behält seinen Zeitpunkt, wo
+  er einen nennt, auch
   wenn der andere Rand in einer Lücke steht oder nur halb getippt ist. Nur
   wenn beide Ränder wechseln, gehen sie ohne gemeinsamen Zeitpunkt beide wie
   getippt mit („Die Zone wechseln“ in `DESIGN-series-time-zone.md`). Sonst
@@ -1648,7 +1652,76 @@ Die Schritte, jeder lässt main lauffähig:
   nie als Änderung (`event_diff`), und Graphs Lesart heißt wie Googles
   `READING_RULE`.
 - **2d — Kern:** die Urteile je Rand, die Uhr je Rand und das Mitziehen (H7),
-  mit Türen für beide Plattformen; getestet, noch nicht eingebaut.
+  mit Türen für beide Plattformen; getestet, noch nicht eingebaut. Geplant in
+  vier Teilen (Kartierung, Entwurf und zwei Kritiker: wf_1f37c4f1-ce0, nur
+  lesend); jeder lässt main, wie es ist:
+  - **2d-1 — Bausteine.** Gebaut: `named_clock` (die Uhr, die ein
+    gespeicherter Name nennt, kanonisch; keine Zone, die UTC-Namen und
+    unbekannte Namen sind UTC) und `one_clock` (zwei Namen sind eine Uhr,
+    kanonisch verglichen, nicht nach gleichen Regeln: Berlin und Paris sind
+    zwei) stehen an einer Stelle im Kern. Die Zonen-Übernahme und das
+    Mitziehen bei Gruppen, die Wanduhr, der Schreiber für Exchange und die
+    Erinnerungen lesen einen gespeicherten Namen über `named_clock`;
+    `one_clock` nutzt das Formular ab 2d-2.
+    `CalendarZones::fits` urteilt, ob ein Kalender eine Zone an einem Rand
+    behält: keine, UTC und unbekannte Namen immer, sonst kanonisch nach
+    `stores`. Das ist das Urteil, das `storesZone` in `shared` nachbaut; die
+    Zonen-Übernahme bei Gruppen nutzt es schon, die Editoren ab 2f.
+  - **2d-2 — Das Formular, Teil 1:** ein Modul `event_zone_form` im Kern,
+    ohne tzdata, hinter einer Tür mit Operationen: Öffnen (E9, verbunden
+    oder getrennt), Ansicht (je Rand der Platz der Wahl, die Uhr, die
+    geltende Zone und die Urteile; die Art Einzeltermin oder Serie aus dem,
+    was bearbeitet wird), Speichern (die Zonen je Rand und die Ablehnungen in
+    fester Reihenfolge), die Vorgabe des Geräts (E1, 117a, 22a, 26a) und die
+    Schreibweise einer gewählten Zone (117a).
+  - **2d-3 — Teil 2:** Wählen (das Mitziehen E9, 120a, und wann der Kern nach
+    der Serie gefragt wird) und Umschalten (Wiederholung, ganztägig,
+    Kalender, Umfang; H2).
+  - **2d-4 — Türen:** WebAssembly und UniFFI (Kotlin, Swift) und ein Test
+    durch das echte WebAssembly; `shared` hängt sie erst in 2e ein.
+
+  Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **H5 auch bei einer Zone, die Intl auf diesem Gerät ablehnt** (alte
+    Zonendaten unter Android): Ein Einzeltermin und „Nur dieser Termin“
+    stehen über den Kern auf ihrer Uhr und lassen sich ändern. Nur eine
+    Serie steht dann auf UTC, an beiden Rändern, wie bisher, denn die
+    Ansichten lesen Serien über Intl. In der Liste eines Einzeltermins fehlt
+    darum die Markierung des Geräts (2e, 2f). Wird ein solcher Einzeltermin
+    zur Serie, gehen seine Felder mit denselben Zeitpunkten auf UTC, und die
+    Zeile der Zone sagt es wie bei jeder Serie auf dieser Zone; Speichern
+    wird abgelehnt, bis eine andere Zone gewählt ist, denn die Regel hat
+    sich geändert. Das ist der Stand vor 2d, nur der Einzeltermin davor
+    steht jetzt auf seiner Zone.
+  - **H3 im Kern, gemessen am gespeicherten Rand:** „Keine eigene Zeitzone“
+    lässt sich nicht wählen, wo der Kalender keine Zone nehmen kann und der
+    Rand mit einer Zone gespeichert ist. Ein neuer Termin, ein Rand ohne
+    gespeicherte Zone (auch nach einer versehentlichen Wahl) und ein Termin,
+    der in einen anderen Kalender geht, behalten die Zeile wählbar: Dort
+    nimmt das Speichern keine Zone weg. Gilt am Rand schon keine Zone, ist
+    die Zeile der Stand und nicht markiert. Wer einem gespeicherten Rand in
+    einem anderen Kalender „keine“ gibt und in den eigenen zurückwechselt,
+    dessen Speichern wird abgelehnt.
+  - **„Dieses und alle folgenden“** zeigt die Zonen, die der Rest der Serie
+    bekommt: die Vorgabe, wo die Serie ganztägig war und jetzt Uhrzeiten hat,
+    keine, wo sie ganztägig wird, sonst die der Serie.
+  - **H2 je Rand:** Wird ein Einzeltermin zur Serie, behält ein Rand mit
+    Zone sie (E6), und ein Rand ohne Zone (auch ein UTC-Name oder ein Name,
+    den tzdata nicht kennt) bekommt die Zone des Geräts (117a). So bleibt
+    jeder Rand auf seiner Uhr, und keiner geht still auf UTC. Die Frage
+    „Trotzdem speichern?“ (22a) kommt nur für den Beginn, denn nur er ist
+    die Uhr der Serie; ein Ende, dessen Gerätezone der Kalender nicht
+    speichern kann, bleibt ohne Zone.
+  - **Eine Zeile mit `zones_read_only`, in einen anderen Kalender
+    verschoben,** ist dort ein Einzeltermin mit Wählern (2c).
+  - **Ganztägig geöffnet, jetzt mit Uhrzeit:** Eine Zone, die die
+    ganztägige Zeile trotzdem nennt, gilt nicht; die Vorgabe gilt.
+  - **Der Umfang im Formular** („Nur dieser Termin“, alle, „dieses und alle
+    folgenden“) wechselt wie ein Umschalten: Die Ränder ziehen um, und der
+    Kern fragt wie bei einer Wahl am Beginn, wo jetzt eine gespeicherte Serie
+    auf einer anderen Zone stünde.
+  - **Wer wartet** („Speichere zuerst den geänderten Beginn“, 138a),
+    entscheidet der Kern; die Editoren geben jedem gespeicherten Termin den
+    Beginn, an dem sie messen.
 - **2e — `shared` und die Wörter** (deutsch und englisch); noch nicht
   eingebaut.
 - **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“

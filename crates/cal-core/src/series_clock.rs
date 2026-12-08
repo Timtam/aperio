@@ -129,6 +129,28 @@ pub fn series_clock_zone(tzid: Option<&str>) -> Option<&str> {
     }
 }
 
+/// The canonical zone whose clock a stored name names, or `None` for UTC: no
+/// zone, any of the names tzdata gives UTC, and a name tzdata does not know,
+/// as a series repeats on it ([`series_clock_zone`]). A link is its zone:
+/// `Asia/Calcutta` names `Asia/Kolkata`, `Europe/Kiev` names `Europe/Kyiv`.
+/// The core's one reading of a stored name: the zone carry, the group
+/// carry, the wall clock, Exchange's writer (`microsoft-zones`,
+/// `adapter-ews`) and the reminders' expansion (`host-core`) read through
+/// it.
+pub fn named_clock(tzid: Option<&str>) -> Option<&'static str> {
+    series_clock_zone(tzid).and_then(canonical_zone)
+}
+
+/// Whether two stored names are one clock, compared canonically
+/// ([`named_clock`]; DESIGN-event-time-zone.md, E9): `Europe/Kiev` beside
+/// `Europe/Kyiv` is one clock, and so is none beside `Etc/UTC`, but
+/// `Europe/Berlin` beside `Europe/Paris` is two, although their rules agree
+/// today. Agreeing rules are a question of their own (decision 120a, the
+/// zone list's groups).
+pub fn one_clock(a: Option<&str>, b: Option<&str>) -> bool {
+    named_clock(a) == named_clock(b)
+}
+
 /// The zone a provider's edge of an event is read as: none for a blank name
 /// and for the eighteen names tzdata gives UTC, otherwise the name exactly as
 /// the provider wrote it, known to tzdata or not (DESIGN-event-time-zone.md,
@@ -258,6 +280,46 @@ fn ascii_folded(a: &str, b: &str) -> Ordering {
     a.bytes()
         .map(|c| c.to_ascii_lowercase())
         .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
+}
+
+#[cfg(test)]
+mod clocks {
+    use super::*;
+
+    #[test]
+    fn named_clock_reads_none_utc_names_and_unknown_names_as_utc() {
+        for name in [
+            None,
+            Some("UTC"),
+            Some("Etc/UTC"),
+            Some("gmt"),
+            Some("Etc/GMT"),
+        ] {
+            assert_eq!(named_clock(name), None, "{name:?}");
+        }
+        for name in [Some("Mars/Olympus"), Some(""), Some(" Europe/Berlin")] {
+            assert_eq!(named_clock(name), None, "{name:?}");
+        }
+        assert_eq!(named_clock(Some("europe/berlin")), Some("Europe/Berlin"));
+        assert_eq!(named_clock(Some("Asia/Calcutta")), Some("Asia/Kolkata"));
+        assert_eq!(named_clock(Some("Etc/GMT+8")), Some("Etc/GMT+8"));
+    }
+
+    #[test]
+    fn one_clock_resolves_links() {
+        assert!(one_clock(Some("Europe/Kiev"), Some("Europe/Kyiv")));
+        assert!(one_clock(Some("Asia/Calcutta"), Some("Asia/Kolkata")));
+        assert!(one_clock(Some("US/Eastern"), Some("america/new_york")));
+    }
+
+    #[test]
+    fn one_clock_is_not_same_rules() {
+        assert!(!one_clock(Some("Europe/Berlin"), Some("Europe/Paris")));
+        assert!(!one_clock(Some("Europe/Berlin"), None));
+        assert!(one_clock(None, Some("Etc/UTC")));
+        assert!(one_clock(Some("GMT"), Some("Mars/Olympus")));
+        assert!(one_clock(None, None));
+    }
 }
 
 /// The generated table holds what the lookups above assume of it.

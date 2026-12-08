@@ -33,7 +33,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{canonical_zone, series_clock_zone};
+use crate::named_clock;
 
 /// The fields a change is carried in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,9 +166,9 @@ fn field_of(fields: &CarryableFields, field: CarryField) -> Option<&str> {
 
 /// The clock a carried zone names, canonically: `None` for UTC under any of
 /// its names, for none, and for a name tzdata does not know, as a series
-/// repeats on it ([`series_clock_zone`]); an alias is its zone.
+/// repeats on it; an alias is its zone ([`named_clock`]).
 fn zone_clock(zone: &CarriedZone) -> Option<&'static str> {
-    series_clock_zone(zone.tzid.as_deref()).and_then(canonical_zone)
+    named_clock(zone.tzid.as_deref())
 }
 
 fn differs(before: &CarryableFields, after: &CarryableFields, field: CarryField) -> bool {

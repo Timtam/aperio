@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 /// one server of a provider does not know is not in it; a series' save that
 /// meets it is refused by name ([`crate::WriteRefusal::SeriesZoneNotStorable`],
 /// decision 98a), and a single's save drops it with a log line until the
-/// editors refuse it (DESIGN-event-time-zone.md, F3, T10).
+/// editors refuse it through [`fits`](CalendarZones::fits) (from stage 2f;
+/// DESIGN-event-time-zone.md, F3, T10).
 ///
 /// UTC is no zone ([`crate::series_clock_zone`] reads every UTC name as
 /// none) and is never listed: ask only for a named zone. An event in UTC is
@@ -46,6 +47,20 @@ impl CalendarZones {
             Self::Only(zones) => zones.iter().any(|listed| listed == zone),
         }
     }
+
+    /// Whether an event in this calendar can keep `tzid` at an edge, as the
+    /// edge stores it (DESIGN-event-time-zone.md, E4, T10; decisions 98a,
+    /// 139a). None, a UTC name and a name tzdata does not know always fit,
+    /// as an event on UTC is stored everywhere (26a). Any other name is read
+    /// as its zone ([`crate::named_clock`]), so a link fits where the list
+    /// names the zone it points to, and then [`stores`](Self::stores)
+    /// decides.
+    pub fn fits(&self, tzid: Option<&str>) -> bool {
+        match crate::named_clock(tzid) {
+            Some(zone) => self.stores(zone),
+            None => true,
+        }
+    }
 }
 
 impl Serialize for CalendarZones {
@@ -74,5 +89,47 @@ impl<'de> Deserialize<'de> for CalendarZones {
             ))),
             Written::List(zones) => Ok(Self::Only(zones)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn only(zones: &[&str]) -> CalendarZones {
+        CalendarZones::Only(zones.iter().map(|zone| zone.to_string()).collect())
+    }
+
+    #[test]
+    fn fits_lets_none_utc_names_and_unknown_names_fit() {
+        for calendar in [CalendarZones::Every, CalendarZones::NoZone, only(&[])] {
+            for tzid in [
+                None,
+                Some("UTC"),
+                Some("Etc/UTC"),
+                Some("GMT"),
+                Some("Mars/Olympus"),
+            ] {
+                assert!(calendar.fits(tzid), "{calendar:?} {tzid:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn fits_compares_a_link_canonically() {
+        let calendar = only(&["Asia/Kolkata", "Europe/Berlin"]);
+        assert!(calendar.fits(Some("Asia/Calcutta")));
+        assert!(calendar.fits(Some("asia/kolkata")));
+        // Oslo is a link to Berlin (25b).
+        assert!(calendar.fits(Some("Europe/Oslo")));
+    }
+
+    #[test]
+    fn fits_refuses_a_zone_an_exchange_like_list_lacks() {
+        let calendar = only(&["Europe/Berlin", "America/New_York"]);
+        assert!(!calendar.fits(Some("Asia/Kathmandu")));
+        assert!(calendar.fits(Some("America/New_York")));
+        assert!(!CalendarZones::NoZone.fits(Some("Europe/Berlin")));
+        assert!(CalendarZones::Every.fits(Some("Asia/Kathmandu")));
     }
 }

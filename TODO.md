@@ -1122,7 +1122,10 @@ Vorschläge sind nicht aufgenommen.
       keine Zone nehmen kann; sichtbar nur auf den Umwegen unten. 2c
       gebaut: Microsoft 365 markiert jede Vorkommen-Zeile
       (`zones_read_only`, H4), mit eigener Lesart in seiner Sync-Marke;
-      sichtbar ändert sich nichts.
+      sichtbar ändert sich nichts. 2d in vier Teilen geplant; 2d-1 gebaut:
+      Der Kern liest einen gespeicherten Namen an einer Stelle als Uhr und
+      urteilt je Rand, ob ein Kalender eine Zone behält; sichtbar ändert
+      sich nichts.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
