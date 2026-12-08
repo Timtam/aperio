@@ -12719,6 +12719,7 @@ mod tests {
                 clear_recurrence: false,
                 clear_zone: false,
                 clear_end_zone: false,
+                zones_read_only: false,
                 organized_elsewhere: false,
                 id: id.to_string(),
                 calendar_id: "cal".into(),

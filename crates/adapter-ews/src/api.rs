@@ -235,6 +235,14 @@ pub struct SyncedFolderState {
 /// the read rule needs, so a folder state with a lower `parser` is dropped and
 /// the folder drained from scratch once.
 ///
+/// Raise `windows_tz::READ_RULE` with it, or the host's cached rows may never
+/// get the new field: this version is not in the events token, and the
+/// reminder scan's read (`get_events`) shares the folder state, so it can
+/// drain the folder first; the host's next delta then resumes from its cookie
+/// and emits only what changed. A new `READ_RULE` makes that delta emit every
+/// item again. (8 came without one; `READ_RULE` 8, merged a day later,
+/// carried it to the host.)
+///
 /// 1: stage 4 review — items carry `end_time_zone` (decision 43b).
 /// 2: items carry `my_response_type`, whether the mailbox organizes them
 ///    (decision 70a).
@@ -2302,6 +2310,7 @@ pub(crate) fn build_event_from_new(
         clear_recurrence: false,
         clear_zone: false,
         clear_end_zone: false,
+        zones_read_only: false,
         organized_elsewhere: false,
         send_invitations: false,
         truncate_tail_overrides: false,
@@ -3207,6 +3216,7 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             id: "S:ITEM-ID|CK-V1".into(),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -3702,6 +3712,7 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             // Occurrence-prefixed id — update_event should resolve
             // master via GetItem before issuing the UpdateItem.
@@ -3841,6 +3852,7 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             id: override_id.clone(),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -4037,6 +4049,7 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             id: crate::mapping::encode_override_event_id("M:MASTER-ID|MCK-V1", original_start),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -4183,6 +4196,7 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             id: crate::mapping::encode_override_event_id("M:MASTER-ID|MCK-V1", start),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -4358,6 +4372,7 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             id: crate::mapping::encode_override_event_id("M:MASTER-ID|MCK-V1", original_start),
             calendar_id: "FOLDER-ID|FCK".into(),
@@ -4663,6 +4678,7 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: false,
             id: "S:ITEM-ID|CK-V1".into(),
             calendar_id: "FOLDER-ID|FCK".into(),

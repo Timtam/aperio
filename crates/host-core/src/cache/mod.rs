@@ -115,6 +115,17 @@ mod tests;
 /// (`replace_listing`), so the field reaches every reachable account on the
 /// next pass. The notes on 4, 6 and 9, and the calendar half of 3, predate
 /// that reading (DESIGN-event-time-zone.md, T8, 4a).
+///
+/// Nor does a change in one adapter's reading that its events token names
+/// (CalDAV's zone reading, Google's and Microsoft 365's `READING_RULE`):
+/// raising that reads only that adapter's calendars again
+/// (DESIGN-event-time-zone.md, G3, P4, H4). Exchange's `READ_RULE` only
+/// re-emits the items its adapter has cached, without asking Exchange. A
+/// field its item parser did not keep needs `ITEM_PARSER` (adapter-ews
+/// `api.rs`) and `READ_RULE` together: the parser drains the folders again
+/// but is not in the events token, and the reminder scan's read shares the
+/// folder state and can drain first, after which the host's next delta
+/// emits only what changed unless the token's `READ_RULE` changed too.
 pub const CACHE_GENERATION: u32 = 12;
 
 /// `user_prefs` key holding the cache generation last applied on this device.

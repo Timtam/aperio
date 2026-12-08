@@ -78,6 +78,7 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zones_read_only: false,
             organized_elsewhere: true,
             id: "ev-1".into(),
             calendar_id: "cal".into(),

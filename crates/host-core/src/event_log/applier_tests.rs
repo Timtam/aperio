@@ -53,6 +53,7 @@ fn fixture_event(id: &str, calendar_id: &str) -> Event {
         clear_recurrence: false,
         clear_zone: false,
         clear_end_zone: false,
+        zones_read_only: false,
         organized_elsewhere: false,
         id: id.into(),
         calendar_id: calendar_id.into(),

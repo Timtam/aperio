@@ -247,6 +247,21 @@ pub struct Event {
     /// event (E9). `None` and always written as for [`tzid`](Self::tzid).
     #[serde(default)]
     pub end_tzid: Option<String>,
+    /// The reader holds this row as one occurrence of a series whose rule it
+    /// does not read, so the row's zones ([`tzid`](Self::tzid),
+    /// [`end_tzid`](Self::end_tzid)) are not its own to change, whether it
+    /// carries any or not (DESIGN-event-time-zone.md, H4): the editors are to
+    /// show them read-only (stage 2f; nothing reads this before). An
+    /// occurrence whose series the reader holds is not marked; there the
+    /// calendar's [`occurrence_zone`](Calendar::occurrence_zone) decides.
+    ///
+    /// Read-only, set by the adapter on read; kept only in the cache of
+    /// external events, never synced. `false` on a single event, on a series
+    /// and on every row of a local calendar. Not part of [`NewEvent`]: a copy
+    /// or a move into another calendar is a single event there, with zones of
+    /// its own.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub zones_read_only: bool,
     pub color_label: Option<ColorLabelId>,
     /// Transport-only native per-event color as `#RRGGBB`, used only with
     /// providers that store a color on the event itself (RFC 7986 `COLOR`,
@@ -1527,7 +1542,7 @@ mod as_read_tests {
             "deletions_not_restored": ["2026-12-07T09:00:00Z"],
             "original_left_in": "private", "keep_attendees": true,
             "keep_fields": ["title"], "clear_attendees": true, "clear_recurrence": true,
-            "clear_zone": true, "clear_end_zone": true,
+            "clear_zone": true, "clear_end_zone": true, "zones_read_only": true,
             "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
             "etag": "ck2"
         }))
@@ -1554,6 +1569,56 @@ mod as_read_tests {
         assert_eq!(read.attendees, sent.attendees);
         assert_eq!(read.recurrence, sent.recurrence);
         assert_eq!(read.etag, sent.etag);
+        // What the reader said of the row is a read fact, no write signal.
+        assert!(read.zones_read_only, "a read fact stays: {json}");
+    }
+
+    /// The reader's mark on a row whose zones are not its own (H4): off the
+    /// wire where false, so every other row's JSON stays as it was, and false
+    /// where a payload from before it does not say it.
+    #[test]
+    fn zones_read_only_is_off_the_wire_when_false_and_reads_false_when_missing() {
+        let row = serde_json::json!({
+            "id": "e1", "calendar_id": "work", "title": "Call",
+            "description": null, "location": null,
+            "start": "2026-11-30T09:00:00Z", "end": "2026-11-30T10:00:00Z",
+            "all_day": false, "recurrence": null, "color_label": null,
+            "reminders": [], "sound": null, "attendees": [],
+            "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
+            "etag": null
+        });
+        let old: Event = serde_json::from_value(row.clone()).unwrap();
+        assert!(!old.zones_read_only);
+        let json = serde_json::to_value(&old).unwrap();
+        assert!(json.get("zones_read_only").is_none(), "{json}");
+        let marked = Event {
+            zones_read_only: true,
+            ..old
+        };
+        let json = serde_json::to_value(&marked).unwrap();
+        assert_eq!(json["zones_read_only"], serde_json::json!(true));
+        let back: Event = serde_json::from_value(json).unwrap();
+        assert!(back.zones_read_only);
+    }
+
+    /// A copy or a move builds a new event from a read row, often by spreading
+    /// it: the mark stays behind, as the copy is a single event in its new
+    /// calendar, with zones of its own.
+    #[test]
+    fn a_create_spread_from_a_marked_row_carries_no_mark() {
+        let spread = serde_json::json!({
+            "id": "e1", "calendar_id": "work", "title": "Call",
+            "description": null, "location": null,
+            "start": "2026-11-30T09:00:00Z", "end": "2026-11-30T10:00:00Z",
+            "all_day": false, "recurrence": null, "tzid": null, "end_tzid": null,
+            "color_label": null, "reminders": [], "sound": null, "attendees": [],
+            "zones_read_only": true,
+            "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
+            "etag": null
+        });
+        let new: NewEvent = serde_json::from_value(spread).unwrap();
+        let json = serde_json::to_value(&new).unwrap();
+        assert!(json.get("zones_read_only").is_none(), "{json}");
     }
 }
 

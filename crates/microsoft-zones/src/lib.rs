@@ -51,7 +51,10 @@
 //! [`READ_RULE`] names how an id becomes a zone here. Each adapter that caches
 //! what it read names it beside the table in what it keeps (Exchange through
 //! its own `READ_RULE`, which a test there pins to this one), so a change
-//! reads every cached event again.
+//! reads every cached event again. Microsoft 365 names its own reading
+//! (`READING_RULE` in its mapping) beside the table and this rule, so a
+//! change only Graph makes never reads Exchange again
+//! (DESIGN-event-time-zone.md, H4).
 
 #![forbid(unsafe_code)]
 

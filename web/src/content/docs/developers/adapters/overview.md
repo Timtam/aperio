@@ -149,7 +149,13 @@ when caching:
 > not ask what the calendar holds, as nothing could be found, and says so. An
 > adapter that starts reading a field the cache holds needs a
 > `CACHE_GENERATION` bump (`host_core::cache`), or unchanged rows never get it
-> (generation 8 did this for the UID). A calendar listing is not such a field:
+> (generation 8 did this for the UID). An adapter whose events token names
+> its own reading (CalDAV's zone reading, Google's and Microsoft 365's
+> `READING_RULE`) raises that instead, which reads only its own calendars
+> again. Exchange's `READ_RULE` only re-emits the items the adapter has
+> cached, without asking Exchange; a field its item parser did not keep needs
+> `ITEM_PARSER` and `READ_RULE` together (see the Exchange page). A calendar
+> listing is not such a field:
 > every pass reads it anew and replaces what changed, so a new field on
 > `Calendar` reaches every account on the next pass (generation 9 bumped for
 > `invitation_import` and `keeps_uid` anyway).
@@ -177,6 +183,15 @@ when caching:
 > occurrence zone and a zone a save can take away. The manifest no longer
 > names zones:
 > `recurrence.time_zones` in a `plugin.json` is refused.
+
+> **A row whose zones are not its own.** `Event::zones_read_only` marks a
+> row the reader holds as one occurrence of a series whose rule it does not
+> read (decision H4): its zones are not its own to change, and the editors
+> are to show them read-only (from stage 2f). Only a reader sets it,
+> and `NewEvent` has no such field, so a copy or move into another calendar
+> never carries it. Microsoft 365 sets it on every occurrence and exception
+> row; an adapter that reads its series leaves it false and lets
+> `occurrence_zone` decide.
 
 > **Invitations from a file.** `Calendar::invitation_import` says what
 > creating a meeting someone else organizes does in a calendar: `kept`
