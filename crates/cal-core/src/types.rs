@@ -168,10 +168,26 @@ pub struct Calendar {
     /// nothing written that the reader would not keep.
     #[serde(default)]
     pub occurrence_zone: bool,
+    /// Whether a save here can take an event's zone away, leaving it without
+    /// a zone of its own ("Keine eigene Zeitzone", E10; T8, decision H3 of
+    /// DESIGN-event-time-zone.md). The device calendars say no: their rows
+    /// carry no version tag, so nothing proves a zone removed, and an update
+    /// leaves the platform's zone where Aperio sends none (A1). Where not, the
+    /// editors are to keep that row in the zone list, marked, and not let it
+    /// be chosen (stage 2f; nothing reads this before). `#[serde(default)]`
+    /// reads older payloads as yes: nothing refused it before the calendars
+    /// said so.
+    #[serde(default = "zone_clearable")]
+    pub clears_zone: bool,
 }
 
 /// [`Calendar::end_zone`]'s default for a payload that does not say it.
 fn end_zone_kept() -> bool {
+    true
+}
+
+/// [`Calendar::clears_zone`]'s default for a payload that does not say it.
+fn zone_clearable() -> bool {
     true
 }
 
@@ -1447,11 +1463,11 @@ mod calendar_zone_tests {
     use super::*;
 
     /// A listing or snapshot written before the calendars said anything about
-    /// zones (T8) reads as every zone, an end zone and no occurrence zone:
-    /// what nothing refused before, and nothing written that a reader would
-    /// not keep (F1).
+    /// zones (T8) reads as every zone, an end zone, no occurrence zone and a
+    /// zone a save can take away: what nothing refused before, and nothing
+    /// written that a reader would not keep (F1).
     #[test]
-    fn an_older_calendar_reads_every_zone_an_end_zone_and_no_occurrence_zone() {
+    fn an_older_calendar_reads_the_zone_defaults() {
         let old: Calendar = serde_json::from_value(serde_json::json!({
             "id": "work", "name": "Work", "color": null, "read_only": false
         }))
@@ -1459,6 +1475,7 @@ mod calendar_zone_tests {
         assert_eq!(old.time_zones, CalendarZones::Every);
         assert!(old.end_zone);
         assert!(!old.occurrence_zone);
+        assert!(old.clears_zone);
     }
 
     /// What a calendar says goes out under the names the editors read
@@ -1467,7 +1484,8 @@ mod calendar_zone_tests {
     fn a_calendar_says_its_zones_under_the_names_the_editors_read() {
         let said: Calendar = serde_json::from_value(serde_json::json!({
             "id": "work", "name": "Work", "color": null, "read_only": false,
-            "time_zones": ["Europe/Berlin"], "end_zone": false, "occurrence_zone": true
+            "time_zones": ["Europe/Berlin"], "end_zone": false, "occurrence_zone": true,
+            "clears_zone": false
         }))
         .unwrap();
         assert_eq!(
@@ -1476,10 +1494,12 @@ mod calendar_zone_tests {
         );
         assert!(!said.end_zone);
         assert!(said.occurrence_zone);
+        assert!(!said.clears_zone);
         let json = serde_json::to_value(&said).unwrap();
         assert_eq!(json["time_zones"], serde_json::json!(["Europe/Berlin"]));
         assert_eq!(json["end_zone"], serde_json::json!(false));
         assert_eq!(json["occurrence_zone"], serde_json::json!(true));
+        assert_eq!(json["clears_zone"], serde_json::json!(false));
         let none = Calendar {
             time_zones: CalendarZones::NoZone,
             ..said

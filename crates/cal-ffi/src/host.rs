@@ -15952,8 +15952,9 @@ mod tests {
         }
     }
 
-    /// A bridge with full access that answers every read with one canned
-    /// event row and records the JSON an update hands it.
+    /// A bridge with full access that answers every read, create and update
+    /// with one canned event row and records the JSON a create or an update
+    /// hands it.
     struct RowBridge {
         row: String,
         /// The calendar listing the bridge answers; empty, none.
@@ -15977,8 +15978,9 @@ mod tests {
         fn get_events(&self, _: String, _: String, _: String) -> Result<String, DeviceCalError> {
             Ok(format!("[{}]", self.row))
         }
-        fn create_event(&self, _: String, _: String) -> Result<String, DeviceCalError> {
-            Err(DeviceCalError::Unavailable)
+        fn create_event(&self, _: String, json: String) -> Result<String, DeviceCalError> {
+            self.written.lock().unwrap().push(json);
+            Ok(self.row.clone())
         }
         fn update_event(&self, json: String) -> Result<String, DeviceCalError> {
             self.written.lock().unwrap().push(json);
@@ -16086,10 +16088,11 @@ mod tests {
     fn reads_the_calendar_zone_facts_of_the_contract() {
         // What each bridge's listCalendars says of a calendar's zones (T8,
         // DESIGN-event-time-zone.md), read through the provider the host
-        // builds: the end zone is the platform's own statement, every zone
-        // and no occurrence zone the adapter's (P2, T9). A bridge that leaves
-        // the key out keeps no end zone. check-ffi-bridges.mjs holds each
-        // bridge's listing to the same file.
+        // builds: the end zone and the zone names are the platform's own
+        // statement (P2), no occurrence zone and no zone taken away the
+        // adapter's (T9, A1, H3). A bridge that leaves the keys out keeps no
+        // end zone and every zone. check-ffi-bridges.mjs holds each bridge's
+        // listing to the same file.
         use cal_core::CalendarFeature;
         const CONTRACT: &str = include_str!("../../../shared/contracts/deviceEventZones.json");
         let contract: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
@@ -16098,12 +16101,19 @@ mod tests {
             facts.keys().map(String::as_str).collect::<Vec<_>>(),
             ["android", "ios"]
         );
+        let names = &contract["calendar"]["zoneNames"];
+        let key = names["key"].as_str().unwrap();
+        let keeps: Vec<String> = serde_json::from_value(names["keeps"].clone()).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let listed = |said: &serde_json::Map<String, serde_json::Value>| {
+        let row_said = |said: &serde_json::Map<String, serde_json::Value>| {
             let mut row = serde_json::json!({ "id": "7", "name": "Kalender" });
             row.as_object_mut().unwrap().extend(said.clone());
+            row
+        };
+        let listed = |said: &serde_json::Map<String, serde_json::Value>| {
+            let row = row_said(said);
             let bridge = Arc::new(RowBridge {
                 row: String::new(),
                 calendars: format!("[{row}]"),
@@ -16119,17 +16129,101 @@ mod tests {
                 .remove(0)
         };
         for (platform, said) in facts {
-            let said = said.as_object().unwrap();
-            let calendar = listed(said);
+            let mut said = said.as_object().unwrap().clone();
+            said.insert(key.to_string(), names["sample"].clone());
+            let calendar = listed(&said);
             assert_eq!(
                 calendar.end_zone,
                 said["end_zone"].as_bool().unwrap(),
                 "{platform}"
             );
-            assert_eq!(calendar.time_zones, cal_core::CalendarZones::Every);
+            assert_eq!(
+                calendar.time_zones,
+                cal_core::CalendarZones::Only(keeps.clone()),
+                "{platform}"
+            );
             assert!(!calendar.occurrence_zone, "{platform}");
+            assert!(!calendar.clears_zone, "{platform}");
         }
-        assert!(!listed(&serde_json::Map::new()).end_zone);
+        let bare = listed(&serde_json::Map::new());
+        assert!(!bare.end_zone);
+        assert_eq!(bare.time_zones, cal_core::CalendarZones::Every);
+        // A new event's zone goes out as the platform lists it; an update
+        // sends a read zone as read (3a), though the list names it otherwise.
+        let mut said = serde_json::Map::new();
+        said.insert(key.to_string(), names["sample"].clone());
+        let event = serde_json::json!({
+            "id": "41", "calendar_id": "7", "title": "Call",
+            "start": "2026-06-21T09:00:00Z", "end": "2026-06-21T10:00:00Z",
+            "all_day": false, "tzid": "Europe/Berlin"
+        });
+        let range = cal_core::DateRange::new(
+            "2026-06-01T00:00:00Z".parse().unwrap(),
+            "2026-07-01T00:00:00Z".parse().unwrap(),
+        );
+        let bridge_for = |row: &serde_json::Value| {
+            let bridge = Arc::new(RowBridge {
+                row: row.to_string(),
+                calendars: format!("[{}]", row_said(&said)),
+                written: Mutex::new(Vec::new()),
+            });
+            let adapter =
+                adapter_device_calendar::DeviceAdapter::new(Arc::new(BridgeDeviceProvider {
+                    bridge: bridge.clone(),
+                }));
+            (bridge, adapter)
+        };
+        let last_written = |bridge: &RowBridge| -> serde_json::Value {
+            serde_json::from_str(bridge.written.lock().unwrap().last().unwrap()).unwrap()
+        };
+        for (chosen, sent) in names["writes"].as_object().unwrap() {
+            let (bridge, adapter) = bridge_for(&event);
+            let read = runtime
+                .block_on(adapter.get_events("7", range))
+                .unwrap()
+                .remove(0);
+            runtime
+                .block_on(adapter.create_event(
+                    "7",
+                    cal_core::NewEvent {
+                        title: read.title.clone(),
+                        description: None,
+                        location: None,
+                        start: read.start,
+                        end: read.end,
+                        all_day: false,
+                        recurrence: None,
+                        tzid: Some(chosen.clone()),
+                        end_tzid: None,
+                        color_label: None,
+                        color_hex: None,
+                        reminders: Vec::new(),
+                        sound: None,
+                        attendees: Vec::new(),
+                        send_invitations: false,
+                        organizer: None,
+                        organized_elsewhere: false,
+                        uid_to_keep: None,
+                        keeps_invitation: false,
+                        invites_by_file: false,
+                    },
+                ))
+                .unwrap();
+            assert_eq!(&last_written(&bridge)["tzid"], sent, "{chosen}");
+            let mut stored = event.clone();
+            stored["tzid"] = serde_json::json!(chosen);
+            let (bridge, adapter) = bridge_for(&stored);
+            let read = runtime
+                .block_on(adapter.get_events("7", range))
+                .unwrap()
+                .remove(0);
+            runtime.block_on(adapter.update_event(read)).unwrap();
+            assert_eq!(
+                last_written(&bridge)["tzid"],
+                serde_json::json!(chosen),
+                "{chosen}"
+            );
+        }
     }
 
     #[test]

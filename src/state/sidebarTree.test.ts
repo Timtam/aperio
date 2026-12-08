@@ -50,6 +50,7 @@ invites_by_file: false,
 time_zones: 'all',
 end_zone: true,
 occurrence_zone: false,
+clears_zone: true,
 });
 
 const makeTaskList = (

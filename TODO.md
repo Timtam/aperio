@@ -1117,7 +1117,9 @@ Vorschläge sind nicht aufgenommen.
       ↳ Stufe 2 entschieden (H1 bis H7, 2026-12-07) und in sieben
       Schritten geplant (DESIGN-event-time-zone.md, „Stufe 2 in sieben
       Schritten“). 2a gebaut: Die Felder eines Formulars tragen eine Uhr
-      je Rand; sichtbar ändert sich nichts.
+      je Rand; sichtbar ändert sich nichts. 2b gebaut: Die Gerätekalender
+      nennen die Zonen ihrer Plattform und sagen, dass ein Speichern dort
+      keine Zone nehmen kann; sichtbar nur auf den Umwegen unten.
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines
@@ -1210,7 +1212,7 @@ Vorschläge sind nicht aufgenommen.
       - eine Wiederholung, die man erst in einem anderen Kalender wählt,
         bevor man zu einem Gerätekalender wechselt (das Handy liest das Feld
         dann leer vor, und die Zonen-Auswahl der Serie erscheint, weil der
-        Kalender „alle“ Zonen sagt);
+        Kalender Zonen speichert, seit 2b die Liste seiner Plattform);
       - die Importliste des Handys (mobile/src/screens/FileImportScreen.tsx
         → `importedCreate`), die eine Serie aus der Datei als Einzeltermin
         schreibt und als importiert meldet;

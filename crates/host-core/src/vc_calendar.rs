@@ -199,6 +199,7 @@ impl CalendarFeature for VcCalendar {
             time_zones: cal_core::CalendarZones::Every,
             end_zone: true,
             occurrence_zone: false,
+            clears_zone: true,
         }])
     }
 

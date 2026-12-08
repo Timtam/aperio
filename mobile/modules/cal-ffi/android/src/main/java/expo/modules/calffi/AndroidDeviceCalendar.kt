@@ -26,7 +26,7 @@ import uniffi.cal_ffi.DeviceEventStoreBridge
  * adapter then declares only `Capability::Calendar`).
  *
  * It emits the same small intermediate shape the iOS bridge does
- * (`id`/`name`/`read_only`/`color_hex`/`end_zone` for calendars; `id`/`calendar_id`/`title`/
+ * (`id`/`name`/`read_only`/`color_hex`/`end_zone`/`zone_names` for calendars; `id`/`calendar_id`/`title`/
  * `start`/`end`/… for events); the Rust adapter maps it onto `cal_core`. Dates
  * cross as RFC-3339 (UTC `Instant`s); CalendarProvider stores epoch millis.
  * An event's zones cross raw as `tzid` (`EVENT_TIMEZONE`) and `end_tzid`
@@ -83,6 +83,11 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
      *  lists (`java.util.TimeZone`, every API level), exactly as spelled. */
     private val listedZones: Set<String> by lazy { java.util.TimeZone.getAvailableIDs().toHashSet() }
 
+    /** The same names, sorted, as every calendar row lists them for Rust: the
+     *  zones an event here can keep (DESIGN-event-time-zone.md, P2;
+     *  shared/contracts/deviceEventZones.json). */
+    private val zoneNames: List<String> by lazy { listedZones.sorted() }
+
     /** Aperio's record that it asked for the calendar permission on THIS device.
      *  In noBackupFilesDir on purpose: Auto Backup and a move to a new phone must
      *  not carry it, because the grant does not travel either. */
@@ -138,6 +143,7 @@ class AndroidDeviceCalendar(private val context: Context) : DeviceEventStoreBrid
         // EVENT_END_TIMEZONE: an event's end keeps a zone of its own
         // (DESIGN-event-time-zone.md, T8; shared/contracts/deviceEventZones.json).
         obj.put("end_zone", true)
+        obj.put("zone_names", JSONArray(zoneNames))
         rows.add(obj)
       }
     }

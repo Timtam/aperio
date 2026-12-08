@@ -85,6 +85,7 @@ impl LocalAdapter {
             time_zones: cal_core::CalendarZones::Every,
             end_zone: true,
             occurrence_zone: false,
+            clears_zone: true,
         })
     }
 
@@ -244,6 +245,7 @@ impl LocalAdapter {
             time_zones: cal_core::CalendarZones::Every,
             end_zone: true,
             occurrence_zone: false,
+            clears_zone: true,
         }))
     }
 
@@ -357,6 +359,7 @@ impl CalendarFeature for LocalAdapter {
                     time_zones: cal_core::CalendarZones::Every,
                     end_zone: true,
                     occurrence_zone: false,
+                    clears_zone: true,
                 });
             }
             Ok(out)

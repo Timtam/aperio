@@ -82,6 +82,7 @@ pub fn map_calendar(entry: CalendarListEntry) -> Calendar {
         time_zones: cal_core::CalendarZones::Every,
         end_zone: true,
         occurrence_zone: false,
+        clears_zone: true,
     }
 }
 

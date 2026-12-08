@@ -770,6 +770,7 @@ mod tests {
                 time_zones: cal_core::CalendarZones::Every,
                 end_zone: true,
                 occurrence_zone: false,
+                clears_zone: true,
             },
             cal_core::Calendar {
                 color_label: None,
@@ -790,6 +791,7 @@ mod tests {
                 time_zones: cal_core::CalendarZones::Every,
                 end_zone: true,
                 occurrence_zone: false,
+                clears_zone: true,
             },
         ];
         apply_to_calendars(&repo, &mut cals);
@@ -840,6 +842,7 @@ mod tests {
                 time_zones: cal_core::CalendarZones::Every,
                 end_zone: true,
                 occurrence_zone: false,
+                clears_zone: true,
             },
             cal_core::Calendar {
                 color_label: None,
@@ -860,6 +863,7 @@ mod tests {
                 time_zones: cal_core::CalendarZones::Every,
                 end_zone: true,
                 occurrence_zone: false,
+                clears_zone: true,
             },
         ];
         apply_color_to_calendars(&repo, &mut cals);

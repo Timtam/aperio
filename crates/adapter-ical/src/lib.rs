@@ -380,6 +380,7 @@ impl CalendarFeature for IcalAdapter {
             time_zones: cal_core::CalendarZones::Every,
             end_zone: true,
             occurrence_zone: false,
+            clears_zone: true,
         }])
     }
 
