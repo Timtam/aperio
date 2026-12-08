@@ -664,8 +664,9 @@ export type ZoneSaveStep =
   /** The new clock waits for the moved start, and keeping the series' zone
    *  instead (H10's "Ja") would be refused: neither saves now
    *  (`keepRuleZoneRefusedText`). `refusal` is the kept form's; `undo` what
-   *  lets the new zone apply: the start put back, or, for a series that
-   *  opened all-day, all-day back on, as the core waits for its start
+   *  ends the wait: the start put back (the save then asks about the new
+   *  zone), or, for a series that opened all-day, all-day back on (it saves
+   *  without a zone) or another calendar, as the core waits for its start
    *  whatever it says (138a). */
   | { kind: 'keepRefused'; refusal: ZoneSaveRefusal; ruleZone: string | null; undo: 'start' | 'allDay' }
   /** The weekday question first (H9): its answer applies with
@@ -691,10 +692,12 @@ export type ZoneSaveStep =
 /**
  * The save's zone step (H8 to H10): refused first, else the series' clock
  * change a switch left pending (it waits or asks), else the zones to write.
- * A clock change whose answers cannot be written is asked all the same, so
- * "Zeitzone nicht ändern" and cancelling stay open. In the tail of "Dieses
- * und alle folgenden", whose save waits for 2g, the core keeps no zone
- * (`keepRuleZoneStep` is `null`).
+ * Where the new clock waits for the moved start, no zone can be picked at the
+ * start, so keeping the series' zone (H10) comes before a refusal. A clock
+ * change whose answers cannot be written is asked all the same, so
+ * cancelling stays open, and "Zeitzone nicht ändern" where keeping can be
+ * saved. In the tail of "Dieses und alle folgenden", whose save waits for 2g,
+ * the core keeps no zone (`keepRuleZoneStep` is `null`).
  */
 export function zoneSaveStep(
   form: EventZoneForm,
@@ -704,20 +707,22 @@ export function zoneSaveStep(
 ): ZoneSaveStep {
   const saved = eventZonesToSave(form, changed);
   if (saved === null) return { kind: 'none' };
-  if (saved.refusal !== undefined) return { kind: 'refused', refusal: saved.refusal };
   const pending = saved.clockChange;
+  // The new clock waits for the moved start (138a): until it is saved, no
+  // zone can be picked at the start, so a refusal of this form cannot be met
+  // by another zone. "Ja" keeps the series' zone and saves (H10); where that
+  // save would be refused too, that is said instead of the question.
+  const kept = pending?.wait === 'start' ? keptRefusal(form, changed) : undefined;
+  if (pending !== undefined && kept !== undefined) {
+    const ruleZone = pending.ask.fromTzid;
+    if (kept === null) return { kind: 'wait', wait: 'start', ruleZone };
+    const undo = form.opened?.all_day === true ? 'allDay' : 'start';
+    return { kind: 'keepRefused', refusal: kept, ruleZone, undo };
+  }
+  if (saved.refusal !== undefined) return { kind: 'refused', refusal: saved.refusal };
   if (pending === undefined) return { kind: 'write', saved };
   const ruleZone = pending.ask.fromTzid;
-  if (pending.wait !== null) {
-    // "Ja" keeps the series' zone and saves (H10): where that save would be
-    // refused, that is said now instead of the question.
-    const refusal = pending.wait === 'start' ? keptRefusal(form, changed) : null;
-    if (refusal !== null) {
-      const undo = form.opened?.all_day === true ? 'allDay' : 'start';
-      return { kind: 'keepRefused', refusal, ruleZone, undo };
-    }
-    return { kind: 'wait', wait: pending.wait, ruleZone };
-  }
+  if (pending.wait !== null) return { kind: 'wait', wait: pending.wait, ruleZone };
   // The core settles a change only where the start names an instant.
   const question = askedClockChange(pending.ask, fields, rule);
   if (question === null) return { kind: 'none' };
@@ -732,15 +737,16 @@ export function zoneSaveStep(
     state: pending.answered,
     ruleZone,
     newZone: pending.ask.toTzid,
-    keepRefusal: keptRefusal(form, changed),
+    keepRefusal: keptRefusal(form, changed) ?? null,
   };
 }
 
 /** Why the save would be refused with the series' zone kept
- *  (`keepRuleZone`), or `null`: also where the core keeps no zone. */
-function keptRefusal(form: EventZoneForm, changed: ZoneChanges): ZoneSaveRefusal | null {
+ *  (`keepRuleZone`): `null` where it would not, `undefined` where the core
+ *  keeps no zone here (the tail of "Dieses und alle folgenden"). */
+function keptRefusal(form: EventZoneForm, changed: ZoneChanges): ZoneSaveRefusal | null | undefined {
   const kept = keepRuleZone(form);
-  if (kept === null) return null;
+  if (kept === null) return undefined;
   return eventZonesToSave({ ...form, state: kept.state }, changed)?.refusal ?? null;
 }
 

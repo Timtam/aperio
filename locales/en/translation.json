@@ -2009,10 +2009,11 @@
           "why": {
             "unusable": "this device cannot use that time zone",
             "not_storable": "this calendar cannot store that time zone",
+            "not_storable_end": "this calendar cannot store the end's time zone {{zone}}",
             "end_zone": "this calendar keeps no time zone of its own for the end",
             "keeps_zone": "this calendar cannot take an event's time zone away"
           },
-          "undo": "Put the start back, then the new time zone applies.",
+          "undo": "Put the start back first.",
           "undoAllDay": "Turn “All day” back on, or choose another calendar."
         },
         "announce": {
@@ -2720,7 +2721,8 @@
           "rule": "{{days}}, as the rule says, is not possible: {{reason}}.",
           "now": "The days where the events fall now are not possible: {{reason}}.",
           "keep": "Staying on {{clock}} is not possible: {{why}}."
-        }
+        },
+        "otherZone": "Choose another time zone or another calendar."
       },
       "announce": {
         "typed": "Series time zone: {{clock}}. The times stay as typed and now apply on this clock: {{times}}.",

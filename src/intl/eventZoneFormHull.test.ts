@@ -27,6 +27,7 @@ import {
   zoneSaveStep,
   type EdgeView,
   type EventZoneForm,
+  type EventZoneState,
   type RuleFacts,
   type ZoneReference,
 } from '../../shared/eventZoneForm';
@@ -459,8 +460,8 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     const editor = { isEdit: true, isOccurrence: false, scope: 'series', imported: false, readOnly: false } as const;
     const all = { time_zones: 'all', end_zone: true, occurrence_zone: true, clears_zone: true } as const;
     const tokyoOnly = { ...all, time_zones: ['Asia/Tokyo'] };
-    const fields = fieldsAt('2026-12-07T08:00:00Z', '2026-12-07T09:00:00Z', BERLIN);
-    const formAt = (calendar: EventZoneForm['calendar'], allDay: boolean, state = openEventZones(opened)) =>
+    type Calendar = EventZoneForm['calendar'];
+    const formAt = (calendar: Calendar, allDay: boolean, state: EventZoneState, fields: ClockFields) =>
       eventZoneFormOf({
         editor,
         opened,
@@ -474,19 +475,70 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
         baselineStart: '2026-12-07T08:00:00Z',
         state,
       });
-    const situation = (calendar: EventZoneForm['calendar'], allDay: boolean) => {
-      const { editor: e, opened: o, calendar: c, now } = formAt(calendar, allDay);
-      return { editor: e, opened: o, calendar: c, now };
+    /** The form switched to `calendar` and `allDay`, as the shell leaves it. */
+    const switched = (from: EventZoneForm, fields: ClockFields, calendar: Calendar, allDay: boolean) => {
+      const { editor: e, opened: o, calendar: c, now } = formAt(calendar, allDay, from.state, fields);
+      const next = switchEdgeZones(from, { editor: e, opened: o, calendar: c, now }, fields)!;
+      return { form: formAt(calendar, allDay, next.state, next.fields), fields: next.fields };
     };
-    const timed = switchEdgeZones(formAt(all, true), situation(all, false), fields);
-    const moved = switchEdgeZones(formAt(all, false, timed!.state), situation(tokyoOnly, false), timed!.fields);
-    const form = formAt(tokyoOnly, false, moved!.state);
-    const step = zoneSaveStep(form, { times: true, rule: false }, moved!.fields, WEEKLY);
+    const start = fieldsAt('2026-12-07T08:00:00Z', '2026-12-07T09:00:00Z', BERLIN);
+    const timed = switched(formAt(all, true, openEventZones(opened), start), start, all, false);
+    const moved = switched(timed.form, timed.fields, tokyoOnly, false);
+    const step = zoneSaveStep(moved.form, { times: true, rule: false }, moved.fields, WEEKLY);
     expect(step).toEqual({
       kind: 'keepRefused',
       refusal: { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' },
       ruleZone: 'Europe/Berlin',
       undo: 'allDay',
+    });
+    // Its ways out save: all-day back on writes no zone, and another
+    // calendar the series' zone.
+    const allDay = switched(moved.form, moved.fields, tokyoOnly, true);
+    expect(zoneSaveStep(allDay.form, { times: false, rule: false }, allDay.fields, WEEKLY)).toEqual({
+      kind: 'write',
+      saved: { tzid: null, end_tzid: null },
+    });
+    const back = switched(moved.form, moved.fields, all, false);
+    expect(zoneSaveStep(back.form, { times: true, rule: false }, back.fields, WEEKLY)).toEqual({
+      kind: 'write',
+      saved: { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
+    });
+  });
+
+  it('a refused new zone that waits for the moved start asks "Ohne neue Zeitzone speichern?" first', () => {
+    // No zone can be picked at the start until it is saved: the refusal's
+    // "Wähle eine andere Zeitzone" could not be followed, and "Ja" saves.
+    const waits = formOf('save-after-a-switch-waits-and-names-the-rule-zone');
+    const fields = fieldsAt('2026-12-07T09:30:00Z', '2026-12-07T10:00:00Z', TOKYO);
+    const changed = { times: true, rule: false };
+    const waitsStill = { kind: 'wait', wait: 'start', ruleZone: 'Europe/Berlin' };
+    // Tokyo cannot be used on this device, with changed times (26a).
+    const unusable: EventZoneForm = { ...waits, device: { zone: 'Europe/Berlin', unusable: ['Asia/Tokyo'] } };
+    expect(eventZonesToSave(unusable, changed)?.refusal).toEqual({ reason: 'unusable', zone: 'Asia/Tokyo' });
+    expect(zoneSaveStep(unusable, changed, fields, WEEKLY)).toEqual(waitsStill);
+    const kept = keepRuleZoneStep(unusable, fields)!;
+    expect(zoneSaveStep({ ...unusable, state: kept.state }, changed, kept.fields, WEEKLY)).toEqual({
+      kind: 'write',
+      saved: { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
+    });
+    // Moved to a calendar that stores only Berlin: Tokyo is not stored there.
+    const berlinOnly: EventZoneForm = {
+      ...waits,
+      calendar: { time_zones: ['Europe/Berlin'], end_zone: true, occurrence_zone: true, clears_zone: true },
+      now: { ...waits.now, calendarMoved: true },
+    };
+    expect(eventZonesToSave(berlinOnly, changed)?.refusal?.reason).toBe('not_storable');
+    expect(zoneSaveStep(berlinOnly, changed, fields, WEEKLY)).toEqual(waitsStill);
+    // Where Berlin would be refused too, neither saves.
+    const neither: EventZoneForm = {
+      ...waits,
+      device: { zone: 'Europe/Berlin', unusable: ['Asia/Tokyo', 'Europe/Berlin'] },
+    };
+    expect(zoneSaveStep(neither, changed, fields, WEEKLY)).toEqual({
+      kind: 'keepRefused',
+      refusal: { reason: 'unusable', zone: 'Europe/Berlin' },
+      ruleZone: 'Europe/Berlin',
+      undo: 'start',
     });
   });
 
@@ -502,7 +554,10 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     const rule = { ...WEEKLY, rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' };
     const step = zoneSaveStep(late, { times: false, rule: false }, fields, rule);
     if (step.kind !== 'ask') throw new Error(step.kind);
-    expect(step.keepRefusal).toEqual({ reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' });
+    expect([step.ruleZone, step.keepRefusal]).toEqual([
+      'Europe/Berlin',
+      { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' },
+    ]);
   });
 
   it("an answer's own moves are no change of the user's (26a)", () => {
@@ -539,7 +594,7 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
         zoneSaveStep(after, changesOf(applied.fields, rrule, reference), applied.fields, { ...rule, rrule });
       // Measured against the opened form, the answer's own moves would be
       // refused as changes; against the reference it moved, they are none.
-      expect(saveWith(opened).kind).toBe('refused');
+      expect(saveWith(opened)).toEqual({ kind: 'refused', refusal: { reason: 'unusable', zone: 'Asia/Tokyo' } });
       const reference = answeredReference(opened, applied);
       expect(changesOf(applied.fields, rrule, reference)).toEqual({ times: false, rule: false });
       expect(saveWith(reference)).toEqual({ kind: 'write', saved: { tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } });

@@ -129,8 +129,11 @@ describe('the weekday question (138a)', () => {
       keepRefused,
     });
     expect(none.message).toMatch(
-      /^Die Serie lässt sich nicht auf Berlin umstellen: .*\. Auf New York bleiben geht nicht: /,
+      /^Die Serie lässt sich nicht auf Berlin umstellen: .*\. Auf New York bleiben geht nicht: .*\. Wähle eine andere Zeitzone oder einen anderen Kalender\.$/,
     );
+    // Only a save keeps the zone: asked at a pick, it is offered as ever.
+    const atPick = weekdayQuestion({ ...asked, keepRefused });
+    expect([atPick.keep, atPick.message.includes('bleiben geht nicht')]).toEqual(['Zeitzone nicht ändern', false]);
     // Nothing refused: the question offers it as before.
     expect(weekdayQuestion({ ...asked, atSave: true, keepRefused: null }).keep).toBe('Zeitzone nicht ändern');
   });

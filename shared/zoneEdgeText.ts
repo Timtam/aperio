@@ -22,7 +22,7 @@ import type { ZoneWait } from './generated/ZoneWait';
 import type { ClockChangeRefusal } from './seriesClock';
 import type { Question } from './saveAnyway';
 import { clockFieldGaps, zoneCityName, type ZoneSentence } from './zoneFormText';
-import { daysOn, refusalText } from './zoneQuestion';
+import { daysOn, keepRefusedWhy, refusalText } from './zoneQuestion';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
@@ -282,11 +282,10 @@ export function zoneSaveRefusalText(args: {
  * (138a) and keeping the series' zone instead would be refused too (the
  * save step's `keepRefused`): „Die neue Zeitzone Beginn kann erst gelten,
  * wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht
- * speichern: dieser Kalender kann diese Zeitzone nicht speichern. Setze den
- * Beginn zurück, dann gilt die neue Zeitzone.“ For a series that opened
- * all-day (`undo` `'allDay'`) the way out is „Schalte „Ganztägig“ wieder
- * ein oder wähle einen anderen Kalender.“ `ruleZone` is the zone the series
- * would stay on.
+ * speichern: dieser Kalender kann diese Zeitzone nicht speichern. Setze
+ * zuerst den Beginn zurück.“ For a series that opened all-day (`undo`
+ * `'allDay'`) the way out is „Schalte „Ganztägig“ wieder ein oder wähle
+ * einen anderen Kalender.“ `ruleZone` is the zone the series would stay on.
  */
 export function keepRuleZoneRefusedText(
   step: { refusal: ZoneSaveRefusal; ruleZone: string | null; undo: 'start' | 'allDay' },
@@ -295,7 +294,7 @@ export function keepRuleZoneRefusedText(
   const key = (name: string) => `dialogs.event.zone.keepRuleZone.${name}`;
   return [
     t(key('reason')),
-    t(key('refused'), { clock: zoneCityName(step.ruleZone), why: t(key(`why.${step.refusal.reason}`)) }),
+    t(key('refused'), { clock: zoneCityName(step.ruleZone), why: keepRefusedWhy(step.refusal, step.ruleZone, t) }),
     t(key(step.undo === 'allDay' ? 'undoAllDay' : 'undo')),
   ].join(' ');
 }

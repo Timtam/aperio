@@ -330,13 +330,21 @@ describe('the question when the new zone waits at the save (H10)', () => {
   it('says why nothing saves where keeping the series\' zone is refused too', () => {
     const step = { ruleZone: 'Europe/Berlin', undo: 'start' } as const;
     expect(keepRuleZoneRefusedText({ ...step, refusal: { reason: 'unusable', zone: 'Europe/Berlin' } }, de)).toBe(
-      'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieses Gerät kann diese Zeitzone nicht verwenden. Setze den Beginn zurück, dann gilt die neue Zeitzone.',
+      'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieses Gerät kann diese Zeitzone nicht verwenden. Setze zuerst den Beginn zurück.',
     );
     // What the calendar cannot store is said by name, not by a pronoun that
     // reads as the new zone.
     const notStorable = { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' } as const;
     expect(keepRuleZoneRefusedText({ ...step, refusal: notStorable }, de)).toMatch(
       /Auf Berlin lässt er sich nicht speichern: dieser Kalender kann diese Zeitzone nicht speichern\./,
+    );
+    // An end that stands on another zone is named.
+    const atTheEnd = { reason: 'not_storable', edge: 'end', zone: 'America/New_York' } as const;
+    expect(keepRuleZoneRefusedText({ ...step, refusal: atTheEnd }, de)).toMatch(
+      /Auf Berlin lässt er sich nicht speichern: dieser Kalender kann die Zeitzone New York des Endes nicht speichern\./,
+    );
+    expect(keepRuleZoneRefusedText({ ...step, refusal: { ...atTheEnd, zone: 'Europe/Berlin' } }, de)).toMatch(
+      /dieser Kalender kann diese Zeitzone nicht speichern\./,
     );
     expect(
       keepRuleZoneRefusedText({ ...step, ruleZone: null, refusal: { reason: 'keeps_zone', edge: 'start' } }, de),
