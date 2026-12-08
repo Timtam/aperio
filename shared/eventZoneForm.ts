@@ -32,6 +32,7 @@ import type { EventZoneSituation } from './generated/EventZoneSituation';
 import type { EventZoneState } from './generated/EventZoneState';
 import type { EventZoneView } from './generated/EventZoneView';
 import type { SavedZones } from './generated/SavedZones';
+import type { SlotMoveQuestion } from './generated/SlotMoveQuestion';
 import type { ZoneAsk } from './generated/ZoneAsk';
 import type { ZoneChanges } from './generated/ZoneChanges';
 import type { ZoneChosen } from './generated/ZoneChosen';
@@ -41,6 +42,7 @@ import type { ZoneSwitched } from './generated/ZoneSwitched';
 import type { ZoneWait } from './generated/ZoneWait';
 import { ruleWithoutUntil, untilTextOf, unusableZones, withTypedEnd, zoneUsableHere } from './recurrence';
 import {
+  movedSlots,
   seriesClockChange,
   type ClockChangeAnswer,
   type ClockChangeRefusal,
@@ -333,19 +335,73 @@ export interface RuleFacts {
   /** Whether the series' calendar stores its end as a date
    *  (`endsByDateOf`, 140a). */
   endsByDate: boolean;
+  /** The series' own start where the fields hold one of its occurrences: a
+   *  whole series opened from an occurrence (2d-2) shows that occurrence's
+   *  times, and the series' clock change is asked about its own start.
+   *  `null` where the fields' start is the series' own. */
+  seriesStart: string | null;
+}
+
+/** The series a clock change was asked about, where the fields hold one of
+ *  its occurrences: an answer moves that occurrence as it moves every one,
+ *  by its wall minutes from its time on the old clock (`movedSlots`, stage
+ *  13), and the fields follow it. */
+export type OccurrenceOf = Omit<SlotMoveQuestion, 'movedMinutes' | 'slots'>;
+
+/** An answer that writes something. */
+export type ChangedAnswer = Extract<ClockChangeAnswer, { outcome: 'changed' }>;
+
+/** The rule the core is asked with: without an end typed in this form
+ *  (`ask.typedEnd`, 141a). */
+function askedRule(ask: ZoneAsk, rule: RuleFacts): { rrule: string; until: string | null } {
+  const until = ask.typedEnd ? untilTextOf(rule.rrule) : null;
+  return { rrule: until === null ? rule.rrule : ruleWithoutUntil(rule.rrule), until };
+}
+
+/** The start the clock change is asked about, and the series where the
+ *  fields hold one of its occurrences (`rule.seriesStart`); `null` where
+ *  the fields' own start names no instant. */
+function askedAbout(
+  ask: ZoneAsk,
+  fields: ClockFields,
+  rule: RuleFacts,
+): { start: string; occurrenceOf: OccurrenceOf | null } | null {
+  if (rule.seriesStart !== null) {
+    const occurrenceOf = {
+      rrule: askedRule(ask, rule).rrule,
+      start: rule.seriesStart,
+      fromTzid: ask.fromTzid,
+      toTzid: ask.toTzid,
+      endsByDate: rule.endsByDate,
+    };
+    return { start: rule.seriesStart, occurrenceOf };
+  }
+  const start = fieldInstant(fields.start, fields.startClock);
+  return start.kind === 'at' ? { start: start.at, occurrenceOf: null } : null;
+}
+
+/** An answer about the series' own start, as it falls on fields that hold
+ *  one of its occurrences: the occurrence moves where the core moves it; a
+ *  start the core does not move, or that names no occurrence, stays. */
+function onTheFields(fields: ClockFields, answer: ChangedAnswer, occurrenceOf: OccurrenceOf | null): ChangedAnswer {
+  const start = fieldInstant(fields.start, fields.startClock);
+  if (occurrenceOf === null || start.kind !== 'at') return answer;
+  const moved = movedSlots({ ...occurrenceOf, movedMinutes: answer.movedMinutes, slots: [start.at] });
+  return { ...answer, start: moved?.[0]?.to ?? start.at };
 }
 
 /**
  * What moving the series' rule onto the clock the core names writes (138a):
- * the weekday question and its two answers, asked with the start the fields
- * name. A rule whose end is a day typed in this form (`ask.typedEnd`, 141a)
- * is asked without that end, and every answer gets the typed day back.
+ * the weekday question and its two answers, asked with the series' start
+ * (`start`; the steps ask with the fields' start, or `rule.seriesStart`).
+ * A rule whose end is a day typed in this form (`ask.typedEnd`, 141a) is
+ * asked without that end, and every answer gets the typed day back.
  * `null` where the start names no instant.
  */
 export function clockChangeOf(ask: ZoneAsk, start: string, rule: RuleFacts): SeriesClockChange | null {
-  const until = ask.typedEnd ? untilTextOf(rule.rrule) : null;
+  const { rrule, until } = askedRule(ask, rule);
   const asked = seriesClockChange({
-    rrule: until === null ? rule.rrule : ruleWithoutUntil(rule.rrule),
+    rrule,
     start,
     exceptions: rule.exceptions,
     fromTzid: ask.fromTzid,
@@ -359,9 +415,9 @@ export function clockChangeOf(ask: ZoneAsk, start: string, rule: RuleFacts): Ser
  *  the weekday question is asked only where `change.asks`. */
 function writtenAnswer(
   change: SeriesClockChange,
-): { kind: 'written'; answer: ClockChangeAnswer } | { kind: 'refused'; reason: ClockChangeRefusal } | null {
+): { kind: 'written'; answer: ChangedAnswer } | { kind: 'refused'; reason: ClockChangeRefusal } | null {
   const answers = change.asks ? [change.asNow, change.asRule] : [change.asNow];
-  const written = answers.find((answer) => answer.outcome === 'changed');
+  const written = answers.find((answer): answer is ChangedAnswer => answer.outcome === 'changed');
   if (written !== undefined) return change.asks ? null : { kind: 'written', answer: written };
   const first = answers[0];
   return { kind: 'refused', reason: first.outcome === 'refused' ? first.reason : 'unreadable' };
@@ -379,13 +435,15 @@ export type ZonePickStep =
    *  applies. */
   | { kind: 'refused'; reason: ClockChangeRefusal }
   /** The pick goes through. Where `question` is set, the weekday question is
-   *  asked first, and nothing applies unless it is answered
-   *  (`appliedAnswer`); otherwise `applied` is the form after the pick. */
+   *  asked first, and nothing applies unless it is answered (`appliedAnswer`
+   *  with `occurrenceOf`); otherwise `applied` is the form after the pick. */
   | {
       kind: 'picked';
       follower: ZoneEdge | null;
       moves: EdgeMoves;
       question: SeriesClockChange | null;
+      /** The series whose occurrence the fields hold, where they hold one. */
+      occurrenceOf: OccurrenceOf | null;
       applied: ZoneApplied | null;
       /** The pick's state and fields, before any answer. */
       state: EventZoneState;
@@ -401,12 +459,12 @@ export interface ZoneApplied {
   /** The rule and the exceptions as the answer wrote them; `null` where no
    *  answer was asked for. */
   series: Omit<ClockChangeApplied, 'fields'> | null;
-  /** The answer applied, asked or written without a question; `null` where
-   *  none was asked for. The editor keeps it for the save as it keeps an
-   *  answer chosen in the weekday question (`nextZoneAnswer`): its
-   *  `movedMinutes` moves the changed occurrences' slots (95a) and the
-   *  copies (143a). */
-  answer: ClockChangeAnswer | null;
+  /** The answer applied, asked or written without a question, about the
+   *  series' own start; `null` where none was asked for. The editor keeps it
+   *  for the save as it keeps an answer chosen in the weekday question
+   *  (`nextZoneAnswer`): its `movedMinutes` moves the changed occurrences'
+   *  slots (95a) and the copies (143a). */
+  answer: ChangedAnswer | null;
 }
 
 /** A pick at `edge` (E9, 138a): the core's answer, the fields moved, and the
@@ -430,30 +488,42 @@ export function pickEdgeZone(
     state: chosen.state,
     fields: moved,
   };
-  if (chosen.ask === null) {
-    return { ...step, question: null, applied: { state: chosen.state, fields: moved, series: null, answer: null } };
-  }
+  const unasked = {
+    ...step,
+    question: null,
+    occurrenceOf: null,
+    applied: { state: chosen.state, fields: moved, series: null, answer: null },
+  };
+  if (chosen.ask === null) return unasked;
   // The core asks only where the start names an instant it got on its clock.
-  const start = fieldInstant(fields.start, fields.startClock);
-  const change = start.kind === 'at' ? clockChangeOf(chosen.ask, start.at, rule) : null;
-  if (change === null) {
-    return { ...step, question: null, applied: { state: chosen.state, fields: moved, series: null, answer: null } };
-  }
+  const asked = askedAbout(chosen.ask, fields, rule);
+  const change = asked === null ? null : clockChangeOf(chosen.ask, asked.start, rule);
+  if (asked === null || change === null) return unasked;
   const written = writtenAnswer(change);
   if (written?.kind === 'refused') return { kind: 'refused', reason: written.reason };
-  if (written === null) return { ...step, question: change, applied: null };
-  return { ...step, question: null, applied: appliedAnswer(chosen.state, moved, written.answer) };
+  const occurrenceOf = asked.occurrenceOf;
+  if (written === null) return { ...step, question: change, occurrenceOf, applied: null };
+  return {
+    ...step,
+    question: null,
+    occurrenceOf,
+    applied: appliedAnswer(chosen.state, moved, written.answer, occurrenceOf),
+  };
 }
 
 /** The form after the weekday question's answer (`asRule` or `asNow`):
  *  `state` is the one the question was asked for, `fields` the fields it
- *  was asked over. `null` for an answer that cannot be written. */
+ *  was asked over, `occurrenceOf` the step's (where the fields hold an
+ *  occurrence, it moves as the series' answer moves it). `null` for an
+ *  answer that cannot be written. */
 export function appliedAnswer(
   state: EventZoneState,
   fields: ClockFields,
   answer: ClockChangeAnswer,
+  occurrenceOf: OccurrenceOf | null = null,
 ): ZoneApplied | null {
-  const applied = applyClockChange(fields, answer);
+  if (answer.outcome !== 'changed') return null;
+  const applied = applyClockChange(fields, onTheFields(fields, answer, occurrenceOf));
   if (applied === null) return null;
   const { fields: moved, ...series } = applied;
   return { state, fields: moved, series, answer };
@@ -480,15 +550,18 @@ export type ZoneSaveStep =
   | { kind: 'refused'; refusal: ZoneSaveRefusal }
   /** The series' new clock waits (138a): asked "Ohne neue Zeitzone
    *  speichern?" (H10). `ruleZone` is the zone the series stays on. A wait
-   *  for valid times is the refusal of the times instead. */
+   *  for valid times is the refusal of the times instead. Where keeping the
+   *  series' zone would be refused, the step is that refusal: "Ja" saves. */
   | { kind: 'wait'; wait: ZoneWait; ruleZone: string | null }
   /** The weekday question first (H9): its answer applies with
-   *  `appliedAnswer`,
-   *  "Zeitzone nicht ändern" with `keepRuleZoneStep`, and Escape saves
-   *  nothing. `ruleZone` and `newZone` are the clocks it moves between. */
+   *  `appliedAnswer` and `occurrenceOf`, "Zeitzone nicht ändern" with
+   *  `keepRuleZoneStep`, and Escape saves nothing. `ruleZone` and `newZone`
+   *  are the clocks it moves between. */
   | {
       kind: 'ask';
       question: SeriesClockChange;
+      /** The series whose occurrence the fields hold, where they hold one. */
+      occurrenceOf: OccurrenceOf | null;
       state: EventZoneState;
       ruleZone: string | null;
       newZone: string | null;
@@ -517,17 +590,31 @@ export function zoneSaveStep(
   const pending = saved.clockChange;
   if (pending === undefined) return { kind: 'write', saved };
   const ruleZone = pending.ask.fromTzid;
-  if (pending.wait !== null) return { kind: 'wait', wait: pending.wait, ruleZone };
-  const start = fieldInstant(fields.start, fields.startClock);
-  const change = start.kind === 'at' ? clockChangeOf(pending.ask, start.at, rule) : null;
+  if (pending.wait !== null) {
+    // "Ja" keeps the series' zone and saves (H10): where that save would be
+    // refused, the refusal is said now instead of the question.
+    const kept = pending.wait === 'start' ? keepRuleZone(form) : null;
+    const refusal = kept === null ? undefined : eventZonesToSave({ ...form, state: kept.state }, changed)?.refusal;
+    if (refusal !== undefined) return { kind: 'refused', refusal };
+    return { kind: 'wait', wait: pending.wait, ruleZone };
+  }
+  const asked = askedAbout(pending.ask, fields, rule);
+  const change = asked === null ? null : clockChangeOf(pending.ask, asked.start, rule);
   // The core settles a change only where the start names an instant.
-  if (change === null) return { kind: 'none' };
+  if (asked === null || change === null) return { kind: 'none' };
   const written = writtenAnswer(change);
   if (written?.kind === 'written') {
-    const applied = appliedAnswer(pending.answered, fields, written.answer);
+    const applied = appliedAnswer(pending.answered, fields, written.answer, asked.occurrenceOf);
     if (applied !== null) return { kind: 'apply', applied };
   }
-  return { kind: 'ask', question: change, state: pending.answered, ruleZone, newZone: pending.ask.toTzid };
+  return {
+    kind: 'ask',
+    question: change,
+    occurrenceOf: asked.occurrenceOf,
+    state: pending.answered,
+    ruleZone,
+    newZone: pending.ask.toTzid,
+  };
 }
 
 /** "Zeitzone nicht ändern" at the save's weekday question (H9), and "Ja" at

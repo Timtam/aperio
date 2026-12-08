@@ -326,10 +326,12 @@ export function zoneHitText(
 
 /**
  * The count line under the search. For cities: "Eine Zeitzone", "12
- * Zeitzonen". For groups (122b, 126a): "62 Gruppen" for the whole list,
- * "8 Gruppen" or "UTC und 4 Gruppen" for an offset search, "Keine eigene
- * Zeitzone und 4 Gruppen" for a single's (E10). Nothing found: that nothing
- * matches.
+ * Zeitzonen"; for a single whose search found its row without a zone (E10),
+ * "Keine eigene Zeitzone" or "Keine eigene Zeitzone und 3 Zeitzonen". For
+ * groups (122b, 126a): "62 Gruppen" for the whole list, "8 Gruppen" or "UTC
+ * und 4 Gruppen" for an offset search; a single's offset search does not
+ * find its row without a zone, which stands on the device's clock. Nothing
+ * found: that nothing matches.
  */
 export function zoneCountText(
   count: number,
@@ -339,14 +341,15 @@ export function zoneCountText(
   kind: ZoneFormKind = 'series',
 ): string {
   if (count === 0) return t('dialogs.seriesTimeZone.noMatch', { query });
+  const foundUtc = answer !== null && query.trim() !== '' && answer.hits.some((hit) => hit.entry.kind === 'utc');
   if (answer === null || answer.kind === 'zones') {
-    return t('dialogs.seriesTimeZone.count', { count });
+    if (kind !== 'single' || !foundUtc) return t('dialogs.seriesTimeZone.count', { count });
+    return count === 1
+      ? t('dialogs.seriesTimeZone.countNoOwnZone')
+      : t('dialogs.seriesTimeZone.countWithNoOwnZone', { count: count - 1 });
   }
   const groups = answer.hits.filter((hit) => hit.entry.kind === 'group').length;
-  const withUtc = query.trim() !== '' && answer.hits.some((hit) => hit.entry.kind === 'utc');
-  if (!withUtc) return t('dialogs.seriesTimeZone.groupCount', { count: groups });
-  return t(
-    `dialogs.seriesTimeZone.${kind === 'single' ? 'groupCountWithNoOwnZone' : 'groupCountWithUtc'}`,
-    { count: groups },
-  );
+  if (kind === 'single' && groups === 0) return t('dialogs.seriesTimeZone.noMatch', { query });
+  if (!foundUtc || kind === 'single') return t('dialogs.seriesTimeZone.groupCount', { count: groups });
+  return t('dialogs.seriesTimeZone.groupCountWithUtc', { count: groups });
 }

@@ -153,6 +153,7 @@ export function weekdayQuestion(args: {
     ),
   ];
   const answers: WeekdayAnswerButton[] = [];
+  const refusals: string[] = [];
   const asRule = change.asRule;
   if (asRule.outcome === 'changed') {
     // How far the events move. Each falls now on its day on the old clock
@@ -183,6 +184,7 @@ export function weekdayQuestion(args: {
             }),
     });
   } else {
+    refusals.push(refusalText(asRule.reason, zone, t));
     lines.push(
       t('dialogs.seriesTimeZone.question.refused.rule', {
         days: upperFirst(ruleDays),
@@ -199,14 +201,19 @@ export function weekdayQuestion(args: {
       }),
     });
   } else {
+    refusals.push(refusalText(asNow.reason, zone, t));
     lines.push(
       t('dialogs.seriesTimeZone.question.refused.now', { reason: refusalText(asNow.reason, zone, t) }),
     );
   }
+  // Asked at a save with no answer left (H9), it asks no weekday and says
+  // each reason once.
+  const none = answers.length === 0;
   return {
-    // Asked at a save with no answer left (H9), it asks no weekday.
-    title: t(`dialogs.seriesTimeZone.question.${answers.length === 0 ? 'titleNone' : 'title'}`),
-    message: lines.join(' '),
+    title: t(`dialogs.seriesTimeZone.question.${none ? 'titleNone' : 'title'}`),
+    message: none
+      ? t('dialogs.seriesTimeZone.question.messageNone', { clock, reasons: [...new Set(refusals)].join('; ') })
+      : lines.join(' '),
     keep: t('dialogs.seriesTimeZone.question.keep'),
     ...(args.atSave === true ? { cancel: t('dialogs.cancel') } : {}),
     answers,

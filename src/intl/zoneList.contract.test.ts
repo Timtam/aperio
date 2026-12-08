@@ -378,7 +378,16 @@ describe('zone group wording', () => {
     expect(zoneCountText(zero.hits.length, '+0', de, zero)).toBe('UTC und 4 Gruppen');
     const city = searchZones('Vienna', regionNames('de'), null, groups);
     expect(zoneCountText(city.hits.length, 'Vienna', de, city)).toBe('Eine Zeitzone');
-    // A single's UTC row is the row without a zone (E10).
-    expect(zoneCountText(zero.hits.length, '+0', de, zero, 'single')).toBe('Keine eigene Zeitzone und 4 Gruppen');
+    // A single's row without a zone stands on the device's clock: an offset
+    // search does not find it (E10).
+    expect(zoneCountText(zero.hits.length, '+0', de, zero, 'single')).toBe('4 Gruppen');
+    // Found alone, it leaves nothing to count.
+    const alone = { ...zero, hits: zero.hits.filter((hit) => hit.entry.kind === 'utc') };
+    expect(alone.hits.length).toBe(1);
+    expect(zoneCountText(1, '+0', de, alone, 'single')).toBe('Keine Zeitzone passt zu „+0“.');
+    const utc = searchZones('UTC', regionNames('de'), null, groups);
+    expect(zoneCountText(utc.hits.length, 'UTC', de, utc, 'single')).toBe(
+      utc.hits.length === 1 ? 'Keine eigene Zeitzone' : `Keine eigene Zeitzone und ${utc.hits.length - 1} Zeitzonen`,
+    );
   });
 });

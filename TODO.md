@@ -1140,8 +1140,9 @@ Vorschläge sind nicht aufgenommen.
       `shared/eventZoneForm.ts` ist die Hülle um die Tür (auf dem Desktop,
       im Handy und in vitest eingehängt), `shared/zoneEdgeText.ts` hat die
       Wörter je Rand, deutsch und englisch; noch ruft sie kein Editor.
-      Weiter mit 2f (mit den Feldnamen im Konfliktdialog, und auf Android
-      der App-Dialog für die Wochentag-Frage mit vier Knöpfen).
+      Weiter mit 2f (mit den Feldnamen im Konfliktdialog, auf Android
+      der App-Dialog für die Wochentag-Frage mit vier Knöpfen, und eine
+      ganze Serie aus einem Vorkommen gibt der Hülle ihren eigenen Beginn).
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

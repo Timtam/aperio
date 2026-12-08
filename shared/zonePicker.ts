@@ -124,6 +124,8 @@ export function zonePickerList(q: ZonePickerQuestion): ZonePickerList {
     const entry = hit.entry;
     switch (entry.kind) {
       case 'utc':
+        // The row without a zone stands on the device's clock, no offset.
+        if (kind === 'single' && answer.kind === 'groups') break;
         rows.push({
           key: 'utc',
           text: keepsMarked(zoneHitText(hit, q.offsets, t, q.groups, q.formatDay, kind)),

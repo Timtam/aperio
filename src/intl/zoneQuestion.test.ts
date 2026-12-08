@@ -92,6 +92,18 @@ describe('the weekday question (138a)', () => {
     const refused = { outcome: 'refused', reason: 'skipped_time' } as const;
     const none = weekdayQuestion({ ...asked, change: { ...change, asNow: refused, asRule: refused }, atSave: true });
     expect([none.title, none.answers]).toEqual(['Neue Zeitzone nicht möglich', []]);
+    // It says why, each reason once.
+    expect(none.message).toBe(
+      'Die Serie lässt sich nicht auf Berlin umstellen: der Beginn oder ein gelöschter Termin fiele in die Stunde, die die Uhren in Berlin überspringen.',
+    );
+    const twice = weekdayQuestion({
+      ...asked,
+      change: { ...change, asNow: refused, asRule: { outcome: 'refused', reason: 'set_position' } },
+      atSave: true,
+    });
+    expect(twice.message).toBe(
+      'Die Serie lässt sich nicht auf Berlin umstellen: sie wählt eine Position im Zeitraum, etwa den letzten Werktag; der Beginn oder ein gelöschter Termin fiele in die Stunde, die die Uhren in Berlin überspringen.',
+    );
     expect(weekdayQuestion(asked).title).toBe('Welcher Wochentag soll gelten?');
   });
 

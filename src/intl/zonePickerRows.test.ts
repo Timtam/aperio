@@ -289,8 +289,19 @@ describe("a single's list (E10, H3)", () => {
     expect(row(found, 'utc').text).toBe('Keine eigene Zeitzone (Uhr dieses Geräts)');
     // Found by an alias of UTC's, it is still the device's clock, no GMT.
     expect(row(singleRows('GMT'), 'utc').text).toBe('Keine eigene Zeitzone (Uhr dieses Geräts)');
-    // An offset search counts it as a series counts UTC.
-    expect(singleRows('+0').count).toBe('Keine eigene Zeitzone und 4 Gruppen');
+    // The count names it rather than counting it as a zone.
+    expect(found.count).toBe('Keine eigene Zeitzone');
+    const mixed = singleRows('u');
+    expect(mixed.rows.some((r) => r.key === 'utc')).toBe(true);
+    const cities = mixed.rows.filter((r) => r.key.startsWith('zone-')).length;
+    expect(mixed.count).toBe(`Keine eigene Zeitzone und ${cities} Zeitzonen`);
+  });
+
+  it('leaves the row without a zone out of an offset search: the device clock has no offset', () => {
+    const zero = singleRows('+0');
+    expect(zero.rows.some((r) => r.key === 'utc')).toBe(false);
+    expect(zero.count).toBe('4 Gruppen');
+    expect(rows('+0').count).toBe('UTC und 4 Gruppen');
   });
 
   it('marks the row without a zone where the calendar cannot take the zone away', () => {

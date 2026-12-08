@@ -49,7 +49,9 @@ zeigt und was ein Speichern schreibt, mit 2d-3 auch, was eine Wahl und ein
 Umschalten tun; mit 2d-4 hat die Frage ihre Türen zu beiden Plattformen
 (WebAssembly und UniFFI), noch fragt sie niemand. Beim Bauen von 2e kamen H8
 bis H10 dazu (8. Dezember): Ein Umschalten geht immer durch, Warten und
-Wochentag-Frage kommen beim Speichern; mit 2e-1 antwortet der Kern so.
+Wochentag-Frage kommen beim Speichern; mit 2e-1 antwortet der Kern so,
+und 2e-2 legt in `shared` die Hülle mit den Wörtern je Rand darum; noch ruft
+sie kein Editor.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -467,8 +469,10 @@ Gerätezeit, die die Ansicht zeigt.
   eine andere Uhr als die, auf der ihre Regel steht, fragt erst das Speichern
   nach den Wochentagen; „Zeitzone nicht ändern“ setzt den Beginn zurück auf
   die Zone der Regel und speichert weiter. Ist der Beginn verschoben, fragt
-  das Speichern stattdessen „Ohne neue Zeitzone speichern? Die Serie bleibt
-  auf {Zone}.“ Eine Wahl im Zonenwähler fragt oder wartet weiter sofort.
+  das Speichern stattdessen „Ohne neue Zeitzone speichern?“ und sagt, dass
+  die Serie ohne sie auf {Zone} bleibt; würde auch das abgelehnt, sagt es
+  gleich die Ablehnung. Eine Wahl im Zonenwähler fragt oder wartet weiter
+  sofort.
 
 ## Stufenplan
 
@@ -1489,7 +1493,8 @@ Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
   eine Serie auf UTC zum Einzeltermin wird, und „Zeitzone der Serie: UTC. Die
   Zeiten stehen jetzt auf dieser Uhr …“, wenn ein Einzeltermin ohne Zone zur
   Serie auf UTC wird. Jedes andere Ein- und Ausschalten sagt nichts mehr zur
-  Uhr.
+  Uhr. (Gebaut in 2e-2 heißt der zweite „Zeitzone Beginn: UTC. …“, wie der
+  Knopf, T12.)
 - **H3 — „Keine eigene Zeitzone“ auf den Handy-Kalendern:** Ein Kalender
   erklärt neu, ob ein Speichern einem Termin seine Zone nehmen kann (T8,
   Vorgabe ja). Die Gerätekalender auf iPhone und Android sagen nein (A1). Dort
@@ -1542,7 +1547,9 @@ Entscheidungen (Toni, 2026-12-08, per Rückfrage, beim Bauen von 2e):
   und das Umschalten setzt ihn auf eine andere Uhr): Ja/Nein-Rückfrage „Ohne
   neue Zeitzone speichern? Die Serie bleibt auf {Zone}.“ Ja behält die alte
   Zone und speichert; Nein kehrt zum Formular zurück, der Fokus auf
-  „Zeitzone Beginn“.
+  „Zeitzone Beginn“. (Gebaut in 2e-2: Der Titel ist „Ohne neue Zeitzone
+  speichern?“, der Text nennt erst den Grund, dann „Ohne sie bleibt die
+  Serie auf {Zone}.“)
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
@@ -2056,11 +2063,11 @@ Die Schritte, jeder lässt main lauffähig:
   | `zone.keepsZoneSave` | „Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.“ (H3) |
   | `zone.repeatOnStart` und Verwandte | „Zeitzone Beginn: UTC. Die Zeiten stehen jetzt auf dieser Uhr: …“, auf zwei Uhren „Die Startzeit steht jetzt …“ (H2) |
   | `zone.keepRuleZone` | „Ohne neue Zeitzone speichern?“: „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?“ Ja, Nein (H10) |
-  | `seriesTimeZone.question.titleNone` | „Neue Zeitzone nicht möglich“: die Wochentag-Frage beim Speichern ohne Antwort, die geht |
+  | `seriesTimeZone.question.titleNone` + `messageNone` | „Neue Zeitzone nicht möglich“: „Die Serie lässt sich nicht auf Tokyo umstellen: …“, die Wochentag-Frage beim Speichern ohne Antwort, die geht |
   | `seriesTimeZone.noOwnZone` | „Keine eigene Zeitzone (Uhr dieses Geräts)“ (E10) |
   | `seriesTimeZone.unreadableSingle` | „… (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)“ |
   | `seriesTimeZone.mark.keepsZone` | „… (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)“ (H3); die UTC-Zeile einer Serie mit `keepsZoneUtc` „… (UTC hieße hier keine Zeitzone, und …)“ |
-  | `seriesTimeZone.groupCountWithNoOwnZone` | „Keine eigene Zeitzone und 4 Gruppen“ |
+  | `seriesTimeZone.countNoOwnZone`, `countWithNoOwnZone` | „Keine eigene Zeitzone“, „Keine eigene Zeitzone und 3 Zeitzonen“ |
 
   Die Wochentag-Frage beim Speichern hat dazu „Abbrechen“
   (`dialogs.cancel`). Eine Prüfung hält Deutsch und Englisch auf denselben
@@ -2109,6 +2116,21 @@ Die Schritte, jeder lässt main lauffähig:
       Uhr des Geräts. Die UTC-Zeile einer Serie in einem Kalender, der keine
       Zone nehmen kann, sagt, dass UTC dort keine Zone hieße; Gerätekalender,
       die einzigen solchen Kalender, haben keine Serien (P1).
+    - **Eine ganze Serie, aus einem Vorkommen geöffnet,** fragt nach ihrem
+      eigenen Beginn (`RuleFacts.seriesStart`), nicht nach dem des
+      Vorkommens in den Feldern. Eine Antwort rückt das Vorkommen so, wie der
+      Kern jedes Vorkommen der Serie rückt (`movedSlots`): um ihre
+      Wandminuten von seiner Zeit auf der alten Uhr. Einen Beginn, den der
+      Kern nicht rückt oder der kein Vorkommen nennt, lässt sie stehen.
+    - **„Ja“ nach H10 speichert immer:** Würde auch die alte Zone abgelehnt
+      (E4, 139a), sagt das Speichern gleich diese Ablehnung statt der
+      Rückfrage.
+    - **Die Wochentag-Frage ohne Antwort, die geht,** sagt jeden Grund
+      einmal: „Die Serie lässt sich nicht auf Tokyo umstellen: …“.
+    - **Die Zeile ohne Zone eines Einzeltermins zählt nicht als Zone:** Die
+      Suche zählt „Keine eigene Zeitzone“ oder „Keine eigene Zeitzone und 3
+      Zeitzonen“. Die Suche nach einem Abstand („+0“) findet sie nicht, denn
+      die Uhr des Geräts hat keinen festen Abstand.
 - **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“
   nach ihrer Zeit bei jedem Termin mit Uhrzeit (E1, E2, E4, E6, E7, E9, E10,
   T10, T12, H2, H3, H5); die Hilfe neu („Die Zeitzone eines Termins“). Die
@@ -2127,7 +2149,10 @@ Die Schritte, jeder lässt main lauffähig:
   „Zeitzone Ende“ (aus 2e-2). Die Wochentag-Frage beim Speichern kann vier
   Knöpfe brauchen („Abbrechen“, „Zeitzone nicht ändern“, zwei Antworten);
   Android zeigt im nativen Pop-up nur drei, dort nimmt das Handy den
-  App-Dialog, wie bei der Frage nach dem Umfang.
+  App-Dialog, wie bei der Frage nach dem Umfang. Eine ganze Serie, aus einem
+  Vorkommen geöffnet, gibt der Hülle den Beginn der Serie
+  (`RuleFacts.seriesStart`) und reicht `occurrenceOf` des Schritts an
+  `appliedAnswer` weiter.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
   Abschluss.
 
