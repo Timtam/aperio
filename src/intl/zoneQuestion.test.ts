@@ -193,7 +193,7 @@ describe('the weekday question (138a)', () => {
 });
 
 describe('what a choice says', () => {
-  const NEW_YORK = { kind: 'series', tzid: 'America/New_York' } as const;
+  const NEW_YORK = { kind: 'zone', tzid: 'America/New_York' } as const;
   /** Monday 14 September 2026, 09:00 to 10:00 in New York. */
   const fields = fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', NEW_YORK);
 

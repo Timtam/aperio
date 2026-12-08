@@ -1066,9 +1066,10 @@ function localDayNumber(iso: string): number {
  * where it was.
  *
  * Whether the time changed, and how many days an untouched time moved, are
- * read on `fieldClock`, the clock the form's fields stand on: the device's
- * for the scope picker inside the form, the series' own where the editor puts
- * the fields there (stage 12 of DESIGN-series-time-zone.md). A time typed on
+ * read on `fieldClock`, the clock the form's start fields stand on
+ * (`ClockFields.startClock`): the device's for the scope picker inside the
+ * form, the series' own where the editor puts the fields there (stage 12 of
+ * DESIGN-series-time-zone.md). A time typed on
  * that clock is a new time even where the device reads it as before.
  */
 export function seriesTimesFromOccurrenceEdit(

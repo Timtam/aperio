@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEVICE_CLOCK,
+  bothOn,
   changeClockField,
   clockFieldGaps,
   clockFieldLabel,
@@ -33,7 +34,7 @@ import i18n from '../i18n';
 
 const de = i18n.getFixedT('de');
 const BERLIN = 'Europe/Berlin';
-const NEW_YORK = { kind: 'series', tzid: 'America/New_York' } as const;
+const NEW_YORK = { kind: 'zone', tzid: 'America/New_York' } as const;
 
 /** Monday 14 September 2026, 09:00 to 10:00 in New York: 15:00 to 16:00 in Berlin. */
 const nineInNewYork = (): ClockFields =>
@@ -62,10 +63,10 @@ describe('the name of a clock', () => {
 
   it('is left out of the labels where the clock reads every instant as the device does', () => {
     expect(fieldClockName(DEVICE_CLOCK, BERLIN)).toBeNull();
-    expect(fieldClockName({ kind: 'series', tzid: 'Asia/Kolkata' }, 'Asia/Calcutta')).toBeNull();
-    expect(fieldClockName({ kind: 'series', tzid: null }, 'UTC')).toBeNull();
+    expect(fieldClockName({ kind: 'zone', tzid: 'Asia/Kolkata' }, 'Asia/Calcutta')).toBeNull();
+    expect(fieldClockName({ kind: 'zone', tzid: null }, 'UTC')).toBeNull();
     expect(fieldClockName(NEW_YORK, BERLIN)).toBe('New York');
-    expect(fieldClockName({ kind: 'series', tzid: null }, BERLIN)).toBe('UTC');
+    expect(fieldClockName({ kind: 'zone', tzid: null }, BERLIN)).toBe('UTC');
   });
 
   it("names the series' zone for the end field, whatever clock the other fields stand on", () => {
@@ -81,8 +82,8 @@ describe('the name of a clock', () => {
 
   it('names the clock in the field labels', () => {
     expect(clockFieldLabel('startTime', NEW_YORK, BERLIN, de)).toBe('Startzeit (New York)');
-    expect(clockFieldLabel('endDate', { kind: 'series', tzid: null }, BERLIN, de)).toBe('Enddatum (UTC)');
-    expect(clockFieldLabel('startDate', { kind: 'series', tzid: BERLIN }, BERLIN, de)).toBe('Startdatum');
+    expect(clockFieldLabel('endDate', { kind: 'zone', tzid: null }, BERLIN, de)).toBe('Enddatum (UTC)');
+    expect(clockFieldLabel('startDate', { kind: 'zone', tzid: BERLIN }, BERLIN, de)).toBe('Startdatum');
   });
 });
 
@@ -102,13 +103,26 @@ describe('the hint after the end time', () => {
   });
 
   it('is not there where the clocks agree, or the fields name no instant', () => {
-    expect(deviceHint(fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', { kind: 'series', tzid: BERLIN }), BERLIN, 'de', de)).toBeNull();
+    expect(deviceHint(fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', { kind: 'zone', tzid: BERLIN }), BERLIN, 'de', de)).toBeNull();
     const inTheGap = changeClockField(
       fieldsAt('2027-03-14T13:00:00.000Z', '2027-03-14T14:00:00.000Z', NEW_YORK),
       'startTime',
       '02:30',
     );
     expect(deviceHint(inTheGap, BERLIN, 'de', de)).toBeNull();
+  });
+
+  it("is there where only the end stands on another clock than the device's", () => {
+    const fields = fieldsAt(
+      '2026-09-14T13:00:00.000Z',
+      '2026-09-14T14:00:00.000Z',
+      { kind: 'zone', tzid: BERLIN },
+      NEW_YORK,
+    );
+    expect(deviceHint(fields, BERLIN, 'de', de)).toEqual({
+      label: 'Auf diesem Gerät (Berlin)',
+      value: 'Montag, 14. September, 15:00 bis 16:00',
+    });
   });
 });
 
@@ -145,7 +159,7 @@ describe('the sentences about the zone', () => {
 describe('a typed time the clock skips', () => {
   it('says which time, on which day, on which clock', () => {
     const fields = changeClockField(
-      fieldsAt('2026-03-29T08:00:00.000Z', '2026-03-29T09:00:00.000Z', { kind: 'series', tzid: BERLIN }),
+      fieldsAt('2026-03-29T08:00:00.000Z', '2026-03-29T09:00:00.000Z', { kind: 'zone', tzid: BERLIN }),
       'startTime',
       '02:30',
     );
@@ -157,43 +171,73 @@ describe('a typed time the clock skips', () => {
   });
 });
 
+describe('a typed time on two clocks (E7)', () => {
+  it("reads each field on its own clock: an end only the end's clock skips", () => {
+    // 02:30 on 14 March 2027 does not exist in New York; in Berlin it does.
+    const fields: ClockFields = {
+      startClock: { kind: 'zone', tzid: BERLIN },
+      endClock: NEW_YORK,
+      start: { date: '2027-03-14', time: '07:00', at: null },
+      end: { date: '2027-03-14', time: '02:30', at: null },
+    };
+    expect(clockFieldGaps(fields, 'de', de)).toEqual({
+      start: null,
+      end: '02:30 gibt es am 14. März 2027 in New York nicht: Die Uhren werden vorgestellt. Wähle eine andere Uhrzeit.',
+    });
+  });
+});
+
 describe('what the repeat field says once it switched the clock (134a)', () => {
   it('says the device clock and the times when repeat goes off', () => {
-    const off = keepingInstants(nineInNewYork(), DEVICE_CLOCK);
-    expect(repeatClockAnnouncement(NEW_YORK, off, BERLIN, 'de', de)).toBe(
+    const off = keepingInstants(nineInNewYork(), bothOn(DEVICE_CLOCK));
+    expect(repeatClockAnnouncement(bothOn(NEW_YORK), off, BERLIN, 'de', de)).toBe(
       'Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts: Montag, 14. September, 15:00 bis 16:00.',
     );
   });
 
   it('says the series clock as a choice does when repeat comes on', () => {
-    const on = keepingInstants(keepingInstants(nineInNewYork(), DEVICE_CLOCK), NEW_YORK);
-    expect(repeatClockAnnouncement(DEVICE_CLOCK, on, BERLIN, 'de', de)).toBe(
+    const on = keepingInstants(keepingInstants(nineInNewYork(), bothOn(DEVICE_CLOCK)), bothOn(NEW_YORK));
+    expect(repeatClockAnnouncement(bothOn(DEVICE_CLOCK), on, BERLIN, 'de', de)).toBe(
       'Zeitzone der Serie: New York. Die Zeiten stehen jetzt auf dieser Uhr: Montag, 14. September, 09:00 bis 10:00.',
     );
   });
 
   it('says nothing where the clock the labels name stayed', () => {
-    const berlin = { kind: 'series', tzid: BERLIN } as const;
+    const berlin = { kind: 'zone', tzid: BERLIN } as const;
     const fields = fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', berlin);
-    expect(repeatClockAnnouncement(DEVICE_CLOCK, fields, BERLIN, 'de', de)).toBeNull();
-    expect(repeatClockAnnouncement(NEW_YORK, nineInNewYork(), BERLIN, 'de', de)).toBeNull();
+    expect(repeatClockAnnouncement(bothOn(DEVICE_CLOCK), fields, BERLIN, 'de', de)).toBeNull();
+    expect(repeatClockAnnouncement(bothOn(NEW_YORK), nineInNewYork(), BERLIN, 'de', de)).toBeNull();
+  });
+
+  it('speaks where only the end clock changed (the words for two clocks follow in step 2e)', () => {
+    const fields = fieldsAt(
+      '2026-09-14T13:00:00.000Z',
+      '2026-09-14T14:00:00.000Z',
+      DEVICE_CLOCK,
+      NEW_YORK,
+    );
+    expect(repeatClockAnnouncement(bothOn(DEVICE_CLOCK), fields, BERLIN, 'de', de)).not.toBeNull();
+    expect(
+      repeatClockAnnouncement({ start: DEVICE_CLOCK, end: NEW_YORK }, fields, BERLIN, 'de', de),
+    ).toBeNull();
   });
 
   it('leaves out the times where the fields name none on the new clock', () => {
     // Carried as typed into the hour New York skips on 14 March 2027.
     const carried: ClockFields = {
-      clock: NEW_YORK,
+      startClock: NEW_YORK,
+      endClock: NEW_YORK,
       start: { date: '2027-03-14', time: '02:30', at: null, carried: true },
       end: { date: '2027-03-14', time: '03:30', at: null, carried: true },
     };
-    expect(repeatClockAnnouncement(DEVICE_CLOCK, carried, BERLIN, 'de', de)).toBe(
+    expect(repeatClockAnnouncement(bothOn(DEVICE_CLOCK), carried, BERLIN, 'de', de)).toBe(
       'Zeitzone der Serie: New York. Die Zeiten stehen jetzt auf dieser Uhr.',
     );
     // A pair that names an instant on the device's clock says it there.
     const off = fieldsOnView(carried, view({ choice: 'none', clock: DEVICE_CLOCK, zone: null }), 'instants');
-    expect(off.clock).toEqual(DEVICE_CLOCK);
+    expect(off).toMatchObject({ startClock: DEVICE_CLOCK, endClock: DEVICE_CLOCK });
     // Read on the runtime's clock, so the day depends on where the test runs.
-    expect(repeatClockAnnouncement(NEW_YORK, off, BERLIN, 'de', de)).toMatch(
+    expect(repeatClockAnnouncement(bothOn(NEW_YORK), off, BERLIN, 'de', de)).toMatch(
       /^Keine Wiederholung\. Die Zeiten stehen jetzt auf der Uhr dieses Geräts: .+ bis .+\.$/,
     );
   });
@@ -212,7 +256,7 @@ describe('why a save is refused', () => {
   });
 
   it('refuses changed times of a zone this device cannot use, and lets an untouched one through', () => {
-    const unusable = view({ unusable: 'Europe/Kyiv', clock: { kind: 'series', tzid: null } });
+    const unusable = view({ unusable: 'Europe/Kyiv', clock: { kind: 'zone', tzid: null } });
     const fields = nineInNewYork();
     expect(
       zoneSaveRefusal({ fields, view: unusable, form, changed: { times: true, rule: false }, language: 'de', t: de }),

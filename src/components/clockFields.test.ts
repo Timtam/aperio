@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEVICE_CLOCK,
   applyDateTimeChange,
+  bothOn,
   changeClockField,
+  clocksOf,
   combine,
   dateInput,
   fieldAt,
@@ -12,6 +14,7 @@ import {
   keepingInstants,
   keepingWallTimes,
   sameClockAsDevice,
+  sameFieldClock,
   seriesFieldClock,
   timeInput,
   type ClockFields,
@@ -25,13 +28,14 @@ import {
  * runs them in New York and Auckland as well as UTC.
  */
 
-const BERLIN: FieldClock = { kind: 'series', tzid: 'Europe/Berlin' };
-const NEW_YORK: FieldClock = { kind: 'series', tzid: 'America/New_York' };
+const BERLIN: FieldClock = { kind: 'zone', tzid: 'Europe/Berlin' };
+const NEW_YORK: FieldClock = { kind: 'zone', tzid: 'America/New_York' };
 
 /** Fields typed by hand on `clock`, holding nothing. */
 function typed(clock: FieldClock, start: [string, string], end: [string, string]): ClockFields {
   return {
-    clock,
+    startClock: clock,
+    endClock: clock,
     start: { date: start[0], time: start[1], at: null },
     end: { date: end[0], time: end[1], at: null },
   };
@@ -67,13 +71,13 @@ describe('a stored instant on a series clock', () => {
 
   it('keeps seconds the fields do not show', () => {
     // Paris kept +00:09:21 until 1911.
-    const field = fieldAt('1900-01-01T00:00:00Z', { kind: 'series', tzid: 'Europe/Paris' });
+    const field = fieldAt('1900-01-01T00:00:00Z', { kind: 'zone', tzid: 'Europe/Paris' });
     expect(field).toEqual({ date: '1900-01-01', time: '00:09', at: '1900-01-01T00:00:00Z' });
   });
 
   it('stands on UTC for no zone, a UTC name and a name tzdata does not know', () => {
     for (const tzid of [null, 'Etc/UTC', 'Pacific Standard Time']) {
-      expect(fieldAt('2026-07-01T00:00:00Z', { kind: 'series', tzid })).toMatchObject({
+      expect(fieldAt('2026-07-01T00:00:00Z', { kind: 'zone', tzid })).toMatchObject({
         date: '2026-07-01',
         time: '00:00',
       });
@@ -108,7 +112,7 @@ describe('a typed time on a series clock', () => {
   it('names the zone by its canonical name', () => {
     const named = fieldInstant(
       { date: '2026-03-08', time: '02:30', at: null },
-      { kind: 'series', tzid: 'US/Eastern' },
+      { kind: 'zone', tzid: 'US/Eastern' },
     );
     expect(named).toMatchObject({ kind: 'gap', clock: 'America/New_York' });
   });
@@ -202,7 +206,9 @@ describe('changing a field on a series clock', () => {
 
   it('never lets the end come before the seconds a held start keeps', () => {
     for (const clock of [BERLIN, DEVICE_CLOCK]) {
-      const fields = fieldsAt('2026-11-02T08:00:30Z', '2026-11-02T09:00:30Z', clock);
+      // A minute long, so the end is on the start's day on every device clock
+      // (offsets are whole quarter hours: the start never shows hh:59).
+      const fields = fieldsAt('2026-11-02T08:00:30Z', '2026-11-02T08:01:30Z', clock);
       // The start's own minute, typed: 30 seconds before the instant it holds.
       const next = changeClockField(fields, 'endTime', fields.start.time);
       expect(next.end).toEqual(fields.start);
@@ -238,7 +244,7 @@ describe('moving the fields to another clock', () => {
   it('keeps the instants, and moving back returns the starting values', () => {
     const stored = fieldsAt('2026-10-25T01:30:00Z', '2026-10-25T03:00:00Z', BERLIN);
     const withEdit = changeClockField(stored, 'endTime', '04:30');
-    const inNewYork = keepingInstants(withEdit, NEW_YORK);
+    const inNewYork = keepingInstants(withEdit, bothOn(NEW_YORK));
     expect(inNewYork.start).toEqual({
       date: '2026-10-24',
       time: '21:30',
@@ -249,7 +255,7 @@ describe('moving the fields to another clock', () => {
       time: '23:30',
       at: '2026-10-25T03:30:00Z',
     });
-    const back = keepingInstants(inNewYork, BERLIN);
+    const back = keepingInstants(inNewYork, bothOn(BERLIN));
     expect(back.start).toEqual(stored.start);
     expect(back.end).toMatchObject({ date: '2026-10-25', time: '04:30' });
     expect(fieldInstant(back.end, BERLIN)).toEqual(fieldInstant(withEdit.end, BERLIN));
@@ -257,11 +263,11 @@ describe('moving the fields to another clock', () => {
 
   it('carries both values as typed where one names no instant, and back again', () => {
     const fields = typed(BERLIN, ['2027-03-28', '02:30'], ['2027-03-28', '04:00']);
-    const inNewYork = keepingInstants(fields, NEW_YORK);
+    const inNewYork = keepingInstants(fields, bothOn(NEW_YORK));
     expect(inNewYork.start).toEqual({ date: '2027-03-28', time: '02:30', at: null, carried: true });
     expect(inNewYork.end).toEqual({ date: '2027-03-28', time: '04:00', at: null, carried: true });
     // 02:30 exists in New York, and carried values still move on as typed.
-    const back = keepingInstants(inNewYork, BERLIN);
+    const back = keepingInstants(inNewYork, bothOn(BERLIN));
     expect(back.start).toMatchObject({ date: '2027-03-28', time: '02:30', at: null });
     expect(back.end).toMatchObject({ date: '2027-03-28', time: '04:00', at: null });
     expect(fieldInstant(back.start, BERLIN)).toMatchObject({ kind: 'gap' });
@@ -269,15 +275,15 @@ describe('moving the fields to another clock', () => {
 
   it('ends the carry for both values when either changes, and moves the pair by its instants', () => {
     const fields = typed(BERLIN, ['2027-03-28', '02:30'], ['2027-03-28', '04:00']);
-    const inNewYork = changeClockField(keepingInstants(fields, NEW_YORK), 'endTime', '05:00');
+    const inNewYork = changeClockField(keepingInstants(fields, bothOn(NEW_YORK)), 'endTime', '05:00');
     expect(inNewYork.start).toEqual({ date: '2027-03-28', time: '02:30', at: null });
     expect(inNewYork.end).toEqual({ date: '2027-03-28', time: '05:00', at: null });
     // 02:30 and 05:00 in New York are 06:30Z and 09:00Z, 08:30 and 11:00 in
     // Berlin: the pair moves together, not one value as typed and one not.
-    const back = keepingInstants(inNewYork, BERLIN);
+    const back = keepingInstants(inNewYork, bothOn(BERLIN));
     expect(back.start).toEqual({ date: '2027-03-28', time: '08:30', at: '2027-03-28T06:30:00Z' });
     expect(back.end).toEqual({ date: '2027-03-28', time: '11:00', at: '2027-03-28T09:00:00Z' });
-    expect(keepingInstants(back, NEW_YORK)).toMatchObject({
+    expect(keepingInstants(back, bothOn(NEW_YORK))).toMatchObject({
       start: { date: '2027-03-28', time: '02:30' },
       end: { date: '2027-03-28', time: '05:00' },
     });
@@ -288,31 +294,31 @@ describe('moving the fields to another clock', () => {
     // there, the start does not move the end (it had no old value to measure
     // from), and the pair goes back to Berlin as one hour on 1 November.
     const fields = typed(BERLIN, ['2026-11-02', ''], ['2026-11-02', '10:00']);
-    const auckland: FieldClock = { kind: 'series', tzid: 'Pacific/Auckland' };
-    const there = changeClockField(keepingInstants(fields, auckland), 'startTime', '09:00');
+    const auckland: FieldClock = { kind: 'zone', tzid: 'Pacific/Auckland' };
+    const there = changeClockField(keepingInstants(fields, bothOn(auckland)), 'startTime', '09:00');
     expect(there.end).toEqual({ date: '2026-11-02', time: '10:00', at: null });
-    const back = keepingInstants(there, BERLIN);
+    const back = keepingInstants(there, bothOn(BERLIN));
     expect(back.start).toMatchObject({ date: '2026-11-01', time: '21:00' });
     expect(back.end).toMatchObject({ date: '2026-11-01', time: '22:00' });
   });
 
   it('carries both values as typed where one is half a value', () => {
     const fields = typed(BERLIN, ['2026-11-02', '09:00'], ['2026-11-02', '']);
-    const moved = keepingInstants(fields, NEW_YORK);
+    const moved = keepingInstants(fields, bothOn(NEW_YORK));
     expect(moved.start).toMatchObject({ date: '2026-11-02', time: '09:00', at: null });
     expect(moved.end).toMatchObject({ date: '2026-11-02', time: '', at: null });
   });
 
   it('moves to the device clock and back', () => {
     const stored = fieldsAt('2026-10-25T01:30:00Z', '2026-10-25T03:00:00Z', BERLIN);
-    const onDevice = keepingInstants(stored, DEVICE_CLOCK);
+    const onDevice = keepingInstants(stored, bothOn(DEVICE_CLOCK));
     const local = new Date('2026-10-25T01:30:00Z');
     expect(onDevice.start).toEqual({
       date: dateInput(local),
       time: timeInput(local),
       at: '2026-10-25T01:30:00Z',
     });
-    expect(keepingInstants(onDevice, BERLIN)).toEqual(stored);
+    expect(keepingInstants(onDevice, bothOn(BERLIN))).toEqual(stored);
   });
 
   it('keeps the typed values of a new event, which then read on the new clock', () => {
@@ -320,7 +326,7 @@ describe('moving the fields to another clock', () => {
     // The start moved the end, which holds its instant until the move.
     fields = changeClockField(fields, 'startTime', '01:45');
     expect(fields.end.at).not.toBeNull();
-    const moved = keepingWallTimes(fields, NEW_YORK);
+    const moved = keepingWallTimes(fields, bothOn(NEW_YORK));
     expect(moved.start).toEqual({ date: '2026-03-08', time: '01:45', at: null });
     expect(moved.end).toEqual({ date: '2026-03-08', time: '02:45', at: null });
     // 02:45 does not exist in New York on 8 March 2026: a gap at once.
@@ -328,6 +334,157 @@ describe('moving the fields to another clock', () => {
       kind: 'gap',
       clock: 'America/New_York',
     });
+  });
+});
+
+describe('a start and an end on two clocks (E7)', () => {
+  // Monday 2 November 2026: Berlin is on UTC+1 since 25 October, New York on
+  // UTC-5 since 1 November.
+  const twoClocks = () =>
+    fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T13:00:00Z', BERLIN, NEW_YORK);
+
+  /** Fields typed by hand, the start on `start`'s clock, the end on `end`'s. */
+  const typedOn = (
+    clocks: { start: FieldClock; end: FieldClock },
+    start: [string, string],
+    end: [string, string],
+  ): ClockFields => ({
+    startClock: clocks.start,
+    endClock: clocks.end,
+    start: { date: start[0], time: start[1], at: null },
+    end: { date: end[0], time: end[1], at: null },
+  });
+
+  it('shows each edge on its own clock, holding its instant', () => {
+    const fields = twoClocks();
+    expect(clocksOf(fields)).toEqual({ start: BERLIN, end: NEW_YORK });
+    expect(fields.start).toEqual({ date: '2026-11-02', time: '09:00', at: '2026-11-02T08:00:00Z' });
+    expect(fields.end).toEqual({ date: '2026-11-02', time: '08:00', at: '2026-11-02T13:00:00Z' });
+  });
+
+  it('puts both edges on the one clock where no end clock is given', () => {
+    expect(clocksOf(fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T09:00:00Z', BERLIN))).toEqual(
+      bothOn(BERLIN),
+    );
+  });
+
+  it("moves an end on another clock by the start's elapsed time, shown on the end's clock", () => {
+    const next = changeClockField(twoClocks(), 'startTime', '10:00');
+    expect(clocksOf(next)).toEqual({ start: BERLIN, end: NEW_YORK });
+    expect(fieldInstant(next.start, BERLIN)).toEqual({ kind: 'at', at: '2026-11-02T09:00:00Z' });
+    expect(next.end).toEqual({ date: '2026-11-02', time: '09:00', at: '2026-11-02T14:00:00.000Z' });
+  });
+
+  it("keeps the elapsed time where only the end's clock changes its offset (102a)", () => {
+    // Saturday 31 October, 14:00 Berlin to 10:00 New York (EDT). A day later
+    // Berlin keeps its offset, New York has gone back an hour: the end is a
+    // day later to the instant, so 09:00 on its own clock.
+    const fields = fieldsAt('2026-10-31T13:00:00Z', '2026-10-31T14:00:00Z', BERLIN, NEW_YORK);
+    expect(fields.end).toMatchObject({ date: '2026-10-31', time: '10:00' });
+    const next = changeClockField(fields, 'startDate', '2026-11-01');
+    expect(next.end).toEqual({ date: '2026-11-01', time: '09:00', at: '2026-11-01T14:00:00.000Z' });
+  });
+
+  it("puts an end before the start on the start's instant, shown on the end's clock", () => {
+    const fields = twoClocks();
+    // 02:00 in New York is 07:00Z, an hour before the start.
+    const next = changeClockField(fields, 'endTime', '02:00');
+    expect(next.start).toBe(fields.start);
+    expect(next.end).toEqual({ date: '2026-11-02', time: '03:00', at: '2026-11-02T08:00:00Z' });
+  });
+
+  it("puts an end before a skipped start where the start's old offset reads it, on the end's clock", () => {
+    // 02:15 does not exist in Berlin on 28 March 2027; with the offset from
+    // before the change it is 01:15Z, 21:15 on 27 March in New York (EDT).
+    const fields = typedOn(
+      { start: BERLIN, end: NEW_YORK },
+      ['2027-03-28', '02:15'],
+      ['2027-03-27', '22:00'],
+    );
+    const next = changeClockField(fields, 'endTime', '21:00');
+    expect(fieldInstant(next.start, BERLIN)).toMatchObject({ kind: 'gap' });
+    expect(next.end).toEqual({ date: '2027-03-27', time: '21:15', at: '2027-03-28T01:15:00.000Z' });
+  });
+
+  it("keeps a typed end where the end's clock cannot show the start it would clamp to", () => {
+    // The device reads 2 January 10000, which is after 9999 on every clock;
+    // the core's zone clock does not. (1 January would still be 9999 in UTC
+    // where the device is east of it.)
+    const fields = typedOn(
+      { start: DEVICE_CLOCK, end: BERLIN },
+      ['10000-01-02', '10:00'],
+      ['9999-12-31', '09:00'],
+    );
+    const next = changeClockField(fields, 'endTime', '08:00');
+    expect(next.end).toEqual({ date: '9999-12-31', time: '08:00', at: null });
+  });
+
+  it("reads the end on its own clock: a time only the end's clock skips stays where it is", () => {
+    // 02:30 on 14 March 2027 does not exist in New York; in Berlin it does.
+    const fields = typedOn(
+      { start: BERLIN, end: NEW_YORK },
+      ['2027-03-14', '07:00'],
+      ['2027-03-14', '02:30'],
+    );
+    expect(fieldInstant(fields.start, BERLIN)).toMatchObject({ kind: 'at' });
+    expect(fieldInstant(fields.end, NEW_YORK)).toMatchObject({ kind: 'gap' });
+    expect(fieldInstant(fields.end, BERLIN)).toMatchObject({ kind: 'at' });
+    const next = changeClockField(fields, 'startTime', '07:30');
+    expect(next.end).toBe(fields.end);
+  });
+
+  it('moves only the end to another clock, keeping its instant, and back', () => {
+    const fields = fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T09:00:00Z', BERLIN);
+    const moved = keepingInstants(fields, { end: NEW_YORK });
+    expect(clocksOf(moved)).toEqual({ start: BERLIN, end: NEW_YORK });
+    expect(moved.start).toBe(fields.start);
+    expect(moved.end).toMatchObject({ date: '2026-11-02', time: '04:00' });
+    expect(fieldInstant(moved.end, NEW_YORK)).toEqual({ kind: 'at', at: '2026-11-02T09:00:00Z' });
+    expect(keepingInstants(moved, { end: BERLIN })).toEqual(fields);
+  });
+
+  it('moves a lone edge by its own instant where only the other edge names none', () => {
+    // 02:30 on 28 March 2027 does not exist in Berlin. The end, 04:00 there,
+    // is 02:00Z: 22:00 on 27 March in New York (EDT), not 04:00 New York.
+    const fields = typedOn(
+      { start: BERLIN, end: BERLIN },
+      ['2027-03-28', '02:30'],
+      ['2027-03-28', '04:00'],
+    );
+    const moved = keepingInstants(fields, { end: NEW_YORK });
+    expect(clocksOf(moved)).toEqual({ start: BERLIN, end: NEW_YORK });
+    expect(moved.start).toBe(fields.start);
+    expect(moved.end).toEqual({ date: '2027-03-27', time: '22:00', at: '2027-03-28T02:00:00Z' });
+  });
+
+  it('carries a lone edge as typed where it names no instant itself', () => {
+    // 02:30 on 14 March 2027 does not exist in New York; in Berlin it does.
+    const fields = typedOn(
+      { start: BERLIN, end: NEW_YORK },
+      ['2027-03-14', '07:00'],
+      ['2027-03-14', '02:30'],
+    );
+    const moved = keepingInstants(fields, { end: BERLIN });
+    expect(clocksOf(moved)).toEqual(bothOn(BERLIN));
+    expect(moved.start).toBe(fields.start);
+    expect(moved.end).toEqual({ date: '2027-03-14', time: '02:30', at: null, carried: true });
+  });
+
+  it("keeps the end's typed values on its new clock, the start untouched", () => {
+    const fields = fieldsAt('2026-11-02T08:00:00Z', '2026-11-02T09:00:00Z', BERLIN);
+    const moved = keepingWallTimes(fields, { end: NEW_YORK });
+    expect(clocksOf(moved)).toEqual({ start: BERLIN, end: NEW_YORK });
+    expect(moved.start).toBe(fields.start);
+    expect(moved.end).toEqual({ date: '2026-11-02', time: '10:00', at: null });
+    expect(fieldInstant(moved.end, NEW_YORK)).toEqual({ kind: 'at', at: '2026-11-02T15:00:00Z' });
+  });
+
+  it('tells clocks apart by kind and stored name', () => {
+    expect(sameFieldClock(DEVICE_CLOCK, DEVICE_CLOCK)).toBe(true);
+    expect(sameFieldClock(DEVICE_CLOCK, BERLIN)).toBe(false);
+    expect(sameFieldClock(BERLIN, { kind: 'zone', tzid: 'Europe/Berlin' })).toBe(true);
+    expect(sameFieldClock(BERLIN, NEW_YORK)).toBe(false);
+    expect(sameFieldClock({ kind: 'zone', tzid: null }, { kind: 'zone', tzid: null })).toBe(true);
   });
 });
 
@@ -389,8 +546,8 @@ describe('the device clock', () => {
 describe('the same clock as the device', () => {
   it('compares canonical names', () => {
     expect(sameClockAsDevice(DEVICE_CLOCK, null)).toBe(true);
-    expect(sameClockAsDevice({ kind: 'series', tzid: 'Asia/Calcutta' }, 'Asia/Kolkata')).toBe(true);
-    expect(sameClockAsDevice({ kind: 'series', tzid: 'Asia/Kolkata' }, 'Asia/Calcutta')).toBe(true);
+    expect(sameClockAsDevice({ kind: 'zone', tzid: 'Asia/Calcutta' }, 'Asia/Kolkata')).toBe(true);
+    expect(sameClockAsDevice({ kind: 'zone', tzid: 'Asia/Kolkata' }, 'Asia/Calcutta')).toBe(true);
     expect(sameClockAsDevice(BERLIN, 'Europe/Berlin')).toBe(true);
     expect(sameClockAsDevice(BERLIN, 'America/New_York')).toBe(false);
     expect(sameClockAsDevice(BERLIN, null)).toBe(false);
@@ -398,7 +555,7 @@ describe('the same clock as the device', () => {
 
   it('matches a series on UTC with a device on any of tzdata names for UTC only', () => {
     for (const tzid of [null, 'Etc/UTC', 'Pacific Standard Time']) {
-      const clock: FieldClock = { kind: 'series', tzid };
+      const clock: FieldClock = { kind: 'zone', tzid };
       expect(sameClockAsDevice(clock, 'UTC')).toBe(true);
       expect(sameClockAsDevice(clock, 'Etc/UTC')).toBe(true);
       expect(sameClockAsDevice(clock, 'Europe/Berlin')).toBe(false);
@@ -415,15 +572,15 @@ describe('the clock a series stands on here', () => {
 
   it('is its own zone, its stored spelling kept', () => {
     expect(seriesFieldClock('Asia/Calcutta')).toEqual({
-      clock: { kind: 'series', tzid: 'Asia/Calcutta' },
+      clock: { kind: 'zone', tzid: 'Asia/Calcutta' },
       unusable: null,
     });
     expect(seriesFieldClock(undefined)).toEqual({
-      clock: { kind: 'series', tzid: null },
+      clock: { kind: 'zone', tzid: null },
       unusable: null,
     });
     expect(seriesFieldClock('Etc/UTC')).toEqual({
-      clock: { kind: 'series', tzid: 'Etc/UTC' },
+      clock: { kind: 'zone', tzid: 'Etc/UTC' },
       unusable: null,
     });
   });
@@ -442,7 +599,7 @@ describe('the clock a series stands on here', () => {
       return new Real(locales, options);
     } as unknown as typeof Intl.DateTimeFormat);
     expect(seriesFieldClock('America/Ciudad_Juarez')).toEqual({
-      clock: { kind: 'series', tzid: null },
+      clock: { kind: 'zone', tzid: null },
       unusable: 'America/Ciudad_Juarez',
     });
   });

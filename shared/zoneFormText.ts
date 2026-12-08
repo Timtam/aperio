@@ -12,6 +12,7 @@ import {
   sameClockAsDevice,
   type ClockFieldKey,
   type ClockFields,
+  type EdgeClocks,
   type FieldClock,
   type FieldInstant,
 } from './clockFields';
@@ -69,7 +70,7 @@ export function seriesEndClockName(
   allDay: boolean,
   deviceZone: string | null,
 ): string | null {
-  return allDay ? null : fieldClockName({ kind: 'series', tzid: zone }, deviceZone);
+  return allDay ? null : fieldClockName({ kind: 'zone', tzid: zone }, deviceZone);
 }
 
 /** A date or time field's label, naming the clock where it is not the
@@ -140,18 +141,20 @@ function deviceClockName(deviceZone: string | null): string | null {
   return zoneCityName(deviceZone);
 }
 
-/** The instants the fields name, or `null` where either names none. */
+/** The instants the fields name, each read on its own clock, or `null` where
+ *  either names none. */
 function fieldInstants(fields: ClockFields): { start: string; end: string } | null {
-  const start = fieldInstant(fields.start, fields.clock);
-  const end = fieldInstant(fields.end, fields.clock);
+  const start = fieldInstant(fields.start, fields.startClock);
+  const end = fieldInstant(fields.end, fields.endClock);
   return start.kind === 'at' && end.kind === 'at' ? { start: start.at, end: end.at } : null;
 }
 
 /**
- * The hint after the end time where the fields stand on another clock than
- * the device's: label „Auf diesem Gerät (Berlin)“, value „Montag, 14.
- * September, 15:00 bis 16:00“. `null` where the clocks agree, and while the
- * fields name no instant (a time the clock skips says so itself).
+ * The hint after the end time where either field stands on another clock
+ * than the device's: label „Auf diesem Gerät (Berlin)“, value „Montag, 14.
+ * September, 15:00 bis 16:00“. `null` where both clocks agree with the
+ * device's, and while the fields name no instant (a time a clock skips says
+ * so itself).
  */
 export function deviceHint(
   fields: ClockFields,
@@ -159,7 +162,12 @@ export function deviceHint(
   language: string,
   t: Translate,
 ): ZoneSentence | null {
-  if (fieldClockName(fields.clock, deviceZone) === null) return null;
+  if (
+    fieldClockName(fields.startClock, deviceZone) === null &&
+    fieldClockName(fields.endClock, deviceZone) === null
+  ) {
+    return null;
+  }
   const at = fieldInstants(fields);
   if (at === null) return null;
   const name = deviceClockName(deviceZone);
@@ -220,8 +228,9 @@ export function gapMessage(
   return t('dialogs.event.zone.gap', { time: gap.time, date, clock: zoneCityName(gap.clock) });
 }
 
-/** The gap message of each field, `null` where it names an instant or is not
- *  read yet: the editors mark that time field invalid and show the message. */
+/** The gap message of each field, read on its own clock, `null` where it
+ *  names an instant or is not read yet: the editors mark that time field
+ *  invalid and show the message. */
 export function clockFieldGaps(
   fields: ClockFields,
   language: string,
@@ -229,17 +238,18 @@ export function clockFieldGaps(
 ): { start: string | null; end: string | null } {
   const say = (instant: FieldInstant) => (instant.kind === 'gap' ? gapMessage(instant, language, t) : null);
   return {
-    start: say(fieldInstant(fields.start, fields.clock)),
-    end: say(fieldInstant(fields.end, fields.clock)),
+    start: say(fieldInstant(fields.start, fields.startClock)),
+    end: say(fieldInstant(fields.end, fields.endClock)),
   };
 }
 
 /**
  * What is said once the repeat field switched the fields to another clock
  * (134a: on the desktop when the field is left, on the phone after its choice
- * closes). `before` is the clock the fields stood on when the field was
- * entered, `fields` the fields now. `null` where the clock the labels name did
- * not change, for example where the series' clock is the device's.
+ * closes). `before` is the clocks the fields stood on when the field was
+ * entered, `fields` the fields now. `null` where neither clock the labels name
+ * changed, for example where the series' clock is the device's. The sentence
+ * names the start's clock.
  *
  * Repeat off: „Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses
  * Geräts: Montag, 14. September, 15:00 bis 16:00.“ Repeat on, said as a
@@ -247,15 +257,17 @@ export function clockFieldGaps(
  * Uhr: …“. Fields that name no instant are said without the times.
  */
 export function repeatClockAnnouncement(
-  before: FieldClock,
+  before: EdgeClocks,
   fields: ClockFields,
   deviceZone: string | null,
   language: string,
   t: Translate,
 ): string | null {
-  const was = fieldClockName(before, deviceZone);
-  const now = fieldClockName(fields.clock, deviceZone);
-  if (was === now) return null;
+  const was = fieldClockName(before.start, deviceZone);
+  const now = fieldClockName(fields.startClock, deviceZone);
+  const endWas = fieldClockName(before.end, deviceZone);
+  const endNow = fieldClockName(fields.endClock, deviceZone);
+  if (was === now && endWas === endNow) return null;
   const at = fieldInstants(fields);
   if (now === null) {
     return at === null
@@ -264,7 +276,7 @@ export function repeatClockAnnouncement(
           times: clockRangeText(at.start, at.end, language, deviceFormatterZone(deviceZone), t),
         });
   }
-  const zone = fields.clock.kind === 'series' ? fields.clock.tzid : null;
+  const zone = fields.startClock.kind === 'zone' ? fields.startClock.tzid : null;
   return at === null
     ? t('dialogs.event.zone.repeatOnTyped', { clock: now })
     : t('dialogs.event.zone.repeatOn', {

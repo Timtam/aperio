@@ -22,6 +22,7 @@ import type {
   ColorLabel,
   EventTimes,
   ExpandedOccurrence,
+  FieldClock,
   ImportedEvent,
   ImportInto,
   Reminder,
@@ -36,8 +37,10 @@ import type {
 import {
   answerMovesStart,
   applyClockChange,
+  bothOn,
   calendarZonesOf,
   changeClockField,
+  clocksOf,
   chooseZone,
   clockFieldGaps,
   clockFieldLabel,
@@ -279,7 +282,8 @@ function isoToLocalParts(iso: string): { date: string; time: string } {
 const NO_FIELD: ClockField = { date: '', time: '', at: null };
 
 /**
- * The form's date and time state: the four fields on one clock, all-day, the
+ * The form's date and time state: the four fields, the start's two on the
+ * start's clock and the end's two on the end's (`ClockFields`), all-day, the
  * series' zone part, and the exceptions a zone change moved (`null`: the
  * stored ones). They live in ONE state object because they are coupled:
  * moving the start slides the end along, the end never precedes the start
@@ -330,13 +334,13 @@ function seededFields(
   start: string,
   end: string,
   allDay: boolean,
-  clock: ClockFields['clock'],
+  clock: FieldClock,
 ): ClockFields {
   if (!allDay) return fieldsAt(start, end, clock);
   const s = isoToLocalParts(start);
   const e = isoToLocalParts(end);
   return {
-    clock: DEVICE_CLOCK,
+    ...bothOnClocks(DEVICE_CLOCK),
     start: { date: s.date, time: s.time, at: null },
     end: {
       date: e.date === '' ? '' : allDayFormEndDate(new Date(start), new Date(end)),
@@ -346,8 +350,14 @@ function seededFields(
   };
 }
 
+/** Both edges of a pair of fields on `clock`, as `ClockFields` names them. */
+function bothOnClocks(clock: FieldClock): Pick<ClockFields, 'startClock' | 'endClock'> {
+  const clocks = bothOn(clock);
+  return { startClock: clocks.start, endClock: clocks.end };
+}
+
 /** The instant a timed field names, `null` where it names none. */
-function instantOrNull(field: ClockField, clock: ClockFields['clock']): string | null {
+function instantOrNull(field: ClockField, clock: FieldClock): string | null {
   const named = fieldInstant(field, clock);
   return named.kind === 'at' ? named.at : null;
 }
@@ -532,7 +542,7 @@ export default function EventEditorModal({
   // `changeClockField` / `applyDateTimeChange` the desktop EventDialog uses, so
   // both platforms behave identically (Outlook/Google).
   const [times, setTimes] = useState<EditorTimes>(() => ({
-    fields: { clock: DEVICE_CLOCK, start: NO_FIELD, end: NO_FIELD },
+    fields: { ...bothOnClocks(DEVICE_CLOCK), start: NO_FIELD, end: NO_FIELD },
     allDay: false,
     zone: openZoneForm(editing ? 'single' : 'new', undefined, false),
     exceptions: null,
@@ -682,8 +692,8 @@ export default function EventEditorModal({
       };
     }
     return {
-      start: instantOrNull(fields.start, fields.clock),
-      end: instantOrNull(fields.end, fields.clock),
+      start: instantOrNull(fields.start, fields.startClock),
+      end: instantOrNull(fields.end, fields.endClock),
     };
   }, [allDay, fields]);
   // The zone the series repeats on as the form stands, for its rule moved with
@@ -709,7 +719,8 @@ export default function EventEditorModal({
       setTimes({
         ...times,
         fields: {
-          clock: fields.clock,
+          startClock: fields.startClock,
+          endClock: fields.endClock,
           start: typed(after.startDate, after.startTime, fields.start),
           end: typed(after.endDate, after.endTime, fields.end),
         },
@@ -814,7 +825,7 @@ export default function EventEditorModal({
       } else {
         // A start that names no instant (a gap, half a value) gets no length,
         // and the form stays as it is, as before.
-        const start = instantOrNull(moved.start, moved.clock);
+        const start = instantOrNull(moved.start, moved.startClock);
         const end =
           start === null ? Number.NaN : Date.parse(start) + fill.durationMinutes * 60_000;
         if (Number.isFinite(end)) {
@@ -822,7 +833,7 @@ export default function EventEditorModal({
             ...times,
             allDay: false,
             zone,
-            fields: { ...moved, end: fieldAt(new Date(end).toISOString(), moved.clock) },
+            fields: { ...moved, end: fieldAt(new Date(end).toISOString(), moved.endClock) },
           });
         }
       }
@@ -1200,7 +1211,7 @@ export default function EventEditorModal({
               // day, else the editor shows one day too many (see the shared
               // allDayFormEndDate).
               seeded = Number.isNaN(occStart.getTime())
-                ? { clock, start: NO_FIELD, end: NO_FIELD }
+                ? { ...bothOnClocks(clock), start: NO_FIELD, end: NO_FIELD }
                 : seededFields(occStart.toISOString(), occEnd.toISOString(), ev.all_day, clock);
             } else {
               seeded = seededFields(ev.start, ev.end, ev.all_day, clock);
@@ -1736,7 +1747,7 @@ export default function EventEditorModal({
         seeded,
         { start, end },
         allDay,
-        fields.clock,
+        fields.startClock,
       ).start;
       return { from: original.start, written };
     }
@@ -1749,7 +1760,7 @@ export default function EventEditorModal({
     editScope,
     formInstants,
     allDay,
-    fields.clock,
+    fields.startClock,
   ]);
   // The rule "this and all following" — or the whole series — writes, shown in
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
@@ -2716,7 +2727,7 @@ export default function EventEditorModal({
               seededOccurrence,
               { start, end },
               allDay,
-              fields.clock,
+              fields.startClock,
             )
           : { start, end };
         // The whole series moves as "this and all following" from its own
@@ -3229,7 +3240,13 @@ export default function EventEditorModal({
   };
   /** A date or time field's name, naming the clock where it is not the
    *  device's: „Startzeit (New York)“. */
-  const fieldLabel = (key: ClockFieldKey) => clockFieldLabel(key, fields.clock, deviceZone, t);
+  const fieldLabel = (key: ClockFieldKey) =>
+    clockFieldLabel(
+      key,
+      key === 'startDate' || key === 'startTime' ? fields.startClock : fields.endClock,
+      deviceZone,
+      t,
+    );
   // The sentences after the end time, and the hint in the choice's place.
   const shownDeviceHint = deviceHint(fields, deviceZone, i18n.language, t);
   const afterEndSentences = [
@@ -3262,7 +3279,7 @@ export default function EventEditorModal({
     const nextView = viewWith(zoneForm, factsWith({ rrule: next }));
     const moved = fieldsOnView(fields, nextView, 'instants');
     if (moved !== times.fields) setTimes({ ...times, fields: moved });
-    const said = repeatClockAnnouncement(fields.clock, moved, deviceZone, i18n.language, t);
+    const said = repeatClockAnnouncement(clocksOf(fields), moved, deviceZone, i18n.language, t);
     if (said !== null) {
       AccessibilityInfo.announceForAccessibilityWithOptions(said, { queue: true });
     }
