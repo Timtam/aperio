@@ -2,6 +2,8 @@ import { Alert, Platform, type AlertButton } from 'react-native';
 
 import type { WeekdayQuestionText } from '@aperio/shared';
 
+import { showEventScopeDialog, type EventScopeDialogConfig } from './eventScopeDialog';
+
 /** What the weekday question was answered with: the rule's weekday, the
  *  start's, or nothing (the Cancel, a tap outside, the back button). */
 export type WeekdayAlertAnswer = 'rule' | 'now' | null;
@@ -19,8 +21,7 @@ export type WeekdayAlertAnswer = 'rule' | 'now' | null;
  * caused, and only the first counts.
  *
  * The question a pick asks, which always has „Zeitzone nicht ändern“
- * (`keep`). The question at a save (H9), with „Abbrechen“ (`cancel`) and
- * where `keep` may be left out, is not built here.
+ * (`keep`). The question at a save (H9) is {@link saveWeekdayChoice}'s.
  */
 export function weekdayAlertButtons(
   question: WeekdayQuestionText,
@@ -51,4 +52,46 @@ export function showWeekdayAlert(
 ): void {
   const { buttons, onDismiss } = weekdayAlertButtons(question, Platform.OS, onAnswer);
   Alert.alert(question.title, question.message, buttons, { cancelable: true, onDismiss });
+}
+
+/** What the weekday question at a save was answered with: an answer, or
+ *  „Zeitzone nicht ändern“. „Abbrechen“ answers nothing, and saves nothing. */
+export type SaveWeekdayAnswer = 'rule' | 'now' | 'keep';
+
+/**
+ * The weekday question at a save (H9) as a choice: „Zeitzone nicht ändern“
+ * where keeping the series' zone can be saved (`keep`), then the answers the
+ * core can carry out, with „Abbrechen“ (`cancel`) the Cancel, which runs
+ * nothing, as a tap outside and Android's back. Up to three buttons and the
+ * Cancel, more than Android's native alert shows: there the app's own
+ * dialog asks it, as the scope question (`showEventScopeDialog`).
+ */
+export function saveWeekdayChoice(
+  question: WeekdayQuestionText & { cancel: string },
+  onAnswer: (answer: SaveWeekdayAnswer) => void,
+): EventScopeDialogConfig {
+  return {
+    title: question.title,
+    message: question.message,
+    options: [
+      ...(question.keep === undefined
+        ? []
+        : [{ key: 'keep', label: question.keep, run: () => onAnswer('keep') }]),
+      ...question.answers.map((button) => ({
+        key: button.answer,
+        label: button.label,
+        run: () => onAnswer(button.answer),
+      })),
+    ],
+    cancelLabel: question.cancel,
+  };
+}
+
+/** The weekday question at a save, asked on this platform: a native alert
+ *  on iOS, the app's dialog on Android ({@link saveWeekdayChoice}). */
+export function showSaveWeekdayQuestion(
+  question: WeekdayQuestionText & { cancel: string },
+  onAnswer: (answer: SaveWeekdayAnswer) => void,
+): void {
+  showEventScopeDialog(saveWeekdayChoice(question, onAnswer));
 }
