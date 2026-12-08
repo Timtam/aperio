@@ -108,7 +108,10 @@ export function zonePickerList(q: ZonePickerQuestion): ZonePickerList {
       : t(`dialogs.seriesTimeZone.${group ? 'markGroup' : 'mark'}.${refusal}`, { entry: text });
   // The row without a zone where the calendar cannot take the zone away (H3).
   const keeps = q.keepsZone === true;
-  const keepsMarked = (text: string) => (keeps ? t('dialogs.seriesTimeZone.mark.keepsZone', { entry: text }) : text);
+  // A series' UTC row is no zone too (T2), so it says why.
+  const keepsKey = kind === 'single' ? 'keepsZone' : 'keepsZoneUtc';
+  const keepsMarked = (text: string) =>
+    keeps ? t(`dialogs.seriesTimeZone.mark.${keepsKey}`, { entry: text }) : text;
 
   const rows: ZonePickerRow[] = [];
   if (q.query.trim() === '') {

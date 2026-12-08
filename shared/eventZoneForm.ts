@@ -394,13 +394,19 @@ export type ZonePickStep =
 
 /** The form after an answer: the zone state, the fields and, where the core
  *  moved the series' rule onto the new clock, the rule and the exceptions it
- *  wrote. */
+ *  wrote, with the answer itself. */
 export interface ZoneApplied {
   state: EventZoneState;
   fields: ClockFields;
   /** The rule and the exceptions as the answer wrote them; `null` where no
    *  answer was asked for. */
   series: Omit<ClockChangeApplied, 'fields'> | null;
+  /** The answer applied, asked or written without a question; `null` where
+   *  none was asked for. The editor keeps it for the save as it keeps an
+   *  answer chosen in the weekday question (`nextZoneAnswer`): its
+   *  `movedMinutes` moves the changed occurrences' slots (95a) and the
+   *  copies (143a). */
+  answer: ClockChangeAnswer | null;
 }
 
 /** A pick at `edge` (E9, 138a): the core's answer, the fields moved, and the
@@ -425,13 +431,13 @@ export function pickEdgeZone(
     fields: moved,
   };
   if (chosen.ask === null) {
-    return { ...step, question: null, applied: { state: chosen.state, fields: moved, series: null } };
+    return { ...step, question: null, applied: { state: chosen.state, fields: moved, series: null, answer: null } };
   }
   // The core asks only where the start names an instant it got on its clock.
   const start = fieldInstant(fields.start, fields.startClock);
   const change = start.kind === 'at' ? clockChangeOf(chosen.ask, start.at, rule) : null;
   if (change === null) {
-    return { ...step, question: null, applied: { state: chosen.state, fields: moved, series: null } };
+    return { ...step, question: null, applied: { state: chosen.state, fields: moved, series: null, answer: null } };
   }
   const written = writtenAnswer(change);
   if (written?.kind === 'refused') return { kind: 'refused', reason: written.reason };
@@ -450,7 +456,7 @@ export function appliedAnswer(
   const applied = applyClockChange(fields, answer);
   if (applied === null) return null;
   const { fields: moved, ...series } = applied;
-  return { state, fields: moved, series };
+  return { state, fields: moved, series, answer };
 }
 
 /** What a switch does (H8): it always goes through; its wait or its
@@ -531,5 +537,5 @@ export function zoneSaveStep(
 export function keepRuleZoneStep(form: EventZoneForm, fields: ClockFields): ZoneApplied | null {
   const kept = keepRuleZone(form);
   if (kept === null) return null;
-  return { state: kept.state, fields: applyEdgeMoves(fields, kept.moves), series: null };
+  return { state: kept.state, fields: applyEdgeMoves(fields, kept.moves), series: null, answer: null };
 }

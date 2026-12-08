@@ -317,7 +317,9 @@ export function zoneHitText(
       entry = zoneGroupText(groups.groups[found.group], t, formatDay);
       break;
   }
-  return hit.also === null
+  // The row without a zone is the device's clock, not GMT or Zulu (E10).
+  const noOwnZone = kind === 'single' && found.kind === 'utc';
+  return hit.also === null || noOwnZone
     ? entry
     : t('dialogs.seriesTimeZone.alsoKnownAs', { entry, alias: hit.also.label });
 }

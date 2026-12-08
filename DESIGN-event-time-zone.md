@@ -2047,17 +2047,19 @@ Die Schritte, jeder lässt main lauffähig:
   |---|---|
   | `zone.startTitle`, `endTitle`, `bothTitle` | Zeitzone Beginn, Zeitzone Ende, Zeitzone Beginn und Ende |
   | `zone.startButton`, `endButton` | Zeitzone Beginn: {Eintrag}, Zeitzone Ende: {Eintrag} |
-  | `zone.announce.picked` + `followed` | „Zeitzone Beginn: New York. Zeitzone Ende ebenfalls New York.“ |
+  | `zone.announce.picked` + `followed` | „Zeitzone Beginn: New York. Zeitzone Ende ebenfalls New York.“; auf die Uhr des Geräts „Zeitzone Ende ebenfalls ohne eigene Zeitzone.“ (`followedNoOwnZone`) |
   | `zone.announce.typed` / `typedStart` / `typedEnd` | „Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: …“, je Rand „Die Startzeit / Endzeit bleibt …“ |
   | `zone.announce.sameInstantEvent` / `Series` / `Start` / `End` | „Der Termin / Die Serie beginnt zum selben Zeitpunkt: … auf dieser Uhr.“, „Der Beginn / Das Ende bleibt zum selben Zeitpunkt: …“ |
-  | `zone.announce.unchanged`, `refused`, `saveStartFirst`, `validTimesFirst` | „Zeitzone Beginn nicht geändert: …“ |
+  | `zone.announce.unchanged`, `saveStartFirst`, `validTimesFirst` | „Zeitzone Beginn nicht geändert: …“ |
+  | `zone.announce.refused` | „Zeitzone Beginn nicht geändert, denn die Serie lässt sich so nicht verschieben: sie …“ |
   | `zone.endZoneRefused` | „Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle für Beginn und Ende dieselbe Zeitzone oder einen anderen Kalender.“ (T4) |
   | `zone.keepsZoneSave` | „Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.“ (H3) |
-  | `zone.repeatOnStart` und Verwandte | „Zeitzone Beginn: UTC. Die Zeiten stehen jetzt auf dieser Uhr: …“ (H2) |
-  | `zone.keepRuleZone` | „Ohne neue Zeitzone speichern?“: „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne neue Zeitzone speichern? Die Serie bleibt auf Berlin.“ Ja, Nein (H10) |
+  | `zone.repeatOnStart` und Verwandte | „Zeitzone Beginn: UTC. Die Zeiten stehen jetzt auf dieser Uhr: …“, auf zwei Uhren „Die Startzeit steht jetzt …“ (H2) |
+  | `zone.keepRuleZone` | „Ohne neue Zeitzone speichern?“: „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?“ Ja, Nein (H10) |
+  | `seriesTimeZone.question.titleNone` | „Neue Zeitzone nicht möglich“: die Wochentag-Frage beim Speichern ohne Antwort, die geht |
   | `seriesTimeZone.noOwnZone` | „Keine eigene Zeitzone (Uhr dieses Geräts)“ (E10) |
   | `seriesTimeZone.unreadableSingle` | „… (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)“ |
-  | `seriesTimeZone.mark.keepsZone` | „… (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)“ (H3) |
+  | `seriesTimeZone.mark.keepsZone` | „… (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)“ (H3); die UTC-Zeile einer Serie mit `keepsZoneUtc` „… (UTC hieße hier keine Zeitzone, und …)“ |
   | `seriesTimeZone.groupCountWithNoOwnZone` | „Keine eigene Zeitzone und 4 Gruppen“ |
 
   Die Wochentag-Frage beim Speichern hat dazu „Abbrechen“
@@ -2091,6 +2093,22 @@ Die Schritte, jeder lässt main lauffähig:
     - **Die Feldnamen im Konfliktdialog** („Zeitzone Beginn“, „Zeitzone
       Ende“) kommen erst mit 2f, wenn auch die Editoren so heißen; bis dahin
       sagen beide die alten Wörter.
+    - **Eine Antwort, die ohne Frage gilt, kommt mit** (`ZoneApplied.answer`),
+      wie eine gewählte: Der Editor hält sie für das Speichern, das mit
+      ihren Minuten die geänderten Vorkommen (95a) und die Kopien (143a)
+      mitnimmt.
+    - **Die Frage nach H10 nennt erst beide Gründe, dann die Frage:** „…
+      Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?“
+      So bleiben beide Sätze, wo das Speichern zwei Fragen zu einer
+      zusammenlegt (dort zählt nur die Frage der ersten).
+    - **Eine Wahl, die keine Antwort schreiben kann,** sagt „…, denn die
+      Serie lässt sich so nicht verschieben: sie …“; das „sie“ der Gründe
+      meint die Serie, nicht die Zeitzone.
+    - **Die Zeile ohne Zone eines Einzeltermins** nennt keinen anderen Namen
+      von UTC („auch GMT“), auch wo die Suche sie über ihn fand: Sie ist die
+      Uhr des Geräts. Die UTC-Zeile einer Serie in einem Kalender, der keine
+      Zone nehmen kann, sagt, dass UTC dort keine Zone hieße; Gerätekalender,
+      die einzigen solchen Kalender, haben keine Serien (P1).
 - **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“
   nach ihrer Zeit bei jedem Termin mit Uhrzeit (E1, E2, E4, E6, E7, E9, E10,
   T10, T12, H2, H3, H5); die Hilfe neu („Die Zeitzone eines Termins“). Die
@@ -2105,6 +2123,11 @@ Die Schritte, jeder lässt main lauffähig:
   (Toni kann es ändern): schon in 2f, nicht erst in 2g, denn Graph liest ein
   Vorkommen als Einzeltermin, und 2f bringt jedem Einzeltermin die Wähler
   und die Vorgaben; eine gewählte Zone wäre beim Zurücklesen wieder weg.
+  Mit 2f heißen auch die Felder im Konfliktdialog „Zeitzone Beginn“ und
+  „Zeitzone Ende“ (aus 2e-2). Die Wochentag-Frage beim Speichern kann vier
+  Knöpfe brauchen („Abbrechen“, „Zeitzone nicht ändern“, zwei Antworten);
+  Android zeigt im nativen Pop-up nur drei, dort nimmt das Handy den
+  App-Dialog, wie bei der Frage nach dem Umfang.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
   Abschluss.
 

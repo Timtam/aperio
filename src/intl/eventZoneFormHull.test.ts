@@ -3,12 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import contract from '../../crates/cal-core/tests/fixtures/eventZoneForm.json';
 import {
   applyEdgeMoves,
+  appliedAnswer,
   calendarZoneFacts,
   clockChangeOf,
   chooseEdgeZone,
   deviceDefaultZone,
   deviceZoneFacts,
   edgeListUnusable,
+  eventZoneFormOf,
   eventZoneView,
   eventZonesToSave,
   keepRuleZone,
@@ -27,6 +29,14 @@ import {
   type RuleFacts,
 } from '../../shared/eventZoneForm';
 import { fieldsAt, type ClockFields, type FieldClock } from '../../shared/clockFields';
+import { installSeriesClockRules } from '../../shared/seriesClock';
+import {
+  canonicalZoneThroughCore,
+  expansionClockThroughCore,
+  movedSlotsJson,
+  seriesClockChangeJson,
+  seriesClockZoneThroughCore,
+} from '../wasm/coreRules';
 import type { EventZoneQuestion } from '../../shared/generated/EventZoneQuestion';
 
 /**
@@ -175,6 +185,41 @@ describe('what the shell builds from an editor', () => {
     expect([...device.unusable].sort()).toEqual(['America/Nuuk', 'Europe/Kyiv', 'Mars/Olympus']);
   });
 
+  it('builds the form from what an editor holds', () => {
+    const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', BERLIN);
+    const state = openEventZones(null);
+    const device = { zone: 'Europe/Berlin', unusable: [] };
+    expect(
+      eventZoneFormOf({
+        editor: { isEdit: false, isOccurrence: false, scope: 'series', imported: false, readOnly: false },
+        opened: null,
+        calendar: null,
+        rrule: 'FREQ=WEEKLY',
+        allDay: false,
+        calendarMoved: true,
+        device,
+        fields,
+        baselineStart: null,
+        state,
+      }),
+    ).toEqual({
+      editor: { isEdit: false, isOccurrence: false, scope: 'series', imported: false, readOnly: false },
+      opened: null,
+      calendar: null,
+      now: { rrule: 'FREQ=WEEKLY', allDay: false, calendarMoved: true },
+      device,
+      instants: zoneInstants(fields, null),
+      state,
+    });
+  });
+
+  it("asks this runtime's Intl where no check is given", () => {
+    const device = deviceZoneFacts('Europe/Berlin', ['Mars/Olympus', 'Asia/Tokyo']);
+    expect(device.unusable).toContain('Mars/Olympus');
+    expect(device.unusable).not.toContain('Europe/Berlin');
+    expect(device.unusable).not.toContain('Asia/Tokyo');
+  });
+
   it('counts an all-day switch and typed fields as changed times', () => {
     const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', BERLIN);
     const base = { fields, allDay: false, openedAllDay: false, rrule: 'FREQ=WEEKLY', openedRule: 'FREQ=WEEKLY' };
@@ -264,6 +309,10 @@ describe('a pick asks at once (H8)', () => {
     expect(step.question).toBeNull();
     expect(step.applied?.series?.rrule).toBe('FREQ=WEEKLY');
     expect(step.applied?.fields.startClock).toEqual(TOKYO);
+    // The answer itself comes along: the save moves the changed
+    // occurrences' slots by its minutes (95a).
+    const ask = { fromTzid: 'Europe/Berlin', toTzid: 'Asia/Tokyo', typedEnd: false };
+    expect(step.applied?.answer).toEqual(clockChangeOf(ask, '2026-12-07T09:00:00Z', WEEKLY)!.asNow);
   });
 
   it('the zone in effect changes nothing, and a pick the form does not take is none', () => {
@@ -282,14 +331,22 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     return { ...form, instants: { ...form.instants, startAt: start, endAt: end, baselineStart: start } };
   };
 
-  it('a switch moves the fields and asks nothing', () => {
-    const form = formOf('switch-the-whole-series-after-an-occurrence-pick-goes-through');
-    const row = contract.rows.find((r) => r.name === 'switch-the-whole-series-after-an-occurrence-pick-goes-through')!;
+  it('a switch moves the fields onto the clocks the core names and asks nothing', () => {
+    const name = 'switch-a-utc-series-off-moves-to-the-device-clock';
+    const row = contract.rows.find((r) => r.name === name)!;
     const to = (row.question as unknown as { to: Parameters<typeof switchEdgeZones>[1] }).to;
-    const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', TOKYO);
-    const switched = switchEdgeZones(form, to, fields);
+    const utc: FieldClock = { kind: 'zone', tzid: null };
+    const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', utc);
+    const switched = switchEdgeZones(formOf(name), to, fields);
     expect(switched).not.toBeNull();
-    expect(switched!.fields).toEqual(applyEdgeMoves(fields, switched!.moves));
+    expect([switched!.fields.startClock, switched!.fields.endClock]).toEqual([{ kind: 'device' }, { kind: 'device' }]);
+    // The instants stay.
+    expect([switched!.fields.start.at, switched!.fields.end.at]).toEqual([
+      '2026-12-07T09:00:00Z',
+      '2026-12-07T10:00:00Z',
+    ]);
+    // H8: no question and no wait on a switch.
+    expect(Object.keys(switched!).sort()).toEqual(['fields', 'moves', 'repeatClock', 'state']);
   });
 
   it('the save asks the weekday question where the day changes, and the answer settles it', () => {
@@ -300,6 +357,8 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     if (step.kind !== 'ask') throw new Error(step.kind);
     expect([step.ruleZone, step.newZone]).toEqual(['Europe/Berlin', 'Asia/Tokyo']);
     expect(step.question.asks).toBe(true);
+    // The answer chosen is applied with its minutes.
+    expect(appliedAnswer(step.state, fields, step.question.asRule)?.answer).toEqual(step.question.asRule);
     // Answered, nothing is pending: the save writes.
     const again = zoneSaveStep({ ...form, state: step.state }, { times: false, rule: false }, fields, rule);
     expect(again).toEqual({ kind: 'write', saved: { tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } });
@@ -311,6 +370,8 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     const step = zoneSaveStep(form, { times: false, rule: false }, fields, WEEKLY);
     if (step.kind !== 'apply') throw new Error(step.kind);
     expect(step.applied.state.ruleClock).toEqual({ tzid: 'Asia/Tokyo' });
+    const ask = { fromTzid: 'Europe/Berlin', toTzid: 'Asia/Tokyo', typedEnd: false };
+    expect(step.applied.answer).toEqual(clockChangeOf(ask, '2026-12-07T09:00:00Z', WEEKLY)!.asNow);
   });
 
   it('a moved start waits and names the zone the series stays on; "Ja" keeps it and saves', () => {
@@ -322,6 +383,7 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     expect(kept).not.toBeNull();
     expect(kept!.fields.startClock).toEqual(BERLIN);
     expect(kept!.fields.start.at).toBe('2026-12-07T09:30:00Z');
+    expect(kept!.answer).toBeNull();
     const after = zoneSaveStep({ ...form, state: kept!.state }, { times: true, rule: false }, kept!.fields, WEEKLY);
     expect(after).toEqual({ kind: 'write', saved: { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' } });
   });
@@ -349,11 +411,32 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
 
 describe('the weekday question with an end typed in this form (141a)', () => {
   it('asks the rule without it and gives every answer the typed day back', () => {
-    const rule: RuleFacts = { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20271231', exceptions: [], endsByDate: true };
-    const ask = { fromTzid: 'Europe/Berlin', toTzid: 'Asia/Tokyo', typedEnd: true };
-    const change = clockChangeOf(ask, '2026-12-07T20:00:00Z', rule);
-    expect(change?.asks).toBe(true);
-    const rules = [change!.asNow, change!.asRule].map((answer) => (answer.outcome === 'changed' ? answer.rrule : null));
-    expect(rules.every((written) => written !== null && written.includes('UNTIL=20271231'))).toBe(true);
+    // The door the weekday question goes through, watched.
+    const asked: string[] = [];
+    const install = (watch: boolean) =>
+      installSeriesClockRules({
+        seriesClockZone: seriesClockZoneThroughCore,
+        canonicalZone: canonicalZoneThroughCore,
+        expansionClock: expansionClockThroughCore,
+        seriesClockChangeJson: (question) => {
+          if (watch) asked.push(question);
+          return seriesClockChangeJson(question);
+        },
+        movedSlotsJson,
+      });
+    install(true);
+    try {
+      const rule: RuleFacts = { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20271231', exceptions: [], endsByDate: true };
+      const ask = { fromTzid: 'Europe/Berlin', toTzid: 'Asia/Tokyo', typedEnd: true };
+      const change = clockChangeOf(ask, '2026-12-07T20:00:00Z', rule);
+      expect(asked.map((question) => (JSON.parse(question) as { rrule: string }).rrule)).toEqual([
+        'FREQ=WEEKLY;BYDAY=MO,TH',
+      ]);
+      expect(change?.asks).toBe(true);
+      const rules = [change!.asNow, change!.asRule].map((answer) => (answer.outcome === 'changed' ? answer.rrule : null));
+      expect(rules.every((written) => written !== null && written.includes('UNTIL=20271231'))).toBe(true);
+    } finally {
+      install(false);
+    }
   });
 });

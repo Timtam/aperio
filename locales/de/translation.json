@@ -1993,19 +1993,23 @@
         "endZoneRefused": "Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle für Beginn und Ende dieselbe Zeitzone oder einen anderen Kalender.",
         "keepsZoneSave": "Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter {{edge}} eine Zeitzone.",
         "repeatOffStart": "Keine Wiederholung. Die Startzeit steht jetzt auf der Uhr dieses Geräts: {{time}}.",
+        "repeatOffStartTyped": "Keine Wiederholung. Die Startzeit steht jetzt auf der Uhr dieses Geräts.",
         "repeatOnStart": "Zeitzone Beginn: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr: {{times}}.",
         "repeatOnStartTyped": "Zeitzone Beginn: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr.",
         "repeatOnStartOnly": "Zeitzone Beginn: {{clock}}. Die Startzeit steht jetzt auf dieser Uhr: {{time}}.",
+        "repeatOnStartOnlyTyped": "Zeitzone Beginn: {{clock}}. Die Startzeit steht jetzt auf dieser Uhr.",
         "keepRuleZone": {
           "title": "Ohne neue Zeitzone speichern?",
           "reason": "Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist.",
-          "ask": "Ohne neue Zeitzone speichern? Die Serie bleibt auf {{clock}}.",
+          "stays": "Ohne sie bleibt die Serie auf {{clock}}.",
+          "ask": "Ohne neue Zeitzone speichern?",
           "yes": "Ja",
           "no": "Nein"
         },
         "announce": {
           "picked": "{{edge}}: {{clock}}.",
           "followed": "{{edge}} ebenfalls {{clock}}.",
+          "followedNoOwnZone": "{{edge}} ebenfalls ohne eigene Zeitzone.",
           "typed": "Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: {{times}}.",
           "typedNoTimes": "Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr.",
           "typedStart": "Die Startzeit bleibt wie getippt und gilt jetzt auf dieser Uhr: {{time}}.",
@@ -2018,7 +2022,7 @@
           "startMoved": "Die Serie beginnt jetzt am {{start}} auf dieser Uhr.",
           "repeats": "Wiederholt sich {{days}}.",
           "unchanged": "{{edge}} nicht geändert: {{entry}}",
-          "refused": "{{edge}} nicht geändert: {{reason}}.",
+          "refused": "{{edge}} nicht geändert, denn die Serie lässt sich so nicht verschieben: {{reason}}.",
           "saveStartFirst": "{{edge}} nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.",
           "validTimesFirst": "{{edge}} nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein."
         }
@@ -2642,7 +2646,8 @@
       "mark": {
         "calendar": "{{entry}} (dieser Kalender kann diese Zeitzone nicht speichern)",
         "device": "{{entry}} (dieses Gerät kann die Zeitzone nicht verwenden)",
-        "keepsZone": "{{entry}} (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)"
+        "keepsZone": "{{entry}} (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)",
+        "keepsZoneUtc": "{{entry}} (UTC hieße hier keine Zeitzone, und dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)"
       },
       "markGroup": {
         "calendar": "{{entry}} (dieser Kalender kann keine dieser Zeitzonen speichern)",
@@ -2689,6 +2694,7 @@
       "button": "Zeitzone der Serie: {{entry}}",
       "question": {
         "title": "Welcher Wochentag soll gelten?",
+        "titleNone": "Neue Zeitzone nicht möglich",
         "message": "In {{clock}} fällt der Beginn auf {{start}}; die Regel sagt {{days}}.",
         "ownDays": "ihre eigenen Tage",
         "keep": "Zeitzone nicht ändern",

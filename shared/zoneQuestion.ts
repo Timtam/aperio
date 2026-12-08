@@ -204,7 +204,8 @@ export function weekdayQuestion(args: {
     );
   }
   return {
-    title: t('dialogs.seriesTimeZone.question.title'),
+    // Asked at a save with no answer left (H9), it asks no weekday.
+    title: t(`dialogs.seriesTimeZone.question.${answers.length === 0 ? 'titleNone' : 'title'}`),
     message: lines.join(' '),
     keep: t('dialogs.seriesTimeZone.question.keep'),
     ...(args.atSave === true ? { cancel: t('dialogs.cancel') } : {}),

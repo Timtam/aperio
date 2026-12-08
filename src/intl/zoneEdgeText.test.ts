@@ -109,6 +109,25 @@ describe('what a pick says, once', () => {
     );
   });
 
+  it('says an edge that followed onto the device clock without naming the row', () => {
+    const fields = fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', { kind: 'device' });
+    const said = zonePickAnnouncement({
+      edge: 'start',
+      kind: 'single',
+      clock: { kind: 'device' },
+      follower: 'end',
+      moves: { start: { clock: { kind: 'device' }, keep: 'instants' }, end: { clock: { kind: 'device' }, keep: 'instants' } },
+      fields,
+      startMoved: false,
+      rewritten: null,
+      language: 'de',
+      t: de,
+    });
+    expect(said).toMatch(
+      /^Zeitzone Beginn: Keine eigene Zeitzone \(Uhr dieses Geräts\)\. Zeitzone Ende ebenfalls ohne eigene Zeitzone\. Der Termin beginnt /,
+    );
+  });
+
   it('names only the time of an end that moved alone', () => {
     const fields = fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', NEW_YORK, BERLIN);
     const said = zonePickAnnouncement({
@@ -174,8 +193,9 @@ describe('what a pick says, once', () => {
     expect(edgeWaitAnnouncement('start', 'times', de)).toBe(
       'Zeitzone Beginn nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein.',
     );
+    // The clause's „sie“ is the series, which the sentence names.
     expect(edgeRefusedAnnouncement('start', 'set_position', 'Asia/Tokyo', de)).toBe(
-      'Zeitzone Beginn nicht geändert: sie wählt eine Position im Zeitraum, etwa den letzten Werktag.',
+      'Zeitzone Beginn nicht geändert, denn die Serie lässt sich so nicht verschieben: sie wählt eine Position im Zeitraum, etwa den letzten Werktag.',
     );
   });
 });
@@ -257,18 +277,35 @@ describe('the repeat sentence (H2)', () => {
       /^Keine Wiederholung\. Die Zeiten stehen jetzt auf der Uhr dieses Geräts: /,
     );
   });
+
+  it('says only the start moved where its time names no instant and the end stands on another clock', () => {
+    const half = (start: ClockFields['startClock']): ClockFields => ({
+      ...fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', start, TOKYO),
+      start: { date: '2026-09-14', time: '', at: null },
+    });
+    expect(repeatClockSentence('utc', half({ kind: 'zone', tzid: null }), 'de', de)).toBe(
+      'Zeitzone Beginn: UTC. Die Startzeit steht jetzt auf dieser Uhr.',
+    );
+    expect(repeatClockSentence('device', half({ kind: 'device' }), 'de', de)).toBe(
+      'Keine Wiederholung. Die Startzeit steht jetzt auf der Uhr dieses Geräts.',
+    );
+  });
 });
 
 describe('the question when the new zone waits at the save (H10)', () => {
   it('asks without the new zone and names the zone the series stays on', () => {
+    // Both statements are reasons, so a merged question keeps them.
     expect(keepRuleZoneQuestion('Europe/Berlin', de)).toEqual({
       title: 'Ohne neue Zeitzone speichern?',
       message:
-        'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne neue Zeitzone speichern? Die Serie bleibt auf Berlin.',
+        'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?',
       confirm: 'Ja',
       cancel: 'Nein',
-      reasons: ['Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist.'],
-      ask: 'Ohne neue Zeitzone speichern? Die Serie bleibt auf Berlin.',
+      reasons: [
+        'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist.',
+        'Ohne sie bleibt die Serie auf Berlin.',
+      ],
+      ask: 'Ohne neue Zeitzone speichern?',
     });
   });
 });

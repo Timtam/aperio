@@ -115,7 +115,11 @@ export function zonePickAnnouncement(args: {
   const clock = edgeClockName(args.clock, t);
   const parts = [t('dialogs.event.zone.announce.picked', { edge: edgeTitle(edge, t), clock })];
   if (follower !== null) {
-    parts.push(t('dialogs.event.zone.announce.followed', { edge: edgeTitle(follower, t), clock }));
+    parts.push(
+      args.clock.kind === 'device'
+        ? t('dialogs.event.zone.announce.followedNoOwnZone', { edge: edgeTitle(follower, t) })
+        : t('dialogs.event.zone.announce.followed', { edge: edgeTitle(follower, t), clock }),
+    );
   }
   const moved = movedText(args.startMoved, kind, moves, fields, language, t);
   if (moved !== null) parts.push(moved);
@@ -298,10 +302,10 @@ export function repeatClockSentence(
   }
   const time = edgeTimeText(fields, 'start', language);
   if (repeatClock === 'device') {
-    return time === null ? t(key('repeatOffTyped')) : t(key('repeatOffStart'), { time });
+    return time === null ? t(key('repeatOffStartTyped')) : t(key('repeatOffStart'), { time });
   }
   return time === null
-    ? t(key('repeatOnStartTyped'), { clock: 'UTC' })
+    ? t(key('repeatOnStartOnlyTyped'), { clock: 'UTC' })
     : t(key('repeatOnStartOnly'), { clock: 'UTC', time });
 }
 
@@ -310,17 +314,21 @@ export function repeatClockSentence(
  * „Ohne neue Zeitzone speichern?“ with why, and that the series stays on its
  * zone. „Ja“ puts the start back and saves (`keepRuleZoneStep`); „Nein“
  * returns to the form, with the focus on „Zeitzone Beginn“. `ruleZone` is
- * the zone the series stays on (`null` for UTC).
+ * the zone the series stays on (`null` for UTC). Both statements are
+ * reasons, so a question merged with it (`oneQuestion`) keeps them.
  */
 export function keepRuleZoneQuestion(ruleZone: string | null, t: Translate): Question & { cancel: string } {
-  const reason = t('dialogs.event.zone.keepRuleZone.reason');
-  const ask = t('dialogs.event.zone.keepRuleZone.ask', { clock: zoneCityName(ruleZone) });
+  const reasons = [
+    t('dialogs.event.zone.keepRuleZone.reason'),
+    t('dialogs.event.zone.keepRuleZone.stays', { clock: zoneCityName(ruleZone) }),
+  ];
+  const ask = t('dialogs.event.zone.keepRuleZone.ask');
   return {
     title: t('dialogs.event.zone.keepRuleZone.title'),
-    message: `${reason} ${ask}`,
+    message: [...reasons, ask].join(' '),
     confirm: t('dialogs.event.zone.keepRuleZone.yes'),
     cancel: t('dialogs.event.zone.keepRuleZone.no'),
-    reasons: [reason],
+    reasons,
     ask,
   };
 }

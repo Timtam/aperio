@@ -88,6 +88,11 @@ describe('the weekday question (138a)', () => {
     const atSave = weekdayQuestion({ ...asked, atSave: true });
     expect(atSave.cancel).toBe('Abbrechen');
     expect(atSave.keep).toBe('Zeitzone nicht ändern');
+    // No answer left: the title asks no weekday.
+    const refused = { outcome: 'refused', reason: 'skipped_time' } as const;
+    const none = weekdayQuestion({ ...asked, change: { ...change, asNow: refused, asRule: refused }, atSave: true });
+    expect([none.title, none.answers]).toEqual(['Neue Zeitzone nicht möglich', []]);
+    expect(weekdayQuestion(asked).title).toBe('Welcher Wochentag soll gelten?');
   });
 
   it('leaves out an answer that cannot be carried out, and says why', () => {
