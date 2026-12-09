@@ -18,7 +18,8 @@ richtest Wiederholungen ein.
 
 Im Termin-Dialog kannst du außerdem festlegen:
 
-- **Beginn und Ende** (oder **Ganztägig**),
+- **Beginn und Ende** (oder **Ganztägig**) mit ihren Zeitzonen (siehe
+  [Die Zeitzone eines Termins](#die-zeitzone-eines-termins)),
 - **Kalender**, in dem der Termin gespeichert wird,
 - **Ort** und **Beschreibung**,
 - **Farb-Label** (mit Farbpunkt in der Auswahl),
@@ -288,103 +289,11 @@ zeigt die verschobene Regel sofort, und eine Regel, die nicht wandern kann, sagt
 es dort und beim Speichern. Wechselt die ganze Serie zwischen ganztägig und mit
 Uhrzeit, bleibt ein gelöschter Termin auf dem Tag, an dem du ihn gesehen hast,
 und eine ganztägige Serie, die eine Uhrzeit bekommt, bekommt die Zeitzone deines
-Geräts dazu. Ziehst du eine solche Änderung bei den anderen Kopien des Termins
+Geräts dazu (oder UTC, wo der Kalender sie nicht speichert). Ziehst du eine solche Änderung bei den anderen Kopien des Termins
 mit, wandert jede Kopie, die sich wiederholt, genauso. Der Titel des Editors nennt deine Wahl, etwa **Nur diesen
 Termin bearbeiten**, und wird beim Öffnen vorgelesen. Am Desktop wiederholt das
 Formular sie im schreibgeschützten Feld **Anwenden auf**, das du wie jedes andere
 Feld mit `Tab` erreichst.
-
-### Die Zeitzone einer Serie
-
-Eine Serie wiederholt sich in ihrer eigenen Zeitzone: Eine Serie um 9 Uhr in
-New York bleibt um 9 Uhr New Yorker Zeit, auch wenn dort die Uhren umgestellt
-werden. Deshalb stehen Datum und Uhrzeit einer Serie im Editor in ihrer
-Zeitzone:
-
-- Weicht sie von der Zeitzone deines Geräts ab, nennen die Felder sie, etwa
-  **Startzeit (New York)**. Nach der Endzeit steht dann das Lesefeld **Auf
-  diesem Gerät (Berlin)** mit denselben Zeiten auf deiner Uhr.
-- Das Ende einer Wiederholung ist immer ein Tag in der Zeitzone der Serie,
-  und sein Feld nennt sie, etwa **Ende-Datum (New York)**. Das gilt auch, wenn
-  die anderen Felder auf der Uhr deines Geräts oder in UTC stehen. Eine Serie
-  bis zum 10. November hat ihren letzten Termin am 10. November in New York,
-  auch wenn das auf deinem Gerät schon der 11. ist. Exchange und Microsoft 365
-  speichern genau dieses Datum als Ende der Serie.
-- Eine Serie ohne Zeitzone wiederholt sich nach UTC. Ihre Felder heißen dann
-  etwa **Startzeit (UTC)**.
-- Eine neue Serie bekommt die Zeitzone deines Geräts. Kann der Kalender diese
-  Zeitzone nicht speichern, steht die Serie auf UTC, und Aperio fragt beim
-  Speichern, ob sie so gespeichert werden soll („Trotzdem speichern?“); Nein
-  führt zu **Zeitzone der Serie**, um eine Zeitzone zu wählen, die der
-  Kalender speichert.
-- Nach der Wiederholung steht der Knopf **Zeitzone der Serie** mit der
-  Zeitzone, die gerade gilt, etwa „Zeitzone der Serie: Berlin, Europa,
-  UTC+01:00“. Er öffnet eine Liste mit dem Suchfeld **Zeitzone suchen**. Ohne
-  Suche zeigt sie oben die aktuelle Zeitzone, die deines Geräts und UTC, danach
-  Gruppen von Zeitzonen mit denselben Regeln, etwa „UTC+01:00, Sommerzeit
-  UTC+02:00: Berlin, Paris, Rome und 13 weitere“. Ein Stadtname findet die
-  Stadt, ein Versatz wie „+2“ die Gruppen. Was ein Kalender nicht speichern
-  kann, sagt die Liste dazu.
-- Bei einem neuen Termin bleiben die getippten Uhrzeiten stehen und gelten
-  danach auf der neuen Uhr. Bei einer gespeicherten Serie bleibt der
-  Zeitpunkt, und die Felder zeigen ihn auf der neuen Uhr. Aperio sagt danach
-  einmal, was gilt.
-- Fällt der Beginn auf der neuen Uhr auf einen anderen Tag, und nennt die
-  Regel andere Tage als den des Beginns oder kann die Serie ihre Tage auf der
-  neuen Uhr nicht halten (etwa monatlich am 31.), fragt Aperio **Welcher
-  Wochentag soll gelten?**. Die Knöpfe: **Zeitzone nicht ändern**, die Tage,
-  wie die Regel sagt (rücken die Termine dabei auf einen anderen Tag, steht
-  dahinter „Termine rücken einen Tag vor“ oder „zurück“), und die Tage, wo
-  die Termine jetzt liegen. Am Desktop hat **Zeitzone nicht ändern** den
-  Fokus, und Escape tut dasselbe; am Handy liest der Bildschirmleser zuerst
-  den Titel, und Zurück, Tippen daneben und die Wischgeste von VoiceOver
-  ändern nichts. Lässt sich eine Antwort nicht umsetzen, fehlt ihr Knopf, und
-  die Frage sagt, warum.
-- Hast du den Beginn einer gespeicherten Serie geändert, oder hat eine
-  gespeicherte ganztägige Serie hier Uhrzeiten bekommen, speichere zuerst;
-  danach lässt sich die Zeitzone wählen. Andersherum geht es in einem Schritt:
-  erst die Zeitzone, dann das Datum. Haben Beginn oder Ende keine gültige
-  Uhrzeit, sagt der Knopf das, statt die Liste zu öffnen.
-- In iCloud und anderen CalDAV-Kalendern ziehen einzeln geänderte Termine mit,
-  wenn du die Zeitzone einer Serie wechselst: Jeder bleibt zu seiner Zeit und
-  ersetzt weiter den Termin der Serie, für den er geändert wurde. Verschiebst
-  du die Serie danach auch auf ein anderes Datum, gilt der Kasten unten.
-- Liegt die Serie in einer Termingruppe, fragt Aperio nach dem Speichern wie
-  bei jeder Änderung, ob die anderen Kopien sie mitnehmen; die Zeitzone steht
-  dann zuerst in der Liste der Änderungen. Jede Kopie, die eine Serie ist,
-  kommt auf die neue Zeitzone und liegt danach wie die Serie: zur selben
-  Uhrzeit und um dieselben Tage gerückt, auch wenn sie im anderen Halbjahr
-  beginnt. Lag sie vorher zu einer anderen Uhrzeit, behält sie diesen Abstand.
-  Eine Kopie, die schon so liegt, behält ihre Zeiten und bekommt nur einen
-  geänderten Titel, Ort oder eine geänderte Beschreibung. Kann eine Kopie die
-  Zeitzone nicht bekommen, bleiben ihre Zeiten; Titel, Ort und Beschreibung
-  gehen trotzdem mit, und Aperio nennt den Grund. Eine Kopie, die dort keine
-  Serie ist, bekommt Titel, Ort und Beschreibung; Zeitzone, Beginn und Ende
-  der Serie gelten für sie nicht.
-- Gibt es eine getippte Uhrzeit an diesem Tag in der Zeitzone der Serie nicht,
-  weil die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird
-  erst mit einer anderen Uhrzeit.
-- Schaltest du die Wiederholung aus, stehen die Felder wieder auf der Uhr
-  deines Geräts, zum selben Zeitpunkt. Am Desktop sagt Aperio das einmal, wenn
-  du das Feld für die Wiederholung verlässt, am Handy, wenn sich die Auswahl
-  schließt.
-- **Nur diesen Termin** und Einzeltermine stehen immer auf der Uhr deines
-  Geräts. **Diesen und alle folgenden** steht in der Zeitzone der Serie; ein
-  Lesefeld nennt sie, und ändern lässt sie sich, wenn du die ganze Serie
-  bearbeitest. Kann Aperio die Serie dafür nicht laden, sagt der
-  Editor es und speichert nicht. Versuche es dann noch einmal, oder bearbeite
-  nur diesen Termin.
-- Wählst du den Umfang erst im Editor selbst, im Feld **Anwenden auf** (etwa
-  nach einer Erinnerung), stehen die Felder auf der Uhr deines Geräts, auch für
-  die ganze Serie. Ebenso ein Termin, den ein anderes Programm einzeln
-  geändert hat, wenn du ihn als **Diesen und alle folgenden** öffnest.
-- Gibst du einer Serie einen Kalender, der ihre Zeitzone nicht speichern kann,
-  sagt ein Lesefeld nach der Endzeit es, und gespeichert wird erst mit einer
-  anderen Zeitzone oder einem anderen Kalender.
-- Kann dein Gerät die Zeitzone einer Serie nicht verwenden (ältere
-  Android-Versionen kennen manche Namen nicht), stehen die Zeiten in UTC, und
-  geänderte Zeiten oder eine geänderte Wiederholung lassen sich erst nach der
-  Wahl einer anderen Zeitzone speichern.
 
 > **Einzeln geänderte oder gelöschte Termine:** Verschiebst du eine ganze Serie
 > auf einen anderen Tag oder eine andere Uhrzeit, per Ziehen oder im Dialog,
@@ -451,6 +360,148 @@ Zeitzone:
 > Titelfeld des Dialogs. Mit `Tab`/`Umschalt+Tab` gehst du die Felder
 > durch; `Esc` bricht ab, ohne zu speichern. In der Ansicht werden Termine
 > beim Markieren mit Titel, Uhrzeit und Kalender angesagt.
+
+## Die Zeitzone eines Termins
+
+Jeder Termin mit Uhrzeit hat eine Zeitzone am Beginn und eine am Ende.
+Ganztägige Termine haben keine. Bei einer Serie entscheidet die Zeitzone am
+Beginn, wann die Termine stattfinden: Eine Serie um 9 Uhr in New York bleibt um
+9 Uhr New Yorker Zeit, auch wenn dort die Uhren umgestellt werden. Bei einem
+einzelnen Termin ändert sie nicht, wann er stattfindet. Sie ist die Uhr, auf der
+du ihn eingibst, die der Kalender speichert und die Eingeladene sehen, und sie
+geht mit, wenn er zur Serie wird. Deshalb stehen Datum und Uhrzeit im Editor in
+der Zeitzone ihres Randes:
+
+- Hinter der Startzeit steht der Knopf **Zeitzone Beginn** mit der Zeitzone, die
+  gerade gilt, etwa „Zeitzone Beginn: Berlin, Europa, UTC+01:00“, hinter der
+  Endzeit der Knopf **Zeitzone Ende**.
+- Weicht eine Zeitzone von der deines Geräts ab, nennen die Felder sie, etwa
+  **Startzeit (New York)** oder **Endzeit (London)**. Nach der Endzeit steht
+  dann das Lesefeld **Auf diesem Gerät (Berlin)** mit denselben Zeiten auf
+  deiner Uhr.
+- Ein neuer Termin bekommt die Zeitzone deines Geräts, am Beginn und am Ende.
+  Kann der Kalender sie nicht speichern, bekommt ein einzelner Termin keine
+  Zeitzone, und eine Serie steht auf UTC. Bei der Serie fragt Aperio beim Speichern, ob sie so
+  gespeichert werden soll („Trotzdem speichern?“); **Abbrechen** führt zu
+  **Zeitzone Beginn**, um eine Zeitzone zu wählen, die der Kalender speichert.
+- Ein einzelner Termin ohne Zeitzone steht auf der Uhr deines Geräts. Eine
+  Serie ohne Zeitzone wiederholt sich nach UTC; ihre Felder heißen dann etwa
+  **Startzeit (UTC)**.
+- Der Knopf öffnet eine Liste mit dem Suchfeld **Zeitzone suchen**. Ohne Suche
+  zeigt sie oben die aktuelle Zeitzone, die deines Geräts und UTC, danach
+  Gruppen von Zeitzonen mit denselben Regeln, etwa „UTC+01:00, Sommerzeit
+  UTC+02:00: Berlin, Paris, Rome und 13 weitere“. Ein Stadtname findet die
+  Stadt, ein Versatz wie „+2“ die Gruppen. Bei einem einzelnen Termin heißt die
+  Zeile für UTC **Keine eigene Zeitzone (Uhr dieses Geräts)**: So einen Termin
+  zeigt jedes Gerät auf seiner eigenen Uhr. Was ein Kalender nicht speichern
+  kann, sagt die Liste dazu. Die Kalender deines iPhones oder Android-Geräts
+  können einem gespeicherten Termin seine Zeitzone nicht nehmen: Hat er am
+  Beginn oder am Ende eine, lässt sich dort **Keine eigene Zeitzone** nicht
+  wählen.
+- Beginn und Ende ziehen miteinander mit: Wählst du eine Zeitzone am Beginn,
+  bekommt das Ende sie auch, und umgekehrt, bis du die andere selbst wählst.
+  Von da an gilt jede für sich. Ein gespeicherter Termin mit derselben
+  Zeitzone an Beginn und Ende öffnet so verbunden; einer mit zwei Zeitzonen,
+  etwa ein Flug, öffnet getrennt.
+- Bei einem neuen Termin bleiben die getippten Uhrzeiten stehen und gelten
+  danach auf der neuen Uhr. Bei einem gespeicherten bleibt der Zeitpunkt, und
+  die Felder zeigen ihn auf der neuen Uhr. Aperio sagt danach einmal, was gilt,
+  auch für den Rand, der mitgezogen ist.
+- Fällt bei einer Serie der Beginn auf der neuen Uhr auf einen anderen Tag, und
+  nennt die Regel andere Tage als den des Beginns oder kann die Serie ihre Tage
+  auf der neuen Uhr nicht halten (etwa monatlich am 31.), fragt Aperio
+  **Welcher Wochentag soll gelten?**. Die Knöpfe: **Zeitzone nicht ändern**, die
+  Tage, wie die Regel sagt (rücken die Termine dabei auf einen anderen Tag,
+  steht dahinter „Termine rücken einen Tag vor“ oder „zurück“), und die Tage,
+  wo die Termine jetzt liegen. Am Desktop hat **Zeitzone nicht ändern** den
+  Fokus, und Escape tut dasselbe; am Handy liest der Bildschirmleser zuerst den
+  Titel, und Zurück, Tippen daneben und die Wischgeste von VoiceOver ändern
+  nichts. Lässt sich eine Antwort nicht umsetzen, fehlt ihr Knopf, und die
+  Frage sagt, warum.
+- Hast du den Beginn einer gespeicherten Serie geändert, oder hat eine
+  gespeicherte ganztägige Serie hier Uhrzeiten bekommen, speichere zuerst;
+  danach lässt sich die Zeitzone wählen. Andersherum geht es in einem Schritt:
+  erst die Zeitzone, dann das Datum. Haben Beginn oder Ende keine gültige
+  Uhrzeit, sagt der Knopf das, statt die Liste zu öffnen.
+- **Wiederholung**, **Kalender** und **Ganztägig** schalten immer sofort um,
+  auch wenn das den Beginn einer gespeicherten Serie auf eine andere Uhr setzt
+  als die, auf der ihre Regel steht: etwa wenn du die Wiederholung
+  ausschaltest, eine andere Zeitzone am Beginn wählst und die Wiederholung
+  wieder einschaltest. Das klärt Aperio beim Speichern. Rücken die Termine dabei auf andere Tage, wie
+  oben beschrieben, fragt es **Welcher Wochentag soll gelten?**, mit dem Knopf
+  **Abbrechen** dazu: **Zeitzone nicht ändern** setzt den Beginn zurück auf die
+  Zeitzone der Serie und speichert, **Abbrechen** speichert nichts. Am Desktop
+  hat **Abbrechen** den Fokus, und Escape tut dasselbe. Auf Android fragt
+  Aperio das in einem eigenen Dialog, denn das Pop-up von Android zeigt nur
+  drei Knöpfe. Gilt dagegen, was der vorige Punkt sagt (der Beginn ist
+  geändert, oder die ganztägige Serie hat hier Uhrzeiten bekommen), kann die
+  neue Zeitzone erst gelten, wenn der Beginn gespeichert ist; Aperio fragt dann
+  **Ohne neue Zeitzone speichern?** und nennt die Zeitzone, auf der die Serie
+  bleibt. Ja speichert so, Nein führt zurück zu **Zeitzone Beginn**. Lässt
+  sich die Serie auch auf ihrer alten Zeitzone nicht speichern, etwa weil ein
+  anderer Kalender sie nicht speichert, fragt Aperio nicht, sondern sagt,
+  warum, und was hilft: den Beginn zurücksetzen, oder bei einer Serie, die
+  ganztägig war, **Ganztägig** wieder einschalten oder einen anderen Kalender
+  wählen.
+- Das Ende einer Wiederholung ist immer ein Tag in der Zeitzone der Serie,
+  und sein Feld nennt sie, etwa **Ende-Datum (New York)**. Das gilt auch, wenn
+  die anderen Felder auf der Uhr deines Geräts oder in UTC stehen. Eine Serie
+  bis zum 10. November hat ihren letzten Termin am 10. November in New York,
+  auch wenn das auf deinem Gerät schon der 11. ist. Exchange und Microsoft 365
+  speichern genau dieses Datum als Ende der Serie.
+- Schaltest du die Wiederholung an oder aus, bleiben die Felder auf ihrer Uhr,
+  und die Zeitzonen bleiben. Ein Termin ohne Zeitzone, der zur Serie wird,
+  bekommt die Zeitzone deines Geräts, oder UTC, wo der Kalender sie nicht
+  speichert; hast du hier selbst **Keine eigene Zeitzone** gewählt, steht die
+  Serie auf UTC. Eine Serie auf UTC, die zum einzelnen Termin wird, steht
+  danach auf der Uhr deines Geräts, zum selben Zeitpunkt. Wechseln die Felder dabei
+  die Uhr, sagt Aperio das einmal, am Desktop, wenn du das Feld für die
+  Wiederholung verlässt, am Handy, wenn sich die Auswahl schließt.
+- In iCloud und anderen CalDAV-Kalendern ziehen einzeln geänderte Termine mit,
+  wenn du die Zeitzone einer Serie wechselst: Jeder bleibt zu seiner Zeit und
+  ersetzt weiter den Termin der Serie, für den er geändert wurde. Verschiebst
+  du die Serie danach auch auf ein anderes Datum, gilt der Kasten
+  „Einzeln geänderte oder gelöschte Termine“ oben.
+- Liegt die Serie in einer Termingruppe, fragt Aperio nach dem Speichern wie
+  bei jeder Änderung, ob die anderen Kopien sie mitnehmen; die Zeitzone steht
+  dann zuerst in der Liste der Änderungen. Jede Kopie, die eine Serie ist,
+  kommt auf die neue Zeitzone und liegt danach wie die Serie: zur selben
+  Uhrzeit und um dieselben Tage gerückt, auch wenn sie im anderen Halbjahr
+  beginnt. Lag sie vorher zu einer anderen Uhrzeit, behält sie diesen Abstand.
+  Eine Kopie, die schon so liegt, behält ihre Zeiten und bekommt nur einen
+  geänderten Titel, Ort oder eine geänderte Beschreibung. Kann eine Kopie die
+  Zeitzone nicht bekommen, bleiben ihre Zeiten; Titel, Ort und Beschreibung
+  gehen trotzdem mit, und Aperio nennt den Grund. Eine Kopie, die dort keine
+  Serie ist, bekommt Titel, Ort und Beschreibung; Zeitzone, Beginn und Ende
+  der Serie gelten für sie nicht.
+- Gibt es eine getippte Uhrzeit an diesem Tag in ihrer Zeitzone nicht, weil
+  die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird erst
+  mit einer anderen Uhrzeit.
+- **Nur diesen Termin** steht vorerst auf der Uhr deines Geräts, ohne Knöpfe
+  für die Zeitzonen. **Diesen und alle folgenden** steht in den Zeitzonen der
+  Serie; die Lesefelder **Zeitzone Beginn** und **Zeitzone Ende** nennen sie,
+  und ändern lassen sie sich, wenn du die ganze Serie bearbeitest. Kann Aperio
+  die Serie dafür nicht laden, sagt der Editor es an der Stelle von **Zeitzone
+  Beginn** und speichert nicht. Versuche es dann noch einmal, oder bearbeite
+  nur diesen Termin.
+- Wählst du den Umfang erst im Editor selbst, im Feld **Anwenden auf** (etwa
+  nach einer Erinnerung), stehen die Felder auf der Uhr deines Geräts, auch für
+  die ganze Serie.
+- Die einzelnen Termine einer Serie bei Microsoft 365 liest Aperio vorerst ohne
+  Zeitzone. Ihre Zeitzonen stehen in Lesefeldern als **Keine eigene Zeitzone
+  (Uhr dieses Geräts)**, und ein Speichern lässt sie so.
+- Gibst du einem Termin einen Kalender, der eine seiner Zeitzonen nicht
+  speichern kann, sagt ein Lesefeld nach der Endzeit es, und gespeichert wird
+  erst mit einer anderen Zeitzone oder einem anderen Kalender. Die Kalender
+  deines iPhones behalten für das Ende keine eigene Zeitzone; dort wird ein
+  Termin erst gespeichert, wenn Beginn und Ende dieselbe Zeitzone haben.
+- Kann dein Gerät die Zeitzone einer Serie nicht verwenden (ältere
+  Android-Versionen kennen manche Namen nicht), stehen ihre Zeiten in UTC, und
+  geänderte Zeiten oder eine geänderte Wiederholung lassen sich erst nach der
+  Wahl einer anderen Zeitzone speichern. Hast du den Beginn schon geändert,
+  setze ihn zuerst zurück, wähle die Zeitzone und ändere den Beginn danach.
+  Ein einzelner Termin bleibt auf seiner Zeitzone; Aperio rechnet sie selbst
+  um.
 
 ## Derselbe Termin in mehreren Kalendern
 

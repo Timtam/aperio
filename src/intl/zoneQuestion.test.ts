@@ -1,22 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  fieldsAt,
   seriesClockChange,
   weekdayQuestion,
   zoneAppliedSeries,
-  zoneChoiceAnnouncement,
   zoneChoiceEntry,
   zoneOffsets,
-  zoneRefusedAnnouncement,
-  zoneUnchangedAnnouncement,
 } from '@aperio/shared';
 import i18n from '../i18n';
 
 /**
- * What choosing a series' zone says (stage 12 of DESIGN-series-time-zone.md,
- * 138a): the weekday question, the announcements after a choice, and the
- * series a whole-series save measures against after an answer. In German.
+ * What choosing a series' zone asks (stage 12 of DESIGN-series-time-zone.md,
+ * 138a): the weekday question, the zone button's entry, and the series a
+ * whole-series save measures against after an answer. What is announced
+ * after a choice is `zoneEdgeText.test.ts`. In German.
  */
 
 const de = i18n.getFixedT('de');
@@ -260,60 +257,12 @@ describe('the weekday question (138a)', () => {
   });
 });
 
-describe('what a choice says', () => {
-  const NEW_YORK = { kind: 'zone', tzid: 'America/New_York' } as const;
-  /** Monday 14 September 2026, 09:00 to 10:00 in New York. */
-  const fields = fieldsAt('2026-09-14T13:00:00.000Z', '2026-09-14T14:00:00.000Z', NEW_YORK);
-
-  it('keeps the typed times of a new event, on the new clock', () => {
-    expect(
-      zoneChoiceAnnouncement({ kind: 'typed', zone: 'America/New_York', fields, rewritten: null, language: 'de', t: de }),
-    ).toBe(
-      'Zeitzone der Serie: New York. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: Montag, 14. September, 09:00 bis 10:00.',
-    );
-  });
-
-  it('keeps the instant of something stored', () => {
-    expect(
-      zoneChoiceAnnouncement({
-        kind: 'sameInstant',
-        zone: 'America/New_York',
-        fields,
-        rewritten: null,
-        language: 'de',
-        t: de,
-      }),
-    ).toBe(
-      'Zeitzone der Serie: New York. Die Serie beginnt zum selben Zeitpunkt: Montag, 14. September, 09:00 bis 10:00 auf dieser Uhr.',
-    );
-  });
-
-  it('says a moved start, and the days of a rewritten rule', () => {
-    expect(
-      zoneChoiceAnnouncement({
-        kind: 'startMoved',
-        zone: 'America/New_York',
-        fields,
-        rewritten: 'FREQ=WEEKLY;BYDAY=MO',
-        language: 'de',
-        t: de,
-      }),
-    ).toBe(
-      'Zeitzone der Serie: New York. Die Serie beginnt jetzt am Montag, 14. September, 09:00 auf dieser Uhr. Wiederholt sich jeden Montag.',
-    );
-  });
-
-  it('names the zone in effect, unchanged, and a change that cannot be carried out', () => {
+describe("the zone button's entry", () => {
+  it('names the zone in effect, its offset at the instant, or why it is not listed', () => {
     const offsets = zoneOffsets('2026-11-22T12:00:00Z', '2026-11-22T12:00:00Z');
     expect(zoneChoiceEntry(BERLIN, offsets, de)).toBe('Berlin, Europa, UTC+01:00');
     expect(zoneChoiceEntry('Europe/Kiev', offsets, de)).toBe('Europe/Kiev (nicht in Aperios Liste)');
     expect(zoneChoiceEntry(null, offsets, de)).toBe('UTC (ohne Sommerzeit)');
-    expect(zoneUnchangedAnnouncement('UTC (ohne Sommerzeit)', de)).toBe(
-      'Zeitzone der Serie nicht geändert: UTC (ohne Sommerzeit)',
-    );
-    expect(zoneRefusedAnnouncement('time_of_day', BERLIN, de)).toBe(
-      'Zeitzone der Serie nicht geändert: ihre Regel legt eigene Uhrzeiten fest.',
-    );
   });
 });
 

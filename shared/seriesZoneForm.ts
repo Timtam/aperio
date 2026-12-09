@@ -1,48 +1,35 @@
 // The series clock form model — stage 10 of DESIGN-series-time-zone.md.
 //
-// What an editor needs to hold a series' zone: where the choice shows and
-// which clock the date and time fields stand on (the table under "Wo die
-// Auswahl erscheint"), which zone a new series starts with, what choosing
-// another zone does to the fields, the rule and the exceptions ("Die Zone
-// wechseln"), what switching repeat or all-day does ("Wiederholung,
-// Ganztägig, Umfänge"), and which zone a save writes ("Prüfen und
-// Speichern"). The fields themselves are `clockFields.ts` (stage 8), the rule
-// for a zone change is the core's `series_clock_change` (stage 9,
-// `seriesClock.ts`).
+// Two parts. One stays whoever answers the zones: who edits a series' zone
+// (`zoneEditingFor`) and the zones a calendar stores (`calendarZonesOf`),
+// read by every form; what a save writes (`savedSeries`), read by every
+// save, and what it moved (`seriesZoneChanged`, `zoneMoveOf`), read after
+// it; what an answer of the core does to the fields (`applyClockChange`, `nextZoneAnswer`,
+// `zoneAppliedSeries`), read by the forms the core answers; and the zones of
+// "Nur dieser Termin" (`occurrenceZonesToSave`), read by that form, the drag
+// moves and the group carry. The other part only the forms the core does not
+// answer until stage 2g of DESIGN-event-time-zone.md read ("Nur dieser
+// Termin", the scope chosen in the form, a whole series opened from an
+// occurrence, a form only shown): the zone a series was stored on
+// (`storedZoneOf`), which clock the date and time fields stand on
+// (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a
+// new series starts with and which zone a save writes (`zonesToSave`,
+// "Prüfen und Speichern"); every other form asks the core for those
+// (`eventZoneForm.ts`). The fields themselves are `clockFields.ts` (stage 8).
 //
-// Pure: the editors hold a `SeriesZoneForm` in their state and ask these
-// functions; nothing here reads the device or an editor. They start using it
-// in stage 12.
+// Pure: nothing here reads the device or an editor.
 
 import {
-  bothOn,
   DEVICE_CLOCK,
   fieldAt,
   fieldInstant,
-  keepingInstants,
-  keepingWallTimes,
   seriesFieldClock,
   type ClockFields,
   type FieldClock,
 } from './clockFields';
-import type { KeepMode } from './generated/KeepMode';
 import type { SeriesFacts } from './generated/SeriesFacts';
-import {
-  endIsADay,
-  ruleWithoutUntil,
-  seriesZoneOf,
-  untilTextOf,
-  withTypedEnd,
-  zoneUsableHere,
-} from './recurrence';
-import {
-  canonicalZone,
-  seriesClockChange,
-  seriesClockZone,
-  type ClockChangeAnswer,
-  type ClockChangeRefusal,
-  type SeriesClockChange,
-} from './seriesClock';
+import { seriesZoneOf, zoneUsableHere } from './recurrence';
+import { canonicalZone, seriesClockZone, type ClockChangeAnswer } from './seriesClock';
 
 /** What the editor edits, by the rows of the table in "Wo die Auswahl
  *  erscheint". */
@@ -185,18 +172,15 @@ export interface ZoneFormView {
    *  written (`null` for UTC); `null` where no series zone applies. */
   zone: string | null;
   /** The stored name of a zone the core reads but this device refuses: the
-   *  fields stand on UTC, and changed times or a changed rule cannot be saved
-   *  (`unusableZoneRefusal`). */
+   *  fields stand on UTC. */
   unusable: string | null;
   /** The device's zone, canonically, where the calendar cannot store it and a
-   *  new series therefore starts on UTC (22a): the save asks first
-   *  (`saveAnywayQuestion`, "Trotzdem speichern?"). `null` otherwise. */
+   *  new series therefore starts on UTC (22a). `null` otherwise. */
   calendarRefuses: string | null;
   /** The zone in effect, canonically, where it was chosen here or the event
    *  moves to another calendar, and the target calendar cannot store it
-   *  (139a): the choice stays, the editor says so after the end time, and a
-   *  save is refused until another zone or calendar is chosen. `null`
-   *  otherwise; an untouched zone in its own calendar is written as stored. */
+   *  (139a). `null` otherwise; an untouched zone in its own calendar is
+   *  written as stored. */
   notStorable: string | null;
 }
 
@@ -287,10 +271,8 @@ function zoneInEffect(form: SeriesZoneForm, facts: ZoneFormFacts): string | null
 }
 
 /** What a form says of a series' zone where its fields stand on the device's
- *  clock: nothing. Also the view of an editor that only shows the event (a
- *  locked invitation, an invitation read from a file; `zoneEditingFor` gives
- *  `null` there). */
-export const DEVICE_ZONE_VIEW: ZoneFormView = Object.freeze({
+ *  clock: nothing. */
+const DEVICE_ZONE_VIEW: ZoneFormView = Object.freeze({
   choice: 'none',
   clock: DEVICE_CLOCK,
   zone: null,
@@ -306,39 +288,6 @@ export function storedZoneOf(
   event: { recurrence?: unknown; tzid?: string | null } | null | undefined,
 ): string | null | undefined {
   return event?.recurrence ? seriesZoneOf(event) : undefined;
-}
-
-/**
- * How the fields move when the target calendar changes (question 8 of stage
- * 12, 139a): to the device's clock (a calendar that stores no zones) the
- * instant stays; a new series on its untouched default keeps the typed times,
- * now on the clock that calendar gives it (22a); everything else keeps its
- * instants, and a chosen zone stays chosen.
- */
-export function calendarMoveMode(form: SeriesZoneForm, next: ZoneFormView): KeepMode {
-  if (next.clock.kind === 'device') return 'instants';
-  return form.editing === 'new' && form.chosen === undefined ? 'wall_times' : 'instants';
-}
-
-/**
- * How the fields move when a title suggestion fills the form ("Titelvorschläge
- * füllen die Regel, lassen die Zone aber stehen") to the view `after`:
- * - where it changes all-day, as that switch moves them: the dates stay;
- * - where the form did not repeat before, as a repeat switched on does: the
- *   instant stays (a calendar the suggestion brings changes while it does not
- *   repeat, on the device's clock, where the instant stays as well);
- * - where the form already repeated, as the calendar it brings moves them
- *   (`calendarMoveMode`), the same as choosing that calendar by hand, also
- *   from a calendar that stores no zones.
- */
-export function prefillMoveMode(
-  form: SeriesZoneForm,
-  after: ZoneFormView,
-  change: { allDay: boolean; repeatedBefore: boolean },
-): KeepMode {
-  if (change.allDay) return 'wall_times';
-  if (!change.repeatedBefore) return 'instants';
-  return calendarMoveMode(form, after);
 }
 
 /** What the form shows of the zone, and the clock its fields stand on. */
@@ -498,110 +447,6 @@ export function savedSeries(
   return { recurrence: { rrule, exceptions: exceptions ?? [] }, tzid, end_tzid };
 }
 
-/**
- * Why a save of a series whose zone this device cannot use is refused: the
- * fields stand on UTC there, so changed times or a changed rule would be
- * written on the wrong clock ("Eine gespeicherte Zone, die Intl auf diesem
- * Gerät ablehnt"). Choosing another zone is allowed, and so is a save that
- * changes neither. `null` where the save may go ahead; else the zone's
- * stored name, for the message.
- */
-export function unusableZoneRefusal(
-  view: ZoneFormView,
-  form: SeriesZoneForm,
-  changed: { times: boolean; rule: boolean },
-): string | null {
-  if (view.unusable === null || form.chosen !== undefined) return null;
-  return changed.times || changed.rule ? view.unusable : null;
-}
-
-/** What choosing a zone does. */
-export interface ZoneChoiceResult {
-  /** The form with the zone chosen; the form as it was where the change is
-   *  refused. */
-  form: SeriesZoneForm;
-  /** The fields on the new clock; as they were where the change is refused. */
-  fields: ClockFields;
-  /** For something stored: what the core says about the rule, the start and
-   *  the exceptions (stage 9). The editor asks when `asks` is set, and
-   *  otherwise applies `asNow`, with `applyClockChange`. `null` for a new
-   *  event (its typed times stay and its rule takes its days from the date),
-   *  and for fields that name no instant (they move as typed). */
-  change: SeriesClockChange | null;
-  /** Why the change itself is refused: no answer can be written (20a), and
-   *  the zone stays. `null` otherwise. */
-  refused: ClockChangeRefusal | null;
-}
-
-/**
- * Choosing `zone` (`null` for UTC) in the form ("Die Zone wechseln").
- *
- * A new event keeps its typed times, which now apply on the new clock; the
- * rule's days come from the date, so the weekday question never comes. For
- * anything stored, the instant stays: the fields show it on the new clock,
- * starting from what the form holds now, and the core answers what becomes
- * of the rule (`series.rrule`, the form's current rule), the start and
- * `series.exceptions` (the ones the form holds). The core reads the series
- * on the zone it repeats on, which is the stored one even where this device
- * shows the fields on UTC. Fields that name no instant move as typed, and
- * the core is not asked. Where the core can write no answer, the change is
- * refused and nothing moves. `series.endsByDate` is whether the series'
- * stored calendar stores its end as a date (`endsByDateOf`): an end the 105a
- * guard alone reads as a cut then counts through its own date (140a, D1).
- *
- * A rule that is no stored series' own (a single event that becomes a series
- * here, a file's series, `importedRule`) holds its end as the day the user
- * typed, `{D}T235959Z`, until it is saved (141a, D3); `series.typedEnd` says
- * so, and a single event's form always does. That day is no end on any clock
- * yet, so the core is asked about the rule without it, and every answer gets
- * the typed day back as it stood: the field and the save keep the typed day,
- * on the new clock.
- */
-export function chooseZone(
-  form: SeriesZoneForm,
-  facts: ZoneFormFacts,
-  fields: ClockFields,
-  zone: string | null,
-  series: { rrule: string; exceptions: string[]; endsByDate: boolean; typedEnd?: boolean },
-): ZoneChoiceResult {
-  const next: SeriesZoneForm = { ...form, chosen: zone };
-  const clock: FieldClock = { kind: 'zone', tzid: zone };
-  if (form.editing === 'new') {
-    return { form: next, fields: keepingWallTimes(fields, bothOn(clock)), change: null, refused: null };
-  }
-  const moved = keepingInstants(fields, bothOn(clock));
-  const start = fieldInstant(fields.start, fields.startClock);
-  if (start.kind !== 'at' || moved.start.carried) {
-    return { form: next, fields: moved, change: null, refused: null };
-  }
-  // Only an end that is a day is typed: a rule that repeats more than once a
-  // day keeps a moment as its end, which the core moves with its occurrences
-  // as it does a stored series' (`endIsADay`).
-  const typedEnd =
-    (form.editing === 'single' || series.typedEnd === true) && endIsADay(series.rrule)
-      ? untilTextOf(series.rrule)
-      : null;
-  const asked = seriesClockChange({
-    rrule: typedEnd === null ? series.rrule : ruleWithoutUntil(series.rrule),
-    start: start.at,
-    exceptions: series.exceptions,
-    fromTzid: zoneInEffect(form, facts),
-    toTzid: zone,
-    endsByDate: series.endsByDate,
-  });
-  const change = asked === null || typedEnd === null ? asked : withTypedEnd(asked, typedEnd);
-  if (change !== null) {
-    const answers = change.asks ? [change.asNow, change.asRule] : [change.asNow];
-    const written = answers.find((answer) => answer.outcome === 'changed');
-    if (written === undefined) {
-      const first = answers[0];
-      const reason = first.outcome === 'refused' ? first.reason : 'unreadable';
-      return { form, fields, change, refused: reason };
-    }
-  }
-  return { form: next, fields: moved, change, refused: null };
-}
-
 /** The series after an answer of the core: the fields, and the rule and the
  *  exceptions the editor keeps in its state and saves (`savedSeries`). */
 export interface ClockChangeApplied {
@@ -632,12 +477,6 @@ export function applyClockChange(fields: ClockFields, answer: ClockChangeAnswer)
     rrule,
     exceptions,
   };
-}
-
-/** The form with all-day switched on or off here: a series that becomes
- *  all-day in this session writes no zone ("Ganztägig an"). */
-export function withAllDay(form: SeriesZoneForm, allDay: boolean): SeriesZoneForm {
-  return { ...form, allDayTurnedOn: allDay && !form.openedAllDay };
 }
 
 /**
@@ -786,42 +625,3 @@ export function zoneAppliedSeries<
   };
 }
 
-/**
- * Why choosing a zone for a stored series waits, or `null` where it may go
- * ahead. The core is asked against the series as stored or as the last zone
- * answer left it (`baselineStart`), and a whole-series save measures the edit
- * against the answered series (`zoneAppliedSeries`), so a change made after
- * the choice moves the rule and the deleted occurrences as any edit does.
- * Made before it, part of it would be lost in between, so the editor says so
- * instead of asking (predictable rather than half right):
- * - `'start'`: the start was changed in this session, or the series opened
- *   all-day and now has times ("Speichere zuerst den geänderten Beginn");
- * - `'times'`: the start or the end names no instant (a time the clock skips,
- *   half a value), so there is nothing to ask the core about.
- * `baselineStart` is `null` for anything else (a new event, a single event,
- * an import), which never waits.
- */
-export function zoneChoiceWait(
-  form: SeriesZoneForm,
-  fields: ClockFields,
-  baselineStart: string | null,
-): 'start' | 'times' | null {
-  if (form.editing !== 'series' || baselineStart === null) return null;
-  if (form.openedAllDay) return 'start';
-  const start = fieldInstant(fields.start, fields.startClock);
-  if (start.kind !== 'at' || fieldInstant(fields.end, fields.endClock).kind !== 'at') return 'times';
-  return Date.parse(start.at) === Date.parse(baselineStart) ? null : 'start';
-}
-
-/**
- * The zone a zone answer was computed on, as a save writes it: the chosen
- * zone (`writtenZone`, `null` for UTC), or the stored one where nothing was
- * chosen. The series a whole-series save measures against carries it
- * (`zoneAppliedSeries`), whatever the save then writes: an all-day series
- * switched on afterwards writes no zone, but its deletions are read where the
- * answer put them.
- */
-export function answeredZone(form: SeriesZoneForm): string | null {
-  if (form.chosen === undefined) return form.stored ?? null;
-  return form.chosen === null ? null : writtenZone(form.chosen);
-}

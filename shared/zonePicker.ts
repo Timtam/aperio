@@ -1,5 +1,7 @@
-// The rows of the series zone picker (DESIGN-series-time-zone.md, stage 11)
-// and what choosing each one does, the same on both surfaces.
+// The rows of each edge's time zone picker (stage 11 of
+// DESIGN-series-time-zone.md, per edge since stage 2f of
+// DESIGN-event-time-zone.md) and what choosing each one does, the same on
+// both surfaces.
 //
 // Every rule is the core's: the groups and their picks (118a-129a), the
 // search (121a), where the stored and the device's zone stand. This file only
@@ -21,12 +23,12 @@ import {
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 /**
- * What choosing a row does: set the series' zone (`null` for UTC), or nothing,
- * because the row is the zone in effect. Choosing the zone in effect again
- * rewrites nothing, not even its spelling (120a): a stored `Europe/Kiev` stays.
- * A zone set from the device's own row or a group's device pick is the
- * device's reported name, which the form writes in the spelling the device can
- * use (117a, `writtenZone`).
+ * What choosing a row does: set the edge's zone (`null` for UTC, or for an
+ * event no zone of its own), or nothing, because the row is the zone in
+ * effect. Choosing the zone in effect again rewrites nothing, not even its
+ * spelling (120a): a stored `Europe/Kiev` stays. A zone set from the device's
+ * own row or a group's device pick is the device's reported name; the core
+ * writes it in the spelling the device can use (117a).
  */
 export type ZonePick = { kind: 'zone'; zone: string | null } | { kind: 'unchanged' };
 
@@ -54,13 +56,13 @@ export interface ZonePickerList {
 /** What the picker lays out. */
 export interface ZonePickerQuestion {
   query: string;
-  /** From `zoneGroups`, for the series' stored zone, the device, the calendar
-   *  and the names this device refuses (`unusableZones`). */
+  /** From `zoneGroups`, for the edge's zone in effect, the device, the
+   *  calendar and the names this device refuses (`unusableZones`). */
   groups: ZoneGroups;
-  /** From `zoneOffsets`, at the series' start. */
+  /** From `zoneOffsets`, at the edge's instant. */
   offsets: ZoneOffsets;
   regionNames: RegionName[];
-  /** The zone the series stores, as stored; `null` for none. */
+  /** The zone in effect at the edge, as the core names it; `null` for none. */
   stored: string | null;
   /** The device's zone name as the runtime reports it (`deviceZoneName`). */
   device: string | null;

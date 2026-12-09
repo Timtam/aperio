@@ -272,7 +272,7 @@ eine Stunde daneben, wie oben beschrieben.
 Eine Serie, die ihre Zeitzone schon verloren hat, ändert Aperio nicht von
 selbst: Für Aperio sieht sie genauso aus wie eine Serie, die absichtlich in UTC
 geführt wird. Um eine betroffene Serie zu reparieren, öffne die ganze Serie und
-wähle unter **Zeitzone der Serie** die Zeitzone, die sie hatte. Fragt Aperio
+wähle unter **Zeitzone Beginn** die Zeitzone, die sie hatte. Fragt Aperio
 dann **Welcher Wochentag soll gelten?**, nimm die Tage, wie die Regel sagt,
 wenn die Regel die Tage nennt, an denen die Serie gemeint war. Ein Termin, den
 du vor dem Verlust der Zeitzone gelöscht hattest, ist danach wieder gelöscht.
@@ -332,7 +332,7 @@ bleibt im Editor stehen. „Trotzdem speichern“ speichert sie. Ließ sich ein
 gelöschtes Vorkommen danach nicht wieder löschen, nennt Aperio seinen Tag; lösche
 es dann einzeln.
 
-Wählst du unter **Zeitzone der Serie** eine andere Zeitzone, kommt die Frage
+Wählst du unter **Zeitzone Beginn** eine andere Zeitzone, kommt die Frage
 beim Speichern ebenso, wenn dabei etwas verloren ginge. Ohne deine Wahl fragt
 Aperio nach einer anderen Zeitzone nur, wenn die Zeitzone der Serie anderswo
 geändert wurde, seit Aperio sie zuletzt gelesen hat, oder wenn Exchange das

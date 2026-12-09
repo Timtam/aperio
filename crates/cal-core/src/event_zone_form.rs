@@ -1117,8 +1117,12 @@ pub fn switch_event_zones(form: &EventZoneForm, to: &EventZoneSituation) -> Opti
     })
 }
 
-/// How a switch moves an edge whose clock changes (`calendarMoveMode`,
-/// `prefillMoveMode`).
+/// How a switch moves an edge whose clock changes: between all-day and a
+/// time of day the typed times stay; repeat switched on or off, and a move
+/// onto the device's clock, keep the instant; a new event's edge on its
+/// untouched default keeps the typed times on the clock the new calendar
+/// gives it (22a); anything else keeps the instant (question 8 of stage 12,
+/// 139a).
 fn switch_keep(before: &Facts, after: &Facts, edge: ZoneEdge) -> KeepMode {
     if before.timed != after.timed {
         KeepMode::WallTimes

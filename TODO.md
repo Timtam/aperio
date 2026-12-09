@@ -1151,13 +1151,31 @@ Vorschläge sind nicht aufgenommen.
       Ende“, Umschalten geht durch, das Speichern fragt (H8 bis H10), und
       der Konfliktdialog sagt „Zeitzone Beginn“ und „Zeitzone Ende“. 2f-4
       gebaut: Das Handy ebenso, die Wochentag-Frage beim Speichern auf
-      Android im App-Dialog (vier Knöpfe), auf iOS nativ. Weiter mit 2f-5
-      (die Hilfe „Die Zeitzone eines Termins“, toter Code). Mit 2g kommt die ganze Serie
+      Android im App-Dialog (vier Knöpfe), auf iOS nativ. 2f-5 gebaut: die
+      Hilfe „Die Zeitzone eines Termins“, der tote Code der alten Wege ist
+      weg; damit ist 2f fertig. In 2g fallen mit `zoneFormView` auch die
+      Felder seiner Ansicht, die nur noch Tests lesen, und
+      `SeriesZoneForm.chosen`. Mit 2g kommt die ganze Serie
       aus einem Vorkommen: Sie gibt der Hülle ihren eigenen Beginn und ob
       das Vorkommen geändert ist, erst wenn die Serie geladen ist, und
       speichert die Serie, wie die Antwort sie lässt, auch in `ruleFrame`
       (Feld Wiederholung, sein Satz, das Ende) gemessen an
       `baselineStart`.
+- [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
+      (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
+      verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
+      andere Zeitzone“ (`unusableSave`), der Knopf **Zeitzone Beginn** aber
+      „Speichere zuerst den geänderten Beginn“. Heraus kommt nur, wer den
+      Beginn zurücksetzt; die Hilfe sagt das seit 2f-5, die Meldung noch
+      nicht. Wie bei `keepRuleZone.undo` „Setze zuerst den Beginn zurück.“
+      anhängen, wo der Beginn wartet (Kern-Refusal `Unusable` + `wait` des
+      Beginns). (2) Bekommt eine gespeicherte ganztägige Serie Uhrzeiten in
+      einem Kalender, der die Zeitzone des Geräts nicht speichert, fragt das
+      Speichern „Trotzdem speichern?“, und **Abbrechen** setzt den Fokus auf
+      **Zeitzone Beginn**, der bis zum Speichern wartet (`start_wait`, die
+      Serie öffnete ganztägig). Dort sollte die Frage sagen, was hilft
+      (auf UTC speichern und danach wählen, oder ein anderer Kalender), und
+      Abbrechen nicht auf den wartenden Knopf führen.
 - [ ] **„Ja“ auf „Ohne neue Zeitzone speichern?“ über Mitternacht.** Eine
       Serie, die ganztägig geöffnet wurde, nimmt beim Ausschalten von
       „Ganztägig“ die Zone, die der Kalender dann gibt; ein anderer Kalender

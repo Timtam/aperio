@@ -444,8 +444,8 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
   it('saves an untouched end of a zone this device cannot use: the day read is no change', async () => {
     // Daily 17:00 Arizona (00:00 UTC) through 10 November there, spelled at
     // midnight UTC as Outlook writes it. The form holds it as a day; that is
-    // the rule the editor was filled with, so the save is not refused as a
-    // changed rule (`unusableZoneRefusal`).
+    // the rule the editor was filled with, so the core does not refuse the
+    // save as a changed rule (`ZoneSaveRefusal` 'unusable').
     deviceInBerlin();
     const Real = Intl.DateTimeFormat;
     vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
@@ -591,7 +591,8 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(input(/^startzeit \(utc\)$/i).value).toBe('00:30');
     expect(arizonaEndField().value).toBe('2026-11-10');
     // A typed day reads back as typed. Saving a changed rule is refused for
-    // such a zone (`unusableZoneRefusal`), so nothing is written.
+    // such a zone (the core's `ZoneSaveRefusal` 'unusable'), so nothing is
+    // written.
     fireEvent.change(arizonaEndField(), { target: { value: '2026-11-12' } });
     expect(arizonaEndField().value).toBe('2026-11-12');
   });
