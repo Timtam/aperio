@@ -2348,6 +2348,39 @@ Die Schritte, jeder lässt main lauffähig:
     „Keine eigene Zeitzone (Uhr dieses Geräts)“: Das ist, was Aperio hält
     und schreibt. Die Alternative wäre ein Grund ohne Anbieternamen, etwa
     „Nicht bekannt: Aperio liest die Zeitzone dieses Termins nicht“.
+
+  **2f-4 gebaut, das Handy:** Der Editor fragt den Kern wie der Desktop:
+  dieselben Knöpfe „Zeitzone Beginn“ und „Zeitzone Ende“ hinter Start- und
+  Endzeit (oder die Zeile zum Lesen), dasselbe Umschalten, dasselbe
+  Speichern. Die Wochentag-Frage nach einer Wahl bleibt das native Pop-up
+  (`showWeekdayAlert`); die beim Speichern (`showSaveWeekdayQuestion`) ist
+  auf iOS ein natives Pop-up mit „Abbrechen“ als Abbruch, auf Android der
+  App-Dialog (`EventScopeDialogHost`), wie die Frage nach dem Umfang.
+  „Ohne neue Zeitzone speichern?“ ist ein natives Ja/Nein. Ohne Rückfrage
+  festgelegt, beim Bauen (Toni kann es ändern):
+  - **„Dieses und alle folgenden“ misst am geöffneten Vorkommen:** Auf dem
+    Handy ist `original` die Serie; `baselineStart` nimmt dort den Beginn
+    des Vorkommens, wie der Desktop, dessen `event` das Vorkommen ist.
+  - **Geladene und importierte Termine öffnen auf der Uhr des Geräts**
+    (`DEVICE_CLOCK`): Die Felder halten die gespeicherten Zeitpunkte, und
+    schon der erste Render liest sie auf den Uhren, die der Kern nennt,
+    ohne einen Zeitpunkt zu verschieben.
+  - **Ein zurückgehaltenes Formular behält beim Umschalten die Felder, wie
+    sie zu sehen waren,** und liest sie auf der neuen Uhr mit denselben
+    Zeitpunkten, wie der Desktop. Bisher kamen auf dem Handy beim
+    Umschalten von ganztägig die getippten Zeiten zurück.
+  - **Wiederholung an oder aus** sagt die Uhr einmal, sobald die Auswahl
+    zu ist, und nur, wo sich die Uhr des Beginns wirklich geändert hat
+    (H2, `repeatClockSentence`).
+  - **„Nein“ auf „Ohne neue Zeitzone speichern?“** setzt den Fokus nach dem
+    Pop-up auf „Zeitzone Beginn“, wie das „Nein“ von „Trotzdem speichern?“.
+  - **Eine Zonen-Absage beim Speichern** steht unter dem Formular und wird
+    auf beiden Plattformen gesagt, wie bisher; „Datum ungültig“ aus dem
+    Kern wie das bisherige „Datum ungültig“ (`showSaid`).
+  - **Derselbe Kalender oder dieselbe Wiederholung noch einmal gewählt** ist
+    kein Umschalten: Die Auswahl des Handys meldet auch sie, und die Felder
+    nur neu geschrieben zählten als Änderung („Einladung senden“ sagte
+    „Speichere zuerst“).
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
   Abschluss. Im Rest von „Dieses und alle folgenden“ behält der Kern keine
   Zone (`keepRuleZoneStep` ist `null`, `keepRefusal` trotzdem `null`): Die

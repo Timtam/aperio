@@ -46,6 +46,26 @@ type AlertModule = {
     onAnswer: (answer: Answer) => void,
   ) => { buttons: Button[]; onDismiss: () => void };
   showWeekdayAlert: (question: Question, onAnswer: (answer: Answer) => void) => void;
+  saveWeekdayChoice: (
+    question: Question & { cancel: string },
+    onAnswer: (answer: SaveAnswer) => void,
+  ) => ScopeConfig;
+  showSaveWeekdayQuestion: (
+    question: Question & { cancel: string },
+    onAnswer: (answer: SaveAnswer) => void,
+  ) => void;
+};
+type SaveAnswer = 'rule' | 'now' | 'keep';
+type ScopeConfig = {
+  title: string;
+  message?: string;
+  options: { key: string; label: string; run: () => void }[];
+  cancelLabel: string;
+};
+/** The phone's bridge to the app's own dialog on Android. */
+const SCOPE = '../../mobile/src/state/eventScopeDialog';
+type ScopeModule = {
+  registerEventScopeDialog: (fn: (cfg: ScopeConfig) => void) => () => void;
 };
 
 const QUESTION: Question = {
@@ -123,5 +143,75 @@ describe('the weekday question as a native alert', () => {
     expect(options.cancelable).toBe(true);
     options.onDismiss?.();
     expect(onAnswer.mock.calls).toEqual([[null]]);
+  });
+});
+
+/** The question at a save (H9): „Abbrechen“ besides „Zeitzone nicht ändern“
+ *  and two answers, four buttons. */
+const AT_SAVE: Question & { cancel: string } = { ...QUESTION, cancel: 'Abbrechen' };
+
+describe('the weekday question at a save', () => {
+  it('offers „Zeitzone nicht ändern“, then the answers, with „Abbrechen“ the Cancel', async () => {
+    const { saveWeekdayChoice } = (await import(/* @vite-ignore */ ALERT)) as AlertModule;
+    const onAnswer = vi.fn();
+    const choice = saveWeekdayChoice(AT_SAVE, onAnswer);
+    expect([choice.title, choice.message, choice.cancelLabel]).toEqual([
+      QUESTION.title,
+      QUESTION.message,
+      'Abbrechen',
+    ]);
+    expect(choice.options.map((option) => option.label)).toEqual([
+      'Zeitzone nicht ändern',
+      'Montag behalten',
+      'Dienstag nehmen',
+    ]);
+    for (const option of choice.options) option.run();
+    expect(onAnswer.mock.calls).toEqual([['keep'], ['rule'], ['now']]);
+  });
+
+  it('leaves „Zeitzone nicht ändern“ out where the series’ zone cannot be kept', async () => {
+    const { saveWeekdayChoice } = (await import(/* @vite-ignore */ ALERT)) as AlertModule;
+    const { keep: _keep, ...withoutKeep } = AT_SAVE;
+    const choice = saveWeekdayChoice(withoutKeep, vi.fn());
+    expect(choice.options.map((option) => option.key)).toEqual(['rule', 'now']);
+  });
+
+  it('is a native alert on iOS whose Cancel runs nothing', async () => {
+    const { showSaveWeekdayQuestion } = (await import(/* @vite-ignore */ ALERT)) as AlertModule;
+    const onAnswer = vi.fn();
+    showSaveWeekdayQuestion(AT_SAVE, onAnswer);
+    expect(native.calls).toHaveLength(1);
+    const [title, , buttons, options] = native.calls[0] as [
+      string,
+      string,
+      Button[],
+      { cancelable?: boolean },
+    ];
+    expect(title).toBe(QUESTION.title);
+    expect(buttons.map((button) => [button.text, button.style])).toEqual([
+      ['Abbrechen', 'cancel'],
+      ['Zeitzone nicht ändern', 'default'],
+      ['Montag behalten', 'default'],
+      ['Dienstag nehmen', 'default'],
+    ]);
+    expect(buttons[0]?.onPress).toBeUndefined();
+    expect(options.cancelable).toBe(true);
+    buttons[3]?.onPress?.();
+    expect(onAnswer.mock.calls).toEqual([['now']]);
+  });
+
+  it('is the app’s own dialog on Android, whose native alert shows only three buttons', async () => {
+    const { showSaveWeekdayQuestion } = (await import(/* @vite-ignore */ ALERT)) as AlertModule;
+    const { registerEventScopeDialog } = (await import(/* @vite-ignore */ SCOPE)) as ScopeModule;
+    native.platform.OS = 'android';
+    const shown: ScopeConfig[] = [];
+    const unregister = registerEventScopeDialog((cfg) => shown.push(cfg));
+    try {
+      showSaveWeekdayQuestion(AT_SAVE, vi.fn());
+    } finally {
+      unregister();
+    }
+    expect(native.calls).toHaveLength(0);
+    expect(shown.map((cfg) => [cfg.options.length, cfg.cancelLabel])).toEqual([[3, 'Abbrechen']]);
   });
 });

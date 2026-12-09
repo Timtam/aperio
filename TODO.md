@@ -1149,10 +1149,10 @@ Vorschläge sind nicht aufgenommen.
       Kerns). 2f-3 gebaut: Der Desktop-Editor fragt den Kern; hinter der
       Startzeit steht „Zeitzone Beginn“, hinter der Endzeit „Zeitzone
       Ende“, Umschalten geht durch, das Speichern fragt (H8 bis H10), und
-      der Konfliktdialog sagt „Zeitzone Beginn“ und „Zeitzone Ende“. Weiter
-      mit 2f-4 (das Handy, auf Android der App-Dialog für die
-      Wochentag-Frage mit vier Knöpfen), dann 2f-5 (die Hilfe „Die
-      Zeitzone eines Termins“, toter Code). Mit 2g kommt die ganze Serie
+      der Konfliktdialog sagt „Zeitzone Beginn“ und „Zeitzone Ende“. 2f-4
+      gebaut: Das Handy ebenso, die Wochentag-Frage beim Speichern auf
+      Android im App-Dialog (vier Knöpfe), auf iOS nativ. Weiter mit 2f-5
+      (die Hilfe „Die Zeitzone eines Termins“, toter Code). Mit 2g kommt die ganze Serie
       aus einem Vorkommen: Sie gibt der Hülle ihren eigenen Beginn und ob
       das Vorkommen geändert ist, erst wenn die Serie geladen ist, und
       speichert die Serie, wie die Antwort sie lässt, auch in `ruleFrame`
