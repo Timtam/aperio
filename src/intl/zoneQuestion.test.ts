@@ -330,7 +330,7 @@ describe('the series after an answer (question 12)', () => {
     const applied = zoneAppliedSeries(
       series,
       { start: '2026-11-21T23:30:00.000Z', rrule: 'FREQ=WEEKLY;BYDAY=SU', exceptions: ['2026-11-28T23:30:00.000Z'] },
-      BERLIN,
+      { tzid: BERLIN, end_tzid: BERLIN },
     );
     expect(applied).toEqual({
       id: 's',
@@ -341,8 +341,17 @@ describe('the series after an answer (question 12)', () => {
       tzid: BERLIN,
       end_tzid: BERLIN,
     });
-    const onUtc = zoneAppliedSeries(series, { start: SUNDAY_LATE, rrule: 'FREQ=DAILY', exceptions: [] }, null);
+    const onUtc = zoneAppliedSeries(series, { start: SUNDAY_LATE, rrule: 'FREQ=DAILY', exceptions: [] }, {
+      tzid: null,
+      end_tzid: null,
+    });
     expect(onUtc.tzid).toBeNull();
     expect(onUtc.end_tzid).toBeNull();
+    // Each edge its own zone (E7): the end stays on the one it was given.
+    const twoClocks = zoneAppliedSeries(series, { start: SUNDAY_LATE, rrule: 'FREQ=DAILY', exceptions: [] }, {
+      tzid: BERLIN,
+      end_tzid: 'America/New_York',
+    });
+    expect([twoClocks.tzid, twoClocks.end_tzid]).toEqual([BERLIN, 'America/New_York']);
   });
 });

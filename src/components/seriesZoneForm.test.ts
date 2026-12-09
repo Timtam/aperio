@@ -13,7 +13,8 @@ import {
   chooseZone,
   defaultSeriesZone,
   fieldsAt,
-  fieldsOnView,
+  bothOn,
+  onEdgeClocks,
   openZoneForm,
   savedSeries,
   settledEnd,
@@ -600,9 +601,9 @@ describe('switching repeat or all-day', () => {
   it('keeps the instants when repeat is switched off and on', () => {
     const form = openZoneForm('series', 'America/New_York', false);
     const fields = fieldsAt('2026-11-02T14:00:00Z', '2026-11-02T15:00:00Z', { kind: 'zone', tzid: 'America/New_York' });
-    const off = fieldsOnView(fields, zoneFormView(form, facts({ repeats: false })), 'instants');
+    const off = onEdgeClocks(fields, bothOn(zoneFormView(form, facts({ repeats: false })).clock));
     expect(off).toMatchObject({ startClock: DEVICE_CLOCK, endClock: DEVICE_CLOCK });
-    const on = fieldsOnView(off, zoneFormView(form, facts()), 'instants');
+    const on = onEdgeClocks(off, bothOn(zoneFormView(form, facts()).clock));
     expect(on).toEqual(fields);
   });
 
@@ -611,10 +612,10 @@ describe('switching repeat or all-day', () => {
     // 2 November 21:00 New York is 3 November on every clock east of it.
     const fields = fieldsAt('2026-11-03T02:00:00Z', '2026-11-03T03:00:00Z', { kind: 'zone', tzid: 'America/New_York' });
     const allDay = withAllDay(form, true);
-    const on = fieldsOnView(fields, zoneFormView(allDay, facts({ allDay: true })), 'values');
+    const on = onEdgeClocks(fields, bothOn(zoneFormView(allDay, facts({ allDay: true })).clock), 'wall_times');
     expect(on.start).toEqual({ date: '2026-11-02', time: '21:00', at: null });
     const moved = changeClockField(on, 'startDate', '2026-11-10');
-    const off = fieldsOnView(moved, zoneFormView(withAllDay(allDay, false), facts()), 'values');
+    const off = onEdgeClocks(moved, bothOn(zoneFormView(withAllDay(allDay, false), facts()).clock), 'wall_times');
     expect(off).toMatchObject({
       startClock: { kind: 'zone', tzid: 'America/New_York' },
       endClock: { kind: 'zone', tzid: 'America/New_York' },
@@ -747,7 +748,7 @@ describe('a calendar change (question 8 of stage 12)', () => {
     const device = zoneFormView(openZoneForm('new', undefined, false), facts({ calendarZones: 'none' }));
     expect(device).toBe(DEVICE_ZONE_VIEW);
     expect(calendarMoveMode(openZoneForm('new', undefined, false), device)).toBe('instants');
-    expect(calendarMoveMode(openZoneForm('new', undefined, false), series)).toBe('values');
+    expect(calendarMoveMode(openZoneForm('new', undefined, false), series)).toBe('wall_times');
     expect(calendarMoveMode({ ...openZoneForm('new', undefined, false), chosen: null }, series)).toBe('instants');
     expect(calendarMoveMode(openZoneForm('series', 'Europe/Berlin', false), series)).toBe('instants');
   });
@@ -771,7 +772,7 @@ describe('a title suggestion (prefillMoveMode)', () => {
   const repeating = { allDay: false, repeatedBefore: true };
 
   it('keeps the dates where it changes all-day', () => {
-    expect(prefillMoveMode(untouchedNew, onBerlin, { allDay: true, repeatedBefore: false })).toBe('values');
+    expect(prefillMoveMode(untouchedNew, onBerlin, { allDay: true, repeatedBefore: false })).toBe('wall_times');
   });
 
   it('keeps the instant where it turns the repeat on, as the repeat field does', () => {
@@ -781,7 +782,7 @@ describe('a title suggestion (prefillMoveMode)', () => {
   it('moves as its calendar would where the form already repeats, from a calendar without zones too', () => {
     expect(onUtc.clock).toEqual({ kind: 'zone', tzid: null });
     expect(prefillMoveMode(untouchedNew, onUtc, repeating)).toBe(calendarMoveMode(untouchedNew, onUtc));
-    expect(prefillMoveMode(untouchedNew, onUtc, repeating)).toBe('values');
+    expect(prefillMoveMode(untouchedNew, onUtc, repeating)).toBe('wall_times');
     // A repeating new event in a calendar that stores no zone (`time_zones:
     // "none"`) stands on the device's clock (DEVICE_ZONE_VIEW) and still
     // repeats.

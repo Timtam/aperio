@@ -1143,7 +1143,10 @@ Vorschläge sind nicht aufgenommen.
       2f in drei Teilen; 2f-1 gebaut: Ein Ändern im Gerätekalender schickt
       eine neu genannte Zone in der Schreibweise der Plattform, eine
       gelesene wie gelesen (der Host markiert die Ränder); sichtbar ändert
-      sich nichts. Weiter mit 2f-2 und 2f-3 (mit den Feldnamen im
+      sich nichts. 2f-2 gebaut: beide Editoren unsichtbar umgebaut (Felder
+      je Rand, ein Zonenwähler mit Titel vom Aufrufer, der Fokus kehrt zum
+      auslösenden Knopf zurück, der Rest einer Serie nimmt die Vorgabe des
+      Kerns). Weiter mit 2f-3 (mit den Feldnamen im
       Konfliktdialog, auf Android der App-Dialog für die Wochentag-Frage
       mit vier Knöpfen, und eine
       ganze Serie aus einem Vorkommen gibt der Hülle ihren eigenen Beginn

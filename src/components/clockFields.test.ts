@@ -13,6 +13,7 @@ import {
   fieldsAt,
   keepingInstants,
   keepingWallTimes,
+  onEdgeClocks,
   sameClockAsDevice,
   sameFieldClock,
   seriesFieldClock,
@@ -477,6 +478,25 @@ describe('a start and an end on two clocks (E7)', () => {
     expect(moved.start).toBe(fields.start);
     expect(moved.end).toEqual({ date: '2026-11-02', time: '10:00', at: null });
     expect(fieldInstant(moved.end, NEW_YORK)).toEqual({ kind: 'at', at: '2026-11-02T15:00:00Z' });
+  });
+
+  it('moves only the edge whose clock differs (onEdgeClocks)', () => {
+    const fields = twoClocks();
+    // Nothing differs: the same fields, by identity.
+    expect(onEdgeClocks(fields, { start: BERLIN, end: NEW_YORK })).toBe(fields);
+    // The start typed by hand on Berlin, the end held on New York: moving the
+    // end leaves the start as typed, holding nothing.
+    const mixed: ClockFields = { ...fields, start: { date: '2026-11-02', time: '09:00', at: null } };
+    const endMoved = onEdgeClocks(mixed, bothOn(BERLIN));
+    expect(endMoved.startClock).toBe(BERLIN);
+    expect(endMoved.start).toBe(mixed.start);
+    expect(endMoved.end).toEqual({ date: '2026-11-02', time: '14:00', at: '2026-11-02T13:00:00Z' });
+    // Keeping the typed values, the end shows 08:00 again, now on Berlin.
+    const endAsTyped = onEdgeClocks(mixed, bothOn(BERLIN), 'wall_times');
+    expect(endAsTyped.start).toBe(mixed.start);
+    expect(endAsTyped.end).toEqual({ date: '2026-11-02', time: '08:00', at: null });
+    // Both differ: they move as a pair.
+    expect(onEdgeClocks(fields, bothOn(DEVICE_CLOCK))).toEqual(keepingInstants(fields, bothOn(DEVICE_CLOCK)));
   });
 
   it('tells clocks apart by kind and stored name', () => {

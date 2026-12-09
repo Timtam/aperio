@@ -1851,6 +1851,7 @@ Handy im selben PR.
     die Felder einer Antwort zurück, das Ende mit derselben Dauer; die
     Speicherfunktion nimmt die Ausnahmen, die das Formular hält. Felder, die
     wie getippt mitgenommen werden, fragen den Kern nicht. `fieldsOnView`
+    (seit Stufe 2f-2 der Zeitzone eines Termins `onEdgeClocks`, je Rand)
     trägt die Felder bei „Wiederholung aus/an“ mit ihren Zeitpunkten und bei
     „Ganztägig an/aus“ mit ihren Werten (die Daten bleiben) auf die richtige
     Uhr; eine gespeicherte ganztägige Serie, die Uhrzeiten bekommt, bekommt
@@ -1878,7 +1879,9 @@ Handy im selben PR.
     (`zonePickerList`: Zeilen über der Liste, Gruppen, Städte, Markierungen
     nach 132a, und was eine Wahl tut: eine Zone, das Gerät in seiner
     Schreibweise, oder nichts, wenn sie schon gilt). Desktop
-    `SeriesZonePicker` (verschachtelter Dialog, Suchfeld als Combobox wie die
+    `SeriesZonePicker` (seit Stufe 2f-2 der Zeitzone eines Termins
+    `ZonePicker`, der Titel kommt vom Aufrufer; verschachtelter Dialog,
+    Suchfeld als Combobox wie die
     Teilnehmer-Auswahl, 130a, 131a, die Zählzeile nach der Tipppause und nie
     über einer Wahl), Handy `ZonePickerDialog` (eigener Dialog im Bildschirm
     des Editors, Zeilen als Auswahl-Knöpfe, die Wahl erst nach dem Schließen).

@@ -21,11 +21,11 @@ import {
   fieldInstant,
   keepingInstants,
   keepingWallTimes,
-  sameFieldClock,
   seriesFieldClock,
   type ClockFields,
   type FieldClock,
 } from './clockFields';
+import type { KeepMode } from './generated/KeepMode';
 import type { SeriesFacts } from './generated/SeriesFacts';
 import {
   endIsADay,
@@ -315,9 +315,9 @@ export function storedZoneOf(
  * now on the clock that calendar gives it (22a); everything else keeps its
  * instants, and a chosen zone stays chosen.
  */
-export function calendarMoveMode(form: SeriesZoneForm, next: ZoneFormView): 'instants' | 'values' {
+export function calendarMoveMode(form: SeriesZoneForm, next: ZoneFormView): KeepMode {
   if (next.clock.kind === 'device') return 'instants';
-  return form.editing === 'new' && form.chosen === undefined ? 'values' : 'instants';
+  return form.editing === 'new' && form.chosen === undefined ? 'wall_times' : 'instants';
 }
 
 /**
@@ -335,8 +335,8 @@ export function prefillMoveMode(
   form: SeriesZoneForm,
   after: ZoneFormView,
   change: { allDay: boolean; repeatedBefore: boolean },
-): 'instants' | 'values' {
-  if (change.allDay) return 'values';
+): KeepMode {
+  if (change.allDay) return 'wall_times';
   if (!change.repeatedBefore) return 'instants';
   return calendarMoveMode(form, after);
 }
@@ -641,27 +641,6 @@ export function withAllDay(form: SeriesZoneForm, allDay: boolean): SeriesZoneFor
 }
 
 /**
- * The fields on the clock `view` puts them on.
- * - `'instants'`, after repeat is switched off or on: the instants stay, and
- *   the fields show them on the new clock ("Wiederholung aus", "Wiederholung
- *   wieder an"); values that name no instant stay as typed.
- * - `'values'`, after all-day is switched on or off: the dates stay ("die
- *   Daten bleiben"), and the times the form kept come back as typed on the
- *   clock it now stands on ("Ganztägig aus").
- */
-export function fieldsOnView(
-  fields: ClockFields,
-  view: ZoneFormView,
-  keep: 'instants' | 'values',
-): ClockFields {
-  if (sameFieldClock(fields.startClock, view.clock) && sameFieldClock(fields.endClock, view.clock)) {
-    return fields;
-  }
-  const to = bothOn(view.clock);
-  return keep === 'instants' ? keepingInstants(fields, to) : keepingWallTimes(fields, to);
-}
-
-/**
  * The zone answers this editing session applied, as one: the start, rule and
  * exceptions of the latest, and how far the occurrences moved in all, in wall
  * minutes (stage 13). A whole-series save measures the edit against it
@@ -778,10 +757,12 @@ export function zoneMoveOf(
 /**
  * The series as a zone answer leaves it (question 12 of stage 12): the
  * answer's start, the end keeping the length the series had, its rule and
- * exceptions, and the new zone. A whole-series save measures the edit against
- * this, not the stored series, so the answer is not applied twice: a start the
- * answer moved to the rule's weekday is the start the edit begins from, and a
- * date moved after the answer counts on the new clock from there.
+ * exceptions, and the new zones of its start and its end (`zones`; one zone
+ * on both edges where the answer moved the series as a whole). A
+ * whole-series save measures the edit against this, not the stored series,
+ * so the answer is not applied twice: a start the answer moved to the rule's
+ * weekday is the start the edit begins from, and a date moved after the
+ * answer counts on the new clock from there.
  */
 export function zoneAppliedSeries<
   E extends {
@@ -791,7 +772,7 @@ export function zoneAppliedSeries<
     tzid?: string | null;
     end_tzid?: string | null;
   },
->(series: E, answer: { start: string; rrule: string; exceptions: string[] }, zone: string | null): E {
+>(series: E, answer: { start: string; rrule: string; exceptions: string[] }, zones: EventZones): E {
   const length = Date.parse(series.end) - Date.parse(series.start);
   const end = new Date(Date.parse(answer.start) + length).toISOString();
   const recurrence = { ...(series.recurrence ?? {}), rrule: answer.rrule, exceptions: answer.exceptions };
@@ -800,8 +781,8 @@ export function zoneAppliedSeries<
     start: answer.start,
     end,
     recurrence,
-    tzid: zone,
-    end_tzid: zone,
+    tzid: zones.tzid,
+    end_tzid: zones.end_tzid,
   };
 }
 

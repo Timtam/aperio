@@ -36,6 +36,7 @@
 // passes what a function needs. The editors start using it in stages 10 and 12.
 
 import { combine, dateInput, timeInput } from './eventDateTime';
+import type { KeepMode } from './generated/KeepMode';
 import { zoneUsableHere } from './recurrence';
 import { canonicalZone, seriesClockZone } from './seriesClock';
 import { instantOf, wallOf } from './wallClock';
@@ -354,6 +355,22 @@ export function keepingWallTimes(fields: ClockFields, to: Partial<EdgeClocks>): 
     start: to.start ? typedValues(fields.start) : fields.start,
     end: to.end ? typedValues(fields.end) : fields.end,
   };
+}
+
+/**
+ * The fields on `clocks`, in one call: an edge whose clock differs moves to
+ * the one given, keeping its instant or its typed values as `keep` says
+ * (`instants` where not given); an edge already on its clock stays as it is.
+ * Where both differ, they move as a pair ({@link keepingInstants}). Where
+ * neither does, the same fields come back, so what depends on them does not
+ * run again.
+ */
+export function onEdgeClocks(fields: ClockFields, clocks: EdgeClocks, keep: KeepMode = 'instants'): ClockFields {
+  const to: Partial<EdgeClocks> = {};
+  if (!sameFieldClock(fields.startClock, clocks.start)) to.start = clocks.start;
+  if (!sameFieldClock(fields.endClock, clocks.end)) to.end = clocks.end;
+  if (to.start === undefined && to.end === undefined) return fields;
+  return keep === 'instants' ? keepingInstants(fields, to) : keepingWallTimes(fields, to);
 }
 
 /**

@@ -93,8 +93,9 @@ import {
   slotMatcher,
   splitRRuleForEdit,
 } from './recurrence';
+import { deviceDefaultZone, deviceZoneFacts } from './eventZoneForm';
+import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import { movedSlots, type SlotMove } from './seriesClock';
-import { defaultSeriesZone, type CalendarZones } from './seriesZoneForm';
 import { shiftSeriesRule, type SeriesShift, type ShiftRefusal } from './seriesShift';
 import { tailExceptions } from './tailExceptions';
 import type { TailSlot } from './types';
@@ -528,26 +529,28 @@ export interface TailRuleMove {
   opened: string;
   /** The start and the kind being written. */
   tail: { start: string; all_day: boolean };
-  /** The zones the target calendar stores, for a series that gets a time of
-   *  day here; every zone where not given. */
-  calendarZones?: CalendarZones;
+  /** The target calendar's facts about zones (`calendarZoneFacts`), for a
+   *  series that gets a time of day here; every default where not given. */
+  calendar?: EventZoneCalendar | null;
 }
 
 /**
  * The zone of the series written from the cut on: kept while it stays timed or
  * stays all-day (a continuation expands as its other half does), none once it
- * becomes all-day, and once it gets a time of day the zone a created series
- * starts with (DESIGN-series-time-zone.md, "Ganztägig aus"): the device's,
- * written canonically (117a), or UTC where the calendar cannot store it (22a).
+ * becomes all-day, and once it gets a time of day the zone a new event with a
+ * time of day gets, as the core answers it (`deviceDefaultZone`, E1;
+ * DESIGN-series-time-zone.md, "Ganztägig aus"): the device's, written
+ * canonically (117a), or UTC where the calendar cannot store it (22a).
  */
 function tailZone(
   zone: string | null | undefined,
   allDay: boolean,
   tailAllDay: boolean,
-  calendarZones: CalendarZones = 'all',
+  calendar: EventZoneCalendar | null = null,
 ): string | null {
   if (tailAllDay === allDay) return zone ?? null;
-  return tailAllDay ? null : defaultSeriesZone(deviceZoneName(), calendarZones);
+  if (tailAllDay) return null;
+  return deviceDefaultZone(calendar, deviceZoneFacts(deviceZoneName(), [])).zone;
 }
 
 /** A rule's UNTIL as written, when it ends by one. */
@@ -671,7 +674,7 @@ export function movedTailRule({
   from,
   opened,
   tail,
-  calendarZones,
+  calendar,
 }: TailRuleMove): SeriesShift {
   const tzid = series.tzid ?? null;
   const allDay = series.all_day;
@@ -709,7 +712,7 @@ export function movedTailRule({
     if (answer.outcome === 'refused') return answer;
     moved = answer.rrule;
   }
-  const zone = tailZone(tzid, allDay, tail.all_day, calendarZones);
+  const zone = tailZone(tzid, allDay, tail.all_day, calendar);
   const candidates = [moved];
   // The bound moved by the new time of day too, where that is another one.
   const timedBound = movedSeriesUntil(settled, tzid, allDay, from, byTime);
@@ -786,9 +789,9 @@ export function tailSeriesFor(input: {
   rule?: { form: string | null; opened: string | null; touched?: boolean };
   /** The whole series, rewritten from its own start (`cutoffIso`, 198). */
   whole?: boolean;
-  /** The zones the target calendar stores, for a series that gets a time of
-   *  day here; every zone where not given. */
-  calendarZones?: CalendarZones;
+  /** The target calendar's facts about zones (`calendarZoneFacts`), for a
+   *  series that gets a time of day here; every default where not given. */
+  calendar?: EventZoneCalendar | null;
   /** Whether the master's own calendar stores a series' end as a date
    *  (`endsByDateOf`). */
   endsByDate: boolean;
@@ -803,7 +806,7 @@ export function tailSeriesFor(input: {
     opened,
     rule,
     whole,
-    calendarZones,
+    calendar,
     endsByDate,
     intoAnotherCalendar,
   } = input;
@@ -823,7 +826,7 @@ export function tailSeriesFor(input: {
       ? { recurrence: null, tzid: plan.tail.tzid ?? null, end_tzid: master.end_tzid ?? null }
       : { recurrence: null, tzid: null, end_tzid: null };
   }
-  const tzid = tailZone(plan.tail.tzid, master.all_day, tail.all_day, calendarZones);
+  const tzid = tailZone(plan.tail.tzid, master.all_day, tail.all_day, calendar);
   const masterZone = seriesZoneOf(master);
   if (!ruleChanged) {
     rrule = carriedEnd(
@@ -849,7 +852,7 @@ export function tailSeriesFor(input: {
       from: cutoffIso,
       opened,
       tail,
-      calendarZones,
+      calendar,
     });
     if (moved.outcome === 'refused') {
       throw new TailShiftRefusedError(moved.reason);

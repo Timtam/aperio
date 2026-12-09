@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   canonicalZoneThroughCore,
+  eventZoneFormJson,
   expansionClockThroughCore,
   movedSlotsJson,
   seriesClockChangeJson,
@@ -44,6 +45,7 @@ import {
   type TailRecurrence,
   type TailRuleMove,
   type WholeSeriesPlan,
+  installEventZoneFormRules,
 } from '@aperio/shared';
 
 /** The tail's repeat with its zone in one object, as these cases read it.
@@ -1827,7 +1829,7 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
           spy.mockRestore();
         }
       };
-      const tailIn = (calendarZones?: 'all' | 'none' | string[]) =>
+      const tailIn = (time_zones?: 'all' | 'none' | string[]) =>
         onDevice('Asia/Calcutta', () => {
           const plan = planSeriesSplit(allDay, '2026-08-09T22:00:00.000Z', []);
           return tailRecurrenceFor({
@@ -1836,12 +1838,50 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
             cutoffIso: '2026-08-09T22:00:00.000Z',
             plan: cutOf(plan),
             tail: { start: '2026-08-10T07:00:00.000Z', all_day: false },
-            calendarZones,
+            calendar:
+              time_zones === undefined
+                ? undefined
+                : { time_zones, end_zone: true, occurrence_zone: true, clears_zone: true },
           });
         });
       expect(tailIn()?.tzid).toBe('Asia/Kolkata');
       expect(tailIn(['Asia/Kolkata'])?.tzid).toBe('Asia/Kolkata');
       expect(tailIn(['Europe/Berlin'])?.tzid ?? null).toBeNull();
+    });
+
+    it('a tail turning timed takes the core’s device default', () => {
+      const allDay = {
+        ...mondays,
+        start: '2026-08-02T22:00:00.000Z',
+        end: '2026-08-03T22:00:00.000Z',
+        all_day: true,
+      };
+      const asked: { op: string; calendar?: unknown }[] = [];
+      installEventZoneFormRules({
+        eventZoneFormJson: (question) => {
+          asked.push(JSON.parse(question) as { op: string; calendar?: unknown });
+          return eventZoneFormJson(question);
+        },
+      });
+      try {
+        const calendar = { time_zones: 'none' as const, end_zone: true, occurrence_zone: true, clears_zone: true };
+        const plan = planSeriesSplit(allDay, '2026-08-09T22:00:00.000Z', []);
+        const tail = tailRecurrenceFor({
+          endsByDate: false,
+          master: allDay,
+          cutoffIso: '2026-08-09T22:00:00.000Z',
+          plan: cutOf(plan),
+          tail: { start: '2026-08-10T07:00:00.000Z', all_day: false },
+          calendar,
+        });
+        expect(asked.filter((question) => question.op === 'deviceDefault')).toEqual([
+          expect.objectContaining({ op: 'deviceDefault', calendar }),
+        ]);
+        // A calendar that stores no zones: the core gives none.
+        expect(tail?.tzid ?? null).toBeNull();
+      } finally {
+        installEventZoneFormRules({ eventZoneFormJson });
+      }
     });
   });
 });
@@ -2502,7 +2542,7 @@ describe('rowsWithMovedSlots (95a)', () => {
     if (answer?.outcome !== 'changed') throw new Error('the core gave no answer');
     expect(answer.movedMinutes).toBe(-1380);
     expect(answer.exceptions).toEqual(['2026-11-15T23:30:00Z']);
-    const series = zoneAppliedSeries(lost, answer, 'Europe/Berlin');
+    const series = zoneAppliedSeries(lost, answer, { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
     const moves = zoneSlotMoves(lost, rows, 'Europe/Berlin', answer.movedMinutes, false);
     expect(moves).toEqual([
       { from: '2026-11-16T23:30:00Z', to: '2026-11-15T23:30:00Z' },

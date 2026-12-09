@@ -10,13 +10,12 @@ import { useTranslation } from 'react-i18next';
 
 import {
   delayedSay,
-  listedZoneLabels,
-  unusableZones,
   zoneGroups,
   zoneOffsets,
   zonePickerList,
   zoneRegionNames,
   type CalendarZones,
+  type ZoneFormKind,
   type ZonePick,
 } from '@aperio/shared';
 
@@ -28,20 +27,31 @@ const COUNT_PAUSE_MS = 600;
 /** How far Page Up and Page Down move the marking. */
 const PAGE = 10;
 
-/** The zones the series' calendar stores (97a, T8). */
+/** The zones the event's calendar stores (97a, T8). */
 export type { CalendarZones };
 
-export interface SeriesZonePickerProps {
+export interface ZonePickerProps {
   isOpen: boolean;
-  /** The series' start, RFC 3339: a city shows its offset then. */
-  startAt: string;
+  /** The dialog's title: the edge it picks for ("Zeitzone Beginn"). */
+  title: string;
+  /** The instant the offsets are shown at, RFC 3339: the edge's own. */
+  at: string;
   /** Today, RFC 3339, from this surface's clock: the groups are read from it. */
   today: string;
-  /** The zone the series stores, as stored; `null` for none. */
+  /** The zone in effect at the edge, as stored; `null` for none. */
   stored: string | null;
   /** The device's zone name as the runtime reports it (`deviceZoneName`). */
   deviceZone: string | null;
   calendarZones: CalendarZones;
+  /** What the form edits: for a single the UTC row is the row without a
+   *  zone (E10). `series` where not given. */
+  kind?: ZoneFormKind;
+  /** The calendar cannot take this edge's zone away (H3): the row without a
+   *  zone is marked and cannot be chosen. */
+  keepsZone?: boolean;
+  /** The zones this device's `Intl` cannot use, as the caller marks them
+   *  for this edge (`unusableZones`, `edgeListUnusable`). */
+  unusable: readonly string[];
   /** A row was chosen; the caller closes the picker and applies it. */
   onPick: (pick: ZonePick) => void;
   /** Escape, the close button or the backdrop: nothing was chosen. */
@@ -49,8 +59,9 @@ export interface SeriesZonePickerProps {
 }
 
 /**
- * The series time zone picker on the desktop (DESIGN-series-time-zone.md,
- * stage 11, "Die Zonenliste"): a dialog nested in the editor, its search field
+ * The time zone picker on the desktop (DESIGN-series-time-zone.md, stage 11,
+ * "Die Zonenliste"; one per edge from DESIGN-event-time-zone.md, stage 2): a
+ * dialog nested in the editor, titled by its caller, its search field
  * with the first focus and the count line as its description, and a list in
  * which the arrows move a marking (the combobox pattern of the attendee
  * picker). Page Up and Page Down move ten rows, Home and End to the first and
@@ -65,16 +76,20 @@ export interface SeriesZonePickerProps {
  * the typing pauses (122b), and a choice or a close cancels it (measured
  * 2026-11-22).
  */
-export function SeriesZonePicker({
+export function ZonePicker({
   isOpen,
-  startAt,
+  title,
+  at,
   today,
   stored,
   deviceZone,
   calendarZones,
+  kind = 'series',
+  keepsZone = false,
+  unusable,
   onPick,
   onCancel,
-}: SeriesZonePickerProps) {
+}: ZonePickerProps) {
   const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const id = useId();
@@ -93,10 +108,7 @@ export function SeriesZonePicker({
   }, [isOpen, sayCount]);
 
   const calendarKey = JSON.stringify(calendarZones);
-  const unusable = useMemo(
-    () => unusableZones(listedZoneLabels().map((label) => label.zone), stored),
-    [stored],
-  );
+  const unusableKey = JSON.stringify(unusable);
   const groups = useMemo(
     () =>
       isOpen
@@ -105,12 +117,12 @@ export function SeriesZonePicker({
             stored,
             device: deviceZone,
             calendar_zones: JSON.parse(calendarKey) as CalendarZones,
-            unusable,
+            unusable: JSON.parse(unusableKey) as string[],
           })
         : null,
-    [isOpen, today, stored, deviceZone, calendarKey, unusable],
+    [isOpen, today, stored, deviceZone, calendarKey, unusableKey],
   );
-  const offsets = useMemo(() => (isOpen ? zoneOffsets(startAt, today) : null), [isOpen, startAt, today]);
+  const offsets = useMemo(() => (isOpen ? zoneOffsets(at, today) : null), [isOpen, at, today]);
   const list = useMemo(() => {
     if (groups === null || offsets === null) return null;
     const language = i18n.language;
@@ -130,8 +142,10 @@ export function SeriesZonePicker({
       device: deviceZone,
       t,
       formatDay,
+      kind,
+      keepsZone,
     });
-  }, [groups, offsets, query, stored, deviceZone, t, i18n.language]);
+  }, [groups, offsets, query, stored, deviceZone, t, i18n.language, kind, keepsZone]);
 
   // The count line, once the typing pauses; never for the list as it opens,
   // where it is the search field's description.
@@ -206,7 +220,7 @@ export function SeriesZonePicker({
         sayCount.cancel();
         onCancel();
       }}
-      title={t('dialogs.seriesTimeZone.title')}
+      title={title}
       initialFocusRef={inputRef}
       className="zone-picker"
     >
