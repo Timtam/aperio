@@ -630,10 +630,11 @@ pub fn zone_carry(question_json: String) -> Result<String, StoreError> {
 }
 
 /// The zone part of an event's form, as JSON: how its edges open, what it
-/// shows, what a save writes, the device's default, a zone's spelling, a
-/// pick and a switch; `null` where an instant is not RFC 3339 or a pick does
-/// not go through (cal_core::event_zone_form): the desktop asks the same
-/// rules through WebAssembly.
+/// shows, what a save writes and still asks, the device's default, a zone's
+/// spelling, a pick, a switch and keeping the series' zone; `null` where an
+/// instant is not RFC 3339 or a pick or keeping does not go through
+/// (cal_core::event_zone_form): the desktop asks the same rules through
+/// WebAssembly.
 #[uniffi::export]
 pub fn event_zone_form(question_json: String) -> Result<String, StoreError> {
     cal_core::event_zone_form_json(&question_json).map_err(|e| StoreError::InvalidField {
@@ -1071,7 +1072,9 @@ mod tests {
             "view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges",
             "save-a-moved-tail-the-calendar-cannot-keep-is-refused",
             "choose-at-the-end-of-a-linked-stored-series-asks",
-            "switch-the-whole-series-after-an-occurrence-pick-asks",
+            "switch-the-whole-series-after-an-occurrence-pick-goes-through",
+            "save-after-a-switch-asks-the-series-clock-change",
+            "keep-rule-zone-puts-the-start-back-untouched",
             "an-instant-that-is-not-rfc-3339-answers-null",
         ] {
             assert!(

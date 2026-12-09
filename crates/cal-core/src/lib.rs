@@ -23,10 +23,8 @@ pub mod event_diff;
 pub mod event_group;
 pub mod event_group_fold;
 pub mod event_local_reminders;
-// The zone part of an event's form (stage 2, H7): a switch judges fields that
-// keep their typed times onto a new clock where they land, which reads
-// tzdata, so behind `zones` with cal-zone.
-#[cfg(feature = "zones")]
+// The zone part of an event's form (stage 2, H7). It reads no tzdata: a save
+// judges the instants the shell's fields name, so it is in every build.
 pub mod event_zone_form;
 pub mod extras;
 pub mod file_import;
@@ -102,9 +100,8 @@ pub mod zone_clock;
 // The names and the search are in every build; the offsets are behind the
 // `zones` feature, which pulls in cal-zone (jiff and the bundled tzdata).
 pub mod zone_list;
-// Anti-silence, as for `collation` above: without the feature the offsets, the
-// event zone form and their tests are compiled out, and a green run would have
-// run none.
+// Anti-silence, as for `collation` above: without the feature the offsets and
+// their tests are compiled out, and a green run would have run none.
 #[cfg(all(test, not(feature = "zones")))]
 mod zone_offsets_gate {
     #[test]
@@ -112,16 +109,6 @@ mod zone_offsets_gate {
         panic!(concat!(
             "cal_core::zone_list::zone_offsets and its fixture rows are behind the `zones` ",
             "feature and were not compiled: run ",
-            "`cargo test -p cal-core --features collation,zones` (or the workspace run, ",
-            "which enables it through cal-ffi and the desktop)"
-        ));
-    }
-
-    #[test]
-    fn the_event_zone_form_needs_the_zones_feature() {
-        panic!(concat!(
-            "cal_core::event_zone_form and its tests are behind the `zones` feature and ",
-            "were not compiled: run ",
             "`cargo test -p cal-core --features collation,zones` (or the workspace run, ",
             "which enables it through cal-ffi and the desktop)"
         ));
@@ -155,16 +142,15 @@ pub use event_group_fold::{
     collapse_event_groups, collapse_event_groups_json, CollapsedRow, FoldableEvent,
 };
 pub use event_local_reminders::EventLocalReminders;
-#[cfg(feature = "zones")]
 pub use event_zone_form::{
     choose_event_zone, device_default_zone, event_zone_form, event_zone_form_json, event_zone_view,
-    event_zones_to_save, open_event_zones, spelled_zone, switch_event_zones, DeviceDefault,
-    EdgeClock, EdgeMove, EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView, EditScope,
-    EventZoneAnswer, EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm,
+    event_zones_to_save, keep_rule_zone, open_event_zones, spelled_zone, switch_event_zones,
+    DeviceDefault, EdgeClock, EdgeMove, EdgeMoves, EdgePick, EdgePlacement, EdgeState, EdgeView,
+    EditScope, EventZoneAnswer, EventZoneCalendar, EventZoneDevice, EventZoneEditor, EventZoneForm,
     EventZoneInstants, EventZoneNow, EventZoneOpened, EventZoneQuestion, EventZoneSituation,
     EventZoneState, EventZoneView, KeepMode, OpenedRule, PickedZone, RepeatClock, SavedZones,
-    ZoneAsk, ZoneChanges, ZoneChosen, ZoneEdge, ZoneFormKind, ZoneSaveRefusal, ZoneSwitched,
-    ZoneWait,
+    ZoneAsk, ZoneChanges, ZoneChosen, ZoneClockChange, ZoneEdge, ZoneFormKind, ZoneSaveRefusal,
+    ZoneSwitched, ZoneWait,
 };
 pub use extras::{
     apply_task_extras, decode_payload, encode_payload, extras_for_task, recurrence_needs_extras,

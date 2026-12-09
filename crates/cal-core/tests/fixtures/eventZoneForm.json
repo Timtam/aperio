@@ -1,5 +1,5 @@
 {
-  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, step 2d): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
+  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d and 2e-1): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick or keeping the rule's zone does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
   "rows": [
     {
       "name": "open-kiev-beside-kyiv-is-linked",
@@ -74,7 +74,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": false
         },
         "end": {
           "placement": "picker",
@@ -86,7 +87,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": false
         },
         "calendarRefuses": null,
         "endZoneRefused": false
@@ -123,7 +125,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": false
         },
         "end": {
           "placement": "picker",
@@ -134,7 +137,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": false
         },
         "calendarRefuses": null,
         "endZoneRefused": false
@@ -188,7 +192,8 @@
           "unusable": "Europe/Kyiv",
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": true
         },
         "end": {
           "placement": "picker",
@@ -200,7 +205,8 @@
           "unusable": "Europe/Kyiv",
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": false
         },
         "calendarRefuses": null,
         "endZoneRefused": false
@@ -237,7 +243,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": true
         },
         "end": {
           "placement": "picker",
@@ -249,7 +256,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": true
         },
         "calendarRefuses": "Europe/Berlin",
         "endZoneRefused": false
@@ -297,7 +305,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": "start"
+          "wait": "start",
+          "marksUnusable": true
         },
         "end": {
           "placement": "picker",
@@ -309,7 +318,73 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": "start"
+          "wait": "start",
+          "marksUnusable": true
+        },
+        "calendarRefuses": null,
+        "endZoneRefused": false
+      }
+    },
+    {
+      "name": "view-a-separated-series-end-marks-no-unusable-zone",
+      "note": "A flight series, Berlin to New York, opens separated: the start's list marks the zones this device cannot use, the end's does not, as a pick there moves no series' start (26a, H5).",
+      "question": {
+        "op": "view",
+        "form": {
+          "editor": {
+            "isEdit": true
+          },
+          "opened": {
+            "tzid": "Europe/Berlin",
+            "end_tzid": "America/New_York",
+            "all_day": false,
+            "recurrence": {
+              "rrule": "FREQ=WEEKLY"
+            }
+          },
+          "now": {
+            "rrule": "FREQ=WEEKLY"
+          },
+          "device": {
+            "zone": "Europe/Berlin"
+          },
+          "state": {
+            "start": {
+              "alone": true
+            },
+            "end": {
+              "alone": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "kind": "series",
+        "start": {
+          "placement": "picker",
+          "clock": {
+            "kind": "zone",
+            "tzid": "Europe/Berlin"
+          },
+          "wait": null,
+          "zone": "Europe/Berlin",
+          "unusable": null,
+          "notStorable": null,
+          "keepsZone": false,
+          "marksUnusable": true
+        },
+        "end": {
+          "placement": "picker",
+          "clock": {
+            "kind": "zone",
+            "tzid": "America/New_York"
+          },
+          "wait": null,
+          "zone": "America/New_York",
+          "unusable": null,
+          "notStorable": null,
+          "keepsZone": false,
+          "marksUnusable": false
         },
         "calendarRefuses": null,
         "endZoneRefused": false
@@ -354,7 +429,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": false
         },
         "end": {
           "placement": "read_only",
@@ -366,7 +442,8 @@
           "unusable": null,
           "notStorable": null,
           "keepsZone": false,
-          "wait": null
+          "wait": null,
+          "marksUnusable": false
         },
         "calendarRefuses": null,
         "endZoneRefused": false
@@ -852,8 +929,6 @@
             "keep": "instants"
           }
         },
-        "ask": null,
-        "wait": null,
         "repeatClock": "device"
       }
     },
@@ -910,14 +985,12 @@
             "keep": "wall_times"
           }
         },
-        "ask": null,
-        "wait": null,
         "repeatClock": null
       }
     },
     {
-      "name": "switch-the-whole-series-after-an-occurrence-pick-asks",
-      "note": "A zone picked at \"Nur dieser Termin\", then the whole series: asked from the head's zone.",
+      "name": "switch-the-whole-series-after-an-occurrence-pick-goes-through",
+      "note": "A zone picked at \"Nur dieser Termin\", then the whole series: the switch goes through (H8), and the rule stays on the head's zone until the save asks.",
       "question": {
         "op": "switch",
         "form": {
@@ -1000,19 +1073,176 @@
             },
             "alone": false
           },
-          "ruleClock": {
-            "tzid": "Asia/Tokyo"
-          },
+          "ruleClock": null,
           "tookDefault": null
         },
         "moves": {},
-        "ask": {
-          "fromTzid": "Europe/Berlin",
-          "toTzid": "Asia/Tokyo",
-          "typedEnd": false
-        },
-        "wait": null,
         "repeatClock": null
+      }
+    },
+    {
+      "name": "save-after-a-switch-asks-the-series-clock-change",
+      "note": "The whole series after that switch: its start stands on Tokyo, its rule on the head's Berlin. The save asks the series' clock change first (H8, H9), and names the state once it is answered.",
+      "question": {
+        "op": "save",
+        "form": {
+          "editor": {
+            "isEdit": true,
+            "isOccurrence": true,
+            "scope": "series"
+          },
+          "opened": {
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "all_day": false,
+            "recurrence": {
+              "rrule": "FREQ=WEEKLY"
+            }
+          },
+          "calendar": {
+            "time_zones": "all",
+            "occurrence_zone": true
+          },
+          "now": {
+            "rrule": "FREQ=WEEKLY"
+          },
+          "device": {
+            "zone": "Europe/Berlin"
+          },
+          "instants": {
+            "startAt": "2026-12-07T09:00:00Z",
+            "endAt": "2026-12-07T10:00:00Z",
+            "baselineStart": "2026-12-07T09:00:00Z"
+          },
+          "state": {
+            "start": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": true
+            },
+            "end": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": false
+            }
+          }
+        }
+      },
+      "expect": {
+        "tzid": "Asia/Tokyo",
+        "end_tzid": "Asia/Tokyo",
+        "clockChange": {
+          "ask": {
+            "fromTzid": "Europe/Berlin",
+            "toTzid": "Asia/Tokyo",
+            "typedEnd": false
+          },
+          "wait": null,
+          "answered": {
+            "start": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": true
+            },
+            "end": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": false
+            },
+            "ruleClock": {
+              "tzid": "Asia/Tokyo"
+            },
+            "tookDefault": null
+          }
+        }
+      }
+    },
+    {
+      "name": "keep-rule-zone-puts-the-start-back-untouched",
+      "note": "\"Zeitzone nicht ändern\" at that question (H9): the start goes back to the head's Berlin, untouched, and the end follows it, both keeping their instants; nothing is asked.",
+      "question": {
+        "op": "keepRuleZone",
+        "form": {
+          "editor": {
+            "isEdit": true,
+            "isOccurrence": true,
+            "scope": "series"
+          },
+          "opened": {
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "all_day": false,
+            "recurrence": {
+              "rrule": "FREQ=WEEKLY"
+            }
+          },
+          "calendar": {
+            "time_zones": "all",
+            "occurrence_zone": true
+          },
+          "now": {
+            "rrule": "FREQ=WEEKLY"
+          },
+          "device": {
+            "zone": "Europe/Berlin"
+          },
+          "instants": {
+            "startAt": "2026-12-07T09:00:00Z",
+            "endAt": "2026-12-07T10:00:00Z",
+            "baselineStart": "2026-12-07T09:00:00Z"
+          },
+          "state": {
+            "start": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": true
+            },
+            "end": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": false
+            }
+          }
+        }
+      },
+      "expect": {
+        "state": {
+          "start": {
+            "chosen": null,
+            "alone": true
+          },
+          "end": {
+            "chosen": null,
+            "alone": false
+          },
+          "ruleClock": null,
+          "tookDefault": null
+        },
+        "moves": {
+          "start": {
+            "clock": {
+              "kind": "zone",
+              "tzid": "Europe/Berlin"
+            },
+            "keep": "instants"
+          },
+          "end": {
+            "clock": {
+              "kind": "zone",
+              "tzid": "Europe/Berlin"
+            },
+            "keep": "instants"
+          }
+        },
+        "follower": "end",
+        "ask": null,
+        "unchanged": false
       }
     },
     {
@@ -1061,10 +1291,10 @@
       "expect": null
     },
     {
-      "name": "switch-reads-the-typed-times-on-the-new-clock",
-      "note": "Tokyo picked at \"Nur dieser Termin\", all-day on, the whole series, all-day off, on a device whose zone tzdata does not know: the typed 18:00 is read on Tokyo, the start the series opened with, so the series' clock change is asked (138a) rather than waited for.",
+      "name": "save-after-a-switch-waits-and-names-the-rule-zone",
+      "note": "As before, with the start moved from the one the core is asked against: the save waits (138a) and names the zone the series stays on without the new one (H10).",
       "question": {
-        "op": "switch",
+        "op": "save",
         "form": {
           "editor": {
             "isEdit": true,
@@ -1084,18 +1314,15 @@
             "occurrence_zone": true
           },
           "now": {
-            "rrule": "FREQ=WEEKLY",
-            "allDay": true
+            "rrule": "FREQ=WEEKLY"
           },
           "device": {
-            "zone": "Mars/Olympus_Mons"
+            "zone": "Europe/Berlin"
           },
           "instants": {
-            "startAt": "2026-12-07T17:00:00Z",
-            "endAt": "2026-12-07T18:00:00Z",
-            "baselineStart": "2026-12-07T09:00:00Z",
-            "startTyped": "2026-12-07T18:00",
-            "endTyped": "2026-12-07T19:00"
+            "startAt": "2026-12-07T09:30:00Z",
+            "endAt": "2026-12-07T10:00:00Z",
+            "baselineStart": "2026-12-07T09:00:00Z"
           },
           "state": {
             "start": {
@@ -1107,76 +1334,41 @@
             "end": {
               "chosen": {
                 "tzid": "Asia/Tokyo"
-              }
+              },
+              "alone": false
             }
-          }
-        },
-        "to": {
-          "editor": {
-            "isEdit": true,
-            "isOccurrence": true,
-            "scope": "series"
-          },
-          "opened": {
-            "tzid": "Europe/Berlin",
-            "end_tzid": "Europe/Berlin",
-            "all_day": false,
-            "recurrence": {
-              "rrule": "FREQ=WEEKLY"
-            }
-          },
-          "calendar": {
-            "time_zones": "all",
-            "occurrence_zone": true
-          },
-          "now": {
-            "rrule": "FREQ=WEEKLY",
-            "allDay": false
           }
         }
       },
       "expect": {
-        "state": {
-          "start": {
-            "chosen": {
+        "tzid": "Asia/Tokyo",
+        "end_tzid": "Asia/Tokyo",
+        "clockChange": {
+          "ask": {
+            "fromTzid": "Europe/Berlin",
+            "toTzid": "Asia/Tokyo",
+            "typedEnd": false
+          },
+          "wait": "start",
+          "answered": {
+            "start": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": true
+            },
+            "end": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": false
+            },
+            "ruleClock": {
               "tzid": "Asia/Tokyo"
             },
-            "alone": true
-          },
-          "end": {
-            "chosen": {
-              "tzid": "Asia/Tokyo"
-            },
-            "alone": false
-          },
-          "ruleClock": {
-            "tzid": "Asia/Tokyo"
-          },
-          "tookDefault": null
-        },
-        "moves": {
-          "start": {
-            "clock": {
-              "kind": "zone",
-              "tzid": "Asia/Tokyo"
-            },
-            "keep": "wall_times"
-          },
-          "end": {
-            "clock": {
-              "kind": "zone",
-              "tzid": "Asia/Tokyo"
-            },
-            "keep": "wall_times"
+            "tookDefault": null
           }
-        },
-        "ask": {
-          "fromTzid": "Europe/Berlin",
-          "toTzid": "Asia/Tokyo",
-          "typedEnd": false
-        },
-        "wait": null,
-        "repeatClock": null
+        }
       }
     },
     {

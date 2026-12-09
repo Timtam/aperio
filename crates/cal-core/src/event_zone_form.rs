@@ -8,7 +8,8 @@
 //! verdicts per edge (E4, T4, H3, 98a, 139a), who waits before a zone choice
 //! (138a), the zones a save writes (E6, E7, 3a, 46a, 47a), and what a pick
 //! and a switch do: the other edge following (E9, 120a), how the fields
-//! move, and when the series' clock change is asked (138a, 141a, H2).
+//! move, and when the series' clock change is asked (138a, 141a, H2): at a
+//! pick, or at the save after a switch (H8, H9, H10).
 //!
 //! The question carries the form as the editor holds it
 //! ([`EventZoneForm`]): what is edited, the row it opened (read whole, as a
@@ -19,23 +20,20 @@
 //!
 //! The core reads no device clock and no `Intl` here, and it never moves a
 //! field: the shell applies the clocks the answers name
-//! (`shared/clockFields.ts`). A switch reads tzdata's rules once, to judge
-//! fields that keep their typed times onto a new clock where they land
-//! (138a), so the module is behind the `zones` feature with cal-zone, as the
-//! wall clock is.
+//! (`shared/clockFields.ts`), and a save judges the instants the fields name
+//! once they landed.
 //!
 //! Stage 2d-2 answers opening, the view, saving, the device's default and
 //! the spelling of a chosen zone; 2d-3 choosing and switching; 2d-4 opens
 //! the door to both surfaces (`eventZoneForm` through WebAssembly and
-//! UniFFI), pinned by `tests/fixtures/eventZoneForm.json`. No editor asks
-//! before 2f.
+//! UniFFI), pinned by `tests/fixtures/eventZoneForm.json`; 2e-1 lets every
+//! switch go through and has the save settle the series' clock change. No
+//! editor asks before 2f.
 
-use cal_zone::Zone;
-use chrono::{DateTime, NaiveDateTime, SecondsFormat, TimeZone, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::rrule_parts::end_is_a_day;
-use crate::zone_clock::zone_of;
 use crate::{canonical_zone, named_clock, one_clock, read_zone, series_clock_zone, CalendarZones};
 
 /// Which part of a series an editor opened from one of its occurrences
@@ -210,16 +208,6 @@ pub struct EventZoneInstants {
     /// zone answer moved it; `None` for a new event.
     #[serde(default)]
     pub baseline_start: Option<String>,
-    /// The start field's date and time as typed, `YYYY-MM-DDTHH:MM`, on
-    /// whichever clock it stands: a move that keeps the typed times reads
-    /// them on the new clock (`keepingWallTimes`). `None`, or text that is
-    /// no date and time: the core reads them back from `start_at` on the
-    /// field's clock, as the runtime placed them.
-    #[serde(default)]
-    pub start_typed: Option<String>,
-    /// The end field's date and time as typed, as `start_typed`.
-    #[serde(default)]
-    pub end_typed: Option<String>,
 }
 
 /// A zone chosen in the form, already spelled as this device writes it
@@ -369,9 +357,9 @@ pub enum EdgeClock {
     Zone { tzid: Option<String> },
 }
 
-/// Why choosing a zone for a stored series waits (138a): the start changed
-/// in this session (or the series opened all-day), or a field names no
-/// instant.
+/// Why choosing a zone for a stored series, or a save's clock change after
+/// a switch, waits (138a): the start changed in this session (or the series
+/// opened all-day), or a field names no instant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
@@ -411,6 +399,12 @@ pub struct EdgeView {
     pub keeps_zone: bool,
     /// Why a zone choice at this edge waits (138a).
     pub wait: Option<ZoneWait>,
+    /// The list marks the zones this device's `Intl` refuses, and they
+    /// cannot be chosen: a pick here puts the series' start on one, and the
+    /// series would stand on UTC (26a). A series' start, and its end while
+    /// the start follows it (E9); never a single's edge, which the core
+    /// reads on its zone (H5), nor an end on a clock of its own.
+    pub marks_unusable: bool,
 }
 
 /// What the form shows of its zones.
@@ -471,6 +465,37 @@ pub struct SavedZones {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub refusal: Option<ZoneSaveRefusal>,
+    /// The series' clock change the save settles first (H8); absent where
+    /// there is none.
+    #[serde(
+        rename = "clockChange",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub clock_change: Option<ZoneClockChange>,
+}
+
+/// A series whose start a switch put on another clock than the one its rule
+/// stands on (H8): the save asks the series' clock change first, as a pick
+/// at the start would have (138a, 141a), or says why it waits. The shell
+/// asks [`ZoneAsk`] with the weekday question: an answer applies and the
+/// form takes `answered`; "Zeitzone nicht ändern" puts the start back on the
+/// rule's clock ([`keep_rule_zone`]), and the save goes on (H9); closing the
+/// question saves nothing. Where it waits for the start to be saved
+/// ([`ZoneWait::Start`]), the shell asks whether to save without the new
+/// zone, the series staying on `ask.from_tzid`: yes puts the start back and
+/// saves, no saves nothing (H10). Where it waits for valid times
+/// ([`ZoneWait::Times`]), the save is refused as for any invalid times.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct ZoneClockChange {
+    pub ask: ZoneAsk,
+    /// Why the core cannot be asked yet (138a).
+    pub wait: Option<ZoneWait>,
+    /// The zone state once the change is answered: the rule on the start's
+    /// zone.
+    pub answered: EventZoneState,
 }
 
 /// The zone a new event with a time of day gets (E1, 117a), and why it gets
@@ -531,9 +556,10 @@ pub struct EdgeMoves {
 }
 
 /// What the shell asks the series' clock change
-/// ([`crate::series_clock_change`]) before a pick or a switch goes through:
-/// the rule, the start and the exceptions as the form holds them, from the
-/// zone the rule stands on to the start's new zone.
+/// (`cal_core::series_clock_change`) before a pick goes through, or before a
+/// save after a switch ([`ZoneClockChange`]): the rule, the start and the
+/// exceptions as the form holds them, from the zone the rule stands on to
+/// the start's new zone.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -580,9 +606,8 @@ pub enum RepeatClock {
 
 /// The form after a switch: what is edited (the scope in the form), the row
 /// the save writes over ([`EventZoneOpened`] says which, so a switch of the
-/// scope swaps it), the target calendar, the rule and all-day, and the
-/// instants where they change with it. The device and the zone state stay
-/// the form's.
+/// scope swaps it), the target calendar, the rule and all-day. The device,
+/// the instants and the zone state stay the form's.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -595,28 +620,17 @@ pub struct EventZoneSituation {
     pub calendar: Option<EventZoneCalendar>,
     #[serde(default)]
     pub now: EventZoneNow,
-    /// The instants the fields name on their clocks before the switch, where
-    /// the switch itself changes them (a swapped row); `None` keeps the
-    /// form's. The core moves them with the fields: an edge that keeps its
-    /// typed date and time onto a new clock names another instant there.
-    #[serde(default)]
-    #[cfg_attr(feature = "ts-export", ts(optional = nullable))]
-    pub instants: Option<EventZoneInstants>,
 }
 
-/// What a switch does to the zone part.
+/// What a switch does to the zone part. It always goes through (H8): a
+/// series' clock change it causes is settled by the save
+/// ([`SavedZones::clock_change`]).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ZoneSwitched {
     pub state: EventZoneState,
     pub moves: EdgeMoves,
-    /// Asked before the switch goes through, as for a pick.
-    pub ask: Option<ZoneAsk>,
-    /// A stored series' start would stand on another zone than its rule,
-    /// and the core cannot be asked yet (138a): the shell keeps the form as
-    /// it was and says why. `ask` is then none.
-    pub wait: Option<ZoneWait>,
     pub repeat_clock: Option<RepeatClock>,
 }
 
@@ -662,6 +676,9 @@ pub enum EventZoneQuestion {
         form: EventZoneForm,
         to: Box<EventZoneSituation>,
     },
+    /// The start back on the clock its rule stands on, where a save's
+    /// clock change is not wanted (H9, H10): answers [`ZoneChosen`].
+    KeepRuleZone { form: EventZoneForm },
 }
 
 /// The answer to an [`EventZoneQuestion`], in the shape its op names.
@@ -678,8 +695,9 @@ pub enum EventZoneAnswer {
     Switch(ZoneSwitched),
 }
 
-/// Answers one question; `None` where an instant is not RFC 3339, and for a
-/// pick the form does not take ([`choose_event_zone`]).
+/// Answers one question; `None` where an instant is not RFC 3339, for a
+/// pick the form does not take ([`choose_event_zone`]), and for keeping the
+/// rule's zone where the start shows no picker ([`keep_rule_zone`]).
 pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> {
     match question {
         EventZoneQuestion::Open { opened } => {
@@ -700,6 +718,9 @@ pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> 
         }
         EventZoneQuestion::Switch { form, to } => {
             switch_event_zones(form, to).map(EventZoneAnswer::Switch)
+        }
+        EventZoneQuestion::KeepRuleZone { form } => {
+            keep_rule_zone(form).map(EventZoneAnswer::Choose)
         }
     }
 }
@@ -784,6 +805,18 @@ pub fn event_zone_view(form: &EventZoneForm) -> Option<EventZoneView> {
 ///   where the calendar keeps no end, a zone taken away where the calendar
 ///   cannot (H3). A line to read is judged where the event moves to another
 ///   calendar or comes from a file (E4, T4).
+/// - The series' clock change a switch left (H8): a series whose start
+///   stands on another clock than the one its rule stands on (a pick while
+///   the rule was off, or at "Nur dieser Termin" before the whole series,
+///   another calendar's default on a series that opened all-day, "Dieses und
+///   alle folgenden" after an answer moved the whole series' rule). A stored
+///   series, and its tail, waits (138a): where it opened all-day, where the
+///   start moved from the one the core is asked against, or where a field
+///   names no instant. Otherwise it is asked where the start names an
+///   instant it got on its clock: the shell moved the fields, carrying both
+///   edges' values as typed where one of two moving edges named none. An
+///   all-day form, a single, a line to read but the tail's, and a calendar
+///   that stores no zones settle nothing.
 pub fn event_zones_to_save(form: &EventZoneForm, changed: ZoneChanges) -> Option<SavedZones> {
     let facts = Facts::of(form)?;
     let tzid = facts.zone_in_effect(ZoneEdge::Start);
@@ -797,6 +830,7 @@ pub fn event_zones_to_save(form: &EventZoneForm, changed: ZoneChanges) -> Option
         tzid,
         end_tzid,
         refusal,
+        clock_change: facts.clock_change(),
     })
 }
 
@@ -912,6 +946,73 @@ pub fn choose_event_zone(
     })
 }
 
+/// "Zeitzone nicht ändern" at a save's clock change, or saving without the
+/// new zone where it waits (H9, H10): the start goes back onto the clock its
+/// rule stands on, and the end with it where it follows the start (E9), both
+/// keeping their instants; nothing is asked and nothing waits, and the rule
+/// stays where it stands. An edge whose zone, untouched, is the rule's goes
+/// back to untouched, so a stored zone in its own calendar is written as
+/// read again (3a, 98a).
+///
+/// Unchanged where the save settles no clock change; `None` where an
+/// instant is not RFC 3339, and where the start shows no picker: the tail
+/// of "Dieses und alle folgenden" shows its series' zones to read.
+pub fn keep_rule_zone(form: &EventZoneForm) -> Option<ZoneChosen> {
+    let before = Facts::of(form)?;
+    let Some(change) = before.clock_change() else {
+        return Some(ZoneChosen {
+            state: form.state.clone(),
+            moves: EdgeMoves::default(),
+            follower: None,
+            ask: None,
+            unchanged: true,
+        });
+    };
+    if before.placement != EdgePlacement::Picker {
+        return None;
+    }
+    let rule = change.ask.from_tzid;
+    // The edge as the rule's zone puts it: untouched where that is the
+    // rule's clock untouched, by any of its names this device uses, or by
+    // the very name the rule has.
+    let back = |state: &EventZoneState, edge: ZoneEdge| {
+        let mut untouched = EventZoneForm {
+            state: state.clone(),
+            ..form.clone()
+        };
+        untouched.state.edge_mut(edge).chosen = None;
+        let untouched = Facts::of(&untouched)?.zone_in_effect(edge);
+        let on_rule =
+            untouched == rule || kept_on(untouched.as_deref(), rule.as_deref(), &form.device);
+        Some((!on_rule).then(|| PickedZone { tzid: rule.clone() }))
+    };
+    let mut state = form.state.clone();
+    state.start.chosen = back(&state, ZoneEdge::Start)?;
+    let mut follower = None;
+    if !form.state.end.alone {
+        let theirs = before.zone_in_effect(ZoneEdge::End);
+        if !kept_on(theirs.as_deref(), rule.as_deref(), &form.device) {
+            if theirs != rule {
+                follower = Some(ZoneEdge::End);
+            }
+            state.end.chosen = back(&state, ZoneEdge::End)?;
+        }
+    }
+    let next = EventZoneForm {
+        state: state.clone(),
+        ..form.clone()
+    };
+    let after = Facts::of(&next)?;
+    let moves = edge_moves(&before, &after, |_| KeepMode::Instants);
+    Some(ZoneChosen {
+        state,
+        moves,
+        follower,
+        ask: None,
+        unchanged: false,
+    })
+}
+
 /// What a switch does: the rule on or off, all-day on or off, another
 /// calendar, another scope in the form, or a title suggestion changing
 /// several at once (`to` is the form after it).
@@ -925,22 +1026,13 @@ pub fn choose_event_zone(
 ///   all-day round trip (E9).
 /// - Where the switch swaps the row (the scope in the form), an edge no
 ///   pick touched links as that row opens (E9).
-/// - A series after the switch whose start's zone is another clock than
-///   the one its rule stands on (a pick while the rule was off, or at "Nur
-///   dieser Termin" before the whole series, or "Dieses und alle folgenden"
-///   after an answer moved the whole series' rule) is asked about as for a
-///   pick at the start; a stored series, and its tail, may wait (138a). A
-///   rule typed in this form stands on the start's zone until an answer
-///   moved it, so it is asked only after one; a series that opened all-day
-///   stands on the device's default (46a), the one its start took when
-///   the form last got times, under any scope (all-day off, also on a
-///   changed occurrence's own row, or a timed form swapped onto the
-///   series' row): another calendar's default then moves the start, not
-///   the rule. An all-day tail, or one in a calendar that stores no
-///   zones, is not asked.
-/// - The wait and the question judge the fields where they land: an edge
-///   that keeps its typed date and time onto a new clock (all-day off)
-///   names another instant there, none where that clock skips the time.
+/// - It always goes through (H8): a series whose start's zone the switch
+///   puts on another clock than the one its rule stands on is settled by
+///   the save ([`SavedZones::clock_change`]). A series that opened all-day
+///   stands on the device's default (46a), the one its start took when the
+///   form last got times, under any scope (all-day off, also on a changed
+///   occurrence's own row, or a timed form swapped onto the series' row):
+///   another calendar's default then moves the start, not the rule.
 /// - `repeat_clock` names H2's sentence where the rule itself switched and
 ///   the start's clock really changed between this device's and UTC; never
 ///   for a device on UTC.
@@ -962,7 +1054,7 @@ pub fn switch_event_zones(form: &EventZoneForm, to: &EventZoneSituation) -> Opti
         opened: to.opened.clone(),
         calendar: to.calendar.clone(),
         now: to.now.clone(),
-        instants: to.instants.clone().unwrap_or_else(|| form.instants.clone()),
+        instants: form.instants.clone(),
         device: form.device.clone(),
         state: state.clone(),
     };
@@ -981,46 +1073,6 @@ pub fn switch_event_zones(form: &EventZoneForm, to: &EventZoneSituation) -> Opti
         state.took_default = Some(PickedZone {
             tzid: after.default().zone,
         });
-    }
-    // The wait and the question judge the fields where they land.
-    let next = EventZoneForm {
-        instants: moved_instants(&before, &moves, &next.instants),
-        state: state.clone(),
-        ..next.clone()
-    };
-    let after = Facts::of(&next)?;
-    let mut ask = None;
-    let mut wait = None;
-    // "Dieses und alle folgenden" shows no picker, but a switch onto it
-    // after an answer that moved the whole series' rule puts the rule back
-    // on the series' clock, where the tail shows it: all-day, or in a
-    // calendar that stores no zones, it stands on no clock to ask about.
-    let asks = after.kind == ZoneFormKind::Series
-        && !after.fixed
-        && (after.placement == EdgePlacement::Picker
-            || (after.edited == Edited::Following && after.placement == EdgePlacement::ReadOnly));
-    if asks {
-        let from = after.rule_clock();
-        let to_zone = after.zone_in_effect(ZoneEdge::Start);
-        if !one_clock(from.as_deref(), to_zone.as_deref()) {
-            // The tail holds its stored series' rule and exceptions: it
-            // waits as the whole series does (138a).
-            wait = if after.stored_series() || after.edited == Edited::Following {
-                after.start_wait()
-            } else {
-                None
-            };
-            if wait.is_none() && after.instants_hold(moves.start.is_some() && moves.end.is_some()) {
-                state.rule_clock = Some(PickedZone {
-                    tzid: to_zone.clone(),
-                });
-                ask = Some(ZoneAsk {
-                    from_tzid: from,
-                    to_tzid: to_zone,
-                    typed_end: after.typed_end(),
-                });
-            }
-        }
     }
     // A device whose zone tzdata does not know still has a clock of its own;
     // only a device on UTC has nothing to say.
@@ -1049,8 +1101,6 @@ pub fn switch_event_zones(form: &EventZoneForm, to: &EventZoneSituation) -> Opti
     Some(ZoneSwitched {
         state,
         moves,
-        ask,
-        wait,
         repeat_clock,
     })
 }
@@ -1067,98 +1117,6 @@ fn switch_keep(before: &Facts, after: &Facts, edge: ZoneEdge) -> KeepMode {
     } else {
         KeepMode::Instants
     }
-}
-
-/// The instants the fields name once a switch moved them: an edge that
-/// keeps its typed date and time onto a new clock names the instant they
-/// read there, the earlier where that clock shows them twice and none where
-/// it skips them, and carries nothing any more (`keepingWallTimes`,
-/// `fieldInstant`). The typed date and time are the shell's (`start_typed`,
-/// `end_typed`); without them the core reads them back from the instant on
-/// the edge's old clock, as the runtime placed them, and an edge that names
-/// no instant then names none after either. An edge whose new clock, or
-/// without typed values whose old one, the core cannot read (a device on a
-/// name tzdata does not know) keeps the instant as given.
-fn moved_instants(
-    before: &Facts,
-    moves: &EdgeMoves,
-    instants: &EventZoneInstants,
-) -> EventZoneInstants {
-    let device = &before.form.device;
-    let moved_at = |edge: ZoneEdge, change: &EdgeMove, at: Option<&str>, typed: Option<&str>| {
-        let as_given = || at.map(str::to_string);
-        let Some(to) = wall_zone(&change.clock, device) else {
-            return as_given();
-        };
-        let wall = match typed.and_then(typed_wall) {
-            Some(wall) => wall,
-            None => {
-                let Ok(Some(at)) = instant(at) else {
-                    return None;
-                };
-                let Some(from) = wall_zone(&before.clock_at(edge), device) else {
-                    return as_given();
-                };
-                from.wall(at)
-            }
-        };
-        typed_instant(wall, to).map(|at| at.to_rfc3339_opts(SecondsFormat::AutoSi, true))
-    };
-    let wall_times = |change: &Option<EdgeMove>| {
-        change
-            .clone()
-            .filter(|change| change.keep == KeepMode::WallTimes)
-    };
-    let mut moved = instants.clone();
-    if let Some(change) = wall_times(&moves.start) {
-        moved.start_at = moved_at(
-            ZoneEdge::Start,
-            &change,
-            instants.start_at.as_deref(),
-            instants.start_typed.as_deref(),
-        );
-        moved.start_carried = false;
-    }
-    if let Some(change) = wall_times(&moves.end) {
-        moved.end_at = moved_at(
-            ZoneEdge::End,
-            &change,
-            instants.end_at.as_deref(),
-            instants.end_typed.as_deref(),
-        );
-        moved.end_carried = false;
-    }
-    moved
-}
-
-/// A field's date and time as the shell types them, `YYYY-MM-DDTHH:MM`
-/// (seconds too).
-fn typed_wall(text: &str) -> Option<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M")
-        .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S"))
-        .ok()
-}
-
-/// The zone an edge's fields read their dates and times on, where the core
-/// knows it: a zone's own; UTC for a series edge without one (T2) or on a
-/// name tzdata does not know, as the series repeats there; the device's
-/// where tzdata knows the name it reports.
-fn wall_zone(clock: &EdgeClock, device: &EventZoneDevice) -> Option<Zone> {
-    match clock {
-        EdgeClock::Device => device.zone.as_deref().and_then(zone_of),
-        EdgeClock::Zone { tzid } => match named_clock(tzid.as_deref()) {
-            Some(zone) => zone_of(zone),
-            None => Some(Zone::UTC),
-        },
-    }
-}
-
-/// The instant a typed date and time name on a clock: the earlier where it
-/// shows them twice, none where it skips them (`fieldInstant`).
-fn typed_instant(wall: NaiveDateTime, zone: Zone) -> Option<DateTime<Utc>> {
-    zone.from_local_datetime(&wall)
-        .earliest()
-        .map(|at| at.with_timezone(&Utc))
 }
 
 /// The edges whose clock differs between two readings of a form, each with
@@ -1511,9 +1469,21 @@ impl<'a> Facts<'a> {
             not_storable: self.not_storable(edge, zone.as_deref()),
             keeps_zone: self.keeps_zone(edge),
             wait: self.wait(edge),
+            marks_unusable: self.marks_unusable(edge),
             zone,
             unusable,
         }
+    }
+
+    /// Whether the list at an edge marks the zones this device's `Intl`
+    /// refuses: a pick there puts the series' start on one (the start, or
+    /// the end while the start follows it, E9), and the series would stand
+    /// on UTC (26a). A single's edge is read on its zone through the core
+    /// (H5), and so is an end on a clock of its own.
+    fn marks_unusable(&self, edge: ZoneEdge) -> bool {
+        self.placement == EdgePlacement::Picker
+            && self.kind == ZoneFormKind::Series
+            && (edge == ZoneEdge::Start || !self.form.state.start.alone)
     }
 
     /// The zone in effect at an edge, canonically, where it was chosen here
@@ -1658,6 +1628,48 @@ impl<'a> Facts<'a> {
     fn typed_end(&self) -> bool {
         let stored_rule = self.stored_series() || self.edited == Edited::Following;
         !stored_rule && self.form.now.rrule.as_deref().is_some_and(end_is_a_day)
+    }
+
+    /// The series' clock change a save settles first (H8): the start's
+    /// zone in effect on another clock than the one the rule stands on, in
+    /// a series with a picker, or in the tail of "Dieses und alle
+    /// folgenden", which shows its series' zones to read and so puts the
+    /// rule back where an answer for the whole series moved it. A stored
+    /// series, and its tail, which holds its series' rule and exceptions,
+    /// waits (138a); otherwise it is asked where the start names an instant
+    /// it got on its clock.
+    fn clock_change(&self) -> Option<ZoneClockChange> {
+        let settles = self.kind == ZoneFormKind::Series
+            && !self.fixed
+            && (self.placement == EdgePlacement::Picker
+                || (self.edited == Edited::Following && self.placement == EdgePlacement::ReadOnly));
+        if !settles {
+            return None;
+        }
+        let from = self.rule_clock();
+        let to = self.zone_in_effect(ZoneEdge::Start);
+        if one_clock(from.as_deref(), to.as_deref()) {
+            return None;
+        }
+        let wait = if self.stored_series() || self.edited == Edited::Following {
+            self.start_wait()
+        } else {
+            None
+        };
+        if wait.is_none() && !self.instants_hold(false) {
+            return None;
+        }
+        let mut answered = self.form.state.clone();
+        answered.rule_clock = Some(PickedZone { tzid: to.clone() });
+        Some(ZoneClockChange {
+            ask: ZoneAsk {
+                from_tzid: from,
+                to_tzid: to,
+                typed_end: self.typed_end(),
+            },
+            wait,
+            answered,
+        })
     }
 
     /// Whether the start names an instant it got on its clock, and the end
@@ -1815,6 +1827,7 @@ mod tests {
             tzid: tzid.map(str::to_string),
             end_tzid: end_tzid.map(str::to_string),
             refusal: None,
+            clock_change: None,
         }
     }
 
@@ -3134,22 +3147,22 @@ mod tests {
                 "state": {"start": {"alone": true}, "end": {"alone": true}}
             }
         });
-        let edge = |tzid: &str| {
+        let edge = |tzid: &str, marks: bool| {
             format!(
                 concat!(
                     r#"{{"placement":"picker","clock":{{"kind":"zone","tzid":"{0}"}},"#,
                     r#""zone":"{0}","unusable":null,"notStorable":null,"keepsZone":false,"#,
-                    r#""wait":null}}"#
+                    r#""wait":null,"marksUnusable":{1}}}"#
                 ),
-                tzid
+                tzid, marks
             )
         };
         assert_eq!(
             event_zone_form_json(&question.to_string()).unwrap(),
             format!(
                 r#"{{"kind":"series","start":{},"end":{},"calendarRefuses":null,"endZoneRefused":false}}"#,
-                edge(BERLIN),
-                edge(NEW_YORK)
+                edge(BERLIN, true),
+                edge(NEW_YORK, false)
             )
         );
         let question = json!({
@@ -3547,7 +3560,11 @@ mod tests {
         let s = switch(&form, &rule_on(&form));
         assert_eq!(s.wait, None);
         assert_eq!(s.ask, ask(Some(TOKYO), Some(LONDON), true));
-        assert_eq!(s.state.rule_clock, picked(Some(LONDON)));
+        assert_eq!(s.state.rule_clock, picked(Some(TOKYO)));
+        assert_eq!(
+            s.answered.map(|state| state.rule_clock),
+            Some(picked(Some(LONDON)))
+        );
     }
 
     #[test]
@@ -3723,25 +3740,88 @@ mod tests {
             opened: form.opened.clone(),
             calendar: form.calendar.clone(),
             now: form.now.clone(),
-            instants: None,
         }
     }
 
-    fn switch(form: &EventZoneForm, to: &EventZoneSituation) -> ZoneSwitched {
-        switch_event_zones(form, to).expect("the instants read")
+    /// A switch as the user meets it: it always goes through (H8), and the
+    /// save after it settles the series' clock change. `ask` and `wait` are
+    /// the save's ([`SavedZones::clock_change`], `ask` only where nothing
+    /// waits), judged on the fields as the shell moved them ([`landed`]);
+    /// `answered` is the state once the save's question is answered.
+    struct Settled {
+        state: EventZoneState,
+        moves: EdgeMoves,
+        repeat_clock: Option<RepeatClock>,
+        ask: Option<ZoneAsk>,
+        wait: Option<ZoneWait>,
+        answered: Option<EventZoneState>,
     }
 
-    /// The form after a switch's answer.
-    fn switched(form: &EventZoneForm, s: &ZoneSwitched, to: &EventZoneSituation) -> EventZoneForm {
+    fn switch(form: &EventZoneForm, to: &EventZoneSituation) -> Settled {
+        let s = switch_event_zones(form, to).expect("the instants read");
+        let change = event_zones_to_save(&landed(form, &s, to), ZoneChanges::default())
+            .expect("the instants read")
+            .clock_change;
+        let (ask, wait, answered) = match change {
+            None => (None, None, None),
+            Some(change) if change.wait.is_some() => (None, change.wait, None),
+            Some(change) => (Some(change.ask), None, Some(change.answered)),
+        };
+        Settled {
+            state: s.state,
+            moves: s.moves,
+            repeat_clock: s.repeat_clock,
+            ask,
+            wait,
+            answered,
+        }
+    }
+
+    /// The form after a switch, its fields where they stood.
+    fn switched(form: &EventZoneForm, s: &Settled, to: &EventZoneSituation) -> EventZoneForm {
+        form_after(form, &s.state, to)
+    }
+
+    fn form_after(
+        form: &EventZoneForm,
+        state: &EventZoneState,
+        to: &EventZoneSituation,
+    ) -> EventZoneForm {
         EventZoneForm {
             editor: to.editor,
             opened: to.opened.clone(),
             calendar: to.calendar.clone(),
             now: to.now.clone(),
-            instants: to.instants.clone().unwrap_or_else(|| form.instants.clone()),
+            instants: form.instants.clone(),
             device: form.device.clone(),
-            state: s.state.clone(),
+            state: state.clone(),
         }
+    }
+
+    /// The form after a switch, its fields' carried values as the shell
+    /// leaves them (`shared/clockFields.ts`): an edge that keeps its typed
+    /// date and time carries nothing (`keepingWallTimes`); two edges that
+    /// keep their instants both carry their values as typed where one names
+    /// none (`keepingInstants`). The instants stay as given: a test that
+    /// moves typed times onto another clock gives the ones they land on.
+    fn landed(form: &EventZoneForm, s: &ZoneSwitched, to: &EventZoneSituation) -> EventZoneForm {
+        let mut next = form_after(form, &s.state, to);
+        let instants = &mut next.instants;
+        let keep = |change: &Option<EdgeMove>| change.as_ref().map(|change| change.keep);
+        if keep(&s.moves.start) == Some(KeepMode::WallTimes) {
+            instants.start_carried = false;
+        }
+        if keep(&s.moves.end) == Some(KeepMode::WallTimes) {
+            instants.end_carried = false;
+        }
+        if keep(&s.moves.start) == Some(KeepMode::Instants)
+            && keep(&s.moves.end) == Some(KeepMode::Instants)
+            && (instants.start_at.is_none() || instants.end_at.is_none())
+        {
+            instants.start_carried = true;
+            instants.end_carried = true;
+        }
+        next
     }
 
     /// A stored series on Berlin, switched off, its start then put on Tokyo.
@@ -3775,7 +3855,11 @@ mod tests {
         let form = picked_while_off(held());
         let s = switch(&form, &rule_on(&form));
         assert_eq!(s.ask, ask(Some(BERLIN), Some(TOKYO), false));
-        assert_eq!(s.state.rule_clock, picked(Some(TOKYO)));
+        assert_eq!(s.state.rule_clock, None);
+        assert_eq!(
+            s.answered.map(|state| state.rule_clock),
+            Some(picked(Some(TOKYO)))
+        );
         assert_eq!(s.wait, None);
         assert_eq!(s.moves, EdgeMoves::default());
         assert_eq!(s.repeat_clock, None);
@@ -3839,7 +3923,11 @@ mod tests {
         whole.editor.scope = EditScope::Series;
         let s = switch(&form, &whole);
         assert_eq!(s.ask, ask(Some(BERLIN), Some(TOKYO), false));
-        assert_eq!(s.state.rule_clock, picked(Some(TOKYO)));
+        assert_eq!(s.state.rule_clock, None);
+        assert_eq!(
+            s.answered.map(|state| state.rule_clock),
+            Some(picked(Some(TOKYO)))
+        );
         assert_eq!(s.moves, EdgeMoves::default());
     }
 
@@ -3863,7 +3951,11 @@ mod tests {
             (s.ask.clone(), s.wait),
             (ask(Some(TOKYO), Some(BERLIN), false), None)
         );
-        assert_eq!(s.state.rule_clock, picked(Some(BERLIN)));
+        assert_eq!(s.state.rule_clock, picked(Some(TOKYO)));
+        assert_eq!(
+            s.answered.map(|state| state.rule_clock),
+            Some(picked(Some(BERLIN)))
+        );
         assert_eq!(
             s.moves,
             both(EdgeMove {
@@ -3981,7 +4073,8 @@ mod tests {
 
     #[test]
     fn the_tail_is_asked_only_with_times_and_waits_as_its_series() {
-        // Asked back, then all-day on and off: nothing more to ask.
+        // Asked back; all-day on settles nothing, and off again the save
+        // still asks it, once: no switch answers it (H8).
         let form = answered_whole_series();
         let tail = scope(&form, EditScope::ThisAndFuture);
         let s = switch(&form, &tail);
@@ -3992,7 +4085,10 @@ mod tests {
         assert_eq!((s.ask.clone(), s.wait), (None, None));
         let form = switched(&form, &s, &day);
         let timed = all_day(&form, false);
-        assert_eq!(switch(&form, &timed).ask, None);
+        assert_eq!(
+            switch(&form, &timed).ask,
+            ask(Some(TOKYO), Some(BERLIN), false)
+        );
         // All-day before the tail: its fields keep their typed times on the
         // device's clock and come back with them onto the series'. Typed
         // 18:00 on Tokyo, that is 18:00 in Berlin, not the start it opened
@@ -4252,10 +4348,11 @@ mod tests {
         assert_eq!((s.ask, s.wait), (None, None));
     }
 
-    /// The fields a switch moves by their typed times are judged where they
-    /// land (138a).
+    /// The save judges the fields where the shell moved them (138a): an
+    /// edge that keeps its typed date and time onto a new clock names the
+    /// instant they read there.
     #[test]
-    fn a_switch_judges_the_fields_where_they_land() {
+    fn a_save_judges_the_fields_where_the_shell_moved_them() {
         // "Nur dieser Termin" on Tokyo: the fields read 18:00 there, the
         // start the series opened with.
         let mut form = occurrence(
@@ -4286,76 +4383,67 @@ mod tests {
         let s = switch(&form, &whole);
         assert_eq!((s.ask.clone(), s.wait), (None, None));
         let form = switched(&form, &s, &whole);
-        // Times again: 18:00 on Tokyo is the start it opened with.
-        let s = switch(&form, &all_day(&form, false));
+        // Times again: the shell moves 18:00 onto Tokyo, the start it
+        // opened with, and the save asks.
+        let timed = all_day(&form, false);
+        let s = switch_event_zones(&form, &timed).expect("the instants read");
         assert_eq!(
-            (s.ask, s.wait),
-            (ask(Some(BERLIN), Some(TOKYO), false), None)
+            s.moves,
+            both(EdgeMove {
+                clock: EdgeClock::Zone { tzid: zone(TOKYO) },
+                keep: KeepMode::WallTimes
+            })
         );
-        // Also values carried as typed: they are typed there now.
+        let landed_on = |instants: EventZoneInstants| {
+            let mut next = landed(&form, &s, &timed);
+            next.instants = EventZoneInstants {
+                start_carried: next.instants.start_carried,
+                end_carried: next.instants.end_carried,
+                ..instants
+            };
+            save(&next)
+                .clock_change
+                .map(|change| (change.ask, change.wait))
+        };
+        assert_eq!(
+            landed_on(held()),
+            Some((ask(Some(BERLIN), Some(TOKYO), false).unwrap(), None))
+        );
+        // Values carried as typed are typed there now: the move carries
+        // nothing.
         let mut carried = form.clone();
         carried.instants.start_carried = true;
         carried.instants.end_carried = true;
-        let s = switch(&carried, &all_day(&carried, false));
-        assert_eq!(s.ask, ask(Some(BERLIN), Some(TOKYO), false));
-        // Typed 10:00 instead, which is the start's instant on the device's
-        // clock: on Tokyo it moved, and the series waits.
-        let mut typed = form.clone();
-        typed.instants = held();
-        let s = switch(&typed, &all_day(&typed, false));
-        assert_eq!((s.ask, s.wait), (None, Some(ZoneWait::Start)));
-        // A device on a name tzdata does not know: its clock is the shell's
-        // alone, and the instants count as given.
-        typed.device = on_device("Mars/Olympus_Mons");
-        let s = switch(&typed, &all_day(&typed, false));
+        let mut next = landed(&carried, &s, &timed);
+        next.instants.start_at = held().start_at;
+        next.instants.end_at = held().end_at;
         assert_eq!(
-            (s.ask, s.wait),
-            (ask(Some(BERLIN), Some(TOKYO), false), None)
+            save(&next).clock_change.map(|change| change.ask),
+            ask(Some(BERLIN), Some(TOKYO), false)
+        );
+        // Typed 10:00 instead, the start's instant on the device's clock: on
+        // Tokyo it moved, and the series waits, still naming its zones.
+        assert_eq!(
+            landed_on(at(
+                "2026-12-07T01:00:00Z",
+                "2026-12-07T02:00:00Z",
+                "2026-12-07T09:00:00Z",
+            )),
+            Some((
+                ask(Some(BERLIN), Some(TOKYO), false).unwrap(),
+                Some(ZoneWait::Start)
+            ))
         );
         // A time the new clock skips names no instant: it waits for times.
-        let mut gap = form.clone();
-        gap.state.start.chosen = picked(Some(NEW_YORK));
-        gap.state.end.chosen = picked(Some(NEW_YORK));
-        // 02:30 and 03:30 in Berlin on the day New York skips 02:00 to 03:00.
-        gap.instants = at(
-            "2026-03-08T01:30:00Z",
-            "2026-03-08T02:30:00Z",
-            "2026-03-08T07:30:00Z",
-        );
-        let s = switch(&gap, &all_day(&gap, false));
-        assert_eq!((s.ask, s.wait), (None, Some(ZoneWait::Times)));
-        // The typed date and time, where the shell gives them: 02:30 typed
-        // into the hour Berlin skips reads 03:30 on the device, but it is
-        // 02:30 on Tokyo, the start the series opened with.
-        let mut skipped = form.clone();
-        skipped.instants = EventZoneInstants {
-            start_typed: Some("2026-03-29T02:30".to_string()),
-            end_typed: Some("2026-03-29T03:30".to_string()),
-            ..at(
-                "2026-03-29T01:30:00Z",
-                "2026-03-29T01:30:00Z",
-                "2026-03-28T17:30:00Z",
-            )
-        };
-        let s = switch(&skipped, &all_day(&skipped, false));
         assert_eq!(
-            (s.ask, s.wait),
-            (ask(Some(BERLIN), Some(TOKYO), false), None)
-        );
-        // Without them, the core reads the time where the runtime put it.
-        skipped.instants.start_typed = None;
-        skipped.instants.end_typed = None;
-        let s = switch(&skipped, &all_day(&skipped, false));
-        assert_eq!((s.ask, s.wait), (None, Some(ZoneWait::Start)));
-        // With them, a device on a name tzdata does not know is no matter.
-        let mut mars = form.clone();
-        mars.device = on_device("Mars/Olympus_Mons");
-        mars.instants.start_typed = Some("2026-12-07T18:00".to_string());
-        mars.instants.end_typed = Some("2026-12-07T19:00".to_string());
-        let s = switch(&mars, &all_day(&mars, false));
-        assert_eq!(
-            (s.ask, s.wait),
-            (ask(Some(BERLIN), Some(TOKYO), false), None)
+            landed_on(EventZoneInstants {
+                start_at: None,
+                ..held()
+            }),
+            Some((
+                ask(Some(BERLIN), Some(TOKYO), false).unwrap(),
+                Some(ZoneWait::Times)
+            ))
         );
     }
 
@@ -4684,13 +4772,18 @@ mod tests {
                 r#""end":{"chosen":null,"alone":false},"ruleClock":null,"tookDefault":null},"#,
                 r#""moves":{"start":{"clock":{"kind":"device"},"keep":"instants"},"#,
                 r#""end":{"clock":{"kind":"device"},"keep":"instants"}},"#,
-                r#""ask":null,"wait":null,"repeatClock":"device"}"#
+                r#""repeatClock":"device"}"#
             )
         );
         let question = json!({
             "op": "switch",
-            "form": {},
-            "to": {"instants": {"startAt": "tomorrow"}}
+            "form": {"instants": {"startAt": "tomorrow"}},
+            "to": {}
+        });
+        assert_eq!(event_zone_form_json(&question.to_string()).unwrap(), "null");
+        let question = json!({
+            "op": "keepRuleZone",
+            "form": {"instants": {"startAt": "tomorrow"}}
         });
         assert_eq!(event_zone_form_json(&question.to_string()).unwrap(), "null");
     }
@@ -4700,6 +4793,217 @@ mod tests {
         assert!(event_zone_form_json("not json").is_err());
         assert!(event_zone_form_json(r#"{"op":"choose"}"#).is_err());
         assert!(event_zone_form_json(r#"{"form":{}}"#).is_err());
+    }
+
+    // --- the save after a switch (H8, H9, H10) ---
+
+    /// The form as the save sees it after a switch: through it, its state
+    /// adopted.
+    fn through(form: &EventZoneForm, to: &EventZoneSituation) -> EventZoneForm {
+        let s = switch_event_zones(form, to).expect("the instants read");
+        landed(form, &s, to)
+    }
+
+    fn keep(form: &EventZoneForm) -> ZoneChosen {
+        keep_rule_zone(form).expect("the instants read")
+    }
+
+    #[test]
+    fn a_switch_goes_through_and_the_save_asks_the_clock_change() {
+        let form = picked_while_off(held());
+        let to = rule_on(&form);
+        let s = switch_event_zones(&form, &to).expect("the instants read");
+        // The rule stays where it stands; nothing is held back.
+        assert_eq!(s.state, form.state);
+        let form = landed(&form, &s, &to);
+        let saved = save(&form);
+        assert_eq!(
+            (saved.tzid.as_deref(), saved.end_tzid.as_deref()),
+            (Some(TOKYO), Some(TOKYO))
+        );
+        let change = saved.clock_change.expect("the save asks");
+        assert_eq!(Some(change.ask), ask(Some(BERLIN), Some(TOKYO), false));
+        assert_eq!(change.wait, None);
+        assert_eq!(
+            change.answered,
+            EventZoneState {
+                rule_clock: picked(Some(TOKYO)),
+                ..form.state.clone()
+            }
+        );
+        // Answered, the save settles nothing more.
+        let answered = EventZoneForm {
+            state: change.answered,
+            ..form
+        };
+        assert_eq!(save(&answered).clock_change, None);
+    }
+
+    #[test]
+    fn keeping_the_rule_zone_puts_the_start_back_and_the_end_with_it() {
+        let form = through(
+            &picked_while_off(held()),
+            &rule_on(&picked_while_off(held())),
+        );
+        let c = keep(&form);
+        assert!(!c.unchanged);
+        assert_eq!((c.ask.clone(), c.follower), (None, Some(ZoneEdge::End)));
+        // Back to the stored Berlin: untouched again, so it is written as
+        // read (3a) and judged as untouched in its own calendar (98a).
+        assert_eq!(
+            (c.state.start.chosen.clone(), c.state.end.chosen.clone()),
+            (None, None)
+        );
+        assert_eq!(c.state.rule_clock, None);
+        assert_eq!(
+            c.moves,
+            both(EdgeMove {
+                clock: EdgeClock::Zone { tzid: zone(BERLIN) },
+                keep: KeepMode::Instants
+            })
+        );
+        let form = after(&form, &c);
+        assert_eq!(save(&form), saved(Some(BERLIN), Some(BERLIN)));
+        // Nothing pending any more: unchanged.
+        assert!(keep(&form).unchanged);
+    }
+
+    #[test]
+    fn keeping_the_rule_zone_waits_for_nothing() {
+        // The start moved too: the save waits (H10), and "yes" puts the
+        // start back all the same.
+        let form = picked_while_off(start_moved());
+        let form = through(&form, &rule_on(&form));
+        let change = save(&form).clock_change.expect("the save waits");
+        assert_eq!(change.wait, Some(ZoneWait::Start));
+        assert_eq!(Some(change.ask), ask(Some(BERLIN), Some(TOKYO), false));
+        let form = after(&form, &keep(&form));
+        assert_eq!(save(&form), saved(Some(BERLIN), Some(BERLIN)));
+    }
+
+    #[test]
+    fn an_end_on_a_clock_of_its_own_stays_where_the_start_goes_back() {
+        // A flight series, Berlin to New York: the end does not follow.
+        let mut form = stored(series_row(Some(BERLIN), Some(NEW_YORK)));
+        form.instants = held();
+        let mut off = situation(&form);
+        off.now.rrule = None;
+        let form = switched(&form, &switch(&form, &off), &off);
+        let form = after(&form, &choose(&form, ZoneEdge::Start, Some(TOKYO)));
+        let form = through(&form, &rule_on(&form));
+        assert!(save(&form).clock_change.is_some());
+        let c = keep(&form);
+        assert_eq!(c.follower, None);
+        assert_eq!(c.moves.end, None);
+        let form = after(&form, &c);
+        assert_eq!(save(&form), saved(Some(BERLIN), Some(NEW_YORK)));
+    }
+
+    #[test]
+    fn an_end_on_another_spelling_of_the_rule_zone_goes_back_untouched() {
+        // Stored Kyiv to Kiev, one clock, linked (E9): put back, the end is
+        // untouched again and written as read, not respelled (3a).
+        let mut form = stored(series_row(Some(KYIV), Some(KIEV)));
+        form.instants = held();
+        let mut off = situation(&form);
+        off.now.rrule = None;
+        let form = switched(&form, &switch(&form, &off), &off);
+        let form = after(&form, &choose(&form, ZoneEdge::Start, Some(TOKYO)));
+        let form = through(&form, &rule_on(&form));
+        assert!(save(&form).clock_change.is_some());
+        let c = keep(&form);
+        assert_eq!(c.follower, Some(ZoneEdge::End));
+        assert_eq!(
+            (c.state.start.chosen.clone(), c.state.end.chosen.clone()),
+            (None, None)
+        );
+        let form = after(&form, &c);
+        assert_eq!(save(&form), saved(Some(KYIV), Some(KIEV)));
+    }
+
+    #[test]
+    fn the_rule_zone_another_calendar_cannot_keep_is_refused_as_a_pick_would_be() {
+        // A series that opened all-day took Berlin with its times; a
+        // calendar that cannot store Berlin moves its start to none, and the
+        // save waits (138a). Saving without the new zone puts Berlin back,
+        // chosen, and that calendar cannot keep it (E4, 139a).
+        let mut form = stored(EventZoneOpened {
+            all_day: true,
+            ..series_row(None, None)
+        });
+        form.instants = held();
+        let form = through(&form, &all_day(&form, false));
+        assert_eq!(form.state.took_default, picked(Some(BERLIN)));
+        let mut to = situation(&form);
+        to.calendar = Some(only(&[TOKYO]));
+        to.now.calendar_moved = true;
+        let form = through(&form, &to);
+        let change = save(&form).clock_change.expect("the save waits");
+        assert_eq!(change.wait, Some(ZoneWait::Start));
+        assert_eq!(change.ask.from_tzid.as_deref(), Some(BERLIN));
+        let c = keep(&form);
+        assert_eq!(
+            c.state.start.chosen,
+            Some(PickedZone { tzid: zone(BERLIN) })
+        );
+        let form = after(&form, &c);
+        let saved = save(&form);
+        assert_eq!(saved.clock_change, None);
+        assert_eq!(
+            saved.refusal,
+            Some(ZoneSaveRefusal::NotStorable {
+                edge: ZoneEdge::Start,
+                zone: BERLIN.to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn keeping_the_rule_zone_asks_no_tail_and_reads_its_instants() {
+        // The tail of "Dieses und alle folgenden" shows its series' zones
+        // to read: there is no start to put back.
+        let form = answered_whole_series();
+        let form = through(&form, &scope(&form, EditScope::ThisAndFuture));
+        assert!(save(&form).clock_change.is_some());
+        assert_eq!(keep_rule_zone(&form), None);
+        // A form that settles nothing is unchanged; an instant that is not
+        // RFC 3339 answers none.
+        let mut new = new_event();
+        assert!(keep(&new).unchanged);
+        new.instants.start_at = Some("tomorrow".to_string());
+        assert_eq!(keep_rule_zone(&new), None);
+    }
+
+    #[test]
+    fn the_list_marks_unusable_zones_only_where_a_pick_moves_a_series_start() {
+        let marks = |form: &EventZoneForm| {
+            let v = view(form);
+            (v.start.marks_unusable, v.end.marks_unusable)
+        };
+        // A single never: the core reads it on its zone (H5).
+        assert_eq!(marks(&new_event()), (false, false));
+        assert_eq!(
+            marks(&stored(row(Some(BERLIN), Some(NEW_YORK)))),
+            (false, false)
+        );
+        // A series' start, and its end while the start follows it.
+        let mut series = stored(series_row(Some(BERLIN), Some(BERLIN)));
+        assert_eq!(marks(&series), (true, true));
+        series.state.start.alone = true;
+        assert_eq!(marks(&series), (true, false));
+        // An end alone, the start following: the end's pick moves the start.
+        series.state.start.alone = false;
+        series.state.end.alone = true;
+        assert_eq!(marks(&series), (true, true));
+        // No picker, no list: all-day, a line to read.
+        series.now.all_day = true;
+        assert_eq!(marks(&series), (false, false));
+        let tail = occurrence(
+            series_row(Some(BERLIN), Some(BERLIN)),
+            EditScope::ThisAndFuture,
+            true,
+        );
+        assert_eq!(marks(&tail), (false, false));
     }
 }
 
@@ -4733,9 +5037,12 @@ mod contract {
             "spell-kiev-stays-kiev-where-the-device-refuses-kyiv",
             "choose-at-the-end-of-a-linked-stored-series-asks",
             "choose-no-zone-where-a-stored-zone-would-go-answers-null",
-            "switch-the-whole-series-after-an-occurrence-pick-asks",
+            "switch-the-whole-series-after-an-occurrence-pick-goes-through",
+            "save-after-a-switch-asks-the-series-clock-change",
+            "keep-rule-zone-puts-the-start-back-untouched",
             "choose-no-zone-where-the-linked-end-would-lose-its-zone-answers-null",
-            "switch-reads-the-typed-times-on-the-new-clock",
+            "save-after-a-switch-waits-and-names-the-rule-zone",
+            "view-a-separated-series-end-marks-no-unusable-zone",
             "an-instant-that-is-not-rfc-3339-answers-null",
         ] {
             assert!(
@@ -4752,6 +5059,7 @@ mod contract {
             "spell",
             "choose",
             "switch",
+            "keepRuleZone",
         ] {
             assert!(
                 rows.iter().any(|r| r["question"]["op"] == op),

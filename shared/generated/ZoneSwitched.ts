@@ -2,20 +2,10 @@
 import type { EdgeMoves } from "./EdgeMoves";
 import type { EventZoneState } from "./EventZoneState";
 import type { RepeatClock } from "./RepeatClock";
-import type { ZoneAsk } from "./ZoneAsk";
-import type { ZoneWait } from "./ZoneWait";
 
 /**
- * What a switch does to the zone part.
+ * What a switch does to the zone part. It always goes through (H8): a
+ * series' clock change it causes is settled by the save
+ * ([`SavedZones::clock_change`]).
  */
-export type ZoneSwitched = { state: EventZoneState, moves: EdgeMoves, 
-/**
- * Asked before the switch goes through, as for a pick.
- */
-ask: ZoneAsk | null, 
-/**
- * A stored series' start would stand on another zone than its rule,
- * and the core cannot be asked yet (138a): the shell keeps the form as
- * it was and says why. `ask` is then none.
- */
-wait: ZoneWait | null, repeatClock: RepeatClock | null, };
+export type ZoneSwitched = { state: EventZoneState, moves: EdgeMoves, repeatClock: RepeatClock | null, };

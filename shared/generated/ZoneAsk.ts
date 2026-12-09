@@ -2,9 +2,10 @@
 
 /**
  * What the shell asks the series' clock change
- * ([`crate::series_clock_change`]) before a pick or a switch goes through:
- * the rule, the start and the exceptions as the form holds them, from the
- * zone the rule stands on to the start's new zone.
+ * (`cal_core::series_clock_change`) before a pick goes through, or before a
+ * save after a switch ([`ZoneClockChange`]): the rule, the start and the
+ * exceptions as the form holds them, from the zone the rule stands on to
+ * the start's new zone.
  */
 export type ZoneAsk = { fromTzid: string | null, toTzid: string | null, 
 /**
