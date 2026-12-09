@@ -1,0 +1,718 @@
+import { StrictMode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+import { DEFAULT_RECURRENCE_CAPABILITIES } from '@aperio/shared';
+
+import type { Calendar, CalendarEvent } from '../api/types';
+
+/**
+ * Each edge's zone in the desktop editor (DESIGN-event-time-zone.md, Stufe 2:
+ * E1, E2, E4, E9, E10, H2 to H10; T4, T10).
+ *
+ * A button after the start time and one after the end time name the zone in
+ * effect there and open the picker; a pick at the start takes the end along
+ * until the end is chosen by itself. What a form shows and saves is the
+ * core's answer: a new event on the device's zone, a stored one on its own
+ * zones as read, a calendar's limits refused at the save. A switch of the
+ * repeat goes through (H8); the save settles a series' clock change it left
+ * with the weekday question (H9), or asks to save without the new zone where
+ * the start changed first (H10).
+ *
+ * The device is Berlin here, whatever clock the machine runs on.
+ */
+
+const { invokeMock, announced, announce } = vi.hoisted(() => {
+  const announced: string[] = [];
+  const announce = (message: string) => {
+    announced.push(message);
+  };
+  const invokeMock = vi.fn((command: string, payload?: unknown) => {
+    if (command === 'update_event') {
+      return Promise.resolve((payload as { event: unknown }).event);
+    }
+    if (command === 'create_event') {
+      const request = (payload as { request: Record<string, unknown> }).request;
+      return Promise.resolve({ ...request, id: 'created-1' });
+    }
+    if (command === 'get_series_rows') {
+      return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+    }
+    if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve([]);
+  });
+  return { invokeMock, announced, announce };
+});
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: () => Promise.resolve(() => {}),
+  emit: () => Promise.resolve(),
+}));
+
+const CALENDAR = {
+  id: 'cal-work',
+  name: 'Arbeit',
+  read_only: false,
+  account_id: 'acc-caldav',
+  recurrence_capabilities: { ...DEFAULT_RECURRENCE_CAPABILITIES },
+} as unknown as Calendar;
+/** A second calendar, which keeps New York's zone only. */
+const NEW_YORK_ONLY = {
+  id: 'cal-ny',
+  name: 'New York',
+  read_only: false,
+  account_id: 'acc-caldav',
+  recurrence_capabilities: { ...DEFAULT_RECURRENCE_CAPABILITIES },
+  time_zones: ['America/New_York'],
+} as unknown as Calendar;
+const CALENDARS: Calendar[] = [CALENDAR, NEW_YORK_ONLY];
+
+/** What a calendar says of the zones it keeps (T8), for one test. */
+function calendarKeeps(facts: {
+  time_zones?: 'all' | 'none' | string[];
+  end_zone?: boolean;
+  clears_zone?: boolean;
+}) {
+  Object.assign(CALENDAR, facts);
+}
+
+/** A stored single on Monday 23 November 2026, 09:00 to 10:00 in Berlin. */
+const SINGLE: CalendarEvent = {
+  id: 'ev-single',
+  calendar_id: 'cal-work',
+  title: 'Flug',
+  description: null,
+  location: null,
+  start: '2026-11-23T08:00:00.000Z',
+  end: '2026-11-23T09:00:00.000Z',
+  all_day: false,
+  recurrence: null,
+  tzid: null,
+  end_tzid: null,
+  color_label: null,
+  reminders: [],
+  attendees: [],
+} as unknown as CalendarEvent;
+
+/** Sunday 22 November 2026, 23:30 UTC: Monday 00:30 in Berlin. */
+const SUNDAY_LATE = '2026-11-22T23:30:00.000Z';
+
+/** A series without a zone, Sundays and Wednesdays at 23:30 UTC: on Berlin's
+ *  clock its start falls on Monday. */
+const UTC_SERIES: CalendarEvent = {
+  ...SINGLE,
+  id: 'ev-utc',
+  title: 'Abendrunde',
+  start: SUNDAY_LATE,
+  end: '2026-11-23T00:30:00.000Z',
+  recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SU,WE', exceptions: [] },
+} as unknown as CalendarEvent;
+
+const STORE = {
+  calendars: CALENDARS,
+  colorLabels: [],
+  selectedCalendarIds: new Set(['cal-work', 'cal-ny']),
+};
+const VIEW_STATE = { showHiddenCalendarTargets: false, anchor: new Date() };
+const DIALOG_STATE = { openEventGroupCarry: () => {} };
+const REMINDERS = { getDefaultsFor: () => [] };
+
+vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
+vi.mock('../state/viewStateContext', () => ({ useViewState: () => VIEW_STATE }));
+vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => DIALOG_STATE }));
+vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => announce }));
+vi.mock('../state/useCalendarDefaultReminders', () => ({
+  useCalendarDefaultReminders: () => REMINDERS,
+}));
+vi.mock('../state/useTitleSuggestions', async () => {
+  const actual = await vi.importActual<typeof import('../state/useTitleSuggestions')>(
+    '../state/useTitleSuggestions',
+  );
+  return { ...actual, useTitleSuggestions: () => [] };
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.innerHTML = '';
+  invokeMock.mockClear();
+  announced.length = 0;
+  for (const key of ['time_zones', 'end_zone', 'clears_zone']) {
+    delete (CALENDAR as unknown as Record<string, unknown>)[key];
+  }
+  vi.restoreAllMocks();
+});
+
+/** Pretend the device is in Berlin, whatever zone the test machine is in. */
+function deviceInBerlin() {
+  const real = new Intl.DateTimeFormat().resolvedOptions();
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    ...real,
+    timeZone: 'Europe/Berlin',
+  });
+}
+
+const calls = (command: string) => invokeMock.mock.calls.filter((call) => call[0] === command);
+interface Sent {
+  start: string;
+  end: string;
+  recurrence?: { rrule: string; exceptions: string[] } | null;
+  tzid?: string | null;
+  end_tzid?: string | null;
+}
+const updated = () => (calls('update_event')[0][1] as { event: Sent }).event;
+const created = () => (calls('create_event')[0][1] as { request: Sent }).request;
+
+async function open(event: CalendarEvent | null) {
+  const { EventDialog } = await import('./EventDialog');
+  render(
+    <StrictMode>
+      <EventDialog isOpen onClose={() => {}} event={event} />
+    </StrictMode>,
+  );
+  await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+}
+
+const input = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
+const zoneButton = (edge: 'beginn' | 'ende') =>
+  screen.getByRole('button', { name: new RegExp(`^zeitzone ${edge}: `, 'i') });
+const queryZoneButton = (edge: 'beginn' | 'ende') =>
+  screen.queryByRole('button', { name: new RegExp(`^zeitzone ${edge}: `, 'i') });
+const repeatSelect = () =>
+  screen.getByRole('combobox', { name: /^wiederholung$/i }) as HTMLSelectElement;
+/** Save, with the focus on it first, as a key or a click would: a dialog
+ *  that opens gives it back there. */
+const save = (name = /^speichern$/i) => {
+  const button = screen.getByRole('button', { name });
+  button.focus();
+  fireEvent.click(button);
+};
+const settle = () => act(async () => {});
+const NO_OWN_ZONE = 'Keine eigene Zeitzone (Uhr dieses Geräts)';
+
+/** Opens the picker at `edge` and picks the first row whose text starts with
+ *  `row`, after searching for `query` (none: the rows above the list). */
+async function pick(edge: 'beginn' | 'ende', row: string, query = '') {
+  // As a key or a click would, the button has the focus first: the picker
+  // gives it back there when it closes.
+  zoneButton(edge).focus();
+  fireEvent.click(zoneButton(edge));
+  const picker = await screen.findByRole('dialog', { name: new RegExp(`^zeitzone ${edge}$`, 'i') });
+  if (query !== '') {
+    fireEvent.change(within(picker).getByRole('combobox', { name: /^zeitzone suchen$/i }), {
+      target: { value: query },
+    });
+  }
+  const option = within(picker)
+    .getAllByRole('option')
+    .find((candidate) => candidate.textContent?.startsWith(row));
+  if (!option) throw new Error(`no row ${row}`);
+  await act(async () => {
+    fireEvent.mouseDown(option);
+  });
+  await settle();
+}
+
+/** Whether `a` comes before `b` in the document, as the tab order reads it. */
+const before = (a: Element, b: Element) =>
+  (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+/** The start's and the end's fields and zone buttons stand in this order. */
+function expectEdgeOrder() {
+  const order = [
+    input(/^startdatum/i),
+    input(/^startzeit/i),
+    zoneButton('beginn'),
+    input(/^enddatum/i),
+    input(/^endzeit/i),
+    zoneButton('ende'),
+  ];
+  for (let i = 1; i < order.length; i++) expect(before(order[i - 1], order[i])).toBe(true);
+}
+
+describe('EventDialog → a zone button after each time (E2)', () => {
+  it('stands after the start time and after the end time, for a single and a series', async () => {
+    deviceInBerlin();
+    await open(SINGLE);
+    expectEdgeOrder();
+    // The repeat block comes after both, and toggling it moves nothing.
+    expect(before(zoneButton('ende'), repeatSelect())).toBe(true);
+    fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    expectEdgeOrder();
+    fireEvent.change(repeatSelect(), { target: { value: 'NONE' } });
+    expectEdgeOrder();
+  });
+
+  it('is not there while the event is all-day', async () => {
+    deviceInBerlin();
+    await open(SINGLE);
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    expect(queryZoneButton('beginn')).toBeNull();
+    expect(queryZoneButton('ende')).toBeNull();
+  });
+});
+
+describe('EventDialog → a new single (E1, E9, T10)', () => {
+  async function openNew() {
+    deviceInBerlin();
+    await open(null);
+    fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
+      target: { value: 'Flug' },
+    });
+  }
+
+  it("is created on the device's zone at both edges", async () => {
+    await openNew();
+    save(/^anlegen$/i);
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(created().tzid).toBe('Europe/Berlin');
+    expect(created().end_tzid).toBe('Europe/Berlin');
+  });
+
+  it("is created without a zone, and without a question, where the calendar cannot store the device's", async () => {
+    calendarKeeps({ time_zones: ['America/New_York'] });
+    await openNew();
+    save(/^anlegen$/i);
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull();
+    expect(created().tzid ?? null).toBeNull();
+    expect(created().end_tzid ?? null).toBeNull();
+  });
+
+  it('takes the end along with a pick at the start, says it once, and is created on it', async () => {
+    await openNew();
+    await pick('beginn', 'New York', 'New York');
+    await waitFor(() => expect(document.activeElement).toBe(zoneButton('beginn')));
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatch(
+      /^Zeitzone Beginn: New York\. Zeitzone Ende ebenfalls New York\. Die Uhrzeiten bleiben wie getippt /,
+    );
+    expect(input(/^endzeit \(new york\)$/i)).toBeTruthy();
+    save(/^anlegen$/i);
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(created().tzid).toBe('America/New_York');
+    expect(created().end_tzid).toBe('America/New_York');
+  });
+
+  it('keeps an end chosen by itself when the start is picked again', async () => {
+    await openNew();
+    await pick('beginn', 'New York', 'New York');
+    await pick('ende', 'London', 'London');
+    await waitFor(() => expect(document.activeElement).toBe(zoneButton('ende')));
+    expect(announced[1]).toMatch(/^Zeitzone Ende: London\. /);
+    expect(announced[1]).not.toMatch(/ebenfalls/);
+    await pick('beginn', 'Tokyo', 'Tokyo');
+    expect(input(/^startzeit \(tokyo\)$/i)).toBeTruthy();
+    expect(input(/^endzeit \(london\)$/i)).toBeTruthy();
+    save(/^anlegen$/i);
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(created().tzid).toBe('Asia/Tokyo');
+    expect(created().end_tzid).toBe('Europe/London');
+  });
+
+  it('says why an end of its own is refused where the calendar keeps none, and refuses the save (T4)', async () => {
+    calendarKeeps({ end_zone: false });
+    await openNew();
+    // The end alone: a pick at the start, then one at the end (E9); the
+    // typed times keep the end after the start.
+    await pick('beginn', 'London', 'London');
+    await pick('ende', 'New York', 'New York');
+    const sentence = 'Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle für Beginn und Ende dieselbe Zeitzone oder einen anderen Kalender.';
+    expect(screen.getByDisplayValue(sentence)).toBeTruthy();
+    save(/^anlegen$/i);
+    expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+});
+
+describe('EventDialog → a stored single', () => {
+  it('stays without a zone when it had none (no E1 stamp)', async () => {
+    deviceInBerlin();
+    await open(SINGLE);
+    fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
+      target: { value: 'Flug neu' },
+    });
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().tzid ?? null).toBeNull();
+    expect(updated().end_tzid ?? null).toBeNull();
+  });
+
+  it('shows a flight from Berlin to New York on both clocks and saves it untouched as read (3a)', async () => {
+    deviceInBerlin();
+    await open({
+      ...SINGLE,
+      end: '2026-11-23T17:00:00.000Z',
+      tzid: 'Europe/Berlin',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent);
+    expect(input(/^startzeit$/i).value).toBe('09:00');
+    expect(input(/^endzeit \(new york\)$/i).value).toBe('12:00');
+    expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: Berlin/);
+    expect(zoneButton('ende')).toHaveAccessibleName(/^Zeitzone Ende: New York/);
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe('2026-11-23T08:00:00.000Z');
+    expect(updated().end).toBe('2026-11-23T17:00:00.000Z');
+    expect(updated().tzid).toBe('Europe/Berlin');
+    expect(updated().end_tzid).toBe('America/New_York');
+  });
+
+  it("goes without a zone at the row that has none, its fields on the device's clock (E10)", async () => {
+    deviceInBerlin();
+    await open({
+      ...SINGLE,
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent);
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('03:00');
+    await pick('beginn', NO_OWN_ZONE);
+    expect(input(/^startzeit$/i).value).toBe(
+      new Intl.DateTimeFormat('de', { hour: '2-digit', minute: '2-digit' }).format(
+        new Date(SINGLE.start),
+      ),
+    );
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe(SINGLE.start);
+    expect(updated().tzid ?? null).toBeNull();
+    expect(updated().end_tzid ?? null).toBeNull();
+  });
+
+  it('marks the row without a zone, and does not let it be chosen, where the calendar cannot take a zone away (H3)', async () => {
+    deviceInBerlin();
+    calendarKeeps({ clears_zone: false });
+    await open({
+      ...SINGLE,
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent);
+    zoneButton('beginn').focus();
+    fireEvent.click(zoneButton('beginn'));
+    const picker = await screen.findByRole('dialog', { name: /^zeitzone beginn$/i });
+    const marked = `${NO_OWN_ZONE} (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)`;
+    const row = within(picker)
+      .getAllByRole('option')
+      .find((option) => option.textContent === marked);
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => {
+      fireEvent.mouseDown(row!);
+    });
+    expect(within(picker).getByRole('combobox', { name: /^zeitzone suchen$/i })).toBeTruthy();
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('03:00');
+  });
+
+  it('says a time its clock skips under the start time, and refuses the save (H5)', async () => {
+    deviceInBerlin();
+    await open({
+      ...SINGLE,
+      start: '2026-03-08T14:00:00.000Z',
+      end: '2026-03-08T15:00:00.000Z',
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent);
+    fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '02:30' } });
+    const message =
+      '02:30 gibt es am 8. März 2026 in New York nicht: Die Uhren werden vorgestellt. Wähle eine andere Uhrzeit.';
+    const shown = screen.getByText(message);
+    expect(input(/^startzeit \(new york\)$/i).getAttribute('aria-describedby')).toBe(shown.id);
+    save();
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect(calls('update_event')).toHaveLength(0);
+  });
+
+  it('shows the zones of a row that keeps them only to read, with no button, and saves them as read (H4)', async () => {
+    deviceInBerlin();
+    await open({
+      ...SINGLE,
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+      zones_read_only: true,
+    } as unknown as CalendarEvent);
+    expect(queryZoneButton('beginn')).toBeNull();
+    expect(queryZoneButton('ende')).toBeNull();
+    for (const name of [/^zeitzone beginn$/i, /^zeitzone ende$/i]) {
+      const line = screen.getByRole('textbox', { name }) as HTMLTextAreaElement;
+      expect(line.getAttribute('aria-readonly')).toBe('true');
+      expect(line.value).toMatch(/^New York/);
+    }
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().tzid).toBe('America/New_York');
+    expect(updated().end_tzid).toBe('America/New_York');
+  });
+});
+
+describe("EventDialog → a single without a zone that repeats where the calendar cannot store the device's (H2, 22a)", () => {
+  it('goes on UTC, says so once the repeat is left, and asks at the save', async () => {
+    deviceInBerlin();
+    calendarKeeps({ time_zones: ['America/New_York'] });
+    await open(SINGLE);
+    const select = repeatSelect();
+    select.focus();
+    fireEvent.change(select, { target: { value: 'WEEKLY' } });
+    expect(input(/^startzeit \(utc\)$/i).value).toBe('08:00');
+    expect(announced).toEqual([]);
+    repeatSelect().blur();
+    expect(announced).toEqual([
+      'Zeitzone Beginn: UTC. Die Zeiten stehen jetzt auf dieser Uhr: Montag, 23. November, 08:00 bis 09:00.',
+    ]);
+    save();
+    const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(question.textContent).toMatch(/Die Serie steht dann auf UTC/);
+    fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe(SINGLE.start);
+    expect(updated().tzid ?? null).toBeNull();
+    expect(updated().recurrence?.rrule).toMatch(/^FREQ=WEEKLY/);
+  });
+});
+
+describe('EventDialog → "Nur dieser Termin" is held back until 2g (E11, H6)', () => {
+  it("shows no zone, stands on the device's clock and keeps the occurrence's zones", async () => {
+    deviceInBerlin();
+    const { EventDialog } = await import('./EventDialog');
+    render(
+      <StrictMode>
+        <EventDialog
+          isOpen
+          onClose={() => {}}
+          event={
+            {
+              ...UTC_SERIES,
+              id: 'ev-utc@2026-11-25T23:30:00.000Z',
+              series_id: 'ev-utc',
+              occurrence_start: '2026-11-25T23:30:00.000Z',
+              start: '2026-11-25T23:30:00.000Z',
+              end: '2026-11-26T00:30:00.000Z',
+              tzid: 'America/New_York',
+              end_tzid: 'America/New_York',
+            } as unknown as CalendarEvent
+          }
+          initialScope="occurrence"
+        />
+      </StrictMode>,
+    );
+    await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+    expect(queryZoneButton('beginn')).toBeNull();
+    expect(queryZoneButton('ende')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /^zeitzone (beginn|ende)$/i })).toBeNull();
+    expect(input(/^startzeit$/i)).toBeTruthy();
+  });
+});
+
+describe('EventDialog → an end pick on a series asks too (E9, 138a)', () => {
+  it('takes the start along, asks the weekday question, and gives the focus back to the end button', async () => {
+    deviceInBerlin();
+    await open(UTC_SERIES);
+    await pick('ende', 'Berlin', 'Berlin');
+    const dialog = await screen.findByRole('dialog', { name: 'Welcher Wochentag soll gelten?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
+    await settle();
+    await waitFor(() => expect(document.activeElement).toBe(zoneButton('ende')));
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatch(/^Zeitzone Ende: Berlin\. Zeitzone Beginn ebenfalls Berlin\. /);
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().tzid).toBe('Europe/Berlin');
+    expect(updated().recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO,TH');
+  });
+});
+
+describe('EventDialog → a whole series rewritten from its start keeps an end chosen by itself (E7, E9)', () => {
+  it('writes the end zone picked here, not the one it stored', async () => {
+    deviceInBerlin();
+    // Mondays at 09:00 in New York.
+    await open({
+      ...UTC_SERIES,
+      start: '2026-11-23T14:00:00.000Z',
+      end: '2026-11-23T15:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent);
+    // The end alone on London: a pick there takes the start along, a pick
+    // at the start then leaves it (E9). Mondays on every one of these
+    // clocks: nothing is asked.
+    await pick('ende', 'London', 'London');
+    await pick('beginn', 'New York', 'New York');
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect(input(/^endzeit \(london\)$/i).value).toBe('15:00');
+    // A new time rewrites the series from its start (198).
+    fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '10:00' } });
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe('2026-11-23T15:00:00.000Z');
+    expect(updated().tzid).toBe('America/New_York');
+    expect(updated().end_tzid).toBe('Europe/London');
+  });
+});
+
+describe("EventDialog → the save settles a series' clock change a switch left (H8, H9, H10)", () => {
+  /** The UTC series, made a single, its start picked on Berlin, repeating
+   *  again on Sundays and Wednesdays: the switch goes through, the rule
+   *  still on UTC. */
+  async function pickedWhileSingle(changeStart?: string) {
+    deviceInBerlin();
+    await open(UTC_SERIES);
+    fireEvent.change(repeatSelect(), { target: { value: 'NONE' } });
+    await pick('beginn', 'Berlin', 'Berlin');
+    // A single asks nothing.
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    if (changeStart !== undefined) {
+      fireEvent.change(input(/^startzeit$/i), { target: { value: changeStart } });
+    }
+    fireEvent.change(repeatSelect(), { target: { value: 'WEEKLY' } });
+    for (const day of ['So', 'Mi']) {
+      fireEvent.click(screen.getByRole('checkbox', { name: day }));
+    }
+    announced.length = 0;
+  }
+
+  /** The weekday question as the save asks it, with "Abbrechen" first. */
+  async function savedQuestion() {
+    save();
+    const dialog = await screen.findByRole('dialog', { name: 'Welcher Wochentag soll gelten?' });
+    const cancel = within(dialog).getByRole('button', { name: 'Abbrechen' });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    return dialog;
+  }
+
+  it('asks at the save, "Abbrechen" first, and writes nothing on Abbrechen or Escape', async () => {
+    await pickedWhileSingle();
+    // The switch went through: the start on Berlin, nothing asked.
+    expect(input(/^startzeit$/i).value).toBe('00:30');
+    let dialog = await savedQuestion();
+    const buttons = within(dialog)
+      .getAllByRole('button')
+      .filter((button) => !button.classList.contains('modal__close'))
+      .map((button) => button.textContent);
+    expect(buttons[0]).toBe('Abbrechen');
+    expect(buttons[1]).toBe('Zeitzone nicht ändern');
+    expect(buttons.slice(2)).toHaveLength(2);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    dialog = await savedQuestion();
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Abbrechen' }), { key: 'Escape' });
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect(calls('update_event')).toHaveLength(0);
+  });
+
+  it('saves the series moved onto the new zone with the answer', async () => {
+    await pickedWhileSingle();
+    const dialog = await savedQuestion();
+    fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe(SUNDAY_LATE);
+    expect(updated().tzid).toBe('Europe/Berlin');
+    expect(updated().end_tzid).toBe('Europe/Berlin');
+    expect(updated().recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO,TH');
+  });
+
+  it('puts the start back on the series\' zone with "Zeitzone nicht ändern", and saves', async () => {
+    await pickedWhileSingle();
+    const dialog = await savedQuestion();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zeitzone nicht ändern' }));
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe(SUNDAY_LATE);
+    expect(updated().tzid ?? null).toBeNull();
+    expect(updated().recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=SU,WE');
+  });
+
+  it("refuses at the save where another calendar's default moves a series that opened all-day, and the old zone cannot stay", async () => {
+    deviceInBerlin();
+    // Mondays, all-day, in Berlin.
+    await open({
+      ...UTC_SERIES,
+      start: '2026-11-22T23:00:00.000Z',
+      end: '2026-11-23T23:00:00.000Z',
+      all_day: true,
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+    } as unknown as CalendarEvent);
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
+      target: { value: 'cal-ny' },
+    });
+    // The switch went through, nothing asked: the times took the new
+    // calendar's default, UTC, while the rule stands on Berlin's, the one
+    // the series took where it opened (46a).
+    expect(input(/^startzeit \(utc\)$/i)).toBeTruthy();
+    expect(announced).toEqual([]);
+    save();
+    // The new zone can only follow a saved start, and Berlin cannot stay
+    // in this calendar: refused, with the ways back (H10, 2e).
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieser Kalender kann diese Zeitzone nicht speichern. Schalte „Ganztägig“ wieder ein oder wähle einen anderen Kalender.',
+    );
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ohne neue Zeitzone speichern?' })).toBeNull();
+    expect(calls('update_event')).toHaveLength(0);
+  });
+
+  describe('a start changed before the switch (H10)', () => {
+    async function keepQuestion() {
+      // 01:30 in Berlin: an hour later than it opened.
+      await pickedWhileSingle('01:30');
+      save();
+      return screen.findByRole('dialog', { name: 'Ohne neue Zeitzone speichern?' });
+    }
+
+    it('asks to save without the new zone, and "Nein" goes back to "Zeitzone Beginn"', async () => {
+      const dialog = await keepQuestion();
+      expect(dialog.textContent).toMatch(/Ohne sie bleibt die Serie auf UTC/);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Nein' }));
+      await settle();
+      await waitFor(() => expect(document.activeElement).toBe(zoneButton('beginn')));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(document.activeElement).toBe(zoneButton('beginn'));
+      expect(calls('update_event')).toHaveLength(0);
+    });
+
+    it('keeps the series on its zone with "Ja", and saves the changed start', async () => {
+      const dialog = await keepQuestion();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Ja' }));
+      await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+      expect(updated().start).toBe('2026-11-23T00:30:00.000Z');
+      expect(updated().tzid ?? null).toBeNull();
+    });
+  });
+
+  it('writes a series that opened all-day, kept on the zone it took, with its bound on that zone', async () => {
+    deviceInBerlin();
+    // Mondays, all-day, until 14 June 2027, in the calendar that keeps New
+    // York's zone only. 10:00 UTC is Monday on Berlin's clock and on every
+    // clock the tests run on, which read an all-day start by its day.
+    await open({
+      ...UTC_SERIES,
+      calendar_id: 'cal-ny',
+      start: '2026-11-23T10:00:00.000Z',
+      end: '2026-11-24T10:00:00.000Z',
+      all_day: true,
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614', exceptions: [] },
+    } as unknown as CalendarEvent);
+    // A time of day here takes UTC: Berlin cannot be stored (22a). The other
+    // calendar would give Berlin, while the rule stays on UTC (H8).
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
+      target: { value: 'cal-work' },
+    });
+    // Monday 09:00 in Berlin: 08:00 UTC.
+    fireEvent.change(input(/^startdatum/i), { target: { value: '2026-11-23' } });
+    fireEvent.change(input(/^startzeit$/i), { target: { value: '09:00' } });
+    fireEvent.change(input(/^enddatum/i), { target: { value: '2026-11-23' } });
+    fireEvent.change(input(/^endzeit$/i), { target: { value: '10:00' } });
+    save();
+    const dialog = await screen.findByRole('dialog', { name: 'Ohne neue Zeitzone speichern?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ja' }));
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe('2026-11-23T08:00:00.000Z');
+    expect(updated().tzid ?? null).toBeNull();
+    expect(updated().end_tzid ?? null).toBeNull();
+    // The last Monday at 08:00 UTC, not at 09:00 in Berlin (07:00 UTC in
+    // June), which would leave it out.
+    expect(updated().recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO;UNTIL=20270614T080000Z');
+  });
+});

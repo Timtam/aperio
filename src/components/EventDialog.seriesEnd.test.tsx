@@ -129,15 +129,16 @@ async function open(event: CalendarEvent | null, importFrom?: ImportedEvent) {
 }
 
 const input = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
-const zoneButton = () => screen.getByRole('button', { name: /^zeitzone der serie: /i });
+const zoneButton = () => screen.getByRole('button', { name: /^zeitzone beginn: /i });
 const settle = () => act(async () => {});
 
-/** Opens the picker from the zone button and picks the first row whose text
- *  starts with `row`, after searching for `query`. */
+/** Opens the picker from the start's zone button and picks the first row
+ *  whose text starts with `row`, after searching for `query`; the end
+ *  follows (E9). */
 async function pick(row: string, query: string) {
   zoneButton().focus();
   fireEvent.click(zoneButton());
-  const picker = await screen.findByRole('dialog', { name: /^zeitzone der serie$/i });
+  const picker = await screen.findByRole('dialog', { name: /^zeitzone beginn$/i });
   fireEvent.change(within(picker).getByRole('combobox', { name: /^zeitzone suchen$/i }), {
     target: { value: query },
   });

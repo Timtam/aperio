@@ -12,11 +12,12 @@ import type { Calendar, CalendarEvent } from '../api/types';
  * A series' start and end are typed and shown on the clock it repeats on: its
  * zone, or UTC. Where that is not the device's clock, the labels name it and
  * the times on this device follow the end time as a read-only field. The
- * repeat field moves the fields between the clocks silently and says it once
- * when it is left (134a); a time the series' clock skips is said under its
- * field and refuses the save; a new series is created with the zone the form
- * gives it, never with a device stamp; and "this and all following" loads its
- * series when it opens and never falls back to the device's clock (21a, 135a).
+ * repeat field keeps the fields on their clock (E6); where it does move them
+ * (H2), silently, it says so once when it is left (134a). A time the series'
+ * clock skips is said under its field and refuses the save; a new series is
+ * created with the zone the form gives it, never with a device stamp; and
+ * "this and all following" loads its series when it opens and never falls
+ * back to the device's clock (21a, 135a).
  *
  * The device is Berlin here, whatever clock the machine runs on.
  */
@@ -79,6 +80,7 @@ const NEW_YORK: CalendarEvent = {
   all_day: false,
   recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
   tzid: 'America/New_York',
+  end_tzid: 'America/New_York',
   color_label: null,
   reminders: [],
   attendees: [],
@@ -181,6 +183,7 @@ describe('EventDialog → the labels name the series clock', () => {
       end: '2026-06-15T23:30:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
       tzid: null,
+      end_tzid: null,
     } as unknown as CalendarEvent);
     expect(input(/^startzeit \(utc\)$/i).value).toBe('22:30');
     expect(input(/^startdatum \(utc\)$/i).value).toBe('2026-06-15');
@@ -207,6 +210,7 @@ describe('EventDialog → the labels name the series clock', () => {
       end: '2026-06-15T08:00:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
       tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
     } as unknown as CalendarEvent);
     expect(input(/^startzeit$/i).value).toBe('09:00');
     expect(screen.queryByRole('textbox', { name: /auf diesem gerät/i })).toBeNull();
@@ -238,10 +242,21 @@ describe('EventDialog → the labels name the series clock', () => {
   });
 });
 
-describe('EventDialog → the repeat field moves the fields silently and says it once (134a)', () => {
-  it('announces nothing while arrowing, and once when the field is left', async () => {
+describe('EventDialog → the repeat field keeps the clock, and says it once where it moves (E6, H2, 134a)', () => {
+  it('keeps a series on its zone when it stops repeating, and says nothing', async () => {
     deviceInBerlin();
     await open(NEW_YORK);
+    const select = repeatSelect();
+    select.focus();
+    fireEvent.change(select, { target: { value: 'NONE' } });
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
+    repeatSelect().blur();
+    expect(announced).toEqual([]);
+  });
+
+  it('moves a series on UTC to the device clock, silently while arrowing, and says it once when left', async () => {
+    deviceInBerlin();
+    await open({ ...NEW_YORK, tzid: null, end_tzid: null } as unknown as CalendarEvent);
     vi.useFakeTimers();
     const select = repeatSelect();
     select.focus();
@@ -254,16 +269,20 @@ describe('EventDialog → the repeat field moves the fields silently and says it
       ),
     );
     fireEvent.change(repeatSelect(), { target: { value: 'DAILY' } });
-    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
+    expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
     fireEvent.change(repeatSelect(), { target: { value: 'NONE' } });
     vi.advanceTimersByTime(5000);
     expect(announced).toEqual([]);
 
     repeatSelect().blur();
-    expect(announced).toHaveLength(1);
-    expect(announced[0]).toMatch(
-      /^Keine Wiederholung\. Die Zeiten stehen jetzt auf der Uhr dieses Geräts: Montag, 15\. Juni, 15:00 bis 16:00\.$/,
-    );
+    // The times as the fields show them, on this machine's clock: the one
+    // the device's fields stand on.
+    const day = new Intl.DateTimeFormat('de', { weekday: 'long', day: 'numeric', month: 'long' });
+    const time = new Intl.DateTimeFormat('de', { hour: '2-digit', minute: '2-digit' });
+    const at = (iso: string) => new Date(iso);
+    expect(announced).toEqual([
+      `Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts: ${day.format(at(NEW_YORK.start))}, ${time.format(at(NEW_YORK.start))} bis ${time.format(at(NEW_YORK.end))}.`,
+    ]);
     vi.advanceTimersByTime(5000);
     expect(announced).toHaveLength(1);
   });
@@ -359,7 +378,7 @@ describe('EventDialog → a new series', () => {
     // Yes does not send the focus to the zone: that is the way back after No.
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(document.activeElement).not.toBe(
-      screen.queryByRole('button', { name: /^Zeitzone der Serie/ }),
+      screen.queryByRole('button', { name: /^Zeitzone Beginn/ }),
     );
     const request = (calls('create_event')[0][1] as {
       request: { recurrence: Record<string, unknown>; tzid?: string | null; end_tzid?: string | null };
@@ -383,9 +402,9 @@ describe('EventDialog → a new series', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull(),
     );
-    // No lands on the zone button, the way to a zone the calendar stores —
-    // after the question's own focus restore, not before it.
-    const zone = screen.getByRole('button', { name: /^Zeitzone der Serie/ });
+    // No lands on the start's zone button, the way to a zone the calendar
+    // stores — after the question's own focus restore, not before it.
+    const zone = screen.getByRole('button', { name: /^Zeitzone Beginn/ });
     await waitFor(() => expect(document.activeElement).toBe(zone));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(document.activeElement).toBe(zone);
@@ -422,6 +441,7 @@ describe('EventDialog → "this and all following" stands on the series clock (2
       end: '2026-07-06T14:00:00.000Z',
       recurrence: { ...NEW_YORK.recurrence! },
       tzid,
+      end_tzid: tzid,
     }) as unknown as CalendarEvent;
 
   it('loads the series when it opens, and names its zone where the choice would be', async () => {
@@ -432,23 +452,31 @@ describe('EventDialog → "this and all following" stands on the series clock (2
     expect(calls('get_event_by_id')).not.toHaveLength(0);
     await screen.findByLabelText(/^startzeit \(new york\)$/i);
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
-    const hint = screen.getByRole('textbox', { name: /^zeitzone der serie$/i });
+    const hint = screen.getByRole('textbox', { name: /^zeitzone beginn$/i });
     expect(hint.getAttribute('aria-readonly')).toBe('true');
-    expect((hint as HTMLTextAreaElement).value).toBe(
-      'New York. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.',
+    expect((hint as HTMLTextAreaElement).value).toMatch(
+      /^New York\b.*\. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest\.$/,
     );
   });
 
   it('takes the loaded series on UTC over the zone the row still carries', async () => {
     deviceInBerlin();
     // Switched to UTC on another device; the cached row still says New York.
-    onFile.series = { ...NEW_YORK, recurrence: { ...NEW_YORK.recurrence! }, tzid: null };
+    onFile.series = {
+      ...NEW_YORK,
+      recurrence: { ...NEW_YORK.recurrence! },
+      tzid: null,
+      end_tzid: null,
+    };
     await open(occurrence('America/New_York'), 'this_and_future');
     await screen.findByLabelText(/^startzeit \(utc\)$/i);
     expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
-    expect(
-      (screen.getByRole('textbox', { name: /^zeitzone der serie$/i }) as HTMLTextAreaElement).value,
-    ).toBe('UTC. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.');
+    for (const edge of ['beginn', 'ende']) {
+      expect(
+        (screen.getByRole('textbox', { name: new RegExp(`^zeitzone ${edge}$`, 'i') }) as HTMLTextAreaElement)
+          .value,
+      ).toBe('UTC (ohne Sommerzeit). Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.');
+    }
   });
 
   it('says a series that cannot be loaded, refuses the save, and never falls back to the device clock', async () => {
@@ -462,6 +490,9 @@ describe('EventDialog → "this and all following" stands on the series clock (2
     // Still on the clock the occurrence carries, not the device's.
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
     expect(screen.queryByLabelText(/^startzeit$/i)).toBeNull();
+    // All-day, it is still said where the zone would stand.
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    expect(screen.getByDisplayValue(failure).getAttribute('aria-readonly')).toBe('true');
 
     save();
     expect((await screen.findByRole('alert')).textContent).toBe(failure);
@@ -489,6 +520,7 @@ describe('EventDialog → "this and all following" stands on the series clock (2
       end: new Date(Date.parse(from) + 3_600_000).toISOString(),
       recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
       tzid: zone,
+      end_tzid: zone,
     } as unknown as CalendarEvent;
     onFile.series = first;
     await open(

@@ -2243,7 +2243,9 @@ Die Schritte, jeder lässt main lauffähig:
   Zeile „Keine eigene Zeitzone“ bleibt markiert und gesperrt in der Liste, wo
   der Kalender `clears_zone` nein sagt (H3). Dazu
   schickt ein Ändern im Gerätekalender eine gewählte Zone in der Schreibweise
-  der Plattform, eine gelesene weiter wie gelesen (2b). 2f in drei Teilen:
+  der Plattform, eine gelesene weiter wie gelesen (2b). 2f in fünf Teilen
+  (geplant waren drei; der Umbau beider Editoren in einem PR wäre nicht mehr
+  zu prüfen gewesen):
   2f-1 der Host markiert die Ränder, deren Zone ein Ändern neu nennt, und
   der Gerätekalender schreibt nur sie in der Schreibweise der Plattform
   (gebaut, sichtbar ändert sich nichts); 2f-2 beide Editoren unsichtbar
@@ -2262,8 +2264,8 @@ Die Schritte, jeder lässt main lauffähig:
   Prüfung, ob sich die Einladungsdatei geändert hat, zählt die Zone mit,
   E14. Ohne Rückfrage festgelegt: Der Dialog „Gruppe übertragen“ nennt dem
   Rest weiter keinen Kalender, also jede Vorgabe, wie bisher; die Editoren
-  sagen `wall_times` statt `values`, wie der Kern); 2f-3 beide Editoren
-  schalten um. Eine Zeile mit
+  sagen `wall_times` statt `values`, wie der Kern); 2f-3 der Desktop
+  schaltet um, 2f-4 das Handy, 2f-5 die Hilfe und der tote Code. Eine Zeile mit
   `zones_read_only` (die Vorkommen bei Microsoft 365, H4) zeigt ihre Zonen
   nur zum Lesen, keine Wähler, und bekommt keine Vorgabe (weder die Zone des
   Geräts nach E1 noch nach H2): Ein Speichern schickt ihre Zonen wie gelesen,
@@ -2302,6 +2304,50 @@ Die Schritte, jeder lässt main lauffähig:
   `wholeSeriesMaster` und `event`, Handy mit `seeded`). Sonst zählte die
   Antwort ein zweites Mal, und das Feld sagte „jeden Montag“, wo das
   Speichern Dienstag schreibt.
+
+  **2f-3 gebaut, der Desktop:** Der Editor fragt den Kern nach Ansicht,
+  Wahl, Umschalten und Speichern (`eventZoneView`, `pickEdgeZone`,
+  `switchEdgeZones`, `zoneSaveStep`). Hinter der Startzeit steht der Knopf
+  „Zeitzone Beginn: …“, hinter der Endzeit „Zeitzone Ende: …“; wo der Kern
+  nur zeigt, eine Zeile zum Lesen mit demselben Titel, und bei ganztägig
+  nichts. Wiederholung, Kalender und ganztägig schalten sofort um (H8); das
+  Speichern stellt die Wochentag-Frage (H9) oder fragt „Ohne neue Zeitzone
+  speichern?“ (H10). Ohne Rückfrage festgelegt, beim Bauen (Toni kann es
+  ändern):
+  - **Der Kern nennt die Zone der Regel** (`EventZoneView.ruleZone`): Nach
+    einem Umschalten kann der Beginn auf einer anderen Uhr stehen als die
+    Regel, bis das Speichern es klärt (H8). Das Feld Wiederholung liest
+    und rückt die Regel derweil auf ihrer eigenen Uhr, nicht auf der des
+    Beginns.
+  - **Eine ganze Serie, beim Speichern ab ihrem Beginn neu geschrieben**
+    (198), schreibt die Zonen, die der Kern nennt, ein eigens gewähltes
+    Ende eingeschlossen. Sonst nähme das Neuschreiben das gespeicherte Ende
+    (`tailSeriesFor` behält das Ende der Serie).
+  - **Zurückgehaltene Formulare** („Nur dieser Termin“, die Wahl des
+    Umfangs im Formular, eine ganze Serie aus einem Vorkommen, ein Formular
+    nur zum Lesen) behalten bis 2g den alten Weg: ihre Uhr aus der alten
+    Ansicht (`zoneFormView`: das Gerät, für die ganze Serie aus einem
+    Vorkommen die Uhr der Serie), ihr Speichern wie bisher, keinen Knopf.
+    Die ganze Serie aus einem Vorkommen öffnet die App heute nicht (für
+    „Ganze Serie“ öffnet sie die Serie selbst); bis 2g hat sie keinen Knopf
+    mehr.
+  - **„Dieses und alle folgenden“** zeigt beide Ränder zum Lesen („…
+    Ändern lässt sie sich, wenn du die ganze Serie bearbeitest“); lädt die
+    Serie nicht, steht der Satz dazu mit dem Titel „Zeitzone Beginn“ an der
+    Stelle des Beginns. Ihr Speichern bleibt bis 2g das alte des Rests.
+  - **Die Wochentag-Frage beim Speichern:** „Abbrechen“ zuerst und mit dem
+    Fokus, Escape bricht ab, und der Fokus bleibt auf „Speichern“. Nach
+    einer Antwort oder „Zeitzone nicht ändern“ speichert der Editor von
+    vorn, aus dem Formular, das die Antwort lässt, mit den Zusagen des
+    ersten Versuchs; so prüft das zweite Speichern alles noch einmal.
+  - **„Nein“ auf „Ohne neue Zeitzone speichern?“** setzt den Fokus einen
+    Frame später auf „Zeitzone Beginn“, nach der Rückgabe des Dialogs an
+    „Speichern“.
+  - **Die Zeile zum Lesen einer Zeile ohne Zone** (die Vorkommen bei
+    Microsoft 365, H4) sagt die Worte der Zeile ohne Zone aus der Liste,
+    „Keine eigene Zeitzone (Uhr dieses Geräts)“: Das ist, was Aperio hält
+    und schreibt. Die Alternative wäre ein Grund ohne Anbieternamen, etwa
+    „Nicht bekannt: Aperio liest die Zeitzone dieses Termins nicht“.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
   Abschluss. Im Rest von „Dieses und alle folgenden“ behält der Kern keine
   Zone (`keepRuleZoneStep` ist `null`, `keepRefusal` trotzdem `null`): Die

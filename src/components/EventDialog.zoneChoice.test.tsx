@@ -16,14 +16,17 @@ import {
 import type { Calendar, CalendarEvent } from '../api/types';
 
 /**
- * Choosing a series' zone in the desktop editor (DESIGN-series-time-zone.md,
- * stage 12, "Die Zone wechseln" and "Die Wochentag-Frage (15a)", 138a).
+ * Choosing an event's zones in the desktop editor (DESIGN-event-time-zone.md,
+ * Stufe 2, E2 and E9; for a series DESIGN-series-time-zone.md, "Die
+ * Wochentag-Frage (15a)", 138a).
  *
- * A button after the repeat block, named with the zone in effect, opens the
- * picker. A zone picked moves the fields, the rule and the exceptions as the
- * core answers; where it asks, the weekday question opens once the picker has
- * closed, with the focus on "Zeitzone nicht ändern". Afterwards the focus is
- * on the button and one announcement says what happened. The whole-series
+ * A button after each edge's time, named with the zone in effect there, opens
+ * the picker; a zone picked at the start takes the end along until that is
+ * chosen by itself. A zone picked moves the fields, the rule and the
+ * exceptions as the core answers; where it asks, the weekday question opens
+ * once the picker has closed, with the focus on "Zeitzone nicht ändern".
+ * Afterwards the focus is on the button and one announcement says what
+ * happened. The whole-series
  * save is measured against the series as the answer leaves it, so the answer
  * is applied once; and a save that changed the zone offers the carry to the
  * group's copies with the zone and each copy's verdict (143a), or none where
@@ -170,7 +173,7 @@ async function open(event: CalendarEvent | null) {
 }
 
 const input = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
-const zoneButton = () => screen.getByRole('button', { name: /^zeitzone der serie: /i });
+const zoneButton = () => screen.getByRole('button', { name: /^zeitzone beginn: /i });
 const save = (name = /^speichern$/i) => fireEvent.click(screen.getByRole('button', { name }));
 
 /** Opens the picker from the zone button and picks the first row whose text
@@ -181,7 +184,7 @@ async function pick(row: string, query = '') {
   // gives it back there when it closes.
   zoneButton().focus();
   fireEvent.click(zoneButton());
-  const picker = await screen.findByRole('dialog', { name: /^zeitzone der serie$/i });
+  const picker = await screen.findByRole('dialog', { name: /^zeitzone beginn$/i });
   if (query !== '') {
     fireEvent.change(within(picker).getByRole('combobox', { name: /^zeitzone suchen$/i }), {
       target: { value: query },
@@ -219,16 +222,25 @@ describe('EventDialog → the zone button', () => {
     deviceInBerlin();
     await open(UTC_SERIES);
     const button = zoneButton();
-    expect(button).toHaveAccessibleName('Zeitzone der Serie: UTC (ohne Sommerzeit)');
+    expect(button).toHaveAccessibleName('Zeitzone Beginn: UTC (ohne Sommerzeit)');
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
     fireEvent.click(button);
-    expect(await screen.findByRole('dialog', { name: /^zeitzone der serie$/i })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: /^zeitzone beginn$/i })).toBeTruthy();
   });
 
-  it('is not there for a series that only repeats once the form says so', async () => {
+  it('is there for a single event too, at each edge (E2)', async () => {
     deviceInBerlin();
     await open({ ...UTC_SERIES, recurrence: null } as unknown as CalendarEvent);
-    expect(screen.queryByRole('button', { name: /^zeitzone der serie: /i })).toBeNull();
+    expect(zoneButton().getAttribute('aria-haspopup')).toBe('dialog');
+    const end = screen.getByRole('button', { name: /^zeitzone ende: /i });
+    fireEvent.click(end);
+    expect(await screen.findByRole('dialog', { name: /^zeitzone ende$/i })).toBeTruthy();
+  });
+
+  it('is not there for an all-day event', async () => {
+    deviceInBerlin();
+    await open({ ...UTC_SERIES, all_day: true } as unknown as CalendarEvent);
+    expect(screen.queryByRole('button', { name: /^zeitzone (beginn|ende): /i })).toBeNull();
   });
 });
 
@@ -240,7 +252,7 @@ describe('EventDialog → the weekday question (138a)', () => {
     const { dialog, keep } = await question();
     expect(document.activeElement).not.toBe(document.body);
     // The picker is gone; only the question is asked.
-    expect(screen.queryByRole('dialog', { name: /^zeitzone der serie$/i })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /^zeitzone beginn$/i })).toBeNull();
     expect(answerButtons(dialog).map((button) => button.textContent)).toEqual([
       'Zeitzone nicht ändern',
       'Jeden Mittwoch und Sonntag, wie die Regel sagt (Termine rücken einen Tag vor)',
@@ -264,10 +276,10 @@ describe('EventDialog → the weekday question (138a)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
     await settle();
     await waitFor(() => expect(document.activeElement).toBe(zoneButton()));
-    expect(zoneButton()).toHaveAccessibleName('Zeitzone der Serie: Berlin, Europa, UTC+01:00');
+    expect(zoneButton()).toHaveAccessibleName('Zeitzone Beginn: Berlin, Europa, UTC+01:00');
     expect(announced).toHaveLength(1);
     expect(announced[0]).toMatch(
-      /^Zeitzone der Serie: Berlin\. Die Serie beginnt zum selben Zeitpunkt: Montag, 23\. November, 00:30 .*auf dieser Uhr\. Wiederholt sich jeden Montag und Donnerstag\.$/,
+      /^Zeitzone Beginn: Berlin\. Zeitzone Ende ebenfalls Berlin\. Die Serie beginnt zum selben Zeitpunkt: Montag, 23\. November, 00:30 .*auf dieser Uhr\. Wiederholt sich jeden Montag und Donnerstag\.$/,
     );
     // The fields stand on Berlin's clock, the device's: plain labels.
     expect(input(/^startdatum$/i).value).toBe('2026-11-23');
@@ -283,7 +295,7 @@ describe('EventDialog → the weekday question (138a)', () => {
     await settle();
     await waitFor(() => expect(document.activeElement).toBe(zoneButton()));
     expect(announced).toEqual([
-      'Zeitzone der Serie: Berlin. Die Serie beginnt jetzt am Sonntag, 22. November, 00:30 auf dieser Uhr.',
+      'Zeitzone Beginn: Berlin. Zeitzone Ende ebenfalls Berlin. Die Serie beginnt jetzt am Sonntag, 22. November, 00:30 auf dieser Uhr.',
     ]);
     expect(input(/^startdatum$/i).value).toBe('2026-11-22');
     expect(input(/^startzeit$/i).value).toBe('00:30');
@@ -301,8 +313,8 @@ describe('EventDialog → the weekday question (138a)', () => {
     await settle();
     await waitFor(() => expect(document.activeElement).toBe(zoneButton()));
     expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
-    expect(announced).toEqual(['Zeitzone der Serie nicht geändert: UTC (ohne Sommerzeit)']);
-    expect(zoneButton()).toHaveAccessibleName('Zeitzone der Serie: UTC (ohne Sommerzeit)');
+    expect(announced).toEqual(['Zeitzone Beginn nicht geändert: UTC (ohne Sommerzeit)']);
+    expect(zoneButton()).toHaveAccessibleName('Zeitzone Beginn: UTC (ohne Sommerzeit)');
     expect(input(/^startzeit \(utc\)$/i).value).toBe('23:30');
   });
 
@@ -329,9 +341,9 @@ describe('EventDialog → the weekday question (138a)', () => {
     await waitFor(() => expect(document.activeElement).toBe(zoneButton()));
     expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
     expect(announced).toEqual([
-      'Zeitzone der Serie nicht geändert: ihre Regel legt eigene Uhrzeiten fest.',
+      'Zeitzone Beginn nicht geändert, denn die Serie lässt sich so nicht verschieben: ihre Regel legt eigene Uhrzeiten fest.',
     ]);
-    expect(zoneButton()).toHaveAccessibleName('Zeitzone der Serie: UTC (ohne Sommerzeit)');
+    expect(zoneButton()).toHaveAccessibleName('Zeitzone Beginn: UTC (ohne Sommerzeit)');
     expect(input(/^startzeit \(utc\)$/i).value).toBe('23:30');
   });
 });
@@ -351,7 +363,7 @@ describe('EventDialog → the zone in effect chosen again', () => {
     await settle();
     await waitFor(() => expect(document.activeElement).toBe(zoneButton()));
     expect(announced).toEqual([
-      'Zeitzone der Serie nicht geändert: Europe/Kiev (nicht in Aperios Liste)',
+      'Zeitzone Beginn nicht geändert: Europe/Kiev (nicht in Aperios Liste)',
     ]);
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
@@ -448,9 +460,9 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
     zoneButton().focus();
     fireEvent.click(zoneButton());
     await settle();
-    expect(screen.queryByRole('dialog', { name: /^zeitzone der serie$/i })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /^zeitzone beginn$/i })).toBeNull();
     expect(announced).toContain(
-      'Zeitzone der Serie nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.',
+      'Zeitzone Beginn nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.',
     );
     expect(document.activeElement).toBe(zoneButton());
   });
@@ -470,9 +482,9 @@ describe('EventDialog → the whole-series save after a zone answer (question 12
     zoneButton().focus();
     fireEvent.click(zoneButton());
     await settle();
-    expect(screen.queryByRole('dialog', { name: /^zeitzone der serie$/i })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /^zeitzone beginn$/i })).toBeNull();
     expect(announced).toContain(
-      'Zeitzone der Serie nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.',
+      'Zeitzone Beginn nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.',
     );
   });
 
@@ -830,7 +842,7 @@ describe('EventDialog → a new series keeps its typed times on the new clock', 
     await waitFor(() => expect(document.activeElement).toBe(zoneButton()));
     expect(announced).toHaveLength(1);
     expect(announced[0]).toMatch(
-      /^Zeitzone der Serie: New York\. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: /,
+      /^Zeitzone Beginn: New York\. Zeitzone Ende ebenfalls New York\. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: /,
     );
     expect(input(/^startdatum \(new york\)$/i).value).toBe(typed.date);
     expect(input(/^startzeit \(new york\)$/i).value).toBe(typed.time);

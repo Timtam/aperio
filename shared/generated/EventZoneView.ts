@@ -16,4 +16,14 @@ calendarRefuses: string | null,
  * The calendar keeps no end of its own (T4, `end_zone` false), and the
  * edges are two clocks after a choice or a move: a save is refused.
  */
-endZoneRefused: boolean, };
+endZoneRefused: boolean, 
+/**
+ * The zone the series' rule and exceptions stand on as the form holds
+ * them, `None` for UTC: an answer's; a series as stored (a file's too)
+ * on its stored start's zone, or on the default it took where it
+ * opened all-day (46a); otherwise the start's zone in effect, which a
+ * rule typed in this form takes. A switch can leave the start on
+ * another zone than the rule's until the save settles it (H8): the
+ * repeat field reads and moves the rule on this one meanwhile.
+ */
+ruleZone: string | null, };

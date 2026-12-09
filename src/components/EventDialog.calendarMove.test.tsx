@@ -111,6 +111,7 @@ afterEach(() => {
   onUpdate.fails = null;
   for (const calendar of CALENDARS) {
     delete (calendar as { recurrence_capabilities?: unknown }).recurrence_capabilities;
+    delete (calendar as { time_zones?: unknown }).time_zones;
   }
   vi.restoreAllMocks();
 });
@@ -309,5 +310,32 @@ describe('EventDialog → a legacy end at the blind spot carried into another ca
   it('keeps the cut 105a reads when it comes from any other calendar', async () => {
     endsByDate('cal-work');
     expect(await moveTo(legacyIn('cal-home'), 'cal-work')).toBe('FREQ=DAILY;UNTIL=20261110T235958Z');
+  });
+});
+
+describe('EventDialog → a single moved into a calendar that cannot store its zone (E4, 139a)', () => {
+  it('says so after the end time and refuses the save, untouched as it is', async () => {
+    (CALENDARS[1] as { time_zones?: unknown }).time_zones = ['Europe/Berlin'];
+    const single = {
+      ...SERIES,
+      id: 'ev-ny',
+      recurrence: null,
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent;
+    const { EventDialog } = await import('./EventDialog');
+    render(
+      <StrictMode>
+        <EventDialog isOpen onClose={() => {}} event={single} />
+      </StrictMode>,
+    );
+    const picker = await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+    fireEvent.change(picker, { target: { value: 'cal-home' } });
+    const refusal =
+      'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.';
+    expect(screen.getByDisplayValue(refusal)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
+    expect((await screen.findByRole('alert')).textContent).toBe(refusal);
+    expect(updatesSent()).toHaveLength(0);
   });
 });

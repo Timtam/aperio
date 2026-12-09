@@ -422,6 +422,14 @@ pub struct EventZoneView {
     /// The calendar keeps no end of its own (T4, `end_zone` false), and the
     /// edges are two clocks after a choice or a move: a save is refused.
     pub end_zone_refused: bool,
+    /// The zone the series' rule and exceptions stand on as the form holds
+    /// them, `None` for UTC: an answer's; a series as stored (a file's too)
+    /// on its stored start's zone, or on the default it took where it
+    /// opened all-day (46a); otherwise the start's zone in effect, which a
+    /// rule typed in this form takes. A switch can leave the start on
+    /// another zone than the rule's until the save settles it (H8): the
+    /// repeat field reads and moves the rule on this one meanwhile.
+    pub rule_zone: Option<String>,
 }
 
 /// What changed in this session, for the refusal of a series whose zone
@@ -784,6 +792,7 @@ pub fn event_zone_view(form: &EventZoneForm) -> Option<EventZoneView> {
         end,
         calendar_refuses,
         end_zone_refused,
+        rule_zone: facts.rule_clock(),
     })
 }
 
@@ -2375,6 +2384,28 @@ mod tests {
     }
 
     #[test]
+    fn the_view_names_the_zone_the_rule_stands_on() {
+        // A series as stored: its stored start's zone, whatever the end's.
+        let series = stored(series_row(Some(NEW_YORK), Some(TOKYO)));
+        assert_eq!(view(&series).rule_zone.as_deref(), Some(NEW_YORK));
+        // A rule typed here: the start's zone in effect, a new event's
+        // default (E1).
+        let mut typed = new_event();
+        typed.now.rrule = Some("FREQ=WEEKLY".to_string());
+        assert_eq!(view(&typed).rule_zone.as_deref(), Some(BERLIN));
+        // A series that opened all-day, now timed: the default it took.
+        let mut took = stored(EventZoneOpened {
+            all_day: true,
+            ..series_row(Some(NEW_YORK), Some(NEW_YORK))
+        });
+        took.now.all_day = false;
+        took.state.took_default = Some(PickedZone {
+            tzid: Some(TOKYO.to_string()),
+        });
+        assert_eq!(view(&took).rule_zone.as_deref(), Some(TOKYO));
+    }
+
+    #[test]
     fn opened_all_day_now_timed_takes_the_default() {
         let all_day = EventZoneOpened {
             all_day: true,
@@ -3163,7 +3194,10 @@ mod tests {
         assert_eq!(
             event_zone_form_json(&question.to_string()).unwrap(),
             format!(
-                r#"{{"kind":"series","start":{},"end":{},"calendarRefuses":null,"endZoneRefused":false}}"#,
+                concat!(
+                    r#"{{"kind":"series","start":{},"end":{},"calendarRefuses":null,"#,
+                    r#""endZoneRefused":false,"ruleZone":"Europe/Berlin"}}"#
+                ),
                 edge(BERLIN, true),
                 edge(NEW_YORK, false)
             )
@@ -4819,6 +4853,13 @@ mod tests {
         // The rule stays where it stands; nothing is held back.
         assert_eq!(s.state, form.state);
         let form = landed(&form, &s, &to);
+        // Until the save settles it, the start is on Tokyo and the rule on
+        // the stored Berlin, which the repeat field reads it on.
+        let shown = view(&form);
+        assert_eq!(
+            (shown.start.zone.as_deref(), shown.rule_zone.as_deref()),
+            (Some(TOKYO), Some(BERLIN))
+        );
         let saved = save(&form);
         assert_eq!(
             (saved.tzid.as_deref(), saved.end_tzid.as_deref()),
@@ -4839,6 +4880,7 @@ mod tests {
             state: change.answered,
             ..form
         };
+        assert_eq!(view(&answered).rule_zone.as_deref(), Some(TOKYO));
         assert_eq!(save(&answered).clock_change, None);
     }
 

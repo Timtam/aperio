@@ -9,7 +9,9 @@ import { WeekdayQuestionDialog } from './WeekdayQuestionDialog';
  * The weekday question on the desktop (138a): "Zeitzone nicht ändern" first
  * and focused, the answers after it in the order the question gives them, the
  * message as every button's description, Escape as "nicht ändern", and no
- * button styled as a danger or a default.
+ * button styled as a danger or a default. Asked at a save (H9), "Abbrechen"
+ * comes first, focused, and Escape does it; "Zeitzone nicht ändern" follows
+ * only where it can be saved.
  */
 
 afterEach(() => {
@@ -26,16 +28,28 @@ const QUESTION: WeekdayQuestionText = {
   ],
 };
 
-function open(question: WeekdayQuestionText = QUESTION) {
+function open(question: WeekdayQuestionText = QUESTION, withCancel = false) {
   const onKeep = vi.fn();
   const onAnswer = vi.fn();
-  render(<WeekdayQuestionDialog isOpen question={question} onKeep={onKeep} onAnswer={onAnswer} />);
+  const onCancel = vi.fn();
+  render(
+    <WeekdayQuestionDialog
+      isOpen
+      question={question}
+      onKeep={onKeep}
+      onCancel={withCancel ? onCancel : undefined}
+      onAnswer={onAnswer}
+    />,
+  );
   const dialog = screen.getByRole('dialog', { name: question.title });
   const buttons = within(dialog)
     .getAllByRole('button')
     .filter((button) => !button.classList.contains('modal__close'));
-  return { dialog, buttons, onKeep, onAnswer };
+  return { dialog, buttons, onKeep, onAnswer, onCancel };
 }
+
+/** The question as a save asks it (H9). */
+const AT_SAVE: WeekdayQuestionText = { ...QUESTION, cancel: 'Abbrechen' };
 
 describe('WeekdayQuestionDialog', () => {
   it('puts "Zeitzone nicht ändern" first and focused, then the answers', () => {
@@ -75,5 +89,39 @@ describe('WeekdayQuestionDialog', () => {
       'Zeitzone nicht ändern',
       'Jeden Sonntag, wie die Regel sagt (Termine rücken einen Tag vor)',
     ]);
+  });
+
+  it('puts "Abbrechen" first and focused at a save, and cancels with it and with Escape', () => {
+    const { buttons, onKeep, onAnswer, onCancel } = open(AT_SAVE, true);
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Abbrechen',
+      'Zeitzone nicht ändern',
+      'Jeden Sonntag, wie die Regel sagt (Termine rücken einen Tag vor)',
+      'Jeden Montag, wo die Termine jetzt liegen',
+    ]);
+    expect(document.activeElement).toBe(buttons[0]);
+    expect(buttons[0]).toHaveAccessibleDescription(QUESTION.message);
+    fireEvent.click(buttons[0]);
+    fireEvent.keyDown(buttons[2], { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(2);
+    fireEvent.click(buttons[1]);
+    expect(onKeep).toHaveBeenCalledTimes(1);
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('leaves "Zeitzone nicht ändern" out at a save where it cannot be saved', () => {
+    const { buttons } = open({ ...AT_SAVE, keep: undefined }, true);
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Abbrechen',
+      'Jeden Sonntag, wie die Regel sagt (Termine rücken einen Tag vor)',
+      'Jeden Montag, wo die Termine jetzt liegen',
+    ]);
+    expect(document.activeElement).toBe(buttons[0]);
+  });
+
+  it('focuses the first answer where neither "Abbrechen" nor "Zeitzone nicht ändern" is given', () => {
+    const { buttons } = open({ ...QUESTION, keep: undefined });
+    expect(buttons).toHaveLength(2);
+    expect(document.activeElement).toBe(buttons[0]);
   });
 });

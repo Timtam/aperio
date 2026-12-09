@@ -14,9 +14,10 @@ import { defaultSeriesZone, deviceZoneName } from '@aperio/shared';
  * CalDAV, Google, Graph and EWS alike — and slid an hour at the next clock
  * change, in the views, in its reminders and in every other client.
  *
- * An event that becomes a series in the editor gets the device's zone, as a new
- * series does. A series that already recurs without a zone is left as it is: it
- * may be meant to run in UTC.
+ * An event that becomes a series in the editor keeps the zone each edge has
+ * (E6); an edge without one takes the device's zone when the single starts
+ * repeating (H2). A series that already recurs without a zone is left as it
+ * is: it may be meant to run in UTC.
  *
  * A row of a series opened with the whole-series scope holds that occurrence's
  * fields. It saves onto the series, which it loads: the series keeps its start,
@@ -235,9 +236,9 @@ describe('EventDialog → editing a series as a whole', () => {
     expect(sent?.exceptions).toEqual(['2026-06-22T23:30:00.000Z']);
   });
 
-  it("gives a one-off event that becomes a series the device's zone", async () => {
-    // Zones of its own, so the device's can be told apart: a single event
-    // that becomes a series stays on the device's until stage 2.
+  it('keeps the zones of a one-off event that becomes a series (E6)', async () => {
+    // Zones of its own, so the device's can be told apart: each edge keeps
+    // its zone, and stays on its clock.
     deviceInBerlin();
     const oneOff = {
       ...SERIES,
@@ -251,13 +252,14 @@ describe('EventDialog → editing a series as a whole', () => {
     expect(sent).toEqual({
       rrule: 'FREQ=WEEKLY',
       exceptions: [],
-      tzid: 'Europe/Berlin',
-      end_tzid: 'Europe/Berlin',
+      tzid: 'America/New_York',
+      end_tzid: 'Europe/London',
     });
   });
 
-  it('gives an all-day event that becomes a series no zone', async () => {
-    // Fails if the editor hands the helper the wrong all-day state.
+  it('gives an all-day event without zones that becomes a series none', async () => {
+    // Fails if the editor hands the core the wrong all-day state: timed, a
+    // single without zones that becomes a series takes the device's (H2).
     deviceInBerlin();
     const allDayOneOff = {
       ...SERIES,
@@ -265,6 +267,8 @@ describe('EventDialog → editing a series as a whole', () => {
       end: '2026-06-15T22:00:00.000Z',
       all_day: true,
       recurrence: null,
+      tzid: null,
+      end_tzid: null,
     } as unknown as CalendarEvent;
     const sent = await saveEdited(allDayOneOff, () => {
       fireEvent.click(screen.getByRole('button', { name: 'weekly' }));

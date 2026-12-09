@@ -1355,8 +1355,8 @@
         "priority": "Priorität",
         "recurrence": "Wiederholung",
         "seriesZone": "Zeitzone der Serie",
-        "tzid": "Zeitzone am Beginn",
-        "end_tzid": "Zeitzone am Ende"
+        "tzid": "Zeitzone Beginn",
+        "end_tzid": "Zeitzone Ende"
       },
       "listLabel": "Offene Sync-Konflikte",
       "resolved": "Konflikt gelöst.",
