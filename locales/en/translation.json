@@ -1983,8 +1983,6 @@
         "gap": "{{time}} does not exist on {{date}} in {{clock}}: the clocks go forward. Choose another time.",
         "repeatOff": "No repeat. The times are now on this device's clock: {{times}}.",
         "repeatOffTyped": "No repeat. The times are now on this device's clock.",
-        "repeatOn": "Series time zone: {{clock}}. The times are now on this clock: {{times}}.",
-        "repeatOnTyped": "Series time zone: {{clock}}. The times are now on this clock.",
         "startTitle": "Start time zone",
         "endTitle": "End time zone",
         "bothTitle": "Start and end time zone",
@@ -2646,7 +2644,6 @@
       "calendarHint": "New appointments in this calendar carry it automatically. You can still pick a different one, or none, in the editor."
     },
     "seriesTimeZone": {
-      "title": "Series time zone",
       "searchLabel": "Search time zones",
       "listLabel": "Time zones",
       "headCurrent": "Current: {{entry}}",
@@ -2704,7 +2701,6 @@
         "indian": "Indian Ocean",
         "pacific": "Pacific"
       },
-      "button": "Series time zone: {{entry}}",
       "question": {
         "title": "Which weekday should apply?",
         "titleNone": "New time zone not possible",
@@ -2725,17 +2721,6 @@
         },
         "otherZone": "Choose another time zone or another calendar.",
         "putBack": "Choose another time zone, or put the changed times and repeat back; then the series can be saved on {{clock}}."
-      },
-      "announce": {
-        "typed": "Series time zone: {{clock}}. The times stay as typed and now apply on this clock: {{times}}.",
-        "typedNoTimes": "Series time zone: {{clock}}. The times stay as typed and now apply on this clock.",
-        "sameInstant": "Series time zone: {{clock}}. The series starts at the same moment: {{times}} on this clock.",
-        "startMoved": "Series time zone: {{clock}}. The series now starts on {{start}} on this clock.",
-        "repeats": "Repeats {{days}}.",
-        "unchanged": "Series time zone not changed: {{entry}}",
-        "refused": "Series time zone not changed: {{reason}}.",
-        "saveStartFirst": "Series time zone not changed: save the changed start first, then choose the time zone.",
-        "validTimesFirst": "Series time zone not changed: enter a valid start and end first."
       }
     },
     "readOnlyField": "{{label}}: {{value}}",

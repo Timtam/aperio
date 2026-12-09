@@ -25,7 +25,7 @@ function open({
   stored = null,
   deviceZone = 'Europe/Berlin',
   calendarZones = 'all',
-  title = t('dialogs.seriesTimeZone.title'),
+  title = t('dialogs.event.zone.startTitle'),
   kind,
   keepsZone,
 }: {
@@ -95,7 +95,7 @@ describe('ZonePicker', () => {
 
   it('opens on the search field, described by the count line', () => {
     const { search } = open();
-    expect(screen.getByRole('dialog')).toHaveAccessibleName(t('dialogs.seriesTimeZone.title'));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(t('dialogs.event.zone.startTitle'));
     expect(document.activeElement).toBe(search);
     expect(search).toHaveAccessibleDescription(t('dialogs.seriesTimeZone.groupCount', { count: 62 }));
     expect(screen.getByRole('listbox')).toHaveAccessibleName(t('dialogs.seriesTimeZone.listLabel'));

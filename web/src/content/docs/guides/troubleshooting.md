@@ -245,7 +245,7 @@ an hour off after the clocks change, as described above.
 
 A series that has already lost its zone is not changed on its own: to Aperio it
 looks the same as a series that is meant to run in UTC. To fix an affected
-series, open the whole series and choose the time zone it had under **Series
+series, open the whole series and choose the time zone it had under **Start
 time zone**. If Aperio then asks **Which weekday should apply?**, take the days
 as the rule says, where the rule names the days the series was meant for. An
 appointment you had deleted before the time zone was lost is deleted again
@@ -302,7 +302,7 @@ What you can do: "Cancel" leaves the series as it is, and your change stays in
 the editor. "Save anyway" saves it. If a deleted occurrence could not be deleted
 again afterwards, Aperio names its day; then delete it on its own.
 
-When you choose another time zone under **Series time zone**, the question
+When you choose another time zone under **Start time zone**, the question
 comes on saving as well, where something would be lost. Without your choice,
 Aperio asks about another time zone only when the series' time zone was
 changed elsewhere since Aperio last read it, or when Exchange stores the

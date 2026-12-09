@@ -1983,8 +1983,6 @@
         "gap": "{{time}} gibt es am {{date}} in {{clock}} nicht: Die Uhren werden vorgestellt. Wähle eine andere Uhrzeit.",
         "repeatOff": "Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts: {{times}}.",
         "repeatOffTyped": "Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses Geräts.",
-        "repeatOn": "Zeitzone der Serie: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr: {{times}}.",
-        "repeatOnTyped": "Zeitzone der Serie: {{clock}}. Die Zeiten stehen jetzt auf dieser Uhr.",
         "startTitle": "Zeitzone Beginn",
         "endTitle": "Zeitzone Ende",
         "bothTitle": "Zeitzone Beginn und Ende",
@@ -2646,7 +2644,6 @@
       "calendarHint": "Neue Termine in diesem Kalender tragen sie automatisch. Im Editor kannst du trotzdem eine andere wählen oder keine."
     },
     "seriesTimeZone": {
-      "title": "Zeitzone der Serie",
       "searchLabel": "Zeitzone suchen",
       "listLabel": "Zeitzonen",
       "headCurrent": "Aktuell: {{entry}}",
@@ -2704,7 +2701,6 @@
         "indian": "Indischer Ozean",
         "pacific": "Pazifik"
       },
-      "button": "Zeitzone der Serie: {{entry}}",
       "question": {
         "title": "Welcher Wochentag soll gelten?",
         "titleNone": "Neue Zeitzone nicht möglich",
@@ -2725,17 +2721,6 @@
         },
         "otherZone": "Wähle eine andere Zeitzone oder einen anderen Kalender.",
         "putBack": "Wähle eine andere Zeitzone, oder setze geänderte Zeiten und Wiederholung zurück; dann lässt sich die Serie auf {{clock}} speichern."
-      },
-      "announce": {
-        "typed": "Zeitzone der Serie: {{clock}}. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: {{times}}.",
-        "typedNoTimes": "Zeitzone der Serie: {{clock}}. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr.",
-        "sameInstant": "Zeitzone der Serie: {{clock}}. Die Serie beginnt zum selben Zeitpunkt: {{times}} auf dieser Uhr.",
-        "startMoved": "Zeitzone der Serie: {{clock}}. Die Serie beginnt jetzt am {{start}} auf dieser Uhr.",
-        "repeats": "Wiederholt sich {{days}}.",
-        "unchanged": "Zeitzone der Serie nicht geändert: {{entry}}",
-        "refused": "Zeitzone der Serie nicht geändert: {{reason}}.",
-        "saveStartFirst": "Zeitzone der Serie nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.",
-        "validTimesFirst": "Zeitzone der Serie nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein."
       }
     },
     "readOnlyField": "{{label}}: {{value}}",

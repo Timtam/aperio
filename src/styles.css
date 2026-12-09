@@ -5465,7 +5465,7 @@ button[aria-disabled='true'] {
   }
 }
 
-/* ── Series time zone picker (stage 11) ─────────────────────────────────── */
+/* ── Time zone picker (stage 11; per edge since stage 2f) ────────────────── */
 
 .zone-picker__count {
   margin: var(--space-1) 0;

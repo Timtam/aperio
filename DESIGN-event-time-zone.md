@@ -2381,6 +2381,31 @@ Die Schritte, jeder lässt main lauffähig:
     kein Umschalten: Die Auswahl des Handys meldet auch sie, und die Felder
     nur neu geschrieben zählten als Änderung („Einladung senden“ sagte
     „Speichere zuerst“).
+
+  **2f-5 gebaut, Hilfe und toter Code:** Die Hilfe (de und en) hat statt
+  „Die Zeitzone einer Serie“ einen eigenen Abschnitt „Die Zeitzone eines
+  Termins“ nach den wiederkehrenden Terminen, mit den Knöpfen je Rand, dem
+  Mitziehen, „Keine eigene Zeitzone“, dem Umschalten und den Fragen beim
+  Speichern; die Fehlersuche nennt „Zeitzone Beginn“. Aus `shared/` fallen
+  die alten Wege der Wahl und des Speicherns (`chooseZone`,
+  `zoneChoiceWait`, `answeredZone`, `withAllDay`, `calendarMoveMode`,
+  `prefillMoveMode`, `unusableZoneRefusal`, `zoneSentences`,
+  `followingHint`, `repeatClockAnnouncement`, `zoneSaveRefusal`,
+  `zoneChoiceAnnouncement` und ihre Geschwister) mit ihren Tests und den
+  Schlüsseln „Zeitzone der Serie“ (Titel, Knopf, Ansagen). Kern, WebAssembly
+  und UniFFI verlieren nichts: Was die alten Wege riefen, ruft die Hülle
+  weiter. Ohne Rückfrage festgelegt: `zoneFormView` und `zonesToSave`
+  bleiben bis 2g für die zurückgehaltenen Formulare; Felder ihrer Ansicht,
+  die nur noch Tests lesen (`choice`, `unusable`, `notStorable` und so
+  weiter), und `SeriesZoneForm.chosen` fallen mit ihnen in 2g, nicht
+  vorher. Die Hilfe nennt einen Termin, den ein anderes Programm einzeln
+  geändert hat, unter „Dieses und alle folgenden“ nicht mehr eigens: Er
+  öffnet dort wie jedes Vorkommen in den Zeitzonen der Serie
+  (`zoneEditingFor` gibt `following`), nicht mehr auf der Uhr des Geräts. Die Prüfrunden fanden zwei Meldungen, die zu einem
+  wartenden **Zeitzone Beginn** schicken (die unbrauchbare Zeitzone einer
+  Serie mit geändertem Beginn, „Trotzdem speichern?“ einer ganztägig
+  gespeicherten Serie mit Uhrzeiten); die Hilfe nennt den Ausweg der ersten,
+  beide stehen in TODO.md.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
   Abschluss. Im Rest von „Dieses und alle folgenden“ behält der Kern keine
   Zone (`keepRuleZoneStep` ist `null`, `keepRefusal` trotzdem `null`): Die

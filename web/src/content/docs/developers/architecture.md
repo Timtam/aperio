@@ -180,18 +180,24 @@ operating system. CI checks that the WebAssembly door carries cal-zone and
 stays without rrule and chrono-tz, that chrono-tz stays out of the build,
 and that only cal-zone depends on jiff.
 
-Both event editors hold a series' date and time fields through one shared
-form model: `shared/clockFields.ts` (a pair of fields on a clock, holding the
-stored instants while untouched), `shared/seriesZoneForm.ts` (which clock the
-fields stand on, by the editor's row of the table in
-DESIGN-series-time-zone.md, and which zone a save writes) and
-`shared/zoneFormText.ts` (the labels, the read-only sentences and the reasons
-a save is refused). From stage 2 of DESIGN-event-time-zone.md each edge has a
-zone of its own: `shared/eventZoneForm.ts` is the shell around
+Both event editors hold their date and time fields through one shared form
+model: `shared/clockFields.ts` (a pair of fields, each edge on its own clock,
+holding the stored instants while untouched) and `shared/zoneFormText.ts`
+(the labels that name a clock, the times on this device and the gap
+message). Each edge has a zone of its own (stage 2 of
+DESIGN-event-time-zone.md): `shared/eventZoneForm.ts` is the shell around
 `cal_core::event_zone_form` (installed at startup on both platforms and in
 vitest, like every door), building its questions from what an editor holds
 and sequencing the answers (a pick asks at once, a save settles the series'
 clock), and `shared/zoneEdgeText.ts` has the words for each edge.
+`shared/seriesZoneForm.ts` keeps what stays beside the core whoever answers
+the zones (who edits a series' zone, what a save writes and moved, what an
+answer of the core does to the fields of the forms it answers); only the
+forms the core does not answer until stage 2g ("Nur dieser Termin", the scope
+chosen in the form, a whole series opened from an occurrence, a form only
+shown) read there the zone a series was stored on, which clock the fields
+stand on, by the editor's row of the table in DESIGN-series-time-zone.md, and
+which zone a save writes.
 
 **A module behind an optional feature needs `#[cfg(feature = "…")]` on both
 the `pub mod` and its `pub use`.** `cargo build --workspace` will not tell you

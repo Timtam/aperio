@@ -1,20 +1,20 @@
-// What choosing a series' zone says — stage 12 of DESIGN-series-time-zone.md,
-// "Die Zone wechseln" and "Die Wochentag-Frage (15a)", in the wording of 138a:
-// the zone button's entry, the weekday question and what is announced after
-// a choice. The same on both editors.
+// What a zone button holds and what a series' clock change asks — stage 12 of
+// DESIGN-series-time-zone.md, "Die Zone wechseln" and "Die Wochentag-Frage
+// (15a)", in the wording of 138a: the entry of each edge's zone button, and
+// the weekday question, at a pick or at the save (H9 of
+// DESIGN-event-time-zone.md). The same on both editors; what is announced
+// after a choice is `zoneEdgeText.ts`.
 //
 // The rule is the core's (`seriesClockChange`, stage 9): whether to ask, the
 // two answers, and why one is refused. This file only words them.
 
-import type { ClockFields } from './clockFields';
-import { fieldInstant } from './clockFields';
 import { seriesDayKey } from './recurrence';
 import { describeRecurrence, recurrenceDaysText } from './recurrenceSummary';
-import type { ClockChangeAnswer, ClockChangeRefusal, SeriesClockChange } from './seriesClock';
+import type { ClockChangeRefusal, SeriesClockChange } from './seriesClock';
 import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneOffsets } from './types';
-import { clockIntlZone, clockRangeText, zoneCityName } from './zoneFormText';
+import { clockIntlZone, zoneCityName } from './zoneFormText';
 import { listedZoneLabels, zoneChoice, zoneEntryText } from './zoneList';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
@@ -266,62 +266,3 @@ export function weekdayQuestion(args: {
   };
 }
 
-/**
- * What is said once a zone is chosen ("Die Zone wechseln", "Danach"), once:
- * - a new event keeps its typed times on the new clock: „Zeitzone der Serie:
- *   New York. Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser
- *   Uhr: Montag, 14. September, 09:00 bis 10:00.“;
- * - something stored keeps its instant: „… Die Serie beginnt zum selben
- *   Zeitpunkt: Sonntag, 13. September, 18:30 bis 19:30 auf dieser Uhr.“;
- * - an answer that moved the start: „… Die Serie beginnt jetzt am Montag,
- *   14. September, 00:30 auf dieser Uhr.“;
- * - and where the answer rewrote the rule: „Wiederholt sich jeden Dienstag.“
- *
- * `fields` are the fields after the choice, on the new clock; `rewritten`
- * the rule the answer wrote where it is another than before.
- */
-export function zoneChoiceAnnouncement(args: {
-  kind: 'typed' | 'sameInstant' | 'startMoved';
-  zone: string | null;
-  fields: ClockFields;
-  rewritten: string | null;
-  language: string;
-  t: Translate;
-}): string {
-  const { kind, zone, fields, rewritten, language, t } = args;
-  const clock = zoneCityName(zone);
-  const start = fieldInstant(fields.start, fields.startClock);
-  const end = fieldInstant(fields.end, fields.endClock);
-  const both = start.kind === 'at' && end.kind === 'at' ? { start: start.at, end: end.at } : null;
-  const times = both && clockRangeText(both.start, both.end, language, clockIntlZone(zone), t);
-  const first =
-    kind === 'typed'
-      ? times === null
-        ? t('dialogs.seriesTimeZone.announce.typedNoTimes', { clock })
-        : t('dialogs.seriesTimeZone.announce.typed', { clock, times })
-      : kind === 'startMoved' && both !== null
-        ? t('dialogs.seriesTimeZone.announce.startMoved', { clock, start: onClock(both.start, zone, language) })
-        : times === null
-          ? t('dialogs.seriesTimeZone.announce.typedNoTimes', { clock })
-          : t('dialogs.seriesTimeZone.announce.sameInstant', { clock, times });
-  if (rewritten === null || both === null) return first;
-  const days = daysOf(rewritten, both.start, zone, language, t);
-  return `${first} ${closed(t('dialogs.seriesTimeZone.announce.repeats', { days }))}`;
-}
-
-/** „Zeitzone der Serie nicht geändert: Berlin, Europa, UTC+01:00“: the zone
- *  in effect chosen again, „behalten“ or Escape in the question. */
-export function zoneUnchangedAnnouncement(entry: string, t: Translate): string {
-  return t('dialogs.seriesTimeZone.announce.unchanged', { entry });
-}
-
-/** „Zeitzone der Serie nicht geändert: {Grund}.“: no answer can be carried
- *  out (20a), and the zone stays. */
-export function zoneRefusedAnnouncement(reason: ClockChangeRefusal, zone: string | null, t: Translate): string {
-  return t('dialogs.seriesTimeZone.announce.refused', { reason: refusalText(reason, zone, t) });
-}
-
-/** Whether an answer moved the series' start. */
-export function answerMovesStart(answer: ClockChangeAnswer, start: string): boolean {
-  return answer.outcome === 'changed' && Date.parse(answer.start) !== Date.parse(start);
-}

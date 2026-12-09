@@ -1,8 +1,8 @@
-// What the editors say about a series' clock — stage 12 of
-// DESIGN-series-time-zone.md, "Beschriftung, Hinweis und was man hört" and
-// "Prüfen und Speichern": the field labels that name the clock, the sentences
-// after the end time, the gap message, the announcement after the repeat field
-// switched the clock, and why a save is refused. The same on both editors.
+// What the editors say about the clocks their fields stand on — stage 12 of
+// DESIGN-series-time-zone.md, "Beschriftung, Hinweis und was man hört": the
+// field labels that name the clock, the line with the times on this device
+// and the gap message. The same on both editors. What they say of each edge's
+// zone is `zoneEdgeText.ts` (DESIGN-event-time-zone.md, stage 2).
 //
 // Pure: the editors pass the device's zone (`deviceZoneName()`), their
 // language and their translations.
@@ -12,13 +12,11 @@ import {
   sameClockAsDevice,
   type ClockFieldKey,
   type ClockFields,
-  type EdgeClocks,
   type FieldClock,
   type FieldInstant,
 } from './clockFields';
 import { zoneUsableHere } from './recurrence';
 import { canonicalZone, seriesClockZone } from './seriesClock';
-import { unusableZoneRefusal, type SeriesZoneForm, type ZoneFormView } from './seriesZoneForm';
 import { listedZoneLabels } from './zoneList';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
@@ -180,37 +178,6 @@ export function deviceHint(
   };
 }
 
-/**
- * The sentences about the series' zone after the end time, each its own
- * read-only field labelled „Zeitzone der Serie“ (question 9 of stage 12):
- * a zone this device cannot use, and a zone the target calendar cannot store
- * (139a). A new series on UTC because the calendar cannot store the device's
- * zone (22a) is asked about on save instead (`saveAnywayQuestion`; Toni,
- * 2026-11-30: "Serie auf UTC").
- */
-export function zoneSentences(view: ZoneFormView, t: Translate): ZoneSentence[] {
-  const label = t('dialogs.seriesTimeZone.title');
-  const sentences: ZoneSentence[] = [];
-  if (view.unusable !== null) {
-    sentences.push({ label, value: t('dialogs.event.zone.unusable', { clock: zoneCityName(view.unusable) }) });
-  }
-  if (view.notStorable !== null) {
-    sentences.push({ label, value: t('dialogs.event.zone.notStorable', { clock: zoneCityName(view.notStorable) }) });
-  }
-  return sentences;
-}
-
-/** The hint in the choice's place for "this and all following" (21a):
- *  „Zeitzone der Serie: New York. Ändern lässt sie sich, wenn du die ganze
- *  Serie bearbeitest.“ `null` elsewhere. */
-export function followingHint(view: ZoneFormView, t: Translate): ZoneSentence | null {
-  if (view.choice !== 'hint') return null;
-  return {
-    label: t('dialogs.seriesTimeZone.title'),
-    value: t('dialogs.event.zone.following', { clock: zoneCityName(view.zone) }),
-  };
-}
-
 /** The message for a typed time the clock skips: „02:30 gibt es am 29. März
  *  2026 in Berlin nicht: Die Uhren werden vorgestellt. Wähle eine andere
  *  Uhrzeit.“ */
@@ -243,70 +210,3 @@ export function clockFieldGaps(
   };
 }
 
-/**
- * What is said once the repeat field switched the fields to another clock
- * (134a: on the desktop when the field is left, on the phone after its choice
- * closes). `before` is the clocks the fields stood on when the field was
- * entered, `fields` the fields now. `null` where neither clock the labels name
- * changed, for example where the series' clock is the device's. The sentence
- * names the start's clock.
- *
- * Repeat off: „Keine Wiederholung. Die Zeiten stehen jetzt auf der Uhr dieses
- * Geräts: Montag, 14. September, 15:00 bis 16:00.“ Repeat on, said as a
- * choice is: „Zeitzone der Serie: New York. Die Zeiten stehen jetzt auf dieser
- * Uhr: …“. Fields that name no instant are said without the times.
- */
-export function repeatClockAnnouncement(
-  before: EdgeClocks,
-  fields: ClockFields,
-  deviceZone: string | null,
-  language: string,
-  t: Translate,
-): string | null {
-  const was = fieldClockName(before.start, deviceZone);
-  const now = fieldClockName(fields.startClock, deviceZone);
-  const endWas = fieldClockName(before.end, deviceZone);
-  const endNow = fieldClockName(fields.endClock, deviceZone);
-  if (was === now && endWas === endNow) return null;
-  const at = fieldInstants(fields);
-  if (now === null) {
-    return at === null
-      ? t('dialogs.event.zone.repeatOffTyped')
-      : t('dialogs.event.zone.repeatOff', {
-          times: clockRangeText(at.start, at.end, language, deviceFormatterZone(deviceZone), t),
-        });
-  }
-  const zone = fields.startClock.kind === 'zone' ? fields.startClock.tzid : null;
-  return at === null
-    ? t('dialogs.event.zone.repeatOnTyped', { clock: now })
-    : t('dialogs.event.zone.repeatOn', {
-        clock: now,
-        times: clockRangeText(at.start, at.end, language, clockIntlZone(zone), t),
-      });
-}
-
-/**
- * Why a save is refused for the series' clock, worded, in this order: a typed
- * start or end the clock skips („Lücke“), changed times or a changed rule of a
- * series whose zone this device cannot use, a zone the target calendar cannot
- * store (139a). `null` where the save may go ahead.
- */
-export function zoneSaveRefusal(args: {
-  fields: ClockFields;
-  view: ZoneFormView;
-  form: SeriesZoneForm;
-  changed: { times: boolean; rule: boolean };
-  language: string;
-  t: Translate;
-}): string | null {
-  const { fields, view, form, changed, language, t } = args;
-  const gaps = clockFieldGaps(fields, language, t);
-  if (gaps.start !== null) return gaps.start;
-  if (gaps.end !== null) return gaps.end;
-  const unusable = unusableZoneRefusal(view, form, changed);
-  if (unusable !== null) return t('dialogs.event.zone.unusableSave', { clock: zoneCityName(unusable) });
-  if (view.notStorable !== null) {
-    return t('dialogs.event.zone.notStorable', { clock: zoneCityName(view.notStorable) });
-  }
-  return null;
-}
