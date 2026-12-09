@@ -49,7 +49,9 @@ zeigt und was ein Speichern schreibt, mit 2d-3 auch, was eine Wahl und ein
 Umschalten tun; mit 2d-4 hat die Frage ihre Türen zu beiden Plattformen
 (WebAssembly und UniFFI), noch fragt sie niemand. Beim Bauen von 2e kamen H8
 bis H10 dazu (8. Dezember): Ein Umschalten geht immer durch, Warten und
-Wochentag-Frage kommen beim Speichern; mit 2e-1 antwortet der Kern so.
+Wochentag-Frage kommen beim Speichern; mit 2e-1 antwortet der Kern so,
+und 2e-2 legt in `shared` die Hülle mit den Wörtern je Rand darum; noch ruft
+sie kein Editor.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -467,8 +469,19 @@ Gerätezeit, die die Ansicht zeigt.
   eine andere Uhr als die, auf der ihre Regel steht, fragt erst das Speichern
   nach den Wochentagen; „Zeitzone nicht ändern“ setzt den Beginn zurück auf
   die Zone der Regel und speichert weiter. Ist der Beginn verschoben, fragt
-  das Speichern stattdessen „Ohne neue Zeitzone speichern? Die Serie bleibt
-  auf {Zone}.“ Eine Wahl im Zonenwähler fragt oder wartet weiter sofort.
+  das Speichern stattdessen „Ohne neue Zeitzone speichern?“ und sagt, dass
+  die Serie ohne sie auf {Zone} bleibt; bis der Beginn gespeichert ist, lässt
+  sich am Beginn keine Zone wählen, darum kommt diese Rückfrage auch vor
+  einer Ablehnung, die das Bleiben auf {Zone} behebt; kann der Kalender die
+  neue Zone nicht speichern, nennt sie das. Würde auch das Speichern ohne
+  sie abgelehnt, sagt es, dass beides nicht geht und was das Warten
+  beendet: ein zurückgesetzter Beginn, bei einer Serie, die ganztägig
+  öffnete, „Ganztägig“ wieder an oder ein anderer Kalender. Eine Ablehnung
+  der Zone, die das Ende zeigt, kommt selbst, wo dessen Wähler nicht wartet,
+  denn dort lässt sie sich beheben. Würde „Zeitzone nicht
+  ändern“ in der Wochentag-Frage abgelehnt, fehlt dieser Knopf, und die
+  Frage sagt warum. Eine Wahl im Zonenwähler fragt oder wartet weiter
+  sofort.
 
 ## Stufenplan
 
@@ -1489,7 +1502,8 @@ Entscheidungen (Toni, 2026-12-07, per Rückfrage, alle nach Empfehlung):
   eine Serie auf UTC zum Einzeltermin wird, und „Zeitzone der Serie: UTC. Die
   Zeiten stehen jetzt auf dieser Uhr …“, wenn ein Einzeltermin ohne Zone zur
   Serie auf UTC wird. Jedes andere Ein- und Ausschalten sagt nichts mehr zur
-  Uhr.
+  Uhr. (Gebaut in 2e-2 heißt der zweite „Zeitzone Beginn: UTC. …“, wie der
+  Knopf, T12.)
 - **H3 — „Keine eigene Zeitzone“ auf den Handy-Kalendern:** Ein Kalender
   erklärt neu, ob ein Speichern einem Termin seine Zone nehmen kann (T8,
   Vorgabe ja). Die Gerätekalender auf iPhone und Android sagen nein (A1). Dort
@@ -1542,7 +1556,9 @@ Entscheidungen (Toni, 2026-12-08, per Rückfrage, beim Bauen von 2e):
   und das Umschalten setzt ihn auf eine andere Uhr): Ja/Nein-Rückfrage „Ohne
   neue Zeitzone speichern? Die Serie bleibt auf {Zone}.“ Ja behält die alte
   Zone und speichert; Nein kehrt zum Formular zurück, der Fokus auf
-  „Zeitzone Beginn“.
+  „Zeitzone Beginn“. (Gebaut in 2e-2: Der Titel ist „Ohne neue Zeitzone
+  speichern?“, der Text nennt erst den Grund, dann „Ohne sie bleibt die
+  Serie auf {Zone}.“)
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
@@ -2033,8 +2049,167 @@ Die Schritte, jeder lässt main lauffähig:
     - **Auch der Umfang im Formular ist ein Umschalten nach H8:** Er geht
       durch, und was er auslöst, fragt das Speichern. Den Umfang im
       Formular bringt 2g.
-- **2e-2 — `shared` und die Wörter** (deutsch und englisch); noch nicht
-  eingebaut.
+- **2e-2 — `shared` und die Wörter** (deutsch und englisch). Gebaut, von
+  keinem Editor gerufen: `shared/eventZoneForm.ts` ist die Hülle um die Tür
+  (`installEventZoneFormRules` auf dem Desktop, im Handy und in vitest), eine
+  Funktion je Operation, die Eingaben aus dem, was ein Editor hält (Kalender,
+  geöffnete Zeile, Zeitpunkte der Felder, die Namen, die Intl auf diesem
+  Gerät ablehnt), die Felder nach den Umzügen des Kerns (zwei Ränder, die
+  gleich umziehen, als Paar) und die Schritte um die Antworten: eine Wahl
+  fragt sofort (138a), ein Umschalten geht durch, das Speichern fragt oder
+  wartet (H8 bis H10). `shared/zoneEdgeText.ts` hat die Wörter je Rand:
+
+  | Schlüssel | Deutsch |
+  |---|---|
+  | `zone.startTitle`, `endTitle`, `bothTitle` | Zeitzone Beginn, Zeitzone Ende, Zeitzone Beginn und Ende |
+  | `zone.startButton`, `endButton` | Zeitzone Beginn: {Eintrag}, Zeitzone Ende: {Eintrag} |
+  | `zone.announce.picked` + `followed` | „Zeitzone Beginn: New York. Zeitzone Ende ebenfalls New York.“; auf die Uhr des Geräts „Zeitzone Ende ebenfalls ohne eigene Zeitzone.“ (`followedNoOwnZone`) |
+  | `zone.announce.typed` / `typedStart` / `typedEnd` | „Die Uhrzeiten bleiben wie getippt und gelten jetzt auf dieser Uhr: …“, je Rand „Die Startzeit / Endzeit bleibt …“ |
+  | `zone.announce.startMoved` / `startMovedEvent` | „Die Serie / Der Termin beginnt jetzt am … auf dieser Uhr.“ |
+  | `zone.announce.sameInstantEvent` / `Series` / `Start` / `End` | „Der Termin / Die Serie beginnt zum selben Zeitpunkt: … auf dieser Uhr.“, „Der Beginn / Das Ende bleibt zum selben Zeitpunkt: …“ |
+  | `zone.announce.unchanged`, `saveStartFirst`, `validTimesFirst` | „Zeitzone Beginn nicht geändert: …“ |
+  | `zone.announce.refused` | „Zeitzone Beginn nicht geändert, denn die Serie lässt sich so nicht verschieben: sie …“ |
+  | `zone.endZoneRefused` | „Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle für Beginn und Ende dieselbe Zeitzone oder einen anderen Kalender.“ (T4) |
+  | `zone.keepsZoneSave` | „Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.“ (H3) |
+  | `zone.repeatOnStart` und Verwandte | „Zeitzone Beginn: UTC. Die Zeiten stehen jetzt auf dieser Uhr: …“, auf zwei Uhren „Die Startzeit steht jetzt …“ (H2) |
+  | `zone.keepRuleZone` | „Ohne neue Zeitzone speichern?“: „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?“ Ja, Nein (H10) |
+  | `zone.keepRuleZone.refused`, `why`, `undo` | „Die neue Zeitzone Beginn kann erst gelten, wenn der geänderte Beginn gespeichert ist. Auf Berlin lässt er sich nicht speichern: dieser Kalender kann diese Zeitzone nicht speichern. Setze zuerst den Beginn zurück.“; ein Ende auf einer anderen Zone „… die Zeitzone New York des Endes …“ (`why.not_storable_end`) |
+  | `zone.keepRuleZone.undoAllDay` | „Schalte „Ganztägig“ wieder ein oder wähle einen anderen Kalender.“ statt `undo`, bei einer Serie, die ganztägig öffnete |
+  | `seriesTimeZone.question.refused.keep` | „Auf Berlin bleiben geht nicht: dieser Kalender kann diese Zeitzone nicht speichern.“, in der Wochentag-Frage beim Speichern statt „Zeitzone nicht ändern“ |
+  | `seriesTimeZone.question.otherZone` | „Wähle eine andere Zeitzone oder einen anderen Kalender.“, wo dazu keine Antwort geht |
+  | `seriesTimeZone.question.putBack` | „Wähle eine andere Zeitzone, oder setze geänderte Zeiten und Wiederholung zurück; dann lässt sich die Serie auf Berlin speichern.“, statt `otherZone`, wo das Gerät die alte Zone nicht verwenden kann (26a) |
+  | `zone.keepRuleZone.notStorable` | „Dieser Kalender kann die Zeitzone Tokyo nicht speichern.“: der Grund von „Ohne neue Zeitzone speichern?“, wo die Rückfrage überholt, dass der Kalender die neue Zone des Beginns nicht speichert |
+  | `seriesTimeZone.question.titleNone` + `messageNone` | „Neue Zeitzone nicht möglich“: „Die Serie lässt sich nicht auf Tokyo umstellen: …“, die Wochentag-Frage beim Speichern ohne Antwort, die geht |
+  | `seriesTimeZone.noOwnZone` | „Keine eigene Zeitzone (Uhr dieses Geräts)“ (E10) |
+  | `seriesTimeZone.unreadableSingle` | „… (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)“ |
+  | `seriesTimeZone.mark.keepsZone` | „… (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)“ (H3); die UTC-Zeile einer Serie mit `keepsZoneUtc` „… (UTC hieße hier keine Zeitzone, und …)“ |
+  | `seriesTimeZone.countNoOwnZone`, `countWithNoOwnZone` | „Keine eigene Zeitzone“, „Keine eigene Zeitzone und 3 Zeitzonen“ |
+
+  Die Wochentag-Frage beim Speichern hat dazu „Abbrechen“
+  (`dialogs.cancel`). Eine Prüfung hält Deutsch und Englisch auf denselben
+  Schlüsseln und die Zonenwörter auf denselben Platzhaltern.
+
+    Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
+    - **Die Zeiten einer Ansage kommen aus den Feldern selbst,** Datum und
+      Uhrzeit auf der Uhr ihres Rands, so wie getippt: So sagt auch ein Rand
+      auf einer Zone, die Intl auf diesem Gerät ablehnt, seine eigenen
+      Zeiten (H5). Wo ein Feld keinen Zeitpunkt nennt, fehlen die Zeiten.
+    - **Eine Wahl, die einen Rand allein umzieht,** nennt nur seine Zeit
+      („Das Ende bleibt zum selben Zeitpunkt: …“); zieht sie beide um, nennt
+      sie die Spanne.
+    - **Der Wiederholungs-Satz auf zwei Uhren** nennt die Uhr des Beginns
+      und nur seine Zeit; „Zeitzone Beginn“ statt „Zeitzone der Serie“, wie
+      der Knopf (T12).
+    - **Die Sätze nach der Endzeit:** eine Zone, die das Gerät ablehnt, und
+      eine, die der Kalender nicht speichert, je Zone einmal, beschriftet mit
+      den Rändern, die sie tragen („Zeitzone Beginn und Ende“); ein eigenes
+      Ende, das der Kalender nicht behält, unter „Zeitzone Ende“.
+    - **Eine Ablehnung kommt vor der Uhränderung:** Wird das Speichern
+      abgelehnt, fragt es nicht erst nach den Wochentagen; „Zeitzone nicht
+      ändern“ wäre ohnehin eine Wahl wie jede andere. Nicht, wo die neue
+      Uhr auf den verschobenen Beginn wartet: Dort lässt sich am Beginn
+      keine Zone wählen, „Wähle eine andere Zeitzone“ ginge nicht, und
+      „Ohne neue Zeitzone speichern?“ (H10) kommt zuerst, wo das Bleiben
+      auf der alten Zone die Ablehnung behebt (`wait.refusal`). Kann der
+      Kalender die neue Zone des Beginns nicht speichern, nennt die
+      Rückfrage das als Grund: „Dieser Kalender kann die Zeitzone Tokyo
+      nicht speichern. Ohne sie bleibt die Serie auf Berlin. Ohne neue
+      Zeitzone speichern?“ Jede andere Ablehnung behält den Grund des
+      Wartens: Eine Zone, die das Gerät nicht verwenden kann (26a), kann
+      gelten, sobald der Beginn gespeichert ist, und eine Ablehnung des
+      Endes oder von „keine Zone“ ist nicht die der neuen Zone, „Ohne sie“
+      zeigte sonst auf eine andere (Prüfrunde 7). Eine Ablehnung der Zone,
+      die das Ende zeigt (nicht speicherbar, oder keine, wo der Kalender
+      keine nehmen kann), kommt weiter zuerst, wo der Wähler des Endes
+      nicht wartet (der Beginn steht allein), denn dort lässt sie sich
+      beheben (`metAtTheEnd`), auch vor einer Ablehnung des Beginns, die
+      das Bleiben behebt: Danach fragt H10 mit deren Grund. Nicht „kein
+      eigenes Ende“ (`end_zone`): Mit der alten Zone vergleicht der Kern das
+      Ende mit ihr, die kein Feld zeigt; wer am Ende die Zone des gezeigten
+      Beginns wählt, wie die Ablehnung sagt, träfe sie wieder. Dort heißt
+      es „Setze zuerst den Beginn zurück.“ (`keepRefused`).
+    - **Eine Uhränderung, deren Antworten nicht geschrieben werden können,**
+      fragt beim Speichern trotzdem: Die Frage nennt die Gründe, und es
+      bleiben „Abbrechen“ und, wo die alte Zone gespeichert werden kann,
+      „Zeitzone nicht ändern“. Eine, die nicht zu fragen braucht, gilt
+      still, und das Speichern geht weiter.
+    - **Ein Warten auf gültige Zeiten beim Speichern** ist die Meldung über
+      ungültige Zeiten, die es schon gibt, keine Rückfrage nach H10.
+    - **Die Feldnamen im Konfliktdialog** („Zeitzone Beginn“, „Zeitzone
+      Ende“) kommen erst mit 2f, wenn auch die Editoren so heißen; bis dahin
+      sagen beide die alten Wörter.
+    - **Eine Antwort, die ohne Frage gilt, kommt mit** (`ZoneApplied.answer`),
+      wie eine gewählte: Der Editor hält sie für das Speichern, das mit
+      ihren Minuten die geänderten Vorkommen (95a) und die Kopien (143a)
+      mitnimmt.
+    - **Die Frage nach H10 nennt erst beide Gründe, dann die Frage:** „…
+      Ohne sie bleibt die Serie auf Berlin. Ohne neue Zeitzone speichern?“
+      So bleiben beide Sätze, wo das Speichern zwei Fragen zu einer
+      zusammenlegt (dort zählt nur die Frage der ersten).
+    - **Eine Wahl, die keine Antwort schreiben kann,** sagt „…, denn die
+      Serie lässt sich so nicht verschieben: sie …“; das „sie“ der Gründe
+      meint die Serie, nicht die Zeitzone.
+    - **Die Zeile ohne Zone eines Einzeltermins** nennt keinen anderen Namen
+      von UTC („auch GMT“), auch wo die Suche sie über ihn fand: Sie ist die
+      Uhr des Geräts. Die UTC-Zeile einer Serie in einem Kalender, der keine
+      Zone nehmen kann, sagt, dass UTC dort keine Zone hieße; Gerätekalender,
+      die einzigen solchen Kalender, haben keine Serien (P1).
+    - **Eine ganze Serie, aus einem Vorkommen geöffnet,** fragt nach ihrem
+      eigenen Beginn (`RuleFacts.fromOccurrence`), nicht nach dem des
+      Vorkommens in den Feldern, und die Wochentag-Frage nennt ihn. Eine
+      Antwort rückt das Vorkommen so, wie der Kern jedes Vorkommen der
+      Serie rückt (`movedSlots`): um ihre Wandminuten von seiner Zeit auf der
+      alten Uhr. Ihr erstes Vorkommen ist ihr Beginn und steht, wo die
+      Antwort ihn hinsetzt. Ein geändertes Vorkommen behält seine eigenen
+      Zeiten, denn das Speichern rückt nur seinen Platz in der Serie (95a);
+      einen Beginn, den der Kern nicht rückt oder der kein Vorkommen nennt,
+      lässt die Antwort stehen. Wo die Antwort das Vorkommen gerückt hat,
+      misst das Formular danach an seinem neuen Platz
+      (`ZoneApplied.baselineStart`), und die Ansage spricht vom Termin: „Der
+      Termin beginnt jetzt am …“, denn die Felder zeigen ihn, nicht den
+      Beginn der Serie. Solange die Serie nicht geladen ist, fragt der Editor
+      nichts; er lädt sie zuerst, wie sein Speichern.
+    - **„Ja“ nach H10 muss speichern:** Würde auch die alte Zone abgelehnt
+      (26a, E4, 139a), fragt das Speichern nicht, sondern sagt, dass beides
+      nicht geht: „… Auf Berlin lässt er sich nicht speichern: dieses Gerät
+      kann diese Zeitzone nicht verwenden. Setze zuerst den Beginn zurück.“
+      (`keepRefused`); danach fragt das Speichern nach der neuen Zone, die
+      es auch dann noch ablehnen kann. Bei einer Serie, die ganztägig
+      öffnete, wartet der Kern, was auch ihr Beginn sagt (138a); dort heißt
+      der Ausweg „Schalte „Ganztägig“ wieder ein oder wähle einen anderen
+      Kalender.“ (`undo: 'allDay'`): „Ganztägig“ an speichert ohne Zone,
+      ein anderer Kalender, der sie speichert, auf der alten Zone. Steht das
+      Ende auf einer anderen Zone, die der Kalender nicht speichert, nennt
+      der Satz sie. Im Rest von „Dieses und alle folgenden“, dessen
+      Speichern 2g baut, behält der Kern keine Zone.
+    - **„Zeitzone nicht ändern“, das abgelehnt würde, fehlt:** Würde das
+      Speichern mit der alten Zone abgelehnt, lässt die Wochentag-Frage beim
+      Speichern den Knopf weg und sagt warum: „Auf Berlin bleiben geht
+      nicht: …“ (`keepRefusal`). Sonst verlöre die Wahl die neue Zone, und
+      das Speichern lehnte trotzdem ab. Geht auch keine Antwort, endet die
+      Frage mit dem Ausweg: „Wähle eine andere Zeitzone oder einen anderen
+      Kalender.“; kann das Gerät die alte Zone nicht verwenden (26a), hilft
+      kein Kalender, und sie endet mit „Wähle eine andere Zeitzone, oder
+      setze geänderte Zeiten und Wiederholung zurück; dann lässt sich die
+      Serie auf Berlin speichern.“ Nur
+      beim Speichern (`atSave`); bei einer Wahl im Wähler
+      heißt „Zeitzone nicht ändern“, die Wahl nicht zu nehmen.
+    - **Geänderte Zeiten (26a)** misst die Hülle an den Zeitpunkten und der
+      Regel, mit denen das Formular öffnete (`ZoneReference`), nicht an
+      einem leeren Zeitpunkt: Ein getippter Beginn bleibt geändert, auch
+      nachdem eine Wahl ihn auf eine andere Uhr gesetzt hat, und die
+      Reihenfolge von Tippen und Wählen ändert nichts. Was eine Antwort des
+      Kerns rückt, ist keine Änderung, denn der Kern rechnet es auf der
+      echten Uhr der Serie: Wo das Formular noch auf dem Bezug stand, rückt
+      der Bezug mit (`answeredReference`), Zeiten und Regel je für sich.
+      Sonst lehnte ein Gerät, das die neue Zone nicht kennt, nach der
+      Wochentag-Frage jede Antwort ab.
+    - **Die Wochentag-Frage ohne Antwort, die geht,** sagt jeden Grund
+      einmal: „Die Serie lässt sich nicht auf Tokyo umstellen: …“.
+    - **Die Zeile ohne Zone eines Einzeltermins zählt nicht als Zone:** Die
+      Suche zählt „Keine eigene Zeitzone“ oder „Keine eigene Zeitzone und 3
+      Zeitzonen“. Die Suche nach einem Abstand („+0“) findet sie nicht, denn
+      die Uhr des Geräts hat keinen festen Abstand.
 - **2f — beide Editoren schalten um:** „Zeitzone Beginn“ und „Zeitzone Ende“
   nach ihrer Zeit bei jedem Termin mit Uhrzeit (E1, E2, E4, E6, E7, E9, E10,
   T10, T12, H2, H3, H5); die Hilfe neu („Die Zeitzone eines Termins“). Die
@@ -2049,8 +2224,44 @@ Die Schritte, jeder lässt main lauffähig:
   (Toni kann es ändern): schon in 2f, nicht erst in 2g, denn Graph liest ein
   Vorkommen als Einzeltermin, und 2f bringt jedem Einzeltermin die Wähler
   und die Vorgaben; eine gewählte Zone wäre beim Zurücklesen wieder weg.
+  Mit 2f heißen auch die Felder im Konfliktdialog „Zeitzone Beginn“ und
+  „Zeitzone Ende“ (aus 2e-2). Die Wochentag-Frage beim Speichern kann vier
+  Knöpfe brauchen („Abbrechen“, „Zeitzone nicht ändern“, zwei Antworten);
+  Android zeigt im nativen Pop-up nur drei, dort nimmt das Handy den
+  App-Dialog, wie bei der Frage nach dem Umfang. Die Wochentag-Frage beim
+  Speichern bekommt `keepRefusal` und `ruleZone` des Schritts als
+  `keepRefused`; fehlt `keep`, zeigen Desktop und Handy keinen Knopf
+  „Zeitzone nicht ändern“. `zoneChangesOf` bekommt einen `ZoneReference`
+  aus den Zeitpunkten und der Regel, mit denen das Formular öffnete, und
+  der Editor rückt ihn nach jeder Antwort, die er anwendet, mit
+  `answeredReference`; `appliedAnswer` bekommt die Frage des Schritts. Eine
+  ganze Serie, aus einem Vorkommen geöffnet, gibt der Hülle den Beginn der
+  Serie und ob das Vorkommen geändert ist (`RuleFacts.fromOccurrence`),
+  erst wenn die Serie geladen ist; sie nennt in der Wochentag-Frage
+  `question.start`, misst danach an `ZoneApplied.baselineStart` und sagt
+  die Wahl mit `subject: 'event'`. Die Ansage nimmt
+  `ZoneApplied.startMoved`. Nach einer Antwort ist ihr Beginn der der
+  Antwort (`answer.start`), Regel und Ausnahmen die der Antwort. Ihr
+  Speichern liest die Serie, wie die Antwort sie lässt
+  (`zoneAppliedSeries`), und rückt die Plätze der geänderten Vorkommen um
+  die Minuten der Antwort (`zoneShift`, 95a), wie bei der Serie selbst. Der
+  Desktop schließt heute beides für `isOccurrence` aus, das Handy nur
+  `zoneShift`; dort öffnet heute kein Weg ein Vorkommen als ganze Serie mit
+  Zonenwahl. Die Änderung am Vorkommen misst jede Stelle, die sie liest, an
+  der Serie, wie die Antwort sie lässt, und an `baselineStart` statt am
+  geöffneten Vorkommen: das Speichern (`seriesTimesFromOccurrenceEdit`, auf
+  dem Handy `seededOccurrence`) wie `ruleFrame`, aus dem das Feld
+  Wiederholung, sein Satz und das Ende lesen (Desktop `ruleFrame` mit
+  `wholeSeriesMaster` und `event`, Handy mit `seeded`). Sonst zählte die
+  Antwort ein zweites Mal, und das Feld sagte „jeden Montag“, wo das
+  Speichern Dienstag schreibt.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
-  Abschluss.
+  Abschluss. Im Rest von „Dieses und alle folgenden“ behält der Kern keine
+  Zone (`keepRuleZoneStep` ist `null`, `keepRefusal` trotzdem `null`): Die
+  Wochentag-Frage beim Speichern darf dort kein „Zeitzone nicht ändern“
+  zeigen, und wartet die neue Uhr dort auf den verschobenen Beginn
+  (`wait`), hat „Ohne neue Zeitzone speichern?“ kein „Ja“, das sich
+  anwenden ließe; was dort gefragt wird, baut 2g mit dessen Speichern.
 
 ## Fallen, die still etwas kaputt machen würden
 

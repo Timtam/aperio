@@ -81,6 +81,74 @@ describe('the weekday question (138a)', () => {
     ]);
   });
 
+  it('offers „Abbrechen“ only where it is asked at a save (H9)', () => {
+    const change = askAbout('FREQ=WEEKLY;BYDAY=SU,WE');
+    const asked = { change, start: SUNDAY_LATE, rrule: 'FREQ=WEEKLY;BYDAY=SU,WE', zone: BERLIN, language: 'de', t: de };
+    expect(weekdayQuestion(asked).cancel).toBeUndefined();
+    const atSave = weekdayQuestion({ ...asked, atSave: true });
+    expect(atSave.cancel).toBe('Abbrechen');
+    expect(atSave.keep).toBe('Zeitzone nicht ändern');
+    // No answer left: the title asks no weekday.
+    const refused = { outcome: 'refused', reason: 'skipped_time' } as const;
+    const none = weekdayQuestion({ ...asked, change: { ...change, asNow: refused, asRule: refused }, atSave: true });
+    expect([none.title, none.answers]).toEqual(['Neue Zeitzone nicht möglich', []]);
+    // It says why, each reason once.
+    expect(none.message).toBe(
+      'Die Serie lässt sich nicht auf Berlin umstellen: der Beginn oder ein gelöschter Termin fiele in die Stunde, die die Uhren in Berlin überspringen.',
+    );
+    const twice = weekdayQuestion({
+      ...asked,
+      change: { ...change, asNow: refused, asRule: { outcome: 'refused', reason: 'set_position' } },
+      atSave: true,
+    });
+    expect(twice.message).toBe(
+      'Die Serie lässt sich nicht auf Berlin umstellen: sie wählt eine Position im Zeitraum, etwa den letzten Werktag; der Beginn oder ein gelöschter Termin fiele in die Stunde, die die Uhren in Berlin überspringen.',
+    );
+    expect(weekdayQuestion(asked).title).toBe('Welcher Wochentag soll gelten?');
+  });
+
+  it('leaves „Zeitzone nicht ändern“ out where keeping the zone would be refused, and says why', () => {
+    const change = askAbout('FREQ=WEEKLY;BYDAY=SU,WE');
+    const asked = { change, start: SUNDAY_LATE, rrule: 'FREQ=WEEKLY;BYDAY=SU,WE', zone: BERLIN, language: 'de', t: de };
+    const keepRefused = {
+      refusal: { reason: 'not_storable', edge: 'start', zone: 'America/New_York' },
+      ruleZone: 'America/New_York',
+    } as const;
+    const question = weekdayQuestion({ ...asked, atSave: true, keepRefused });
+    expect([question.keep, question.cancel]).toEqual([undefined, 'Abbrechen']);
+    expect(question.answers).toHaveLength(2);
+    expect(question.message).toMatch(
+      /die Regel sagt jeden Mittwoch und Sonntag\. Auf New York bleiben geht nicht: dieser Kalender kann diese Zeitzone nicht speichern\.$/,
+    );
+    // With no answer left either, both reasons are said.
+    const refused = { outcome: 'refused', reason: 'skipped_time' } as const;
+    const none = weekdayQuestion({
+      ...asked,
+      change: { ...change, asNow: refused, asRule: refused },
+      atSave: true,
+      keepRefused,
+    });
+    expect(none.message).toMatch(
+      /^Die Serie lässt sich nicht auf Berlin umstellen: .*\. Auf New York bleiben geht nicht: .*\. Wähle eine andere Zeitzone oder einen anderen Kalender\.$/,
+    );
+    // For a zone this device cannot use, no calendar helps: the changes put
+    // back keep it (26a).
+    const unusable = weekdayQuestion({
+      ...asked,
+      change: { ...change, asNow: refused, asRule: refused },
+      atSave: true,
+      keepRefused: { refusal: { reason: 'unusable', zone: 'America/New_York' }, ruleZone: 'America/New_York' },
+    });
+    expect(unusable.message).toMatch(
+      /Auf New York bleiben geht nicht: dieses Gerät kann diese Zeitzone nicht verwenden\. Wähle eine andere Zeitzone, oder setze geänderte Zeiten und Wiederholung zurück; dann lässt sich die Serie auf New York speichern\.$/,
+    );
+    // Only a save keeps the zone: asked at a pick, it is offered as ever.
+    const atPick = weekdayQuestion({ ...asked, keepRefused });
+    expect([atPick.keep, atPick.message.includes('bleiben geht nicht')]).toEqual(['Zeitzone nicht ändern', false]);
+    // Nothing refused: the question offers it as before.
+    expect(weekdayQuestion({ ...asked, atSave: true, keepRefused: null }).keep).toBe('Zeitzone nicht ändern');
+  });
+
   it('leaves out an answer that cannot be carried out, and says why', () => {
     const change = askAbout('FREQ=WEEKLY;BYDAY=SU,WE');
     const question = weekdayQuestion({

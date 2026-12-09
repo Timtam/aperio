@@ -11,6 +11,8 @@ import { fieldInstant } from './clockFields';
 import { seriesDayKey } from './recurrence';
 import { describeRecurrence, recurrenceDaysText } from './recurrenceSummary';
 import type { ClockChangeAnswer, ClockChangeRefusal, SeriesClockChange } from './seriesClock';
+import type { ZoneFormKind } from './generated/ZoneFormKind';
+import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneOffsets } from './types';
 import { clockIntlZone, clockRangeText, zoneCityName } from './zoneFormText';
 import { listedZoneLabels, zoneChoice, zoneEntryText } from './zoneList';
@@ -26,11 +28,18 @@ function upperFirst(text: string): string {
 
 /**
  * The zone in effect as the button and the announcements name it, its offset
- * at the series' start (`offsets`, from `zoneOffsets`): „Berlin, Europa,
+ * at the edge's instant (`offsets`, from `zoneOffsets`): „Berlin, Europa,
  * UTC+02:00“, „Europe/Kiev (nicht in Aperios Liste)“, „UTC (ohne
- * Sommerzeit)“.
+ * Sommerzeit)“. A single without a zone, or on a UTC name, stands on the
+ * device's clock (E10): „Keine eigene Zeitzone (Uhr dieses Geräts)“, and a
+ * name Aperio cannot read says so without a series.
  */
-export function zoneChoiceEntry(zone: string | null, offsets: ZoneOffsets, t: Translate): string {
+export function zoneChoiceEntry(
+  zone: string | null,
+  offsets: ZoneOffsets,
+  t: Translate,
+  kind: ZoneFormKind = 'series',
+): string {
   const placed = zoneChoice(zone, null).stored;
   switch (placed.kind) {
     case 'listed':
@@ -38,9 +47,11 @@ export function zoneChoiceEntry(zone: string | null, offsets: ZoneOffsets, t: Tr
     case 'not_listed':
       return t('dialogs.seriesTimeZone.notListed', { name: placed.name });
     case 'unreadable':
-      return t('dialogs.seriesTimeZone.unreadable', { name: placed.name });
+      return t(`dialogs.seriesTimeZone.${kind === 'single' ? 'unreadableSingle' : 'unreadable'}`, {
+        name: placed.name,
+      });
     case 'utc':
-      return zoneEntryText(null, null, t);
+      return kind === 'single' ? t('dialogs.seriesTimeZone.noOwnZone') : zoneEntryText(null, null, t);
   }
 }
 
@@ -57,7 +68,7 @@ function onClock(at: string, zone: string | null, language: string): string {
 /** The days a rule repeats on, starting on `day` (`YYYY-MM-DD` on the
  *  rule's own clock): „jeden Montag“; the rule's own days where it has no
  *  words for them. */
-function daysOn(rrule: string, day: string, language: string, t: Translate): string {
+export function daysOn(rrule: string, day: string, language: string, t: Translate): string {
   const summary = describeRecurrence({ rrule, start: day, last_day: null });
   return recurrenceDaysText(summary, { t, language }) ?? t('dialogs.seriesTimeZone.question.ownDays');
 }
@@ -74,7 +85,7 @@ function closed(sentence: string): string {
 }
 
 /** Why an answer cannot be carried out, as a clause. */
-function refusalText(reason: ClockChangeRefusal, zone: string | null, t: Translate): string {
+export function refusalText(reason: ClockChangeRefusal, zone: string | null, t: Translate): string {
   return t(`dialogs.moveScope.refusal.${reason}`, { clock: zoneCityName(zone) });
 }
 
@@ -92,10 +103,31 @@ export interface WeekdayQuestionText {
    *  no button. Every button has it as its description. */
   message: string;
   /** „Zeitzone nicht ändern“: on the desktop first, with the first focus,
-   *  and Escape does it; on the phone the native alert's Cancel. */
-  keep: string;
+   *  and Escape does it; on the phone the native alert's Cancel. Asked at a
+   *  save (H9), it puts the start back on the rule's zone and saves on;
+   *  left out there where that save would be refused too (`keepRefused`),
+   *  and the message says why. */
+  keep?: string;
+  /** „Abbrechen“, only where the question is asked at a save (H9): nothing
+   *  is saved. Escape and the native alert's Cancel do it there, not
+   *  „Zeitzone nicht ändern“. */
+  cancel?: string;
   /** The answers that can be carried out, as the rule says first. */
   answers: WeekdayAnswerButton[];
+}
+
+/**
+ * Why the series' zone `ruleZone` cannot be kept at a save (H9, H10), as the
+ * rest of a sentence: „dieser Kalender kann diese Zeitzone nicht speichern“;
+ * an end that stands on another zone is named: „dieser Kalender kann die
+ * Zeitzone New York des Endes nicht speichern“.
+ */
+export function keepRefusedWhy(refusal: ZoneSaveRefusal, ruleZone: string | null, t: Translate): string {
+  const key = 'dialogs.event.zone.keepRuleZone.why';
+  if (refusal.reason === 'not_storable' && refusal.edge === 'end' && refusal.zone !== ruleZone) {
+    return t(`${key}.not_storable_end`, { zone: zoneCityName(refusal.zone) });
+  }
+  return t(`${key}.${refusal.reason}`);
 }
 
 /**
@@ -105,10 +137,11 @@ export interface WeekdayQuestionText {
  * - message „In Berlin fällt der Beginn auf Dienstag, 16. Juni, 00:30; die
  *   Regel sagt jeden Montag.“, and for each answer that cannot be carried out
  *   why („… geht nicht: {Grund}.“), its button left out;
- * - buttons „Zeitzone nicht ändern“, „Jeden Montag, wie die Regel sagt
- *   (Termine rücken einen Tag vor)“ (vor: to an earlier day, zurück: to a
- *   later one; left out where the events do not all move alike) and
- *   „Jeden Dienstag, wo die Termine jetzt liegen“.
+ * - buttons „Zeitzone nicht ändern“ (left out at a save where keeping the
+ *   series' zone would be refused, `keepRefused`), „Jeden Montag, wie die
+ *   Regel sagt (Termine rücken einen Tag vor)“ (vor: to an earlier day,
+ *   zurück: to a later one; left out where the events do not all move
+ *   alike) and „Jeden Dienstag, wo die Termine jetzt liegen“.
  *
  * `start` is the series' start as the form holds it, `rrule` its rule, `zone`
  * the zone chosen (`null` for UTC).
@@ -120,6 +153,15 @@ export function weekdayQuestion(args: {
   zone: string | null;
   language: string;
   t: Translate;
+  /** Asked at a save after a switch (H8, H9): with „Abbrechen“. */
+  atSave?: boolean;
+  /** At a save (`atSave`), why keeping the series' zone on `ruleZone` would
+   *  be refused too (the save step's `keepRefusal`): „Auf Berlin bleiben geht
+   *  nicht: …“, and no „Zeitzone nicht ändern“. With no answer left either,
+   *  the message ends with the way out: another zone or another calendar,
+   *  or, for a zone this device cannot use, another zone or the changes put
+   *  back. */
+  keepRefused?: { refusal: ZoneSaveRefusal; ruleZone: string | null } | null;
 }): WeekdayQuestionText {
   const { change, start, rrule, zone, language, t } = args;
   const clock = zoneCityName(zone);
@@ -136,6 +178,7 @@ export function weekdayQuestion(args: {
     ),
   ];
   const answers: WeekdayAnswerButton[] = [];
+  const refusals: string[] = [];
   const asRule = change.asRule;
   if (asRule.outcome === 'changed') {
     // How far the events move. Each falls now on its day on the old clock
@@ -166,6 +209,7 @@ export function weekdayQuestion(args: {
             }),
     });
   } else {
+    refusals.push(refusalText(asRule.reason, zone, t));
     lines.push(
       t('dialogs.seriesTimeZone.question.refused.rule', {
         days: upperFirst(ruleDays),
@@ -182,14 +226,42 @@ export function weekdayQuestion(args: {
       }),
     });
   } else {
+    refusals.push(refusalText(asNow.reason, zone, t));
     lines.push(
       t('dialogs.seriesTimeZone.question.refused.now', { reason: refusalText(asNow.reason, zone, t) }),
     );
   }
+  // Only a save can keep the series' zone (H9), and only there is
+  // „Abbrechen“ the way to say no.
+  const keepRefused = args.atSave === true ? (args.keepRefused ?? null) : null;
+  // Asked at a save with no answer left (H9), it asks no weekday and says
+  // each reason once.
+  const none = answers.length === 0;
+  const keepLine =
+    keepRefused === null
+      ? []
+      : [
+          t('dialogs.seriesTimeZone.question.refused.keep', {
+            clock: zoneCityName(keepRefused.ruleZone),
+            why: keepRefusedWhy(keepRefused.refusal, keepRefused.ruleZone, t),
+          }),
+          // Another calendar cannot make a zone this device refuses usable:
+          // another zone can, or the changes put back keep it (26a).
+          ...(!none
+            ? []
+            : keepRefused.refusal.reason === 'unusable'
+              ? [t('dialogs.seriesTimeZone.question.putBack', { clock: zoneCityName(keepRefused.ruleZone) })]
+              : [t('dialogs.seriesTimeZone.question.otherZone')]),
+        ];
+  const noneLine = t('dialogs.seriesTimeZone.question.messageNone', {
+    clock,
+    reasons: [...new Set(refusals)].join('; '),
+  });
   return {
-    title: t('dialogs.seriesTimeZone.question.title'),
-    message: lines.join(' '),
-    keep: t('dialogs.seriesTimeZone.question.keep'),
+    title: t(`dialogs.seriesTimeZone.question.${none ? 'titleNone' : 'title'}`),
+    message: [...(none ? [noneLine] : lines), ...keepLine].join(' '),
+    ...(keepRefused === null ? { keep: t('dialogs.seriesTimeZone.question.keep') } : {}),
+    ...(args.atSave === true ? { cancel: t('dialogs.cancel') } : {}),
     answers,
   };
 }

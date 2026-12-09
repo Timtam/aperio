@@ -24,6 +24,7 @@ import {
   installTailExceptionsRules,
   installSeriesClockRules,
   installZoneListRules,
+  installEventZoneFormRules,
   installTaskPriorityRules,
   installTextCollation,
   type TaskPriority,
@@ -235,6 +236,12 @@ installZoneListRules({
   zoneChoiceJson: (inputJson) => CalFfi.zoneChoice(inputJson),
   zoneOffsetsJson: (inputJson) => CalFfi.zoneOffsets(inputJson),
   zoneGroupsJson: (inputJson) => CalFfi.zoneGroups(inputJson),
+});
+
+// The zone part of an event's form: how its two edges open, show, save, and
+// what a pick, a switch and keeping the series' zone do (H7). Synchronous.
+installEventZoneFormRules({
+  eventZoneFormJson: (questionJson) => CalFfi.eventZoneForm(questionJson),
 });
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

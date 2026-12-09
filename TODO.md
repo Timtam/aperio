@@ -1136,8 +1136,18 @@ Vorschläge sind nicht aufgenommen.
       durch, Warten und Wochentag-Frage kommen erst beim Speichern. 2e-1
       gebaut: Der Kern antwortet danach (das Speichern nennt die
       ausstehende Uhränderung, „Zeitzone nicht ändern“ ist eine eigene
-      Operation, die Liste markiert nach dem Kern); noch fragt ihn
-      niemand. Weiter mit 2e-2.
+      Operation, die Liste markiert nach dem Kern). 2e-2 gebaut:
+      `shared/eventZoneForm.ts` ist die Hülle um die Tür (auf dem Desktop,
+      im Handy und in vitest eingehängt), `shared/zoneEdgeText.ts` hat die
+      Wörter je Rand, deutsch und englisch; noch ruft sie kein Editor.
+      Weiter mit 2f (mit den Feldnamen im Konfliktdialog, auf Android
+      der App-Dialog für die Wochentag-Frage mit vier Knöpfen, und eine
+      ganze Serie aus einem Vorkommen gibt der Hülle ihren eigenen Beginn
+      und ob das Vorkommen geändert ist, erst wenn die Serie geladen ist,
+      und speichert die Serie, wie die Antwort sie lässt, auch in
+      `ruleFrame` (Feld Wiederholung, sein Satz, das Ende) gemessen an
+      `baselineStart`; jede angewandte Antwort rückt den Bezug der
+      Änderungen mit `answeredReference`).
 - [ ] **Exchange: ein ganztägiger Termin mit zwei weit auseinander
       liegenden Zonen.** `plan_update_in`
       (crates/adapter-ews/src/mapping.rs) schreibt Beginn und Ende eines

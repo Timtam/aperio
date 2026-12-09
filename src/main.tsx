@@ -27,6 +27,7 @@ import {
   installTailExceptionsRules,
   installSeriesClockRules,
   installZoneListRules,
+  installEventZoneFormRules,
 } from '@aperio/shared';
 
 import { hostTzdataVersion } from './api/client';
@@ -90,6 +91,7 @@ import {
   zoneChoiceJson,
   zoneOffsetsJson,
   zoneGroupsJson,
+  eventZoneFormJson,
 } from './wasm/coreRules';
 import i18n from './i18n';
 import './styles.css';
@@ -263,6 +265,10 @@ initCoreRules()
       zoneOffsetsJson,
       zoneGroupsJson,
     });
+
+    // The zone part of an event's form: how its two edges open, show, save,
+    // and what a pick, a switch and keeping the series' zone do (H7).
+    installEventZoneFormRules({ eventZoneFormJson });
 
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <React.StrictMode>

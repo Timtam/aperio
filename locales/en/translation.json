@@ -1984,7 +1984,60 @@
         "repeatOff": "No repeat. The times are now on this device's clock: {{times}}.",
         "repeatOffTyped": "No repeat. The times are now on this device's clock.",
         "repeatOn": "Series time zone: {{clock}}. The times are now on this clock: {{times}}.",
-        "repeatOnTyped": "Series time zone: {{clock}}. The times are now on this clock."
+        "repeatOnTyped": "Series time zone: {{clock}}. The times are now on this clock.",
+        "startTitle": "Start time zone",
+        "endTitle": "End time zone",
+        "bothTitle": "Start and end time zone",
+        "startButton": "Start time zone: {{entry}}",
+        "endButton": "End time zone: {{entry}}",
+        "endZoneRefused": "This calendar keeps no time zone of its own for the end. Choose the same time zone for start and end, or another calendar.",
+        "keepsZoneSave": "This calendar cannot take an event's time zone away. Choose a time zone under {{edge}}.",
+        "repeatOffStart": "No repeat. The start time is now on this device's clock: {{time}}.",
+        "repeatOffStartTyped": "No repeat. The start time is now on this device's clock.",
+        "repeatOnStart": "Start time zone: {{clock}}. The times are now on this clock: {{times}}.",
+        "repeatOnStartTyped": "Start time zone: {{clock}}. The times are now on this clock.",
+        "repeatOnStartOnly": "Start time zone: {{clock}}. The start time is now on this clock: {{time}}.",
+        "repeatOnStartOnlyTyped": "Start time zone: {{clock}}. The start time is now on this clock.",
+        "keepRuleZone": {
+          "title": "Save without the new time zone?",
+          "reason": "The new start time zone can only apply once the changed start is saved.",
+          "notStorable": "This calendar cannot store the time zone {{clock}}.",
+          "stays": "Without it, the series stays on {{clock}}.",
+          "ask": "Save without the new time zone?",
+          "yes": "Yes",
+          "no": "No",
+          "refused": "It cannot be saved on {{clock}}: {{why}}.",
+          "why": {
+            "unusable": "this device cannot use that time zone",
+            "not_storable": "this calendar cannot store that time zone",
+            "not_storable_end": "this calendar cannot store the end's time zone {{zone}}",
+            "end_zone": "this calendar keeps no time zone of its own for the end",
+            "keeps_zone": "this calendar cannot take an event's time zone away"
+          },
+          "undo": "Put the start back first.",
+          "undoAllDay": "Turn “All day” back on, or choose another calendar."
+        },
+        "announce": {
+          "picked": "{{edge}}: {{clock}}.",
+          "followed": "{{edge}} also {{clock}}.",
+          "followedNoOwnZone": "{{edge}} also without a time zone of its own.",
+          "typed": "The times stay as typed and now apply on this clock: {{times}}.",
+          "typedNoTimes": "The times stay as typed and now apply on this clock.",
+          "typedStart": "The start time stays as typed and now applies on this clock: {{time}}.",
+          "typedEnd": "The end time stays as typed and now applies on this clock: {{time}}.",
+          "typedEdgeNoTime": "The time stays as typed and now applies on this clock.",
+          "sameInstantEvent": "The event starts at the same moment: {{times}} on this clock.",
+          "sameInstantSeries": "The series starts at the same moment: {{times}} on this clock.",
+          "sameInstantStart": "The start stays at the same moment: {{time}} on this clock.",
+          "sameInstantEnd": "The end stays at the same moment: {{time}} on this clock.",
+          "startMoved": "The series now starts on {{start}} on this clock.",
+          "startMovedEvent": "The event now starts on {{start}} on this clock.",
+          "repeats": "Repeats {{days}}.",
+          "unchanged": "{{edge}} not changed: {{entry}}",
+          "refused": "{{edge}} not changed, because the series cannot move this way: {{reason}}.",
+          "saveStartFirst": "{{edge}} not changed: save the changed start first, then choose the time zone.",
+          "validTimesFirst": "{{edge}} not changed: enter a valid start and end first."
+        }
       },
       "prefillCalendarReadOnly": "The earlier appointment is in \"{{calendar}}\", which cannot take new appointments. The calendar below stays as it is.",
       "prefillCalendarUnknown": "The calendar the earlier appointment is in is not available here. The calendar below stays as it is.",
@@ -2600,9 +2653,13 @@
       "headDevice": "This device: {{entry}}",
       "notListed": "{{name}} (not in Aperio's list)",
       "unreadable": "{{name}} (Aperio cannot read this time zone; the series repeats on UTC)",
+      "noOwnZone": "No time zone of its own (this device's clock)",
+      "unreadableSingle": "{{name}} (Aperio cannot read this time zone; the times are on this device's clock)",
       "mark": {
         "calendar": "{{entry}} (this calendar cannot store this time zone)",
-        "device": "{{entry}} (this device cannot use this time zone)"
+        "device": "{{entry}} (this device cannot use this time zone)",
+        "keepsZone": "{{entry}} (this calendar cannot take an event's time zone away)",
+        "keepsZoneUtc": "{{entry}} (UTC would mean no time zone here, and this calendar cannot take an event's time zone away)"
       },
       "markGroup": {
         "calendar": "{{entry}} (this calendar can store none of these time zones)",
@@ -2621,6 +2678,9 @@
       "alsoKnownAs": "{{entry}} (also {{alias}})",
       "count_one": "One time zone",
       "count_other": "{{count}} time zones",
+      "countNoOwnZone": "No time zone of its own",
+      "countWithNoOwnZone_one": "No time zone of its own and one time zone",
+      "countWithNoOwnZone_other": "No time zone of its own and {{count}} time zones",
       "noMatch": "No time zone matches “{{query}}”.",
       "clockFixed": "{{offset}}, no daylight saving time",
       "clockSeasonal": "{{standard}}, daylight saving time {{summer}}",
@@ -2647,7 +2707,9 @@
       "button": "Series time zone: {{entry}}",
       "question": {
         "title": "Which weekday should apply?",
+        "titleNone": "New time zone not possible",
         "message": "In {{clock}} the start falls on {{start}}; the rule says {{days}}.",
+        "messageNone": "The series cannot be moved onto {{clock}}: {{reasons}}.",
         "ownDays": "its own days",
         "keep": "Don't change the time zone",
         "asRule": "{{days}}, as the rule says",
@@ -2658,8 +2720,11 @@
         "asNow": "{{days}}, where the events fall now",
         "refused": {
           "rule": "{{days}}, as the rule says, is not possible: {{reason}}.",
-          "now": "The days where the events fall now are not possible: {{reason}}."
-        }
+          "now": "The days where the events fall now are not possible: {{reason}}.",
+          "keep": "Staying on {{clock}} is not possible: {{why}}."
+        },
+        "otherZone": "Choose another time zone or another calendar.",
+        "putBack": "Choose another time zone, or put the changed times and repeat back; then the series can be saved on {{clock}}."
       },
       "announce": {
         "typed": "Series time zone: {{clock}}. The times stay as typed and now apply on this clock: {{times}}.",

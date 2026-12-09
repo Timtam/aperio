@@ -257,3 +257,89 @@ describe('unusableZones', () => {
     expect(unusableZones(listed, null)).toEqual(unusableZones(listed, 'Europe/Berlin'));
   });
 });
+
+describe("a single's list (E10, H3)", () => {
+  /** The rows for a single: its row without a zone stands where a series'
+   *  UTC row stands. */
+  function singleRows(query: string, over: { stored?: string | null; keepsZone?: boolean } = {}) {
+    const stored = over.stored ?? null;
+    const device = 'Europe/Berlin';
+    const groups = zoneGroups({ today: TODAY, stored, device, calendar_zones: 'all', unusable: [] });
+    return zonePickerList({
+      query,
+      groups,
+      offsets: zoneOffsets(START, TODAY),
+      regionNames: zoneRegionNames(de),
+      stored,
+      device,
+      t: de,
+      formatDay: day,
+      kind: 'single',
+      keepsZone: over.keepsZone,
+    });
+  }
+
+  it('names the row without a zone as the device clock, above the list and in a search for UTC', () => {
+    expect(row(singleRows('', { stored: 'Europe/Paris' }), 'head-utc')).toMatchObject({
+      text: 'Keine eigene Zeitzone (Uhr dieses Geräts)',
+      selectable: true,
+      pick: { kind: 'zone', zone: null },
+    });
+    const found = singleRows('UTC');
+    expect(row(found, 'utc').text).toBe('Keine eigene Zeitzone (Uhr dieses Geräts)');
+    // Found by an alias of UTC's, it is still the device's clock, no GMT.
+    expect(row(singleRows('GMT'), 'utc').text).toBe('Keine eigene Zeitzone (Uhr dieses Geräts)');
+    // The count names it rather than counting it as a zone.
+    expect(found.count).toBe('Keine eigene Zeitzone');
+    const mixed = singleRows('u');
+    expect(mixed.rows.some((r) => r.key === 'utc')).toBe(true);
+    const cities = mixed.rows.filter((r) => r.key.startsWith('zone-')).length;
+    expect(mixed.count).toBe(`Keine eigene Zeitzone und ${cities} Zeitzonen`);
+  });
+
+  it('leaves the row without a zone out of an offset search: the device clock has no offset', () => {
+    const zero = singleRows('+0');
+    expect(zero.rows.some((r) => r.key === 'utc')).toBe(false);
+    expect(zero.count).toBe('4 Gruppen');
+    expect(rows('+0').count).toBe('UTC und 4 Gruppen');
+  });
+
+  it('marks the row without a zone where the calendar cannot take the zone away', () => {
+    const kept = singleRows('', { stored: 'Europe/Paris', keepsZone: true });
+    expect(row(kept, 'head-utc')).toMatchObject({
+      text: 'Keine eigene Zeitzone (Uhr dieses Geräts) (dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)',
+      selectable: false,
+    });
+    expect(row(singleRows('UTC', { stored: 'Europe/Paris', keepsZone: true }), 'utc').selectable).toBe(false);
+  });
+
+  it('says a name Aperio cannot read without a series', () => {
+    expect(row(singleRows('', { stored: 'Pacific Standard Time' }), 'head-current').text).toBe(
+      'Aktuell: Pacific Standard Time (Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts)',
+    );
+  });
+
+  it("says why a series' UTC row is no choice where the calendar keeps a zone", () => {
+    const groups = zoneGroups({ today: TODAY, stored: 'Europe/Paris', device: 'Europe/Berlin', calendar_zones: 'all', unusable: [] });
+    const list = zonePickerList({
+      query: '',
+      groups,
+      offsets: zoneOffsets(START, TODAY),
+      regionNames: zoneRegionNames(de),
+      stored: 'Europe/Paris',
+      device: 'Europe/Berlin',
+      t: de,
+      formatDay: day,
+      kind: 'series',
+      keepsZone: true,
+    });
+    expect(row(list, 'head-utc')).toMatchObject({
+      text: 'UTC (ohne Sommerzeit) (UTC hieße hier keine Zeitzone, und dieser Kalender kann einem Termin seine Zeitzone nicht nehmen)',
+      selectable: false,
+    });
+  });
+
+  it("leaves a series' rows as they were", () => {
+    expect(row(rows(''), 'head-utc').text).toBe('UTC (ohne Sommerzeit)');
+  });
+});
