@@ -197,7 +197,25 @@ clear_zone?: boolean,
  * The same as [`clear_zone`](Self::clear_zone), for the end's zone
  * ([`end_tzid`](Self::end_tzid)).
  */
-clear_end_zone?: boolean, created_at: string, updated_at: string, 
+clear_end_zone?: boolean, 
+/**
+ * Transient write-only signal: the edit names another zone at its start
+ * than the copy the host last read, compared as text
+ * (`event_diff::changed_zones`; DESIGN-event-time-zone.md, 2f). A writer
+ * that spells a zone in its platform's own names (the device calendar,
+ * P2) respells only such an edge: one left as read goes back as read
+ * (3a), as a read name the platform lists under another
+ * (`Asia/Calcutta` where it lists `Asia/Kolkata`) would otherwise come
+ * back renamed. Needs no version tag, as a respelling takes nothing
+ * away. Never on an all-day event. NOT persisted and meaningless on a
+ * read.
+ */
+zone_changed?: boolean, 
+/**
+ * The same as [`zone_changed`](Self::zone_changed), for the end's zone
+ * ([`end_tzid`](Self::end_tzid)).
+ */
+end_zone_changed?: boolean, created_at: string, updated_at: string, 
 /**
  * Provider ETag / sync tag, used for optimistic-concurrency on push.
  */

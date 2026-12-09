@@ -405,6 +405,22 @@ pub struct Event {
     /// ([`end_tzid`](Self::end_tzid)).
     #[serde(default, skip_serializing_if = "is_false")]
     pub clear_end_zone: bool,
+    /// Transient write-only signal: the edit names another zone at its start
+    /// than the copy the host last read, compared as text
+    /// (`event_diff::changed_zones`; DESIGN-event-time-zone.md, 2f). A writer
+    /// that spells a zone in its platform's own names (the device calendar,
+    /// P2) respells only such an edge: one left as read goes back as read
+    /// (3a), as a read name the platform lists under another
+    /// (`Asia/Calcutta` where it lists `Asia/Kolkata`) would otherwise come
+    /// back renamed. Needs no version tag, as a respelling takes nothing
+    /// away. Never on an all-day event. NOT persisted and meaningless on a
+    /// read.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub zone_changed: bool,
+    /// The same as [`zone_changed`](Self::zone_changed), for the end's zone
+    /// ([`end_tzid`](Self::end_tzid)).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub end_zone_changed: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// Provider ETag / sync tag, used for optimistic-concurrency on push.
@@ -637,6 +653,8 @@ impl Event {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zone_changed: false,
+            end_zone_changed: false,
             ..self.clone()
         }
     }
@@ -1545,6 +1563,7 @@ mod as_read_tests {
             "original_left_in": "private", "keep_attendees": true,
             "keep_fields": ["title"], "clear_attendees": true, "clear_recurrence": true,
             "clear_zone": true, "clear_end_zone": true, "zones_read_only": true,
+            "zone_changed": true, "end_zone_changed": true,
             "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-28T00:00:00Z",
             "etag": "ck2"
         }))
@@ -1564,6 +1583,8 @@ mod as_read_tests {
             "clear_recurrence",
             "clear_zone",
             "clear_end_zone",
+            "zone_changed",
+            "end_zone_changed",
         ] {
             assert!(json.get(signal).is_none(), "{signal} stayed: {json}");
         }

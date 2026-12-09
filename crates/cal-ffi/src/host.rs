@@ -12719,6 +12719,8 @@ mod tests {
                 clear_recurrence: false,
                 clear_zone: false,
                 clear_end_zone: false,
+                zone_changed: false,
+                end_zone_changed: false,
                 zones_read_only: false,
                 organized_elsewhere: false,
                 id: id.to_string(),
@@ -16150,7 +16152,8 @@ mod tests {
         assert!(!bare.end_zone);
         assert_eq!(bare.time_zones, cal_core::CalendarZones::Every);
         // A new event's zone goes out as the platform lists it; an update
-        // sends a read zone as read (3a), though the list names it otherwise.
+        // sends a read zone as read (3a), though the list names it otherwise,
+        // and a zone it names anew as a create does (2f).
         let mut said = serde_json::Map::new();
         said.insert(key.to_string(), names["sample"].clone());
         let event = serde_json::json!({
@@ -16218,12 +16221,23 @@ mod tests {
                 .block_on(adapter.get_events("7", range))
                 .unwrap()
                 .remove(0);
-            runtime.block_on(adapter.update_event(read)).unwrap();
+            runtime
+                .block_on(adapter.update_event(read.clone()))
+                .unwrap();
             assert_eq!(
                 last_written(&bridge)["tzid"],
                 serde_json::json!(chosen),
                 "{chosen}"
             );
+            // A zone the edit names anew (the host marks it, 2f) goes out
+            // as a create's does.
+            runtime
+                .block_on(adapter.update_event(cal_core::Event {
+                    zone_changed: true,
+                    ..read
+                }))
+                .unwrap();
+            assert_eq!(&last_written(&bridge)["tzid"], sent, "{chosen}");
         }
     }
 

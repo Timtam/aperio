@@ -189,6 +189,8 @@ pub fn events_for_contacts(
                 clear_recurrence: false,
                 clear_zone: false,
                 clear_end_zone: false,
+                zone_changed: false,
+                end_zone_changed: false,
                 zones_read_only: false,
                 organized_elsewhere: false,
                 send_invitations: false,

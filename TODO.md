@@ -1140,8 +1140,12 @@ Vorschläge sind nicht aufgenommen.
       `shared/eventZoneForm.ts` ist die Hülle um die Tür (auf dem Desktop,
       im Handy und in vitest eingehängt), `shared/zoneEdgeText.ts` hat die
       Wörter je Rand, deutsch und englisch; noch ruft sie kein Editor.
-      Weiter mit 2f (mit den Feldnamen im Konfliktdialog, auf Android
-      der App-Dialog für die Wochentag-Frage mit vier Knöpfen, und eine
+      2f in drei Teilen; 2f-1 gebaut: Ein Ändern im Gerätekalender schickt
+      eine neu genannte Zone in der Schreibweise der Plattform, eine
+      gelesene wie gelesen (der Host markiert die Ränder); sichtbar ändert
+      sich nichts. Weiter mit 2f-2 und 2f-3 (mit den Feldnamen im
+      Konfliktdialog, auf Android der App-Dialog für die Wochentag-Frage
+      mit vier Knöpfen, und eine
       ganze Serie aus einem Vorkommen gibt der Hülle ihren eigenen Beginn
       und ob das Vorkommen geändert ist, erst wenn die Serie geladen ist,
       und speichert die Serie, wie die Antwort sie lässt, auch in

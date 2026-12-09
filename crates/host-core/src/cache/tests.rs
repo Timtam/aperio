@@ -58,6 +58,8 @@ fn event(id: &str, start_h: u32, end_h: u32) -> Event {
         clear_recurrence: false,
         clear_zone: false,
         clear_end_zone: false,
+        zone_changed: false,
+        end_zone_changed: false,
         zones_read_only: false,
         organized_elsewhere: false,
         id: id.into(),
@@ -1802,6 +1804,71 @@ fn the_write_guard_clears_a_zone_only_from_the_copy_it_read() {
     let mut moved = none.clone();
     let _ = crate::event_write::guard_update(&store, ACC, "other-cal", &mut moved);
     assert_eq!((moved.clear_zone, moved.clear_end_zone), (false, false));
+}
+
+/// 2f: the guard marks each edge whose zone the edit names anew, compared
+/// as text with the cached copy, without the version proof a removal needs:
+/// a device row has no tag, and a respelling takes nothing away.
+#[test]
+fn guard_update_marks_a_changed_zone_without_proof() {
+    let store = setup();
+    let mut read = event("ev-1", 9, 10);
+    read.etag = None;
+    read.tzid = Some("Asia/Calcutta".into());
+    read.end_tzid = Some("Europe/Berlin".into());
+    store.upsert_event(ACC, CAL, &read).unwrap();
+
+    let mut chosen = read.clone();
+    chosen.tzid = Some("Asia/Tokyo".into());
+    let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut chosen);
+    assert_eq!(
+        (chosen.zone_changed, chosen.end_zone_changed),
+        (true, false)
+    );
+
+    let mut end = read.clone();
+    end.etag = Some("etag-older".into());
+    end.end_tzid = Some("America/New_York".into());
+    let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut end);
+    assert_eq!(
+        (end.zone_changed, end.end_zone_changed),
+        (false, true),
+        "no version proof"
+    );
+
+    // Left as read, the zones go back as read (3a).
+    let mut untouched = read.clone();
+    let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut untouched);
+    assert_eq!(
+        (untouched.zone_changed, untouched.end_zone_changed),
+        (false, false)
+    );
+
+    // Nothing cached in the calendar it moved from: nothing to compare with.
+    let mut moved = chosen.clone();
+    let _ = crate::event_write::guard_update(&store, ACC, "other-cal", &mut moved);
+    assert_eq!((moved.zone_changed, moved.end_zone_changed), (false, false));
+}
+
+/// 2f: always assigned, never merged: a mark an event brings along (a row
+/// sent again after a save) never survives the guard.
+#[test]
+fn guard_update_resets_a_zone_changed_flag_sent_in() {
+    let store = setup();
+    let mut read = event("ev-1", 9, 10);
+    read.tzid = Some("Europe/Berlin".into());
+    read.end_tzid = Some("Europe/Berlin".into());
+    store.upsert_event(ACC, CAL, &read).unwrap();
+
+    let mut resent = read.clone();
+    resent.zone_changed = true;
+    resent.end_zone_changed = true;
+    let _ = crate::event_write::guard_update(&store, ACC, CAL, &mut resent);
+    assert_eq!(
+        (resent.zone_changed, resent.end_zone_changed),
+        (false, false),
+        "the zones are as read"
+    );
 }
 
 /// Stage 13, 95a: the shift a zone change made reaches the adapter as the

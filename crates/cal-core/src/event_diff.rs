@@ -232,6 +232,44 @@ pub fn clears_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
     )
 }
 
+/// Whether `edit` names another zone than the copy the host last read, at its
+/// start and at its end (DESIGN-event-time-zone.md, 2f): the edge names a zone
+/// in the edit ([`crate::read_zone`]), and its name differs from the copy's as
+/// text, a zone the copy had none for included.
+///
+/// A writer that spells a zone in its platform's own names (the device
+/// calendar, P2) respells only such an edge. One the edit left as read goes
+/// back as read (3a): a read name the platform lists under another
+/// (`Asia/Calcutta` where it lists `Asia/Kolkata`) would otherwise come back
+/// renamed, a change nobody made. So the names are compared as text, as
+/// [`changed_fields`] does, not as zones: a zone chosen under another name
+/// than the one read is respelled too, which only makes it one the platform
+/// lists.
+///
+/// No version tag is needed, unlike [`clears_zones`]: a respelling takes
+/// nothing away, and a device row has no tag. Nor the proof of decision 106:
+/// until the next refresh the copy may be the one from before this app's
+/// last write, and an edit naming exactly its name is not named here, so it
+/// goes literally; naming every edge without that proof would respell read
+/// names the platform does not list after every write. Without a read copy
+/// nothing is named, and the writer sends the edge as the edit names it.
+/// Never for an all-day event, which writes no zone (T2).
+pub fn changed_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
+    let Some(opened) = opened else {
+        return (false, false);
+    };
+    if edit.all_day {
+        return (false, false);
+    }
+    let changed = |named: &Option<String>, read: &Option<String>| {
+        crate::read_zone(named.as_deref()).is_some() && named != read
+    };
+    (
+        changed(&edit.tzid, &opened.tzid),
+        changed(&edit.end_tzid, &opened.end_tzid),
+    )
+}
+
 /// `edit`, with the content it left alone taken from `provider`: the title,
 /// description, location and reminders named in [`Event::keep_fields`], and
 /// the invitees when [`Event::keep_attendees`] says the edit did not change
@@ -368,6 +406,8 @@ mod tests {
             clear_recurrence: false,
             clear_zone: false,
             clear_end_zone: false,
+            zone_changed: false,
+            end_zone_changed: false,
             zones_read_only: false,
             organized_elsewhere: false,
             id: "ev".into(),
@@ -898,5 +938,110 @@ mod tests {
                 "{id}"
             );
         }
+    }
+
+    /// 2f: each edge whose name differs from the read copy's as text is
+    /// named, a zone the copy had none for included; the same name, a name
+    /// that is no zone, an all-day event and no read copy name none.
+    #[test]
+    fn changed_zones_names_each_edge_whose_name_differs_as_text() {
+        let read = Event {
+            end_tzid: Some("America/New_York".into()),
+            ..event()
+        };
+        assert_eq!(changed_zones(&read, Some(&read)), (false, false));
+        let start = Event {
+            tzid: Some("Asia/Tokyo".into()),
+            ..read.clone()
+        };
+        assert_eq!(changed_zones(&start, Some(&read)), (true, false));
+        let end = Event {
+            end_tzid: Some("Asia/Tokyo".into()),
+            ..read.clone()
+        };
+        assert_eq!(changed_zones(&end, Some(&read)), (false, true));
+
+        // A zone where the copy had none, or only a UTC name.
+        let unzoned = Event {
+            tzid: None,
+            end_tzid: Some("UTC".into()),
+            ..read.clone()
+        };
+        assert_eq!(changed_zones(&read, Some(&unzoned)), (true, true));
+
+        // A name that is no zone is nothing to spell, removed or not.
+        let utc = Event {
+            tzid: Some("Etc/UTC".into()),
+            end_tzid: None,
+            ..read.clone()
+        };
+        assert_eq!(changed_zones(&utc, Some(&read)), (false, false));
+
+        // An all-day event writes no zone (T2).
+        let all_day = Event {
+            all_day: true,
+            ..start.clone()
+        };
+        assert_eq!(changed_zones(&all_day, Some(&read)), (false, false));
+
+        // Without a read copy, nothing is named: the edge goes as the edit
+        // names it.
+        assert_eq!(changed_zones(&start, None), (false, false));
+    }
+
+    /// 2f: unlike a removal, a new name needs no version tag: a device row
+    /// has none, and a respelling takes nothing away. An occurrence counts
+    /// like any edit.
+    #[test]
+    fn changed_zones_needs_no_etag() {
+        let read = Event {
+            etag: None,
+            recurrence: None,
+            ..event()
+        };
+        let moved = Event {
+            tzid: Some("Asia/Tokyo".into()),
+            end_tzid: Some("Asia/Tokyo".into()),
+            ..read.clone()
+        };
+        assert_eq!(changed_zones(&moved, Some(&read)), (true, true));
+        let older = Event {
+            etag: Some("v0".into()),
+            ..moved.clone()
+        };
+        let tagged = Event {
+            etag: Some("v1".into()),
+            ..read.clone()
+        };
+        assert_eq!(changed_zones(&older, Some(&tagged)), (true, true));
+        let occurrence = Event {
+            id: "ev::rid::2026-11-16T15:00:00Z".into(),
+            ..moved
+        };
+        let opened = Event {
+            id: occurrence.id.clone(),
+            ..read
+        };
+        assert_eq!(changed_zones(&occurrence, Some(&opened)), (true, true));
+    }
+
+    /// 2f: the names are compared as text, not as zones: a zone chosen under
+    /// another name than the one read counts as named anew, so the writer
+    /// respells it to a name its platform lists, and a name only cased
+    /// otherwise does too.
+    #[test]
+    fn a_respelled_zone_counts_as_changed() {
+        let read = Event {
+            tzid: Some("Asia/Calcutta".into()),
+            end_tzid: Some("europe/berlin".into()),
+            ..event()
+        };
+        let respelled = Event {
+            tzid: Some("Asia/Kolkata".into()),
+            end_tzid: Some("Europe/Berlin".into()),
+            ..read.clone()
+        };
+        assert_eq!(changed_zones(&respelled, Some(&read)), (true, true));
+        assert_eq!(changed_zones(&read, Some(&read)), (false, false));
     }
 }

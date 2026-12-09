@@ -37,7 +37,7 @@
       "sample": ["Europe/Kiev", "Asia/Calcutta", "Europe/Berlin", "UTC", "GMT+0200"],
       "keeps": ["Asia/Kolkata", "Europe/Berlin", "Europe/Kyiv"],
       "writes": { "Europe/Kyiv": "Europe/Kiev", "Asia/Kolkata": "Asia/Calcutta" },
-      "note": "Rust keeps each zone the platform names under any name, canonical and without the UTC names (Calendar::time_zones), and a create sends the name the platform lists for the zone; an update sends each zone as read (3a). A bridge that leaves the key out keeps every zone, as before stage 2b."
+      "note": "Rust keeps each zone the platform names under any name, canonical and without the UTC names (Calendar::time_zones), and a create sends the name the platform lists for the zone, as does an update for a zone it names anew (Event::zone_changed, 2f); an update sends every other zone as read (3a). A bridge that leaves the key out keeps every zone, as before stage 2b."
     },
     "note": "EventKit keeps one zone per event; Android keeps EVENT_END_TIMEZONE. No occurrence zone and no zone taken away are the adapter's own (T9, A1, H3), not the bridge's."
   },

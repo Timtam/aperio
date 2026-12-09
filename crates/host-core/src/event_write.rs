@@ -71,7 +71,10 @@ impl Drop for EventWriteTicket {
 /// the version the edit was made from: an adapter that leaves out a missing
 /// rule then sends its delete value, and only then. A zone the edit took away
 /// is marked the same way, each edge on its own ([`Event::clear_zone`],
-/// [`Event::clear_end_zone`]; DESIGN-event-time-zone.md, 3d, D1).
+/// [`Event::clear_end_zone`]; DESIGN-event-time-zone.md, 3d, D1). An edge
+/// whose zone the edit names anew, compared as text with that copy, is marked
+/// without that proof ([`Event::zone_changed`], [`Event::end_zone_changed`];
+/// 2f): a respelling takes nothing away.
 ///
 /// Returns the write's ticket: the host holds it across the adapter call.
 pub fn guard_update(
@@ -97,6 +100,10 @@ pub fn guard_update(
     event.clear_recurrence = cal_core::event_diff::clears_recurrence(event, read.as_ref());
     (event.clear_zone, event.clear_end_zone) =
         cal_core::event_diff::clears_zones(event, read.as_ref());
+    // And so are the edges whose zone the edit names anew: a writer that
+    // spells zones in its platform's names respells only those (2f).
+    (event.zone_changed, event.end_zone_changed) =
+        cal_core::event_diff::changed_zones(event, read.as_ref());
     // Begun only now, so this write's own ticket never disproves the copy it
     // was just compared with.
     cache.begin_event_write(account, read_calendar);
