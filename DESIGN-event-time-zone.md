@@ -2732,18 +2732,19 @@ Die Schritte, jeder lässt main lauffähig:
     Umfang auf dessen Weise (`RuleSetAt`): bei der ganzen Serie als ihren
     Beginn, bei „Diesen und alle folgenden“ als den Termin. Zwischen diesen
     beiden behält sie so ihre Tage, statt um den Abstand zwischen dem
-    Beginn der Serie und dem Termin zu rücken. „Nur diesen Termin“ schreibt
-    keine Regel; das Feld zeigt sie dort, wie sie gesetzt ist, ohne ein
-    seither verschobenes Datum. Eine Wiederholung, die du dort änderst,
-    gilt als beim Beginn im Formular gesetzt. Das gilt auch, wo die Serie
-    erst nach dem Setzen geladen ist, und bei einer Zeit, die die Uhr
-    überspringt (dort zählt die Zeit mit dem Versatz vor der Umstellung);
-    nur ein halb getipptes Datum zählt als der geöffnete Beginn
-    (Prüfrunden 2 bis 4; der Fehler war älter als 2g-2d). Nimmt ein
-    Wechsel die Antworten zurück, kommt die Wiederholung von vor der
-    ersten Antwort zurück (H11, oben). Das Ende-Datum der Wiederholung
-    liest „Nur diesen Termin“ immer am Beginn, mit dem der Termin geöffnet
-    wurde.
+    Beginn der Serie und dem Termin zu rücken; das gilt auch, wo die Serie
+    erst nach dem Setzen geladen ist, und für „Diesen und alle folgenden“
+    ab dem ersten Termin, den der Kalender auf einen anderen Tag gelegt
+    hat. „Nur diesen Termin“ schreibt keine Regel und zeigt sie, wie der
+    Termin geöffnet wurde, mit ihrem Ende-Datum am geöffneten Beginn; eine
+    Wiederholung, die du dort änderst, gilt darum als beim geöffneten
+    Beginn gesetzt und rückt beim Wechsel mit dem Datum wie eine
+    unberührte. Setzt du sie, während die Felder keinen Beginn nennen (eine
+    Zeit, die die Uhr überspringt, ein halb getipptes Datum oder eine halb
+    getippte Uhrzeit), gilt sie als beim ersten Beginn gesetzt, den sie
+    danach nennen (Prüfrunden 2 bis 5; der Fehler war älter als 2g-2d).
+    Nimmt ein Wechsel die Antworten zurück, kommt die Wiederholung von vor
+    der ersten Antwort zurück (H11, oben).
   - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
     Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
     weiterpfeilt, hört den letzten; wer zurückgenommene Antworten verpasst,

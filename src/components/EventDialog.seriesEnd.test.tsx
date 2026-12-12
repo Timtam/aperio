@@ -580,6 +580,11 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     fireEvent.change(every, { target: { value: '1' } });
     await settle();
     expect(endField('new york').value).toBe(before);
+    // "Diesen und alle folgenden" moves it with the time from where the row
+    // opened, as an untouched rule: its last occurrence stays 9 November.
+    fireEvent.click(screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }));
+    await settle();
+    expect(endField('new york').value).toBe(before);
   });
 
   it("reads and spells an end at the blind spot on the series' zone, with the scope in the form", async () => {

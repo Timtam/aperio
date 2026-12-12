@@ -190,9 +190,9 @@ function belowTheMinute(at: string, ms: number, clock: FieldClock): number {
  * its instant, and for a time the clock skips the instant it would read with
  * the offset from before the change, as RFC 5545 reads it and as the device's
  * runtime moves it. A save still refuses such a time; the end only measures
- * against it, and the desktop editor notes the start a rule was set at by it.
+ * against it.
  */
-export function fieldMs(field: ClockField, clock: FieldClock): number | null {
+function fieldMs(field: ClockField, clock: FieldClock): number | null {
   const named = fieldInstant(field, clock);
   if (named.kind === 'unreadable') return null;
   if (named.kind === 'gap') {

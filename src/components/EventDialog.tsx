@@ -179,7 +179,6 @@ import {
   deviceZoneName,
   fieldAt,
   fieldInstant,
-  fieldMs,
   fieldsAt,
   savedSeries,
   remindersNotArriving,
@@ -434,7 +433,7 @@ interface ZoneUnanswered {
   zoneReference: ZoneReference;
   zoneBaseline: string | null;
   /** The start the rule was set at then (`ruleSetAt`). */
-  ruleSetAt: RuleSetAt | null;
+  ruleSetAt: NotedRuleStart;
 }
 
 /** The start the user set the repeat rule at: as the frame it was set in
@@ -443,16 +442,19 @@ interface ZoneUnanswered {
  *  (`formStart`). A frame that differs — the scope chosen in the form
  *  switched (2g-2d), or the series loaded since — reads the form's start in
  *  its own way, so the rule moves only by the days the date moved since.
- *  Set where no frame reads the rule ("Nur dieser Termin", or a start the
- *  fields name no instant for), it is the form's start, as the form's own
- *  frame writes it: a time the clock skips read with the offset from before
- *  the change (`fieldMs`), the opened start only where the fields name no
- *  date and time at all. */
+ *  "Nur dieser Termin" shows the rule as the row opened, so a rule set there
+ *  is set at the opened start. */
 interface RuleSetAt {
   at: string;
   formStart: string;
   seriesFrame: boolean;
 }
+
+/** `ruleSetAt` as the dialog holds it: `null` while the rule is the one the
+ *  editor was filled with, and `'unnamed'` for a rule set while the fields
+ *  named no start (a time the clock skips, a date or time half typed): it
+ *  counts as set at the first start they name. */
+type NotedRuleStart = RuleSetAt | 'unnamed' | null;
 
 /** Whether `form` still holds what the dialog last reset it to. */
 function untouched(form: FormState, baseline: FormState | null): boolean {
@@ -1359,7 +1361,7 @@ export function EventDialog({
    *  field — the start that would have been written then, and the form's own
    *  (`RuleSetAt`), which `ruleFrame` reads in the scope's frame; `null`
    *  while it is the rule the editor was filled with. */
-  const [ruleSetAt, setRuleSetAt] = useState<RuleSetAt | null>(null);
+  const [ruleSetAt, setRuleSetAt] = useState<NotedRuleStart>(null);
   const ruleSetAtRef = useRef(ruleSetAt);
   ruleSetAtRef.current = ruleSetAt;
   /** The series an occurrence opened as the whole series, or as "this and all
@@ -1660,9 +1662,11 @@ export function EventDialog({
     const setAtIn = (seriesFrame: boolean, writtenAt: (at: string) => string) =>
       ruleSetAt === null
         ? null
-        : ruleSetAt.seriesFrame === seriesFrame
-          ? ruleSetAt.at
-          : writtenAt(ruleSetAt.formStart);
+        : ruleSetAt === 'unnamed'
+          ? writtenAt(start)
+          : ruleSetAt.seriesFrame === seriesFrame
+            ? ruleSetAt.at
+            : writtenAt(ruleSetAt.formStart);
     const ownFrame = (from: string, opened: string) => ({
       from,
       opened,
@@ -1713,9 +1717,32 @@ export function EventDialog({
   ]);
   const ruleFrameRef = useRef(ruleFrame);
   ruleFrameRef.current = ruleFrame;
+  /** `ruleSetAt` where it names a start. */
+  const ruleSetAtNamed = ruleSetAt === 'unnamed' ? null : ruleSetAt;
   /** The start the user set the rule at, read in the frame the scope saves
    *  in (`RuleSetAt`); where no frame reads it, as it was set. */
-  const ruleSetAtHere = ruleFrame?.setAt ?? ruleSetAt?.at ?? null;
+  const ruleSetAtHere = ruleFrame?.setAt ?? ruleSetAtNamed?.at ?? null;
+  /** The start a rule set now is set at (`NotedRuleStart`): as the scope's
+   *  frame writes it; for "Nur dieser Termin", whose field shows the rule as
+   *  the row opened, the opened start, which a switch reads in the next
+   *  scope's frame; `'unnamed'` where the fields name no start. */
+  const noteRuleStart = useCallback((): NotedRuleStart => {
+    if (!event) return null;
+    if (ruleFrame) {
+      return { at: ruleFrame.written, formStart: ruleFrame.formStart, seriesFrame: ruleFrame.seriesFrame };
+    }
+    if (onlyTheOccurrence) return { at: event.start, formStart: event.start, seriesFrame: false };
+    const start = formInstants(fields, form.allDay).start;
+    if (start === null || Number.isNaN(Date.parse(start))) return 'unnamed';
+    return { at: event.start, formStart: event.start, seriesFrame: false };
+  }, [event, ruleFrame, onlyTheOccurrence, fields, form.allDay]);
+  // A rule set while the fields named no start is set at the first start they
+  // name, before a date moved after it moves it.
+  useEffect(() => {
+    if (ruleSetAt !== 'unnamed') return;
+    const noted = noteRuleStart();
+    if (noted !== 'unnamed') setRuleSetAt(noted);
+  }, [ruleSetAt, noteRuleStart]);
   // The rule "this and all following" — or the whole series — writes, shown in
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
   // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
@@ -1772,13 +1799,13 @@ export function EventDialog({
   // file's (`importedRule`) — keeps the typed day until it is saved
   // (`settledEnd`, 141a), on the zone the save writes, which the label names
   // too. Never the digits of a UTC day for a timed series on a zone (D6):
-  // without a frame, the stored start; "Nur dieser Termin" reads it at the
-  // start the row opened with, also once its rule was touched.
+  // without a frame, the start the rule was set at, or the stored start;
+  // "Nur dieser Termin" reads it at the start the row opened with.
   const endFactsSeries = wholeSeriesMaster ?? event;
   const storedRule = !!endFactsSeries?.recurrence?.rrule;
   const endFactsStart = storedRule
     ? (ruleFrame?.written ??
-      (onlyTheOccurrence ? null : ruleSetAt?.at) ??
+      (onlyTheOccurrence ? null : ruleSetAtNamed?.at) ??
       endFactsSeries?.start ??
       null)
     : null;
@@ -3330,6 +3357,9 @@ export function EventDialog({
             opened: string,
             own: {
               from: string;
+              /** The start the user set the rule at, in the frame this save
+               *  writes; `ruleSetAtHere` where not given. */
+              setAt?: string | null;
               refused: 'thisAndFuture' | 'series';
               whole?: boolean;
               /** The zone the core names for a series that gets a time of
@@ -3340,7 +3370,8 @@ export function EventDialog({
             try {
               const openedRule = event.recurrence?.rrule ?? null;
               let rule = form.rrule;
-              const set = ruleSetAtHere !== null || rule !== openedRule;
+              const setAt = own.setAt === undefined ? ruleSetAtHere : own.setAt;
+              const set = setAt !== null || rule !== openedRule;
               if (set && rule) {
                 // The user's rule names the days the field showed: it moves
                 // from the start it was set at — as it would have been
@@ -3352,8 +3383,8 @@ export function EventDialog({
                     all_day: args.master.all_day,
                     endsByDate: seriesEndsByDate,
                   },
-                  from: ruleSetAtHere ?? own.from,
-                  opened: ruleSetAtHere ?? opened,
+                  from: setAt ?? own.from,
+                  opened: setAt ?? opened,
                   tail: args.tail,
                   calendar: tailCalendar,
                   zone: own.zone,
@@ -3715,6 +3746,25 @@ export function EventDialog({
                 fields.startClock,
               )
             : { start, end };
+          // The start the user set the rule at, where "this and all following"
+          // from the first occurrence rewrites the series (`wholeFromCut`):
+          // read as a change to the series from its cut, as its start is.
+          const cutSetAt =
+            wholeFromCut && isOccurrence && ruleSetAtHere !== null
+              ? seriesTimesFromOccurrenceEdit(
+                  series,
+                  seriesZoneOf(series),
+                  occurrenceAsAnswered(event, form.zoneBaseline),
+                  {
+                    start: ruleSetAtHere,
+                    end: new Date(
+                      Date.parse(ruleSetAtHere) + Date.parse(end) - Date.parse(start),
+                    ).toISOString(),
+                  },
+                  form.allDay,
+                  fields.startClock,
+                ).start
+              : ruleSetAtHere;
           // A row of a series saves the series as loaded: its rule where the
           // form did not change the row's, its exceptions, and the zones the
           // core names (`SavedZones`).
@@ -3819,6 +3869,10 @@ export function EventDialog({
                     wholeFromCut.occIso,
                     {
                       from: wholeFromCut.occIso,
+                      // The rule set at the form's start, read as that
+                      // change too: the field moved it from the form's start,
+                      // which may be a changed first occurrence's own day.
+                      setAt: cutSetAt,
                       refused: 'thisAndFuture',
                       zone: tailZones.tzid,
                     },
@@ -5212,29 +5266,7 @@ export function EventDialog({
             onChange={(rrule) => {
               // The user's rule from here on, at the start it was set at — as
               // it would be written: a later new date moves it from there (197).
-              // Where no frame reads it ("Nur dieser Termin", or a start the
-              // fields name no instant for), at the form's own start, which a
-              // switch or a valid start reads in the scope's frame
-              // (`RuleSetAt`); the opened start where the fields name none.
-              const own = formInstants(fields, form.allDay).start;
-              const gapMs = form.allDay ? null : fieldMs(fields.start, fields.startClock);
-              const formStart = !event
-                ? null
-                : (ruleFrame?.formStart ??
-                  (own !== null && !Number.isNaN(Date.parse(own))
-                    ? own
-                    : gapMs !== null
-                      ? new Date(gapMs).toISOString()
-                      : event.start));
-              setRuleSetAt(
-                formStart === null
-                  ? null
-                  : {
-                      at: ruleFrame?.written ?? formStart,
-                      formStart,
-                      seriesFrame: ruleFrame?.seriesFrame ?? false,
-                    },
-              );
+              setRuleSetAt(noteRuleStart());
               // Repeat on or off is a switch (H8): the fields go where the
               // core puts them, silently on each arrow; which clock they
               // went to is said once the field is left (H2).

@@ -349,6 +349,32 @@ describe('EventDialog → a time the series clock skips', () => {
     fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '03:30' } });
     await act(async () => {});
     expect(['So', 'Mo', 'Sa'].map((name) => day(name).checked)).toEqual([true, false, false]);
+    // Set there: a day later, Mondays.
+    fireEvent.change(input(/^startdatum \(new york\)$/i), { target: { value: '2026-03-09' } });
+    await act(async () => {});
+    expect(['So', 'Mo', 'Sa'].map((name) => day(name).checked)).toEqual([false, true, false]);
+  });
+
+  it('notes a rule set while the start is skipped at midnight on the day the field shows', async () => {
+    deviceInBerlin();
+    // Saturdays at 23:30 in Nuuk from 6 March 2027. On 27 March its clocks
+    // skip from 23:00 to Sunday's midnight.
+    await open({
+      ...NEW_YORK,
+      start: '2027-03-07T01:30:00.000Z',
+      end: '2027-03-07T02:30:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SA', exceptions: [] },
+      tzid: 'America/Nuuk',
+      end_tzid: 'America/Nuuk',
+    } as unknown as CalendarEvent);
+    const day = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    fireEvent.change(input(/^startdatum \(nuuk\)$/i), { target: { value: '2027-03-27' } });
+    await act(async () => {});
+    fireEvent.click(day('So'));
+    await act(async () => {});
+    fireEvent.change(input(/^startzeit \(nuuk\)$/i), { target: { value: '22:30' } });
+    await act(async () => {});
+    expect(['Fr', 'Sa', 'So'].map((name) => day(name).checked)).toEqual([false, true, true]);
   });
 });
 
