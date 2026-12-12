@@ -131,9 +131,10 @@ describe('EventDialog → an invitation somebody else organizes', () => {
       expect(input.readOnly).toBe(true);
       expect(input.value).toBe(value);
     }
-    // The dates and times are read-only too, and the repeat rule is a
-    // sentence rather than controls the user cannot use.
-    expect(field(/^beginnt am$|^start date$|^startdatum$/i).readOnly).toBe(true);
+    // The dates and times are read-only too, on the series' clock: UTC for
+    // one without a zone (T2, H1), unless this machine runs on UTC itself.
+    // The repeat rule is a sentence rather than controls the user cannot use.
+    expect(field(/^startdatum( \(UTC\))?$|^start date( \(UTC\))?$/i).readOnly).toBe(true);
     const repeat = field(/^wiederholung$|^repeat$/i);
     expect(repeat.readOnly).toBe(true);
     expect(repeat.value).toMatch(/jeden Montag, 4 Mal|every Monday, 4 times/i);
@@ -252,10 +253,10 @@ describe('EventDialog → an invitation somebody else organizes', () => {
 
 describe('EventDialog → an invitation opened from the reminder of one occurrence (TODO A5)', () => {
   const THIRD = '2026-11-23T15:00:00.000Z';
-  // The locked editor shows dates on the device's clock, where 15:00 UTC is
-  // the next day east of UTC+9 (Auckland): the expected days are read there
-  // too.
-  const deviceDay = (iso: string) => new Date(iso).getDate();
+  // The locked editor shows a series without a zone on UTC, as when it is
+  // edited (T2, H1): the expected days are read there too, whatever clock
+  // this machine runs on.
+  const seriesDay = (iso: string) => new Date(iso).getUTCDate();
 
   async function openShown(event: CalendarEvent, waitFor: RegExp) {
     const { EventDialog } = await import('./EventDialog');
@@ -275,9 +276,9 @@ describe('EventDialog → an invitation opened from the reminder of one occurren
 
   it("shows that occurrence's day, not the series' first", async () => {
     await openShown(INVITATION, /organisiert jemand anderes|organizes this meeting/i);
-    const start = field(/^beginnt am$|^start date$|^startdatum$/i);
-    expect(start.value).toMatch(new RegExp(`\\b${deviceDay(THIRD)}\\.`));
-    expect(start.value).not.toMatch(new RegExp(`\\b${deviceDay(INVITATION.start)}\\.`));
+    const start = field(/^startdatum( \(UTC\))?$|^start date( \(UTC\))?$/i);
+    expect(start.value).toMatch(new RegExp(`\\b${seriesDay(THIRD)}\\.`));
+    expect(start.value).not.toMatch(new RegExp(`\\b${seriesDay(INVITATION.start)}\\.`));
   });
 
   it('still saves the row the provider has, its times included', async () => {

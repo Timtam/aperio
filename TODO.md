@@ -495,6 +495,13 @@ Siehe DESIGN §4.2.
   neu und fragt an einer Serie mit einzeln geänderten Vorkommen vorher (247).
   Vor dem Picker messen, ob eine andere Windows-Zone allein die Ausnahmen
   behält; dann Uhren nach ihrem Versatz vergleichen statt nach ihrer Kennung.
+  🚩 **Exchange: behaltene Einladung aus einer Datei** (Stufe 2g-2a): Der
+  Kern prüft ihre Zone beim Anlegen gegen die Zonen, die der Kalender nennt
+  (bei Exchange die mit einer Windows-Zone). Exchange legt sie aber als
+  iCalendar mit eigener `VTIMEZONE` an (`kept_invitation::create`) und könnte
+  jede Zone behalten. Prüfen, ob der Kalender für diesen Weg alle Zonen
+  nennen soll, statt eine solche Einladung in einen anderen Kalender zu
+  schicken.
   🚩 **Open-Source-Hinweise** in der Desktop- und der Handy-App (40a): CLDR und
   die eingebauten ICU4X-Bibliotheken nennen.
   🚩 **Wenn der EWS-Adapter das Repository verlässt,** müssen `cldr/`, die
