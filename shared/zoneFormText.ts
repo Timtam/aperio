@@ -57,11 +57,12 @@ export function fieldClockName(clock: FieldClock, deviceZone: string | null): st
  * its label („Ende-Datum (New York)“): the zone the rule is saved with
  * (`zoneToSave`, `null` for UTC), which the views and the providers read its
  * end on (DESIGN-series-time-zone.md, stage 12, part 3). That is the series'
- * zone also where the form's other fields stand on the device's clock (the
- * scope asked in the form) or on UTC (a zone this device cannot use): a
- * `…T235959Z` end means another day on another clock, so the field names its
- * own. `null` where that clock is the device's, and for a series of days,
- * whose end is a date.
+ * zone also where the form's other fields stand on another clock ("Nur
+ * dieser Termin" on the occurrence's, on the phone until 2g-3 the scope
+ * chosen in the form on the device's) or on UTC (a zone this device cannot
+ * use): a `…T235959Z` end means another day on another clock, so the field
+ * names its own. `null` where that clock is the device's, and for a series
+ * of days, whose end is a date.
  */
 export function seriesEndClockName(
   zone: string | null,

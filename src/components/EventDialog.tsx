@@ -180,18 +180,11 @@ import {
   fieldAt,
   fieldInstant,
   fieldsAt,
-  openZoneForm,
   savedSeries,
-  zoneEditingFor,
-  zoneFacts,
-  zonesToSave,
-  occurrenceZonesToSave,
-  storedZoneOf,
   remindersNotArriving,
   saveAnywayQuestion,
   oneQuestion,
   importConfirmation,
-  zoneToSave,
   zoneAppliedSeries,
   zoneSlotMoves,
   rowsWithMovedSlots,
@@ -201,8 +194,6 @@ import {
   listedZoneLabels,
   weekdayQuestion,
   HELD_BACK_ZONE_VIEW,
-  heldBackZoneView,
-  zoneFormView,
   answeredReference,
   appliedAnswer,
   deviceZoneFacts,
@@ -228,6 +219,7 @@ import {
   switchEdgeZones,
   zoneChangesOf,
   zonePickAnnouncement,
+  zoneScopeAnnouncement,
   zoneSaveRefusalText,
   zoneSaveStep,
   zoneSituationOf,
@@ -244,7 +236,6 @@ import {
   type RepeatClock,
   type RuleFacts,
   type SavedZones,
-  type SeriesZoneForm,
   type WeekdayQuestionText,
   type ZoneAnswer,
   type ZoneApplied,
@@ -403,8 +394,7 @@ interface FormState {
   /** The zones' state as the core answers it (DESIGN-event-time-zone.md,
    *  E9, H8): opened from the row (the whole series opened from an
    *  occurrence: from its series once loaded), then moved by each pick,
-   *  switch and answer. A form the core does not answer yet
-   *  (`zoneHeldBack`) keeps the one it opened with. */
+   *  switch (of the scope chosen in the form too) and answer. */
   zoneState: EventZoneState;
   /** What this session's changes are measured against (26a): the instants
    *  and the rule the form opened with, moved along by each answer
@@ -426,6 +416,29 @@ interface FormState {
    *  occurrence's new place where the whole series opened from one of its
    *  occurrences. `null` while no answer moved it. */
   zoneBaseline: string | null;
+  /** The form as it stood before the first answer for the whole series
+   *  chosen in the form: a switch to another scope takes the answers back
+   *  (H11). `null` while no answer was given there. */
+  zoneUnanswered: ZoneUnanswered | null;
+}
+
+/** What a switch away from the whole series puts back (H11, 2g-2d): the
+ *  fields as they were shown just before the first answer, and what the
+ *  answers changed besides. */
+interface ZoneUnanswered {
+  fields: ClockFields;
+  rrule: string | null;
+  exceptions: string[] | null;
+  zoneAnswer: ZoneAnswer | null;
+  zoneReference: ZoneReference;
+  zoneBaseline: string | null;
+  /** The start the rule was set at then (`ruleSetAt`). */
+  ruleSetAt: string | null;
+}
+
+/** Whether `form` still holds what the dialog last reset it to. */
+function untouched(form: FormState, baseline: FormState | null): boolean {
+  return baseline !== null && (form === baseline || JSON.stringify(form) === JSON.stringify(baseline));
 }
 
 /** The weekday question (15a, 138a), waiting for the picker to close and
@@ -510,7 +523,7 @@ function formInstants(
 
 /** The zone form and its view for a state of the form, as the latest render
  *  reads them: the updaters ask it for the clocks their fields stand on.
- *  `formOf` is `null` for a form the core does not answer yet. */
+ *  `formOf` is `null` only before the first render sets it. */
 interface ZoneReader {
   formOf: (form: FormState) => EventZoneForm | null;
   viewOf: (form: FormState) => EventZoneView;
@@ -522,8 +535,7 @@ interface ZoneReader {
  * fields as the core moves them, read first on the clocks `prev`'s view
  * names, where the dialog showed them. A clock change of the series it
  * leaves is settled by the save. `repeatClock` names which of H2's sentences
- * the switch says, where the repeat moved the fields' clock. A form the core
- * does not answer stays on the device's clock.
+ * the switch says, where the repeat moved the fields' clock.
  */
 function switchedForm(
   prev: FormState,
@@ -1329,6 +1341,8 @@ export function EventDialog({
    *  field — the start that would have been written then; `null` while it is
    *  the rule the editor was filled with. */
   const [ruleSetAt, setRuleSetAt] = useState<string | null>(null);
+  const ruleSetAtRef = useRef(ruleSetAt);
+  ruleSetAtRef.current = ruleSetAt;
   /** The series an occurrence opened as the whole series, or as "this and all
    *  following", belongs to: its own start is what a whole-series save moves
    *  (`seriesTimesFromOccurrenceEdit`), and its zone is the clock the fields
@@ -1343,10 +1357,18 @@ export function EventDialog({
     isOccurrence &&
     !fieldsLocked &&
     (initialScope === 'this_and_future' || initialScope === 'series');
+  /** The scope is chosen in the form ("Anwenden auf"), a switch like any
+   *  other (2g-2d): an occurrence opened without the scope asked first, from
+   *  a reminder. */
+  const scopeInForm = isOccurrence && !fieldsLocked && initialScope == null;
   /** The series' load in flight: a pick or a save waits for it (2g). */
   const seriesLoadingRef = useRef<Promise<void> | null>(null);
   /** Whether a save already waits for the series' load. */
   const saveAfterLoadRef = useRef(false);
+  /** Counts the switches of the scope chosen in the form: a save or a list
+   *  waiting for the series' load belongs to the scope it was asked in, and
+   *  a switch cancels it (2g-2d). */
+  const scopeSwitchRef = useRef(0);
   useEffect(() => {
     if (
       !isOpen ||
@@ -1363,8 +1385,10 @@ export function EventDialog({
     setSeriesLoad('loading');
     const failed = () => {
       setSeriesLoad('failed');
-      // A save that waits says it itself, once, as its refusal.
-      if (opensFromOccurrence && editScope === initialScope && !saveAfterLoadRef.current) {
+      // A save that waits says it itself, once, as its refusal. Each switch
+      // into the series or its tail chosen in the form loads it again, and
+      // says again where it cannot.
+      if ((opensFromOccurrence || scopeInForm) && !saveAfterLoadRef.current) {
         announce(t('dialogs.event.seriesLoadFailedOpen'));
       }
     };
@@ -1377,17 +1401,15 @@ export function EventDialog({
         else failed();
       })
       .catch(() => {
-        // Not loaded: an occurrence opened as the whole series or as "this
-        // and all following" says it now, and refuses the save (135a); a
-        // form held back loads the series again when it saves, and says it
-        // if it cannot.
+        // Not loaded: the whole series or "this and all following" of an
+        // occurrence says it now, and refuses the save (135a).
         if (alive) failed();
       });
     return () => {
       alive = false;
       seriesLoadingRef.current = null;
     };
-  }, [isOpen, event, isOccurrence, editScope, opensFromOccurrence, initialScope, announce, t]);
+  }, [isOpen, event, isOccurrence, editScope, opensFromOccurrence, scopeInForm, announce, t]);
 
   // The event's zones (DESIGN-event-time-zone.md, Stufe 2): the core answers
   // what each edge shows and the clock its fields stand on, and what a pick,
@@ -1396,20 +1418,10 @@ export function EventDialog({
   // own row (T9), with pickers where its calendar keeps an occurrence's zone
   // and lines to read with the reason where it does not (E11, H6, H13), and
   // the whole series opened from an occurrence on the series' clocks once
-  // that series is loaded (2g-2c). A form it does not answer yet stands on
-  // this device's clock with nothing to choose or read, as before, until
-  // 2g-2d: the scope chosen in the form (`zoneHeldBack`). Its saves keep the
-  // rules they had (`zonesToSave`, `occurrenceZonesToSave`).
+  // that series is loaded (2g-2c). The scope chosen in the form switches
+  // like the calendar or the repeat (2g-2d): leaving the whole series takes
+  // its answers back (H11), and one sentence says what changed (H12).
   const deviceZone = deviceZoneName();
-  const zoneEditing = zoneEditingFor({
-    isEdit,
-    isOccurrence,
-    repeats: !!(event ?? imported)?.recurrence?.rrule,
-    scope: initialScope ?? null,
-    imported: imported !== null,
-    readOnly: fieldsLocked,
-  });
-  const zoneHeldBack = !fieldsLocked && zoneEditing === 'scope-in-form';
   // "Nur dieser Termin" carries its series' rule, which its save never
   // writes (an occurrence owns none): the rule's words and its end day stay
   // on the series' zone and kind as the row opened, whatever the
@@ -1418,18 +1430,14 @@ export function EventDialog({
   // The whole series edited from one of its occurrences: the fields hold
   // that occurrence, the core reads the series' head as opened once it is
   // loaded, and the weekday question asks about the series' own start
-  // (`RuleFacts.fromOccurrence`, 2d-2). Where the core does not answer the
-  // form yet (`zoneHeldBack`), the core is not asked; the repeat field, its
-  // sentence, its end and the save still read the loaded series.
+  // (`RuleFacts.fromOccurrence`, 2d-2).
   const wholeSeriesFromOccurrence = isOccurrence && editScope === 'series';
-  // An occurrence's series the core answers the form for, edited whole or
-  // from here on: until it is loaded nothing is asked or written, and where
-  // it cannot be, or no longer repeats, nothing is (135a, 2g). `null` for
-  // any other form.
+  // An occurrence's series, edited whole or from here on: until it is loaded
+  // nothing is asked or written, and where it cannot be, or no longer
+  // repeats, nothing is (135a, 2g). `null` for any other form.
   const seriesOfOccurrence: 'loading' | 'failed' | 'gone' | 'loaded' | null =
     isOccurrence &&
     !fieldsLocked &&
-    !zoneHeldBack &&
     (editScope === 'series' || editScope === 'this_and_future')
       ? seriesLoad === 'failed'
         ? 'failed'
@@ -1481,86 +1489,67 @@ export function EventDialog({
       focusable(titleArea.current);
     target?.focus({ preventScroll: true });
   }, [seriesOfOccurrence]);
-  // A held-back row of a series (the scope chosen in the form) edited as the
-  // series, or from here on, is never a new series: its save writes the series' zone — the loaded
-  // series', UTC where it stores none, else (until it loads) the one the
-  // occurrence carries, else UTC, and never the device's (135a).
-  const zoneSeries = isOccurrence ? (wholeSeriesMaster ?? event) : (event ?? imported);
-  const zoneStored: string | null | undefined = isOccurrence
-    ? seriesZoneOf(wholeSeriesMaster ?? event ?? {})
-    : storedZoneOf(zoneSeries);
-  const zoneOpenedAllDay = zoneSeries?.all_day ?? false;
   const openedCalendarId = isEdit ? (event?.calendar_id ?? null) : null;
-  const heldZoneFormOf = useCallback(
-    (f: FormState): SeriesZoneForm => ({
-      ...openZoneForm(zoneEditing ?? 'occurrence', zoneStored, zoneOpenedAllDay),
-      allDayTurnedOn: f.allDay && !zoneOpenedAllDay,
-    }),
-    [zoneEditing, zoneStored, zoneOpenedAllDay],
-  );
-  const zoneFactsOf = useCallback(
-    (f: FormState, rrule: string | null = f.rrule) =>
-      zoneFacts({
-        rrule,
-        allDay: f.allDay,
-        calendar: calendars.find((c) => c.id === f.calendarId),
-        deviceZone,
-        // Another calendar than the one the event opened in; an appointment
-        // from a file comes from none, so its zone counts as moved (136a).
-        calendarMoved:
-          imported != null || (openedCalendarId !== null && f.calendarId !== openedCalendarId),
-      }),
-    [calendars, deviceZone, openedCalendarId, imported],
-  );
-  // The row the core reads as opened: the stored event; for the whole series
-  // or "Dieses und alle folgenden" from an occurrence the series' head once
-  // it is loaded, until then the occurrence's row, which carries its zones
-  // (nothing is asked or written before); a file's appointment; none for a
+  // The row the core reads as opened, for a scope: the stored event; for the
+  // whole series or "Dieses und alle folgenden" from an occurrence the
+  // series' head once it is loaded, until then the occurrence's row, which
+  // carries its zones (nothing is asked or written before); for "Nur dieser
+  // Termin" the occurrence's own row (T9); a file's appointment; none for a
   // new event.
-  const zoneOpened = useMemo(
-    () => openedZoneRow(isOccurrence ? (wholeSeriesMaster ?? event) : isEdit ? event : imported),
+  const openedRowFor = useCallback(
+    (scope: EditScope) =>
+      openedZoneRow(
+        isOccurrence
+          ? scope === 'occurrence'
+            ? event
+            : (wholeSeriesMaster ?? event)
+          : isEdit
+            ? event
+            : imported,
+      ),
     [isOccurrence, wholeSeriesMaster, event, isEdit, imported],
   );
-  // The scope as it stands: what the form edits of an occurrence's series;
-  // the core reads it only for an occurrence.
-  const zoneEditor = useMemo(
-    (): EventZoneEditor => ({
-      isEdit,
-      isOccurrence,
-      scope: isOccurrence ? editScope : 'series',
-      imported: imported !== null,
-      readOnly: fieldsLocked,
-    }),
-    [isEdit, isOccurrence, editScope, imported, fieldsLocked],
-  );
+  const zoneOpened = useMemo(() => openedRowFor(editScope), [openedRowFor, editScope]);
   // The rule a whole series opened from an occurrence is saved with: the
   // series' own while the form leaves the row's (a changed occurrence
   // carries none of its own), else the form's, as the save writes it
   // (`seriesRule`). The core and the weekday question read that one.
-  const seriesRuleOf = useCallback(
-    (f: FormState): string | null =>
-      wholeSeriesFromOccurrence && f.rrule === (event?.recurrence?.rrule ?? null)
+  const seriesRuleFor = useCallback(
+    (f: FormState, scope: EditScope): string | null =>
+      isOccurrence && scope === 'series' && f.rrule === (event?.recurrence?.rrule ?? null)
         ? (wholeSeriesMaster?.recurrence?.rrule ?? f.rrule)
         : f.rrule,
-    [wholeSeriesFromOccurrence, event, wholeSeriesMaster],
+    [isOccurrence, event, wholeSeriesMaster],
   );
-  const zoneFormOf = useCallback(
-    (f: FormState): EventZoneForm | null => {
-      if (zoneHeldBack) return null;
+  const seriesRuleOf = useCallback((f: FormState) => seriesRuleFor(f, editScope), [seriesRuleFor, editScope]);
+  // The zone form for a state of the form under a scope: what the form edits
+  // of an occurrence's series (the core reads the scope only for an
+  // occurrence), the row that scope opened, and what the form holds. A
+  // switch of the scope asks it under both.
+  const zoneFormFor = useCallback(
+    (f: FormState, scope: EditScope): EventZoneForm => {
       const { start, end, ruleClock, tookDefault } = f.zoneState;
+      const opened = openedRowFor(scope);
+      const editor: EventZoneEditor = {
+        isEdit,
+        isOccurrence,
+        scope: isOccurrence ? scope : 'series',
+        imported: imported !== null,
+        readOnly: fieldsLocked,
+      };
       return eventZoneFormOf({
-        editor: zoneEditor,
-        opened: zoneOpened,
+        editor,
+        opened,
         calendar: calendarZoneFacts(calendars.find((c) => c.id === f.calendarId)),
-        rrule: seriesRuleOf(f),
+        rrule: seriesRuleFor(f, scope),
         allDay: f.allDay,
         // Another calendar than the one the event opened in; an appointment
         // from a file comes from none, so its zone counts as moved (136a).
         calendarMoved:
           imported != null || (openedCalendarId !== null && f.calendarId !== openedCalendarId),
         device: deviceZoneFacts(deviceZone, [
-          zoneOpened?.tzid,
-          zoneOpened?.end_tzid,
+          opened?.tzid,
+          opened?.end_tzid,
           start.chosen?.tzid,
           end.chosen?.tzid,
           ruleClock?.tzid,
@@ -1576,44 +1565,34 @@ export function EventDialog({
       });
     },
     [
-      zoneHeldBack,
-      zoneEditor,
-      zoneOpened,
-      seriesRuleOf,
-      calendars,
+      openedRowFor,
+      seriesRuleFor,
+      isEdit,
+      isOccurrence,
       imported,
+      fieldsLocked,
+      calendars,
       openedCalendarId,
       deviceZone,
-      isEdit,
       event,
     ],
   );
-  // A form held back (the scope chosen in the form) stands on the clock the
-  // old path gives it until 2g-2d: this device's.
-  const heldBackClockOf = useCallback(
-    (f: FormState) => zoneFormView(heldZoneFormOf(f), zoneFactsOf(f)).clock,
-    [heldZoneFormOf, zoneFactsOf],
-  );
+  const zoneFormOf = useCallback((f: FormState) => zoneFormFor(f, editScope), [zoneFormFor, editScope]);
+  // `null` only where an instant is not RFC 3339: both edges on this device's
+  // clock, nothing to choose or read, and the save refuses the times.
   const viewOf = useCallback(
-    (f: FormState): EventZoneView => {
-      if (zoneHeldBack) return heldBackZoneView(heldBackClockOf(f));
-      const asked = zoneFormOf(f);
-      return (asked && eventZoneView(asked)) ?? HELD_BACK_ZONE_VIEW;
-    },
-    [zoneHeldBack, heldBackClockOf, zoneFormOf],
+    (f: FormState): EventZoneView => eventZoneView(zoneFormOf(f)) ?? HELD_BACK_ZONE_VIEW,
+    [zoneFormOf],
   );
   zoneRef.current = { formOf: zoneFormOf, viewOf };
   // The view, asked again only when the question changes: one synchronous
   // call into the core per change of what it reads, none for a keystroke
   // anywhere else.
-  const zoneQuestionKey = JSON.stringify(
-    zoneHeldBack ? { heldBack: heldBackClockOf(form) } : zoneFormOf(form),
+  const zoneQuestionKey = JSON.stringify(zoneFormOf(form));
+  const view = useMemo(
+    (): EventZoneView => eventZoneView(JSON.parse(zoneQuestionKey) as EventZoneForm) ?? HELD_BACK_ZONE_VIEW,
+    [zoneQuestionKey],
   );
-  const view = useMemo((): EventZoneView => {
-    const asked = JSON.parse(zoneQuestionKey) as EventZoneForm | { heldBack: FieldClock } | null;
-    if (asked !== null && 'heldBack' in asked) return heldBackZoneView(asked.heldBack);
-    return (asked && eventZoneView(asked)) ?? HELD_BACK_ZONE_VIEW;
-  }, [zoneQuestionKey]);
   // The clocks of both edges, by value: the fields keep their identity while
   // they and their clocks stay as they are, so what depends on them (the
   // availability check, the rule's frame) does not run again for another
@@ -1630,9 +1609,9 @@ export function EventDialog({
   // moved with a new date and for the words of that rule: the core's
   // (`ruleZone`; a switch can leave the start on another zone until the save
   // settles it, H8), the stored one where the form is all-day, does not
-  // repeat, is held back or edits one occurrence — as the phone reads it.
+  // repeat or edits one occurrence — as the phone reads it.
   const seriesZone =
-    zoneHeldBack || onlyTheOccurrence || form.allDay || !form.rrule?.trim()
+    onlyTheOccurrence || form.allDay || !form.rrule?.trim()
       ? seriesZoneOf(wholeSeriesMaster ?? event ?? {})
       : view.ruleZone;
   // Where the rule is moved from and to, read as the save will write it:
@@ -1729,8 +1708,8 @@ export function EventDialog({
   // start the rule is written at, the kind, and the zone it is saved with —
   // the stored or chosen one, which the views, the providers and every carry
   // read its end on. That is the series' zone also where the other fields
-  // stand on the device's clock (the scope asked in the form) or on UTC (a
-  // zone this device cannot use): a `…T235959Z` end means another day on
+  // stand on another clock ("Nur dieser Termin" on the occurrence's own) or
+  // on UTC (a zone this device cannot use): a `…T235959Z` end means another day on
   // another clock. The field's label names that zone (`seriesEndClockName`).
   // Any other rule — a new series, an event that becomes one, a prefill, a
   // file's (`importedRule`) — keeps the typed day until it is saved
@@ -1748,13 +1727,11 @@ export function EventDialog({
   // dieser Termin" the series' own, on the series' kind: a series of days
   // reads its end on this device's days (48a), even where the occurrence
   // gets times.
-  const repeatEndZone = zoneHeldBack
-    ? zoneToSave(heldZoneFormOf(form), zoneFactsOf(form))
-    : onlyTheOccurrence
-      ? seriesZoneOf(event ?? {})
-      : form.allDay
-        ? view.start.zone
-        : view.ruleZone;
+  const repeatEndZone = onlyTheOccurrence
+    ? seriesZoneOf(event ?? {})
+    : form.allDay
+      ? view.start.zone
+      : view.ruleZone;
   const repeatEndAllDay = onlyTheOccurrence ? (event?.all_day ?? false) : form.allDay;
   const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
   const endFacts = useMemo(
@@ -1874,10 +1851,10 @@ export function EventDialog({
   // it has.
   const formBaseline = useMemo(
     (): FormState =>
-      wholeSeriesFromOccurrence && !zoneHeldBack && wholeSeriesMaster !== null
+      wholeSeriesFromOccurrence && wholeSeriesMaster !== null
         ? { ...initialState, zoneState: openEventZones(openedZoneRow(wholeSeriesMaster)) }
         : initialState,
-    [initialState, wholeSeriesFromOccurrence, zoneHeldBack, wholeSeriesMaster],
+    [initialState, wholeSeriesFromOccurrence, wholeSeriesMaster],
   );
   // The initialState this dialog last reset to — the pristine baseline.
   const appliedInitialRef = useRef<FormState | null>(null);
@@ -1919,10 +1896,7 @@ export function EventDialog({
     }
     const baseline = appliedInitialRef.current;
     const firstHydrate = baseline === null;
-    const pristine =
-      firstHydrate ||
-      formRef.current === baseline ||
-      JSON.stringify(formRef.current) === JSON.stringify(baseline);
+    const pristine = firstHydrate || untouched(formRef.current, baseline);
     if (!pristine) return; // user touched the form → their edits win
     appliedInitialRef.current = formBaseline;
     landedPrivateSeedRef.current = privateSeed.reminders;
@@ -2409,22 +2383,45 @@ export function EventDialog({
    *  exceptions it wrote. The start the answer gives is where the rule now
    *  stands (question 12 of stage 12), so a date moved afterwards moves the
    *  rule from there, and only once; what the changes are measured against
-   *  moves along with it (26a). */
-  const applyZoneApplied = useCallback((applied: ZoneApplied) => {
-    setForm((prev) => ({
-      ...prev,
-      zoneState: applied.state,
-      fields: applied.fields,
-      ...(applied.series === null
-        ? {}
-        : { rrule: applied.series.rrule, exceptions: applied.series.exceptions }),
-      zoneAnswer:
-        applied.answer === null ? prev.zoneAnswer : nextZoneAnswer(prev.zoneAnswer, applied.answer),
-      zoneReference: answeredReference(prev.zoneReference, applied),
-      zoneBaseline: applied.baselineStart ?? prev.zoneBaseline,
-    }));
-    if (applied.answer !== null) setRuleSetAt(applied.answer.start);
-  }, []);
+   *  moves along with it (26a). Where the scope is chosen in the form, the
+   *  first answer keeps the form as it stood before it, for a switch to
+   *  another scope that takes the answers back (H11): the fields as shown,
+   *  since no answer comes while the form can change. */
+  const applyZoneApplied = useCallback(
+    (applied: ZoneApplied) => {
+      const before =
+        scopeInForm && applied.answer !== null
+          ? { fields: fieldsRef.current, ruleSetAt: ruleSetAtRef.current }
+          : null;
+      setForm((prev) => ({
+        ...prev,
+        zoneState: applied.state,
+        fields: applied.fields,
+        ...(applied.series === null
+          ? {}
+          : { rrule: applied.series.rrule, exceptions: applied.series.exceptions }),
+        zoneAnswer:
+          applied.answer === null ? prev.zoneAnswer : nextZoneAnswer(prev.zoneAnswer, applied.answer),
+        zoneReference: answeredReference(prev.zoneReference, applied),
+        zoneBaseline: applied.baselineStart ?? prev.zoneBaseline,
+        zoneUnanswered:
+          prev.zoneUnanswered ??
+          (before === null
+            ? null
+            : {
+                fields: before.fields,
+                rrule: prev.rrule,
+                exceptions: prev.exceptions,
+                zoneAnswer: prev.zoneAnswer,
+                zoneReference: prev.zoneReference,
+                zoneBaseline: prev.zoneBaseline,
+                ruleSetAt: before.ruleSetAt,
+              }),
+      }));
+      if (applied.answer !== null) setRuleSetAt(applied.answer.start);
+    },
+    [scopeInForm],
+  );
 
   /** What a pick at `edge` says once it applied, as one announcement. */
   const sayZonePick = (
@@ -2469,6 +2466,63 @@ export function EventDialog({
         t,
       }),
     );
+  };
+
+  /** "Anwenden auf" set to `next` (2g-2d): a switch like the calendar's
+   *  (H8). The core moves the zones and the fields onto the row and the
+   *  clocks of the scope chosen; leaving the whole series takes its answers
+   *  back (H11) — the fields as they were shown before the first, the rule,
+   *  its deletions, the start it was set at, and what the save measures
+   *  against — and its picks stay for a way back. A save or a list waiting
+   *  for the series' load is cancelled: it was asked of the scope left. One
+   *  sentence says what changed (H12). An untouched form stays untouched:
+   *  its baseline brings the edges of the scope chosen once its series is
+   *  loaded (`formBaseline`), and the private reminders still landing after
+   *  it reach it. */
+  const onScopeChange = (next: EditScope) => {
+    if (next === editScope) return;
+    const current = formRef.current;
+    const switched = switchEdgeZones(
+      zoneFormFor(current, editScope),
+      zoneSituationOf(zoneFormFor(current, next)),
+      fieldsRef.current,
+      current.zoneUnanswered?.fields ?? null,
+    );
+    saveAfterLoadRef.current = false;
+    scopeSwitchRef.current += 1;
+    setEditScope(next);
+    // Times the core cannot read: the save refuses them.
+    if (switched === null) return;
+    const back = switched.timesBack ? current.zoneUnanswered : null;
+    const after: FormState = {
+      ...current,
+      zoneState: switched.state,
+      fields: switched.fields,
+      ...(back === null
+        ? {}
+        : {
+            rrule: back.rrule,
+            exceptions: back.exceptions,
+            zoneAnswer: back.zoneAnswer,
+            zoneReference: back.zoneReference,
+            zoneBaseline: back.zoneBaseline,
+            zoneUnanswered: null,
+          }),
+    };
+    if (back !== null || !untouched(current, appliedInitialRef.current)) setForm(after);
+    if (back !== null) setRuleSetAt(back.ruleSetAt);
+    const said = zoneScopeAnnouncement({
+      view: eventZoneView(zoneFormFor(after, next)) ?? HELD_BACK_ZONE_VIEW,
+      switched,
+      // A pick of no zone is named as the list showed it before.
+      pickedIn: zoneRef.current.viewOf(current).kind,
+      timesBack: back !== null,
+      allDay: current.allDay,
+      fields: switched.fields,
+      language: i18n.language,
+      t,
+    });
+    if (said !== null) announce(said);
   };
 
   /** A row of the picker was chosen for `edge`. */
@@ -2781,7 +2835,11 @@ export function EventDialog({
       if (seriesOfOccurrence === 'loading') {
         if (!saveAfterLoadRef.current) {
           saveAfterLoadRef.current = true;
+          const switches = scopeSwitchRef.current;
           afterSeriesLoads((loaded) => {
+            // The scope was switched meanwhile: this save was asked of the
+            // one left, and the switch cancelled it.
+            if (switches !== scopeSwitchRef.current) return;
             saveAfterLoadRef.current = false;
             if (loaded) void submitRef.current(null, consent);
           });
@@ -2830,92 +2888,85 @@ export function EventDialog({
       // zones to write. An answer, or the start put back on the series' zone,
       // applies, and the save starts again from the form it leaves. Nothing
       // is written before.
-      let savedZones: SavedZones | null = null;
-      const zoneAsked = zoneFormOf(form);
-      if (zoneAsked !== null) {
-        const step = zoneSaveStep(
-          zoneAsked,
-          zoneChangesOf({
-            fields,
-            reference: form.zoneReference,
-            allDay: form.allDay,
-            openedAllDay: zoneOpened?.all_day === true,
-            rrule: form.rrule,
-          }),
+      let savedZones: SavedZones;
+      const step = zoneSaveStep(
+        zoneFormOf(form),
+        zoneChangesOf({
           fields,
-          ruleFactsOf(form),
-        );
-        switch (step.kind) {
-          case 'none':
+          reference: form.zoneReference,
+          allDay: form.allDay,
+          openedAllDay: zoneOpened?.all_day === true,
+          rrule: form.rrule,
+        }),
+        fields,
+        ruleFactsOf(form),
+      );
+      switch (step.kind) {
+        case 'none':
+          setError(t('dialogs.event.dateInvalid'));
+          return;
+        case 'refused':
+          setError(
+            zoneSaveRefusalText({
+              fields,
+              refusal: step.refusal,
+              readOnly: step.readOnly,
+              language: i18n.language,
+              t,
+            }),
+          );
+          return;
+        case 'keepRefused':
+          setError(keepRuleZoneRefusedText(step, t));
+          return;
+        case 'wait':
+          // A wait for valid times is the refusal of the times.
+          if (step.wait === 'times') {
             setError(t('dialogs.event.dateInvalid'));
             return;
-          case 'refused':
-            setError(
-              zoneSaveRefusalText({
-                fields,
-                refusal: step.refusal,
-                readOnly: step.readOnly,
-                language: i18n.language,
-                t,
-              }),
-            );
-            return;
-          case 'keepRefused':
-            setError(keepRuleZoneRefusedText(step, t));
-            return;
-          case 'wait':
-            // A wait for valid times is the refusal of the times.
-            if (step.wait === 'times') {
-              setError(t('dialogs.event.dateInvalid'));
-              return;
-            }
-            setKeepAsk(keepRuleZoneQuestion(step.ruleZone, t, step.refusal));
-            return;
-          case 'ask':
-            setZoneQuestion({
-              kind: 'save',
-              question: step.question,
-              state: step.state,
-              fields,
-              text: weekdayQuestion({
-                change: step.question.change,
-                start: step.question.start,
-                rrule: step.question.rrule,
-                zone: step.newZone,
-                language: i18n.language,
-                t,
-                ofSeries: step.question.occurrenceOf !== null,
-                atSave: true,
-                keepRefused:
-                  step.keepRefusal === null
-                    ? null
-                    : { refusal: step.keepRefusal, ruleZone: step.ruleZone },
-              }),
-              trigger: null,
-              shown: false,
-            });
-            return;
-          case 'apply':
-            applyZoneApplied(step.applied);
-            submitAgain();
-            return;
-          case 'write':
-            savedZones = step.saved;
-            break;
-        }
+          }
+          setKeepAsk(keepRuleZoneQuestion(step.ruleZone, t, step.refusal));
+          return;
+        case 'ask':
+          setZoneQuestion({
+            kind: 'save',
+            question: step.question,
+            state: step.state,
+            fields,
+            text: weekdayQuestion({
+              change: step.question.change,
+              start: step.question.start,
+              rrule: step.question.rrule,
+              zone: step.newZone,
+              language: i18n.language,
+              t,
+              ofSeries: step.question.occurrenceOf !== null,
+              atSave: true,
+              keepRefused:
+                step.keepRefusal === null
+                  ? null
+                  : { refusal: step.keepRefusal, ruleZone: step.ruleZone },
+            }),
+            trigger: null,
+            shown: false,
+          });
+          return;
+        case 'apply':
+          applyZoneApplied(step.applied);
+          submitAgain();
+          return;
+        case 'write':
+          savedZones = step.saved;
+          break;
       }
       if (askSaveAnyway(view.calendarRefuses)) return;
 
       // The series keeps its exceptions; its zones are the ones the core
       // names (`SavedZones`): the stored ones as they are written while
       // untouched (3a), the device's for something new (E1), a single's
-      // after its repeat is switched on or off (E6, H2). A form held back
-      // keeps the rules it had (`zonesToSave`): a row of a series (an
-      // expanded occurrence, or a provider override that carries no rule of
-      // its own) is never a new series, and saved as the whole series it
-      // lands on the master, which may recur without a zone on purpose. An
-      // imported appointment keeps the file's gaps and zones, as an event
-      // edited here keeps its own (136a, F4).
+      // after its repeat is switched on or off (E6, H2). An imported
+      // appointment keeps the file's gaps and zones, as an event edited here
+      // keeps its own (136a, F4).
       const storedExceptions =
         (isOccurrence ? event?.recurrence : (event?.recurrence ?? imported?.recurrence))
           ?.exceptions ?? [];
@@ -2923,23 +2974,13 @@ export function EventDialog({
       // was read once as a day (`importedRule`) — holds its end as the typed
       // day until here: spelled through that day on the facts saved (141a,
       // D3), the start saved and the zone saved.
-      const heldZoneForm = heldZoneFormOf(form);
-      const savedZone =
-        savedZones !== null ? savedZones.tzid : zoneToSave(heldZoneForm, zoneFactsOf(form));
       const ruleToSave = storedRule
         ? form.rrule
-        : settledEnd(form.rrule, { start, allDay: form.allDay, tzid: savedZone });
-      const savedRepeat = savedSeries(
-        ruleToSave,
-        form.exceptions ?? storedExceptions,
-        savedZones !== null
-          ? { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid }
-          : zonesToSave(
-              heldZoneForm,
-              zoneFactsOf(form),
-              isEdit ? (isOccurrence ? null : event) : imported,
-            ),
-      );
+        : settledEnd(form.rrule, { start, allDay: form.allDay, tzid: savedZones.tzid });
+      const savedRepeat = savedSeries(ruleToSave, form.exceptions ?? storedExceptions, {
+        tzid: savedZones.tzid,
+        end_tzid: savedZones.end_tzid,
+      });
 
       setSubmitting(true);
       // Only the series' own write asks (decisions 246, 247). A split's cut
@@ -3006,15 +3047,8 @@ export function EventDialog({
           // exception, carve it out where it cannot (decision 79b, the rule
           // both editors and both drag paths share).
           // The zones the occurrence is written with, in place or carved
-          // out: the core's; a form held back keeps the row's.
-          const occurrenceZones =
-            savedZones !== null
-              ? { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid }
-              : occurrenceZonesToSave({
-                  row: event,
-                  allDay: form.allDay,
-                  openedAllDay: event.all_day,
-                });
+          // out: the core's.
+          const occurrenceZones = { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid };
           const occurrenceWriteKind = occurrenceWrite({
             row: event,
             calendar: calendars.find((c) => c.id === event.calendar_id),
@@ -3041,8 +3075,7 @@ export function EventDialog({
               // An override is one instance and owns no rule. Its zones are
               // the core's (`SavedZones`): the row's as read while untouched,
               // the series' on an expanded occurrence and its own on an
-              // exception (T9), else the ones picked. A form held back keeps
-              // the row's.
+              // exception (T9), else the ones picked.
               recurrence: null,
               ...occurrenceZones,
               color_label: form.colorLabel,
@@ -3211,13 +3244,11 @@ export function EventDialog({
           // the series' while it keeps its kind, none all-day, and where it
           // gets a time of day the default the core gives there (E1), also
           // without a repeat; its rule, its bound and its exceptions are
-          // computed on that zone. A form held back keeps the split's
-          // (`tailSeriesFor`).
+          // computed on that zone.
           const tailCalendar = calendarZoneFacts(
             calendars.find((c) => c.id === form.calendarId),
           );
-          const tailZones =
-            savedZones !== null ? { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid } : null;
+          const tailZones = { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid };
           const tailSeriesForEdit = (
             args: Omit<
               Parameters<typeof tailSeriesFor>[0],
@@ -3376,10 +3407,10 @@ export function EventDialog({
                   {
                     from: occIso,
                     refused: 'thisAndFuture',
-                    ...(tailZones ? { zone: tailZones.tzid } : {}),
+                    zone: tailZones.tzid,
                   },
                 ),
-                ...(tailZones ?? {}),
+                ...tailZones,
               };
               // The arithmetic — the COUNT the tail keeps, the EXDATEs that
               // travel with it, the series' zone it splits on — lives in
@@ -3613,8 +3644,7 @@ export function EventDialog({
             : { start, end };
           // A row of a series saves the series as loaded: its rule where the
           // form did not change the row's, its exceptions, and the zones the
-          // core names (`SavedZones`), or, held back, its zones as the form
-          // holds them, read against the zones it stores.
+          // core names (`SavedZones`).
           const seriesRule =
             form.rrule === (event.recurrence?.rrule ?? null)
               ? (series.recurrence?.rrule ?? form.rrule)
@@ -3623,13 +3653,7 @@ export function EventDialog({
             ? savedSeries(
                 seriesRule,
                 form.exceptions ?? series.recurrence?.exceptions ?? [],
-                savedZones !== null
-                  ? { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid }
-                  : zonesToSave(
-                      { ...heldZoneForm, stored: seriesZoneOf(series), openedAllDay: series.all_day },
-                      zoneFactsOf(form, seriesRule),
-                      series,
-                    ),
+                { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid },
               )
             : savedRepeat;
           // The whole series moves as "this and all following" from its own
@@ -3723,11 +3747,11 @@ export function EventDialog({
                     {
                       from: wholeFromCut.occIso,
                       refused: 'thisAndFuture',
-                      ...(tailZones ? { zone: tailZones.tzid } : {}),
+                      zone: tailZones.tzid,
                     },
                   ),
                   // The zones the core names, as a split's new series.
-                  ...(tailZones ?? {}),
+                  ...tailZones,
                 }
               : wholePlan?.kind === 'whole'
                 ? {
@@ -3748,18 +3772,14 @@ export function EventDialog({
                         // "Ohne neue Zeitzone speichern?" is the one it took
                         // when all-day was switched off (H10): its rule, its
                         // bound and its exceptions are computed there.
-                        ...(savedZones !== null || !isOccurrence
-                          ? { zone: seriesWrite.tzid }
-                          : {}),
+                        zone: seriesWrite.tzid,
                       },
                     ),
                     // The zones the core names, an end chosen by itself
                     // included (E9), also where the whole series opened from
-                    // an occurrence (2g-2c); a row of a series held back, the
-                    // series' as the split moves them.
-                    ...(savedZones !== null || !isOccurrence
-                      ? { tzid: seriesWrite.tzid, end_tzid: seriesWrite.end_tzid }
-                      : {}),
+                    // an occurrence (2g-2c).
+                    tzid: seriesWrite.tzid,
+                    end_tzid: seriesWrite.end_tzid,
                   }
                 : {
                     recurrence: exceptionsAtSeriesTime(
@@ -4056,8 +4076,6 @@ export function EventDialog({
       seriesOfOccurrence,
       afterSeriesLoads,
       zoneFormOf,
-      heldZoneFormOf,
-      zoneFactsOf,
       zoneOpened,
       ruleFactsOf,
       applyZoneApplied,
@@ -4469,8 +4487,9 @@ export function EventDialog({
             // The whole series from an occurrence asks nothing before its
             // series is loaded: the list opens once it is (2g).
             if (seriesOfOccurrence === 'loading') {
+              const switches = scopeSwitchRef.current;
               afterSeriesLoads((loaded) => {
-                if (loaded) zoneButtonRef(edge).current?.click();
+                if (loaded && switches === scopeSwitchRef.current) zoneButtonRef(edge).current?.click();
               });
               return;
             }
@@ -5228,7 +5247,7 @@ export function EventDialog({
                 type="radio"
                 name="event-scope"
                 checked={editScope === 'occurrence'}
-                onChange={() => setEditScope('occurrence')}
+                onChange={() => onScopeChange('occurrence')}
               />
               <span>{t('dialogs.event.scope.occurrence')}</span>
             </label>
@@ -5237,7 +5256,7 @@ export function EventDialog({
                 type="radio"
                 name="event-scope"
                 checked={editScope === 'this_and_future'}
-                onChange={() => setEditScope('this_and_future')}
+                onChange={() => onScopeChange('this_and_future')}
               />
               <span>{t('dialogs.event.scope.thisAndFuture')}</span>
             </label>
@@ -5246,7 +5265,7 @@ export function EventDialog({
                 type="radio"
                 name="event-scope"
                 checked={editScope === 'series'}
-                onChange={() => setEditScope('series')}
+                onChange={() => onScopeChange('series')}
               />
               <span>{t('dialogs.event.scope.series')}</span>
             </label>
@@ -5534,6 +5553,7 @@ function formFromImport(imported: ImportedEvent, calendarId: string): FormState 
     exceptions: null,
     zoneAnswer: null,
     zoneBaseline: null,
+    zoneUnanswered: null,
   };
 }
 
@@ -5607,6 +5627,7 @@ function buildInitialState(
       exceptions: null,
       zoneAnswer: null,
       zoneBaseline: null,
+      zoneUnanswered: null,
     };
   }
 
@@ -5673,5 +5694,6 @@ function buildInitialState(
     exceptions: null,
     zoneAnswer: null,
     zoneBaseline: null,
+    zoneUnanswered: null,
   };
 }

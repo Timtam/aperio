@@ -374,8 +374,16 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     ]);
     // H8: no question and no wait on a switch; no scope changed here (H11,
     // H12).
-    expect(Object.keys(switched!).sort()).toEqual(['dropsAnswer', 'fields', 'moves', 'repeatClock', 'state', 'unapplied']);
-    expect([switched!.dropsAnswer, switched!.unapplied]).toEqual([false, []]);
+    expect(Object.keys(switched!).sort()).toEqual([
+      'dropsAnswer',
+      'fields',
+      'moves',
+      'repeatClock',
+      'state',
+      'timesBack',
+      'unapplied',
+    ]);
+    expect([switched!.dropsAnswer, switched!.unapplied, switched!.timesBack]).toEqual([false, [], false]);
   });
 
   it('the save asks the weekday question where the day changes, and the answer settles it', () => {
@@ -810,6 +818,53 @@ describe('leaving the whole series drops its answer (H11, H12)', () => {
     // Monday 10:00 in Berlin is Monday 18:00 in Tokyo: the day stays, so the
     // answer applies without a question, as at the first pick.
     expect(again.kind).toBe('apply');
+    // The fields kept from before the first answer play no part where the
+    // switch drops nothing.
+    const kept = fieldsAt('2026-12-07T08:00:00Z', '2026-12-07T09:00:00Z', BERLIN);
+    const backKept = switchEdgeZones(tail, whole, switched.fields, kept)!;
+    expect(backKept.timesBack).toBe(false);
+    expect(backKept.fields).toEqual(back.fields);
+  });
+
+  it('the times from before the first answer come back, onto the clocks the fields stand on (H11)', () => {
+    const name = 'switch-leaving-the-whole-series-drops-the-answer-and-names-the-pick';
+    const row = contract.rows.find((r) => r.name === name)!;
+    const to = (row.question as unknown as { to: Parameters<typeof switchEdgeZones>[1] }).to;
+    const form = formOf(name);
+    // The answer moved the series an hour and put the fields on Tokyo; before
+    // it they stood at 08:00 UTC on Berlin.
+    const answered = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', TOKYO);
+    const unanswered = fieldsAt('2026-12-07T08:00:00Z', '2026-12-07T09:00:00Z', BERLIN);
+    // Without the fields kept, the answer's times stay where they are.
+    const plain = switchEdgeZones(form, to, answered)!;
+    expect(plain.timesBack).toBe(false);
+    expect([plain.fields.start.date, plain.fields.start.time]).toEqual(['2026-12-07', '10:00']);
+    const switched = switchEdgeZones(form, to, answered, unanswered)!;
+    expect(switched.timesBack).toBe(true);
+    expect([switched.fields.startClock, switched.fields.endClock]).toEqual([BERLIN, BERLIN]);
+    expect([switched.fields.start.date, switched.fields.start.time]).toEqual(['2026-12-07', '09:00']);
+    expect([switched.fields.end.date, switched.fields.end.time]).toEqual(['2026-12-07', '10:00']);
+    // Kept on Tokyo (a field moved onto the answer's clock before it): the
+    // instants still come back, on the clocks the fields stand on now.
+    const onTokyo = fieldsAt('2026-12-07T08:00:00Z', '2026-12-07T09:00:00Z', TOKYO);
+    const fromTokyo = switchEdgeZones(form, to, answered, onTokyo)!;
+    expect([fromTokyo.fields.startClock, fromTokyo.fields.start.time]).toEqual([BERLIN, '09:00']);
+  });
+
+  it('an all-day form gets its dates back, not its instants (H11)', () => {
+    const name = 'switch-leaving-the-whole-series-drops-the-answer-and-names-the-pick';
+    const row = contract.rows.find((r) => r.name === name)!;
+    const raw = (row.question as unknown as { to: Parameters<typeof switchEdgeZones>[1] }).to;
+    const timed = formOf(name);
+    const form: EventZoneForm = { ...timed, now: { ...timed.now, allDay: true } };
+    const to = { ...raw, now: { ...raw.now, allDay: true } };
+    // Before the answer the form showed Monday on Tokyo, Sunday evening in
+    // Berlin, where the fields stand now: the dates stay, not the instants.
+    const answered = fieldsAt('2026-12-07T15:00:00Z', '2026-12-08T15:00:00Z', BERLIN);
+    const unanswered = fieldsAt('2026-12-06T20:00:00Z', '2026-12-07T20:00:00Z', TOKYO);
+    const switched = switchEdgeZones(form, to, answered, unanswered)!;
+    expect(switched.timesBack).toBe(true);
+    expect([switched.fields.start.date, switched.fields.end.date]).toEqual(['2026-12-07', '2026-12-08']);
   });
 });
 

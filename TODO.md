@@ -1169,7 +1169,13 @@ Vorschläge sind nicht aufgenommen.
       sein Satz, das Ende) gemessen an `baselineStart`. Ein geändertes
       Vorkommen erreicht kein Weg bearbeitbar als ganze Serie, auch nach
       2g-2d nicht; käme einer dazu, muss das Formular die Regel der Serie
-      halten (DESIGN, Absatz 2g-2c).
+      halten (DESIGN, Absatz 2g-2c). 2g-2d gebaut: Der Umfang im Feld
+      „Anwenden auf“ ist am Desktop ein Umschalten durch den Kern; wer die
+      ganze Serie nach einer Antwort verlässt, bekommt Zeiten, Regel und
+      Maß von vor der ersten Antwort zurück (`switchEdgeZones`,
+      `unanswered`, `timesBack`), ein Satz sagt es (`zoneScopeAnnouncement`).
+      Der Desktop liest die alten Wege nicht mehr; 2g-4 löscht sie nach
+      2g-3.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
@@ -1197,8 +1203,9 @@ Vorschläge sind nicht aufgenommen.
       …“ an den Platz von **Zeitzone Beginn**; das Handy ersetzt alle
       Datums- und Zeitfelder durch diese eine Zeile und sagt es beim Öffnen
       als Fehler an. Beide lehnen das Speichern ab. Eine Form für beide
-      wählen, auch für die ganze Serie aus einem Vorkommen (2g, „Ohne
-      Rückfrage festgelegt“).
+      wählen, auch für die ganze Serie aus einem Vorkommen und für den
+      Umfang im Formular, wo der Desktop es seit 2g-2d bei jedem Wechsel
+      sagt (2g, „Ohne Rückfrage festgelegt“).
 - [ ] **„Ja“ auf „Ohne neue Zeitzone speichern?“ über Mitternacht.** Eine
       Serie, die ganztägig geöffnet wurde, nimmt beim Ausschalten von
       „Ganztägig“ die Zone, die der Kalender dann gibt; ein anderer Kalender

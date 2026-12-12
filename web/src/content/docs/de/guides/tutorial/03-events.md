@@ -509,8 +509,21 @@ der Zeitzone ihres Randes:
   legst sie in einem anderen Kalender an. Am Handy stehen all diese Termine
   vorerst auf der Uhr deines Geräts.
 - Wählst du den Umfang erst im Editor selbst, im Feld **Anwenden auf** (etwa
-  nach einer Erinnerung), stehen die Felder auf der Uhr deines Geräts, auch für
-  die ganze Serie.
+  nach einer Erinnerung), steht am Desktop jeder Umfang so, wie oben
+  beschrieben; bei **Ganze Serie** zeigen die Felder dabei diesen Termin auf
+  den Uhren der Serie. Wechselst du den Umfang, ziehen die Felder auf seine
+  Uhren um, zum selben Zeitpunkt. Hast du für die ganze Serie eine Zeitzone
+  gewählt und eine Frage dazu beantwortet, nimmt ein Wechsel zu einem anderen
+  Umfang die Antworten zurück: Zeiten und Wiederholung stehen wieder wie vor
+  der ersten Antwort. Die gewählte Zeitzone merkt sich der Editor; zurück bei
+  **Ganze Serie** gilt sie wieder, und beim Speichern fragt Aperio erneut. Wo
+  sich dabei eine Uhr ändert, eine gewählte Zeitzone nicht gilt oder Antworten
+  zurückgenommen werden, sagt Aperio es einmal. Kann Aperio die Serie nicht
+  laden, sagt es das bei jedem Wechsel zu **Diesen und alle folgenden** oder
+  **Ganze Serie**; ein neuer Wechsel versucht es noch einmal. Wartet das
+  Speichern noch auf die Serie, bricht ein Wechsel es ab; speichere dann noch
+  einmal. Am Handy stehen die Felder dort vorerst auf der Uhr deines Geräts,
+  auch für die ganze Serie.
 - Die einzelnen Termine einer Serie bei Microsoft 365 liest Aperio vorerst ohne
   Zeitzone. Ihre Zeitzonen stehen in Lesefeldern als **Keine eigene Zeitzone
   (Uhr dieses Geräts)**, und ein Speichern lässt sie so.

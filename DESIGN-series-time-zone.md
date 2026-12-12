@@ -900,6 +900,10 @@ stehen.
 | nur dieser Termin | – | egal | nicht da | Geräte-Uhr |
 | Umfang-Auswahl im Formular (Ausweichweg ohne vorherige Frage) | egal | egal | nicht da | Geräte-Uhr |
 
+Am Desktop gelten die Zeilen „nur dieser Termin“ und „Umfang-Auswahl im
+Formular“ nicht mehr: Dort antwortet der Kern, seit 2g-2b und 2g-2d des Bogens
+„Zeitzone jedes Termins“ (DESIGN-event-time-zone.md); das Handy folgt in 2g-3.
+
 Die Auswahl hat ihre **eigene** Sichtbarkeit nach dieser Tabelle. Sie folgt nicht
 dem Wiederholungs-Block, denn der Desktop zeigt diesen in jedem Umfang. In
 Kalendern, die keine Zone speichern, ist sie ebenfalls nicht da. (Die
@@ -2007,8 +2011,9 @@ Handy im selben PR.
       die Ansichten, die Anbieter, `carriedEnd` und das Speichern; ein
       `…T235959Z` heißt auf einer anderen Uhr einen anderen Tag. Die
       Beschriftung nennt diese Zone, wo sie nicht die des Geräts ist, auch
-      wenn Beginn und Ende auf der Uhr des Geräts stehen (Umfang im Formular)
-      oder auf UTC (eine Zone, die dieses Gerät nicht kennt): „Ende-Datum (New
+      wenn Beginn und Ende auf einer anderen Uhr stehen („Nur dieser Termin“
+      auf der des Vorkommens, am Handy bis 2g-3 der Umfang im Formular auf der
+      des Geräts) oder auf UTC (eine Zone, die dieses Gerät nicht kennt): „Ende-Datum (New
       York)“ neben „Startzeit“.
     - Kann der Kern nicht antworten (eine ältere Bibliothek), bleibt ein
       unberührtes Ende wie es ist, und ein neues Datum wird mit Grund
