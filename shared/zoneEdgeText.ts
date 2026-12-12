@@ -26,7 +26,7 @@ import type { ZoneWait } from './generated/ZoneWait';
 import type { ClockChangeRefusal } from './seriesClock';
 import type { Question } from './saveAnyway';
 import { clockFieldGaps, zoneCityName, type ZoneSentence } from './zoneFormText';
-import { daysOn, keepRefusedWhy, refusalText } from './zoneQuestion';
+import { daysOn, keepRefusedWhy, refusalText, unreadableZoneEntry } from './zoneQuestion';
 
 type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
@@ -374,13 +374,14 @@ export function repeatClockSentence(
  *   folgenden": „Zeitzone Beginn und Ende: Berlin, wie die Serie.“. Where
  *   this device cannot use the series' zone, both fields stand on UTC in its
  *   stead (26a): each edge is named by its zone, as the line beside it, and
- *   one sentence says the times stand in UTC;
+ *   one sentence says the times stand in UTC. A zone Aperio cannot read is
+ *   named as the button names it, with the clock the times stand on;
  * - the times right after the clock they stand on: on their new clock, or,
  *   where dropping the whole series' answers put them back (H11,
- *   `timesBack`, the shell's), that the answer does not apply and both
+ *   `timesBack`, the shell's), that the answers do not apply and both
  *   times, also where no clock changed (sighted users see the fields
  *   change). Two clocks are never one range: there each time names its
- *   clock;
+ *   clock. An all-day form (`allDay`) says its days;
  * - each pick that does not apply here: „Die gewählte Zeitzone New York gilt
  *   hier nicht.“, and why for one occurrence (H13). A pick of no zone is
  *   named as the list showed it in the view before the switch (`pickedIn`,
@@ -394,6 +395,7 @@ export function zoneScopeAnnouncement(args: {
   switched: Pick<ZoneSwitched, 'moves' | 'unapplied' | 'state'>;
   pickedIn: ZoneFormKind;
   timesBack: boolean;
+  allDay: boolean;
   fields: ClockFields;
   language: string;
   t: Translate;
@@ -407,7 +409,9 @@ export function zoneScopeAnnouncement(args: {
   // fields of both stand on UTC.
   const unusable = view.start.unusable ?? view.end.unusable;
   const nameOf = (edge: ZoneEdge) =>
-    unusable !== null ? zoneCityName(view[edge].zone) : edgeClockName(view[edge].clock, t);
+    unusable !== null
+      ? zoneCityName(view[edge].zone)
+      : (unreadableZoneEntry(view[edge].zone, t, view.kind) ?? edgeClockName(view[edge].clock, t));
   const edgeLine = (title: string, clock: string) =>
     t(key(view.readOnly === 'following' ? 'likeSeries' : 'picked'), { edge: title, clock });
   const together = named.length === 2 && nameOf('start') === nameOf('end');
@@ -416,13 +420,15 @@ export function zoneScopeAnnouncement(args: {
     const times = edgesRangeText(fields, language, t);
     return times === null ? t(key(typed)) : t(key(onClock), { times });
   };
-  const anyMoved = moves.start !== undefined || moves.end !== undefined;
+  // An all-day form shows no times: no clock moves its fields (they stand on
+  // this device's), and what comes back are its days.
+  const anyMoved = !args.allDay && (moves.start !== undefined || moves.end !== undefined);
   if (together) {
     parts.push(edgeLine(t('dialogs.event.zone.bothTitle'), nameOf('start')));
   } else {
     for (const edge of named) {
       parts.push(edgeLine(edgeTitle(edge, t), nameOf(edge)));
-      if (unusable === null && moves[edge] !== undefined && !args.timesBack) {
+      if (unusable === null && anyMoved && moves[edge] !== undefined && !args.timesBack) {
         parts.push(edgeTimeSentence(edge, fields, language, t));
       }
     }
@@ -434,7 +440,9 @@ export function zoneScopeAnnouncement(args: {
     parts.push(rangeTimes('timesOnClock', 'timesOnClockTyped'));
   }
   // Dropping the answers put both times back, also one whose clock stayed.
-  if (args.timesBack) {
+  if (args.timesBack && args.allDay) {
+    parts.push(t(key('daysBack'), { days: daysRangeText(fields, language, t) }));
+  } else if (args.timesBack) {
     if (sameFieldClock(fields.startClock, fields.endClock)) {
       parts.push(rangeTimes('timesBack', 'timesBackTyped'));
     } else {
@@ -464,6 +472,17 @@ export function zoneScopeAnnouncement(args: {
   }
   if (picks.size > 0 && view.readOnly === 'occurrence') parts.push(t(key('occurrenceWhy')));
   return parts.length === 0 ? null : parts.join(' ');
+}
+
+/** The days of an all-day form as its date fields show them: „Montag, 14.
+ *  September“, or „… bis Dienstag, 15. September“ where the end is another. */
+function daysRangeText(fields: ClockFields, language: string, t: Translate): string {
+  const day = (date: string) => {
+    const at = new Date(`${date}T00:00:00Z`);
+    return Number.isNaN(at.getTime()) ? date : dayText(at, language);
+  };
+  const start = day(fields.start.date);
+  return fields.end.date === fields.start.date ? start : t('views.timeRange', { start, end: day(fields.end.date) });
 }
 
 /** „Die Startzeit steht jetzt auf dieser Uhr: …“ for one edge whose clock

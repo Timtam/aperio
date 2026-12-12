@@ -2510,8 +2510,10 @@ Die Schritte, jeder lässt main lauffähig:
     der Uhr, auf der sie stehen („Die Zeiten stehen jetzt auf dieser Uhr:
     …“), denn Sehende sehen die Felder wechseln. Setzt H11 die Zeiten
     zurück, sagt er stattdessen beide Zeiten, auch die eines Randes, dessen
-    Uhr blieb, und auch wo keine Uhr wechselt: „Die Antwort für die ganze
-    Serie gilt hier nicht; die Zeiten stehen wieder wie davor: …“. Das ist
+    Uhr blieb, und auch wo keine Uhr wechselt: „Die Antworten für die ganze
+    Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: …“
+    (Mehrzahl, denn H11 nimmt alle zurück; ein ganztägiges Formular hört
+    seine Tage). Das ist
     der eine Fall, in dem ein Umschalten ohne neue Uhr und ohne Zone, die
     nicht mehr gilt, etwas sagt (über H12 hinaus), denn auch dort wechseln
     die Felder. Zwei Uhren sind nie eine Spanne: Dort nennt
@@ -2521,7 +2523,8 @@ Die Schritte, jeder lässt main lauffähig:
     Rest; bei einem Vorkommen folgt auf „gilt hier nicht“ der Grund aus
     H13. Kann dieses Gerät die Zone der Serie nicht verwenden, nennt er
     jeden Rand mit seiner Zone, wie das Lesefeld daneben, und einmal, dass
-    die Zeiten in UTC stehen (26a). Eine gewählte „keine
+    die Zeiten in UTC stehen (26a); eine Zone, die Aperio nicht lesen kann,
+    nennt er wie der Knopf. Eine gewählte „keine
     Zone“ heißt, wie die Liste sie vor dem Umschalten zeigte, also wie
     zuletzt gehört: „UTC“ in einer Serie (T2), „Keine eigene Zeitzone“ bei
     einem Einzeltermin (E10).

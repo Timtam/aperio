@@ -2048,9 +2048,10 @@
           "startOnClock": "Die Startzeit steht jetzt auf dieser Uhr: {{time}}.",
           "endOnClock": "Die Endzeit steht jetzt auf dieser Uhr: {{time}}.",
           "edgeOnClockTyped": "Die Uhrzeit steht jetzt auf dieser Uhr.",
-          "timesBack": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: {{times}}.",
-          "timesBackTyped": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor.",
-          "timesBackTwoClocks": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: Beginn {{start}} ({{startClock}}), Ende {{end}} ({{endClock}}).",
+          "timesBack": "Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: {{times}}.",
+          "timesBackTyped": "Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher.",
+          "timesBackTwoClocks": "Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: Beginn {{start}} ({{startClock}}), Ende {{end}} ({{endClock}}).",
+          "daysBack": "Die Antworten für die ganze Serie gelten hier nicht; die Tage stehen wieder wie vorher: {{days}}.",
           "deviceClock": "Uhr dieses Geräts"
         }
       },

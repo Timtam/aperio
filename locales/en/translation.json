@@ -2048,9 +2048,10 @@
           "startOnClock": "The start time is now on this clock: {{time}}.",
           "endOnClock": "The end time is now on this clock: {{time}}.",
           "edgeOnClockTyped": "The time is now on this clock.",
-          "timesBack": "The answer for the whole series does not apply here; the times are back to what they were before it: {{times}}.",
-          "timesBackTyped": "The answer for the whole series does not apply here; the times are back to what they were before it.",
-          "timesBackTwoClocks": "The answer for the whole series does not apply here; the times are back to what they were before it: start {{start}} ({{startClock}}), end {{end}} ({{endClock}}).",
+          "timesBack": "The answers for the whole series do not apply here; the times are back to what they were before: {{times}}.",
+          "timesBackTyped": "The answers for the whole series do not apply here; the times are back to what they were before.",
+          "timesBackTwoClocks": "The answers for the whole series do not apply here; the times are back to what they were before: start {{start}} ({{startClock}}), end {{end}} ({{endClock}}).",
+          "daysBack": "The answers for the whole series do not apply here; the days are back to what they were before: {{days}}.",
           "deviceClock": "this device's clock"
         }
       },

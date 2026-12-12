@@ -346,6 +346,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves: both, unapplied: ['start', 'end'], state: tokyo },
         pickedIn: 'series',
         timesBack,
+        allDay: false,
         fields: nineInBerlin,
         language: 'de',
         t: de,
@@ -358,7 +359,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
     );
     expect(say(true)).toBe(
       'Zeitzone Beginn und Ende: Berlin, wie die Serie. ' +
-        'Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: Montag, 14. September, 09:00 bis 10:00. ' +
+        'Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: Montag, 14. September, 09:00 bis 10:00. ' +
         'Die gewählte Zeitzone Tokyo gilt hier nicht.',
     );
   });
@@ -374,13 +375,14 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves: { start: both.start }, unapplied: ['start'], state: startOnly },
         pickedIn: 'series',
         timesBack: true,
+        allDay: false,
         fields: fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T09:00:00.000Z', BERLIN, london),
         language: 'de',
         t: de,
       }),
     ).toBe(
       'Zeitzone Beginn: Berlin, wie die Serie. ' +
-        'Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: ' +
+        'Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: ' +
         'Beginn Montag, 14. September, 09:00 (Berlin), Ende Montag, 14. September, 10:00 (London). ' +
         'Die gewählte Zeitzone Tokyo gilt hier nicht.',
     );
@@ -396,12 +398,13 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves: {}, unapplied: [], state: tokyo },
         pickedIn: 'series',
         timesBack: true,
+        allDay: false,
         fields: sixteen,
         language: 'de',
         t: de,
       }),
     ).toMatch(
-      /^Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: Beginn .+ \(Uhr dieses Geräts\), Ende Montag, 14\. September, 17:00 \(Tokyo\)\.$/,
+      /^Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: Beginn .+ \(Uhr dieses Geräts\), Ende Montag, 14\. September, 17:00 \(Tokyo\)\.$/,
     );
   });
 
@@ -415,6 +418,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves, unapplied: [], state: tokyo },
         pickedIn: 'series',
         timesBack: false,
+        allDay: false,
         fields: twoClocks,
         language: 'de',
         t: de,
@@ -426,6 +430,50 @@ describe('the sentence after a switch of the scope (H12)', () => {
     );
     expect(say({ end: toLondon })).toBe(
       'Zeitzone Ende: London, wie die Serie. Die Endzeit steht jetzt auf dieser Uhr: Montag, 14. September, 10:00.',
+    );
+  });
+
+  it('says the days of an all-day form put back, and no clock', () => {
+    const days: ClockFields = {
+      startClock: { kind: 'device' },
+      endClock: { kind: 'device' },
+      start: { date: '2026-09-14', time: '20:00', at: null },
+      end: { date: '2026-09-15', time: '21:00', at: null },
+    };
+    const say = (end: string) =>
+      zoneScopeAnnouncement({
+        view: view({ placement: 'none', clock: { kind: 'device' } }, { placement: 'none', clock: { kind: 'device' } }),
+        switched: { moves: {}, unapplied: [], state: tokyo },
+        pickedIn: 'series',
+        timesBack: true,
+        allDay: true,
+        fields: { ...days, end: { ...days.end, date: end } },
+        language: 'de',
+        t: de,
+      });
+    expect(say('2026-09-15')).toBe(
+      'Die Antworten für die ganze Serie gelten hier nicht; die Tage stehen wieder wie vorher: Montag, 14. September bis Dienstag, 15. September.',
+    );
+    expect(say('2026-09-14')).toBe(
+      'Die Antworten für die ganze Serie gelten hier nicht; die Tage stehen wieder wie vorher: Montag, 14. September.',
+    );
+  });
+
+  it('names a zone Aperio cannot read as the button does', () => {
+    const custom = { placement: 'read_only' as const, clock: { kind: 'device' as const }, zone: 'Custom/Nowhere' };
+    expect(
+      zoneScopeAnnouncement({
+        view: { ...view(custom, custom, false, 'occurrence'), kind: 'single' },
+        switched: { moves: both, unapplied: [], state: tokyo },
+        pickedIn: 'series',
+        timesBack: false,
+        allDay: false,
+        fields: nineInBerlin,
+        language: 'de',
+        t: de,
+      }),
+    ).toMatch(
+      /^Zeitzone Beginn und Ende: Custom\/Nowhere \(Aperio kann diese Zeitzone nicht lesen; die Zeiten stehen auf der Uhr dieses Geräts\)\. Die Zeiten stehen jetzt auf dieser Uhr: /,
     );
   });
 
@@ -443,6 +491,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves, unapplied, state: tokyo },
         pickedIn: 'series',
         timesBack,
+        allDay: false,
         fields: gap,
         language: 'de',
         t: de,
@@ -452,11 +501,24 @@ describe('the sentence after a switch of the scope (H12)', () => {
     );
     expect(say(both, [], true)).toBe(
       'Zeitzone Beginn und Ende: Berlin, wie die Serie. ' +
-        'Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor.',
+        'Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher.',
     );
     expect(say({ start: both.start }, [], false)).toBe(
       'Zeitzone Beginn: Berlin, wie die Serie. Die Uhrzeit steht jetzt auf dieser Uhr.',
     );
+    // On two clocks too: no time is said where one names no instant.
+    expect(
+      zoneScopeAnnouncement({
+        view: view(onBerlin, { ...onBerlin, clock: TOKYO, zone: 'Asia/Tokyo' }),
+        switched: { moves: {}, unapplied: [], state: tokyo },
+        pickedIn: 'series',
+        timesBack: true,
+        allDay: false,
+        fields: { ...gap, endClock: TOKYO, end: { date: '2026-03-29', time: '12:00', at: null } },
+        language: 'de',
+        t: de,
+      }),
+    ).toBe('Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher.');
   });
 
   it('names the series zone this device cannot use, as the line beside it does, and UTC once', () => {
@@ -473,6 +535,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves: {}, unapplied: ['start', 'end'], state: utcPick },
         pickedIn: 'series',
         timesBack: false,
+        allDay: false,
         fields: fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T08:00:00.000Z', utc),
         language: 'de',
         t: de,
@@ -497,6 +560,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves: { start: toUtc, end: toUtc }, unapplied: ['start'], state: { ...tokyo, end: { chosen: null, alone: true } } },
         pickedIn: 'series',
         timesBack: false,
+        allDay: false,
         fields: fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T08:00:00.000Z', utc),
         language: 'de',
         t: de,
@@ -519,6 +583,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves: { start: both.start }, unapplied: ['start'], state: noZone },
         pickedIn: 'series',
         timesBack: false,
+        allDay: false,
         fields: fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T08:00:00.000Z', BERLIN, TOKYO),
         language: 'de',
         t: de,
@@ -540,6 +605,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         },
         pickedIn: 'single',
         timesBack: false,
+        allDay: false,
         fields: nineInBerlin,
         language: 'de',
         t: de,
@@ -559,12 +625,13 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves: {}, unapplied: [], state: tokyo },
         pickedIn: 'series',
         timesBack,
+        allDay: false,
         fields: nineInBerlin,
         language: 'de',
         t: de,
       });
     expect(ask(true)).toBe(
-      'Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: Montag, 14. September, 09:00 bis 10:00.',
+      'Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: Montag, 14. September, 09:00 bis 10:00.',
     );
     expect(ask(false)).toBeNull();
   });
@@ -576,6 +643,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         switched: { moves: both, unapplied: ['start', 'end'], state: tokyo },
         pickedIn: 'series',
         timesBack: false,
+        allDay: false,
         fields: nineInBerlin,
         language: 'en',
         t: en,
