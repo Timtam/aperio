@@ -326,6 +326,30 @@ describe('EventDialog → a time the series clock skips', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(message);
     expect(calls('update_event')).toHaveLength(0);
   });
+
+  it('notes a rule set while the start is a skipped time on the day the field shows', async () => {
+    deviceInBerlin();
+    // Saturdays at 02:30 in New York from 28 February 2026.
+    await open({
+      ...NEW_YORK,
+      start: '2026-02-28T07:30:00.000Z',
+      end: '2026-02-28T08:30:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SA', exceptions: [] },
+    } as unknown as CalendarEvent);
+    const day = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    // Sunday 8 March, 02:30, a time the clock skips there: the field shows
+    // the rule as it is, and the user chooses Sundays.
+    fireEvent.change(input(/^startdatum \(new york\)$/i), { target: { value: '2026-03-08' } });
+    await act(async () => {});
+    expect(day('Sa').checked).toBe(true);
+    fireEvent.click(day('So'));
+    fireEvent.click(day('Sa'));
+    await act(async () => {});
+    // Given a time that exists, the rule stays on the Sundays chosen.
+    fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '03:30' } });
+    await act(async () => {});
+    expect(['So', 'Mo', 'Sa'].map((name) => day(name).checked)).toEqual([true, false, false]);
+  });
 });
 
 describe('EventDialog → a reminder the calendar does not keep', () => {

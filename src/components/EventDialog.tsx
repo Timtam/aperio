@@ -179,6 +179,7 @@ import {
   deviceZoneName,
   fieldAt,
   fieldInstant,
+  fieldMs,
   fieldsAt,
   savedSeries,
   remindersNotArriving,
@@ -442,8 +443,11 @@ interface ZoneUnanswered {
  *  (`formStart`). A frame that differs — the scope chosen in the form
  *  switched (2g-2d), or the series loaded since — reads the form's start in
  *  its own way, so the rule moves only by the days the date moved since.
- *  Set where no frame reads the rule ("Nur dieser Termin"), it is the form's
- *  start, as the form's own frame writes it. */
+ *  Set where no frame reads the rule ("Nur dieser Termin", or a start the
+ *  fields name no instant for), it is the form's start, as the form's own
+ *  frame writes it: a time the clock skips read with the offset from before
+ *  the change (`fieldMs`), the opened start only where the fields name no
+ *  date and time at all. */
 interface RuleSetAt {
   at: string;
   formStart: string;
@@ -1768,11 +1772,15 @@ export function EventDialog({
   // file's (`importedRule`) — keeps the typed day until it is saved
   // (`settledEnd`, 141a), on the zone the save writes, which the label names
   // too. Never the digits of a UTC day for a timed series on a zone (D6):
-  // without a frame, the stored start.
+  // without a frame, the stored start; "Nur dieser Termin" reads it at the
+  // start the row opened with, also once its rule was touched.
   const endFactsSeries = wholeSeriesMaster ?? event;
   const storedRule = !!endFactsSeries?.recurrence?.rrule;
   const endFactsStart = storedRule
-    ? (ruleFrame?.written ?? ruleSetAt?.at ?? endFactsSeries?.start ?? null)
+    ? (ruleFrame?.written ??
+      (onlyTheOccurrence ? null : ruleSetAt?.at) ??
+      endFactsSeries?.start ??
+      null)
     : null;
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
@@ -5204,13 +5212,20 @@ export function EventDialog({
             onChange={(rrule) => {
               // The user's rule from here on, at the start it was set at — as
               // it would be written: a later new date moves it from there (197).
-              // Where no frame reads it ("Nur dieser Termin"), at the form's
-              // own start, which a switch reads in the scope's frame
+              // Where no frame reads it ("Nur dieser Termin", or a start the
+              // fields name no instant for), at the form's own start, which a
+              // switch or a valid start reads in the scope's frame
               // (`RuleSetAt`); the opened start where the fields name none.
               const own = formInstants(fields, form.allDay).start;
-              const formStart =
-                ruleFrame?.formStart ??
-                (own !== null && !Number.isNaN(Date.parse(own)) ? own : (event?.start ?? null));
+              const gapMs = form.allDay ? null : fieldMs(fields.start, fields.startClock);
+              const formStart = !event
+                ? null
+                : (ruleFrame?.formStart ??
+                  (own !== null && !Number.isNaN(Date.parse(own))
+                    ? own
+                    : gapMs !== null
+                      ? new Date(gapMs).toISOString()
+                      : event.start));
               setRuleSetAt(
                 formStart === null
                   ? null

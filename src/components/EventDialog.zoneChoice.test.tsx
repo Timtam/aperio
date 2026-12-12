@@ -1675,7 +1675,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(updatesSent()[0].recurrence?.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
     });
 
-    it('moves a rule changed under "Nur diesen Termin" only by the days the date moved since', async () => {
+    it('keeps a rule changed under "Nur diesen Termin" after the date moved as it was set', async () => {
       deviceInBerlin();
       await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
       // The date moved to Friday first, then the rule set there: "Diesen und
@@ -1693,6 +1693,21 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         request: { recurrence: { rrule: string } };
       }).request;
       expect(request.recurrence.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
+    });
+
+    it('moves a rule changed under "Nur diesen Termin" by the days the date moved after it', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Fr' }));
+      await settle();
+      // "Nur diesen Termin" writes no rule: the field shows it as set.
+      fireEvent.change(input(/^startdatum$/i), { target: { value: '2026-12-11' } });
+      await settle();
+      expect(sevenDays()).toEqual(MO_TH_FR);
+      // "Diesen und alle folgenden" moves it with the date, a day later:
+      // Tuesdays, Fridays and Saturdays.
+      await scope(TAIL);
+      expect(sevenDays()).toEqual([false, false, true, false, false, true, true]);
     });
 
     it('keeps the days of a rule changed while the series loads, and writes them', async () => {

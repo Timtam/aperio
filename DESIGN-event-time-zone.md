@@ -2726,18 +2726,24 @@ Die Schritte, jeder lässt main lauffähig:
     Uhren, etwa UTC für eine Serie ohne Zone, auch wenn die Wiederholung
     nach der Antwort ausgeschaltet war; so passen Felder und Satz zusammen
     (Prüfrunde 1).
-  - **Eine Wiederholung, die du geändert hast, behält ihre Tage über jeden
-    Wechsel, der keine Antworten zurücknimmt:** Aperio merkt sich, bei
+  - **Eine Wiederholung, die du geändert hast, rückt nur um die Tage, um
+    die du das Datum seither verschoben hast:** Aperio merkt sich, bei
     welchem Beginn du sie gesetzt hast, und liest diesen Beginn in jedem
     Umfang auf dessen Weise (`RuleSetAt`): bei der ganzen Serie als ihren
-    Beginn, bei „Diesen und alle folgenden“ als den Termin. So rückt sie
-    nur um die Tage, um die du das Datum seither verschoben hast, nicht um
-    den Abstand zwischen dem Beginn der Serie und dem Termin. Das gilt auch
-    für eine Wiederholung, die du unter „Nur diesen Termin“ geändert hast
-    (dort zählt der Beginn im Formular), und wo die Serie erst nach dem
-    Setzen geladen ist (Prüfrunden 2 und 3; der Fehler war älter als
-    2g-2d). Nimmt ein Wechsel die Antworten zurück, kommt die Wiederholung
-    von vor der ersten Antwort zurück (H11, oben).
+    Beginn, bei „Diesen und alle folgenden“ als den Termin. Zwischen diesen
+    beiden behält sie so ihre Tage, statt um den Abstand zwischen dem
+    Beginn der Serie und dem Termin zu rücken. „Nur diesen Termin“ schreibt
+    keine Regel; das Feld zeigt sie dort, wie sie gesetzt ist, ohne ein
+    seither verschobenes Datum. Eine Wiederholung, die du dort änderst,
+    gilt als beim Beginn im Formular gesetzt. Das gilt auch, wo die Serie
+    erst nach dem Setzen geladen ist, und bei einer Zeit, die die Uhr
+    überspringt (dort zählt die Zeit mit dem Versatz vor der Umstellung);
+    nur ein halb getipptes Datum zählt als der geöffnete Beginn
+    (Prüfrunden 2 bis 4; der Fehler war älter als 2g-2d). Nimmt ein
+    Wechsel die Antworten zurück, kommt die Wiederholung von vor der
+    ersten Antwort zurück (H11, oben). Das Ende-Datum der Wiederholung
+    liest „Nur diesen Termin“ immer am Beginn, mit dem der Termin geöffnet
+    wurde.
   - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
     Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
     weiterpfeilt, hört den letzten; wer zurückgenommene Antworten verpasst,

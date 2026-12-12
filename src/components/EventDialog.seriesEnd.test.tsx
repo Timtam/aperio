@@ -563,6 +563,25 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(endField('utc').value).toBe('2026-11-10');
   });
 
+  it('reads the end at the start "Nur dieser Termin" opened with, also once its rule was touched', async () => {
+    // 19:00 New York until one second before the 10 November occurrence: the
+    // last one is 9 November there. Read at 18:30, it would be the 10th.
+    deviceInBerlin();
+    const stored = series('2026-11-03T00:00:00.000Z', '20261110T235959Z');
+    await openFromReminder(stored, '2026-11-05T00:00:00.000Z');
+    const before = endField('new york').value;
+    expect(before).toBe('2026-11-09');
+    fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '18:30' } });
+    await settle();
+    // The rule touched and put back: the series' rule, which this save never
+    // writes, and its end as the row opened.
+    const every = screen.getByRole('spinbutton', { name: /^alle wie viele tage$/i });
+    fireEvent.change(every, { target: { value: '2' } });
+    fireEvent.change(every, { target: { value: '1' } });
+    await settle();
+    expect(endField('new york').value).toBe(before);
+  });
+
   it("reads and spells an end at the blind spot on the series' zone, with the scope in the form", async () => {
     // 19:00 New York (01:00 in Berlin) through 10 November there. Read on
     // Berlin's clock the same end would be 11 November, and a typed day
