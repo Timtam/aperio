@@ -1166,11 +1166,10 @@ Vorschläge sind nicht aufgenommen.
       Vorkommen gibt der Hülle ihren eigenen Beginn und ob das Vorkommen
       geändert ist, erst wenn die Serie geladen ist, und liest die Serie,
       wie die Antwort sie lässt, auch in `ruleFrame` (Feld Wiederholung,
-      sein Satz, das Ende) gemessen an `baselineStart`. Für 2g-2d: Ein
-      geändertes Vorkommen als ganze Serie zeigt im Feld Wiederholung
-      „keine“ (es trägt keine Regel), gespeichert wird die Regel der Serie,
-      und ausschalten lässt sie sich nicht; das Formular soll die Regel der
-      Serie halten, sobald sie geladen ist (DESIGN, Absatz 2g-2c).
+      sein Satz, das Ende) gemessen an `baselineStart`. Ein geändertes
+      Vorkommen erreicht kein Weg bearbeitbar als ganze Serie, auch nach
+      2g-2d nicht; käme einer dazu, muss das Formular die Regel der Serie
+      halten (DESIGN, Absatz 2g-2c).
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine

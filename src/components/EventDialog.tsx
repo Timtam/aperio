@@ -1345,6 +1345,8 @@ export function EventDialog({
     (initialScope === 'this_and_future' || initialScope === 'series');
   /** The series' load in flight: a pick or a save waits for it (2g). */
   const seriesLoadingRef = useRef<Promise<void> | null>(null);
+  /** Whether a save already waits for the series' load. */
+  const saveAfterLoadRef = useRef(false);
   useEffect(() => {
     if (
       !isOpen ||
@@ -1361,7 +1363,8 @@ export function EventDialog({
     setSeriesLoad('loading');
     const failed = () => {
       setSeriesLoad('failed');
-      if (opensFromOccurrence && editScope === initialScope) {
+      // A save that waits says it itself, once, as its refusal.
+      if (opensFromOccurrence && editScope === initialScope && !saveAfterLoadRef.current) {
         announce(t('dialogs.event.seriesLoadFailedOpen'));
       }
     };
@@ -1416,7 +1419,8 @@ export function EventDialog({
   // that occurrence, the core reads the series' head as opened once it is
   // loaded, and the weekday question asks about the series' own start
   // (`RuleFacts.fromOccurrence`, 2d-2). Where the core does not answer the
-  // form yet (`zoneHeldBack`), only the save reads the loaded series.
+  // form yet (`zoneHeldBack`), the core is not asked; the repeat field, its
+  // sentence, its end and the save still read the loaded series.
   const wholeSeriesFromOccurrence = isOccurrence && editScope === 'series';
   // An occurrence's series the core answers the form for, edited whole or
   // from here on: until it is loaded nothing is asked or written, and where
@@ -1451,8 +1455,32 @@ export function EventDialog({
       ),
     );
   }, []);
-  /** Whether a save already waits for the series' load. */
-  const saveAfterLoadRef = useRef(false);
+  // Where the series' load settles, a zone control can change its kind: a
+  // button becomes the 135a line or goes (a series that could not be
+  // loaded), a read-only line becomes a button (a Microsoft 365 occurrence,
+  // whose row is read-only, opened as the whole series). The one that had
+  // focus leaves the page, and focus would fall onto the body, out of the
+  // dialog's application mode. It goes to what stands at that edge's zone
+  // now, else at the start's, which says why where the series could not be
+  // loaded, else to the title (2g).
+  const startZoneSlot = useRef<HTMLDivElement>(null);
+  const endZoneSlot = useRef<HTMLDivElement>(null);
+  /** The edge whose zone control last had focus. */
+  const zoneFocusedRef = useRef<ZoneEdge | null>(null);
+  const seriesBefore = useRef(seriesOfOccurrence);
+  useLayoutEffect(() => {
+    if (seriesBefore.current === seriesOfOccurrence) return;
+    seriesBefore.current = seriesOfOccurrence;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const focusable = (area: HTMLElement | null) =>
+      area?.querySelector<HTMLElement>('input, textarea, select, button, [tabindex="0"]') ?? null;
+    const target =
+      (zoneFocusedRef.current === 'end' ? focusable(endZoneSlot.current) : null) ??
+      focusable(startZoneSlot.current) ??
+      focusable(titleArea.current);
+    target?.focus({ preventScroll: true });
+  }, [seriesOfOccurrence]);
   // A held-back row of a series (the scope chosen in the form) edited as the
   // series, or from here on, is never a new series: its save writes the series' zone — the loaded
   // series', UTC where it stores none, else (until it loads) the one the
@@ -1493,19 +1521,6 @@ export function EventDialog({
     () => openedZoneRow(isOccurrence ? (wholeSeriesMaster ?? event) : isEdit ? event : imported),
     [isOccurrence, wholeSeriesMaster, event, isEdit, imported],
   );
-  // A changed occurrence may carry other zones than its series (T9): the
-  // whole series' edges open as its head reads them (E9), once it is
-  // loaded, while nothing was picked or switched yet. An expanded
-  // occurrence reads as its head.
-  useEffect(() => {
-    if (zoneHeldBack || !wholeSeriesFromOccurrence || wholeSeriesMaster === null || !event) return;
-    const asTheRow = JSON.stringify(openEventZones(openedZoneRow(event)));
-    setForm((prev) =>
-      JSON.stringify(prev.zoneState) === asTheRow
-        ? { ...prev, zoneState: openEventZones(openedZoneRow(wholeSeriesMaster)) }
-        : prev,
-    );
-  }, [zoneHeldBack, wholeSeriesFromOccurrence, wholeSeriesMaster, event]);
   // The scope as it stands: what the form edits of an occurrence's series;
   // the core reads it only for an occurrence.
   const zoneEditor = useMemo(
@@ -1850,6 +1865,20 @@ export function EventDialog({
    *  calendar change can swap them — and so anything the user changed or
    *  deleted is left alone. The signature's twin, for the same reason. */
   const autoReminders = useRef<EditableReminder[]>([]);
+  // What the form resets to: `initialState`, and for the whole series
+  // opened from an occurrence the edges as its series reads them once it is
+  // loaded (E9): a changed occurrence may carry other zones than its series
+  // (T9), a stale row other zones than its head. Part of the baseline, so an
+  // untouched form takes them, and a later re-derivation (the private
+  // reminders landing) still reaches it; a form already touched keeps what
+  // it has.
+  const formBaseline = useMemo(
+    (): FormState =>
+      wholeSeriesFromOccurrence && !zoneHeldBack && wholeSeriesMaster !== null
+        ? { ...initialState, zoneState: openEventZones(openedZoneRow(wholeSeriesMaster)) }
+        : initialState,
+    [initialState, wholeSeriesFromOccurrence, zoneHeldBack, wholeSeriesMaster],
+  );
   // The initialState this dialog last reset to — the pristine baseline.
   const appliedInitialRef = useRef<FormState | null>(null);
   // The stored private list that baseline carried. A save may only write the
@@ -1895,9 +1924,9 @@ export function EventDialog({
       formRef.current === baseline ||
       JSON.stringify(formRef.current) === JSON.stringify(baseline);
     if (!pristine) return; // user touched the form → their edits win
-    appliedInitialRef.current = initialState;
+    appliedInitialRef.current = formBaseline;
     landedPrivateSeedRef.current = privateSeed.reminders;
-    setForm(initialState);
+    setForm(formBaseline);
       // Whatever the prefill put on top of the baseline is gone with it, so
       // it has to be allowed to land again. Without this the prefill latched
       // itself off after its first run and a SECOND reset simply won.
@@ -1933,7 +1962,7 @@ export function EventDialog({
     setAvailabilityError(null);
   }, [
     isOpen,
-    initialState,
+    formBaseline,
     remindersWereFromDefault,
     initialScope,
     privateSeed.reminders,
@@ -4671,7 +4700,13 @@ export function EventDialog({
             {gaps.start}
           </p>
         )}
-        {zoneControl('start')}
+        <div
+          ref={startZoneSlot}
+          style={{ display: 'contents' }}
+          onFocus={() => (zoneFocusedRef.current = 'start')}
+        >
+          {zoneControl('start')}
+        </div>
 
         <div className="form__row">
           <label className="form__field">
@@ -4707,7 +4742,13 @@ export function EventDialog({
             {gaps.end}
           </p>
         )}
-        {zoneControl('end')}
+        <div
+          ref={endZoneSlot}
+          style={{ display: 'contents' }}
+          onFocus={() => (zoneFocusedRef.current = 'end')}
+        >
+          {zoneControl('end')}
+        </div>
         {/* After the end time, each sentence its own read-only field with a
             tab stop of its own: the times on this device where the fields
             stand on another clock, then what the series' zone runs into. */}

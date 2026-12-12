@@ -2638,8 +2638,10 @@ Die Schritte, jeder lässt main lauffähig:
     Formular sie nicht ändert, wie das Speichern sie schreibt, und die
     Löschungen der Serie.
   - **Die Ränder öffnen, wie die Serie sie liest:** Trägt ein geändertes
-    Vorkommen andere Zonen als seine Serie (T9), öffnen sie nach dem Laden
-    wie die Serie, solange nichts gewählt oder umgeschaltet wurde; ein
+    Vorkommen andere Zonen als seine Serie (T9), oder eine veraltete Zeile
+    andere als ihr Kopf, öffnen sie nach dem Laden wie die Serie, solange
+    das Formular unberührt ist: Sie gehören zu seinem Ausgangsstand, wie die
+    privaten Erinnerungen, die danach noch kommen dürfen (Prüfrunde 2). Ein
     eigenes Ende der Serie (E7) bleibt so bei einer Wahl am Beginn stehen.
     Beim Zurückschalten auf „Nur dieser Termin“ stellt 2g-2d die Ränder des
     Vorkommens wieder her (H11).
@@ -2659,14 +2661,25 @@ Die Schritte, jeder lässt main lauffähig:
     gefragt wurde, nicht mit der leeren eines geänderten Vorkommens; die
     Tage liest die Ansage vom Beginn der Serie, nicht vom Datum des
     Vorkommens (`zonePickAnnouncement`, `ruleDay`; Prüfrunde 1).
+  - **Der Fokus bleibt im Dialog, wenn das Laden ein Zonenfeld umbaut:**
+    Wird aus dem Knopf die Zeile aus 135a, fällt der Knopf am Ende weg oder
+    wird aus einer Lesezeile ein Knopf (ein Vorkommen aus Microsoft 365, H4),
+    geht der Fokus zu dem, was jetzt am selben Rand steht, sonst zur Zeile
+    am Beginn, die sagt, warum, sonst zum Titel (Prüfrunde 2).
+  - **Wartet ein Speichern auf die Serie, sagt nur seine Meldung, dass sie
+    nicht geladen werden konnte,** nicht noch einmal die Ansage des Ladens
+    (Prüfrunde 2).
   - **Das Handy folgt in 2g-3.**
 
-  Offen für 2g-2d: Ein geändertes Vorkommen, als ganze Serie geöffnet,
-  trägt keine eigene Regel. Das Feld Wiederholung zeigt dort „keine“,
-  gespeichert wird die Regel der Serie, und ausschalten lässt sie sich so
-  nicht. Das gilt heute schon, wo der Umfang im Formular gewählt wird. 2g-2d
-  lässt das Formular die Regel der Serie halten, sobald sie geladen ist, und
-  beim Zurückschalten wieder die des Vorkommens (H11).
+  Kein Weg öffnet ein geändertes Vorkommen (eine Zeile des Anbieters)
+  bearbeitbar als ganze Serie, auch nach 2g-2d nicht: Eine Erinnerung öffnet
+  es mit „Nur diesen Termin“, die Frage nach dem Umfang öffnet für „Ganze
+  Serie“ die Serie selbst, und das Feld „Anwenden auf“ erscheint nur ohne
+  vorgewählten Umfang. Die Zweige dafür (95a, `fromOccurrence.changed`)
+  erreichen nur Tests. Käme ein Weg dazu, müsste das Formular die Regel der
+  Serie halten, sobald sie geladen ist: Sonst zeigt das Feld Wiederholung
+  „keine“, nimmt nach einer Wahl still die Regel der Serie an, und
+  ausschalten wirkt nicht (Prüfrunden 1 und 2).
 
 ## Fallen, die still etwas kaputt machen würden
 
