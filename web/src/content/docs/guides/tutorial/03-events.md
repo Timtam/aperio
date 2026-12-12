@@ -453,8 +453,10 @@ the time zone of its edge:
 - **This and all following** stands in the series' time zones; the read-only
   fields **Start time zone** and **End time zone** name them, and you can
   change them when you edit the whole series. Where the occurrences get times
-  of day and the series was all-day, they take your device's time zone; on
-  the desktop also when you turn the repeat off at the same time. Where
+  of day and the series was all-day, they take your device's time zone, on
+  the desktop also when you turn the repeat off at the same time. Where the
+  calendar does not store that time zone, the occurrences are on UTC, and a
+  single appointment has no time zone of its own. Where
   Aperio cannot load the series for it, the editor says so in the place of
   **Start time zone** and does not save. Try again, or edit this occurrence
   only.

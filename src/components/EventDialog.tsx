@@ -401,9 +401,10 @@ interface FormState {
    *  ATTENDEE, Graph attendees array, ...) as-is. */
   attendees: string[];
   /** The zones' state as the core answers it (DESIGN-event-time-zone.md,
-   *  E9, H8): opened from the row, then moved by each pick, switch and
-   *  answer. A form the core does not answer yet (`zoneHeldBack`) keeps the
-   *  one it opened with. */
+   *  E9, H8): opened from the row (the whole series opened from an
+   *  occurrence: from its series once loaded), then moved by each pick,
+   *  switch and answer. A form the core does not answer yet
+   *  (`zoneHeldBack`) keeps the one it opened with. */
   zoneState: EventZoneState;
   /** What this session's changes are measured against (26a): the instants
    *  and the rule the form opened with, moved along by each answer
@@ -1414,7 +1415,8 @@ export function EventDialog({
   // The whole series edited from one of its occurrences: the fields hold
   // that occurrence, the core reads the series' head as opened once it is
   // loaded, and the weekday question asks about the series' own start
-  // (`RuleFacts.fromOccurrence`, 2d-2).
+  // (`RuleFacts.fromOccurrence`, 2d-2). Where the core does not answer the
+  // form yet (`zoneHeldBack`), only the save reads the loaded series.
   const wholeSeriesFromOccurrence = isOccurrence && editScope === 'series';
   // An occurrence's series the core answers the form for, edited whole or
   // from here on: until it is loaded nothing is asked or written, and where
@@ -1496,14 +1498,14 @@ export function EventDialog({
   // loaded, while nothing was picked or switched yet. An expanded
   // occurrence reads as its head.
   useEffect(() => {
-    if (!wholeSeriesFromOccurrence || wholeSeriesMaster === null || !event) return;
+    if (zoneHeldBack || !wholeSeriesFromOccurrence || wholeSeriesMaster === null || !event) return;
     const asTheRow = JSON.stringify(openEventZones(openedZoneRow(event)));
     setForm((prev) =>
       JSON.stringify(prev.zoneState) === asTheRow
         ? { ...prev, zoneState: openEventZones(openedZoneRow(wholeSeriesMaster)) }
         : prev,
     );
-  }, [wholeSeriesFromOccurrence, wholeSeriesMaster, event]);
+  }, [zoneHeldBack, wholeSeriesFromOccurrence, wholeSeriesMaster, event]);
   // The scope as it stands: what the form edits of an occurrence's series;
   // the core reads it only for an occurrence.
   const zoneEditor = useMemo(
@@ -2403,6 +2405,13 @@ export function EventDialog({
     before: FormState,
   ) => {
     const rrule = applied.series?.rrule ?? before.rrule;
+    // Measured against the rule the core was asked with: a changed
+    // occurrence opened as the whole series carries none of its own, so
+    // the series' rule is no rewrite (2g).
+    const rewritten =
+      applied.series !== null && applied.series.rrule !== seriesRuleOf(before)
+        ? applied.series.rrule
+        : null;
     const after = zoneRef.current.viewOf({
       ...before,
       zoneState: applied.state,
@@ -2420,7 +2429,13 @@ export function EventDialog({
         moves: step.moves,
         fields: applied.fields,
         startMoved: applied.startMoved,
-        rewritten: rrule !== before.rrule ? rrule : null,
+        rewritten,
+        // The fields hold one of the series' occurrences: the rule's days
+        // are read from the series' start where the answer put it (2g).
+        ruleDay:
+          wholeSeriesFromOccurrence && applied.answer !== null
+            ? seriesDayKey(applied.answer.start, applied.state.ruleClock?.tzid ?? null, before.allDay)
+            : null,
         language: i18n.language,
         t,
       }),
@@ -2471,6 +2486,7 @@ export function EventDialog({
         zone: pick.kind === 'zone' ? pick.zone : null,
         language: i18n.language,
         t,
+        ofSeries: step.question.occurrenceOf !== null,
       }),
       trigger: zoneButtonRef(edge),
       shown: false,
@@ -2839,6 +2855,7 @@ export function EventDialog({
                 zone: step.newZone,
                 language: i18n.language,
                 t,
+                ofSeries: step.question.occurrenceOf !== null,
                 atSave: true,
                 keepRefused:
                   step.keepRefusal === null

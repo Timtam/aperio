@@ -2377,6 +2377,7 @@ export default function EventEditorModal({
             zone: step.newZone,
             language: i18n.language,
             t,
+            ofSeries: asked.occurrenceOf !== null,
             atSave: true,
             keepRefused:
               step.keepRefusal === null
@@ -3810,6 +3811,7 @@ export default function EventEditorModal({
       zone: pick.kind === 'zone' ? pick.zone : null,
       language: i18n.language,
       t,
+      ofSeries: question.occurrenceOf !== null,
     });
     showWeekdayAlert(text, (answer) => {
       if (answer === null) {

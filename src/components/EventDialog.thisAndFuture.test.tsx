@@ -204,6 +204,7 @@ afterEach(() => {
   onFile.createGate = null;
   onFile.savedId = null;
   delete (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities;
+  delete (CALENDARS[0] as { time_zones?: unknown }).time_zones;
   openEventGroupCarry.mockClear();
   announced.length = 0;
   vi.restoreAllMocks();
@@ -1032,6 +1033,19 @@ describe('EventDialog → the zones "this and all following" writes are the core
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     expect(head().tzid).toBe('Europe/Berlin');
     expect(head().end_tzid).toBe('America/New_York');
+  });
+
+  it('writes the tail without a zone where its calendar keeps none, as the core says', async () => {
+    deviceInBerlin();
+    // A plugin's calendar that declares it stores no zones.
+    (CALENDARS[0] as { time_zones?: unknown }).time_zones = 'none';
+    onFile.series = FLIGHT;
+    await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
+    retitle();
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(tail().tzid ?? null).toBeNull();
+    expect(tail().end_tzid ?? null).toBeNull();
   });
 
   it('writes no zone for a tail made all-day', async () => {

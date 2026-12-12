@@ -215,6 +215,28 @@ describe('what a pick says, once', () => {
     );
   });
 
+  it("reads a rewritten rule's days from the series' start where the fields hold an occurrence", () => {
+    // The fields hold a Wednesday; the series starts on a Monday, and its
+    // rule takes the day from there.
+    const fields = fieldsAt('2026-12-09T14:00:00.000Z', '2026-12-09T15:00:00.000Z', NEW_YORK);
+    const said = (ruleDay: string | null) =>
+      zonePickAnnouncement({
+        edge: 'start',
+        subject: 'event',
+        clock: NEW_YORK,
+        follower: 'end',
+        moves: { start: { clock: NEW_YORK, keep: 'instants' }, end: { clock: NEW_YORK, keep: 'instants' } },
+        fields,
+        startMoved: false,
+        rewritten: 'FREQ=WEEKLY',
+        ruleDay,
+        language: 'de',
+        t: de,
+      });
+    expect(said('2026-11-02')).toMatch(/ Wiederholt sich jeden Montag\.$/);
+    expect(said(null)).toMatch(/ Wiederholt sich jeden Mittwoch\.$/);
+  });
+
   it('says why a pick changed nothing, per edge', () => {
     expect(edgeUnchangedAnnouncement('start', 'Berlin, Europa, UTC+01:00', de)).toBe(
       'Zeitzone Beginn nicht geändert: Berlin, Europa, UTC+01:00',

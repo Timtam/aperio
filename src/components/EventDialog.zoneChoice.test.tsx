@@ -1003,7 +1003,9 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
     await openAsWholeSeries(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
     await pick('Tokyo', 'Tokyo');
     const { dialog } = await question();
-    expect(dialog.textContent).toMatch(/fällt der Beginn auf Dienstag, 3\. November, 05:00/);
+    // The fields show 8 December: the start asked about is the series',
+    // and says so, with its year.
+    expect(dialog.textContent).toMatch(/fällt der Beginn der Serie auf Dienstag, 3\. November 2026, 05:00/);
     expect(dialog.textContent).not.toMatch(/8\. Dezember/);
   });
 
@@ -1060,6 +1062,109 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
     expect(sent.recurrence?.rrule).toBe(answer.rrule);
     expect(answer.rrule).toBe('FREQ=WEEKLY;BYDAY=TU,FR');
     expect(sent.tzid).toBe('Asia/Tokyo');
+  });
+
+  it('shows the rule the answer leaves, read where it put the series and the occurrence', async () => {
+    deviceInBerlin();
+    // Mondays and Thursdays at 17:30 in Berlin since 6 July: Tuesday,
+    // 00:30 in Tokyo. Its winter occurrences stand an hour later there
+    // until they move with the series; read against where the occurrence
+    // stood, the series would start on a Monday in Tokyo, and the field
+    // would move the rule back a day.
+    const late = {
+      ...MONDAYS,
+      id: 'ev-late',
+      start: '2026-07-06T15:30:00.000Z',
+      end: '2026-07-06T16:30:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH', exceptions: [] },
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(late, occurrence(late, '2026-12-07T16:30:00.000Z'));
+    await pick('Tokyo', 'Tokyo');
+    const { dialog } = await question();
+    fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
+    await settle();
+    expect(tokyo('startdatum').value).toBe('2026-12-08');
+    expect(tokyo('startzeit').value).toBe('00:30');
+    expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([false, true, false, true]);
+
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    expect(sent.start).toBe(late.start);
+    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TU,FR');
+    expect(sent.tzid).toBe('Asia/Tokyo');
+  });
+
+  it("moves the series' rule with a changed occurrence's date after an answer (197)", async () => {
+    deviceInBerlin();
+    // The provider gave the Monday of 7 December a row of its own, without
+    // a rule.
+    const own = {
+      ...MONDAYS,
+      id: 'ev-mo::rid::2026-12-07T15:30:00Z',
+      recurrence: null,
+      start: '2026-12-07T15:30:00.000Z',
+      end: '2026-12-07T16:30:00.000Z',
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(MONDAYS, own);
+    await pick('London', 'London');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect([weekday('Mo'), weekday('Di')]).toEqual([true, false]);
+    // A day later on London's clock: the series moves with it.
+    fireEvent.change(input(/^startdatum \(london\)$/i), { target: { value: '2026-12-08' } });
+    await settle();
+    expect([weekday('Mo'), weekday('Di')]).toEqual([false, true]);
+
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    expect(sent.id).toBe('ev-mo');
+    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
+    expect(sent.tzid).toBe('Europe/London');
+  });
+
+  it("names no repeat the answer kept for a changed occurrence's series", async () => {
+    deviceInBerlin();
+    // Weekly from Monday, 6 July, the day taken from its start, as Apple
+    // writes it; the provider moved the Monday of 7 December to Wednesday.
+    const weekly = {
+      ...MONDAYS,
+      id: 'ev-wk',
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    } as unknown as CalendarEvent;
+    const moved = {
+      ...weekly,
+      id: 'ev-wk::rid::2026-12-07T15:30:00Z',
+      recurrence: null,
+      start: '2026-12-09T15:30:00.000Z',
+      end: '2026-12-09T16:30:00.000Z',
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(weekly, moved);
+    await pick('London', 'London');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).not.toMatch(/Wiederholt sich/);
+  });
+
+  it("says the days an answer gives a changed occurrence's series", async () => {
+    deviceInBerlin();
+    // The provider moved the Monday of 7 December to Wednesday, 9 December.
+    const moved = {
+      ...MO_TH,
+      id: 'ev-mt::rid::2026-12-07T20:00:00Z',
+      recurrence: null,
+      start: '2026-12-09T20:00:00.000Z',
+      end: '2026-12-09T21:00:00.000Z',
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(MO_TH, moved);
+    await pick('Tokyo', 'Tokyo');
+    const { dialog } = await question();
+    fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
+    await settle();
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatch(/Wiederholt sich jeden Dienstag und Freitag\.$/);
   });
 
   it('opens the list again after an answer, and a date moved afterwards moves the series from the answer, once', async () => {
@@ -1131,6 +1236,8 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
     await pick('London', 'London');
     await settle();
     expect(input(/^endzeit \(new york\)$/i)).toBeTruthy();
+    // The series' rule stays as it is: nothing about it is said.
+    expect(announced.join(' ')).not.toMatch(/Wiederholt sich/);
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     expect(updatesSent()[0].tzid).toBe('Europe/London');
@@ -1202,6 +1309,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
     expect(tokyo('startzeit').value).toBe('18:30');
     expect(announced).toHaveLength(1);
     expect(announced[0]).not.toMatch(/beginnt jetzt/);
+    expect(announced[0]).not.toMatch(/Wiederholt sich/);
 
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
@@ -1241,13 +1349,14 @@ describe.each([
   } as unknown as CalendarEvent;
 
   /** Opens the stale row with the series' load held back; returns what lets
-   *  it through, and what closes the editor. */
-  async function openHeld() {
+   *  it through, and what closes the editor. `series` is what the load
+   *  finds: `null` for none. */
+  async function openHeld(series: CalendarEvent | null = SERIES) {
     let release = () => {};
     onFile.eventGate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    onFile.events[SERIES.id] = SERIES;
+    if (series !== null) onFile.events[SERIES.id] = series;
     const { EventDialog } = await import('./EventDialog');
     const editor = (isOpen: boolean) => (
       <StrictMode>
@@ -1298,6 +1407,43 @@ describe.each([
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+
+  it('saves once where Save is pressed twice while the series loads', async () => {
+    deviceInBerlin();
+    const { release } = await openHeld();
+    save();
+    save();
+    await settle();
+    await release();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(calls(scope === 'series' ? 'update_event' : 'create_event')).toHaveLength(1);
+  });
+
+  it('says why and writes nothing where a waiting save finds no series', async () => {
+    deviceInBerlin();
+    const { release } = await openHeld(null);
+    save();
+    await settle();
+    await release();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.',
+    );
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+
+  it('says why and writes nothing where a waiting save finds the series no longer repeating', async () => {
+    deviceInBerlin();
+    const { release } = await openHeld({ ...SERIES, recurrence: null } as unknown as CalendarEvent);
+    save();
+    await settle();
+    await release();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/wiederholt sich nicht mehr/);
     expect(calls('update_event')).toHaveLength(0);
     expect(calls('create_event')).toHaveLength(0);
   });

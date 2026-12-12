@@ -2649,7 +2649,24 @@ Die Schritte, jeder lässt main lauffähig:
   - **`tailSeriesFor` bleibt, wie es ist:** Der Desktop schreibt die Zonen
     des Kerns darüber. Das Handy liest es bis 2g-3 unverändert, die
     Übertragung an Kopien einer Gruppe erreicht den Zweig ohne Regel nie.
+  - **Die Wochentagsfrage nennt den Beginn der Serie als solchen, mit
+    Jahr:** „In Tokio fällt der Beginn der Serie auf Dienstag, 3. November
+    2026, 05:00; …“. Die Felder zeigen das Vorkommen, und der Beginn der
+    Serie kann Jahre zurückliegen (`weekdayQuestion`, `ofSeries`; Prüfrunde
+    1).
+  - **„Wiederholt sich …“ nach einer Wahl nur, wo die Antwort die Regel der
+    Serie umschreibt:** Verglichen wird mit der Regel, mit der der Kern
+    gefragt wurde, nicht mit der leeren eines geänderten Vorkommens; die
+    Tage liest die Ansage vom Beginn der Serie, nicht vom Datum des
+    Vorkommens (`zonePickAnnouncement`, `ruleDay`; Prüfrunde 1).
   - **Das Handy folgt in 2g-3.**
+
+  Offen für 2g-2d: Ein geändertes Vorkommen, als ganze Serie geöffnet,
+  trägt keine eigene Regel. Das Feld Wiederholung zeigt dort „keine“,
+  gespeichert wird die Regel der Serie, und ausschalten lässt sie sich so
+  nicht. Das gilt heute schon, wo der Umfang im Formular gewählt wird. 2g-2d
+  lässt das Formular die Regel der Serie halten, sobald sie geladen ist, und
+  beim Zurückschalten wieder die des Vorkommens (H11).
 
 ## Fallen, die still etwas kaputt machen würden
 
