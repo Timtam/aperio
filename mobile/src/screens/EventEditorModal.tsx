@@ -2077,13 +2077,13 @@ export default function EventEditorModal({
   }, []);
   /** "Zeitzone nicht ändern" at a save, and "Ja" to "Ohne neue Zeitzone
    *  speichern?" (H9, H10): the start back on the series' zone, the fields
-   *  with it, then the save goes on. */
+   *  with it, then the save goes on. The core keeps nothing only where it
+   *  cannot read the times: the save then says so, never nothing. */
   const keepRuleZoneAndSave = useCallback(() => {
     const now = zoneNowRef.current;
     const asked = now.formWith();
     const kept = asked === null ? null : keepRuleZoneStep(asked, now.fields);
-    if (kept === null) return;
-    applyZoneApplied(kept);
+    if (kept !== null) applyZoneApplied(kept);
     saveAgain();
   }, [applyZoneApplied, saveAgain]);
 
@@ -2286,7 +2286,7 @@ export default function EventEditorModal({
     };
     // A typed time a clock skips: said under its field, and saving refuses it
     // with the same words (H5). Mirrors the desktop.
-    const gap = zoneSaveRefusalText({ fields, refusal: undefined, language: i18n.language, t });
+    const gap = zoneSaveRefusalText({ fields, refusal: undefined, readOnly: null, language: i18n.language, t });
     if (gap !== null) {
       refuse(gap);
       return;
@@ -2336,6 +2336,7 @@ export default function EventEditorModal({
           const message = zoneSaveRefusalText({
             fields,
             refusal: step.refusal,
+            readOnly: step.readOnly,
             language: i18n.language,
             t,
           });
@@ -3836,7 +3837,7 @@ export default function EventEditorModal({
     const entry = zoneEntryOf(edge);
     if (edgeView.placement === 'none' || entry === null) return null;
     if (edgeView.placement === 'read_only') {
-      const line = edgeReadOnlyLine(edge, entry, zoneEditing === 'following', t);
+      const line = edgeReadOnlyLine(edge, entry, view.readOnly, t);
       return <ReadOnlyField label={line.label} value={line.value} />;
     }
     const ref = zoneButtonRef(edge);

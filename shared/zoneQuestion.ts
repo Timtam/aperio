@@ -47,12 +47,21 @@ export function zoneChoiceEntry(
     case 'not_listed':
       return t('dialogs.seriesTimeZone.notListed', { name: placed.name });
     case 'unreadable':
-      return t(`dialogs.seriesTimeZone.${kind === 'single' ? 'unreadableSingle' : 'unreadable'}`, {
-        name: placed.name,
-      });
+      return unreadableEntry(placed.name, t, kind);
     case 'utc':
       return kind === 'single' ? t('dialogs.seriesTimeZone.noOwnZone') : zoneEntryText(null, null, t);
   }
+}
+
+/** A zone Aperio cannot read, as the button and the line name it
+ *  (`zoneChoiceEntry`); `null` for any other zone. */
+export function unreadableZoneEntry(zone: string | null, t: Translate, kind: ZoneFormKind): string | null {
+  const placed = zoneChoice(zone, null).stored;
+  return placed.kind === 'unreadable' ? unreadableEntry(placed.name, t, kind) : null;
+}
+
+function unreadableEntry(name: string, t: Translate, kind: ZoneFormKind): string {
+  return t(`dialogs.seriesTimeZone.${kind === 'single' ? 'unreadableSingle' : 'unreadable'}`, { name });
 }
 
 /** An instant on the clock of `zone` as the question says it: „Dienstag,
