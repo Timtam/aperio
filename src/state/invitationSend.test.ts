@@ -89,14 +89,36 @@ describe('removedGuests and sendsAfterSave', () => {
       offer: 'update',
     });
     // Only its zone changed, the instants kept: the guests hear of it too
-    // (E14), as the editor says.
-    expect(occurrenceUpdateOffer(landed, before, true, before, null, true)).toEqual({
-      event: before,
+    // (E14), by the zones the editor wrote.
+    const onBerlin = { ...before, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' };
+    const tokyo = { tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' };
+    expect(occurrenceUpdateOffer(landed, onBerlin, true, onBerlin, null, tokyo)).toEqual({
+      event: onBerlin,
       offer: 'update',
     });
+    // The end alone on another clock is a change too.
+    expect(
+      occurrenceUpdateOffer(landed, onBerlin, true, onBerlin, null, {
+        tzid: 'Europe/Berlin',
+        end_tzid: 'Asia/Tokyo',
+      }),
+    ).toEqual({ event: onBerlin, offer: 'update' });
+    // Read as clocks: another name of the same zone, or a UTC name for none,
+    // is no change.
+    const onKiev = { ...before, tzid: 'Europe/Kiev', end_tzid: 'Europe/Kiev' };
+    expect(
+      occurrenceUpdateOffer(landed, onKiev, true, onKiev, null, {
+        tzid: 'Europe/Kyiv',
+        end_tzid: 'Europe/Kyiv',
+      }),
+    ).toBeNull();
+    const onUtc = { ...before, tzid: 'Etc/UTC', end_tzid: 'UTC' };
+    expect(
+      occurrenceUpdateOffer(landed, onUtc, true, onUtc, null, { tzid: null, end_tzid: null }),
+    ).toBeNull();
     // Left its series, or never invited by file: nothing.
     expect(occurrenceUpdateOffer(moved, before, false)).toBeNull();
-    expect(occurrenceUpdateOffer(landed, before, false, before, null, true)).toBeNull();
+    expect(occurrenceUpdateOffer(landed, onBerlin, false, onBerlin, null, tokyo)).toBeNull();
     expect(
       occurrenceUpdateOffer(
         { ...moved, invites_by_file: false },

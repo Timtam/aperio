@@ -641,6 +641,61 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect(created().end_tzid).toBe('Europe/London');
   });
 
+  it("opens a changed occurrence on its own zone, not the series', and writes a pick through its own id", async () => {
+    deviceInBerlin();
+    calendarKeeps({ occurrence_zone: true, stores_occurrence_exceptions: true });
+    // Moved to Tokyo's evening once: the provider's own row for that slot.
+    await openOccurrence({
+      ...SINGLE,
+      id: 'ev-ny::rid::2026-11-25T14:00:00Z',
+      title: 'Abstimmung',
+      start: '2026-11-25T11:00:00.000Z',
+      end: '2026-11-25T12:00:00.000Z',
+      tzid: 'Asia/Tokyo',
+      end_tzid: 'Asia/Tokyo',
+    } as unknown as CalendarEvent);
+    expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: (Tokio|Tokyo)/);
+    expect(input(/^startzeit \((tokio|tokyo)\)$/i).value).toBe('20:00');
+    await pick('beginn', 'London', 'London');
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = calls('update_event')[0][1] as { event: Sent & { id: string } };
+    expect(sent.event.id).toBe('ev-ny::rid::2026-11-25T14:00:00Z');
+    expect(sent.event.start).toBe('2026-11-25T11:00:00.000Z');
+    expect(sent.event.tzid).toBe('Europe/London');
+    expect(sent.event.end_tzid).toBe('Europe/London');
+  });
+
+  it('carves it out into another calendar with pickers, and refuses a zone that calendar cannot store', async () => {
+    deviceInBerlin();
+    await openOccurrence({
+      ...OCCURRENCE,
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    } as unknown as CalendarEvent);
+    expect(queryZoneButton('beginn')).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
+      target: { value: 'cal-ny' },
+    });
+    await settle();
+    // A single there: its zones can be chosen (H6 asks only the calendar it
+    // stays in).
+    expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: Berlin/);
+    save();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Dieser Kalender kann die Zeitzone Berlin nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.',
+    );
+    expect(calls('create_event')).toHaveLength(0);
+    await pick('beginn', 'New York', 'New York');
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    const request = calls('create_event')[0][1] as { request: Sent & { calendar_id: string } };
+    expect(request.request.calendar_id).toBe('cal-ny');
+    expect(request.request.start).toBe('2026-11-25T14:00:00.000Z');
+    expect(request.request.tzid).toBe('America/New_York');
+    expect(request.request.end_tzid).toBe('America/New_York');
+  });
+
   it("shows the series' zone to read with the reason and the way out where the calendar keeps none of an occurrence (H6, H13)", async () => {
     deviceInBerlin();
     await openOccurrence();
@@ -680,6 +735,8 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect(queryZoneButton('beginn')).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
     expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: Berlin/);
+    // The series stays one of days: its end day names no clock (48a).
+    expect(screen.getByLabelText(/^ende-datum$/i)).toBeTruthy();
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     expect(updated().tzid).toBe('Europe/Berlin');

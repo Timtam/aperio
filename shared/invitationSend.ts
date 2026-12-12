@@ -403,9 +403,11 @@ export function goneFields<E>(read: { gone: E[]; unread: boolean }): {
  * times) offers the series row itself (review round 8).
  *
  * The zones on the rows are no change: a row read before its provider
- * carried an occurrence's zones has none. `zoneChanged` says the save wrote
- * other zones than the row opened with (E14); the instants may stay, and the
- * guests still get the update.
+ * carried an occurrence's zones has none. `written` names the zones the save
+ * wrote, where the editor knows them (E14): another clock than the one
+ * `before` stood on is a change, the instants may stay, and the guests still
+ * get the update. Read as clocks, as `invitationOffer` reads them: another
+ * name of the same zone, or a UTC name for none, is no change.
  */
 export function occurrenceUpdateOffer<E extends OfferEvent>(
   landed: OfferEvent,
@@ -413,10 +415,13 @@ export function occurrenceUpdateOffer<E extends OfferEvent>(
   stillOccurrence: boolean,
   offered: E = before,
   slot: string | null = null,
-  zoneChanged = false,
+  written: { tzid: string | null; end_tzid: string | null } | null = null,
 ): InvitationSendOffer<E> | null {
   const byFile = before.invites_by_file === true || landed.invites_by_file === true;
   if (!byFile || !stillOccurrence) return null;
+  const zoneChanged =
+    written !== null &&
+    zonesChanged({ ...before, tzid: written.tzid, end_tzid: written.end_tzid }, before);
   const update: InvitationSendOffer<E> | null =
     zoneChanged ||
     ((landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0)
@@ -425,8 +430,7 @@ export function occurrenceUpdateOffer<E extends OfferEvent>(
             // A row read before its provider carried an occurrence's zones
             // has none, and a provider may answer with another spelling: the
             // zones on either row are no change of it. A zone the save
-            // changed is said by the editor (`zoneChanged`, E14), which
-            // knows what it wrote.
+            // changed is said by what the editor wrote (`written`, E14).
             { ...landed, recurrence: null, tzid: null, end_tzid: null, invites_by_file: true },
             { ...before, recurrence: null, tzid: null, end_tzid: null, invites_by_file: true },
           )

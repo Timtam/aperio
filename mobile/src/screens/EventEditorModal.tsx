@@ -2503,7 +2503,8 @@ export default function EventEditorModal({
           description: description.trim() || null,
           // An override is one instance and owns no rule. Its zones are the
           // row's: the series' on an expanded slot (`original` is the series
-          // then), its own on an exception (T9). Mirrors the desktop.
+          // then), its own on an exception (T9). The desktop writes the
+          // core's zones here since 2g-2b; the phone follows in 2g-3.
           recurrence: null,
           ...occurrenceZonesToSave({
             row: original,
@@ -2600,7 +2601,8 @@ export default function EventEditorModal({
           all_day: allDay,
           recurrence: null,
           // The standalone event keeps the zones the occurrence stood on (E6,
-          // T9). Mirrors the desktop.
+          // T9). The desktop writes the core's zones here since 2g-2b; the
+          // phone follows in 2g-3.
           ...occurrenceZonesToSave({
             row: original,
             allDay,

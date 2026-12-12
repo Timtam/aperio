@@ -479,18 +479,19 @@ der Zeitzone ihres Randes:
   mit einer anderen Uhrzeit.
 - **Nur diesen Termin** steht am Desktop auf den Uhren dieses Termins. Kann
   der Kalender für einen einzelnen Termin eine eigene Zeitzone speichern
-  (CalDAV, iCloud, Google), hat er beide Knöpfe für die Zeitzonen. Sonst
-  (Exchange, lokale Kalender) nennen die Lesefelder **Zeitzone Beginn** und
-  **Zeitzone Ende** die Zeitzone der Serie und sagen, dass sie sich nur für
-  die ganze Serie ändern lässt. Verschickst du die Einladungen einer
+  (CalDAV, iCloud, Google), hat der Editor beide Knöpfe für die Zeitzonen.
+  Sonst (Exchange, lokale Kalender) nennen die Lesefelder **Zeitzone Beginn**
+  und **Zeitzone Ende** die Zeitzone der Serie und sagen, dass sie sich nur
+  für die ganze Serie ändern lässt. Verschickst du die Einladungen einer
   Besprechung selbst, bietet Aperio die Aktualisierung auch an, wenn sich nur
   die Zeitzone geändert hat. Am Handy steht **Nur diesen Termin** vorerst auf
-  der Uhr deines Geräts, ohne Knöpfe für die Zeitzonen. **Diesen und alle folgenden** steht in den Zeitzonen der
-  Serie; die Lesefelder **Zeitzone Beginn** und **Zeitzone Ende** nennen sie,
-  und ändern lassen sie sich, wenn du die ganze Serie bearbeitest. Kann Aperio
-  die Serie dafür nicht laden, sagt der Editor es an der Stelle von **Zeitzone
-  Beginn** und speichert nicht. Versuche es dann noch einmal, oder bearbeite
-  nur diesen Termin.
+  der Uhr deines Geräts, ohne Knöpfe für die Zeitzonen.
+- **Diesen und alle folgenden** steht in den Zeitzonen der Serie; die
+  Lesefelder **Zeitzone Beginn** und **Zeitzone Ende** nennen sie, und ändern
+  lassen sie sich, wenn du die ganze Serie bearbeitest. Kann Aperio die Serie
+  dafür nicht laden, sagt der Editor es an der Stelle von **Zeitzone Beginn**
+  und speichert nicht. Versuche es dann noch einmal, oder bearbeite nur diesen
+  Termin.
 - Ein Termin, den du nur lesen kannst (eine Einladung, die jemand anderes
   organisiert, oder ein Termin in einem Kalender, in den Aperio nicht
   schreiben kann), steht am Desktop auf den Uhren des Termins, auch ein

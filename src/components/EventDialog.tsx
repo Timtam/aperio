@@ -793,13 +793,13 @@ export function EventDialog({
   // it by an update of the series, whose file carries the changed occurrence
   // (stage 7). A guest taken off it gets its cancellation first, and a
   // series without it in the update. Nothing where the change left the
-  // series (an occurrence Exchange detached is a meeting of its own). A zone
-  // the save changed counts as a change (E14).
+  // series (an occurrence Exchange detached is a meeting of its own). The
+  // zones the save wrote count against the row's (E14).
   const occurrenceUpdate = useCallback(
     (
       before: CalendarEvent,
       landed: CalendarEvent,
-      zoneChanged: boolean,
+      written: { tzid: string | null; end_tzid: string | null },
     ): InvitationSendOffer<CalendarEvent> | null =>
       // A guest taken off this occurrence alone gets its cancellation first.
       occurrenceUpdateOffer(
@@ -808,7 +808,7 @@ export function EventDialog({
         isSeriesOccurrence(landed),
         before,
         occurrenceIsoOf(before),
-        zoneChanged,
+        written,
       ),
     [],
   );
@@ -1395,7 +1395,8 @@ export function EventDialog({
     (zoneEditing === 'scope-in-form' || (isOccurrence && zoneEditing === 'series'));
   // "Nur dieser Termin" carries its series' rule, which its save never
   // writes (an occurrence owns none): the rule's words and its end day stay
-  // on the series' zone, whatever the occurrence's own edges stand on.
+  // on the series' zone and kind as the row opened, whatever the
+  // occurrence's own edges stand on and whether it is given times.
   const onlyTheOccurrence = isOccurrence && editScope === 'occurrence';
   // A held-back row of a series edited as the series, or from here on, is
   // never a new series: its save writes the series' zone — the loaded
@@ -1642,7 +1643,9 @@ export function EventDialog({
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
   // the rule's, and for an all-day form the zone its save writes; for "Nur
-  // dieser Termin" the series' own.
+  // dieser Termin" the series' own, on the series' kind: a series of days
+  // reads its end on this device's days (48a), even where the occurrence
+  // gets times.
   const repeatEndZone = zoneHeldBack
     ? zoneToSave(heldZoneFormOf(form), zoneFactsOf(form))
     : onlyTheOccurrence
@@ -1650,13 +1653,14 @@ export function EventDialog({
       : form.allDay
         ? view.start.zone
         : view.ruleZone;
+  const repeatEndAllDay = onlyTheOccurrence ? (event?.all_day ?? false) : form.allDay;
   const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
   const endFacts = useMemo(
     (): FieldEndFacts | null =>
       endFactsStart === null
         ? null
-        : { start: endFactsStart, allDay: form.allDay, tzid: repeatEndFactsTzid, deviceZone },
-    [endFactsStart, form.allDay, repeatEndFactsTzid, deviceZone],
+        : { start: endFactsStart, allDay: repeatEndAllDay, tzid: repeatEndFactsTzid, deviceZone },
+    [endFactsStart, repeatEndAllDay, repeatEndFactsTzid, deviceZone],
   );
   // The repeat rule in words (84a): there are no controls to read in a locked
   // invitation, and an expanded occurrence carries its series' rule. Moved
@@ -2907,12 +2911,7 @@ export function EventDialog({
             // `offerToCarry` closes the editor itself when it asks; when it
             // stays silent nothing has closed yet. The update of a series
             // invited by file comes after the carry question, or alone.
-            const followUp = occurrenceUpdate(
-              event,
-              landed,
-              occurrenceZones.tzid !== (event.tzid ?? null) ||
-                occurrenceZones.end_tzid !== (event.end_tzid ?? null),
-            );
+            const followUp = occurrenceUpdate(event, landed, occurrenceZones);
             if (
               !(await offerToCarry(
                 event,
@@ -4924,7 +4923,7 @@ export function EventDialog({
                 ?.recurrence_capabilities
             }
             endFacts={endFacts}
-            clockName={seriesEndClockName(repeatEndZone, form.allDay, deviceZone)}
+            clockName={seriesEndClockName(repeatEndZone, repeatEndAllDay, deviceZone)}
             announce={announce}
           />
           </div>
