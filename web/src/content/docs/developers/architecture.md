@@ -192,13 +192,13 @@ vitest, like every door), building its questions from what an editor holds
 and sequencing the answers (a pick asks at once, a save settles the series'
 clock), and `shared/zoneEdgeText.ts` has the words for each edge.
 `shared/seriesZoneForm.ts` keeps what stays beside the core whoever answers
-the zones (who edits a series' zone, what a save writes and moved, what an
-answer of the core does to the fields of the forms it answers); only the
-forms the core does not answer until stage 2g, on the phone until stage 2g-3
-(the scope chosen in the form, a whole series opened from an occurrence,
-"Nur dieser Termin" and a form only shown; the desktop gives the core all of
-them since stages 2g-2a to 2g-2d), read there the zone a series was stored
-on, which clock the fields stand on, by the editor's row of the table in
+the zones (what a save writes and moved, what an answer of the core does to
+the fields of the forms it answers); only the forms the core does not answer
+until stage 2g, on the phone until stage 2g-3 (the scope chosen in the form,
+a whole series opened from an occurrence, "Nur dieser Termin" and a form only
+shown; the desktop gives the core all of them since stages 2g-2a to 2g-2d),
+read there who edits a series' zone, the zone a series was stored on, which
+clock the fields stand on, by the editor's row of the table in
 DESIGN-series-time-zone.md, and which zone a save writes.
 
 **A module behind an optional feature needs `#[cfg(feature = "…")]` on both

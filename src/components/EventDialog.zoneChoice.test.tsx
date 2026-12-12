@@ -1558,7 +1558,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       );
     });
 
-    it('leaves an untouched form to the edges of the scope chosen', async () => {
+    // That the switch leaves an untouched form untouched shows where
+    // something still lands in it after the switch: the private reminders
+    // below. Here the edges only, which a touched form shows the same.
+    it('stands an untouched form on the edges of the scope chosen, and on the occurrence\'s again', async () => {
       deviceInBerlin();
       // Drawn before the series moved to Berlin: the row still says New York.
       const stale = {
@@ -1649,6 +1652,28 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       save();
       await waitFor(() => expect(calls('create_event').length + calls('update_event').length).toBeGreaterThan(0));
       expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says the times back on the clock the rule brought back puts them on (H11, H12)', async () => {
+      deviceInBerlin();
+      // A series without a zone stands on UTC; with its repeat switched off
+      // after the answer, the rule that comes back keeps the tail there.
+      await openFromReminder(UTC_SERIES, occurrence(UTC_SERIES, '2026-11-25T23:30:00.000Z'));
+      await scope(WHOLE);
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
+      await settle();
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), { target: { value: 'NONE' } });
+      await settle();
+      announced.length = 0;
+      await scope(TAIL);
+      expect(input(/^startzeit \(utc\)$/i).value).toBe('23:30');
+      expect(announced).toEqual([
+        'Zeitzone Beginn und Ende: UTC, wie die Serie. Die Antworten für die ganze Serie gelten hier nicht; ' +
+          'die Zeiten stehen wieder wie vorher: Mittwoch, 25. November, 23:30 bis Donnerstag, 26. November, 00:30. ' +
+          'Die gewählte Zeitzone Tokyo gilt hier nicht.',
+      ]);
     });
 
     it('takes back every answer, to the form before the first (H11)', async () => {

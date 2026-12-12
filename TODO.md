@@ -1174,8 +1174,9 @@ Vorschläge sind nicht aufgenommen.
       ganze Serie nach einer Antwort verlässt, bekommt Zeiten, Regel und
       Maß von vor der ersten Antwort zurück (`switchEdgeZones`,
       `unanswered`, `timesBack`), ein Satz sagt es (`zoneScopeAnnouncement`).
-      Der Desktop liest die alten Wege nicht mehr; 2g-4 löscht sie nach
-      2g-3.
+      Der Desktop liest die alten Wege nicht mehr, außer
+      `HELD_BACK_ZONE_VIEW` als Rückfall für unlesbare Zeiten; 2g-4 löscht
+      sie nach 2g-3 und gibt diesem Rückfall einen eigenen Platz.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine

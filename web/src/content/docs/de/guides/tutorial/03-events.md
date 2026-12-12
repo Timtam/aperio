@@ -512,11 +512,12 @@ der Zeitzone ihres Randes:
   nach einer Erinnerung), steht am Desktop jeder Umfang so, wie oben
   beschrieben; bei **Ganze Serie** zeigen die Felder dabei diesen Termin auf
   den Uhren der Serie. Wechselst du den Umfang, ziehen die Felder auf seine
-  Uhren um, zum selben Zeitpunkt. Hast du für die ganze Serie eine Zeitzone
-  gewählt und eine Frage dazu beantwortet, nimmt ein Wechsel zu einem anderen
-  Umfang die Antworten zurück: Zeiten und Wiederholung stehen wieder wie vor
-  der ersten Antwort. Die gewählte Zeitzone merkt sich der Editor; zurück bei
-  **Ganze Serie** gilt sie wieder, und beim Speichern fragt Aperio erneut. Wo
+  Uhren um, zum selben Zeitpunkt. Hat eine Zeitzone, die du für die ganze
+  Serie gewählt hast, die Termine verschoben, mit oder ohne Frage, nimmt ein
+  Wechsel zu einem anderen Umfang das zurück: Zeiten und Wiederholung stehen
+  wieder wie vorher; **Ganztägig** bleibt, wie es ist. Die gewählte Zeitzone
+  merkt sich der Editor; zurück bei **Ganze Serie** gilt sie wieder, und beim
+  Speichern wendet Aperio sie erneut an und fragt, wo es nötig ist. Wo
   sich dabei eine Uhr ändert, eine gewählte Zeitzone nicht gilt oder Antworten
   zurückgenommen werden, sagt Aperio es einmal. Kann Aperio die Serie nicht
   laden, sagt es das bei jedem Wechsel zu **Diesen und alle folgenden** oder

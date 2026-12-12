@@ -2482,18 +2482,24 @@ export function EventDialog({
   const onScopeChange = (next: EditScope) => {
     if (next === editScope) return;
     const current = formRef.current;
-    const switched = switchEdgeZones(
-      zoneFormFor(current, editScope),
-      zoneSituationOf(zoneFormFor(current, next)),
-      fieldsRef.current,
-      current.zoneUnanswered?.fields ?? null,
-    );
+    const from = zoneFormFor(current, editScope);
+    const switchTo = (rrule: string | null, unanswered: ClockFields | null) =>
+      switchEdgeZones(
+        from,
+        zoneSituationOf(zoneFormFor({ ...current, rrule }, next)),
+        fieldsRef.current,
+        unanswered,
+      );
+    const asIs = switchTo(current.rrule, current.zoneUnanswered?.fields ?? null);
+    const back = asIs?.timesBack ? current.zoneUnanswered : null;
+    // Where the answers come back, the scope chosen stands on the rule they
+    // bring back: whether it repeats decides the clocks there.
+    const switched = back === null ? asIs : switchTo(back.rrule, back.fields);
     saveAfterLoadRef.current = false;
     scopeSwitchRef.current += 1;
     setEditScope(next);
     // Times the core cannot read: the save refuses them.
     if (switched === null) return;
-    const back = switched.timesBack ? current.zoneUnanswered : null;
     const after: FormState = {
       ...current,
       zoneState: switched.state,
@@ -3993,7 +3999,7 @@ export function EventDialog({
             // with a UID of its own.
             uid_to_keep: importIsHeld ? null : (imported?.uid ?? null),
           };
-          // The zones are the form's (`zonesToSave`): an imported appointment
+          // The zones are the core's (`SavedZones`): an imported appointment
           // keeps the file's, or none, as a copy does (decisions 136a, 262,
           // F4), and a new series gets the zone a new series starts with —
           // never a device stamp over a UTC the form chose ("Prüfen und

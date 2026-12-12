@@ -1,17 +1,19 @@
 // The series clock form model — stage 10 of DESIGN-series-time-zone.md.
 //
-// Two parts. One stays whoever answers the zones: who edits a series' zone
-// (`zoneEditingFor`) and the zones a calendar stores (`calendarZonesOf`),
-// read by every form; what a save writes (`savedSeries`), read by every
-// save, and what it moved (`seriesZoneChanged`, `zoneMoveOf`), read after
-// it; what an answer of the core does to the fields (`applyClockChange`, `nextZoneAnswer`,
+// Two parts. One stays whoever answers the zones: the zones a calendar
+// stores (`calendarZonesOf`), read by every form; what a save writes
+// (`savedSeries`), read by every save, and what it moved
+// (`seriesZoneChanged`, `zoneMoveOf`), read after it; what an answer of the
+// core does to the fields (`applyClockChange`, `nextZoneAnswer`,
 // `zoneAppliedSeries`), read by the forms the core answers; and the zones of
-// "Nur dieser Termin" (`occurrenceZonesToSave`), read by that form, the drag
-// moves and the group carry. The other part only the forms the core does not
+// an occurrence as its row has them (`occurrenceZonesToSave`), read by the
+// drag moves, the group carry and, until 2g-3, the phone's "Nur dieser
+// Termin". The other part only the forms the core does not
 // answer until stage 2g of DESIGN-event-time-zone.md read, on the phone until
 // 2g-3 (the scope chosen in the form, a whole series opened from an
 // occurrence, "Nur dieser Termin" and a form only shown; the desktop gives
-// the core all of them since 2g-2a to 2g-2d): the zone a series was stored on
+// the core all of them since 2g-2a to 2g-2d): who edits a series' zone
+// (`zoneEditingFor`), the zone a series was stored on
 // (`storedZoneOf`), which clock the date and time fields stand on
 // (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a
 // new series starts with and which zone a save writes (`zonesToSave`,

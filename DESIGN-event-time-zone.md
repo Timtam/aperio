@@ -2705,21 +2705,31 @@ Die Schritte, jeder lässt main lauffähig:
   (`unanswered`) und sagt mit `timesBack`, ob sie zurückkamen; das Handy
   kann es in 2g-3 so lesen. Der Desktop hält kein Formular mehr zurück;
   die alten Wege in `shared` (`zoneFormView`, `zonesToSave`,
-  `zoneEditingFor`, `heldBackZoneView` und ihre Geschwister) liest nur noch
-  das Handy bis 2g-3, und sie fallen in 2g-4. Ohne Rückfrage festgelegt
-  (Toni kann es ändern):
+  `zoneEditingFor` und ihre Geschwister) liest nur noch das Handy bis 2g-3,
+  und sie fallen in 2g-4. `HELD_BACK_ZONE_VIEW` (aus `heldBackZoneView`)
+  bleibt am Desktop der Rückfall, wo der Kern Zeiten nicht lesen kann, und
+  braucht in 2g-4 einen eigenen Platz. Ohne Rückfrage festgelegt (Toni kann
+  es ändern):
   - **Die Zeiten von vor der ersten Antwort sind die, die die Felder da
     zeigten:** Ein Formular mit Uhrzeiten bekommt ihre Zeitpunkte zurück,
     auf den Uhren, auf denen die Felder beim Wechsel stehen, ein ganztägiges
-    seine Tage. Was nach der ersten Antwort geändert wurde (eine getippte
-    Zeit, die Wiederholung, ganztägig), geht so mit zurück; H11 sagt „alles
-    wie vor der ersten Antwort“. Wer mit den Pfeiltasten nur an „Diesen und
-    alle folgenden“ vorbeikommt, nimmt die Antworten ebenso zurück (H8: jeder
-    Pfeil wechselt).
+    seine Tage. Eine Zeit, die nach der ersten Antwort getippt wurde, und
+    eine danach geänderte Wiederholung gehen so mit zurück (H11: Regel,
+    Löschungen und Zeiten wie vor der ersten Antwort). „Ganztägig“ bleibt,
+    wie es beim Wechsel steht: Ist das Formular inzwischen ganztägig,
+    kommen nur seine Tage zurück (wie in 2g-1). Auch eine Wahl, die ohne
+    Frage galt, ist eine Antwort und geht zurück. Wer mit den Pfeiltasten nur
+    an „Diesen und alle folgenden“ vorbeikommt, nimmt die Antworten ebenso
+    zurück (H8: jeder Pfeil wechselt).
+  - **Der Umfang, zu dem gewechselt wird, steht auf der Regel, die
+    zurückkommt:** Ob sie sich wiederholt, entscheidet dort die Uhren, etwa
+    UTC für eine Serie ohne Zone, auch wenn die Wiederholung nach der
+    Antwort ausgeschaltet war; so passen Felder und Satz zusammen
+    (Prüfrunde 1).
   - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
     Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
     weiterpfeilt, hört den letzten; wer zurückgenommene Antworten verpasst,
-    hört beim Speichern die Frage wieder.
+    hört beim Speichern die Frage wieder, wo die Wahl eine stellt.
   - **Ein Wechsel bricht ab, was auf die Serie wartet:** ein Speichern und
     eine Liste der Zonen gehörten zum Umfang, den du verlassen hast. Das
     Formular bleibt offen und sagt dazu nichts; du speicherst noch einmal.
