@@ -2548,6 +2548,26 @@ Die Schritte, jeder lässt main lauffähig:
     der Kern nichts, geht das Speichern trotzdem weiter und sagt, dass die
     Zeiten nicht lesbar sind.
 
+  2g-2 kommt in vier gestapelten Teilen, je mit eigenem PR: 2g-2a Formulare
+  zum Lesen, 2g-2b „Nur diesen Termin“, 2g-2c die ganze Serie aus einem
+  Vorkommen und der Rest einer Serie mit den Zonen des Kerns, 2g-2d der
+  Umfang im Formular als Umschalten (H11, H12).
+
+  **2g-2a gebaut, Formulare zum Lesen (H1):** Eine Einladung, die jemand
+  anderes organisiert, ein Kalender, in den Aperio nicht schreibt, und eine
+  Einladung aus einer Datei, die der Kalender so behält, fragen den Kern;
+  keines wird mehr zurückgehalten. Die Felder stehen auf den Uhren des
+  Termins, ihre Namen nennen die Uhr, nach jeder Zeit steht die Zone zum
+  Lesen, nach der Endzeit „Auf diesem Gerät“. Der Kern liest den Umfang, wie
+  er gerade steht (`editScope`), für ein Vorkommen. Ohne Rückfrage
+  festgelegt (Toni kann es ändern):
+  - **Die Einladung aus einer Datei prüft der Kern beim Anlegen:** Kann der
+    Kalender ihre Zone nicht speichern, legt Aperio nichts an und nennt einen
+    anderen Kalender als Ausweg (E4, 2g-1). Bisher wurde sie geschrieben, und
+    der Adapter ließ die Zone fallen.
+  - **Das Handy folgt in 2g-3;** bis dahin stehen dort Formulare zum Lesen
+    auf der Uhr des Geräts, und die Hilfe sagt das.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

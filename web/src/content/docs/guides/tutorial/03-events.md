@@ -447,6 +447,15 @@ the time zone of its edge:
   them, and you can change them when you edit the whole series. Where Aperio
   cannot load the series for it, the editor says so in the place of **Start
   time zone** and does not save. Try again, or edit this occurrence only.
+- An appointment you can only read (an invitation somebody else organizes, a
+  calendar Aperio cannot write to) stands on the appointment's clocks on the
+  desktop: the field names name the clock, such as **Start time (New York)**,
+  the read-only fields **Start time zone** and **End time zone** name the time
+  zones, and after the end time it says when the appointment falls on your
+  device. A series without a time zone stands in UTC. On the phone, such
+  appointments stand on your device's clock for now. An invitation from a
+  file that the calendar keeps as it came stands the same way; where the
+  calendar cannot store its time zone, create it in another calendar.
 - When you choose the scope in the editor itself, in the **Apply to** field
   (after a reminder, for example), the fields stand on your device's clock,
   for the whole series too.

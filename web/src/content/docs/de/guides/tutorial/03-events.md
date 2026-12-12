@@ -484,6 +484,16 @@ der Zeitzone ihres Randes:
   die Serie dafür nicht laden, sagt der Editor es an der Stelle von **Zeitzone
   Beginn** und speichert nicht. Versuche es dann noch einmal, oder bearbeite
   nur diesen Termin.
+- Ein Termin, den du nur lesen kannst (eine Einladung, die jemand anderes
+  organisiert, ein Kalender, in den Aperio nicht schreiben kann), steht am
+  Desktop auf den Uhren des Termins: Die Feldnamen nennen die Uhr, etwa
+  **Startzeit (New York)**, die Lesefelder **Zeitzone Beginn** und **Zeitzone
+  Ende** nennen die Zeitzonen, und nach der Endzeit steht, wann der Termin auf
+  deinem Gerät liegt. Eine Serie ohne Zeitzone steht in UTC. Am Handy stehen
+  solche Termine vorerst auf der Uhr deines Geräts. Eine Einladung aus einer
+  Datei, die der Kalender so behält, wie sie kam, steht genauso da; kann der
+  Kalender ihre Zeitzone nicht speichern, lege sie in einem anderen Kalender
+  an.
 - Wählst du den Umfang erst im Editor selbst, im Feld **Anwenden auf** (etwa
   nach einer Erinnerung), stehen die Felder auf der Uhr deines Geräts, auch für
   die ganze Serie.

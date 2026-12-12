@@ -67,7 +67,15 @@ const NEW_YORK_ONLY = {
   recurrence_capabilities: { ...DEFAULT_RECURRENCE_CAPABILITIES },
   time_zones: ['America/New_York'],
 } as unknown as Calendar;
-const CALENDARS: Calendar[] = [CALENDAR, NEW_YORK_ONLY];
+/** A calendar Aperio cannot write to: its appointments open to be read. */
+const FEED = {
+  id: 'cal-feed',
+  name: 'Abo',
+  read_only: true,
+  account_id: 'acc-ical',
+  recurrence_capabilities: { ...DEFAULT_RECURRENCE_CAPABILITIES },
+} as unknown as Calendar;
+const CALENDARS: Calendar[] = [CALENDAR, NEW_YORK_ONLY, FEED];
 
 /** What a calendar says of the zones it keeps (T8), for one test. */
 function calendarKeeps(facts: {
@@ -172,6 +180,17 @@ async function open(event: CalendarEvent | null) {
     </StrictMode>,
   );
   await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+}
+
+/** An appointment opened to be read: its calendar is a field to read. */
+async function openToRead(event: CalendarEvent) {
+  const { EventDialog } = await import('./EventDialog');
+  render(
+    <StrictMode>
+      <EventDialog isOpen onClose={() => {}} event={event} initialScope="series" />
+    </StrictMode>,
+  );
+  await screen.findByRole('textbox', { name: /^kalender$/i }, { timeout: 8000 });
 }
 
 const input = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
@@ -466,6 +485,59 @@ describe("EventDialog → a single without a zone that repeats where the calenda
     expect(updated().start).toBe(SINGLE.start);
     expect(updated().tzid ?? null).toBeNull();
     expect(updated().recurrence?.rrule).toMatch(/^FREQ=WEEKLY/);
+  });
+});
+
+describe('EventDialog → a form only shown stands on the event\'s clocks (H1)', () => {
+  it('names the clock in each label, each zone to read after its time, and the times on this device', async () => {
+    deviceInBerlin();
+    await openToRead({
+      ...SINGLE,
+      calendar_id: 'cal-feed',
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent);
+    // 08:00Z is 03:00 in New York in November.
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('03:00');
+    expect(input(/^endzeit \(new york\)$/i).value).toBe('04:00');
+    const start = screen.getByRole('textbox', { name: /^zeitzone beginn$/i }) as HTMLTextAreaElement;
+    const end = screen.getByRole('textbox', { name: /^zeitzone ende$/i }) as HTMLTextAreaElement;
+    // A form only shown gives no reason and no way out: nothing changes there.
+    expect(start.value).toBe('New York, Amerika, UTC−05:00');
+    expect(end.value).toBe(start.value);
+    expect(queryZoneButton('beginn')).toBeNull();
+    expect(
+      (screen.getByRole('textbox', { name: /^auf diesem gerät \(berlin\)$/i }) as HTMLTextAreaElement).value,
+    ).toBe('Montag, 23. November, 09:00 bis 10:00');
+    // In the order the fields are read.
+    expect(before(input(/^startzeit/i), start)).toBe(true);
+    expect(before(start, input(/^enddatum/i))).toBe(true);
+    expect(before(input(/^endzeit/i), end)).toBe(true);
+  });
+
+  it('reads a series without a zone on UTC, as when it is edited (T2)', async () => {
+    deviceInBerlin();
+    await openToRead({ ...UTC_SERIES, calendar_id: 'cal-feed' } as unknown as CalendarEvent);
+    expect(input(/^startzeit \(utc\)$/i).value).toBe('23:30');
+    expect((screen.getByRole('textbox', { name: /^zeitzone beginn$/i }) as HTMLTextAreaElement).value).toMatch(
+      /^UTC/,
+    );
+    expect(
+      (screen.getByRole('textbox', { name: /^auf diesem gerät \(berlin\)$/i }) as HTMLTextAreaElement).value,
+    ).toMatch(/^Montag, 23\. November, 00:30 bis 01:30/);
+  });
+
+  it('shows no zone of an all-day appointment', async () => {
+    deviceInBerlin();
+    await openToRead({
+      ...SINGLE,
+      calendar_id: 'cal-feed',
+      all_day: true,
+      start: '2026-11-23T00:00:00.000Z',
+      end: '2026-11-24T00:00:00.000Z',
+    } as unknown as CalendarEvent);
+    expect(screen.queryByRole('textbox', { name: /^zeitzone beginn$/i })).toBeNull();
+    expect(screen.queryByLabelText(/^startzeit/i)).toBeNull();
   });
 });
 
