@@ -2474,7 +2474,11 @@ Die Schritte, jeder lässt main lauffähig:
     Zonen des Kerns (`SavedZones`), auch ein Vorkommen und der Rest einer
     Serie. Eine geänderte Zone eines Vorkommens zählt für die
     Einladungsdatei (E14).
-  - **2g-3 — Handy:** dasselbe.
+  - **2g-3 — Handy:** dasselbe, in fünf gestapelten Schritten: 2g-3a
+    Formulare zum Lesen, 2g-3b „Nur dieser Termin“, 2g-3c der Rest einer
+    Serie und die ganze Serie aus einem Vorkommen, 2g-3d der Beginn, bei
+    dem eine Regel gesetzt gilt (`RuleSetAt`), 2g-3e der Umfang im
+    Formular als Umschalten; danach hält auch das Handy nichts mehr zurück.
   - **2g-4 — Hilfe, toter Code und Abschluss:** `zoneFormView`,
     `zonesToSave`, `zoneEditingFor` und was nur sie lesen, die Hilfe
     („vorerst“ fällt), und `git grep -n -i -E "stage 2|Stufe 2|in stage
@@ -2572,8 +2576,7 @@ Die Schritte, jeder lässt main lauffähig:
     eine, die der Kalender nicht nennt; dort lehnt Aperio jetzt ab, was
     vorher ging. Ob Exchange für behaltene Einladungen mehr Zonen nennen
     soll, steht in TODO.md.
-  - **Das Handy folgt in 2g-3;** bis dahin stehen dort Formulare zum Lesen
-    auf der Uhr des Geräts, und die Hilfe sagt das.
+  - **Das Handy folgt in 2g-3a.**
 
   **2g-2b gebaut, „Nur diesen Termin“ (E11, H6, H13, T9, E14):** Der Kern
   liest die Zeile des Vorkommens selbst; die Felder stehen auf ihren Uhren.
@@ -2798,6 +2801,24 @@ Die Schritte, jeder lässt main lauffähig:
     Formular, dem Tag einer übersprungenen Uhrzeit (`ruleFrameInstant`) und
     dem Tag, an dem das Feld die Teile liest, die die Regel ihrem Beginn
     überlässt (`ruleStartDay`).
+
+  **2g-3a gebaut, Formulare zum Lesen am Handy (H1):** wie 2g-2a. Eine
+  Einladung, die jemand anderes organisiert, ein Kalender, in den Aperio
+  nicht schreibt, und eine Einladung aus einer Datei, die der Kalender so
+  behält, fragen den Kern. Die Felder stehen auf den Uhren des Termins, ihre
+  Namen nennen die Uhr, nach jeder Zeit steht die Zone als Lesefeld, nach
+  der Endzeit „Auf diesem Gerät“ und, was der Kern über die Zonen sagt. Der
+  Kern liest den Umfang, wie er gerade steht. Ohne Rückfrage festgelegt
+  (Toni kann es ändern):
+  - **Was das Handy den Kern fragt, steht in einem eigenen Modul**
+    (`mobile/src/state/eventEditorZones.ts`), ohne React Native: Den Editor
+    selbst kann kein Test zeichnen, das Modul prüfen die Tests
+    (`src/state/eventEditorZones.phone.test.ts`) mit dem echten Kern. Es
+    wächst mit 2g-3b bis 2g-3e.
+  - **Die Ablehnung beim Anlegen bleibt am Handy die Fehlerzeile mit
+    Ansage,** kein natives Pop-up: Es gibt nichts zu entscheiden, wie bei
+    den anderen Ablehnungen einer Zone am Handy. Derselbe Satz steht vorher
+    schon als Lesefeld nach der Zone des Endes.
 
 ## Fallen, die still etwas kaputt machen würden
 
