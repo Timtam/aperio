@@ -8,10 +8,10 @@
 // `zoneAppliedSeries`), read by the forms the core answers; and the zones of
 // "Nur dieser Termin" (`occurrenceZonesToSave`), read by that form, the drag
 // moves and the group carry. The other part only the forms the core does not
-// answer until stage 2g of DESIGN-event-time-zone.md read ("Nur dieser
-// Termin", the scope chosen in the form, a whole series opened from an
-// occurrence, and on the phone a form only shown, which the desktop gives the
-// core since 2g-2a): the zone a series was stored on
+// answer until stage 2g of DESIGN-event-time-zone.md read (the scope chosen
+// in the form, a whole series opened from an occurrence, and on the phone
+// "Nur dieser Termin" and a form only shown, which the desktop gives the core
+// since 2g-2b and 2g-2a): the zone a series was stored on
 // (`storedZoneOf`), which clock the date and time fields stand on
 // (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a
 // new series starts with and which zone a save writes (`zonesToSave`,
@@ -416,10 +416,10 @@ export function zonesToSave(
  *
  * Not `zonesToSave`: an occurrence's form carries its series' rule, so that
  * one would take the series' branch and write the series' zone over an
- * exception's own. No control changes an occurrence's zone in stage 1; a
- * calendar that cannot keep it drops it when it writes (the writers' gates,
- * F1, and F3), which the declaration `occurrence_zone` (T8) will say to the
- * editors in stage 2.
+ * exception's own. Read where nothing changes an occurrence's zone: the drag
+ * moves, the group carry, the phone until 2g-3 and a desktop form held back.
+ * The desktop's "Nur dieser Termin" writes the core's zones since 2g-2b,
+ * with pickers only where the calendar declares `occurrence_zone` (T8, H6).
  */
 export function occurrenceZonesToSave(args: {
   row: { tzid?: string | null; end_tzid?: string | null };

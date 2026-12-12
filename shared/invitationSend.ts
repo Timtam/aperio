@@ -401,6 +401,13 @@ export function goneFields<E>(read: { gone: E[]; unread: boolean }): {
  * occurrence's, which may be none (review round 7). A surface whose
  * occurrence row is no occurrence id (the phone's master with the slot's
  * times) offers the series row itself (review round 8).
+ *
+ * The zones on the rows are no change: a row read before its provider
+ * carried an occurrence's zones has none. `written` names the zones the save
+ * wrote, where the editor knows them (E14): another clock than the one
+ * `before` stood on is a change, the instants may stay, and the guests still
+ * get the update. Read as clocks, as `invitationOffer` reads them: another
+ * name of the same zone, or a UTC name for none, is no change.
  */
 export function occurrenceUpdateOffer<E extends OfferEvent>(
   landed: OfferEvent,
@@ -408,16 +415,22 @@ export function occurrenceUpdateOffer<E extends OfferEvent>(
   stillOccurrence: boolean,
   offered: E = before,
   slot: string | null = null,
+  written: { tzid: string | null; end_tzid: string | null } | null = null,
 ): InvitationSendOffer<E> | null {
   const byFile = before.invites_by_file === true || landed.invites_by_file === true;
   if (!byFile || !stillOccurrence) return null;
+  const zoneChanged =
+    written !== null &&
+    zonesChanged({ ...before, tzid: written.tzid, end_tzid: written.end_tzid }, before);
   const update: InvitationSendOffer<E> | null =
-    (landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0
+    zoneChanged ||
+    ((landed.attendees?.length ?? 0) === 0 && (before.attendees?.length ?? 0) > 0)
       ? { event: offered, offer: 'update' }
       : invitationOffer(
-            // No control changes an occurrence's zone in stage 1 (T9), and a
-            // row read before its provider carried an occurrence's zones has
-            // none: the zones on either row are no change of it.
+            // A row read before its provider carried an occurrence's zones
+            // has none, and a provider may answer with another spelling: the
+            // zones on either row are no change of it. A zone the save
+            // changed is said by what the editor wrote (`written`, E14).
             { ...landed, recurrence: null, tzid: null, end_tzid: null, invites_by_file: true },
             { ...before, recurrence: null, tzid: null, end_tzid: null, invites_by_file: true },
           )

@@ -793,11 +793,23 @@ export function EventDialog({
   // it by an update of the series, whose file carries the changed occurrence
   // (stage 7). A guest taken off it gets its cancellation first, and a
   // series without it in the update. Nothing where the change left the
-  // series (an occurrence Exchange detached is a meeting of its own).
+  // series (an occurrence Exchange detached is a meeting of its own). The
+  // zones the save wrote count against the row's (E14).
   const occurrenceUpdate = useCallback(
-    (before: CalendarEvent, landed: CalendarEvent): InvitationSendOffer<CalendarEvent> | null =>
+    (
+      before: CalendarEvent,
+      landed: CalendarEvent,
+      written: { tzid: string | null; end_tzid: string | null },
+    ): InvitationSendOffer<CalendarEvent> | null =>
       // A guest taken off this occurrence alone gets its cancellation first.
-      occurrenceUpdateOffer(landed, before, isSeriesOccurrence(landed), before, occurrenceIsoOf(before)),
+      occurrenceUpdateOffer(
+        landed,
+        before,
+        isSeriesOccurrence(landed),
+        before,
+        occurrenceIsoOf(before),
+        written,
+      ),
     [],
   );
   const offerToCarry = useCallback(
@@ -1361,11 +1373,14 @@ export function EventDialog({
   // The event's zones (DESIGN-event-time-zone.md, Stufe 2): the core answers
   // what each edge shows and the clock its fields stand on, and what a pick,
   // a switch and the save do; a form only shown too, on the event's clocks
-  // with its zones to read (H1). A form it does not answer yet stands on
-  // this device's clock with nothing to choose or read, as before, until the
-  // rest of 2g-2: "Nur dieser Termin", the scope chosen in the form and a
-  // whole series opened from an occurrence (`zoneHeldBack`). Their saves
-  // keep the rules they had (`zonesToSave`, `occurrenceZonesToSave`).
+  // with its zones to read (H1), and "Nur dieser Termin" on the occurrence's
+  // own row (T9), with pickers where its calendar keeps an occurrence's zone
+  // and lines to read with the reason where it does not (E11, H6, H13). A
+  // form it does not answer yet stands on this device's clock with nothing
+  // to choose or read, as before, until the rest of 2g-2: the scope chosen
+  // in the form and a whole series opened from an occurrence
+  // (`zoneHeldBack`). Their saves keep the rules they had (`zonesToSave`,
+  // `occurrenceZonesToSave`).
   const deviceZone = deviceZoneName();
   const zoneEditing = zoneEditingFor({
     isEdit,
@@ -1377,9 +1392,12 @@ export function EventDialog({
   });
   const zoneHeldBack =
     !fieldsLocked &&
-    (zoneEditing === 'occurrence' ||
-      zoneEditing === 'scope-in-form' ||
-      (isOccurrence && zoneEditing === 'series'));
+    (zoneEditing === 'scope-in-form' || (isOccurrence && zoneEditing === 'series'));
+  // "Nur dieser Termin" carries its series' rule, which its save never
+  // writes (an occurrence owns none): the rule's words and its end day stay
+  // on the series' zone and kind as the row opened, whatever the
+  // occurrence's own edges stand on and whether it is given times.
+  const onlyTheOccurrence = isOccurrence && editScope === 'occurrence';
   // A held-back row of a series edited as the series, or from here on, is
   // never a new series: its save writes the series' zone — the loaded
   // series', UTC where it stores none, else (until it loads) the one the
@@ -1516,9 +1534,9 @@ export function EventDialog({
   // moved with a new date and for the words of that rule: the core's
   // (`ruleZone`; a switch can leave the start on another zone until the save
   // settles it, H8), the stored one where the form is all-day, does not
-  // repeat or is held back — as the phone reads it.
+  // repeat, is held back or edits one occurrence — as the phone reads it.
   const seriesZone =
-    zoneHeldBack || form.allDay || !form.rrule?.trim()
+    zoneHeldBack || onlyTheOccurrence || form.allDay || !form.rrule?.trim()
       ? seriesZoneOf(wholeSeriesMaster ?? event ?? {})
       : view.ruleZone;
   // Where the rule is moved from and to, read as the save will write it:
@@ -1624,19 +1642,25 @@ export function EventDialog({
     : null;
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
-  // the rule's, and for an all-day form the zone its save writes.
+  // the rule's, and for an all-day form the zone its save writes; for "Nur
+  // dieser Termin" the series' own, on the series' kind: a series of days
+  // reads its end on this device's days (48a), even where the occurrence
+  // gets times.
   const repeatEndZone = zoneHeldBack
     ? zoneToSave(heldZoneFormOf(form), zoneFactsOf(form))
-    : form.allDay
-      ? view.start.zone
-      : view.ruleZone;
+    : onlyTheOccurrence
+      ? seriesZoneOf(event ?? {})
+      : form.allDay
+        ? view.start.zone
+        : view.ruleZone;
+  const repeatEndAllDay = onlyTheOccurrence ? (event?.all_day ?? false) : form.allDay;
   const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
   const endFacts = useMemo(
     (): FieldEndFacts | null =>
       endFactsStart === null
         ? null
-        : { start: endFactsStart, allDay: form.allDay, tzid: repeatEndFactsTzid, deviceZone },
-    [endFactsStart, form.allDay, repeatEndFactsTzid, deviceZone],
+        : { start: endFactsStart, allDay: repeatEndAllDay, tzid: repeatEndFactsTzid, deviceZone },
+    [endFactsStart, repeatEndAllDay, repeatEndFactsTzid, deviceZone],
   );
   // The repeat rule in words (84a): there are no controls to read in a locked
   // invitation, and an expanded occurrence carries its series' rule. Moved
@@ -2807,6 +2831,16 @@ export function EventDialog({
           // write the occurrence itself where the provider can hold an
           // exception, carve it out where it cannot (decision 79b, the rule
           // both editors and both drag paths share).
+          // The zones the occurrence is written with, in place or carved
+          // out: the core's; a form held back keeps the row's.
+          const occurrenceZones =
+            savedZones !== null
+              ? { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid }
+              : occurrenceZonesToSave({
+                  row: event,
+                  allDay: form.allDay,
+                  openedAllDay: event.all_day,
+                });
           const occurrenceWriteKind = occurrenceWrite({
             row: event,
             calendar: calendars.find((c) => c.id === event.calendar_id),
@@ -2831,14 +2865,12 @@ export function EventDialog({
               location: form.location.trim() || null,
               description: form.description.trim() || null,
               // An override is one instance and owns no rule. Its zones are
-              // the row's: the series' on an expanded occurrence, its own on
-              // an exception (T9).
+              // the core's (`SavedZones`): the row's as read while untouched,
+              // the series' on an expanded occurrence and its own on an
+              // exception (T9), else the ones picked. A form held back keeps
+              // the row's.
               recurrence: null,
-              ...occurrenceZonesToSave({
-                row: event,
-                allDay: form.allDay,
-                openedAllDay: event.all_day,
-              }),
+              ...occurrenceZones,
               color_label: form.colorLabel,
               reminders: remindersForWire,
               attendees: form.attendees,
@@ -2879,7 +2911,7 @@ export function EventDialog({
             // `offerToCarry` closes the editor itself when it asks; when it
             // stays silent nothing has closed yet. The update of a series
             // invited by file comes after the carry question, or alone.
-            const followUp = occurrenceUpdate(event, landed);
+            const followUp = occurrenceUpdate(event, landed, occurrenceZones);
             if (
               !(await offerToCarry(
                 event,
@@ -2916,12 +2948,8 @@ export function EventDialog({
                 all_day: form.allDay,
                 recurrence: null,
                 // The standalone event keeps the zones the occurrence stood
-                // on (E6, T9).
-                ...occurrenceZonesToSave({
-                  row: event,
-                  allDay: form.allDay,
-                  openedAllDay: event.all_day,
-                }),
+                // on, or the ones picked: the core's (E6, T9).
+                ...occurrenceZones,
                 color_label: form.colorLabel,
                 reminders: remindersForWire,
                 sound: null,
@@ -4895,7 +4923,7 @@ export function EventDialog({
                 ?.recurrence_capabilities
             }
             endFacts={endFacts}
-            clockName={seriesEndClockName(repeatEndZone, form.allDay, deviceZone)}
+            clockName={seriesEndClockName(repeatEndZone, repeatEndAllDay, deviceZone)}
             announce={announce}
           />
           </div>

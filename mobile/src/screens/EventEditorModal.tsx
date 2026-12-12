@@ -687,8 +687,9 @@ export default function EventEditorModal({
   // from an occurrence and a form only shown (`zoneHeldBack`). Their saves
   // keep the rules they had (`zonesToSave`, `occurrenceZonesToSave`). Read on
   // every render, as a lock or an import's way in can settle after the load.
-  // Mirrors the desktop, except that the desktop stands a form only shown on
-  // the event's clocks since 2g-2a (H1); the phone follows in 2g-3.
+  // Mirrors the desktop, except that the desktop asks the core for a form
+  // only shown since 2g-2a (H1) and for "Nur dieser Termin" since 2g-2b
+  // (E11, H6, H13); the phone follows in 2g-3.
   // An occurrence of a series that lost its rule on another device reads as
   // the plain event it degrades to (`zoneEditingOf`).
   const zoneIsOccurrence =
@@ -2502,7 +2503,8 @@ export default function EventEditorModal({
           description: description.trim() || null,
           // An override is one instance and owns no rule. Its zones are the
           // row's: the series' on an expanded slot (`original` is the series
-          // then), its own on an exception (T9). Mirrors the desktop.
+          // then), its own on an exception (T9). The desktop writes the
+          // core's zones here since 2g-2b; the phone follows in 2g-3.
           recurrence: null,
           ...occurrenceZonesToSave({
             row: original,
@@ -2599,7 +2601,8 @@ export default function EventEditorModal({
           all_day: allDay,
           recurrence: null,
           // The standalone event keeps the zones the occurrence stood on (E6,
-          // T9). Mirrors the desktop.
+          // T9). The desktop writes the core's zones here since 2g-2b; the
+          // phone follows in 2g-3.
           ...occurrenceZonesToSave({
             row: original,
             allDay,

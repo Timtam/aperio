@@ -408,7 +408,10 @@ oder herauslöst (beide Editoren, das Ziehen, Verschieben und Kopieren eines
 Vorkommens, das Mitziehen bei Gruppen), fragt `occurrenceZonesToSave`
 (`shared/seriesZoneForm.ts`): die Zonen der Zeile, aus der das Vorkommen
 stammt, wörtlich; keine, wo es jetzt ganztägig ist oder ganztägig geöffnet
-wurde.
+wurde. Seit 2g-2b schreibt „Nur diesen Termin“ am Desktop stattdessen die
+Zonen des Kerns: dieselben, solange niemand eine wählt, außer dass ein
+Vorkommen mit Knöpfen, das ganztägig geöffnet wurde und Uhrzeiten bekommt,
+die Zone des Geräts nimmt (E1); das Handy folgt in 2g-3.
 
 **T10 — Beim Speichern ablehnen (E4).** `zoneSaveRefusal` gilt für jeden Termin
 und beide Zonen; die Sätze verlieren das Wort „Serie“, wo es nicht um eine
@@ -2570,6 +2573,36 @@ Die Schritte, jeder lässt main lauffähig:
     soll, steht in TODO.md.
   - **Das Handy folgt in 2g-3;** bis dahin stehen dort Formulare zum Lesen
     auf der Uhr des Geräts, und die Hilfe sagt das.
+
+  **2g-2b gebaut, „Nur diesen Termin“ (E11, H6, H13, T9, E14):** Der Kern
+  liest die Zeile des Vorkommens selbst; die Felder stehen auf ihren Uhren.
+  Wo der Kalender `occurrence_zone` erklärt, hat das Vorkommen beide Knöpfe,
+  sonst Lesefelder mit Grund und Ausweg (H13). Das Speichern schreibt die
+  Zonen des Kerns, an Ort und Stelle wie beim Herauslösen. Ein Vorkommen mit
+  Knöpfen (der Kalender erklärt `occurrence_zone`, oder es zieht in einen
+  anderen Kalender), das ganztägig geöffnet wurde und Uhrzeiten bekommt,
+  nimmt die Zone des Geräts (E1); eines mit Lesefeldern bleibt dann ohne
+  Zone, wie bisher (T9). Eine Besprechung, deren Einladungen du selbst verschickst,
+  bietet die Aktualisierung auch an, wenn sich nur die Zone geändert hat
+  (E14). Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Ob sich die Zone geändert hat, sagt der Editor:** Er gibt die Zonen,
+    die er schreibt, an `occurrenceUpdateOffer(…, written)`, und die prüft
+    sie gegen die der geöffneten Zeile als Uhren, wie `invitationOffer`:
+    ein anderer Name derselben Zone oder ein UTC-Name für keine ist keine
+    Änderung. Die Zonen auf den Zeilen selbst zählen dort weiter nicht,
+    denn eine Zeile, die gelesen wurde, bevor ihr Anbieter die Zonen eines
+    Vorkommens lieferte, hat keine.
+  - **Die Regel, die das Formular mitträgt, bleibt auf der Zone und der Art
+    der Serie:** „Nur diesen Termin“ schreibt keine Regel; ihre Worte und ihr
+    Ende-Datum stehen auf der Uhr der Serie, auch nachdem das Vorkommen eine
+    andere Zone oder Uhrzeiten bekommen hat. Das Ende einer Serie von Tagen
+    nennt also keine Uhr (48a).
+  - **`clears_zones` bleibt für Vorkommen aus:** Nur Exchange liest den
+    Beweis, und dort stehen die Zonen eines Vorkommens zum Lesen (H6);
+    CalDAV schreibt den ganzen Block neu, Google schreibt für eine fehlende
+    Zone UTC.
+  - **Das Handy folgt in 2g-3;** die Hilfe sagt, dass es „Nur diesen Termin“
+    bis dahin auf der Uhr des Geräts zeigt.
 
 ## Fallen, die still etwas kaputt machen würden
 
