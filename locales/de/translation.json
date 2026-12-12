@@ -2049,7 +2049,9 @@
           "endOnClock": "Die Endzeit steht jetzt auf dieser Uhr: {{time}}.",
           "edgeOnClockTyped": "Die Uhrzeit steht jetzt auf dieser Uhr.",
           "timesBack": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: {{times}}.",
-          "timesBackTyped": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor."
+          "timesBackTyped": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor.",
+          "timesBackTwoClocks": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: Beginn {{start}} ({{startClock}}), Ende {{end}} ({{endClock}}).",
+          "deviceClock": "Uhr dieses Geräts"
         }
       },
       "prefillCalendarReadOnly": "Der frühere Termin liegt in „{{calendar}}\", und dorthin lassen sich keine neuen Termine schreiben. Der Kalender unten bleibt, wie er ist.",

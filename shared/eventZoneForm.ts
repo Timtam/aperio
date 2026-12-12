@@ -699,8 +699,8 @@ export function answeredReference(reference: ZoneReference, applied: ZoneApplied
 /** What a switch does (H8): it always goes through; its wait or its
  *  question comes at the save. `null` where an instant is not RFC 3339.
  *  `fields` are the ones given with `moves` applied; where `dropsAnswer` is
- *  set they still hold the answer's times, and the shell moves the times
- *  from before the answer instead (`ZoneSwitched.dropsAnswer`). */
+ *  set they still hold the answers' times, and the shell moves the times
+ *  from before the first answer instead (`ZoneSwitched.dropsAnswer`). */
 export function switchEdgeZones(
   form: EventZoneForm,
   to: EventZoneSituation,
