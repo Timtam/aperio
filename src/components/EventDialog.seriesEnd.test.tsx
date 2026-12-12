@@ -582,8 +582,10 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(endField('new york').value).toBe(before);
     // "Diesen und alle folgenden" moves it with the time from where the row
     // opened, as an untouched rule: its last occurrence stays 9 November.
-    fireEvent.click(screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }));
+    const tail = screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }) as HTMLInputElement;
+    fireEvent.click(tail);
     await settle();
+    expect(tail.checked).toBe(true);
     expect(endField('new york').value).toBe(before);
   });
 

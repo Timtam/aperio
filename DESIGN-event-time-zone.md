@@ -2726,25 +2726,31 @@ Die Schritte, jeder lässt main lauffähig:
     Uhren, etwa UTC für eine Serie ohne Zone, auch wenn die Wiederholung
     nach der Antwort ausgeschaltet war; so passen Felder und Satz zusammen
     (Prüfrunde 1).
-  - **Eine Wiederholung, die du geändert hast, rückt nur um die Tage, um
-    die du das Datum seither verschoben hast:** Aperio merkt sich, bei
-    welchem Beginn du sie gesetzt hast, und liest diesen Beginn in jedem
-    Umfang auf dessen Weise (`RuleSetAt`): bei der ganzen Serie als ihren
-    Beginn, bei „Diesen und alle folgenden“ als den Termin. Zwischen diesen
-    beiden behält sie so ihre Tage, statt um den Abstand zwischen dem
-    Beginn der Serie und dem Termin zu rücken; das gilt auch, wo die Serie
-    erst nach dem Setzen geladen ist, und für „Diesen und alle folgenden“
-    ab dem ersten Termin, den der Kalender auf einen anderen Tag gelegt
-    hat. „Nur diesen Termin“ schreibt keine Regel und zeigt sie, wie der
-    Termin geöffnet wurde, mit ihrem Ende-Datum am geöffneten Beginn; eine
-    Wiederholung, die du dort änderst, gilt darum als beim geöffneten
-    Beginn gesetzt und rückt beim Wechsel mit dem Datum wie eine
-    unberührte. Setzt du sie, während die Felder keinen Beginn nennen (eine
-    Zeit, die die Uhr überspringt, ein halb getipptes Datum oder eine halb
-    getippte Uhrzeit), gilt sie als beim ersten Beginn gesetzt, den sie
-    danach nennen (Prüfrunden 2 bis 5; der Fehler war älter als 2g-2d).
-    Nimmt ein Wechsel die Antworten zurück, kommt die Wiederholung von vor
-    der ersten Antwort zurück (H11, oben).
+  - **Eine Wiederholung, die du geändert hast, rückt in den Umfängen, die
+    sie schreiben, nur um die Tage, um die du das Datum seither verschoben
+    hast:** Aperio merkt sich, bei welchem Beginn du sie gesetzt hast, und
+    liest diesen Beginn in jedem Umfang auf dessen Weise (`RuleSetAt`): bei
+    der ganzen Serie als ihren Beginn, bei „Diesen und alle folgenden“ als
+    den Termin. Zwischen diesen beiden behält sie so ihre Tage, statt um
+    den Abstand zwischen dem Beginn der Serie und dem Termin zu rücken; das
+    gilt auch, wo die Serie erst nach dem Setzen geladen ist, und für
+    „Diesen und alle folgenden“ ab dem ersten Termin, den der Kalender auf
+    einen anderen Tag gelegt hat. Nimmt ein Wechsel die Antworten zurück,
+    kommt die Wiederholung von vor der ersten Antwort zurück (H11, oben).
+  - **Wo kein Umfang die Wiederholung schreibt, zeigt das Feld sie
+    unverschoben, wie sie zuletzt gesetzt war:** „Nur diesen Termin“
+    schreibt keine Regel; dort und solange ein Datum oder eine Uhrzeit halb
+    getippt ist, behält eine Wiederholung, die du änderst, den Beginn, bei
+    dem du sie zuletzt gesetzt hast, sonst den, mit dem der Termin geöffnet
+    wurde. Beim Wechsel zu einem Umfang, der sie schreibt, rückt sie von
+    dort mit dem Datum, wie eine unberührte, und das Ende-Datum liest sich
+    an demselben Beginn. Eine Uhrzeit, die die Uhr überspringt, nennt
+    dagegen einen Tag: Das Feld liest die Wiederholung an dem Tag, den das
+    Datum zeigt (mit dem Versatz von vor oder nach der Umstellung, je
+    nachdem, welcher auf diesem Tag bleibt, `ruleFrameInstant`), und eine
+    Wiederholung, die du dort änderst, gilt als an diesem Tag gesetzt;
+    Speichern lehnt die Uhrzeit weiter ab (Prüfrunden 2 bis 6; der Fehler
+    war älter als 2g-2d).
   - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
     Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
     weiterpfeilt, hört den letzten; wer zurückgenommene Antworten verpasst,
