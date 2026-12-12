@@ -441,10 +441,12 @@ interface ZoneUnanswered {
  *  one of its occurrences (`seriesFrame`), and the form's own start then
  *  (`formStart`). A frame that differs — the scope chosen in the form
  *  switched (2g-2d), or the series loaded since — reads the form's start in
- *  its own way, so the rule moves only by the days the date moved since. */
+ *  its own way, so the rule moves only by the days the date moved since.
+ *  Set where no frame reads the rule ("Nur dieser Termin"), it is the form's
+ *  start, as the form's own frame writes it. */
 interface RuleSetAt {
   at: string;
-  formStart: string | null;
+  formStart: string;
   seriesFrame: boolean;
 }
 
@@ -1654,7 +1656,7 @@ export function EventDialog({
     const setAtIn = (seriesFrame: boolean, writtenAt: (at: string) => string) =>
       ruleSetAt === null
         ? null
-        : ruleSetAt.seriesFrame === seriesFrame || ruleSetAt.formStart === null
+        : ruleSetAt.seriesFrame === seriesFrame
           ? ruleSetAt.at
           : writtenAt(ruleSetAt.formStart);
     const ownFrame = (from: string, opened: string) => ({
@@ -2472,7 +2474,7 @@ export function EventDialog({
       if (applied.answer !== null) {
         setRuleSetAt({
           at: applied.answer.start,
-          formStart: formInstants(applied.fields, formRef.current.allDay).start,
+          formStart: formInstants(applied.fields, formRef.current.allDay).start ?? applied.answer.start,
           seriesFrame: ruleFrameRef.current?.seriesFrame ?? false,
         });
       }
@@ -5202,16 +5204,21 @@ export function EventDialog({
             onChange={(rrule) => {
               // The user's rule from here on, at the start it was set at — as
               // it would be written: a later new date moves it from there (197).
+              // Where no frame reads it ("Nur dieser Termin"), at the form's
+              // own start, which a switch reads in the scope's frame
+              // (`RuleSetAt`); the opened start where the fields name none.
+              const own = formInstants(fields, form.allDay).start;
+              const formStart =
+                ruleFrame?.formStart ??
+                (own !== null && !Number.isNaN(Date.parse(own)) ? own : (event?.start ?? null));
               setRuleSetAt(
-                ruleFrame
-                  ? {
-                      at: ruleFrame.written,
-                      formStart: ruleFrame.formStart,
-                      seriesFrame: ruleFrame.seriesFrame,
-                    }
-                  : event
-                    ? { at: event.start, formStart: null, seriesFrame: false }
-                    : null,
+                formStart === null
+                  ? null
+                  : {
+                      at: ruleFrame?.written ?? formStart,
+                      formStart,
+                      seriesFrame: ruleFrame?.seriesFrame ?? false,
+                    },
               );
               // Repeat on or off is a switch (H8): the fields go where the
               // core puts them, silently on each arrow; which clock they

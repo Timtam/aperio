@@ -1871,13 +1871,17 @@ export default function EventEditorModal({
   // will be saved (decision 197): moved with a new date (decisions 189,
   // 192-194) — from the occurrence the editor was opened on, or from the start
   // the user set the rule at. One that cannot move stays as it is, with the
-  // reason (decision 193); saving then says it. Mirrors the desktop.
+  // reason (decision 193); saving then says it. Mirrors the desktop, except
+  // that the desktop reads the start the rule was set at in each scope's
+  // frame (`RuleSetAt`, 2g-2d); the phone follows in 2g-3.
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
   // 198) — from that start to the one the edit gives it, an occurrence opened
   // as the whole series moving it by the days it moved
-  // (`seriesTimesFromOccurrenceEdit`). Mirrors the desktop.
+  // (`seriesTimesFromOccurrenceEdit`). Mirrors the desktop, which also reads
+  // the start the rule was set at in this frame (`RuleSetAt`, 2g-2d); the
+  // phone follows in 2g-3.
   const ruleFrame = useMemo((): { from: string; written: string } | null => {
     if (!editing || !original?.recurrence?.rrule) return null;
     const { start, end } = formInstants;
@@ -1918,7 +1922,9 @@ export default function EventEditorModal({
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
   // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
   // set the rule at. One that cannot move stays as it is, with the reason
-  // (decision 193); saving then says it. Mirrors the desktop.
+  // (decision 193); saving then says it. Mirrors the desktop, except that the
+  // desktop reads the start the rule was set at in each scope's frame
+  // (`RuleSetAt`, 2g-2d); the phone follows in 2g-3.
   // Whether the series' own calendar stores its end as a date: an end the
   // 105a guard alone reads as a cut is settled on that before it moves or is
   // carried (`carriedEnd`, DESIGN-series-time-zone.md, 140a). Mirrors the

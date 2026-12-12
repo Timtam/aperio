@@ -1658,6 +1658,81 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(updatesSent()[0].recurrence?.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
     });
 
+    const sevenDays = () => ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'].map(weekday);
+    const MO_TH_FR = [false, true, false, false, true, true, false];
+
+    it('keeps the days of a rule changed under "Nur diesen Termin" for the whole series, and writes them', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      // The repeat field comes before "Anwenden auf": changed first.
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Fr' }));
+      await settle();
+      expect(sevenDays()).toEqual(MO_TH_FR);
+      await scope(WHOLE);
+      expect(sevenDays()).toEqual(MO_TH_FR);
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].recurrence?.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
+    });
+
+    it('moves a rule changed under "Nur diesen Termin" only by the days the date moved since', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      // The date moved to Friday first, then the rule set there: "Diesen und
+      // alle folgenden" writes it as set.
+      fireEvent.change(input(/^startdatum$/i), { target: { value: '2026-12-11' } });
+      await settle();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Fr' }));
+      await settle();
+      expect(sevenDays()).toEqual(MO_TH_FR);
+      await scope(TAIL);
+      expect(sevenDays()).toEqual(MO_TH_FR);
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as {
+        request: { recurrence: { rrule: string } };
+      }).request;
+      expect(request.recurrence.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
+    });
+
+    it('keeps the days of a rule changed while the series loads, and writes them', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      let release = () => {};
+      onFile.eventGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      fireEvent.click(screen.getByRole('radio', { name: WHOLE }));
+      await settle();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Fr' }));
+      await settle();
+      expect(sevenDays()).toEqual(MO_TH_FR);
+      // Loaded, the field reads the series' start: the days stay.
+      await act(async () => release());
+      await settle();
+      expect(sevenDays()).toEqual(MO_TH_FR);
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].recurrence?.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
+    });
+
+    it('moves a rule by the days the date moved since it was set, also after a switch', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(WHOLE);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Fr' }));
+      await settle();
+      // A day later: Tuesdays, Fridays and Saturdays.
+      fireEvent.change(input(/^startdatum$/i), { target: { value: '2026-12-11' } });
+      await settle();
+      const moved = [false, false, true, false, false, true, true];
+      expect(sevenDays()).toEqual(moved);
+      await scope(TAIL);
+      expect(sevenDays()).toEqual(moved);
+      await scope(WHOLE);
+      expect(sevenDays()).toEqual(moved);
+    });
+
     it('measures the changes against the form before the answers again (H11)', async () => {
       deviceInBerlin();
       // This device cannot use US/Arizona: the fields stand on UTC, and a
