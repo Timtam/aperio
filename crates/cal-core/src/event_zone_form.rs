@@ -667,10 +667,14 @@ pub struct ZoneSwitched {
     pub repeat_clock: Option<RepeatClock>,
     /// The scope left the whole series, whose rule an answer had moved onto
     /// the start's new zone (H11): the state forgets that answer, and the
-    /// shell puts the rule, the exceptions and the times back as they stood
-    /// before it, before it applies `moves`. The zone chosen stays in the
-    /// state; back at the whole series it applies again, and the save asks
-    /// again.
+    /// shell drops all it holds of it. It puts back the rule, the exceptions
+    /// and the times as they stood before the answer, and the baseline start
+    /// and the reference the changes are measured against, both of which the
+    /// answer moved; the times go onto the clocks the fields stood on just
+    /// before the switch, keeping their instants, and then take `moves`.
+    /// Fields that already took `moves` keep the answer's times, so the
+    /// shell does not use them. The zone chosen stays in the state; back at
+    /// the whole series it applies again, and the save asks again.
     pub drops_answer: bool,
     /// The edges whose zone chosen in this form applied before a switch of
     /// the scope and does not in the new one, where another clock is in

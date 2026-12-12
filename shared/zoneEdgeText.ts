@@ -371,15 +371,17 @@ export function repeatClockSentence(
  * applies:
  * - each edge whose clock changed or whose pick no longer applies, with the
  *   clock it now stands on, „wie die Serie“ for the tail of "Dieses und alle
- *   folgenden": „Zeitzone Beginn und Ende: Berlin, wie die Serie.“;
+ *   folgenden": „Zeitzone Beginn und Ende: Berlin, wie die Serie.“; where
+ *   this device cannot use the series' zone, that zone and that the times
+ *   stand in UTC, as the line beside it says (26a);
+ * - right after, the times: on their new clock, or, where dropping the whole
+ *   series' answer put them back (H11, `timesBack`, the shell's), that the
+ *   answer does not apply and both times, as both fields changed;
  * - each pick that does not apply here: „Die gewählte Zeitzone New York gilt
  *   hier nicht.“, and why for one occurrence (H13). A pick of no zone is
- *   named as the list showed it where it was made (`pickedIn`, the view's
- *   kind before the switch): „UTC“ in a series (T2), „Keine eigene
- *   Zeitzone“ in a single (E10);
- * - the times on their new clock, or, where the fields kept their clocks but
- *   dropping the whole series' answer put the times back (H11,
- *   `timesBack`, the shell's), that the answer does not apply and the times.
+ *   named as the list showed it in the view before the switch (`pickedIn`,
+ *   its kind), the way it was last heard: „UTC“ in a series (T2), „Keine
+ *   eigene Zeitzone“ in a single (E10).
  *
  * `view` is the core's view after the switch, `fields` the fields after it.
  */
@@ -397,17 +399,41 @@ export function zoneScopeAnnouncement(args: {
   const key = (name: string) => `dialogs.event.zone.announce.${name}`;
   const named = (['start', 'end'] as const).filter((edge) => moves[edge] !== undefined || unapplied.includes(edge));
   const parts: string[] = [];
-  const clockOf = (edge: ZoneEdge) => edgeClockName(view[edge].clock, t);
+  // Where this device cannot use the series' zone, the fields stand on UTC
+  // in its stead: the line names the zone, as the line beside it does, and
+  // says the times stand in UTC.
+  const nameOf = (edge: ZoneEdge) => {
+    const unusable = view[edge].unusable;
+    return unusable !== null ? zoneCityName(unusable) : edgeClockName(view[edge].clock, t);
+  };
   const edgeLine = (title: string, clock: string) =>
     t(key(view.readOnly === 'following' ? 'likeSeries' : 'picked'), { edge: title, clock });
-  const together = named.length === 2 && clockOf('start') === clockOf('end');
+  const unusableLine = (edge: ZoneEdge) => {
+    const unusable = view[edge].unusable;
+    return unusable === null ? null : t('dialogs.event.zone.unusable', { clock: zoneCityName(unusable) });
+  };
+  const together = named.length === 2 && nameOf('start') === nameOf('end');
+  const anyMoved = moves.start !== undefined || moves.end !== undefined;
   if (together) {
-    parts.push(edgeLine(t('dialogs.event.zone.bothTitle'), clockOf('start')));
+    parts.push(edgeLine(t('dialogs.event.zone.bothTitle'), nameOf('start')));
+    const unusable = unusableLine('start');
+    if (unusable !== null) parts.push(unusable);
+    if (anyMoved && !args.timesBack) {
+      const times = edgesRangeText(fields, language, t);
+      parts.push(times === null ? t(key('timesOnClockTyped')) : t(key('timesOnClock'), { times }));
+    }
   } else {
     for (const edge of named) {
-      parts.push(edgeLine(edgeTitle(edge, t), clockOf(edge)));
-      if (moves[edge] !== undefined) parts.push(edgeTimeSentence(edge, fields, language, t));
+      parts.push(edgeLine(edgeTitle(edge, t), nameOf(edge)));
+      const unusable = unusableLine(edge);
+      if (unusable !== null) parts.push(unusable);
+      if (moves[edge] !== undefined && !args.timesBack) parts.push(edgeTimeSentence(edge, fields, language, t));
     }
+  }
+  // Dropping the answer put both times back, also one whose clock stayed.
+  if (args.timesBack) {
+    const times = edgesRangeText(fields, language, t);
+    parts.push(times === null ? t(key('timesBackTyped')) : t(key('timesBack'), { times }));
   }
   const picks = new Set(unapplied.map((edge) => state[edge].chosen?.tzid ?? null));
   for (const zone of picks) {
@@ -418,14 +444,6 @@ export function zoneScopeAnnouncement(args: {
     );
   }
   if (picks.size > 0 && view.readOnly === 'occurrence') parts.push(t(key('occurrenceWhy')));
-  if (together && (moves.start !== undefined || moves.end !== undefined)) {
-    const times = edgesRangeText(fields, language, t);
-    parts.push(times === null ? t(key('timesOnClockTyped')) : t(key('timesOnClock'), { times }));
-  }
-  if (moves.start === undefined && moves.end === undefined && args.timesBack) {
-    const times = edgesRangeText(fields, language, t);
-    parts.push(times === null ? t(key('timesBackTyped')) : t(key('timesBack'), { times }));
-  }
   return parts.length === 0 ? null : parts.join(' ');
 }
 

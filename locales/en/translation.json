@@ -2048,8 +2048,8 @@
           "startOnClock": "The start time is now on this clock: {{time}}.",
           "endOnClock": "The end time is now on this clock: {{time}}.",
           "edgeOnClockTyped": "The time is now on this clock.",
-          "timesBack": "The answer for the whole series does not apply here; the times are back as before it: {{times}}.",
-          "timesBackTyped": "The answer for the whole series does not apply here; the times are back as before it."
+          "timesBack": "The answer for the whole series does not apply here; the times are back to what they were before it: {{times}}.",
+          "timesBackTyped": "The answer for the whole series does not apply here; the times are back to what they were before it."
         }
       },
       "prefillCalendarReadOnly": "The earlier appointment is in \"{{calendar}}\", which cannot take new appointments. The calendar below stays as it is.",

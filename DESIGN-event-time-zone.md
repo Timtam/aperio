@@ -2506,16 +2506,27 @@ Die Schritte, jeder lässt main lauffähig:
   - **Der Ausweg heißt wie die Wahl im Feld:** „ändern lässt sie sich für
     die ganze Serie“ statt „für alle Termine“, denn „Anwenden auf“ bietet
     „Ganze Serie“.
-  - **Der Satz nach dem Umschalten sagt auch die Zeiten** auf ihrer neuen
-    Uhr („Die Zeiten stehen jetzt auf dieser Uhr: …“), denn Sehende sehen
-    die Felder wechseln. Wo keine Uhr wechselt, H11 aber die Zeiten
-    zurücksetzt (ein Vorkommen mit Wählern behält die Wahl), sagt er nur
-    das: „Die Antwort für die ganze Serie gilt hier nicht; die Zeiten
-    stehen wieder wie davor: …“. „Wie die Serie“ sagt er nur für den Rest;
-    bei einem Vorkommen folgt auf „gilt hier nicht“ der Grund aus H13. Eine
-    gewählte „keine Zone“ heißt, wie die Liste sie dort zeigte, wo sie
-    gewählt wurde: „UTC“ in einer Serie (T2), „Keine eigene Zeitzone“ bei
+  - **Der Satz nach dem Umschalten sagt auch die Zeiten,** direkt nach
+    der Uhr, auf der sie stehen („Die Zeiten stehen jetzt auf dieser Uhr:
+    …“), denn Sehende sehen die Felder wechseln. Setzt H11 die Zeiten
+    zurück, sagt er stattdessen beide Zeiten, auch die eines Randes, dessen
+    Uhr blieb: „Die Antwort für die ganze Serie gilt hier nicht; die Zeiten
+    stehen wieder wie davor: …“. Erst danach kommt „Die gewählte Zeitzone
+    … gilt hier nicht“, damit „dieser Uhr“ nie die Zone meint, die nicht
+    gilt. „Wie die Serie“ sagt er nur für den Rest; bei einem Vorkommen
+    folgt auf „gilt hier nicht“ der Grund aus H13. Kann dieses Gerät die
+    Zone der Serie nicht verwenden, nennt er diese Zone und dass die Zeiten
+    in UTC stehen, wie das Lesefeld daneben (26a). Eine gewählte „keine
+    Zone“ heißt, wie die Liste sie vor dem Umschalten zeigte, also wie
+    zuletzt gehört: „UTC“ in einer Serie (T2), „Keine eigene Zeitzone“ bei
     einem Einzeltermin (E10).
+  - **H11 nimmt die ganze Antwort zurück:** Regel, Ausnahmen und Zeiten wie
+    vor der Antwort, dazu den Beginn, an dem die Antwort die Wartefrage
+    misst, und den Stand, an dem Änderungen gemessen werden. Die Zeiten
+    kommen auf die Uhren, auf denen die Felder vor dem Umschalten standen,
+    und nehmen dann die Bewegungen des Umschaltens. Sonst fragte das
+    Speichern zurück bei der ganzen Serie „Ohne neue Zeitzone speichern?“
+    statt erneut die Wochentagsfrage.
   - **Unter Lesefeldern nennt eine Ablehnung nur, was dort geht:** einen
     anderen Kalender (eine Zone, die er nicht speichert; ein Ende ohne
     eigene Zone), beim Rest mit einer Zone, die dieses Gerät nicht

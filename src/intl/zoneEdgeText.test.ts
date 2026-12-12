@@ -337,20 +337,74 @@ describe('the sentence after a switch of the scope (H12)', () => {
   const both = { start: { clock: BERLIN, keep: 'instants' as const }, end: { clock: BERLIN, keep: 'instants' as const } };
   const nineInBerlin = fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T08:00:00.000Z', BERLIN);
 
-  it('names the tail like the series, the pick that does not apply, and the times on their clock', () => {
-    expect(
+  it('names the tail like the series, the times right after their clock, then the pick that does not apply', () => {
+    const say = (timesBack: boolean) =>
       zoneScopeAnnouncement({
         view: view(onBerlin, onBerlin, false, 'following'),
         switched: { moves: both, unapplied: ['start', 'end'], state: tokyo },
         pickedIn: 'series',
-        timesBack: true,
+        timesBack,
         fields: nineInBerlin,
+        language: 'de',
+        t: de,
+      });
+    // "dieser Uhr" never follows the zone that does not apply.
+    expect(say(false)).toBe(
+      'Zeitzone Beginn und Ende: Berlin, wie die Serie. ' +
+        'Die Zeiten stehen jetzt auf dieser Uhr: Montag, 14. September, 09:00 bis 10:00. ' +
+        'Die gewählte Zeitzone Tokyo gilt hier nicht.',
+    );
+    expect(say(true)).toBe(
+      'Zeitzone Beginn und Ende: Berlin, wie die Serie. ' +
+        'Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: Montag, 14. September, 09:00 bis 10:00. ' +
+        'Die gewählte Zeitzone Tokyo gilt hier nicht.',
+    );
+  });
+
+  it('says both times put back where only one edge changed its clock', () => {
+    // The end keeps its own London; the answer moved it along with the start,
+    // and dropping the answer put both back.
+    const london = { kind: 'zone' as const, tzid: 'Europe/London' };
+    const startOnly: EventZoneState = { ...tokyo, end: { chosen: null, alone: true } };
+    expect(
+      zoneScopeAnnouncement({
+        view: view(onBerlin, { ...onBerlin, clock: london, zone: 'Europe/London' }, false, 'following'),
+        switched: { moves: { start: both.start }, unapplied: ['start'], state: startOnly },
+        pickedIn: 'series',
+        timesBack: true,
+        fields: fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T09:00:00.000Z', BERLIN, london),
         language: 'de',
         t: de,
       }),
     ).toBe(
-      'Zeitzone Beginn und Ende: Berlin, wie die Serie. Die gewählte Zeitzone Tokyo gilt hier nicht. ' +
-        'Die Zeiten stehen jetzt auf dieser Uhr: Montag, 14. September, 09:00 bis 10:00.',
+      'Zeitzone Beginn: Berlin, wie die Serie. ' +
+        'Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: Montag, 14. September, 09:00 bis 10:00. ' +
+        'Die gewählte Zeitzone Tokyo gilt hier nicht.',
+    );
+  });
+
+  it('names the series zone this device cannot use, as the line beside it does', () => {
+    const utc = { kind: 'zone' as const, tzid: null };
+    const kyiv = { placement: 'read_only' as const, clock: utc, zone: 'Europe/Kyiv', unusable: 'Europe/Kyiv' };
+    const utcPick: EventZoneState = {
+      ...tokyo,
+      start: { chosen: { tzid: null }, alone: true },
+      end: { chosen: { tzid: null }, alone: false },
+    };
+    expect(
+      zoneScopeAnnouncement({
+        view: view(kyiv, kyiv, false, 'following'),
+        switched: { moves: {}, unapplied: ['start', 'end'], state: utcPick },
+        pickedIn: 'series',
+        timesBack: false,
+        fields: fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T08:00:00.000Z', utc),
+        language: 'de',
+        t: de,
+      }),
+    ).toBe(
+      'Zeitzone Beginn und Ende: Kyiv, wie die Serie. ' +
+        'Dieses Gerät kann die Zeitzone Kyiv nicht verwenden; die Zeiten stehen in UTC. ' +
+        'Die gewählte Zeitzone UTC gilt hier nicht.',
     );
   });
 
@@ -391,8 +445,8 @@ describe('the sentence after a switch of the scope (H12)', () => {
       }),
     ).toBe(
       'Zeitzone Beginn und Ende: Berlin, wie die Serie. ' +
-        'Die Wahl „Keine eigene Zeitzone (Uhr dieses Geräts)“ gilt hier nicht. ' +
-        'Die Zeiten stehen jetzt auf dieser Uhr: Montag, 14. September, 09:00 bis 10:00.',
+        'Die Zeiten stehen jetzt auf dieser Uhr: Montag, 14. September, 09:00 bis 10:00. ' +
+        'Die Wahl „Keine eigene Zeitzone (Uhr dieses Geräts)“ gilt hier nicht.',
     );
   });
 
@@ -425,7 +479,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
         language: 'en',
         t: en,
       }),
-    ).toMatch(/^Start and end time zone: Berlin, like the series\. The chosen time zone Tokyo does not apply here\. The times are now on this clock: /);
+    ).toMatch(/^Start and end time zone: Berlin, like the series\. The times are now on this clock: .*\. The chosen time zone Tokyo does not apply here\.$/);
   });
 });
 
