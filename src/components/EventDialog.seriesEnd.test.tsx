@@ -589,6 +589,29 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(endField('new york').value).toBe(before);
   });
 
+  it('reads the end at the start a rule was set at, back under "Nur dieser Termin"', async () => {
+    deviceInBerlin();
+    const stored = series('2026-11-03T00:00:00.000Z', '20261110T235959Z');
+    await openFromReminder(stored, '2026-11-05T00:00:00.000Z');
+    const tail = screen.getByRole('radio', { name: /^diesen und alle folgenden$/i });
+    fireEvent.click(tail);
+    await settle();
+    // At 18:30 the rule is touched and put back: set at that start.
+    fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '18:30' } });
+    await settle();
+    const every = screen.getByRole('spinbutton', { name: /^alle wie viele tage$/i });
+    fireEvent.change(every, { target: { value: '2' } });
+    fireEvent.change(every, { target: { value: '1' } });
+    await settle();
+    const set = endField('new york').value;
+    // "Nur dieser Termin" shows that rule as set, its end read at 18:30.
+    const only = screen.getByRole('radio', { name: /^nur diesen termin$/i }) as HTMLInputElement;
+    fireEvent.click(only);
+    await settle();
+    expect(only.checked).toBe(true);
+    expect(endField('new york').value).toBe(set);
+  });
+
   it("reads and spells an end at the blind spot on the series' zone, with the scope in the form", async () => {
     // 19:00 New York (01:00 in Berlin) through 10 November there. Read on
     // Berlin's clock the same end would be 11 November, and a typed day

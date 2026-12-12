@@ -442,10 +442,12 @@ interface ZoneUnanswered {
  *  one of its occurrences (`seriesFrame`), and the form's own start then
  *  (`formStart`). A frame that differs — the scope chosen in the form
  *  switched (2g-2d), or the series loaded since — reads the form's start in
- *  its own way, so the rule moves only by the days the date moved since.
- *  Where no frame reads the rule ("Nur dieser Termin", or a date or time
- *  half typed), the field shows it as noted, unmoved: a rule changed there
- *  keeps the start it was noted at, or the opened one. */
+ *  its own way, so the rule moves only by the days the form's start moved
+ *  from the one it is noted at. Where no frame reads the rule ("Nur dieser
+ *  Termin", or a start date or time half typed), the field shows it as
+ *  noted, unmoved, the parts it derives from the start too
+ *  (`ruleStartDay`): a rule changed there keeps the start it was noted at,
+ *  or the opened one. */
 interface RuleSetAt {
   at: string;
   formStart: string;
@@ -1375,9 +1377,11 @@ export function EventDialog({
     reset: resetInvitationWay,
   } = invitation;
   /** The start the user set the repeat rule at, once they changed it in the
-   *  field — the start that would have been written then, and the form's own
-   *  (`RuleSetAt`), which `ruleFrame` reads in the scope's frame; `null`
-   *  while it is the rule the editor was filled with. */
+   *  field (`RuleSetAt`, noted by `noteRuleStart`): the start the scope's
+   *  frame would have written then, and the form's own; where no frame read
+   *  the rule, the one noted before, or the opened start. `ruleFrame` reads
+   *  it in the scope's frame; `null` while it is the rule the editor was
+   *  filled with. */
   const [ruleSetAt, setRuleSetAt] = useState<RuleSetAt | null>(null);
   const ruleSetAtRef = useRef(ruleSetAt);
   ruleSetAtRef.current = ruleSetAt;
@@ -1744,9 +1748,9 @@ export function EventDialog({
   const ruleSetAtHere = ruleFrame?.setAt ?? ruleSetAt?.at ?? null;
   /** The start a rule changed now is set at (`RuleSetAt`): as the scope's
    *  frame writes it. Where no frame reads the rule ("Nur dieser Termin", or
-   *  a date or time half typed) the field shows it unmoved, as noted: it
-   *  keeps the start it was noted at, or the opened one, which a switch or a
-   *  start named again reads in the scope's frame. */
+   *  a start date or time half typed) the field shows it unmoved, as noted:
+   *  it keeps the start it was noted at, or the opened one, which a switch
+   *  or a start named again reads in the scope's frame. */
   const noteRuleStart = (): RuleSetAt | null => {
     if (!event) return null;
     if (ruleFrame) {
@@ -1817,6 +1821,17 @@ export function EventDialog({
   const endFactsStart = storedRule
     ? (ruleFrame?.written ?? ruleSetAt?.at ?? endFactsSeries?.start ?? null)
     : null;
+  // The day the repeat field derives the parts a rule leaves to its start
+  // from (a monthly or yearly day it does not name, the end it offers): the
+  // form's start date, and where no frame reads a stored rule the day of the
+  // start it is noted at (`noteRuleStart`), so they stay unmoved with the
+  // rest of it and a change writes them at the start it is noted at.
+  const ruleStartDay = (() => {
+    if (!isEdit || !event || !storedRule || ruleFrame !== null) return fields.start.date;
+    const noted = ruleSetAt?.formStart ?? event.start;
+    const day = form.allDay ? dateInput(new Date(noted)) : fieldAt(noted, fields.startClock).date;
+    return day || fields.start.date;
+  })();
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
   // the rule's, and for an all-day form the zone its save writes; for "Nur
@@ -5287,7 +5302,7 @@ export function EventDialog({
                 return switched.form;
               });
             }}
-            startDay={fields.start.date}
+            startDay={ruleStartDay}
             capabilities={
               calendars.find((c) => c.id === form.calendarId)
                 ?.recurrence_capabilities

@@ -1725,22 +1725,83 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(sevenDays()).toEqual([false, false, true, false, false, true, false]);
       fireEvent.click(screen.getByRole('checkbox', { name: 'Mi' }));
       await settle();
-      // "Nur diesen Termin" shows the rule as set; Saturdays added there
-      // keep that start, so back at "Diesen und alle folgenden" nothing moves.
+      // "Nur diesen Termin" shows the rule as set, also once the date moved
+      // on to Saturday; Saturdays added there keep the start it was set at.
       await scope(ONLY);
       const set = [false, false, true, true, false, true, false];
       expect(sevenDays()).toEqual(set);
+      fireEvent.change(input(/^startdatum$/i), { target: { value: '2026-12-12' } });
+      await settle();
+      expect(sevenDays()).toEqual(set);
       fireEvent.click(screen.getByRole('checkbox', { name: 'Sa' }));
       await settle();
+      // Back at "Diesen und alle folgenden", it moves the one day the date
+      // moved since: Wednesdays, Thursdays, Saturdays and Sundays.
       await scope(TAIL);
-      expect(sevenDays()).toEqual([false, false, true, true, false, true, true]);
+      expect(sevenDays()).toEqual([true, false, false, true, true, false, true]);
       save();
       await waitFor(() => expect(calls('create_event')).toHaveLength(1));
       const request = (calls('create_event')[0][1] as {
         request: { recurrence: { rrule: string } };
       }).request;
-      // The days in the order they were ticked.
-      expect(request.recurrence.rrule).toMatch(/BYDAY=TU,FR,WE,SA(;|$)/);
+      // The days in the order they were ticked, each a day later.
+      expect(request.recurrence.rrule).toMatch(/BYDAY=WE,SA,TH,SU(;|$)/);
+    });
+
+    it('notes a rule changed while the start time is half typed at the start it was noted at', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(TAIL);
+      fireEvent.change(input(/^startdatum$/i), { target: { value: '2026-12-11' } });
+      await settle();
+      expect(sevenDays()).toEqual([false, false, true, false, false, true, false]);
+      // Without a time the field cannot move the rule: it shows it as it
+      // is, and Saturdays added there count from the start the row opened.
+      fireEvent.change(input(/^startzeit$/i), { target: { value: '' } });
+      await settle();
+      expect(sevenDays()).toEqual([false, true, false, false, true, false, false]);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Sa' }));
+      await settle();
+      // The time typed again, the whole rule moves the day the date moved:
+      // Tuesdays, Fridays and Sundays.
+      fireEvent.change(input(/^startzeit$/i), { target: { value: '21:00' } });
+      await settle();
+      expect(sevenDays()).toEqual([true, false, true, false, false, true, false]);
+    });
+
+    it('reads a month day the rule leaves to its start where it is noted, also under "Nur diesen Termin"', async () => {
+      deviceInBerlin();
+      // Every month on its start's day, the 2nd, naming no day.
+      const monthly = {
+        ...MO_TH,
+        id: 'ev-mm',
+        recurrence: { rrule: 'FREQ=MONTHLY', exceptions: [] },
+      } as unknown as CalendarEvent;
+      await openFromReminder(monthly, occurrence(monthly, '2026-12-02T20:00:00.000Z'));
+      const on = () =>
+        (screen.getByRole('combobox', { name: /^wiederholen am$/i }) as HTMLSelectElement)
+          .selectedOptions[0].textContent;
+      // "Nur diesen Termin", the date a day later: the field still shows the
+      // rule as the row opened, on the 2nd, and every two months is set there.
+      fireEvent.change(input(/^startdatum$/i), { target: { value: '2026-12-03' } });
+      await settle();
+      expect(on()).toBe('am 2.');
+      fireEvent.change(screen.getByRole('spinbutton', { name: /^alle wie viele monate$/i }), {
+        target: { value: '2' },
+      });
+      await settle();
+      expect(on()).toBe('am 2.');
+      // "Diesen und alle folgenden" moves it the day the date moved, as an
+      // untouched rule: the 3rd.
+      await scope(TAIL);
+      expect(on()).toBe('am 3.');
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as {
+        request: { recurrence: { rrule: string } };
+      }).request;
+      expect(request.recurrence.rrule).toMatch(/(^|;)INTERVAL=2(;|$)/);
+      expect(request.recurrence.rrule).toMatch(/(^|;)BYMONTHDAY=3(;|$)/);
     });
 
     it('writes a rule set at a first occurrence moved to another day from the series\' own start', async () => {

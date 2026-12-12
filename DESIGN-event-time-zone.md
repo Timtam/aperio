@@ -2727,29 +2727,33 @@ Die Schritte, jeder lässt main lauffähig:
     nach der Antwort ausgeschaltet war; so passen Felder und Satz zusammen
     (Prüfrunde 1).
   - **Eine Wiederholung, die du geändert hast, rückt in den Umfängen, die
-    sie schreiben, nur um die Tage, um die du das Datum seither verschoben
-    hast:** Aperio merkt sich, bei welchem Beginn du sie gesetzt hast, und
-    liest diesen Beginn in jedem Umfang auf dessen Weise (`RuleSetAt`): bei
-    der ganzen Serie als ihren Beginn, bei „Diesen und alle folgenden“ als
-    den Termin. Zwischen diesen beiden behält sie so ihre Tage, statt um
-    den Abstand zwischen dem Beginn der Serie und dem Termin zu rücken; das
-    gilt auch, wo die Serie erst nach dem Setzen geladen ist, und für
-    „Diesen und alle folgenden“ ab dem ersten Termin, den der Kalender auf
-    einen anderen Tag gelegt hat. Nimmt ein Wechsel die Antworten zurück,
-    kommt die Wiederholung von vor der ersten Antwort zurück (H11, oben).
-  - **Wo kein Umfang die Wiederholung schreibt, zeigt das Feld sie
+    sie schreiben, vom Beginn aus, bei dem sie gesetzt gilt:** Aperio
+    merkt sich diesen Beginn (wo das Feld sie nicht verschieben kann, siehe
+    den nächsten Punkt) und liest ihn in jedem Umfang auf dessen Weise
+    (`RuleSetAt`): bei der ganzen Serie als ihren Beginn, bei „Diesen und
+    alle folgenden“ als den Termin. Zwischen diesen beiden behält sie so
+    ihre Tage, statt um den Abstand zwischen dem Beginn der Serie und dem
+    Termin zu rücken; das gilt auch, wo die Serie erst nach dem Setzen
+    geladen ist, und für „Diesen und alle folgenden“ ab dem ersten Termin,
+    den der Kalender auf einen anderen Tag gelegt hat. Nimmt ein Wechsel
+    die Antworten zurück, kommt die Wiederholung von vor der ersten Antwort
+    zurück (H11, oben).
+  - **Wo das Feld die Wiederholung nicht verschieben kann, zeigt es sie
     unverschoben, wie sie zuletzt gesetzt war:** „Nur diesen Termin“
-    schreibt keine Regel; dort und solange ein Datum oder eine Uhrzeit halb
-    getippt ist, behält eine Wiederholung, die du änderst, den Beginn, bei
-    dem du sie zuletzt gesetzt hast, sonst den, mit dem der Termin geöffnet
-    wurde. Beim Wechsel zu einem Umfang, der sie schreibt, rückt sie von
+    schreibt keine Regel; dort und solange Datum oder Uhrzeit des Beginns
+    halb getippt sind, behält eine Wiederholung, die du änderst, den Beginn,
+    bei dem du sie zuletzt gesetzt hast, sonst den, mit dem der Termin
+    geöffnet wurde. Auch was die Regel ihrem Beginn überlässt, zeigt das
+    Feld an diesem Beginn: einen Tag im Monat, den sie nicht nennt, und das
+    Ende, das es vorschlägt (`ruleStartDay`); eine Änderung schreibt es dort
+    hinein. Beim Wechsel zu einem Umfang, der sie schreibt, rückt sie von
     dort mit dem Datum, wie eine unberührte, und das Ende-Datum liest sich
     an demselben Beginn. Eine Uhrzeit, die die Uhr überspringt, nennt
     dagegen einen Tag: Das Feld liest die Wiederholung an dem Tag, den das
     Datum zeigt (mit dem Versatz von vor oder nach der Umstellung, je
     nachdem, welcher auf diesem Tag bleibt, `ruleFrameInstant`), und eine
     Wiederholung, die du dort änderst, gilt als an diesem Tag gesetzt;
-    Speichern lehnt die Uhrzeit weiter ab (Prüfrunden 2 bis 6; der Fehler
+    Speichern lehnt die Uhrzeit weiter ab (Prüfrunden 2 bis 7; der Fehler
     war älter als 2g-2d).
   - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
     Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
@@ -2775,7 +2779,9 @@ Die Schritte, jeder lässt main lauffähig:
     2g-2c): Ränder ohne Wahl lesen danach die Zonen der Serie, und ob Beginn
     und Ende zusammengehören (E9), bleibt, wie die Zeile es sagte.
   - **Das Handy folgt in 2g-3,** mit `RuleSetAt` für seinen Umfang im
-    Formular.
+    Formular, dem Tag einer übersprungenen Uhrzeit (`ruleFrameInstant`) und
+    dem Tag, an dem das Feld die Teile liest, die die Regel ihrem Beginn
+    überlässt (`ruleStartDay`).
 
 ## Fallen, die still etwas kaputt machen würden
 

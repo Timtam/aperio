@@ -1873,14 +1873,18 @@ export default function EventEditorModal({
   // the user set the rule at. One that cannot move stays as it is, with the
   // reason (decision 193); saving then says it. Mirrors the desktop, except
   // that the desktop reads the start the rule was set at in each scope's
-  // frame (`RuleSetAt`, 2g-2d); the phone follows in 2g-3.
+  // frame (`RuleSetAt`, 2g-2d), a skipped start on the day it shows
+  // (`ruleFrameInstant`) and, where no frame reads the rule, the parts it
+  // leaves to its start at the start it is noted at (`ruleStartDay`); the
+  // phone follows in 2g-3.
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
   // 198) — from that start to the one the edit gives it, an occurrence opened
   // as the whole series moving it by the days it moved
   // (`seriesTimesFromOccurrenceEdit`). Mirrors the desktop, which also reads
-  // the start the rule was set at in this frame (`RuleSetAt`, 2g-2d); the
+  // the start the rule was set at in this frame (`RuleSetAt`, 2g-2d) and a
+  // start the clock skips on the day it shows (`ruleFrameInstant`); the
   // phone follows in 2g-3.
   const ruleFrame = useMemo((): { from: string; written: string } | null => {
     if (!editing || !original?.recurrence?.rrule) return null;
@@ -1924,7 +1928,8 @@ export default function EventEditorModal({
   // set the rule at. One that cannot move stays as it is, with the reason
   // (decision 193); saving then says it. Mirrors the desktop, except that the
   // desktop reads the start the rule was set at in each scope's frame
-  // (`RuleSetAt`, 2g-2d); the phone follows in 2g-3.
+  // (`RuleSetAt`, 2g-2d) and a skipped start on the day it shows
+  // (`ruleFrameInstant`); the phone follows in 2g-3.
   // Whether the series' own calendar stores its end as a date: an end the
   // 105a guard alone reads as a cut is settled on that before it moves or is
   // carried (`carriedEnd`, DESIGN-series-time-zone.md, 140a). Mirrors the
