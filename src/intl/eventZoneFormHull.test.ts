@@ -845,7 +845,8 @@ describe('leaving the whole series drops its answer (H11, H12)', () => {
     expect([switched.fields.start.date, switched.fields.start.time]).toEqual(['2026-12-07', '09:00']);
     expect([switched.fields.end.date, switched.fields.end.time]).toEqual(['2026-12-07', '10:00']);
     // Kept on Tokyo (a field moved onto the answer's clock before it): the
-    // instants still come back, on the clocks the fields stand on now.
+    // instants still come back, on Berlin, where the switch moves both edges
+    // keeping their instants.
     const onTokyo = fieldsAt('2026-12-07T08:00:00Z', '2026-12-07T09:00:00Z', TOKYO);
     const fromTokyo = switchEdgeZones(form, to, answered, onTokyo)!;
     expect([fromTokyo.fields.startClock, fromTokyo.fields.start.time]).toEqual([BERLIN, '09:00']);
@@ -864,6 +865,9 @@ describe('leaving the whole series drops its answer (H11, H12)', () => {
     const unanswered = fieldsAt('2026-12-06T20:00:00Z', '2026-12-07T20:00:00Z', TOKYO);
     const switched = switchEdgeZones(form, to, answered, unanswered)!;
     expect(switched.timesBack).toBe(true);
+    // An all-day form's edges move nowhere at a switch: the days come back
+    // onto the clocks the fields stand on, which only the hull puts them on.
+    expect([switched.fields.startClock, switched.fields.endClock]).toEqual([BERLIN, BERLIN]);
     expect([switched.fields.start.date, switched.fields.end.date]).toEqual(['2026-12-07', '2026-12-08']);
   });
 });

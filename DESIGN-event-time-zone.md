@@ -2722,10 +2722,18 @@ Die Schritte, jeder lässt main lauffähig:
     an „Diesen und alle folgenden“ vorbeikommt, nimmt die Antworten ebenso
     zurück (H8: jeder Pfeil wechselt).
   - **Der Umfang, zu dem gewechselt wird, steht auf der Regel, die
-    zurückkommt:** Ob sie sich wiederholt, entscheidet dort die Uhren, etwa
-    UTC für eine Serie ohne Zone, auch wenn die Wiederholung nach der
-    Antwort ausgeschaltet war; so passen Felder und Satz zusammen
+    zurückkommt:** Ob sie sich wiederholt, entscheidet dort über die
+    Uhren, etwa UTC für eine Serie ohne Zone, auch wenn die Wiederholung
+    nach der Antwort ausgeschaltet war; so passen Felder und Satz zusammen
     (Prüfrunde 1).
+  - **Eine Wiederholung, die du geändert hast, behält ihre Tage über jeden
+    Wechsel:** Aperio merkt sich, bei welchem Beginn du sie gesetzt hast,
+    und liest diesen Beginn in jedem Umfang auf dessen Weise (`RuleSetAt`):
+    bei der ganzen Serie als ihren Beginn, bei „Diesen und alle folgenden“
+    als den Termin. So rückt sie nur um die Tage, um die du das Datum
+    seither verschoben hast, nicht um den Abstand zwischen dem Beginn der
+    Serie und dem Termin. Das gilt auch, wo die Serie erst nach dem Setzen
+    geladen ist (Prüfrunde 2; der Fehler war älter als 2g-2d).
   - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
     Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
     weiterpfeilt, hört den letzten; wer zurückgenommene Antworten verpasst,
@@ -2749,7 +2757,8 @@ Die Schritte, jeder lässt main lauffähig:
   - **Ein berührtes Formular behält beim Laden, was es hat** (wie in
     2g-2c): Ränder ohne Wahl lesen danach die Zonen der Serie, und ob Beginn
     und Ende zusammengehören (E9), bleibt, wie die Zeile es sagte.
-  - **Das Handy folgt in 2g-3.**
+  - **Das Handy folgt in 2g-3,** mit `RuleSetAt` für seinen Umfang im
+    Formular.
 
 ## Fallen, die still etwas kaputt machen würden
 

@@ -689,9 +689,10 @@ export default function EventEditorModal({
   // every render, as a lock or an import's way in can settle after the load.
   // Mirrors the desktop, except that the desktop asks the core for a form
   // only shown since 2g-2a (H1), for "Nur dieser Termin" since 2g-2b (E11,
-  // H6, H13), and for a whole series opened from an occurrence, and the
-  // zones "this and all following" writes, since 2g-2c; the phone follows in
-  // 2g-3.
+  // H6, H13), for a whole series opened from an occurrence, and the zones
+  // "this and all following" writes, since 2g-2c, and for the scope chosen
+  // in the form since 2g-2d (H11, H12), where the start the rule was set at
+  // is read in each scope's frame (`RuleSetAt`); the phone follows in 2g-3.
   // An occurrence of a series that lost its rule on another device reads as
   // the plain event it degrades to (`zoneEditingOf`).
   const zoneIsOccurrence =
@@ -1962,7 +1963,8 @@ export default function EventEditorModal({
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
   // the rule's, and for an all-day form the zone its save writes; a form
-  // held back as its old path saves it. Mirrors the desktop.
+  // held back as its old path saves it, until 2g-3 (the desktop holds none
+  // back since 2g-2d and reads "Nur dieser Termin" on the series' zone).
   const repeatEndZone = zoneHeldBack
     ? zoneToSave(heldZoneForm, facts)
     : allDay

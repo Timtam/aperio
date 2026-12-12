@@ -1620,6 +1620,44 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       ]);
     });
 
+    /** Its Thursday, 10 December: five weeks and three days after the
+     *  series' first Monday. */
+    const MO_TH_THURSDAY = '2026-12-10T20:00:00.000Z';
+    const fiveDays = () => ['So', 'Mo', 'Di', 'Do', 'Fr'].map(weekday);
+
+    it('keeps the days of a rule set for the whole series at "Diesen und alle folgenden", and writes them', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(WHOLE);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Fr' }));
+      await settle();
+      expect(fiveDays()).toEqual([false, true, false, true, true]);
+      // Read from the occurrence, not moved by the days between the series'
+      // start and it.
+      await scope(TAIL);
+      expect(fiveDays()).toEqual([false, true, false, true, true]);
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as {
+        request: { recurrence: { rrule: string } };
+      }).request;
+      expect(request.recurrence.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
+    });
+
+    it('keeps the days of a rule set at "Diesen und alle folgenden" for the whole series, and writes them', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(TAIL);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Fr' }));
+      await settle();
+      expect(fiveDays()).toEqual([false, true, false, true, true]);
+      await scope(WHOLE);
+      expect(fiveDays()).toEqual([false, true, false, true, true]);
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].recurrence?.rrule).toMatch(/BYDAY=MO,TH,FR(;|$)/);
+    });
+
     it('measures the changes against the form before the answers again (H11)', async () => {
       deviceInBerlin();
       // This device cannot use US/Arizona: the fields stand on UTC, and a

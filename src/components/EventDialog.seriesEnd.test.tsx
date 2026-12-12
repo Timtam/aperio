@@ -477,7 +477,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
 
 describe("EventDialog → the end field reads its day on the series' zone, which its label names", () => {
   /** A daily CalDAV series on `tzid`'s clock from `start`, ending `until`. */
-  const series = (start: string, until: string, tzid = 'America/New_York') =>
+  const series = (start: string, until: string, tzid: string | null = 'America/New_York') =>
     ({
       id: 'ev-ny',
       calendar_id: 'cal-dav',
@@ -548,6 +548,19 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(sent.recurrence?.rrule).toBe('FREQ=DAILY;UNTIL=20261112T235959Z');
     // 12 November, 19:30 New York: the day typed, on the clock named.
     expect(lastOccurrence(sent)).toBe('2026-11-13T00:30:00.000Z');
+  });
+
+  it("names UTC and reads the end there, where one occurrence's fields stand on the device's clock", async () => {
+    // A series without a zone stands on UTC: 00:30 UTC (01:30 in Berlin)
+    // through 10 November there, which Berlin's clock reads as 11 November.
+    deviceInBerlin();
+    await openFromReminder(series('2026-11-03T00:30:00.000Z', '20261110T235959Z', null), '2026-11-05T00:30:00.000Z');
+    // "Nur dieser Termin": the occurrence's fields on this device's clock
+    // (the machine's, in a test), the series' end on the series' own.
+    const local = new Date('2026-11-05T00:30:00.000Z');
+    const pad = (n: number) => String(n).padStart(2, '0');
+    expect(input(/^startzeit$/i).value).toBe(`${pad(local.getHours())}:${pad(local.getMinutes())}`);
+    expect(endField('utc').value).toBe('2026-11-10');
   });
 
   it("reads and spells an end at the blind spot on the series' zone, with the scope in the form", async () => {

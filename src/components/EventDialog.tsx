@@ -433,7 +433,19 @@ interface ZoneUnanswered {
   zoneReference: ZoneReference;
   zoneBaseline: string | null;
   /** The start the rule was set at then (`ruleSetAt`). */
-  ruleSetAt: string | null;
+  ruleSetAt: RuleSetAt | null;
+}
+
+/** The start the user set the repeat rule at: as the frame it was set in
+ *  would write it (`at`), whether that frame was the series' own, read from
+ *  one of its occurrences (`seriesFrame`), and the form's own start then
+ *  (`formStart`). A frame that differs — the scope chosen in the form
+ *  switched (2g-2d), or the series loaded since — reads the form's start in
+ *  its own way, so the rule moves only by the days the date moved since. */
+interface RuleSetAt {
+  at: string;
+  formStart: string | null;
+  seriesFrame: boolean;
 }
 
 /** Whether `form` still holds what the dialog last reset it to. */
@@ -1338,9 +1350,10 @@ export function EventDialog({
     reset: resetInvitationWay,
   } = invitation;
   /** The start the user set the repeat rule at, once they changed it in the
-   *  field — the start that would have been written then; `null` while it is
-   *  the rule the editor was filled with. */
-  const [ruleSetAt, setRuleSetAt] = useState<string | null>(null);
+   *  field — the start that would have been written then, and the form's own
+   *  (`RuleSetAt`), which `ruleFrame` reads in the scope's frame; `null`
+   *  while it is the rule the editor was filled with. */
+  const [ruleSetAt, setRuleSetAt] = useState<RuleSetAt | null>(null);
   const ruleSetAtRef = useRef(ruleSetAt);
   ruleSetAtRef.current = ruleSetAt;
   /** The series an occurrence opened as the whole series, or as "this and all
@@ -1622,30 +1635,63 @@ export function EventDialog({
   // (`seriesTimesFromOccurrenceEdit`), read against the series and the
   // occurrence as the answers leave them, as the save reads it, so an answer
   // is never counted twice; until that series is loaded the field reads the
-  // occurrence itself.
-  const ruleFrame = useMemo((): { from: string; opened: string; written: string } | null => {
+  // occurrence itself. The start the user set the rule at is read in the same
+  // frame (`setAt`, `RuleSetAt`).
+  const ruleFrame = useMemo((): {
+    from: string;
+    opened: string;
+    written: string;
+    /** The form's own start, which `written` reads. */
+    formStart: string;
+    /** Whether `written` is the series' own start, read from an occurrence. */
+    seriesFrame: boolean;
+    /** `ruleSetAt` as this frame writes it; `null` where it is not set. */
+    setAt: string | null;
+  } | null => {
     if (!isEdit || !event) return null;
     const { start, end } = formInstants(fields, form.allDay);
     if (!start || Number.isNaN(Date.parse(start))) return null;
+    const setAtIn = (seriesFrame: boolean, writtenAt: (at: string) => string) =>
+      ruleSetAt === null
+        ? null
+        : ruleSetAt.seriesFrame === seriesFrame || ruleSetAt.formStart === null
+          ? ruleSetAt.at
+          : writtenAt(ruleSetAt.formStart);
+    const ownFrame = (from: string, opened: string) => ({
+      from,
+      opened,
+      written: start,
+      formStart: start,
+      seriesFrame: false,
+      setAt: setAtIn(false, (at) => at),
+    });
     if (isOccurrence && editScope === 'this_and_future') {
       const occIso = occurrenceIsoOf(event);
-      return occIso ? { from: occIso, opened: event.start, written: start } : null;
+      return occIso ? ownFrame(occIso, event.start) : null;
     }
     if (isOccurrence && editScope !== 'series') return null;
     if (!(isOccurrence ? (wholeSeriesMaster ?? event) : event).recurrence?.rrule) return null;
     if (isOccurrence && wholeSeriesMaster && end) {
       const series = seriesAsAnswered(wholeSeriesMaster, form.zoneAnswer, form.zoneState.ruleClock);
-      const written = seriesTimesFromOccurrenceEdit(
-        series,
-        seriesZoneOf(series),
-        occurrenceAsAnswered(event, form.zoneBaseline),
-        { start, end },
-        form.allDay,
-        fields.startClock,
-      ).start;
-      return { from: series.start, opened: series.start, written };
+      const writtenAt = (at: string) =>
+        seriesTimesFromOccurrenceEdit(
+          series,
+          seriesZoneOf(series),
+          occurrenceAsAnswered(event, form.zoneBaseline),
+          { start: at, end: new Date(Date.parse(at) + Date.parse(end) - Date.parse(start)).toISOString() },
+          form.allDay,
+          fields.startClock,
+        ).start;
+      return {
+        from: series.start,
+        opened: series.start,
+        written: writtenAt(start),
+        formStart: start,
+        seriesFrame: true,
+        setAt: setAtIn(true, writtenAt),
+      };
     }
-    return { from: event.start, opened: event.start, written: start };
+    return ownFrame(event.start, event.start);
   }, [
     isEdit,
     event,
@@ -1657,7 +1703,13 @@ export function EventDialog({
     form.zoneAnswer,
     form.zoneState.ruleClock,
     form.zoneBaseline,
+    ruleSetAt,
   ]);
+  const ruleFrameRef = useRef(ruleFrame);
+  ruleFrameRef.current = ruleFrame;
+  /** The start the user set the rule at, read in the frame the scope saves
+   *  in (`RuleSetAt`); where no frame reads it, as it was set. */
+  const ruleSetAtHere = ruleFrame?.setAt ?? ruleSetAt?.at ?? null;
   // The rule "this and all following" — or the whole series — writes, shown in
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
   // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
@@ -1678,8 +1730,8 @@ export function EventDialog({
       const answer = movedTailRule({
         rrule: form.rrule,
         series: { tzid: seriesZone, all_day: series.all_day, endsByDate: seriesEndsByDate },
-        from: ruleSetAt ?? ruleFrame.from,
-        opened: ruleSetAt ?? ruleFrame.opened,
+        from: ruleFrame.setAt ?? ruleFrame.from,
+        opened: ruleFrame.setAt ?? ruleFrame.opened,
         tail: { start: ruleFrame.written, all_day: form.allDay },
         calendar: calendarZoneFacts(calendars.find((c) => c.id === form.calendarId)),
       });
@@ -1699,7 +1751,6 @@ export function EventDialog({
     event,
     wholeSeriesMaster,
     ruleFrame,
-    ruleSetAt,
     seriesZone,
     seriesEndsByDate,
   ]);
@@ -1719,7 +1770,7 @@ export function EventDialog({
   const endFactsSeries = wholeSeriesMaster ?? event;
   const storedRule = !!endFactsSeries?.recurrence?.rrule;
   const endFactsStart = storedRule
-    ? (ruleFrame?.written ?? ruleSetAt ?? endFactsSeries?.start ?? null)
+    ? (ruleFrame?.written ?? ruleSetAt?.at ?? endFactsSeries?.start ?? null)
     : null;
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
@@ -2418,7 +2469,13 @@ export function EventDialog({
                 ruleSetAt: before.ruleSetAt,
               }),
       }));
-      if (applied.answer !== null) setRuleSetAt(applied.answer.start);
+      if (applied.answer !== null) {
+        setRuleSetAt({
+          at: applied.answer.start,
+          formStart: formInstants(applied.fields, formRef.current.allDay).start,
+          seriesFrame: ruleFrameRef.current?.seriesFrame ?? false,
+        });
+      }
     },
     [scopeInForm],
   );
@@ -3273,7 +3330,7 @@ export function EventDialog({
             try {
               const openedRule = event.recurrence?.rrule ?? null;
               let rule = form.rrule;
-              const set = ruleSetAt !== null || rule !== openedRule;
+              const set = ruleSetAtHere !== null || rule !== openedRule;
               if (set && rule) {
                 // The user's rule names the days the field showed: it moves
                 // from the start it was set at — as it would have been
@@ -3285,8 +3342,8 @@ export function EventDialog({
                     all_day: args.master.all_day,
                     endsByDate: seriesEndsByDate,
                   },
-                  from: ruleSetAt ?? own.from,
-                  opened: ruleSetAt ?? opened,
+                  from: ruleSetAtHere ?? own.from,
+                  opened: ruleSetAtHere ?? opened,
                   tail: args.tail,
                   calendar: tailCalendar,
                   zone: own.zone,
@@ -3680,7 +3737,7 @@ export function EventDialog({
             Date.parse(times.start) !== Date.parse(series.start) ||
             form.allDay !== series.all_day ||
             // A rule the user set at another start moves to this one.
-            (ruleSetAt !== null && Date.parse(ruleSetAt) !== Date.parse(times.start));
+            (ruleSetAtHere !== null && Date.parse(ruleSetAtHere) !== Date.parse(times.start));
           // How far the zone answers moved every occurrence (95a), for a
           // whole series moved onto another zone here with an answer.
           const zoneShift =
@@ -4102,7 +4159,7 @@ export function EventDialog({
       asReceived,
       isOccurrence,
       editScope,
-      ruleSetAt,
+      ruleSetAtHere,
       storedRule,
       seriesEndsByDate,
       keepRemindersAsDefault,
@@ -5145,7 +5202,17 @@ export function EventDialog({
             onChange={(rrule) => {
               // The user's rule from here on, at the start it was set at — as
               // it would be written: a later new date moves it from there (197).
-              setRuleSetAt(ruleFrame?.written ?? event?.start ?? null);
+              setRuleSetAt(
+                ruleFrame
+                  ? {
+                      at: ruleFrame.written,
+                      formStart: ruleFrame.formStart,
+                      seriesFrame: ruleFrame.seriesFrame,
+                    }
+                  : event
+                    ? { at: event.start, formStart: null, seriesFrame: false }
+                    : null,
+              );
               // Repeat on or off is a switch (H8): the fields go where the
               // core puts them, silently on each arrow; which clock they
               // went to is said once the field is left (H2).
