@@ -287,6 +287,7 @@ describe('EventDialog → editing a series as a whole', () => {
       end: '2026-06-16T00:30:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: ['2026-06-29T23:30:00.000Z'] },
       tzid: null,
+      end_tzid: null,
     };
     const override = {
       ...SERIES,
@@ -303,6 +304,7 @@ describe('EventDialog → editing a series as a whole', () => {
       'series',
     );
     expect(sent?.tzid ?? null).toBeNull();
+    expect(sent?.end_tzid ?? null).toBeNull();
     expect(sent?.rrule).toBe('FREQ=WEEKLY');
     expect(sent?.exceptions).toEqual(['2026-06-29T23:30:00.000Z']);
   });
