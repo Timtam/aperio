@@ -1713,14 +1713,20 @@ export function EventDialog({
     }
     if (isOccurrence && editScope !== 'series') return null;
     if (!(isOccurrence ? (wholeSeriesMaster ?? event) : event).recurrence?.rrule) return null;
-    if (isOccurrence && wholeSeriesMaster && end) {
+    if (isOccurrence && wholeSeriesMaster) {
       const series = seriesAsAnswered(wholeSeriesMaster, form.zoneAnswer, form.zoneState.ruleClock);
+      // An end half typed keeps this frame, at the occurrence's own length:
+      // only the start decides the days.
+      const length =
+        end && !Number.isNaN(Date.parse(end))
+          ? Date.parse(end) - Date.parse(start)
+          : Date.parse(event.end) - Date.parse(event.start);
       const writtenAt = (at: string) =>
         seriesTimesFromOccurrenceEdit(
           series,
           seriesZoneOf(series),
           occurrenceAsAnswered(event, form.zoneBaseline),
-          { start: at, end: new Date(Date.parse(at) + Date.parse(end) - Date.parse(start)).toISOString() },
+          { start: at, end: new Date(Date.parse(at) + length).toISOString() },
           form.allDay,
           fields.startClock,
         ).start;
@@ -1834,7 +1840,8 @@ export function EventDialog({
   // start date where the rule is written from it; the series' own start
   // where the whole series opened from an occurrence writes it there; and
   // where no frame reads a rule a later scope may write (a stored one, or
-  // any an occurrence gets) the start it is noted at (`noteRuleStart`). So
+  // any an occurrence gets) the start it is noted at (`noteRuleStart`,
+  // `RuleSetAt.at`, which `endFactsStart` reads too). So
   // those parts stay unmoved with the rest of it, also where the fields
   // stand on another clock (the occurrence's own), and a change writes them
   // at the start the save moves the rule from.
@@ -1851,7 +1858,8 @@ export function EventDialog({
       form.allDay === seriesAllDay ? seriesDayKey(at, zone, seriesAllDay) : seriesDayKey(at, null, true);
     if (ruleFrame !== null) return ruleFrame.seriesFrame ? dayOf(ruleFrame.written) : fields.start.date;
     if (!(storedRule || isOccurrence)) return fields.start.date;
-    return dayOf(ruleSetAt?.formStart ?? event.start);
+    // As noted: for a rule set for the whole series, at the series' start.
+    return dayOf(ruleSetAt?.at ?? event.start);
   })();
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):

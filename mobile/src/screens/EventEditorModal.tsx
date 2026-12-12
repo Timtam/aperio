@@ -1874,9 +1874,10 @@ export default function EventEditorModal({
   // reason (decision 193); saving then says it. Mirrors the desktop, except
   // that the desktop reads the start the rule was set at in each scope's
   // frame (`RuleSetAt`, 2g-2d), a skipped start on the day it shows
-  // (`ruleFrameInstant`) and, where no frame reads the rule, the parts it
-  // leaves to its start at the start it is noted at (`ruleStartDay`); the
-  // phone follows in 2g-3.
+  // (`ruleFrameInstant`), and the parts a rule leaves to its start at the
+  // start the save writes it from (`ruleStartDay`): the series' own for the
+  // whole series opened from an occurrence, the noted one where no frame
+  // reads the rule; the phone follows in 2g-3.
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision

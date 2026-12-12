@@ -1932,6 +1932,51 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(updatesSent()[0].recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
     });
 
+    it('reads a month day set for the whole series at its start while the start time is half typed', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(WHOLE);
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+        target: { value: 'MONTHLY' },
+      });
+      await settle();
+      const on = () =>
+        (screen.getByRole('combobox', { name: /^wiederholen am$/i }) as HTMLSelectElement)
+          .selectedOptions[0].textContent;
+      // Without a time the field shows the rule as set: on the 2nd, where
+      // the series starts; every two months is set there too.
+      fireEvent.change(input(/^startzeit$/i), { target: { value: '' } });
+      await settle();
+      expect(on()).toBe('am 2.');
+      fireEvent.change(screen.getByRole('spinbutton', { name: /^alle wie viele monate$/i }), {
+        target: { value: '2' },
+      });
+      await settle();
+      fireEvent.change(input(/^startzeit$/i), { target: { value: '21:00' } });
+      await settle();
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].start).toBe(MO_TH.start);
+      expect(updatesSent()[0].recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
+    });
+
+    it('reads a month day for the whole series at its start while the end time is half typed', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(WHOLE);
+      // Only the start decides the days: the series' frame stays.
+      fireEvent.change(input(/^endzeit$/i), { target: { value: '' } });
+      await settle();
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+        target: { value: 'MONTHLY' },
+      });
+      await settle();
+      expect(
+        (screen.getByRole('combobox', { name: /^wiederholen am$/i }) as HTMLSelectElement)
+          .selectedOptions[0].textContent,
+      ).toBe('am 2.');
+    });
+
     it('keeps the days of a rule changed while the series loads, and writes them', async () => {
       deviceInBerlin();
       await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));

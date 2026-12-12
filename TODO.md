@@ -1438,6 +1438,20 @@ Vorschläge sind nicht aufgenommen.
       bleibt er. Mit festgehaltener Art in `RuleSetAt` muss auch
       `ruleStartDay` den Tag in der Art lesen, in der die Regel später
       geschrieben wird.
+- [ ] **„Diesen und alle folgenden“ ab einem verschobenen ersten Termin:
+      Monatstag aus dem falschen Tag** (älter als 2g-2d, Prüfrunde 10 von
+      PR #271, 2026-12-12). Der Kalender hat den ersten Termin einer Serie
+      auf einen anderen Tag gelegt (MO_TH: Montag 2. November auf Dienstag
+      den 3.). Wer ihn öffnet, „Diesen und alle folgenden“ wählt und
+      „Monatlich“ einstellt, sieht „am 3.“ (`ruleStartDay` = Datum des
+      Formulars). Das Speichern hat nichts davor (`wholeFromCut`) und
+      schreibt die ganze Serie ab ihrem Beginn am 2. neu, mit
+      `FREQ=MONTHLY` ohne Tag: Sie läuft am 2. Ob es so kommt, entscheidet
+      erst das Speichern (`planSeriesSplit` mit den Zeilen des Anbieters).
+      Weg: denselben Plan schon beim Laden der Serie machen und dann wie
+      bei der ganzen Serie den Tag am Beginn lesen, den das Speichern
+      schreibt; oder beim Speichern den Tag, den das Feld zeigte, in die
+      Regel schreiben. Am Handy ebenso prüfen.
 - [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
       Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
       Worten, mit der Erklärung des Anbieters. Die allgemeinen

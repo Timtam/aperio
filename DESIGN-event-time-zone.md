@@ -2754,8 +2754,13 @@ Die Schritte, jeder lässt main lauffähig:
     rückt sie von dort mit dem Datum, wie eine unberührte, und das
     Ende-Datum liest sich an demselben Beginn. Bei der ganzen Serie aus
     einem Termin liest das Feld diese Teile am Beginn der Serie, von dem
-    aus das Speichern sie schreibt, nicht am Tag des Termins (Prüfrunde 9;
-    älter als 2g-2d). Eine Uhrzeit, die die Uhr überspringt, nennt
+    aus das Speichern sie schreibt, nicht am Tag des Termins, auch solange
+    das Ende halb getippt ist; eine dort gesetzte Wiederholung liest sich
+    ohne Rahmen weiter an diesem Beginn (Prüfrunden 9 und 10; älter als
+    2g-2d). Offen und älter: Bei „Diesen und alle folgenden“ ab einem
+    ersten Termin, den der Kalender auf einen anderen Tag gelegt hat,
+    schreibt das Speichern die Serie ab ihrem Beginn neu, das Feld liest
+    diese Teile aber noch am Tag des Termins (TODO.md B14). Eine Uhrzeit, die die Uhr überspringt, nennt
     dagegen einen Tag: Das Feld liest die Wiederholung an dem Tag, den das
     Datum zeigt (mit dem Versatz von vor oder nach der Umstellung, je
     nachdem, welcher auf diesem Tag bleibt, `ruleFrameInstant`), und eine
