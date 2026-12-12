@@ -412,7 +412,7 @@ wurde. Seit 2g-2b schreibt „Nur diesen Termin“ am Desktop stattdessen die
 Zonen des Kerns: dieselben, solange niemand eine wählt, außer dass ein
 Vorkommen mit Knöpfen, das ganztägig geöffnet wurde und Uhrzeiten bekommt,
 die Zone des Geräts nimmt (E1); seit 2g-2d auch im Feld „Anwenden auf“
-gewählt. Das Handy folgt in 2g-3.
+gewählt. Das Handy schreibt sie seit 2g-3b, im Feld „Anwenden auf“ ab 2g-3e.
 
 **T10 — Beim Speichern ablehnen (E4).** `zoneSaveRefusal` gilt für jeden Termin
 und beide Zonen; die Sätze verlieren das Wort „Serie“, wo es nicht um eine
@@ -2605,8 +2605,7 @@ Die Schritte, jeder lässt main lauffähig:
     Beweis, und dort stehen die Zonen eines Vorkommens zum Lesen (H6);
     CalDAV schreibt den ganzen Block neu, Google schreibt für eine fehlende
     Zone UTC.
-  - **Das Handy folgt in 2g-3;** die Hilfe sagt, dass es „Nur diesen Termin“
-    bis dahin auf der Uhr des Geräts zeigt.
+  - **Das Handy folgt in 2g-3b.**
 
   **2g-2c gebaut, die ganze Serie aus einem Vorkommen und der Rest einer
   Serie (E1, E9, 95a, 135a):** Die ganze Serie, aus einem ihrer Vorkommen
@@ -2819,6 +2818,26 @@ Die Schritte, jeder lässt main lauffähig:
     Ansage,** kein natives Pop-up: Es gibt nichts zu entscheiden, wie bei
     den anderen Ablehnungen einer Zone am Handy. Derselbe Satz steht vorher
     schon als Lesefeld nach der Zone des Endes.
+
+  **2g-3b gebaut, „Nur diesen Termin“ am Handy (E11, H6, H13, T9, E14):**
+  wie 2g-2b, aus der Frage vor dem Öffnen und von der Erinnerung an ein
+  geändertes Vorkommen. Der Kern liest die Zeile des Vorkommens, die Felder
+  stehen auf ihren Uhren, mit Knöpfen oder Lesefeldern mit Grund und
+  Ausweg; das Speichern schreibt an Ort und Stelle wie beim Herauslösen die
+  Zonen des Kerns, und eine Besprechung, deren Einladungen du selbst
+  verschickst, bietet die Aktualisierung auch an, wenn sich nur die Zone
+  geändert hat. Im Feld „Anwenden auf“ bleibt „Nur diesen Termin“ bis 2g-3e
+  zurückgehalten und schreibt die Zonen der Zeile. Ohne Rückfrage festgelegt
+  (Toni kann es ändern):
+  - **Die Zeile, die der Kern liest, ist am Handy die Serie selbst,** wo
+    der Desktop das aufgeklappte Vorkommen liest: Das Handy öffnet für ein
+    Vorkommen, das der Anbieter nicht als eigene Zeile hält, die Serie. Der
+    Kern liest daraus nur Zonen, Ganztägig, Regel und die Markierung des
+    Lesers, und die trägt das aufgeklappte Vorkommen von der Serie.
+  - **Woran der Kern Gespeichertes misst, bleibt am Handy der Platz des
+    Vorkommens,** auch für ein geändertes, das der Desktop an seinem eigenen
+    Beginn misst: Für einen Einzeltermin liest der Kern diesen Beginn nie
+    (er wartet nur bei einer gespeicherten Serie).
 
 ## Fallen, die still etwas kaputt machen würden
 

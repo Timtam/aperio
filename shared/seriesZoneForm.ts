@@ -7,13 +7,13 @@
 // core does to the fields (`applyClockChange`, `nextZoneAnswer`,
 // `zoneAppliedSeries`), read by the forms the core answers; and the zones of
 // an occurrence as its row has them (`occurrenceZonesToSave`), read by the
-// drag moves, the group carry and, until 2g-3, the phone's "Nur dieser
-// Termin". The other part only the forms the core does not
-// answer until stage 2g of DESIGN-event-time-zone.md read, on the phone until
-// 2g-3 (the scope chosen in the form, a whole series opened from an
-// occurrence and "Nur dieser Termin"; the desktop gives the core all of them
-// since 2g-2b to 2g-2d, and both editors a form only shown, the desktop since
-// 2g-2a and the phone since 2g-3a): who edits a series' zone
+// drag moves, the group carry and, until 2g-3e, the phone's scope chosen in
+// the form. The other part only the forms the core does not answer until
+// stage 2g of DESIGN-event-time-zone.md read, on the phone until 2g-3 (the
+// scope chosen in the form and a whole series opened from an occurrence; the
+// desktop gives the core both since 2g-2c and 2g-2d, and both editors a form
+// only shown and "Nur dieser Termin", the desktop since 2g-2a and 2g-2b, the
+// phone since 2g-3a and 2g-3b): who edits a series' zone
 // (`zoneEditingFor`), the zone a series was stored on
 // (`storedZoneOf`), which clock the date and time fields stand on
 // (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a
@@ -419,9 +419,10 @@ export function zonesToSave(
  * Not `zonesToSave`: an occurrence's form carries its series' rule, so that
  * one would take the series' branch and write the series' zone over an
  * exception's own. Read where nothing changes an occurrence's zone: the drag
- * moves, the group carry and the phone until 2g-3.
- * The desktop's "Nur dieser Termin" writes the core's zones since 2g-2b,
- * with pickers only where the calendar declares `occurrence_zone` (T8, H6).
+ * moves, the group carry and the phone's scope chosen in the form until
+ * 2g-3e. "Nur dieser Termin" writes the core's zones, on the desktop since
+ * 2g-2b and on the phone since 2g-3b, with pickers only where the calendar
+ * declares `occurrence_zone` (T8, H6).
  */
 export function occurrenceZonesToSave(args: {
   row: { tzid?: string | null; end_tzid?: string | null };

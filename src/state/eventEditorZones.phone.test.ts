@@ -402,14 +402,14 @@ describe('the phone editor → which forms the core answers, outside the ones on
         initialScope: 'occurrence',
       }),
       'occurrence',
-      true,
+      false,
       'occurrence',
     ],
     [
       'an occurrence the provider keeps, as "Nur dieser Termin"',
       setting({ original: onWork(OVERRIDE), isOccurrence: true, occurrence: SLOT, initialScope: 'occurrence' }),
       'occurrence',
-      true,
+      false,
       'occurrence',
     ],
     [

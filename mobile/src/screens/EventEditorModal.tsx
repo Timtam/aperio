@@ -133,7 +133,6 @@ import {
   offerOptions,
   offerUsable,
   organizerOf,
-  occurrenceZonesToSave,
   originalKeptSentence,
   pickerMisreadsRule,
   planSeriesSplit,
@@ -147,7 +146,6 @@ import {
   savesInvitesByFile,
   switchConfirmation,
   invitationOffer,
-  occurrenceUpdateOffer,
   sendsAfterSave,
   sendsByFile,
   seriesDayKey,
@@ -230,7 +228,6 @@ import { listColorLabels } from '../api/colorLabels';
 import { setEventColor } from '../api/containerColor';
 import {
   isProviderOverride,
-  isSeriesOccurrence,
   occurrenceWrite,
   planCarry,
   groupHolding,
@@ -279,6 +276,9 @@ import {
   editorZoneView,
   lockedTimeLines,
   NO_FIELD,
+  occurrenceBefore,
+  occurrenceInPlaceFollowUp,
+  occurrenceZonesOf,
   openedFields,
   seededFields,
   zoneReadLine,
@@ -616,16 +616,18 @@ export default function EventEditorModal({
   // The event's zones (DESIGN-event-time-zone.md, Stufe 2): the core answers
   // what each edge shows and the clock its fields stand on, and what a pick,
   // a switch and the save do; a form only shown too, on the event's clocks
-  // with its zones to read (H1). A form it does not answer yet stands on the
-  // clock the old path gives it, with nothing to choose or read, until the
-  // rest of 2g-3: "Nur dieser Termin", the scope chosen in the form and a
-  // whole series opened from an occurrence (`zoneHeldBack`). Their saves
-  // keep the rules they had (`zonesToSave`, `occurrenceZonesToSave`). Read on
-  // every render, as a lock or an import's way in can settle after the load.
-  // Mirrors the desktop, except that the desktop asks the core for "Nur
-  // dieser Termin" since 2g-2b (E11, H6, H13), for a whole series opened
-  // from an occurrence, and the zones "this and all following" writes, since
-  // 2g-2c, and for the scope chosen in the form since 2g-2d (H11, H12),
+  // with its zones to read (H1), and "Nur dieser Termin" on the occurrence's
+  // own row (T9), with pickers where its calendar keeps an occurrence's zone
+  // and lines to read with the reason where it does not (E11, H6, H13). A
+  // form it does not answer yet stands on the clock the old path gives it,
+  // with nothing to choose or read, until the rest of 2g-3: the scope chosen
+  // in the form and a whole series opened from an occurrence
+  // (`zoneHeldBack`). Their saves keep the rules they had (`zonesToSave`,
+  // `occurrenceZonesToSave`). Read on every render, as a lock or an import's
+  // way in can settle after the load. Mirrors the desktop, except that the
+  // desktop asks the core for a whole series opened from an occurrence, and
+  // the zones "this and all following" writes, since 2g-2c, and for the
+  // scope chosen in the form since 2g-2d (H11, H12),
   // where the start the rule was set at is read in each scope's frame
   // (`RuleSetAt`); the phone follows in 2g-3. What the core is asked lives
   // in `eventEditorZones`, where the tests reach it.
@@ -656,6 +658,7 @@ export default function EventEditorModal({
   const zoneSetup = useMemo(() => editorZoneSetup(zoneSetting), [zoneSetting]);
   const zoneEditing = zoneSetup.editing;
   const zoneHeldBack = zoneSetup.heldBack;
+  const onlyTheOccurrence = zoneSetup.onlyTheOccurrence;
   // The row the core reads as opened: the stored event — for a row of a
   // series, the series this editor loads — or a file's appointment; none for
   // a new event.
@@ -790,10 +793,12 @@ export default function EventEditorModal({
   // moved with a new date and for the words of that rule: the core's
   // (`ruleZone`; a switch can leave the start on another zone until the save
   // settles it, H8), the stored one where the form is all-day, does not
-  // repeat or is held back. And the zones the target calendar stores, which
-  // the zone list offers. Mirrors the desktop.
+  // repeat, is held back or edits one occurrence. And the zones the target
+  // calendar stores, which the zone list offers. Mirrors the desktop.
   const seriesZone =
-    zoneHeldBack || allDay || !recurrence?.trim() ? seriesZoneOf(original ?? {}) : view.ruleZone;
+    zoneHeldBack || onlyTheOccurrence || allDay || !recurrence?.trim()
+      ? seriesZoneOf(original ?? {})
+      : view.ruleZone;
   const targetRow = calendars.find((c) => c.id === calId);
   const targetZones = calendarZonesOf(targetRow);
   // The target calendar's facts about zones, as the core reads them: a series
@@ -1377,34 +1382,6 @@ export default function EventEditorModal({
    * goBack, so the user lands on one question instead of watching the editor
    * close and something else appear.
    */
-  /**
-   * The master as the EDITED OCCURRENCE looked, for the carry's "what changed".
-   *
-   * `original` is the series master here — for any occurrence that is not a
-   * provider override, `editEventWithScope` navigates with `seriesIdOf(ev)` and
-   * the editor loads that — so its start is the series'
-   * DTSTART, weeks or months before the occurrence on screen. Handed to the
-   * carry as the "before", every occurrence edit therefore looked like a move
-   * of both start and end, and the copies had those instants written onto them
-   * even when the user had only renamed the appointment.
-   */
-  const occurrenceBefore = useCallback(
-    (master: CalendarEvent, occurrenceIso: string): CalendarEvent => {
-      const duration = Math.max(
-        0,
-        new Date(master.end).getTime() - new Date(master.start).getTime(),
-      );
-      const startMs = new Date(occurrenceIso).getTime();
-      if (!Number.isFinite(startMs)) return master;
-      return {
-        ...master,
-        start: new Date(startMs).toISOString(),
-        end: new Date(startMs + duration).toISOString(),
-      };
-    },
-    [],
-  );
-
   // The series this editor's saves renamed or moved, so the offer to carry
   // looks the group up where the save left it. Mirrors the desktop.
   const savedIdChanges = useRef<SavedEventIdChange[]>([]);
@@ -1856,21 +1833,26 @@ export default function EventEditorModal({
   const endFactsStart = storedRule ? (ruleFrame?.written ?? ruleSetAt ?? original?.start ?? null) : null;
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
-  // the rule's, and for an all-day form the zone its save writes; a form
-  // held back as its old path saves it, until 2g-3 (the desktop holds none
-  // back since 2g-2d and reads "Nur dieser Termin" on the series' zone).
+  // the rule's, and for an all-day form the zone its save writes; for "Nur
+  // dieser Termin" the series' own, on the series' kind: a series of days
+  // reads its end on this device's days (48a), even where the occurrence
+  // gets times. A form held back as its old path saves it, until 2g-3 (the
+  // desktop holds none back since 2g-2d).
   const repeatEndZone = zoneHeldBack
     ? zoneToSave(heldZoneForm, facts)
-    : allDay
-      ? view.start.zone
-      : view.ruleZone;
+    : onlyTheOccurrence
+      ? seriesZoneOf(original ?? {})
+      : allDay
+        ? view.start.zone
+        : view.ruleZone;
+  const repeatEndAllDay = onlyTheOccurrence ? (original?.all_day ?? false) : allDay;
   const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
   const endFacts = useMemo(
     (): FieldEndFacts | null =>
       endFactsStart === null
         ? null
-        : { start: endFactsStart, allDay, tzid: repeatEndFactsTzid, deviceZone },
-    [endFactsStart, allDay, repeatEndFactsTzid, deviceZone],
+        : { start: endFactsStart, allDay: repeatEndAllDay, tzid: repeatEndFactsTzid, deviceZone },
+    [endFactsStart, repeatEndAllDay, repeatEndFactsTzid, deviceZone],
   );
   // The repeat rule in words (84a), because there are no controls to read.
   // Moved with a new date, it is the rule the save writes, from the new start
@@ -2381,7 +2363,9 @@ export default function EventEditorModal({
           : ({ kind: 'series' } as const);
       if (editing && original != null && occurrenceWriteKind.kind === 'in-place') {
         // The occurrence stays IN its series: the exception the provider
-        // already holds, or the one this save creates.
+        // already holds, or the one this save creates. Its zones, as carved
+        // out below: the core's; a form held back keeps the row's.
+        const occurrenceZones = occurrenceZonesOf(savedZones, original, allDay);
         const overrideRow: CalendarEvent = {
           ...original,
           id: occurrenceWriteKind.id,
@@ -2393,15 +2377,11 @@ export default function EventEditorModal({
           location: location.trim() || null,
           description: description.trim() || null,
           // An override is one instance and owns no rule. Its zones are the
-          // row's: the series' on an expanded slot (`original` is the series
-          // then), its own on an exception (T9). The desktop writes the
-          // core's zones here since 2g-2b; the phone follows in 2g-3.
+          // core's (`SavedZones`): the row's as read while untouched, the
+          // series' on an expanded slot (`original` is the series then) and
+          // its own on an exception (T9), else the ones picked.
           recurrence: null,
-          ...occurrenceZonesToSave({
-            row: original,
-            allDay,
-            openedAllDay: original.all_day,
-          }),
+          ...occurrenceZones,
           color_label: colorToSend,
           reminders: remindersForWire,
           attendees,
@@ -2440,24 +2420,15 @@ export default function EventEditorModal({
         // changed occurrence (stage 7), after the carry question or alone. A
         // guest taken off it gets its cancellation first, and a series
         // without it in the update. Nothing where the change left the series
-        // (an occurrence Exchange detached is a meeting of its own). Mirrors
-        // the desktop.
-        const occurrenceRow = isProviderOverride(original)
-          ? original
-          : occurrenceBefore(original, occurrenceWriteKind.occurrence);
-        // The update carries a row the send screen reads as its series: the
-        // override itself, or the series row (`occurrenceRow` keeps the
-        // master's id with the slot's times, which would be sent as a series
-        // starting there; review round 8).
-        // A guest taken off this occurrence alone gets its cancellation
-        // first. Mirrors the desktop.
-        const followUp = occurrenceUpdateOffer(
-          updated,
-          occurrenceRow,
-          isSeriesOccurrence(updated),
+        // (an occurrence Exchange detached is a meeting of its own). The
+        // zones the save wrote count against the row's (E14). Mirrors the
+        // desktop.
+        const { before: occurrenceRow, followUp } = occurrenceInPlaceFollowUp({
           original,
-          occurrenceWriteKind.occurrence,
-        );
+          slot: occurrenceWriteKind.occurrence,
+          landed: updated,
+          written: occurrenceZones,
+        });
         if (
           await offerToCarry(
             occurrenceRow,
@@ -2491,14 +2462,9 @@ export default function EventEditorModal({
           end,
           all_day: allDay,
           recurrence: null,
-          // The standalone event keeps the zones the occurrence stood on (E6,
-          // T9). The desktop writes the core's zones here since 2g-2b; the
-          // phone follows in 2g-3.
-          ...occurrenceZonesToSave({
-            row: original,
-            allDay,
-            openedAllDay: original.all_day,
-          }),
+          // The standalone event keeps the zones the occurrence stood on, or
+          // the ones picked: the core's (E6, T9).
+          ...occurrenceZonesOf(savedZones, original, allDay),
           color_label: colorToSend,
           reminders: remindersForWire,
           sound: null,
@@ -3354,7 +3320,6 @@ export default function EventEditorModal({
     rememberInvitationWay,
     offerInvitation,
     occurrence,
-    occurrenceBefore,
     offerToCarry,
     original,
     recurrence,
@@ -4238,7 +4203,7 @@ export default function EventEditorModal({
             startDay={startDate}
             capabilities={calendars.find((c) => c.id === calId)?.recurrence_capabilities}
             endFacts={endFacts}
-            clockName={seriesEndClockName(repeatEndZone, allDay, deviceZone)}
+            clockName={seriesEndClockName(repeatEndZone, repeatEndAllDay, deviceZone)}
           />
           </>
         )
