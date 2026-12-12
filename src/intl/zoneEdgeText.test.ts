@@ -19,9 +19,12 @@ import {
   zoneOffsets,
   zonePickAnnouncement,
   zoneSaveRefusalText,
+  zoneScopeAnnouncement,
   type ClockFields,
   type EdgeView,
+  type EventZoneState,
   type EventZoneView,
+  type ReadOnlyReason,
 } from '@aperio/shared';
 import i18n from '../i18n';
 
@@ -29,9 +32,10 @@ import i18n from '../i18n';
  * What the editors say about the zone of each edge (step 2e-2 of
  * DESIGN-event-time-zone.md, T12): the edge's words, the one announcement
  * after a pick with the edge that followed it (E9), the sentences after the
- * end time, why a save is refused, the repeat sentence (H2) and the question
- * when the new zone must wait at the save (H10). In German; every verdict is
- * the core's, given here as it answers.
+ * end time, the read-only lines (H13), why a save is refused, the repeat
+ * sentence (H2), the sentence after a switch of the scope (H12) and the
+ * question when the new zone must wait at the save (H10). In German; every
+ * verdict is the core's, given here as it answers.
  */
 
 const de = i18n.getFixedT('de');
@@ -56,13 +60,19 @@ const edge = (over: Partial<EdgeView> = {}): EdgeView => ({
   ...over,
 });
 
-const view = (start: Partial<EdgeView> = {}, end: Partial<EdgeView> = {}, endZoneRefused = false): EventZoneView => ({
+const view = (
+  start: Partial<EdgeView> = {},
+  end: Partial<EdgeView> = {},
+  endZoneRefused = false,
+  readOnly: ReadOnlyReason | null = null,
+): EventZoneView => ({
   kind: 'series',
   start: edge(start),
   end: edge(end),
   calendarRefuses: null,
   endZoneRefused,
   ruleZone: 'Europe/Berlin',
+  readOnly,
 });
 
 describe('the words of an edge', () => {
@@ -245,14 +255,34 @@ describe('the sentences after the end time', () => {
     ]);
   });
 
-  it('read an edge to read with where it can be changed', () => {
-    expect(edgeReadOnlyLine('start', 'New York', true, de)).toEqual({
+  it('under lines to read name only another calendar', () => {
+    const read = { placement: 'read_only' as const, notStorable: 'Asia/Tokyo' };
+    expect(edgeZoneSentences(view(read, read, true, 'fixed'), de)).toEqual([
+      {
+        label: 'Zeitzone Beginn und Ende',
+        value: 'Dieser Kalender kann die Zeitzone Tokyo nicht speichern. Wähle einen anderen Kalender.',
+      },
+      {
+        label: 'Zeitzone Ende',
+        value: 'Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle einen anderen Kalender.',
+      },
+    ]);
+  });
+
+  it('read an edge to read with why and where it can be changed (21a, H13)', () => {
+    expect(edgeReadOnlyLine('start', 'New York', 'following', de)).toEqual({
       label: 'Zeitzone Beginn',
       value: 'New York. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.',
     });
-    expect(edgeReadOnlyLine('end', 'Keine eigene Zeitzone (Uhr dieses Geräts)', false, de).value).toBe(
+    expect(edgeReadOnlyLine('start', 'Berlin, Europa, UTC+01:00', 'occurrence', de)).toEqual({
+      label: 'Zeitzone Beginn',
+      value:
+        'Berlin, Europa, UTC+01:00. Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich für die ganze Serie.',
+    });
+    expect(edgeReadOnlyLine('end', 'Keine eigene Zeitzone (Uhr dieses Geräts)', 'fixed', de).value).toBe(
       'Keine eigene Zeitzone (Uhr dieses Geräts)',
     );
+    expect(edgeReadOnlyLine('end', 'New York', null, en).value).toBe('New York');
   });
 });
 
@@ -265,11 +295,11 @@ describe('why a save is refused', () => {
       end: { date: '2026-03-29', time: '04:00', at: null },
     };
     expect(
-      zoneSaveRefusalText({ fields: gap, refusal: { reason: 'end_zone' }, language: 'de', t: de }),
+      zoneSaveRefusalText({ fields: gap, refusal: { reason: 'end_zone' }, readOnly: null, language: 'de', t: de }),
     ).toMatch(/^02:30 gibt es am 29\. März 2026 in Berlin nicht/);
     const fields = nineInNewYork();
     const say = (refusal: Parameters<typeof zoneSaveRefusalText>[0]['refusal']) =>
-      zoneSaveRefusalText({ fields, refusal, language: 'de', t: de });
+      zoneSaveRefusalText({ fields, refusal, readOnly: null, language: 'de', t: de });
     expect(say(undefined)).toBeNull();
     expect(say({ reason: 'not_storable', edge: 'end', zone: 'Asia/Tokyo' })).toBe(
       'Dieser Kalender kann die Zeitzone Tokyo nicht speichern. Wähle eine andere Zeitzone oder einen anderen Kalender.',
@@ -278,6 +308,95 @@ describe('why a save is refused', () => {
       'Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.',
     );
     expect(say({ reason: 'unusable', zone: 'Asia/Tokyo' })).toMatch(/^Dieses Gerät kann die Zeitzone Tokyo nicht verwenden/);
+  });
+
+  it('names only what goes under lines to read: another calendar, or the whole series', () => {
+    const fields = nineInNewYork();
+    const say = (refusal: Parameters<typeof zoneSaveRefusalText>[0]['refusal'], readOnly: ReadOnlyReason) =>
+      zoneSaveRefusalText({ fields, refusal, readOnly, language: 'de', t: de });
+    expect(say({ reason: 'not_storable', edge: 'start', zone: 'Asia/Tokyo' }, 'fixed')).toBe(
+      'Dieser Kalender kann die Zeitzone Tokyo nicht speichern. Wähle einen anderen Kalender.',
+    );
+    expect(say({ reason: 'end_zone' }, 'following')).toBe(
+      'Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle einen anderen Kalender.',
+    );
+    expect(say({ reason: 'unusable', zone: 'Asia/Tokyo' }, 'following')).toBe(
+      'Dieses Gerät kann die Zeitzone Tokyo nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. Eine andere Zeitzone wählst du, wenn du die ganze Serie bearbeitest.',
+    );
+  });
+});
+
+describe('the sentence after a switch of the scope (H12)', () => {
+  const tokyo: EventZoneState = {
+    start: { chosen: { tzid: 'Asia/Tokyo' }, alone: true },
+    end: { chosen: { tzid: 'Asia/Tokyo' }, alone: false },
+    ruleClock: null,
+    tookDefault: null,
+  };
+  const onBerlin = { placement: 'read_only' as const, clock: BERLIN, zone: 'Europe/Berlin' };
+  const both = { start: { clock: BERLIN, keep: 'instants' as const }, end: { clock: BERLIN, keep: 'instants' as const } };
+  const nineInBerlin = fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T08:00:00.000Z', BERLIN);
+
+  it('names the tail like the series, the pick that does not apply, and the times on their clock', () => {
+    expect(
+      zoneScopeAnnouncement({
+        view: view(onBerlin, onBerlin, false, 'following'),
+        switched: { moves: both, unapplied: ['start', 'end'], state: tokyo },
+        timesBack: true,
+        fields: nineInBerlin,
+        language: 'de',
+        t: de,
+      }),
+    ).toBe(
+      'Zeitzone Beginn und Ende: Berlin, wie die Serie. Die gewählte Zeitzone Tokyo gilt hier nicht. ' +
+        'Die Zeiten stehen jetzt auf dieser Uhr: Montag, 14. September, 09:00 bis 10:00.',
+    );
+  });
+
+  it('says why at one occurrence, and the pick of no zone by its row', () => {
+    const noZone: EventZoneState = { ...tokyo, start: { chosen: { tzid: null }, alone: true } };
+    expect(
+      zoneScopeAnnouncement({
+        view: view(onBerlin, { ...onBerlin, clock: TOKYO, zone: 'Asia/Tokyo' }, false, 'occurrence'),
+        switched: { moves: { start: both.start }, unapplied: ['start'], state: noZone },
+        timesBack: false,
+        fields: fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T08:00:00.000Z', BERLIN, TOKYO),
+        language: 'de',
+        t: de,
+      }),
+    ).toBe(
+      'Zeitzone Beginn: Berlin. Die Startzeit steht jetzt auf dieser Uhr: Montag, 14. September, 09:00. ' +
+        'Die Wahl „Keine eigene Zeitzone (Uhr dieses Geräts)“ gilt hier nicht. ' +
+        'Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone.',
+    );
+  });
+
+  it('says times put back where no clock changed, and nothing where nothing did', () => {
+    const picker = view({ clock: BERLIN, zone: 'Europe/Berlin' }, { clock: BERLIN, zone: 'Europe/Berlin' });
+    const ask = (timesBack: boolean) =>
+      zoneScopeAnnouncement({
+        view: picker,
+        switched: { moves: {}, unapplied: [], state: tokyo },
+        timesBack,
+        fields: nineInBerlin,
+        language: 'de',
+        t: de,
+      });
+    expect(ask(true)).toBe('Die Zeiten sind wieder wie vor der Wahl der Zeitzone: Montag, 14. September, 09:00 bis 10:00.');
+    expect(ask(false)).toBeNull();
+  });
+
+  it('speaks English too', () => {
+    expect(
+      zoneScopeAnnouncement({
+        view: view(onBerlin, onBerlin, false, 'following'),
+        switched: { moves: both, unapplied: ['start', 'end'], state: tokyo },
+        timesBack: false,
+        fields: nineInBerlin,
+        language: 'en',
+        t: en,
+      }),
+    ).toMatch(/^Start and end time zone: Berlin, like the series\. The chosen time zone Tokyo does not apply here\. The times are now on this clock: /);
   });
 });
 

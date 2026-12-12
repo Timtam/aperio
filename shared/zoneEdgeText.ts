@@ -1,9 +1,10 @@
 // What the editors say about the zone of each edge (DESIGN-event-time-zone.md,
 // Stufe 2, T12): „Zeitzone Beginn“ and „Zeitzone Ende“, the announcement after
 // a pick with the edge that followed it (E9), what a pick that does nothing
-// says, the sentences after the end time, the read-only lines, why a save is
-// refused, the sentence after the repeat switched the clock (H2) and the
-// question when the series' new zone must wait at the save (H10). Every
+// says, the sentences after the end time, the read-only lines and why they
+// are only read (H13), why a save is refused, the sentence after the repeat
+// switched the clock (H2), the sentence after a switch of the scope (H12) and
+// the question when the series' new zone must wait at the save (H10). Every
 // verdict is the core's (`eventZoneForm.ts`); these are only its words, the
 // same on both editors.
 //
@@ -15,7 +16,9 @@ import { fieldInstant, sameFieldClock, type ClockField, type ClockFields } from 
 import type { EdgeClock } from './generated/EdgeClock';
 import type { EdgeMoves } from './generated/EdgeMoves';
 import type { EventZoneView } from './generated/EventZoneView';
+import type { ReadOnlyReason } from './generated/ReadOnlyReason';
 import type { RepeatClock } from './generated/RepeatClock';
+import type { ZoneSwitched } from './generated/ZoneSwitched';
 import type { ZoneEdge } from './generated/ZoneEdge';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneWait } from './generated/ZoneWait';
@@ -208,8 +211,10 @@ export function edgeWaitAnnouncement(edge: ZoneEdge, wait: ZoneWait, t: Translat
  * The sentences after the end time, each its own read-only field: a zone this
  * device cannot use, once (26a); a zone the target calendar cannot store, once
  * per zone, labelled with the edges that carry it (139a, E4); and an end of
- * its own the calendar does not keep (T4). A new series on UTC because the
- * calendar cannot store the device's zone is asked at the save instead (22a).
+ * its own the calendar does not keep (T4). Under lines to read (a file's
+ * invitation, a moved tail) the way out is only another calendar. A new
+ * series on UTC because the calendar cannot store the device's zone is asked
+ * at the save instead (22a).
  */
 export function edgeZoneSentences(view: EventZoneView, t: Translate): ZoneSentence[] {
   const sentences: ZoneSentence[] = [];
@@ -226,25 +231,41 @@ export function edgeZoneSentences(view: EventZoneView, t: Translate): ZoneSenten
   for (const [zone, edges] of byZone((edge) => view[edge].unusable)) {
     sentences.push({ label: label(edges), value: t('dialogs.event.zone.unusable', { clock: zoneCityName(zone) }) });
   }
+  const readOnly = view.readOnly !== null;
   for (const [zone, edges] of byZone((edge) => view[edge].notStorable)) {
-    sentences.push({
-      label: label(edges),
-      value: t('dialogs.event.zone.notStorable', { clock: zoneCityName(zone) }),
-    });
+    sentences.push({ label: label(edges), value: notStorableText(zone, readOnly, t) });
   }
   if (view.endZoneRefused) {
-    sentences.push({ label: edgeTitle('end', t), value: t('dialogs.event.zone.endZoneRefused') });
+    sentences.push({ label: edgeTitle('end', t), value: endZoneRefusedText(readOnly, t) });
   }
   return sentences;
 }
 
-/** An edge shown to read only (H1, H4, H6, 21a): its title and the zone in
- *  effect; for "Dieses und alle folgenden" with where it can be changed. */
-export function edgeReadOnlyLine(edge: ZoneEdge, entry: string, following: boolean, t: Translate): ZoneSentence {
-  return {
-    label: edgeTitle(edge, t),
-    value: following ? t('dialogs.event.zone.following', { clock: entry }) : entry,
-  };
+function notStorableText(zone: string, readOnly: boolean, t: Translate): string {
+  const key = readOnly ? 'notStorableReadOnly' : 'notStorable';
+  return t(`dialogs.event.zone.${key}`, { clock: zoneCityName(zone) });
+}
+
+function endZoneRefusedText(readOnly: boolean, t: Translate): string {
+  return t(`dialogs.event.zone.${readOnly ? 'endZoneRefusedReadOnly' : 'endZoneRefused'}`);
+}
+
+/** An edge shown to read only: its title and the zone in effect, and why
+ *  it is only read where that has a way out (the view's `readOnly`, H13):
+ *  the tail of "Dieses und alle folgenden" changes with the whole series
+ *  (21a), one occurrence in a calendar keeping no zone of its own for it
+ *  too (H6). A form only shown says the zone alone (H1, H4). */
+export function edgeReadOnlyLine(
+  edge: ZoneEdge,
+  entry: string,
+  reason: ReadOnlyReason | null,
+  t: Translate,
+): ZoneSentence {
+  const value =
+    reason === 'following' || reason === 'occurrence'
+      ? t(`dialogs.event.zone.${reason}`, { clock: entry })
+      : entry;
+  return { label: edgeTitle(edge, t), value };
 }
 
 /**
@@ -252,11 +273,16 @@ export function edgeReadOnlyLine(edge: ZoneEdge, entry: string, following: boole
  * end the clock skips first (the shell's own check), then the core's verdict
  * (`SavedZones.refusal`): a zone this device cannot use where times or the
  * rule changed (26a), a zone the calendar cannot store (139a, E4), an end of
- * its own it does not keep (T4), a zone it cannot take away (H3).
+ * its own it does not keep (T4), a zone it cannot take away (H3). Under lines
+ * to read (`readOnly`, the view's) no zone can be chosen: the way out is
+ * another calendar, and for the tail's unusable zone the whole series. A
+ * single's zone is never unusable (H5), and a form only shown changes no
+ * times.
  */
 export function zoneSaveRefusalText(args: {
   fields: ClockFields;
   refusal: ZoneSaveRefusal | undefined;
+  readOnly: ReadOnlyReason | null;
   language: string;
   t: Translate;
 }): string | null {
@@ -265,13 +291,16 @@ export function zoneSaveRefusalText(args: {
   if (gaps.start !== null) return gaps.start;
   if (gaps.end !== null) return gaps.end;
   if (refusal === undefined) return null;
+  const readOnly = args.readOnly !== null;
   switch (refusal.reason) {
-    case 'unusable':
-      return t('dialogs.event.zone.unusableSave', { clock: zoneCityName(refusal.zone) });
+    case 'unusable': {
+      const key = args.readOnly === 'following' ? 'unusableSaveFollowing' : 'unusableSave';
+      return t(`dialogs.event.zone.${key}`, { clock: zoneCityName(refusal.zone) });
+    }
     case 'not_storable':
-      return t('dialogs.event.zone.notStorable', { clock: zoneCityName(refusal.zone) });
+      return notStorableText(refusal.zone, readOnly, t);
     case 'end_zone':
-      return t('dialogs.event.zone.endZoneRefused');
+      return endZoneRefusedText(readOnly, t);
     case 'keeps_zone':
       return t('dialogs.event.zone.keepsZoneSave', { edge: edgeTitle(refusal.edge, t) });
   }
@@ -333,6 +362,75 @@ export function repeatClockSentence(
   return time === null
     ? t(key('repeatOnStartOnlyTyped'), { clock: 'UTC' })
     : t(key('repeatOnStartOnly'), { clock: 'UTC', time });
+}
+
+/**
+ * What is said once a switch of the scope changed the zones (H12), as ONE
+ * string, or `null` where the fields keep their clocks and every pick still
+ * applies:
+ * - each edge whose clock changed or whose pick no longer applies, with the
+ *   clock it now stands on, „wie die Serie“ for the tail of "Dieses und alle
+ *   folgenden": „Zeitzone Beginn und Ende: Berlin, wie die Serie.“;
+ * - each pick that does not apply here: „Die gewählte Zeitzone New York gilt
+ *   hier nicht.“, and why for one occurrence (H13);
+ * - the times on their new clock, or, where the fields kept their clocks but
+ *   dropping the whole series' answer put the times back (H11,
+ *   `timesBack`, the shell's), those.
+ *
+ * `view` is the core's view after the switch, `fields` the fields after it.
+ */
+export function zoneScopeAnnouncement(args: {
+  view: EventZoneView;
+  switched: Pick<ZoneSwitched, 'moves' | 'unapplied' | 'state'>;
+  timesBack: boolean;
+  fields: ClockFields;
+  language: string;
+  t: Translate;
+}): string | null {
+  const { view, fields, language, t } = args;
+  const { moves, unapplied, state } = args.switched;
+  const key = (name: string) => `dialogs.event.zone.announce.${name}`;
+  const named = (['start', 'end'] as const).filter((edge) => moves[edge] !== undefined || unapplied.includes(edge));
+  const parts: string[] = [];
+  const clockOf = (edge: ZoneEdge) => edgeClockName(view[edge].clock, t);
+  const edgeLine = (title: string, clock: string) =>
+    t(key(view.readOnly === 'following' ? 'likeSeries' : 'picked'), { edge: title, clock });
+  const together = named.length === 2 && clockOf('start') === clockOf('end');
+  if (together) {
+    parts.push(edgeLine(t('dialogs.event.zone.bothTitle'), clockOf('start')));
+  } else {
+    for (const edge of named) {
+      parts.push(edgeLine(edgeTitle(edge, t), clockOf(edge)));
+      if (moves[edge] !== undefined) parts.push(edgeTimeSentence(edge, fields, language, t));
+    }
+  }
+  const picks = new Set(unapplied.map((edge) => state[edge].chosen?.tzid ?? null));
+  for (const zone of picks) {
+    parts.push(
+      zone === null
+        ? t(key('unappliedNoZone'), { choice: t('dialogs.seriesTimeZone.noOwnZone') })
+        : t(key('unapplied'), { clock: zoneCityName(zone) }),
+    );
+  }
+  if (picks.size > 0 && view.readOnly === 'occurrence') parts.push(t(key('occurrenceWhy')));
+  if (together && (moves.start !== undefined || moves.end !== undefined)) {
+    const times = edgesRangeText(fields, language, t);
+    parts.push(times === null ? t(key('timesOnClockTyped')) : t(key('timesOnClock'), { times }));
+  }
+  if (moves.start === undefined && moves.end === undefined && args.timesBack) {
+    const times = edgesRangeText(fields, language, t);
+    parts.push(times === null ? t(key('timesBackTyped')) : t(key('timesBack'), { times }));
+  }
+  return parts.length === 0 ? null : parts.join(' ');
+}
+
+/** „Die Startzeit steht jetzt auf dieser Uhr: …“ for one edge whose clock
+ *  changed at a switch of the scope. */
+function edgeTimeSentence(edge: ZoneEdge, fields: ClockFields, language: string, t: Translate): string {
+  const time = edgeTimeText(fields, edge, language);
+  const key = (name: string) => `dialogs.event.zone.announce.${name}`;
+  if (time === null) return t(key('edgeOnClockTyped'));
+  return t(key(edge === 'start' ? 'startOnClock' : 'endOnClock'), { time });
 }
 
 /**

@@ -371,8 +371,10 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
       '2026-12-07T09:00:00Z',
       '2026-12-07T10:00:00Z',
     ]);
-    // H8: no question and no wait on a switch.
-    expect(Object.keys(switched!).sort()).toEqual(['fields', 'moves', 'repeatClock', 'state']);
+    // H8: no question and no wait on a switch; no scope changed here (H11,
+    // H12).
+    expect(Object.keys(switched!).sort()).toEqual(['dropsAnswer', 'fields', 'moves', 'repeatClock', 'state', 'unapplied']);
+    expect([switched!.dropsAnswer, switched!.unapplied]).toEqual([false, []]);
   });
 
   it('the save asks the weekday question where the day changes, and the answer settles it', () => {
@@ -580,6 +582,7 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     expect(zoneSaveStep(form, changed, fields, WEEKLY)).toEqual({
       kind: 'refused',
       refusal: { reason: 'not_storable', edge: 'end', zone: 'America/New_York' },
+      readOnly: null,
     });
     // Met at the end, keeping Berlin saves: "Ohne neue Zeitzone speichern?".
     const picked = pickEdgeZone(form, 'end', { kind: 'zone', zone: 'Asia/Tokyo' }, fields, WEEKLY);
@@ -649,7 +652,7 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     };
     const newYork = { reason: 'not_storable', edge: 'end', zone: 'America/New_York' } as const;
     expect(eventZonesToSave(listed, changed)?.refusal).toEqual(newYork);
-    expect(zoneSaveStep(listed, changed, fields, WEEKLY)).toEqual({ kind: 'refused', refusal: newYork });
+    expect(zoneSaveStep(listed, changed, fields, WEEKLY)).toEqual({ kind: 'refused', refusal: newYork, readOnly: null });
     const met = pickEdgeZone(listed, 'end', { kind: 'zone', zone: 'Asia/Tokyo' }, fields, WEEKLY);
     if (met.kind !== 'picked') throw new Error(met.kind);
     expect(zoneSaveStep({ ...listed, state: met.state }, changed, met.fields, WEEKLY)).toEqual(putBack);
@@ -664,7 +667,7 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
       edge: 'start',
       zone: 'Asia/Tokyo',
     });
-    expect(zoneSaveStep(berlin, changed, fields, WEEKLY)).toEqual({ kind: 'refused', refusal: newYork });
+    expect(zoneSaveStep(berlin, changed, fields, WEEKLY)).toEqual({ kind: 'refused', refusal: newYork, readOnly: null });
     const home = pickEdgeZone(berlin, 'end', { kind: 'zone', zone: 'Europe/Berlin' }, fields, WEEKLY);
     if (home.kind !== 'picked') throw new Error(home.kind);
     expect(zoneSaveStep({ ...berlin, state: home.state }, changed, home.fields, WEEKLY)).toEqual({
@@ -727,7 +730,11 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
         zoneSaveStep(after, changesOf(applied.fields, rrule, reference), applied.fields, { ...rule, rrule });
       // Measured against the opened form, the answer's own moves would be
       // refused as changes; against the reference it moved, they are none.
-      expect(saveWith(opened)).toEqual({ kind: 'refused', refusal: { reason: 'unusable', zone: 'Asia/Tokyo' } });
+      expect(saveWith(opened)).toEqual({
+        kind: 'refused',
+        refusal: { reason: 'unusable', zone: 'Asia/Tokyo' },
+        readOnly: null,
+      });
       const reference = answeredReference(opened, applied);
       expect(changesOf(applied.fields, rrule, reference)).toEqual({ times: false, rule: false });
       expect(saveWith(reference)).toEqual({ kind: 'write', saved: { tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } });
@@ -760,6 +767,37 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     expect(pending?.refusal).toBeDefined();
     const rule = { ...WEEKLY, rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' };
     expect(zoneSaveStep(both, { times: false, rule: false }, tokyo, rule).kind).toBe('refused');
+  });
+});
+
+describe('leaving the whole series drops its answer (H11, H12)', () => {
+  it('the tail saves without a question, and the whole series asks again', () => {
+    const name = 'switch-leaving-the-whole-series-drops-the-answer-and-names-the-pick';
+    const row = contract.rows.find((r) => r.name === name)!;
+    const to = (row.question as unknown as { to: Parameters<typeof switchEdgeZones>[1] }).to;
+    const form = formOf(name);
+    // The answer put the fields on Tokyo; the tail shows Berlin.
+    const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', TOKYO);
+    const switched = switchEdgeZones(form, to, fields)!;
+    expect([switched.dropsAnswer, switched.unapplied]).toEqual([true, ['start', 'end']]);
+    expect([switched.fields.startClock, switched.fields.endClock]).toEqual([BERLIN, BERLIN]);
+    const tail: EventZoneForm = { ...form, ...to, state: switched.state };
+    const unchanged = { times: false, rule: false };
+    const saved = zoneSaveStep(tail, unchanged, switched.fields, WEEKLY);
+    expect(saved).toEqual({
+      kind: 'write',
+      saved: { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
+    });
+    // Back at the whole series the remembered pick applies again, and the
+    // save settles the clock change again.
+    const whole = { ...to, editor: { ...to.editor, scope: 'series' as const } };
+    const back = switchEdgeZones(tail, whole, switched.fields)!;
+    expect([back.dropsAnswer, back.unapplied]).toEqual([false, []]);
+    expect([back.fields.startClock, back.fields.endClock]).toEqual([TOKYO, TOKYO]);
+    const again = zoneSaveStep({ ...tail, ...whole, state: back.state }, unchanged, back.fields, WEEKLY);
+    // Monday 10:00 in Berlin is Monday 18:00 in Tokyo: the day stays, so the
+    // answer applies without a question, as at the first pick.
+    expect(again.kind).toBe('apply');
   });
 });
 

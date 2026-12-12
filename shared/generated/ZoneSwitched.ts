@@ -2,10 +2,27 @@
 import type { EdgeMoves } from "./EdgeMoves";
 import type { EventZoneState } from "./EventZoneState";
 import type { RepeatClock } from "./RepeatClock";
+import type { ZoneEdge } from "./ZoneEdge";
 
 /**
  * What a switch does to the zone part. It always goes through (H8): a
  * series' clock change it causes is settled by the save
  * ([`SavedZones::clock_change`]).
  */
-export type ZoneSwitched = { state: EventZoneState, moves: EdgeMoves, repeatClock: RepeatClock | null, };
+export type ZoneSwitched = { state: EventZoneState, moves: EdgeMoves, repeatClock: RepeatClock | null, 
+/**
+ * The scope left the whole series, whose rule an answer had moved onto
+ * the start's new zone (H11): the state forgets that answer, and the
+ * shell puts the rule, the exceptions and the times back as they stood
+ * before it, before it applies `moves`. The zone chosen stays in the
+ * state; back at the whole series it applies again, and the save asks
+ * again.
+ */
+dropsAnswer: boolean, 
+/**
+ * The edges whose zone chosen in this form applied before a switch of
+ * the scope and does not in the new one, where another clock is in
+ * effect there (H12): the state keeps the pick, and it applies again
+ * back in the old scope. Empty for every other switch.
+ */
+unapplied: Array<ZoneEdge>, };

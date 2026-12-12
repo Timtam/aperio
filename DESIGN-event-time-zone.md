@@ -1561,6 +1561,29 @@ Entscheidungen (Toni, 2026-12-08, per Rückfrage, beim Bauen von 2e):
   speichern?“, der Text nennt erst den Grund, dann „Ohne sie bleibt die
   Serie auf {Zone}.“)
 
+Entscheidungen (Toni, 2026-12-12, per Rückfrage, alle nach Empfehlung, vor
+2g):
+
+- **H11 — Ein Wechsel des Umfangs weg von „Alle Termine“ nimmt die Antwort
+  zurück:** Wer im Feld „Anwenden auf“ bei „Alle Termine“ eine Zeitzone
+  wählt und die Wochentag-Frage beantwortet (oder die Antwort ohne Frage
+  gilt), dann auf „Diesen und alle folgenden“ oder „Nur diesen Termin“
+  wechselt, dem gilt die Antwort nicht mehr: Regel, Ausnahmen und Zeiten
+  gehen auf den Stand vor der Antwort zurück. Die gewählte Zeitzone bleibt
+  gemerkt: Zurück bei „Alle Termine“ gilt sie wieder, und das Speichern
+  fragt erneut (H8). So fragt der Rest einer Serie nie nach einer Uhr, die
+  er nicht halten kann.
+- **H12 — Ein Wechsel des Umfangs sagt einmal, was sich an den Zeitzonen
+  ändert:** nur wo die Uhr der Felder wirklich wechselt oder eine gewählte
+  Zeitzone im neuen Umfang nicht gilt, ein Satz, etwa „Zeitzone Beginn:
+  Berlin, wie die Serie. Die gewählte Zeitzone New York gilt hier nicht.“
+  Sonst bleibt der Wechsel still, wie H2 es für die Wiederholung sagt.
+- **H13 — „Nur diesen Termin“ ohne `occurrence_zone` nennt Grund und
+  Ausweg:** Das Lesefeld sagt „Zeitzone Beginn: Berlin, Europa, UTC+01:00.
+  Dieser Kalender speichert für einen einzelnen Termin keine eigene
+  Zeitzone; ändern lässt sie sich für alle Termine.“, wie der Rest einer
+  Serie seinen Ausweg nennt.
+
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
 - **Das Ende auf dem iPhone** (`end_zone` falsch): beide Knöpfe wie überall
@@ -1862,7 +1885,9 @@ Die Schritte, jeder lässt main lauffähig:
       die Zone der Serie, oder wartet wie die ganze Serie (138a); das Ende
       ist das der Serie, kein getipptes. Ganztägig und in einem Kalender
       ohne Zonen steht der Rest auf keiner Uhr: Gefragt wird erst, wenn er
-      wieder eine Zone zeigt (nach der zweiten Prüfrunde).
+      wieder eine Zone zeigt (nach der zweiten Prüfrunde). Mit H11 überholt
+      (2g-1): Der Wechsel weg von der ganzen Serie lässt die Antwort fallen,
+      und der Rest fragt nie.
     - **Tauscht der Umfang die Zeile** (das Vorkommen und der Serienkopf),
       verknüpft der Kern jeden Rand, den keine Wahl berührt hat, wie die
       neue Zeile öffnet (E9). Gewählte Ränder und die Uhr der Regel bleiben.
@@ -2407,12 +2432,86 @@ Die Schritte, jeder lässt main lauffähig:
   gespeicherten Serie mit Uhrzeiten); die Hilfe nennt den Ausweg der ersten,
   beide stehen in TODO.md.
 - **2g — Vorkommen und Formulare zum Lesen** (E11, H6, H1) und der
-  Abschluss. Im Rest von „Dieses und alle folgenden“ behält der Kern keine
-  Zone (`keepRuleZoneStep` ist `null`, `keepRefusal` trotzdem `null`): Die
-  Wochentag-Frage beim Speichern darf dort kein „Zeitzone nicht ändern“
-  zeigen, und wartet die neue Uhr dort auf den verschobenen Beginn
-  (`wait`), hat „Ohne neue Zeitzone speichern?“ kein „Ja“, das sich
-  anwenden ließe; was dort gefragt wird, baut 2g mit dessen Speichern.
+  Abschluss. Grundlage ist eine Kartierung von Kern, beiden Editoren,
+  `shared` und den Adaptern (wf_345daecf-c06, nur lesend, auf main
+  850fccd1): Der Kern beantwortet jedes zurückgehaltene Formular schon
+  (Vorkommen mit und ohne `occurrence_zone`, Formulare zum Lesen, eine
+  Einladung aus einer Datei, die ganze Serie aus einem Vorkommen, den
+  Umfang im Formular als Umschalten); es fehlt die Verdrahtung in den
+  Editoren. Die eine Lücke war der Rest von „Dieses und alle folgenden“
+  nach einer Antwort für die ganze Serie (der Kern behält dort keine Zone,
+  „Zeitzone nicht ändern“ und „Ja“ nach H10 hätten nichts anzuwenden); H11
+  schließt sie. Vier Schritte:
+  - **2g-1 — Kern, Hülle und Wörter** für H11 bis H13: Ein Umschalten weg
+    von der ganzen Serie lässt die Uhr der Regel fallen und sagt es
+    (`dropsAnswer`); ein Umschalten des Umfangs nennt die Ränder, deren
+    gewählte Zone dort nicht gilt; die Ansicht sagt, warum eine Zone nur zum
+    Lesen dasteht (Formular zum Lesen, Rest einer Serie, Vorkommen ohne
+    `occurrence_zone`). Im Rest einer Serie steht danach nie eine
+    Uhränderung aus. Die Ablehnung unter einem Lesefeld (eine Einladung aus
+    einer Datei, ein verschobener Rest) nennt nur, was dort geht: einen
+    anderen Kalender. Neue Zeilen in `eventZoneForm.json` für Formulare zum
+    Lesen, Vorkommen mit Wählern und das Umschalten des Umfangs.
+  - **2g-2 — Desktop:** Der Editor gibt dem Kern den Umfang, wie er gerade
+    steht, und die Zeile, die das Formular bearbeitet (bei „Nur dieser
+    Termin“ die des Vorkommens selbst, T9); kein Formular wird mehr
+    zurückgehalten. Formulare zum Lesen zeigen Datum und Uhrzeit auf den
+    Uhren des Termins mit den Lesefeldern und „Auf diesem Gerät“ (H1). Der
+    Umfang im Formular ist ein Umschalten (H8, H11, H12). Die ganze Serie
+    aus einem Vorkommen gibt dem Kern ihren Beginn (`baselineStart`) und
+    sagt „Der Termin beginnt jetzt am …“. Jedes Speichern schreibt die
+    Zonen des Kerns (`SavedZones`), auch ein Vorkommen und der Rest einer
+    Serie. Eine geänderte Zone eines Vorkommens zählt für die
+    Einladungsdatei (E14).
+  - **2g-3 — Handy:** dasselbe.
+  - **2g-4 — Hilfe, toter Code und Abschluss:** `zoneFormView`,
+    `zonesToSave`, `zoneEditingFor` und was nur sie lesen, die Hilfe
+    („vorerst“ fällt), und `git grep -n -i -E "stage 2|Stufe 2|in stage
+    1"` findet keinen vorläufigen Verweis zu Zonen mehr.
+
+  Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Eine Serie ohne Zone zum Lesen** (ein Abo, eine gesperrte Einladung)
+    steht auf UTC wie jede Serie ohne Zone (T2, H1), mit „Auf diesem Gerät“
+    darunter; so steht sie auch zum Bearbeiten da.
+  - **Ein Rest ohne Wiederholung, der von ganztägig zu Uhrzeiten wechselt,**
+    bekommt die Zone des Geräts (E1), wie der Kern es sagt, nicht keine.
+  - **Die ganze Serie aus einem Vorkommen, deren Serie nicht lädt,** sagt
+    es wie „Dieses und alle folgenden“ (135a) und speichert nicht. „Ganze
+    Serie“ vor dem Öffnen öffnet weiter die Serie selbst.
+  - **Gerätekalender** haben keine Serien (P1); ihre Termine sind
+    Einzeltermine mit Wählern. H6 nennt sie nur der Vollständigkeit halber.
+  - **Eine Zone, die im neuen Umfang nicht gilt,** bleibt gemerkt und gilt
+    zurück im alten Umfang wieder (H12 sagt es nur).
+
+  **2g-1 gebaut:** Der Kern meldet beim Umschalten `dropsAnswer` (H11: die
+  Uhr der Regel fällt, die Wahl bleibt) und `unapplied` (H12: die Ränder,
+  deren gewählte Zone im neuen Umfang nicht gilt, nur beim Wechsel des
+  Umfangs und nur, wo dort eine andere Uhr gilt). Die Ansicht trägt
+  `readOnly` (`fixed`, `following`, `occurrence`), genau wo die Ränder
+  Lesefelder sind. Die Uhränderung des Rests (`clock_change` für
+  „Dieses und alle folgenden“) und „der Kern behält nichts“ in
+  `keepRuleZone` sind entfallen; die Hülle liest ein `null` dort nur noch
+  als unlesbare Zeiten. Neue Wörter: die Zeile für ein Vorkommen ohne
+  `occurrence_zone`, die Ablehnungen unter Lesefeldern, der Satz nach dem
+  Umschalten (`zoneScopeAnnouncement`). Die Editoren reichen den Grund
+  schon an die Lesefelder und Ablehnungen weiter; den Satz sagen sie ab
+  2g-2/2g-3. Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Der Ausweg heißt wie die Wahl im Feld:** „ändern lässt sie sich für
+    die ganze Serie“ statt „für alle Termine“, denn „Anwenden auf“ bietet
+    „Ganze Serie“.
+  - **Der Satz nach dem Umschalten sagt auch die Zeiten** auf ihrer neuen
+    Uhr („Die Zeiten stehen jetzt auf dieser Uhr: …“), denn Sehende sehen
+    die Felder wechseln. Wo keine Uhr wechselt, H11 aber die Zeiten
+    zurücksetzt, sagt er nur das: „Die Zeiten sind wieder wie vor der Wahl
+    der Zeitzone: …“. „Wie die Serie“ sagt er nur für den Rest; bei einem
+    Vorkommen folgt auf „gilt hier nicht“ der Grund aus H13.
+  - **Unter Lesefeldern nennt eine Ablehnung nur, was dort geht:** einen
+    anderen Kalender (eine Zone, die er nicht speichert; ein Ende ohne
+    eigene Zone), beim Rest mit einer Zone, die dieses Gerät nicht
+    verwenden kann, die ganze Serie.
+  - **„Zeitzone nicht ändern“ und „Ja“ (H9, H10) schweigen nie:** Behält
+    der Kern nichts, geht das Speichern trotzdem weiter und sagt, dass die
+    Zeiten nicht lesbar sind.
 
 ## Fallen, die still etwas kaputt machen würden
 

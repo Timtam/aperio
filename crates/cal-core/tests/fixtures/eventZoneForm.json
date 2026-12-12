@@ -1,5 +1,5 @@
 {
-  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d and 2e-1): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick or keeping the rule's zone does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
+  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
   "rows": [
     {
       "name": "open-kiev-beside-kyiv-is-linked",
@@ -92,7 +92,8 @@
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
-        "ruleZone": "Europe/Berlin"
+        "ruleZone": "Europe/Berlin",
+        "readOnly": null
       }
     },
     {
@@ -143,7 +144,8 @@
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
-        "ruleZone": "UTC"
+        "ruleZone": "UTC",
+        "readOnly": null
       }
     },
     {
@@ -212,7 +214,8 @@
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
-        "ruleZone": "Europe/Kyiv"
+        "ruleZone": "Europe/Kyiv",
+        "readOnly": null
       }
     },
     {
@@ -264,7 +267,8 @@
         },
         "calendarRefuses": "Europe/Berlin",
         "endZoneRefused": false,
-        "ruleZone": null
+        "ruleZone": null,
+        "readOnly": null
       }
     },
     {
@@ -327,7 +331,8 @@
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
-        "ruleZone": "Europe/Berlin"
+        "ruleZone": "Europe/Berlin",
+        "readOnly": null
       }
     },
     {
@@ -393,7 +398,8 @@
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
-        "ruleZone": "Europe/Berlin"
+        "ruleZone": "Europe/Berlin",
+        "readOnly": null
       }
     },
     {
@@ -453,7 +459,8 @@
         },
         "calendarRefuses": null,
         "endZoneRefused": false,
-        "ruleZone": "Europe/Berlin"
+        "ruleZone": "Europe/Berlin",
+        "readOnly": "occurrence"
       }
     },
     {
@@ -936,7 +943,9 @@
             "keep": "instants"
           }
         },
-        "repeatClock": "device"
+        "repeatClock": "device",
+        "dropsAnswer": false,
+        "unapplied": []
       }
     },
     {
@@ -992,7 +1001,9 @@
             "keep": "wall_times"
           }
         },
-        "repeatClock": null
+        "repeatClock": null,
+        "dropsAnswer": false,
+        "unapplied": []
       }
     },
     {
@@ -1084,7 +1095,9 @@
           "tookDefault": null
         },
         "moves": {},
-        "repeatClock": null
+        "repeatClock": null,
+        "dropsAnswer": false,
+        "unapplied": []
       }
     },
     {
@@ -1376,6 +1389,310 @@
             "tookDefault": null
           }
         }
+      }
+    },
+    {
+      "name": "view-a-form-only-shown-names-why-it-is-read",
+      "note": "A locked invitation on two zones: lines to read on its own clocks, fixed (H1, H13).",
+      "question": {
+        "op": "view",
+        "form": {
+          "editor": {
+            "isEdit": true,
+            "readOnly": true
+          },
+          "opened": {
+            "tzid": "Europe/Berlin",
+            "end_tzid": "America/New_York",
+            "all_day": false
+          },
+          "device": {
+            "zone": "Europe/Berlin"
+          },
+          "state": {
+            "start": {
+              "alone": true
+            },
+            "end": {
+              "alone": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "kind": "single",
+        "start": {
+          "placement": "read_only",
+          "clock": {
+            "kind": "zone",
+            "tzid": "Europe/Berlin"
+          },
+          "zone": "Europe/Berlin",
+          "unusable": null,
+          "notStorable": null,
+          "keepsZone": false,
+          "wait": null,
+          "marksUnusable": false
+        },
+        "end": {
+          "placement": "read_only",
+          "clock": {
+            "kind": "zone",
+            "tzid": "America/New_York"
+          },
+          "zone": "America/New_York",
+          "unusable": null,
+          "notStorable": null,
+          "keepsZone": false,
+          "wait": null,
+          "marksUnusable": false
+        },
+        "calendarRefuses": null,
+        "endZoneRefused": false,
+        "ruleZone": "Europe/Berlin",
+        "readOnly": "fixed"
+      }
+    },
+    {
+      "name": "view-the-tail-names-why-it-is-read",
+      "note": "\"Dieses und alle folgenden\": its series' zones to read, changed with the whole series (21a).",
+      "question": {
+        "op": "view",
+        "form": {
+          "editor": {
+            "isEdit": true,
+            "isOccurrence": true,
+            "scope": "this_and_future"
+          },
+          "opened": {
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "all_day": false,
+            "recurrence": {
+              "rrule": "FREQ=WEEKLY"
+            }
+          },
+          "calendar": {
+            "time_zones": "all",
+            "occurrence_zone": true
+          },
+          "now": {
+            "rrule": "FREQ=WEEKLY"
+          },
+          "device": {
+            "zone": "Europe/Berlin"
+          }
+        }
+      },
+      "expect": {
+        "kind": "series",
+        "start": {
+          "placement": "read_only",
+          "clock": {
+            "kind": "zone",
+            "tzid": "Europe/Berlin"
+          },
+          "zone": "Europe/Berlin",
+          "unusable": null,
+          "notStorable": null,
+          "keepsZone": false,
+          "wait": null,
+          "marksUnusable": false
+        },
+        "end": {
+          "placement": "read_only",
+          "clock": {
+            "kind": "zone",
+            "tzid": "Europe/Berlin"
+          },
+          "zone": "Europe/Berlin",
+          "unusable": null,
+          "notStorable": null,
+          "keepsZone": false,
+          "wait": null,
+          "marksUnusable": false
+        },
+        "calendarRefuses": null,
+        "endZoneRefused": false,
+        "ruleZone": "Europe/Berlin",
+        "readOnly": "following"
+      }
+    },
+    {
+      "name": "view-an-occurrence-with-occurrence-zone-has-pickers",
+      "note": "\"Nur dieser Termin\" where the calendar keeps an occurrence zone: a single with pickers (T9, H6).",
+      "question": {
+        "op": "view",
+        "form": {
+          "editor": {
+            "isEdit": true,
+            "isOccurrence": true,
+            "scope": "occurrence"
+          },
+          "opened": {
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "all_day": false
+          },
+          "calendar": {
+            "time_zones": "all",
+            "occurrence_zone": true
+          },
+          "now": {
+            "rrule": "FREQ=WEEKLY"
+          },
+          "device": {
+            "zone": "Europe/Berlin"
+          }
+        }
+      },
+      "expect": {
+        "kind": "single",
+        "start": {
+          "placement": "picker",
+          "clock": {
+            "kind": "zone",
+            "tzid": "Europe/Berlin"
+          },
+          "zone": "Europe/Berlin",
+          "unusable": null,
+          "notStorable": null,
+          "keepsZone": false,
+          "wait": null,
+          "marksUnusable": false
+        },
+        "end": {
+          "placement": "picker",
+          "clock": {
+            "kind": "zone",
+            "tzid": "Europe/Berlin"
+          },
+          "zone": "Europe/Berlin",
+          "unusable": null,
+          "notStorable": null,
+          "keepsZone": false,
+          "wait": null,
+          "marksUnusable": false
+        },
+        "calendarRefuses": null,
+        "endZoneRefused": false,
+        "ruleZone": "Europe/Berlin",
+        "readOnly": null
+      }
+    },
+    {
+      "name": "switch-leaving-the-whole-series-drops-the-answer-and-names-the-pick",
+      "note": "Tokyo picked and answered for the whole series, then \"Dieses und alle folgenden\": the answer goes (H11), the pick stays remembered and is named (H12), the fields move onto the series' clock keeping their instants.",
+      "question": {
+        "op": "switch",
+        "form": {
+          "editor": {
+            "isEdit": true,
+            "isOccurrence": true,
+            "scope": "series"
+          },
+          "opened": {
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "all_day": false,
+            "recurrence": {
+              "rrule": "FREQ=WEEKLY"
+            }
+          },
+          "calendar": {
+            "time_zones": "all",
+            "occurrence_zone": true
+          },
+          "now": {
+            "rrule": "FREQ=WEEKLY"
+          },
+          "device": {
+            "zone": "Europe/Berlin"
+          },
+          "instants": {
+            "startAt": "2026-12-07T09:00:00Z",
+            "endAt": "2026-12-07T10:00:00Z",
+            "baselineStart": "2026-12-07T09:00:00Z"
+          },
+          "state": {
+            "start": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              },
+              "alone": true
+            },
+            "end": {
+              "chosen": {
+                "tzid": "Asia/Tokyo"
+              }
+            },
+            "ruleClock": {
+              "tzid": "Asia/Tokyo"
+            }
+          }
+        },
+        "to": {
+          "editor": {
+            "isEdit": true,
+            "isOccurrence": true,
+            "scope": "this_and_future"
+          },
+          "opened": {
+            "tzid": "Europe/Berlin",
+            "end_tzid": "Europe/Berlin",
+            "all_day": false,
+            "recurrence": {
+              "rrule": "FREQ=WEEKLY"
+            }
+          },
+          "calendar": {
+            "time_zones": "all",
+            "occurrence_zone": true
+          },
+          "now": {
+            "rrule": "FREQ=WEEKLY"
+          }
+        }
+      },
+      "expect": {
+        "state": {
+          "start": {
+            "chosen": {
+              "tzid": "Asia/Tokyo"
+            },
+            "alone": true
+          },
+          "end": {
+            "chosen": {
+              "tzid": "Asia/Tokyo"
+            },
+            "alone": false
+          },
+          "ruleClock": null,
+          "tookDefault": null
+        },
+        "moves": {
+          "start": {
+            "clock": {
+              "kind": "zone",
+              "tzid": "Europe/Berlin"
+            },
+            "keep": "instants"
+          },
+          "end": {
+            "clock": {
+              "kind": "zone",
+              "tzid": "Europe/Berlin"
+            },
+            "keep": "instants"
+          }
+        },
+        "repeatClock": null,
+        "dropsAnswer": true,
+        "unapplied": [
+          "start",
+          "end"
+        ]
       }
     },
     {
