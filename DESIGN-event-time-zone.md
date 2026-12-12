@@ -1838,7 +1838,9 @@ Die Schritte, jeder lässt main lauffähig:
     Serie, bei „Dieses und alle folgenden“ nach einer Antwort für die ganze
     Serie), oder sagt, warum sie warten muss (138a), und welchen der beiden
     Sätze der H2 die Zeile sagt. Seit 2e-1 (H8) fragt und wartet ein
-    Umschalten nicht mehr; das tut das Speichern danach.
+    Umschalten nicht mehr; das tut das Speichern danach. Seit 2g-1 (H11)
+    fragt auch das nichts mehr für „Dieses und alle folgenden“: Der
+    Wechsel dorthin lässt die Antwort für die ganze Serie fallen.
 
     Ohne Rückfrage festgelegt, beim Bauen (Toni kann es ändern):
     - **Eine Wahl, die nicht geht, antwortet `null`:** wo kein Wähler steht,
@@ -1890,7 +1892,9 @@ Die Schritte, jeder lässt main lauffähig:
       und der Rest fragt nie.
     - **Tauscht der Umfang die Zeile** (das Vorkommen und der Serienkopf),
       verknüpft der Kern jeden Rand, den keine Wahl berührt hat, wie die
-      neue Zeile öffnet (E9). Gewählte Ränder und die Uhr der Regel bleiben.
+      neue Zeile öffnet (E9). Gewählte Ränder und die Uhr der Regel bleiben;
+      seit 2g-1 (H11) fällt die Uhr der Regel, wo der Umfang die ganze Serie
+      verlässt (`dropsAnswer`).
     - **Das getippte Ende** gilt nur, wo die Regel höchstens einmal am Tag
       wiederholt (`endIsADay`, wie `chooseZone` in `shared`): Eine Regel nach
       Stunden hält einen Zeitpunkt als Ende, den der Kern mitbewegt.
@@ -2089,7 +2093,9 @@ Die Schritte, jeder lässt main lauffähig:
       sonst `null` am Rest einer Serie („Dieses und alle folgenden“): Dort
       steht kein Wähler, die Zonen der Serie stehen zum Lesen da; was dort
       beim Speichern gilt, kommt mit 2g. Auch ein Zeitpunkt, der kein
-      RFC 3339 ist, antwortet `null`.
+      RFC 3339 ist, antwortet `null`. Seit 2g-1 (H11) steht am Rest nie
+      etwas aus: `keepRuleZone` antwortet dort „unverändert“, `null` nur
+      noch für einen solchen Zeitpunkt.
     - **Die Antwort „ändern“ ist ein Stand,** den die Hülle übernimmt und
       mit dem sie das Speichern wiederholt; danach steht nichts mehr aus.
     - **Die Markierung der Liste kommt vom Kern** (`marksUnusable`), nicht
@@ -2233,7 +2239,8 @@ Die Schritte, jeder lässt main lauffähig:
       ein anderer Kalender, der sie speichert, auf der alten Zone. Steht das
       Ende auf einer anderen Zone, die der Kalender nicht speichert, nennt
       der Satz sie. Im Rest von „Dieses und alle folgenden“, dessen
-      Speichern 2g baut, behält der Kern keine Zone.
+      Speichern 2g baut, behält der Kern keine Zone (seit 2g-1 steht dort
+      nichts mehr aus, H11).
     - **„Zeitzone nicht ändern“, das abgelehnt würde, fehlt:** Würde das
       Speichern mit der alten Zone abgelehnt, lässt die Wochentag-Frage beim
       Speichern den Knopf weg und sagt warum: „Auf Berlin bleiben geht
@@ -2502,9 +2509,13 @@ Die Schritte, jeder lässt main lauffähig:
   - **Der Satz nach dem Umschalten sagt auch die Zeiten** auf ihrer neuen
     Uhr („Die Zeiten stehen jetzt auf dieser Uhr: …“), denn Sehende sehen
     die Felder wechseln. Wo keine Uhr wechselt, H11 aber die Zeiten
-    zurücksetzt, sagt er nur das: „Die Zeiten sind wieder wie vor der Wahl
-    der Zeitzone: …“. „Wie die Serie“ sagt er nur für den Rest; bei einem
-    Vorkommen folgt auf „gilt hier nicht“ der Grund aus H13.
+    zurücksetzt (ein Vorkommen mit Wählern behält die Wahl), sagt er nur
+    das: „Die Antwort für die ganze Serie gilt hier nicht; die Zeiten
+    stehen wieder wie davor: …“. „Wie die Serie“ sagt er nur für den Rest;
+    bei einem Vorkommen folgt auf „gilt hier nicht“ der Grund aus H13. Eine
+    gewählte „keine Zone“ heißt, wie die Liste sie dort zeigte, wo sie
+    gewählt wurde: „UTC“ in einer Serie (T2), „Keine eigene Zeitzone“ bei
+    einem Einzeltermin (E10).
   - **Unter Lesefeldern nennt eine Ablehnung nur, was dort geht:** einen
     anderen Kalender (eine Zone, die er nicht speichert; ein Ende ohne
     eigene Zone), beim Rest mit einer Zone, die dieses Gerät nicht

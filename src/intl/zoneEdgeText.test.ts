@@ -342,6 +342,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
       zoneScopeAnnouncement({
         view: view(onBerlin, onBerlin, false, 'following'),
         switched: { moves: both, unapplied: ['start', 'end'], state: tokyo },
+        pickedIn: 'series',
         timesBack: true,
         fields: nineInBerlin,
         language: 'de',
@@ -353,12 +354,15 @@ describe('the sentence after a switch of the scope (H12)', () => {
     );
   });
 
-  it('says why at one occurrence, and the pick of no zone by its row', () => {
+  it('says why at one occurrence, and the pick of no zone as the list showed it there', () => {
     const noZone: EventZoneState = { ...tokyo, start: { chosen: { tzid: null }, alone: true } };
+    // From the whole series, the only way to one occurrence that reads its
+    // zone: the row of no zone was UTC there (T2).
     expect(
       zoneScopeAnnouncement({
         view: view(onBerlin, { ...onBerlin, clock: TOKYO, zone: 'Asia/Tokyo' }, false, 'occurrence'),
         switched: { moves: { start: both.start }, unapplied: ['start'], state: noZone },
+        pickedIn: 'series',
         timesBack: false,
         fields: fieldsAt('2026-09-14T07:00:00.000Z', '2026-09-14T08:00:00.000Z', BERLIN, TOKYO),
         language: 'de',
@@ -366,8 +370,29 @@ describe('the sentence after a switch of the scope (H12)', () => {
       }),
     ).toBe(
       'Zeitzone Beginn: Berlin. Die Startzeit steht jetzt auf dieser Uhr: Montag, 14. September, 09:00. ' +
-        'Die Wahl „Keine eigene Zeitzone (Uhr dieses Geräts)“ gilt hier nicht. ' +
+        'Die gewählte Zeitzone UTC gilt hier nicht. ' +
         'Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone.',
+    );
+    // From one occurrence with pickers to the tail: the row of no zone was
+    // the device's clock there (E10).
+    expect(
+      zoneScopeAnnouncement({
+        view: view(onBerlin, onBerlin, false, 'following'),
+        switched: {
+          moves: both,
+          unapplied: ['start', 'end'],
+          state: { ...noZone, end: { chosen: { tzid: null }, alone: false } },
+        },
+        pickedIn: 'single',
+        timesBack: false,
+        fields: nineInBerlin,
+        language: 'de',
+        t: de,
+      }),
+    ).toBe(
+      'Zeitzone Beginn und Ende: Berlin, wie die Serie. ' +
+        'Die Wahl „Keine eigene Zeitzone (Uhr dieses Geräts)“ gilt hier nicht. ' +
+        'Die Zeiten stehen jetzt auf dieser Uhr: Montag, 14. September, 09:00 bis 10:00.',
     );
   });
 
@@ -377,12 +402,15 @@ describe('the sentence after a switch of the scope (H12)', () => {
       zoneScopeAnnouncement({
         view: picker,
         switched: { moves: {}, unapplied: [], state: tokyo },
+        pickedIn: 'series',
         timesBack,
         fields: nineInBerlin,
         language: 'de',
         t: de,
       });
-    expect(ask(true)).toBe('Die Zeiten sind wieder wie vor der Wahl der Zeitzone: Montag, 14. September, 09:00 bis 10:00.');
+    expect(ask(true)).toBe(
+      'Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: Montag, 14. September, 09:00 bis 10:00.',
+    );
     expect(ask(false)).toBeNull();
   });
 
@@ -391,6 +419,7 @@ describe('the sentence after a switch of the scope (H12)', () => {
       zoneScopeAnnouncement({
         view: view(onBerlin, onBerlin, false, 'following'),
         switched: { moves: both, unapplied: ['start', 'end'], state: tokyo },
+        pickedIn: 'series',
         timesBack: false,
         fields: nineInBerlin,
         language: 'en',

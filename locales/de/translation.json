@@ -2048,8 +2048,8 @@
           "startOnClock": "Die Startzeit steht jetzt auf dieser Uhr: {{time}}.",
           "endOnClock": "Die Endzeit steht jetzt auf dieser Uhr: {{time}}.",
           "edgeOnClockTyped": "Die Uhrzeit steht jetzt auf dieser Uhr.",
-          "timesBack": "Die Zeiten sind wieder wie vor der Wahl der Zeitzone: {{times}}.",
-          "timesBackTyped": "Die Zeiten sind wieder wie vor der Wahl der Zeitzone."
+          "timesBack": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor: {{times}}.",
+          "timesBackTyped": "Die Antwort für die ganze Serie gilt hier nicht; die Zeiten stehen wieder wie davor."
         }
       },
       "prefillCalendarReadOnly": "Der frühere Termin liegt in „{{calendar}}\", und dorthin lassen sich keine neuen Termine schreiben. Der Kalender unten bleibt, wie er ist.",

@@ -90,8 +90,7 @@ export type { ZoneWait } from './generated/ZoneWait';
 /** This surface's door into `cal_core::event_zone_form`. */
 export interface EventZoneFormRules {
   /** One question as JSON in, the answer as JSON out; JSON `null` where an
-   *  instant is not RFC 3339, or a pick or keeping the series' zone does not
-   *  go through. */
+   *  instant is not RFC 3339, or a pick does not go through. */
   eventZoneFormJson(questionJson: string): string;
 }
 
@@ -167,7 +166,8 @@ export function switchEventZones(form: EventZoneForm, to: EventZoneSituation): Z
 }
 
 /** "Zeitzone nicht ändern" at a save's clock change (H9, H10): the start
- *  back on the rule's zone; `null` where the start shows no picker. */
+ *  back on the rule's zone; unchanged where the save settles no clock
+ *  change, `null` only where an instant is not RFC 3339. */
 export function keepRuleZone(form: EventZoneForm): ZoneChosen | null {
   return ask<ZoneChosen>({ op: 'keepRuleZone', form });
 }

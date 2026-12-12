@@ -20,6 +20,7 @@ import type { ReadOnlyReason } from './generated/ReadOnlyReason';
 import type { RepeatClock } from './generated/RepeatClock';
 import type { ZoneSwitched } from './generated/ZoneSwitched';
 import type { ZoneEdge } from './generated/ZoneEdge';
+import type { ZoneFormKind } from './generated/ZoneFormKind';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneWait } from './generated/ZoneWait';
 import type { ClockChangeRefusal } from './seriesClock';
@@ -372,16 +373,20 @@ export function repeatClockSentence(
  *   clock it now stands on, „wie die Serie“ for the tail of "Dieses und alle
  *   folgenden": „Zeitzone Beginn und Ende: Berlin, wie die Serie.“;
  * - each pick that does not apply here: „Die gewählte Zeitzone New York gilt
- *   hier nicht.“, and why for one occurrence (H13);
+ *   hier nicht.“, and why for one occurrence (H13). A pick of no zone is
+ *   named as the list showed it where it was made (`pickedIn`, the view's
+ *   kind before the switch): „UTC“ in a series (T2), „Keine eigene
+ *   Zeitzone“ in a single (E10);
  * - the times on their new clock, or, where the fields kept their clocks but
  *   dropping the whole series' answer put the times back (H11,
- *   `timesBack`, the shell's), those.
+ *   `timesBack`, the shell's), that the answer does not apply and the times.
  *
  * `view` is the core's view after the switch, `fields` the fields after it.
  */
 export function zoneScopeAnnouncement(args: {
   view: EventZoneView;
   switched: Pick<ZoneSwitched, 'moves' | 'unapplied' | 'state'>;
+  pickedIn: ZoneFormKind;
   timesBack: boolean;
   fields: ClockFields;
   language: string;
@@ -407,7 +412,7 @@ export function zoneScopeAnnouncement(args: {
   const picks = new Set(unapplied.map((edge) => state[edge].chosen?.tzid ?? null));
   for (const zone of picks) {
     parts.push(
-      zone === null
+      zone === null && args.pickedIn === 'single'
         ? t(key('unappliedNoZone'), { choice: t('dialogs.seriesTimeZone.noOwnZone') })
         : t(key('unapplied'), { clock: zoneCityName(zone) }),
     );

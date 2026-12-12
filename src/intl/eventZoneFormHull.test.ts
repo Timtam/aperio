@@ -29,6 +29,7 @@ import {
   type EventZoneForm,
   type EventZoneState,
   type RuleFacts,
+  type ZoneChanges,
   type ZoneReference,
   type ZoneSaveRefusal,
 } from '../../shared/eventZoneForm';
@@ -747,6 +748,17 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     // A pick or a keep that applied no answer moves nothing.
     const kept = keepRuleZoneStep(form, fields)!;
     expect([kept.moved, answeredReference(opened, kept)]).toEqual([null, opened]);
+  });
+
+  it('a refusal under lines to read says why they are only read', () => {
+    // The tail moved into a calendar that cannot keep the series' zone: no
+    // zone can be chosen there, so the words name another calendar.
+    const name = 'save-a-moved-tail-the-calendar-cannot-keep-is-refused';
+    const row = contract.rows.find((r) => r.name === name)!;
+    const { form, changed } = row.question as unknown as { form: EventZoneForm; changed?: ZoneChanges };
+    const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', BERLIN);
+    const step = zoneSaveStep(form, changed ?? { times: false, rule: false }, fields, WEEKLY);
+    expect(step.kind === 'refused' && step.readOnly).toBe('following');
   });
 
   it('a refusal comes before the clock change', () => {
