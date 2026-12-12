@@ -2604,6 +2604,83 @@ Die Schritte, jeder lässt main lauffähig:
   - **Das Handy folgt in 2g-3;** die Hilfe sagt, dass es „Nur diesen Termin“
     bis dahin auf der Uhr des Geräts zeigt.
 
+  **2g-2c gebaut, die ganze Serie aus einem Vorkommen und der Rest einer
+  Serie (E1, E9, 95a, 135a):** Die ganze Serie, aus einem ihrer Vorkommen
+  geöffnet, fragt den Kern, sobald die Serie geladen ist: Die Felder stehen
+  auf den Uhren der Serie, beide Ränder haben Knöpfe. Die Wochentagsfrage
+  fragt nach dem Beginn der Serie selbst (`RuleFacts.fromOccurrence`); eine
+  Antwort verschiebt das Vorkommen in den Feldern, wie sie jedes verschiebt,
+  und die Ansage sagt „Der Termin beginnt jetzt am …“. Gemessen wird danach
+  an der Stelle, an die die Antwort das Vorkommen gesetzt hat
+  (`ZoneApplied.baselineStart`, im Formular `zoneBaseline`); das Feld
+  Wiederholung, sein Satz, das Ende und das Speichern lesen die Serie, wie
+  die Antwort sie lässt, sodass keine Antwort zweimal zählt. Das Speichern
+  schreibt die Zonen des Kerns und rückt die geänderten Vorkommen um die
+  Minuten der Antwort (95a). Der Rest von „Dieses und alle folgenden“, als
+  neue Serie nach dem Schnitt wie als ganze Serie ab ihrem ersten Vorkommen,
+  schreibt die Zonen des Kerns; ein Rest ohne Wiederholung, der Uhrzeiten
+  bekommt, nimmt so die Zone des Geräts (E1). Der Umfang im Formular bleibt
+  bis 2g-2d zurückgehalten; „Ganze Serie“ vor dem Öffnen öffnet weiter die
+  Serie selbst. Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Vor dem Laden fragt und schreibt der Editor nichts:** Ein Knopf für
+    die Zeitzone oder Speichern, während die Serie noch lädt, wartet, bis
+    sie da ist, und geht dann weiter: Die Liste öffnet sich, das Speichern
+    läuft. Lädt sie nicht, steht der Satz aus 135a an der Stelle des
+    Beginns und wird beim Öffnen gesagt; wiederholt sie sich nicht mehr,
+    sagen Knopf und Speichern „… wiederholt sich nicht mehr“. Das gilt auch
+    für den Rest einer Serie: Sonst schriebe ein schnelles Speichern die
+    Zonen der Zeile, etwa eines veralteten Zwischenspeichers, über den
+    ganzen Rest.
+  - **Ein geändertes Vorkommen (eine Zeile des Anbieters) behält seine
+    Zeiten,** wenn die Serie auf eine andere Uhr zieht; 95a rückt nur
+    seinen Platz. Es trägt keine eigene Regel und keine Löschungen: Der
+    Kern und die Wochentagsfrage lesen die Regel der Serie, solange das
+    Formular sie nicht ändert, wie das Speichern sie schreibt, und die
+    Löschungen der Serie.
+  - **Die Ränder öffnen, wie die Serie sie liest:** Trägt ein geändertes
+    Vorkommen andere Zonen als seine Serie (T9), oder eine veraltete Zeile
+    andere als ihr Kopf, öffnen sie nach dem Laden wie die Serie, solange
+    das Formular unberührt ist: Sie gehören zu seinem Ausgangsstand, wie die
+    privaten Erinnerungen, die danach noch kommen dürfen (Prüfrunde 2). Ein
+    eigenes Ende der Serie (E7) bleibt so bei einer Wahl am Beginn stehen.
+    Beim Zurückschalten auf „Nur dieser Termin“ stellt 2g-2d die Ränder des
+    Vorkommens wieder her (H11).
+  - **Ein Kalender ohne Zonen** (`time_zones: none`, das erklärt nur ein
+    Plugin) bekommt den Rest ohne Zone, wie der Kern es sagt; Grenze und
+    Ausnahmen rechnet `tailSeriesFor` dort weiter auf der Zone der Serie.
+  - **`tailSeriesFor` bleibt, wie es ist:** Der Desktop schreibt die Zonen
+    des Kerns darüber. Das Handy liest es bis 2g-3 unverändert, die
+    Übertragung an Kopien einer Gruppe erreicht den Zweig ohne Regel nie.
+  - **Die Wochentagsfrage nennt den Beginn der Serie als solchen, mit
+    Jahr:** „In Tokio fällt der Beginn der Serie auf Dienstag, 3. November
+    2026, 05:00; …“. Die Felder zeigen das Vorkommen, und der Beginn der
+    Serie kann Jahre zurückliegen (`weekdayQuestion`, `ofSeries`; Prüfrunde
+    1).
+  - **„Wiederholt sich …“ nach einer Wahl nur, wo die Antwort die Regel der
+    Serie umschreibt:** Verglichen wird mit der Regel, mit der der Kern
+    gefragt wurde, nicht mit der leeren eines geänderten Vorkommens; die
+    Tage liest die Ansage vom Beginn der Serie, nicht vom Datum des
+    Vorkommens (`zonePickAnnouncement`, `ruleDay`; Prüfrunde 1).
+  - **Der Fokus bleibt im Dialog, wenn das Laden ein Zonenfeld umbaut:**
+    Wird aus dem Knopf die Zeile aus 135a, fällt der Knopf am Ende weg oder
+    wird aus einer Lesezeile ein Knopf (ein Vorkommen aus Microsoft 365, H4),
+    geht der Fokus zu dem, was jetzt am selben Rand steht, sonst zur Zeile
+    am Beginn, die sagt, warum, sonst zum Titel (Prüfrunde 2).
+  - **Wartet ein Speichern auf die Serie, sagt nur seine Meldung, dass sie
+    nicht geladen werden konnte,** nicht noch einmal die Ansage des Ladens
+    (Prüfrunde 2).
+  - **Das Handy folgt in 2g-3.**
+
+  Kein Weg öffnet ein geändertes Vorkommen (eine Zeile des Anbieters)
+  bearbeitbar als ganze Serie, auch nach 2g-2d nicht: Eine Erinnerung öffnet
+  es mit „Nur diesen Termin“, die Frage nach dem Umfang öffnet für „Ganze
+  Serie“ die Serie selbst, und das Feld „Anwenden auf“ erscheint nur ohne
+  vorgewählten Umfang. Die Zweige dafür (95a, `fromOccurrence.changed`)
+  erreichen nur Tests. Käme ein Weg dazu, müsste das Formular die Regel der
+  Serie halten, sobald sie geladen ist: Sonst zeigt das Feld Wiederholung
+  „keine“, nimmt nach einer Wahl still die Regel der Serie an, und
+  ausschalten wirkt nicht (Prüfrunden 1 und 2).
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

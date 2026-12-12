@@ -105,7 +105,11 @@ export function edgesRangeText(fields: ClockFields, language: string, t: Transla
  * from an occurrence, whose fields hold that occurrence.
  *
  * `clock` is the clock the picked edge stands on after the pick (the core's
- * view), `fields` the fields after the pick and its answer.
+ * view), `fields` the fields after the pick and its answer. `ruleDay` is the
+ * day (`YYYY-MM-DD` on the rule's clock) the rewritten rule's days are read
+ * from where that is not the start in the fields: the series' own start
+ * where the fields hold one of its occurrences; `null` or left out reads
+ * them from the start field's day.
  */
 export function zonePickAnnouncement(args: {
   edge: ZoneEdge;
@@ -116,6 +120,7 @@ export function zonePickAnnouncement(args: {
   fields: ClockFields;
   startMoved: boolean;
   rewritten: string | null;
+  ruleDay?: string | null;
   language: string;
   t: Translate;
 }): string {
@@ -133,7 +138,7 @@ export function zonePickAnnouncement(args: {
   if (moved !== null) parts.push(moved);
   // The rule's days from the start's day on its own clock.
   if (args.rewritten !== null && edgeTimeText(fields, 'start', language) !== null) {
-    const days = daysOn(args.rewritten, fields.start.date, language, t);
+    const days = daysOn(args.rewritten, args.ruleDay ?? fields.start.date, language, t);
     parts.push(closed(t('dialogs.event.zone.announce.repeats', { days })));
   }
   return parts.join(' ');

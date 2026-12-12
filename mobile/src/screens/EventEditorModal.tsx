@@ -688,8 +688,10 @@ export default function EventEditorModal({
   // keep the rules they had (`zonesToSave`, `occurrenceZonesToSave`). Read on
   // every render, as a lock or an import's way in can settle after the load.
   // Mirrors the desktop, except that the desktop asks the core for a form
-  // only shown since 2g-2a (H1) and for "Nur dieser Termin" since 2g-2b
-  // (E11, H6, H13); the phone follows in 2g-3.
+  // only shown since 2g-2a (H1), for "Nur dieser Termin" since 2g-2b (E11,
+  // H6, H13), and for a whole series opened from an occurrence, and the
+  // zones "this and all following" writes, since 2g-2c; the phone follows in
+  // 2g-3.
   // An occurrence of a series that lost its rule on another device reads as
   // the plain event it degrades to (`zoneEditingOf`).
   const zoneIsOccurrence =
@@ -2375,6 +2377,7 @@ export default function EventEditorModal({
             zone: step.newZone,
             language: i18n.language,
             t,
+            ofSeries: asked.occurrenceOf !== null,
             atSave: true,
             keepRefused:
               step.keepRefusal === null
@@ -3808,6 +3811,7 @@ export default function EventEditorModal({
       zone: pick.kind === 'zone' ? pick.zone : null,
       language: i18n.language,
       t,
+      ofSeries: question.occurrenceOf !== null,
     });
     showWeekdayAlert(text, (answer) => {
       if (answer === null) {

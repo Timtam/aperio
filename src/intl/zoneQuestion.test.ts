@@ -60,6 +60,23 @@ describe('the weekday question (138a)', () => {
     });
   });
 
+  it("names the series' start as the series', with its year, where the fields hold an occurrence", () => {
+    const change = askAbout('FREQ=WEEKLY;BYDAY=SU,WE');
+    const asked = {
+      change,
+      start: SUNDAY_LATE,
+      rrule: 'FREQ=WEEKLY;BYDAY=SU,WE',
+      zone: BERLIN,
+      ofSeries: true,
+    };
+    expect(weekdayQuestion({ ...asked, language: 'de', t: de }).message).toBe(
+      'In Berlin fällt der Beginn der Serie auf Montag, 23. November 2026, 00:30; die Regel sagt jeden Mittwoch und Sonntag.',
+    );
+    expect(weekdayQuestion({ ...asked, language: 'en', t: en }).message).toBe(
+      "In Berlin the series' start falls on Monday, November 23, 2026, 12:30 AM; the rule says every Wednesday and Sunday.",
+    );
+  });
+
   it('words a series that lost its Berlin zone: the rule keeps the start', () => {
     const change = askAbout('FREQ=WEEKLY;BYDAY=MO');
     const question = weekdayQuestion({

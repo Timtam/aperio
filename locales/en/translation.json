@@ -2723,6 +2723,7 @@
         "title": "Which weekday should apply?",
         "titleNone": "New time zone not possible",
         "message": "In {{clock}} the start falls on {{start}}; the rule says {{days}}.",
+        "messageOfSeries": "In {{clock}} the series' start falls on {{start}}; the rule says {{days}}.",
         "messageNone": "The series cannot be moved onto {{clock}}: {{reasons}}.",
         "ownDays": "its own days",
         "keep": "Don't change the time zone",
