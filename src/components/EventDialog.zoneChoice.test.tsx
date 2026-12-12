@@ -1808,7 +1808,8 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       deviceInBerlin();
       // A series without a zone, every month at 23:30 UTC on the 2nd: on
       // this device's clock, where one occurrence's fields stand, it can be
-      // the 3rd.
+      // the 3rd. (That clock is the machine's in a test: east of UTC, as in
+      // Auckland or Berlin, it is the 3rd; elsewhere the test cannot tell.)
       const monthly = {
         ...UTC_SERIES,
         id: 'ev-mu',
@@ -1838,13 +1839,14 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
 
     it('reads a month day for an occurrence its calendar changed where it is noted, under "Nur diesen Termin"', async () => {
       deviceInBerlin();
-      // Its 12 November occurrence, moved by its calendar to Friday the 13th:
-      // the row carries no rule of its own.
+      // Its 12 November occurrence, moved by its calendar to Friday the 13th
+      // at 00:30 in Berlin, still the 12th in UTC: the row carries no rule
+      // of its own, so no series zone, and its own zone stands in.
       const moved = {
         ...MO_TH,
         id: 'ev-mt::rid::2026-11-12T20:00:00Z',
-        start: '2026-11-13T20:00:00.000Z',
-        end: '2026-11-13T21:00:00.000Z',
+        start: '2026-11-12T23:30:00.000Z',
+        end: '2026-11-13T00:30:00.000Z',
         recurrence: null,
       } as unknown as CalendarEvent;
       await openFromReminder(MO_TH, moved);
@@ -1903,6 +1905,31 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       const days = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'].filter((_, i) => shown[i]).join(',');
       expect(updatesSent()[0].recurrence?.rrule).toMatch(new RegExp(`BYDAY=${days}(;|$)`));
       expect(updatesSent()[0].start).toBe(MO_TH.start);
+    });
+
+    it('reads a month day the rule leaves to its start at the series\' start for the whole series', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(WHOLE);
+      // Monthly from Thursday 10 December, for the whole series: it starts
+      // on Monday 2 November, so it repeats on the 2nd.
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+        target: { value: 'MONTHLY' },
+      });
+      await settle();
+      const on = () =>
+        (screen.getByRole('combobox', { name: /^wiederholen am$/i }) as HTMLSelectElement)
+          .selectedOptions[0].textContent;
+      expect(on()).toBe('am 2.');
+      fireEvent.change(screen.getByRole('spinbutton', { name: /^alle wie viele monate$/i }), {
+        target: { value: '2' },
+      });
+      await settle();
+      expect(on()).toBe('am 2.');
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].start).toBe(MO_TH.start);
+      expect(updatesSent()[0].recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
     });
 
     it('keeps the days of a rule changed while the series loads, and writes them', async () => {

@@ -2749,18 +2749,22 @@ Die Schritte, jeder lässt main lauffähig:
     den sie nicht nennt, und das Ende, das es vorschlägt (`ruleStartDay`);
     eine Änderung schreibt es dort hinein. Das gilt ebenso für einen
     Termin, den der Kalender einzeln geändert hat und der darum selbst
-    keine Regel trägt. Beim Wechsel zu einem Umfang, der sie schreibt, rückt sie von
-    dort mit dem Datum, wie eine unberührte, und das Ende-Datum liest sich
-    an demselben Beginn. Eine Uhrzeit, die die Uhr überspringt, nennt
+    keine Regel trägt; bis die Serie geladen ist, steht seine eigene Zone
+    für die der Serie. Beim Wechsel zu einem Umfang, der sie schreibt,
+    rückt sie von dort mit dem Datum, wie eine unberührte, und das
+    Ende-Datum liest sich an demselben Beginn. Bei der ganzen Serie aus
+    einem Termin liest das Feld diese Teile am Beginn der Serie, von dem
+    aus das Speichern sie schreibt, nicht am Tag des Termins (Prüfrunde 9;
+    älter als 2g-2d). Eine Uhrzeit, die die Uhr überspringt, nennt
     dagegen einen Tag: Das Feld liest die Wiederholung an dem Tag, den das
     Datum zeigt (mit dem Versatz von vor oder nach der Umstellung, je
     nachdem, welcher auf diesem Tag bleibt, `ruleFrameInstant`), und eine
     Wiederholung, die du dort änderst, gilt als an diesem Tag gesetzt;
     Speichern lehnt die Uhrzeit weiter ab (Prüfrunden 2 bis 8; der Fehler
-    war älter als 2g-2d). Offen und älter: Wer die Regel ändert, während
-    „Ganztägig“ an ist, und es danach ausschaltet, dessen gemerkter Beginn
-    liest sich auf einer Zone westlich des Geräts als Vortag; die Regel
-    rückt dann um einen Tag (TODO.md B14).
+    war älter als 2g-2d). Offen: Wer die Regel ändert, während
+    „Ganztägig“ an ist, und es danach ausschaltet, dessen Regel kann einen
+    Tag danebenliegen, weil der gemerkte Beginn die Art des Formulars nicht
+    kennt (älter als 2g-2d; TODO.md B14).
   - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
     Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
     weiterpfeilt, hört den letzten; wer zurückgenommene Antworten verpasst,

@@ -1430,7 +1430,14 @@ Vorschläge sind nicht aufgenommen.
       merken und in `setAtIn` bei anderer Art den Tag des Formulars
       vergleichen, also den Beginn des Rahmens um die Tage zurückschieben,
       um die sich das Datum seither bewegt hat (`moveSeriesInstant`). Das
-      Handy in 2g-3 darauf mit prüfen.
+      Handy in 2g-3 darauf mit prüfen. Zweite Form (Prüfrunde 9): Unter
+      „Nur diesen Termin“ mit „Ganztägig“ an liest `ruleStartDay` den
+      gemerkten Beginn auf den Tagen des Geräts (Serie New York 20:00,
+      Gerät Berlin: der 14. statt des 13.); eine Änderung schreibt den 14.
+      in die Regel, und nach „Ganztägig“ aus und dem Wechsel zum Rest
+      bleibt er. Mit festgehaltener Art in `RuleSetAt` muss auch
+      `ruleStartDay` den Tag in der Art lesen, in der die Regel später
+      geschrieben wird.
 - [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
       Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
       Worten, mit der Erklärung des Anbieters. Die allgemeinen

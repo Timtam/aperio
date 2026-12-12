@@ -447,9 +447,11 @@ interface ZoneUnanswered {
  *  Termin", or a start date or time half typed), the field shows it as
  *  noted, unmoved, the parts it derives from the start too
  *  (`ruleStartDay`): a rule changed there keeps the start it was noted at,
- *  or the opened one. A start noted while the form had the other kind
- *  (all-day or timed) is still read as an instant, which on a series' zone
- *  west of this device names the day before (TODO.md B14). */
+ *  or the opened one. The record does not know the form's kind: a start
+ *  noted while the form was all-day (this device's midnight) and read once
+ *  it is timed again names the day before on a series' zone west of this
+ *  device, and a month day written while "Ganztägig" was on under "Nur
+ *  dieser Termin" stays when it is off again (TODO.md B14). */
 interface RuleSetAt {
   at: string;
   formStart: string;
@@ -1826,23 +1828,30 @@ export function EventDialog({
     ? (ruleFrame?.written ?? ruleSetAt?.at ?? endFactsSeries?.start ?? null)
     : null;
   // The day the repeat field derives the parts a rule leaves to its start
-  // from (a monthly or yearly day it does not name, the end it offers): the
-  // form's start date, and where no frame reads a rule a later scope may
-  // write (a stored one, or any an occurrence gets) the day of the start it
-  // is noted at (`noteRuleStart`), read as a frame will read it
-  // (`movedTailRule`): on the series' clock, or on this device's days where
-  // the form's kind is not the series'. So those parts stay unmoved with the
-  // rest of it, also where the fields stand on another clock (the
-  // occurrence's own), and a change writes them at the start it is noted at.
+  // from (a monthly or yearly day it does not name, the end it offers), read
+  // as a frame reads days (`movedTailRule`): on the series' clock, or on
+  // this device's days where the form's kind is not the series'. The form's
+  // start date where the rule is written from it; the series' own start
+  // where the whole series opened from an occurrence writes it there; and
+  // where no frame reads a rule a later scope may write (a stored one, or
+  // any an occurrence gets) the start it is noted at (`noteRuleStart`). So
+  // those parts stay unmoved with the rest of it, also where the fields
+  // stand on another clock (the occurrence's own), and a change writes them
+  // at the start the save moves the rule from.
   const ruleStartDay = (() => {
-    if (!isEdit || !event || !(storedRule || isOccurrence) || ruleFrame !== null) {
-      return fields.start.date;
-    }
-    const noted = ruleSetAt?.formStart ?? event.start;
+    if (!isEdit || !event) return fields.start.date;
     const seriesAllDay = endFactsSeries?.all_day ?? false;
-    return form.allDay === seriesAllDay
-      ? seriesDayKey(noted, seriesZone, seriesAllDay)
-      : seriesDayKey(noted, null, true);
+    // An occurrence its calendar changed carries no rule, so its row names
+    // no series zone (`seriesZoneOf`): until the series loads, its own zone
+    // stands in.
+    const zone =
+      seriesZone ??
+      (isOccurrence && !event.recurrence && !wholeSeriesMaster ? (event.tzid ?? null) : null);
+    const dayOf = (at: string) =>
+      form.allDay === seriesAllDay ? seriesDayKey(at, zone, seriesAllDay) : seriesDayKey(at, null, true);
+    if (ruleFrame !== null) return ruleFrame.seriesFrame ? dayOf(ruleFrame.written) : fields.start.date;
+    if (!(storedRule || isOccurrence)) return fields.start.date;
+    return dayOf(ruleSetAt?.formStart ?? event.start);
   })();
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
