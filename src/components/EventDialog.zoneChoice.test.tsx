@@ -1792,9 +1792,9 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await settle();
       expect(on()).toBe('am 2.');
       // "Diesen und alle folgenden" moves it the day the date moved, as an
-      // untouched rule: the 3rd.
+      // untouched rule: the 3rd. (The choice's words come from the start
+      // date there, so only the save shows the day.)
       await scope(TAIL);
-      expect(on()).toBe('am 3.');
       save();
       await waitFor(() => expect(calls('create_event')).toHaveLength(1));
       const request = (calls('create_event')[0][1] as {
@@ -1802,6 +1802,77 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       }).request;
       expect(request.recurrence.rrule).toMatch(/(^|;)INTERVAL=2(;|$)/);
       expect(request.recurrence.rrule).toMatch(/(^|;)BYMONTHDAY=3(;|$)/);
+    });
+
+    it('reads a month day the rule leaves to its start on the series\' clock, not the occurrence\'s', async () => {
+      deviceInBerlin();
+      // A series without a zone, every month at 23:30 UTC on the 2nd: on
+      // this device's clock, where one occurrence's fields stand, it can be
+      // the 3rd.
+      const monthly = {
+        ...UTC_SERIES,
+        id: 'ev-mu',
+        start: '2026-11-02T23:30:00.000Z',
+        end: '2026-11-03T00:30:00.000Z',
+        recurrence: { rrule: 'FREQ=MONTHLY', exceptions: [] },
+      } as unknown as CalendarEvent;
+      await openFromReminder(monthly, occurrence(monthly, '2026-12-02T23:30:00.000Z'));
+      const on = () =>
+        (screen.getByRole('combobox', { name: /^wiederholen am$/i }) as HTMLSelectElement)
+          .selectedOptions[0].textContent;
+      expect(on()).toBe('am 2.');
+      fireEvent.change(screen.getByRole('spinbutton', { name: /^alle wie viele monate$/i }), {
+        target: { value: '2' },
+      });
+      await settle();
+      // The date never moved: the tail repeats on the 2nd.
+      await scope(TAIL);
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as {
+        request: { recurrence: { rrule: string } };
+      }).request;
+      expect(request.recurrence.rrule).toMatch(/(^|;)INTERVAL=2(;|$)/);
+      expect(request.recurrence.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
+    });
+
+    it('reads a month day for an occurrence its calendar changed where it is noted, under "Nur diesen Termin"', async () => {
+      deviceInBerlin();
+      // Its 12 November occurrence, moved by its calendar to Friday the 13th:
+      // the row carries no rule of its own.
+      const moved = {
+        ...MO_TH,
+        id: 'ev-mt::rid::2026-11-12T20:00:00Z',
+        start: '2026-11-13T20:00:00.000Z',
+        end: '2026-11-13T21:00:00.000Z',
+        recurrence: null,
+      } as unknown as CalendarEvent;
+      await openFromReminder(MO_TH, moved);
+      // A day later, monthly, every two months: on the 13th, where the row
+      // opened, as the field shows it there.
+      fireEvent.change(input(/^startdatum$/i), { target: { value: '2026-11-14' } });
+      await settle();
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+        target: { value: 'MONTHLY' },
+      });
+      await settle();
+      const on = () =>
+        (screen.getByRole('combobox', { name: /^wiederholen am$/i }) as HTMLSelectElement)
+          .selectedOptions[0].textContent;
+      expect(on()).toBe('am 13.');
+      fireEvent.change(screen.getByRole('spinbutton', { name: /^alle wie viele monate$/i }), {
+        target: { value: '2' },
+      });
+      await settle();
+      // "Diesen und alle folgenden" moves it the day the date moved: the
+      // 14th, the day the tail starts on.
+      await scope(TAIL);
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as {
+        request: { recurrence: { rrule: string } };
+      }).request;
+      expect(request.recurrence.rrule).toMatch(/(^|;)BYMONTHDAY=14(;|$)/);
     });
 
     it('writes a rule set at a first occurrence moved to another day from the series\' own start', async () => {

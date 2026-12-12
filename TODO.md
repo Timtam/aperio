@@ -1419,6 +1419,18 @@ Vorschläge sind nicht aufgenommen.
       sicheres Signal: den Host-Tests darauf warten lassen (der Host hält den
       Schreiber in `writer`). Aus Prüfrunde 1 der wackligen Tests
       (2026-11-30).
+- [ ] **Wiederholung bei „Ganztägig“ geändert, dann ausgeschaltet: rückt
+      einen Tag** (älter als 2g-2d, Prüfrunde 8 von PR #271, 2026-12-12).
+      Eine Serie auf einer Zone westlich des Geräts (Gerät Berlin, Serie
+      New York, monatlich am 2.): „Ganztägig“ an, Intervall 2, „Ganztägig“
+      aus. Der gemerkte Beginn (`RuleSetAt.at`) ist die Mitternacht des
+      Geräts, die `movedTailRule` auf der Uhr der Serie als Vortag liest;
+      das Feld und das Speichern schieben die Regel auf den 3., obwohl das
+      Datum blieb. Weg: in `RuleSetAt` die Art (ganztägig oder Uhrzeit)
+      merken und in `setAtIn` bei anderer Art den Tag des Formulars
+      vergleichen, also den Beginn des Rahmens um die Tage zurückschieben,
+      um die sich das Datum seither bewegt hat (`moveSeriesInstant`). Das
+      Handy in 2g-3 darauf mit prüfen.
 - [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
       Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
       Worten, mit der Erklärung des Anbieters. Die allgemeinen

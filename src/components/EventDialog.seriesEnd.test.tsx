@@ -596,20 +596,20 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     const tail = screen.getByRole('radio', { name: /^diesen und alle folgenden$/i });
     fireEvent.click(tail);
     await settle();
-    // At 18:30 the rule is touched and put back: set at that start.
-    fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '18:30' } });
+    // At 19:30 the end is typed: through 12 November there, set at that
+    // start. Read at 19:00, the start the row opened with, the same rule
+    // would end a day earlier.
+    fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '19:30' } });
     await settle();
-    const every = screen.getByRole('spinbutton', { name: /^alle wie viele tage$/i });
-    fireEvent.change(every, { target: { value: '2' } });
-    fireEvent.change(every, { target: { value: '1' } });
+    fireEvent.change(endField('new york'), { target: { value: '2026-11-12' } });
     await settle();
-    const set = endField('new york').value;
-    // "Nur dieser Termin" shows that rule as set, its end read at 18:30.
+    expect(endField('new york').value).toBe('2026-11-12');
+    // "Nur dieser Termin" shows that rule as set, its end read at 19:30.
     const only = screen.getByRole('radio', { name: /^nur diesen termin$/i }) as HTMLInputElement;
     fireEvent.click(only);
     await settle();
     expect(only.checked).toBe(true);
-    expect(endField('new york').value).toBe(set);
+    expect(endField('new york').value).toBe('2026-11-12');
   });
 
   it("reads and spells an end at the blind spot on the series' zone, with the scope in the form", async () => {

@@ -2744,17 +2744,23 @@ Die Schritte, jeder lässt main lauffähig:
     halb getippt sind, behält eine Wiederholung, die du änderst, den Beginn,
     bei dem du sie zuletzt gesetzt hast, sonst den, mit dem der Termin
     geöffnet wurde. Auch was die Regel ihrem Beginn überlässt, zeigt das
-    Feld an diesem Beginn: einen Tag im Monat, den sie nicht nennt, und das
-    Ende, das es vorschlägt (`ruleStartDay`); eine Änderung schreibt es dort
-    hinein. Beim Wechsel zu einem Umfang, der sie schreibt, rückt sie von
+    Feld an diesem Beginn, gelesen auf der Uhr der Serie wie beim Wechsel,
+    auch wo die Felder auf der Uhr des Termins stehen: einen Tag im Monat,
+    den sie nicht nennt, und das Ende, das es vorschlägt (`ruleStartDay`);
+    eine Änderung schreibt es dort hinein. Das gilt ebenso für einen
+    Termin, den der Kalender einzeln geändert hat und der darum selbst
+    keine Regel trägt. Beim Wechsel zu einem Umfang, der sie schreibt, rückt sie von
     dort mit dem Datum, wie eine unberührte, und das Ende-Datum liest sich
     an demselben Beginn. Eine Uhrzeit, die die Uhr überspringt, nennt
     dagegen einen Tag: Das Feld liest die Wiederholung an dem Tag, den das
     Datum zeigt (mit dem Versatz von vor oder nach der Umstellung, je
     nachdem, welcher auf diesem Tag bleibt, `ruleFrameInstant`), und eine
     Wiederholung, die du dort änderst, gilt als an diesem Tag gesetzt;
-    Speichern lehnt die Uhrzeit weiter ab (Prüfrunden 2 bis 7; der Fehler
-    war älter als 2g-2d).
+    Speichern lehnt die Uhrzeit weiter ab (Prüfrunden 2 bis 8; der Fehler
+    war älter als 2g-2d). Offen und älter: Wer die Regel ändert, während
+    „Ganztägig“ an ist, und es danach ausschaltet, dessen gemerkter Beginn
+    liest sich auf einer Zone westlich des Geräts als Vortag; die Regel
+    rückt dann um einen Tag (TODO.md B14).
   - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
     Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
     weiterpfeilt, hört den letzten; wer zurückgenommene Antworten verpasst,
