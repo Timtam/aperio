@@ -1960,6 +1960,65 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(updatesSent()[0].recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
     });
 
+    it('reads a month day at the series\' start for the whole series also where nothing was set there', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(WHOLE);
+      // The time cleared first: the rule is the series', read where it starts.
+      fireEvent.change(input(/^startzeit$/i), { target: { value: '' } });
+      await settle();
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+        target: { value: 'MONTHLY' },
+      });
+      await settle();
+      const on = () =>
+        (screen.getByRole('combobox', { name: /^wiederholen am$/i }) as HTMLSelectElement)
+          .selectedOptions[0].textContent;
+      expect(on()).toBe('am 2.');
+      fireEvent.change(screen.getByRole('spinbutton', { name: /^alle wie viele monate$/i }), {
+        target: { value: '2' },
+      });
+      await settle();
+      fireEvent.change(input(/^startzeit$/i), { target: { value: '21:00' } });
+      await settle();
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].recurrence?.rrule).toMatch(/(^|;)BYMONTHDAY=2(;|$)/);
+    });
+
+    it('reads a month day set for the whole series at the occurrence under "Diesen und alle folgenden", also with the time half typed', async () => {
+      deviceInBerlin();
+      await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));
+      await scope(WHOLE);
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+        target: { value: 'MONTHLY' },
+      });
+      await settle();
+      const on = () =>
+        (screen.getByRole('combobox', { name: /^wiederholen am$/i }) as HTMLSelectElement)
+          .selectedOptions[0].textContent;
+      expect(on()).toBe('am 2.');
+      // The tail reads the rule from the occurrence, the 10th; so does the
+      // field while the time is cleared.
+      await scope(TAIL);
+      expect(on()).toBe('am 10.');
+      fireEvent.change(input(/^startzeit$/i), { target: { value: '' } });
+      await settle();
+      expect(on()).toBe('am 10.');
+      fireEvent.change(screen.getByRole('spinbutton', { name: /^alle wie viele monate$/i }), {
+        target: { value: '2' },
+      });
+      await settle();
+      fireEvent.change(input(/^startzeit$/i), { target: { value: '21:00' } });
+      await settle();
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as {
+        request: { recurrence: { rrule: string } };
+      }).request;
+      expect(request.recurrence.rrule).toMatch(/(^|;)BYMONTHDAY=10(;|$)/);
+    });
+
     it('reads a month day for the whole series at its start while the end time is half typed', async () => {
       deviceInBerlin();
       await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));

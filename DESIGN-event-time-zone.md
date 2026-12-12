@@ -2755,9 +2755,10 @@ Die Schritte, jeder lässt main lauffähig:
     Ende-Datum liest sich an demselben Beginn. Bei der ganzen Serie aus
     einem Termin liest das Feld diese Teile am Beginn der Serie, von dem
     aus das Speichern sie schreibt, nicht am Tag des Termins, auch solange
-    das Ende halb getippt ist; eine dort gesetzte Wiederholung liest sich
-    ohne Rahmen weiter an diesem Beginn (Prüfrunden 9 und 10; älter als
-    2g-2d). Offen und älter: Bei „Diesen und alle folgenden“ ab einem
+    Beginn oder Ende halb getippt sind. Ohne Uhrzeit liest das Feld den
+    gemerkten Beginn so, wie der gewählte Umfang ihn liest: bei der ganzen
+    Serie an ihrem Beginn, bei „Diesen und alle folgenden“ am Termin
+    (Prüfrunden 9 bis 11; älter als 2g-2d). Offen und älter: Bei „Diesen und alle folgenden“ ab einem
     ersten Termin, den der Kalender auf einen anderen Tag gelegt hat,
     schreibt das Speichern die Serie ab ihrem Beginn neu, das Feld liest
     diese Teile aber noch am Tag des Termins (TODO.md B14). Eine Uhrzeit, die die Uhr überspringt, nennt

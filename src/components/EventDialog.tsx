@@ -1671,75 +1671,99 @@ export function EventDialog({
   // occurrence as the answers leave them, as the save reads it, so an answer
   // is never counted twice; until that series is loaded the field reads the
   // occurrence itself. The start the user set the rule at is read in the same
-  // frame (`setAt`, `RuleSetAt`).
-  const ruleFrame = useMemo((): {
-    from: string;
-    opened: string;
-    written: string;
-    /** The form's own start, which `written` reads. */
-    formStart: string;
-    /** Whether `written` is the series' own start, read from an occurrence. */
-    seriesFrame: boolean;
-    /** `ruleSetAt` as this frame writes it; `null` where it is not set. */
-    setAt: string | null;
+  // frame (`setAt`, `RuleSetAt`), and so is the start a rule is noted at
+  // while the fields name none (`noted`): the scope decides the frame, the
+  // form's start only where it moves the rule to.
+  const ruleFrames = useMemo((): {
+    frame: {
+      from: string;
+      opened: string;
+      written: string;
+      /** The form's own start, which `written` reads. */
+      formStart: string;
+      /** Whether `written` is the series' own start, read from an occurrence. */
+      seriesFrame: boolean;
+      /** `ruleSetAt` as this frame writes it; `null` where it is not set. */
+      setAt: string | null;
+    } | null;
+    /** The start the rule is noted at, read in the scope's frame: `setAt`,
+     *  or where nothing is noted the start the frame opened with. */
+    noted: string;
   } | null => {
     if (!isEdit || !event) return null;
     // A time the clock skips is read on the day the field shows
     // (`ruleFrameInstant`), so the field moves the rule there meanwhile.
-    const { start, end } = form.allDay
+    const { start: typed, end } = form.allDay
       ? formInstants(fields, true)
       : {
           start: ruleFrameInstant(fields.start, fields.startClock),
           end: ruleFrameInstant(fields.end, fields.endClock),
         };
-    if (!start || Number.isNaN(Date.parse(start))) return null;
-    const setAtIn = (seriesFrame: boolean, writtenAt: (at: string) => string) =>
+    const start = typed && !Number.isNaN(Date.parse(typed)) ? typed : null;
+    const scopeFrame = ((): {
+      from: string;
+      opened: string;
+      seriesFrame: boolean;
+      writtenAt: (at: string) => string;
+    } | null => {
+      const own = (from: string, opened: string) => ({
+        from,
+        opened,
+        seriesFrame: false,
+        writtenAt: (at: string) => at,
+      });
+      if (isOccurrence && editScope === 'this_and_future') {
+        const occIso = occurrenceIsoOf(event);
+        return occIso ? own(occIso, event.start) : null;
+      }
+      if (isOccurrence && editScope !== 'series') return null;
+      if (!(isOccurrence ? (wholeSeriesMaster ?? event) : event).recurrence?.rrule) return null;
+      if (isOccurrence && wholeSeriesMaster) {
+        const series = seriesAsAnswered(wholeSeriesMaster, form.zoneAnswer, form.zoneState.ruleClock);
+        // An end half typed keeps this frame, at the occurrence's own
+        // length: only the start decides the days.
+        const length =
+          start && end && !Number.isNaN(Date.parse(end))
+            ? Date.parse(end) - Date.parse(start)
+            : Date.parse(event.end) - Date.parse(event.start);
+        return {
+          from: series.start,
+          opened: series.start,
+          seriesFrame: true,
+          writtenAt: (at: string) =>
+            seriesTimesFromOccurrenceEdit(
+              series,
+              seriesZoneOf(series),
+              occurrenceAsAnswered(event, form.zoneBaseline),
+              { start: at, end: new Date(Date.parse(at) + length).toISOString() },
+              form.allDay,
+              fields.startClock,
+            ).start,
+        };
+      }
+      return own(event.start, event.start);
+    })();
+    if (scopeFrame === null) return null;
+    const setAt =
       ruleSetAt === null
         ? null
-        : ruleSetAt.seriesFrame === seriesFrame
+        : ruleSetAt.seriesFrame === scopeFrame.seriesFrame
           ? ruleSetAt.at
-          : writtenAt(ruleSetAt.formStart);
-    const ownFrame = (from: string, opened: string) => ({
-      from,
-      opened,
-      written: start,
-      formStart: start,
-      seriesFrame: false,
-      setAt: setAtIn(false, (at) => at),
-    });
-    if (isOccurrence && editScope === 'this_and_future') {
-      const occIso = occurrenceIsoOf(event);
-      return occIso ? ownFrame(occIso, event.start) : null;
-    }
-    if (isOccurrence && editScope !== 'series') return null;
-    if (!(isOccurrence ? (wholeSeriesMaster ?? event) : event).recurrence?.rrule) return null;
-    if (isOccurrence && wholeSeriesMaster) {
-      const series = seriesAsAnswered(wholeSeriesMaster, form.zoneAnswer, form.zoneState.ruleClock);
-      // An end half typed keeps this frame, at the occurrence's own length:
-      // only the start decides the days.
-      const length =
-        end && !Number.isNaN(Date.parse(end))
-          ? Date.parse(end) - Date.parse(start)
-          : Date.parse(event.end) - Date.parse(event.start);
-      const writtenAt = (at: string) =>
-        seriesTimesFromOccurrenceEdit(
-          series,
-          seriesZoneOf(series),
-          occurrenceAsAnswered(event, form.zoneBaseline),
-          { start: at, end: new Date(Date.parse(at) + length).toISOString() },
-          form.allDay,
-          fields.startClock,
-        ).start;
-      return {
-        from: series.start,
-        opened: series.start,
-        written: writtenAt(start),
-        formStart: start,
-        seriesFrame: true,
-        setAt: setAtIn(true, writtenAt),
-      };
-    }
-    return ownFrame(event.start, event.start);
+          : scopeFrame.writtenAt(ruleSetAt.formStart);
+    return {
+      frame:
+        start === null
+          ? null
+          : {
+              from: scopeFrame.from,
+              opened: scopeFrame.opened,
+              written: scopeFrame.writtenAt(start),
+              formStart: start,
+              seriesFrame: scopeFrame.seriesFrame,
+              setAt,
+            },
+      noted: setAt ?? scopeFrame.opened,
+    };
   }, [
     isEdit,
     event,
@@ -1753,6 +1777,7 @@ export function EventDialog({
     form.zoneBaseline,
     ruleSetAt,
   ]);
+  const ruleFrame = ruleFrames?.frame ?? null;
   const ruleFrameRef = useRef(ruleFrame);
   ruleFrameRef.current = ruleFrame;
   /** The start the user set the rule at, read in the frame the scope saves
@@ -1826,12 +1851,16 @@ export function EventDialog({
   // file's (`importedRule`) — keeps the typed day until it is saved
   // (`settledEnd`, 141a), on the zone the save writes, which the label names
   // too. Never the digits of a UTC day for a timed series on a zone (D6):
-  // without a frame, the start the rule was noted at, which the field shows
-  // it at (`noteRuleStart`), or the stored start.
+  // without a frame, the start the rule was noted at (`noteRuleStart`), read
+  // in the scope's frame (`ruleFrames.noted`; under "Nur dieser Termin" as
+  // it was set), or the stored start.
   const endFactsSeries = wholeSeriesMaster ?? event;
   const storedRule = !!endFactsSeries?.recurrence?.rrule;
   const endFactsStart = storedRule
-    ? (ruleFrame?.written ?? ruleSetAt?.at ?? endFactsSeries?.start ?? null)
+    ? (ruleFrame?.written ??
+      (ruleSetAt !== null ? (ruleFrames?.noted ?? ruleSetAt.at) : null) ??
+      endFactsSeries?.start ??
+      null)
     : null;
   // The day the repeat field derives the parts a rule leaves to its start
   // from (a monthly or yearly day it does not name, the end it offers), read
@@ -1840,8 +1869,8 @@ export function EventDialog({
   // start date where the rule is written from it; the series' own start
   // where the whole series opened from an occurrence writes it there; and
   // where no frame reads a rule a later scope may write (a stored one, or
-  // any an occurrence gets) the start it is noted at (`noteRuleStart`,
-  // `RuleSetAt.at`, which `endFactsStart` reads too). So
+  // any an occurrence gets) the start it is noted at (`noteRuleStart`), read
+  // in the scope's frame as `endFactsStart` reads it. So
   // those parts stay unmoved with the rest of it, also where the fields
   // stand on another clock (the occurrence's own), and a change writes them
   // at the start the save moves the rule from.
@@ -1858,8 +1887,9 @@ export function EventDialog({
       form.allDay === seriesAllDay ? seriesDayKey(at, zone, seriesAllDay) : seriesDayKey(at, null, true);
     if (ruleFrame !== null) return ruleFrame.seriesFrame ? dayOf(ruleFrame.written) : fields.start.date;
     if (!(storedRule || isOccurrence)) return fields.start.date;
-    // As noted: for a rule set for the whole series, at the series' start.
-    return dayOf(ruleSetAt?.at ?? event.start);
+    // As noted, read in the scope's frame (`ruleFrames.noted`); under "Nur
+    // dieser Termin", which writes no rule, as it was set.
+    return dayOf(ruleFrames?.noted ?? ruleSetAt?.at ?? event.start);
   })();
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
