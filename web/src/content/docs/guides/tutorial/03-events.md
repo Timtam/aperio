@@ -473,8 +473,21 @@ the time zone of its edge:
   calendar. On the phone, all of these appointments stand on your device's
   clock for now.
 - When you choose the scope in the editor itself, in the **Apply to** field
-  (after a reminder, for example), the fields stand on your device's clock,
-  for the whole series too.
+  (after a reminder, for example), each scope stands as described above on the
+  desktop; for **Whole series** the fields show this occurrence on the
+  series' clocks. When you switch the scope, the fields move onto its clocks,
+  at the same moment. Where a time zone you chose for the whole series moved
+  the occurrences, with or without a question, switching to another scope
+  takes that back: the times and the repeat stand as they did before;
+  **All day** stays as it is. The editor remembers the time zone you chose;
+  back at **Whole series** it applies again, and Aperio applies it again when
+  you save, asking where it needs to. Where a clock
+  changes, a time zone you chose does not apply, or answers are taken back,
+  Aperio says so once. Where Aperio cannot load the series, it says so at
+  each switch to **This and all following** or **Whole series**; another
+  switch tries again. Where saving still waits for the series, a switch
+  cancels it; save again then. On the phone the fields stand on your device's
+  clock there for now, for the whole series too.
 - Aperio reads the single occurrences of a series on Microsoft 365 without a
   time zone for now. Read-only fields show their time zones as **No time zone
   of its own (this device's clock)**, and saving leaves them so.

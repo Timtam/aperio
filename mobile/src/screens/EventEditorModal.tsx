@@ -689,9 +689,10 @@ export default function EventEditorModal({
   // every render, as a lock or an import's way in can settle after the load.
   // Mirrors the desktop, except that the desktop asks the core for a form
   // only shown since 2g-2a (H1), for "Nur dieser Termin" since 2g-2b (E11,
-  // H6, H13), and for a whole series opened from an occurrence, and the
-  // zones "this and all following" writes, since 2g-2c; the phone follows in
-  // 2g-3.
+  // H6, H13), for a whole series opened from an occurrence, and the zones
+  // "this and all following" writes, since 2g-2c, and for the scope chosen
+  // in the form since 2g-2d (H11, H12), where the start the rule was set at
+  // is read in each scope's frame (`RuleSetAt`); the phone follows in 2g-3.
   // An occurrence of a series that lost its rule on another device reads as
   // the plain event it degrades to (`zoneEditingOf`).
   const zoneIsOccurrence =
@@ -1870,13 +1871,17 @@ export default function EventEditorModal({
   // will be saved (decision 197): moved with a new date (decisions 189,
   // 192-194) — from the occurrence the editor was opened on, or from the start
   // the user set the rule at. One that cannot move stays as it is, with the
-  // reason (decision 193); saving then says it. Mirrors the desktop.
+  // reason (decision 193); saving then says it. Mirrors the desktop, except
+  // that the desktop reads the start the rule was set at in each scope's
+  // frame (`RuleSetAt`, 2g-2d); the phone follows in 2g-3.
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
   // 198) — from that start to the one the edit gives it, an occurrence opened
   // as the whole series moving it by the days it moved
-  // (`seriesTimesFromOccurrenceEdit`). Mirrors the desktop.
+  // (`seriesTimesFromOccurrenceEdit`). Mirrors the desktop, which also reads
+  // the start the rule was set at in this frame (`RuleSetAt`, 2g-2d); the
+  // phone follows in 2g-3.
   const ruleFrame = useMemo((): { from: string; written: string } | null => {
     if (!editing || !original?.recurrence?.rrule) return null;
     const { start, end } = formInstants;
@@ -1917,7 +1922,9 @@ export default function EventEditorModal({
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
   // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
   // set the rule at. One that cannot move stays as it is, with the reason
-  // (decision 193); saving then says it. Mirrors the desktop.
+  // (decision 193); saving then says it. Mirrors the desktop, except that the
+  // desktop reads the start the rule was set at in each scope's frame
+  // (`RuleSetAt`, 2g-2d); the phone follows in 2g-3.
   // Whether the series' own calendar stores its end as a date: an end the
   // 105a guard alone reads as a cut is settled on that before it moves or is
   // carried (`carriedEnd`, DESIGN-series-time-zone.md, 140a). Mirrors the
@@ -1962,7 +1969,8 @@ export default function EventEditorModal({
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
   // the rule's, and for an all-day form the zone its save writes; a form
-  // held back as its old path saves it. Mirrors the desktop.
+  // held back as its old path saves it, until 2g-3 (the desktop holds none
+  // back since 2g-2d and reads "Nur dieser Termin" on the series' zone).
   const repeatEndZone = zoneHeldBack
     ? zoneToSave(heldZoneForm, facts)
     : allDay

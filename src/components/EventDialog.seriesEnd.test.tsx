@@ -477,7 +477,7 @@ describe("EventDialog → a file's series: its end is read once as a day (136a, 
 
 describe("EventDialog → the end field reads its day on the series' zone, which its label names", () => {
   /** A daily CalDAV series on `tzid`'s clock from `start`, ending `until`. */
-  const series = (start: string, until: string, tzid = 'America/New_York') =>
+  const series = (start: string, until: string, tzid: string | null = 'America/New_York') =>
     ({
       id: 'ev-ny',
       calendar_id: 'cal-dav',
@@ -504,7 +504,9 @@ describe("EventDialog → the end field reads its day on the series' zone, which
   };
 
   /** Opens the occurrence of `stored` at `at` as from a reminder: the scope
-   *  is asked in the form, and the other fields stand on the device's clock. */
+   *  is chosen in the form, "Nur dieser Termin" first, on the occurrence's
+   *  own clocks with its zones to read (this calendar keeps no zone for one
+   *  occurrence, H13). */
   async function openFromReminder(stored: CalendarEvent, at: string) {
     seriesById.set(stored.id, stored);
     await open(occurrenceOfSeries(stored, at) as unknown as CalendarEvent);
@@ -516,6 +518,8 @@ describe("EventDialog → the end field reads its day on the series' zone, which
   async function savedThrough(day: string): Promise<CalendarEvent> {
     fireEvent.click(screen.getByRole('radio', { name: /^ganze serie$/i }));
     await settle();
+    // The series' own clock, with its zone to choose (2g-2d).
+    expect(zoneButton()).toHaveAccessibleName(/^zeitzone beginn: new york/i);
     fireEvent.change(endField('new york'), { target: { value: day } });
     expect(endField('new york').value).toBe(day);
     fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
@@ -528,11 +532,16 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     // `until_through` writes it: the views' last occurrence is 10 November
     // 19:30 New York, 11 November in Berlin.
     deviceInBerlin();
-    const stored = series('2026-11-03T00:30:00.000Z', '20261110T235959Z');
+    const stored = { ...series('2026-11-03T00:30:00.000Z', '20261110T235959Z'), end_tzid: 'America/New_York' };
     expect(lastOccurrence(stored)).toBe('2026-11-11T00:30:00.000Z');
     await openFromReminder(stored, '2026-11-05T00:30:00.000Z');
-    // The other fields stand on the device's clock and name none.
-    expect(screen.getByLabelText(/^startzeit$/i)).toBeInTheDocument();
+    // "Nur dieser Termin": the fields stand on the occurrence's own clock,
+    // its zone a line to read with the reason (H13).
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('19:30');
+    expect(screen.queryByRole('button', { name: /^zeitzone (beginn|ende): /i })).toBeNull();
+    expect(input(/^zeitzone beginn$/i).value).toMatch(
+      /^New York\b.*Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich für die ganze Serie\.$/,
+    );
     expect(endField('new york').value).toBe('2026-11-10');
     const sent = await savedThrough('2026-11-12');
     expect(sent.tzid).toBe('America/New_York');
@@ -541,12 +550,25 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(lastOccurrence(sent)).toBe('2026-11-13T00:30:00.000Z');
   });
 
+  it("names UTC and reads the end there, where one occurrence's fields stand on the device's clock", async () => {
+    // A series without a zone stands on UTC: 00:30 UTC (01:30 in Berlin)
+    // through 10 November there, which Berlin's clock reads as 11 November.
+    deviceInBerlin();
+    await openFromReminder(series('2026-11-03T00:30:00.000Z', '20261110T235959Z', null), '2026-11-05T00:30:00.000Z');
+    // "Nur dieser Termin": the occurrence's fields on this device's clock
+    // (the machine's, in a test), the series' end on the series' own.
+    const local = new Date('2026-11-05T00:30:00.000Z');
+    const pad = (n: number) => String(n).padStart(2, '0');
+    expect(input(/^startzeit$/i).value).toBe(`${pad(local.getHours())}:${pad(local.getMinutes())}`);
+    expect(endField('utc').value).toBe('2026-11-10');
+  });
+
   it("reads and spells an end at the blind spot on the series' zone, with the scope in the form", async () => {
     // 19:00 New York (01:00 in Berlin) through 10 November there. Read on
     // Berlin's clock the same end would be 11 November, and a typed day
     // would be spelled through Berlin's day.
     deviceInBerlin();
-    const stored = series('2026-11-03T00:00:00.000Z', '20261111T045959Z');
+    const stored = { ...series('2026-11-03T00:00:00.000Z', '20261111T045959Z'), end_tzid: 'America/New_York' };
     await openFromReminder(stored, '2026-11-05T00:00:00.000Z');
     expect(endField('new york').value).toBe('2026-11-10');
     const sent = await savedThrough('2026-11-12');

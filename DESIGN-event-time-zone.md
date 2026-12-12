@@ -411,7 +411,8 @@ stammt, wörtlich; keine, wo es jetzt ganztägig ist oder ganztägig geöffnet
 wurde. Seit 2g-2b schreibt „Nur diesen Termin“ am Desktop stattdessen die
 Zonen des Kerns: dieselben, solange niemand eine wählt, außer dass ein
 Vorkommen mit Knöpfen, das ganztägig geöffnet wurde und Uhrzeiten bekommt,
-die Zone des Geräts nimmt (E1); das Handy folgt in 2g-3.
+die Zone des Geräts nimmt (E1); seit 2g-2d auch im Feld „Anwenden auf“
+gewählt. Das Handy folgt in 2g-3.
 
 **T10 — Beim Speichern ablehnen (E4).** `zoneSaveRefusal` gilt für jeden Termin
 und beide Zonen; die Sätze verlieren das Wort „Serie“, wo es nicht um eine
@@ -1618,7 +1619,7 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
 - **Der Konfliktdialog** nennt die Felder wie T12: „Zeitzone Beginn“ und
   „Zeitzone Ende“ statt „Zeitzone am Beginn/am Ende“.
 - **Bereich im Formular** (der Rückfall ohne vorherige Frage): Die
-  Zonen-Knöpfe folgen dem gewählten Bereich.
+  Zonen-Knöpfe folgen dem gewählten Bereich (am Desktop gebaut in 2g-2d).
 - **Ganztägig geöffnet, mit Uhrzeit gespeichert:** Ein Einzeltermin und ein
   Vorkommen in einem Kalender mit `occurrence_zone` bekommen die Zone des
   Geräts (E1); eine Zeile mit `zones_read_only` nicht (H4, 2c).
@@ -2109,7 +2110,7 @@ Die Schritte, jeder lässt main lauffähig:
       Escape, auf dem Handy wie auf dem Desktop (kommt mit 2f).
     - **Auch der Umfang im Formular ist ein Umschalten nach H8:** Er geht
       durch, und was er auslöst, fragt das Speichern. Den Umfang im
-      Formular bringt 2g.
+      Formular bringt 2g (am Desktop 2g-2d).
 - **2e-2 — `shared` und die Wörter** (deutsch und englisch). Gebaut, von
   keinem Editor gerufen: `shared/eventZoneForm.ts` ist die Hülle um die Tür
   (`installEventZoneFormRules` auf dem Desktop, im Handy und in vitest), eine
@@ -2619,7 +2620,7 @@ Die Schritte, jeder lässt main lauffähig:
   Minuten der Antwort (95a). Der Rest von „Dieses und alle folgenden“, als
   neue Serie nach dem Schnitt wie als ganze Serie ab ihrem ersten Vorkommen,
   schreibt die Zonen des Kerns; ein Rest ohne Wiederholung, der Uhrzeiten
-  bekommt, nimmt so die Zone des Geräts (E1). Der Umfang im Formular bleibt
+  bekommt, nimmt so die Zone des Geräts (E1). Der Umfang im Formular blieb
   bis 2g-2d zurückgehalten; „Ganze Serie“ vor dem Öffnen öffnet weiter die
   Serie selbst. Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Vor dem Laden fragt und schreibt der Editor nichts:** Ein Knopf für
@@ -2643,8 +2644,8 @@ Die Schritte, jeder lässt main lauffähig:
     das Formular unberührt ist: Sie gehören zu seinem Ausgangsstand, wie die
     privaten Erinnerungen, die danach noch kommen dürfen (Prüfrunde 2). Ein
     eigenes Ende der Serie (E7) bleibt so bei einer Wahl am Beginn stehen.
-    Beim Zurückschalten auf „Nur dieser Termin“ stellt 2g-2d die Ränder des
-    Vorkommens wieder her (H11).
+    Beim Zurückschalten auf „Nur dieser Termin“ stehen wieder die Ränder
+    des Vorkommens (2g-2d).
   - **Ein Kalender ohne Zonen** (`time_zones: none`, das erklärt nur ein
     Plugin) bekommt den Rest ohne Zone, wie der Kern es sagt; Grenze und
     Ausnahmen rechnet `tailSeriesFor` dort weiter auf der Zone der Serie.
@@ -2680,6 +2681,88 @@ Die Schritte, jeder lässt main lauffähig:
   Serie halten, sobald sie geladen ist: Sonst zeigt das Feld Wiederholung
   „keine“, nimmt nach einer Wahl still die Regel der Serie an, und
   ausschalten wirkt nicht (Prüfrunden 1 und 2).
+
+  **2g-2d gebaut, der Umfang im Formular als Umschalten (H8, H11, H12,
+  H13):** Öffnet eine Erinnerung ein Vorkommen ohne vorgewählten Umfang,
+  steht das Feld „Anwenden auf“ im Formular, zuerst auf „Nur diesen
+  Termin“. Es fragt den Kern nun wie jedes andere Formular: „Nur diesen
+  Termin“ auf der Zeile des Vorkommens (T9), mit Knöpfen, wo der Kalender
+  einem Vorkommen eine eigene Zone speichert, sonst mit Lesezeilen und dem
+  Grund (H13); „Diesen und alle folgenden“ und „Ganze Serie“ auf den Uhren
+  der Serie, sobald sie geladen ist, die ganze Serie mit dem Vorkommen in
+  den Feldern wie in 2g-2c. Ein Wechsel ist ein Umschalten nach H8: Der
+  Kern zieht die Ränder auf die Zeile und die Uhren des gewählten Umfangs
+  um, die Zeitpunkte bleiben, und ein Rand ohne Wahl liest die Zeile des
+  neuen Umfangs. Wer die ganze Serie nach einer Antwort verlässt, bekommt
+  alles zurück, wie es vor der ersten Antwort stand (H11): die Zeiten, die
+  Regel, ihre Löschungen, den Beginn, an dem die Regel gesetzt wurde, das
+  Maß der Antworten (95a) und den Stand, an dem das Speichern misst. Die
+  gewählte Zone bleibt gemerkt; zurück bei der ganzen Serie gilt sie
+  wieder, und das Speichern fragt wieder. Ein Satz sagt, was sich geändert
+  hat, und nur, wo eine Uhr wechselt, eine Wahl nicht gilt oder Antworten
+  zurückgenommen werden (H12, `zoneScopeAnnouncement`). Dafür nimmt
+  `switchEdgeZones` die Felder von vor der ersten Antwort an
+  (`unanswered`) und sagt mit `timesBack`, ob sie zurückkamen; das Handy
+  kann es in 2g-3 so lesen. Der Desktop hält kein Formular mehr zurück;
+  die alten Wege in `shared` (`zoneFormView`, `zonesToSave`,
+  `zoneEditingFor` und ihre Geschwister) liest nur noch das Handy bis 2g-3,
+  und sie fallen in 2g-4. `HELD_BACK_ZONE_VIEW` (aus `heldBackZoneView`)
+  bleibt am Desktop der Rückfall, wo der Kern Zeiten nicht lesen kann, und
+  braucht in 2g-4 einen eigenen Platz. Ohne Rückfrage festgelegt (Toni kann
+  es ändern):
+  - **Die Zeiten von vor der ersten Antwort sind die, die die Felder da
+    zeigten:** Ein Formular mit Uhrzeiten bekommt ihre Zeitpunkte zurück,
+    auf den Uhren, auf denen die Felder beim Wechsel stehen, ein ganztägiges
+    seine Tage. Eine Zeit, die nach der ersten Antwort getippt wurde, und
+    eine danach geänderte Wiederholung gehen so mit zurück (H11: Regel,
+    Löschungen und Zeiten wie vor der ersten Antwort). „Ganztägig“ bleibt,
+    wie es beim Wechsel steht: Ist das Formular inzwischen ganztägig,
+    kommen nur seine Tage zurück (wie in 2g-1). Auch eine Wahl, die ohne
+    Frage galt, ist eine Antwort und geht zurück. Wer mit den Pfeiltasten nur
+    an „Diesen und alle folgenden“ vorbeikommt, nimmt die Antworten ebenso
+    zurück (H8: jeder Pfeil wechselt).
+  - **Der Umfang, zu dem gewechselt wird, steht auf der Regel, die
+    zurückkommt:** Ob sie sich wiederholt, entscheidet dort über die
+    Uhren, etwa UTC für eine Serie ohne Zone, auch wenn die Wiederholung
+    nach der Antwort ausgeschaltet war; so passen Felder und Satz zusammen
+    (Prüfrunde 1).
+  - **Eine Wiederholung, die du geändert hast, behält ihre Tage über jeden
+    Wechsel, der keine Antworten zurücknimmt:** Aperio merkt sich, bei
+    welchem Beginn du sie gesetzt hast, und liest diesen Beginn in jedem
+    Umfang auf dessen Weise (`RuleSetAt`): bei der ganzen Serie als ihren
+    Beginn, bei „Diesen und alle folgenden“ als den Termin. So rückt sie
+    nur um die Tage, um die du das Datum seither verschoben hast, nicht um
+    den Abstand zwischen dem Beginn der Serie und dem Termin. Das gilt auch
+    für eine Wiederholung, die du unter „Nur diesen Termin“ geändert hast
+    (dort zählt der Beginn im Formular), und wo die Serie erst nach dem
+    Setzen geladen ist (Prüfrunden 2 und 3; der Fehler war älter als
+    2g-2d). Nimmt ein Wechsel die Antworten zurück, kommt die Wiederholung
+    von vor der ersten Antwort zurück (H11, oben).
+  - **Ein Satz je Wechsel,** also je Pfeil in der Gruppe, nicht erst beim
+    Verlassen der Gruppe wie beim Feld Wiederholung (134a). Wer schnell
+    weiterpfeilt, hört den letzten; wer zurückgenommene Antworten verpasst,
+    hört beim Speichern die Frage wieder, wo die Wahl eine stellt.
+  - **Ein Wechsel bricht ab, was auf die Serie wartet:** ein Speichern und
+    eine Liste der Zonen gehörten zum Umfang, den du verlassen hast. Das
+    Formular bleibt offen und sagt dazu nichts; du speicherst noch einmal.
+  - **Jeder Wechsel zu „Diesen und alle folgenden“ oder „Ganze Serie“ lädt
+    die Serie neu.** Lädt sie nicht, steht der Satz aus 135a am Beginn und
+    wird bei jedem solchen Wechsel gesagt; ein neuer Wechsel ist so der
+    neue Versuch, den der Satz vorschlägt. Wartet ein Speichern, sagt nur
+    seine Meldung es (wie in 2g-2c).
+  - **Ein unberührtes Formular bleibt unberührt:** Die Ränder des
+    gewählten Umfangs bekommt es über seinen Ausgangsstand, sobald die
+    Serie geladen ist (`formBaseline`, wie in 2g-2c), damit die privaten
+    Erinnerungen, die danach kommen, es noch erreichen; ein berührtes
+    Formular schreibt das Umschalten des Kerns. Der Satz beim Wechsel nennt
+    die Uhren, wie sie vor dem Laden stehen; ziehen die Ränder einer
+    veralteten Zeile beim Laden auf die der Serie um, sagt das nichts, wie
+    in 2g-2c.
+  - **Ein berührtes Formular behält beim Laden, was es hat** (wie in
+    2g-2c): Ränder ohne Wahl lesen danach die Zonen der Serie, und ob Beginn
+    und Ende zusammengehören (E9), bleibt, wie die Zeile es sagte.
+  - **Das Handy folgt in 2g-3,** mit `RuleSetAt` für seinen Umfang im
+    Formular.
 
 ## Fallen, die still etwas kaputt machen würden
 
