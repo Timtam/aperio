@@ -148,7 +148,8 @@ export interface EditorZoneSetup {
   /** "Nur dieser Termin": the form carries its series' rule, which its save
    *  never writes (an occurrence owns none), so the rule's words and its end
    *  day stay on the series' zone and kind as the row opened, whatever the
-   *  occurrence's own edges stand on and whether it is given times. */
+   *  occurrence's own edges stand on and whether it is given times. Its
+   *  invitations go the series' way. */
   onlyTheOccurrence: boolean;
   /** The core does not answer this form yet (2g): it stands on the clock its
    *  old path gives it, with nothing to choose or read. */
@@ -176,7 +177,8 @@ export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
   // however it opened: search opens it by its own id at no slot, and its save
   // writes it in place as "Nur dieser Termin" all the same. The desktop reads
   // such a row as an occurrence too (`isSeriesOccurrence`). It has no rule,
-  // so the form offers it no other scope.
+  // so the phone's form offers it no other scope: the scope it saves with is
+  // the one it stands on.
   const override = ev != null && isProviderOverride(ev);
   const isOccurrence = override || (setting.isOccurrence && ev?.recurrence != null);
   const editing =

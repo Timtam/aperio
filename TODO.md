@@ -1198,6 +1198,18 @@ Vorschläge sind nicht aufgenommen.
       Serie mit der Länge der Serie, der Desktop an den Zeiten des geänderten
       Termins. Eine Regel für beide finden (im Kern oder in `shared`), dann
       beide Editoren darauf stellen (Kartierung zu 2g, wf_345daecf-c06).
+- [ ] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
+      Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
+      geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem
+      Umfang (`isSeriesOccurrence`). Das Handy öffnet sie aus der Suche
+      direkt (`SearchScreen`, nur `eventId`): Zonen, Speichern und
+      Einladungswege behandeln sie seit 2g-3b als „Nur diesen Termin“, aber
+      der Titel sagt nur „Termin bearbeiten“, die Zeile „Umfang: Nur dieser
+      Termin“ fehlt, und das Feld Wiederholung steht bearbeitbar da, obwohl
+      das Speichern eine Regel dort verwirft. Die Suche über
+      `eventEditScope` öffnen wie der Kalender (2g-3b, Prüfrunde 2; das Feld
+      Wiederholung wird mit H14 in 2g-3e eine Lesezeile, dort auf
+      `onlyTheOccurrence` prüfen).
 - [ ] **Die Serie lädt nicht: Handy und Desktop zeigen es verschieden.**
       Für „Diesen und alle folgenden“ (135a) lässt der Desktop die Datums-
       und Zeitfelder stehen und setzt „Die Serie konnte nicht geladen werden

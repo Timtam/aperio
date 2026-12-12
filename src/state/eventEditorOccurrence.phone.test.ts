@@ -44,8 +44,8 @@ import i18n from '../i18n';
  * carved out, and an occurrence of a meeting invited by file offers the
  * update where only its zone changed. The same cases as the desktop's
  * `EventDialog.eventZones.test.tsx` ("Nur dieser Termin" on the occurrence's
- * own row), except the scope chosen in the form, which the phone holds back
- * until 2g-3e, and `EventDialog.inviteByFile.test.tsx` (E14), from what the
+ * own row) and `EventDialog.inviteByFile.test.tsx` (E14), except the scope
+ * chosen in the form, which the phone holds back until 2g-3e; from what the
  * phone holds: an expanded occurrence opens the series itself at the
  * occurrence's slot, a changed one its own row, also where search opens it
  * at no slot. The phone's editor screen cannot be rendered here; what it
@@ -183,7 +183,12 @@ const NO_OCCURRENCE_ZONE =
  * of its view. At no slot, a changed occurrence as search opens it: by its
  * own id, with no scope chosen before.
  */
-async function openedAt(row: CalendarEvent, slot: string | null, calendars: Calendar[]) {
+async function openedAt(
+  row: CalendarEvent,
+  slot: string | null,
+  calendars: Calendar[],
+  { fieldsLocked = false }: { fieldsLocked?: boolean } = {},
+) {
   const m = await zones();
   const setting: Setting = {
     editing: true,
@@ -193,7 +198,7 @@ async function openedAt(row: CalendarEvent, slot: string | null, calendars: Cale
     occurrence: slot,
     initialScope: slot === null ? undefined : 'occurrence',
     editScope: 'occurrence',
-    fieldsLocked: false,
+    fieldsLocked,
     zoneAnswer: null,
   };
   const seeded = m.openedFields(row, slot);
@@ -386,10 +391,9 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
 
   it('reads a changed occurrence search opens at no slot as "Nur dieser Termin" too, as the desktop does (H13)', async () => {
     deviceInBerlin();
-    // Holds a changed occurrence as its own row, but no zone of one: as
-    // Exchange.
-    const holds = calendar({ stores_occurrence_exceptions: true });
-    const form = await openedAt(TOKYO, null, [holds]);
+    // Keeps no zone of a changed occurrence, as Exchange: the row the
+    // provider sent is written through its own id all the same.
+    const form = await openedAt(TOKYO, null, [calendar()]);
     expect(form.setup).toMatchObject({
       isOccurrence: true,
       editing: 'occurrence',
@@ -397,6 +401,7 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
       onlyTheOccurrence: true,
     });
     expect(form.now().view.start).toMatchObject({ placement: 'read_only', zone: 'Asia/Tokyo' });
+    expect(form.now().view.readOnly).toBe('occurrence');
     expect(form.field('startTime')).toEqual({ label: 'Startzeit (Tokyo)', value: '20:00' });
     expect(form.line('start')).toEqual({
       label: 'Zeitzone Beginn',
@@ -411,9 +416,34 @@ describe('the phone editor → "Nur dieser Termin" on the occurrence\'s own row 
     deviceInBerlin();
     const keeps = calendar({ occurrence_zone: true, stores_occurrence_exceptions: true });
     const form = await openedAt(TOKYO, null, [keeps]);
+    expect(form.setup).toMatchObject({ isOccurrence: true, editing: 'occurrence', onlyTheOccurrence: true });
     expect(form.now().view.start).toMatchObject({ placement: 'picker', zone: 'Asia/Tokyo' });
     form.pick('start', 'Europe/London');
     expect(form.save().zones).toEqual({ tzid: 'Europe/London', end_tzid: 'Europe/London' });
+  });
+
+  it('carves one search opens out into another calendar with pickers, and refuses a zone that calendar cannot store', async () => {
+    deviceInBerlin();
+    const form = await openedAt(TOKYO, null, [calendar(), NEW_YORK_ONLY]);
+    form.switch({ calendarId: 'cal-ny' });
+    expect(form.setup.editing).toBe('occurrence');
+    expect(form.now().view.start).toMatchObject({ placement: 'picker', zone: 'Asia/Tokyo' });
+    expect(form.write().kind).toBe('carve-out');
+    expect(form.save().step.kind).toBe('refused');
+    form.pick('start', 'America/New_York');
+    const saved = form.save();
+    expect(saved.zones).toEqual({ tzid: 'America/New_York', end_tzid: 'America/New_York' });
+    expect(saved.fields.start.at).toBe(TOKYO.start);
+  });
+
+  it("shows one search opens in someone else's meeting to read, as a form only shown (H1)", async () => {
+    deviceInBerlin();
+    const keeps = calendar({ occurrence_zone: true, stores_occurrence_exceptions: true });
+    const form = await openedAt(TOKYO, null, [keeps], { fieldsLocked: true });
+    expect(form.setup).toMatchObject({ isOccurrence: true, editing: 'occurrence', heldBack: false });
+    expect(form.now().view.start).toMatchObject({ placement: 'read_only', zone: 'Asia/Tokyo' });
+    expect(form.now().view.readOnly).toBe('fixed');
+    expect(form.field('startTime')).toEqual({ label: 'Startzeit (Tokyo)', value: '20:00' });
   });
 
   it("keeps the row's zones where the form is held back, and none where it is all-day", async () => {
@@ -549,9 +579,9 @@ describe('the phone editor → one occurrence of a meeting invited by file (E14)
     deviceInBerlin();
     const { occurrenceInPlaceFollowUp } = await zones();
     // As Exchange: no zone of a changed occurrence written, so none to pick.
-    const holds = calendar({ stores_occurrence_exceptions: true }, 'cal-dav');
-    const form = await openedAt(MOVED, null, [holds]);
+    const form = await openedAt(MOVED, null, [calendar({}, 'cal-dav')]);
     expect(form.now().view.start.placement).toBe('read_only');
+    expect(() => form.pick('start', 'Europe/London')).toThrow();
     const written = form.save().zones;
     if (written === null) throw new Error('nothing written');
     expect(written).toEqual({ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' });

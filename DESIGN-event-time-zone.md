@@ -1588,6 +1588,23 @@ Entscheidungen (Toni, 2026-12-12, per Rückfrage, alle nach Empfehlung, vor
   Zeitzone; ändern lässt sie sich für alle Termine.“, wie der Rest einer
   Serie seinen Ausweg nennt.
 
+Entscheidungen (Toni, 2026-12-13, per Rückfrage, beide nach Empfehlung, vor
+2g-3c):
+
+- **H14 — Unter „Nur diesen Termin“ ist die Wiederholung eine Lesezeile, auf
+  beiden Geräten:** etwa „Wiederholung: jeden Mittwoch“, ohne Steuerung. Der
+  Desktop zeigte dort das volle Feld, dessen Änderung das Speichern verwarf
+  (ein einzelner Termin hat keine Regel); das Handy blendete es aus. Gebaut
+  in 2g-3e, mit dem Umfang im Formular.
+- **H15 — Eine Serie, die sich nicht mehr wiederholt, lehnt auch das Handy
+  ab:** Hat eine Serie auf einem anderen Gerät ihre Wiederholung verloren und
+  öffnest du eines ihrer alten Vorkommen als „Diesen und alle folgenden“,
+  sagt das Handy wie der Desktop beim Zeitzonen-Knopf und beim Speichern
+  „„{Titel}“ wiederholt sich nicht mehr; es wurde anderswo geändert. Hier
+  wurde nichts geändert. Öffne den Termin neu, um ihn zu bearbeiten.“ und
+  speichert nichts. Bisher öffnete es den einzelnen Termin mit den Zeiten
+  des ersten und speicherte ihn so. Gebaut in 2g-3c.
+
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
 - **Das Ende auf dem iPhone** (`end_zone` falsch): beide Knöpfe wie überall
@@ -2835,8 +2852,10 @@ Die Schritte, jeder lässt main lauffähig:
     Kern liest daraus nur Zonen, Ganztägig, Regel und die Markierung des
     Lesers, und die trägt das aufgeklappte Vorkommen von der Serie.
   - **Woran der Kern Gespeichertes misst, bleibt am Handy der Platz des
-    Vorkommens,** auch für ein geändertes, das der Desktop an seinem eigenen
-    Beginn misst: Für einen Einzeltermin liest der Kern diesen Beginn nie
+    Vorkommens,** wo es aus der Frage oder der Erinnerung geöffnet wird,
+    auch für ein geändertes, das der Desktop an seinem eigenen Beginn misst;
+    eines, das die Suche öffnet, misst das Handy wie der Desktop an seinem
+    eigenen Beginn. Für einen Einzeltermin liest der Kern diesen Beginn nie
     (er wartet nur bei einer gespeicherten Serie).
   - **Ein geändertes Vorkommen, das die Suche öffnet, ist auch „Nur diesen
     Termin“** (Prüfrunde 1): Die Suche öffnet die eigene Zeile des Anbieters
@@ -2844,7 +2863,9 @@ Die Schritte, jeder lässt main lauffähig:
     Ort und Stelle. Der Kern liest sie jetzt wie der Desktop als Vorkommen,
     mit Lesefeldern und Grund, wo der Kalender keine Zone eines Vorkommens
     hält. Vorher bot das Handy dort Knöpfe an, deren Wahl Exchange nicht
-    schreibt, und nach dieser Wahl den Gästen eine Aktualisierung.
+    schreibt, und nach dieser Wahl den Gästen eine Aktualisierung. Auch die
+    Einladungen gehen dort jetzt den Weg der Serie wie bei jedem Vorkommen
+    (Prüfrunde 2); vorher bot das Handy beide Wege des Kalenders an.
 
 ## Fallen, die still etwas kaputt machen würden
 

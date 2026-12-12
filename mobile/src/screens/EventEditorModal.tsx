@@ -1601,13 +1601,15 @@ export default function EventEditorModal({
     [original, importLocked, viewOnly],
   );
   // Who sends the invitations: the provider, or the user as a file
-  // (DESIGN-invitation-file.md, E1, E5, E6). Mirrors the desktop.
+  // (DESIGN-invitation-file.md, E1, E5, E6). Mirrors the desktop. One
+  // occurrence goes its series' way, also a changed one search opens at no
+  // slot (as the zones read it, `onlyTheOccurrence`).
   const invitation = useInvitationWay({
     calendarId: calId,
     calendar: calendars.find((c) => c.id === calId),
     original: noticeOriginal,
     attendees,
-    onlyAnOccurrence: isOccurrence && editScope === 'occurrence',
+    onlyAnOccurrence: onlyTheOccurrence,
   });
   const { byFile: invitesByFile, remember: rememberInvitationWay } = invitation;
   // The form as it stood once the meeting was loaded: "Send the invitation
