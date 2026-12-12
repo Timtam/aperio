@@ -88,8 +88,15 @@ describe('removedGuests and sendsAfterSave', () => {
       event: series,
       offer: 'update',
     });
+    // Only its zone changed, the instants kept: the guests hear of it too
+    // (E14), as the editor says.
+    expect(occurrenceUpdateOffer(landed, before, true, before, null, true)).toEqual({
+      event: before,
+      offer: 'update',
+    });
     // Left its series, or never invited by file: nothing.
     expect(occurrenceUpdateOffer(moved, before, false)).toBeNull();
+    expect(occurrenceUpdateOffer(landed, before, false, before, null, true)).toBeNull();
     expect(
       occurrenceUpdateOffer(
         { ...moved, invites_by_file: false },

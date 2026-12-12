@@ -2571,6 +2571,31 @@ Die Schritte, jeder lässt main lauffähig:
   - **Das Handy folgt in 2g-3;** bis dahin stehen dort Formulare zum Lesen
     auf der Uhr des Geräts, und die Hilfe sagt das.
 
+  **2g-2b gebaut, „Nur diesen Termin“ (E11, H6, H13, T9, E14):** Der Kern
+  liest die Zeile des Vorkommens selbst; die Felder stehen auf ihren Uhren.
+  Wo der Kalender `occurrence_zone` erklärt, hat das Vorkommen beide Knöpfe,
+  sonst Lesefelder mit Grund und Ausweg (H13). Das Speichern schreibt die
+  Zonen des Kerns, an Ort und Stelle wie beim Herauslösen; ein Vorkommen, das
+  ganztägig geöffnet wurde und Uhrzeiten bekommt, nimmt dort die Zone des
+  Geräts (E1). Eine Besprechung, deren Einladungen du selbst verschickst,
+  bietet die Aktualisierung auch an, wenn sich nur die Zone geändert hat
+  (E14). Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Ob sich die Zone geändert hat, sagt der Editor:** Er vergleicht die
+    Zonen, die er schreibt, mit denen der geöffneten Zeile
+    (`occurrenceUpdateOffer(…, zoneChanged)`). Die Zonen auf den Zeilen
+    selbst zählen dort weiter nicht, denn eine Zeile, die gelesen wurde,
+    bevor ihr Anbieter die Zonen eines Vorkommens lieferte, hat keine.
+  - **Die Regel, die das Formular mitträgt, bleibt auf der Zone der Serie:**
+    „Nur diesen Termin“ schreibt keine Regel; ihre Worte und ihr Ende-Datum
+    stehen auf der Uhr der Serie, auch nachdem das Vorkommen eine andere Zone
+    bekommen hat.
+  - **`clears_zones` bleibt für Vorkommen aus:** Nur Exchange liest den
+    Beweis, und dort stehen die Zonen eines Vorkommens zum Lesen (H6);
+    CalDAV schreibt den ganzen Block neu, Google schreibt für eine fehlende
+    Zone UTC.
+  - **Das Handy folgt in 2g-3;** die Hilfe sagt, dass es „Nur diesen Termin“
+    bis dahin auf der Uhr des Geräts zeigt.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
