@@ -45,7 +45,8 @@ import {
  * What the phone's event editor asks the core about an event's zones, and
  * the lines it reads of them, apart from React: the editor screen cannot be
  * rendered under the tests, so what it asks and shows is tested here
- * (`src/state/eventEditorZones.phone.test.ts`). Which of these lines the
+ * (`src/state/eventEditorZones.phone.test.ts`, and "Nur dieser Termin" in
+ * `src/state/eventEditorOccurrence.phone.test.ts`). Which of these lines the
  * screen draws where is the screen's own, and no test sees it. Mirrors the
  * desktop's `EventDialog` (DESIGN-event-time-zone.md, Stufe 2).
  */
@@ -136,7 +137,8 @@ export interface EditorZoneSetting {
 /** How the editor stands towards the core's answers about its zones. */
 export interface EditorZoneSetup {
   /** The core reads the form as an occurrence of a series: one of a series
-   *  still repeating, or one the provider keeps as its own row. An
+   *  still repeating, or one the provider keeps as its own row, however it
+   *  opened (search opens such a row at no slot). An
    *  occurrence of a series that lost its rule on another device reads as
    *  the plain event it degrades to. */
   isOccurrence: boolean;
@@ -170,14 +172,19 @@ export interface EditorZoneSetup {
  */
 export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
   const { original: ev, imported } = setting;
-  const isOccurrence =
-    setting.isOccurrence && ev != null && (ev.recurrence != null || isProviderOverride(ev));
+  // A provider's own row for one changed occurrence is that occurrence
+  // however it opened: search opens it by its own id at no slot, and its save
+  // writes it in place as "Nur dieser Termin" all the same. The desktop reads
+  // such a row as an occurrence too (`isSeriesOccurrence`). It has no rule,
+  // so the form offers it no other scope.
+  const override = ev != null && isProviderOverride(ev);
+  const isOccurrence = override || (setting.isOccurrence && ev?.recurrence != null);
   const editing =
     zoneEditingFor({
       isEdit: setting.editing,
       isOccurrence,
       repeats: !!(ev?.recurrence?.rrule ?? imported?.recurrence?.rrule)?.trim(),
-      scope: setting.initialScope ?? null,
+      scope: setting.initialScope ?? (override ? setting.editScope : null),
       imported: imported != null,
       // The row of a form only shown would be none: it is never held back.
       readOnly: false,
@@ -188,7 +195,7 @@ export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
   return {
     isOccurrence,
     editing,
-    onlyTheOccurrence: setting.isOccurrence && setting.editScope === 'occurrence',
+    onlyTheOccurrence: (setting.isOccurrence || override) && setting.editScope === 'occurrence',
     heldBack,
     // The scope as it stands: what the form edits of an occurrence's series;
     // the core reads it only for an occurrence.
@@ -302,13 +309,13 @@ export function occurrenceZonesOf(
  * 7, E14).
  *
  * `before` is the override itself, or the series at the slot
- * (`occurrenceBefore`). The update carries the series row the editor loaded
- * (`original`): the slot's row keeps the master's id with the slot's times,
- * which would be sent as a series starting there (review round 8). The zones
- * the save wrote count against the row's, so a change of the zone alone is
- * offered too (E14). Nothing where the change left the series (an
- * occurrence Exchange detached is a meeting of its own). Mirrors the
- * desktop.
+ * (`occurrenceBefore`). The update carries the row the editor loaded
+ * (`original`), the override itself or the series row: the slot's row keeps
+ * the master's id with the slot's times, which would be sent as a series
+ * starting there (review round 8). The zones the save wrote count against
+ * the row's, so a change of the zone alone is offered too (E14). Nothing
+ * where the change left the series (an occurrence Exchange detached is a
+ * meeting of its own). Mirrors the desktop.
  */
 export function occurrenceInPlaceFollowUp(args: {
   original: CalendarEvent;

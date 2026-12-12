@@ -76,6 +76,7 @@ type ZonesModule = {
     isOccurrence: boolean;
     editing: ZoneEditing;
     heldBack: boolean;
+    onlyTheOccurrence: boolean;
     editor: EventZoneEditor;
     baselineStart: string | null;
   };
@@ -336,16 +337,18 @@ describe('the phone editor → which forms the core answers, outside the ones on
     ...over,
   });
   // Each row: the setting, then the table's row, whether it is held back
-  // until the rest of 2g-3, and the scope the core reads.
-  const ROWS: Array<[string, Setting, ZoneEditing, boolean, EditScope]> = [
-    ['a new event', setting({ editing: false }), 'new', false, 'series'],
-    ['a single', setting({ original: onWork(SINGLE) }), 'single', false, 'series'],
+  // until the rest of 2g-3, the scope the core reads, and whether the form
+  // edits one occurrence alone (its rule's words and end day on the series').
+  const ROWS: Array<[string, Setting, ZoneEditing, boolean, EditScope, boolean]> = [
+    ['a new event', setting({ editing: false }), 'new', false, 'series', false],
+    ['a single', setting({ original: onWork(SINGLE) }), 'single', false, 'series', false],
     [
       'a series opened as itself',
       setting({ original: onWork(UTC_SERIES), initialScope: 'series', editScope: 'series' }),
       'series',
       false,
       'series',
+      false,
     ],
     [
       '"this and all following"',
@@ -359,6 +362,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
       'following',
       false,
       'this_and_future',
+      false,
     ],
     [
       'an occurrence of a series that lost its rule on another device',
@@ -372,6 +376,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
       'single',
       false,
       'series',
+      false,
     ],
     [
       "a file's appointment taken as the account's own",
@@ -392,6 +397,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
       'series',
       false,
       'series',
+      false,
     ],
     [
       '"Nur dieser Termin"',
@@ -404,6 +410,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
       'occurrence',
       false,
       'occurrence',
+      true,
     ],
     [
       'an occurrence the provider keeps, as "Nur dieser Termin"',
@@ -411,6 +418,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
       'occurrence',
       false,
       'occurrence',
+      true,
     ],
     [
       'the scope chosen in the form',
@@ -418,6 +426,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
       'scope-in-form',
       true,
       'occurrence',
+      true,
     ],
     [
       'the whole series opened from an occurrence',
@@ -431,16 +440,26 @@ describe('the phone editor → which forms the core answers, outside the ones on
       'series',
       true,
       'series',
+      false,
+    ],
+    [
+      'a changed occurrence search opens by its own id, at no slot',
+      setting({ original: onWork(OVERRIDE) }),
+      'occurrence',
+      false,
+      'occurrence',
+      true,
     ],
   ];
 
-  it.each(ROWS)('%s', async (_name, row, editing, heldBack, scope) => {
+  it.each(ROWS)('%s', async (_name, row, editing, heldBack, scope, onlyTheOccurrence) => {
     deviceIn('Europe/Berlin');
     const { editorZoneSetup, editorZoneFormOf, openedFields, seededFields } = await zones();
     const setup = editorZoneSetup(row);
     expect(setup.editing).toBe(editing);
     expect(setup.heldBack).toBe(heldBack);
     expect(setup.editor.scope).toBe(scope);
+    expect(setup.onlyTheOccurrence).toBe(onlyTheOccurrence);
     expect(setup.editor.readOnly).toBe(false);
     // The fields as the phone seeds them: a stored event at the occurrence
     // it opened at, a file's appointment and a new event on their times.

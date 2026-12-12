@@ -346,8 +346,8 @@ export function edgeClocksOf(view: EventZoneView): EdgeClocks {
 
 /**
  * What a form the core does not answer yet shows of its zones: on the phone
- * until 2g-3, the scope chosen in the form and a whole series opened from an
- * occurrence (the desktop asks the core for both since 2g-2c and 2g-2d, and
+ * until 2g-3, a whole series opened from an occurrence and the scope chosen in
+ * the form (the desktop asks the core for both since 2g-2c and 2g-2d, and
  * both editors for a form only shown, H1, and "Nur dieser Termin", E11, H6,
  * the desktop since 2g-2a and 2g-2b, the phone since 2g-3a and 2g-3b).
  * Nothing to choose or to read; both edges on `clock`, the one the old path

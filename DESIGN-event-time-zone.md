@@ -2838,6 +2838,13 @@ Die Schritte, jeder lässt main lauffähig:
     Vorkommens,** auch für ein geändertes, das der Desktop an seinem eigenen
     Beginn misst: Für einen Einzeltermin liest der Kern diesen Beginn nie
     (er wartet nur bei einer gespeicherten Serie).
+  - **Ein geändertes Vorkommen, das die Suche öffnet, ist auch „Nur diesen
+    Termin“** (Prüfrunde 1): Die Suche öffnet die eigene Zeile des Anbieters
+    ohne Platz und ohne Frage, und das Speichern schreibt sie schon immer an
+    Ort und Stelle. Der Kern liest sie jetzt wie der Desktop als Vorkommen,
+    mit Lesefeldern und Grund, wo der Kalender keine Zone eines Vorkommens
+    hält. Vorher bot das Handy dort Knöpfe an, deren Wahl Exchange nicht
+    schreibt, und nach dieser Wahl den Gästen eine Aktualisierung.
 
 ## Fallen, die still etwas kaputt machen würden
 

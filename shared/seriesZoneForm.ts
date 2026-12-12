@@ -9,8 +9,8 @@
 // an occurrence as its row has them (`occurrenceZonesToSave`), read by the
 // drag moves, the group carry and, until 2g-3e, the phone's scope chosen in
 // the form. The other part only the forms the core does not answer until
-// stage 2g of DESIGN-event-time-zone.md read, on the phone until 2g-3 (the
-// scope chosen in the form and a whole series opened from an occurrence; the
+// stage 2g of DESIGN-event-time-zone.md read, on the phone until 2g-3 (a
+// whole series opened from an occurrence and the scope chosen in the form; the
 // desktop gives the core both since 2g-2c and 2g-2d, and both editors a form
 // only shown and "Nur dieser Termin", the desktop since 2g-2a and 2g-2b, the
 // phone since 2g-3a and 2g-3b): who edits a series' zone
