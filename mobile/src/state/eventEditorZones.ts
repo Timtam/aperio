@@ -10,10 +10,14 @@ import {
   edgeReadOnlyLine,
   edgeZoneSentences,
   eventZoneFormOf,
+  eventZoneView,
   fieldsAt,
+  HELD_BACK_ZONE_VIEW,
+  heldBackZoneView,
   isProviderOverride,
   openedZoneRow,
   timeInput,
+  zoneChoiceEntry,
   zoneEditingFor,
   type Calendar,
   type CalendarEvent,
@@ -28,6 +32,7 @@ import {
   type ZoneAnswer,
   type ZoneEdge,
   type ZoneEditing,
+  type ZoneOffsets,
   type ZoneSentence,
 } from '@aperio/shared';
 
@@ -35,8 +40,9 @@ import {
  * What the phone's event editor asks the core about an event's zones, and
  * the lines it reads of them, apart from React: the editor screen cannot be
  * rendered under the tests, so what it asks and shows is tested here
- * (`src/state/eventEditorZones.phone.test.ts`). Mirrors the desktop's
- * `EventDialog` (DESIGN-event-time-zone.md, Stufe 2).
+ * (`src/state/eventEditorZones.phone.test.ts`). Which of these lines the
+ * screen draws where is the screen's own, and no test sees it. Mirrors the
+ * desktop's `EventDialog` (DESIGN-event-time-zone.md, Stufe 2).
  */
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -240,6 +246,28 @@ export function editorZoneFormOf(
     baselineStart: setup.baselineStart,
     state,
   });
+}
+
+/** What the core shows of `asked`, the form as the core reads it
+ *  (`editorZoneFormOf`); for a form held back, its clock `heldBack` and
+ *  nothing to choose or read. */
+export function editorZoneView(
+  asked: EventZoneForm | null,
+  heldBack: FieldClock | null,
+): EventZoneView {
+  if (heldBack !== null) return heldBackZoneView(heldBack);
+  return (asked && eventZoneView(asked)) ?? HELD_BACK_ZONE_VIEW;
+}
+
+/** The zone in effect at an edge as its button and its line name it, from
+ *  the offsets of the zones at its instant; `null` without them. */
+export function edgeZoneEntry(
+  view: EventZoneView,
+  edge: ZoneEdge,
+  offsets: ZoneOffsets | null,
+  t: Translate,
+): string | null {
+  return offsets === null ? null : zoneChoiceEntry(view[edge].zone, offsets, t, view.kind);
 }
 
 /** An edge's zone as a line to read, where the core shows it only (H4, 21a,

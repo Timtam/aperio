@@ -349,10 +349,10 @@ export function edgeClocksOf(view: EventZoneView): EdgeClocks {
  * until 2g-3, the scope chosen in the form, a whole series opened from an
  * occurrence and "Nur dieser Termin" (E11, H6; the desktop asks the core for
  * all of them since 2g-2b to 2g-2d, and both editors for a form only shown,
- * H1, since 2g-2a and 2g-3a). Nothing to
- * choose or to read; both edges on `clock`, the one the old path puts the
- * fields on until then (`zoneFormView`): this device's, or for a whole
- * series opened from an occurrence the series'.
+ * H1, the desktop since 2g-2a and the phone since 2g-3a). Nothing to choose
+ * or to read; both edges on `clock`, the one the old path puts the fields on
+ * until then (`zoneFormView`): this device's, or for a whole series opened
+ * from an occurrence the series'.
  */
 export function heldBackZoneView(clock: EdgeClock): EventZoneView {
   const edge: EdgeView = {

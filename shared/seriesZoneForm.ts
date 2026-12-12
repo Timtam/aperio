@@ -12,8 +12,8 @@
 // answer until stage 2g of DESIGN-event-time-zone.md read, on the phone until
 // 2g-3 (the scope chosen in the form, a whole series opened from an
 // occurrence and "Nur dieser Termin"; the desktop gives the core all of them
-// since 2g-2b to 2g-2d, and both a form only shown since 2g-2a and 2g-3a):
-// who edits a series' zone
+// since 2g-2b to 2g-2d, and both editors a form only shown, the desktop since
+// 2g-2a and the phone since 2g-3a): who edits a series' zone
 // (`zoneEditingFor`), the zone a series was stored on
 // (`storedZoneOf`), which clock the date and time fields stand on
 // (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a

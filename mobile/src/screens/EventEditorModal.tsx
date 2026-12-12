@@ -70,22 +70,17 @@ import {
   zoneSlotMoves,
   rowsWithMovedSlots,
   nextZoneAnswer,
-  zoneChoiceEntry,
   zoneOffsets,
   listedZoneLabels,
-  HELD_BACK_ZONE_VIEW,
-  heldBackZoneView,
   answeredReference,
   appliedAnswer,
   edgeButtonLabel,
   edgeClocksOf,
   edgeListUnusable,
-  edgeReadOnlyLine,
   edgeRefusedAnnouncement,
   edgeTitle,
   edgeUnchangedAnnouncement,
   edgeWaitAnnouncement,
-  eventZoneView,
   keepRuleZoneQuestion,
   keepRuleZoneRefusedText,
   keepRuleZoneStep,
@@ -278,12 +273,15 @@ import { showSaid } from '../a11y/said';
 import {
   afterEndLines,
   bothOnClocks,
+  edgeZoneEntry,
   editorZoneFormOf,
   editorZoneSetup,
+  editorZoneView,
   lockedTimeLines,
   NO_FIELD,
   openedFields,
   seededFields,
+  zoneReadLine,
   type EditorZoneSetting,
 } from '../state/eventEditorZones';
 
@@ -716,9 +714,7 @@ export default function EventEditorModal({
    *  clock and nothing to choose or read. */
   const zoneViewOf = useCallback(
     (asked: EventZoneForm | null): EventZoneView =>
-      zoneHeldBack
-        ? heldBackZoneView(heldBackClock)
-        : ((asked && eventZoneView(asked)) ?? HELD_BACK_ZONE_VIEW),
+      editorZoneView(asked, zoneHeldBack ? heldBackClock : null),
     [zoneHeldBack, heldBackClock],
   );
   // The view, asked again only when the question changes: one synchronous
@@ -729,8 +725,9 @@ export default function EventEditorModal({
   );
   const view = useMemo((): EventZoneView => {
     const asked = JSON.parse(zoneQuestionKey) as EventZoneForm | { heldBack: FieldClock } | null;
-    if (asked !== null && 'heldBack' in asked) return heldBackZoneView(asked.heldBack);
-    return (asked && eventZoneView(asked)) ?? HELD_BACK_ZONE_VIEW;
+    return asked !== null && 'heldBack' in asked
+      ? editorZoneView(null, asked.heldBack)
+      : editorZoneView(asked, null);
   }, [zoneQuestionKey]);
   // The fields on the clocks the view names, by value: they keep their
   // identity while they and their clocks stay as they are. A switch moves
@@ -3569,10 +3566,8 @@ export default function EventEditorModal({
     return { start, end };
   }, [startShown, endShown, zoneStartAt, zoneEndAt, zoneToday]);
   /** The zone in effect at an edge as its button and its line name it. */
-  const zoneEntryOf = (edge: ZoneEdge): string | null => {
-    const offsets = zoneOffsetsAt[edge];
-    return offsets === null ? null : zoneChoiceEntry(view[edge].zone, offsets, t, view.kind);
-  };
+  const zoneEntryOf = (edge: ZoneEdge): string | null =>
+    edgeZoneEntry(view, edge, zoneOffsetsAt[edge], t);
   const startZoneButtonRef = useRef<ViewInstance | null>(null);
   const endZoneButtonRef = useRef<ViewInstance | null>(null);
   const zoneButtonRef = (edge: ZoneEdge) =>
@@ -3723,18 +3718,17 @@ export default function EventEditorModal({
    * An edge's zone after its time (E2, T12): a button "Zeitzone Beginn: …"
    * like the other select fields, that opens the picker or says why a pick
    * waits (138a); a line to read where the core shows the zone only (H4,
-   * 21a), where the times are only shown too (H1, `lockedTimeLines`);
-   * nothing where it shows none, nor for all-day. Mirrors the desktop.
+   * 21a); nothing where it shows none, nor for all-day. A form only shown
+   * never comes here: `lockedTimeLines` reads its zones with the same line
+   * (`zoneReadLine`, H1). Mirrors the desktop.
    */
   const zoneControl = (edge: ZoneEdge) => {
     if (allDay) return null;
     const edgeView = view[edge];
     const entry = zoneEntryOf(edge);
     if (edgeView.placement === 'none' || entry === null) return null;
-    if (edgeView.placement === 'read_only') {
-      const line = edgeReadOnlyLine(edge, entry, view.readOnly, t);
-      return <ReadOnlyField label={line.label} value={line.value} />;
-    }
+    const line = zoneReadLine(edge, view, entry, t);
+    if (line !== null) return <ReadOnlyField label={line.label} value={line.value} />;
     const ref = zoneButtonRef(edge);
     return (
       <View style={styles.field}>
