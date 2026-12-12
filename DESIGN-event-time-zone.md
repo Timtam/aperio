@@ -2563,8 +2563,11 @@ Die Schritte, jeder lässt main lauffähig:
   festgelegt (Toni kann es ändern):
   - **Die Einladung aus einer Datei prüft der Kern beim Anlegen:** Kann der
     Kalender ihre Zone nicht speichern, legt Aperio nichts an und nennt einen
-    anderen Kalender als Ausweg (E4, 2g-1). Bisher wurde sie geschrieben, und
-    der Adapter ließ die Zone fallen.
+    anderen Kalender als Ausweg (E4, 2g-1). Bisher wurde sie ohne Prüfung
+    angelegt. Exchange schrieb sie dabei als iCalendar mit ihrer Zone, auch
+    eine, die der Kalender nicht nennt; dort lehnt Aperio jetzt ab, was
+    vorher ging. Ob Exchange für behaltene Einladungen mehr Zonen nennen
+    soll, steht in TODO.md.
   - **Das Handy folgt in 2g-3;** bis dahin stehen dort Formulare zum Lesen
     auf der Uhr des Geräts, und die Hilfe sagt das.
 

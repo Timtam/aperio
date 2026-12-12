@@ -434,6 +434,11 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
       keeps_invitation: true,
       attendees: ['Toni <toni@example.org>', 'gast@example.org'],
       send_invitations: false,
+      // The file's series on its own zone, as the core saves it (H1).
+      start: '2026-11-02T09:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO' },
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
     });
   });
 
@@ -454,6 +459,11 @@ describe('EventDialog → an invitation from a file, as the calendar takes it (I
     const line = screen.getByRole('textbox', { name: /^zeitzone beginn$/i }) as HTMLTextAreaElement;
     expect(line.value).toMatch(/^Berlin, Europa, UTC\+01:00/);
     expect(screen.queryByRole('button', { name: /^zeitzone beginn: /i })).toBeNull();
+    // Said after the end's zone before the save, too: only another calendar.
+    const refusal = screen.getByRole('textbox', { name: /^zeitzone beginn und ende$/i }) as HTMLTextAreaElement;
+    expect(refusal.value).toBe('Dieser Kalender kann die Zeitzone Berlin nicht speichern. Wähle einen anderen Kalender.');
+    const end = screen.getByRole('textbox', { name: /^zeitzone ende$/i });
+    expect((end.compareDocumentPosition(refusal) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
     await asked();
     fireEvent.click(screen.getByRole('button', { name: /^anlegen$/i }));
     // No zone can be chosen in an invitation as received: only another calendar.

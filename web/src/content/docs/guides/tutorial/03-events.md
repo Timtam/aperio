@@ -442,20 +442,24 @@ the time zone of its edge:
   the clocks go forward, Aperio says so at the field. It saves only with
   another time.
 - **This occurrence only** stands on your device's clock for now, without
-  time zone buttons. **This and all following** stands in the series' time
+  time zone buttons; an appointment you can only read stands on its own
+  clocks on the desktop (next point). **This and all following** stands in the series' time
   zones; the read-only fields **Start time zone** and **End time zone** name
   them, and you can change them when you edit the whole series. Where Aperio
   cannot load the series for it, the editor says so in the place of **Start
   time zone** and does not save. Try again, or edit this occurrence only.
-- An appointment you can only read (an invitation somebody else organizes, a
-  calendar Aperio cannot write to) stands on the appointment's clocks on the
-  desktop: the field names name the clock, such as **Start time (New York)**,
-  the read-only fields **Start time zone** and **End time zone** name the time
-  zones, and after the end time it says when the appointment falls on your
-  device. A series without a time zone stands in UTC. On the phone, such
-  appointments stand on your device's clock for now. An invitation from a
-  file that the calendar keeps as it came stands the same way; where the
-  calendar cannot store its time zone, create it in another calendar.
+- An appointment you can only read (an invitation somebody else organizes,
+  or an appointment in a calendar Aperio cannot write to) stands on the
+  appointment's clocks on the desktop, a single occurrence of a series too.
+  The read-only fields **Start time zone** and **End time zone** name the time
+  zones. Where a clock differs from your device's, the field name names it,
+  such as **Start time (New York)**, and after the end time it says when the
+  appointment falls on your device. A series without a time zone stands in
+  UTC. An invitation from a file that the calendar keeps as it came stands
+  on its clocks on the desktop as well; where the calendar cannot store its
+  time zone, Aperio says so when you create it, and you create it in another
+  calendar. On the phone, all of these appointments stand on your device's
+  clock for now.
 - When you choose the scope in the editor itself, in the **Apply to** field
   (after a reminder, for example), the fields stand on your device's clock,
   for the whole series too.

@@ -182,12 +182,14 @@ async function open(event: CalendarEvent | null) {
   await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
 }
 
-/** An appointment opened to be read: its calendar is a field to read. */
-async function openToRead(event: CalendarEvent) {
+/** An appointment opened to be read: its calendar is a field to read. A
+ *  series opens on the whole series, an occurrence the provider changed on
+ *  itself (`DialogState`). */
+async function openToRead(event: CalendarEvent, scope: 'series' | 'occurrence' = 'series') {
   const { EventDialog } = await import('./EventDialog');
   render(
     <StrictMode>
-      <EventDialog isOpen onClose={() => {}} event={event} initialScope="series" />
+      <EventDialog isOpen onClose={() => {}} event={event} initialScope={scope} />
     </StrictMode>,
   );
   await screen.findByRole('textbox', { name: /^kalender$/i }, { timeout: 8000 });
@@ -506,13 +508,40 @@ describe('EventDialog → a form only shown stands on the event\'s clocks (H1)',
     expect(start.value).toBe('New York, Amerika, UTC−05:00');
     expect(end.value).toBe(start.value);
     expect(queryZoneButton('beginn')).toBeNull();
-    expect(
-      (screen.getByRole('textbox', { name: /^auf diesem gerät \(berlin\)$/i }) as HTMLTextAreaElement).value,
-    ).toBe('Montag, 23. November, 09:00 bis 10:00');
-    // In the order the fields are read.
+    const device = screen.getByRole('textbox', { name: /^auf diesem gerät \(berlin\)$/i }) as HTMLTextAreaElement;
+    expect(device.value).toBe('Montag, 23. November, 09:00 bis 10:00');
+    // In the order the fields are read: the times on this device after the
+    // end's zone.
     expect(before(input(/^startzeit/i), start)).toBe(true);
     expect(before(start, input(/^enddatum/i))).toBe(true);
     expect(before(input(/^endzeit/i), end)).toBe(true);
+    expect(before(end, device)).toBe(true);
+  });
+
+  it('reads an occurrence the provider changed on its own zone, not on the device\'s clock (H1, H6)', async () => {
+    deviceInBerlin();
+    // A locked or read-only override opens on itself, as "Nur diesen Termin".
+    await openToRead(
+      {
+        ...SINGLE,
+        id: 'ev-feed::rid::2026-11-25T08:00:00Z',
+        calendar_id: 'cal-feed',
+        start: '2026-11-25T14:00:00.000Z',
+        end: '2026-11-25T15:00:00.000Z',
+        tzid: 'America/New_York',
+        end_tzid: 'America/New_York',
+      } as unknown as CalendarEvent,
+      'occurrence',
+    );
+    // 14:00Z is 09:00 in New York in November.
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
+    expect((screen.getByRole('textbox', { name: /^zeitzone beginn$/i }) as HTMLTextAreaElement).value).toBe(
+      'New York, Amerika, UTC−05:00',
+    );
+    expect(queryZoneButton('beginn')).toBeNull();
+    expect(
+      (screen.getByRole('textbox', { name: /^auf diesem gerät \(berlin\)$/i }) as HTMLTextAreaElement).value,
+    ).toBe('Mittwoch, 25. November, 15:00 bis 16:00');
   });
 
   it('reads a series without a zone on UTC, as when it is edited (T2)', async () => {
