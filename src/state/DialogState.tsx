@@ -726,8 +726,9 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
         if (own) seriesLoadingFor.current = null;
         const chosen = own ? seriesLoadScope.current : scope;
         // The scope rides along, so the editor can name the choice. A series
-        // that no longer repeats has no slot to open at and nothing to split:
-        // it opens as itself, a plain event.
+        // that no longer repeats opens at the slot all the same: the editor
+        // finds it gone when it loads it, and says so at the save instead of
+        // writing the plain event the series now is (H16, as the phone, H15).
         swap(
           series == null
             ? {
@@ -737,13 +738,11 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
               }
             : chosen === 'series' || !slot
               ? { kind: 'event', event: series, initialScope: 'series' }
-              : !series.recurrence?.rrule
-                ? { kind: 'event', event: series }
-                : {
-                    kind: 'event',
-                    event: occurrenceOfSeries(series, slot),
-                    initialScope: 'this_and_future',
-                  },
+              : {
+                  kind: 'event',
+                  event: occurrenceOfSeries(series, slot),
+                  initialScope: 'this_and_future',
+                },
         );
       });
   }, []);

@@ -634,12 +634,12 @@ export function zoneAppliedSeries<
   };
 }
 
-/** The series a save from one of its occurrences writes over, as the
- *  answers of the core leave it (question 12 of stage 12): their start,
- *  rule and exceptions, on the clock they were computed on, on both edges
- *  whatever the save writes (all-day switched on afterwards writes none).
- *  As loaded where no answer moved it onto another clock. Both editors read
- *  it for a whole series opened from an occurrence. */
+/** The series a save of the whole series writes over, as the answers of
+ *  the core leave it (question 12 of stage 12): their start, rule and
+ *  exceptions, on the clock they were computed on, on both edges whatever
+ *  the save writes (all-day switched on afterwards writes none). As loaded
+ *  where no answer moved it onto another clock. Both editors read it for
+ *  every save of the whole series, also one opened from an occurrence. */
 export function seriesAsAnswered<
   E extends {
     start: string;

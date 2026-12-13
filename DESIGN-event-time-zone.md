@@ -1605,6 +1605,19 @@ Entscheidungen (Toni, 2026-12-13, per Rückfrage, beide nach Empfehlung, vor
   speichert nichts. Bisher öffnete es den einzelnen Termin mit den Zeiten
   des ersten und speicherte ihn so. Gebaut in 2g-3c.
 
+Entscheidung (Toni, 2026-12-13, per Rückfrage, nach Empfehlung, während
+2g-3c):
+
+- **H16 — Auch ein einzeln geänderter Termin einer solchen Serie lehnt ab,
+  auf beiden Geräten:** Öffnest du einen Termin, den der Anbieter als
+  eigene Zeile hält, als „Diesen und alle folgenden“, und die Serie hat
+  ihre Wiederholung verloren, öffnete der Desktop den einfachen Termin ohne
+  Umfang und speicherte ihn so. Jetzt öffnet die Frage nach dem Umfang die
+  Serie am Platz des Termins wie sonst auch; der Editor findet sie beim
+  Laden ohne Wiederholung und sagt beim Speichern den Satz aus H15. Das
+  Handy lehnt hier seit 2g-3c ab. Gebaut in 2g-3c
+  (`chooseEventEditScope` in `src/state/DialogState.tsx`).
+
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
 - **Das Ende auf dem iPhone** (`end_zone` falsch): beide Knöpfe wie überall
@@ -2883,8 +2896,10 @@ Die Schritte, jeder lässt main lauffähig:
   die Antworten es hingestellt haben (`zoneBaseline`,
   `occurrenceEditTimes`), und schreibt die Zeiten der Serie mit den Zonen
   des Kerns. Eine Serie, die sich nicht mehr wiederholt, lehnt das Handy ab
-  wie der Desktop (H15). `seriesAsAnswered` und `occurrenceAsAnswered`
-  stehen dafür jetzt in `shared/seriesZoneForm.ts`, für beide Editoren.
+  wie der Desktop (H15), und der Desktop lehnt jetzt auch einen einzeln
+  geänderten Termin einer solchen Serie ab (H16). `seriesAsAnswered` und
+  `occurrenceAsAnswered` stehen dafür jetzt in `shared/seriesZoneForm.ts`,
+  für beide Editoren.
   Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Das Handy lädt die Serie nicht nach,** wo der Desktop sie für ein
     Vorkommen lädt: Es öffnet für ein Vorkommen ohnehin die Serie selbst,
@@ -2902,10 +2917,12 @@ Die Schritte, jeder lässt main lauffähig:
     beiden Zonen-Knöpfen, die statt der Liste den Satz sagen. Der Desktop
     zeigt für den Rest Lesefelder und lehnt beim Speichern ab.
   - **Ein Kalender ohne Zonen** (`time_zones: none`) bekommt den Rest ohne
-    Zone, wie der Kern es sagt, wie in 2g-2c. Ändert sich dabei die Zone
-    einer Serie mit Uhrzeiten, bietet Aperio wie am Desktop kein Mitziehen
-    zu den Kopien einer Gruppe an; eine ganztägige Serie, die Uhrzeiten und
-    die Zone des Geräts bekommt (E1), zählt nicht als geänderte Zone.
+    Zone, wie der Kern es sagt, wie in 2g-2c. Schreibt „Diesen und alle
+    folgenden“ ab dem ersten Termin dabei die ganze Serie mit einer anderen
+    Zone, bietet Aperio wie am Desktop kein Mitziehen zu den Kopien einer
+    Gruppe an; eine ganztägige Serie, die Uhrzeiten und die Zone des Geräts
+    bekommt (E1), zählt nicht als geänderte Zone. Ein echtes Teilen bietet
+    das Mitziehen wie bisher an; es trägt keine Zone.
 
 ## Fallen, die still etwas kaputt machen würden
 

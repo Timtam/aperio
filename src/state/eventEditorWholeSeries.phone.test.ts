@@ -211,8 +211,10 @@ interface Written extends TailSeries {
  * The phone's editor on the whole series `series`, opened at its occurrence
  * `slot`, as the screen holds it: its setting, its form values, the
  * exceptions an answer wrote, what the changes are measured against
- * (`answeredReference`) and the start a rule was set at (an answer's), each
- * moved as `applyZoneApplied` moves them; what a pick says
+ * (`answeredReference`) and the start a rule was set at (an answer's, or
+ * where a repeat changed in the field, as `changeRecurrence` notes it), each
+ * moved as `applyZoneApplied` moves them; a pick only where the zone button
+ * opens the list (its `wait`); what a pick says
  * (`sayZonePick`), the repeat field's rule (`shownRule`) and what the save
  * writes, worked out as the screen works them out.
  */
@@ -353,9 +355,11 @@ async function wholeAt(series: CalendarEvent, slot: string) {
       return wait === null ? null : edgeWaitAnnouncement(edge, wait, de);
     },
     /** A pick in the list at `edge`: applied at once, or the weekday
-     *  question, whose answer then applies. */
+     *  question, whose answer then applies. The button opens the list only
+     *  where its edge does not wait (138a). */
     pick(edge: ZoneEdge, zone: string) {
-      const { form, fields } = now();
+      const { form, view, fields } = now();
+      if (view[edge].wait !== null) throw new Error(`the button waits: ${view[edge].wait}`);
       const rule = values.rrule;
       const step = pickEdgeZone(form, edge, { kind: 'zone', zone }, fields, ruleFacts());
       if (step.kind !== 'picked') throw new Error(`no pick: ${step.kind}`);
@@ -389,9 +393,21 @@ async function wholeAt(series: CalendarEvent, slot: string) {
         },
       };
     },
-    /** All-day or the repeat switched (H8), as `switchedTimes`. */
+    /** All-day or the repeat switched (H8), as `switchedTimes`. A repeat
+     *  changed notes the start it was set at, as `changeRecurrence`: where
+     *  the series' start stands as the fields read it (`ruleFrame`), or the
+     *  occurrence while they hold no instant. */
     switch(change: Partial<Pick<Values, 'allDay' | 'rrule'>>) {
       const { form, fields } = now();
+      if ('rrule' in change) {
+        let written: string;
+        try {
+          written = seriesTimes(fields).times.start;
+        } catch {
+          written = slot;
+        }
+        ruleSetAt = written;
+      }
       const switched = switchEdgeZones(form, zoneSituationOf(asked(change)), fields);
       values = {
         ...values,

@@ -549,7 +549,11 @@ describe('the phone editor → which forms the core answers, outside the ones on
 
     it.each<[string, Setting, boolean]>([
       ['"Diesen und alle folgenden"', tail({}), true],
-      ['the whole series chosen in the form (2g-3e)', tail({ initialScope: null, editScope: 'series' }), true],
+      [
+        'the whole series at an old occurrence (as the desktop reads it; no phone route opens it)',
+        tail({ initialScope: null, editScope: 'series' }),
+        true,
+      ],
       ['"Nur dieser Termin"', tail({ initialScope: 'occurrence', editScope: 'occurrence' }), false],
       ['a series still repeating', tail({ original: onWork(UTC_SERIES) }), false],
       [

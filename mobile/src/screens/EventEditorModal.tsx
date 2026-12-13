@@ -1245,7 +1245,8 @@ export default function EventEditorModal({
             // and edit, a stale occurrence param seeds the master's own times,
             // never moves the master. "This and all following" (or the whole
             // series) of such a series refuses at its zone buttons and its
-            // save (H15, `seriesGone`); H15 speaks of those two scopes only.
+            // save (H15, `seriesGone`), both scopes as the desktop reads them
+            // (`seriesOfOccurrence`, 2g-2c).
             //
             // Someone else's meeting, opened from its reminder, shows the
             // occurrence too (`shownOccurrence`), but only while it IS locked:
@@ -2597,11 +2598,13 @@ export default function EventEditorModal({
       let wholeCut: { plan: WholeSeriesPlan; occIso: string } | null = null;
       // A split's new series, and the whole series rewritten from its first
       // occurrence, write the zones the core names (`SavedZones`): the
-      // series' while it keeps its kind, none all-day, and where it gets a
-      // time of day the default the core gives there (E1), also without a
-      // repeat; its rule, its bound and its exceptions are computed on that
-      // zone. A form held back (the scope chosen in the form, until 2g-3e)
-      // writes the split's (`tailSeriesFor`). Mirrors the desktop (2g-2c).
+      // series' while it keeps its kind, where its calendar keeps zones
+      // (none where it keeps none), none all-day, and where it gets a time of
+      // day the default the core gives there (E1), also without a repeat.
+      // Its rule, its bound and its exceptions are computed on the series'
+      // zone, and on that default where it gets a time of day. A form held
+      // back (the scope chosen in the form, until 2g-3e) writes the split's
+      // (`tailSeriesFor`). Mirrors the desktop (2g-2c).
       const tailZones = tailZonesOf(savedZones);
       // Whether the whole series writes the zones the core names: always but
       // where its form is held back, which only one opened at an occurrence

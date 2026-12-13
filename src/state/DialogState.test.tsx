@@ -332,14 +332,17 @@ describe('DialogState recurring-edit scope prompt', () => {
     expect(screen.getByTestId('scope').textContent).toBe('series');
   });
 
-  it('opens a series that no longer repeats as itself, not at a slot it no longer has', async () => {
+  it('opens a series that no longer repeats at the slot all the same, for the editor to refuse (H16)', async () => {
+    // The editor loads the series again, finds it gone and says so at the
+    // save, as for an ordinary occurrence and as the phone does (H15); opened
+    // as itself, the plain event was saved without a word.
     invokeMock.mockResolvedValue({ ...series, recurrence: null });
     renderProbe();
     await click('open-override');
     await click('choose-future');
     expect(screen.getByTestId('kind').textContent).toBe('event');
-    expect(screen.getByTestId('event').textContent).toBe('evt-1');
-    expect(screen.getByTestId('scope').textContent).toBe('none');
+    expect(screen.getByTestId('event').textContent).toBe('evt-1@2026-07-20T08:30:00.000Z');
+    expect(screen.getByTestId('scope').textContent).toBe('this_and_future');
   });
 
   it('"this and all following" on an ordinary occurrence opens it as it is', async () => {
