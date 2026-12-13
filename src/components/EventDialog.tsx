@@ -216,6 +216,7 @@ import {
   pickEdgeZone,
   repeatClockSentence,
   switchEdgeZones,
+  switchScopeZones,
   zoneChangesOf,
   zonePickAnnouncement,
   zoneScopeAnnouncement,
@@ -223,6 +224,7 @@ import {
   zoneSaveStep,
   zoneSituationOf,
   type AskedClockChange,
+  type ZoneUnanswered,
   type ClockFieldKey,
   type ClockFields,
   type EdgeClocks,
@@ -431,20 +433,6 @@ interface FormState {
    *  chosen in the form: a switch to another scope takes the answers back
    *  (H11). `null` while no answer was given there. */
   zoneUnanswered: ZoneUnanswered | null;
-}
-
-/** What a switch away from the whole series puts back (H11, 2g-2d): the
- *  fields as they were shown just before the first answer, and what the
- *  answers changed besides. */
-interface ZoneUnanswered {
-  fields: ClockFields;
-  rrule: string | null;
-  exceptions: string[] | null;
-  zoneAnswer: ZoneAnswer | null;
-  zoneReference: ZoneReference;
-  zoneBaseline: string | null;
-  /** The start the rule was set at then (`ruleSetAt`). */
-  ruleSetAt: RuleSetAt | null;
 }
 
 /** Whether `form` still holds what the dialog last reset it to. */
@@ -2535,19 +2523,13 @@ export function EventDialog({
   const onScopeChange = (next: EditScope) => {
     if (next === editScope) return;
     const current = formRef.current;
-    const from = zoneFormFor(current, editScope);
-    const switchTo = (rrule: string | null, unanswered: ClockFields | null) =>
-      switchEdgeZones(
-        from,
-        zoneSituationOf(zoneFormFor({ ...current, rrule }, next)),
-        fieldsRef.current,
-        unanswered,
-      );
-    const asIs = switchTo(current.rrule, current.zoneUnanswered?.fields ?? null);
-    const back = asIs?.timesBack ? current.zoneUnanswered : null;
-    // Where the answers come back, the scope chosen stands on the rule they
-    // bring back: whether it repeats decides the clocks there.
-    const switched = back === null ? asIs : switchTo(back.rrule, back.fields);
+    const { switched, back } = switchScopeZones({
+      from: zoneFormFor(current, editScope),
+      toWith: (rrule) => zoneFormFor({ ...current, rrule }, next),
+      rrule: current.rrule,
+      fields: fieldsRef.current,
+      unanswered: current.zoneUnanswered,
+    });
     saveAfterLoadRef.current = false;
     scopeSwitchRef.current += 1;
     setEditScope(next);

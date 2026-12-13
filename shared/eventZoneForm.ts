@@ -52,7 +52,8 @@ import {
   type ClockChangeRefusal,
   type SeriesClockChange,
 } from './seriesClock';
-import { applyClockChange, type ClockChangeApplied } from './seriesZoneForm';
+import type { RuleSetAt } from './ruleSetAt';
+import { applyClockChange, type ClockChangeApplied, type ZoneAnswer } from './seriesZoneForm';
 import { listedZoneLabels } from './zoneList';
 
 export type { DeviceDefault } from './generated/DeviceDefault';
@@ -722,6 +723,49 @@ export function switchEdgeZones(
   const from =
     back === null ? fields : onEdgeClocks(back, clocksOf(fields), form.now.allDay ? 'wall_times' : 'instants');
   return { ...switched, fields: applyEdgeMoves(from, switched.moves), timesBack: back !== null };
+}
+
+/** What a switch of the scope away from the whole series puts back (H11,
+ *  2g-2d): the form as it stood before the first answer given while the
+ *  scope is chosen in the form — the fields as they were shown, and what the
+ *  answers changed besides. Each editor keeps it from that first answer on
+ *  (`applyZoneApplied`) until a switch brings it back. */
+export interface ZoneUnanswered {
+  fields: ClockFields;
+  rrule: string | null;
+  exceptions: string[] | null;
+  zoneAnswer: ZoneAnswer | null;
+  zoneReference: ZoneReference;
+  zoneBaseline: string | null;
+  /** The start the rule was set at then (`RuleSetAt`). */
+  ruleSetAt: RuleSetAt | null;
+}
+
+/**
+ * "Anwenden auf" set to another scope (H8, H11): the switch the core makes
+ * from `from`, the form as the scope it leaves reads it, to the scope chosen
+ * (`toWith`, that form with the rule given), from the fields as shown. Where
+ * leaving takes the answers back (`timesBack`) and the form kept itself as
+ * it stood before the first (`unanswered`), that comes back (`back`), and the
+ * switch is made again onto the rule it brings: whether it repeats decides
+ * the clocks there. `switched` is `null` where an instant is not RFC 3339.
+ */
+export function switchScopeZones(args: {
+  from: EventZoneForm;
+  toWith: (rrule: string | null) => EventZoneForm;
+  rrule: string | null;
+  fields: ClockFields;
+  unanswered: ZoneUnanswered | null;
+}): {
+  switched: ReturnType<typeof switchEdgeZones>;
+  back: ZoneUnanswered | null;
+} {
+  const { from, toWith, fields, unanswered } = args;
+  const switchTo = (rrule: string | null, kept: ClockFields | null) =>
+    switchEdgeZones(from, zoneSituationOf(toWith(rrule)), fields, kept);
+  const asIs = switchTo(args.rrule, unanswered?.fields ?? null);
+  const back = asIs?.timesBack ? unanswered : null;
+  return { switched: back === null ? asIs : switchTo(back.rrule, back.fields), back };
 }
 
 /** What the save does next, after the gaps (the shell's own check). */
