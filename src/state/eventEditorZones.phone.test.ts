@@ -54,7 +54,6 @@ interface Setting {
   imported: ImportedEvent | null;
   isOccurrence: boolean;
   occurrence: string | null;
-  initialScope: EditScope | null | undefined;
   editScope: EditScope;
   fieldsLocked: boolean;
   zoneAnswer: ZoneAnswer | null;
@@ -163,7 +162,6 @@ function toRead(original: CalendarEvent, scope: EditScope = 'series', occurrence
     imported: null,
     isOccurrence: occurrence !== null,
     occurrence,
-    initialScope: scope,
     editScope: scope,
     fieldsLocked: true,
     zoneAnswer: null,
@@ -325,7 +323,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
     imported: null,
     isOccurrence: false,
     occurrence: null,
-    initialScope: undefined,
     editScope: 'occurrence',
     fieldsLocked: false,
     zoneAnswer: null,
@@ -334,14 +331,14 @@ describe('the phone editor → which forms the core answers, outside the ones on
   });
   // Each row: the setting, then the scope the core reads, and whether the
   // form edits one occurrence alone (its rule's words and end day on the
-  // series'). The core is asked for every one, the scope chosen in the form
-  // too (2g-3e).
+  // series'). The core is asked for every one, and reads the scope as it
+  // stands, asked first or chosen in the form (2g-3e).
   const ROWS: Array<[string, Setting, EditScope, boolean]> = [
     ['a new event', setting({ editing: false }), 'series', false],
     ['a single', setting({ original: onWork(SINGLE) }), 'series', false],
     [
       'a series opened as itself',
-      setting({ original: onWork(UTC_SERIES), initialScope: 'series', editScope: 'series' }),
+      setting({ original: onWork(UTC_SERIES), editScope: 'series' }),
       'series',
       false,
     ],
@@ -351,7 +348,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
         original: onWork(UTC_SERIES),
         isOccurrence: true,
         occurrence: SLOT,
-        initialScope: 'this_and_future',
         editScope: 'this_and_future',
       }),
       'this_and_future',
@@ -363,7 +359,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
         original: onWork(SINGLE),
         isOccurrence: true,
         occurrence: SLOT,
-        initialScope: 'this_and_future',
         editScope: 'this_and_future',
       }),
       'series',
@@ -389,25 +384,14 @@ describe('the phone editor → which forms the core answers, outside the ones on
       false,
     ],
     [
-      '"Nur dieser Termin"',
-      setting({
-        original: onWork(UTC_SERIES),
-        isOccurrence: true,
-        occurrence: SLOT,
-        initialScope: 'occurrence',
-      }),
+      '"Nur dieser Termin", asked first or chosen in the form',
+      setting({ original: onWork(UTC_SERIES), isOccurrence: true, occurrence: SLOT }),
       'occurrence',
       true,
     ],
     [
       'an occurrence the provider keeps, as "Nur dieser Termin"',
-      setting({ original: onWork(OVERRIDE), isOccurrence: true, occurrence: SLOT, initialScope: 'occurrence' }),
-      'occurrence',
-      true,
-    ],
-    [
-      'the scope chosen in the form',
-      setting({ original: onWork(UTC_SERIES), isOccurrence: true, occurrence: SLOT, initialScope: null }),
+      setting({ original: onWork(OVERRIDE), isOccurrence: true, occurrence: SLOT }),
       'occurrence',
       true,
     ],
@@ -417,7 +401,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
         original: onWork(UTC_SERIES),
         isOccurrence: true,
         occurrence: SLOT,
-        initialScope: 'series',
         editScope: 'series',
       }),
       'series',
@@ -463,7 +446,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
       original: onWork(UTC_SERIES),
       isOccurrence: true,
       occurrence: SLOT,
-      initialScope: 'series',
       editScope: 'series',
     });
     expect(editorZoneSetup(whole)).toMatchObject({
@@ -487,13 +469,12 @@ describe('the phone editor → which forms the core answers, outside the ones on
     expect(answered.baselineStart).toBe('2026-11-25T14:30:00.000Z');
     // Every other form reads no series from an occurrence.
     for (const other of [
-      setting({ original: onWork(UTC_SERIES), initialScope: 'series', editScope: 'series' }),
-      setting({ original: onWork(UTC_SERIES), isOccurrence: true, occurrence: SLOT, initialScope: 'occurrence' }),
+      setting({ original: onWork(UTC_SERIES), editScope: 'series' }),
+      setting({ original: onWork(UTC_SERIES), isOccurrence: true, occurrence: SLOT }),
       setting({
         original: onWork(UTC_SERIES),
         isOccurrence: true,
         occurrence: SLOT,
-        initialScope: 'this_and_future',
         editScope: 'this_and_future',
       }),
       setting({ original: onWork(OVERRIDE) }),
@@ -512,7 +493,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
         original: GONE,
         isOccurrence: true,
         occurrence: SLOT,
-        initialScope: 'this_and_future',
         editScope: 'this_and_future',
         ...over,
       });
@@ -521,14 +501,14 @@ describe('the phone editor → which forms the core answers, outside the ones on
       ['"Diesen und alle folgenden"', tail({}), true],
       [
         'the whole series at an old occurrence (as the desktop reads it; no phone route opens it)',
-        tail({ initialScope: null, editScope: 'series' }),
+        tail({ editScope: 'series' }),
         true,
       ],
-      ['"Nur dieser Termin"', tail({ initialScope: 'occurrence', editScope: 'occurrence' }), false],
+      ['"Nur dieser Termin"', tail({ editScope: 'occurrence' }), false],
       ['a series still repeating', tail({ original: onWork(UTC_SERIES) }), false],
       [
         'the series opened as itself from the question',
-        setting({ original: GONE, initialScope: 'series', editScope: 'series' }),
+        setting({ original: GONE, editScope: 'series' }),
         false,
       ],
       ['a changed occurrence the provider keeps', tail({ original: onWork(OVERRIDE) }), false],
@@ -596,7 +576,6 @@ describe("the phone editor → a file's invitation the calendar keeps as sent (H
     imported: INVITATION,
     isOccurrence: false,
     occurrence: null,
-    initialScope: undefined,
     editScope: 'occurrence',
     fieldsLocked: true,
     zoneAnswer: null,

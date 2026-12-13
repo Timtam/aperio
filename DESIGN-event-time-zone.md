@@ -2511,9 +2511,11 @@ Die Schritte, jeder lässt main lauffähig:
     im Formular als Umschalten (2g-3e-1) und H14 (2g-3e-2); danach hält auch
     das Handy nichts mehr zurück.
   - **2g-4 — Hilfe, toter Code und Abschluss:** `zoneFormView`,
-    `zonesToSave`, `zoneEditingFor` und was nur sie lesen, die Hilfe
-    („vorerst“ fällt), und `git grep -n -i -E "stage 2|Stufe 2|in stage
-    1"` findet keinen vorläufigen Verweis zu Zonen mehr.
+    `zonesToSave`, `zoneEditingFor` und was nur sie lesen, die Hilfe (der
+    vorläufige Satz zum Handy fiel schon in 2g-3e-1; das „vorerst“ zu
+    Microsoft 365 bleibt, bis Graph Serienköpfe liest, H4), und `git grep -n -i -E
+    "stage 2|Stufe 2|in stage 1"` findet keinen vorläufigen Verweis zu
+    Zonen mehr.
 
   Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Eine Serie ohne Zone zum Lesen** (ein Abo, eine gesperrte Einladung)
@@ -2967,27 +2969,27 @@ Die Schritte, jeder lässt main lauffähig:
   - **Ein halb eingegebenes Datum gibt es am Handy nicht:** Datum und
     Uhrzeit wählst du in Auswahlfeldern. Wo kein Rahmen die Regel liest,
     bleibt sie trotzdem, wo sie gemerkt war, wie am Desktop.
-  - **Der Umfang im Formular hält am Handy bis 2g-3e nur die Zonen
-    zurück:** Die Felder stehen dort auf der Uhr des Geräts, der Rahmen der
-    Regel wechselt aber schon mit dem Umfang. Diesen zurückgehaltenen Weg
-    prüft am Handy kein eigener Test, weil 2g-3e ihn ersetzt (seit 2g-3e-1
-    ist er weg); dass ein
-    Wechsel den gemerkten Beginn in den neuen Rahmen umrechnet, prüfen
-    `src/intl/ruleSetAt.test.ts` und die Tests des Desktops.
+  - **Der Umfang im Formular hielt am Handy bis 2g-3e nur die Zonen
+    zurück:** Die Felder standen dort auf der Uhr des Geräts, der Rahmen der
+    Regel wechselte aber schon mit dem Umfang. Diesen zurückgehaltenen Weg
+    prüfte am Handy kein eigener Test, weil 2g-3e ihn ersetzte; seit
+    2g-3e-1 ist er weg. Dass ein Wechsel den gemerkten Beginn in den neuen
+    Rahmen umrechnet, prüfen `src/intl/ruleSetAt.test.ts`, die Tests des
+    Desktops und seit 2g-3e-1 `src/state/eventEditorScope.phone.test.ts`.
   - **`cutSetAt` rechnet am Handy wie am Desktop:** Ein vom Anbieter
     geänderter erster Termin öffnet dort zwar als „Nur diesen Termin“, und
     unter „Diesen und alle folgenden“ verschiebt keine Antwort das
     Vorkommen (die Zonen sind zum Lesen). Ob die Uhrzeit die des
     Vorkommens blieb, liest die Umrechnung aber auf der Uhr der Felder;
     blieb sie, zählt sie dort auch die Tage und rückt die Serie auf deren
-    eigener Uhr um so viele. Wo die Felder auf der Uhr des Geräts stehen (der Umfang im
-    Formular, bis 2g-3e zurückgehalten), landet ein Beginn mit der Uhrzeit
-    des Vorkommens hinter einer Zeitumstellung, die Gerät und Serie an
-    verschiedenen Tagen machen, eine Stunde neben dem gemerkten (eine neue
-    Uhrzeit nicht); ist das Formular dann ganztägig, kann das
-    gespeicherte Ende einen Termin vom Feld abweichen (Prüfrunde 3: Gerät
-    Berlin, Serie New York, erster Termin im März eine Woche später). Mit
-    2g-3e stehen diese Felder auf der Uhr der Serie, die Umrechnung gibt
+    eigener Uhr um so viele. Wo die Felder auf der Uhr des Geräts standen
+    (der Umfang im Formular, bis 2g-3e zurückgehalten), landete ein Beginn
+    mit der Uhrzeit des Vorkommens hinter einer Zeitumstellung, die Gerät
+    und Serie an verschiedenen Tagen machen, eine Stunde neben dem
+    gemerkten (eine neue Uhrzeit nicht); war das Formular dann ganztägig,
+    konnte das gespeicherte Ende einen Termin vom Feld abweichen
+    (Prüfrunde 3: Gerät Berlin, Serie New York, erster Termin im März eine
+    Woche später). Seit 2g-3e stehen diese Felder auf der Uhr der Serie, die Umrechnung gibt
     den gemerkten Beginn dann unverändert zurück; das prüft seit 2g-3e-1
     ein Test mit genau diesem Fall
     (`src/state/eventEditorScope.phone.test.ts`).
@@ -3031,14 +3033,21 @@ Die Schritte, jeder lässt main lauffähig:
     Serie wartet, gibt es am Handy nicht.
   - **Ein unberührtes Formular bleibt unberührt,** wie am Desktop: Der
     Wechsel zieht seine Felder nicht um, sie werden auf den Uhren des
-    gewählten Umfangs gelesen und behalten ihre Zeitpunkte. Unberührt heißt
-    am Handy: Das Formular steht noch, wie es geladen wurde (`loadedForm`
-    gleich `formNow`).
+    gewählten Umfangs gelesen und behalten ihre Zeitpunkte, und es gilt
+    weiter als unberührt: Private Erinnerungen, die danach ankommen,
+    verschieben seinen Stand, und „Einladung senden“ verlangt kein
+    Speichern. Unberührt heißt am Handy: Das Formular steht noch, wie es
+    geladen wurde (`loadedForm` gleich `formNow`); ob der Wechsel die
+    Felder schreibt, sagt das Modul (`setsTimes`).
   - **Was das Handy nicht kann, prüft es nicht:** Die Fälle des Desktops zu
     einer Regel, die unter „Nur diesen Termin“ geändert wird, fehlen (das
     Handy zeigt dort kein Feld Wiederholung; H14 gibt ihm in 2g-3e-2 eine
-    Lesezeile), ebenso die eines halb getippten Felds (Auswahlfelder) und
-    die einer veralteten Zeile (das Handy öffnet die Serie selbst). Das
+    Lesezeile), ebenso die eines halb getippten Felds (Auswahlfelder), die
+    einer veralteten Zeile (das Handy öffnet die Serie selbst) und die
+    eines vom Anbieter geänderten Vorkommens (das Handy öffnet es als „Nur
+    diesen Termin“, ohne das Feld „Anwenden auf“). Die privaten
+    Erinnerungen, die nach einem Wechsel ankommen, liest nur der
+    Bildschirm; der Test prüft, dass das Formular unberührt bleibt. Das
     Feld Wiederholung am Handy schreibt die Wochentage von Montag an, in
     welcher Reihenfolge du sie auch ankreuzt; der Desktop behält die
     Reihenfolge.

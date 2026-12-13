@@ -78,8 +78,12 @@ import i18n from '../i18n';
  * form is a switch"), except those of a half typed field, which the phone's
  * pickers never leave, of a rule changed under "Nur diesen Termin", where
  * the phone shows no repeat field, of a row drawn before its series moved,
- * which the phone never opens (it opens the series itself at the slot), and
- * of a series still loading, which the phone never waits for. The phone's
+ * which the phone never opens (it opens the series itself at the slot), of
+ * an occurrence its calendar changed, which the phone opens as "Nur dieser
+ * Termin" without the field "Anwenden auf", of a series still loading,
+ * which the phone never waits for, and of the private reminders that land
+ * after a switch, which only the screen reads (here: the form still reads
+ * as loaded, `touched`). The phone's
  * repeat field writes its weekdays from Monday on, whatever order they were
  * ticked in; the desktop's keeps that order. The phone's editor
  * screen cannot be rendered here; the switch, a pick, an answer, a switch
@@ -100,7 +104,6 @@ interface Setting {
   imported: ImportedEvent | null;
   isOccurrence: boolean;
   occurrence: string | null;
-  initialScope: EditScope | null | undefined;
   editScope: EditScope;
   fieldsLocked: boolean;
   zoneAnswer: ZoneAnswer | null;
@@ -130,10 +133,12 @@ type ZonesModule = {
     shown: ClockFields;
     next: EditScope;
     unanswered: ZoneUnanswered | null;
+    untouched: boolean;
   }) => {
     switched: ReturnType<typeof switchEdgeZones>;
     back: ZoneUnanswered | null;
     view: EventZoneView | null;
+    setsTimes: boolean;
   };
   openedFields: (ev: CalendarEvent, seedFrom: string | null) => ClockFields;
   occurrenceEditTimes: (args: {
@@ -281,8 +286,8 @@ interface Split {
  * was set at (`RuleSetAt`), and the form as it stood before the first answer
  * (`ZoneUnanswered`, noted by `applyZoneApplied` while the scope is chosen
  * in the form). `scope` is the screen's `onScopeChange`: an untouched form
- * (its fields, kind, zones and rule as loaded) keeps its values, and what
- * the switch says is kept (`said`). The rule's frame follows the scope as
+ * (its fields, kind, zones and rule as loaded) keeps its values, as the
+ * module says (`setsTimes`), and what the switch says is kept (`said`). The rule's frame follows the scope as
  * the screen's `ruleFrames`, and so do the repeat field's rule (`shownRule`),
  * the day it derives what a rule leaves to its start from (`ruleStartDay`)
  * and the saves of the whole series and of "Diesen und alle folgenden".
@@ -295,7 +300,6 @@ async function inForm(series: CalendarEvent, slot: string) {
     imported: null,
     isOccurrence: true,
     occurrence: slot,
-    initialScope: null,
     editScope: 'occurrence',
     fieldsLocked: false,
     zoneAnswer: null,
@@ -450,21 +454,29 @@ async function inForm(series: CalendarEvent, slot: string) {
     setup: () => m.editorZoneSetup(setting),
     view: () => now().view,
     fields: () => now().fields,
+    /** The fields as the form holds them, on the clocks they were written
+     *  on (`times.fields`). */
+    stored: () => values.fields,
+    /** The form no longer stands as it loaded (`formNow`). */
+    touched: () => snapshot() !== loaded,
+    /** The deletions an answer wrote, `null` for the series' own. */
+    exceptions: () => exceptions,
     ruleSetAt: () => ruleSetAt,
     /** "Anwenden auf" set to `next`, as the screen's `onScopeChange`. */
     scope(next: EditScope) {
       if (next === setting.editScope) return;
       const { view, fields } = now();
-      const { switched, back, view: after } = m.editorScopeSwitch({
+      const { switched, back, view: after, setsTimes } = m.editorScopeSwitch({
         setting,
         values,
         shown: fields,
         next,
         unanswered,
+        untouched: snapshot() === loaded,
       });
       setting = { ...setting, editScope: next };
       if (switched === null || after === null) return;
-      if (back !== null || snapshot() !== loaded) {
+      if (setsTimes) {
         values = { ...values, state: switched.state, fields: switched.fields };
         if (back !== null) {
           exceptions = back.exceptions;
@@ -876,6 +888,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_DECEMBER);
     const opened = form.fields();
+    const stored = form.stored();
     form.scope('series');
     expect(form.view().start).toMatchObject({ placement: 'picker', zone: 'Europe/Berlin' });
     expect(instants(form.fields())).toEqual(instants(opened));
@@ -883,8 +896,30 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(instants(form.fields())).toEqual(instants(opened));
     form.scope('occurrence');
     expect(form.fields()).toEqual(opened);
+    // Nothing written: the form still reads as it loaded, so the private
+    // reminders that land later move its baseline, and "Einladung senden"
+    // sends without saving first.
+    expect(form.stored()).toBe(stored);
+    expect(form.touched()).toBe(false);
   });
 
+  it("moves a touched form's fields onto the clocks of the scope chosen", async () => {
+    deviceInBerlin();
+    // A series without a zone: its occurrence alone stands on this device's
+    // clock, the whole series on UTC.
+    const form = await inForm(UTC_SERIES, '2026-11-25T23:30:00.000Z');
+    // An hour longer.
+    const { end } = form.fields();
+    form.type('endTime', `${String((Number(end.time.slice(0, 2)) + 1) % 24).padStart(2, '0')}${end.time.slice(2)}`);
+    expect(form.stored().startClock).toEqual({ kind: 'device' });
+    const before = instants(form.fields());
+    form.scope('series');
+    // The switch writes the fields on the series' clock, at the same
+    // instants.
+    expect(form.stored().startClock).toEqual({ kind: 'zone', tzid: null });
+    expect(instants(form.fields())).toEqual(before);
+    expect(form.touched()).toBe(true);
+  });
   it('puts the deletions back, and the save moves them once (H11)', async () => {
     deviceInBerlin();
     // 14 December deleted: on Tokyo's clock the answer moves it with its
@@ -893,14 +928,24 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
       ...MONDAYS,
       recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: ['2026-12-14T15:30:00.000Z'] },
     } as unknown as CalendarEvent;
-    const form = await inForm(deleted, MONDAYS_DECEMBER);
-    form.scope('series');
-    expect(form.pick('start', 'Asia/Tokyo')).toBeNull();
-    form.scope('this_and_future');
-    form.scope('series');
+    const onTokyo = async () => {
+      const form = await inForm(deleted, MONDAYS_DECEMBER);
+      form.scope('series');
+      expect(form.pick('start', 'Asia/Tokyo')).toBeNull();
+      expect(form.exceptions()).not.toBeNull();
+      form.scope('this_and_future');
+      // The series' own deletions again.
+      expect(form.exceptions()).toBeNull();
+      form.scope('series');
+      return form;
+    };
     const answer = changed(toTokyo(deleted).asNow);
     expect(answer.exceptions.map((at) => new Date(at).toISOString())).toEqual(['2026-12-14T14:30:00.000Z']);
-    expect(form.saveWhole().recurrence?.exceptions).toEqual(answer.exceptions);
+    expect((await onTokyo()).saveWhole().recurrence?.exceptions).toEqual(answer.exceptions);
+    // Berlin picked again instead: the deletion stays where it is stored.
+    const back = await onTokyo();
+    expect(back.pick('start', 'Europe/Berlin')).toBeNull();
+    expect(back.saveWhole().recurrence?.exceptions).toEqual(['2026-12-14T15:30:00.000Z']);
   });
 
   it('puts the start the rule was set at back: the tail keeps its days (H11)', async () => {

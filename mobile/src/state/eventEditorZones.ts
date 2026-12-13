@@ -54,9 +54,11 @@ import {
  * rendered under the tests, so what it asks and shows is tested here
  * (`src/state/eventEditorZones.phone.test.ts`; "Nur dieser Termin" in
  * `src/state/eventEditorOccurrence.phone.test.ts`, "Diesen und alle
- * folgenden" in `src/state/eventEditorFollowing.phone.test.ts` and the whole
+ * folgenden" in `src/state/eventEditorFollowing.phone.test.ts`, the whole
  * series opened from an occurrence in
- * `src/state/eventEditorWholeSeries.phone.test.ts`). Which of these lines the
+ * `src/state/eventEditorWholeSeries.phone.test.ts`, and the scope chosen in
+ * the form, a switch, in `src/state/eventEditorScope.phone.test.ts`). Which
+ * of these lines the
  * screen draws where is the screen's own, and no test sees it. Mirrors the
  * desktop's `EventDialog` (DESIGN-event-time-zone.md, Stufe 2).
  */
@@ -134,9 +136,8 @@ export interface EditorZoneSetting {
   isOccurrence: boolean;
   /** That occurrence's instant, `null` where it opened at none. */
   occurrence: string | null;
-  /** The scope the editor opened with, `null` where the form chooses it. */
-  initialScope: EditScope | null | undefined;
-  /** The scope as it stands. */
+  /** The scope as it stands, asked before the editor opened or chosen in
+   *  the form: the core reads it as it stands either way (2g-3e). */
   editScope: EditScope;
   /** The fields are only shown: someone else's meeting, a calendar Aperio
    *  cannot write to, or a file's invitation the calendar keeps as sent. */
@@ -490,8 +491,15 @@ export function editorZoneView(asked: EventZoneForm): EventZoneView {
  * they were shown, the rule, its deletions, the start it was set at, the
  * answers and what the save measures against — and its picks stay for a way
  * back. `view` is what the scope chosen shows of the form the switch leaves,
- * for the one sentence it says (H12, `zoneScopeAnnouncement`). `switched` is
- * `null` where an instant is not RFC 3339: the save refuses the times then.
+ * for the one sentence it says (H12, `zoneScopeAnnouncement`). `setsTimes`
+ * says whether the screen writes the switched zones and fields: where the
+ * answers come back, and where the form was changed since it loaded. An
+ * untouched form (`untouched`) keeps what it loaded, so it still reads as
+ * untouched (the private reminders that land later move its baseline, and
+ * "Einladung senden" sends without saving first); its fields are read on
+ * the clocks of the scope chosen, keeping their instants. Mirrors the
+ * desktop's `onScopeChange`. `switched` is `null` where an instant is not
+ * RFC 3339: the save refuses the times then.
  */
 export function editorScopeSwitch(args: {
   setting: EditorZoneSetting;
@@ -500,7 +508,9 @@ export function editorScopeSwitch(args: {
   shown: ClockFields;
   next: EditScope;
   unanswered: ZoneUnanswered | null;
-}): ReturnType<typeof switchScopeZones> & { view: EventZoneView | null } {
+  /** The form stands as it loaded. */
+  untouched: boolean;
+}): ReturnType<typeof switchScopeZones> & { view: EventZoneView | null; setsTimes: boolean } {
   const { setting, values, next, unanswered } = args;
   const to: EditorZoneSetting = { ...setting, editScope: next };
   const { switched, back } = switchScopeZones({
@@ -510,12 +520,13 @@ export function editorScopeSwitch(args: {
     fields: args.shown,
     unanswered,
   });
-  if (switched === null) return { switched, back, view: null };
+  if (switched === null) return { switched, back, view: null, setsTimes: false };
   const after: EditorZoneSetting =
     back === null ? to : { ...to, zoneAnswer: back.zoneAnswer, zoneBaseline: back.zoneBaseline };
   return {
     switched,
     back,
+    setsTimes: back !== null || !args.untouched,
     view: editorZoneView(
       editorZoneFormOf(after, {
         ...values,

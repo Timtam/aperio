@@ -661,7 +661,6 @@ export default function EventEditorModal({
       imported,
       isOccurrence,
       occurrence: occurrence ?? null,
-      initialScope,
       editScope,
       fieldsLocked,
       zoneAnswer,
@@ -673,7 +672,6 @@ export default function EventEditorModal({
       imported,
       isOccurrence,
       occurrence,
-      initialScope,
       editScope,
       fieldsLocked,
       zoneAnswer,
@@ -734,17 +732,19 @@ export default function EventEditorModal({
    * fields as the core moves them, from the fields as shown. A clock change
    * of the series it leaves is settled by the save. `repeatClock` names which
    * of H2's sentences the switch says, where the repeat moved the fields'
-   * clock. A form the core does not answer keeps the fields as shown, which
-   * the next render reads on the clock it then stands on, keeping their
-   * instants. Mirrors the desktop's `switchedForm`.
+   * clock. Times the core cannot read (an instant that is not RFC 3339)
+   * keep the fields as shown, which the next render reads on the clock it
+   * then stands on, keeping their instants; the save refuses them. Mirrors
+   * the desktop's `switchedForm`.
    */
   const switchedTimes = useCallback(
     (change: ZoneFormChange): { times: EditorTimes; repeatClock: RepeatClock | null } => {
       const next: EditorTimes = { ...times, allDay: change.allDay ?? times.allDay };
-      const from = zoneFormWith();
-      const to = zoneFormWith(change);
-      const switched =
-        from === null || to === null ? null : switchEdgeZones(from, zoneSituationOf(to), fields);
+      const switched = switchEdgeZones(
+        zoneFormWith(),
+        zoneSituationOf(zoneFormWith(change)),
+        fields,
+      );
       if (switched === null) return { times: { ...next, fields }, repeatClock: null };
       return {
         times: { ...next, zoneState: switched.state, fields: switched.fields },
@@ -3677,12 +3677,12 @@ export default function EventEditorModal({
    *  measures against — and its picks stay for a way back. Nothing waits:
    *  the editor holds the series itself and loads none. One sentence says
    *  what changed (H12), once the list is closed, with the focus on the
-   *  field. An untouched form stays untouched: its fields are read on the
-   *  clocks of the scope chosen, keeping their instants. Mirrors the
-   *  desktop's `onScopeChange`. */
+   *  field. An untouched form stays untouched (`setsTimes`): its fields are
+   *  read on the clocks of the scope chosen, keeping their instants. Mirrors
+   *  the desktop's `onScopeChange`. */
   const onScopeChange = (next: EditScope) => {
     if (next === editScope) return;
-    const { switched, back, view: after } = editorScopeSwitch({
+    const { switched, back, view: after, setsTimes } = editorScopeSwitch({
       setting: zoneSetting,
       values: {
         calendars,
@@ -3696,12 +3696,12 @@ export default function EventEditorModal({
       shown: fields,
       next,
       unanswered: times.zoneUnanswered,
+      untouched: loadedForm.current != null && loadedForm.current === formNowRef.current,
     });
     setEditScope(next);
     // Times the core cannot read: the save refuses them.
     if (switched === null || after === null) return;
-    const untouched = loadedForm.current != null && loadedForm.current === formNowRef.current;
-    if (back !== null || !untouched) {
+    if (setsTimes) {
       setTimes({
         ...times,
         zoneState: switched.state,
@@ -3776,11 +3776,11 @@ export default function EventEditorModal({
     setZonePickerOpen(false);
     const edge = zonePickerEdge;
     const target = zoneButtonRef(edge);
-    const asked = pick === null ? null : zoneFormWith();
-    if (pick === null || asked === null) {
+    if (pick === null) {
       afterZoneDialog(target, null);
       return;
     }
+    const asked = zoneFormWith();
     const entry = zoneEntryOf(edge) ?? '';
     const step = pickEdgeZone(asked, edge, pick, fields, ruleFacts);
     // No pick here: the button said why instead of opening the list.

@@ -193,14 +193,13 @@ and sequencing the answers (a pick asks at once, a save settles the series'
 clock), and `shared/zoneEdgeText.ts` has the words for each edge.
 `shared/seriesZoneForm.ts` keeps what stays beside the core whoever answers
 the zones (what a save writes and moved, what an answer of the core does to
-the fields of the forms it answers); only the forms the core does not answer
-until stage 2g, on the phone until stage 2g-3e (the scope chosen in the
-form; the desktop gives the core that since stage 2g-2d, and a form only
-shown, "Nur dieser Termin" and a whole series opened from an occurrence since
-stages 2g-2a, 2g-2b and 2g-2c; the phone gives it those three since 2g-3a,
-2g-3b and 2g-3c), read there who edits a series' zone, the zone a series was stored on, which
-clock the fields stand on, by the editor's row of the table in
-DESIGN-series-time-zone.md, and which zone a save writes.
+the fields of the forms it answers). The rest no form reads any more: the
+forms the core did not answer until stage 2g read there who edits a series'
+zone, the zone a series was stored on, which clock the fields stand on, by
+the editor's row of the table in DESIGN-series-time-zone.md, and which zone a
+save writes. The desktop gave the core every form by stage 2g-2d, the phone
+by stage 2g-3e (the scope chosen in the form was the last); stage 2g-4
+removes that rest.
 `shared/ruleSetAt.ts` notes the start the user set a repeat rule at and reads
 it in the frame of the scope a save writes (the desktop since stage 2g-2d, the
 phone since 2g-3d), so a new date moves the rule from there.

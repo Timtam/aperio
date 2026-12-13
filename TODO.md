@@ -1179,8 +1179,9 @@ Vorschläge sind nicht aufgenommen.
       sie nach 2g-3 und gibt diesem Rückfall einen eigenen Platz. 2g-3a bis
       2g-3e-1 gebaut: Das Handy fragt den Kern für jedes Formular, auch für
       den Umfang im Feld „Anwenden auf“ (ein Umschalten wie am Desktop),
-      und liest die alten Wege nicht mehr. Offen in 2g-3e-2: H14 auf beiden
-      Geräten, mit Hilfe.
+      und liest die alten Wege nicht mehr, außer `HELD_BACK_ZONE_VIEW` als
+      Rückfall wie der Desktop. Offen in 2g-3e-2: H14 auf beiden Geräten,
+      mit Hilfe.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine

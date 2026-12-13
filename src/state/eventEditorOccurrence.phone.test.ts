@@ -63,7 +63,6 @@ interface Setting {
   imported: ImportedEvent | null;
   isOccurrence: boolean;
   occurrence: string | null;
-  initialScope: EditScope | null | undefined;
   editScope: EditScope;
   fieldsLocked: boolean;
   zoneAnswer: ZoneAnswer | null;
@@ -192,7 +191,6 @@ async function openedAt(
     imported: null,
     isOccurrence: slot !== null,
     occurrence: slot,
-    initialScope: slot === null ? undefined : 'occurrence',
     editScope: 'occurrence',
     fieldsLocked,
     zoneAnswer: null,

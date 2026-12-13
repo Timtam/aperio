@@ -65,7 +65,6 @@ interface Setting {
   imported: ImportedEvent | null;
   isOccurrence: boolean;
   occurrence: string | null;
-  initialScope: EditScope | null | undefined;
   editScope: EditScope;
   fieldsLocked: boolean;
   zoneAnswer: ZoneAnswer | null;
@@ -181,7 +180,6 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
     imported: null,
     isOccurrence: true,
     occurrence: slot,
-    initialScope: 'this_and_future',
     editScope: 'this_and_future',
     fieldsLocked: false,
     zoneAnswer: null,

@@ -90,7 +90,6 @@ interface Setting {
   imported: ImportedEvent | null;
   isOccurrence: boolean;
   occurrence: string | null;
-  initialScope: EditScope | null | undefined;
   editScope: EditScope;
   fieldsLocked: boolean;
   zoneAnswer: ZoneAnswer | null;
@@ -254,7 +253,6 @@ async function wholeAt(series: CalendarEvent, slot: string) {
     imported: null,
     isOccurrence: true,
     occurrence: slot,
-    initialScope: 'series',
     editScope: 'series',
     fieldsLocked: false,
     zoneAnswer: null,
