@@ -1447,12 +1447,14 @@ Vorschläge sind nicht aufgenommen.
       Geräts, die `movedTailRule` auf der Uhr der Serie als Vortag liest;
       das Feld und das Speichern schieben die Regel auf den 3., obwohl das
       Datum blieb. Weg: in `RuleSetAt` die Art (ganztägig oder Uhrzeit)
-      merken und in `setAtIn` bei anderer Art den Tag des Formulars
-      vergleichen, also den Beginn des Rahmens um die Tage zurückschieben,
-      um die sich das Datum seither bewegt hat (`moveSeriesInstant`). Das
-      Handy in 2g-3 darauf mit prüfen. Zweite Form (Prüfrunde 9): Unter
-      „Nur diesen Termin“ mit „Ganztägig“ an liest `ruleStartDay` den
-      gemerkten Beginn auf den Tagen des Geräts (Serie New York 20:00,
+      merken und in `ruleFramesOf` (`shared/ruleSetAt.ts`) bei anderer Art
+      den Tag des Formulars vergleichen, also den Beginn des Rahmens um die
+      Tage zurückschieben, um die sich das Datum seither bewegt hat
+      (`moveSeriesInstant`). Das Handy hat den Fehler seit 2g-3d genauso
+      (es liest dasselbe Modul); der Weg behebt ihn dort mit. Zweite Form
+      (Prüfrunde 9): Unter „Nur diesen Termin“ mit „Ganztägig“ an liest
+      `ruleStartDay` den gemerkten Beginn auf den Tagen des Geräts (Serie
+      New York 20:00,
       Gerät Berlin: der 14. statt des 13.); eine Änderung schreibt den 14.
       in die Regel, und nach „Ganztägig“ aus und dem Wechsel zum Rest
       bleibt er. Mit festgehaltener Art in `RuleSetAt` muss auch

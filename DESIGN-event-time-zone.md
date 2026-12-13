@@ -2828,10 +2828,11 @@ Die Schritte, jeder lässt main lauffähig:
   - **Ein berührtes Formular behält beim Laden, was es hat** (wie in
     2g-2c): Ränder ohne Wahl lesen danach die Zonen der Serie, und ob Beginn
     und Ende zusammengehören (E9), bleibt, wie die Zeile es sagte.
-  - **Das Handy folgt in 2g-3d und 2g-3e,** mit `RuleSetAt` für seinen Umfang im
-    Formular, dem Tag einer übersprungenen Uhrzeit (`ruleFrameInstant`) und
-    dem Tag, an dem das Feld die Teile liest, die die Regel ihrem Beginn
-    überlässt (`ruleStartDay`).
+  - **Das Handy folgt in 2g-3d und 2g-3e:** `RuleSetAt`, den Tag einer
+    übersprungenen Uhrzeit (`ruleFrameInstant`) und den Tag, an dem das
+    Feld die Teile liest, die die Regel ihrem Beginn überlässt
+    (`ruleStartDay`), liest es seit 2g-3d wie der Desktop; den Umfang im
+    Formular bekommt es in 2g-3e.
 
   **2g-3a gebaut, Formulare zum Lesen am Handy (H1):** wie 2g-2a. Eine
   Einladung, die jemand anderes organisiert, ein Kalender, in den Aperio
@@ -2923,6 +2924,39 @@ Die Schritte, jeder lässt main lauffähig:
     Gruppe an; eine ganztägige Serie, die Uhrzeiten und die Zone des Geräts
     bekommt (E1), zählt nicht als geänderte Zone. Ein echtes Teilen bietet
     das Mitziehen wie bisher an; es trägt keine Zone.
+
+  **2g-3d gebaut, der Beginn, bei dem eine Regel gesetzt gilt, am Handy
+  (197, 198):** wie 2g-2d. Das Handy merkt sich den Beginn, bei dem du die
+  Wiederholung gesetzt hast, als `RuleSetAt` und liest ihn im Rahmen des
+  Umfangs, den es speichert: „Diesen und alle folgenden“ vom Platz des
+  Vorkommens, die ganze Serie von ihrem eigenen Beginn, die ganze Serie aus
+  einem Vorkommen von dem Beginn, den die Änderung des Vorkommens ihr gibt
+  (`seriesFromSlot`, `seriesRuleScope`). Eine Uhrzeit, die die Uhr
+  überspringt, liest das Feld Wiederholung an dem Tag, den das Datum zeigt
+  (`ruleFrameInstant`), und eine Wiederholung, die du dort änderst, gilt als
+  an diesem Tag gesetzt; Speichern lehnt die Uhrzeit weiter ab. Bisher
+  merkte sich das Handy bei einer solchen Uhrzeit den Beginn, mit dem es
+  geöffnet wurde: Eine Regel, die du an diesem Tag gesetzt hattest, rückte
+  danach um die Tage zwischen beiden. Den Tag, an dem das Feld liest, was
+  eine Regel ihrem Beginn überlässt (einen Monatstag, den sie nicht nennt,
+  das angebotene Ende), nimmt das Handy wie der Desktop (`ruleStartDayOf`):
+  für die ganze Serie aus einem Vorkommen den Beginn der Serie, nicht den
+  des Vorkommens (erreichbar mit 2g-3e).
+  „Diesen und alle folgenden“ ab dem ersten Vorkommen liest den gemerkten
+  Beginn wie den Beginn der Serie, die es neu schreibt (`cutSetAt`). Was
+  beide Editoren dafür brauchen, steht jetzt in `shared/ruleSetAt.ts`
+  (Tests: `src/intl/ruleSetAt.test.ts`).
+  Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Das Handy setzt den gemerkten Beginn nie zurück:** Es öffnet für
+    jeden Termin einen neuen Bildschirm; der Desktop setzt ihn zurück, wenn
+    sein Dialog sich öffnet oder schließt.
+  - **Ein halb eingegebenes Datum gibt es am Handy nicht:** Datum und
+    Uhrzeit wählst du in Auswahlfeldern. Wo kein Rahmen die Regel liest,
+    bleibt sie trotzdem, wo sie gemerkt war, wie am Desktop.
+  - **Den Umfang wechselt das Handy im Formular erst mit 2g-3e;** bis dahin
+    liest es den gemerkten Beginn immer im Rahmen, in dem es ihn gemerkt
+    hat. Dass ein Wechsel ihn in den neuen Rahmen umrechnet, prüfen
+    `src/intl/ruleSetAt.test.ts` und die Tests des Desktops.
 
 ## Fallen, die still etwas kaputt machen würden
 

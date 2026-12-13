@@ -201,6 +201,9 @@ stages 2g-2a, 2g-2b and 2g-2c; the phone gives it those three since 2g-3a,
 2g-3b and 2g-3c), read there who edits a series' zone, the zone a series was stored on, which
 clock the fields stand on, by the editor's row of the table in
 DESIGN-series-time-zone.md, and which zone a save writes.
+`shared/ruleSetAt.ts` notes the start the user set a repeat rule at and reads
+it in the frame of the scope a save writes (the desktop since stage 2g-2d, the
+phone since 2g-3d), so a new date moves the rule from there.
 
 **A module behind an optional feature needs `#[cfg(feature = "…")]` on both
 the `pub mod` and its `pub use`.** `cargo build --workspace` will not tell you

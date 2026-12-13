@@ -39,6 +39,7 @@ import {
   type ImportedEvent,
   type InvitationSendOffer,
   type SavedZones,
+  type SeriesFromOccurrence,
   type ZoneAnswer,
   type ZoneApplied,
   type ZoneEdge,
@@ -416,11 +417,35 @@ export function occurrenceInPlaceFollowUp(args: {
 }
 
 /**
+ * The whole series opened at its occurrence `slot`, as an edit of that
+ * occurrence carries onto it (`SeriesFromOccurrence`): `series` as the
+ * answers leave it (`seriesAsAnswered`), and the occurrence where the
+ * answers put it (`occurrenceAsAnswered`), from the slot at the series'
+ * length (`occurrenceBefore`). The phone opens the series itself, never the
+ * occurrence's row, so the occurrence is always the series' own at the slot.
+ * Mirrors the desktop (2g-2c, 2g-3d).
+ */
+export function seriesFromSlot(args: {
+  series: CalendarEvent;
+  original: CalendarEvent;
+  slot: string;
+  baseline: string | null;
+  allDay: boolean;
+  startClock: FieldClock;
+}): SeriesFromOccurrence {
+  return {
+    series: args.series,
+    occurrence: occurrenceAsAnswered(occurrenceBefore(args.original, args.slot), args.baseline),
+    allDay: args.allDay,
+    startClock: args.startClock,
+  };
+}
+
+/**
  * The series' times a save of the whole series opened from an occurrence
- * writes: the edit of the fields read against the occurrence where the
- * answers put it (`occurrenceAsAnswered`, from the slot at the series'
- * length, `occurrenceBefore`) and carried onto `series`, the series as the
- * answers leave it (`seriesAsAnswered`). Mirrors the desktop (2g-2c).
+ * writes: the edit of the fields read against the occurrence and carried
+ * onto the series, both as the answers leave them (`seriesFromSlot`).
+ * Mirrors the desktop (2g-2c).
  */
 export function occurrenceEditTimes(args: {
   series: CalendarEvent;
@@ -431,13 +456,14 @@ export function occurrenceEditTimes(args: {
   allDay: boolean;
   startClock: FieldClock;
 }): { start: string; end: string } {
+  const from = seriesFromSlot(args);
   return seriesTimesFromOccurrenceEdit(
-    args.series,
-    seriesZoneOf(args.series),
-    occurrenceAsAnswered(occurrenceBefore(args.original, args.slot), args.baseline),
+    from.series,
+    seriesZoneOf(from.series),
+    from.occurrence,
     args.edited,
-    args.allDay,
-    args.startClock,
+    from.allDay,
+    from.startClock,
   );
 }
 

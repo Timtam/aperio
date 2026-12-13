@@ -31,6 +31,8 @@ import type {
   Reminder,
   RepeatClock,
   RuleFacts,
+  RuleScopeFrame,
+  RuleSetAt,
   SavedZones,
   SeriesZoneForm,
   ZoneAnswer,
@@ -67,6 +69,14 @@ import {
   zoneToSave,
   weekdayQuestion,
   seriesAsAnswered,
+  answeredRuleSetAt,
+  notedRuleStart,
+  ownRuleScope,
+  ruleFramesOf,
+  ruleSetAtIn,
+  ruleStartDayOf,
+  seriesRuleScope,
+  seriesStartFromOccurrence,
   zoneSlotMoves,
   rowsWithMovedSlots,
   nextZoneAnswer,
@@ -282,6 +292,7 @@ import {
   openedFields,
   pickSubject,
   seededFields,
+  seriesFromSlot,
   seriesGoneRefusal,
   tailZonesOf,
   withTailZones,
@@ -641,10 +652,9 @@ export default function EventEditorModal({
   // had (`zonesToSave`, `occurrenceZonesToSave`, a split's `tailSeriesFor`).
   // Read on every render, as a lock or an import's way in can settle after
   // the load. Mirrors the desktop, except that the desktop asks the core for
-  // the scope chosen in the form since 2g-2d (H11, H12), where the start the
-  // rule was set at is read in each scope's frame (`RuleSetAt`); the phone
-  // follows in 2g-3d and 2g-3e. What the core is asked lives in
-  // `eventEditorZones`, where the tests reach it.
+  // the scope chosen in the form since 2g-2d (H11, H12); the phone follows
+  // in 2g-3e. What the core is asked lives in `eventEditorZones`, where the
+  // tests reach it.
   const zoneSetting = useMemo(
     (): EditorZoneSetting => ({
       editing,
@@ -1063,8 +1073,11 @@ export default function EventEditorModal({
   // EventDialog's keepRemindersAsDefault.
   const [keepRemindersAsDefault, setKeepRemindersAsDefault] = useState(false);
   /** The start the user set the repeat rule at, once they changed it in the
-   *  field; `null` while it is the rule the editor was filled with. */
-  const [ruleSetAt, setRuleSetAt] = useState<string | null>(null);
+   *  field or an answer of the core moved it (`RuleSetAt`), as the frame it
+   *  was set in writes it; `null` while it is the rule the editor was filled
+   *  with. The screen opens anew for every event, so nothing resets it.
+   *  Mirrors the desktop (2g-3d). */
+  const [ruleSetAt, setRuleSetAt] = useState<RuleSetAt | null>(null);
   // Free-form attendee strings ("Name <email>" / bare email) + whether to send
   // invitations (only meaningful on an external calendar with attendees).
   const [attendees, setAttendees] = useState<string[]>([]);
@@ -1754,70 +1767,67 @@ export default function EventEditorModal({
       cancelled = true;
     };
   }, [editing, calendarId, signatures, loading, fromFile]);
-  // The rule "this and all following" writes, shown in the repeat field as it
-  // will be saved (decision 197): moved with a new date (decisions 189,
-  // 192-194) — from the occurrence the editor was opened on, or from the start
-  // the user set the rule at. One that cannot move stays as it is, with the
-  // reason (decision 193); saving then says it. Mirrors the desktop, except
-  // that the desktop reads the start the rule was set at in each scope's
-  // frame (`RuleSetAt`, 2g-2d), a skipped start on the day it shows
-  // (`ruleFrameInstant`), and the parts a rule leaves to its start at the
-  // start the save writes it from (`ruleStartDay`): the series' own for the
-  // whole series opened from an occurrence, the noted one where no frame
-  // reads the rule; the phone follows in 2g-3d.
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
   // 198) — from that start to the one the edit gives it, an occurrence opened
   // as the whole series moving it by the days it moved, read against the
-  // series and the occurrence as the answers leave them (`occurrenceEditTimes`,
-  // 2g-3c). Mirrors the desktop, which also reads the start the rule was set
-  // at in this frame (`RuleSetAt`, 2g-2d) and a start the clock skips on the
-  // day it shows (`ruleFrameInstant`); the phone follows in 2g-3d.
-  const ruleFrame = useMemo((): { from: string; written: string } | null => {
+  // series and the occurrence as the answers leave them (`seriesFromSlot`,
+  // 2g-3c), so an answer is never counted twice. A start the clock skips is
+  // read on the day the field shows (`ruleFrameInstant`), so the field moves
+  // the rule there meanwhile. The start the user set the rule at is read in
+  // the same frame (`setAt`, `RuleSetAt`), and so is the start a rule is
+  // noted at while the fields name none (`noted`): the scope decides the
+  // frame, the form's start only where it moves the rule to. Mirrors the
+  // desktop (2g-3d).
+  const ruleFrames = useMemo(() => {
     if (!editing || !original?.recurrence?.rrule) return null;
-    const { start, end } = formInstants;
-    if (!start || Number.isNaN(Date.parse(start))) return null;
-    if (isOccurrence && occurrence != null && editScope === 'this_and_future') {
-      return { from: occurrence, written: start };
-    }
-    if (isOccurrence && editScope !== 'series') return null;
-    if (isOccurrence && occurrence != null && end) {
-      // The series and the occurrence as the answers leave them (2g-3c).
-      const series = seriesAsAnswered(original, zoneAnswer, times.zoneState.ruleClock);
-      const written = occurrenceEditTimes({
-        series,
-        original,
-        slot: occurrence,
-        baseline: times.zoneBaseline,
-        edited: { start, end },
-        allDay,
-        startClock: fields.startClock,
-      }).start;
-      return { from: series.start, written };
-    }
-    return { from: original.start, written: start };
+    const scope = ((): RuleScopeFrame | null => {
+      if (isOccurrence && occurrence != null && editScope === 'this_and_future') {
+        return ownRuleScope(occurrence, occurrence);
+      }
+      if (isOccurrence && editScope !== 'series') return null;
+      if (isOccurrence && occurrence != null) {
+        return seriesRuleScope(
+          seriesFromSlot({
+            series: seriesAsAnswered(original, zoneAnswer, times.zoneState.ruleClock),
+            original,
+            slot: occurrence,
+            baseline: times.zoneBaseline,
+            allDay,
+            startClock: fields.startClock,
+          }),
+        );
+      }
+      return ownRuleScope(original.start, original.start);
+    })();
+    return ruleFramesOf({ scope, fields, allDay, ruleSetAt });
   }, [
     editing,
     original,
     occurrence,
     isOccurrence,
     editScope,
-    formInstants,
+    fields,
     allDay,
-    fields.startClock,
     zoneAnswer,
     times.zoneState.ruleClock,
     times.zoneBaseline,
+    ruleSetAt,
   ]);
+  const ruleFrame = ruleFrames?.frame ?? null;
+  // For an answer of the core, carried out where nothing else is read
+  // (`applyZoneApplied`): the frame the form stands in, and its kind.
+  const ruleNowRef = useRef({ frame: ruleFrame, allDay });
+  ruleNowRef.current = { frame: ruleFrame, allDay };
+  /** The start the user set the rule at, read in the frame the scope saves
+   *  in (`RuleSetAt`); where no frame reads it, as it was set. */
+  const ruleSetAtHere = ruleSetAtIn(ruleFrame, ruleSetAt);
   // The rule "this and all following" — or the whole series — writes, shown in
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
   // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
-  // set the rule at. One that cannot move stays as it is, with the reason
-  // (decision 193); saving then says it. Mirrors the desktop, except that the
-  // desktop reads the start the rule was set at in each scope's frame
-  // (`RuleSetAt`, 2g-2d) and a skipped start on the day it shows
-  // (`ruleFrameInstant`); the phone follows in 2g-3d.
+  // set the rule at, read in that frame. One that cannot move stays as it is,
+  // with the reason (decision 193); saving then says it. Mirrors the desktop.
   // Whether the series' own calendar stores its end as a date: an end the
   // 105a guard alone reads as a cut is settled on that before it moves or is
   // carried (`carriedEnd`, DESIGN-series-time-zone.md, 140a). Mirrors the
@@ -1833,8 +1843,8 @@ export default function EventEditorModal({
       const answer = movedTailRule({
         rrule: recurrence,
         series: { tzid: seriesZone, all_day: original.all_day, endsByDate: seriesEndsByDate },
-        from: ruleSetAt ?? ruleFrame.from,
-        opened: ruleSetAt ?? ruleFrame.from,
+        from: ruleFrame.setAt ?? ruleFrame.from,
+        opened: ruleFrame.setAt ?? ruleFrame.opened,
         tail: { start: ruleFrame.written, all_day: allDay },
         calendar: targetCalendar,
       });
@@ -1846,7 +1856,7 @@ export default function EventEditorModal({
       // `tailSeriesFor`; the field keeps showing the rule meanwhile.
       return unmoved;
     }
-  }, [recurrence, allDay, original, ruleFrame, ruleSetAt, seriesZone, targetCalendar, seriesEndsByDate]);
+  }, [recurrence, allDay, original, ruleFrame, seriesZone, targetCalendar, seriesEndsByDate]);
   // A stored series' rule: its end field reads and writes its day as the form
   // will save it (DESIGN-series-time-zone.md, stage 12, part 3), on the zone
   // it is saved with — the stored or chosen one, which the views, the
@@ -1855,10 +1865,41 @@ export default function EventEditorModal({
   // (`seriesEndClockName`). Any other rule — a file's included
   // (`importedRule`) — keeps the typed day until it is saved (`settledEnd`,
   // 141a), on the zone the save writes. Never the digits of a UTC day for a
-  // timed series on a zone (D6): without a frame, the stored start. Mirrors
-  // the desktop.
+  // timed series on a zone (D6): without a frame, the start the rule was
+  // noted at, read in the scope's frame (`ruleFrames.noted`; under "Nur
+  // dieser Termin" as it was set), or the stored start. Mirrors the desktop.
   const storedRule = !!original?.recurrence?.rrule;
-  const endFactsStart = storedRule ? (ruleFrame?.written ?? ruleSetAt ?? original?.start ?? null) : null;
+  const endFactsStart = storedRule
+    ? (ruleFrame?.written ??
+      (ruleSetAt !== null ? (ruleFrames?.noted ?? ruleSetAt.at) : null) ??
+      original?.start ??
+      null)
+    : null;
+  // The day the repeat field derives the parts a rule leaves to its start
+  // from (a monthly or yearly day it does not name, the end it offers), read
+  // as a frame reads days (`movedTailRule`): on the series' clock, or on this
+  // device's days where the form's kind is not the series'. The form's start
+  // date where the rule is written from it; the series' own start where the
+  // whole series opened from an occurrence writes it there; and where no
+  // frame reads a rule a later scope may write (a stored one, or any an
+  // occurrence gets) the start it is noted at, read in the scope's frame as
+  // `endFactsStart` reads it. So those parts stay unmoved with the rest of
+  // it, also where the fields stand on another clock (the occurrence's own),
+  // and a change writes them at the start the save moves the rule from.
+  // Mirrors the desktop (`ruleStartDayOf`, 2g-3d).
+  const ruleStartDay =
+    !editing || !original
+      ? fields.start.date
+      : ruleStartDayOf({
+          frames: ruleFrames,
+          ruleSetAt,
+          opened: occurrence ?? original.start,
+          fieldsDate: fields.start.date,
+          readsNoted: storedRule || isOccurrence,
+          allDay,
+          seriesAllDay: original.all_day ?? false,
+          zone: seriesZone,
+        });
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
   // the rule's, and for an all-day form the zone its save writes; for "Nur
@@ -1969,7 +2010,12 @@ export default function EventEditorModal({
     if (series !== null) setRecurrence(series.rrule);
     if (answer !== null) {
       setZoneAnswer((prev) => nextZoneAnswer(prev, answer));
-      setRuleSetAt(answer.start);
+      // Noted as the frame the form stands in writes it (`RuleSetAt`), with
+      // the form's start the answer left. Mirrors the desktop.
+      const now = ruleNowRef.current;
+      setRuleSetAt(
+        answeredRuleSetAt(answer.start, applied.fields, now.allDay, now.frame?.seriesFrame ?? false),
+      );
     }
   }, []);
   /** The save again, from the form an answer left, once it has rendered,
@@ -2625,6 +2671,9 @@ export default function EventEditorModal({
         opened: string,
         own: {
           from: string;
+          /** The start the user set the rule at, in the frame this save
+           *  writes; `ruleSetAtHere` where not given. */
+          setAt?: string | null;
           refused: 'thisAndFuture' | 'series';
           whole?: boolean;
           /** The zone the core names for a series that gets a time of day
@@ -2635,7 +2684,8 @@ export default function EventEditorModal({
         try {
           const openedRule = original?.recurrence?.rrule ?? null;
           let rule = recurrence;
-          const set = ruleSetAt !== null || rule !== openedRule;
+          const setAt = own.setAt === undefined ? ruleSetAtHere : own.setAt;
+          const set = setAt !== null || rule !== openedRule;
           if (set && rule) {
             // The user's rule names the days the field showed: it moves from
             // the start it was set at — as it would have been written — to the
@@ -2647,8 +2697,8 @@ export default function EventEditorModal({
                 all_day: args.master.all_day,
                 endsByDate: seriesEndsByDate,
               },
-              from: ruleSetAt ?? own.from,
-              opened: ruleSetAt ?? opened,
+              from: setAt ?? own.from,
+              opened: setAt ?? opened,
               tail: args.tail,
               calendar: targetCalendar,
               zone: own.zone,
@@ -2978,7 +3028,7 @@ export default function EventEditorModal({
           Date.parse(times.start) !== Date.parse(base.start) ||
           allDay !== base.all_day ||
           // A rule the user set at another start moves to this one.
-          (ruleSetAt !== null && Date.parse(ruleSetAt) !== Date.parse(times.start));
+          (ruleSetAtHere !== null && Date.parse(ruleSetAtHere) !== Date.parse(times.start));
         // How far the zone answers moved every occurrence (95a), for a whole
         // series moved onto another zone here with an answer, also one opened
         // from an occurrence. Mirrors the desktop.
@@ -3020,6 +3070,25 @@ export default function EventEditorModal({
                 endsByDateOf(calendars.find((c) => c.id === base.calendar_id)),
               )
             : seriesToSend.recurrence;
+        // The start the user set the rule at, where "this and all following"
+        // from the first occurrence rewrites the series (`wholeCut`): read as
+        // a change to the series from its cut, as its start is. Mirrors the
+        // desktop.
+        const cutSetAt =
+          wholeCut && occurrence != null && ruleSetAtHere !== null
+            ? seriesStartFromOccurrence(
+                seriesFromSlot({
+                  series: base,
+                  original,
+                  slot: occurrence,
+                  baseline: zoneBaseline,
+                  allDay,
+                  startClock: fields.startClock,
+                }),
+                ruleSetAtHere,
+                Date.parse(end) - Date.parse(start),
+              )
+            : ruleSetAtHere;
         // "This and all following" from the series' first occurrence on keeps
         // the rule the repeat field shows — its own from the cut on, moved
         // with a new date, unless the field changed — and takes the deleted
@@ -3041,6 +3110,9 @@ export default function EventEditorModal({
                 wholeCut.occIso,
                 {
                   from: wholeCut.occIso,
+                  // The rule set at the form's start, read as that change
+                  // too. Mirrors the desktop.
+                  setAt: cutSetAt,
                   refused: 'thisAndFuture',
                   ...(tailZones !== null ? { zone: tailZones.tzid } : {}),
                 },
@@ -3376,7 +3448,7 @@ export default function EventEditorModal({
     original,
     recurrence,
     reminders,
-    ruleSetAt,
+    ruleSetAtHere,
     t,
     i18n.language,
     title,
@@ -3533,8 +3605,9 @@ export default function EventEditorModal({
   // the field, and only where the start's clock really changed (134a).
   const changeRecurrence = (next: string | null) => {
     // The user's rule from here on, at the start it was set at — as it would
-    // be written: a later new date moves it from there (197).
-    setRuleSetAt(ruleFrame?.written ?? occurrence ?? original?.start ?? null);
+    // be written, or as the field showed it where no frame reads it: a later
+    // new date moves it from there (197). Mirrors the desktop.
+    setRuleSetAt(original ? notedRuleStart(ruleFrame, ruleSetAt, occurrence ?? original.start) : null);
     setRecurrence(next);
     // The rule chosen again is no switch, as the calendar above.
     if (next === recurrence) return;
@@ -4264,7 +4337,7 @@ export default function EventEditorModal({
           <RecurrenceSelector
             value={shownRule.rrule}
             onChange={changeRecurrence}
-            startDay={startDate}
+            startDay={ruleStartDay}
             capabilities={calendars.find((c) => c.id === calId)?.recurrence_capabilities}
             endFacts={endFacts}
             clockName={seriesEndClockName(repeatEndZone, repeatEndAllDay, deviceZone)}

@@ -8,12 +8,17 @@ import {
   edgeClocksOf,
   fieldInstant,
   movedTailRule,
+  notedRuleStart,
   onEdgeClocks,
   openEventZones,
   openedZoneReference,
   openedZoneRow,
+  ownRuleScope,
   planSeriesSplit,
+  ruleFramesOf,
+  ruleSetAtIn,
   seriesFromCut,
+  seriesStartFromOccurrence,
   seriesZoneOf,
   switchEdgeZones,
   tailSeriesFor,
@@ -23,6 +28,7 @@ import {
   zoneSituationOf,
   type Calendar,
   type CalendarEvent,
+  type ClockFieldKey,
   type ClockFields,
   type EventZoneForm,
   type EventZoneState,
@@ -30,7 +36,9 @@ import {
   type FieldClock,
   type ImportedEvent,
   type RuleFacts,
+  type RuleSetAt,
   type SavedZones,
+  type SeriesFromOccurrence,
   type ZoneAnswer,
 } from '@aperio/shared';
 
@@ -87,6 +95,14 @@ type ZonesModule = {
     allDay: boolean;
     startClock: FieldClock;
   }) => { start: string; end: string };
+  seriesFromSlot: (args: {
+    series: CalendarEvent;
+    original: CalendarEvent;
+    slot: string;
+    baseline: string | null;
+    allDay: boolean;
+    startClock: FieldClock;
+  }) => SeriesFromOccurrence;
   tailZonesOf: (saved: SavedZones | null) => Zones | null;
   withTailZones: <T extends { tzid?: string | null; end_tzid?: string | null }>(
     series: T,
@@ -154,11 +170,13 @@ const JULY_6_DAY = new Date(2026, 6, 6).toISOString();
 
 /**
  * The phone's "Diesen und alle folgenden" opened on `series` at `slot`: a
- * switch of all-day or of the repeat and a start time typed, each as the
- * screen runs them (a repeat changed notes the start it was set at, as
- * `changeRecurrence`), then the save's zone step and what the save writes:
- * the series a split starts, or the whole series where the slot is its
- * first occurrence, with the rule moved as `tailSeriesForEdit` moves it.
+ * switch of all-day or of the repeat and a field typed, each as the screen
+ * runs them (a repeat changed notes the start it was set at in the rule's
+ * frame, `RuleSetAt`, as `changeRecurrence`), then the save's zone step and
+ * what the save writes: the series a split starts, or the whole series where
+ * the slot is its first occurrence, with the rule moved as
+ * `tailSeriesForEdit` moves it, from the start it was set at as that save
+ * reads it (`cutSetAt`, 2g-3d).
  */
 async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
   const m = await zones();
@@ -187,7 +205,12 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
   };
   const reference = openedZoneReference(seeded, openedRule);
   const calendarFacts = calendarZoneFacts(cal);
-  let ruleSetAt: string | null = null;
+  let ruleSetAt: RuleSetAt | null = null;
+  /** The rule's frame (`ruleFrames`): from the occurrence's place to the
+   *  form's start. */
+  const frame = (fields: ClockFields) =>
+    ruleFramesOf({ scope: ownRuleScope(slot, slot), fields, allDay: values.allDay, ruleSetAt })
+      ?.frame ?? null;
   /** The form's instants as the screen reads them (`formInstants`): an
    *  all-day form's from its days, its end exclusive. */
   const formInstants = (fields: ClockFields) => {
@@ -217,7 +240,7 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
      *  changed notes the start it was set at, as `changeRecurrence`. */
     switch(change: Partial<Pick<Values, 'allDay' | 'rrule'>>) {
       const { form, fields } = now();
-      if ('rrule' in change) ruleSetAt = formInstants(fields).start ?? slot;
+      if ('rrule' in change) ruleSetAt = notedRuleStart(frame(fields), ruleSetAt, slot);
       const switched = switchEdgeZones(form, zoneSituationOf(asked(change)), fields);
       values = {
         ...values,
@@ -227,6 +250,9 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
     },
     startTime(time: string) {
       values = { ...values, fields: changeClockField(now().fields, 'startTime', time) };
+    },
+    type(key: ClockFieldKey, value: string) {
+      values = { ...values, fields: changeClockField(now().fields, key, value) };
     },
     /** What the save writes: the series the split starts, or the whole
      *  series from its first occurrence, with the core's zones over the
@@ -258,11 +284,25 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
       const plan = planSeriesSplit(series, slot, []);
       if (plan == null) throw new Error('no plan');
       // The whole series rewritten from its first occurrence reads the edit
-      // against the series from the cut, as the screen does.
+      // against the series from the cut, as the screen does, and the start
+      // the rule was set at as that edit too (`cutSetAt`).
+      const ruleSetAtHere = ruleSetAtIn(frame(fields), ruleSetAt);
+      const fromCut = plan.kind === 'whole' ? seriesFromCut(series, plan, slot) : null;
+      const cut =
+        fromCut !== null
+          ? m.seriesFromSlot({
+              series: fromCut,
+              original: series,
+              slot,
+              baseline: null,
+              allDay: values.allDay,
+              startClock: fields.startClock,
+            })
+          : null;
       const tailStart =
-        plan.kind === 'whole'
+        fromCut !== null
           ? m.occurrenceEditTimes({
-              series: seriesFromCut(series, plan, slot),
+              series: fromCut,
               original: series,
               slot,
               baseline: null,
@@ -271,11 +311,15 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
               startClock: fields.startClock,
             }).start
           : start;
+      const setAt =
+        cut !== null && ruleSetAtHere !== null
+          ? seriesStartFromOccurrence(cut, ruleSetAtHere, Date.parse(end) - Date.parse(start))
+          : ruleSetAtHere;
       // `tailSeriesForEdit`: the user's rule moves from the start it was
       // set at to the start written, on the series' zone (`seriesZone`).
       const split = (zone: Zones | null) => {
         let rule = values.rrule;
-        const set = ruleSetAt !== null || rule !== openedRule;
+        const set = setAt !== null || rule !== openedRule;
         if (set && rule) {
           const moved = movedTailRule({
             rrule: rule,
@@ -287,8 +331,8 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
               all_day: series.all_day,
               endsByDate: false,
             },
-            from: ruleSetAt ?? slot,
-            opened: ruleSetAt ?? slot,
+            from: setAt ?? slot,
+            opened: setAt ?? slot,
             tail: { start: tailStart, all_day: values.allDay },
             calendar: calendarFacts,
             ...(zone !== null ? { zone: zone.tzid } : {}),
@@ -410,6 +454,32 @@ describe('the phone editor → the zones "Diesen und alle folgenden" writes are 
     expect(after.recurrence?.exceptions).toEqual([new Date(2026, 6, 13, 9).toISOString()]);
     const until = new Date(2026, 7, 10, 9).toISOString().replace(/[-:]|\.\d{3}/g, '');
     expect(after.recurrence?.rrule).toContain(`UNTIL=${until.slice(0, 13)}`);
+  });
+
+  it('notes a rule set at a start the clock skips on the day it shows, as the save moves it (2g-3d)', async () => {
+    deviceInBerlin();
+    const form = await tailAt(SERIES, JULY_6, calendar());
+    // Sunday, 28 March 2027, 02:30: Berlin's clock skips it. The rule set
+    // there names that Sunday, and stays on it once a time the clock has is
+    // typed.
+    form.type('startDate', '2027-03-28');
+    form.startTime('02:30');
+    form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=SU,WE' });
+    form.startTime('04:00');
+    const { after } = form.save();
+    expect(after.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=SU,WE');
+  });
+
+  it('moves a rule set at the first occurrence as the series rewritten from there writes its start (2g-3d)', async () => {
+    deviceInBerlin();
+    const form = await tailAt(SERIES, SERIES.start, calendar());
+    // Set on Monday, 15 June, then the start moved to Wednesday: the rule
+    // moves with it.
+    form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' });
+    form.type('startDate', '2026-06-17');
+    const { whole, after } = form.save();
+    expect(whole).toBe(true);
+    expect(after.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=WE,SA');
   });
 
   it('keeps the split\'s zones where the form is held back (the scope chosen in the form, until 2g-3e)', async () => {
