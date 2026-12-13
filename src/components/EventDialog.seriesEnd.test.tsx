@@ -513,6 +513,9 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     await settle();
   }
 
+  /** The repeat under "Nur dieser Termin": a line to read (H14). */
+  const repeatLine = () => input(/^wiederholung$/i).value;
+
   /** Picks the whole series in the form, types `day` as its end on New York's
    *  clock and saves: the series as sent. */
   async function savedThrough(day: string): Promise<CalendarEvent> {
@@ -542,7 +545,10 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(input(/^zeitzone beginn$/i).value).toMatch(
       /^New York\b.*Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich für die ganze Serie\.$/,
     );
-    expect(endField('new york').value).toBe('2026-11-10');
+    // The series' rule a line to read, its last day on the series' clock
+    // (H14).
+    expect(screen.queryByLabelText(/^ende-datum/i)).toBeNull();
+    expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 10\. November 2026\. /);
     const sent = await savedThrough('2026-11-12');
     expect(sent.tzid).toBe('America/New_York');
     expect(sent.recurrence?.rrule).toBe('FREQ=DAILY;UNTIL=20261112T235959Z');
@@ -550,46 +556,41 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(lastOccurrence(sent)).toBe('2026-11-13T00:30:00.000Z');
   });
 
-  it("names UTC and reads the end there, where one occurrence's fields stand on the device's clock", async () => {
+  it("names the last day on UTC, where one occurrence's fields stand on the device's clock", async () => {
     // A series without a zone stands on UTC: 00:30 UTC (01:30 in Berlin)
     // through 10 November there, which Berlin's clock reads as 11 November.
     deviceInBerlin();
     await openFromReminder(series('2026-11-03T00:30:00.000Z', '20261110T235959Z', null), '2026-11-05T00:30:00.000Z');
     // "Nur dieser Termin": the occurrence's fields on this device's clock
-    // (the machine's, in a test), the series' end on the series' own.
+    // (the machine's, in a test), the series' last day on the series' own.
     const local = new Date('2026-11-05T00:30:00.000Z');
     const pad = (n: number) => String(n).padStart(2, '0');
     expect(input(/^startzeit$/i).value).toBe(`${pad(local.getHours())}:${pad(local.getMinutes())}`);
-    expect(endField('utc').value).toBe('2026-11-10');
+    expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 10\. November 2026\. /);
   });
 
-  it('reads the end at the start "Nur dieser Termin" opened with, also once its rule was touched', async () => {
+  it('reads the end at the start "Nur dieser Termin" opened with, whatever its time becomes', async () => {
     // 19:00 New York until one second before the 10 November occurrence: the
     // last one is 9 November there. Read at 18:30, it would be the 10th.
     deviceInBerlin();
     const stored = series('2026-11-03T00:00:00.000Z', '20261110T235959Z');
     await openFromReminder(stored, '2026-11-05T00:00:00.000Z');
-    const before = endField('new york').value;
-    expect(before).toBe('2026-11-09');
+    const line = repeatLine();
+    expect(line).toMatch(/^jeden Tag, letzter Termin am 9\. November 2026\. /);
     fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '18:30' } });
     await settle();
-    // The rule touched and put back: the series' rule, which this save never
-    // writes, and its end as the row opened.
-    const every = screen.getByRole('spinbutton', { name: /^alle wie viele tage$/i });
-    fireEvent.change(every, { target: { value: '2' } });
-    fireEvent.change(every, { target: { value: '1' } });
-    await settle();
-    expect(endField('new york').value).toBe(before);
+    // The series' rule, which this save never writes, as the row opened.
+    expect(repeatLine()).toBe(line);
     // "Diesen und alle folgenden" moves it with the time from where the row
     // opened, as an untouched rule: its last occurrence stays 9 November.
     const tail = screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }) as HTMLInputElement;
     fireEvent.click(tail);
     await settle();
     expect(tail.checked).toBe(true);
-    expect(endField('new york').value).toBe(before);
+    expect(endField('new york').value).toBe('2026-11-09');
   });
 
-  it('reads the end at the start a rule was set at, back under "Nur dieser Termin"', async () => {
+  it('keeps the end a rule was set at for the way back, through "Nur dieser Termin"', async () => {
     deviceInBerlin();
     const stored = series('2026-11-03T00:00:00.000Z', '20261110T235959Z');
     await openFromReminder(stored, '2026-11-05T00:00:00.000Z');
@@ -604,11 +605,17 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     fireEvent.change(endField('new york'), { target: { value: '2026-11-12' } });
     await settle();
     expect(endField('new york').value).toBe('2026-11-12');
-    // "Nur dieser Termin" shows that rule as set, its end read at 19:30.
+    // "Nur dieser Termin" shows the series' rule, which its save keeps
+    // (H14, H17).
     const only = screen.getByRole('radio', { name: /^nur diesen termin$/i }) as HTMLInputElement;
     fireEvent.click(only);
     await settle();
     expect(only.checked).toBe(true);
+    expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 9\. November 2026\. /);
+    // Back at "Diesen und alle folgenden", the rule as set, its end read at
+    // 19:30.
+    fireEvent.click(tail);
+    await settle();
     expect(endField('new york').value).toBe('2026-11-12');
   });
 
@@ -619,7 +626,7 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     deviceInBerlin();
     const stored = { ...series('2026-11-03T00:00:00.000Z', '20261111T045959Z'), end_tzid: 'America/New_York' };
     await openFromReminder(stored, '2026-11-05T00:00:00.000Z');
-    expect(endField('new york').value).toBe('2026-11-10');
+    expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 10\. November 2026\. /);
     const sent = await savedThrough('2026-11-12');
     expect(sent.recurrence?.rrule).toBe('FREQ=DAILY;UNTIL=20261113T045959Z');
     // 12 November, 19:00 New York.

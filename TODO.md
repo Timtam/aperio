@@ -1180,8 +1180,9 @@ Vorschläge sind nicht aufgenommen.
       2g-3e-1 gebaut: Das Handy fragt den Kern für jedes Formular, auch für
       den Umfang im Feld „Anwenden auf“ (ein Umschalten wie am Desktop),
       und liest die alten Wege nicht mehr, außer `HELD_BACK_ZONE_VIEW` als
-      Rückfall wie der Desktop. Offen in 2g-3e-2: H14 auf beiden Geräten,
-      mit Hilfe.
+      Rückfall wie der Desktop. 2g-3e-2 gebaut: Unter „Nur diesen Termin“
+      ist die Wiederholung auf beiden Geräten eine Zeile zum Lesen (H14,
+      H17-H19). Offen: 2g-4.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
@@ -1209,12 +1210,11 @@ Vorschläge sind nicht aufgenommen.
       Umfang (`isSeriesOccurrence`). Das Handy öffnet sie aus der Suche
       direkt (`SearchScreen`, nur `eventId`): Zonen, Speichern und
       Einladungswege behandeln sie seit 2g-3b als „Nur diesen Termin“, aber
-      der Titel sagt nur „Termin bearbeiten“, die Zeile „Umfang: Nur dieser
-      Termin“ fehlt, und das Feld Wiederholung steht bearbeitbar da, obwohl
-      das Speichern eine Regel dort verwirft. Die Suche über
-      `eventEditScope` öffnen wie der Kalender (2g-3b, Prüfrunde 2; das Feld
-      Wiederholung wird mit H14 in 2g-3e-2 eine Lesezeile, dort auf
-      `onlyTheOccurrence` prüfen).
+      der Titel sagt nur „Termin bearbeiten“, und die Zeile „Anwenden auf:
+      Nur diesen Termin“ fehlt. Das Feld Wiederholung, das dort bearbeitbar
+      stand, ist seit 2g-3e-2 weg (H14 prüft `onlyTheOccurrence`; eine
+      Zeile steht für so einen Termin nicht, H18). Die Suche über
+      `eventEditScope` öffnen wie der Kalender (2g-3b, Prüfrunde 2).
 - [ ] **Eine Serie ohne Wiederholung, am Handy an einem alten Vorkommen
       geöffnet: Löschen und „Nur diesen Termin“ fragen nicht nach.** Seit
       2g-3c lehnen Zonen-Knöpfe und Speichern unter „Diesen und alle
@@ -1473,13 +1473,10 @@ Vorschläge sind nicht aufgenommen.
       New York 09:00); der Weg dafür ist offen. Das Handy hat den Fehler
       auch, ebenso älter; seit 2g-3d liest es dasselbe Modul, ein Weg behebt
       ihn dort mit.
-      Zweite Form (Prüfrunde 9): Unter „Nur diesen Termin“ mit „Ganztägig“
-      an liest `ruleStartDay` den gemerkten Beginn auf den Tagen des Geräts
-      (Serie New York 20:00, Gerät Berlin: der 14. statt des 13.); eine
-      Änderung schreibt den 14. in die Regel, und nach „Ganztägig“ aus und
-      dem Wechsel zum Rest bleibt er. Mit festgehaltener Art in `RuleSetAt`
-      muss auch `ruleStartDay` den Tag in der Art lesen, in der die Regel
-      später geschrieben wird.
+      Eine zweite Form (Prüfrunde 9: unter „Nur diesen Termin“ mit
+      „Ganztägig“ an las das Feld Wiederholung den gemerkten Beginn auf den
+      Tagen des Geräts) gibt es seit H14 (2g-3e-2) nicht mehr: Dort steht
+      kein Feld Wiederholung mehr.
 - [ ] **„Diesen und alle folgenden“ ab einem verschobenen ersten Termin:
       Monatstag aus dem falschen Tag** (älter als 2g-2d, Prüfrunde 10 von
       PR #271, 2026-12-12). Der Kalender hat den ersten Termin einer Serie

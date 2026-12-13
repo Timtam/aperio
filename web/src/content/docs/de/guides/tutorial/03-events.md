@@ -290,7 +290,13 @@ es dort und beim Speichern. Wechselt die ganze Serie zwischen ganztägig und mit
 Uhrzeit, bleibt ein gelöschter Termin auf dem Tag, an dem du ihn gesehen hast,
 und eine ganztägige Serie, die eine Uhrzeit bekommt, bekommt die Zeitzone deines
 Geräts dazu (oder UTC, wo der Kalender sie nicht speichert). Ziehst du eine solche Änderung bei den anderen Kopien des Termins
-mit, wandert jede Kopie, die sich wiederholt, genauso. Der Titel des Editors nennt deine Wahl, etwa **Nur diesen
+mit, wandert jede Kopie, die sich wiederholt, genauso.
+**Nur diesen Termin** ändert einen einzelnen Termin, und der hat keine eigene
+Wiederholung. Statt des Felds steht dort eine Zeile zum Lesen, etwa
+„Wiederholung: jeden Mittwoch. Ändern lässt sie sich unter „Ganze Serie“ oder
+„Diesen und alle folgenden“.“ Sie nennt die gespeicherte Regel der Serie mit
+ihrem letzten Termin, auf der Uhr der Serie. Für einen Termin, den eine andere
+Kalender-App einzeln geändert hat, steht keine Zeile da. Der Titel des Editors nennt deine Wahl, etwa **Nur diesen
 Termin bearbeiten**, und wird beim Öffnen vorgelesen. Am Desktop wiederholt das
 Formular sie im schreibgeschützten Feld **Anwenden auf**, das du wie jedes andere
 Feld mit `Tab` erreichst.
@@ -520,7 +526,10 @@ der Zeitzone ihres Randes:
   merkt sich der Editor; zurück bei **Ganze Serie** gilt sie wieder, und beim
   Speichern wendet Aperio sie erneut an und fragt, wo es nötig ist. Wo
   sich dabei eine Uhr ändert, eine gewählte Zeitzone nicht gilt oder Antworten
-  zurückgenommen werden, sagt Aperio es einmal. Am Desktop lädt Aperio dabei
+  zurückgenommen werden, sagt Aperio es einmal. Hast du die Wiederholung
+  geändert und wechselst zu **Nur diesen Termin**, bleibt die Änderung für
+  den Weg zurück im Formular, und Aperio sagt im selben Satz: „Die geänderte
+  Wiederholung gilt hier nicht.“ Am Desktop lädt Aperio dabei
   die Serie: Kann es sie nicht laden, sagt es das bei jedem Wechsel zu
   **Diesen und alle folgenden** oder **Ganze Serie**; ein neuer Wechsel
   versucht es noch einmal. Wartet das Speichern noch auf die Serie, bricht

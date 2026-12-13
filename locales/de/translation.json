@@ -1971,7 +1971,10 @@
         "storedLabel": "Gespeicherte Wiederholung",
         "movedLabel": "Wiederholung ab hier",
         "cannotMove": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu, oder bearbeite nur diesen Termin.",
-        "cannotMoveSeries": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu."
+        "cannotMoveSeries": "Die Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}. Wähle sie selbst neu.",
+        "ruleEnds": "{{rule}}.",
+        "onlyOccurrence": "{{rule}} Ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.",
+        "notHere": "Die geänderte Wiederholung gilt hier nicht."
       },
       "zone": {
         "deviceHintLabel": "Auf diesem Gerät ({{clock}})",

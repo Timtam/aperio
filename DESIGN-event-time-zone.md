@@ -1618,6 +1618,28 @@ Entscheidung (Toni, 2026-12-13, per Rückfrage, nach Empfehlung, während
   Handy lehnt hier seit 2g-3c ab. Gebaut in 2g-3c
   (`chooseEventEditScope` in `src/state/DialogState.tsx`).
 
+Entscheidungen (Toni, 2026-12-13, per Rückfrage, alle nach Empfehlung, für
+2g-3e-2):
+
+- **H17 — Die Lesezeile nennt die gespeicherte Regel, der Wechsel sagt
+  einmal, was liegen bleibt:** Unter „Nur diesen Termin“ nennt die Zeile die
+  Wiederholung der Serie, wie sie gespeichert ist; nur die behält dieser
+  Umfang. Hast du die Wiederholung unter „Ganze Serie“ oder „Diesen und alle
+  folgenden“ geändert, bleibt die Änderung im Formular und kommt beim
+  Zurückwechseln wieder. Der Wechsel zu „Nur diesen Termin“ sagt dann
+  einmal „Die geänderte Wiederholung gilt hier nicht.“, angehängt an den
+  Satz der Zeitzonen (H12), wie „Die gewählte Zeitzone Tokyo gilt hier
+  nicht.“. Ohne Änderung sagt er dazu nichts.
+- **H18 — Ein einzeln geänderter Termin hat keine Zeile:** Den der Anbieter
+  als eigene Zeile hält, trägt keine Regel, und die Serie wird für die Zeile
+  nicht nachgeladen. Statt einer Zeile steht dort nichts; auch das gesperrte
+  Formular (Einladung, Kalender nur zum Lesen) sagt nicht mehr
+  „Wiederholung: Keine“, was nicht stimmte.
+- **H19 — Die Zeile nennt den Ausweg:** „Wiederholung: jeden Mittwoch.
+  Ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle
+  folgenden“.“, wie die Zeitzonen-Zeile bei H13. Am Desktop steht sie vor
+  dem Feld „Anwenden auf“, so hörst du den Weg vorher.
+
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
 - **Das Ende auf dem iPhone** (`end_zone` falsch): beide Knöpfe wie überall
@@ -2512,7 +2534,8 @@ Die Schritte, jeder lässt main lauffähig:
     im Formular als Umschalten (2g-3e-1) und H14 (2g-3e-2); danach hält auch
     das Handy nichts mehr zurück.
   - **2g-4 — Hilfe, toter Code und Abschluss:** `zoneFormView`,
-    `zonesToSave`, `zoneEditingFor` und was nur sie lesen, die Hilfe (der
+    `zonesToSave`, `zoneEditingFor` und was nur sie lesen, der Zweig von
+    `ruleStartDayOf` ohne Rahmen (seit H14 nur noch in Tests), die Hilfe (der
     vorläufige Satz zum Handy fiel schon in 2g-3e-1; das „vorerst“ zu
     Microsoft 365 bleibt, bis Graph Serienköpfe liest, H4), und `git grep -n -i -E
     "stage 2|Stufe 2|in stage 1"` findet keinen vorläufigen Verweis zu
@@ -2632,9 +2655,10 @@ Die Schritte, jeder lässt main lauffähig:
     Vorkommens lieferte, hat keine.
   - **Die Regel, die das Formular mitträgt, bleibt auf der Zone und der Art
     der Serie:** „Nur diesen Termin“ schreibt keine Regel; ihre Worte und ihr
-    Ende-Datum stehen auf der Uhr der Serie, auch nachdem das Vorkommen eine
-    andere Zone oder Uhrzeiten bekommen hat. Das Ende einer Serie von Tagen
-    nennt also keine Uhr (48a).
+    letzter Termin stehen auf der Uhr der Serie, auch nachdem das Vorkommen
+    eine andere Zone oder Uhrzeiten bekommen hat. Seit 2g-3e-2 sagt das eine
+    Zeile zum Lesen statt des Felds (H14), auf beiden Geräten. Eine Serie
+    von Tagen liest ihre Tage auf dem Gerät (48a).
   - **`clears_zones` bleibt für Vorkommen aus:** Nur Exchange liest den
     Beweis, und dort stehen die Zonen eines Vorkommens zum Lesen (H6);
     CalDAV schreibt den ganzen Block neu, Google schreibt für eine fehlende
@@ -2776,18 +2800,20 @@ Die Schritte, jeder lässt main lauffähig:
     die Antworten zurück, kommt die Wiederholung von vor der ersten Antwort
     zurück (H11, oben).
   - **Wo das Feld die Wiederholung nicht verschieben kann, zeigt es sie
-    unverschoben, wie sie zuletzt gesetzt war:** „Nur diesen Termin“
-    schreibt keine Regel; dort und solange Datum oder Uhrzeit des Beginns
-    halb getippt sind, behält eine Wiederholung, die du änderst, den Beginn,
-    bei dem du sie zuletzt gesetzt hast, sonst den, mit dem der Termin
-    geöffnet wurde. Auch was die Regel ihrem Beginn überlässt, zeigt das
+    unverschoben, wie sie zuletzt gesetzt war:** Solange Datum oder Uhrzeit
+    des Beginns halb getippt sind, behält eine Wiederholung, die du änderst,
+    den Beginn, bei dem du sie zuletzt gesetzt hast, sonst den, mit dem der
+    Termin geöffnet wurde. Unter „Nur diesen Termin“, das keine Regel
+    schreibt, galt das ebenso, bis H14 (2g-3e-2) dort das Feld durch eine
+    Zeile zum Lesen ersetzte; eine Regel, die du in einem anderen Umfang
+    gesetzt hast, behält dort ihren Beginn und rückt beim Zurückwechseln um
+    die Tage, die das Datum seither gewandert ist. Auch was die Regel ihrem Beginn überlässt, zeigt das
     Feld an diesem Beginn, gelesen auf der Uhr der Serie wie beim Wechsel,
-    auch wo die Felder auf der Uhr des Termins stehen: einen Tag im Monat,
+    auch wo die Felder auf einer anderen Uhr stehen: einen Tag im Monat,
     den sie nicht nennt, und das Ende, das es vorschlägt (`ruleStartDay`);
-    eine Änderung schreibt es dort hinein. Das gilt ebenso für einen
-    Termin, den der Kalender einzeln geändert hat und der darum selbst
-    keine Regel trägt; bis die Serie geladen ist, steht seine eigene Zone
-    für die der Serie. Beim Wechsel zu einem Umfang, der sie schreibt,
+    eine Änderung schreibt es dort hinein. Wo die Zeile des Termins keine
+    Regel trägt (eine Serie, die sich nicht mehr wiederholt, an einem ihrer
+    Plätze geöffnet, H16), steht seine eigene Zone für die der Serie. Beim Wechsel zu einem Umfang, der sie schreibt,
     rückt sie von dort mit dem Datum, wie eine unberührte, und das
     Ende-Datum liest sich an demselben Beginn. Bei der ganzen Serie aus
     einem Termin liest das Feld diese Teile am Beginn der Serie, von dem
@@ -3041,9 +3067,9 @@ Die Schritte, jeder lässt main lauffähig:
     geladen wurde (`loadedForm` gleich `formNow`); ob der Wechsel die
     Felder schreibt, sagt das Modul (`setsTimes`).
   - **Was das Handy nicht kann, prüft es nicht:** Die Fälle des Desktops zu
-    einer Regel, die unter „Nur diesen Termin“ geändert wird, fehlen (das
-    Handy zeigt dort kein Feld Wiederholung; H14 gibt ihm in 2g-3e-2 eine
-    Lesezeile), ebenso die eines halb getippten Felds (Auswahlfelder), die
+    einer Regel, die unter „Nur diesen Termin“ geändert wird, fehlten (das
+    Handy zeigte dort kein Feld Wiederholung; seit H14 in 2g-3e-2 hat es
+    keins der beiden Geräte), ebenso die eines halb getippten Felds (Auswahlfelder), die
     einer veralteten Zeile (das Handy öffnet die Serie selbst) und die
     eines vom Anbieter geänderten Vorkommens (das Handy öffnet es als „Nur
     diesen Termin“, ohne das Feld „Anwenden auf“). Die privaten
@@ -3052,6 +3078,53 @@ Die Schritte, jeder lässt main lauffähig:
     Feld Wiederholung am Handy schreibt die Wochentage von Montag an, in
     welcher Reihenfolge du sie auch ankreuzt; der Desktop behält die
     Reihenfolge.
+
+  **2g-3e-2 gebaut, die Wiederholung unter „Nur diesen Termin“ (H14,
+  H17-H19):** Auf beiden Geräten steht dort kein Feld Wiederholung mehr,
+  sondern eine Zeile zum Lesen: „Wiederholung: jeden Mittwoch. Ändern lässt
+  sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.“ Sie nennt
+  die gespeicherte Regel der Serie, gelesen auf ihrer Uhr und ihrer Art, mit
+  ihrem letzten Termin; „Keine“, wo die Serie sich nicht mehr wiederholt;
+  nichts für einen Termin, den der Anbieter einzeln geändert hat. Die Wörter
+  baut ein gemeinsamer Baustein (`occurrenceRepeatLine` in
+  `shared/occurrenceRepeat.ts`), am Handy über das Modul
+  (`editorRepeatLine`). Wechselst du mit einer Regel, die die Serie nicht
+  hat, zu „Nur diesen Termin“, hängt der Wechsel „Die geänderte
+  Wiederholung gilt hier nicht.“ an den Satz der Zeitzonen
+  (`repeatLeftBehind`, `scopeSwitchAnnouncement`; am Handy
+  `editorScopeSwitch` mit `repeatLeft`). Das gesperrte Formular sagt für
+  einen einzeln geänderten Termin nicht mehr „Wiederholung: Keine“. Was nur
+  das Feld unter „Nur diesen Termin“ las, ist auf beiden Geräten weg: die
+  Zone und die Art, auf denen sein Ende-Datum stand, und der gemerkte
+  Beginn ohne Rahmen. Die Tests des Desktops, die dort eine Regel änderten,
+  setzen sie jetzt in einem anderen Umfang und prüfen die Zeile, den Satz
+  und den Weg zurück; die neuen Fälle stehen in
+  `src/intl/occurrenceRepeat.test.ts`,
+  `src/state/eventEditorScope.phone.test.ts` und den Tests des Desktops.
+  Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Ob die Regel geändert ist, liest der Wechsel an ihrem Text,** wie
+    jede andere Stelle der Editoren. Stellst du eine Änderung zurück, sagt
+    er nichts, solange das Feld die Regel so schreibt, wie sie gespeichert
+    war (geprüft für Wochentage auf beiden Geräten). Schreibt das Feld sie
+    anders, etwa die Tage in anderer Reihenfolge, sagt er den Satz, obwohl
+    dieselben Termine herauskommen.
+  - **Ein Tag im Monat beendet den Satz:** „jeden Monat am 2. Ändern lässt
+    sie sich …“, ohne zweiten Punkt.
+  - **Am Desktop ist die Zeile mehrzeilig zum Lesen** (`ReadOnlyText`, wie
+    die Zeitzonen-Zeilen bei H13), weil sie zwei Sätze hat; die Zeile des
+    gesperrten Formulars bleibt einzeilig. Am Handy ist sie ein Halt für den
+    Screenreader wie jede Lesezeile.
+  - **Die Reihenfolge bleibt:** Am Desktop steht die Zeile vor „Anwenden
+    auf“, am Handy danach, wie die Felder dort schon standen.
+  - **Die Zeile liest am Desktop die Zeile des Vorkommens,** die Regel,
+    Zone und Art der Serie trägt, am Handy die Serie selbst; die Wörter
+    sind dieselben. Eine veraltete Zeile am Desktop nennt ihre Regel.
+  - **Der Satz kommt auch, wo der Kern die Zeiten nicht lesen kann;** dieser
+    Weg hat keinen Test, denn auch ein halb getippter Beginn erreicht ihn
+    nicht.
+  - **Der Rückfall auf die eigene Zone des Termins** im Tag, an dem das
+    Feld Wiederholung liest (`ruleStartDay`, Desktop), bleibt für H16 ohne
+    Test: Dort lehnt das Speichern ohnehin ab.
 
 ## Fallen, die still etwas kaputt machen würden
 

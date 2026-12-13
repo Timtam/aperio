@@ -8,9 +8,11 @@
 // in (`ruleFramesOf`): "this and all following" from the occurrence's place,
 // the whole series from its own start, the whole series opened from one of
 // its occurrences from the series' start the edit of that occurrence gives
-// it. Where no frame reads the rule ("Nur dieser Termin", or a start date or
-// time half typed), the field shows it as noted, unmoved, and so are the
-// parts it leaves to its start (`ruleStartDayOf`).
+// it. Where no frame reads the rule (a start date or time half typed), the
+// field shows it as noted, unmoved, and so are the parts it leaves to its
+// start (`ruleStartDayOf`). "Nur dieser Termin" reads none either: it shows
+// the series' rule as a line to read and changes no rule (H14), so a rule
+// set in another scope keeps the start it was noted at for the way back.
 //
 // Nothing here reads an editor. The device only as the fields name it: a
 // field on this device's clock, an all-day form's midnights, and the days a
@@ -31,16 +33,15 @@ import { wallOf } from './wallClock';
  *  way, as a form of the kind it was noted in, so the rule moves only by
  *  the days the form's start moved from the one it is noted at; so does the
  *  series "this and all following" rewrites from its first occurrence
- *  (`cutRuleSetAt`). Where no frame reads the rule ("Nur dieser Termin", or
- *  a start date or time half typed), the field shows it as noted, unmoved,
- *  the parts it derives from the start too (`ruleStartDayOf`): a rule
- *  changed there keeps the start it was noted at, or the opened one. Read
+ *  (`cutRuleSetAt`). Where no frame reads the rule (a start date or time
+ *  half typed), the field shows it as noted, unmoved, the parts it derives
+ *  from the start too (`ruleStartDayOf`): a rule changed there keeps the
+ *  start it was noted at, or the opened one. "Nur dieser Termin" reads none
+ *  and changes no rule (H14); the start stays noted for the way back. Read
  *  against a form of another kind than it was noted in, in this frame or
  *  another, the start keeps its kind: one noted while the form was all-day
  *  (this device's midnight) and read once it is timed again names the day
- *  before on a series' zone west of this device, and a month day written
- *  while "Ganztägig" was on under "Nur dieser Termin" stays when it is off
- *  again (TODO.md B14). */
+ *  before on a series' zone west of this device (TODO.md B14). */
 export interface RuleSetAt {
   at: string;
   formStart: string;
@@ -269,11 +270,10 @@ export function ruleSetAtIn(frame: RuleFrame | null, ruleSetAt: RuleSetAt | null
 }
 
 /** The start a rule changed now is set at: as the scope's frame writes it.
- *  Where no frame reads the rule ("Nur dieser Termin", or a start date or
- *  time half typed) the field shows it unmoved, as noted: it keeps the start
- *  it was noted at, or the one the form opened with (`opened`, of the kind
- *  `openedAllDay`), which a switch or a start named again reads in the
- *  scope's frame. */
+ *  Where no frame reads the rule (a start date or time half typed) the
+ *  field shows it unmoved, as noted: it keeps the start it was noted at, or
+ *  the one the form opened with (`opened`, of the kind `openedAllDay`),
+ *  which a switch or a start named again reads in the scope's frame. */
 export function notedRuleStart(
   frame: RuleFrame | null,
   ruleSetAt: RuleSetAt | null,
@@ -317,9 +317,10 @@ export function answeredRuleSetAt(
  * series' own start where the whole series opened from an occurrence writes
  * it there; and where no frame reads a rule a later scope may write
  * (`readsNoted`: a stored one, or any an occurrence gets) the start it is
- * noted at, read in the scope's frame (`frames.noted`); under "Nur dieser
- * Termin", which writes no rule, as it was set, else the start the form
- * opened with (`opened`). So those parts stay unmoved with the rest of it,
+ * noted at, read in the scope's frame (`frames.noted`); where no scope
+ * frames the rule ("Nur dieser Termin", which shows no repeat field since
+ * H14) as it was set, else the start the form opened with (`opened`). So
+ * those parts stay unmoved with the rest of it,
  * and a change writes them at the start the save moves the rule from.
  */
 export function ruleStartDayOf(input: {

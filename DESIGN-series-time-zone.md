@@ -907,7 +907,9 @@ Formular“ nicht mehr: Dort antwortet der Kern, seit 2g-2b und 2g-2d des Bogens
 Formular“ seit 2g-3e (2g-3e-1).
 
 Die Auswahl hat ihre **eigene** Sichtbarkeit nach dieser Tabelle. Sie folgt nicht
-dem Wiederholungs-Block, denn der Desktop zeigt diesen in jedem Umfang. In
+dem Wiederholungs-Block, denn der Desktop zeigte diesen in jedem Umfang (seit
+H14 in 2g-3e-2 steht unter „Nur dieser Termin“ auf beiden Geräten eine Zeile
+zum Lesen statt des Felds). In
 Kalendern, die keine Zone speichern, ist sie ebenfalls nicht da. (Die
 Handy-Kalender sagten das bis zum Schritt 4a des Bogens „Zeitzone jedes
 Termins“; seitdem bieten sie keine Wiederholung an, P1.)
@@ -2018,10 +2020,10 @@ Handy im selben PR.
       die Ansichten, die Anbieter, `carriedEnd` und das Speichern; ein
       `…T235959Z` heißt auf einer anderen Uhr einen anderen Tag. Die
       Beschriftung nennt diese Zone, wo sie nicht die des Geräts ist, auch
-      wenn Beginn und Ende auf einer anderen Uhr stehen („Nur dieser Termin“
-      auf der des Vorkommens, am Handy bis 2g-3e der Umfang im Formular auf
-      der des Geräts) oder auf UTC (eine Zone, die dieses Gerät nicht kennt): „Ende-Datum (New
-      York)“ neben „Startzeit“.
+      wenn Beginn und Ende auf einer anderen Uhr stehen (ein Wechsel lässt den
+      Beginn bis zum Speichern auf einer, H8; „Nur dieser Termin“ zeigt seit
+      2g-3e-2 kein Feld mehr, H14) oder auf UTC (eine Zone, die dieses Gerät
+      nicht kennt): „Ende-Datum (New York)“ neben „Startzeit“.
     - Kann der Kern nicht antworten (eine ältere Bibliothek), bleibt ein
       unberührtes Ende wie es ist, und ein neues Datum wird mit Grund
       abgelehnt (D6), auch die Wahl „Bis Datum“; der Desktop sagt den Grund

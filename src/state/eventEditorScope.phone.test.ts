@@ -39,6 +39,7 @@ import {
   zoneChangesOf,
   zoneSaveStep,
   zoneScopeAnnouncement,
+  scopeSwitchAnnouncement,
   zoneSituationOf,
   type Calendar,
   type CalendarEvent,
@@ -73,11 +74,12 @@ import i18n from '../i18n';
  * row and the clocks of the scope chosen; leaving the whole series takes its
  * answers back — the fields as shown before the first, the rule, its
  * deletions, the start it was set at, the answers and what the save
- * measures against — and one sentence says what changed. The same cases as
- * the desktop's `EventDialog.zoneChoice.test.tsx` ("the scope chosen in the
- * form is a switch"), except those of a half typed field, which the phone's
- * pickers never leave, of a rule changed under "Nur diesen Termin", where
- * the phone shows no repeat field, of a row drawn before its series moved,
+ * measures against — and one sentence says what changed. Under "Nur
+ * dieser Termin" the repeat is a line to read, the series' rule (H14, H19),
+ * and a rule changed under another scope is said not to apply there (H17).
+ * The same cases as the desktop's `EventDialog.zoneChoice.test.tsx` ("the
+ * scope chosen in the form is a switch"), except those of a half typed
+ * field, which the phone's pickers never leave, of a row drawn before its series moved,
  * which the phone never opens (it opens the series itself at the slot), of
  * an occurrence its calendar changed, which the phone opens as "Nur dieser
  * Termin" without the field "Anwenden auf", of a series still loading,
@@ -139,7 +141,9 @@ type ZonesModule = {
     back: ZoneUnanswered | null;
     view: EventZoneView | null;
     setsTimes: boolean;
+    repeatLeft: boolean;
   };
+  editorRepeatLine: (setting: Setting, context: { t: Translate; language: string }) => string | null;
   openedFields: (ev: CalendarEvent, seedFrom: string | null) => ClockFields;
   occurrenceEditTimes: (args: {
     series: CalendarEvent;
@@ -428,15 +432,16 @@ async function inForm(series: CalendarEvent, slot: string) {
 
   /** What the repeat field reads the end of a stored rule against
    *  (`endFacts`): the start the frame writes, or the one the rule is noted
-   *  at, on the series' zone and kind as the scope saves it. */
+   *  at, on the series' zone and kind as the scope saves it. "Nur dieser
+   *  Termin" shows no field (H14). */
   const endFacts = (): FieldEndFacts => {
     const { view, fields } = now();
     const read = frames(fields);
-    const only = m.editorZoneSetup(setting).onlyTheOccurrence;
+    const noted = ruleSetAt !== null && read !== null ? read.noted : null;
     return {
-      start: read?.frame?.written ?? (ruleSetAt !== null ? (read?.noted ?? ruleSetAt.at) : null) ?? series.start,
-      allDay: only ? series.all_day : values.allDay,
-      tzid: only ? seriesZoneOf(series) : values.allDay ? view.start.zone : view.ruleZone,
+      start: read?.frame?.written ?? noted ?? series.start,
+      allDay: values.allDay,
+      tzid: values.allDay ? view.start.zone : view.ruleZone,
       deviceZone: values.deviceZone,
     };
   };
@@ -462,11 +467,14 @@ async function inForm(series: CalendarEvent, slot: string) {
     /** The deletions an answer wrote, `null` for the series' own. */
     exceptions: () => exceptions,
     ruleSetAt: () => ruleSetAt,
+    /** The repeat's line under "Nur dieser Termin" (H14), `null` where the
+     *  screen shows the repeat field. */
+    repeatLine: () => m.editorRepeatLine(setting, { t: de, language: 'de' }),
     /** "Anwenden auf" set to `next`, as the screen's `onScopeChange`. */
     scope(next: EditScope) {
       if (next === setting.editScope) return;
       const { view, fields } = now();
-      const { switched, back, view: after, setsTimes } = m.editorScopeSwitch({
+      const { switched, back, view: after, setsTimes, repeatLeft } = m.editorScopeSwitch({
         setting,
         values,
         shown: fields,
@@ -475,7 +483,11 @@ async function inForm(series: CalendarEvent, slot: string) {
         untouched: snapshot() === loaded,
       });
       setting = { ...setting, editScope: next };
-      if (switched === null || after === null) return;
+      if (switched === null || after === null) {
+        const sentence = scopeSwitchAnnouncement(null, repeatLeft, de);
+        if (sentence !== null) said.push(sentence);
+        return;
+      }
       if (setsTimes) {
         values = { ...values, state: switched.state, fields: switched.fields };
         if (back !== null) {
@@ -490,16 +502,20 @@ async function inForm(series: CalendarEvent, slot: string) {
         setting = { ...setting, zoneAnswer: back.zoneAnswer };
         ruleSetAt = back.ruleSetAt;
       }
-      const sentence = zoneScopeAnnouncement({
-        view: after,
-        switched,
-        pickedIn: view.kind,
-        timesBack: back !== null,
-        allDay: values.allDay,
-        fields: switched.fields,
-        language: 'de',
-        t: de,
-      });
+      const sentence = scopeSwitchAnnouncement(
+        zoneScopeAnnouncement({
+          view: after,
+          switched,
+          pickedIn: view.kind,
+          timesBack: back !== null,
+          allDay: values.allDay,
+          fields: switched.fields,
+          language: 'de',
+          t: de,
+        }),
+        repeatLeft,
+        de,
+      );
       if (sentence !== null) said.push(sentence);
     },
     /** A pick in the list at `edge`: applied at once, or the weekday
@@ -545,6 +561,10 @@ async function inForm(series: CalendarEvent, slot: string) {
     /** A weekday ticked in the repeat field. */
     tick(day: string) {
       field((rule) => ({ ...rule, byDay: WEEK.filter((d) => d === day || rule.byDay.includes(d)) }));
+    },
+    /** A weekday unticked in the repeat field. */
+    untick(day: string) {
+      field((rule) => ({ ...rule, byDay: rule.byDay.filter((d) => d !== day) }));
     },
     /** "Alle wie viele" set in the repeat field. */
     every(interval: number) {
@@ -1176,5 +1196,104 @@ describe('the phone editor → "Diesen und alle folgenden" chosen in the form at
     expect(split.setAt).toBe('2026-03-09T14:00:00.000Z');
     expect(split.cutSetAt).toBe(split.setAt);
     expect(split.written.recurrence?.rrule).toBe(form.shownRule());
+  });
+});
+
+describe('the phone editor → the repeat under "Nur diesen Termin" is a line to read (H14, H17-H19)', () => {
+  const WAY_OUT = 'Ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.';
+  const NOT_HERE = 'Die geänderte Wiederholung gilt hier nicht.';
+
+  it("shows the series' rule with the way to change it, and the field in the scopes it names (H14, H19)", async () => {
+    deviceInBerlin();
+    const form = await inForm(MO_TH, MO_TH_THURSDAY);
+    expect(form.repeatLine()).toBe(`jeden Montag und Donnerstag. ${WAY_OUT}`);
+    form.scope('series');
+    expect(form.repeatLine()).toBeNull();
+    form.scope('this_and_future');
+    expect(form.repeatLine()).toBeNull();
+    form.scope('occurrence');
+    expect(form.repeatLine()).toBe(`jeden Montag und Donnerstag. ${WAY_OUT}`);
+  });
+
+  it('says once that a rule changed elsewhere does not apply here, and keeps it for the way back (H17)', async () => {
+    deviceInBerlin();
+    const form = await inForm(MO_TH, MO_TH_THURSDAY);
+    form.scope('this_and_future');
+    form.tick('WE');
+    expect(days(form.shownRule())).toBe('MO,WE,TH');
+    form.said.length = 0;
+    form.scope('occurrence');
+    // The series' rule, which this scope's save keeps.
+    expect(form.repeatLine()).toBe(`jeden Montag und Donnerstag. ${WAY_OUT}`);
+    expect(form.said).toEqual([NOT_HERE]);
+    form.said.length = 0;
+    form.scope('this_and_future');
+    expect(days(form.shownRule())).toBe('MO,WE,TH');
+    expect(form.said).toEqual([]);
+  });
+
+  it("joins it to the zones' sentence, as one (H12, H17)", async () => {
+    deviceInBerlin();
+    const form = await inForm(MONDAYS, MONDAYS_DECEMBER);
+    form.scope('series');
+    // Tuesdays added before the answer: taking the answer back keeps them.
+    form.tick('TU');
+    expect(form.pick('start', 'Asia/Tokyo')).toBeNull();
+    form.said.length = 0;
+    form.scope('occurrence');
+    // The series' rule, Mondays alone.
+    expect(form.repeatLine()).toMatch(/^jeden Montag\. /);
+    expect(form.said).toHaveLength(1);
+    expect(form.said[0]).toMatch(/^Zeitzone Beginn und Ende: Berlin\. Die Antworten für die ganze Serie gelten hier nicht; /);
+    expect(form.said[0]).toMatch(/ Die gewählte Zeitzone Tokyo gilt hier nicht\. .* Die geänderte Wiederholung gilt hier nicht\.$/);
+  });
+
+  it("says nothing of the repeat where the rule the form carries is the series'", async () => {
+    deviceInBerlin();
+    const form = await inForm(MO_TH, MO_TH_THURSDAY);
+    form.scope('this_and_future');
+    form.tick('WE');
+    form.untick('WE');
+    form.said.length = 0;
+    form.scope('occurrence');
+    expect(form.said).toEqual([]);
+  });
+
+  /** One occurrence of `original` under "Nur dieser Termin", as the screen
+   *  holds it: at `occurrence`, or by its own id (`null`, from the search). */
+  const onlyAt = (original: CalendarEvent, occurrence: string | null): Setting => ({
+    editing: true,
+    original,
+    imported: null,
+    isOccurrence: occurrence !== null,
+    occurrence,
+    editScope: 'occurrence',
+    fieldsLocked: false,
+    zoneAnswer: null,
+    zoneBaseline: null,
+  });
+  const inGerman = { t: de, language: 'de' };
+
+  it('says „Keine“ for a series that no longer repeats, opened at one of its places (H15)', async () => {
+    const m = await zones();
+    const gone = { ...MO_TH, recurrence: null } as unknown as CalendarEvent;
+    expect(m.editorRepeatLine(onlyAt(gone, MO_TH_THURSDAY), inGerman)).toBe('Keine');
+  });
+
+  it('shows no line for a row its provider changed, also opened from the search (H18)', async () => {
+    const m = await zones();
+    const moved = {
+      ...MO_TH,
+      id: 'ev-mt::rid::2026-12-10T20:00:00Z',
+      recurrence: null,
+    } as unknown as CalendarEvent;
+    expect(m.editorRepeatLine(onlyAt(moved, null), inGerman)).toBeNull();
+    expect(m.editorRepeatLine(onlyAt(moved, MO_TH_THURSDAY), inGerman)).toBeNull();
+  });
+
+  it('shows no line for an event of its own, whose field is the repeat', async () => {
+    const m = await zones();
+    const single = { ...MO_TH, recurrence: null } as unknown as CalendarEvent;
+    expect(m.editorRepeatLine(onlyAt(single, null), inGerman)).toBeNull();
   });
 });

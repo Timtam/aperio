@@ -623,8 +623,13 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     // The instant stays; the end goes along (E9).
     expect(input(/^startzeit \(london\)$/i).value).toBe('14:00');
     expect(zoneButton('ende')).toHaveAccessibleName(/^Zeitzone Ende: London/);
-    // The series' rule the form carries stays on the series' clock.
-    expect(screen.getByLabelText(/^ende-datum \(new york\)$/i)).toBeTruthy();
+    // The series' rule, which this save keeps, is a line to read on the
+    // series' clock (H14).
+    expect(screen.queryByLabelText(/^ende-datum/i)).toBeNull();
+    expect(input(/^wiederholung$/i).value).toBe(
+      'jeden Mittwoch, letzter Termin am 30. Dezember 2026. ' +
+        'Ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.',
+    );
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     const sent = calls('update_event')[0][1] as { event: Sent & { id: string } };
@@ -741,8 +746,9 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect(queryZoneButton('beginn')).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
     expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: Berlin/);
-    // The series stays one of days: its end day names no clock (48a).
-    expect(screen.getByLabelText(/^ende-datum$/i)).toBeTruthy();
+    // The series stays one of days: its line reads its days as before (48a,
+    // H14).
+    expect(input(/^wiederholung$/i).value).toMatch(/^jeden Mittwoch, letzter Termin am 30\. Dezember 2026\. /);
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     expect(updated().tzid).toBe('Europe/Berlin');

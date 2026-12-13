@@ -16,8 +16,10 @@ import {
   isProviderOverride,
   isSeriesOccurrence,
   occurrenceAsAnswered,
+  occurrenceRepeatLine,
   occurrenceUpdateOffer,
   openedZoneRow,
+  repeatLeftBehind,
   ruleStartDayOf,
   seriesDayKey,
   seriesTimesFromOccurrenceEdit,
@@ -40,6 +42,7 @@ import {
   type RuleFrames,
   type RuleSetAt,
   type SeriesFromOccurrence,
+  type SummaryRenderContext,
   type ZoneAnswer,
   type ZoneApplied,
   type ZoneEdge,
@@ -497,9 +500,13 @@ export function editorZoneView(asked: EventZoneForm): EventZoneView {
  * untouched form (`untouched`) keeps what it loaded, so it still reads as
  * untouched (the private reminders that land later move its baseline, and
  * "Einladung senden" sends without saving first); its fields are read on
- * the clocks of the scope chosen, keeping their instants. Mirrors the
- * desktop's `onScopeChange`. `switched` is `null` where an instant is not
- * RFC 3339: the save refuses the times then.
+ * the clocks of the scope chosen, keeping their instants. `repeatLeft`
+ * says whether "Nur dieser Termin" is chosen with a rule the series does not
+ * have, changed under another scope: it stays in the form for a switch back,
+ * and the sentence says it does not apply here (H17,
+ * `scopeSwitchAnnouncement`), also where the times cannot be read. Mirrors
+ * the desktop's `onScopeChange`. `switched` is `null` where an instant is
+ * not RFC 3339: the save refuses the times then.
  */
 export function editorScopeSwitch(args: {
   setting: EditorZoneSetting;
@@ -510,7 +517,11 @@ export function editorScopeSwitch(args: {
   unanswered: ZoneUnanswered | null;
   /** The form stands as it loaded. */
   untouched: boolean;
-}): ReturnType<typeof switchScopeZones> & { view: EventZoneView | null; setsTimes: boolean } {
+}): ReturnType<typeof switchScopeZones> & {
+  view: EventZoneView | null;
+  setsTimes: boolean;
+  repeatLeft: boolean;
+} {
   const { setting, values, next, unanswered } = args;
   const to: EditorZoneSetting = { ...setting, editScope: next };
   const { switched, back } = switchScopeZones({
@@ -520,12 +531,17 @@ export function editorScopeSwitch(args: {
     fields: args.shown,
     unanswered,
   });
-  if (switched === null) return { switched, back, view: null, setsTimes: false };
+  const repeatLeft =
+    editorZoneSetup(to).onlyTheOccurrence &&
+    setting.original != null &&
+    repeatLeftBehind(setting.original, back?.rrule ?? values.rrule);
+  if (switched === null) return { switched, back, view: null, setsTimes: false, repeatLeft };
   const after: EditorZoneSetting =
     back === null ? to : { ...to, zoneAnswer: back.zoneAnswer, zoneBaseline: back.zoneBaseline };
   return {
     switched,
     back,
+    repeatLeft,
     setsTimes: back !== null || !args.untouched,
     view: editorZoneView(
       editorZoneFormOf(after, {
@@ -536,6 +552,17 @@ export function editorScopeSwitch(args: {
       }),
     ),
   };
+}
+
+/** The repeat under "Nur dieser Termin" as a line to read (H14, H18, H19,
+ *  `occurrenceRepeatLine`), on the series the phone holds: `null` in any
+ *  other scope, and for a row its provider changed. Mirrors the desktop. */
+export function editorRepeatLine(
+  setting: EditorZoneSetting,
+  context: SummaryRenderContext,
+): string | null {
+  if (!editorZoneSetup(setting).onlyTheOccurrence || setting.original == null) return null;
+  return occurrenceRepeatLine(setting.original, context);
 }
 
 /** The zone in effect at an edge as its button and its line name it, from
