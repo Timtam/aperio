@@ -748,8 +748,9 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect(line).toMatch(/^jeden Mittwoch, letzter Termin am 30\. Dezember 2026\. /);
     fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
     expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: Berlin/);
-    // The series stays one of days: its line, read from the series' row,
-    // stays as the form opened (48a, H14).
+    // The line names the series' rule as the row opened it, whatever kind
+    // the form takes (H14). This rule's words read the same on either kind;
+    // src/intl/occurrenceRepeat.test.ts pins the series' kind (48a).
     expect(input(/^wiederholung$/i).value).toBe(line);
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
