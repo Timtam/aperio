@@ -858,6 +858,19 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     ]);
   });
 
+  it('notes the form again for a second round of answers (H11)', async () => {
+    deviceInBerlin();
+    const form = await mondaysOnTokyo();
+    form.scope('this_and_future');
+    // Ending later once the answers are taken back, then answered again.
+    form.type('endTime', '18:30');
+    form.scope('series');
+    expect(form.pick('start', 'America/New_York')).toBeNull();
+    form.scope('this_and_future');
+    // The form as it stood before the second answer, not before the first.
+    expect(form.fields().end.time).toBe('18:30');
+  });
+
   it('puts the rule back, and the save asks the weekday question again (H11)', async () => {
     deviceInBerlin();
     const form = await moThOnTokyo();
@@ -886,14 +899,20 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
 
   it('leaves an untouched form untouched, read on the clocks of the scope chosen', async () => {
     deviceInBerlin();
-    const form = await inForm(MO_TH, MO_TH_DECEMBER);
+    // A series without a zone: its occurrence alone stands on this device's
+    // clock, the whole series and "Diesen und alle folgenden" on UTC.
+    const form = await inForm(UTC_SERIES, '2026-11-25T23:30:00.000Z');
     const opened = form.fields();
     const stored = form.stored();
+    // On this machine's clock, whatever zone the run gives it.
+    expect(opened.startClock).toEqual({ kind: 'device' });
     form.scope('series');
-    expect(form.view().start).toMatchObject({ placement: 'picker', zone: 'Europe/Berlin' });
+    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: null });
+    expect(startShown(form)).toEqual(['2026-11-25', '23:30']);
     expect(instants(form.fields())).toEqual(instants(opened));
     form.scope('this_and_future');
-    expect(instants(form.fields())).toEqual(instants(opened));
+    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: null });
+    expect(startShown(form)).toEqual(['2026-11-25', '23:30']);
     form.scope('occurrence');
     expect(form.fields()).toEqual(opened);
     // Nothing written: the form still reads as it loaded, so the private

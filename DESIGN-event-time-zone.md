@@ -1649,7 +1649,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
 - **Der Konfliktdialog** nennt die Felder wie T12: „Zeitzone Beginn“ und
   „Zeitzone Ende“ statt „Zeitzone am Beginn/am Ende“.
 - **Bereich im Formular** (der Rückfall ohne vorherige Frage): Die
-  Zonen-Knöpfe folgen dem gewählten Bereich (am Desktop gebaut in 2g-2d).
+  Zonen-Knöpfe folgen dem gewählten Bereich (am Desktop gebaut in 2g-2d,
+  am Handy in 2g-3e-1).
 - **Ganztägig geöffnet, mit Uhrzeit gespeichert:** Ein Einzeltermin und ein
   Vorkommen in einem Kalender mit `occurrence_zone` bekommen die Zone des
   Geräts (E1); eine Zeile mit `zones_read_only` nicht (H4, 2c).
@@ -3023,10 +3024,10 @@ Die Schritte, jeder lässt main lauffähig:
   `src/state/eventEditorScope.phone.test.ts`.
   Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **2g-3e in zwei gestapelten Schritten:** 2g-3e-1 das Umschalten am
-    Handy, mit dem gemeinsamen Baustein in `shared`, ohne das Zurückhalten
-    und mit dem Satz der Hilfe, der das Handy noch auf der Uhr des Geräts
-    stehen ließ; 2g-3e-2 H14 auf beiden Geräten (die Lesezeile unter „Nur
-    diesen Termin“) mit seiner Hilfe.
+    Handy, mit dem gemeinsamen Baustein in `shared`; dabei fallen das
+    Zurückhalten und der Satz der Hilfe, der das Handy noch auf der Uhr des
+    Geräts stehen ließ. 2g-3e-2 H14 auf beiden Geräten (die Lesezeile unter
+    „Nur diesen Termin“) mit seiner Hilfe.
   - **Das Handy lädt beim Wechsel nichts nach:** Es hält die Serie selbst,
     also wartet kein Wechsel, kein Speichern und keine Zonenliste auf sie.
     Die Fälle des Desktops, in denen ein Speichern oder eine Liste auf die
