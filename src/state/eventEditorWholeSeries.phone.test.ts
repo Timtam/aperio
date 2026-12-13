@@ -133,9 +133,7 @@ type ZonesModule = {
   editorRuleStartDay: (args: {
     editing: boolean;
     original: CalendarEvent | null;
-    occurrence: string | null;
     frames: RuleFrames | null;
-    ruleSetAt: RuleSetAt | null;
     fields: ClockFields;
     allDay: boolean;
     zone: string | null;
@@ -487,9 +485,7 @@ async function wholeAt(series: CalendarEvent, slot: string) {
       return m.editorRuleStartDay({
         editing: true,
         original: series,
-        occurrence: slot,
         frames: frames(fields),
-        ruleSetAt,
         fields,
         allDay: values.allDay,
         zone: ruleZone(view),
@@ -899,22 +895,9 @@ describe('the phone editor → the rule of the whole series opened from an occur
     const slot = '2026-12-06T23:30:00.000Z';
     const fields = openedFields(gone, slot);
     expect(fields.start.date.startsWith('2026-07-')).toBe(true);
-    const args = {
-      editing: true,
-      original: gone,
-      occurrence: slot,
-      frames: null,
-      ruleSetAt: null,
-      fields,
-      allDay: false,
-      zone: null,
-    };
-    expect(editorRuleStartDay(args)).toBe(fields.start.date);
-    // A series that still repeats reads the start it opened at, on its
-    // clock, while no frame reads its rule.
     expect(
-      editorRuleStartDay({ ...args, original: MONDAYS, zone: 'Europe/Berlin' }),
-    ).toBe('2026-12-07');
+      editorRuleStartDay({ editing: true, original: gone, frames: null, fields, allDay: false, zone: null }),
+    ).toBe(fields.start.date);
   });
 
   it('moves the rule to the day a start the clock skips shows, and a rule set there stays on it', async () => {

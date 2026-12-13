@@ -165,9 +165,7 @@ type ZonesModule = {
   editorRuleStartDay: (args: {
     editing: boolean;
     original: CalendarEvent | null;
-    occurrence: string | null;
     frames: RuleFrames | null;
-    ruleSetAt: RuleSetAt | null;
     fields: ClockFields;
     allDay: boolean;
     zone: string | null;
@@ -600,9 +598,7 @@ async function inForm(series: CalendarEvent, slot: string) {
       return m.editorRuleStartDay({
         editing: true,
         original: series,
-        occurrence: slot,
         frames: frames(fields),
-        ruleSetAt,
         fields,
         allDay: values.allDay,
         zone: ruleZone(view),

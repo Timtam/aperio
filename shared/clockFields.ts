@@ -2,10 +2,10 @@
 // DESIGN-series-time-zone.md.
 //
 // A series' start and end are typed and shown on the clock it repeats on: the
-// zone its stored name names, or UTC (`cal_core::series_clock`). A single
-// event, "only this one" and a series set to "repeat off" stay on the device's
-// clock (the table under "Wo die Auswahl erscheint"). This module holds a pair
-// of fields on either clock, and the rules that keep them predictable:
+// zone its stored name names, or UTC (`cal_core::series_clock`). Which clock
+// each edge of a form stands on the core says (`eventZoneForm.ts`,
+// DESIGN-event-time-zone.md). This module holds a pair of fields on either
+// clock, and the rules that keep them predictable:
 //
 // - A field nobody typed in keeps the instant it shows: the stored one, to the
 //   second, even in the second copy of a doubled hour, and a save writes
@@ -37,7 +37,6 @@
 
 import { combine, dateInput, timeInput } from './eventDateTime';
 import type { KeepMode } from './generated/KeepMode';
-import { zoneUsableHere } from './recurrence';
 import { canonicalZone, seriesClockZone } from './seriesClock';
 import { instantOf, wallOf } from './wallClock';
 
@@ -391,30 +390,4 @@ export function sameClockAsDevice(clock: FieldClock, deviceZone: string | null):
   const zone = seriesClockZone(clock.tzid);
   if (zone === null) return seriesClockZone(deviceZone) === null;
   return canonicalZone(zone) === device;
-}
-
-/** The clock a timed series' fields stand on here, and the zone it stores when
- *  this device cannot use it. */
-export interface SeriesFieldClock {
-  clock: FieldClock;
-  /** The stored name of a zone the core reads but this device's `Intl`
-   *  refuses (old Android zone data). The views then show the series on UTC,
-   *  so its fields stand on UTC too, and changed times cannot be saved.
-   *  `null` when the device can use the zone, or the series is on UTC. */
-  unusable: string | null;
-}
-
-/**
- * The clock the fields of a timed series storing `tzid` stand on, on this
- * device: the series' own clock, or UTC where this device cannot use its zone
- * ("Eine gespeicherte Zone, die Intl auf diesem Gerät ablehnt"). It says so
- * rather than falling back without a word. An all-day series stands on the
- * device's days (decision 48a) and does not ask.
- */
-export function seriesFieldClock(tzid: string | null | undefined): SeriesFieldClock {
-  const zone = seriesClockZone(tzid);
-  if (zone !== null && !zoneUsableHere(zone)) {
-    return { clock: { kind: 'zone', tzid: null }, unusable: zone };
-  }
-  return { clock: { kind: 'zone', tzid: tzid ?? null }, unusable: null };
 }

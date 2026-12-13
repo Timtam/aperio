@@ -22,7 +22,6 @@ import {
 import type { DeviceDefault } from './generated/DeviceDefault';
 import type { EdgeMoves } from './generated/EdgeMoves';
 import type { EdgePick } from './generated/EdgePick';
-import type { EdgeClock } from './generated/EdgeClock';
 import type { EdgeView } from './generated/EdgeView';
 import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { EventZoneDevice } from './generated/EventZoneDevice';
@@ -345,40 +344,35 @@ export function edgeClocksOf(view: EventZoneView): EdgeClocks {
   return { start: view.start.clock, end: view.end.clock };
 }
 
+/** An edge of `DEVICE_CLOCK_ZONE_VIEW`: on this device's clock, nothing to
+ *  choose or to read. */
+const DEVICE_CLOCK_EDGE: EdgeView = Object.freeze({
+  placement: 'none',
+  clock: Object.freeze({ kind: 'device' }),
+  zone: null,
+  unusable: null,
+  notStorable: null,
+  keepsZone: false,
+  wait: null,
+  marksUnusable: false,
+});
+
 /**
  * What a form shows of its zones where the core answers nothing: nothing to
- * choose or to read, both edges on `clock`. Both editors ask the core for
- * every form, the phone since 2g-3e; only an instant that is not RFC 3339
- * gets this, on this device's clock (`HELD_BACK_ZONE_VIEW`). 2g-4 folds it
- * into that constant.
+ * choose or to read, both edges on this device's clock. Both editors ask the
+ * core for every form, and it answers nothing only where an instant is not
+ * RFC 3339; the save then refuses the times. The desktop's reader also
+ * starts with it, until the first render reads the core.
  */
-export function heldBackZoneView(clock: EdgeClock): EventZoneView {
-  const edge: EdgeView = {
-    placement: 'none',
-    clock,
-    zone: null,
-    unusable: null,
-    notStorable: null,
-    keepsZone: false,
-    wait: null,
-    marksUnusable: false,
-  };
-  return {
-    kind: 'single',
-    start: edge,
-    end: edge,
-    calendarRefuses: null,
-    endZoneRefused: false,
-    ruleZone: null,
-    readOnly: null,
-  };
-}
-
-/** A view on this device's clock, as before Stufe 2 (`heldBackZoneView`),
- *  where an instant is not RFC 3339, so the core answers nothing. */
-export const HELD_BACK_ZONE_VIEW: EventZoneView = Object.freeze(
-  heldBackZoneView(Object.freeze({ kind: 'device' })),
-);
+export const DEVICE_CLOCK_ZONE_VIEW: EventZoneView = Object.freeze({
+  kind: 'single',
+  start: DEVICE_CLOCK_EDGE,
+  end: DEVICE_CLOCK_EDGE,
+  calendarRefuses: null,
+  endZoneRefused: false,
+  ruleZone: null,
+  readOnly: null,
+});
 
 /** The names an edge's list marks as refused on this device (`EdgeView.
  *  marksUnusable`): `listed` and `zone` as `unusableZones` takes them; none

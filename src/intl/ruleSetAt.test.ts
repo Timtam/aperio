@@ -246,28 +246,26 @@ describe('the start a rule is noted at', () => {
 });
 
 describe('ruleStartDayOf: the day the parts a rule leaves to its start are read from', () => {
+  // 22:30 on 7 December in New York, the 8th in UTC.
+  const OPENED = '2026-12-08T03:30:00.000Z';
   const base = {
-    ruleSetAt: null,
-    // 22:30 on 7 December in New York, the 8th in UTC.
-    opened: '2026-12-08T03:30:00.000Z',
     fieldsDate: '2026-12-09',
-    readsNoted: true,
     allDay: false,
     seriesAllDay: false,
     zone: 'America/New_York',
   };
   const frame = (seriesFrame: boolean) => ({
     frame: {
-      from: base.opened,
-      opened: base.opened,
+      from: OPENED,
+      opened: OPENED,
       // 23:30 on 7 July in New York, the 8th in UTC.
       written: '2026-07-08T03:30:00.000Z',
-      formStart: base.opened,
+      formStart: OPENED,
       seriesFrame,
       allDay: false,
       setAt: null,
     },
-    noted: base.opened,
+    noted: OPENED,
   });
 
   it("is the start field's date where the rule is written from the form's start", () => {
@@ -278,14 +276,18 @@ describe('ruleStartDayOf: the day the parts a rule leaves to its start are read 
     expect(ruleStartDayOf({ ...base, frames: frame(true) })).toBe('2026-07-07');
   });
 
-  it('is the start the rule is noted at, on the series\' clock, where no frame reads it', () => {
+  it("is the start field's date where no scope frames a rule", () => {
+    // A new event, a single without one, "Nur dieser Termin", which shows no
+    // repeat field (H14).
+    expect(ruleStartDayOf({ ...base, frames: null })).toBe('2026-12-09');
+  });
+
+  it("is the start the rule is noted at, on the series' clock, where the fields name no start a frame reads", () => {
     // Read on New York's days, never on the UTC digits (D6).
-    expect(ruleStartDayOf({ ...base, frames: null })).toBe('2026-12-07');
+    expect(ruleStartDayOf({ ...base, frames: { frame: null, noted: OPENED } })).toBe('2026-12-07');
     expect(ruleStartDayOf({ ...base, frames: { frame: null, noted: '2026-12-09T03:30:00.000Z' } })).toBe(
       '2026-12-08',
     );
-    // Nothing a later scope may write: the start field's date.
-    expect(ruleStartDayOf({ ...base, frames: null, readsNoted: false })).toBe('2026-12-09');
   });
 
   it("reads this device's days where the form's kind is not the series'", () => {

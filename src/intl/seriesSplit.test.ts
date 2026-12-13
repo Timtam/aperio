@@ -22,7 +22,8 @@ import {
   zoneAppliedSeries,
   zoneSlotMoves,
   ruleFromCut,
-  defaultSeriesZone,
+  deviceDefaultZone,
+  deviceZoneFacts,
   deviceZoneName,
   movedTailRule,
   tailSeriesFor,
@@ -1530,7 +1531,7 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
     expect(tail?.exceptions).toEqual([nineOn(27)]);
     // "Ganztägig aus": the series gets the device's zone, as a created one does.
     // As a created series gets it: canonically (117a), whatever the runtime reports.
-    expect(tail?.tzid ?? null).toBe(defaultSeriesZone(deviceZoneName(), 'all'));
+    expect(tail?.tzid ?? null).toBe(deviceDefaultZone(null, deviceZoneFacts(deviceZoneName(), [])).zone);
   });
 
   it('drops a deletion on a day a new rule never meets (188)', () => {

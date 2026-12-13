@@ -834,7 +834,9 @@ function usableZone(zone: string | null): string | null {
 
 /** Whether this device's `Intl` can use `zone`: the check the views make
  *  before they expand a series on it. A series on a zone that fails it expands
- *  on UTC, so a form shows its fields on UTC too (`seriesFieldClock`). */
+ *  on UTC, so a form shows its fields on UTC too: the editors tell the core
+ *  which zones fail it (`deviceZoneFacts`), and its view names the series'
+ *  (`EdgeView.unusable`). */
 export function zoneUsableHere(zone: string): boolean {
   return usableZone(zone) !== null;
 }

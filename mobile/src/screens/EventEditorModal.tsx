@@ -1842,9 +1842,7 @@ export default function EventEditorModal({
   const ruleStartDay = editorRuleStartDay({
     editing,
     original,
-    occurrence: occurrence ?? null,
     frames: ruleFrames,
-    ruleSetAt,
     fields,
     allDay,
     zone: seriesZone,
