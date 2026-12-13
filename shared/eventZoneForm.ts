@@ -346,13 +346,11 @@ export function edgeClocksOf(view: EventZoneView): EdgeClocks {
 }
 
 /**
- * What a form the core does not answer yet shows of its zones: on the phone
- * until 2g-3e, the scope chosen in the form (the desktop asks the core for it
- * since 2g-2d, and both editors for a form only shown, H1, "Nur dieser
- * Termin", E11, H6, and a whole series opened from an occurrence, the
- * desktop since 2g-2a, 2g-2b and 2g-2c, the phone since 2g-3a, 2g-3b and
- * 2g-3c). Nothing to choose or to read; both edges on `clock`, the one the
- * old path puts the fields on until then (`zoneFormView`): this device's.
+ * What a form shows of its zones where the core answers nothing: nothing to
+ * choose or to read, both edges on `clock`. Both editors ask the core for
+ * every form, the phone since 2g-3e; only an instant that is not RFC 3339
+ * gets this, on this device's clock (`HELD_BACK_ZONE_VIEW`). 2g-4 folds it
+ * into that constant.
  */
 export function heldBackZoneView(clock: EdgeClock): EventZoneView {
   const edge: EdgeView = {
@@ -376,9 +374,8 @@ export function heldBackZoneView(clock: EdgeClock): EventZoneView {
   };
 }
 
-/** A held-back view on this device's clock, as before Stufe 2
- *  (`heldBackZoneView`); on the desktop only where an instant is not
- *  RFC 3339, so the core answers nothing. */
+/** A view on this device's clock, as before Stufe 2 (`heldBackZoneView`),
+ *  where an instant is not RFC 3339, so the core answers nothing. */
 export const HELD_BACK_ZONE_VIEW: EventZoneView = Object.freeze(
   heldBackZoneView(Object.freeze({ kind: 'device' })),
 );

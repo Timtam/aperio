@@ -1176,7 +1176,11 @@ Vorschläge sind nicht aufgenommen.
       `unanswered`, `timesBack`), ein Satz sagt es (`zoneScopeAnnouncement`).
       Der Desktop liest die alten Wege nicht mehr, außer
       `HELD_BACK_ZONE_VIEW` als Rückfall für unlesbare Zeiten; 2g-4 löscht
-      sie nach 2g-3 und gibt diesem Rückfall einen eigenen Platz.
+      sie nach 2g-3 und gibt diesem Rückfall einen eigenen Platz. 2g-3a bis
+      2g-3e-1 gebaut: Das Handy fragt den Kern für jedes Formular, auch für
+      den Umfang im Feld „Anwenden auf“ (ein Umschalten wie am Desktop),
+      und liest die alten Wege nicht mehr. Offen in 2g-3e-2: H14 auf beiden
+      Geräten, mit Hilfe.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
@@ -1208,7 +1212,7 @@ Vorschläge sind nicht aufgenommen.
       Termin“ fehlt, und das Feld Wiederholung steht bearbeitbar da, obwohl
       das Speichern eine Regel dort verwirft. Die Suche über
       `eventEditScope` öffnen wie der Kalender (2g-3b, Prüfrunde 2; das Feld
-      Wiederholung wird mit H14 in 2g-3e eine Lesezeile, dort auf
+      Wiederholung wird mit H14 in 2g-3e-2 eine Lesezeile, dort auf
       `onlyTheOccurrence` prüfen).
 - [ ] **Eine Serie ohne Wiederholung, am Handy an einem alten Vorkommen
       geöffnet: Löschen und „Nur diesen Termin“ fragen nicht nach.** Seit

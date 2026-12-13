@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_RECURRENCE_CAPABILITIES,
-  DEVICE_CLOCK,
   deviceZoneName,
   edgeClocksOf,
   importedRule,
@@ -20,11 +19,9 @@ import {
   type EventZoneForm,
   type EventZoneState,
   type EventZoneView,
-  type FieldClock,
   type ImportedEvent,
   type ZoneAnswer,
   type ZoneEdge,
-  type ZoneEditing,
   type ZoneOffsets,
   type ZoneSentence,
 } from '@aperio/shared';
@@ -75,8 +72,6 @@ interface Values {
 type ZonesModule = {
   editorZoneSetup: (setting: Setting) => {
     isOccurrence: boolean;
-    editing: ZoneEditing;
-    heldBack: boolean;
     onlyTheOccurrence: boolean;
     wholeSeries: boolean;
     fromOccurrence: { seriesStart: string; changed: boolean } | null;
@@ -85,8 +80,8 @@ type ZonesModule = {
     baselineStart: string | null;
   };
   seriesGoneRefusal: (setting: Setting, t: Translate) => string | null;
-  editorZoneFormOf: (setting: Setting, values: Values) => EventZoneForm | null;
-  editorZoneView: (asked: EventZoneForm | null, heldBack: FieldClock | null) => EventZoneView;
+  editorZoneFormOf: (setting: Setting, values: Values) => EventZoneForm;
+  editorZoneView: (asked: EventZoneForm) => EventZoneView;
   edgeZoneEntry: (
     view: EventZoneView,
     edge: ZoneEdge,
@@ -179,16 +174,13 @@ function toRead(original: CalendarEvent, scope: EditScope = 'series', occurrence
 /**
  * What the phone shows of a form only shown: the core's view, the fields on
  * the clocks it names, and the lines of the times in the order they are read,
- * the zones named as the editor's `zoneEntryOf` names them. A form held back
- * would stand on the device's clock here, with nothing to read.
+ * the zones named as the editor's `zoneEntryOf` names them.
  */
 async function shown(setting: Setting, values: Omit<Values, 'deviceZone'>) {
-  const { editorZoneSetup, editorZoneFormOf, editorZoneView, edgeZoneEntry, lockedTimeLines } =
-    await zones();
+  const { editorZoneFormOf, editorZoneView, edgeZoneEntry, lockedTimeLines } = await zones();
   const deviceZone = deviceZoneName();
-  const setup = editorZoneSetup(setting);
   const form = editorZoneFormOf(setting, { ...values, deviceZone });
-  const view = editorZoneView(form, setup.heldBack ? DEVICE_CLOCK : null);
+  const view = editorZoneView(form);
   const fields = onEdgeClocks(values.fields, edgeClocksOf(view));
   const today = new Date().toISOString();
   const entryOf = (edge: ZoneEdge) =>
@@ -204,7 +196,7 @@ async function shown(setting: Setting, values: Omit<Values, 'deviceZone'>) {
     language: 'de',
     t: de,
   });
-  return { heldBack: setup.heldBack, form, view, fields, lines };
+  return { form, view, fields, lines };
 }
 
 /** A stored event's values as the phone's load seeds them. */
@@ -228,8 +220,7 @@ describe('the phone editor → a form only shown stands on the event\'s clocks (
   it('names the clock in each label, each zone to read after its time, and the times on this device', async () => {
     deviceIn('Europe/Berlin');
     const ev = { ...SINGLE, tzid: 'America/New_York', end_tzid: 'America/New_York' } as CalendarEvent;
-    const { heldBack, view, lines } = await shown(toRead(ev), await loaded(ev));
-    expect(heldBack).toBe(false);
+    const { view, lines } = await shown(toRead(ev), await loaded(ev));
     expect(view.readOnly).toBe('fixed');
     // In the order they are read: each zone after its time, the times on
     // this device after the end's zone.
@@ -262,11 +253,10 @@ describe('the phone editor → a form only shown stands on the event\'s clocks (
       tzid: 'America/New_York',
       end_tzid: 'America/New_York',
     } as CalendarEvent;
-    const { heldBack, lines } = await shown(
+    const { lines } = await shown(
       toRead(override, 'occurrence', override.start),
       await loaded(override, override.start),
     );
-    expect(heldBack).toBe(false);
     // 14:00Z is 09:00 in New York in November.
     expect(valueOf(lines, 'Startzeit (New York)')).toBe('09:00');
     expect(valueOf(lines, 'Zeitzone Beginn')).toBe('New York, Amerika, UTC−05:00');
@@ -307,8 +297,7 @@ describe('the phone editor → a form only shown stands on the event\'s clocks (
       end: '2026-11-09T15:30:00.000Z',
       recurrence: { rrule: 'FREQ=WEEKLY;COUNT=4', exceptions: [] },
     } as CalendarEvent;
-    const { heldBack, lines } = await shown(toRead(series), await loaded(series, THIRD));
-    expect(heldBack).toBe(false);
+    const { lines } = await shown(toRead(series), await loaded(series, THIRD));
     // On UTC, named as the device is in Berlin, whatever clock this machine
     // runs on: 15:00Z is the next day east of UTC+9 (Auckland).
     const start = lines.find((line) => line.label === 'Startdatum (UTC)');
@@ -343,17 +332,16 @@ describe('the phone editor → which forms the core answers, outside the ones on
     zoneBaseline: null,
     ...over,
   });
-  // Each row: the setting, then the table's row, whether it is held back
-  // (until 2g-3e), the scope the core reads, and whether the form
-  // edits one occurrence alone (its rule's words and end day on the series').
-  const ROWS: Array<[string, Setting, ZoneEditing, boolean, EditScope, boolean]> = [
-    ['a new event', setting({ editing: false }), 'new', false, 'series', false],
-    ['a single', setting({ original: onWork(SINGLE) }), 'single', false, 'series', false],
+  // Each row: the setting, then the scope the core reads, and whether the
+  // form edits one occurrence alone (its rule's words and end day on the
+  // series'). The core is asked for every one, the scope chosen in the form
+  // too (2g-3e).
+  const ROWS: Array<[string, Setting, EditScope, boolean]> = [
+    ['a new event', setting({ editing: false }), 'series', false],
+    ['a single', setting({ original: onWork(SINGLE) }), 'series', false],
     [
       'a series opened as itself',
       setting({ original: onWork(UTC_SERIES), initialScope: 'series', editScope: 'series' }),
-      'series',
-      false,
       'series',
       false,
     ],
@@ -366,8 +354,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
         initialScope: 'this_and_future',
         editScope: 'this_and_future',
       }),
-      'following',
-      false,
       'this_and_future',
       false,
     ],
@@ -380,8 +366,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
         initialScope: 'this_and_future',
         editScope: 'this_and_future',
       }),
-      'single',
-      false,
       'series',
       false,
     ],
@@ -403,8 +387,6 @@ describe('the phone editor → which forms the core answers, outside the ones on
       }),
       'series',
       false,
-      'series',
-      false,
     ],
     [
       '"Nur dieser Termin"',
@@ -415,23 +397,17 @@ describe('the phone editor → which forms the core answers, outside the ones on
         initialScope: 'occurrence',
       }),
       'occurrence',
-      false,
-      'occurrence',
       true,
     ],
     [
       'an occurrence the provider keeps, as "Nur dieser Termin"',
       setting({ original: onWork(OVERRIDE), isOccurrence: true, occurrence: SLOT, initialScope: 'occurrence' }),
       'occurrence',
-      false,
-      'occurrence',
       true,
     ],
     [
       'the scope chosen in the form',
       setting({ original: onWork(UTC_SERIES), isOccurrence: true, occurrence: SLOT, initialScope: null }),
-      'scope-in-form',
-      true,
       'occurrence',
       true,
     ],
@@ -446,25 +422,19 @@ describe('the phone editor → which forms the core answers, outside the ones on
       }),
       'series',
       false,
-      'series',
-      false,
     ],
     [
       'a changed occurrence search opens by its own id, at no slot',
       setting({ original: onWork(OVERRIDE) }),
       'occurrence',
-      false,
-      'occurrence',
       true,
     ],
   ];
 
-  it.each(ROWS)('%s', async (_name, row, editing, heldBack, scope, onlyTheOccurrence) => {
+  it.each(ROWS)('%s', async (_name, row, scope, onlyTheOccurrence) => {
     deviceIn('Europe/Berlin');
     const { editorZoneSetup, editorZoneFormOf, openedFields, seededFields } = await zones();
     const setup = editorZoneSetup(row);
-    expect(setup.editing).toBe(editing);
-    expect(setup.heldBack).toBe(heldBack);
     expect(setup.editor.scope).toBe(scope);
     expect(setup.onlyTheOccurrence).toBe(onlyTheOccurrence);
     expect(setup.editor.readOnly).toBe(false);
@@ -483,8 +453,8 @@ describe('the phone editor → which forms the core answers, outside the ones on
           : seededFields((source ?? SINGLE).start, (source ?? SINGLE).end, false),
       state: openEventZones(source === null ? null : openedZoneRow(source)),
     });
-    // The core is asked exactly where the form is not held back.
-    expect(form === null).toBe(heldBack);
+    // The core is asked, and reads the scope the form stands on.
+    expect(form.editor.scope).toBe(scope);
   });
 
   it('reads the whole series opened from an occurrence against the series and where the answers put it (2g-3c)', async () => {
@@ -582,7 +552,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
         fields: openedFields(GONE, SLOT),
         state: openEventZones(openedZoneRow(GONE)),
       });
-      const view = editorZoneView(form, null);
+      const view = editorZoneView(form);
       expect(view.start.placement).toBe('picker');
       expect(view.end.placement).toBe('picker');
     });

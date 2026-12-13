@@ -69,9 +69,10 @@ import i18n from '../i18n';
  * cases as the desktop's `EventDialog.zoneChoice.test.tsx` ("the whole series
  * opened from one of its occurrences"), except those of an occurrence the
  * provider changed, which the phone always opens as "Nur dieser Termin". On
- * the phone this form is the scope chosen in the form, held back until
- * 2g-3e; what it does then is tested here as the series opened at the
- * occurrence's slot with the scope "series". The phone's editor screen cannot
+ * the phone this form is the scope chosen in the form; it is tested here as
+ * the series opened at the occurrence's slot with the scope "series", and
+ * the switch to it in `eventEditorScope.phone.test.ts`. The phone's editor
+ * screen cannot
  * be rendered here; a pick, an answer, a switch, a typed field and the save
  * run through the module and the same shared steps the screen runs, and the
  * save's write is worked out as the screen works it out.
@@ -106,13 +107,12 @@ interface Values {
 }
 interface Setup {
   wholeSeries: boolean;
-  heldBack: boolean;
   fromOccurrence: { seriesStart: string; changed: boolean } | null;
 }
 type ZonesModule = {
   editorZoneSetup: (setting: Setting) => Setup;
-  editorZoneFormOf: (setting: Setting, values: Values) => EventZoneForm | null;
-  editorZoneView: (asked: EventZoneForm | null, heldBack: FieldClock | null) => EventZoneView;
+  editorZoneFormOf: (setting: Setting, values: Values) => EventZoneForm;
+  editorZoneView: (asked: EventZoneForm) => EventZoneView;
   openedFields: (ev: CalendarEvent, seedFrom: string | null) => ClockFields;
   occurrenceEditTimes: (args: {
     series: CalendarEvent;
@@ -277,14 +277,10 @@ async function wholeAt(series: CalendarEvent, slot: string) {
   const said: string[] = [];
   const calendar = calendarZoneFacts(WORK);
 
-  const asked = (change: Partial<Values> = {}) => {
-    const form = m.editorZoneFormOf(setting, { ...values, ...change });
-    if (form === null) throw new Error('held back');
-    return form;
-  };
+  const asked = (change: Partial<Values> = {}) => m.editorZoneFormOf(setting, { ...values, ...change });
   const now = () => {
     const form = asked();
-    const view = m.editorZoneView(form, null);
+    const view = m.editorZoneView(form);
     return { form, view, fields: onEdgeClocks(values.fields, edgeClocksOf(view)) };
   };
   const ruleFacts = (): RuleFacts => ({
@@ -375,7 +371,6 @@ async function wholeAt(series: CalendarEvent, slot: string) {
     const after = applied.series?.rrule ?? rule;
     const shown = m.editorZoneView(
       asked({ rrule: after, state: applied.state, fields: applied.fields }),
-      null,
     );
     const { subject, ruleDay } = m.pickSubject(
       m.editorZoneSetup(setting),
@@ -649,7 +644,7 @@ describe('the phone editor → the whole series opened from one of its occurrenc
   it("opens the list at once: the occurrence's own start is no changed start", async () => {
     deviceInBerlin();
     const form = await wholeAt(MONDAYS, MONDAYS_DECEMBER);
-    expect(form.setup()).toMatchObject({ wholeSeries: true, heldBack: false });
+    expect(form.setup()).toMatchObject({ wholeSeries: true });
     expect(form.view().start).toMatchObject({ placement: 'picker', zone: 'Europe/Berlin' });
     expect(form.view().end.placement).toBe('picker');
     expect(form.wait('start')).toBeNull();
@@ -850,7 +845,7 @@ describe("the phone editor → what a pick says of the whole series opened from 
   } as unknown as ZoneApplied;
   const UNANSWERED = { state: { ruleClock: null }, answer: null } as unknown as ZoneApplied;
   const setup = (wholeSeries: boolean) =>
-    ({ wholeSeries, heldBack: false, fromOccurrence: null }) as Setup;
+    ({ wholeSeries, fromOccurrence: null }) as Setup;
 
   it("says it of the event, with the day the answer starts the series on, read on the series' clock", async () => {
     const { pickSubject } = await zones();

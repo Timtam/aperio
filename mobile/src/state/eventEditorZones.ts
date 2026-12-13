@@ -13,20 +13,18 @@ import {
   eventZoneView,
   fieldsAt,
   HELD_BACK_ZONE_VIEW,
-  heldBackZoneView,
   isProviderOverride,
   isSeriesOccurrence,
   occurrenceAsAnswered,
   occurrenceUpdateOffer,
-  occurrenceZonesToSave,
   openedZoneRow,
   ruleStartDayOf,
   seriesDayKey,
   seriesTimesFromOccurrenceEdit,
   seriesZoneOf,
+  switchScopeZones,
   timeInput,
   zoneChoiceEntry,
-  zoneEditingFor,
   type Calendar,
   type CalendarEvent,
   type ClockField,
@@ -41,14 +39,13 @@ import {
   type InvitationSendOffer,
   type RuleFrames,
   type RuleSetAt,
-  type SavedZones,
   type SeriesFromOccurrence,
   type ZoneAnswer,
   type ZoneApplied,
   type ZoneEdge,
-  type ZoneEditing,
   type ZoneOffsets,
   type ZoneSentence,
+  type ZoneUnanswered,
 } from '@aperio/shared';
 
 /**
@@ -161,19 +158,12 @@ export interface EditorZoneSetup {
    *  that lost its rule on another device reads as the plain event it
    *  degrades to; its scope refuses (`seriesGone`). */
   isOccurrence: boolean;
-  /** The row of the table in "Wo die Auswahl erscheint" the form stands on,
-   *  for a form held back. */
-  editing: ZoneEditing;
   /** "Nur dieser Termin": the form carries its series' rule, which its save
    *  never writes (an occurrence owns none), so the rule's words and its end
    *  day stay on the series' zone and kind as the row opened, whatever the
    *  occurrence's own edges stand on and whether it is given times. Its
    *  invitations go the series' way. */
   onlyTheOccurrence: boolean;
-  /** The core does not answer this form yet: the scope chosen in the form,
-   *  until 2g-3e. It stands on the clock its old path gives it, with nothing
-   *  to choose or read. */
-  heldBack: boolean;
   /** The whole series opened from one of its occurrences: its fields stand
    *  on the occurrence, its save writes the series (2g-2c). */
   wholeSeries: boolean;
@@ -204,7 +194,8 @@ export interface EditorZoneSetup {
  * to read with the reason where it does not (E11, H6, H13; as the desktop
  * since 2g-2b), and the whole series opened from an occurrence on the
  * occurrence, measured against where the answers put it (as the desktop
- * since 2g-2c). Only the scope chosen in the form is held back, until 2g-3e.
+ * since 2g-2c). The scope chosen in the form is asked as the scope it
+ * stands on (2g-3e, as the desktop since 2g-2d): nothing is held back.
  */
 export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
   const { original: ev, imported } = setting;
@@ -216,23 +207,10 @@ export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
   // the one it stands on.
   const override = ev != null && isProviderOverride(ev);
   const isOccurrence = override || (setting.isOccurrence && ev?.recurrence != null);
-  const editing =
-    zoneEditingFor({
-      isEdit: setting.editing,
-      isOccurrence,
-      repeats: !!(ev?.recurrence?.rrule ?? imported?.recurrence?.rrule)?.trim(),
-      scope: setting.initialScope ?? (override ? setting.editScope : null),
-      imported: imported != null,
-      // The row of a form only shown would be none: it is never held back.
-      readOnly: false,
-    }) ?? 'new';
-  const heldBack = !setting.fieldsLocked && editing === 'scope-in-form';
   const wholeSeries = isOccurrence && !override && setting.editScope === 'series';
   return {
     isOccurrence,
-    editing,
     onlyTheOccurrence: (setting.isOccurrence || override) && setting.editScope === 'occurrence',
-    heldBack,
     wholeSeries,
     fromOccurrence:
       wholeSeries && ev?.recurrence?.rrule
@@ -309,13 +287,12 @@ export interface EditorZoneValues {
   state: EventZoneState;
 }
 
-/** The form as the core reads it; `null` for a form held back. */
+/** The form as the core reads it. */
 export function editorZoneFormOf(
   setting: EditorZoneSetting,
   values: EditorZoneValues,
-): EventZoneForm | null {
+): EventZoneForm {
   const setup = editorZoneSetup(setting);
-  if (setup.heldBack) return null;
   const { original, imported } = setting;
   // The row the core reads as opened: the stored event — for a row of a
   // series, the series this editor loads — or a file's appointment; none for
@@ -367,20 +344,6 @@ export function occurrenceBefore(master: CalendarEvent, occurrenceIso: string): 
     start: new Date(startMs).toISOString(),
     end: new Date(startMs + duration).toISOString(),
   };
-}
-
-/** The zones "Nur dieser Termin" writes, in place or carved out: the core's
- *  (`SavedZones`) — the row's as read while untouched, the series' on an
- *  expanded occurrence and its own on an exception (T9), else the ones
- *  picked. A form held back keeps the row's. Mirrors the desktop. */
-export function occurrenceZonesOf(
-  saved: SavedZones | null,
-  row: CalendarEvent,
-  allDay: boolean,
-): { tzid: string | null; end_tzid: string | null } {
-  return saved !== null
-    ? { tzid: saved.tzid, end_tzid: saved.end_tzid }
-    : occurrenceZonesToSave({ row, allDay, openedAllDay: row.all_day });
 }
 
 /**
@@ -509,34 +472,59 @@ export function occurrenceEditTimes(args: {
   );
 }
 
-/** The zones "Diesen und alle folgenden" writes on the series it starts,
- *  and on the whole series rewritten from its first occurrence: the core's
- *  (`SavedZones`), as the desktop since 2g-2c. `null` for a form held back
- *  (the scope chosen in the form, until 2g-3e), which keeps the split's. */
-export function tailZonesOf(
-  saved: SavedZones | null,
-): { tzid: string | null; end_tzid: string | null } | null {
-  return saved === null ? null : { tzid: saved.tzid, end_tzid: saved.end_tzid };
-}
-
-/** `series` (a split's `tailSeriesFor`) with the core's zones over its own,
- *  where the core named them. */
-export function withTailZones<T extends { tzid?: string | null; end_tzid?: string | null }>(
-  series: T,
-  zones: { tzid: string | null; end_tzid: string | null } | null,
-): T {
-  return zones === null ? series : { ...series, ...zones };
-}
-
 /** What the core shows of `asked`, the form as the core reads it
- *  (`editorZoneFormOf`); for a form held back, its clock `heldBack` and
- *  nothing to choose or read. */
-export function editorZoneView(
-  asked: EventZoneForm | null,
-  heldBack: FieldClock | null,
-): EventZoneView {
-  if (heldBack !== null) return heldBackZoneView(heldBack);
-  return (asked && eventZoneView(asked)) ?? HELD_BACK_ZONE_VIEW;
+ *  (`editorZoneFormOf`): where an instant is not RFC 3339, both edges on
+ *  this device's clock with nothing to choose or read, and the save refuses
+ *  the times. Mirrors the desktop. */
+export function editorZoneView(asked: EventZoneForm): EventZoneView {
+  return eventZoneView(asked) ?? HELD_BACK_ZONE_VIEW;
+}
+
+/**
+ * "Anwenden auf" set to `next` (2g-3e), as the desktop's `onScopeChange`
+ * makes it (H8, H11): the core moves the zones and the fields onto the row
+ * and the clocks of the scope chosen, from the fields as shown (`shown`;
+ * `values` and `setting` as the form stands). Leaving the whole series takes its answers
+ * back where the form kept itself as it stood before the first
+ * (`unanswered`): `back` is that, which the screen puts back — the fields as
+ * they were shown, the rule, its deletions, the start it was set at, the
+ * answers and what the save measures against — and its picks stay for a way
+ * back. `view` is what the scope chosen shows of the form the switch leaves,
+ * for the one sentence it says (H12, `zoneScopeAnnouncement`). `switched` is
+ * `null` where an instant is not RFC 3339: the save refuses the times then.
+ */
+export function editorScopeSwitch(args: {
+  setting: EditorZoneSetting;
+  values: EditorZoneValues;
+  /** The fields as shown, on the clocks the view names. */
+  shown: ClockFields;
+  next: EditScope;
+  unanswered: ZoneUnanswered | null;
+}): ReturnType<typeof switchScopeZones> & { view: EventZoneView | null } {
+  const { setting, values, next, unanswered } = args;
+  const to: EditorZoneSetting = { ...setting, editScope: next };
+  const { switched, back } = switchScopeZones({
+    from: editorZoneFormOf(setting, values),
+    toWith: (rrule) => editorZoneFormOf(to, { ...values, rrule }),
+    rrule: values.rrule,
+    fields: args.shown,
+    unanswered,
+  });
+  if (switched === null) return { switched, back, view: null };
+  const after: EditorZoneSetting =
+    back === null ? to : { ...to, zoneAnswer: back.zoneAnswer, zoneBaseline: back.zoneBaseline };
+  return {
+    switched,
+    back,
+    view: editorZoneView(
+      editorZoneFormOf(after, {
+        ...values,
+        rrule: back === null ? values.rrule : back.rrule,
+        state: switched.state,
+        fields: switched.fields,
+      }),
+    ),
+  };
 }
 
 /** The zone in effect at an edge as its button and its line name it, from

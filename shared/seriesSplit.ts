@@ -764,8 +764,7 @@ export function movedTailRule({
  *   series' zones while it keeps its kind (F2) and gets none where it changes
  *   it; both editors write the core's zones over these, the desktop since
  *   2g-2c and the phone since 2g-3c, which give it the device's where it
- *   gets a time of day (E1); a form held back (the phone's scope chosen in
- *   the form, until 2g-3e) writes these.
+ *   gets a time of day (E1).
  *   The series' own rule moves with a new date and time read against
  *   `opened` (`movedTailRule`, decisions 189, 192-194), and one that cannot
  *   throws {@link TailShiftRefusedError}.
