@@ -452,11 +452,13 @@ export function seriesFromSlot(args: {
  * the desktop reads it (`ruleStartDayOf`): the form's start date where the
  * rule is written from it, the series' own start where the whole series
  * opened from an occurrence writes it there, and where no frame reads it
- * the start it is noted at, on the series' clock (`zone`). The desktop also
- * reads the noted start for any occurrence, whose row may carry no rule;
- * the phone opens the series itself, so an occurrence's rule is the stored
- * one, and a series that lost it (H15) is the single event its fields
- * show, read from them. `null` frames where none reads the rule.
+ * the start it is noted at: on the series' clock (`zone`), on this
+ * device's days where the form's kind is not the series' (TODO.md B14).
+ * The desktop also reads the noted start for any occurrence, whose row may
+ * carry no rule; the phone opens the series itself, so an occurrence's rule
+ * is the stored one, and a series that lost it (H15) is the single event
+ * its fields show, read from them. `null` frames where none reads the
+ * rule.
  */
 export function editorRuleStartDay(args: {
   editing: boolean;

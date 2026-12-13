@@ -27,19 +27,20 @@ import { wallOf } from './wallClock';
  *  one of its occurrences (`seriesFrame`), the form's own start then
  *  (`formStart`) and whether the form was all-day then (`allDay`). A frame
  *  that differs — the scope chosen in the form switched (2g-2d), or the
- *  series loaded since — reads the form's start in its own way, as a form
- *  of that kind, so the rule moves only by the days the form's start moved
- *  from the one it is noted at; so does the series "this and all following"
- *  rewrites from its first occurrence (`seriesStartFromOccurrence`). Where
- *  no frame reads the rule ("Nur dieser Termin", or a start date or time
- *  half typed), the field shows it as noted, unmoved, the parts it derives
- *  from the start too (`ruleStartDayOf`): a rule changed there keeps the
- *  start it was noted at, or the opened one. Within one frame the start is
- *  read as noted, whatever the form's kind now: a start noted while the
- *  form was all-day (this device's midnight) and read once it is timed
- *  again names the day before on a series' zone west of this device, and a
- *  month day written while "Ganztägig" was on under "Nur dieser Termin"
- *  stays when it is off again (TODO.md B14). */
+ *  series loaded since — reads the form's start it was noted at in its own
+ *  way, as a form of the kind it was noted in, so the rule moves only by
+ *  the days the form's start moved from the one it is noted at; so does the
+ *  series "this and all following" rewrites from its first occurrence
+ *  (`cutRuleSetAt`). Where no frame reads the rule ("Nur dieser Termin", or
+ *  a start date or time half typed), the field shows it as noted, unmoved,
+ *  the parts it derives from the start too (`ruleStartDayOf`): a rule
+ *  changed there keeps the start it was noted at, or the opened one. Read
+ *  against a form of another kind than it was noted in, in this frame or
+ *  another, the start keeps its kind: one noted while the form was all-day
+ *  (this device's midnight) and read once it is timed again names the day
+ *  before on a series' zone west of this device, and a month day written
+ *  while "Ganztägig" was on under "Nur dieser Termin" stays when it is off
+ *  again (TODO.md B14). */
 export interface RuleSetAt {
   at: string;
   formStart: string;
@@ -151,7 +152,13 @@ export function seriesStartFromOccurrence(
  *  occurrence rewrites the whole series: read as a change to the series
  *  from its cut (`input`), as its start is, and as a form of the kind it
  *  was noted in (`RuleSetAt.allDay`), so a form made all-day since does not
- *  move it to this device's midnight. `null` where no rule was set. */
+ *  move it to this device's midnight. The days and the time of day are
+ *  counted on the fields' clock and the series moves on its own: where the
+ *  fields stand on this device's clock (the phone's scope chosen in the
+ *  form, held back until 2g-3e), a clock change the two zones make on
+ *  different dates puts it an hour from the start noted, and the end an
+ *  all-day form saves can then differ from the one its field shows.
+ *  `null` where no rule was set. */
 export function cutRuleSetAt(
   input: SeriesFromOccurrence,
   setAt: string | null,

@@ -159,7 +159,8 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
   it('reads a start noted in another frame as a form of the kind it was noted in', () => {
     // Set under "Diesen und alle folgenden" at 16:30 a day later, then made
     // all-day: the whole series still reads it as its own start a day
-    // later at 16:30, not as this device's midnight.
+    // later at 16:30, not as this device's midnight. The scope is built as
+    // both editors build it, of the form's kind now.
     const setAt: RuleSetAt = {
       at: '2026-12-08T15:30:00.000Z',
       formStart: '2026-12-08T15:30:00.000Z',
@@ -167,7 +168,7 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
       allDay: false,
     };
     const frames = ruleFramesOf({
-      scope: wholeFromOccurrence,
+      scope: seriesRuleScope({ series: SERIES, occurrence: OCCURRENCE, allDay: true, startClock: BERLIN }),
       fields: changeClockField(atOccurrence, 'startDate', '2026-12-08'),
       allDay: true,
       ruleSetAt: setAt,
@@ -197,8 +198,8 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
       startClock: zone('America/New_York'),
     };
     const noted: RuleSetAt = { at: first.start, formStart: first.start, seriesFrame: false, allDay: false };
-    // Not this device's midnight of that day, which is another day in New
-    // York east of it.
+    // As noted, not as an all-day form's start: this device's midnight of
+    // that day.
     expect(cutRuleSetAt(input, first.start, noted, DAY)).toBe(first.start);
     expect(cutRuleSetAt(input, null, noted, DAY)).toBeNull();
     expect(cutRuleSetAt(input, first.start, null, DAY)).toBe(first.start);

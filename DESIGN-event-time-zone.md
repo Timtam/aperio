@@ -2956,7 +2956,9 @@ Die Schritte, jeder lässt main lauffähig:
   sonst auf Mitternacht des Geräts, bei einer Serie westlich des Geräts auf
   den Vortag, und das Ende verlor einen Termin, den das Feld noch zeigte
   (Prüfrunde 2). Was beide Editoren dafür brauchen, steht jetzt in
-  `shared/ruleSetAt.ts` (Tests: `src/intl/ruleSetAt.test.ts`).
+  `shared/ruleSetAt.ts` (Tests: `src/intl/ruleSetAt.test.ts`). Gegen ein
+  Formular anderer Art liest das Feld den gemerkten Beginn weiter in seiner
+  Art, im selben Rahmen wie in einem anderen (TODO.md B14).
   Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Das Handy setzt den gemerkten Beginn nie zurück:** Es öffnet für
     jeden Termin einen neuen Bildschirm; der Desktop setzt ihn zurück, wenn
@@ -2975,9 +2977,15 @@ Die Schritte, jeder lässt main lauffähig:
     unter „Diesen und alle folgenden“ verschiebt keine Antwort das
     Vorkommen (die Zonen sind zum Lesen). Die Tage und die Uhrzeit zählt
     die Umrechnung aber auf der Uhr der Felder, und die Serie rückt auf
-    ihrer eigenen: Wo die Felder auf der Uhr des Geräts stehen (der Umfang
-    im Formular, bis 2g-3e zurückgehalten), kann die Uhrzeit sich
-    unterscheiden.
+    ihrer eigenen. Wo die Felder auf der Uhr des Geräts stehen (der Umfang
+    im Formular, bis 2g-3e zurückgehalten), landet der Beginn über eine
+    Zeitumstellung, die Gerät und Serie an verschiedenen Tagen machen, eine
+    Stunde neben dem gemerkten; ist das Formular dann ganztägig, kann das
+    gespeicherte Ende einen Termin vom Feld abweichen (Prüfrunde 3: Gerät
+    Berlin, Serie New York, erster Termin im März eine Woche später). Mit
+    2g-3e stehen diese Felder auf der Uhr der Serie, die Umrechnung gibt
+    den gemerkten Beginn dann unverändert zurück; 2g-3e prüft das mit einem
+    Test.
   - **Eine Serie, die sich nicht mehr wiederholt (H15),** liest am Handy
     den Tag für das Feld Wiederholung aus ihren Feldern, wie einen
     Einzeltermin: Das Handy öffnet die Serie selbst, also ist die Regel

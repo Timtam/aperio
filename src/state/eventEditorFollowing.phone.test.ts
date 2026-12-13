@@ -488,23 +488,26 @@ describe('the phone editor → the zones "Diesen und alle folgenden" writes are 
   });
 
   it('moves a rule set while timed from its own day after "Ganztägig" went on (2g-3d)', async () => {
-    // Mondays and Thursdays at 06:00 in New York from 15 June until
+    // Mondays and Thursdays at 00:30 in Honolulu from 15 June until
     // 16 July: ten occurrences, each on the same day in every zone the
-    // tests run in. Set while timed, on 15 June; made all-day and moved to
-    // Wednesday, 17 June: the rule moves two days, and its end with it, so
-    // all ten stay, as the field showed. Read over the cut as a form of
-    // this device's midnights, the start the rule was set at named the day
-    // before in New York, and the end lost the last Saturday.
-    const nySeries = {
+    // tests run in, and west of all of them. Set while timed, on 15 June;
+    // made all-day and moved to Wednesday, 17 June: the rule moves two
+    // days, and its end with it, so all ten stay, as the field showed. Read
+    // over the cut as an all-day form's start, this device's midnight, the
+    // start the rule was set at named the day before in Honolulu, and the
+    // end lost the last Saturday. The end keeps the form the series had,
+    // a UTC time (`keepingLength`); a calendar writes an all-day series'
+    // end as its date (TODO: Google ungemessen).
+    const hnlSeries = {
       ...SERIES,
-      start: '2026-06-15T10:00:00.000Z',
-      end: '2026-06-15T11:00:00.000Z',
-      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20260716T100000Z', exceptions: [] },
-      tzid: 'America/New_York',
-      end_tzid: 'America/New_York',
+      start: '2026-06-15T10:30:00.000Z',
+      end: '2026-06-15T11:30:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20260716T103000Z', exceptions: [] },
+      tzid: 'Pacific/Honolulu',
+      end_tzid: 'Pacific/Honolulu',
     } as unknown as CalendarEvent;
-    const form = await tailAt(nySeries, nySeries.start, calendar());
-    form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20260716T100000Z' });
+    const form = await tailAt(hnlSeries, hnlSeries.start, calendar());
+    form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20260716T103000Z' });
     form.switch({ allDay: true });
     form.type('startDate', '2026-06-17');
     form.type('endDate', '2026-06-17');
