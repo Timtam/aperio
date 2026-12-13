@@ -66,7 +66,7 @@ import {
   importConfirmation,
   zoneToSave,
   weekdayQuestion,
-  zoneAppliedSeries,
+  seriesAsAnswered,
   zoneSlotMoves,
   rowsWithMovedSlots,
   nextZoneAnswer,
@@ -151,7 +151,6 @@ import {
   seriesDayKey,
   seriesFromCut,
   seriesMaybeShownTwice,
-  seriesTimesFromOccurrenceEdit,
   type ShiftRefusal,
   signatureIn,
   silentSentence,
@@ -277,10 +276,15 @@ import {
   lockedTimeLines,
   NO_FIELD,
   occurrenceBefore,
+  occurrenceEditTimes,
   occurrenceInPlaceFollowUp,
   occurrenceZonesOf,
   openedFields,
+  pickSubject,
   seededFields,
+  seriesGoneRefusal,
+  tailZonesOf,
+  withTailZones,
   zoneReadLine,
   type EditorZoneSetting,
 } from '../state/eventEditorZones';
@@ -318,6 +322,12 @@ interface EditorTimes {
    *  (`answeredReference`). */
   zoneReference: ZoneReference;
   exceptions: string[] | null;
+  /** Where the last answer of the core put the start the fields hold
+   *  (`ZoneApplied.baselineStart`): the series' new start, or the
+   *  occurrence's new place where the whole series opened from one of its
+   *  occurrences. `null` while no answer moved it. In this state, so a save
+   *  run again after an answer reads it (`saveAgain`). Mirrors the desktop. */
+  zoneBaseline: string | null;
 }
 
 /** What a switch is about to change of the form (H8) — the repeat, all-day
@@ -523,6 +533,7 @@ export default function EventEditorModal({
     zoneState: openEventZones(null),
     zoneReference: openedZoneReference(null, null),
     exceptions: null,
+    zoneBaseline: null,
   }));
   const { allDay } = times;
   // The device's zone as its runtime reports it, read once per opening: the
@@ -609,7 +620,7 @@ export default function EventEditorModal({
   /** The core's answers the zone choices applied in this session, as one
    *  (`nextZoneAnswer`, question 12 of stage 12): the whole-series save
    *  measures the edit against the series as the answer left it
-   *  (`zoneAppliedSeries`), so the answer is never applied a second time,
+   *  (`seriesAsAnswered`), so the answer is never applied a second time,
    *  and sends how far it moved the occurrences (95a). `null` while no
    *  answer was applied here. */
   const [zoneAnswer, setZoneAnswer] = useState<ZoneAnswer | null>(null);
@@ -618,19 +629,22 @@ export default function EventEditorModal({
   // a switch and the save do; a form only shown too, on the event's clocks
   // with its zones to read (H1), and "Nur dieser Termin" on the occurrence's
   // own row (T9), with pickers where its calendar keeps an occurrence's zone
-  // and lines to read with the reason where it does not (E11, H6, H13). A
-  // form it does not answer yet stands on the clock the old path gives it,
-  // with nothing to choose or read, until the rest of 2g-3: the scope chosen
-  // in the form and a whole series opened from an occurrence
-  // (`zoneHeldBack`). Their saves keep the rules they had (`zonesToSave`,
-  // `occurrenceZonesToSave`). Read on every render, as a lock or an import's
-  // way in can settle after the load. Mirrors the desktop, except that the
-  // desktop asks the core for a whole series opened from an occurrence, and
-  // the zones "this and all following" writes, since 2g-2c, and for the
-  // scope chosen in the form since 2g-2d (H11, H12),
-  // where the start the rule was set at is read in each scope's frame
-  // (`RuleSetAt`); the phone follows in 2g-3. What the core is asked lives
-  // in `eventEditorZones`, where the tests reach it.
+  // and lines to read with the reason where it does not (E11, H6, H13), and
+  // the whole series opened from an occurrence on the occurrence, measured
+  // against where the answers put it (`zoneBaseline`); "this and all
+  // following" and the whole series write the core's zones (2g-3c). A
+  // series that lost its rule on another device, opened at one of its old
+  // occurrences as either, refuses at its zone buttons and its save (H15,
+  // `seriesGone`). A form the core does not answer yet stands on the clock
+  // the old path gives it, with nothing to choose or read, until 2g-3e: the
+  // scope chosen in the form (`zoneHeldBack`). Its saves keep the rules they
+  // had (`zonesToSave`, `occurrenceZonesToSave`, a split's `tailSeriesFor`).
+  // Read on every render, as a lock or an import's way in can settle after
+  // the load. Mirrors the desktop, except that the desktop asks the core for
+  // the scope chosen in the form since 2g-2d (H11, H12), where the start the
+  // rule was set at is read in each scope's frame (`RuleSetAt`); the phone
+  // follows in 2g-3d and 2g-3e. What the core is asked lives in
+  // `eventEditorZones`, where the tests reach it.
   const zoneSetting = useMemo(
     (): EditorZoneSetting => ({
       editing,
@@ -642,6 +656,7 @@ export default function EventEditorModal({
       editScope,
       fieldsLocked,
       zoneAnswer,
+      zoneBaseline: times.zoneBaseline,
     }),
     [
       editing,
@@ -653,12 +668,18 @@ export default function EventEditorModal({
       editScope,
       fieldsLocked,
       zoneAnswer,
+      times.zoneBaseline,
     ],
   );
   const zoneSetup = useMemo(() => editorZoneSetup(zoneSetting), [zoneSetting]);
   const zoneEditing = zoneSetup.editing;
   const zoneHeldBack = zoneSetup.heldBack;
   const onlyTheOccurrence = zoneSetup.onlyTheOccurrence;
+  // H15: an occurrence of a series that lost its rule on another device,
+  // opened as "this and all following" (or the whole series): its zone
+  // buttons and its save say so and write nothing. Mirrors the desktop's
+  // `seriesOfOccurrence === 'gone'`.
+  const seriesGone = seriesGoneRefusal(zoneSetting, t);
   // The row the core reads as opened: the stored event — for a row of a
   // series, the series this editor loads — or a file's appointment; none for
   // a new event.
@@ -691,9 +712,8 @@ export default function EventEditorModal({
       allDayTurnedOn: allDay && !openedAllDay,
     };
   }, [zoneEditing, zoneSource, allDay]);
-  // A form held back stands on the clock the old path gives it until 2g-3:
-  // this device's, or for a whole series opened from an occurrence the
-  // series'.
+  // A form held back stands on the clock the old path gives it until 2g-3e:
+  // this device's (the scope chosen in the form).
   const heldBackClock = useMemo(
     (): FieldClock => zoneFormView(heldZoneForm, facts).clock,
     [heldZoneForm, facts],
@@ -974,6 +994,7 @@ export default function EventEditorModal({
       zoneState: openEventZones(openedZoneRow(from)),
       zoneReference: openedZoneReference(seeded, rrule),
       exceptions: null,
+      zoneBaseline: null,
     });
     setTitle(from.title);
     setLocation(from.location ?? '');
@@ -1221,8 +1242,10 @@ export default function EventEditorModal({
             // the first occurrence); keep the master's time-of-day + duration.
             // Gate on the freshly-loaded recurrence, not just the route param: if
             // the series lost its recurrence on another device between list-render
-            // and edit, a stale occurrence param must degrade to a plain
-            // whole-event edit (seed from the master), never move the master.
+            // and edit, a stale occurrence param seeds the master's own times,
+            // never moves the master. "This and all following" (or the whole
+            // series) of such a series refuses at its zone buttons and its
+            // save (H15, `seriesGone`); H15 speaks of those two scopes only.
             //
             // Someone else's meeting, opened from its reminder, shows the
             // occurrence too (`shownOccurrence`), but only while it IS locked:
@@ -1252,6 +1275,7 @@ export default function EventEditorModal({
               zoneState: openEventZones(openedZoneRow(ev)),
               zoneReference: openedZoneReference(seeded, ev.recurrence?.rrule ?? null),
               exceptions: null,
+              zoneBaseline: null,
             });
             setLocation(ev.location ?? '');
             setDescription(ev.description ?? '');
@@ -1335,6 +1359,7 @@ export default function EventEditorModal({
             zoneState: openEventZones(null),
             zoneReference: openedZoneReference(null, null),
             exceptions: null,
+            zoneBaseline: null,
           });
           // `initialTitle` carries the title typed into the event quick-add
           // before "More details …".
@@ -1738,16 +1763,16 @@ export default function EventEditorModal({
   // (`ruleFrameInstant`), and the parts a rule leaves to its start at the
   // start the save writes it from (`ruleStartDay`): the series' own for the
   // whole series opened from an occurrence, the noted one where no frame
-  // reads the rule; the phone follows in 2g-3.
+  // reads the rule; the phone follows in 2g-3d.
   // Where the rule is moved from and to, read as the save will write it:
   // "this and all following" from the occurrence's place to the form's start;
   // the whole series — which moves the same way from its own start (decision
   // 198) — from that start to the one the edit gives it, an occurrence opened
-  // as the whole series moving it by the days it moved
-  // (`seriesTimesFromOccurrenceEdit`). Mirrors the desktop, which also reads
-  // the start the rule was set at in this frame (`RuleSetAt`, 2g-2d) and a
-  // start the clock skips on the day it shows (`ruleFrameInstant`); the
-  // phone follows in 2g-3.
+  // as the whole series moving it by the days it moved, read against the
+  // series and the occurrence as the answers leave them (`occurrenceEditTimes`,
+  // 2g-3c). Mirrors the desktop, which also reads the start the rule was set
+  // at in this frame (`RuleSetAt`, 2g-2d) and a start the clock skips on the
+  // day it shows (`ruleFrameInstant`); the phone follows in 2g-3d.
   const ruleFrame = useMemo((): { from: string; written: string } | null => {
     if (!editing || !original?.recurrence?.rrule) return null;
     const { start, end } = formInstants;
@@ -1757,21 +1782,18 @@ export default function EventEditorModal({
     }
     if (isOccurrence && editScope !== 'series') return null;
     if (isOccurrence && occurrence != null && end) {
-      const seeded = {
-        start: occurrence,
-        end: new Date(
-          Date.parse(occurrence) + Date.parse(original.end) - Date.parse(original.start),
-        ).toISOString(),
-      };
-      const written = seriesTimesFromOccurrenceEdit(
+      // The series and the occurrence as the answers leave them (2g-3c).
+      const series = seriesAsAnswered(original, zoneAnswer, times.zoneState.ruleClock);
+      const written = occurrenceEditTimes({
+        series,
         original,
-        seriesZoneOf(original),
-        seeded,
-        { start, end },
+        slot: occurrence,
+        baseline: times.zoneBaseline,
+        edited: { start, end },
         allDay,
-        fields.startClock,
-      ).start;
-      return { from: original.start, written };
+        startClock: fields.startClock,
+      }).start;
+      return { from: series.start, written };
     }
     return { from: original.start, written: start };
   }, [
@@ -1783,6 +1805,9 @@ export default function EventEditorModal({
     formInstants,
     allDay,
     fields.startClock,
+    zoneAnswer,
+    times.zoneState.ruleClock,
+    times.zoneBaseline,
   ]);
   // The rule "this and all following" — or the whole series — writes, shown in
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
@@ -1791,7 +1816,7 @@ export default function EventEditorModal({
   // (decision 193); saving then says it. Mirrors the desktop, except that the
   // desktop reads the start the rule was set at in each scope's frame
   // (`RuleSetAt`, 2g-2d) and a skipped start on the day it shows
-  // (`ruleFrameInstant`); the phone follows in 2g-3.
+  // (`ruleFrameInstant`); the phone follows in 2g-3d.
   // Whether the series' own calendar stores its end as a date: an end the
   // 105a guard alone reads as a cut is settled on that before it moves or is
   // carried (`carriedEnd`, DESIGN-series-time-zone.md, 140a). Mirrors the
@@ -1838,8 +1863,8 @@ export default function EventEditorModal({
   // the rule's, and for an all-day form the zone its save writes; for "Nur
   // dieser Termin" the series' own, on the series' kind: a series of days
   // reads its end on this device's days (48a), even where the occurrence
-  // gets times. A form held back as its old path saves it, until 2g-3 (the
-  // desktop holds none back since 2g-2d).
+  // gets times. A form held back as its old path saves it, until 2g-3e (the
+  // scope chosen in the form; the desktop holds none back since 2g-2d).
   const repeatEndZone = zoneHeldBack
     ? zoneToSave(heldZoneForm, facts)
     : onlyTheOccurrence
@@ -1917,10 +1942,12 @@ export default function EventEditorModal({
       exceptions:
         times.exceptions ?? (original?.recurrence ?? imported?.recurrence)?.exceptions ?? [],
       endsByDate: seriesEndsByDate,
-      // A whole series opened from an occurrence is held back until 2g.
-      fromOccurrence: null,
+      // The whole series opened from an occurrence: its rule is read
+      // against the series' own start as the answers leave it. Mirrors the
+      // desktop.
+      fromOccurrence: zoneSetup.fromOccurrence,
     }),
-    [recurrence, times.exceptions, original, imported, seriesEndsByDate],
+    [recurrence, times.exceptions, original, imported, seriesEndsByDate, zoneSetup.fromOccurrence],
   );
   /** An answer of the core, carried out: the zone state, the fields and,
    *  where it moved the series onto another clock, the rule and the
@@ -1936,6 +1963,7 @@ export default function EventEditorModal({
       fields: applied.fields,
       ...(series === null ? {} : { exceptions: series.exceptions }),
       zoneReference: answeredReference(prev.zoneReference, applied),
+      zoneBaseline: applied.baselineStart ?? prev.zoneBaseline,
     }));
     if (series !== null) setRecurrence(series.rrule);
     if (answer !== null) {
@@ -1967,8 +1995,10 @@ export default function EventEditorModal({
     const acceptsLoss = consent.acceptsLoss === true;
     lastConsentRef.current = consent;
     // The zone the stored series was moved onto here by an answer of the
-    // core, if any (read before the whole-series branch names its own times).
+    // core, if any, and where the last answer put the start the fields hold
+    // (read before the whole-series branch names its own times).
     const ruleClock = times.zoneState.ruleClock;
+    const zoneBaseline = times.zoneBaseline;
     // What the calendar cannot store, asked once in a native alert before
     // anything is written (Toni, 2026-11-30: "Erinnerung kommt nicht an",
     // "Serie auf UTC"): `true` where the save stops for the question. A yes
@@ -2160,6 +2190,15 @@ export default function EventEditorModal({
       setError(message);
       AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
     };
+    // H15: "this and all following" (or the whole series) of a series that
+    // lost its rule on another device has nothing to split or rewrite from
+    // there. It used to save the plain event with the first occurrence's
+    // times under the scope's header. Said, and nothing is written, before
+    // any question. After the title and the calendar, as the desktop.
+    if (seriesGone !== null) {
+      refuse(seriesGone);
+      return;
+    }
     // A typed time a clock skips: said under its field, and saving refuses it
     // with the same words (H5). Mirrors the desktop.
     const gap = zoneSaveRefusalText({ fields, refusal: undefined, readOnly: null, language: i18n.language, t });
@@ -2556,6 +2595,18 @@ export default function EventEditorModal({
       let wholeFromCut: CalendarEvent | null = null;
       // Its plan and its cut, for what it repeats by from there.
       let wholeCut: { plan: WholeSeriesPlan; occIso: string } | null = null;
+      // A split's new series, and the whole series rewritten from its first
+      // occurrence, write the zones the core names (`SavedZones`): the
+      // series' while it keeps its kind, none all-day, and where it gets a
+      // time of day the default the core gives there (E1), also without a
+      // repeat; its rule, its bound and its exceptions are computed on that
+      // zone. A form held back (the scope chosen in the form, until 2g-3e)
+      // writes the split's (`tailSeriesFor`). Mirrors the desktop (2g-2c).
+      const tailZones = tailZonesOf(savedZones);
+      // Whether the whole series writes the zones the core names: always but
+      // where its form is held back, which only one opened at an occurrence
+      // can be (the scope chosen in the form, until 2g-3e).
+      const coreZones = !isOccurrence || tailZones !== null;
       // The recurrence "this and all following" writes, with the rule the
       // repeat field shows (decision 197), moved to the start actually written:
       // the series' own read against `opened` (in `tailSeriesFor`), the
@@ -2643,9 +2694,11 @@ export default function EventEditorModal({
       ) {
         // "This and all following": split the series at this occurrence. The
         // arithmetic — the COUNT the tail keeps, the EXDATEs that travel with
-        // it, the zone it inherits — lives in `planSeriesSplit`; the order and
-        // the undo in `writeSeriesSplit`. See shared/seriesSplit.ts for why
-        // each of those details decides whether the two halves line up.
+        // it, the series' zone it splits on — lives in `planSeriesSplit`; the
+        // order and the undo in `writeSeriesSplit`. See shared/seriesSplit.ts
+        // for why each of those details decides whether the two halves line
+        // up. An occurrence of a series without a rule never gets here: it
+        // is refused before (H15).
         // The loaded `original` IS the master (getEventById resolves the
         // series), so its start anchors the occurrence count.
         // With the rows the provider keeps for single occurrences: one changed
@@ -2670,15 +2723,22 @@ export default function EventEditorModal({
           // rule, see `tailSeriesFor`). Decided before anything is
           // written, so a failure — a native library older than the door
           // included — changes nothing. Mirrors the desktop.
-          const tailSeries = tailSeriesForEdit(
-            {
-              master: original,
-              cutoffIso: occurrence,
-              plan,
-              tail: { start, all_day: allDay },
-            },
-            occurrence,
-            { from: occurrence, refused: 'thisAndFuture' },
+          const tailSeries = withTailZones(
+            tailSeriesForEdit(
+              {
+                master: original,
+                cutoffIso: occurrence,
+                plan,
+                tail: { start, all_day: allDay },
+              },
+              occurrence,
+              {
+                from: occurrence,
+                refused: 'thisAndFuture',
+                ...(tailZones !== null ? { zone: tailZones.tzid } : {}),
+              },
+            ),
+            tailZones,
           );
           const masterRecurrence = original.recurrence;
           // The cut as the provider saved it: deleted occurrences it brought
@@ -2710,8 +2770,10 @@ export default function EventEditorModal({
                       invites_by_file: invitesByFile,
                       ...organizerOf(original),
                     },
-                    // Continuation of the master — keep its zone verbatim (incl.
-                    // floating) so head and tail expand identically.
+                    // The zones as named, never stamped with the device's:
+                    // a continuation expands as its head does, a series
+                    // without a zone stays on UTC (T2), and one whose
+                    // calendar refused the device's stays without (22a).
                     { preserveRecurrenceZone: true },
                   ),
                 // Notify on the truncate too (symmetric with
@@ -2867,55 +2929,35 @@ export default function EventEditorModal({
         // rejects 412). A cross-adapter move returns the new event at the target.
         //
         // `original` is the series itself. The scope prompt opens it without an
-        // occurrence. No path opens an occurrence with the whole-series scope
-        // today; should one (the scope control in the form), its fields hold
-        // that occurrence, so the edit is read as a change to the series: an
-        // untouched date leaves the series start where it is.
+        // occurrence; the scope control in the form opens it at one (held
+        // back until 2g-3e). Its fields then hold that occurrence, so the
+        // edit is read as a change to the series: an untouched date leaves
+        // the series start where it is.
         // A series rewritten from a cut (decision 118) is read from there: its
         // start is the cut, its rule the one it has from the cut on.
         // The stored series moved onto another zone here, by an answer of
         // the core (`ruleClock`; question 12 of stage 12), is read as the
-        // answer left it: its start, rule and exceptions on the new zone. A
-        // start the answer moved is the start the edit begins from, and a
-        // date moved after it counts on the new clock from there, so the
-        // answer is not applied a second time below. Mirrors the desktop.
-        const base =
-          wholeFromCut ??
-          (ruleClock !== null && original.recurrence?.rrule
-            ? zoneAppliedSeries(
-                original,
-                zoneAnswer ?? {
-                  start: original.start,
-                  rrule: original.recurrence.rrule,
-                  exceptions: original.recurrence.exceptions ?? [],
-                },
-                // The zone the answer was computed on, on both edges,
-                // whatever this save writes (all-day switched on afterwards
-                // writes none).
-                { tzid: ruleClock.tzid, end_tzid: ruleClock.tzid },
-              )
-            : original);
-        const seededOccurrence =
+        // answer left it: its start, rule and exceptions on the new zone, on
+        // both edges whatever this save writes (all-day switched on
+        // afterwards writes none). A start the answer moved is the start the
+        // edit begins from, and a date moved after it counts on the new clock
+        // from there, so the answer is not applied a second time below.
+        // Where the fields hold one of its occurrences, against that
+        // occurrence where the answer put it (`zoneBaseline`), as the repeat
+        // field reads it. Mirrors the desktop.
+        const base = wholeFromCut ?? seriesAsAnswered(original, zoneAnswer, ruleClock);
+        const times =
           isOccurrence && occurrence != null && base.recurrence != null
-            ? {
-                start: occurrence,
-                end: new Date(
-                  Date.parse(occurrence) +
-                    Date.parse(original.end) -
-                    Date.parse(original.start),
-                ).toISOString(),
-              }
-            : null;
-        const times = seededOccurrence
-          ? seriesTimesFromOccurrenceEdit(
-              base,
-              seriesZoneOf(base),
-              seededOccurrence,
-              { start, end },
-              allDay,
-              fields.startClock,
-            )
-          : { start, end };
+            ? occurrenceEditTimes({
+                series: base,
+                original,
+                slot: occurrence,
+                baseline: zoneBaseline,
+                edited: { start, end },
+                allDay,
+                startClock: fields.startClock,
+              })
+            : { start, end };
         // The whole series moves as "this and all following" from its own
         // start would (decision 198): when its start moved or it switched
         // between all-day and a time of day, its rule moves with the date, its
@@ -2935,11 +2977,10 @@ export default function EventEditorModal({
           // A rule the user set at another start moves to this one.
           (ruleSetAt !== null && Date.parse(ruleSetAt) !== Date.parse(times.start));
         // How far the zone answers moved every occurrence (95a), for a whole
-        // series moved onto another zone here with an answer. Mirrors the
-        // desktop.
+        // series moved onto another zone here with an answer, also one opened
+        // from an occurrence. Mirrors the desktop.
         const zoneShift =
           wholeFromCut === null &&
-          !isOccurrence &&
           ruleClock !== null &&
           zoneAnswer !== null &&
           original.recurrence?.rrule
@@ -2982,18 +3023,26 @@ export default function EventEditorModal({
         // occurrences along as a split does (decisions 152, 188, 189, 197), and
         // so does a moved whole series (198). An untouched one moves them to a
         // new time of day, or the occurrences they cancel would come back at
-        // that time. The zones go with the repeat (T1).
+        // that time. The zones go with the repeat (T1); from the cut, the
+        // zones the core names, as a split's new series.
         const seriesWrite = wholeCut
-          ? tailSeriesForEdit(
-              {
-                master: original,
-                cutoffIso: wholeCut.occIso,
-                plan: movesCalendar ? asNewSeries(wholeCut.plan) : wholeCut.plan,
-                tail: { start: times.start, all_day: allDay },
-              },
-              // Read as a change to the series from its cut, as its start is.
-              wholeCut.occIso,
-              { from: wholeCut.occIso, refused: 'thisAndFuture' },
+          ? withTailZones(
+              tailSeriesForEdit(
+                {
+                  master: original,
+                  cutoffIso: wholeCut.occIso,
+                  plan: movesCalendar ? asNewSeries(wholeCut.plan) : wholeCut.plan,
+                  tail: { start: times.start, all_day: allDay },
+                },
+                // Read as a change to the series from its cut, as its start is.
+                wholeCut.occIso,
+                {
+                  from: wholeCut.occIso,
+                  refused: 'thisAndFuture',
+                  ...(tailZones !== null ? { zone: tailZones.tzid } : {}),
+                },
+              ),
+              tailZones,
             )
           : wholePlan?.kind === 'whole'
             ? {
@@ -3014,16 +3063,17 @@ export default function EventEditorModal({
                     // Zeitzone speichern?" is the one it took when all-day
                     // was switched off (H10): its rule, its bound and its
                     // exceptions are computed there.
-                    ...(isOccurrence ? {} : { zone: seriesToSend.tzid }),
+                    ...(coreZones ? { zone: seriesToSend.tzid } : {}),
                   },
                 ),
-                // The series' own form writes the zones the core names, an
-                // end chosen by itself included (E9); a row of a series, held
-                // back, the series' as the split moves them. Mirrors the
-                // desktop.
-                ...(isOccurrence
-                  ? {}
-                  : { tzid: seriesToSend.tzid, end_tzid: seriesToSend.end_tzid }),
+                // The whole series writes the zones the core names, an end
+                // chosen by itself included (E9), also opened from an
+                // occurrence (2g-3c); a form held back (the scope chosen in
+                // the form, until 2g-3e) the series' as the split moves them.
+                // Mirrors the desktop.
+                ...(coreZones
+                  ? { tzid: seriesToSend.tzid, end_tzid: seriesToSend.end_tzid }
+                  : {}),
               }
             : {
                 recurrence: exceptionsAtSeriesTime(
@@ -3114,10 +3164,7 @@ export default function EventEditorModal({
         // all following" save, still offers no carry: the carry would write
         // start and end without zone and rule, and the copies could slip by an
         // hour or a day. Mirrors the desktop.
-        const zoneMove =
-          wholeFromCut === null && !isOccurrence
-            ? zoneMoveOf(original, sent, zoneAnswer)
-            : null;
+        const zoneMove = wholeFromCut === null ? zoneMoveOf(original, sent, zoneAnswer) : null;
         const zoneChanged = seriesZoneChanged(original, sent);
         // A cancellation to the guests the save removed comes first, then the
         // update (stage 7). Mirrors the desktop.
@@ -3340,6 +3387,7 @@ export default function EventEditorModal({
     importIndex,
     noticeOriginal,
     seriesLoadFailed,
+    seriesGone,
     fields,
     view,
     zoneFormWith,
@@ -3354,6 +3402,7 @@ export default function EventEditorModal({
     times.exceptions,
     times.zoneState,
     times.zoneReference,
+    times.zoneBaseline,
     seriesZone,
     targetCalendar,
     zoneAnswer,
@@ -3592,12 +3641,16 @@ export default function EventEditorModal({
     const shown = now.viewOf(
       now.formWith({ rrule: after, state: applied.state, fields: applied.fields }),
     );
+    // The fields hold the series' own start, or one event: for the whole
+    // series opened from an occurrence the occurrence, with the day the
+    // series now starts on where an answer moved it. Mirrors the desktop.
+    const { subject, ruleDay } = pickSubject(zoneSetup, shown.kind, applied, allDay);
     afterZoneDialog(
       zoneButtonRef(edge),
       zonePickAnnouncement({
         edge,
-        // The fields hold the series' own start, or one event.
-        subject: shown.kind === 'series' ? 'series' : 'event',
+        subject,
+        ruleDay,
         clock: shown[edge].clock,
         follower: step.follower,
         moves: step.moves,
@@ -3710,6 +3763,12 @@ export default function EventEditorModal({
           accessibilityHint={t('mobile.selectFieldHint')}
           onPress={() => {
             if (saving) return;
+            // The series no longer repeats (H15): said instead of the list,
+            // as the desktop does.
+            if (seriesGone !== null) {
+              afterZoneDialog(ref, seriesGone);
+              return;
+            }
             // A start changed before the choice would be lost between the
             // answer and the save, and times without an instant give the
             // core nothing to answer: said instead (138a).

@@ -61,6 +61,7 @@ interface Setting {
   editScope: EditScope;
   fieldsLocked: boolean;
   zoneAnswer: ZoneAnswer | null;
+  zoneBaseline: string | null;
 }
 interface Values {
   calendars: readonly Calendar[];
@@ -77,9 +78,13 @@ type ZonesModule = {
     editing: ZoneEditing;
     heldBack: boolean;
     onlyTheOccurrence: boolean;
+    wholeSeries: boolean;
+    fromOccurrence: { seriesStart: string; changed: boolean } | null;
+    seriesGone: boolean;
     editor: EventZoneEditor;
     baselineStart: string | null;
   };
+  seriesGoneRefusal: (setting: Setting, t: Translate) => string | null;
   editorZoneFormOf: (setting: Setting, values: Values) => EventZoneForm | null;
   editorZoneView: (asked: EventZoneForm | null, heldBack: FieldClock | null) => EventZoneView;
   edgeZoneEntry: (
@@ -167,6 +172,7 @@ function toRead(original: CalendarEvent, scope: EditScope = 'series', occurrence
     editScope: scope,
     fieldsLocked: true,
     zoneAnswer: null,
+    zoneBaseline: null,
   };
 }
 
@@ -334,10 +340,11 @@ describe('the phone editor → which forms the core answers, outside the ones on
     editScope: 'occurrence',
     fieldsLocked: false,
     zoneAnswer: null,
+    zoneBaseline: null,
     ...over,
   });
   // Each row: the setting, then the table's row, whether it is held back
-  // until the rest of 2g-3, the scope the core reads, and whether the form
+  // (until 2g-3e), the scope the core reads, and whether the form
   // edits one occurrence alone (its rule's words and end day on the series').
   const ROWS: Array<[string, Setting, ZoneEditing, boolean, EditScope, boolean]> = [
     ['a new event', setting({ editing: false }), 'new', false, 'series', false],
@@ -365,7 +372,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
       false,
     ],
     [
-      'an occurrence of a series that lost its rule on another device',
+      'an occurrence of a series that lost its rule on another device (refused at its buttons and its save, H15)',
       setting({
         original: onWork(SINGLE),
         isOccurrence: true,
@@ -438,7 +445,7 @@ describe('the phone editor → which forms the core answers, outside the ones on
         editScope: 'series',
       }),
       'series',
-      true,
+      false,
       'series',
       false,
     ],
@@ -478,6 +485,103 @@ describe('the phone editor → which forms the core answers, outside the ones on
     });
     // The core is asked exactly where the form is not held back.
     expect(form === null).toBe(heldBack);
+  });
+
+  it('reads the whole series opened from an occurrence against the series and where the answers put it (2g-3c)', async () => {
+    const { editorZoneSetup } = await zones();
+    const whole = setting({
+      original: onWork(UTC_SERIES),
+      isOccurrence: true,
+      occurrence: SLOT,
+      initialScope: 'series',
+      editScope: 'series',
+    });
+    expect(editorZoneSetup(whole)).toMatchObject({
+      wholeSeries: true,
+      fromOccurrence: { seriesStart: UTC_SERIES.start, changed: false },
+      baselineStart: SLOT,
+    });
+    // After an answer: the series' start it gave, and the occurrence where
+    // it put the fields.
+    const answered = editorZoneSetup({
+      ...whole,
+      zoneAnswer: {
+        start: '2026-11-22T14:30:00.000Z',
+        rrule: 'FREQ=WEEKLY',
+        exceptions: [],
+        movedMinutes: -540,
+      },
+      zoneBaseline: '2026-11-25T14:30:00.000Z',
+    });
+    expect(answered.fromOccurrence).toEqual({ seriesStart: '2026-11-22T14:30:00.000Z', changed: false });
+    expect(answered.baselineStart).toBe('2026-11-25T14:30:00.000Z');
+    // Every other form reads no series from an occurrence.
+    for (const other of [
+      setting({ original: onWork(UTC_SERIES), initialScope: 'series', editScope: 'series' }),
+      setting({ original: onWork(UTC_SERIES), isOccurrence: true, occurrence: SLOT, initialScope: 'occurrence' }),
+      setting({
+        original: onWork(UTC_SERIES),
+        isOccurrence: true,
+        occurrence: SLOT,
+        initialScope: 'this_and_future',
+        editScope: 'this_and_future',
+      }),
+      setting({ original: onWork(OVERRIDE) }),
+    ]) {
+      expect(editorZoneSetup(other)).toMatchObject({ wholeSeries: false, fromOccurrence: null });
+    }
+  });
+
+  describe('a series that lost its rule on another device, opened at one of its old occurrences (H15)', () => {
+    /** The series as it loads now: a plain row. */
+    const GONE = onWork(SINGLE);
+    const REFUSED =
+      '„Flug" wiederholt sich nicht mehr; es wurde anderswo geändert. Hier wurde nichts geändert. Öffne den Termin neu, um ihn zu bearbeiten.';
+    const tail = (over: Partial<Setting>) =>
+      setting({
+        original: GONE,
+        isOccurrence: true,
+        occurrence: SLOT,
+        initialScope: 'this_and_future',
+        editScope: 'this_and_future',
+        ...over,
+      });
+
+    it.each<[string, Setting, boolean]>([
+      ['"Diesen und alle folgenden"', tail({}), true],
+      ['the whole series chosen in the form (2g-3e)', tail({ initialScope: null, editScope: 'series' }), true],
+      ['"Nur dieser Termin"', tail({ initialScope: 'occurrence', editScope: 'occurrence' }), false],
+      ['a series still repeating', tail({ original: onWork(UTC_SERIES) }), false],
+      [
+        'the series opened as itself from the question',
+        setting({ original: GONE, initialScope: 'series', editScope: 'series' }),
+        false,
+      ],
+      ['a changed occurrence the provider keeps', tail({ original: onWork(OVERRIDE) }), false],
+      ['a form only shown', tail({ fieldsLocked: true }), false],
+      ['before its series is loaded, or where it could not be', tail({ original: null }), false],
+    ])('%s', async (_name, row, gone) => {
+      const { editorZoneSetup, seriesGoneRefusal } = await zones();
+      expect(editorZoneSetup(row).seriesGone).toBe(gone);
+      expect(seriesGoneRefusal(row, de)).toBe(gone ? REFUSED : null);
+    });
+
+    it('draws both zone buttons of "Diesen und alle folgenden", which refuse instead of the list', async () => {
+      deviceIn('Europe/Berlin');
+      const { editorZoneFormOf, editorZoneView, openedFields } = await zones();
+      const form = editorZoneFormOf(tail({}), {
+        calendars: [WORK],
+        calendarId: 'cal-work',
+        rrule: null,
+        allDay: false,
+        deviceZone: deviceZoneName(),
+        fields: openedFields(GONE, SLOT),
+        state: openEventZones(openedZoneRow(GONE)),
+      });
+      const view = editorZoneView(form, null);
+      expect(view.start.placement).toBe('picker');
+      expect(view.end.placement).toBe('picker');
+    });
   });
 });
 
@@ -522,6 +626,7 @@ describe("the phone editor → a file's invitation the calendar keeps as sent (H
     editScope: 'occurrence',
     fieldsLocked: true,
     zoneAnswer: null,
+    zoneBaseline: null,
   };
 
   /** The file's appointment as the phone seeds it, and its save step. */

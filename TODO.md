@@ -1210,6 +1210,14 @@ Vorschläge sind nicht aufgenommen.
       `eventEditScope` öffnen wie der Kalender (2g-3b, Prüfrunde 2; das Feld
       Wiederholung wird mit H14 in 2g-3e eine Lesezeile, dort auf
       `onlyTheOccurrence` prüfen).
+- [ ] **Eine Serie ohne Wiederholung, am Handy an einem alten Vorkommen
+      geöffnet: Löschen und „Nur diesen Termin“ fragen nicht nach.** Seit
+      2g-3c lehnen Zonen-Knöpfe und Speichern unter „Diesen und alle
+      folgenden“ ab (H15). Löschen löscht dort aber ohne Hinweis den ganzen
+      einzelnen Termin, der die Serie jetzt ist, und „Nur diesen Termin“
+      schreibt an eine Kennung für ein Vorkommen, das es nicht mehr gibt
+      (Kartierung zu 2g-3c). Mit dem Desktop abgleichen und beide auf eine
+      Regel stellen.
 - [ ] **Die Serie lädt nicht: Handy und Desktop zeigen es verschieden.**
       Für „Diesen und alle folgenden“ (135a) lässt der Desktop die Datums-
       und Zeitfelder stehen und setzt „Die Serie konnte nicht geladen werden

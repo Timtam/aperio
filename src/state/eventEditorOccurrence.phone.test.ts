@@ -69,6 +69,7 @@ interface Setting {
   editScope: EditScope;
   fieldsLocked: boolean;
   zoneAnswer: ZoneAnswer | null;
+  zoneBaseline: string | null;
 }
 interface Values {
   calendars: readonly Calendar[];
@@ -200,6 +201,7 @@ async function openedAt(
     editScope: 'occurrence',
     fieldsLocked,
     zoneAnswer: null,
+    zoneBaseline: null,
   };
   const seeded = m.openedFields(row, slot);
   const rrule = row.recurrence?.rrule ?? null;

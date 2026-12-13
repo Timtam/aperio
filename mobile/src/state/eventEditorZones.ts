@@ -16,9 +16,13 @@ import {
   heldBackZoneView,
   isProviderOverride,
   isSeriesOccurrence,
+  occurrenceAsAnswered,
   occurrenceUpdateOffer,
   occurrenceZonesToSave,
   openedZoneRow,
+  seriesDayKey,
+  seriesTimesFromOccurrenceEdit,
+  seriesZoneOf,
   timeInput,
   zoneChoiceEntry,
   zoneEditingFor,
@@ -31,10 +35,12 @@ import {
   type EventZoneState,
   type EventZoneView,
   type FieldClock,
+  type FromOccurrence,
   type ImportedEvent,
   type InvitationSendOffer,
   type SavedZones,
   type ZoneAnswer,
+  type ZoneApplied,
   type ZoneEdge,
   type ZoneEditing,
   type ZoneOffsets,
@@ -45,8 +51,11 @@ import {
  * What the phone's event editor asks the core about an event's zones, and
  * the lines it reads of them, apart from React: the editor screen cannot be
  * rendered under the tests, so what it asks and shows is tested here
- * (`src/state/eventEditorZones.phone.test.ts`, and "Nur dieser Termin" in
- * `src/state/eventEditorOccurrence.phone.test.ts`). Which of these lines the
+ * (`src/state/eventEditorZones.phone.test.ts`; "Nur dieser Termin" in
+ * `src/state/eventEditorOccurrence.phone.test.ts`, "Diesen und alle
+ * folgenden" in `src/state/eventEditorFollowing.phone.test.ts` and the whole
+ * series opened from an occurrence in
+ * `src/state/eventEditorWholeSeries.phone.test.ts`). Which of these lines the
  * screen draws where is the screen's own, and no test sees it. Mirrors the
  * desktop's `EventDialog` (DESIGN-event-time-zone.md, Stufe 2).
  */
@@ -97,7 +106,8 @@ export function seededFields(start: string, end: string, allDay: boolean): Clock
  * The fields a loaded event opens with: the occurrence `seedFrom` names, at
  * the series' length, where the event is a series; the event's own times
  * otherwise, a series that lost its rule on another device included (it
- * opens as the plain event it degrades to).
+ * opens on the plain event's times; "Diesen und alle folgenden" and the
+ * whole series of it refuse, H15, `seriesGone`).
  */
 export function openedFields(ev: CalendarEvent, seedFrom: string | null): ClockFields {
   if (seedFrom == null || ev.recurrence == null) return seededFields(ev.start, ev.end, ev.all_day);
@@ -132,15 +142,20 @@ export interface EditorZoneSetting {
   fieldsLocked: boolean;
   /** The answers the zone choices applied in this session, as one. */
   zoneAnswer: ZoneAnswer | null;
+  /** Where the last answer of the core put the start the fields hold
+   *  (`ZoneApplied.baselineStart`): the series' new start, or the
+   *  occurrence's new place where the whole series opened from one of its
+   *  occurrences. `null` while no answer moved it. */
+  zoneBaseline: string | null;
 }
 
 /** How the editor stands towards the core's answers about its zones. */
 export interface EditorZoneSetup {
   /** The core reads the form as an occurrence of a series: one of a series
    *  still repeating, or one the provider keeps as its own row, however it
-   *  opened (search opens such a row at no slot). An
-   *  occurrence of a series that lost its rule on another device reads as
-   *  the plain event it degrades to. */
+   *  opened (search opens such a row at no slot). An occurrence of a series
+   *  that lost its rule on another device reads as the plain event it
+   *  degrades to; its scope refuses (`seriesGone`). */
   isOccurrence: boolean;
   /** The row of the table in "Wo die Auswahl erscheint" the form stands on,
    *  for a form held back. */
@@ -151,25 +166,41 @@ export interface EditorZoneSetup {
    *  occurrence's own edges stand on and whether it is given times. Its
    *  invitations go the series' way. */
   onlyTheOccurrence: boolean;
-  /** The core does not answer this form yet (2g): it stands on the clock its
-   *  old path gives it, with nothing to choose or read. */
+  /** The core does not answer this form yet: the scope chosen in the form,
+   *  until 2g-3e. It stands on the clock its old path gives it, with nothing
+   *  to choose or read. */
   heldBack: boolean;
+  /** The whole series opened from one of its occurrences: its fields stand
+   *  on the occurrence, its save writes the series (2g-2c). */
+  wholeSeries: boolean;
+  /** What the rule of the whole series opened from an occurrence is read
+   *  against: the series' own start as the answers leave it. Never a
+   *  changed occurrence on the phone: a provider's own row always opens as
+   *  "Nur dieser Termin". `null` for every other form. */
+  fromOccurrence: FromOccurrence | null;
+  /** H15: an occurrence of a series that lost its rule on another device,
+   *  opened as "Diesen und alle folgenden" or as the whole series. Its zone
+   *  buttons and its save say so and write nothing (`seriesGoneRefusal`),
+   *  as the desktop's `seriesOfOccurrence === 'gone'`. */
+  seriesGone: boolean;
   /** What the core reads of the editor. */
   editor: EventZoneEditor;
   /** What something stored is measured against (138a): the start it opened
    *  with — for a row of a series the occurrence's — or the one an answer
-   *  gave it; something new and a file's appointment against none. */
+   *  put the fields at; something new and a file's appointment against
+   *  none. */
   baselineStart: string | null;
 }
 
 /**
  * How the editor stands towards the core's answers. A form only shown is
  * asked too, on the event's clocks with its zones to read (H1, as the
- * desktop since 2g-2a), and "Nur dieser Termin" on the occurrence's own row
+ * desktop since 2g-2a), "Nur dieser Termin" on the occurrence's own row
  * (T9), with pickers where its calendar keeps an occurrence's zone and lines
  * to read with the reason where it does not (E11, H6, H13; as the desktop
- * since 2g-2b). The scope chosen in the form and a whole series opened from
- * an occurrence are held back until the rest of 2g-3.
+ * since 2g-2b), and the whole series opened from an occurrence on the
+ * occurrence, measured against where the answers put it (as the desktop
+ * since 2g-2c). Only the scope chosen in the form is held back, until 2g-3e.
  */
 export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
   const { original: ev, imported } = setting;
@@ -191,14 +222,30 @@ export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
       // The row of a form only shown would be none: it is never held back.
       readOnly: false,
     }) ?? 'new';
-  const heldBack =
-    !setting.fieldsLocked &&
-    (editing === 'scope-in-form' || (isOccurrence && editing === 'series'));
+  const heldBack = !setting.fieldsLocked && editing === 'scope-in-form';
+  const wholeSeries = isOccurrence && !override && setting.editScope === 'series';
   return {
     isOccurrence,
     editing,
     onlyTheOccurrence: (setting.isOccurrence || override) && setting.editScope === 'occurrence',
     heldBack,
+    wholeSeries,
+    fromOccurrence:
+      wholeSeries && ev?.recurrence?.rrule
+        ? { seriesStart: setting.zoneAnswer?.start ?? ev.start, changed: false }
+        : null,
+    // A series without a rule, opened at a slot it no longer has: nothing to
+    // split or to rewrite from there. Not before it loaded, nor for a
+    // provider's own row, which has no rule by nature, nor for a form only
+    // shown. The scope as it stands, as the desktop reads it.
+    seriesGone:
+      setting.editing &&
+      setting.isOccurrence &&
+      ev != null &&
+      !override &&
+      !ev.recurrence?.rrule &&
+      !setting.fieldsLocked &&
+      (setting.editScope === 'this_and_future' || setting.editScope === 'series'),
     // The scope as it stands: what the form edits of an occurrence's series;
     // the core reads it only for an occurrence.
     editor: {
@@ -209,11 +256,38 @@ export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
       readOnly: setting.fieldsLocked,
     },
     baselineStart: setting.editing
-      ? (setting.zoneAnswer?.start ??
+      ? (setting.zoneBaseline ??
         (setting.isOccurrence && setting.occurrence != null
           ? setting.occurrence
           : (ev?.start ?? null)))
       : null,
+  };
+}
+
+/** What the zone buttons and the save say where the series an occurrence
+ *  opened from no longer repeats (H15), named by its stored title as the
+ *  desktop names it; `null` elsewhere. */
+export function seriesGoneRefusal(setting: EditorZoneSetting, t: Translate): string | null {
+  return editorZoneSetup(setting).seriesGone && setting.original != null
+    ? t('dialogs.event.thisAndFutureNotRepeating', { title: setting.original.title })
+    : null;
+}
+
+/** What a pick says of the start it moved: the series' own on its own form;
+ *  for the whole series opened from an occurrence the event's, with the day
+ *  the series now starts on where an answer moved it. Mirrors the desktop. */
+export function pickSubject(
+  setup: EditorZoneSetup,
+  shownKind: EventZoneView['kind'],
+  applied: ZoneApplied,
+  allDay: boolean,
+): { subject: 'series' | 'event'; ruleDay: string | null } {
+  return {
+    subject: shownKind === 'series' && !setup.wholeSeries ? 'series' : 'event',
+    ruleDay:
+      setup.wholeSeries && applied.answer !== null
+        ? seriesDayKey(applied.answer.start, applied.state.ruleClock?.tzid ?? null, allDay)
+        : null,
   };
 }
 
@@ -339,6 +413,51 @@ export function occurrenceInPlaceFollowUp(args: {
       args.written,
     ),
   };
+}
+
+/**
+ * The series' times a save of the whole series opened from an occurrence
+ * writes: the edit of the fields read against the occurrence where the
+ * answers put it (`occurrenceAsAnswered`, from the slot at the series'
+ * length, `occurrenceBefore`) and carried onto `series`, the series as the
+ * answers leave it (`seriesAsAnswered`). Mirrors the desktop (2g-2c).
+ */
+export function occurrenceEditTimes(args: {
+  series: CalendarEvent;
+  original: CalendarEvent;
+  slot: string;
+  baseline: string | null;
+  edited: { start: string; end: string };
+  allDay: boolean;
+  startClock: FieldClock;
+}): { start: string; end: string } {
+  return seriesTimesFromOccurrenceEdit(
+    args.series,
+    seriesZoneOf(args.series),
+    occurrenceAsAnswered(occurrenceBefore(args.original, args.slot), args.baseline),
+    args.edited,
+    args.allDay,
+    args.startClock,
+  );
+}
+
+/** The zones "Diesen und alle folgenden" writes on the series it starts,
+ *  and on the whole series rewritten from its first occurrence: the core's
+ *  (`SavedZones`), as the desktop since 2g-2c. `null` for a form held back
+ *  (the scope chosen in the form, until 2g-3e), which keeps the split's. */
+export function tailZonesOf(
+  saved: SavedZones | null,
+): { tzid: string | null; end_tzid: string | null } | null {
+  return saved === null ? null : { tzid: saved.tzid, end_tzid: saved.end_tzid };
+}
+
+/** `series` (a split's `tailSeriesFor`) with the core's zones over its own,
+ *  where the core named them. */
+export function withTailZones<T extends { tzid?: string | null; end_tzid?: string | null }>(
+  series: T,
+  zones: { tzid: string | null; end_tzid: string | null } | null,
+): T {
+  return zones === null ? series : { ...series, ...zones };
 }
 
 /** What the core shows of `asked`, the form as the core reads it

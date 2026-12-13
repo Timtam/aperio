@@ -2493,9 +2493,10 @@ Die Schritte, jeder lässt main lauffähig:
     Einladungsdatei (E14).
   - **2g-3 — Handy:** dasselbe, in fünf gestapelten Schritten: 2g-3a
     Formulare zum Lesen, 2g-3b „Nur dieser Termin“, 2g-3c der Rest einer
-    Serie und die ganze Serie aus einem Vorkommen, 2g-3d der Beginn, bei
-    dem eine Regel gesetzt gilt (`RuleSetAt`), 2g-3e der Umfang im
-    Formular als Umschalten; danach hält auch das Handy nichts mehr zurück.
+    Serie und die ganze Serie aus einem Vorkommen (mit H15), 2g-3d der
+    Beginn, bei dem eine Regel gesetzt gilt (`RuleSetAt`), 2g-3e der Umfang
+    im Formular als Umschalten (mit H14); danach hält auch das Handy nichts
+    mehr zurück.
   - **2g-4 — Hilfe, toter Code und Abschluss:** `zoneFormView`,
     `zonesToSave`, `zoneEditingFor` und was nur sie lesen, die Hilfe
     („vorerst“ fällt), und `git grep -n -i -E "stage 2|Stufe 2|in stage
@@ -2669,8 +2670,9 @@ Die Schritte, jeder lässt main lauffähig:
     Plugin) bekommt den Rest ohne Zone, wie der Kern es sagt; Grenze und
     Ausnahmen rechnet `tailSeriesFor` dort weiter auf der Zone der Serie.
   - **`tailSeriesFor` bleibt, wie es ist:** Der Desktop schreibt die Zonen
-    des Kerns darüber. Das Handy liest es bis 2g-3 unverändert, die
-    Übertragung an Kopien einer Gruppe erreicht den Zweig ohne Regel nie.
+    des Kerns darüber, das Handy seit 2g-3c ebenso (im Feld „Anwenden auf“
+    ab 2g-3e). Die Übertragung an Kopien einer Gruppe erreicht den Zweig
+    ohne Regel nie.
   - **Die Wochentagsfrage nennt den Beginn der Serie als solchen, mit
     Jahr:** „In Tokio fällt der Beginn der Serie auf Dienstag, 3. November
     2026, 05:00; …“. Die Felder zeigen das Vorkommen, und der Beginn der
@@ -2689,7 +2691,7 @@ Die Schritte, jeder lässt main lauffähig:
   - **Wartet ein Speichern auf die Serie, sagt nur seine Meldung, dass sie
     nicht geladen werden konnte,** nicht noch einmal die Ansage des Ladens
     (Prüfrunde 2).
-  - **Das Handy folgt in 2g-3.**
+  - **Das Handy folgt in 2g-3c,** ohne die Serie nachzuladen (siehe dort).
 
   Kein Weg öffnet ein geändertes Vorkommen (eine Zeile des Anbieters)
   bearbeitbar als ganze Serie, auch nach 2g-2d nicht: Eine Erinnerung öffnet
@@ -2722,9 +2724,9 @@ Die Schritte, jeder lässt main lauffähig:
   zurückgenommen werden (H12, `zoneScopeAnnouncement`). Dafür nimmt
   `switchEdgeZones` die Felder von vor der ersten Antwort an
   (`unanswered`) und sagt mit `timesBack`, ob sie zurückkamen; das Handy
-  kann es in 2g-3 so lesen. Der Desktop hält kein Formular mehr zurück;
+  kann es in 2g-3e so lesen. Der Desktop hält kein Formular mehr zurück;
   die alten Wege in `shared` (`zoneFormView`, `zonesToSave`,
-  `zoneEditingFor` und ihre Geschwister) liest nur noch das Handy bis 2g-3,
+  `zoneEditingFor` und ihre Geschwister) liest nur noch das Handy bis 2g-3e,
   und sie fallen in 2g-4. `HELD_BACK_ZONE_VIEW` (aus `heldBackZoneView`)
   bleibt am Desktop der Rückfall, wo der Kern Zeiten nicht lesen kann, und
   braucht in 2g-4 einen eigenen Platz. Ohne Rückfrage festgelegt (Toni kann
@@ -2813,7 +2815,7 @@ Die Schritte, jeder lässt main lauffähig:
   - **Ein berührtes Formular behält beim Laden, was es hat** (wie in
     2g-2c): Ränder ohne Wahl lesen danach die Zonen der Serie, und ob Beginn
     und Ende zusammengehören (E9), bleibt, wie die Zeile es sagte.
-  - **Das Handy folgt in 2g-3,** mit `RuleSetAt` für seinen Umfang im
+  - **Das Handy folgt in 2g-3d und 2g-3e,** mit `RuleSetAt` für seinen Umfang im
     Formular, dem Tag einer übersprungenen Uhrzeit (`ruleFrameInstant`) und
     dem Tag, an dem das Feld die Teile liest, die die Regel ihrem Beginn
     überlässt (`ruleStartDay`).
@@ -2866,6 +2868,44 @@ Die Schritte, jeder lässt main lauffähig:
     schreibt, und nach dieser Wahl den Gästen eine Aktualisierung. Auch die
     Einladungen gehen dort jetzt den Weg der Serie wie bei jedem Vorkommen
     (Prüfrunde 2); vorher bot das Handy beide Wege des Kalenders an.
+
+  **2g-3c gebaut, der Rest einer Serie und die ganze Serie aus einem
+  Vorkommen am Handy (E1, E7, E9, F2, H15):** wie 2g-2c. „Diesen und alle
+  folgenden“ schreibt die Zonen des Kerns über die von `tailSeriesFor`,
+  beim Teilen wie beim Umschreiben der ganzen Serie ab ihrem ersten
+  Vorkommen: Bekommt der Rest Uhrzeiten, wo die Serie ganztägig war, nimmt
+  er die Zone des Geräts, auch ohne Wiederholung (E1), und ein eigenes Ende
+  der Serie bleibt (E7). Die ganze Serie aus einem Vorkommen fragt den
+  Kern: Die Felder stehen auf dem Vorkommen, der Kern liest die Regel am
+  Beginn der Serie, wie die Antworten ihn lassen (`FromOccurrence`), eine
+  Wahl verschiebt das Vorkommen, wie sie die Serie verschiebt, und sagt es
+  vom Termin. Das Speichern liest die Änderung der Felder am Vorkommen, wo
+  die Antworten es hingestellt haben (`zoneBaseline`,
+  `occurrenceEditTimes`), und schreibt die Zeiten der Serie mit den Zonen
+  des Kerns. Eine Serie, die sich nicht mehr wiederholt, lehnt das Handy ab
+  wie der Desktop (H15). `seriesAsAnswered` und `occurrenceAsAnswered`
+  stehen dafür jetzt in `shared/seriesZoneForm.ts`, für beide Editoren.
+  Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Das Handy lädt die Serie nicht nach,** wo der Desktop sie für ein
+    Vorkommen lädt: Es öffnet für ein Vorkommen ohnehin die Serie selbst,
+    und ein geändertes Vorkommen öffnet es immer als „Nur diesen Termin“.
+    `fromOccurrence.changed` ist am Handy darum immer falsch.
+  - **Die ganze Serie aus einem Vorkommen erreicht man am Handy erst mit
+    2g-3e:** Nur das Feld „Anwenden auf“ öffnet sie so, und das bleibt bis
+    dahin zurückgehalten. Bis dahin prüfen diesen Zweig nur die Tests
+    (`src/state/eventEditorWholeSeries.phone.test.ts`, die Fälle aus
+    `EventDialog.zoneChoice.test.tsx` ohne die eines geänderten
+    Vorkommens; der Rest in `src/state/eventEditorFollowing.phone.test.ts`).
+  - **Ablehnungen bleiben die Fehlerzeile mit Ansage,** wie in 2g-3a.
+  - **Eine Serie, die sich nicht mehr wiederholt (H15), liest das Handy als
+    den einzelnen Termin, der sie jetzt ist:** mit den Zeiten der Zeile und
+    beiden Zonen-Knöpfen, die statt der Liste den Satz sagen. Der Desktop
+    zeigt für den Rest Lesefelder und lehnt beim Speichern ab.
+  - **Ein Kalender ohne Zonen** (`time_zones: none`) bekommt den Rest ohne
+    Zone, wie der Kern es sagt, wie in 2g-2c. Ändert sich dabei die Zone
+    einer Serie mit Uhrzeiten, bietet Aperio wie am Desktop kein Mitziehen
+    zu den Kopien einer Gruppe an; eine ganztägige Serie, die Uhrzeiten und
+    die Zone des Geräts bekommt (E1), zählt nicht als geänderte Zone.
 
 ## Fallen, die still etwas kaputt machen würden
 
