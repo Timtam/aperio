@@ -82,6 +82,21 @@ describe('occurrenceRepeatLine → the line under "Nur diesen Termin"', () => {
     expect(occurrenceRepeatLine(days, inGerman)).toMatch(/^jeden Mittwoch, letzter Termin am 30\. Dezember 2026\. /);
   });
 
+  it('reads the day of the month of a series of days on this device\'s days', () => {
+    // Every month as days from 2 December, stored at this device's midnight
+    // as all-day days are (48a). Read as a timed series on UTC, the day east
+    // of Greenwich would be the 1st.
+    const start = new Date(2026, 11, 2);
+    const monthly = withRule('FREQ=MONTHLY', {
+      ...OCCURRENCE,
+      start: start.toISOString(),
+      end: new Date(2026, 11, 3).toISOString(),
+      all_day: true,
+      tzid: null,
+    });
+    expect(occurrenceRepeatLine(monthly, inGerman)).toBe(`jeden Monat am 2. ${WAY_OUT}`);
+  });
+
   it('says it in English with the words of the scopes there', () => {
     expect(occurrenceRepeatLine(OCCURRENCE, { t: en, language: 'en' })).toMatch(
       / You can change it under “Whole series” or “This and all following”\.$/,

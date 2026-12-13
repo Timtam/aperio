@@ -557,13 +557,15 @@ describe("EventDialog → the end field reads its day on the series' zone, which
   });
 
   it("names the last day on UTC, where one occurrence's fields stand on the device's clock", async () => {
-    // A series without a zone stands on UTC: 00:30 UTC (01:30 in Berlin)
-    // through 10 November there, which Berlin's clock reads as 11 November.
+    // A series without a zone stands on UTC: 23:30 UTC (00:30 the next day
+    // in Berlin) until its occurrence on 10 November, 23:30 UTC, which is 11
+    // November on Berlin's clock. An end at that instant, not one through a
+    // day: a day's end would be read through that day on either clock.
     deviceInBerlin();
-    await openFromReminder(series('2026-11-03T00:30:00.000Z', '20261110T235959Z', null), '2026-11-05T00:30:00.000Z');
+    await openFromReminder(series('2026-11-02T23:30:00.000Z', '20261110T233000Z', null), '2026-11-04T23:30:00.000Z');
     // "Nur dieser Termin": the occurrence's fields on this device's clock
     // (the machine's, in a test), the series' last day on the series' own.
-    const local = new Date('2026-11-05T00:30:00.000Z');
+    const local = new Date('2026-11-04T23:30:00.000Z');
     const pad = (n: number) => String(n).padStart(2, '0');
     expect(input(/^startzeit$/i).value).toBe(`${pad(local.getHours())}:${pad(local.getMinutes())}`);
     expect(repeatLine()).toMatch(/^jeden Tag, letzter Termin am 10\. November 2026\. /);

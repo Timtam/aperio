@@ -3067,12 +3067,12 @@ Die Schritte, jeder lässt main lauffähig:
     geladen wurde (`loadedForm` gleich `formNow`); ob der Wechsel die
     Felder schreibt, sagt das Modul (`setsTimes`).
   - **Was das Handy nicht kann, prüft es nicht:** Die Fälle des Desktops zu
-    einer Regel, die unter „Nur diesen Termin“ geändert wird, fehlten (das
+    einer Regel, die unter „Nur diesen Termin“ geändert wurde, fehlten (das
     Handy zeigte dort kein Feld Wiederholung; seit H14 in 2g-3e-2 hat es
-    keins der beiden Geräte), ebenso die eines halb getippten Felds (Auswahlfelder), die
-    einer veralteten Zeile (das Handy öffnet die Serie selbst) und die
-    eines vom Anbieter geänderten Vorkommens (das Handy öffnet es als „Nur
-    diesen Termin“, ohne das Feld „Anwenden auf“). Die privaten
+    keins der beiden Geräte). Weiter fehlen die eines halb getippten Felds
+    (Auswahlfelder), die einer veralteten Zeile (das Handy öffnet die Serie
+    selbst) und die eines vom Anbieter geänderten Vorkommens (das Handy
+    öffnet es als „Nur diesen Termin“, ohne das Feld „Anwenden auf“). Die privaten
     Erinnerungen, die nach einem Wechsel ankommen, liest nur der
     Bildschirm; der Test prüft, dass das Formular unberührt bleibt. Das
     Feld Wiederholung am Handy schreibt die Wochentage von Montag an, in

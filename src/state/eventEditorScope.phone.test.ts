@@ -1248,6 +1248,18 @@ describe('the phone editor → the repeat under "Nur diesen Termin" is a line to
     expect(form.said[0]).toMatch(/ Die gewählte Zeitzone Tokyo gilt hier nicht\. .* Die geänderte Wiederholung gilt hier nicht\.$/);
   });
 
+  it("says nothing of the repeat where only the zone's answer moved the rule, taken back here (H11, H17)", async () => {
+    deviceInBerlin();
+    // The answer wrote Tuesdays and Fridays; the rule itself was left alone,
+    // and the switch takes the answer back with it.
+    const form = await moThOnTokyo();
+    form.scope('occurrence');
+    expect(form.repeatLine()).toBe(`jeden Montag und Donnerstag. ${WAY_OUT}`);
+    expect(form.said).toHaveLength(1);
+    expect(form.said[0]).toMatch(/Die Antworten für die ganze Serie gelten hier nicht; /);
+    expect(form.said[0]).not.toMatch(/Die geänderte Wiederholung gilt hier nicht\./);
+  });
+
   it("says nothing of the repeat where the rule the form carries is the series'", async () => {
     deviceInBerlin();
     const form = await inForm(MO_TH, MO_TH_THURSDAY);

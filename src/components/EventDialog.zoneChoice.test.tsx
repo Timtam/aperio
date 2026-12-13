@@ -1763,6 +1763,40 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(announced).toEqual([]);
     });
 
+    it('says nothing of the repeat where only a zone\'s answer moved the rule, taken back for "Nur diesen Termin" (H11, H17)', async () => {
+      deviceInBerlin();
+      // The answer wrote Tuesdays and Fridays; the rule itself was left
+      // alone, and the switch takes the answer back with it.
+      await moThOnTokyo();
+      await scope(ONLY);
+      expect(repeatLine()?.value).toBe(`jeden Montag und Donnerstag. ${WAY_OUT}`);
+      expect(announced).toHaveLength(1);
+      expect(announced[0]).toMatch(/Die Antworten für die ganze Serie gelten hier nicht; /);
+      expect(announced[0]).not.toMatch(/Die geänderte Wiederholung gilt hier nicht\./);
+    });
+
+    it("joins the repeat's sentence to the zones' sentence, as one (H12, H17)", async () => {
+      deviceInBerlin();
+      await openFromReminder(MONDAYS, occurrence(MONDAYS, '2026-12-07T15:30:00.000Z'));
+      await scope(WHOLE);
+      // Tuesdays added before the answer: taking the answer back keeps them.
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Di' }));
+      await settle();
+      await pick('Tokyo', 'Tokyo');
+      await settle();
+      expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+      announced.length = 0;
+      await scope(ONLY);
+      expect(repeatLine()?.value).toBe(`jeden Montag. ${WAY_OUT}`);
+      expect(announced).toHaveLength(1);
+      expect(announced[0]).toMatch(
+        /^Zeitzone Beginn und Ende: Berlin\. Die Antworten für die ganze Serie gelten hier nicht; /,
+      );
+      expect(announced[0]).toMatch(
+        / Die gewählte Zeitzone Tokyo gilt hier nicht\. .* Die geänderte Wiederholung gilt hier nicht\.$/,
+      );
+    });
+
     it('notes a rule changed while the start time is half typed at the start it was noted at', async () => {
       deviceInBerlin();
       await openFromReminder(MO_TH, occurrence(MO_TH, MO_TH_THURSDAY));

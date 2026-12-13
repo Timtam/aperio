@@ -744,11 +744,13 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
       end_tzid: null,
     } as unknown as CalendarEvent);
     expect(queryZoneButton('beginn')).toBeNull();
+    const line = input(/^wiederholung$/i).value;
+    expect(line).toMatch(/^jeden Mittwoch, letzter Termin am 30\. Dezember 2026\. /);
     fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
     expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: Berlin/);
-    // The series stays one of days: its line reads its days as before (48a,
-    // H14).
-    expect(input(/^wiederholung$/i).value).toMatch(/^jeden Mittwoch, letzter Termin am 30\. Dezember 2026\. /);
+    // The series stays one of days: its line, read from the series' row,
+    // stays as the form opened (48a, H14).
+    expect(input(/^wiederholung$/i).value).toBe(line);
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     expect(updated().tzid).toBe('Europe/Berlin');
