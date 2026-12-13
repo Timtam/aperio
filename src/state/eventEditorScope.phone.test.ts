@@ -866,9 +866,19 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     form.type('endTime', '18:30');
     form.scope('series');
     expect(form.pick('start', 'America/New_York')).toBeNull();
+    form.said.length = 0;
     form.scope('this_and_future');
-    // The form as it stood before the second answer, not before the first.
+    // The second answer is taken back too, to the form as it stood before
+    // it, not before the first. New York leaves the occurrence where it
+    // was, so the times alone would not tell.
+    expect(form.ruleSetAt()).toBeNull();
+    expect(form.exceptions()).toBeNull();
     expect(form.fields().end.time).toBe('18:30');
+    expect(form.said).toHaveLength(1);
+    expect(form.said[0]).toContain(
+      'Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: ' +
+        'Montag, 7. Dezember, 16:30 bis 18:30.',
+    );
   });
 
   it('puts the rule back, and the save asks the weekday question again (H11)', async () => {
