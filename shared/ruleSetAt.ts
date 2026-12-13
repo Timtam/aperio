@@ -12,7 +12,9 @@
 // time half typed), the field shows it as noted, unmoved, and so are the
 // parts it leaves to its start (`ruleStartDayOf`).
 //
-// Pure: nothing here reads the device or an editor.
+// Nothing here reads an editor. The device only as the fields name it: a
+// field on this device's clock, an all-day form's midnights, and the days a
+// form of another kind than its series is read on.
 
 import type { ClockField, ClockFields, FieldClock } from './clockFields';
 import { fieldInstant } from './clockFields';
@@ -110,9 +112,12 @@ export function ownRuleScope(from: string, opened: string): RuleScopeFrame {
 /** What the whole series opened from one of its occurrences writes for its
  *  start: the edit of the occurrence's fields, `at` and `length` long, read
  *  against the occurrence as the answers left it and carried onto the
- *  series as the answers leave it (`seriesTimesFromOccurrenceEdit`, 2g-2c). */
+ *  series (`seriesTimesFromOccurrenceEdit`, 2g-2c). */
 export interface SeriesFromOccurrence {
-  /** The series as the answers leave it (`seriesAsAnswered`). */
+  /** The series the edit is carried onto: as the answers leave it
+   *  (`seriesAsAnswered`), or, where "this and all following" from the
+   *  first occurrence rewrites it, the series from that cut
+   *  (`seriesFromCut`). */
   series: { start: string; end: string; recurrence?: unknown; tzid?: string | null };
   /** The occurrence as the answers leave it (`occurrenceAsAnswered`). */
   occurrence: { start: string; end: string };
@@ -139,9 +144,9 @@ export function seriesStartFromOccurrence(
 
 /** The frame of the whole series opened from one of its occurrences: from
  *  the series' own start, the form's start read as the start the edit of
- *  the occurrence gives the series. An end half typed keeps this frame, at
- *  the occurrence's own length (`ownLength`): only the start decides the
- *  days. */
+ *  the occurrence gives the series. An end half typed keeps this frame: the
+ *  edit then has the occurrence's own length (`ownLength`), and only its
+ *  start decides the series' start. */
 export function seriesRuleScope(input: SeriesFromOccurrence): RuleScopeFrame {
   return {
     from: input.series.start,

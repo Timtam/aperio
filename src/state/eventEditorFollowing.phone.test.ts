@@ -176,7 +176,8 @@ const JULY_6_DAY = new Date(2026, 6, 6).toISOString();
  * what the save writes: the series a split starts, or the whole series where
  * the slot is its first occurrence, with the rule moved as
  * `tailSeriesForEdit` moves it, from the start it was set at as that save
- * reads it (`cutSetAt`, 2g-3d).
+ * reads it (`cutSetAt`, 2g-3d). Its zones are read only, so nothing answers
+ * and the occurrence's baseline stays where it opened.
  */
 async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
   const m = await zones();
@@ -470,11 +471,14 @@ describe('the phone editor → the zones "Diesen und alle folgenden" writes are 
     expect(after.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=SU,WE');
   });
 
-  it('moves a rule set at the first occurrence as the series rewritten from there writes its start (2g-3d)', async () => {
+  it('moves a rule set at the first occurrence with the start of the series rewritten from there (2g-3d)', async () => {
     deviceInBerlin();
     const form = await tailAt(SERIES, SERIES.start, calendar());
     // Set on Monday, 15 June, then the start moved to Wednesday: the rule
-    // moves with it.
+    // moves with it. Read as the series from the cut writes its start
+    // (`cutSetAt`), which on the phone is the start itself: the cut starts
+    // at the slot, and no answer moves the occurrence (the tail's zones are
+    // read only), so the harness's baseline stays `null` as the screen's.
     form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' });
     form.type('startDate', '2026-06-17');
     const { whole, after } = form.save();

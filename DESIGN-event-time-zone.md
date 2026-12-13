@@ -2941,11 +2941,14 @@ Die Schritte, jeder lässt main lauffähig:
   eine Regel ihrem Beginn überlässt (einen Monatstag, den sie nicht nennt,
   das angebotene Ende), nimmt das Handy wie der Desktop (`ruleStartDayOf`):
   für die ganze Serie aus einem Vorkommen den Beginn der Serie, nicht den
-  des Vorkommens (erreichbar mit 2g-3e).
-  „Diesen und alle folgenden“ ab dem ersten Vorkommen liest den gemerkten
-  Beginn wie den Beginn der Serie, die es neu schreibt (`cutSetAt`). Was
-  beide Editoren dafür brauchen, steht jetzt in `shared/ruleSetAt.ts`
-  (Tests: `src/intl/ruleSetAt.test.ts`).
+  des Vorkommens. Wechselst du den Umfang im Formular („Anwenden auf“, etwa
+  nach einer Erinnerung), liest das Handy den gemerkten Beginn im Rahmen
+  des neuen Umfangs, wie der Desktop; bisher nahm es ihn unverändert mit,
+  und die ganze Serie rückte die Regel dann um die Tage zwischen dem
+  Vorkommen und ihrem Beginn. „Diesen und alle folgenden“ ab dem ersten
+  Vorkommen liest den gemerkten Beginn wie den Beginn der Serie, die es neu
+  schreibt (`cutSetAt`). Was beide Editoren dafür brauchen, steht jetzt in
+  `shared/ruleSetAt.ts` (Tests: `src/intl/ruleSetAt.test.ts`).
   Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Das Handy setzt den gemerkten Beginn nie zurück:** Es öffnet für
     jeden Termin einen neuen Bildschirm; der Desktop setzt ihn zurück, wenn
@@ -2953,10 +2956,21 @@ Die Schritte, jeder lässt main lauffähig:
   - **Ein halb eingegebenes Datum gibt es am Handy nicht:** Datum und
     Uhrzeit wählst du in Auswahlfeldern. Wo kein Rahmen die Regel liest,
     bleibt sie trotzdem, wo sie gemerkt war, wie am Desktop.
-  - **Den Umfang wechselt das Handy im Formular erst mit 2g-3e;** bis dahin
-    liest es den gemerkten Beginn immer im Rahmen, in dem es ihn gemerkt
-    hat. Dass ein Wechsel ihn in den neuen Rahmen umrechnet, prüfen
+  - **Der Umfang im Formular hält am Handy bis 2g-3e nur die Zonen
+    zurück:** Die Felder stehen dort auf der Uhr des Geräts, der Rahmen der
+    Regel wechselt aber schon mit dem Umfang. Diesen zurückgehaltenen Weg
+    prüft am Handy kein eigener Test, weil 2g-3e ihn ersetzt; dass ein
+    Wechsel den gemerkten Beginn in den neuen Rahmen umrechnet, prüfen
     `src/intl/ruleSetAt.test.ts` und die Tests des Desktops.
+  - **`cutSetAt` gibt am Handy den gemerkten Beginn zurück, wie er ist:**
+    Ein vom Anbieter geänderter erster Termin öffnet dort als „Nur diesen
+    Termin“, der Schnitt beginnt am Platz des Vorkommens, und keine Antwort
+    verschiebt es („Diesen und alle folgenden“ zeigt die Zonen zum Lesen).
+    Das Handy rechnet trotzdem wie der Desktop, damit beide gleich bleiben.
+  - **Eine Serie, die sich nicht mehr wiederholt (H15),** liest am Handy
+    den Tag für das Feld Wiederholung aus ihren Feldern, wie einen
+    Einzeltermin: Das Handy öffnet die Serie selbst, also ist die Regel
+    eines Vorkommens immer die gespeicherte.
 
 ## Fallen, die still etwas kaputt machen würden
 

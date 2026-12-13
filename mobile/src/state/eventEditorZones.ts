@@ -419,9 +419,11 @@ export function occurrenceInPlaceFollowUp(args: {
 /**
  * The whole series opened at its occurrence `slot`, as an edit of that
  * occurrence carries onto it (`SeriesFromOccurrence`): `series` as the
- * answers leave it (`seriesAsAnswered`), and the occurrence where the
- * answers put it (`occurrenceAsAnswered`), from the slot at the series'
- * length (`occurrenceBefore`). The phone opens the series itself, never the
+ * answers leave it (`seriesAsAnswered`), or the series from a cut where
+ * "this and all following" from the first occurrence rewrites it
+ * (`seriesFromCut`); and the occurrence where the answers put it
+ * (`occurrenceAsAnswered`), from the slot at the series' length
+ * (`occurrenceBefore`). The phone opens the series itself, never the
  * occurrence's row, so the occurrence is always the series' own at the slot.
  * Mirrors the desktop (2g-2c, 2g-3d).
  */
@@ -444,8 +446,7 @@ export function seriesFromSlot(args: {
 /**
  * The series' times a save of the whole series opened from an occurrence
  * writes: the edit of the fields read against the occurrence and carried
- * onto the series, both as the answers leave them (`seriesFromSlot`).
- * Mirrors the desktop (2g-2c).
+ * onto `series` (`seriesFromSlot`). Mirrors the desktop (2g-2c).
  */
 export function occurrenceEditTimes(args: {
   series: CalendarEvent;

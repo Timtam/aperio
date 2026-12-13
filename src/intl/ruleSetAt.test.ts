@@ -103,7 +103,7 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
     expect(later?.frame?.written).toBe(new Date(Date.parse(SERIES.start) + DAY).toISOString());
   });
 
-  it("keeps the series' frame while the end is half typed, at the occurrence's own length", () => {
+  it("keeps the series' frame while the end is half typed", () => {
     const fields = changeClockField(
       changeClockField(atOccurrence, 'startDate', '2026-12-08'),
       'endTime',
@@ -196,7 +196,8 @@ describe('the start a rule is noted at', () => {
 describe('ruleStartDayOf: the day the parts a rule leaves to its start are read from', () => {
   const base = {
     ruleSetAt: null,
-    opened: '2026-12-07T23:30:00.000Z',
+    // 22:30 on 7 December in New York, the 8th in UTC.
+    opened: '2026-12-08T03:30:00.000Z',
     fieldsDate: '2026-12-09',
     readsNoted: true,
     allDay: false,
@@ -207,7 +208,8 @@ describe('ruleStartDayOf: the day the parts a rule leaves to its start are read 
     frame: {
       from: base.opened,
       opened: base.opened,
-      written: '2026-07-07T23:30:00.000Z',
+      // 23:30 on 7 July in New York, the 8th in UTC.
+      written: '2026-07-08T03:30:00.000Z',
       formStart: base.opened,
       seriesFrame,
       setAt: null,
@@ -224,9 +226,9 @@ describe('ruleStartDayOf: the day the parts a rule leaves to its start are read 
   });
 
   it('is the start the rule is noted at, on the series\' clock, where no frame reads it', () => {
-    // 23:30 UTC on 7 December is 18:30 that day in New York.
+    // Read on New York's days, never on the UTC digits (D6).
     expect(ruleStartDayOf({ ...base, frames: null })).toBe('2026-12-07');
-    expect(ruleStartDayOf({ ...base, frames: { frame: null, noted: '2026-12-08T23:30:00.000Z' } })).toBe(
+    expect(ruleStartDayOf({ ...base, frames: { frame: null, noted: '2026-12-09T03:30:00.000Z' } })).toBe(
       '2026-12-08',
     );
     // Nothing a later scope may write: the start field's date.

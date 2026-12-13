@@ -1886,7 +1886,11 @@ export default function EventEditorModal({
   // `endFactsStart` reads it. So those parts stay unmoved with the rest of
   // it, also where the fields stand on another clock (the occurrence's own),
   // and a change writes them at the start the save moves the rule from.
-  // Mirrors the desktop (`ruleStartDayOf`, 2g-3d).
+  // Mirrors the desktop (`ruleStartDayOf`, 2g-3d). The desktop also reads
+  // the noted start for any occurrence, whose row may carry no rule; the
+  // phone opens the series itself, so an occurrence's rule is the stored
+  // one, and a series that lost it (H15) is the single event its fields
+  // show, read from them.
   const ruleStartDay =
     !editing || !original
       ? fields.start.date
@@ -1895,7 +1899,7 @@ export default function EventEditorModal({
           ruleSetAt,
           opened: occurrence ?? original.start,
           fieldsDate: fields.start.date,
-          readsNoted: storedRule || isOccurrence,
+          readsNoted: storedRule,
           allDay,
           seriesAllDay: original.all_day ?? false,
           zone: seriesZone,
@@ -3073,7 +3077,11 @@ export default function EventEditorModal({
         // The start the user set the rule at, where "this and all following"
         // from the first occurrence rewrites the series (`wholeCut`): read as
         // a change to the series from its cut, as its start is. Mirrors the
-        // desktop.
+        // desktop, where a first occurrence changed by its provider makes it
+        // differ. Here it gives the start back as it is: the phone opens such
+        // an occurrence as "Nur dieser Termin", the cut starts at the slot,
+        // and no answer moves the occurrence ("this and all following" shows
+        // its zones to read).
         const cutSetAt =
           wholeCut && occurrence != null && ruleSetAtHere !== null
             ? seriesStartFromOccurrence(

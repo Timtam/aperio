@@ -1450,16 +1450,15 @@ Vorschläge sind nicht aufgenommen.
       merken und in `ruleFramesOf` (`shared/ruleSetAt.ts`) bei anderer Art
       den Tag des Formulars vergleichen, also den Beginn des Rahmens um die
       Tage zurückschieben, um die sich das Datum seither bewegt hat
-      (`moveSeriesInstant`). Das Handy hat den Fehler seit 2g-3d genauso
-      (es liest dasselbe Modul); der Weg behebt ihn dort mit. Zweite Form
-      (Prüfrunde 9): Unter „Nur diesen Termin“ mit „Ganztägig“ an liest
-      `ruleStartDay` den gemerkten Beginn auf den Tagen des Geräts (Serie
-      New York 20:00,
-      Gerät Berlin: der 14. statt des 13.); eine Änderung schreibt den 14.
-      in die Regel, und nach „Ganztägig“ aus und dem Wechsel zum Rest
-      bleibt er. Mit festgehaltener Art in `RuleSetAt` muss auch
-      `ruleStartDay` den Tag in der Art lesen, in der die Regel später
-      geschrieben wird.
+      (`moveSeriesInstant`). Das Handy hat den Fehler auch, ebenso älter;
+      seit 2g-3d liest es dasselbe Modul, der Weg behebt ihn dort mit.
+      Zweite Form (Prüfrunde 9): Unter „Nur diesen Termin“ mit „Ganztägig“
+      an liest `ruleStartDay` den gemerkten Beginn auf den Tagen des Geräts
+      (Serie New York 20:00, Gerät Berlin: der 14. statt des 13.); eine
+      Änderung schreibt den 14. in die Regel, und nach „Ganztägig“ aus und
+      dem Wechsel zum Rest bleibt er. Mit festgehaltener Art in `RuleSetAt`
+      muss auch `ruleStartDay` den Tag in der Art lesen, in der die Regel
+      später geschrieben wird.
 - [ ] **„Diesen und alle folgenden“ ab einem verschobenen ersten Termin:
       Monatstag aus dem falschen Tag** (älter als 2g-2d, Prüfrunde 10 von
       PR #271, 2026-12-12). Der Kalender hat den ersten Termin einer Serie

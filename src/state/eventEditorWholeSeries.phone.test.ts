@@ -486,8 +486,8 @@ async function wholeAt(series: CalendarEvent, slot: string) {
         ruleSetAt,
         opened: slot,
         fieldsDate: fields.start.date,
-        // A stored rule, opened at an occurrence.
-        readsNoted: true,
+        // The phone reads the noted start where the series stores a rule.
+        readsNoted: !!series.recurrence?.rrule,
         allDay: values.allDay,
         seriesAllDay: series.all_day,
         zone: ruleZone(view),
