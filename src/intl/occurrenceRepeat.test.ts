@@ -70,8 +70,9 @@ describe('occurrenceRepeatLine → the line under "Nur diesen Termin"', () => {
     );
   });
 
-  it('reads a series of days on the series\' kind', () => {
-    // Every Wednesday as days, through 30 December.
+  it('says the weekdays and last day of a series of days', () => {
+    // Every Wednesday as days, through 30 December. Its words read the same on
+    // either kind; the next test's do not.
     const days = withRule('FREQ=WEEKLY;BYDAY=WE;UNTIL=20261230', {
       ...OCCURRENCE,
       start: '2026-11-25T00:00:00.000Z',
