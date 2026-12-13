@@ -243,6 +243,7 @@ import {
 } from '@aperio/shared';
 import {
   answeredRuleSetAt,
+  cutRuleSetAt,
   formInstants,
   notedRuleStart,
   ownRuleScope,
@@ -250,7 +251,6 @@ import {
   ruleSetAtIn,
   ruleStartDayOf,
   seriesRuleScope,
-  seriesStartFromOccurrence,
   wireInstant,
   type RuleScopeFrame,
   type RuleSetAt,
@@ -1663,7 +1663,7 @@ export function EventDialog({
    *  it keeps the start it was noted at, or the opened one, which a switch
    *  or a start named again reads in the scope's frame. */
   const noteRuleStart = (): RuleSetAt | null =>
-    event ? notedRuleStart(ruleFrame, ruleSetAt, event.start) : null;
+    event ? notedRuleStart(ruleFrame, ruleSetAt, event.start, event.all_day) : null;
   // The rule "this and all following" — or the whole series — writes, shown in
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
   // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
@@ -3707,10 +3707,11 @@ export function EventDialog({
             : { start, end };
           // The start the user set the rule at, where "this and all following"
           // from the first occurrence rewrites the series (`wholeFromCut`):
-          // read as a change to the series from its cut, as its start is.
+          // read as a change to the series from its cut, as its start is, and
+          // as a form of the kind it was noted in (`cutRuleSetAt`).
           const cutSetAt =
-            wholeFromCut && isOccurrence && ruleSetAtHere !== null
-              ? seriesStartFromOccurrence(
+            wholeFromCut && isOccurrence
+              ? cutRuleSetAt(
                   {
                     series,
                     occurrence: occurrenceAsAnswered(event, form.zoneBaseline),
@@ -3718,6 +3719,7 @@ export function EventDialog({
                     startClock: fields.startClock,
                   },
                   ruleSetAtHere,
+                  ruleSetAt,
                   Date.parse(end) - Date.parse(start),
                 )
               : ruleSetAtHere;
@@ -4179,6 +4181,7 @@ export function EventDialog({
       asReceived,
       isOccurrence,
       editScope,
+      ruleSetAt,
       ruleSetAtHere,
       storedRule,
       seriesEndsByDate,

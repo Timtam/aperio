@@ -24,23 +24,27 @@ import { wallOf } from './wallClock';
 
 /** The start the user set the repeat rule at: as the frame it was set in
  *  would write it (`at`), whether that frame was the series' own, read from
- *  one of its occurrences (`seriesFrame`), and the form's own start then
- *  (`formStart`). A frame that differs — the scope chosen in the form
- *  switched (2g-2d), or the series loaded since — reads the form's start in
- *  its own way, so the rule moves only by the days the form's start moved
- *  from the one it is noted at. Where no frame reads the rule ("Nur dieser
- *  Termin", or a start date or time half typed), the field shows it as
- *  noted, unmoved, the parts it derives from the start too
- *  (`ruleStartDayOf`): a rule changed there keeps the start it was noted at,
- *  or the opened one. The record does not know the form's kind: a start
- *  noted while the form was all-day (this device's midnight) and read once
- *  it is timed again names the day before on a series' zone west of this
- *  device, and a month day written while "Ganztägig" was on under "Nur
- *  dieser Termin" stays when it is off again (TODO.md B14). */
+ *  one of its occurrences (`seriesFrame`), the form's own start then
+ *  (`formStart`) and whether the form was all-day then (`allDay`). A frame
+ *  that differs — the scope chosen in the form switched (2g-2d), or the
+ *  series loaded since — reads the form's start in its own way, as a form
+ *  of that kind, so the rule moves only by the days the form's start moved
+ *  from the one it is noted at; so does the series "this and all following"
+ *  rewrites from its first occurrence (`seriesStartFromOccurrence`). Where
+ *  no frame reads the rule ("Nur dieser Termin", or a start date or time
+ *  half typed), the field shows it as noted, unmoved, the parts it derives
+ *  from the start too (`ruleStartDayOf`): a rule changed there keeps the
+ *  start it was noted at, or the opened one. Within one frame the start is
+ *  read as noted, whatever the form's kind now: a start noted while the
+ *  form was all-day (this device's midnight) and read once it is timed
+ *  again names the day before on a series' zone west of this device, and a
+ *  month day written while "Ganztägig" was on under "Nur dieser Termin"
+ *  stays when it is off again (TODO.md B14). */
 export interface RuleSetAt {
   at: string;
   formStart: string;
   seriesFrame: boolean;
+  allDay: boolean;
 }
 
 /** The instant a field names, as the wire writes it; `null` where it names
@@ -91,14 +95,14 @@ export function ruleFrameInstant(field: ClockField, clock: FieldClock): string |
 /** How a scope reads the rule: where it is moved from (`from`), the start
  *  the frame opened with (`opened`), whether the frame is the series' own,
  *  read from one of its occurrences (`seriesFrame`), and the start it writes
- *  for the form's start `at`, the form being `length` long (`writtenAt`).
- *  `length` is the form's own where its end names an instant, else
- *  `ownLength`. */
+ *  for the form's start `at`, the form being `length` long and all-day or
+ *  not (`writtenAt`). `length` is the form's own where its end names an
+ *  instant, else `ownLength`. */
 export interface RuleScopeFrame {
   from: string;
   opened: string;
   seriesFrame: boolean;
-  writtenAt: (at: string, length: number) => string;
+  writtenAt: (at: string, length: number, allDay: boolean) => string;
   ownLength: number;
 }
 
@@ -142,6 +146,22 @@ export function seriesStartFromOccurrence(
   ).start;
 }
 
+/** The start the rule was set at (`setAt`, read in the frame of "this and
+ *  all following", `ruleSetAtIn`) where that scope from the first
+ *  occurrence rewrites the whole series: read as a change to the series
+ *  from its cut (`input`), as its start is, and as a form of the kind it
+ *  was noted in (`RuleSetAt.allDay`), so a form made all-day since does not
+ *  move it to this device's midnight. `null` where no rule was set. */
+export function cutRuleSetAt(
+  input: SeriesFromOccurrence,
+  setAt: string | null,
+  ruleSetAt: RuleSetAt | null,
+  length: number,
+): string | null {
+  if (setAt === null || ruleSetAt === null) return setAt;
+  return seriesStartFromOccurrence({ ...input, allDay: ruleSetAt.allDay }, setAt, length);
+}
+
 /** The frame of the whole series opened from one of its occurrences: from
  *  the series' own start, the form's start read as the start the edit of
  *  the occurrence gives the series. An end half typed keeps this frame: the
@@ -152,7 +172,7 @@ export function seriesRuleScope(input: SeriesFromOccurrence): RuleScopeFrame {
     from: input.series.start,
     opened: input.series.start,
     seriesFrame: true,
-    writtenAt: (at, length) => seriesStartFromOccurrence(input, at, length),
+    writtenAt: (at, length, allDay) => seriesStartFromOccurrence({ ...input, allDay }, at, length),
     ownLength: Date.parse(input.occurrence.end) - Date.parse(input.occurrence.start),
   };
 }
@@ -167,6 +187,8 @@ export interface RuleFrame {
   formStart: string;
   /** Whether `written` is the series' own start, read from an occurrence. */
   seriesFrame: boolean;
+  /** Whether the form is all-day, as `written` reads it. */
+  allDay: boolean;
   /** `RuleSetAt` as this frame writes it; `null` where it is not set. */
   setAt: string | null;
 }
@@ -213,7 +235,7 @@ export function ruleFramesOf(input: {
       ? null
       : ruleSetAt.seriesFrame === scope.seriesFrame
         ? ruleSetAt.at
-        : scope.writtenAt(ruleSetAt.formStart, length);
+        : scope.writtenAt(ruleSetAt.formStart, length, ruleSetAt.allDay);
   return {
     frame:
       start === null
@@ -221,9 +243,10 @@ export function ruleFramesOf(input: {
         : {
             from: scope.from,
             opened: scope.opened,
-            written: scope.writtenAt(start, length),
+            written: scope.writtenAt(start, length, allDay),
             formStart: start,
             seriesFrame: scope.seriesFrame,
+            allDay,
             setAt,
           },
     noted: setAt ?? scope.opened,
@@ -239,15 +262,24 @@ export function ruleSetAtIn(frame: RuleFrame | null, ruleSetAt: RuleSetAt | null
 /** The start a rule changed now is set at: as the scope's frame writes it.
  *  Where no frame reads the rule ("Nur dieser Termin", or a start date or
  *  time half typed) the field shows it unmoved, as noted: it keeps the start
- *  it was noted at, or the one the form opened with (`opened`), which a
- *  switch or a start named again reads in the scope's frame. */
+ *  it was noted at, or the one the form opened with (`opened`, of the kind
+ *  `openedAllDay`), which a switch or a start named again reads in the
+ *  scope's frame. */
 export function notedRuleStart(
   frame: RuleFrame | null,
   ruleSetAt: RuleSetAt | null,
   opened: string,
+  openedAllDay: boolean,
 ): RuleSetAt {
-  if (frame) return { at: frame.written, formStart: frame.formStart, seriesFrame: frame.seriesFrame };
-  return ruleSetAt ?? { at: opened, formStart: opened, seriesFrame: false };
+  if (frame) {
+    return {
+      at: frame.written,
+      formStart: frame.formStart,
+      seriesFrame: frame.seriesFrame,
+      allDay: frame.allDay,
+    };
+  }
+  return ruleSetAt ?? { at: opened, formStart: opened, seriesFrame: false, allDay: openedAllDay };
 }
 
 /** The start an answer of the core sets the rule at: the answer's, as the
@@ -263,6 +295,7 @@ export function answeredRuleSetAt(
     at: answerStart,
     formStart: formInstants(fields, allDay).start ?? answerStart,
     seriesFrame,
+    allDay,
   };
 }
 

@@ -22,7 +22,6 @@ import {
   planSeriesSplit,
   ruleFramesOf,
   ruleSetAtIn,
-  ruleStartDayOf,
   savedSeries,
   seriesAsAnswered,
   seriesClockChange,
@@ -46,6 +45,7 @@ import {
   type FieldClock,
   type ImportedEvent,
   type RuleFacts,
+  type RuleFrames,
   type RuleSetAt,
   type SavedZones,
   type SeriesFromOccurrence,
@@ -131,6 +131,16 @@ type ZonesModule = {
     allDay: boolean;
     startClock: FieldClock;
   }) => SeriesFromOccurrence;
+  editorRuleStartDay: (args: {
+    editing: boolean;
+    original: CalendarEvent | null;
+    occurrence: string | null;
+    frames: RuleFrames | null;
+    ruleSetAt: RuleSetAt | null;
+    fields: ClockFields;
+    allDay: boolean;
+    zone: string | null;
+  }) => string;
   pickSubject: (
     setup: Setup,
     shownKind: EventZoneView['kind'],
@@ -446,7 +456,7 @@ async function wholeAt(series: CalendarEvent, slot: string) {
     switch(change: Partial<Pick<Values, 'allDay' | 'rrule'>>) {
       const { form, fields } = now();
       if ('rrule' in change) {
-        ruleSetAt = notedRuleStart(frames(fields)?.frame ?? null, ruleSetAt, slot);
+        ruleSetAt = notedRuleStart(frames(fields)?.frame ?? null, ruleSetAt, slot, series.all_day);
       }
       const switched = switchEdgeZones(form, zoneSituationOf(asked(change)), fields);
       values = {
@@ -481,15 +491,14 @@ async function wholeAt(series: CalendarEvent, slot: string) {
      *  from (`ruleStartDay`). */
     ruleStartDay() {
       const { view, fields } = now();
-      return ruleStartDayOf({
+      return m.editorRuleStartDay({
+        editing: true,
+        original: series,
+        occurrence: slot,
         frames: frames(fields),
         ruleSetAt,
-        opened: slot,
-        fieldsDate: fields.start.date,
-        // The phone reads the noted start where the series stores a rule.
-        readsNoted: !!series.recurrence?.rrule,
+        fields,
         allDay: values.allDay,
-        seriesAllDay: series.all_day,
         zone: ruleZone(view),
       });
     },
@@ -881,6 +890,38 @@ describe('the phone editor → the rule of the whole series opened from an occur
     // A day later moves the series a day later.
     form.type('startDate', '2026-12-08');
     expect(form.ruleStartDay()).toBe('2026-07-07');
+  });
+
+  it('reads the day of a series that lost its rule from its fields, as the single event it is now (H15)', async () => {
+    const { editorRuleStartDay, openedFields } = await zones();
+    // The rule went on another device; the phone opened an old occurrence,
+    // 7 December 00:30 in Berlin (the 6th in UTC), and its fields show the
+    // series' own start, in July, on this device's clock.
+    const gone = {
+      ...MONDAYS,
+      start: '2026-07-05T22:30:00.000Z',
+      end: '2026-07-05T23:30:00.000Z',
+      recurrence: null,
+    } as unknown as CalendarEvent;
+    const slot = '2026-12-06T23:30:00.000Z';
+    const fields = openedFields(gone, slot);
+    expect(fields.start.date.startsWith('2026-07-')).toBe(true);
+    const args = {
+      editing: true,
+      original: gone,
+      occurrence: slot,
+      frames: null,
+      ruleSetAt: null,
+      fields,
+      allDay: false,
+      zone: null,
+    };
+    expect(editorRuleStartDay(args)).toBe(fields.start.date);
+    // A series that still repeats reads the start it opened at, on its
+    // clock, while no frame reads its rule.
+    expect(
+      editorRuleStartDay({ ...args, original: MONDAYS, zone: 'Europe/Berlin' }),
+    ).toBe('2026-12-07');
   });
 
   it('moves the rule to the day a start the clock skips shows, and a rule set there stays on it', async () => {

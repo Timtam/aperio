@@ -20,6 +20,7 @@ import {
   occurrenceUpdateOffer,
   occurrenceZonesToSave,
   openedZoneRow,
+  ruleStartDayOf,
   seriesDayKey,
   seriesTimesFromOccurrenceEdit,
   seriesZoneOf,
@@ -38,6 +39,8 @@ import {
   type FromOccurrence,
   type ImportedEvent,
   type InvitationSendOffer,
+  type RuleFrames,
+  type RuleSetAt,
   type SavedZones,
   type SeriesFromOccurrence,
   type ZoneAnswer,
@@ -441,6 +444,42 @@ export function seriesFromSlot(args: {
     allDay: args.allDay,
     startClock: args.startClock,
   };
+}
+
+/**
+ * The day the repeat field derives the parts a rule leaves to its start
+ * from (a monthly or yearly day it does not name, the end it offers), as
+ * the desktop reads it (`ruleStartDayOf`): the form's start date where the
+ * rule is written from it, the series' own start where the whole series
+ * opened from an occurrence writes it there, and where no frame reads it
+ * the start it is noted at, on the series' clock (`zone`). The desktop also
+ * reads the noted start for any occurrence, whose row may carry no rule;
+ * the phone opens the series itself, so an occurrence's rule is the stored
+ * one, and a series that lost it (H15) is the single event its fields
+ * show, read from them. `null` frames where none reads the rule.
+ */
+export function editorRuleStartDay(args: {
+  editing: boolean;
+  original: CalendarEvent | null;
+  occurrence: string | null;
+  frames: RuleFrames | null;
+  ruleSetAt: RuleSetAt | null;
+  fields: ClockFields;
+  allDay: boolean;
+  zone: string | null;
+}): string {
+  const { original } = args;
+  if (!args.editing || !original) return args.fields.start.date;
+  return ruleStartDayOf({
+    frames: args.frames,
+    ruleSetAt: args.ruleSetAt,
+    opened: args.occurrence ?? original.start,
+    fieldsDate: args.fields.start.date,
+    readsNoted: !!original.recurrence?.rrule,
+    allDay: args.allDay,
+    seriesAllDay: original.all_day ?? false,
+    zone: args.zone,
+  });
 }
 
 /**

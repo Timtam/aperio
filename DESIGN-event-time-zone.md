@@ -2831,8 +2831,8 @@ Die Schritte, jeder lässt main lauffähig:
   - **Das Handy folgt in 2g-3d und 2g-3e:** `RuleSetAt`, den Tag einer
     übersprungenen Uhrzeit (`ruleFrameInstant`) und den Tag, an dem das
     Feld die Teile liest, die die Regel ihrem Beginn überlässt
-    (`ruleStartDay`), liest es seit 2g-3d wie der Desktop; den Umfang im
-    Formular bekommt es in 2g-3e.
+    (`ruleStartDay`), liest es seit 2g-3d wie der Desktop; die Zonen des
+    Umfangs im Formular bekommt es in 2g-3e.
 
   **2g-3a gebaut, Formulare zum Lesen am Handy (H1):** wie 2g-2a. Eine
   Einladung, die jemand anderes organisiert, ein Kalender, in den Aperio
@@ -2906,9 +2906,10 @@ Die Schritte, jeder lässt main lauffähig:
     Vorkommen lädt: Es öffnet für ein Vorkommen ohnehin die Serie selbst,
     und ein geändertes Vorkommen öffnet es immer als „Nur diesen Termin“.
     `fromOccurrence.changed` ist am Handy darum immer falsch.
-  - **Die ganze Serie aus einem Vorkommen erreicht man am Handy erst mit
-    2g-3e:** Nur das Feld „Anwenden auf“ öffnet sie so, und das bleibt bis
-    dahin zurückgehalten. Bis dahin prüfen diesen Zweig nur die Tests
+  - **Die ganze Serie aus einem Vorkommen fragt am Handy erst mit 2g-3e
+    den Kern:** Nur das Feld „Anwenden auf“ öffnet sie so, und seine Zonen
+    bleiben bis dahin zurückgehalten (die Felder stehen dort auf der Uhr
+    des Geräts). Bis dahin prüfen den Zweig des Kerns nur die Tests
     (`src/state/eventEditorWholeSeries.phone.test.ts`, die Fälle aus
     `EventDialog.zoneChoice.test.tsx` ohne die eines geänderten
     Vorkommens; der Rest in `src/state/eventEditorFollowing.phone.test.ts`).
@@ -2947,7 +2948,14 @@ Die Schritte, jeder lässt main lauffähig:
   und die ganze Serie rückte die Regel dann um die Tage zwischen dem
   Vorkommen und ihrem Beginn. „Diesen und alle folgenden“ ab dem ersten
   Vorkommen liest den gemerkten Beginn wie den Beginn der Serie, die es neu
-  schreibt (`cutSetAt`). Was beide Editoren dafür brauchen, steht jetzt in
+  schreibt (`cutSetAt`). Der gemerkte Beginn kennt jetzt auch die Art des
+  Formulars, als die Regel gesetzt wurde (`RuleSetAt.allDay`): Ein anderer
+  Rahmen und das Umschreiben ab dem ersten Vorkommen lesen ihn in dieser
+  Art (`cutRuleSetAt`), auf beiden Geräten. Wer die Regel mit Uhrzeit
+  setzte und danach „Ganztägig“ einschaltete, dem rückte das Speichern sie
+  sonst auf Mitternacht des Geräts, bei einer Serie westlich des Geräts auf
+  den Vortag, und das Ende verlor einen Termin, den das Feld noch zeigte
+  (Prüfrunde 2). Was beide Editoren dafür brauchen, steht jetzt in
   `shared/ruleSetAt.ts` (Tests: `src/intl/ruleSetAt.test.ts`).
   Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Das Handy setzt den gemerkten Beginn nie zurück:** Es öffnet für
@@ -2962,15 +2970,19 @@ Die Schritte, jeder lässt main lauffähig:
     prüft am Handy kein eigener Test, weil 2g-3e ihn ersetzt; dass ein
     Wechsel den gemerkten Beginn in den neuen Rahmen umrechnet, prüfen
     `src/intl/ruleSetAt.test.ts` und die Tests des Desktops.
-  - **`cutSetAt` gibt am Handy den gemerkten Beginn zurück, wie er ist:**
-    Ein vom Anbieter geänderter erster Termin öffnet dort als „Nur diesen
-    Termin“, der Schnitt beginnt am Platz des Vorkommens, und keine Antwort
-    verschiebt es („Diesen und alle folgenden“ zeigt die Zonen zum Lesen).
-    Das Handy rechnet trotzdem wie der Desktop, damit beide gleich bleiben.
+  - **`cutSetAt` rechnet am Handy wie am Desktop:** Ein vom Anbieter
+    geänderter erster Termin öffnet dort zwar als „Nur diesen Termin“, und
+    unter „Diesen und alle folgenden“ verschiebt keine Antwort das
+    Vorkommen (die Zonen sind zum Lesen). Die Tage und die Uhrzeit zählt
+    die Umrechnung aber auf der Uhr der Felder, und die Serie rückt auf
+    ihrer eigenen: Wo die Felder auf der Uhr des Geräts stehen (der Umfang
+    im Formular, bis 2g-3e zurückgehalten), kann die Uhrzeit sich
+    unterscheiden.
   - **Eine Serie, die sich nicht mehr wiederholt (H15),** liest am Handy
     den Tag für das Feld Wiederholung aus ihren Feldern, wie einen
     Einzeltermin: Das Handy öffnet die Serie selbst, also ist die Regel
-    eines Vorkommens immer die gespeicherte.
+    eines Vorkommens immer die gespeicherte. Das steht im Modul
+    (`editorRuleStartDay`), wo die Tests es erreichen.
 
 ## Fallen, die still etwas kaputt machen würden
 

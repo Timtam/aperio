@@ -1446,12 +1446,18 @@ Vorschläge sind nicht aufgenommen.
       aus. Der gemerkte Beginn (`RuleSetAt.at`) ist die Mitternacht des
       Geräts, die `movedTailRule` auf der Uhr der Serie als Vortag liest;
       das Feld und das Speichern schieben die Regel auf den 3., obwohl das
-      Datum blieb. Weg: in `RuleSetAt` die Art (ganztägig oder Uhrzeit)
-      merken und in `ruleFramesOf` (`shared/ruleSetAt.ts`) bei anderer Art
-      den Tag des Formulars vergleichen, also den Beginn des Rahmens um die
-      Tage zurückschieben, um die sich das Datum seither bewegt hat
-      (`moveSeriesInstant`). Das Handy hat den Fehler auch, ebenso älter;
-      seit 2g-3d liest es dasselbe Modul, der Weg behebt ihn dort mit.
+      Datum blieb. Die Art merkt `RuleSetAt` seit 2g-3d (`allDay`); ein
+      anderer Rahmen und das Umschreiben ab dem ersten Vorkommen lesen den
+      gemerkten Beginn schon in ihr (`cutRuleSetAt`). Weg für den Rest: in
+      `ruleFramesOf` (`shared/ruleSetAt.ts`) auch im selben Rahmen bei
+      anderer Art den Tag des Formulars vergleichen, also den Beginn des
+      Rahmens um die Tage zurückschieben, um die sich das Datum seither
+      bewegt hat (`moveSeriesInstant`). Ebenso liest `movedTailRule` einen
+      gemerkten Beginn mit Uhrzeit auf den Tagen des Geräts, sobald das
+      Formular ganztägig ist; östlich der Serie kann das der Folgetag sein
+      (Gerät Auckland, Serie New York 09:00). Das Handy hat den Fehler auch,
+      ebenso älter; seit 2g-3d liest es dasselbe Modul, der Weg behebt ihn
+      dort mit.
       Zweite Form (Prüfrunde 9): Unter „Nur diesen Termin“ mit „Ganztägig“
       an liest `ruleStartDay` den gemerkten Beginn auf den Tagen des Geräts
       (Serie New York 20:00, Gerät Berlin: der 14. statt des 13.); eine

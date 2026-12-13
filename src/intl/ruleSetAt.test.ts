@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   answeredRuleSetAt,
   changeClockField,
+  cutRuleSetAt,
   fieldsAt,
   notedRuleStart,
   ownRuleScope,
@@ -84,6 +85,7 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
         written: '2026-12-08T15:30:00.000Z',
         formStart: '2026-12-08T15:30:00.000Z',
         seriesFrame: false,
+        allDay: false,
         setAt: null,
       },
       noted: OCCURRENCE.start,
@@ -114,7 +116,12 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
   });
 
   it('has no frame while the start is half typed, and the rule stays noted where it was', () => {
-    const noted: RuleSetAt = { at: '2026-12-08T15:30:00.000Z', formStart: '2026-12-08T15:30:00.000Z', seriesFrame: false };
+    const noted: RuleSetAt = {
+      at: '2026-12-08T15:30:00.000Z',
+      formStart: '2026-12-08T15:30:00.000Z',
+      seriesFrame: false,
+      allDay: false,
+    };
     const frames = ruleFramesOf({
       scope: ownRuleScope(OCCURRENCE.start, OCCURRENCE.start),
       fields: changeClockField(atOccurrence, 'startTime', ''),
@@ -131,6 +138,7 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
       at: '2026-12-08T15:30:00.000Z',
       formStart: '2026-12-08T15:30:00.000Z',
       seriesFrame: false,
+      allDay: false,
     };
     const frames = ruleFramesOf({ scope: wholeFromOccurrence, fields: atOccurrence, allDay: false, ruleSetAt: setAt });
     expect(frames?.frame?.setAt).toBe(new Date(Date.parse(SERIES.start) + DAY).toISOString());
@@ -148,6 +156,26 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
     expect(ruleSetAtIn(null, null)).toBeNull();
   });
 
+  it('reads a start noted in another frame as a form of the kind it was noted in', () => {
+    // Set under "Diesen und alle folgenden" at 16:30 a day later, then made
+    // all-day: the whole series still reads it as its own start a day
+    // later at 16:30, not as this device's midnight.
+    const setAt: RuleSetAt = {
+      at: '2026-12-08T15:30:00.000Z',
+      formStart: '2026-12-08T15:30:00.000Z',
+      seriesFrame: false,
+      allDay: false,
+    };
+    const frames = ruleFramesOf({
+      scope: wholeFromOccurrence,
+      fields: changeClockField(atOccurrence, 'startDate', '2026-12-08'),
+      allDay: true,
+      ruleSetAt: setAt,
+    });
+    expect(frames?.frame?.setAt).toBe(new Date(Date.parse(SERIES.start) + DAY).toISOString());
+    expect(frames?.frame?.allDay).toBe(true);
+  });
+
   it("gives the series' start a cut reads as the occurrence's edit (`seriesStartFromOccurrence`)", () => {
     expect(
       seriesStartFromOccurrence(
@@ -156,6 +184,24 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
         3_600_000,
       ),
     ).toBe(new Date(Date.parse(SERIES.start) + 7 * DAY).toISOString());
+  });
+
+  it('reads the start a rule was set at over a cut as a form of the kind it was noted in (`cutRuleSetAt`)', () => {
+    // Mondays and Thursdays at 09:00 in New York from 15 June, cut at that
+    // first occurrence; the rule set while timed, the form all-day since.
+    const first = { start: '2026-06-15T13:00:00.000Z', end: '2026-06-15T14:00:00.000Z' };
+    const input = {
+      series: { ...first, tzid: 'America/New_York' },
+      occurrence: first,
+      allDay: true,
+      startClock: zone('America/New_York'),
+    };
+    const noted: RuleSetAt = { at: first.start, formStart: first.start, seriesFrame: false, allDay: false };
+    // Not this device's midnight of that day, which is another day in New
+    // York east of it.
+    expect(cutRuleSetAt(input, first.start, noted, DAY)).toBe(first.start);
+    expect(cutRuleSetAt(input, null, noted, DAY)).toBeNull();
+    expect(cutRuleSetAt(input, first.start, null, DAY)).toBe(first.start);
   });
 });
 
@@ -167,19 +213,23 @@ describe('the start a rule is noted at', () => {
       written: '2026-07-07T14:30:00.000Z',
       formStart: '2026-12-08T15:30:00.000Z',
       seriesFrame: true,
+      allDay: true,
       setAt: null,
     };
-    expect(notedRuleStart(frame, null, 'x')).toEqual({
+    expect(notedRuleStart(frame, null, 'x', false)).toEqual({
       at: frame.written,
       formStart: frame.formStart,
       seriesFrame: true,
+      allDay: true,
     });
-    const noted: RuleSetAt = { at: 'n', formStart: 'n', seriesFrame: false };
-    expect(notedRuleStart(null, noted, 'x')).toBe(noted);
-    expect(notedRuleStart(null, null, '2026-12-07T15:30:00.000Z')).toEqual({
+    const noted: RuleSetAt = { at: 'n', formStart: 'n', seriesFrame: false, allDay: false };
+    expect(notedRuleStart(null, noted, 'x', true)).toBe(noted);
+    // The opened start, of the opened event's kind.
+    expect(notedRuleStart(null, null, '2026-12-07T15:30:00.000Z', true)).toEqual({
       at: '2026-12-07T15:30:00.000Z',
       formStart: '2026-12-07T15:30:00.000Z',
       seriesFrame: false,
+      allDay: true,
     });
   });
 
@@ -189,6 +239,7 @@ describe('the start a rule is noted at', () => {
       at: '2026-11-02T20:00:00.000Z',
       formStart: '2026-12-07T20:00:00.000Z',
       seriesFrame: true,
+      allDay: false,
     });
   });
 });
@@ -212,6 +263,7 @@ describe('ruleStartDayOf: the day the parts a rule leaves to its start are read 
       written: '2026-07-08T03:30:00.000Z',
       formStart: base.opened,
       seriesFrame,
+      allDay: false,
       setAt: null,
     },
     noted: base.opened,

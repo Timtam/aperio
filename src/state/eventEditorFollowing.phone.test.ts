@@ -3,6 +3,7 @@ import {
   allDayWireEnd,
   calendarZoneFacts,
   changeClockField,
+  cutRuleSetAt,
   DEFAULT_RECURRENCE_CAPABILITIES,
   deviceZoneName,
   edgeClocksOf,
@@ -18,7 +19,6 @@ import {
   ruleFramesOf,
   ruleSetAtIn,
   seriesFromCut,
-  seriesStartFromOccurrence,
   seriesZoneOf,
   switchEdgeZones,
   tailSeriesFor,
@@ -241,7 +241,7 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
      *  changed notes the start it was set at, as `changeRecurrence`. */
     switch(change: Partial<Pick<Values, 'allDay' | 'rrule'>>) {
       const { form, fields } = now();
-      if ('rrule' in change) ruleSetAt = notedRuleStart(frame(fields), ruleSetAt, slot);
+      if ('rrule' in change) ruleSetAt = notedRuleStart(frame(fields), ruleSetAt, slot, series.all_day);
       const switched = switchEdgeZones(form, zoneSituationOf(asked(change)), fields);
       values = {
         ...values,
@@ -313,8 +313,8 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
             }).start
           : start;
       const setAt =
-        cut !== null && ruleSetAtHere !== null
-          ? seriesStartFromOccurrence(cut, ruleSetAtHere, Date.parse(end) - Date.parse(start))
+        cut !== null
+          ? cutRuleSetAt(cut, ruleSetAtHere, ruleSetAt, Date.parse(end) - Date.parse(start))
           : ruleSetAtHere;
       // `tailSeriesForEdit`: the user's rule moves from the start it was
       // set at to the start written, on the series' zone (`seriesZone`).
@@ -471,19 +471,47 @@ describe('the phone editor → the zones "Diesen und alle folgenden" writes are 
     expect(after.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=SU,WE');
   });
 
-  it('moves a rule set at the first occurrence with the start of the series rewritten from there (2g-3d)', async () => {
+  it('moves a rule set at the first occurrence from where it was set, as the series rewritten from there reads it (2g-3d)', async () => {
     deviceInBerlin();
     const form = await tailAt(SERIES, SERIES.start, calendar());
-    // Set on Monday, 15 June, then the start moved to Wednesday: the rule
-    // moves with it. Read as the series from the cut writes its start
-    // (`cutSetAt`), which on the phone is the start itself: the cut starts
-    // at the slot, and no answer moves the occurrence (the tail's zones are
-    // read only), so the harness's baseline stays `null` as the screen's.
-    form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' });
+    // The start moved to Wednesday, 17 June, the rule set there, then the
+    // start moved on to Thursday: the rule moves the one day since it was
+    // set (`cutSetAt`), not the three since the cut on Monday. The tail's
+    // zones are read only, so nothing answers and the harness's baseline
+    // stays `null`, as the screen's.
     form.type('startDate', '2026-06-17');
+    form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=WE,SA' });
+    form.type('startDate', '2026-06-18');
     const { whole, after } = form.save();
     expect(whole).toBe(true);
-    expect(after.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=WE,SA');
+    expect(after.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TH,SU');
+  });
+
+  it('moves a rule set while timed from its own day after "Ganztägig" went on (2g-3d)', async () => {
+    // Mondays and Thursdays at 06:00 in New York from 15 June until
+    // 16 July: ten occurrences, each on the same day in every zone the
+    // tests run in. Set while timed, on 15 June; made all-day and moved to
+    // Wednesday, 17 June: the rule moves two days, and its end with it, so
+    // all ten stay, as the field showed. Read over the cut as a form of
+    // this device's midnights, the start the rule was set at named the day
+    // before in New York, and the end lost the last Saturday.
+    const nySeries = {
+      ...SERIES,
+      start: '2026-06-15T10:00:00.000Z',
+      end: '2026-06-15T11:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20260716T100000Z', exceptions: [] },
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent;
+    const form = await tailAt(nySeries, nySeries.start, calendar());
+    form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20260716T100000Z' });
+    form.switch({ allDay: true });
+    form.type('startDate', '2026-06-17');
+    form.type('endDate', '2026-06-17');
+    const { whole, after } = form.save();
+    expect(whole).toBe(true);
+    expect(after.recurrence?.rrule).toMatch(/BYDAY=WE,SA/);
+    expect(after.recurrence?.rrule).toMatch(/UNTIL=20260718/);
   });
 
   it('keeps the split\'s zones where the form is held back (the scope chosen in the form, until 2g-3e)', async () => {
