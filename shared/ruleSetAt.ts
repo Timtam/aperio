@@ -152,13 +152,14 @@ export function seriesStartFromOccurrence(
  *  occurrence rewrites the whole series: read as a change to the series
  *  from its cut (`input`), as its start is, and as a form of the kind it
  *  was noted in (`RuleSetAt.allDay`), so a form made all-day since does not
- *  move it to this device's midnight. The days and the time of day are
- *  counted on the fields' clock and the series moves on its own: where the
- *  fields stand on this device's clock (the phone's scope chosen in the
- *  form, held back until 2g-3e), a clock change the two zones make on
- *  different dates puts it an hour from the start noted, and the end an
- *  all-day form saves can then differ from the one its field shows.
- *  `null` where no rule was set. */
+ *  move it to this device's midnight. Whether its time of day is the
+ *  occurrence's is read on the fields' clock; if it is, the series moves on
+ *  its own clock by the days counted there. So where the fields stand on
+ *  this device's clock (the phone's scope chosen in the form, held back
+ *  until 2g-3e), a start noted at the occurrence's time on that clock, past
+ *  a clock change the two zones make on different dates, comes out an hour
+ *  from the start noted, and the end an all-day form saves can then differ
+ *  from the one its field shows. `null` where no rule was set. */
 export function cutRuleSetAt(
   input: SeriesFromOccurrence,
   setAt: string | null,

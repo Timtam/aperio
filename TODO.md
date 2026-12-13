@@ -1453,15 +1453,21 @@ Vorschläge sind nicht aufgenommen.
       wie in einem anderen: „Diesen und alle folgenden“ mit „Ganztägig“ an,
       Regel setzen, „Ganztägig“ aus, auf „Alle Termine“ wechseln (Serie Los
       Angeles montags 09:00, Gerät Berlin): aus MO,TH wird TU,FR
-      (Prüfrunde 3 von #275, ebenso älter). Weg: in `ruleFramesOf`
-      (`shared/ruleSetAt.ts`) bei anderer Art den Tag des Formulars
-      vergleichen, also den Beginn des Rahmens um die Tage zurückschieben,
-      um die sich das Datum seither bewegt hat (`moveSeriesInstant`).
-      Ebenso liest `movedTailRule` einen gemerkten Beginn mit Uhrzeit auf
-      den Tagen des Geräts, sobald das Formular ganztägig ist; östlich der
-      Serie kann das der Folgetag sein (Gerät Auckland, Serie New York
-      09:00). Das Handy hat den Fehler auch, ebenso älter; seit 2g-3d liest
-      es dasselbe Modul, der Weg behebt ihn dort mit.
+      (Prüfrunde 3 von #275, ebenso älter). Weg für einen ganztägig
+      gemerkten Beginn gegen ein Formular mit Uhrzeit: in `ruleFramesOf`
+      (`shared/ruleSetAt.ts`) den Tag des Formulars vergleichen, also den
+      Beginn des Rahmens (`written`) um die Tage zurückschieben, um die sich
+      das Datum seither bewegt hat (`moveSeriesInstant`); `cutRuleSetAt`
+      liest diesen Beginn dann in der Art des Formulars, nicht in der
+      gemerkten, sonst rechnet es ihn ein zweites Mal um. Nicht für einen mit
+      Uhrzeit gemerkten Beginn bei ganztägigem Formular: Ihn als
+      Mitternacht des Geräts zu nehmen, ist genau der Fehler, den 2g-3d
+      behob (Prüfrunde 4 von #275; der Test in Honolulu fängt ihn). Dort
+      liest `movedTailRule` den gemerkten Beginn auf den Tagen des Geräts;
+      östlich der Serie kann das der Folgetag sein (Gerät Auckland, Serie
+      New York 09:00); der Weg dafür ist offen. Das Handy hat den Fehler
+      auch, ebenso älter; seit 2g-3d liest es dasselbe Modul, ein Weg behebt
+      ihn dort mit.
       Zweite Form (Prüfrunde 9): Unter „Nur diesen Termin“ mit „Ganztägig“
       an liest `ruleStartDay` den gemerkten Beginn auf den Tagen des Geräts
       (Serie New York 20:00, Gerät Berlin: der 14. statt des 13.); eine
