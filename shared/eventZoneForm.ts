@@ -43,7 +43,14 @@ import type { ZoneEdge } from './generated/ZoneEdge';
 import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
 import type { ZoneSwitched } from './generated/ZoneSwitched';
 import type { ZoneWait } from './generated/ZoneWait';
-import { ruleWithoutUntil, untilTextOf, unusableZones, withTypedEnd, zoneUsableHere } from './recurrence';
+import {
+  deviceZoneName,
+  ruleWithoutUntil,
+  untilTextOf,
+  unusableZones,
+  withTypedEnd,
+  zoneUsableHere,
+} from './recurrence';
 import {
   movedSlots,
   seriesClockChange,
@@ -148,6 +155,25 @@ export function eventZonesToSave(form: EventZoneForm, changed: ZoneChanges): Sav
  *  (22a). */
 export function deviceDefaultZone(calendar: EventZoneCalendar | null, device: EventZoneDevice): DeviceDefault {
   return given(ask<DeviceDefault>({ op: 'deviceDefault', calendar, device }), 'deviceDefault');
+}
+
+/**
+ * The zones a new event with a time of day gets where no editor asks the core
+ * (E1, DESIGN-event-time-zone.md, 3.1): quick add on both devices (Magic Tap
+ * and "+ new event" on the phone land there) and Siri. The core's default for
+ * this device and `calendar`, the same zone at both edges; none where it gives
+ * none (a device on UTC or on a name tzdata does not know, 26a; a calendar
+ * without zones or without this one, T10), and never a question. `calendar`
+ * is `null` where its row is not known: the core then reads every default.
+ * `deviceZone` is the device's zone when the event was asked for, as the
+ * runtime names it (Siri records it); the runtime's now where absent.
+ */
+export function newEventZones(
+  calendar: Parameters<typeof calendarZoneFacts>[0],
+  deviceZone: string | null = deviceZoneName(),
+): { tzid: string | null; end_tzid: string | null } {
+  const zone = deviceDefaultZone(calendarZoneFacts(calendar), deviceZoneFacts(deviceZone, [])).zone;
+  return { tzid: zone, end_tzid: zone };
 }
 
 /** A zone as the form writes it (117a). */

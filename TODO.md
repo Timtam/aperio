@@ -1185,8 +1185,47 @@ Vorschläge sind nicht aufgenommen.
       H17-H19). 2g-4 gebaut: Die alten Wege in `shared` sind weg, der
       Rückfall heißt `DEVICE_CLOCK_ZONE_VIEW` und steht in
       `eventZoneForm.ts`, die vorläufigen Sätze in Code, Entwickler-Doku und
-      Hilfe sind weg. Damit ist Stufe 2 gebaut. Offen: Stufe 3 (die übrigen
-      Wege) und die Live-Messungen.
+      Hilfe sind weg. Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege)
+      ist entschieden (K1-K5, 2026-12-14) und in neun Schritten geplant
+      („Stufe 3 in neun Schritten“ in DESIGN-event-time-zone.md). 3.1
+      gebaut: Schnell-Hinzufügen auf beiden Geräten (auch Magic Tap und
+      „+ Neuer Termin“ am Handy) und Siri geben die Zone des Geräts, wie der
+      Kern sie für den Kalender nennt; `withCreatedSeriesZone` ist weg.
+      Offen: 3.2 bis 3.9 und die Live-Messungen.
+- [ ] **Termin duplizieren am Handy.** Der Desktop dupliziert einen Termin
+      (Strg+D in Tag- und Agenda-Ansicht, `src/components/duplicateActions.ts`),
+      das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der
+      Kartierung zu Stufe 3 (wf_de5fcbe4-db8).
+- [ ] **Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit nicht ab.**
+      Der Editor lehnt 02:30 am Tag der Umstellung auf Sommerzeit ab (H5,
+      100a); Schnell-Hinzufügen auf beiden Geräten liest sie über `toIso`
+      vorwärts (03:30) und gibt dem Termin seit 3.1 dazu die Zone des Geräts.
+      Gleich ablehnen wie der Editor, mit dessen Satz
+      (`src/components/QuickAddDialog.tsx`,
+      `mobile/src/screens/QuickAddEventModal.tsx`). Fund der Prüfrunde 1 von
+      3.1 (wf_5022fb84-be6).
+- [ ] **Ganztägige Serien lesen nach einem Zonenwechsel die alte Zone.**
+      `localTimeZone` in `shared/recurrence.ts` hält seinen Formatierer für
+      die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.
+      Wechselt das Gerät die Zone, während Aperio läuft, liest es Serien von
+      ganzen Tagen bis zum Neustart in der alten Zone, und ein Tag kann um
+      einen verrutschen. Seit 3.1 liest Aperio die Zone, die ein neuer
+      Termin mit Uhrzeit bekommt, frisch (`deviceZoneName`); eine neue
+      ganztägige Serie liest sich wie jede andere in der alten Zone. Den
+      Formatierer bei einem Zonenwechsel neu bauen, ohne jede Serie auf dem
+      Schirm einen bauen zu lassen (48a).
+      Fund der Prüfrunde 2 von 3.1 (wf_b46385e4-f37).
+- [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
+      Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
+      Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
+      sie Post (`src/state/moveActions.ts`). Fund der Kartierung zu Stufe 3.
+- [ ] **Webex-Besprechungen gehen in UTC hinaus,** und ein verschobener
+      Termin ändert seine Besprechung nicht (`crates/adapter-webex/src/meetings.rs`
+      schreibt `timezone: "UTC"`; `vc-core` kennt kein Ändern). Fund der
+      Kartierung zu Stufe 3.
+- [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
+      in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
+      streichen. Fund der Kartierung zu Stufe 3.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine

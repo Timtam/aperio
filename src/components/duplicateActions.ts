@@ -61,7 +61,6 @@ export async function duplicateEvent(
           ...organizerOf(source),
           ...inviteWayOf(source),
         },
-        { preserveRecurrenceZone: true },
       ),
   );
   return source;

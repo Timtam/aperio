@@ -141,7 +141,6 @@ function phoneWrote(mode: 'move' | 'copy') {
     start: call?.[0].start,
     recurrence: call?.[0].recurrence,
     tzid: call?.[0].tzid,
-    keepsZone: mode === 'copy' ? call?.[1]?.preserveRecurrenceZone === true : undefined,
   };
 }
 
@@ -165,7 +164,6 @@ describe('a whole series moved or copied, on the desktop and the phone alike', (
           expect(onPhone.start).toBe(desktop.start);
           expect(onPhone.recurrence).toEqual(desktop.recurrence);
           expect(onPhone.tzid ?? null).toBe(desktop.tzid ?? null);
-          if (mode === 'copy') expect(onPhone.keepsZone).toBe(true);
         });
       }
     }

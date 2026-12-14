@@ -326,7 +326,7 @@ export default function FileImportScreen({
         // Someone else's meeting kept as theirs goes in at once.
         const create = importedCreate(entry, intoOf(entry), calendarId, isHeld(index));
         await stepWriteWait(createRunsInSteps(calendar, create, own), () =>
-          createEvent(create, { preserveRecurrenceZone: true }),
+          createEvent(create),
         );
         done += 1;
         markImported(index);

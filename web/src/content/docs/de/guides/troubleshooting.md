@@ -422,7 +422,9 @@ einen anderen Kalender und beim Import ging die Zeitzone verloren.
 
 Jetzt behält Aperio die Zeitzone eines Termins, wenn du ihn speicherst,
 verschiebst, kopierst oder importierst, am Beginn und am Ende; ein Flug behält
-also beide. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
+also beide. Ein neuer Termin bekommt die Zeitzone deines Geräts, wo sein
+Kalender sie speichern kann, im Editor, mit **Termin schnell anlegen** und mit
+Siri ebenso. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
 
 - **iCloud, andere CalDAV-Kalender und Google** behalten auch die Zeitzone
   eines einzeln geänderten Termins einer Serie. Ein Termin der Serie, den du
@@ -472,11 +474,12 @@ ihn änderst. Zeigt ein Termin schon UTC, stelle seine Zeitzone in der anderen
 App wieder ein; Aperio lässt sie danach stehen. Auf dem iPhone hat Aperio die
 Zeitzone eines Termins nie so geändert.
 
-Einen neuen Termin, den du im Editor anlegst, speichert Aperio mit der
-Zeitzone deines Geräts. Einen, den du auf einem Android-Handy anders anlegst,
-etwa mit **Termin schnell anlegen**, speichert Aperio weiter in UTC, bis auch
-diese Wege die Zeitzone deines Geräts nehmen. Auch hier stimmt die Uhrzeit,
-und stellst du seine Zeitzone in der anderen App ein, behält Aperio sie.
+Einen neuen Termin, den du in Aperio anlegst, im Editor oder mit **Termin
+schnell anlegen**, speichert Aperio mit der Zeitzone deines Geräts. Einen
+Termin ohne eigene Zeitzone, den du in einen Kalender auf einem Android-Handy
+kopierst, verschiebst oder importierst, speichert Aperio weiter ohne, und
+Android zeigt ihn in UTC. Auch hier stimmt die Uhrzeit, und stellst du seine
+Zeitzone in der anderen App ein, behält Aperio sie.
 
 ## Nach dem Verschieben, Kopieren oder Duplizieren einer Serie ist ein Termin wieder da
 

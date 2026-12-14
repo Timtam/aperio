@@ -350,7 +350,8 @@ describe('moveOrCopyEvent recurrence scope (§7.5)', () => {
 
   it('copy + series carries only the real deletions, and keeps the series without a zone (262)', async () => {
     serving(withDeletions(), [changedRow()]);
-    // On a Berlin device a create would otherwise stamp Berlin on the copy.
+    // On a Berlin device the copy still goes without a zone: nothing on the
+    // way stamps the device's.
     const zone = vi
       .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
       .mockReturnValue({ timeZone: 'Europe/Berlin' } as Intl.ResolvedDateTimeFormatOptions);

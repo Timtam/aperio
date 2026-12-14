@@ -3507,11 +3507,6 @@ export function EventDialog({
                           invites_by_file: invitesByFile,
                           ...organizerOf(master),
                         },
-                        // The zones as named, never stamped with the device's:
-                        // a continuation expands as its head does, a series
-                        // without a zone stays on UTC (T2), and one whose
-                        // calendar refused the device's stays without (22a).
-                        { preserveRecurrenceZone: true },
                       ),
                     // Notify on the truncate too (symmetric with delete-this-and-
                     // following): on notify-flag providers attendees must be told
@@ -4078,9 +4073,8 @@ export function EventDialog({
           };
           // The zones are the core's (`SavedZones`): an imported appointment
           // keeps the file's, or none, as a copy does (decisions 136a, 262,
-          // F4), and a new series gets the zone a new series starts with —
-          // never a device stamp over a UTC the form chose ("Prüfen und
-          // Speichern"). One whose calendar writes its deletions one by one
+          // F4), and a new event gets the zone a new event starts with (E1),
+          // or the one the form chose. One whose calendar writes its deletions one by one
           // is created in steps (decisions 227, 265), unless it goes in as
           // someone else's meeting (I6).
           const created = await wait(
@@ -4089,7 +4083,7 @@ export function EventDialog({
               request,
               importOwn,
             ),
-            () => apiCreateEvent(request, { preserveRecurrenceZone: true }),
+            () => apiCreateEvent(request),
           );
           await savePrivate(created);
           if (!storesColorNatively) {

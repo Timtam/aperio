@@ -41,6 +41,7 @@ import {
   readLastUsedCalendar,
   writeLastUsedCalendar,
 } from '../state/lastUsedCalendar';
+import { quickAddZones } from '../state/quickAddZones';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -213,6 +214,9 @@ export default function QuickAddEventModal({
     setError(null);
     setSubmitting(true);
     try {
+      // The device's zone as the core gives it for this calendar, at both
+      // edges, or none (E1, T10); the editor asks the same.
+      const zones = await quickAddZones(calId, calendars, listCalendars);
       await createEvent({
         calendar_id: calId,
         title: trimmed,
@@ -222,8 +226,7 @@ export default function QuickAddEventModal({
         end,
         all_day: false,
         recurrence: null,
-        tzid: null,
-        end_tzid: null,
+        ...zones,
         color_label: null,
         reminders: [],
         sound: null,
@@ -244,7 +247,7 @@ export default function QuickAddEventModal({
     } finally {
       setSubmitting(false);
     }
-  }, [calId, date, fail, navigation, t, time, title]);
+  }, [calId, calendars, date, fail, navigation, t, time, title]);
 
   // Stable, so the memoised title field is not re-rendered by everything that
   // happens around it — the suggestion list arriving, above all (see

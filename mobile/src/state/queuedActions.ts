@@ -1,4 +1,4 @@
-import { localDateKey } from '@aperio/shared';
+import { localDateKey, newEventZones } from '@aperio/shared';
 import type { Task, TaskList } from '@aperio/shared';
 
 import CalFfi from '../../modules/cal-ffi';
@@ -47,6 +47,11 @@ interface QueuedAction {
   title?: string;
   /** `createEvent` only. RFC-3339, as Siri resolved the spoken time. */
   startsAt?: string;
+  /** `createEvent` only: the device's zone when the speaker spoke
+   *  (`TimeZone.current.identifier`), so a request drained after the phone
+   *  changed zone keeps the clock it was spoken on. Absent from a request an
+   *  older build queued; the zone the phone is on now stands in for it. */
+  zone?: string;
   /** `createTask` only, and optional even there — Siri does not ask for a day,
    *  so a spoken task lands in the backlog unless a hand-built shortcut set
    *  one. */
@@ -219,8 +224,10 @@ async function createSpokenEvent(action: QueuedAction): Promise<boolean> {
     end: new Date(start.getTime() + SPOKEN_EVENT_MINUTES * 60_000).toISOString(),
     all_day: false,
     recurrence: null,
-    tzid: null,
-    end_tzid: null,
+    // The zone the phone was on when the speaker spoke, as the core gives it
+    // for this calendar, at both edges, or none (E1, T10): the quick add's
+    // rule.
+    ...newEventZones(target, action.zone),
     color_label: null,
     reminders: [],
     sound: null,

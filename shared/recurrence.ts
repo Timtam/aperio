@@ -981,17 +981,19 @@ export function movedSeriesUntil(
  * The host's current IANA time zone as the runtime spells it (e.g.
  * `America/New_York`, or `Asia/Calcutta` from V8), or `null` when it reports
  * none, a UTC name, or a name tzdata does not know (`+00:00`, `Etc/Unknown`):
- * the same rule a stored zone is read by, so a series stamped here repeats
- * where the views and the reminders will read it.
+ * the same rule a stored zone is read by. The expansion reads a series of
+ * days on it (48a); a new event's zone is the core's (`newEventZones`, E1).
  */
 export function localTimeZone(): string | null {
   let tz: string | undefined;
   // Only the runtime's read is guarded. The rule below throws when its door is
-  // not installed, and swallowing that would quietly stop every stamp.
+  // not installed, and swallowing that would quietly read every series of
+  // days on UTC.
   try {
-    // The formatter is memoised, its ANSWER is not: building one costs real
-    // time and every all-day series on screen asks (48a), while a device that
-    // moves must still be able to say so.
+    // The formatter is memoised: building one costs real time and every
+    // all-day series on screen asks (48a). It fixes its zone when it is
+    // built, so a device that changes zone while the app runs reads its
+    // series of days on the zone it started in until the app starts again.
     deviceFormatter ??= new Intl.DateTimeFormat();
     tz = deviceFormatter.resolvedOptions().timeZone;
   } catch {
@@ -1008,13 +1010,17 @@ let deviceFormatter: Intl.DateTimeFormat | null = null;
  * `Europe/Kiev`, `UTC`, `+00:00`), or `null` when it reports none. The zone
  * list reads it so (decision 118a): the core resolves the name itself, and
  * a pick of the device's own zone is written in this spelling where the
- * device cannot use tzdata's (117a). {@link localTimeZone} is the same name
- * read as a series clock.
+ * device cannot use tzdata's (117a). {@link localTimeZone} reads it as a
+ * series clock, from the formatter it built first.
+ *
+ * Read afresh on every call, not from {@link localTimeZone}'s memoised
+ * formatter: a formatter fixes its zone when it is built, and a new event
+ * gets the zone the device is in NOW (E1). Only forms and creates ask, so the
+ * cost does not add up.
  */
 export function deviceZoneName(): string | null {
   try {
-    deviceFormatter ??= new Intl.DateTimeFormat();
-    return deviceFormatter.resolvedOptions().timeZone || null;
+    return new Intl.DateTimeFormat().resolvedOptions().timeZone || null;
   } catch {
     return null;
   }
@@ -1037,29 +1043,6 @@ export function unusableZones(listed: readonly string[], stored: string | null):
     refused.push(stored);
   }
   return refused;
-}
-
-/**
- * Stamp the host's local zone onto a freshly-created TIMED series, as the zone
- * of its start and of its end, so it expands DST-correctly — a series created
- * here at 19:00 keeps 19:00 across DST, the same guarantee a zoned CalDAV
- * series gets. Leaves all-day series (they use the date-based path), series
- * that already have a zone, and non-recurring events untouched. Called when a
- * series is created.
- */
-export function withCreatedSeriesZone<
-  E extends {
-    recurrence?: unknown;
-    all_day?: boolean;
-    tzid?: string | null;
-    end_tzid?: string | null;
-  },
->(event: E): E {
-  if (!event.recurrence || event.all_day || event.tzid) {
-    return event;
-  }
-  const tz = localTimeZone();
-  return tz ? { ...event, tzid: tz, end_tzid: tz } : event;
 }
 
 /** The local calendar day of an instant, counted in days. */
