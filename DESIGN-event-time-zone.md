@@ -3327,6 +3327,41 @@ kann es ändern):
   - **Kein eigener Vergleichstest Desktop gegen Handy:** Beide rufen
     dieselbe Funktion, und ihre Tests erwarten dieselben Zonen.
 
+**3.2 gebaut, Ziehen auf der Uhr des Termins:** `shared/dayDrag.ts`
+verschiebt den Beginn eines Einzeltermins oder eines Vorkommens um ganze
+Tage auf seiner Uhr (`droppedOnDay`): auf der Zone seines Beginns über den
+Kern (`wallOf`, `instantOf`), auf der Uhr des Geräts, wo er keine Zone, eine
+UTC-Zone oder einen unbekannten Namen trägt (E10, `dragClock`). Ganztägige
+Termine rücken um Gerätetage (48a). `landingOnDay` zählt die Tage: die des
+Geräts, und wo der Termin damit auf dem Gerät einen Tag daneben landet,
+einen Tag weniger oder mehr, wenn er so auf dem gezogenen Tag landet (K1).
+`moveActions` nimmt es für Einzeltermin, Vorkommen an Ort und
+herausgelöstes Vorkommen. `moveSeries` zählt die Tage einer Serie ebenso
+auf ihrer Uhr (`moveSeriesInstant`), statt sie aus dem auf dem Gerät
+verschobenen Beginn zu lesen; so landete eine Zeile nahe Mitternacht in der
+Woche einer Umstellung einen Tag daneben. Das Ablegen im Stundenraster
+bleibt Gerätezeit (T13). `onLanded` meldet den neuen Beginn, und Woche und
+Monat sagen „… verschoben, auf deinem Gerät jetzt um …“ an, wo die Uhrzeit
+auf dem Gerät gewandert ist oder der Tag ein anderer ist
+(`dayDropSentence`). Die Hilfe (Tutorial Termine, de und en) sagt, dass ein
+Termin seine Uhrzeit in seiner Zeitzone behält und auf dem gezogenen Tag
+landet. Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Wo kein Tag passt, bleibt die Zahl der gezogenen Tage.** Liegt die
+    Uhrzeit näher an Mitternacht als die Stunde, um die sich die beiden
+    Uhren gegeneinander verschieben, zeigt das Gerät den gezogenen Tag zu
+    dieser Uhrzeit nie. Der Termin rückt dann so viele Tage wie gezogen,
+    landet einen Tag daneben, und die Ansage nennt Tag und Uhrzeit.
+  - **Das Ende behält die verstrichene Zeit, auch ohne Zone.** Bisher
+    behielt ein Termin auf der Uhr des Geräts beim Ziehen auf einen Tag beide
+    Uhrzeiten; jetzt behält das Ende wie beim Editor und beim Ziehen einer
+    Serie die Dauer (102a). Anders wird es nur für einen Termin über die
+    Nacht einer Umstellung.
+  - **Sekunden fahren mit:** Die Uhr des Kerns nennt Minuten; die Sekunden
+    eines gespeicherten Beginns bleiben.
+  - **Eine Ansage, keine Frage:** Die gewanderte Uhrzeit wird angesagt (K1).
+    Der deutsche Satz „auf {{date}} um {{time}} verschoben“ hatte ein
+    gerades schließendes Anführungszeichen; er hat jetzt das deutsche.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

@@ -66,6 +66,7 @@ export * from './calendarSelection';
 export * from './eventKey';
 export * from './eventDateTime';
 export * from './clockFields';
+export * from './dayDrag';
 export * from './seriesZoneForm';
 export * from './ruleSetAt';
 export * from './zoneFormText';

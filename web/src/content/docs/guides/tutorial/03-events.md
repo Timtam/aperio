@@ -181,9 +181,11 @@ In the event dialog you can also set:
   or choose **Edit** from the context menu.
 - **Move:** Change the times in the dialog – this works reliably and is
   screen-reader friendly. With a mouse you can also drag an event onto a
-  **different day** in the week or month view, which keeps its time of day
-  and duration, or into the hour grid of the day or week view, which gives it
-  the time you drop it on. Dragged onto a **calendar in the sidebar**, it moves
+  **different day** in the week or month view, which keeps its duration and
+  its time of day in its time zone and lands on the day you drop it on. In a
+  week the clocks change, it can then start an hour earlier or later on your
+  device; Aperio announces the new time. Dragged into the hour grid of the day
+  or week view, it gets the time you drop it on. Dragged onto a **calendar in the sidebar**, it moves
   to that calendar. Where the target calendar does not keep some of its
   reminders (one after the start in Google, a second one in Exchange), Aperio
   asks first, when dragging as in the **Move or copy** dialog ("Move

@@ -83,6 +83,7 @@ import { useViewState } from '../../state/viewStateContext';
 import { visibleRange, type WeekStart } from '../../state/viewMath';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
+import { dayDropSentence } from './dayDropSentence';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import {
@@ -576,6 +577,7 @@ export function MonthView() {
     ) => {
       try {
         let back: string[] | undefined;
+        let landed: string | undefined;
         const moved = await moveEventToDay(
           ev,
           dayKey,
@@ -584,6 +586,9 @@ export function MonthView() {
           {
             onSeriesSaved: (saved) => {
               back = saved.deletions_not_restored;
+            },
+            onLanded: (start) => {
+              landed = start;
             },
             acceptsLoss,
             calendar: calendarById.get(ev.calendar_id),
@@ -594,10 +599,8 @@ export function MonthView() {
         // deleted again (decision 253) are said in place of the plain move.
         announce(
           deletionsNotRestoredSentence(back, ev.title, i18n.language, t) ??
-            t('views.eventMovedToDay', {
-              title: ev.title,
-              date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
-            }),
+            // A time of day that moved on this device is named (K1).
+            dayDropSentence(ev, dayKey, landed, fmt, t),
         );
         invalidateData();
       } catch (err) {

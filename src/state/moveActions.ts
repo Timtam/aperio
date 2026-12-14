@@ -26,6 +26,8 @@ import {
   type NoticeCalendar,
   type ShiftRefusal,
   createsInSteps,
+  droppedOnDay,
+  landingOnDay,
   removeOriginalAfterCopy,
   writeWithoutWaiting,
   type EndsByDateCalendar,
@@ -502,13 +504,21 @@ export interface MoveOptions {
    *  a date, an end the 105a guard alone reads as a cut moves as the end of
    *  its own date (`carriedEnd`, 140a). Not found, the 105a reading. */
   calendar?: EndsByDateCalendar | null;
+  /** Where the dragged row's start landed, once it is written. A drop on a
+   *  day keeps its time of day on its own clock, so on this device it can
+   *  start at another time, or in rare weeks on another day (K1); the caller
+   *  says where. */
+  onLanded?: (start: string) => void;
 }
 
 /**
  * Move an event to a day AND, optionally, to a time of day.
  *
- * `minuteOfDay === null` keeps the wall clock and only shifts the date — what
- * a drop on a month cell or a week day HEADER means. A number moves the start
+ * `minuteOfDay === null` keeps the time of day and only shifts the date — what
+ * a drop on a month cell or a week day HEADER means. A timed event keeps it on
+ * its own clock, its zone's, and lands on the dropped day (E13, K1,
+ * `droppedOnDay`); its end keeps the time that passes after the start (102a).
+ * An all-day one moves by the device's days. A number moves the start
  * to that minute and carries the DURATION with it, which is what a drop inside
  * the hour grid means: the user aimed at a time, and an event that changed
  * length because it was dragged would be a bug, not a feature.
@@ -550,27 +560,24 @@ export async function moveEventToSlot(
   const minute = event.all_day ? null : minuteOfDay;
   const currentMinute = start.getHours() * 60 + start.getMinutes();
   if (delta === 0 && (minute === null || minute === currentMinute)) return false;
-  // The duration is carried, not recomputed from the drop: a drop names a
-  // START. Measured once, before anything shifts.
-  const durationMs = new Date(event.end).getTime() - start.getTime();
-  const shift = (iso: string) => {
-    const when = new Date(iso);
+  let newStart: string;
+  let newEnd: string;
+  if (minute === null) {
+    const dropped = droppedOnDay(event, targetDayKey);
+    if (dropped === null) return false;
+    ({ start: newStart, end: newEnd } = dropped);
+  } else {
+    // A drop in the hour grid names a time on this device's clock (T13). Only
+    // the START is placed; the end follows it by the duration, measured
+    // before anything shifts: a drop names a start.
+    const when = new Date(start);
     when.setDate(when.getDate() + delta);
-    return when.toISOString();
-  };
-  const place = (iso: string) => {
-    if (minute === null) return shift(iso);
-    // Only the START is placed; the end follows it by the measured duration,
-    // so `place` is called for the start and the end is derived from it.
-    const when = new Date(shift(iso));
     when.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
-    return when.toISOString();
-  };
-  const newStart = place(event.start);
-  const newEnd =
-    minute === null
-      ? shift(event.end)
-      : new Date(new Date(newStart).getTime() + durationMs).toISOString();
+    newStart = when.toISOString();
+    newEnd = new Date(
+      when.getTime() + new Date(event.end).getTime() - start.getTime(),
+    ).toISOString();
+  }
 
   // What a drag of ONE occurrence does to its series: write the occurrence
   // itself where the provider can hold an exception, carve it out where it
@@ -610,6 +617,7 @@ export async function moveEventToSlot(
         () => undefined,
       );
     }
+    options.onLanded?.(newStart);
     return true;
   }
 
@@ -644,6 +652,7 @@ export async function moveEventToSlot(
       addEventExdate(write.seriesId, write.occurrence, event.calendar_id),
     );
     if (!removed) throw new OriginalKeptError(created.title, event.calendar_id);
+    options.onLanded?.(newStart);
     return true;
   }
 
@@ -654,9 +663,10 @@ export async function moveEventToSlot(
       start: newStart,
       end: newEnd,
     });
+    options.onLanded?.(newStart);
     return true;
   }
-  return moveSeries(event, newStart, delta, minute, options);
+  return moveSeries(event, newStart, targetDayKey, delta, minute, options);
 }
 
 export type { ShiftRefusal };
@@ -731,9 +741,9 @@ const DAY_MS = 86_400_000;
 
 /**
  * Move a whole series the way a drop moved one of its rows: `event` (an
- * occurrence, a provider override, or the series' own row) now starts at
- * `dropped`, `delta` days later on the device's calendar, at the dropped time of
- * day when `minute` is given.
+ * occurrence, a provider override, or the series' own row) dropped on the
+ * device's day `targetDayKey`, `delta` days after its own, at `dropped`'s time
+ * of day when `minute` is given.
  *
  * Every occurrence moves by the same distance: the MASTER's start, end and
  * exceptions, and — through `cal_core::series_shift` — its rule, so a Monday
@@ -746,14 +756,18 @@ const DAY_MS = 86_400_000;
  * UTC without one), where the rule is read: the days between its old and new
  * start there, and its new time of day there. Placing the drop on the master's
  * date with the device's clock put the series an hour off whenever the device's
- * offset differed between the two dates.
+ * offset differed between the two dates. A drop on a day counts the days so
+ * the dragged row lands on that day on this device (K1, `landingOnDay`): read
+ * off the device's shifted start, a row near midnight on the series' clock
+ * landed a day off in a week the two clocks change apart.
  */
 async function moveSeries(
   event: CalendarEvent,
   dropped: string,
+  targetDayKey: string,
   delta: number,
   minute: number | null,
-  { onSeriesSaved, acceptsLoss, calendar }: MoveOptions,
+  { onSeriesSaved, acceptsLoss, calendar, onLanded }: MoveOptions,
 ): Promise<boolean> {
   const seriesId = seriesIdOf(event);
   const master =
@@ -769,18 +783,24 @@ async function moveSeries(
   // one on the clock it stores.
   const allDay = master.all_day === true;
   const dayOf = (iso: string) => Date.parse(seriesDayKey(iso, tzid, allDay)) / DAY_MS;
-  const days = Math.round(dayOf(dropped) - dayOf(event.start));
+  const landed =
+    minute === null && !allDay
+      ? landingOnDay(event.start, targetDayKey, (days) =>
+          moveSeriesInstant(event.start, tzid, allDay, days),
+        )
+      : null;
+  const days = landed?.days ?? Math.round(dayOf(dropped) - dayOf(event.start));
 
+  // An all-day series is a run of local days: it stays at local midnight.
+  const onDevice = (iso: string) => {
+    const when = new Date(iso);
+    when.setDate(when.getDate() + delta);
+    return when.toISOString();
+  };
   let start: string;
   let end: string;
   let timeChanges = false;
   if (master.all_day) {
-    // An all-day series is a run of local days: it stays at local midnight.
-    const onDevice = (iso: string) => {
-      const when = new Date(iso);
-      when.setDate(when.getDate() + delta);
-      return when.toISOString();
-    };
     start = onDevice(master.start);
     end = onDevice(master.end);
   } else {
@@ -838,5 +858,11 @@ async function moveSeries(
     ...(acceptsLoss ? { accepts_exception_loss: true } : {}),
   });
   onSeriesSaved?.(saved);
+  // The dragged row moved as each occurrence did.
+  onLanded?.(
+    allDay
+      ? onDevice(event.start)
+      : moveSeriesInstant(event.start, tzid, allDay, days, timeChanges ? start : undefined),
+  );
   return true;
 }

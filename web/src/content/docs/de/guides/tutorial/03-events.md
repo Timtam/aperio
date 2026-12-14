@@ -200,8 +200,11 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 - **Verschieben:** Im Dialog die Zeiten ändern – das funktioniert
   zuverlässig und screenreader-freundlich. Per Maus kannst du einen Termin
   auch auf einen **anderen Tag** in der Wochen- oder Monatsansicht ziehen,
-  dann bleiben Uhrzeit und Dauer erhalten, oder in das Stundenraster der
-  Tages- oder Wochenansicht, dann bekommt er die Uhrzeit, an der du ihn
+  dann behält er seine Dauer und seine Uhrzeit in seiner Zeitzone und landet
+  auf dem Tag, auf den du ihn ziehst. In der Woche einer Zeitumstellung kann
+  er auf deinem Gerät dabei eine Stunde früher oder später beginnen; Aperio
+  sagt dann die neue Uhrzeit an. Ziehst du ihn in das Stundenraster der
+  Tages- oder Wochenansicht, bekommt er die Uhrzeit, an der du ihn
   loslässt. Auf einen **Kalender in der Seitenleiste** gezogen, wandert er in
   diesen Kalender. Behält der Zielkalender einige seiner Erinnerungen nicht
   (etwa eine nach Beginn bei Google oder eine zweite bei Exchange), fragt

@@ -84,6 +84,7 @@ import {
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
+import { dayDropSentence } from './dayDropSentence';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import {
@@ -960,6 +961,7 @@ export function WeekView() {
     ) => {
       try {
         let back: string[] | undefined;
+        let landed: string | undefined;
         const moved = await moveEventToSlot(
           ev,
           dayKey,
@@ -970,6 +972,9 @@ export function WeekView() {
             onSeriesSaved: (saved) => {
               back = saved.deletions_not_restored;
             },
+            onLanded: (start) => {
+              landed = start;
+            },
             acceptsLoss,
             calendar: calendarById.get(ev.calendar_id),
           },
@@ -978,12 +983,11 @@ export function WeekView() {
         // Deleted occurrences of the series that came back and could not be
         // deleted again (decision 253) are said in place of the plain move.
         const backSentence = deletionsNotRestoredSentence(back, ev.title, i18n.language, t);
+        // A drop on a day names a time of day that moved on this device
+        // (K1); a drop in the grid the time it was dropped at.
         const movedSentence =
           minute === null || ev.all_day
-            ? t('views.eventMovedToDay', {
-                title: ev.title,
-                date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
-              })
+            ? dayDropSentence(ev, dayKey, landed, fmt, t)
             : t('views.eventMovedToTime', {
                 title: ev.title,
                 date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
