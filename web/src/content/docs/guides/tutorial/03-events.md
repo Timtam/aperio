@@ -462,16 +462,14 @@ the time zone of its edge:
   only.
 - An appointment you can only read (an invitation somebody else organizes,
   or an appointment in a calendar Aperio cannot write to) stands on the
-  appointment's clocks on the desktop, a single occurrence of a series too.
+  appointment's clocks, a single occurrence of a series too.
   The read-only fields **Start time zone** and **End time zone** name the time
   zones. Where a clock differs from your device's, the field name names it,
   such as **Start time (New York)**, and after the end time it says when the
   appointment falls on your device. A series without a time zone stands in
   UTC. An invitation from a file that the calendar keeps as it came stands
-  on its clocks on the desktop as well; where the calendar cannot store its
-  time zone, Aperio says so when you create it, and you create it in another
-  calendar. On the phone, all of these appointments stand on your device's
-  clock for now.
+  on its clocks as well; where the calendar cannot store its time zone,
+  Aperio says so when you create it, and you create it in another calendar.
 - When you choose the scope in the editor itself, in the **Apply to** field
   (after a reminder, for example), each scope stands as described above on the
   desktop; for **Whole series** the fields show this occurrence on the

@@ -11,8 +11,9 @@
 // Termin". The other part only the forms the core does not
 // answer until stage 2g of DESIGN-event-time-zone.md read, on the phone until
 // 2g-3 (the scope chosen in the form, a whole series opened from an
-// occurrence, "Nur dieser Termin" and a form only shown; the desktop gives
-// the core all of them since 2g-2a to 2g-2d): who edits a series' zone
+// occurrence and "Nur dieser Termin"; the desktop gives the core all of them
+// since 2g-2b to 2g-2d, and both editors a form only shown, the desktop since
+// 2g-2a and the phone since 2g-3a): who edits a series' zone
 // (`zoneEditingFor`), the zone a series was stored on
 // (`storedZoneOf`), which clock the date and time fields stand on
 // (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a
@@ -75,10 +76,9 @@ export interface ZoneEditingQuestion {
 
 /**
  * The row of the table in "Wo die Auswahl erscheint" an editor stands on, the
- * same for both editors; `null` where the editor only shows the event. The
- * desktop asks the core for such a form, which stands it on the event's
- * clocks (H1, 2g-2a); the phone keeps its fields on the device's clock until
- * 2g-3.
+ * same for both editors; `null` where the editor only shows the event. Both
+ * editors ask the core for such a form, which stands it on the event's
+ * clocks (H1; the desktop since 2g-2a, the phone since 2g-3a).
  *
  * An appointment read from a file counts as a stored one (136a): the file
  * names its instants and its zone, so its fields stand on its clock and a zone
