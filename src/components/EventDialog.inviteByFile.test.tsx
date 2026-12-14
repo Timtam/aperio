@@ -386,3 +386,80 @@ describe('EventDialog → who sends the invitations', () => {
     expect(sent.send_invitations).toBe(false);
   });
 });
+
+describe('EventDialog → one occurrence of a meeting invited by file (E14)', () => {
+  /** A calendar that keeps a changed occurrence, and its own zone. */
+  const CALDAV = {
+    id: 'cal-dav',
+    name: 'Arbeit',
+    read_only: false,
+    account_id: 'acc-dav',
+    supports_scheduling: true,
+    always_notifies_attendees: false,
+    invitations_reply_only: false,
+    invites_by_file: true,
+    notifier_name: 'CalDAV',
+    occurrence_zone: true,
+    stores_occurrence_exceptions: true,
+  } as unknown as Calendar;
+  /** Monday 14 December 2026, 10:00 in Berlin: one occurrence of a weekly
+   *  meeting, as the view expands it. */
+  const OCCURRENCE = {
+    ...MEETING,
+    id: 'S:SERIES@2026-12-14T09:00:00.000Z',
+    series_id: 'S:SERIES',
+    occurrence_start: '2026-12-14T09:00:00.000Z',
+    calendar_id: 'cal-dav',
+    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+    tzid: 'Europe/Berlin',
+    end_tzid: 'Europe/Berlin',
+    invites_by_file: true,
+  } as unknown as CalendarEvent;
+
+  async function openOccurrence() {
+    STORE.calendars.push(CALDAV);
+    const { EventDialog } = await import('./EventDialog');
+    render(
+      <StrictMode>
+        <EventDialog isOpen onClose={() => {}} event={OCCURRENCE} initialScope="occurrence" />
+      </StrictMode>,
+    );
+    await screen.findByText('ana@example.org');
+  }
+
+  afterEach(() => {
+    STORE.calendars = STORE.calendars.filter((calendar) => calendar.id !== 'cal-dav');
+  });
+
+  it('offers the update where only its zone changed', async () => {
+    await openOccurrence();
+    const zone = screen.getByRole('button', { name: /^zeitzone beginn: /i });
+    zone.focus();
+    fireEvent.click(zone);
+    const picker = await screen.findByRole('dialog', { name: /^zeitzone beginn$/i });
+    const tokyo = within(picker)
+      .getAllByRole('option')
+      .find((option) => option.textContent?.includes('Tokyo'));
+    await act(async () => {
+      fireEvent.mouseDown(tokyo!);
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
+    await waitFor(() => expect(openSendInvitation).toHaveBeenCalledTimes(1));
+    const update = invokeMock.mock.calls.filter((call) => call[0] === 'update_event').pop();
+    const sent = (update?.[1] as { event: CalendarEvent }).event;
+    // The instants stay; the zone is the change the guests hear of.
+    expect(sent.start).toBe(OCCURRENCE.start);
+    expect(sent.tzid).toBe('Asia/Tokyo');
+    expect(openSendInvitation).toHaveBeenCalledWith({ event: OCCURRENCE, offer: 'update' });
+  });
+
+  it('offers nothing where nothing changed', async () => {
+    await openOccurrence();
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some((call) => call[0] === 'update_event')).toBe(true),
+    );
+    await act(async () => {});
+    expect(openSendInvitation).not.toHaveBeenCalled();
+  });
+});

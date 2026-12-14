@@ -194,10 +194,10 @@ clock), and `shared/zoneEdgeText.ts` has the words for each edge.
 `shared/seriesZoneForm.ts` keeps what stays beside the core whoever answers
 the zones (who edits a series' zone, what a save writes and moved, what an
 answer of the core does to the fields of the forms it answers); only the
-forms the core does not answer until stage 2g ("Nur dieser Termin", the scope
-chosen in the form, a whole series opened from an occurrence, and on the
-phone a form only shown, which the desktop gives the core since stage 2g-2a)
-read there the zone a series was stored on, which clock the fields
+forms the core does not answer until stage 2g (the scope chosen in the form,
+a whole series opened from an occurrence, and on the phone "Nur dieser
+Termin" and a form only shown, which the desktop gives the core since stages
+2g-2b and 2g-2a) read there the zone a series was stored on, which clock the fields
 stand on, by the editor's row of the table in DESIGN-series-time-zone.md, and
 which zone a save writes.
 

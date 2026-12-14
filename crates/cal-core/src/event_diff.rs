@@ -212,9 +212,11 @@ pub fn clears_recurrence(edit: &Event, opened: Option<&Event>) -> bool {
 /// saw a zone and removed it. A blank name and a UTC name are no zone, as the
 /// readers read them ([`crate::read_zone`]).
 ///
-/// Never for an occurrence: no control takes its zone away in stage 1 (T9),
-/// and a writer that keeps one (CalDAV since step 4c) rewrites its whole
-/// block anyway. Nor for an all-day event, which has none (T2).
+/// Never for an occurrence: only Exchange reads the proof, and an Exchange
+/// occurrence keeps no zone of its own (F7), so its zones stand to read
+/// (`occurrence_zone`, H6); where an occurrence has pickers, the writer
+/// rewrites its whole block (CalDAV since step 4c) or writes UTC for a
+/// missing zone (Google). Nor for an all-day event, which has none (T2).
 pub fn clears_zones(edit: &Event, opened: Option<&Event>) -> (bool, bool) {
     let Some(opened) = opened else {
         return (false, false);
