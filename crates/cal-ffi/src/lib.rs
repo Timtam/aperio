@@ -632,7 +632,7 @@ pub fn zone_carry(question_json: String) -> Result<String, StoreError> {
 /// The zone part of an event's form, as JSON: how its edges open, what it
 /// shows, what a save writes and still asks, the device's default, a zone's
 /// spelling, a pick, a switch and keeping the series' zone; `null` where an
-/// instant is not RFC 3339 or a pick or keeping does not go through
+/// instant is not RFC 3339 or a pick does not go through
 /// (cal_core::event_zone_form): the desktop asks the same rules through
 /// WebAssembly.
 #[uniffi::export]

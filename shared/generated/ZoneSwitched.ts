@@ -2,10 +2,34 @@
 import type { EdgeMoves } from "./EdgeMoves";
 import type { EventZoneState } from "./EventZoneState";
 import type { RepeatClock } from "./RepeatClock";
+import type { ZoneEdge } from "./ZoneEdge";
 
 /**
  * What a switch does to the zone part. It always goes through (H8): a
  * series' clock change it causes is settled by the save
  * ([`SavedZones::clock_change`]).
  */
-export type ZoneSwitched = { state: EventZoneState, moves: EdgeMoves, repeatClock: RepeatClock | null, };
+export type ZoneSwitched = { state: EventZoneState, moves: EdgeMoves, repeatClock: RepeatClock | null, 
+/**
+ * The scope left the whole series, whose rule the answers there had
+ * moved onto the start's new zone (H11): the state forgets them all, so
+ * the rule stands on its stored zone again. The shell takes back all it
+ * holds of them, as it stood before the first: the rule, the
+ * exceptions, the times, the start a change of the start is measured
+ * from (the baseline), the minutes they moved the series by, the
+ * reference the changes are measured against, and the start the rule
+ * was set at. The times go onto the clocks the fields stood on just
+ * before the switch, keeping their instants, or, where the form is
+ * all-day by then, keep the dates they showed; then they take `moves`.
+ * Fields that already took `moves` keep the answers' times, so the
+ * shell does not use them. The zone chosen stays in the state; back at
+ * the whole series it applies again, and the save asks again.
+ */
+dropsAnswer: boolean, 
+/**
+ * The edges whose zone chosen in this form applied before a switch of
+ * the scope and does not in the new one, where another clock is in
+ * effect there (H12): the state keeps the pick, and it applies again
+ * back in the old scope. Empty for every other switch.
+ */
+unapplied: Array<ZoneEdge>, };

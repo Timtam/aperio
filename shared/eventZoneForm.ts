@@ -32,6 +32,7 @@ import type { EventZoneQuestion } from './generated/EventZoneQuestion';
 import type { EventZoneSituation } from './generated/EventZoneSituation';
 import type { EventZoneState } from './generated/EventZoneState';
 import type { EventZoneView } from './generated/EventZoneView';
+import type { ReadOnlyReason } from './generated/ReadOnlyReason';
 import type { SavedZones } from './generated/SavedZones';
 import type { SlotMoveQuestion } from './generated/SlotMoveQuestion';
 import type { ZoneAsk } from './generated/ZoneAsk';
@@ -73,6 +74,7 @@ export type { EventZoneState } from './generated/EventZoneState';
 export type { EventZoneView } from './generated/EventZoneView';
 export type { KeepMode } from './generated/KeepMode';
 export type { PickedZone } from './generated/PickedZone';
+export type { ReadOnlyReason } from './generated/ReadOnlyReason';
 export type { RepeatClock } from './generated/RepeatClock';
 export type { SavedZones } from './generated/SavedZones';
 export type { ZoneAsk } from './generated/ZoneAsk';
@@ -88,8 +90,7 @@ export type { ZoneWait } from './generated/ZoneWait';
 /** This surface's door into `cal_core::event_zone_form`. */
 export interface EventZoneFormRules {
   /** One question as JSON in, the answer as JSON out; JSON `null` where an
-   *  instant is not RFC 3339, or a pick or keeping the series' zone does not
-   *  go through. */
+   *  instant is not RFC 3339, or a pick does not go through. */
   eventZoneFormJson(questionJson: string): string;
 }
 
@@ -165,7 +166,8 @@ export function switchEventZones(form: EventZoneForm, to: EventZoneSituation): Z
 }
 
 /** "Zeitzone nicht ändern" at a save's clock change (H9, H10): the start
- *  back on the rule's zone; `null` where the start shows no picker. */
+ *  back on the rule's zone; unchanged where the save settles no clock
+ *  change, `null` only where an instant is not RFC 3339. */
 export function keepRuleZone(form: EventZoneForm): ZoneChosen | null {
   return ask<ZoneChosen>({ op: 'keepRuleZone', form });
 }
@@ -366,6 +368,7 @@ export function heldBackZoneView(clock: EdgeClock): EventZoneView {
     calendarRefuses: null,
     endZoneRefused: false,
     ruleZone: null,
+    readOnly: null,
   };
 }
 
@@ -694,7 +697,10 @@ export function answeredReference(reference: ZoneReference, applied: ZoneApplied
 }
 
 /** What a switch does (H8): it always goes through; its wait or its
- *  question comes at the save. `null` where an instant is not RFC 3339. */
+ *  question comes at the save. `null` where an instant is not RFC 3339.
+ *  `fields` are the ones given with `moves` applied; where `dropsAnswer` is
+ *  set they still hold the answers' times, and the shell moves the times
+ *  from before the first answer instead (`ZoneSwitched.dropsAnswer`). */
 export function switchEdgeZones(
   form: EventZoneForm,
   to: EventZoneSituation,
@@ -710,17 +716,16 @@ export type ZoneSaveStep =
   /** An instant the core cannot read: the editors refuse as for a time the
    *  clock skips. */
   | { kind: 'none' }
-  /** The core refuses the save (E4, H3, T4, 26a); nothing is written. */
-  | { kind: 'refused'; refusal: ZoneSaveRefusal }
+  /** The core refuses the save (E4, H3, T4, 26a); nothing is written.
+   *  `readOnly` is the view's, for the words: under lines to read no zone
+   *  can be chosen (`zoneSaveRefusalText`). */
+  | { kind: 'refused'; refusal: ZoneSaveRefusal; readOnly: ReadOnlyReason | null }
   /** The series' new clock waits (138a): asked "Ohne neue Zeitzone
    *  speichern?" (H10). `ruleZone` is the zone the series stays on;
    *  `refusal` the refusal of this form that keeping that zone cures,
    *  `null` where none; where it is the new start zone's (`not_storable`),
    *  the question says it as its reason (`keepRuleZoneQuestion`). A wait
-   *  for valid times is the refusal of the times instead. In the tail of
-   *  "Dieses und alle folgenden", whose save 2g builds, the core keeps no
-   *  zone (`keepRuleZoneStep` is `null`): "Ja" has nothing to apply there,
-   *  and 2g decides what that save asks. */
+   *  for valid times is the refusal of the times instead. */
   | { kind: 'wait'; wait: ZoneWait; ruleZone: string | null; refusal: ZoneSaveRefusal | null }
   /** The new clock waits for the moved start, and keeping the series' zone
    *  instead (H10's "Ja") would be refused: neither saves now
@@ -735,10 +740,7 @@ export type ZoneSaveStep =
    *  `keepRuleZoneStep`, and Escape saves nothing. `ruleZone` and `newZone`
    *  are the clocks it moves between. `keepRefusal` is why keeping the
    *  series' zone would be refused too: the question then leaves "Zeitzone
-   *  nicht ändern" out and says why (`weekdayQuestion`'s `keepRefused`).
-   *  In the tail of "Dieses und alle folgenden", whose save 2g builds, the
-   *  core keeps no zone: `keepRefusal` is `null` there, and
-   *  `keepRuleZoneStep` too. */
+   *  nicht ändern" out and says why (`weekdayQuestion`'s `keepRefused`). */
   | {
       kind: 'ask';
       question: AskedClockChange;
@@ -761,10 +763,11 @@ export type ZoneSaveStep =
  * a refusal keeping leaves comes first where the end, whose picker does not
  * wait, can meet it as it stands (`metAtTheEnd`). A clock change whose
  * answers cannot be written is asked all the same, so cancelling stays open,
- * and "Zeitzone nicht ändern" where keeping can be saved. In the tail of
- * "Dieses und alle folgenden", whose save waits for 2g, the core keeps no
- * zone (`keepRuleZoneStep` is `null`): the refusal comes first there, and
- * neither H10's "Ja" nor "Zeitzone nicht ändern" can apply.
+ * and "Zeitzone nicht ändern" where keeping can be saved. The core keeps the
+ * series' zone wherever it settles a clock change (only a picker's start
+ * does; the tail of "Dieses und alle folgenden" holds no answer of the
+ * whole series, H11), so H10's "Ja" and "Zeitzone nicht ändern" always
+ * apply.
  */
 export function zoneSaveStep(
   form: EventZoneForm,
@@ -775,23 +778,28 @@ export function zoneSaveStep(
   const saved = eventZonesToSave(form, changed);
   if (saved === null) return { kind: 'none' };
   const pending = saved.clockChange;
+  if (pending === undefined) {
+    return saved.refusal === undefined ? { kind: 'write', saved } : refused(form, saved.refusal);
+  }
+  // Why the save would be refused with the series' zone kept; the core
+  // answers none only where it cannot read an instant, as the save above.
+  const keep = keepRuleZone(form);
+  if (keep === null) return { kind: 'none' };
+  const kept = eventZonesToSave({ ...form, state: keep.state }, changed)?.refusal ?? null;
+  const ruleZone = pending.ask.fromTzid;
   // The new clock waits for the moved start (138a): until it is saved, no
   // zone can be picked at the start, so "Wähle eine andere Zeitzone" could
   // not be followed there. "Ja" keeps the series' zone and saves (H10): it
   // comes before a refusal that keeping cures. Where keeping is refused
   // too, that is said instead, unless the end, whose picker does not wait
   // while the start stands alone, can meet it there.
-  const kept = pending?.wait === 'start' ? keptRefusal(form, changed) : undefined;
-  if (pending !== undefined && kept !== undefined) {
-    const ruleZone = pending.ask.fromTzid;
+  if (pending.wait === 'start') {
     if (kept === null) return { kind: 'wait', wait: 'start', ruleZone, refusal: saved.refusal ?? null };
-    if (metAtTheEnd(form, kept)) return { kind: 'refused', refusal: kept };
+    if (metAtTheEnd(form, kept)) return refused(form, kept);
     const undo = form.opened?.all_day === true ? 'allDay' : 'start';
     return { kind: 'keepRefused', refusal: kept, ruleZone, undo };
   }
-  if (saved.refusal !== undefined) return { kind: 'refused', refusal: saved.refusal };
-  if (pending === undefined) return { kind: 'write', saved };
-  const ruleZone = pending.ask.fromTzid;
+  if (saved.refusal !== undefined) return refused(form, saved.refusal);
   if (pending.wait !== null) return { kind: 'wait', wait: pending.wait, ruleZone, refusal: null };
   // The core settles a change only where the start names an instant.
   const question = askedClockChange(pending.ask, fields, rule);
@@ -807,8 +815,13 @@ export function zoneSaveStep(
     state: pending.answered,
     ruleZone,
     newZone: pending.ask.toTzid,
-    keepRefusal: keptRefusal(form, changed) ?? null,
+    keepRefusal: kept,
   };
+}
+
+/** A refusal with why the form's zones are only read, if they are. */
+function refused(form: EventZoneForm, refusal: ZoneSaveRefusal): ZoneSaveStep {
+  return { kind: 'refused', refusal, readOnly: eventZoneView(form)?.readOnly ?? null };
 }
 
 /** Whether the kept form's `refusal` can be met at the end now: it is the
@@ -825,19 +838,11 @@ function metAtTheEnd(form: EventZoneForm, refusal: ZoneSaveRefusal): boolean {
   return end !== undefined && end.placement === 'picker' && end.wait === null;
 }
 
-/** Why the save would be refused with the series' zone kept
- *  (`keepRuleZone`): `null` where it would not, `undefined` where the core
- *  keeps no zone here (the tail of "Dieses und alle folgenden"). */
-function keptRefusal(form: EventZoneForm, changed: ZoneChanges): ZoneSaveRefusal | null | undefined {
-  const kept = keepRuleZone(form);
-  if (kept === null) return undefined;
-  return eventZonesToSave({ ...form, state: kept.state }, changed)?.refusal ?? null;
-}
-
 /** "Zeitzone nicht ändern" at the save's weekday question (H9), and "Ja" at
  *  "Ohne neue Zeitzone speichern?" (H10): the start back on the rule's zone,
- *  the fields moved with it; then the save goes on. `null` where the core
- *  keeps nothing here (the tail of "Dieses und alle folgenden"). */
+ *  the fields moved with it; then the save goes on. `null` only where an
+ *  instant is not RFC 3339, which the save step already answered with
+ *  `none`. */
 export function keepRuleZoneStep(form: EventZoneForm, fields: ClockFields): ZoneApplied | null {
   const kept = keepRuleZone(form);
   if (kept === null) return null;

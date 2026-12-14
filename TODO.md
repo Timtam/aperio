@@ -1176,6 +1176,20 @@ Vorschläge sind nicht aufgenommen.
       Serie öffnete ganztägig). Dort sollte die Frage sagen, was hilft
       (auf UTC speichern und danach wählen, oder ein anderer Kalender), und
       Abbrechen nicht auf den wartenden Knopf führen.
+- [ ] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
+      öffnet auf Handy und Desktop verschieden.** Hat ein anderes Programm
+      ein Vorkommen einzeln geändert, öffnet das Handy den Rest am Platz der
+      Serie mit der Länge der Serie, der Desktop an den Zeiten des geänderten
+      Termins. Eine Regel für beide finden (im Kern oder in `shared`), dann
+      beide Editoren darauf stellen (Kartierung zu 2g, wf_345daecf-c06).
+- [ ] **Die Serie lädt nicht: Handy und Desktop zeigen es verschieden.**
+      Für „Diesen und alle folgenden“ (135a) lässt der Desktop die Datums-
+      und Zeitfelder stehen und setzt „Die Serie konnte nicht geladen werden
+      …“ an den Platz von **Zeitzone Beginn**; das Handy ersetzt alle
+      Datums- und Zeitfelder durch diese eine Zeile und sagt es beim Öffnen
+      als Fehler an. Beide lehnen das Speichern ab. Eine Form für beide
+      wählen, auch für die ganze Serie aus einem Vorkommen (2g, „Ohne
+      Rückfrage festgelegt“).
 - [ ] **„Ja“ auf „Ohne neue Zeitzone speichern?“ über Mitternacht.** Eine
       Serie, die ganztägig geöffnet wurde, nimmt beim Ausschalten von
       „Ganztägig“ die Zone, die der Kalender dann gibt; ein anderer Kalender

@@ -2349,12 +2349,12 @@ export function EventDialog({
 
   /** "Zeitzone nicht ändern" at a save, and "Ja" to "Ohne neue Zeitzone
    *  speichern?" (H9, H10): the start back on the series' zone, the fields
-   *  with it, then the save goes on. */
+   *  with it, then the save goes on. The core keeps nothing only where it
+   *  cannot read the times: the save then says so, never nothing. */
   const keepRuleZoneAndSave = () => {
     const asked = zoneRef.current.formOf(formRef.current);
     const kept = asked === null ? null : keepRuleZoneStep(asked, fieldsRef.current);
-    if (kept === null) return;
-    applyZoneApplied(kept);
+    if (kept !== null) applyZoneApplied(kept);
     submitAgain();
   };
 
@@ -2595,7 +2595,7 @@ export function EventDialog({
 
       // A typed time a clock skips: said under its field, and saving refuses
       // it with the same words (H5).
-      const gap = zoneSaveRefusalText({ fields, refusal: undefined, language: i18n.language, t });
+      const gap = zoneSaveRefusalText({ fields, refusal: undefined, readOnly: null, language: i18n.language, t });
       if (gap !== null) {
         setError(gap);
         return;
@@ -2650,7 +2650,15 @@ export function EventDialog({
             setError(t('dialogs.event.dateInvalid'));
             return;
           case 'refused':
-            setError(zoneSaveRefusalText({ fields, refusal: step.refusal, language: i18n.language, t }));
+            setError(
+              zoneSaveRefusalText({
+                fields,
+                refusal: step.refusal,
+                readOnly: step.readOnly,
+                language: i18n.language,
+                t,
+              }),
+            );
             return;
           case 'keepRefused':
             setError(keepRuleZoneRefusedText(step, t));
@@ -4224,7 +4232,7 @@ export function EventDialog({
     const entry = zoneEntryOf(edge);
     if (edgeView.placement === 'none' || entry === null) return null;
     if (edgeView.placement === 'read_only') {
-      const line = edgeReadOnlyLine(edge, entry, zoneEditing === 'following', t);
+      const line = edgeReadOnlyLine(edge, entry, view.readOnly, t);
       return <ReadOnlyText label={line.label} value={line.value} />;
     }
     return (
