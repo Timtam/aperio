@@ -27,7 +27,6 @@ import {
   type ShiftRefusal,
   createsInSteps,
   droppedOnDay,
-  landingOnDay,
   removeOriginalAfterCopy,
   writeWithoutWaiting,
   type EndsByDateCalendar,
@@ -504,10 +503,10 @@ export interface MoveOptions {
    *  a date, an end the 105a guard alone reads as a cut moves as the end of
    *  its own date (`carriedEnd`, 140a). Not found, the 105a reading. */
   calendar?: EndsByDateCalendar | null;
-  /** Where the dragged row's start landed, once it is written. A drop on a
-   *  day keeps its time of day on its own clock, so on this device it can
-   *  start at another time, or in rare weeks on another day (K1); the caller
-   *  says where. */
+  /** Where the dragged row's start landed, once it is written (a carved-out
+   *  copy's also where its original stayed, 277). A drop on a day keeps its
+   *  time of day on its own clock, so on this device it can start at another
+   *  time, or in rare weeks on another day (K1, K6); the caller says where. */
   onLanded?: (start: string) => void;
 }
 
@@ -516,9 +515,11 @@ export interface MoveOptions {
  *
  * `minuteOfDay === null` keeps the time of day and only shifts the date — what
  * a drop on a month cell or a week day HEADER means. A timed event keeps it on
- * its own clock, its zone's, and lands on the dropped day (E13, K1,
- * `droppedOnDay`); its end keeps the time that passes after the start (102a).
- * An all-day one moves by the device's days. A number moves the start
+ * its own clock, its zone's (E13): a single or one occurrence lands on the
+ * dropped day where this device shows it there (K1, `droppedOnDay`), a whole
+ * series moves by the days dragged (K6); the end keeps the time that passes
+ * after the start (102a). An all-day one moves by the device's days. A number
+ * moves the start
  * to that minute and carries the DURATION with it, which is what a drop inside
  * the hour grid means: the user aimed at a time, and an event that changed
  * length because it was dragged would be a bug, not a feature.
@@ -651,8 +652,9 @@ export async function moveEventToSlot(
     const removed = await removeOriginalAfterCopy('skip', () =>
       addEventExdate(write.seriesId, write.occurrence, event.calendar_id),
     );
-    if (!removed) throw new OriginalKeptError(created.title, event.calendar_id);
+    // The copy landed either way, and the caller says where.
     options.onLanded?.(newStart);
+    if (!removed) throw new OriginalKeptError(created.title, event.calendar_id);
     return true;
   }
 
@@ -666,7 +668,7 @@ export async function moveEventToSlot(
     options.onLanded?.(newStart);
     return true;
   }
-  return moveSeries(event, newStart, targetDayKey, delta, minute, options);
+  return moveSeries(event, newStart, delta, minute, options);
 }
 
 export type { ShiftRefusal };
@@ -741,9 +743,9 @@ const DAY_MS = 86_400_000;
 
 /**
  * Move a whole series the way a drop moved one of its rows: `event` (an
- * occurrence, a provider override, or the series' own row) dropped on the
- * device's day `targetDayKey`, `delta` days after its own, at `dropped`'s time
- * of day when `minute` is given.
+ * occurrence, a provider override, or the series' own row) dropped `delta`
+ * device days after its own, at `dropped`'s time of day when `minute` is
+ * given.
  *
  * Every occurrence moves by the same distance: the MASTER's start, end and
  * exceptions, and — through `cal_core::series_shift` — its rule, so a Monday
@@ -756,15 +758,15 @@ const DAY_MS = 86_400_000;
  * UTC without one), where the rule is read: the days between its old and new
  * start there, and its new time of day there. Placing the drop on the master's
  * date with the device's clock put the series an hour off whenever the device's
- * offset differed between the two dates. A drop on a day counts the days so
- * the dragged row lands on that day on this device (K1, `landingOnDay`): read
- * off the device's shifted start, a row near midnight on the series' clock
- * landed a day off in a week the two clocks change apart.
+ * offset differed between the two dates. A drop on a day moves it by the
+ * days dragged, `delta`, on that clock (K6): read off the device's shifted
+ * start, a row near midnight on the series' clock moved a day too far or too
+ * few in a week the two clocks change apart. In such a week the dragged row
+ * can then show a day off on this device; the caller says where it landed.
  */
 async function moveSeries(
   event: CalendarEvent,
   dropped: string,
-  targetDayKey: string,
   delta: number,
   minute: number | null,
   { onSeriesSaved, acceptsLoss, calendar, onLanded }: MoveOptions,
@@ -783,13 +785,7 @@ async function moveSeries(
   // one on the clock it stores.
   const allDay = master.all_day === true;
   const dayOf = (iso: string) => Date.parse(seriesDayKey(iso, tzid, allDay)) / DAY_MS;
-  const landed =
-    minute === null && !allDay
-      ? landingOnDay(event.start, targetDayKey, (days) =>
-          moveSeriesInstant(event.start, tzid, allDay, days),
-        )
-      : null;
-  const days = landed?.days ?? Math.round(dayOf(dropped) - dayOf(event.start));
+  const days = minute === null ? delta : Math.round(dayOf(dropped) - dayOf(event.start));
 
   // An all-day series is a run of local days: it stays at local midnight.
   const onDevice = (iso: string) => {

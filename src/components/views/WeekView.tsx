@@ -84,7 +84,7 @@ import {
 import { useTaskCascadeEnabled } from '../../state/taskCascadeContext';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
-import { dayDropSentence } from './dayDropSentence';
+import { dayDropSentence, withLandedAfter } from './dayDropSentence';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import {
@@ -959,9 +959,10 @@ export function WeekView() {
       /** The yes to the question a refused move asked (decision 250). */
       acceptsLoss = false,
     ) => {
+      // Where the dragged row's start landed, for the sentences below (K1).
+      let landed: string | undefined;
       try {
         let back: string[] | undefined;
-        let landed: string | undefined;
         const moved = await moveEventToSlot(
           ev,
           dayKey,
@@ -984,7 +985,8 @@ export function WeekView() {
         // deleted again (decision 253) are said in place of the plain move.
         const backSentence = deletionsNotRestoredSentence(back, ev.title, i18n.language, t);
         // A drop on a day names a time of day that moved on this device
-        // (K1); a drop in the grid the time it was dropped at.
+        // (K1, K6), also after the deleted occurrences that came back; a
+        // drop in the grid the time it was dropped at.
         const movedSentence =
           minute === null || ev.all_day
             ? dayDropSentence(ev, dayKey, landed, fmt, t)
@@ -993,7 +995,13 @@ export function WeekView() {
                 date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
                 time: clockAt(minute, dayKey),
               });
-        announce(backSentence ?? movedSentence);
+        announce(
+          backSentence === null
+            ? movedSentence
+            : minute === null
+              ? withLandedAfter(backSentence, ev, dayKey, landed, fmt, t)
+              : backSentence,
+        );
         invalidateData();
       } catch (err) {
         if (err instanceof CalendarReadOnlyError) {
@@ -1029,13 +1037,14 @@ export function WeekView() {
           // The copy stands at the new slot; the occurrence it left could
           // not be skipped while the provider is busy (277).
           invalidateData();
-          announce(
+          const kept =
             originalKeptSentence(
               [{ title: err.title, original_left_in: err.calendarId }],
               (id) => calendars.find((c) => c.id === id)?.name,
               t,
-            ) ?? eventWriteErrorMessage(err, t),
-          );
+            ) ?? eventWriteErrorMessage(err, t);
+          // A drop on a day also says where the copy starts now (K1).
+          announce(minute === null ? withLandedAfter(kept, ev, dayKey, landed, fmt, t) : kept);
           return;
         }
         // A move that would drop occurrences of the series asks, after the

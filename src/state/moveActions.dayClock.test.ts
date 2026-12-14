@@ -6,13 +6,13 @@ import { localDateKey } from '../intl/dateKey';
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
-import { moveEventToDay, moveEventToSlot } from './moveActions';
+import { OriginalKeptError, moveEventToDay, moveEventToSlot } from './moveActions';
 
 /**
  * A drop on a day moves an event on its own clock (DESIGN-event-time-zone.md,
- * 3.2: E13, K1): a single and one occurrence keep their time of day on their
- * zone and land on the dropped day, a whole series counts its days so the
- * dragged row lands there, and the caller hears where it landed.
+ * 3.2: E13, K1, K6): a single and one occurrence keep their time of day on
+ * their zone and land on the dropped day, a whole series moves by the days
+ * dragged, and the caller hears where it landed.
  */
 
 const DAY = 86_400_000;
@@ -132,6 +132,25 @@ describe('a single or one occurrence dropped on a day', () => {
     expect(landed).toHaveBeenCalledWith('2026-03-08T16:00:00.000Z');
   });
 
+  it('says where a carved-out copy landed when its original stayed (277)', async () => {
+    const occ = single({
+      id: 'e1@2026-03-07T17:00:00.000Z',
+      series_id: 'e1',
+      occurrence_start: '2026-03-07T17:00:00.000Z',
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
+    } as Partial<CalendarEvent>);
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === 'add_event_exdate'
+        ? Promise.reject({ code: 'forbidden', message: 'provider-busy: http-429' })
+        : Promise.resolve({ id: 'copy', title: 'Call', calendar_id: 'c1' }),
+    );
+    const landed = vi.fn();
+    await expect(
+      moveEventToDay(occ, dayAfter(occ.start, 1), 'occurrence', null, { onLanded: landed }),
+    ).rejects.toBeInstanceOf(OriginalKeptError);
+    expect(landed).toHaveBeenCalledWith('2026-03-08T16:00:00.000Z');
+  });
+
   it("still places a drop in the hour grid on the device's clock (T13)", async () => {
     const event = single();
     const target = dayAfter(event.start, 1);
@@ -167,13 +186,16 @@ describe('a single or one occurrence dropped on a day', () => {
 describe('a whole series dropped on a day', () => {
   const change = deviceChange();
   it.skipIf(change === null)(
-    'counts its days so the dragged row lands on the dropped day (K1)',
+    "moves by the days dragged on its own clock, also across the device's change (K6)",
     async () => {
-      // A series without a zone repeats on UTC. Read off the device's shifted
-      // start, a row near the device's midnight landed a day off in the week
-      // the device changes its clock.
+      // A series without a zone repeats on UTC. Near UTC's midnight, the
+      // device's shifted start read on that clock lies a day nearer or
+      // further after the device changes its clock: counted from it, the
+      // series moved a day too few or too many.
       const { day, later } = change!;
-      const before = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1, later ? 23 : 0, 30);
+      const before = new Date(
+        Date.UTC(day.getFullYear(), day.getMonth(), day.getDate() - 2, later ? 0 : 23, 30),
+      );
       const master = single({
         id: 's1',
         start: before.toISOString(),
@@ -185,13 +207,11 @@ describe('a whole series dropped on a day', () => {
       invokeMock.mockImplementation((cmd: string) =>
         Promise.resolve(cmd === 'get_event_by_id' ? master : {}),
       );
-      const target = dayAfter(before, 2);
       const landed = vi.fn();
-      expect(await moveEventToDay(master, target, 'series', null, { onLanded: landed })).toBe(true);
+      expect(await moveEventToDay(master, dayAfter(before, 4), 'series', null, { onLanded: landed })).toBe(true);
       const start = sent('update_event').start;
-      expect(start).toBe(new Date(before.getTime() + (later ? 1 : 3) * DAY).toISOString());
+      expect(start).toBe(new Date(before.getTime() + 4 * DAY).toISOString());
       expect(landed).toHaveBeenCalledWith(start);
-      expect(localDateKey(new Date(start))).toBe(target);
     },
   );
 

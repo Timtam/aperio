@@ -1192,9 +1192,9 @@ Vorschläge sind nicht aufgenommen.
       „+ Neuer Termin“ am Handy) und Siri geben die Zone des Geräts, wie der
       Kern sie für den Kalender nennt; `withCreatedSeriesZone` ist weg.
       3.2 gebaut: Ein auf einen Tag gezogener Termin behält seine Uhrzeit
-      in seiner Zone und landet auf dem gezogenen Tag; eine ganze Serie
-      zählt ihre Tage ebenso, und die Ansage nennt eine auf dem Gerät
-      gewanderte Uhrzeit. Offen: 3.3 bis 3.9 und die Live-Messungen.
+      in seiner Zone und landet auf dem gezogenen Tag, wo das Gerät ihn dort
+      zeigt (K1); eine ganze Serie rückt um die gezogenen Tage auf ihrer Uhr
+      (K6), und die Ansage nennt eine auf dem Gerät gewanderte Uhrzeit. Offen: 3.3 bis 3.9 und die Live-Messungen.
 - [ ] **Termin duplizieren am Handy.** Der Desktop dupliziert einen Termin
       (Strg+D in Tag- und Agenda-Ansicht, `src/components/duplicateActions.ts`),
       das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der

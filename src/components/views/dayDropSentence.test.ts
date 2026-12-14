@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DateFormatter } from '../../intl/dateFormat';
 import { localDateKey } from '../../intl/dateKey';
-import { dayDropSentence } from './dayDropSentence';
+import { dayDropSentence, withLandedAfter } from './dayDropSentence';
 
 /**
  * What a drop on a day says (DESIGN-event-time-zone.md, 3.2: K1): the dropped
@@ -55,5 +55,20 @@ describe('dayDropSentence', () => {
     expect(dayDropSentence(event, '2026-06-12', undefined, fmt, t)).toBe(
       'views.eventMovedToDay {"title":"Call","date":"2026-06-12"}',
     );
+  });
+});
+
+describe('withLandedAfter', () => {
+  it('adds where the event starts now where its time of day moved', () => {
+    const landed = new Date(2026, 5, 12, 10, 15).toISOString();
+    expect(withLandedAfter('Kept.', event, '2026-06-12', landed, fmt, t)).toBe(
+      'Kept. views.eventNowAt {"date":"2026-06-12","time":"10:15"}',
+    );
+  });
+
+  it('adds nothing where it starts where it was dropped', () => {
+    const landed = new Date(2026, 5, 12, 9, 15).toISOString();
+    expect(withLandedAfter('Kept.', event, '2026-06-12', landed, fmt, t)).toBe('Kept.');
+    expect(withLandedAfter('Kept.', event, '2026-06-12', undefined, fmt, t)).toBe('Kept.');
   });
 });
