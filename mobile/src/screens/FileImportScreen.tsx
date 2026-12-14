@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   findNodeHandle,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,6 +38,7 @@ import {
 } from '@aperio/shared';
 
 import { selectableCheckState, selectableRole } from '../a11y/roles';
+import { sayAfterFocusMove } from '../a11y/said';
 import { createEvent, listCalendars, type Calendar } from '../api/calendar';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { askNative } from '../components/askNative';
@@ -168,7 +170,6 @@ export default function FileImportScreen({
   // every calendar: an answer is told apart by its calendar too.
   const lastAnswer = useRef<{ calendarId: string; held: typeof held } | null>(null);
   const uncheckedRows = useRef<ReadonlySet<number>>(new Set());
-  const heldStatus = calendarId ? heldStatusSentence(events, held, calendarName, t) : null;
 
   // Whose each one is, as the chosen calendar tells: the account's own meeting
   // is a new appointment, someone else's an invitation the calendar keeps or
@@ -184,12 +185,18 @@ export default function FileImportScreen({
   const invitationSentence = calendarId
     ? invitationListSentence(events.map(intoOf), calendarName, t)
     : null;
+  // Whose each one is is known for the calendar chosen.
+  const intosKnown = !events.some((event) => intoOf(event).kind === 'checking');
   // The rows the chosen calendar cannot take for their zones (K3): shown
   // unchecked, with the reason, and never written; the person's choice stays
   // underneath, so another calendar that takes them shows them as chosen
-  // again. "Edit …" is the way to another zone. Mirrors the desktop.
+  // again. Another calendar, or the editor and another zone there, is the way
+  // out. Mirrors the desktop.
   const refused = useMemo(() => zoneRefusedRows(events, calendar), [events, calendar]);
   const zoneSentence = zoneRefusedSentence(events, refused, calendarName, t, { imported });
+  const heldStatus = calendarId
+    ? heldStatusSentence(events, held, calendarName, t, refused)
+    : null;
   const summary = [
     t('fileImport.list.summary', { file: fileName, count: events.length }),
     skippedSentence(read.skipped, t),
@@ -203,13 +210,20 @@ export default function FileImportScreen({
   const saidInvitation = useRef<string | null>(null);
   // The calendar the rows were last judged for: a change of calendar says
   // which it cannot take, the first one (when the calendars load) leaves it
-  // to the note under the picker.
+  // to the note under the picker. What a change brings is held back until
+  // that calendar's answers are all in and said with them in one
+  // announcement (review round 1), on iOS queued behind the read-out of the
+  // picker the focus returns to. Mirrors the desktop.
   const judgedFor = useRef<string | null>(null);
+  const heldBack = useRef<string[] | null>(null);
+  const unsay = useRef<() => void>(() => {});
+  useEffect(() => () => unsay.current(), []);
   useEffect(() => {
     const said: string[] = [];
     if (calendar && judgedFor.current !== calendar.id) {
-      if (judgedFor.current !== null && zoneSentence) said.push(zoneSentence);
+      const changed = judgedFor.current !== null;
       judgedFor.current = calendar.id;
+      heldBack.current = changed ? (zoneSentence ? [zoneSentence] : []) : null;
     }
     const fresh =
       lastAnswer.current?.held !== held || lastAnswer.current?.calendarId !== calendarId;
@@ -230,15 +244,47 @@ export default function FileImportScreen({
         const before = uncheckedRows.current;
         uncheckedRows.current = held.held;
         setChosen((prev) => rechosenForHeld(prev, before, held.held));
-        if (held.held.size > 0) said.push(heldSentence(events, held.held, calendarName, t));
+        if (held.held.size > 0) {
+          said.push(heldSentence(events, held.held, calendarName, t, refused));
+        }
       }
     }
     if (invitationSentence && saidInvitation.current !== invitationSentence) {
       said.push(invitationSentence);
     }
     saidInvitation.current = invitationSentence;
-    if (said.length > 0) announce(said.join(' '));
-  }, [held, invitationSentence, calendar, calendarId, calendarName, events, t, zoneSentence]);
+    if (heldBack.current) {
+      heldBack.current.push(...said);
+      said.length = 0;
+      if (held.status !== 'checking' && intosKnown) {
+        said.push(...heldBack.current);
+        heldBack.current = null;
+      }
+    }
+    if (said.length === 0) return;
+    const sentence = said.join(' ');
+    if (Platform.OS === 'ios') {
+      const cancel = sayAfterFocusMove(sentence);
+      const before = unsay.current;
+      unsay.current = () => {
+        before();
+        cancel();
+      };
+    } else {
+      announce(sentence);
+    }
+  }, [
+    held,
+    invitationSentence,
+    intosKnown,
+    calendar,
+    calendarId,
+    calendarName,
+    events,
+    refused,
+    t,
+    zoneSentence,
+  ]);
 
   const time = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { timeStyle: 'short' }),
@@ -263,6 +309,10 @@ export default function FileImportScreen({
       setNotice(t('fileImport.noCalendar'));
       return;
     }
+    // A notice is about the list as it was: the editor may change it, as the
+    // desktop's list, unmounted under the editor, forgets it too (review
+    // round 1).
+    setNotice(null);
     navigation.navigate('EventEditor', {
       eventId: null,
       calendarId,
@@ -282,7 +332,14 @@ export default function FileImportScreen({
       return;
     }
     if (toImport.length === 0) {
-      setNotice([t('fileImport.list.noneChosen'), zoneSentence].filter(Boolean).join(' '));
+      setNotice(
+        [
+          t('fileImport.list.noneChosen'),
+          zoneRefusedSentence(events, refused, calendarName, t, { imported, chosen }),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
       return;
     }
     // Which are there already decides which keep their UID.
@@ -371,8 +428,11 @@ export default function FileImportScreen({
         done,
         count: toImport.length,
         calendar: calendarName,
+        // Only the rows the import was to write: one unchecked by the
+        // person, or as held, was not left out for its zone.
         notImported: zoneRefusedSentence(events, refused, calendarName, t, {
           imported,
+          chosen,
           after: true,
         }),
       },

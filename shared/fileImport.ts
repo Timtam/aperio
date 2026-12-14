@@ -378,14 +378,18 @@ export function rechosenForHeld(
 }
 
 /** The appointments at `rows` of a file, named as the ones `calendar` holds
- *  already: each by its title, never a count. */
+ *  already: each by its title, never a count. Where `calendar` cannot take
+ *  any of them for their zones (`refused`, K3) none can be checked to go in
+ *  as a copy, and the sentence says only that they are unchecked. */
 export function heldSentence(
   events: readonly ImportedEvent[],
   rows: ReadonlySet<number>,
   calendar: string,
   t: Translate,
+  refused?: ReadonlyMap<number, unknown>,
 ): string {
-  return t('fileImport.held.some', {
+  const noneCheckable = rows.size > 0 && [...rows].every((index) => refused?.has(index));
+  return t(noneCheckable ? 'fileImport.held.someRefused' : 'fileImport.held.some', {
     calendar,
     titles: joinNames(
       events
@@ -397,12 +401,14 @@ export function heldSentence(
 }
 
 /** What an import list says about what `calendar` holds of the file, or
- *  `null` when the file names no UID and there was nothing to ask. */
+ *  `null` when the file names no UID and there was nothing to ask.
+ *  `refused` as for `heldSentence`. */
 export function heldStatusSentence(
   events: readonly ImportedEvent[],
   check: HeldCheck,
   calendar: string,
   t: Translate,
+  refused?: ReadonlyMap<number, unknown>,
 ): string | null {
   if (!events.some((event) => event.uid?.trim())) return null;
   switch (check.status) {
@@ -415,7 +421,7 @@ export function heldStatusSentence(
     default:
       return check.held.size === 0
         ? t('fileImport.held.none', { calendar })
-        : heldSentence(events, check.held, calendar, t);
+        : heldSentence(events, check.held, calendar, t, refused);
   }
 }
 
@@ -516,21 +522,30 @@ function zoneRefusedTitle(event: ImportedEvent, refusal: ZoneSaveRefusal, t: Tra
 
 /**
  * What an import list says about the appointments `calendar` cannot take for
- * their zones (K3): each by its title and why, never a count, with the way
- * out ("Edit …" and another zone) — as the note under the calendar and when
- * a change of calendar brings them (`after` false: they are unchecked), or
- * once the rest is imported (`after`: they were not). Rows the list imported
- * already (`imported`, through the editor) are not named; `null` when none
- * is left.
+ * their zones (K3): each by its title and why, never a count, with the ways
+ * out (another calendar, or the editor and another zone there; a kept
+ * invitation's zones cannot be changed there, so another calendar comes
+ * first) — as the note under the calendar and when a change of calendar
+ * brings them (`after` false: they are unchecked), or once the rest is
+ * imported (`after`: they were not). Rows the list imported already
+ * (`imported`, through the editor) are not named, nor, where `chosen` is
+ * given, rows the import was not to write anyway: unchecked by the person,
+ * or as held (I4). `null` when none is left.
  */
 export function zoneRefusedSentence(
   events: readonly ImportedEvent[],
   refused: ReadonlyMap<number, ZoneSaveRefusal>,
   calendar: string,
   t: Translate,
-  { imported, after = false }: { imported?: ReadonlySet<number>; after?: boolean } = {},
+  {
+    imported,
+    chosen,
+    after = false,
+  }: { imported?: ReadonlySet<number>; chosen?: ReadonlySet<number>; after?: boolean } = {},
 ): string | null {
-  const rows = [...refused].filter(([index]) => !imported?.has(index));
+  const rows = [...refused].filter(
+    ([index]) => !imported?.has(index) && (chosen === undefined || chosen.has(index)),
+  );
   if (rows.length === 0) return null;
   return t(after ? 'fileImport.zone.notImported' : 'fileImport.zone.some', {
     count: rows.length,

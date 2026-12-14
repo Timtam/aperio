@@ -419,7 +419,9 @@ appointments have none. Some calendars keep less:
   duplicate (`Ctrl+D`) stays in its own calendar, so there the only way out
   is another time zone in the appointment. The import list unchecks an
   appointment whose time zone the calendar cannot store and says why; choose
-  another time zone for it under **Edit …**, or another calendar. A calendar
+  another calendar, or open it with **Edit …** and change its time zone
+  there. An invitation the calendar keeps as someone else's keeps its time
+  zone in the editor, so for it only another calendar helps. A calendar
   that stores no time zones at all takes an appointment with a time of day
   without one. A time zone the calendar cannot store after all is still left
   out of an appointment that is not a series, and the log names it: when you

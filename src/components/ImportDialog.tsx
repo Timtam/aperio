@@ -268,11 +268,14 @@ function ImportList({
   const invitationSentence = calendarId
     ? invitationListSentence(events.map(intoOf), calendarName, t)
     : null;
+  // Whose each one is is known for the calendar chosen.
+  const intosKnown = !events.some((event) => intoOf(event).kind === 'checking');
 
   // The rows the chosen calendar cannot take for their zones (K3): shown
   // unchecked, with the reason, and never written; the person's choice stays
   // underneath, so another calendar that takes them shows them as chosen
-  // again. "Edit …" is the way to another zone.
+  // again. Another calendar, or the editor and another zone there, is the way
+  // out.
   const refused = useMemo(() => zoneRefusedRows(events, calendar), [events, calendar]);
   const zoneSentence = zoneRefusedSentence(events, refused, calendarName, t, { imported });
 
@@ -288,13 +291,19 @@ function ImportList({
   const saidInvitation = useRef<string | null>(null);
   // The calendar the rows were last judged for: a change of calendar says
   // which it cannot take, the first one (on open, when the catalog arrives)
-  // leaves it to the note under the picker.
+  // leaves it to the note under the picker. What a change brings is held
+  // back until that calendar's answers are all in — what it holds, whose the
+  // invitations are — and said with them in one announcement (review round
+  // 1): an answer that comes a moment later would otherwise replace it. A
+  // further change drops what the one before held back.
   const judgedFor = useRef<string | null>(null);
+  const heldBack = useRef<string[] | null>(null);
   useEffect(() => {
     const said: string[] = [];
     if (calendar && judgedFor.current !== calendar.id) {
-      if (judgedFor.current !== null && zoneSentence) said.push(zoneSentence);
+      const changed = judgedFor.current !== null;
       judgedFor.current = calendar.id;
+      heldBack.current = changed ? (zoneSentence ? [zoneSentence] : []) : null;
     }
     const fresh =
       lastAnswer.current?.held !== held || lastAnswer.current?.calendarId !== calendarId;
@@ -320,7 +329,9 @@ function ImportList({
         progress.answered = { calendarId, held: held.held };
         if (!taken) {
           setChosen((prev) => rechosenForHeld(prev, before, held.held));
-          if (held.held.size > 0) said.push(heldSentence(events, held.held, calendarName, t));
+          if (held.held.size > 0) {
+            said.push(heldSentence(events, held.held, calendarName, t, refused));
+          }
         }
       }
     }
@@ -328,22 +339,34 @@ function ImportList({
       said.push(invitationSentence);
     }
     saidInvitation.current = invitationSentence;
+    if (heldBack.current) {
+      heldBack.current.push(...said);
+      said.length = 0;
+      if (held.status !== 'checking' && intosKnown) {
+        said.push(...heldBack.current);
+        heldBack.current = null;
+      }
+    }
     if (said.length > 0) announce(said.join(' '));
   }, [
     held,
     invitationSentence,
+    intosKnown,
     announce,
     calendar,
     calendarId,
     calendarName,
     events,
     progress,
+    refused,
     setChosen,
     t,
     zoneSentence,
   ]);
 
-  const heldStatus = calendarId ? heldStatusSentence(events, held, calendarName, t) : null;
+  const heldStatus = calendarId
+    ? heldStatusSentence(events, held, calendarName, t, refused)
+    : null;
   const summary = [
     t('fileImport.list.summary', { file: fileName, count: events.length }),
     skippedSentence(read.skipped, t),
@@ -409,7 +432,14 @@ function ImportList({
       return;
     }
     if (toImport.length === 0) {
-      setNotice([t('fileImport.list.noneChosen'), zoneSentence].filter(Boolean).join(' '));
+      setNotice(
+        [
+          t('fileImport.list.noneChosen'),
+          zoneRefusedSentence(events, refused, calendarName, t, { imported, chosen }),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
       return;
     }
     // Which are there already decides which keep their UID.
@@ -498,8 +528,11 @@ function ImportList({
         done,
         count: toImport.length,
         calendar: calendarName,
+        // Only the rows the import was to write: one unchecked by the
+        // person, or as held, was not left out for its zone.
         notImported: zoneRefusedSentence(events, refused, calendarName, t, {
           imported,
+          chosen,
           after: true,
         }),
       },

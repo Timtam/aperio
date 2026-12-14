@@ -453,8 +453,10 @@ Siri ebenso. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
   ist, und dein Screenreader hört denselben Satz. Ein Duplikat (`Strg+D`)
   bleibt im eigenen Kalender; dort hilft nur eine andere Zeitzone im Termin.
   Die Importliste wählt einen Termin ab, dessen Zeitzone der Kalender nicht
-  speichern kann, und sagt, warum; wähle für ihn über **Bearbeiten …** eine
-  andere Zeitzone oder einen anderen Kalender. Ein Kalender, der gar keine
+  speichern kann, und sagt, warum; wähle einen anderen Kalender, oder öffne
+  ihn über **Bearbeiten …** und ändere dort die Zeitzone. Eine Einladung, die
+  der Kalender als fremde behält, behält im Editor ihre Zeitzone; bei ihr
+  hilft nur ein anderer Kalender. Ein Kalender, der gar keine
   Zeitzonen speichert, nimmt einen Termin mit Uhrzeit ohne Zeitzone. Eine
   Zeitzone, die der Kalender doch nicht speichern kann, lässt Aperio bei
   einem Termin, der keine Serie ist, trotzdem weg, und das Protokoll nennt

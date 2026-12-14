@@ -753,8 +753,9 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   an end on another time zone where the calendar keeps one per appointment —
   leaves its row unchecked, and the row says why, as does a note under the
   calendar. The rest is imported; the list then stays open and names what it
-  left out. Choose another time zone for that appointment under **Edit …**,
-  or pick another calendar, which judges the list again.
+  left out of what you checked. Pick another calendar, which judges the list
+  again, or open that appointment with **Edit …** and change its time zone
+  there.
 - **An appointment the calendar already holds** — the same one, imported
   before or sent twice — is found by the identity the file gives it, in a
   local, iCloud or other CalDAV, or Exchange calendar. The list names it and

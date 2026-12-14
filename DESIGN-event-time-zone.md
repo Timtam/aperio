@@ -1689,8 +1689,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   stehen dann auf einer neuen Uhr. Seit H8 fragt das Speichern danach, nicht
   das Umschalten.
 - **Import über den Editor:** Eine Zone, die der Kalender nicht speichert,
-  lehnt das Speichern ab (E4). Die Importliste lässt sie bis Stufe 3 weiter
-  mit Protokollzeile weg (F3).
+  lehnt das Speichern ab (E4). Die Importliste wählt eine solche Zeile ab
+  (K3, seit 3.5).
 - **Zonenlisten der Handys (P2):** Jede Brücke liefert die Zonennamen ihrer
   Plattform je Kalender. Rust liest sie kanonisch, und der
   Gerätekalender-Adapter schickt beim Anlegen eine Schreibweise, die die
@@ -3476,13 +3476,19 @@ wie beim Kopieren (`intoCalendarRefusalOf`, eine Zeile als die, die sie in
 der Datei ist), gegen den gewählten Kalender. Eine abgelehnte Zeile ist
 abgewählt und lässt sich nicht anwählen; ihr Etikett endet mit dem Grund
 („Zeitzone New York kann dieser Kalender nicht speichern“), ein Hinweis
-unter dem Kalender nennt alle mit Titel und Grund und dem Ausweg über
-„Bearbeiten“. Importiert wird der Rest; danach bleibt die Liste offen,
-solange abgelehnte Zeilen übrig sind, und sagt nach dem Ergebnis „Nicht
-importiert, weil „Arbeit“ das nicht speichern kann: „Messe“ (Zeitzone New
-York).“ mit demselben Ausweg (`importedNotice`). „Bearbeiten“ öffnet die
-Zeile im Editor, der nach E4 ablehnt und eine andere Zone wählen lässt; eine
-dort importierte Zeile nennt die Liste nicht mehr. `importedCreate` schreibt
+unter dem Kalender nennt alle mit Titel und Grund und den Auswegen: „wähle
+einen anderen Kalender, oder öffne ihn im Editor und ändere dort die
+Zeitzone“. Der andere Kalender steht vorn, weil der Editor die Zonen einer
+Einladung, die der Kalender als fremde behält (I6), nicht ändern lässt;
+„im Editor öffnen“ ist auch, was der Screenreader für den Knopf
+„Bearbeiten …“ sagt („„Messe“ im Editor öffnen“). Importiert wird der Rest;
+bleiben dabei Zeilen aus, die geschrieben werden sollten (angehakt, also
+weder von der Person abgewählt noch als vorhanden, I4), bleibt die Liste
+offen und sagt nach dem Ergebnis „Nicht importiert, weil „Arbeit“ das nicht
+speichern kann: „Messe“ (Zeitzone New York).“ mit denselben Auswegen
+(`importedNotice`). Der Editor lehnt nach E4 ab und lässt eine andere Zone
+wählen; eine dort importierte Zeile nennt die Liste nicht mehr.
+`importedCreate` schreibt
 die Zonen des Kerns (`zonesWrittenInto`, also auch K7) und wirft für eine
 abgelehnte Zeile. Beide Geräte; die Hilfe zur Fehlerbehebung, das Tutorial
 „Termine“, T4 und der Kommentar von `CalendarZones` sagen es. Ohne
@@ -3495,15 +3501,30 @@ Rückfrage festgelegt (Toni kann es
     das Abwählen dessen ein, was schon im Kalender steht (I4).
   - **Ein Kalenderwechsel sagt es an, das Öffnen nicht.** Beim Öffnen (und
     wenn die Kalenderliste nachkommt) steht der Hinweis unter dem Kalender;
-    erst ein Wechsel sagt die abgelehnten Zeilen an, in derselben Ansage wie
-    die übrigen Sätze zum Kalender. Ein Kalender, der alle nimmt, sagt
+    erst ein Wechsel sagt die abgelehnten Zeilen an. Der Satz wartet, bis
+    der neue Kalender auch gesagt hat, was er schon hält und wie er
+    Einladungen nimmt, und geht mit diesen Sätzen in einer Ansage hinaus
+    (Prüfrunde 1: eine Antwort einen Augenblick später hätte ihn ersetzt).
+    Bleibt eine dieser Antworten aus, bleibt die Ansage aus; der Hinweis
+    steht trotzdem da, und „Importieren“ sagt, dass Aperio noch prüft. Ein
+    weiterer Wechsel verwirft, was der vorige zurückhielt. Am iPhone reiht
+    sich die Ansage hinter das Vorlesen der Auswahl, zu der der Fokus
+    zurückkehrt (`sayAfterFocusMove`). Ein Kalender, der alle nimmt, sagt
     nichts; die Zeilen sind dann wieder angehakt.
+  - **Eine Zeile, die schon dasteht und abgelehnt ist, bietet keine Kopie
+    an.** Steht jede vorhandene Zeile auch unter den abgelehnten, sagt der
+    Satz zu I4 nur „Schon in „Arbeit“: „Messe“. Abgewählt.“, ohne „wer
+    einen anwählt, importiert ihn als Kopie“; anwählen lässt sie sich nicht.
   - **Ein Druck auf eine abgelehnte Zeile sagt, warum.** Am Desktop ist das
     Kästchen `aria-disabled` (kein natives `disabled`, das den Fokus
     strandet), am Handy nicht als nicht verfügbar markiert, damit seine
-    Aktion „Bearbeiten“ erreichbar bleibt; dort ist der Rahmen gestrichelt.
+    Aktion „„Messe“ im Editor öffnen“ erreichbar bleibt; dort ist der Rahmen
+    gestrichelt. Sehende lesen den Grund in der Zeile und im Hinweis.
   - **„Kein Termin ausgewählt.“** bekommt den Hinweis angehängt, wenn
-    abgelehnte Zeilen übrig sind.
+    angehakte Zeilen abgelehnt sind.
+  - **Am Handy verschwindet ein Hinweis, wenn der Editor sich öffnet**, wie
+    am Desktop, wo die Liste unter dem Editor abgebaut wird: Er beschreibt
+    die Liste, wie sie vor dem Editor war.
   - **Kein Satz in der Frage vor dem Import.** Die abgelehnten Zeilen sind
     nicht gewählt; die Frage nennt nur, was geschrieben wird.
 

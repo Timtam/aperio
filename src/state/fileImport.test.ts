@@ -462,14 +462,16 @@ describe('zones the calendar cannot take (K3)', () => {
 
   it('names each refused row by its title and why, with the way out, never a count', () => {
     const refused = zoneRefusedRows(file, calendar([BERLIN]));
+    // Another calendar first: a kept invitation's zones cannot be changed
+    // in the editor (review round 1).
     expect(zoneRefusedSentence(file, refused, 'Arbeit', t)).toBe(
-      'Das kann „Arbeit“ nicht speichern: „New York“ (Zeitzone New York) und „Flug“ (Zeitzone New York). ' +
-        'Abgewählt; um einen davon zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.',
+      '„Arbeit“ kann das nicht speichern: „New York“ (Zeitzone New York) und „Flug“ (Zeitzone New York). ' +
+        'Abgewählt; um einen davon zu importieren, wähle einen anderen Kalender, oder öffne ihn im Editor und ändere dort die Zeitzone.',
     );
     // One the editor imported meanwhile is not named.
     expect(zoneRefusedSentence(file, refused, 'Arbeit', t, { imported: new Set([1]) })).toBe(
-      'Das kann „Arbeit“ nicht speichern: „Flug“ (Zeitzone New York). ' +
-        'Abgewählt; um ihn zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.',
+      '„Arbeit“ kann das nicht speichern: „Flug“ (Zeitzone New York). ' +
+        'Abgewählt; um ihn zu importieren, wähle einen anderen Kalender, oder öffne ihn im Editor und ändere dort die Zeitzone.',
     );
     expect(
       zoneRefusedSentence(file, new Map([[2, { reason: 'end_zone' as const }]]), 'Handy', t, {
@@ -477,10 +479,40 @@ describe('zones the calendar cannot take (K3)', () => {
       }),
     ).toBe(
       'Nicht importiert, weil „Handy“ das nicht speichern kann: „Flug“ (Ende in einer anderen Zeitzone als der Beginn). ' +
-        'Um ihn zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.',
+        'Um ihn zu importieren, wähle einen anderen Kalender, oder öffne ihn im Editor und ändere dort die Zeitzone.',
     );
     expect(zoneRefusedSentence(file, refused, 'Arbeit', t, { imported: new Set([1, 2]) })).toBeNull();
     expect(zoneRefusedSentence(file, new Map(), 'Arbeit', t)).toBeNull();
+  });
+
+  it('names only the chosen rows where the import was to write them', () => {
+    const refused = zoneRefusedRows(file, calendar([BERLIN]));
+    // „Flug“ unchecked by the person, or as held: not left out for its zone.
+    expect(zoneRefusedSentence(file, refused, 'Arbeit', t, { chosen: new Set([0, 1]), after: true })).toBe(
+      'Nicht importiert, weil „Arbeit“ das nicht speichern kann: „New York“ (Zeitzone New York). ' +
+        'Um ihn zu importieren, wähle einen anderen Kalender, oder öffne ihn im Editor und ändere dort die Zeitzone.',
+    );
+    expect(zoneRefusedSentence(file, refused, 'Arbeit', t, { chosen: new Set([0]), after: true })).toBeNull();
+  });
+
+  it('offers no copy of a held row the calendar cannot take', () => {
+    const refused = zoneRefusedRows(file, calendar([BERLIN]));
+    expect(heldSentence(file, new Set([1, 2]), 'Arbeit', t, refused)).toBe(
+      'Schon in „Arbeit“: „New York“ und „Flug“. Abgewählt.',
+    );
+    // One that can be checked keeps the way to a copy.
+    expect(heldSentence(file, new Set([0, 1]), 'Arbeit', t, refused)).toBe(
+      'Schon in „Arbeit“: „Berlin“ und „New York“. Abgewählt; wer einen anwählt, importiert ihn als Kopie.',
+    );
+    expect(
+      heldStatusSentence(
+        file.map((e, i) => ({ ...e, uid: `u${i}` })),
+        { status: 'known', held: new Set([2]) },
+        'Arbeit',
+        t,
+        refused,
+      ),
+    ).toBe('Schon in „Arbeit“: „Flug“. Abgewählt.');
   });
 
   it('says it in English too', () => {
@@ -488,7 +520,7 @@ describe('zones the calendar cannot take (K3)', () => {
     const refused = zoneRefusedRows(file, calendar([BERLIN]));
     expect(zoneRefusedSentence(file, refused, 'Work', en)).toBe(
       '“Work” cannot store these: “New York” (time zone New York) and “Flug” (time zone New York). ' +
-        'Unchecked; to import one, choose another time zone for it under “Edit”.',
+        'Unchecked; to import one, choose another calendar, or open it in the editor and change its time zone there.',
     );
     expect(
       zoneRefusedSentence(file, new Map([[2, { reason: 'end_zone' as const }]]), 'Phone', en, {
@@ -496,8 +528,9 @@ describe('zones the calendar cannot take (K3)', () => {
       }),
     ).toBe(
       'Not imported, as “Phone” cannot store it: “Flug” (end in a different time zone from the start). ' +
-        'To import it, choose another time zone under “Edit”.',
+        'To import it, choose another calendar, or open it in the editor and change its time zone there.',
     );
+    expect(heldSentence(file, new Set([1]), 'Work', en, refused)).toBe('Already in “Work”: “New York”. Unchecked.');
     expect(importRowLabel(file[1], 'tomorrow', false, false, 'Work', en, refused.get(1))).toBe(
       'New York, tomorrow, this calendar cannot store the time zone New York',
     );
