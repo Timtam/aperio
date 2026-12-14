@@ -257,6 +257,19 @@ describe('an occurrence moved or copied keeps its zones, on the desktop and the 
       }),
       zones: { tzid: 'Asia/Calcutta', end_tzid: null },
     },
+    // An all-day series keeps its zones; one of its days goes without (T2).
+    'all-day': {
+      row: asEvent({
+        ...zonedMaster,
+        all_day: true,
+        id: 'e1@2026-06-08',
+        series_id: 'e1',
+        occurrence_start: '2026-06-08T00:00:00.000Z',
+        start: '2026-06-08T00:00:00.000Z',
+        end: '2026-06-09T00:00:00.000Z',
+      }),
+      zones: { tzid: null, end_tzid: null },
+    },
   };
   for (const [fromName, from] of Object.entries(FROM_ZONED)) {
     for (const mode of ['move', 'copy'] as const) {

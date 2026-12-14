@@ -173,9 +173,13 @@ afterEach(() => {
   Object.values(toggles).forEach((fn) => fn.mockClear());
 });
 
-async function dropOn(event: CalendarEvent, calendarName: string) {
+async function dropOn(
+  event: CalendarEvent,
+  calendarName: string,
+  answer: (command: string) => Promise<unknown> = () => new Promise(() => {}),
+) {
   // Which kinds hold data stays unanswered: the tree keeps every account.
-  invokeMock.mockImplementation(() => new Promise(() => {}));
+  invokeMock.mockImplementation(answer);
   const { Sidebar } = await import('./Sidebar');
   render(<Sidebar collapsed={false} />);
   const row = (await screen.findAllByRole('treeitem')).find((el) =>
@@ -201,12 +205,53 @@ describe('Sidebar → dropping an event on a calendar that cannot store its zone
   it('says the zone and the way out, asks nothing and moves nothing (K2)', async () => {
     // Someone else's meeting, so a move would ask first: the zone is said
     // before that.
-    await dropOn({ ...INVITATION, calendar_id: 'cal-home', tzid: 'America/New_York', end_tzid: 'America/New_York' } as CalendarEvent, 'Büro Berlin');
+    await dropOn(
+      { ...INVITATION, tzid: 'America/New_York', end_tzid: 'America/New_York' } as CalendarEvent,
+      'Büro Berlin',
+    );
     await waitFor(() => expect(announced.length).toBeGreaterThan(0));
     expect(announced).toEqual([
       'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
     ]);
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      invokeMock.mock.calls.some(([command]) => command === 'update_event' || command === 'create_event'),
+    ).toBe(false);
+  });
+
+  it('says it where the series changed between the check and the write', async () => {
+    // The series read for the check stands in Berlin; read again for the
+    // write it stands in New York, as after a refresh in between.
+    const head = {
+      ...INVITATION,
+      id: 'ev-series',
+      calendar_id: 'cal-home',
+      attendees: [],
+      organized_elsewhere: false,
+      recurrence: { rrule: 'FREQ=WEEKLY' },
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    };
+    let reads = 0;
+    await dropOn(
+      { ...head, id: 'ev-series@2026-12-21T09:00:00.000Z', series_id: 'ev-series' } as unknown as CalendarEvent,
+      'Büro Berlin',
+      (command) => {
+        if (command === 'get_event_by_id') {
+          reads += 1;
+          return Promise.resolve(
+            reads === 1 ? { ...head, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' } : head,
+          );
+        }
+        if (command === 'get_series_rows') return Promise.resolve({ rows: [], reach: { kind: 'complete' } });
+        return new Promise(() => {});
+      },
+    );
+    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
+    expect(announced).toEqual([
+      'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
+    ]);
+    expect(reads).toBe(2);
     expect(
       invokeMock.mock.calls.some(([command]) => command === 'update_event' || command === 'create_event'),
     ).toBe(false);

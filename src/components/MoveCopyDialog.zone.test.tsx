@@ -204,6 +204,40 @@ describe('MoveCopyDialog → a calendar that cannot store the zone (K2)', () => 
   });
 });
 
+describe('MoveCopyDialog → a series whose zone changed between the check and the write', () => {
+  it('says it on the error line from the write, and stays open', async () => {
+    // The series read for the check stands in Berlin; read again for the
+    // write it stands in New York, as after a refresh in between.
+    const head = { ...NEW_YORK, id: 'ev-series', recurrence: { rrule: 'FREQ=WEEKLY' }, reminders: [] };
+    const base = invokeMock.getMockImplementation()!;
+    let reads = 0;
+    invokeMock.mockImplementation((command: string, payload?: unknown) => {
+      if (command !== 'get_event_by_id') return base(command, payload);
+      reads += 1;
+      return Promise.resolve(
+        reads === 1 ? { ...head, tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' } : head,
+      );
+    });
+    const onClose = vi.fn();
+    try {
+      open({ ...head, id: 'ev-series@2026-12-21T14:00:00.000Z', series_id: 'ev-series' } as unknown as CalendarEvent, 'copy', onClose);
+      const picker = (await screen.findByRole('combobox')) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: 'cal-berlin' } });
+      fireEvent.click(screen.getByRole('radio', { name: 'Gesamte Serie' }));
+      fireEvent.click(screen.getByRole('button', { name: /^kopieren$/i }));
+      const line = await screen.findByRole('alert');
+      expect(line.textContent).toBe(
+        'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
+      );
+      expect(reads).toBe(2);
+      expect(writes()).toHaveLength(0);
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      invokeMock.mockImplementation(base);
+    }
+  });
+});
+
 describe('MoveCopyDialog → a calendar without zones (K7)', () => {
   it('copies the event without its zone, and says nothing about it', async () => {
     open({ ...NEW_YORK, reminders: [] } as unknown as CalendarEvent, 'copy');
