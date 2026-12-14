@@ -623,8 +623,13 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     // The instant stays; the end goes along (E9).
     expect(input(/^startzeit \(london\)$/i).value).toBe('14:00');
     expect(zoneButton('ende')).toHaveAccessibleName(/^Zeitzone Ende: London/);
-    // The series' rule the form carries stays on the series' clock.
-    expect(screen.getByLabelText(/^ende-datum \(new york\)$/i)).toBeTruthy();
+    // The series' rule, which this save keeps, is a line to read on the
+    // series' clock (H14).
+    expect(screen.queryByLabelText(/^ende-datum/i)).toBeNull();
+    expect(input(/^wiederholung$/i).value).toBe(
+      'jeden Mittwoch, letzter Termin am 30. Dezember 2026. ' +
+        'Ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.',
+    );
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     const sent = calls('update_event')[0][1] as { event: Sent & { id: string } };
@@ -739,15 +744,45 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
       end_tzid: null,
     } as unknown as CalendarEvent);
     expect(queryZoneButton('beginn')).toBeNull();
+    const line = input(/^wiederholung$/i).value;
+    expect(line).toMatch(/^jeden Mittwoch, letzter Termin am 30\. Dezember 2026\. /);
     fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
     expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: Berlin/);
-    // The series stays one of days: its end day names no clock (48a).
-    expect(screen.getByLabelText(/^ende-datum$/i)).toBeTruthy();
+    // The line names the series' rule as the row opened it, whatever kind
+    // the form takes (H14). This rule's words read the same on either kind;
+    // the next test's do not.
+    expect(input(/^wiederholung$/i).value).toBe(line);
     save();
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     expect(updated().tzid).toBe('Europe/Berlin');
     expect(updated().end_tzid).toBe('Europe/Berlin');
   });
+
+  it("keeps the line on the series' days where an occurrence opened all-day is given times (H14, 48a)", async () => {
+    deviceInBerlin();
+    calendarKeeps({ occurrence_zone: true, stores_occurrence_exceptions: true });
+    // Every month as days from 2 December, stored at this device's midnight
+    // as all-day days are (48a). Read as times on UTC, the day would be the
+    // 1st: a line that followed the form's kind would say so once
+    // "Ganztägig" is off.
+    await openOccurrence({
+      ...OCCURRENCE,
+      id: 'ev-ny@2026-12-01T23:00:00.000Z',
+      occurrence_start: '2026-12-01T23:00:00.000Z',
+      all_day: true,
+      start: '2026-12-01T23:00:00.000Z',
+      end: '2026-12-02T23:00:00.000Z',
+      recurrence: { rrule: 'FREQ=MONTHLY', exceptions: [] },
+      tzid: null,
+      end_tzid: null,
+    } as unknown as CalendarEvent);
+    const line = 'jeden Monat am 2. Ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.';
+    expect(input(/^wiederholung$/i).value).toBe(line);
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    expect(screen.getByRole('checkbox', { name: /^ganztägig$/i })).not.toBeChecked();
+    expect(input(/^wiederholung$/i).value).toBe(line);
+  });
+
   it('keeps a pick of one occurrence for the way back, where the scope is chosen in the form (2g-2d, H11, H12)', async () => {
     deviceInBerlin();
     calendarKeeps({ occurrence_zone: true, stores_occurrence_exceptions: true });

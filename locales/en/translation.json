@@ -1971,7 +1971,10 @@
         "storedLabel": "Stored repeat",
         "movedLabel": "Repeat from here on",
         "cannotMove": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself, or edit just this occurrence.",
-        "cannotMoveSeries": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself."
+        "cannotMoveSeries": "The repeat cannot move with the new date or time: {{reason}}. Choose it yourself.",
+        "ruleEnds": "{{rule}}.",
+        "onlyOccurrence": "{{rule}} You can change it under “Whole series” or “This and all following”.",
+        "notHere": "The changed repeat does not apply here."
       },
       "zone": {
         "deviceHintLabel": "On this device ({{clock}})",

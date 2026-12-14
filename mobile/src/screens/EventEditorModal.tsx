@@ -98,6 +98,7 @@ import {
   zoneSaveRefusalText,
   zoneSaveStep,
   zoneScopeAnnouncement,
+  scopeSwitchAnnouncement,
   zoneSituationOf,
   importEditorPeople,
   importInto,
@@ -275,6 +276,7 @@ import {
   bothOnClocks,
   edgeZoneEntry,
   editorScopeSwitch,
+  editorRepeatLine,
   editorZoneFormOf,
   editorZoneSetup,
   editorZoneView,
@@ -1816,19 +1818,18 @@ export default function EventEditorModal({
   // will save it (DESIGN-series-time-zone.md, stage 12, part 3), on the zone
   // it is saved with — the stored or chosen one, which the views, the
   // providers and every carry read its end on, also where the other fields
-  // stand on the device's clock or on UTC. The field's label names that zone
+  // stand on another clock (a switch leaves the start on one until the save
+  // settles it, H8) or on UTC. The field's label names that zone
   // (`seriesEndClockName`). Any other rule — a file's included
   // (`importedRule`) — keeps the typed day until it is saved (`settledEnd`,
   // 141a), on the zone the save writes. Never the digits of a UTC day for a
   // timed series on a zone (D6): without a frame, the start the rule was
-  // noted at, read in the scope's frame (`ruleFrames.noted`; under "Nur
-  // dieser Termin" as it was set), or the stored start. Mirrors the desktop.
+  // noted at, read in the scope's frame (`ruleFrames.noted`), or the stored
+  // start. "Nur dieser Termin" shows no field (H14). Mirrors the desktop.
   const storedRule = !!original?.recurrence?.rrule;
+  const notedStart = ruleSetAt !== null && ruleFrames !== null ? ruleFrames.noted : null;
   const endFactsStart = storedRule
-    ? (ruleFrame?.written ??
-      (ruleSetAt !== null ? (ruleFrames?.noted ?? ruleSetAt.at) : null) ??
-      original?.start ??
-      null)
+    ? (ruleFrame?.written ?? notedStart ?? original?.start ?? null)
     : null;
   // The day the repeat field derives the parts a rule leaves to its start
   // from (a monthly or yearly day it does not name, the end it offers), read
@@ -1850,16 +1851,10 @@ export default function EventEditorModal({
   });
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
-  // the rule's, and for an all-day form the zone its save writes; for "Nur
-  // dieser Termin" the series' own, on the series' kind: a series of days
-  // reads its end on this device's days (48a), even where the occurrence
-  // gets times. Mirrors the desktop.
-  const repeatEndZone = onlyTheOccurrence
-    ? seriesZoneOf(original ?? {})
-    : allDay
-      ? view.start.zone
-      : view.ruleZone;
-  const repeatEndAllDay = onlyTheOccurrence ? (original?.all_day ?? false) : allDay;
+  // the rule's, and for an all-day form the zone its save writes. "Nur
+  // dieser Termin" shows no field, only its line (H14). Mirrors the desktop.
+  const repeatEndZone = allDay ? view.start.zone : view.ruleZone;
+  const repeatEndAllDay = allDay;
   const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
   const endFacts = useMemo(
     (): FieldEndFacts | null =>
@@ -1880,7 +1875,9 @@ export default function EventEditorModal({
     const rule = (
       moved ? shownRule.rrule : answered ? recurrence : original.recurrence?.rrule
     )?.trim();
-    if (!rule) return asReceived ? t('dialogs.event.recurrence.none') : '';
+    // A row its provider changed carries no rule of its own, and its series
+    // is not read for it: no line, never „Keine“ (H18).
+    if (!rule) return asReceived && !isProviderOverride(original) ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored (87b): otherwise they say it themselves.
     if (!asReceived && !pickerMisreadsRule(rule)) return '';
@@ -1921,6 +1918,13 @@ export default function EventEditorModal({
       { t, language: i18n.language },
     );
   }, [imported, t, i18n.language]);
+  // "Nur dieser Termin" saves no rule: its repeat is a line to read, the
+  // series' rule as stored and where it can be changed (H14, H19); none for
+  // a row its provider changed (H18). Mirrors the desktop.
+  const occurrenceRepeat = useMemo(
+    () => (fieldsLocked ? null : editorRepeatLine(zoneSetting, { t, language: i18n.language })),
+    [fieldsLocked, zoneSetting, t, i18n.language],
+  );
 
   /** What the weekday question needs of the series as the form holds it. */
   const ruleFacts = useMemo(
@@ -3676,13 +3680,14 @@ export default function EventEditorModal({
    *  its deletions, the start it was set at, the answers and what the save
    *  measures against — and its picks stay for a way back. Nothing waits:
    *  the editor holds the series itself and loads none. One sentence says
-   *  what changed (H12), once the list is closed, with the focus on the
-   *  field. An untouched form stays untouched (`setsTimes`): its fields are
-   *  read on the clocks of the scope chosen, keeping their instants. Mirrors
-   *  the desktop's `onScopeChange`. */
+   *  what changed (H12), and that a rule changed elsewhere does not apply
+   *  under "Nur dieser Termin" (H17), once the list is closed, with the
+   *  focus on the field. An untouched form stays untouched (`setsTimes`):
+   *  its fields are read on the clocks of the scope chosen, keeping their
+   *  instants. Mirrors the desktop's `onScopeChange`. */
   const onScopeChange = (next: EditScope) => {
     if (next === editScope) return;
-    const { switched, back, view: after, setsTimes } = editorScopeSwitch({
+    const { switched, back, view: after, setsTimes, repeatLeft } = editorScopeSwitch({
       setting: zoneSetting,
       values: {
         calendars,
@@ -3699,8 +3704,12 @@ export default function EventEditorModal({
       untouched: loadedForm.current != null && loadedForm.current === formNowRef.current,
     });
     setEditScope(next);
-    // Times the core cannot read: the save refuses them.
-    if (switched === null || after === null) return;
+    // Times the core cannot read: the save refuses them. A rule left behind
+    // is still said (H17).
+    if (switched === null || after === null) {
+      afterZoneDialog(scopeButtonRef, scopeSwitchAnnouncement(null, repeatLeft, t));
+      return;
+    }
     if (setsTimes) {
       setTimes({
         ...times,
@@ -3723,17 +3732,21 @@ export default function EventEditorModal({
     }
     afterZoneDialog(
       scopeButtonRef,
-      zoneScopeAnnouncement({
-        view: after,
-        switched,
-        // A pick of no zone is named as the list showed it before.
-        pickedIn: view.kind,
-        timesBack: back !== null,
-        allDay,
-        fields: switched.fields,
-        language: i18n.language,
+      scopeSwitchAnnouncement(
+        zoneScopeAnnouncement({
+          view: after,
+          switched,
+          // A pick of no zone is named as the list showed it before.
+          pickedIn: view.kind,
+          timesBack: back !== null,
+          allDay,
+          fields: switched.fields,
+          language: i18n.language,
+          t,
+        }),
+        repeatLeft,
         t,
-      }),
+      ),
     );
   };
   /** What a pick at `edge` did once it applied, said after the picker or the
@@ -4335,15 +4348,21 @@ export default function EventEditorModal({
       )}
 
       {/* Recurrence — RRULE builder (freq / interval / weekly days / monthly
-          mode / end). Hidden when editing a single occurrence (the standalone
-          it becomes is non-recurring); shown for new events + whole-series edits. */}
+          mode / end), for new events, a series and its tail. "Nur dieser
+          Termin" saves no rule: a line says the series' rule and where it can
+          be changed (H14, H19); none for a row its provider changed (H18). */}
       {fieldsLocked ? (
-        <ReadOnlyField
-          label={t('dialogs.event.recurrence.label')}
-          value={asReceived ? repeatSentence : importRepeatSentence}
-        />
+        (asReceived ? repeatSentence : importRepeatSentence) !== '' && (
+          <ReadOnlyField
+            label={t('dialogs.event.recurrence.label')}
+            value={asReceived ? repeatSentence : importRepeatSentence}
+          />
+        )
+      ) : onlyTheOccurrence ? (
+        occurrenceRepeat !== null && (
+          <ReadOnlyField label={t('dialogs.event.recurrence.label')} value={occurrenceRepeat} />
+        )
       ) : (
-        !(isOccurrence && editScope === 'occurrence') && (
           <>
           {repeatSentence !== '' && (
             // Its own label: the controls below carry `recurrence.label`.
@@ -4377,7 +4396,6 @@ export default function EventEditorModal({
             clockName={seriesEndClockName(repeatEndZone, repeatEndAllDay, deviceZone)}
           />
           </>
-        )
       )}
 
       {zonePickerOpen && (

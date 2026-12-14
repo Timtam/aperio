@@ -220,6 +220,9 @@ import {
   zoneChangesOf,
   zonePickAnnouncement,
   zoneScopeAnnouncement,
+  occurrenceRepeatLine,
+  repeatLeftBehind,
+  scopeSwitchAnnouncement,
   zoneSaveRefusalText,
   zoneSaveStep,
   zoneSituationOf,
@@ -1403,9 +1406,9 @@ export function EventDialog({
   // its answers back (H11), and one sentence says what changed (H12).
   const deviceZone = deviceZoneName();
   // "Nur dieser Termin" carries its series' rule, which its save never
-  // writes (an occurrence owns none): the rule's words and its end day stay
-  // on the series' zone and kind as the row opened, whatever the
-  // occurrence's own edges stand on and whether it is given times.
+  // writes (an occurrence owns none): a line to read says it, on the
+  // series' zone and kind as the row opened, whatever the occurrence's own
+  // edges stand on and whether it is given times (H14).
   const onlyTheOccurrence = isOccurrence && editScope === 'occurrence';
   // The whole series edited from one of its occurrences: the fields hold
   // that occurrence, the core reads the series' head as opened once it is
@@ -1646,10 +1649,10 @@ export function EventDialog({
    *  in (`RuleSetAt`); where no frame reads it, as it was set. */
   const ruleSetAtHere = ruleSetAtIn(ruleFrame, ruleSetAt);
   /** The start a rule changed now is set at (`RuleSetAt`): as the scope's
-   *  frame writes it. Where no frame reads the rule ("Nur dieser Termin", or
-   *  a start date or time half typed) the field shows it unmoved, as noted:
-   *  it keeps the start it was noted at, or the opened one, which a switch
-   *  or a start named again reads in the scope's frame. */
+   *  frame writes it. Where no frame reads the rule (a start date or time
+   *  half typed, or a stored event given one) the field shows it unmoved,
+   *  as noted: it keeps the start it was noted at, or the opened one, which
+   *  a switch or a start named again reads in the scope's frame. */
   const noteRuleStart = (): RuleSetAt | null =>
     event ? notedRuleStart(ruleFrame, ruleSetAt, event.start, event.all_day) : null;
   // The rule "this and all following" — or the whole series — writes, shown in
@@ -1701,23 +1704,21 @@ export function EventDialog({
   // start the rule is written at, the kind, and the zone it is saved with —
   // the stored or chosen one, which the views, the providers and every carry
   // read its end on. That is the series' zone also where the other fields
-  // stand on another clock ("Nur dieser Termin" on the occurrence's own) or
-  // on UTC (a zone this device cannot use): a `…T235959Z` end means another day on
-  // another clock. The field's label names that zone (`seriesEndClockName`).
+  // stand on another clock (a switch leaves the start on one until the save
+  // settles it, H8) or on UTC (a zone this device cannot use): a `…T235959Z`
+  // end means another day on another clock. The field's label names that zone (`seriesEndClockName`).
   // Any other rule — a new series, an event that becomes one, a prefill, a
   // file's (`importedRule`) — keeps the typed day until it is saved
   // (`settledEnd`, 141a), on the zone the save writes, which the label names
   // too. Never the digits of a UTC day for a timed series on a zone (D6):
   // without a frame, the start the rule was noted at (`noteRuleStart`), read
-  // in the scope's frame (`ruleFrames.noted`; under "Nur dieser Termin" as
-  // it was set), or the stored start.
+  // in the scope's frame (`ruleFrames.noted`), or the stored start. "Nur
+  // dieser Termin" shows no field (H14).
   const endFactsSeries = wholeSeriesMaster ?? event;
   const storedRule = !!endFactsSeries?.recurrence?.rrule;
+  const notedStart = ruleSetAt !== null && ruleFrames !== null ? ruleFrames.noted : null;
   const endFactsStart = storedRule
-    ? (ruleFrame?.written ??
-      (ruleSetAt !== null ? (ruleFrames?.noted ?? ruleSetAt.at) : null) ??
-      endFactsSeries?.start ??
-      null)
+    ? (ruleFrame?.written ?? notedStart ?? endFactsSeries?.start ?? null)
     : null;
   // The day the repeat field derives the parts a rule leaves to its start
   // from (a monthly or yearly day it does not name, the end it offers), read
@@ -1725,23 +1726,21 @@ export function EventDialog({
   // this device's days where the form's kind is not the series'. The form's
   // start date where the rule is written from it; the series' own start
   // where the whole series opened from an occurrence writes it there; and
-  // where no frame reads a rule a later scope may write (a stored one, or
-  // any an occurrence gets) the start it is noted at (`noteRuleStart`), read
-  // in the scope's frame as `endFactsStart` reads it. So
-  // those parts stay unmoved with the rest of it, also where the fields
-  // stand on another clock (the occurrence's own), and a change writes them
-  // at the start the save moves the rule from.
+  // where no frame reads a rule a later scope may write (a start half typed)
+  // the start it is noted at (`noteRuleStart`), read in the scope's frame as
+  // `endFactsStart` reads it. So those parts stay unmoved with the rest of
+  // it, also where the fields stand on another clock, and a change writes
+  // them at the start the save moves the rule from.
   const ruleStartDay = (() => {
     if (!isEdit || !event) return fields.start.date;
     const seriesAllDay = endFactsSeries?.all_day ?? false;
-    // An occurrence its calendar changed carries no rule, so its row names
-    // no series zone (`seriesZoneOf`): until the series loads, its own zone
-    // stands in.
+    // An occurrence whose row carries no rule (a series that no longer
+    // repeats, opened at one of its places, H16) names no series zone
+    // (`seriesZoneOf`): its own zone stands in.
     const zone =
       seriesZone ??
       (isOccurrence && !event.recurrence && !wholeSeriesMaster ? (event.tzid ?? null) : null);
-    // As noted, read in the scope's frame (`ruleFrames.noted`); under "Nur
-    // dieser Termin", which writes no rule, as it was set.
+    // As noted, read in the scope's frame (`ruleFrames.noted`).
     return ruleStartDayOf({
       frames: ruleFrames,
       ruleSetAt,
@@ -1755,16 +1754,10 @@ export function EventDialog({
   })();
   // The zone the repeat's end day is read on, the series' own; not the
   // zone of the event's end edge ("Zeitzone Ende"), which may differ (E7):
-  // the rule's, and for an all-day form the zone its save writes; for "Nur
-  // dieser Termin" the series' own, on the series' kind: a series of days
-  // reads its end on this device's days (48a), even where the occurrence
-  // gets times.
-  const repeatEndZone = onlyTheOccurrence
-    ? seriesZoneOf(event ?? {})
-    : form.allDay
-      ? view.start.zone
-      : view.ruleZone;
-  const repeatEndAllDay = onlyTheOccurrence ? (event?.all_day ?? false) : form.allDay;
+  // the rule's, and for an all-day form the zone its save writes. "Nur
+  // dieser Termin" shows no field, only its line (H14).
+  const repeatEndZone = form.allDay ? view.start.zone : view.ruleZone;
+  const repeatEndAllDay = form.allDay;
   const repeatEndFactsTzid = storedRule ? repeatEndZone : null;
   const endFacts = useMemo(
     (): FieldEndFacts | null =>
@@ -1787,7 +1780,9 @@ export function EventDialog({
     const rrule = (
       moved ? shownRule.rrule : answered ? form.rrule : stored.recurrence?.rrule
     )?.trim();
-    if (!rrule) return asReceived ? t('dialogs.event.recurrence.none') : '';
+    // A row its provider changed carries no rule of its own, and its
+    // series is not read for it: no line, never „Keine“ (H18).
+    if (!rrule) return asReceived && !isProviderOverride(stored) ? t('dialogs.event.recurrence.none') : '';
     // In the editable editor only where the controls would show another rule
     // than the one stored: otherwise they say it themselves.
     if (!asReceived && !pickerMisreadsRule(rrule)) return '';
@@ -1842,6 +1837,17 @@ export function EventDialog({
       { t, language: i18n.language },
     );
   }, [imported, t, i18n.language]);
+  // "Nur dieser Termin" saves no rule: its repeat is a line to read, the
+  // series' rule as stored and where it can be changed (H14, H19); none for
+  // a row its provider changed (H18). The occurrence's row carries its
+  // series' rule, zone and kind.
+  const occurrenceRepeat = useMemo(
+    () =>
+      onlyTheOccurrence && event && !fieldsLocked
+        ? occurrenceRepeatLine(event, { t, language: i18n.language })
+        : null,
+    [onlyTheOccurrence, event, fieldsLocked, t, i18n.language],
+  );
 
   // Live mirror of the form for the pristine check below — a ref, so the reset
   // effect reads the CURRENT form without listing it as a dep (which would
@@ -2516,10 +2522,11 @@ export function EventDialog({
    *  its deletions, the start it was set at, and what the save measures
    *  against — and its picks stay for a way back. A save or a list waiting
    *  for the series' load is cancelled: it was asked of the scope left. One
-   *  sentence says what changed (H12). An untouched form stays untouched:
-   *  its baseline brings the edges of the scope chosen once its series is
-   *  loaded (`formBaseline`), and the private reminders still landing after
-   *  it reach it. */
+   *  sentence says what changed (H12), and that a rule changed elsewhere
+   *  does not apply under "Nur dieser Termin" (H17). An untouched form
+   *  stays untouched: its baseline brings the edges of the scope chosen
+   *  once its series is loaded (`formBaseline`), and the private reminders
+   *  still landing after it reach it. */
   const onScopeChange = (next: EditScope) => {
     if (next === editScope) return;
     const current = formRef.current;
@@ -2533,8 +2540,20 @@ export function EventDialog({
     saveAfterLoadRef.current = false;
     scopeSwitchRef.current += 1;
     setEditScope(next);
+    // "Nur dieser Termin" shows the series' rule, which its save keeps: a
+    // rule changed under another scope stays in the form for a switch back,
+    // and is said once not to apply here (H17).
+    const repeatLeft =
+      next === 'occurrence' &&
+      isOccurrence &&
+      event != null &&
+      repeatLeftBehind(event, back?.rrule ?? current.rrule);
     // Times the core cannot read: the save refuses them.
-    if (switched === null) return;
+    if (switched === null) {
+      const said = scopeSwitchAnnouncement(null, repeatLeft, t);
+      if (said !== null) announce(said);
+      return;
+    }
     const after: FormState = {
       ...current,
       zoneState: switched.state,
@@ -2552,7 +2571,7 @@ export function EventDialog({
     };
     if (back !== null || !untouched(current, appliedInitialRef.current)) setForm(after);
     if (back !== null) setRuleSetAt(back.ruleSetAt);
-    const said = zoneScopeAnnouncement({
+    const said = scopeSwitchAnnouncement(zoneScopeAnnouncement({
       view: eventZoneView(zoneFormFor(after, next)) ?? HELD_BACK_ZONE_VIEW,
       switched,
       // A pick of no zone is named as the list showed it before.
@@ -2562,7 +2581,7 @@ export function EventDialog({
       fields: switched.fields,
       language: i18n.language,
       t,
-    });
+    }), repeatLeft, t);
     if (said !== null) announce(said);
   };
 
@@ -5149,10 +5168,19 @@ export function EventDialog({
         )}
 
         {fieldsLocked ? (
-          <ReadOnlyField
-            label={t('dialogs.event.recurrence.label')}
-            value={asReceived ? repeatSentence : importRepeatSentence}
-          />
+          (asReceived ? repeatSentence : importRepeatSentence) !== '' && (
+            <ReadOnlyField
+              label={t('dialogs.event.recurrence.label')}
+              value={asReceived ? repeatSentence : importRepeatSentence}
+            />
+          )
+        ) : onlyTheOccurrence ? (
+          // Its own line, before "Anwenden auf": the rule this scope keeps,
+          // and the scopes that change it (H14, H19). Two sentences, which
+          // the field shows whole.
+          occurrenceRepeat !== null && (
+            <ReadOnlyText label={t('dialogs.event.recurrence.label')} value={occurrenceRepeat} />
+          )
         ) : (
           <>
           {/* A rule the controls cannot hold is shown by them as a DIFFERENT

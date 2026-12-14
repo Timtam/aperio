@@ -23,7 +23,7 @@ In the event dialog you can also set:
 - a **color label** (with a color dot in the picker),
 - a **reminder** (see [Chapter 07](/guides/tutorial/07-notifications/)),
 - **attendees** (name and/or email address),
-- a **recurrence** (see below).
+- a **repeat** (see below).
 
 > **Start and end are linked:** moving the **start** slides the **end** by the
 > same amount, so the duration is preserved — across midnight and across
@@ -199,7 +199,7 @@ In the event dialog you can also set:
 
 ## Recurring events
 
-Under **Recurrence** in the event dialog you choose a pattern:
+Under **Repeat** in the event dialog you choose a pattern:
 
 - daily, weekly (with weekdays), monthly, yearly,
 - an **end** (never, after X times, until a date).
@@ -208,7 +208,7 @@ The calendars under **This device** on the phone offer no repeat: Aperio does
 not write repeat rules there yet. Create a series in another calendar.
 
 When editing or deleting a recurring event, Aperio asks up front whether the
-change should apply to **only this occurrence**, **this and all following**, or
+change should apply to **this occurrence only**, **this and all following**, or
 the **whole series** — the same three scopes other calendars (Google, Outlook)
 offer. **This and all following** splits the series at the chosen occurrence:
 the earlier occurrences stay untouched, and this one plus every later one are
@@ -264,7 +264,13 @@ a rule that cannot move says so there and when you save. Switching the whole
 series between all-day and a time of day keeps a deleted occurrence on the day
 you saw it on, and an all-day series that gets a time of day gets your
 device's time zone with it (or UTC, where the calendar does not store it). When you carry such a change to the other copies
-of the appointment, each copy that repeats moves the same way. The editor's title
+of the appointment, each copy that repeats moves the same way.
+**This occurrence only** changes a single occurrence, which has no repeat of
+its own. Instead of the field, a line to read stands there, such as “Repeat:
+every Wednesday. You can change it under “Whole series” or “This and all
+following”.” It names the series' stored rule with its last occurrence, on the
+series' clock. For an occurrence another calendar app changed on its own, no
+line stands there. The editor's title
 names your choice, such as **Edit this occurrence only**, and is read out when
 the editor opens. On the desktop the form repeats it as the read-only field
 **Apply to**, which `Tab` reaches like every other field.
@@ -480,7 +486,10 @@ the time zone of its edge:
   back at **Whole series** it applies again, and Aperio applies it again when
   you save, asking where it needs to. Where a clock
   changes, a time zone you chose does not apply, or answers are taken back,
-  Aperio says so once. On the desktop, Aperio loads the series for this:
+  Aperio says so once. If you changed the repeat and switch to **This
+  occurrence only**, the change stays in the form for the way back, and
+  Aperio says in the same sentence: “The changed repeat does not apply
+  here.” On the desktop, Aperio loads the series for this:
   where it cannot, it says so at each switch to **This and all following**
   or **Whole series**; another switch tries again. Where saving still waits
   for the series, a switch cancels it; save again then.

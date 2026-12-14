@@ -156,6 +156,20 @@ describe('EventDialog → a calendar Aperio cannot write to', () => {
       .toBeNull();
   });
 
+  it('says an event of its own repeats on nothing', async () => {
+    await open();
+    expect(field(/^wiederholung$|^repeat$/i).value).toBe('Keine');
+  });
+
+  it('names no repeat for a single change of a series, whose row carries no rule (H18)', async () => {
+    // Its series is not read for it: no line, rather than a wrong „Keine“.
+    await open(vi.fn(), {
+      ...HOLIDAY,
+      id: 'ev-feed::rid::2026-11-29T00:00:00Z',
+    } as unknown as CalendarEvent);
+    expect(screen.queryByLabelText(/^wiederholung$|^repeat$/i)).toBeNull();
+  });
+
   it('writes a colour chosen on a single change under its own id', async () => {
     // A moved occurrence of a feed's series: colours are looked up by exact
     // id, so under the series' id the colour went to every other occurrence.
