@@ -14,12 +14,19 @@ const DAY = 86_400_000;
 
 /** The first day of 2026 the device's clock changes on, and whether its
  *  clock then shows a later time (spring); `null` on a clock that never
- *  changes (UTC on CI). */
+ *  changes (UTC on CI), or changes by another than a whole hour or before
+ *  midnight. */
 function deviceChange(): { day: Date; later: boolean } | null {
   for (let d = 2; d <= 365; d++) {
     const noon = new Date(2026, 0, d, 12).getTimezoneOffset();
     const before = new Date(2026, 0, d - 1, 12).getTimezoneOffset();
-    if (noon !== before) return { day: new Date(2026, 0, d), later: noon < before };
+    if (noon === before) continue;
+    // The cases near midnight need a whole hour, changed after the day
+    // before has ended: Lord Howe's half hour moves 00:30 only to midnight,
+    // and Greenland's change at 23:00 skips 23:30.
+    const lastMinute = new Date(2026, 0, d - 1, 23, 59).getTimezoneOffset();
+    if (Math.abs(noon - before) !== 60 || lastMinute !== before) return null;
+    return { day: new Date(2026, 0, d), later: noon < before };
   }
   return null;
 }

@@ -24,12 +24,19 @@ const dayAfter = (iso: string | Date, days: number) => {
 };
 
 /** The first day of 2026 the device's clock changes on, and whether it then
- *  shows a later time (spring); `null` on a clock that never changes. */
+ *  shows a later time (spring); `null` on a clock that never changes, or
+ *  changes by another than a whole hour or before midnight. */
 function deviceChange(): { day: Date; later: boolean } | null {
   for (let d = 2; d <= 365; d++) {
     const noon = new Date(2026, 0, d, 12).getTimezoneOffset();
     const before = new Date(2026, 0, d - 1, 12).getTimezoneOffset();
-    if (noon !== before) return { day: new Date(2026, 0, d), later: noon < before };
+    if (noon === before) continue;
+    // The cases near midnight need a whole hour, changed after the day
+    // before has ended: Lord Howe's half hour moves 00:30 only to midnight,
+    // and Greenland's change at 23:00 skips 23:30.
+    const lastMinute = new Date(2026, 0, d - 1, 23, 59).getTimezoneOffset();
+    if (Math.abs(noon - before) !== 60 || lastMinute !== before) return null;
+    return { day: new Date(2026, 0, d), later: noon < before };
   }
   return null;
 }
@@ -148,6 +155,25 @@ describe('a single or one occurrence dropped on a day', () => {
     await expect(
       moveEventToDay(occ, dayAfter(occ.start, 1), 'occurrence', null, { onLanded: landed }),
     ).rejects.toBeInstanceOf(OriginalKeptError);
+    expect(landed).toHaveBeenCalledWith('2026-03-08T16:00:00.000Z');
+  });
+
+  it('says where a carved-out copy landed when its original could not be skipped', async () => {
+    const occ = single({
+      id: 'e1@2026-03-07T17:00:00.000Z',
+      series_id: 'e1',
+      occurrence_start: '2026-03-07T17:00:00.000Z',
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: [] },
+    } as Partial<CalendarEvent>);
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === 'add_event_exdate'
+        ? Promise.reject({ code: 'forbidden', message: 'no' })
+        : Promise.resolve({ id: 'copy', title: 'Call', calendar_id: 'c1' }),
+    );
+    const landed = vi.fn();
+    await expect(
+      moveEventToDay(occ, dayAfter(occ.start, 1), 'occurrence', null, { onLanded: landed }),
+    ).rejects.toMatchObject({ code: 'network' });
     expect(landed).toHaveBeenCalledWith('2026-03-08T16:00:00.000Z');
   });
 

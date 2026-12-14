@@ -1065,8 +1065,14 @@ export function WeekView() {
         // stands — so the grid reads again (decision 277).
         invalidateData();
         // In words, a provider's refusal included (decisions 243-253: a move
-        // that would drop occurrences of the series says what and how many).
-        announce(eventWriteErrorMessage(err, t));
+        // that would drop occurrences of the series says what and how many);
+        // where a later step failed after the row landed, also where it
+        // starts now (K1).
+        announce(
+          minute === null
+            ? withLandedAfter(eventWriteErrorMessage(err, t), ev, dayKey, landed, fmt, t)
+            : eventWriteErrorMessage(err, t),
+        );
       }
     },
     [announce, t, i18n.language, fmt, invalidateData, clockAt, calendarById, calendars, askLoss],

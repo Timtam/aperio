@@ -508,10 +508,13 @@ export interface MoveOptions {
    *  a date, an end the 105a guard alone reads as a cut moves as the end of
    *  its own date (`carriedEnd`, 140a). Not found, the 105a reading. */
   calendar?: EndsByDateCalendar | null;
-  /** Where the dragged row's start landed, once it is written (a carved-out
-   *  copy's also where its original stayed, 277). A drop on a day keeps its
-   *  time of day on its own clock, so on this device it can start at another
-   *  time, or in rare weeks on another day (K1, K6); the caller says where. */
+  /** Where the dragged row's start landed, once it is written: also where a
+   *  later step of the same move then fails (a carved-out copy whose
+   *  original stayed or could not be skipped, a colour that did not follow,
+   *  277), never where the write itself fails, which may not have landed. A
+   *  drop on a day keeps its time of day on its own clock, so on this device
+   *  it can start at another time, or in rare weeks on another day (K1, K6);
+   *  the caller says where. */
   onLanded?: (start: string) => void;
 }
 
@@ -614,6 +617,8 @@ export async function moveEventToSlot(
         openedAllDay: event.all_day,
       }),
     });
+    // It stands from here on, whatever a later step does (277).
+    options.onLanded?.(newStart);
     // Exchange will not move an exception past a neighbouring occurrence and
     // detaches it as a single with an id of its own. A colour Aperio keeps on
     // the device, keyed by the override's id, follows it there.
@@ -623,7 +628,6 @@ export async function moveEventToSlot(
         () => undefined,
       );
     }
-    options.onLanded?.(newStart);
     return true;
   }
 
@@ -650,6 +654,9 @@ export async function moveEventToSlot(
       ...organizerOf(event),
       ...inviteWayOf(event),
     });
+    // The copy stands from here on, whatever the skip does (277), and the
+    // caller says where.
+    options.onLanded?.(newStart);
     // The standalone copy stands: a busy provider that kept the occurrence
     // in its series is said as a move whose original stayed — dragging again
     // would make a second copy; any other failure of the skip is a later
@@ -657,8 +664,6 @@ export async function moveEventToSlot(
     const removed = await removeOriginalAfterCopy('skip', () =>
       addEventExdate(write.seriesId, write.occurrence, event.calendar_id),
     );
-    // The copy landed either way, and the caller says where.
-    options.onLanded?.(newStart);
     if (!removed) throw new OriginalKeptError(created.title, event.calendar_id);
     return true;
   }

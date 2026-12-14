@@ -176,4 +176,13 @@ describe('a drop on a day in the week view', () => {
     expect(said).toContain('das Original in „work“');
     expect(said).toContain('„Call“ beginnt auf deinem Gerät jetzt am 14. Mai 2026 um 10:15');
   });
+
+  it('names the moved time after a later step failed', async () => {
+    const said = await dropOn14May(
+      new Date(2026, 4, 14, 10, 15).toISOString(),
+      undefined,
+      { code: 'network', message: 'skip: forbidden: no' } as unknown as Error,
+    );
+    expect(said).toContain('„Call“ beginnt auf deinem Gerät jetzt am 14. Mai 2026 um 10:15');
+  });
 });

@@ -3356,13 +3356,16 @@ Tage auf ihrer Uhr (K6, `moveSeriesInstant`), statt die Tage aus dem auf dem
 Gerät verschobenen Beginn zu lesen; daraus wurde nahe Mitternacht auf der
 Uhr der Serie in einer Woche, in der die beiden Uhren verschieden
 umstellen, ein Tag zu viel oder zu wenig. Das Ablegen im Stundenraster
-bleibt Gerätezeit (T13). `onLanded` meldet den neuen Beginn (auch einer
-herausgelösten Kopie, deren Original stehen blieb, 277), und Woche und
-Monat sagen „… verschoben, auf deinem Gerät jetzt um …“ an, wo die Uhrzeit
-auf dem Gerät gewandert ist oder der Tag ein anderer ist
-(`dayDropSentence`); wo statt des Verschiebens die zurückgekehrten
-gelöschten Termine (253) oder das stehen gebliebene Original (277) gesagt
-werden, folgt „Auf deinem Gerät beginnt er jetzt am … um …“
+bleibt Gerätezeit (T13). `onLanded` meldet den neuen Beginn, sobald er
+geschrieben ist, auch wo ein späterer Schritt desselben Verschiebens
+scheitert (eine herausgelöste Kopie, deren Original stehen blieb oder sich
+nicht ausnehmen ließ, eine Farbe, die nicht folgte, 277); nie, wo das
+Schreiben selbst scheitert, da es vielleicht nicht ankam. Woche und Monat
+sagen „… verschoben, auf deinem Gerät jetzt um …“ an, wo die Uhrzeit auf
+dem Gerät gewandert ist oder der Tag ein anderer ist (`dayDropSentence`);
+wo statt des Verschiebens die zurückgekehrten gelöschten Termine (253), das
+stehen gebliebene Original (277) oder ein gescheiterter späterer Schritt
+gesagt werden, folgt „„Titel“ beginnt auf deinem Gerät jetzt am … um …“
 (`withLandedAfter`). Die Hilfe (Tutorial Termine, de und en) sagt, dass ein
 Termin seine Uhrzeit in seiner Zeitzone behält, wann er auf dem Gerät
 wandert und wo er landet. Ohne Rückfrage festgelegt (Toni kann es ändern):
