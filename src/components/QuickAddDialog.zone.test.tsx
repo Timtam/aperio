@@ -53,38 +53,49 @@ function onDevice(zone: string) {
   });
 }
 
+const row = (id: string, name: string, time_zones: 'all' | 'none' | string[]) =>
+  ({
+    id,
+    name,
+    read_only: false,
+    time_zones,
+    end_zone: true,
+    occurrence_zone: true,
+    clears_zone: true,
+  }) as unknown as Calendar;
+
 function inCalendar(time_zones: 'all' | 'none' | string[]) {
-  store.calendars = [
-    {
-      id: 'cal-work',
-      name: 'Arbeit',
-      read_only: false,
-      time_zones,
-      end_zone: true,
-      occurrence_zone: true,
-      clears_zone: true,
-    } as unknown as Calendar,
-  ];
+  store.calendars = [row('cal-work', 'Arbeit', time_zones)];
 }
 
-async function quickAdd(): Promise<{ tzid: string | null; end_tzid: string | null }> {
+type Written = { calendar_id: string; tzid: string | null; end_tzid: string | null };
+
+/** Quick-adds "Zahnarzt", in the calendar `pick` names where given (the
+ *  first one shown otherwise), and returns what went to the host. */
+async function quickAdd(pick?: string): Promise<Written> {
   const { QuickAddDialog } = await import('./QuickAddDialog');
   render(<QuickAddDialog isOpen onClose={() => {}} />);
   fireEvent.change(screen.getByRole('combobox', { name: /titel/i }), {
     target: { value: 'Zahnarzt' },
   });
+  if (pick !== undefined) {
+    fireEvent.change(screen.getByRole('combobox', { name: /^kalender$|^calendar$/i }), {
+      target: { value: pick },
+    });
+  }
   fireEvent.click(screen.getByRole('button', { name: /^anlegen$|^create$/i }));
   await waitFor(() =>
     expect(invokeMock.mock.calls.some((c) => c[0] === 'create_event')).toBe(true),
   );
   const create = invokeMock.mock.calls.find((c) => c[0] === 'create_event');
-  return (create?.[1] as { request: { tzid: string | null; end_tzid: string | null } }).request;
+  return (create?.[1] as { request: Written }).request;
 }
 
 afterEach(() => {
   document.body.innerHTML = '';
   invokeMock.mockClear();
   vi.restoreAllMocks();
+  store.selectedCalendarIds = new Set(['cal-work']);
 });
 
 describe('QuickAddDialog → the zones of a new appointment (E1)', () => {
@@ -110,6 +121,29 @@ describe('QuickAddDialog → the zones of a new appointment (E1)', () => {
     onDevice('Europe/Berlin');
     inCalendar('none');
     expect(await quickAdd()).toMatchObject({ tzid: null, end_tzid: null });
+  });
+
+  it('takes the zones from the calendar picked, not from the one shown first', async () => {
+    onDevice('Europe/Berlin');
+    store.selectedCalendarIds = new Set(['cal-work', 'cal-home']);
+    // Shown first: a calendar without Berlin; picked: one with every zone.
+    store.calendars = [row('cal-work', 'Arbeit', ['Asia/Tokyo']), row('cal-home', 'Privat', 'all')];
+    expect(await quickAdd('cal-home')).toMatchObject({
+      calendar_id: 'cal-home',
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    });
+  });
+
+  it('gives none where the calendar picked cannot store the zone, though the one shown first can', async () => {
+    onDevice('Europe/Berlin');
+    store.selectedCalendarIds = new Set(['cal-work', 'cal-home']);
+    store.calendars = [row('cal-work', 'Arbeit', 'all'), row('cal-home', 'Privat', ['Asia/Tokyo'])];
+    expect(await quickAdd('cal-home')).toMatchObject({
+      calendar_id: 'cal-home',
+      tzid: null,
+      end_tzid: null,
+    });
   });
 
   it('gives none on a device on UTC (26a)', async () => {

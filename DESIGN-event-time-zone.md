@@ -3305,11 +3305,16 @@ am Handy `quickAddZones` (`mobile/src/state/quickAddZones.ts`); Magic Tap und
 Anfrage (`zone` in `AperioShortcuts.swift`), und das Abarbeiten der Warteschlange
 gibt sie dem Kern. `withCreatedSeriesZone` und `preserveRecurrenceZone` sind
 weg: Der Stempel traf keinen Termin mehr, weil jede Anlage, die eine Regel
-trägt, ihn abschaltete und ihre Zonen selbst nennt. Die Hilfe sagt in „Ein Termin zeigt
-nach dem Speichern die Zeitzone UTC“, dass ein neuer Termin die Zone des
-Geräts bekommt, im Editor, mit „Termin schnell anlegen“ und mit Siri, und
-bei Android, dass nur noch die Kopie eines Termins ohne eigene Zone dort UTC
-zeigt. Ohne Rückfrage festgelegt (Toni kann es ändern):
+trägt, ihn abschaltete und ihre Zonen selbst nennt. Die Hilfe sagt in „Ein
+Termin zeigt nach dem Speichern in Aperio die Zeitzone UTC“, dass ein neuer
+Termin die Zone des Geräts bekommt, wo sein Kalender sie speichern kann, im
+Editor, mit „Termin schnell anlegen“ und mit Siri, und bei Android, dass ein
+Termin ohne eigene Zone, den du dorthin kopierst, verschiebst oder
+importierst, dort weiter in UTC steht (`applyZones` schreibt `UTC` für eine
+neue Zeile ohne Zone). Schnell-Hinzufügen liest eine Uhrzeit, die die Uhr
+überspringt, weiter vorwärts, statt sie wie der Editor abzulehnen (H5); das
+war vor 3.1 ebenso und steht in TODO.md. Ohne Rückfrage festgelegt (Toni
+kann es ändern):
   - **Das Handy liest die Kalender beim Speichern noch einmal,** wo das
     Laden beim Öffnen noch nicht da ist, damit die Fakten des Kalenders
     entscheiden und nicht das „alle Zonen“ des Kerns für einen Kalender, den

@@ -125,9 +125,10 @@ export const createEvent = async (
   request: { calendar_id: string; use_calendar_defaults?: boolean } & NewEvent,
 ): Promise<CalendarEvent> => {
   // The zones go as `request` names them: every caller names its own (the
-  // editors and quick add the core's, E1; a copy, a tail or an import the
-  // zones it keeps, decision 262), so nothing stamps one here. Mirrors the
-  // desktop.
+  // editors, a series' tail and quick add the core's, E1; a carved-out
+  // occurrence the ones it stood on, E6, T9; a copy and an import the
+  // source's, decisions 262 and 136a), so nothing stamps one here. Mirrors
+  // the desktop.
   let json: string;
   try {
     json = await CalFfi.createEventJson(JSON.stringify(request));

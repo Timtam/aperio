@@ -981,13 +981,14 @@ export function movedSeriesUntil(
  * The host's current IANA time zone as the runtime spells it (e.g.
  * `America/New_York`, or `Asia/Calcutta` from V8), or `null` when it reports
  * none, a UTC name, or a name tzdata does not know (`+00:00`, `Etc/Unknown`):
- * the same rule a stored zone is read by, so a series stamped here repeats
- * where the views and the reminders will read it.
+ * the same rule a stored zone is read by. The expansion reads a series of
+ * days on it (48a); a new event's zone is the core's (`newEventZones`, E1).
  */
 export function localTimeZone(): string | null {
   let tz: string | undefined;
   // Only the runtime's read is guarded. The rule below throws when its door is
-  // not installed, and swallowing that would quietly stop every stamp.
+  // not installed, and swallowing that would quietly read every series of
+  // days on UTC.
   try {
     // The formatter is memoised, its ANSWER is not: building one costs real
     // time and every all-day series on screen asks (48a), while a device that

@@ -141,8 +141,10 @@ export interface CreateEventRequest extends NewEvent {
 }
 
 /** Create an event with the zones `request` names, as they are: every caller
- *  names its own (the editors and quick add the core's, E1; a copy, a tail or
- *  an import the zones it keeps, decision 262), so nothing stamps one here. */
+ *  names its own (the editors, a series' tail and quick add the core's, E1; a
+ *  carved-out occurrence the ones it stood on, E6, T9; a copy, a duplicate
+ *  and an import the source's, decisions 262 and 136a), so nothing stamps
+ *  one here. */
 export const createEvent = (request: CreateEventRequest) =>
   invoke<CalendarEvent>('create_event', { request });
 

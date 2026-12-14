@@ -232,8 +232,10 @@ struct CreateEventIntent: AppIntent {
       "title": eventTitle,
       "startsAt": isoFormatter.string(from: date),
       "at": isoFormatter.string(from: Date()),
-      // The clock the time was spoken on: the app gives the event this zone
-      // (E1), even when it drains the request after the phone changed zone.
+      // The clock the time was spoken on: the app asks the core for the
+      // event's zone with it (E1; none where the calendar cannot store it or
+      // the phone is on UTC), even when it drains the request after the
+      // phone changed zone.
       "zone": TimeZone.current.identifier,
     ]
     if let id = pickedId(calendar.id) { payload["calendarId"] = id }

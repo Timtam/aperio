@@ -1193,9 +1193,17 @@ Vorschläge sind nicht aufgenommen.
       Kern sie für den Kalender nennt; `withCreatedSeriesZone` ist weg.
       Offen: 3.2 bis 3.9 und die Live-Messungen.
 - [ ] **Termin duplizieren am Handy.** Der Desktop dupliziert einen Termin
-      (Strg+D in Tag- und Agenda-Ansicht, `src/state/duplicateActions.ts`),
+      (Strg+D in Tag- und Agenda-Ansicht, `src/components/duplicateActions.ts`),
       das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der
       Kartierung zu Stufe 3 (wf_de5fcbe4-db8).
+- [ ] **Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit nicht ab.**
+      Der Editor lehnt 02:30 am Tag der Umstellung auf Sommerzeit ab (H5,
+      100a); Schnell-Hinzufügen auf beiden Geräten liest sie über `toIso`
+      vorwärts (03:30) und gibt dem Termin seit 3.1 dazu die Zone des Geräts.
+      Gleich ablehnen wie der Editor, mit dessen Satz
+      (`src/components/QuickAddDialog.tsx`,
+      `mobile/src/screens/QuickAddEventModal.tsx`). Fund der Prüfrunde 1 von
+      3.1 (wf_5022fb84-be6).
 - [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
       Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen

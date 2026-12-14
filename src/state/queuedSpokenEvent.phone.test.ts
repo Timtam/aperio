@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -122,5 +125,23 @@ describe('the zones of an event Siri asked for (E1)', () => {
     phone.pending = [spoken({ calendarId: 'work', zone: 'UTC' })];
     await onDevice('Europe/Berlin', drainQueuedActions);
     expect(phone.created[0]).toMatchObject({ tzid: null, end_tzid: null });
+  });
+});
+
+describe('the spoken zone crosses from Swift to the app by one name', () => {
+  // The intent writes the queue in Swift and the app reads it in TypeScript;
+  // nothing but this compares the two. A name that drifted would fall back
+  // to the zone the phone is on at drain time, unnoticed until a request is
+  // drained after the phone changed zone.
+  const read = (relative: string) => readFileSync(resolve(process.cwd(), relative), 'utf8');
+
+  it('names the zone "zone" in the intent\'s request and in the queue the app reads', () => {
+    const swift = read('mobile/ios-app/AperioShortcuts.swift');
+    const intent = swift.slice(swift.indexOf('struct CreateEventIntent'), swift.indexOf('struct CreateTaskIntent'));
+    expect(intent).toMatch(/"action": "createEvent"/);
+    expect(intent).toMatch(/"zone": TimeZone\.current\.identifier/);
+    const queue = read('mobile/src/state/queuedActions.ts');
+    expect(queue).toMatch(/\n {2}zone\?: string;/);
+    expect(queue).toMatch(/newEventZones\(target, action\.zone\)/);
   });
 });

@@ -389,9 +389,9 @@ or importing it lost the time zone as well.
 
 Now Aperio keeps an appointment's time zone when you save, move, copy or
 import it, at its start and at its end, so a flight keeps both. A new
-appointment gets your device's time zone, in the editor, with **Quick add
-event** and with Siri alike. All-day appointments have none. Some calendars
-keep less:
+appointment gets your device's time zone where its calendar can store it, in
+the editor, with **Quick add event** and with Siri alike. All-day
+appointments have none. Some calendars keep less:
 
 - **iCloud, other CalDAV calendars and Google** also keep the time zone of an
   occurrence of a series that you changed on its own. An occurrence you change
@@ -437,9 +437,10 @@ again in the other app; Aperio leaves it as it is from then on. On the
 iPhone, Aperio never changed an appointment's time zone this way.
 
 A new appointment you create in Aperio, in the editor or with **Quick add
-event**, gets your device's time zone. A copy of an appointment without a time
-zone of its own still has none, and Android shows it as UTC. Its time is right
-here too, and once you set its time zone in the other app, Aperio keeps it.
+event**, gets your device's time zone. An appointment without a time zone of
+its own that you copy, move or import into a calendar on an Android phone
+still has none, and Android shows it as UTC. Its time is right here too, and
+once you set its time zone in the other app, Aperio keeps it.
 
 ## An occurrence is back after a series was moved, copied or duplicated
 
