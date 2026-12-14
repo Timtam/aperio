@@ -407,9 +407,10 @@ appointments have none. Some calendars keep less:
   time zone; one copied, moved or imported there keeps only the start's.
 - **Android**: see the next section.
 - The editor saves an appointment only with time zones its calendar can
-  store. An appointment that is not a series and is copied, moved or imported
-  into a calendar that cannot store its time zone loses it, and the log names
-  it.
+  store. An appointment that is not a series can still lose its time zone,
+  and the log names it: when you copy, move or import it into a calendar that
+  cannot store that time zone, or when your Exchange server does not know a
+  time zone that Exchange can otherwise store.
 
 The calendar views, reminders and the widget still show every appointment on
 your device's clock. Right after the update, an appointment you opened before

@@ -3150,8 +3150,11 @@ Die Schritte, jeder lässt main lauffähig:
   steht jetzt: Ein neuer Termin bekommt im Editor die Zone des Geräts, auf
   Android UTC nur noch über **Termin schnell anlegen** und die anderen Wege
   von Stufe 3; eine Zone, die der Kalender nicht speichert, und am iPhone
-  ein Ende auf einer anderen Zone lehnt der Editor ab, nur Kopieren,
-  Verschieben und Importieren lassen sie weg. `git grep -n -i -E "stage
+  ein Ende auf einer anderen Zone lehnt der Editor ab, Kopieren,
+  Verschieben und Importieren lassen sie weg, und eine Zone, die der
+  Exchange-Server nicht kennt, obwohl Exchange sie sonst speichert, fällt
+  einem Einzeltermin auch aus dem Editor weg (die Liste des Kalenders
+  kennt den Server nicht, F3). `git grep -n -i -E "stage
   2|Stufe 2|in stage 1"` findet in Code, Tests, `web/` und TODO keinen
   vorläufigen Verweis zu Zonen mehr: Die Treffer verweisen auf Abschnitte,
   erzählen Geschichte oder gehören zu anderen Bögen (Gruppen,
@@ -3171,7 +3174,8 @@ Die Schritte, jeder lässt main lauffähig:
     den Tests der gelöschten Wege herausgelöst.
   - **Die Hilfe nennt Kopieren, Verschieben und Importieren** als die
     Wege, auf denen eine Zone noch wegfällt, bis Stufe 3 sie ablehnt (E4
-    statt F3).
+    statt F3), und den Exchange-Server, der eine Zone nicht kennt (Prüfrunde
+    1: Die Liste ist die Windows-Tabelle, nicht die des Servers).
 
 ## Fallen, die still etwas kaputt machen würden
 

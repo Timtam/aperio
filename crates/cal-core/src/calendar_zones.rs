@@ -11,13 +11,15 @@ use serde::{Deserialize, Serialize};
 /// On the wire it is `"all"`, `"none"` or a list of zone names. A list holds
 /// canonical tzdata names in exact case, and it is the adapter's own
 /// statement, made for each calendar it lists: Exchange's is the zones its
-/// Windows table writes, so the host names no provider (decision 97a). What
-/// one server of a provider does not know is not in it; a series' save that
-/// meets it is refused by name ([`crate::WriteRefusal::SeriesZoneNotStorable`],
-/// decision 98a). The editors refuse a single's through
+/// Windows table writes, so the host names no provider (decision 97a). The
+/// editors refuse a zone the list does not hold through
 /// [`fits`](CalendarZones::fits) before it is saved (DESIGN-event-time-zone.md,
-/// E4); a single's save that still meets it, by a way no editor checks (a
-/// copy, a move, an import), drops it with a log line (F3, T10).
+/// E4); a single's save that still meets one, by a way no editor checks (a
+/// copy, a move, an import), drops it with a log line (F3, T10). The list
+/// does not tell which of its zones one server of a provider does not know,
+/// so no editor refuses those: a series' save that meets one is refused by
+/// name ([`crate::WriteRefusal::SeriesZoneNotStorable`], decision 98a), and a
+/// single's drops it with a log line (F3).
 ///
 /// UTC is no zone ([`crate::series_clock_zone`] reads every UTC name as
 /// none) and is never listed: ask only for a named zone. An event in UTC is

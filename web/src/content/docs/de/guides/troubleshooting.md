@@ -441,9 +441,11 @@ also beide. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
   importierst, behält nur die des Beginns.
 - **Android**: siehe den nächsten Abschnitt.
 - Der Editor speichert einen Termin nur mit Zeitzonen, die sein Kalender
-  speichern kann. Kopierst, verschiebst oder importierst du einen Termin, der
-  keine Serie ist, in einen Kalender, der seine Zeitzone nicht speichern kann,
-  lässt Aperio sie weg, und das Protokoll nennt sie.
+  speichern kann. Ein Termin, der keine Serie ist, kann seine Zeitzone
+  trotzdem verlieren, und das Protokoll nennt sie: wenn du ihn in einen
+  Kalender kopierst, verschiebst oder importierst, der diese Zeitzone nicht
+  speichern kann, oder wenn dein Exchange-Server eine Zeitzone nicht kennt,
+  die Exchange sonst speichern kann.
 
 Die Kalenderansichten, Erinnerungen und das Widget zeigen weiter jeden Termin
 auf der Uhr deines Geräts. Direkt nach dem Update kann ein Termin, den du

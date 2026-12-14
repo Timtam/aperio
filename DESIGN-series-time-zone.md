@@ -907,11 +907,11 @@ Zone des Geräts, E1). Die Zeilen „nur dieser Termin“ und „Umfang-Auswahl 
 Formular“ galten am Desktop seit 2g-2b und 2g-2d nicht mehr, am Handy seit
 2g-3b und 2g-3e; mit 2g-4 ist der Code der Tabelle (`zoneFormView`) weg.
 
-Die Auswahl hat ihre **eigene** Sichtbarkeit nach dieser Tabelle. Sie folgt nicht
+Die Auswahl hatte ihre **eigene** Sichtbarkeit nach dieser Tabelle. Sie folgte nicht
 dem Wiederholungs-Block, denn der Desktop zeigte diesen in jedem Umfang (seit
 H14 in 2g-3e-2 steht unter „Nur dieser Termin“ auf beiden Geräten eine Zeile
 zum Lesen statt des Felds). In
-Kalendern, die keine Zone speichern, ist sie ebenfalls nicht da. (Die
+Kalendern, die keine Zone speichern, ist sie auch heute nicht da. (Die
 Handy-Kalender sagten das bis zum Schritt 4a des Bogens „Zeitzone jedes
 Termins“; seitdem bieten sie keine Wiederholung an, P1.)
 

@@ -881,11 +881,13 @@ describe('the phone editor → the rule of the whole series opened from an occur
     expect(form.ruleStartDay()).toBe('2026-07-07');
   });
 
-  it('reads the day of a series that lost its rule from its fields, as the single event it is now (H15)', async () => {
+  it('reads the fields\' day where no scope frames the rule, as for a series that lost its rule (H15)', async () => {
     const { editorRuleStartDay, openedFields } = await zones();
     // The rule went on another device; the phone opened an old occurrence,
     // 7 December 00:30 in Berlin (the 6th in UTC), and its fields show the
-    // series' own start, in July, on this device's clock.
+    // series' own start, in July, on this device's clock. The editor frames
+    // no rule for a row without one (`ruleFrames` in EventEditorModal), so
+    // the frames are null here; this pins what the day is then.
     const gone = {
       ...MONDAYS,
       start: '2026-07-05T22:30:00.000Z',
