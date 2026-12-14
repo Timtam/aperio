@@ -216,7 +216,9 @@ export default function FileImportScreen({
   // picker the focus returns to, on Android after as long. Mirrors the
   // desktop.
   const judgedFor = useRef<string | null>(null);
-  const heldBack = useRef<string[] | null>(null);
+  // The zone sentence is made when it is said, from the rows as they are
+  // then (review round 3).
+  const heldBack = useRef<{ zone: boolean; said: string[] } | null>(null);
   const unsay = useRef<() => void>(() => {});
   useEffect(() => () => unsay.current(), []);
   useEffect(() => {
@@ -224,7 +226,7 @@ export default function FileImportScreen({
     if (calendar && judgedFor.current !== calendar.id) {
       const changed = judgedFor.current !== null;
       judgedFor.current = calendar.id;
-      heldBack.current = changed ? (zoneSentence ? [zoneSentence] : []) : null;
+      heldBack.current = changed ? { zone: true, said: [] } : null;
     }
     const fresh =
       lastAnswer.current?.held !== held || lastAnswer.current?.calendarId !== calendarId;
@@ -255,10 +257,11 @@ export default function FileImportScreen({
     }
     saidInvitation.current = invitationSentence;
     if (heldBack.current) {
-      heldBack.current.push(...said);
+      heldBack.current.said.push(...said);
       said.length = 0;
       if (held.status !== 'checking' && intosKnown) {
-        said.push(...heldBack.current);
+        if (heldBack.current.zone && zoneSentence) said.push(zoneSentence);
+        said.push(...heldBack.current.said);
         heldBack.current = null;
       }
     }
@@ -316,8 +319,12 @@ export default function FileImportScreen({
     }
     // A notice is about the list as it was: the editor may change it, as the
     // desktop's list, unmounted under the editor, forgets it too (review
-    // round 1).
+    // round 1). So are sentences still held back or waiting to be said: not
+    // over the editor (review round 3).
     setNotice(null);
+    heldBack.current = null;
+    unsay.current();
+    unsay.current = () => {};
     navigation.navigate('EventEditor', {
       eventId: null,
       calendarId,

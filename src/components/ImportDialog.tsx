@@ -297,13 +297,15 @@ function ImportList({
   // 1): an answer that comes a moment later would otherwise replace it. A
   // further change drops what the one before held back.
   const judgedFor = useRef<string | null>(null);
-  const heldBack = useRef<string[] | null>(null);
+  // The zone sentence is made when it is said, from the rows as they are
+  // then (review round 3).
+  const heldBack = useRef<{ zone: boolean; said: string[] } | null>(null);
   useEffect(() => {
     const said: string[] = [];
     if (calendar && judgedFor.current !== calendar.id) {
       const changed = judgedFor.current !== null;
       judgedFor.current = calendar.id;
-      heldBack.current = changed ? (zoneSentence ? [zoneSentence] : []) : null;
+      heldBack.current = changed ? { zone: true, said: [] } : null;
     }
     const fresh =
       lastAnswer.current?.held !== held || lastAnswer.current?.calendarId !== calendarId;
@@ -340,10 +342,11 @@ function ImportList({
     }
     saidInvitation.current = invitationSentence;
     if (heldBack.current) {
-      heldBack.current.push(...said);
+      heldBack.current.said.push(...said);
       said.length = 0;
       if (held.status !== 'checking' && intosKnown) {
-        said.push(...heldBack.current);
+        if (heldBack.current.zone && zoneSentence) said.push(zoneSentence);
+        said.push(...heldBack.current.said);
         heldBack.current = null;
       }
     }

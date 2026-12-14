@@ -3511,10 +3511,14 @@ Rückfrage festgelegt (Toni kann es
     weiterer Wechsel verwirft, was der vorige zurückhielt. Am iPhone reiht
     sich die Ansage hinter das Vorlesen der Auswahl, zu der der Fokus
     zurückkehrt (`sayAfterFocusMove`), unter Android wartet sie ebenso lange
-    (`FOCUS_SAY_DELAY_MS`). Öffnet man am Desktop den Editor, bevor die
-    Antworten da sind, geht der zurückgehaltene Satz mit der Liste verloren;
-    Hinweis und Zeilen sagen es weiter. Ein Kalender, der alle nimmt, sagt
-    nichts; die Zeilen sind dann wieder angehakt.
+    (`FOCUS_SAY_DELAY_MS`). Öffnet man den Editor, bevor die Antworten da
+    sind, verwirft die Liste, was sie zurückhält oder noch sagen will: am
+    Desktop mit der Liste selbst, die unter dem Editor abgebaut wird, am
+    Handy, wo sie darunter bleibt, ausdrücklich, damit nichts über dem
+    Editor gesagt wird; Hinweis und Zeilen sagen es weiter. Der Satz zu den
+    Zonen entsteht erst beim Sagen, aus den Zeilen, wie sie dann sind
+    (Prüfrunde 3). Ein Kalender, der alle nimmt, sagt nichts; die Zeilen
+    sind dann wieder angehakt.
   - **Jede Art Zeile wird einmal beurteilt.** Das Urteil liest nur die
     beiden Zonen, „Ganztägig“ und die Regel; gleiche Zeilen einer großen
     Datei fragen den Kern nicht noch einmal (Prüfrunde 2).
