@@ -20,7 +20,6 @@ import {
   type TapData,
 } from '@aperio/shared';
 import i18n from '../i18n';
-import { withCreatedSeriesZone } from '../intl/recurrence';
 import { notifyDayMarkersChanged } from '../state/dayMarkersChanged';
 import type {
   Account,
@@ -141,26 +140,11 @@ export interface CreateEventRequest extends NewEvent {
   use_calendar_defaults?: boolean;
 }
 
-export const createEvent = (
-  request: CreateEventRequest,
-  opts: { preserveRecurrenceZone?: boolean } = {},
-) =>
-  invoke<CalendarEvent>('create_event', {
-    // Stamp the host's local zone onto a brand-new timed series so it
-    // expands DST-correctly (parity with zoned CalDAV series); no-op otherwise.
-    //
-    // `preserveRecurrenceZone` skips that defaulting: a series-SPLIT tail
-    // ("edit this and all following") is a CONTINUATION, not a fresh series, so
-    // it must keep the zones its editor names VERBATIM — the core's: the
-    // master's while it keeps its kind where its calendar keeps zones, the
-    // device's where it gets a time of day (E1) — including a floating (null)
-    // zone. The truncated head (updateEvent, never stamped) and this tail then expand
-    // identically, so untouched occurrences never drift an hour across a DST
-    // boundary; stamping only the tail would diverge the two halves.
-    // A copy or a duplicate of a series passes it too: it keeps the source's
-    // zone, or none (decision 262).
-    request: opts.preserveRecurrenceZone ? request : withCreatedSeriesZone(request),
-  });
+/** Create an event with the zones `request` names, as they are: every caller
+ *  names its own (the editors and quick add the core's, E1; a copy, a tail or
+ *  an import the zones it keeps, decision 262), so nothing stamps one here. */
+export const createEvent = (request: CreateEventRequest) =>
+  invoke<CalendarEvent>('create_event', { request });
 
 /** Update an event in place, OR move it to a different calendar.
  *

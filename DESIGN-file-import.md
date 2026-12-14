@@ -216,7 +216,7 @@ Zielkalender über den Zeitraum der Termine.
   ihren Bytes gelesen (`useFileDrop`, `read_import_content`). Ein Termin
   öffnet den Editor (`importFrom`): Tag, Zeit, Ort, Beschreibung,
   Erinnerungen, die Serie mit den Lücken und der Zone der Datei
-  (`preserveRecurrenceZone`), der Hinweis als erster Halt, der Titel „Termin
+  (ohne Stempel des Geräts), der Hinweis als erster Halt, der Titel „Termin
   aus Datei“. Mehrere öffnen `ImportDialog`: angehakt alle, „Bearbeiten …“
   öffnet einen im Editor, „N Termine importieren“ schreibt die angehakten
   nacheinander in den gewählten Kalender, ohne zu benachrichtigen; was nicht

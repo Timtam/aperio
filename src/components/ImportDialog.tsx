@@ -437,7 +437,7 @@ function ImportList({
         // Someone else's meeting kept as theirs goes in at once.
         const create = importedCreate(entry, intoOf(entry), calendarId, isHeld(index));
         await wait(createRunsInSteps(calendar, create, own), () =>
-          apiCreateEvent(create, { preserveRecurrenceZone: true }),
+          apiCreateEvent(create),
         );
         done += 1;
         markImported(index);

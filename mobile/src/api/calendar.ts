@@ -16,7 +16,6 @@ import {
   seriesRowsFromHost,
   type SeriesRows,
   type SeriesRowsRequest,
-  withCreatedSeriesZone,
 } from '@aperio/shared';
 import i18n from '../../i18n';
 import type {
@@ -124,25 +123,14 @@ export const getEventById = async (
  *  choice — including an emptied list. */
 export const createEvent = async (
   request: { calendar_id: string; use_calendar_defaults?: boolean } & NewEvent,
-  opts: { preserveRecurrenceZone?: boolean } = {},
 ): Promise<CalendarEvent> => {
-  // Stamp the device's local zone onto a brand-new timed series so it
-  // expands DST-correctly (parity with zoned CalDAV series); no-op otherwise.
-  //
-  // `preserveRecurrenceZone` skips that defaulting: a series-SPLIT tail ("edit
-  // this and all following") is a CONTINUATION, not a fresh series, so it must
-  // keep the zones its editor names VERBATIM — the core's: the master's while
-  // it keeps its kind where its calendar keeps zones, the device's where it
-  // gets a time of day (E1) — including a floating (null) zone. The truncated head (updateEvent, never stamped) and this tail then expand
-  // identically, so untouched occurrences never drift an hour across a DST
-  // boundary; stamping only the tail would diverge the two halves.
-  // A copy of a series passes it too: it keeps the source's zone, or none
-  // (decision 262).
+  // The zones go as `request` names them: every caller names its own (the
+  // editors and quick add the core's, E1; a copy, a tail or an import the
+  // zones it keeps, decision 262), so nothing stamps one here. Mirrors the
+  // desktop.
   let json: string;
   try {
-    json = await CalFfi.createEventJson(
-      JSON.stringify(opts.preserveRecurrenceZone ? request : withCreatedSeriesZone(request)),
-    );
+    json = await CalFfi.createEventJson(JSON.stringify(request));
   } catch (err) {
     // A create that failed may still have written: a new series taken back
     // again, or one that may stand (decisions 203, 210). The host invalidated

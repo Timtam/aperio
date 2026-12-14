@@ -1039,29 +1039,6 @@ export function unusableZones(listed: readonly string[], stored: string | null):
   return refused;
 }
 
-/**
- * Stamp the host's local zone onto a freshly-created TIMED series, as the zone
- * of its start and of its end, so it expands DST-correctly — a series created
- * here at 19:00 keeps 19:00 across DST, the same guarantee a zoned CalDAV
- * series gets. Leaves all-day series (they use the date-based path), series
- * that already have a zone, and non-recurring events untouched. Called when a
- * series is created.
- */
-export function withCreatedSeriesZone<
-  E extends {
-    recurrence?: unknown;
-    all_day?: boolean;
-    tzid?: string | null;
-    end_tzid?: string | null;
-  },
->(event: E): E {
-  if (!event.recurrence || event.all_day || event.tzid) {
-    return event;
-  }
-  const tz = localTimeZone();
-  return tz ? { ...event, tzid: tz, end_tzid: tz } : event;
-}
-
 /** The local calendar day of an instant, counted in days. */
 function localDayNumber(iso: string): number {
   const d = new Date(iso);

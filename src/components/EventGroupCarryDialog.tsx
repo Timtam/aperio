@@ -680,9 +680,6 @@ export function EventGroupCarryDialog({
                           ...organizerOf(current),
                           ...inviteWayOf(current),
                         },
-                        // A continuation of the copy's own series — its zone stays
-                        // verbatim so both halves expand alike.
-                        { preserveRecurrenceZone: true },
                       );
                       tailMade = true;
                       return made;

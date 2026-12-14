@@ -2783,11 +2783,6 @@ export default function EventEditorModal({
                       invites_by_file: invitesByFile,
                       ...organizerOf(original),
                     },
-                    // The zones as named, never stamped with the device's:
-                    // a continuation expands as its head does, a series
-                    // without a zone stays on UTC (T2), and one whose
-                    // calendar refused the device's stays without (22a).
-                    { preserveRecurrenceZone: true },
                   ),
                 // Notify on the truncate too (symmetric with
                 // delete-this-and-following): on notify-flag providers attendees
@@ -3303,9 +3298,7 @@ export default function EventEditorModal({
             request,
             importOwn,
           ),
-          // The zones are the ones the core names (`zoneSaveStep`), never a
-          // device stamp over a chosen UTC.
-          () => createEvent(request, { preserveRecurrenceZone: true }),
+          () => createEvent(request),
         );
         await savePrivate(created);
         if (!isLocalCal) {

@@ -10,7 +10,6 @@ import {
   seriesIdOf,
   truncateRRuleBefore,
   splitRRuleForEdit,
-  withCreatedSeriesZone,
   answerTargetId,
 } from './recurrence';
 import type { CalendarEvent } from '../api/types';
@@ -510,42 +509,6 @@ describe('expandEvent timezone (DST-correct)', () => {
   });
 });
 
-describe('withCreatedSeriesZone', () => {
-  const series: {
-    recurrence: { rrule: string; exceptions: string[] } | null;
-    all_day: boolean;
-    tzid: string | null;
-    end_tzid: string | null;
-  } = {
-    recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
-    all_day: false,
-    tzid: null,
-    end_tzid: null,
-  };
-
-  it('stamps the host zone onto a new timed series, start and end', () => {
-    const out = withCreatedSeriesZone(series);
-    // localTimeZone() is null on a UTC host (then no stamp); equal otherwise.
-    expect(out.tzid).toBe(localTimeZone());
-    expect(out.end_tzid).toBe(localTimeZone());
-    expect(series.tzid).toBeNull(); // input untouched
-  });
-
-  it('leaves an all-day series unzoned (it uses the date-based path)', () => {
-    expect(withCreatedSeriesZone({ ...series, all_day: true }).tzid).toBeNull();
-  });
-
-  it('keeps a series that has a zone exactly as-is', () => {
-    const zoned = { ...series, tzid: 'America/New_York', end_tzid: 'America/New_York' };
-    expect(withCreatedSeriesZone(zoned)).toBe(zoned);
-  });
-
-  it('passes a non-recurring event through', () => {
-    const single = { ...series, recurrence: null };
-    expect(withCreatedSeriesZone(single)).toBe(single);
-  });
-});
-
 describe('which stored zones a series repeats on (cal_core::series_clock)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -643,17 +606,6 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
       expect(localTimeZone()).toBe(zone);
     },
   );
-
-  it('stamps no zone on a new series created on a device that reports Zulu', () => {
-    deviceZone('Zulu');
-    const series = {
-      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
-      all_day: false,
-      tzid: null,
-      end_tzid: null,
-    };
-    expect(withCreatedSeriesZone(series).tzid).toBeNull();
-  });
 });
 
 describe('truncateRRuleBefore', () => {

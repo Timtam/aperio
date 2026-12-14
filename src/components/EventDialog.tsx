@@ -3507,11 +3507,6 @@ export function EventDialog({
                           invites_by_file: invitesByFile,
                           ...organizerOf(master),
                         },
-                        // The zones as named, never stamped with the device's:
-                        // a continuation expands as its head does, a series
-                        // without a zone stays on UTC (T2), and one whose
-                        // calendar refused the device's stays without (22a).
-                        { preserveRecurrenceZone: true },
                       ),
                     // Notify on the truncate too (symmetric with delete-this-and-
                     // following): on notify-flag providers attendees must be told
@@ -4089,7 +4084,7 @@ export function EventDialog({
               request,
               importOwn,
             ),
-            () => apiCreateEvent(request, { preserveRecurrenceZone: true }),
+            () => apiCreateEvent(request),
           );
           await savePrivate(created);
           if (!storesColorNatively) {

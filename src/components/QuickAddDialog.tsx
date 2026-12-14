@@ -20,6 +20,7 @@ import {
   eventWriteErrorMessage,
   eventWriteLeftover,
   findOffer,
+  newEventZones,
   offerOptions,
   offerUsable,
   pickedOverOffer,
@@ -202,8 +203,9 @@ export function QuickAddDialog({
           end,
           all_day: false,
           recurrence: null,
-          tzid: null,
-          end_tzid: null,
+          // The device's zone as the core gives it for this calendar, at
+          // both edges, or none (E1, T10); the editor asks the same.
+          ...newEventZones(calendars.find((c) => c.id === calendarId)),
           color_label: null,
           reminders: [],
           sound: null,
@@ -228,7 +230,7 @@ export function QuickAddDialog({
         setSubmitting(false);
       }
     },
-    [title, calendarId, date, time, announce, onClose, t, invalidateData, showNotice],
+    [title, calendarId, calendars, date, time, announce, onClose, t, invalidateData, showNotice],
   );
 
   const openFullDialog = useCallback(() => {

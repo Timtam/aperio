@@ -1187,8 +1187,11 @@ Vorschläge sind nicht aufgenommen.
       `eventZoneForm.ts`, die vorläufigen Sätze in Code, Entwickler-Doku und
       Hilfe sind weg. Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege)
       ist entschieden (K1-K5, 2026-12-14) und in neun Schritten geplant
-      („Stufe 3 in neun Schritten“ in DESIGN-event-time-zone.md). Offen:
-      Stufe 3 und die Live-Messungen.
+      („Stufe 3 in neun Schritten“ in DESIGN-event-time-zone.md). 3.1
+      gebaut: Schnell-Hinzufügen auf beiden Geräten (auch Magic Tap und
+      „+ Neuer Termin“ am Handy) und Siri geben die Zone des Geräts, wie der
+      Kern sie für den Kalender nennt; `withCreatedSeriesZone` ist weg.
+      Offen: 3.2 bis 3.9 und die Live-Messungen.
 - [ ] **Termin duplizieren am Handy.** Der Desktop dupliziert einen Termin
       (Strg+D in Tag- und Agenda-Ansicht, `src/state/duplicateActions.ts`),
       das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der

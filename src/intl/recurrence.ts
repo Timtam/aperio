@@ -36,7 +36,6 @@ export {
   seriesTimesFromOccurrenceEdit,
   exceptionsAtSeriesTime,
   localTimeZone,
-  withCreatedSeriesZone,
   seriesZoneOf,
 } from '@aperio/shared';
 

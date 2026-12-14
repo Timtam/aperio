@@ -269,9 +269,6 @@ export async function moveOrCopyEvent(
         ...organizerOf(source),
         ...inviteWayOf(source),
       },
-      // A copy keeps the series' zone, or none, as the source has it
-      // (decision 262): its deletions are instants on that clock.
-      { preserveRecurrenceZone: true },
     ),
   );
 

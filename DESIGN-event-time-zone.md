@@ -3296,6 +3296,31 @@ Handy; Ziehen fragt nie „Teilnehmer benachrichtigen“; Webex-Besprechungen
 gehen in UTC hinaus, und ein verschobener Termin ändert seine Besprechung
 nicht; `DESIGN.md` beschreibt „Unterkante ziehen“, das nicht gebaut ist.
 
+**3.1 gebaut, neue Termine außerhalb des Editors:** `newEventZones` in
+`shared/eventZoneForm.ts` fragt den Kern (`deviceDefaultZone` mit der Zeile
+des Kalenders) und gibt beiden Rändern dieselbe Zone oder keine.
+Schnell-Hinzufügen am Desktop nimmt die Zeile aus dem Speicher der Kalender,
+am Handy `quickAddZones` (`mobile/src/state/quickAddZones.ts`); Magic Tap und
+„+ Neuer Termin“ landen dort. Siri schreibt die Zone des Augenblicks in die
+Anfrage (`zone` in `AperioShortcuts.swift`), und das Abarbeiten der Warteschlange
+gibt sie dem Kern. `withCreatedSeriesZone` und `preserveRecurrenceZone` sind
+weg: Der Stempel traf keinen Termin mehr, weil jede Anlage, die eine Regel
+trägt, ihn abschaltete und ihre Zonen selbst nennt. Die Hilfe sagt in „Ein Termin zeigt
+nach dem Speichern die Zeitzone UTC“, dass ein neuer Termin die Zone des
+Geräts bekommt, im Editor, mit „Termin schnell anlegen“ und mit Siri, und
+bei Android, dass nur noch die Kopie eines Termins ohne eigene Zone dort UTC
+zeigt. Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Das Handy liest die Kalender beim Speichern noch einmal,** wo das
+    Laden beim Öffnen noch nicht da ist, damit die Fakten des Kalenders
+    entscheiden und nicht das „alle Zonen“ des Kerns für einen Kalender, den
+    er nicht kennt. Findet auch das ihn nicht, entscheidet der Kern ohne ihn.
+  - **Siri nimmt die Zone, die das iPhone beim Sprechen hatte;** eine
+    Anfrage eines älteren Builds ohne sie nimmt die Zone des Handys beim
+    Abarbeiten. Die Version der Warteschlange bleibt 1, das Feld ist
+    zusätzlich.
+  - **Kein eigener Vergleichstest Desktop gegen Handy:** Beide rufen
+    dieselbe Funktion, und ihre Tests erwarten dieselben Zonen.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
