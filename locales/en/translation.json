@@ -2436,8 +2436,8 @@
         "endZone": "This calendar keeps no time zone of its own for the end. Give the event's start and end the same time zone."
       },
       "import": {
-        "notStorable": "This calendar cannot store the time zone {{clock}}.",
-        "endZone": "This calendar cannot store an end in a different time zone from the start's."
+        "notStorable": "this calendar cannot store the time zone {{clock}}",
+        "endZone": "this calendar cannot store an end in a different time zone from the start's"
       }
     },
     "moveCopy": {
@@ -3311,6 +3311,14 @@
       "unknowable": "“{{calendar}}” does not keep a file's identity, so Aperio cannot tell what of this is already there.",
       "editorUnknowable": "“{{calendar}}” does not keep a file's identity, so Aperio cannot tell whether this appointment is already there.",
       "editorStillChecking": "Aperio is still checking whether this appointment is already in “{{calendar}}”. Try again in a moment."
+    },
+    "zone": {
+      "some_one": "“{{calendar}}” cannot store this: {{titles}}. Unchecked; to import it, choose another time zone under “Edit”.",
+      "some_other": "“{{calendar}}” cannot store these: {{titles}}. Unchecked; to import one, choose another time zone for it under “Edit”.",
+      "notImported_one": "Not imported, as “{{calendar}}” cannot store it: {{titles}}. To import it, choose another time zone under “Edit”.",
+      "notImported_other": "Not imported, as “{{calendar}}” cannot store them: {{titles}}. To import one, choose another time zone for it under “Edit”.",
+      "rowNotStorable": "“{{title}}” (time zone {{clock}})",
+      "rowEndZone": "“{{title}}” (end in a different time zone from the start)"
     },
     "confirm": {
       "titleEditor": "Create the appointment?",

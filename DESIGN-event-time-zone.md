@@ -289,9 +289,7 @@ Wiederholung, der in eine doppelte Stunde fällt, geht dort in UTC, weil
 ungemessen ist, welche der beiden Runden Exchange liest. Ein Kalender, der nur eine Zone je
 Termin kennt (EventKit), erklärt das (T8); zwei verschiedene Zonen lehnt der
 Editor dort ab (E4, seit Stufe 2), Kopieren und Verschieben ebenso (K2,
-seit 3.4). Importiert speichert das iPhone die Zone des Beginns,
-und Aperio protokolliert das Ende (F3, 3e), bis die Importliste ablehnt
-(3.5).
+seit 3.4), und die Importliste wählt eine solche Zeile ab (K3, seit 3.5).
 
 **T5 — Änderungen erkennen.** `EventField` (event_diff.rs) bekommt `Zone` und
 `EndZone`. Sonst schreibt eine Änderung nur der Zone nichts: Der Zeitpunkt ist
@@ -3466,10 +3464,48 @@ Hilfe zur Fehlerbehebung, das Tutorial „Termine“, T4 und der Kommentar von
     Angaben zu Zonen. Fehlt eine, gilt die Vorgabe des Kerns.
   - **Kein zweites Netz im Host.** `guard_update` urteilt nicht; die
     Oberflächen tun es vorher. Die F3-Zeile im Adapter bleibt für eine Zone,
-    die ein Server nicht kennt (41a), und für den Import bis 3.5.
+    die ein Server nicht kennt (41a); seit 3.5 urteilt auch die Importliste
+    vorher.
   - **Am Handy sagt die Ansage den Satz allein**, wie „Bitte ein Ziel
     auswählen.“, ohne „Fehler:“ davor: Sie meldet keinen Fehler, sondern was
     der Kalender nicht kann.
+
+**3.5 gebaut, die Importliste lehnt ab (K3):** `zoneRefusedRows` in
+`shared/fileImport.ts` fragt für jede Zeile der Datei das Urteil des Kerns
+wie beim Kopieren (`intoCalendarRefusalOf`, eine Zeile als die, die sie in
+der Datei ist), gegen den gewählten Kalender. Eine abgelehnte Zeile ist
+abgewählt und lässt sich nicht anwählen; ihr Etikett endet mit dem Grund
+(„Zeitzone New York kann dieser Kalender nicht speichern“), ein Hinweis
+unter dem Kalender nennt alle mit Titel und Grund und dem Ausweg über
+„Bearbeiten“. Importiert wird der Rest; danach bleibt die Liste offen,
+solange abgelehnte Zeilen übrig sind, und sagt nach dem Ergebnis „Nicht
+importiert, weil „Arbeit“ das nicht speichern kann: „Messe“ (Zeitzone New
+York).“ mit demselben Ausweg (`importedNotice`). „Bearbeiten“ öffnet die
+Zeile im Editor, der nach E4 ablehnt und eine andere Zone wählen lässt; eine
+dort importierte Zeile nennt die Liste nicht mehr. `importedCreate` schreibt
+die Zonen des Kerns (`zonesWrittenInto`, also auch K7) und wirft für eine
+abgelehnte Zeile. Beide Geräte; die Hilfe zur Fehlerbehebung, das Tutorial
+„Termine“, T4 und der Kommentar von `CalendarZones` sagen es. Ohne
+Rückfrage festgelegt (Toni kann es
+ändern):
+  - **Die Wahl der Person bleibt darunter.** Eine abgelehnte Zeile wird nur
+    abgewählt gezeigt, ihre Wahl bleibt gemerkt: Ein anderer Kalender, der
+    sie nimmt, zeigt sie wieder angehakt, und eine Zeile, die die Person
+    selbst abgewählt hat, bleibt abgewählt. So greift die Ablehnung nicht in
+    das Abwählen dessen ein, was schon im Kalender steht (I4).
+  - **Ein Kalenderwechsel sagt es an, das Öffnen nicht.** Beim Öffnen (und
+    wenn die Kalenderliste nachkommt) steht der Hinweis unter dem Kalender;
+    erst ein Wechsel sagt die abgelehnten Zeilen an, in derselben Ansage wie
+    die übrigen Sätze zum Kalender. Ein Kalender, der alle nimmt, sagt
+    nichts; die Zeilen sind dann wieder angehakt.
+  - **Ein Druck auf eine abgelehnte Zeile sagt, warum.** Am Desktop ist das
+    Kästchen `aria-disabled` (kein natives `disabled`, das den Fokus
+    strandet), am Handy nicht als nicht verfügbar markiert, damit seine
+    Aktion „Bearbeiten“ erreichbar bleibt; dort ist der Rahmen gestrichelt.
+  - **„Kein Termin ausgewählt.“** bekommt den Hinweis angehängt, wenn
+    abgelehnte Zeilen übrig sind.
+  - **Kein Satz in der Frage vor dem Import.** Die abgelehnten Zeilen sind
+    nicht gewählt; die Frage nennt nur, was geschrieben wird.
 
 ## Fallen, die still etwas kaputt machen würden
 

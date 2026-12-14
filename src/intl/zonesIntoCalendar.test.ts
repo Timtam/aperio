@@ -15,7 +15,8 @@ import i18n from '../i18n';
  * 3.3): the zones a copy, a move, a duplicate or a file's appointment takes
  * there, by the editor's rule for a move (the core), and why a calendar
  * refuses it, worded for where it is said (K2, K3). Copy, move and duplicate
- * take it through `zonesWrittenInto` (3.4); the import list in 3.5.
+ * take it through `zonesWrittenInto` (3.4), the import list through
+ * `zoneRefusedRows` and `importedCreate` (3.5).
  */
 
 const de = i18n.getFixedT('de');
@@ -104,8 +105,9 @@ describe('intoCalendarRefusalText', () => {
     expect(intoCalendarRefusalText(notStorable, 'duplicate', de)).toBe(
       'Dieser Kalender kann die Zeitzone New York nicht speichern. Ändere die Zeitzone im Termin.',
     );
+    // The import list's reason is a part of its row (K3).
     expect(intoCalendarRefusalText(notStorable, 'import', de)).toBe(
-      'Zeitzone New York kann dieser Kalender nicht speichern.',
+      'Zeitzone New York kann dieser Kalender nicht speichern',
     );
     expect(intoCalendarRefusalText(notStorable, 'copy', en)).toBe(
       'This calendar cannot store the time zone New York. Choose another calendar or change the time zone in the event.',
@@ -113,7 +115,7 @@ describe('intoCalendarRefusalText', () => {
     expect(intoCalendarRefusalText(notStorable, 'duplicate', en)).toBe(
       'This calendar cannot store the time zone New York. Change the time zone in the event.',
     );
-    expect(intoCalendarRefusalText(notStorable, 'import', en)).toBe('This calendar cannot store the time zone New York.');
+    expect(intoCalendarRefusalText(notStorable, 'import', en)).toBe('this calendar cannot store the time zone New York');
   });
 
   it('says an end of its own is not kept', () => {
@@ -124,13 +126,13 @@ describe('intoCalendarRefusalText', () => {
       'Dieser Kalender behält für das Ende keine eigene Zeitzone. Gib im Termin Beginn und Ende dieselbe Zeitzone.',
     );
     expect(intoCalendarRefusalText(endZone, 'import', de)).toBe(
-      'Ein Ende in einer anderen Zeitzone als der Beginn kann dieser Kalender nicht speichern.',
+      'ein Ende in einer anderen Zeitzone als der Beginn kann dieser Kalender nicht speichern',
     );
     expect(intoCalendarRefusalText(endZone, 'duplicate', en)).toBe(
       "This calendar keeps no time zone of its own for the end. Give the event's start and end the same time zone.",
     );
     expect(intoCalendarRefusalText(endZone, 'import', en)).toBe(
-      "This calendar cannot store an end in a different time zone from the start's.",
+      "this calendar cannot store an end in a different time zone from the start's",
     );
   });
 

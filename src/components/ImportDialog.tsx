@@ -13,13 +13,16 @@ import {
   importOwner,
   importRowLabel,
   importWhen,
+  IntoCalendarRefusedError,
   invitationListSentence,
-  partlyImportedSentence,
+  importedNotice,
   rechosenForHeld,
   replyOutcomesSentence,
   selectableEventCalendars,
   skippedSentence,
   writeNeverLanded,
+  zoneRefusedRows,
+  zoneRefusedSentence,
 } from '@aperio/shared';
 
 import { FocusableNote } from '../a11y/FocusableNote';
@@ -266,6 +269,13 @@ function ImportList({
     ? invitationListSentence(events.map(intoOf), calendarName, t)
     : null;
 
+  // The rows the chosen calendar cannot take for their zones (K3): shown
+  // unchecked, with the reason, and never written; the person's choice stays
+  // underneath, so another calendar that takes them shows them as chosen
+  // again. "Edit …" is the way to another zone.
+  const refused = useMemo(() => zoneRefusedRows(events, calendar), [events, calendar]);
+  const zoneSentence = zoneRefusedSentence(events, refused, calendarName, t, { imported });
+
   // Each held answer is taken once: its rows unchecked, and the rows unchecked
   // for the calendar asked before checked again where this one does not hold
   // them. An answer taken before the list was unmounted is not taken again.
@@ -276,8 +286,16 @@ function ImportList({
   const lastAnswer = useRef<{ calendarId: string; held: typeof held } | null>(null);
   const uncheckedRows = useRef<ReadonlySet<number>>(progress.answered?.held ?? new Set());
   const saidInvitation = useRef<string | null>(null);
+  // The calendar the rows were last judged for: a change of calendar says
+  // which it cannot take, the first one (on open, when the catalog arrives)
+  // leaves it to the note under the picker.
+  const judgedFor = useRef<string | null>(null);
   useEffect(() => {
     const said: string[] = [];
+    if (calendar && judgedFor.current !== calendar.id) {
+      if (judgedFor.current !== null && zoneSentence) said.push(zoneSentence);
+      judgedFor.current = calendar.id;
+    }
     const fresh =
       lastAnswer.current?.held !== held || lastAnswer.current?.calendarId !== calendarId;
     if (held.status !== 'checking' && fresh) {
@@ -311,7 +329,19 @@ function ImportList({
     }
     saidInvitation.current = invitationSentence;
     if (said.length > 0) announce(said.join(' '));
-  }, [held, invitationSentence, announce, calendarId, calendarName, events, progress, setChosen, t]);
+  }, [
+    held,
+    invitationSentence,
+    announce,
+    calendar,
+    calendarId,
+    calendarName,
+    events,
+    progress,
+    setChosen,
+    t,
+    zoneSentence,
+  ]);
 
   const heldStatus = calendarId ? heldStatusSentence(events, held, calendarName, t) : null;
   const summary = [
@@ -324,7 +354,7 @@ function ImportList({
 
   const toImport = events
     .map((event, index) => ({ event, index }))
-    .filter(({ index }) => chosen.has(index) && !imported.has(index));
+    .filter(({ index }) => chosen.has(index) && !imported.has(index) && !refused.has(index));
 
   // Into the progress too: the editor's word arrives while the list is
   // unmounted under it.
@@ -374,12 +404,12 @@ function ImportList({
   } | null>(null);
   const importChosen = async (confirmed = false) => {
     if (busy) return;
-    if (!calendarId) {
+    if (!calendarId || !calendar) {
       setNotice(t('fileImport.noCalendar'));
       return;
     }
     if (toImport.length === 0) {
-      setNotice(t('fileImport.list.noneChosen'));
+      setNotice([t('fileImport.list.noneChosen'), zoneSentence].filter(Boolean).join(' '));
       return;
     }
     // Which are there already decides which keep their UID.
@@ -435,7 +465,7 @@ function ImportList({
         // A series whose calendar writes its deletions one by one is created
         // in steps: the "please wait" dialog says so (decisions 227, 265).
         // Someone else's meeting kept as theirs goes in at once.
-        const create = importedCreate(entry, intoOf(entry), calendarId, isHeld(index));
+        const create = importedCreate(entry, intoOf(entry), calendar, isHeld(index));
         await wait(createRunsInSteps(calendar, create, own), () =>
           apiCreateEvent(create),
         );
@@ -443,8 +473,9 @@ function ImportList({
         markImported(index);
       } catch (err) {
         // Only one that surely never landed is offered again; any other may
-        // stand (decision 277, review round 16 of #128).
-        if (writeNeverLanded(err)) {
+        // stand (decision 277, review round 16 of #128). One the calendar
+        // refused for its zones (K3) was never sent.
+        if (err instanceof IntoCalendarRefusedError || writeNeverLanded(err)) {
           failed.push({ title: entry.title, err });
         } else {
           standing.push({ title: entry.title, err });
@@ -458,14 +489,28 @@ function ImportList({
       writeLastUsedCalendar(calendarId);
       invalidateData();
     }
-    if (failed.length === 0 && standing.length === 0) {
+    // The rows the calendar cannot take keep the list open, named, with
+    // "Edit …" at hand (K3).
+    const stays = importedNotice(
+      {
+        failed,
+        standing,
+        done,
+        count: toImport.length,
+        calendar: calendarName,
+        notImported: zoneRefusedSentence(events, refused, calendarName, t, {
+          imported,
+          after: true,
+        }),
+      },
+      t,
+    );
+    if (stays === null) {
       announce(t('fileImport.list.done', { count: done, calendar: calendarName }));
       onClose();
       return;
     }
-    setNotice(
-      partlyImportedSentence(failed, done, toImport.length, calendarName, t, standing),
-    );
+    setNotice(stays);
   };
 
   return (
@@ -513,10 +558,13 @@ function ImportList({
           </select>
         </div>
         {heldStatus && <FocusableNote className="form__hint">{heldStatus}</FocusableNote>}
+        {zoneSentence && <FocusableNote className="form__hint">{zoneSentence}</FocusableNote>}
         <ul className="import-list" aria-label={t('fileImport.list.listLabel')}>
           {events.map((event, index) => {
             const boxId = `import-${index}`;
             const done = imported.has(index);
+            const refusal = refused.get(index);
+            const boxChecked = chosen.has(index) && !refusal;
             return (
               <li key={boxId} className="import-list__row">
                 {done ? (
@@ -531,10 +579,23 @@ function ImportList({
                     <input
                       id={boxId}
                       type="checkbox"
-                      checked={chosen.has(index)}
-                      aria-disabled={busy || undefined}
+                      checked={boxChecked}
+                      // A row the calendar cannot take stays unchecked, without
+                      // native disabled, which strands focus: a press says why.
+                      aria-disabled={busy || !!refusal || undefined}
                       onChange={(e) => {
                         if (busy) return;
+                        if (refusal) {
+                          announce(
+                            zoneRefusedSentence(
+                              events,
+                              new Map([[index, refusal]]),
+                              calendarName,
+                              t,
+                            ) ?? '',
+                          );
+                          return;
+                        }
                         const checked = e.target.checked;
                         setChosen((prev) => {
                           const next = new Set(prev);
@@ -549,9 +610,10 @@ function ImportList({
                         event,
                         when(event),
                         isHeld(index),
-                        chosen.has(index),
+                        boxChecked,
                         calendarName,
                         t,
+                        refusal,
                       )}
                     </label>
                     <button

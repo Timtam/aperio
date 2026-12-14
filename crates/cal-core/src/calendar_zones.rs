@@ -14,10 +14,11 @@ use serde::{Deserialize, Serialize};
 /// Windows table writes, so the host names no provider (decision 97a). The
 /// editors refuse a zone the list does not hold through
 /// [`fits`](CalendarZones::fits) before it is saved (DESIGN-event-time-zone.md,
-/// E4), and so do a copy, a move and a duplicate, which ask the same rule
-/// before they write ([`crate::event_zone_form::zones_into_calendar`], K2); a single's save
-/// that still meets one, by a way that does not ask (the import list, until
-/// step 3.5 of stage 3), drops it with a log line (F3, T10). The list
+/// E4), and so do a copy, a move, a duplicate and the import list, which
+/// ask the same rule before they write
+/// ([`crate::event_zone_form::zones_into_calendar`], K2, K3); a single's
+/// save that still meets one, by a way that does not ask, drops it with a
+/// log line (F3, T10). The list
 /// does not tell which of its zones one server of a provider does not know,
 /// so no editor refuses those: a series' save that meets one is refused by
 /// name ([`crate::WriteRefusal::SeriesZoneNotStorable`], decision 98a), and a

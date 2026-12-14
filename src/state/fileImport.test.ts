@@ -6,6 +6,7 @@ import {
   heldSentence,
   heldStatusSentence,
   importedCreate,
+  importedNotice,
   importEditorPeople,
   importFailureSentence,
   importInto,
@@ -15,10 +16,13 @@ import {
   importRowLabel,
   importSpan,
   importWhen,
+  IntoCalendarRefusedError,
   invitationListSentence,
   partlyImportedSentence,
   rechosenForHeld,
   skippedSentence,
+  zoneRefusedRows,
+  zoneRefusedSentence,
   type ImportedEvent,
 } from '@aperio/shared';
 
@@ -365,7 +369,12 @@ describe('importWhen and importRowLabel', () => {
 describe('importedCreate', () => {
   const entry: ImportedEvent = { ...invitation, uid: 'pb@example.org' };
   it('writes an invitation as theirs, telling nobody, under the file’s UID', () => {
-    const create = importedCreate(entry, { kind: 'invitation', tentative: false }, 'cal-1', false);
+    const create = importedCreate(
+      entry,
+      { kind: 'invitation', tentative: false },
+      { id: 'cal-1' },
+      false,
+    );
     expect(create).toMatchObject({
       calendar_id: 'cal-1',
       title: 'Projektbesprechung',
@@ -383,11 +392,170 @@ describe('importedCreate', () => {
       ...entry,
       reminders: [{ kind: { type: 'relative', minutes_before: 15 }, sound: null }],
     };
-    const create = importedCreate(withAlarm, { kind: 'set-aside' }, 'cal-1', true);
+    const create = importedCreate(withAlarm, { kind: 'set-aside' }, { id: 'cal-1' }, true);
     expect(create.uid_to_keep).toBeNull();
     expect(create.use_calendar_defaults).toBe(false);
     expect(create.attendees).toEqual([]);
     expect(create.keeps_invitation).toBe(false);
+  });
+});
+
+// The rows of a file a calendar cannot take for their zones (K3, stage 3
+// step 3.5 of DESIGN-event-time-zone.md): judged by the core as a copy is
+// (`zonesIntoCalendar`), unchecked with the reason, named once the rest is
+// imported, and never written.
+describe('zones the calendar cannot take (K3)', () => {
+  const NEW_YORK = 'America/New_York';
+  const BERLIN = 'Europe/Berlin';
+  const calendar = (time_zones: 'all' | 'none' | string[], end_zone = true) => ({
+    id: 'cal-1',
+    time_zones,
+    end_zone,
+    occurrence_zone: false,
+    clears_zone: true,
+  });
+  const zoned = (title: string, tzid: string | undefined, end_tzid = tzid): ImportedEvent => ({
+    ...invitation,
+    title,
+    tzid,
+    end_tzid,
+  });
+  const file = [
+    zoned('Berlin', BERLIN),
+    zoned('New York', NEW_YORK),
+    zoned('Flug', BERLIN, NEW_YORK),
+    { ...zoned('Messe', NEW_YORK), all_day: true },
+    zoned('Ohne Zone', undefined),
+  ];
+
+  it('refuses a zone the list lacks, and an end of its own where none is kept', () => {
+    expect([...zoneRefusedRows(file, calendar([BERLIN]))]).toEqual([
+      [1, { reason: 'not_storable', edge: 'start', zone: NEW_YORK }],
+      [2, { reason: 'not_storable', edge: 'end', zone: NEW_YORK }],
+      // All-day keeps the zones it carries and is never refused (46a, 47a).
+    ]);
+    expect([...zoneRefusedRows(file, calendar('all', false))]).toEqual([
+      [2, { reason: 'end_zone' }],
+    ]);
+  });
+
+  it('refuses nothing where the calendar takes every zone, stores none (K7) or is not known', () => {
+    expect(zoneRefusedRows(file, calendar('all')).size).toBe(0);
+    expect(zoneRefusedRows(file, calendar('none')).size).toBe(0);
+    expect(zoneRefusedRows(file, undefined).size).toBe(0);
+  });
+
+  it('says the reason in the row, after the rest', () => {
+    const refused = zoneRefusedRows(file, calendar([BERLIN], false));
+    expect(importRowLabel(file[1], 'morgen', false, false, 'Arbeit', t, refused.get(1))).toBe(
+      'New York, morgen, Zeitzone New York kann dieser Kalender nicht speichern',
+    );
+    expect(importRowLabel(file[2], 'morgen', true, false, 'Arbeit', t, refused.get(2))).toBe(
+      'Flug, morgen, steht schon in „Arbeit“, Zeitzone New York kann dieser Kalender nicht speichern',
+    );
+    expect(
+      importRowLabel(file[2], 'morgen', false, false, 'Arbeit', t, { reason: 'end_zone' }),
+    ).toBe(
+      'Flug, morgen, ein Ende in einer anderen Zeitzone als der Beginn kann dieser Kalender nicht speichern',
+    );
+  });
+
+  it('names each refused row by its title and why, with the way out, never a count', () => {
+    const refused = zoneRefusedRows(file, calendar([BERLIN]));
+    expect(zoneRefusedSentence(file, refused, 'Arbeit', t)).toBe(
+      'Das kann „Arbeit“ nicht speichern: „New York“ (Zeitzone New York) und „Flug“ (Zeitzone New York). ' +
+        'Abgewählt; um einen davon zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.',
+    );
+    // One the editor imported meanwhile is not named.
+    expect(zoneRefusedSentence(file, refused, 'Arbeit', t, { imported: new Set([1]) })).toBe(
+      'Das kann „Arbeit“ nicht speichern: „Flug“ (Zeitzone New York). ' +
+        'Abgewählt; um ihn zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.',
+    );
+    expect(
+      zoneRefusedSentence(file, new Map([[2, { reason: 'end_zone' as const }]]), 'Handy', t, {
+        after: true,
+      }),
+    ).toBe(
+      'Nicht importiert, weil „Handy“ das nicht speichern kann: „Flug“ (Ende in einer anderen Zeitzone als der Beginn). ' +
+        'Um ihn zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.',
+    );
+    expect(zoneRefusedSentence(file, refused, 'Arbeit', t, { imported: new Set([1, 2]) })).toBeNull();
+    expect(zoneRefusedSentence(file, new Map(), 'Arbeit', t)).toBeNull();
+  });
+
+  it('says it in English too', () => {
+    const en = i18n.getFixedT('en');
+    const refused = zoneRefusedRows(file, calendar([BERLIN]));
+    expect(zoneRefusedSentence(file, refused, 'Work', en)).toBe(
+      '“Work” cannot store these: “New York” (time zone New York) and “Flug” (time zone New York). ' +
+        'Unchecked; to import one, choose another time zone for it under “Edit”.',
+    );
+    expect(
+      zoneRefusedSentence(file, new Map([[2, { reason: 'end_zone' as const }]]), 'Phone', en, {
+        after: true,
+      }),
+    ).toBe(
+      'Not imported, as “Phone” cannot store it: “Flug” (end in a different time zone from the start). ' +
+        'To import it, choose another time zone under “Edit”.',
+    );
+    expect(importRowLabel(file[1], 'tomorrow', false, false, 'Work', en, refused.get(1))).toBe(
+      'New York, tomorrow, this calendar cannot store the time zone New York',
+    );
+  });
+
+  it("writes the core's zones, none for a row with times where the calendar stores none (K7)", () => {
+    const into = { kind: 'new' } as const;
+    expect(importedCreate(file[2], into, calendar('all'), false)).toMatchObject({
+      tzid: BERLIN,
+      end_tzid: NEW_YORK,
+    });
+    expect(importedCreate(file[1], into, calendar('none'), false)).toMatchObject({
+      tzid: null,
+      end_tzid: null,
+    });
+    // All-day keeps what it carries (46a, 47a).
+    expect(importedCreate(file[3], into, calendar('none'), false)).toMatchObject({
+      tzid: NEW_YORK,
+      end_tzid: NEW_YORK,
+    });
+    expect(importedCreate(file[4], into, calendar([BERLIN]), false)).toMatchObject({
+      tzid: null,
+      end_tzid: null,
+    });
+  });
+
+  it('throws for a row the calendar cannot take, and names it among the failed', () => {
+    let thrown: unknown;
+    try {
+      importedCreate(file[1], { kind: 'new' }, calendar([BERLIN]), false);
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(IntoCalendarRefusedError);
+    expect(partlyImportedSentence([{ title: 'New York', err: thrown }], 1, 2, 'Arbeit', t)).toBe(
+      '1 von 2 Terminen in „Arbeit“ importiert. Nicht importiert: „New York“ (Zeitzone New York kann dieser Kalender nicht speichern).',
+    );
+  });
+});
+
+describe('importedNotice', () => {
+  const failed = [{ title: 'Budget', err: { code: 'forbidden', message: 'provider-busy: http-429' } }];
+  const notImported = 'Nicht importiert, weil „Arbeit“ das nicht speichern kann: „Messe“ (Zeitzone New York).';
+  it('lets the list close where everything chosen arrived and nothing is left', () => {
+    expect(
+      importedNotice({ failed: [], standing: [], done: 2, count: 2, calendar: 'Arbeit', notImported: null }, t),
+    ).toBeNull();
+  });
+  it('names the refused rows after what arrived, and after what did not (K3)', () => {
+    expect(
+      importedNotice({ failed: [], standing: [], done: 2, count: 2, calendar: 'Arbeit', notImported }, t),
+    ).toBe(`2 Termine in „Arbeit“ importiert. ${notImported}`);
+    expect(importedNotice({ failed, standing: [], done: 1, count: 2, calendar: 'Arbeit', notImported }, t)).toBe(
+      `${partlyImportedSentence(failed, 1, 2, 'Arbeit', t)} ${notImported}`,
+    );
+    expect(importedNotice({ failed, standing: [], done: 1, count: 2, calendar: 'Arbeit', notImported: null }, t)).toBe(
+      partlyImportedSentence(failed, 1, 2, 'Arbeit', t),
+    );
   });
 });
 

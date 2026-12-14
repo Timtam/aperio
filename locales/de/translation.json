@@ -2436,8 +2436,8 @@
         "endZone": "Dieser Kalender behält für das Ende keine eigene Zeitzone. Gib im Termin Beginn und Ende dieselbe Zeitzone."
       },
       "import": {
-        "notStorable": "Zeitzone {{clock}} kann dieser Kalender nicht speichern.",
-        "endZone": "Ein Ende in einer anderen Zeitzone als der Beginn kann dieser Kalender nicht speichern."
+        "notStorable": "Zeitzone {{clock}} kann dieser Kalender nicht speichern",
+        "endZone": "ein Ende in einer anderen Zeitzone als der Beginn kann dieser Kalender nicht speichern"
       }
     },
     "moveCopy": {
@@ -3311,6 +3311,14 @@
       "unknowable": "„{{calendar}}“ behält die Kennung einer Datei nicht: Aperio kann dort nicht erkennen, was davon schon da ist.",
       "editorUnknowable": "„{{calendar}}“ behält die Kennung einer Datei nicht: Aperio kann dort nicht erkennen, ob dieser Termin schon da ist.",
       "editorStillChecking": "Aperio prüft noch, ob dieser Termin schon in „{{calendar}}“ steht. Versuche es gleich noch einmal."
+    },
+    "zone": {
+      "some_one": "Das kann „{{calendar}}“ nicht speichern: {{titles}}. Abgewählt; um ihn zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.",
+      "some_other": "Das kann „{{calendar}}“ nicht speichern: {{titles}}. Abgewählt; um einen davon zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.",
+      "notImported_one": "Nicht importiert, weil „{{calendar}}“ das nicht speichern kann: {{titles}}. Um ihn zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.",
+      "notImported_other": "Nicht importiert, weil „{{calendar}}“ das nicht speichern kann: {{titles}}. Um einen davon zu importieren, wähle über „Bearbeiten“ eine andere Zeitzone.",
+      "rowNotStorable": "„{{title}}“ (Zeitzone {{clock}})",
+      "rowEndZone": "„{{title}}“ (Ende in einer anderen Zeitzone als der Beginn)"
     },
     "confirm": {
       "titleEditor": "Termin anlegen?",

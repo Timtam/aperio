@@ -23,12 +23,15 @@ import {
   importOwner,
   importRowLabel,
   importWhen,
+  IntoCalendarRefusedError,
   invitationListSentence,
-  partlyImportedSentence,
+  importedNotice,
   rechosenForHeld,
   selectableEventCalendars,
   skippedSentence,
   writeNeverLanded,
+  zoneRefusedRows,
+  zoneRefusedSentence,
   type ImportedEvent,
   type ImportInto,
 } from '@aperio/shared';
@@ -181,6 +184,12 @@ export default function FileImportScreen({
   const invitationSentence = calendarId
     ? invitationListSentence(events.map(intoOf), calendarName, t)
     : null;
+  // The rows the chosen calendar cannot take for their zones (K3): shown
+  // unchecked, with the reason, and never written; the person's choice stays
+  // underneath, so another calendar that takes them shows them as chosen
+  // again. "Edit …" is the way to another zone. Mirrors the desktop.
+  const refused = useMemo(() => zoneRefusedRows(events, calendar), [events, calendar]);
+  const zoneSentence = zoneRefusedSentence(events, refused, calendarName, t, { imported });
   const summary = [
     t('fileImport.list.summary', { file: fileName, count: events.length }),
     skippedSentence(read.skipped, t),
@@ -192,8 +201,16 @@ export default function FileImportScreen({
   // rows it holds, and how it takes the invitations — on a change of calendar
   // the summary above changes where nobody is reading.
   const saidInvitation = useRef<string | null>(null);
+  // The calendar the rows were last judged for: a change of calendar says
+  // which it cannot take, the first one (when the calendars load) leaves it
+  // to the note under the picker.
+  const judgedFor = useRef<string | null>(null);
   useEffect(() => {
     const said: string[] = [];
+    if (calendar && judgedFor.current !== calendar.id) {
+      if (judgedFor.current !== null && zoneSentence) said.push(zoneSentence);
+      judgedFor.current = calendar.id;
+    }
     const fresh =
       lastAnswer.current?.held !== held || lastAnswer.current?.calendarId !== calendarId;
     if (held.status !== 'checking' && fresh) {
@@ -221,7 +238,7 @@ export default function FileImportScreen({
     }
     saidInvitation.current = invitationSentence;
     if (said.length > 0) announce(said.join(' '));
-  }, [held, invitationSentence, calendarId, calendarName, events, t]);
+  }, [held, invitationSentence, calendar, calendarId, calendarName, events, t, zoneSentence]);
 
   const time = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { timeStyle: 'short' }),
@@ -236,7 +253,7 @@ export default function FileImportScreen({
 
   const toImport = events
     .map((event, index) => ({ event, index }))
-    .filter(({ index }) => chosen.has(index) && !imported.has(index));
+    .filter(({ index }) => chosen.has(index) && !imported.has(index) && !refused.has(index));
 
   // As the file has it: the editor decides, for the calendar it ends up in,
   // whether an invitation keeps its people.
@@ -260,12 +277,12 @@ export default function FileImportScreen({
   const asking = useRef(false);
   const importChosen = async (confirmed = false) => {
     if (busyRef.current || asking.current) return;
-    if (!calendarId) {
+    if (!calendarId || !calendar) {
       setNotice(t('fileImport.noCalendar'));
       return;
     }
     if (toImport.length === 0) {
-      setNotice(t('fileImport.list.noneChosen'));
+      setNotice([t('fileImport.list.noneChosen'), zoneSentence].filter(Boolean).join(' '));
       return;
     }
     // Which are there already decides which keep their UID.
@@ -324,7 +341,7 @@ export default function FileImportScreen({
         // A series whose calendar writes its deletions one by one is created
         // in steps: the "please wait" dialog says so (decisions 227, 265).
         // Someone else's meeting kept as theirs goes in at once.
-        const create = importedCreate(entry, intoOf(entry), calendarId, isHeld(index));
+        const create = importedCreate(entry, intoOf(entry), calendar, isHeld(index));
         await stepWriteWait(createRunsInSteps(calendar, create, own), () =>
           createEvent(create),
         );
@@ -332,8 +349,9 @@ export default function FileImportScreen({
         markImported(index);
       } catch (err) {
         // Only one that surely never landed is offered again; any other may
-        // stand (decision 277, review round 16 of #128).
-        if (writeNeverLanded(err)) {
+        // stand (decision 277, review round 16 of #128). One the calendar
+        // refused for its zones (K3) was never sent.
+        if (err instanceof IntoCalendarRefusedError || writeNeverLanded(err)) {
           failed.push({ title: entry.title, err });
         } else {
           standing.push({ title: entry.title, err });
@@ -344,14 +362,28 @@ export default function FileImportScreen({
     await releaseWait();
     setBusy(false);
     if (done > 0 || standing.length > 0) void writeLastUsedCalendar(calendarId);
-    if (failed.length === 0 && standing.length === 0) {
+    // The rows the calendar cannot take keep the list open, named, with
+    // "Edit …" at hand (K3).
+    const stays = importedNotice(
+      {
+        failed,
+        standing,
+        done,
+        count: toImport.length,
+        calendar: calendarName,
+        notImported: zoneRefusedSentence(events, refused, calendarName, t, {
+          imported,
+          after: true,
+        }),
+      },
+      t,
+    );
+    if (stays === null) {
       announce(t('fileImport.list.done', { count: done, calendar: calendarName }));
       navigation.goBack();
       return;
     }
-    setNotice(
-      partlyImportedSentence(failed, done, toImport.length, calendarName, t, standing),
-    );
+    setNotice(stays);
   };
 
   return (
@@ -387,6 +419,11 @@ export default function FileImportScreen({
           {heldStatus}
         </Text>
       )}
+      {zoneSentence != null && (
+        <Text style={styles.hint} accessibilityRole="text">
+          {zoneSentence}
+        </Text>
+      )}
       <View
         accessibilityRole="list"
         accessibilityLabel={t('fileImport.list.listLabel')}
@@ -403,7 +440,8 @@ export default function FileImportScreen({
               </Text>
             );
           }
-          const checked = chosen.has(index);
+          const refusal = refused.get(index);
+          const checked = chosen.has(index) && !refusal;
           const editLabel = t('fileImport.list.editLabel', { title: event.title });
           return (
             <View key={key} style={styles.row}>
@@ -418,23 +456,35 @@ export default function FileImportScreen({
                   checked,
                   calendarName,
                   t,
+                  refusal,
                 )}
                 accessibilityActions={[{ name: 'edit', label: editLabel }]}
                 onAccessibilityAction={(e) => {
                   if (e.nativeEvent.actionName === 'edit') edit(event, index);
                 }}
                 disabled={busy}
-                onPress={() =>
+                // A row the calendar cannot take stays unchecked; not marked
+                // unavailable, so its Edit action, the way to another zone,
+                // stays at hand: a tap says why (K3).
+                onPress={() => {
+                  if (refusal) {
+                    announce(
+                      zoneRefusedSentence(events, new Map([[index, refusal]]), calendarName, t) ??
+                        '',
+                    );
+                    return;
+                  }
                   setChosen((prev) => {
                     const next = new Set(prev);
                     if (next.has(index)) next.delete(index);
                     else next.add(index);
                     return next;
-                  })
-                }
+                  });
+                }}
                 style={({ pressed }) => [
                   styles.option,
                   checked && styles.optionChecked,
+                  refusal && styles.optionRefused,
                   pressed && styles.pressed,
                 ]}
               >
@@ -442,7 +492,15 @@ export default function FileImportScreen({
                   {checked ? '☑' : '☐'}
                 </Text>
                 <Text style={styles.optionLabel} importantForAccessibility="no">
-                  {importRowLabel(event, when(event), isHeld(index), checked, calendarName, t)}
+                  {importRowLabel(
+                    event,
+                    when(event),
+                    isHeld(index),
+                    checked,
+                    calendarName,
+                    t,
+                    refusal,
+                  )}
                 </Text>
               </Pressable>
               {/* Sighted-only twin of the row's Edit action, taken out of the
@@ -506,6 +564,7 @@ const makeStyles = (c: ThemeColors) =>
       backgroundColor: c.surface,
     },
     optionChecked: { borderColor: c.accent, backgroundColor: c.surfaceSelected },
+    optionRefused: { borderStyle: 'dashed' },
     pressed: { backgroundColor: c.surfacePressed },
     marker: { fontSize: 20, width: 24, textAlign: 'center', color: c.textPrimary },
     optionLabel: { flex: 1, fontSize: 16, color: c.textPrimary },
