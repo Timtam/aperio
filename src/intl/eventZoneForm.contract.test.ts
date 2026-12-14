@@ -5,7 +5,7 @@ import { eventZoneFormJson } from '../wasm/coreRules';
 
 /**
  * The zone part of an event's form (steps 2d and 2e-1 of
- * DESIGN-event-time-zone.md), pinned by
+ * DESIGN-event-time-zone.md; a row going into a calendar, 3.3), pinned by
  * `crates/cal-core/tests/fixtures/eventZoneForm.json`: every row through the
  * real WebAssembly module. The core and the phone's bridge read the same
  * file. `shared/eventZoneForm.ts` asks the door (2e-2), the editors from 2f.
@@ -22,6 +22,7 @@ describe('eventZoneForm contract', () => {
       'save-after-a-switch-asks-the-series-clock-change',
       'keep-rule-zone-puts-the-start-back-untouched',
       'an-instant-that-is-not-rfc-3339-answers-null',
+      'into-calendar-a-zone-the-list-lacks-is-refused',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);
     }

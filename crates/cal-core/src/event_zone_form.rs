@@ -30,7 +30,8 @@
 //! switch go through and has the save settle the series' clock change; 2g-1
 //! has a scope switch drop the whole series' answer (H11) and name the
 //! picks it leaves behind (H12), and the view say why a zone is only read
-//! (H13).
+//! (H13). Stage 3 (3.3) judges a row going into a calendar outside an
+//! editor by the same rule ([`zones_into_calendar`]).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -731,6 +732,15 @@ pub enum EventZoneQuestion {
     /// The start back on the clock its rule stands on, where a save's
     /// clock change is not wanted (H9, H10): answers [`ZoneChosen`].
     KeepRuleZone { form: EventZoneForm },
+    /// A row going into a calendar outside an editor (stage 3): a copy, a
+    /// move or a duplicate, a file's appointment in the import list.
+    /// Answers [`SavedZones`], as the editor's save of a move would
+    /// ([`zones_into_calendar`]).
+    IntoCalendar {
+        row: EventZoneOpened,
+        #[serde(default)]
+        calendar: Option<EventZoneCalendar>,
+    },
 }
 
 /// The answer to an [`EventZoneQuestion`], in the shape its op names.
@@ -772,6 +782,9 @@ pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> 
         }
         EventZoneQuestion::KeepRuleZone { form } => {
             keep_rule_zone(form).map(EventZoneAnswer::Choose)
+        }
+        EventZoneQuestion::IntoCalendar { row, calendar } => {
+            zones_into_calendar(row, calendar.as_ref()).map(EventZoneAnswer::Save)
         }
     }
 }
@@ -885,6 +898,55 @@ pub fn event_zones_to_save(form: &EventZoneForm, changed: ZoneChanges) -> Option
         refusal,
         clock_change: facts.clock_change(),
     })
+}
+
+/// The zones a row takes into a calendar outside an editor, and why it is
+/// refused (DESIGN-event-time-zone.md, 3.3: E4, K2, K3, K7): the row a copy,
+/// a move or a duplicate would write (a series' head; one occurrence as the
+/// single it becomes there), or a file's appointment in the import list. The
+/// rule is the editor's for an event moved to another calendar
+/// ([`event_zones_to_save`] with `calendar_moved`, nothing changed), so both
+/// ways judge alike:
+///
+/// - Each edge writes the zone the row carries, literally (3a). A calendar
+///   that stores no zones takes a row with times without them, and refuses
+///   nothing (K7). An all-day row keeps the zones it carries and is never
+///   refused (46a, 47a).
+/// - Refused, in order: the start's zone the calendar cannot keep, then the
+///   end's (E4; compared canonically, and no zone, UTC and a name tzdata
+///   does not know always fit), then two clocks where the calendar keeps no
+///   end of its own (T4). The edges count as the row gives them: an end
+///   without a zone beside a start with one is two clocks. A provider's
+///   reader has already given a missing end the start's zone
+///   ([`crate::read_edge_zones`]); a caller that builds a row passes both.
+/// - A row the reader marks (`zones_read_only`, H4) is a single there with
+///   the zones it carries (2c), none where it carries none. Nothing takes a
+///   zone away (H3 asks only in the event's own calendar), and nothing gets
+///   the device's zone (E1 is for a new event): the question carries no
+///   device, and no edge of a stored row that keeps its kind takes a default.
+///
+/// `None` never: the row names no instant, so the editor's save answers it,
+/// and its rule stands on the start's zone it carries, so it settles no
+/// clock change.
+pub fn zones_into_calendar(
+    row: &EventZoneOpened,
+    calendar: Option<&EventZoneCalendar>,
+) -> Option<SavedZones> {
+    let form = EventZoneForm {
+        editor: EventZoneEditor {
+            is_edit: true,
+            ..EventZoneEditor::default()
+        },
+        opened: Some(row.clone()),
+        calendar: calendar.cloned(),
+        now: EventZoneNow {
+            rrule: row.recurrence.as_ref().map(|rule| rule.rrule.clone()),
+            all_day: row.all_day,
+            calendar_moved: true,
+        },
+        ..EventZoneForm::default()
+    };
+    event_zones_to_save(&form, ZoneChanges::default())
 }
 
 /// A pick at one edge (E9).
@@ -5213,6 +5275,214 @@ mod tests {
 }
 
 #[cfg(test)]
+mod into_calendar {
+    //! A row going into a calendar outside an editor (3.3): the editor's
+    //! rule for a move, by the row it would write.
+
+    use super::*;
+
+    const BERLIN: &str = "Europe/Berlin";
+    const NEW_YORK: &str = "America/New_York";
+
+    fn row(tzid: Option<&str>, end_tzid: Option<&str>) -> EventZoneOpened {
+        EventZoneOpened {
+            tzid: tzid.map(str::to_string),
+            end_tzid: end_tzid.map(str::to_string),
+            ..EventZoneOpened::default()
+        }
+    }
+
+    fn series(tzid: Option<&str>, end_tzid: Option<&str>) -> EventZoneOpened {
+        EventZoneOpened {
+            recurrence: Some(OpenedRule {
+                rrule: "FREQ=WEEKLY".to_string(),
+            }),
+            ..row(tzid, end_tzid)
+        }
+    }
+
+    fn only(zones: &[&str]) -> EventZoneCalendar {
+        EventZoneCalendar {
+            time_zones: CalendarZones::Only(zones.iter().map(|zone| zone.to_string()).collect()),
+            ..EventZoneCalendar::default()
+        }
+    }
+
+    /// A calendar that keeps no end of its own (the iPhone's, T4).
+    fn no_end() -> EventZoneCalendar {
+        EventZoneCalendar {
+            end_zone: false,
+            ..EventZoneCalendar::default()
+        }
+    }
+
+    fn into(row: &EventZoneOpened, calendar: &EventZoneCalendar) -> SavedZones {
+        zones_into_calendar(row, Some(calendar)).expect("a row without instants is answered")
+    }
+
+    fn zones(saved: &SavedZones) -> (Option<&str>, Option<&str>) {
+        (saved.tzid.as_deref(), saved.end_tzid.as_deref())
+    }
+
+    #[test]
+    fn a_zone_the_list_lacks_is_refused_at_the_start_first() {
+        let saved = into(&row(Some(NEW_YORK), Some(NEW_YORK)), &only(&[BERLIN]));
+        assert_eq!(zones(&saved), (Some(NEW_YORK), Some(NEW_YORK)));
+        assert_eq!(
+            saved.refusal,
+            Some(ZoneSaveRefusal::NotStorable {
+                edge: ZoneEdge::Start,
+                zone: NEW_YORK.to_string(),
+            })
+        );
+        let saved = into(&row(Some(BERLIN), Some(NEW_YORK)), &only(&[BERLIN]));
+        assert_eq!(
+            saved.refusal,
+            Some(ZoneSaveRefusal::NotStorable {
+                edge: ZoneEdge::End,
+                zone: NEW_YORK.to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_listed_clock_fits_in_any_spelling_and_is_written_as_read() {
+        // Kiev is Kyiv's old name: one clock, compared canonically (3a).
+        let saved = into(
+            &row(Some("Europe/Kiev"), Some("Europe/Kiev")),
+            &only(&["Europe/Kyiv"]),
+        );
+        assert_eq!(zones(&saved), (Some("Europe/Kiev"), Some("Europe/Kiev")));
+        assert_eq!(saved.refusal, None);
+    }
+
+    #[test]
+    fn no_zone_utc_and_a_name_tzdata_does_not_know_always_fit() {
+        for (tzid, end) in [
+            (None, None),
+            (Some("UTC"), Some("UTC")),
+            (Some("Etc/UTC"), None),
+            (Some("Mars/Olympus"), Some("Mars/Olympus")),
+        ] {
+            let saved = into(&row(tzid, end), &only(&[BERLIN]));
+            assert_eq!(zones(&saved), (tzid, end), "{tzid:?} {end:?}");
+            assert_eq!(saved.refusal, None, "{tzid:?} {end:?}");
+        }
+    }
+
+    #[test]
+    fn two_clocks_where_the_calendar_keeps_no_end_are_refused() {
+        let saved = into(&row(Some(BERLIN), Some(NEW_YORK)), &no_end());
+        assert_eq!(saved.refusal, Some(ZoneSaveRefusal::EndZone));
+        // A zone beside none is two clocks; Kiev beside Kyiv is one.
+        let saved = into(&row(Some(BERLIN), None), &no_end());
+        assert_eq!(saved.refusal, Some(ZoneSaveRefusal::EndZone));
+        let saved = into(&row(Some("Europe/Kiev"), Some("Europe/Kyiv")), &no_end());
+        assert_eq!(saved.refusal, None);
+        assert_eq!(
+            into(&row(Some(BERLIN), Some(BERLIN)), &no_end()).refusal,
+            None
+        );
+    }
+
+    #[test]
+    fn a_calendar_without_zones_takes_a_timed_row_without_them_k7() {
+        let none = EventZoneCalendar {
+            time_zones: CalendarZones::NoZone,
+            ..EventZoneCalendar::default()
+        };
+        for opened in [
+            row(Some(NEW_YORK), Some(BERLIN)),
+            series(Some(NEW_YORK), None),
+        ] {
+            let saved = into(&opened, &none);
+            assert_eq!(zones(&saved), (None, None));
+            assert_eq!(saved.refusal, None);
+            assert_eq!(saved.clock_change, None);
+        }
+    }
+
+    #[test]
+    fn an_all_day_row_keeps_its_zones_and_is_never_refused() {
+        let all_day = EventZoneOpened {
+            all_day: true,
+            ..row(Some(NEW_YORK), Some(NEW_YORK))
+        };
+        for calendar in [only(&[BERLIN]), no_end()] {
+            let saved = into(&all_day, &calendar);
+            assert_eq!(zones(&saved), (Some(NEW_YORK), Some(NEW_YORK)));
+            assert_eq!(saved.refusal, None);
+        }
+    }
+
+    #[test]
+    fn a_series_is_judged_by_the_zones_of_its_head_and_settles_nothing() {
+        let saved = into(&series(Some(NEW_YORK), Some(NEW_YORK)), &only(&[BERLIN]));
+        assert_eq!(
+            saved.refusal,
+            Some(ZoneSaveRefusal::NotStorable {
+                edge: ZoneEdge::Start,
+                zone: NEW_YORK.to_string(),
+            })
+        );
+        assert_eq!(saved.clock_change, None);
+        let saved = into(
+            &series(Some(BERLIN), Some(NEW_YORK)),
+            &EventZoneCalendar::default(),
+        );
+        assert_eq!(zones(&saved), (Some(BERLIN), Some(NEW_YORK)));
+        assert_eq!(saved.refusal, None);
+        assert_eq!(saved.clock_change, None);
+        // A series without a zone stays without.
+        let saved = into(&series(None, None), &EventZoneCalendar::default());
+        assert_eq!(zones(&saved), (None, None));
+    }
+
+    #[test]
+    fn a_marked_row_goes_as_a_single_with_the_zones_it_carries() {
+        let marked = |tzid, end| EventZoneOpened {
+            zones_read_only: true,
+            ..row(tzid, end)
+        };
+        let saved = into(
+            &marked(Some(NEW_YORK), Some(NEW_YORK)),
+            &EventZoneCalendar::default(),
+        );
+        assert_eq!(zones(&saved), (Some(NEW_YORK), Some(NEW_YORK)));
+        assert_eq!(saved.refusal, None);
+        let saved = into(&marked(Some(NEW_YORK), Some(NEW_YORK)), &only(&[BERLIN]));
+        assert!(matches!(
+            saved.refusal,
+            Some(ZoneSaveRefusal::NotStorable { .. })
+        ));
+        // Microsoft 365 marks a row without zones: it stays without.
+        let saved = into(&marked(None, None), &only(&[BERLIN]));
+        assert_eq!(zones(&saved), (None, None));
+        assert_eq!(saved.refusal, None);
+    }
+
+    #[test]
+    fn a_zone_goes_as_carried_where_the_calendar_cannot_take_one_away() {
+        // A row going into another calendar takes its zones along, whether
+        // that calendar can clear a zone or not. H3 (keeping a zone the own
+        // calendar cannot clear) cannot be reached here: the question takes
+        // the row's zones as the form's, so no zone is ever cleared. The test
+        // pins the answer, not H3.
+        let keeps = EventZoneCalendar {
+            clears_zone: false,
+            ..EventZoneCalendar::default()
+        };
+        let saved = into(&row(Some(NEW_YORK), Some(NEW_YORK)), &keeps);
+        assert_eq!(zones(&saved), (Some(NEW_YORK), Some(NEW_YORK)));
+        assert_eq!(saved.refusal, None);
+        // A calendar not known reads every default.
+        let saved =
+            zones_into_calendar(&row(Some(NEW_YORK), Some(NEW_YORK)), None).expect("answered");
+        assert_eq!(saved.refusal, None);
+    }
+}
+
+#[cfg(test)]
 mod contract {
     //! The shared fixture.
 
@@ -5254,6 +5524,8 @@ mod contract {
             "view-an-occurrence-with-occurrence-zone-has-pickers",
             "switch-leaving-the-whole-series-drops-the-answer-and-names-the-pick",
             "an-instant-that-is-not-rfc-3339-answers-null",
+            "into-calendar-a-zone-the-list-lacks-is-refused",
+            "into-calendar-without-zones-takes-none-k7",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),
@@ -5270,6 +5542,7 @@ mod contract {
             "choose",
             "switch",
             "keepRuleZone",
+            "intoCalendar",
         ] {
             assert!(
                 rows.iter().any(|r| r["question"]["op"] == op),

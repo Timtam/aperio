@@ -4,9 +4,11 @@
 // says, the sentences after the end time, the read-only lines and why they
 // are only read (H13), why a save is refused, the sentence after the repeat
 // switched the clock (H2), the sentence after a switch of the scope (H12) and
-// the question when the series' new zone must wait at the save (H10). Every
-// verdict is the core's (`eventZoneForm.ts`); these are only its words, the
-// same on both editors.
+// the question when the series' new zone must wait at the save (H10); and,
+// outside the editors, why a row cannot go into a calendar where it is
+// copied, moved, duplicated or imported (3.3, K2, K3). Every verdict is the
+// core's (`eventZoneForm.ts`); these are only its words, the same on both
+// devices.
 //
 // Times are said from the fields' own dates and times, on the clock each
 // edge stands on, so a zone this device's `Intl` refuses still says its own
@@ -309,6 +311,38 @@ export function zoneSaveRefusalText(args: {
       return endZoneRefusedText(readOnly, t);
     case 'keeps_zone':
       return t('dialogs.event.zone.keepsZoneSave', { edge: edgeTitle(refusal.edge, t) });
+  }
+}
+
+/** Where a row a calendar refuses is said (DESIGN-event-time-zone.md, 3.4,
+ *  3.5): the copy and move dialog and a drop on the sidebar, where another
+ *  calendar can be chosen (K2); a duplicate in the event's own calendar,
+ *  where only its zone can change; a row of the import list, its reason
+ *  (K3). */
+export type IntoCalendarWay = 'copy' | 'duplicate' | 'import';
+
+/**
+ * Why a row cannot go into a calendar (`zonesIntoCalendar`'s refusal),
+ * worded for where it is said, or `null` where it may: the start's or the
+ * end's zone the calendar cannot store, by its city (98a), or an end on
+ * another clock where the calendar keeps none of its own (T4). The core never
+ * refuses such a row for a zone this device cannot use or a zone taken away,
+ * as nothing in it changed and nothing is taken: those throw, loud.
+ */
+export function intoCalendarRefusalText(
+  refusal: ZoneSaveRefusal | undefined,
+  way: IntoCalendarWay,
+  t: Translate,
+): string | null {
+  if (refusal === undefined) return null;
+  switch (refusal.reason) {
+    case 'not_storable':
+      return t(`dialogs.zoneIntoCalendar.${way}.notStorable`, { clock: zoneCityName(refusal.zone) });
+    case 'end_zone':
+      return t(`dialogs.zoneIntoCalendar.${way}.endZone`);
+    case 'unusable':
+    case 'keeps_zone':
+      throw new Error(`the core refused a row going into a calendar for "${refusal.reason}", which it never does`);
   }
 }
 

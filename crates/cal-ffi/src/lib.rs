@@ -631,9 +631,9 @@ pub fn zone_carry(question_json: String) -> Result<String, StoreError> {
 
 /// The zone part of an event's form, as JSON: how its edges open, what it
 /// shows, what a save writes and still asks, the device's default, a zone's
-/// spelling, a pick, a switch and keeping the series' zone; `null` where an
-/// instant is not RFC 3339 or a pick does not go through
-/// (cal_core::event_zone_form): the desktop asks the same rules through
+/// spelling, a pick, a switch, keeping the series' zone and a row going into
+/// a calendar; `null` where an instant is not RFC 3339 or a pick does not go
+/// through (cal_core::event_zone_form): the desktop asks the same rules through
 /// WebAssembly.
 #[uniffi::export]
 pub fn event_zone_form(question_json: String) -> Result<String, StoreError> {
@@ -1076,6 +1076,7 @@ mod tests {
             "save-after-a-switch-asks-the-series-clock-change",
             "keep-rule-zone-puts-the-start-back-untouched",
             "an-instant-that-is-not-rfc-3339-answers-null",
+            "into-calendar-a-zone-the-list-lacks-is-refused",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),

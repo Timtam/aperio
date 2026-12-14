@@ -1,5 +1,5 @@
 {
-  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
+  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1; stage 3, step 3.3): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone, intoCalendar), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
   "rows": [
     {
       "name": "open-kiev-beside-kyiv-is-linked",
@@ -1693,6 +1693,123 @@
           "start",
           "end"
         ]
+      }
+    },
+    {
+      "name": "into-calendar-a-zone-the-list-lacks-is-refused",
+      "note": "A copy, move or duplicate into a calendar without its zone is refused before anything is written, by the editor's rule for a move (3.3, E4, K2): the start first.",
+      "question": {
+        "op": "intoCalendar",
+        "row": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "time_zones": [
+            "Europe/Berlin"
+          ]
+        }
+      },
+      "expect": {
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York",
+        "refusal": {
+          "reason": "not_storable",
+          "edge": "start",
+          "zone": "America/New_York"
+        }
+      }
+    },
+    {
+      "name": "into-calendar-a-listed-clock-in-another-spelling-fits",
+      "note": "Kiev is Kyiv's clock: it fits a list naming Kyiv and is written as read (3a).",
+      "question": {
+        "op": "intoCalendar",
+        "row": {
+          "tzid": "Europe/Kiev",
+          "end_tzid": "Europe/Kiev",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "time_zones": [
+            "Europe/Kyiv"
+          ]
+        }
+      },
+      "expect": {
+        "tzid": "Europe/Kiev",
+        "end_tzid": "Europe/Kiev"
+      }
+    },
+    {
+      "name": "into-calendar-two-clocks-where-no-end-is-kept-are-refused",
+      "note": "A calendar that keeps no end of its own (the iPhone's) refuses an end on another clock (T4).",
+      "question": {
+        "op": "intoCalendar",
+        "row": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "America/New_York",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "time_zones": "all",
+          "end_zone": false
+        }
+      },
+      "expect": {
+        "tzid": "Europe/Berlin",
+        "end_tzid": "America/New_York",
+        "refusal": {
+          "reason": "end_zone"
+        }
+      }
+    },
+    {
+      "name": "into-calendar-without-zones-takes-none-k7",
+      "note": "A calendar that stores no zones takes a series with times without them, and refuses nothing (K7, as the editor's move).",
+      "question": {
+        "op": "intoCalendar",
+        "row": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York",
+          "all_day": false,
+          "recurrence": {
+            "rrule": "FREQ=WEEKLY"
+          }
+        },
+        "calendar": {
+          "time_zones": "none"
+        }
+      },
+      "expect": {
+        "tzid": null,
+        "end_tzid": null
+      }
+    },
+    {
+      "name": "into-calendar-an-all-day-row-is-never-refused",
+      "note": "An all-day row keeps the zones it carries and is never refused (46a, 47a).",
+      "question": {
+        "op": "intoCalendar",
+        "row": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York",
+          "all_day": true,
+          "recurrence": null
+        },
+        "calendar": {
+          "time_zones": [
+            "Europe/Berlin"
+          ]
+        }
+      },
+      "expect": {
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York"
       }
     },
     {
