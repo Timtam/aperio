@@ -8,12 +8,17 @@
 // and every surface that creates such a series shows a "please wait" dialog
 // while it runs: decided here, once.
 
+import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { RecurrenceCapabilities } from './generated/RecurrenceCapabilities';
 import type { EndsByDateCalendar } from './recurrence';
 
 /** The calendar a series is created in, as far as this asks; for a duplicate,
- *  which stays in its calendar, also the calendar its end is read from. */
-export interface StepWriteTarget {
+ *  which stays in its calendar, also the calendar its end is read from. A
+ *  move, a copy and a duplicate also judge the zones they write by its facts
+ *  about zones (`zonesWrittenInto`, K2); one it lacks reads the core's
+ *  default. */
+export interface StepWriteTarget
+  extends Partial<Pick<EventZoneCalendar, 'time_zones' | 'end_zone' | 'occurrence_zone' | 'clears_zone'>> {
   recurrence_capabilities?:
     | (Pick<RecurrenceCapabilities, 'deletions_in_steps'> & Partial<Pick<RecurrenceCapabilities, 'ends_by_date'>>)
     | null;

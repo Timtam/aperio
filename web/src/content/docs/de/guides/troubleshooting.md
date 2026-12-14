@@ -441,17 +441,22 @@ Siri ebenso. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
   zeigt, geht ebenfalls in UTC hinaus, zur richtigen Uhrzeit, und das
   Protokoll vermerkt es.
 - **iPhone**: Ein Kalender auf dem iPhone behält eine Zeitzone je Termin. Der
-  Editor speichert einen Termin dort erst, wenn Beginn und Ende dieselbe
-  Zeitzone haben; ein Termin, den du dorthin kopierst, verschiebst oder
-  importierst, behält nur die des Beginns.
+  Editor speichert einen Termin dort, und Aperio kopiert oder verschiebt einen
+  dorthin, erst, wenn Beginn und Ende dieselbe Zeitzone haben; ein Termin, den
+  du dorthin importierst, behält nur die des Beginns.
 - **Android**: siehe den nächsten Abschnitt.
 - Der Editor speichert einen Termin nur mit Zeitzonen, die sein Kalender
-  speichern kann. Eine Zeitzone, die der Kalender doch nicht speichern kann,
-  lässt Aperio bei einem Termin, der keine Serie ist, trotzdem weg, und das
-  Protokoll nennt sie: wenn du ihn dorthin kopierst, verschiebst oder
-  importierst oder ihn auf einem Exchange-Server neu anlegst, der eine
-  Zeitzone nicht kennt, die Exchange sonst speichern kann. Stellst du einen
-  Termin, der schon dort ist, auf eine solche Zeitzone, behält er seine alte.
+  speichern kann. Kopierst oder verschiebst du einen Termin in einen Kalender,
+  der seine Zeitzone nicht speichern kann, oder duplizierst ihn dort, schreibt
+  Aperio ebenfalls nichts: Es sagt, welche Zeitzone, und du wählst einen
+  anderen Kalender oder änderst die Zeitzone im Termin. Ein Kalender, der gar
+  keine Zeitzonen speichert, nimmt den Termin ohne. Eine Zeitzone, die der
+  Kalender doch nicht speichern kann, lässt Aperio bei einem Termin, der keine
+  Serie ist, trotzdem weg, und das Protokoll nennt sie: wenn du ihn dorthin
+  importierst oder ihn auf einen Exchange-Server bringst, der eine Zeitzone
+  nicht kennt, die Exchange sonst speichern kann, ob du ihn dort anlegst,
+  hinkopierst oder hinverschiebst. Stellst du einen Termin, der schon dort
+  ist, auf eine solche Zeitzone, behält er seine alte.
 
 Die Kalenderansichten, Erinnerungen und das Widget zeigen weiter jeden Termin
 auf der Uhr deines Geräts. Direkt nach dem Update kann ein Termin, den du

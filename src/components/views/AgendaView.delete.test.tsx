@@ -234,6 +234,33 @@ describe('AgendaView → Ctrl+D', () => {
   });
 });
 
+describe('AgendaView → Ctrl+D on a zone its calendar cannot store', () => {
+  it('says the zone and the way out in the event, and writes nothing (K2)', async () => {
+    const calendar = ICLOUD as unknown as { time_zones?: unknown };
+    const meeting = MEETING as unknown as { tzid?: unknown; end_tzid?: unknown };
+    const before = { zones: calendar.time_zones, tzid: meeting.tzid, end: meeting.end_tzid };
+    calendar.time_zones = ['Europe/Berlin'];
+    meeting.tzid = 'America/New_York';
+    meeting.end_tzid = 'America/New_York';
+    try {
+      const { AgendaView } = await import('./AgendaView');
+      render(<AgendaView />);
+      const list = await screen.findByRole('listbox');
+      await screen.findByText(/Planung/);
+      fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
+      await waitFor(() => expect(announced.length).toBeGreaterThan(0));
+      expect(announced).toEqual([
+        'Dieser Kalender kann die Zeitzone New York nicht speichern. Ändere die Zeitzone im Termin.',
+      ]);
+      expect(invokeMock.mock.calls.some((call) => call[0] === 'create_event')).toBe(false);
+    } finally {
+      calendar.time_zones = before.zones;
+      meeting.tzid = before.tzid;
+      meeting.end_tzid = before.end;
+    }
+  });
+});
+
 describe('AgendaView → Ctrl+D that fails', () => {
   it('says it in words, with the reason (decision 261)', async () => {
     invokeMock.mockImplementation((command: string) =>

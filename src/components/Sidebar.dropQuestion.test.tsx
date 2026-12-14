@@ -14,6 +14,8 @@ import type { Account, Calendar, CalendarEvent, Task, TaskList } from '../api/ty
  */
 
 const invokeMock = vi.hoisted(() => vi.fn());
+/** What the sidebar announced, in order. */
+const announced = vi.hoisted(() => [] as string[]);
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: () => Promise.resolve(() => {}),
@@ -42,6 +44,17 @@ const CALENDARS = [
     account_id: 'acc-icloud',
     color: null,
     color_label: null,
+  },
+  // A calendar whose list of zones lacks New York, as an Exchange one can.
+  {
+    id: 'cal-berlin',
+    name: 'Büro Berlin',
+    read_only: false,
+    account_id: 'acc-ews',
+    color: null,
+    color_label: null,
+    time_zones: ['Europe/Berlin'],
+    end_zone: true,
   },
 ] as unknown as Calendar[];
 
@@ -136,7 +149,11 @@ hooks.dialogs = {
   invalidateData: () => {},
   stepWriteWait: () => undefined,
 };
-vi.mock('../a11y/announcerContext', () => ({ useAnnouncer: () => () => {} }));
+vi.mock('../a11y/announcerContext', () => ({
+  useAnnouncer: () => (message: string) => {
+    announced.push(message);
+  },
+}));
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => hooks.store }));
 vi.mock('../state/dialogStateContext', () => ({ useDialogState: () => hooks.dialogs }));
 vi.mock('../state/useSidebarExpansion', () => ({ useSidebarExpansion: () => hooks.expansion }));
@@ -151,20 +168,21 @@ vi.mock('./accountsNeedingConnect', () => ({
 
 afterEach(() => {
   document.body.innerHTML = '';
+  announced.length = 0;
   invokeMock.mockReset();
   Object.values(toggles).forEach((fn) => fn.mockClear());
 });
 
-async function dropOnPrivat() {
+async function dropOn(event: CalendarEvent, calendarName: string) {
   // Which kinds hold data stays unanswered: the tree keeps every account.
   invokeMock.mockImplementation(() => new Promise(() => {}));
   const { Sidebar } = await import('./Sidebar');
   render(<Sidebar collapsed={false} />);
   const row = (await screen.findAllByRole('treeitem')).find((el) =>
-    (el.textContent ?? '').includes('Privat'),
+    (el.textContent ?? '').includes(calendarName),
   );
   expect(row).toBeTruthy();
-  const payload = JSON.stringify(INVITATION);
+  const payload = JSON.stringify(event);
   const dataTransfer = {
     types: ['application/aperio-event'],
     getData: (type: string) => (type === 'application/aperio-event' ? payload : ''),
@@ -172,8 +190,28 @@ async function dropOnPrivat() {
   await act(async () => {
     fireEvent.drop(row!, { dataTransfer });
   });
+}
+
+async function dropOnPrivat() {
+  await dropOn(INVITATION, 'Privat');
   return screen.findByRole('dialog', { name: 'Einladung verschieben?' });
 }
+
+describe('Sidebar → dropping an event on a calendar that cannot store its zone', () => {
+  it('says the zone and the way out, asks nothing and moves nothing (K2)', async () => {
+    // Someone else's meeting, so a move would ask first: the zone is said
+    // before that.
+    await dropOn({ ...INVITATION, calendar_id: 'cal-home', tzid: 'America/New_York', end_tzid: 'America/New_York' } as CalendarEvent, 'Büro Berlin');
+    await waitFor(() => expect(announced.length).toBeGreaterThan(0));
+    expect(announced).toEqual([
+      'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      invokeMock.mock.calls.some(([command]) => command === 'update_event' || command === 'create_event'),
+    ).toBe(false);
+  });
+});
 
 describe('Sidebar → dropping someone else’s meeting on another calendar', () => {
   it('asks before moving it, and writes nothing yet', async () => {

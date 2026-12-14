@@ -407,15 +407,21 @@ appointments have none. Some calendars keep less:
   starts or ends in the hour the clock shows twice when it is set back goes
   out in UTC as well, at the right time, and the log notes it.
 - **iPhone**: a calendar on the iPhone keeps one time zone per appointment.
-  The editor saves an appointment there only once start and end have the same
-  time zone; one copied, moved or imported there keeps only the start's.
+  The editor saves an appointment there, and Aperio copies or moves one there,
+  only once start and end have the same time zone; one imported there keeps
+  only the start's.
 - **Android**: see the next section.
 - The editor saves an appointment only with time zones its calendar can
-  store. A time zone the calendar cannot store after all is still left out of
-  an appointment that is not a series, and the log names it: when you copy,
-  move or import it there, or create it on an Exchange server that does not
-  know a time zone Exchange can otherwise store. If you set an appointment
-  that is already there to such a time zone, it keeps its old one.
+  store. Copying or moving an appointment into a calendar that cannot store
+  its time zone, or duplicating it there, writes nothing either: Aperio says
+  which time zone, and you choose another calendar or change the time zone in
+  the appointment. A calendar that stores no time zones at all takes the
+  appointment without one. A time zone the calendar cannot store after all is
+  still left out of an appointment that is not a series, and the log names it:
+  when you import it there, or put it on an Exchange server that does not know
+  a time zone Exchange can otherwise store, by creating, copying or moving it.
+  If you set an appointment that is already there to such a time zone, it
+  keeps its old one.
 
 The calendar views, reminders and the widget still show every appointment on
 your device's clock. Right after the update, an appointment you opened before

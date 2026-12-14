@@ -38,7 +38,7 @@ import { useDialogState } from '../state/dialogStateContext';
 import {
   EVENT_DND_TYPE,
   moveEventToCalendar,
-  remindersWrittenBy,
+  writtenByMove,
   moveTaskToList,
   readEventDrag,
   readTaskDrag,
@@ -73,6 +73,8 @@ import {
   containerDeleteKeys,
   eventWriteErrorMessage,
   eventMoveQuestion,
+  intoCalendarFailureText,
+  intoCalendarRefusalText,
   invitationMoveQuestion,
   isBirthdayCalendarId,
   eventWriteLeftover,
@@ -2042,16 +2044,23 @@ function LeafRow({
         // The reminders the move writes: the whole series' (a drop moves
         // the series), not a changed occurrence's own (review round 6).
         dropping.current = true;
-        let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+        let written: Awaited<ReturnType<typeof writtenByMove>>;
         try {
-          reminders = await remindersWrittenBy(event, 'series');
+          written = await writtenByMove(event, 'series', destination);
         } finally {
           dropping.current = false;
+        }
+        // A zone the calendar dropped on cannot store is said before
+        // anything is asked, and nothing moves (K2).
+        const refused = intoCalendarRefusalText(written.refusal, 'copy', t);
+        if (refused) {
+          announce(refused);
+          return;
         }
         const ask = eventMoveQuestion(
           {
             target: destination,
-            reminders,
+            reminders: written.reminders,
             mode: 'move',
             invitation: invitationMoveQuestion(
               calendars.find((c) => c.id === event.calendar_id),
@@ -2072,9 +2081,10 @@ function LeafRow({
       const failure = (err: unknown) =>
         err instanceof SeriesNotLoadedError
           ? t('dialogs.moveScope.seriesLoadFailed', { title: event.title })
-          : eventWriteLeftover(err)
-            ? t('actions.moveMayStand', { title: event.title })
-            : eventWriteErrorMessage(err, t);
+          : (intoCalendarFailureText(err, 'copy', t) ??
+            (eventWriteLeftover(err)
+              ? t('actions.moveMayStand', { title: event.title })
+              : eventWriteErrorMessage(err, t)));
       try {
         const moved = await moveEventToCalendar(event, calendarId, {
           wait: stepWriteWait(failure),

@@ -288,9 +288,10 @@ die Wanduhrzeit mit dem tzdata-Namen, und ein Rand eines Termins ohne
 Wiederholung, der in eine doppelte Stunde fällt, geht dort in UTC, weil
 ungemessen ist, welche der beiden Runden Exchange liest. Ein Kalender, der nur eine Zone je
 Termin kennt (EventKit), erklärt das (T8); zwei verschiedene Zonen lehnt der
-Editor dort ab (E4, seit Stufe 2). Kopiert, verschoben oder importiert
-speichert das iPhone die Zone des Beginns, und Aperio protokolliert das Ende
-(F3, 3e).
+Editor dort ab (E4, seit Stufe 2), Kopieren, Verschieben und Duplizieren
+ebenso (K2, seit 3.4). Importiert speichert das iPhone die Zone des Beginns,
+und Aperio protokolliert das Ende (F3, 3e), bis die Importliste ablehnt
+(3.5).
 
 **T5 — Änderungen erkennen.** `EventField` (event_diff.rs) bekommt `Zone` und
 `EndZone`. Sonst schreibt eine Änderung nur der Zone nichts: Der Zeitpunkt ist
@@ -3429,6 +3430,43 @@ eines Anbieters mit der Zone des Beginns gefüllt. Ohne Rückfrage festgelegt
     gilt dieselbe Regel auf beiden Wegen.
   - **Duplizieren hat einen eigenen Satz.** Es bleibt im Kalender des
     Termins, der Ausweg „anderer Kalender“ passt dort nicht.
+
+**3.4 gebaut, Kopieren, Verschieben und Duplizieren lehnen ab (K2):** Die
+Zeile, die geschrieben wird, geht vor jedem Schreiben durch das Urteil des
+Kerns (`zonesWrittenInto` in `shared/intoCalendar.ts`): der Kopf einer Serie
+(wie die Schreibweise ihn lädt) oder ein Einzeltermin, bei „Nur diesen
+Termin“ das Vorkommen als der Einzeltermin, der es wird, ohne Regel und mit
+den Zonen, auf denen es stand (E6, T9). Geschrieben werden die Zonen des
+Kerns, in einem Kalender ohne Zonen keine (K7). Lehnt der Kalender ab, wirft
+es `IntoCalendarRefusedError`, bevor etwas geschrieben ist; ein Vorkommen
+verliert auch seine Ausnahme nicht. Das gilt in `moveEventToCalendar`,
+`moveOrCopyEvent` (Desktop und Handy) und `duplicateEvent`. Der Dialog
+„Verschieben/Kopieren“ (beide Geräte) und das Ablegen auf der Seitenleiste
+fragen vorher `writtenByMove`, das `remindersWrittenBy` ersetzt: aus derselben
+gelesenen Zeile die Erinnerungen für die Frage und die Ablehnung. So kommt
+der Satz vor jeder Frage nach Erinnerungen oder Einladung: im Dialog als
+Fehlerzeile (am Handy mit Ansage), der Dialog bleibt offen und nimmt einen
+anderen Kalender; die Seitenleiste sagt ihn an und verschiebt nichts;
+Strg+D sagt den Satz des Duplizierens an (`duplicateFailedSentence`). Die
+Hilfe zur Fehlerbehebung, das Tutorial „Termine“, T4 und der Kommentar von
+`CalendarZones` sagen es. Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Zweimal geurteilt.** Die Oberfläche urteilt vor der Frage, die
+    Schreibweise noch einmal vor dem Schreiben: Nach „Ja“ auf eine Frage,
+    oder wo sich der Kalender inzwischen geändert hat, fängt das zweite
+    Urteil, was das erste nicht mehr sah. Beide sagen denselben Satz.
+  - **Ein Kopf, der sich nicht laden lässt, wird vorher nicht beurteilt.**
+    Dann sagt das Schreiben, dass die Serie nicht geladen werden konnte, und
+    schreibt nichts, wie bisher.
+  - **Die Angaben zum Zielkalender reisen mit dem Warten.** Jede Oberfläche
+    reicht der Schreibweise schon die Zeile des Zielkalenders
+    (`StepWriteOptions.target`); deren Typ nimmt jetzt auch die vier
+    Angaben zu Zonen. Fehlt eine, gilt die Vorgabe des Kerns.
+  - **Kein zweites Netz im Host.** `guard_update` urteilt nicht; die
+    Oberflächen tun es vorher. Die F3-Zeile im Adapter bleibt für eine Zone,
+    die ein Server nicht kennt (41a), und für den Import bis 3.5.
+  - **Am Handy sagt die Ansage den Satz allein**, wie „Bitte ein Ziel
+    auswählen.“, ohne „Fehler:“ davor: Sie meldet keinen Fehler, sondern was
+    der Kalender nicht kann.
 
 ## Fallen, die still etwas kaputt machen würden
 

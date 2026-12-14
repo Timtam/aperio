@@ -1197,8 +1197,11 @@ Vorschläge sind nicht aufgenommen.
       (K6), und die Ansage nennt eine auf dem Gerät gewanderte Uhrzeit.
       3.3 gebaut: Der Kern urteilt, welche Zonen eine Zeile in einen
       Kalender mitnimmt und warum er sie ablehnt (`intoCalendar`), nach der
-      Regel des Editors; noch ohne Aufrufer. Offen: 3.4 bis 3.9 und die
-      Live-Messungen.
+      Regel des Editors. 3.4 gebaut: Kopieren, Verschieben und Duplizieren
+      fragen es vor dem Schreiben, auf beiden Geräten; ein abgelehnter
+      Termin schreibt nichts, der Dialog bleibt offen und sagt Zone und
+      Ausweg, Seitenleiste und Strg+D sagen es an (K2); ein Kalender ohne
+      Zonen nimmt ihn ohne (K7). Offen: 3.5 bis 3.9 und die Live-Messungen.
 - [ ] **Termin duplizieren am Handy.** Der Desktop dupliziert einen Termin
       (Strg+D in Tag- und Agenda-Ansicht, `src/components/duplicateActions.ts`),
       das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der

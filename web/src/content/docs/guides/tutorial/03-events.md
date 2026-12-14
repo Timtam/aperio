@@ -302,7 +302,9 @@ the editor opens. On the desktop the form repeats it as the read-only field
 > occurrence changed on its own, for example in Outlook, is back at its usual
 > time with the series' details. `Ctrl+D` on any appointment of a series
 > duplicates the whole series from its first appointment, in the same calendar.
-> A copy or a duplicate keeps the series' time zone. Moved or copied into
+> A copy or a duplicate keeps the series' time zone; where the calendar cannot
+> store it, Aperio says so and writes nothing, and you choose another calendar
+> or change the time zone in the series. Moved or copied into
 > Exchange or Google, or duplicated there, the new series keeps the deletions
 > from today on (see the next box); into Microsoft 365 it shows deleted
 > occurrences again for now. From a Google calendar, Aperio knows deleted occurrences from about

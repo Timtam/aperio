@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   eventMoveQuestion,
   eventWriteLeftover,
+  intoCalendarFailureText,
+  intoCalendarRefusalText,
   invitationMoveQuestion,
   type MovedRow,
   originalKeptSentence,
@@ -37,7 +39,7 @@ import { useCancelHeader } from '../components/useCancelHeader';
 import {
   moveOrCopyEvent,
   moveOrCopyTask,
-  remindersWrittenBy,
+  writtenByMove,
   type MoveCopyMode,
   type MoveCopyScope,
   SeriesNotLoadedError,
@@ -349,17 +351,28 @@ export default function MoveCopyModal({
       // decision 210). Mirrors the desktop.
       asking.current = true;
       setSubmitting(true);
-      let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+      const into = calendars.find((c) => c.id === targetContainerId);
+      let written: Awaited<ReturnType<typeof writtenByMove>>;
       try {
-        reminders = await remindersWrittenBy(params.event, scope);
+        written = await writtenByMove(params.event, scope, into);
       } finally {
         asking.current = false;
         setSubmitting(false);
       }
+      // A zone the target cannot store is said before anything is asked: an
+      // error line with an announcement, no native question, as it asks for
+      // no decision; the screen stays for another calendar (K2). Mirrors the
+      // desktop.
+      const refused = intoCalendarRefusalText(written.refusal, 'copy', t);
+      if (refused) {
+        setError(refused);
+        AccessibilityInfo.announceForAccessibility(refused);
+        return;
+      }
       const ask = eventMoveQuestion(
         {
-          target: calendars.find((c) => c.id === targetContainerId),
-          reminders,
+          target: into,
+          reminders: written.reminders,
           mode,
           invitation,
         },
@@ -441,6 +454,13 @@ export default function MoveCopyModal({
       // A failed move or copy may still have written at the target: it shows
       // on the next read.
       invalidateData();
+      // Refused before anything was written (K2): the screen stays.
+      const refused = intoCalendarFailureText(err, 'copy', t);
+      if (refused) {
+        setError(refused);
+        AccessibilityInfo.announceForAccessibility(refused);
+        return;
+      }
       const message =
         err instanceof SeriesNotLoadedError
           ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })

@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { intoCalendarRefusalText, zonesIntoCalendar } from '@aperio/shared';
+import {
+  intoCalendarFailureText,
+  intoCalendarRefusalOf,
+  intoCalendarRefusalText,
+  IntoCalendarRefusedError,
+  zonesIntoCalendar,
+  zonesWrittenInto,
+} from '@aperio/shared';
 import i18n from '../i18n';
 
 /**
  * A row going into a calendar outside an editor (DESIGN-event-time-zone.md,
  * 3.3): the zones a copy, a move, a duplicate or a file's appointment takes
  * there, by the editor's rule for a move (the core), and why a calendar
- * refuses it, worded for where it is said (K2, K3). No caller yet: 3.4 and
- * 3.5 take it.
+ * refuses it, worded for where it is said (K2, K3). Copy, move and duplicate
+ * take it through `zonesWrittenInto` (3.4); the import list in 3.5.
  */
 
 const de = i18n.getFixedT('de');
@@ -130,5 +137,46 @@ describe('intoCalendarRefusalText', () => {
   it('throws for a refusal the core never gives a row going into a calendar', () => {
     expect(() => intoCalendarRefusalText({ reason: 'keeps_zone', edge: 'start' }, 'copy', de)).toThrow();
     expect(() => intoCalendarRefusalText({ reason: 'unusable', zone: NEW_YORK }, 'import', de)).toThrow();
+  });
+});
+
+describe('zonesWrittenInto and intoCalendarRefusalOf (3.4)', () => {
+  it("writes the core's zones, and throws the refusal before anything is written", () => {
+    expect(zonesWrittenInto(row(NEW_YORK, BERLIN), calendar('all'))).toEqual({ tzid: NEW_YORK, end_tzid: BERLIN });
+    expect(zonesWrittenInto(row(NEW_YORK, NEW_YORK), calendar('none'))).toEqual({ tzid: null, end_tzid: null });
+    let thrown: unknown;
+    try {
+      zonesWrittenInto(row(NEW_YORK, NEW_YORK), calendar([BERLIN]));
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(IntoCalendarRefusedError);
+    expect((thrown as IntoCalendarRefusedError).refusal).toEqual({
+      reason: 'not_storable',
+      edge: 'start',
+      zone: NEW_YORK,
+    });
+    expect(intoCalendarFailureText(thrown, 'copy', de)).toBe(
+      'Dieser Kalender kann die Zeitzone New York nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.',
+    );
+    expect(intoCalendarFailureText(new Error('other'), 'copy', de)).toBeNull();
+  });
+
+  it('judges one occurrence as the single it becomes, on the zones it stood on', () => {
+    // A series' occurrence: judged without its rule.
+    const occurrence = row(NEW_YORK, BERLIN, { recurrence: { rrule: 'FREQ=DAILY' } });
+    expect(intoCalendarRefusalOf(occurrence, calendar('all', false))).toEqual({ reason: 'end_zone' });
+    expect(intoCalendarRefusalOf(occurrence, calendar('all', false), true)).toEqual({ reason: 'end_zone' });
+    expect(zonesWrittenInto(occurrence, calendar('all'), true)).toEqual({ tzid: NEW_YORK, end_tzid: BERLIN });
+    // An all-day occurrence goes without zones and is never refused.
+    const allDay = row(NEW_YORK, NEW_YORK, { all_day: true, recurrence: { rrule: 'FREQ=DAILY' } });
+    expect(intoCalendarRefusalOf(allDay, calendar([BERLIN]), true)).toBeUndefined();
+    expect(zonesWrittenInto(allDay, calendar([BERLIN]), true)).toEqual({ tzid: null, end_tzid: null });
+  });
+
+  it('reads an unknown calendar, or one without zone facts, as every default', () => {
+    expect(intoCalendarRefusalOf(row(NEW_YORK, BERLIN), null)).toBeUndefined();
+    expect(intoCalendarRefusalOf(row(NEW_YORK, BERLIN), {})).toBeUndefined();
+    expect(intoCalendarRefusalOf(row(NEW_YORK, BERLIN), { end_zone: false })).toEqual({ reason: 'end_zone' });
   });
 });

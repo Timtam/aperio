@@ -10,15 +10,18 @@ import {
   endsByDateOf,
   isSeriesOccurrence,
   newSeriesRecurrence,
+  intoCalendarRefusalOf,
   occurrenceIsoOf,
   organizerOf,
-  occurrenceZonesToSave,
   inviteWayOf,
   readSeriesRows,
   seriesIdOf,
   removeOriginalAfterCopy,
   type StepWriteOptions,
+  type StepWriteTarget,
+  type ZoneSaveRefusal,
   writeWithoutWaiting,
+  zonesWrittenInto,
 } from '@aperio/shared';
 
 import {
@@ -31,23 +34,39 @@ import {
 } from '../api/calendar';
 import { createTask, updateTask } from '../api/client';
 
+/** What a move or copy writes, as far as a surface says it before it asks. */
+export interface WrittenByMove {
+  /** The reminders it writes, for the question before it (review round 6). */
+  reminders: CalendarEvent['reminders'];
+  /** Why the target calendar cannot take its zones (K2); absent where it can. */
+  refusal?: ZoneSaveRefusal;
+}
+
 /**
- * The reminders a move or copy of `event` writes, for the question before it
- * (review round 6): one occurrence's own where only it goes, else the series
- * row's — the loaded master, as the write loads it, never a changed
- * occurrence's own. A master that cannot be loaded gives the event's: the
- * write itself then refuses, writing nothing.
+ * What a move or copy of `event` into `target` writes, for what the surface
+ * says before it asks anything: the reminders (review round 6) and why the
+ * target cannot take its zones (K2, `intoCalendarRefusalOf`). Both read the
+ * row the write writes: one occurrence where only it goes, as the single it
+ * becomes, else the series row — the loaded master, as the write loads it,
+ * never a changed occurrence's own. A master that cannot be loaded gives the
+ * event's reminders and no refusal: the write itself then refuses, writing
+ * nothing. Mirrors the desktop.
  */
-export async function remindersWrittenBy(
+export async function writtenByMove(
   event: CalendarEvent,
   scope: MoveCopyScope = 'series',
-): Promise<CalendarEvent['reminders']> {
-  if (scope === 'occurrence' && isSeriesOccurrence(event)) return event.reminders;
-  try {
-    return (await seriesRowOf(event)).reminders;
-  } catch {
-    return event.reminders;
+  target: StepWriteTarget | null | undefined = null,
+): Promise<WrittenByMove> {
+  if (scope === 'occurrence' && isSeriesOccurrence(event)) {
+    return { reminders: event.reminders, refusal: intoCalendarRefusalOf(event, target, true) };
   }
+  let series: CalendarEvent;
+  try {
+    series = await seriesRowOf(event);
+  } catch {
+    return { reminders: event.reminders };
+  }
+  return { reminders: series.reminders, refusal: intoCalendarRefusalOf(series, target) };
 }
 
 export type MoveCopyMode = 'move' | 'copy';
@@ -216,6 +235,11 @@ export async function moveOrCopyTask(
  * Returns the moved row of a whole-series move, the one write that deletes an
  * original: where it could not, the row carries `original_left_in` (decision
  * 277), for the surface to say. `null` for everything else.
+ *
+ * The row written takes the zones the core gives for `steps.target`
+ * (`zonesWrittenInto`, none where it stores none, K7); where the target
+ * cannot store them this throws `IntoCalendarRefusedError` before anything
+ * is written, an occurrence's deletion included (K2). Mirrors the desktop.
  */
 export async function moveOrCopyEvent(
   event: CalendarEvent,
@@ -233,12 +257,17 @@ export async function moveOrCopyEvent(
 
   if (mode === 'move' && !asOccurrence) {
     const series = await newSeriesRowOf(event, endsByDate);
+    const zones = zonesWrittenInto(series, steps.target);
     return wait(createsInSteps(steps.target, series.recurrence), () =>
-      updateEvent({ ...series, calendar_id: targetCalendarId }, series.calendar_id),
+      updateEvent({ ...series, ...zones, calendar_id: targetCalendarId }, series.calendar_id),
     );
   }
 
   const source = asOccurrence ? event : await newSeriesRowOf(event, endsByDate);
+  // Judged before anything is written (K2): one occurrence as the single it
+  // becomes, on the zones it stood on (E6, T9); a series with the zones it
+  // repeats on (T1).
+  const zones = zonesWrittenInto(source, steps.target, asOccurrence);
   const created = await wait(!asOccurrence && createsInSteps(steps.target, source.recurrence), () =>
     createEvent(
       {
@@ -249,19 +278,10 @@ export async function moveOrCopyEvent(
         start: source.start,
         end: source.end,
         all_day: source.all_day,
-        // Occurrence scope detaches into a single event with the zones the
-        // occurrence stood on (E6, T9); series keeps the rule and the zones it
-        // repeats on (T1). Mirrors the desktop.
-        ...(asOccurrence
-          ? {
-              recurrence: null,
-              ...occurrenceZonesToSave({
-                row: source,
-                allDay: source.all_day,
-                openedAllDay: source.all_day,
-              }),
-            }
-          : { recurrence: source.recurrence, tzid: source.tzid, end_tzid: source.end_tzid }),
+        // Occurrence scope detaches into a single event; series keeps the
+        // rule. Mirrors the desktop.
+        recurrence: asOccurrence ? null : source.recurrence,
+        ...zones,
         color_label: source.color_label,
         reminders: source.reminders,
         sound: source.sound,
