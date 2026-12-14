@@ -4,9 +4,11 @@
 // says, the sentences after the end time, the read-only lines and why they
 // are only read (H13), why a save is refused, the sentence after the repeat
 // switched the clock (H2), the sentence after a switch of the scope (H12) and
-// the question when the series' new zone must wait at the save (H10). Every
-// verdict is the core's (`eventZoneForm.ts`); these are only its words, the
-// same on both editors.
+// the question when the series' new zone must wait at the save (H10); and,
+// outside the editors, why a row cannot go into a calendar where it is
+// copied, moved, duplicated or imported (3.3, K2, K3). Every verdict is the
+// core's (`eventZoneForm.ts`); these are only its words, the same on both
+// devices.
 //
 // Times are said from the fields' own dates and times, on the clock each
 // edge stands on, so a zone this device's `Intl` refuses still says its own

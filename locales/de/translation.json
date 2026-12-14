@@ -2437,7 +2437,7 @@
       },
       "import": {
         "notStorable": "Zeitzone {{clock}} kann dieser Kalender nicht speichern.",
-        "endZone": "Ein Ende mit eigener Zeitzone kann dieser Kalender nicht speichern."
+        "endZone": "Ein Ende auf einer anderen Zeitzone als der Beginn kann dieser Kalender nicht speichern."
       }
     },
     "moveCopy": {

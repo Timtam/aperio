@@ -3412,8 +3412,15 @@ auf die Seitenleiste mit dem Ausweg „anderer Kalender oder Zeitzone im
 Termin“ (K2), beim Duplizieren im eigenen Kalender nur mit der Zeitzone im
 Termin, in der Importliste als Grund der Zeile (K3). Beide Türen (WASM,
 UniFFI) reichen die Frage durch; `eventZoneForm.json` hält fünf Zeilen
-dafür. Noch ruft es niemand: 3.4 und 3.5. Ohne Rückfrage festgelegt (Toni
-kann es ändern):
+dafür. Noch ruft es niemand: 3.4 und 3.5. Mit ihnen stimmen drei Texte
+nicht mehr, die heute F3 beschreiben, und ändern sich dort: der Kommentar
+von `CalendarZones` (`calendar_zones.rs`), T4 („Kopiert, verschoben oder
+importiert speichert das iPhone die Zone des Beginns“) und die Hilfe zur
+Fehlerbehebung (Kopieren, Verschieben, Import lassen die Zone weg). Die
+Ränder zählen, wie die Zeile sie gibt: Ein Ende ohne Zone neben einem
+Beginn mit Zone sind zwei Uhren; ein fehlendes Ende hat schon der Leser
+eines Anbieters mit der Zone des Beginns gefüllt. Ohne Rückfrage festgelegt
+(Toni kann es ändern):
   - **Eine Zeile mit `zones_read_only` geht mit ihren Zonen.** Der Plan
     sagte „ohne Zone“; gemeint war, dass sie nicht die Zone des Geräts
     bekommt. Der Editor verschiebt eine solche Zeile als Einzeltermin mit

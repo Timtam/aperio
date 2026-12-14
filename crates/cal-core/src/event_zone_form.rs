@@ -915,11 +915,15 @@ pub fn event_zones_to_save(form: &EventZoneForm, changed: ZoneChanges) -> Option
 /// - Refused, in order: the start's zone the calendar cannot keep, then the
 ///   end's (E4; compared canonically, and no zone, UTC and a name tzdata
 ///   does not know always fit), then two clocks where the calendar keeps no
-///   end of its own (T4; a missing end read as the start's is one clock).
+///   end of its own (T4). The edges count as the row gives them: an end
+///   without a zone beside a start with one is two clocks. A provider's
+///   reader has already given a missing end the start's zone
+///   ([`crate::read_edge_zones`]); a caller that builds a row passes both.
 /// - A row the reader marks (`zones_read_only`, H4) is a single there with
 ///   the zones it carries (2c), none where it carries none. Nothing takes a
 ///   zone away (H3 asks only in the event's own calendar), and nothing gets
-///   the device's zone (E1 is for a new event).
+///   the device's zone (E1 is for a new event): the question carries no
+///   device, and no edge of a stored row that keeps its kind takes a default.
 ///
 /// `None` never: the row names no instant, so the editor's save answers it,
 /// and its rule stands on the start's zone it carries, so it settles no
@@ -5429,7 +5433,7 @@ mod into_calendar {
         assert_eq!(zones(&saved), (Some(BERLIN), Some(NEW_YORK)));
         assert_eq!(saved.refusal, None);
         assert_eq!(saved.clock_change, None);
-        // A series without a zone gets none (E1 is for a new event).
+        // A series without a zone stays without.
         let saved = into(&series(None, None), &EventZoneCalendar::default());
         assert_eq!(zones(&saved), (None, None));
     }
@@ -5458,15 +5462,16 @@ mod into_calendar {
     }
 
     #[test]
-    fn nothing_takes_a_zone_away_or_gives_one() {
-        // A calendar that cannot take a zone away asks nothing of a row
-        // going into it (H3 is for the event's own calendar).
+    fn a_zone_goes_as_carried_where_the_calendar_cannot_take_one_away() {
+        // H3 is for the event's own calendar: a row going into another one
+        // takes its zones along, whether the calendar can clear a zone or
+        // not, and nothing is asked of it.
         let keeps = EventZoneCalendar {
             clears_zone: false,
             ..EventZoneCalendar::default()
         };
-        let saved = into(&row(None, None), &keeps);
-        assert_eq!(zones(&saved), (None, None));
+        let saved = into(&row(Some(NEW_YORK), Some(NEW_YORK)), &keeps);
+        assert_eq!(zones(&saved), (Some(NEW_YORK), Some(NEW_YORK)));
         assert_eq!(saved.refusal, None);
         // A calendar not known reads every default.
         let saved =

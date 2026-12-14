@@ -2437,7 +2437,7 @@
       },
       "import": {
         "notStorable": "This calendar cannot store the time zone {{clock}}.",
-        "endZone": "This calendar cannot store an end with a time zone of its own."
+        "endZone": "This calendar cannot store an end on another time zone than the start."
       }
     },
     "moveCopy": {

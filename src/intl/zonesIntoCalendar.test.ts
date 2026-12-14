@@ -74,7 +74,7 @@ describe('zonesIntoCalendar', () => {
     });
   });
 
-  it("gives a row without zones none, never the device's", () => {
+  it('keeps a marked row without zones without them (H4)', () => {
     expect(zonesIntoCalendar(row(null, null, { zones_read_only: true }), calendar([BERLIN]))).toEqual({
       tzid: null,
       end_tzid: null,
@@ -112,8 +112,11 @@ describe('intoCalendarRefusalText', () => {
     expect(intoCalendarRefusalText(endZone, 'duplicate', de)).toBe(
       'Dieser Kalender behält für das Ende keine eigene Zeitzone. Gib im Termin Beginn und Ende dieselbe Zeitzone.',
     );
+    expect(intoCalendarRefusalText(endZone, 'import', de)).toBe(
+      'Ein Ende auf einer anderen Zeitzone als der Beginn kann dieser Kalender nicht speichern.',
+    );
     expect(intoCalendarRefusalText(endZone, 'import', en)).toBe(
-      'This calendar cannot store an end with a time zone of its own.',
+      'This calendar cannot store an end on another time zone than the start.',
     );
   });
 
