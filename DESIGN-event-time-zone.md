@@ -1,7 +1,8 @@
 # Zeitzone jedes Termins — Entwurf
 
 Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
-gebaut (2026-12-14), Stufe 3 und Live-Messungen offen.** Erledigt: T11 (die
+gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K5, 2026-12-14) und im
+Bau, Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
 2026-12-04), zuerst nur für Serien: Ein Einzeltermin trägt eine Zone erst,
@@ -57,8 +58,9 @@ beide Editoren den Kern nach den Zonen. Mit 2g-1 bis 2g-4 (H11 bis H19, 12.
 und 13. Dezember) fragen ihn auf beiden Geräten auch die Formulare zum
 Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
-Damit ist Stufe 2 gebaut; offen sind Stufe 3 (die übrigen Wege) und die
-Live-Messungen.
+Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
+bis K5, 14. Dezember) und in neun Schritten geplant („Stufe 3 in neun
+Schritten“); offen sind sie und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3184,6 +3186,115 @@ Die Schritte, jeder lässt main lauffähig:
     nur Zonen, die der Kalender nicht speichert, und zählt nicht jeden Weg
     zu UTC auf; die doppelte Stunde von Microsoft 365 steht deshalb bei
     Microsoft 365.
+
+## Stufe 3 in neun Schritten (2026-12-14)
+
+Grundlage ist eine Kartierung der übrigen Wege auf beiden Geräten (neue
+Termine außerhalb des Editors, Ziehen, Kopieren, Verschieben, Import,
+Mitziehen bei Gruppen) mit einem Kritiker, der die Angaben im Code
+nachgeprüft hat (wf_de5fcbe4-db8, nur lesend, auf 579711c7). Die Schritte
+heißen 3.1 bis 3.9, weil 3a bis 3e die Schritte von PR 3 in Stufe 1 sind.
+
+Entscheidungen (Toni, 2026-12-14, per Rückfrage; K1 bis K4 nach Empfehlung,
+K5 nicht):
+
+- **K1 — Ziehen landet auf dem gezogenen Tag.** Ein Termin mit eigener Zone
+  behält beim Ziehen auf einen anderen Tag seine Uhrzeit auf seiner Uhr
+  (E13). Aperio zählt die Tage so, dass er immer auf dem Tag landet, auf den
+  du ihn ziehst, auch in Wochen, in denen die beiden Uhren an verschiedenen
+  Tagen umstellen. Auf dem Gerät kann seine Uhrzeit dabei um eine Stunde
+  wandern; die Ansage nennt dann die neue Uhrzeit.
+- **K2 — Kopieren, Verschieben und Duplizieren lehnen ab, mit Satz.** Kann
+  der Zielkalender eine Zone des Termins nicht speichern (eine Zone, die
+  seine Liste nicht hat, ein Kalender ohne Zonen, am iPhone ein Ende auf
+  einer anderen Zone), wird nichts geschrieben (E4 statt F3). Der Dialog
+  bleibt offen und sagt: „Dieser Kalender kann die Zeitzone New York nicht
+  speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im
+  Termin.“ Beim Ziehen auf die Seitenleiste und bei Strg+D kommt der Satz
+  als Ansage.
+- **K3 — Die Importliste wählt ab und nennt den Grund.** Eine Zeile mit einer
+  Zone, die der gewählte Kalender nicht speichert, wird abgewählt und sagt
+  es („Zeitzone New York kann dieser Kalender nicht speichern“). Die übrigen
+  werden importiert, der Schlusssatz nennt die abgelehnten. Über
+  „Bearbeiten“ wählst du im Termin eine andere Zone; ein anderer Kalender
+  prüft die Liste neu.
+- **K4 — Zwischen Einzeltermin und Serie zieht die Zone nicht mit.** Ist eine
+  Kopie in ihrem Kalender eine Serie und der geänderte Termin ein
+  Einzeltermin, oder umgekehrt, bekommt sie die übrigen Änderungen, und die
+  Mitzieh-Frage nennt sie („Die Kopie im Kalender Arbeit ist eine Serie; die
+  Zeitzone gilt für sie nicht.“).
+- **K5 — Bei Vorkommen ziehen beide Umfänge mit.** Bei „Nur diesen Termin“
+  zieht eine geänderte Zone zum selben Vorkommen jeder Kopie, wo deren
+  Kalender einem Vorkommen eine eigene Zone geben kann (E11); sonst nennt
+  die Frage die Kopie. Bei „Diesen und alle folgenden“ wechseln die Kopien
+  ab derselben Stelle auf die neue Zone, wie eine Serie beim Mitziehen
+  zwischen Serien (143a), auch wo der Umfang ab dem ersten Termin die Zone
+  ändert (dort kam bisher gar keine Frage). Empfohlen war, „Diesen und alle
+  folgenden“ nur mit einem Satz („Die Zeitzone zieht hier nicht mit.“)
+  anzubieten; Toni hat den größeren Bau gewählt.
+
+Ohne Rückfrage festgelegt (Toni kann es ändern):
+
+- **Neue Termine außerhalb des Editors** (Schnell-Hinzufügen auf beiden
+  Geräten, Magic Tap und „+ Neuer Termin“ am Handy, die dort landen, Siri)
+  bekommen die Vorgabe des Kerns an beiden Rändern (`deviceDefaultZone` mit
+  der Zeile des Kalenders), keine, wo der Kern keine gibt (UTC, unbekannter
+  Name, Kalender ohne Zonen oder ohne diese Zone, 26a, T10), ohne Frage. Die
+  Ansage bleibt (E3). Siri nimmt die Zone des Augenblicks, in dem du
+  sprichst. `withCreatedSeriesZone` geht, damit es eine Regel für E1 gibt.
+- **Ziehen:** Das Ende behält die verstrichene Zeit (102a, wie der Editor
+  auf zwei Uhren); eine Uhrzeit, die die Uhr am Zieltag überspringt, gilt
+  vorwärts gelesen (wie beim Ziehen einer Serie); das Ablegen auf eine
+  Uhrzeit im Raster bleibt Gerätezeit (T13); eine Zeile mit
+  `zones_read_only` rückt auf der Uhr des Geräts (E10, F1); ganztägige
+  Termine bleiben auf Gerätetagen (46a). Das Handy kann keinen Termin in der
+  Ansicht ziehen; dort ändert sich nichts.
+- **Kopieren, Verschieben, Duplizieren, Import:** Das Urteil fällt vor jedem
+  Schreiben, über die Zeile, die geschrieben würde; ein abgelehntes
+  Verschieben eines Vorkommens schreibt auch die Ausnahme nicht. Ganztägige
+  Zeilen werden nie abgelehnt (46a). Eine Zeile von Microsoft 365 mit
+  `zones_read_only` geht ohne Zone (vorhersagbar statt geraten). Ein Termin
+  aus einer Datei ohne Zone bleibt ohne. Die Sätze nennen die Stadt der Zone
+  wie 98a und keinen Anbieter (132a). Am Handy ist eine Ablehnung eine
+  Fehlerzeile mit Ansage, keine native Frage: Sie verlangt keine
+  Entscheidung. Die F3-Zeile im Adapter bleibt als zweite Linie für eine
+  Zone, die ein Server nicht kennt (41a).
+- **Mitziehen:** Eine Kopie, die die Zone nicht nehmen kann (Zone nicht
+  speicherbar, Ende am iPhone, ganztägig, `clears_zone` aus, H3,
+  `zones_read_only`, H4, K4), bekommt die übrigen Felder und wird genannt
+  (146a). Das Ende einer Serie zieht als eigene Zone mit (E7). Mitziehen
+  benachrichtigt keine Gäste (`send_invitations: false`, wie bei Zeiten).
+  Eine Kopie, die von ganztägig auf Uhrzeiten wechselt, bekommt die Zone des
+  geänderten Termins statt der des Geräts, und ihr Kalender wird geprüft
+  (bisher ohne Prüfung, T10).
+
+Die Schritte, gestapelt, jeder lässt main lauffähig, Desktop und Handy
+zusammen:
+
+- **3.1 — Neue Termine außerhalb des Editors (E1).** `shared` bekommt
+  `newEventZones`; Schnell-Hinzufügen auf beiden Geräten und Siri nehmen
+  es; `withCreatedSeriesZone` und `preserveRecurrenceZone` gehen; die Hilfe
+  verliert den UTC-Satz zu „Termin schnell anlegen“.
+- **3.2 — Ziehen auf der Uhr des Termins (E13, T13, K1).** Ein Helfer
+  verschiebt den Beginn um ganze Tage auf seiner Uhr; `moveActions`
+  nutzt ihn für Einzeltermin, Vorkommen an Ort und herausgelöstes
+  Vorkommen, `moveSeries` zählt die Tage wie gezogen; die Ansage nennt
+  eine gewanderte Uhrzeit; Hilfe (Tutorial Termine).
+- **3.3 — Der Kern urteilt, ob eine Zeile in einen Kalender passt** (ohne
+  Aufrufer, wie 2d-4): dieselbe Regel wie die Ablehnung des Editors, eine
+  Tür zu beiden Plattformen, Sätze in `shared`.
+- **3.4 — Kopieren, Verschieben, Duplizieren lehnen ab (K2).**
+- **3.5 — Die Importliste lehnt ab (K3).**
+- **3.6 — Mitziehen im Kern: die Zonen jedes Termins (E12, E7, K4).**
+- **3.7 — Mitziehen im Kern: Vorkommen und ab einem Vorkommen (K5).**
+- **3.8 — Editoren und Mitzieh-Dialoge auf beiden Geräten (E12, K4, K5).**
+- **3.9 — Abschluss:** Status, Hilfe, TODO, `git grep -n -i -E "stage
+  3|Stufe 3|until stage"` ohne vorläufigen Verweis.
+
+Außerhalb von Stufe 3 (in TODO.md): kein Duplizieren eines Termins am
+Handy; Ziehen fragt nie „Teilnehmer benachrichtigen“; Webex-Besprechungen
+gehen in UTC hinaus, und ein verschobener Termin ändert seine Besprechung
+nicht; `DESIGN.md` beschreibt „Unterkante ziehen“, das nicht gebaut ist.
 
 ## Fallen, die still etwas kaputt machen würden
 

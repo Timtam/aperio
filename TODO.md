@@ -1185,8 +1185,25 @@ Vorschläge sind nicht aufgenommen.
       H17-H19). 2g-4 gebaut: Die alten Wege in `shared` sind weg, der
       Rückfall heißt `DEVICE_CLOCK_ZONE_VIEW` und steht in
       `eventZoneForm.ts`, die vorläufigen Sätze in Code, Entwickler-Doku und
-      Hilfe sind weg. Damit ist Stufe 2 gebaut. Offen: Stufe 3 (die übrigen
-      Wege) und die Live-Messungen.
+      Hilfe sind weg. Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege)
+      ist entschieden (K1-K5, 2026-12-14) und in neun Schritten geplant
+      („Stufe 3 in neun Schritten“ in DESIGN-event-time-zone.md). Offen:
+      Stufe 3 und die Live-Messungen.
+- [ ] **Termin duplizieren am Handy.** Der Desktop dupliziert einen Termin
+      (Strg+D in Tag- und Agenda-Ansicht, `src/state/duplicateActions.ts`),
+      das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der
+      Kartierung zu Stufe 3 (wf_de5fcbe4-db8).
+- [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
+      Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
+      Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
+      sie Post (`src/state/moveActions.ts`). Fund der Kartierung zu Stufe 3.
+- [ ] **Webex-Besprechungen gehen in UTC hinaus,** und ein verschobener
+      Termin ändert seine Besprechung nicht (`crates/adapter-webex/src/meetings.rs`
+      schreibt `timezone: "UTC"`; `vc-core` kennt kein Ändern). Fund der
+      Kartierung zu Stufe 3.
+- [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
+      in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
+      streichen. Fund der Kartierung zu Stufe 3.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
