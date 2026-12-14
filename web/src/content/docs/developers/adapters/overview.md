@@ -176,9 +176,8 @@ when caching:
 > carry the zones its reader reads. `clears_zone` says whether a save can
 > take an event's zone away, leaving it without a zone of its own (decision
 > H3); the device calendars say false, since nothing proves a device row's
-> zone removed (A1). The editors are to read it from stage 2f on and then
-> keep "no zone of its own" in the zone list, marked with the reason, but not
-> let it be chosen (H3).
+> zone removed (A1). The editors keep "no zone of its own" in the zone list
+> there, marked with the reason, but do not let it be chosen (H3).
 > A listing without the fields reads as every zone, an end zone, no
 > occurrence zone and a zone a save can take away. The manifest no longer
 > names zones:
@@ -187,7 +186,7 @@ when caching:
 > **A row whose zones are not its own.** `Event::zones_read_only` marks a
 > row the reader holds as one occurrence of a series whose rule it does not
 > read (decision H4): its zones are not its own to change, and the editors
-> are to show them read-only (from stage 2f). Only a reader sets it,
+> show them read-only. Only a reader sets it,
 > and `NewEvent` has no such field, so a copy or move into another calendar
 > never carries it. Microsoft 365 sets it on every occurrence and exception
 > row; an adapter that reads its series leaves it false and lets

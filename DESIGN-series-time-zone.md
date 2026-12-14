@@ -900,11 +900,12 @@ stehen.
 | nur dieser Termin | – | egal | nicht da | Geräte-Uhr |
 | Umfang-Auswahl im Formular (Ausweichweg ohne vorherige Frage) | egal | egal | nicht da | Geräte-Uhr |
 
-Am Desktop gelten die Zeilen „nur dieser Termin“ und „Umfang-Auswahl im
-Formular“ nicht mehr: Dort antwortet der Kern, seit 2g-2b und 2g-2d des Bogens
-„Zeitzone jedes Termins“ (DESIGN-event-time-zone.md). Am Handy gilt die Zeile
-„nur dieser Termin“ seit 2g-3b nicht mehr, die Zeile „Umfang-Auswahl im
-Formular“ seit 2g-3e (2g-3e-1).
+Die Tabelle ist Geschichte: Jede ihrer Zeilen beantwortet heute der Kern,
+nach den Regeln des Bogens „Zeitzone jedes Termins“
+(DESIGN-event-time-zone.md; ein neuer Einzeltermin etwa steht dort auf der
+Zone des Geräts, E1). Die Zeilen „nur dieser Termin“ und „Umfang-Auswahl im
+Formular“ galten am Desktop seit 2g-2b und 2g-2d nicht mehr, am Handy seit
+2g-3b und 2g-3e; mit 2g-4 ist der Code der Tabelle (`zoneFormView`) weg.
 
 Die Auswahl hat ihre **eigene** Sichtbarkeit nach dieser Tabelle. Sie folgt nicht
 dem Wiederholungs-Block, denn der Desktop zeigte diesen in jedem Umfang (seit

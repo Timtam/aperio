@@ -483,9 +483,9 @@ fn map_calendar(d: DeviceCalendar) -> Calendar {
         // The device calendar reads no UID at all: nothing could be found by it.
         keeps_uid: false,
         // A zone per event on both platforms (3e), from the zones the platform
-        // lists (P2), so that from stage 2f on the editors refuse one it does
-        // not know (E4) instead of the platform dropping it (F3). A bridge
-        // that lists none keeps every zone, as before.
+        // lists (P2), so that the editors refuse one it does not know (E4)
+        // instead of the platform dropping it (F3). A bridge that lists none
+        // keeps every zone, as before.
         time_zones,
         end_zone: d.end_zone,
         // Every device occurrence reads as a standalone single (F1, 3e) and

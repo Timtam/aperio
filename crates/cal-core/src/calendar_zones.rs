@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 /// Windows table writes, so the host names no provider (decision 97a). What
 /// one server of a provider does not know is not in it; a series' save that
 /// meets it is refused by name ([`crate::WriteRefusal::SeriesZoneNotStorable`],
-/// decision 98a), and a single's save drops it with a log line until the
-/// editors refuse it through [`fits`](CalendarZones::fits) (from stage 2f;
-/// DESIGN-event-time-zone.md, F3, T10).
+/// decision 98a). The editors refuse a single's through
+/// [`fits`](CalendarZones::fits) before it is saved (DESIGN-event-time-zone.md,
+/// E4); a single's save that still meets it, by a way no editor checks (a
+/// copy, a move, an import), drops it with a log line (F3, T10).
 ///
 /// UTC is no zone ([`crate::series_clock_zone`] reads every UTC name as
 /// none) and is never listed: ask only for a named zone. An event in UTC is

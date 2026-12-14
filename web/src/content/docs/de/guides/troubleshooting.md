@@ -435,11 +435,15 @@ also beide. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
 - **Microsoft 365**: Dort liest Aperio Serien nur als einzelne Termine. Jeder
   Termin einer Serie geht weiter in UTC hinaus, zur richtigen Uhrzeit, bis
   Aperio Serien von Microsoft 365 liest.
-- **iPhone**: Ein Kalender auf dem iPhone behält eine Zeitzone je Termin; ein
-  Termin, der in einer anderen Zeitzone endet, behält nur die des Beginns.
+- **iPhone**: Ein Kalender auf dem iPhone behält eine Zeitzone je Termin. Der
+  Editor speichert einen Termin dort erst, wenn Beginn und Ende dieselbe
+  Zeitzone haben; ein Termin, den du dorthin kopierst, verschiebst oder
+  importierst, behält nur die des Beginns.
 - **Android**: siehe den nächsten Abschnitt.
-- Eine Zeitzone, die ein Kalender nicht speichern kann, lässt Aperio bei
-  einem Termin, der keine Serie ist, weg, und das Protokoll nennt sie.
+- Der Editor speichert einen Termin nur mit Zeitzonen, die sein Kalender
+  speichern kann. Kopierst, verschiebst oder importierst du einen Termin, der
+  keine Serie ist, in einen Kalender, der seine Zeitzone nicht speichern kann,
+  lässt Aperio sie weg, und das Protokoll nennt sie.
 
 Die Kalenderansichten, Erinnerungen und das Widget zeigen weiter jeden Termin
 auf der Uhr deines Geräts. Direkt nach dem Update kann ein Termin, den du
@@ -462,10 +466,11 @@ ihn änderst. Zeigt ein Termin schon UTC, stelle seine Zeitzone in der anderen
 App wieder ein; Aperio lässt sie danach stehen. Auf dem iPhone hat Aperio die
 Zeitzone eines Termins nie so geändert.
 
-Einen neuen Termin, den du in Aperio auf einem Android-Handy anlegst, speichert
-Aperio weiter in UTC, bis du in Aperio die Zeitzone eines Termins wählen
-kannst. Auch hier stimmt die Uhrzeit, und stellst du seine Zeitzone in der
-anderen App ein, behält Aperio sie.
+Einen neuen Termin, den du im Editor anlegst, speichert Aperio mit der
+Zeitzone deines Geräts. Einen, den du auf einem Android-Handy anders anlegst,
+etwa mit **Termin schnell anlegen**, speichert Aperio weiter in UTC, bis auch
+diese Wege die Zeitzone deines Geräts nehmen. Auch hier stimmt die Uhrzeit,
+und stellst du seine Zeitzone in der anderen App ein, behält Aperio sie.
 
 ## Nach dem Verschieben, Kopieren oder Duplizieren einer Serie ist ein Termin wieder da
 

@@ -1,7 +1,7 @@
 # Zeitzone jedes Termins — Entwurf
 
 Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
-in Arbeit, Live-Messungen offen.** Erledigt: T11 (die
+gebaut (2026-12-14), Stufe 3 und Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
 2026-12-04), zuerst nur für Serien: Ein Einzeltermin trägt eine Zone erst,
@@ -36,7 +36,7 @@ verschieben will, geht als Einzeltermin in ihnen hinaus (E6). Damit sind PR 4
 und Stufe 1 gebaut. Die Live-Runde F7 ist bei Exchange gemessen (Ergebnisse
 nach der Liste in F7); offen sind dort Microsoft 365, Google, iCloud, iPhone,
 Android und die Fragen zu Einladungen. Stufe 2 ist entschieden (H1 bis H7,
-7. Dezember) und kommt in sieben Schritten („Stufe 2 in sieben Schritten“);
+7. Dezember) und in sieben Schritten gebaut („Stufe 2 in sieben Schritten“);
 mit 2a stehen die Felder eines Formulars auf zwei Uhren, eine je Rand; mit
 2b nennen die Gerätekalender die Zonen ihrer Plattform (P2) und sagen, dass
 ein Speichern dort keine Zone nehmen kann (H3); mit 2c markiert Microsoft 365
@@ -52,7 +52,13 @@ bis H10 dazu (8. Dezember): Ein Umschalten geht immer durch, Warten und
 Wochentag-Frage kommen beim Speichern; mit 2e-1 antwortet der Kern so,
 und 2e-2 legt in `shared` die Hülle mit den Wörtern je Rand darum; noch ruft
 sie kein Editor. Mit 2f-1 schickt ein Ändern im Gerätekalender eine Zone, die
-es neu nennt, in der Schreibweise der Plattform.
+es neu nennt, in der Schreibweise der Plattform; mit 2f-2 bis 2f-5 fragen
+beide Editoren den Kern nach den Zonen. Mit 2g-1 bis 2g-4 (H11 bis H19, 12.
+und 13. Dezember) fragen ihn auf beiden Geräten auch die Formulare zum
+Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
+Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
+Damit ist Stufe 2 gebaut; offen sind Stufe 3 (die übrigen Wege) und die
+Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3126,6 +3132,47 @@ Die Schritte, jeder lässt main lauffähig:
     Feld Wiederholung liest (`ruleStartDay`, Desktop), bleibt für H16 ohne
     Test: Dort lehnt das Speichern ohnehin ab.
 
+  **2g-4 gebaut, toter Code und Abschluss:** Die Wege in `shared`, die nur
+  noch Tests lasen, sind weg: in `shared/seriesZoneForm.ts` `zoneEditingFor`,
+  `openZoneForm`, `zoneFacts`, `zoneFormView`, `zonesToSave`,
+  `storedZoneOf`, `zoneToSave`, `SeriesZoneForm` und was nur sie lasen
+  (`defaultSeriesZone`, `writtenZone`, ihre Typen und Helfer), in
+  `shared/clockFields.ts` `seriesFieldClock`. Was bleibt, nennt der Kopf
+  von `seriesZoneForm.ts`. `heldBackZoneView` ist zu einer festen
+  Konstante gefaltet und heißt `DEVICE_CLOCK_ZONE_VIEW`: beide Ränder auf
+  der Uhr des Geräts, nichts zu wählen oder zu lesen, wo der Kern nichts
+  antwortet (ein Zeitpunkt, der kein RFC 3339 ist). `ruleStartDayOf` liest
+  ohne Rahmen das Datum der Felder; der Zweig, der dort den gemerkten Beginn
+  las, lief seit H14 nur noch unter „Nur diesen Termin“, wo kein Feld ihn
+  las. Die vorläufigen Sätze sind weg: in den Rust-Kommentaren zu
+  `clears_zone`, `zones_read_only` und `CalendarZones` (die erzeugten Typen
+  mit ihnen), in der Entwickler-Doku und in der Hilfe „Fehlerbehebung“. Dort
+  steht jetzt: Ein neuer Termin bekommt im Editor die Zone des Geräts, auf
+  Android UTC nur noch über **Termin schnell anlegen** und die anderen Wege
+  von Stufe 3; eine Zone, die der Kalender nicht speichert, und am iPhone
+  ein Ende auf einer anderen Zone lehnt der Editor ab, nur Kopieren,
+  Verschieben und Importieren lassen sie weg. `git grep -n -i -E "stage
+  2|Stufe 2|in stage 1"` findet in Code, Tests, `web/` und TODO keinen
+  vorläufigen Verweis zu Zonen mehr: Die Treffer verweisen auf Abschnitte,
+  erzählen Geschichte oder gehören zu anderen Bögen (Gruppen,
+  Windows-Mitteilungen, Farben, Zeitzonen-Auswahl für Serien). Ohne
+  Rückfrage festgelegt (Toni kann es ändern):
+  - **Der neue Name sagt, was die Ansicht ist,** nicht, wann sie früher
+    galt; sie bleibt in `shared/eventZoneForm.ts`, der Tür zum Kern, und
+    der Desktop startet seinen Leser auch mit ihr, bis die erste Antwort
+    da ist.
+  - **`ruleStartDayOf` verliert `ruleSetAt`, `opened` und `readsNoted`:**
+    Wo ein Umfang die Regel rahmt, las jedes Gerät den gemerkten Beginn
+    ohnehin (`readsNoted` war dort immer wahr). Am Handy verliert
+    `editorRuleStartDay` dazu `occurrence` und `ruleSetAt`.
+  - **Zwei Tests fragen den Kern nach der Zone einer neuen Serie**
+    (`deviceDefaultZone`) statt `defaultSeriesZone`, wie das Speichern es
+    tut. `calendarZonesOf` und `seriesZoneOf` bekommen eigene Tests, aus
+    den Tests der gelöschten Wege herausgelöst.
+  - **Die Hilfe nennt Kopieren, Verschieben und Importieren** als die
+    Wege, auf denen eine Zone noch wegfällt, bis Stufe 3 sie ablehnt (E4
+    statt F3).
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
@@ -3142,7 +3189,7 @@ Die Schritte, jeder lässt main lauffähig:
 - Eine vergessene Spaltenliste vor `row_to_event` liefert falsche Werte ohne
   Compilerfehler.
 - `{kind:'zone', tzid:null}` (bis 2a `{kind:'series', …}`),
-  `defaultSeriesZone(...) === null` und
+  `deviceDefaultZone(...).zone === null` und
   `ZonePick.zone === null` heißen heute UTC; für einen Einzeltermin ohne Zone
   muss es die Uhr des Geräts bleiben (T2, E10).
 - Ausdrückliche `NewEvent`-Literale lassen ein neues Feld fallen (T11).

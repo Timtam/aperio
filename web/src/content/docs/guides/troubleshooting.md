@@ -402,11 +402,14 @@ appointments have none. Some calendars keep less:
 - **Microsoft 365**: Aperio reads series there only as single occurrences.
   Every occurrence of a series still goes out in UTC, at the right time, until
   Aperio reads Microsoft 365 series.
-- **iPhone**: a calendar on the iPhone keeps one time zone per appointment, so
-  an appointment that ends in another time zone keeps only the start's.
+- **iPhone**: a calendar on the iPhone keeps one time zone per appointment.
+  The editor saves an appointment there only once start and end have the same
+  time zone; one copied, moved or imported there keeps only the start's.
 - **Android**: see the next section.
-- A time zone a calendar cannot store is left out of an appointment that is
-  not a series, and the log names it.
+- The editor saves an appointment only with time zones its calendar can
+  store. An appointment that is not a series and is copied, moved or imported
+  into a calendar that cannot store its time zone loses it, and the log names
+  it.
 
 The calendar views, reminders and the widget still show every appointment on
 your device's clock. Right after the update, an appointment you opened before
@@ -427,9 +430,11 @@ change it. To fix an appointment that already shows UTC, set its time zone
 again in the other app; Aperio leaves it as it is from then on. On the
 iPhone, Aperio never changed an appointment's time zone this way.
 
-A new appointment you create in Aperio on an Android phone still gets UTC,
-until Aperio lets you choose an appointment's time zone. Its time is right
-here too, and once you set its time zone in the other app, Aperio keeps it.
+A new appointment you create in the editor gets your device's time zone. One
+you add on an Android phone another way, such as with **Quick add event**,
+still gets UTC, until those ways give it your device's time zone too. Its time
+is right here too, and once you set its time zone in the other app, Aperio
+keeps it.
 
 ## An occurrence is back after a series was moved, copied or duplicated
 
