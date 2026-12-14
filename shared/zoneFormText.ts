@@ -55,12 +55,12 @@ export function fieldClockName(clock: FieldClock, deviceZone: string | null): st
 /**
  * The name of the clock a repeat's end field reads and spells its day on, for
  * its label („Ende-Datum (New York)“): the zone the rule is saved with
- * (`zoneToSave`, `null` for UTC), which the views and the providers read its
- * end on (DESIGN-series-time-zone.md, stage 12, part 3). That is the series'
- * zone also where the form's other fields stand on another clock ("Nur
- * dieser Termin" on the occurrence's) or on UTC (a zone this device cannot
- * use): a `…T235959Z` end means another day on another clock, so the field
- * names its own. `null` where that clock is the device's, and for a series
+ * (the core's `EventZoneView.ruleZone`, `null` for UTC), which the views and
+ * the providers read its end on (DESIGN-series-time-zone.md, stage 12, part
+ * 3). That is the series' zone also where another field of the form stands
+ * on another clock (an end on a zone of its own) or on UTC (a zone this
+ * device cannot use): a `…T235959Z` end means another day on another clock,
+ * so the field names its own. `null` where that clock is the device's, and for a series
  * of days, whose end is a date.
  */
 export function seriesEndClockName(

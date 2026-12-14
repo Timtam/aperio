@@ -163,9 +163,8 @@ occurrence_zone: boolean,
  * DESIGN-event-time-zone.md). The device calendars say no: their rows
  * carry no version tag, so nothing proves a zone removed, and an update
  * leaves the platform's zone where Aperio sends none (A1). Where not, the
- * editors are to keep that row in the zone list, marked, and not let it
- * be chosen (the core's event zone form judges it from stage 2d, the
- * editors ask it from 2f). `#[serde(default)]`
+ * editors keep that row in the zone list, marked, and do not let it be
+ * chosen, as the core's event zone form judges it. `#[serde(default)]`
  * reads older payloads as yes: nothing refused it before the calendars
  * said so.
  */

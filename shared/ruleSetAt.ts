@@ -313,31 +313,27 @@ export function answeredRuleSetAt(
  * from (a monthly or yearly day it does not name, the end it offers), read
  * as a frame reads days (`movedTailRule`): on the series' clock (`zone`), or
  * on this device's days where the form's kind is not the series'. The
- * form's start date (`fieldsDate`) where the rule is written from it; the
+ * form's start date (`fieldsDate`) where the rule is written from it, and
+ * where no scope frames a rule (`frames` null: a new event, a single
+ * without one, "Nur dieser Termin", which shows no repeat field, H14); the
  * series' own start where the whole series opened from an occurrence writes
- * it there; and where no frame reads a rule a later scope may write
- * (`readsNoted`: a stored one, or any an occurrence gets) the start it is
- * noted at, read in the scope's frame (`frames.noted`); where no scope
- * frames the rule ("Nur dieser Termin", which shows no repeat field since
- * H14) as it was set, else the start the form opened with (`opened`). So
- * those parts stay unmoved with the rest of it,
- * and a change writes them at the start the save moves the rule from.
+ * it there; and where the fields name no start a frame reads (a start half
+ * typed) the start the rule is noted at, read in the scope's frame
+ * (`frames.noted`). So those parts stay unmoved with the rest of it, and a
+ * change writes them at the start the save moves the rule from.
  */
 export function ruleStartDayOf(input: {
   frames: RuleFrames | null;
-  ruleSetAt: RuleSetAt | null;
-  opened: string;
   fieldsDate: string;
-  readsNoted: boolean;
   allDay: boolean;
   seriesAllDay: boolean;
   zone: string | null;
 }): string {
   const { frames, allDay, seriesAllDay, zone } = input;
+  if (frames === null) return input.fieldsDate;
   const dayOf = (at: string) =>
     allDay === seriesAllDay ? seriesDayKey(at, zone, seriesAllDay) : seriesDayKey(at, null, true);
-  const frame = frames?.frame ?? null;
+  const { frame } = frames;
   if (frame !== null) return frame.seriesFrame ? dayOf(frame.written) : input.fieldsDate;
-  if (!input.readsNoted) return input.fieldsDate;
-  return dayOf(frames?.noted ?? input.ruleSetAt?.at ?? input.opened);
+  return dayOf(frames.noted);
 }

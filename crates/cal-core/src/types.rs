@@ -173,9 +173,8 @@ pub struct Calendar {
     /// DESIGN-event-time-zone.md). The device calendars say no: their rows
     /// carry no version tag, so nothing proves a zone removed, and an update
     /// leaves the platform's zone where Aperio sends none (A1). Where not, the
-    /// editors are to keep that row in the zone list, marked, and not let it
-    /// be chosen (the core's event zone form judges it from stage 2d, the
-    /// editors ask it from 2f). `#[serde(default)]`
+    /// editors keep that row in the zone list, marked, and do not let it be
+    /// chosen, as the core's event zone form judges it. `#[serde(default)]`
     /// reads older payloads as yes: nothing refused it before the calendars
     /// said so.
     #[serde(default = "zone_clearable")]
@@ -251,11 +250,10 @@ pub struct Event {
     /// The reader holds this row as one occurrence of a series whose rule it
     /// does not read, so the row's zones ([`tzid`](Self::tzid),
     /// [`end_tzid`](Self::end_tzid)) are not its own to change, whether it
-    /// carries any or not (DESIGN-event-time-zone.md, H4): the editors are to
-    /// show them read-only (the core's event zone form reads it from stage
-    /// 2d, the editors ask it from 2f). An
-    /// occurrence whose series the reader holds is not marked; there the
-    /// calendar's [`occurrence_zone`](Calendar::occurrence_zone) decides.
+    /// carries any or not (DESIGN-event-time-zone.md, H4): the editors show
+    /// them read-only, as the core's event zone form reads it. An occurrence
+    /// whose series the reader holds is not marked; there the calendar's
+    /// [`occurrence_zone`](Calendar::occurrence_zone) decides.
     ///
     /// Read-only, set by the adapter on read; kept only in the cache of
     /// external events, never synced. `false` on a single event, on a series

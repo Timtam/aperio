@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   DEVICE_CLOCK,
@@ -16,7 +16,6 @@ import {
   onEdgeClocks,
   sameClockAsDevice,
   sameFieldClock,
-  seriesFieldClock,
   timeInput,
   type ClockFields,
   type FieldClock,
@@ -582,45 +581,5 @@ describe('the same clock as the device', () => {
       // A name tzdata does not know says nothing about the device's clock.
       expect(sameClockAsDevice(clock, 'Etc/Unknown')).toBe(false);
     }
-  });
-});
-
-describe('the clock a series stands on here', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('is its own zone, its stored spelling kept', () => {
-    expect(seriesFieldClock('Asia/Calcutta')).toEqual({
-      clock: { kind: 'zone', tzid: 'Asia/Calcutta' },
-      unusable: null,
-    });
-    expect(seriesFieldClock(undefined)).toEqual({
-      clock: { kind: 'zone', tzid: null },
-      unusable: null,
-    });
-    expect(seriesFieldClock('Etc/UTC')).toEqual({
-      clock: { kind: 'zone', tzid: 'Etc/UTC' },
-      unusable: null,
-    });
-  });
-
-  it('is UTC, saying so, where this device cannot use the zone', () => {
-    // A zone the core reads but old zone data on a device refuses. Nothing in
-    // this file asks Intl about it before, so no formatter for it is cached.
-    const Real = Intl.DateTimeFormat;
-    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
-      locales?: string | string[],
-      options?: Intl.DateTimeFormatOptions,
-    ) {
-      if (options?.timeZone === 'America/Ciudad_Juarez') {
-        throw new RangeError('Invalid time zone specified: America/Ciudad_Juarez');
-      }
-      return new Real(locales, options);
-    } as unknown as typeof Intl.DateTimeFormat);
-    expect(seriesFieldClock('America/Ciudad_Juarez')).toEqual({
-      clock: { kind: 'zone', tzid: null },
-      unusable: 'America/Ciudad_Juarez',
-    });
   });
 });

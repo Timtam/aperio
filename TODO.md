@@ -1113,7 +1113,7 @@ Vorschläge sind nicht aufgenommen.
       hinaus (E6). Die Fehlersuche (de, en) erklärt es je Anbieter. Bei
       Microsoft 365 trägt jedes Vorkommen erst eine Zone, wenn der
       Graph-Adapter Serienköpfe liest („Microsoft 365 zeigt Serien nur als
-      einzelne Vorkommen“). Damit ist Stufe 1 gebaut; offen bleiben die
+      einzelne Vorkommen“). Damit war Stufe 1 gebaut; offen blieben die
       Auswahl in den Editoren (Stufe 2) und die übrigen Wege (Stufe 3).
       ↳ Live-Runde F7 bei Exchange gemessen (2026-12-07, `ews-zones` `f7`
       bis `f7d`, vier Läufe, alles bestanden; Ergebnisse in
@@ -1182,7 +1182,11 @@ Vorschläge sind nicht aufgenommen.
       und liest die alten Wege nicht mehr, außer `HELD_BACK_ZONE_VIEW` als
       Rückfall wie der Desktop. 2g-3e-2 gebaut: Unter „Nur diesen Termin“
       ist die Wiederholung auf beiden Geräten eine Zeile zum Lesen (H14,
-      H17-H19). Offen: 2g-4.
+      H17-H19). 2g-4 gebaut: Die alten Wege in `shared` sind weg, der
+      Rückfall heißt `DEVICE_CLOCK_ZONE_VIEW` und steht in
+      `eventZoneForm.ts`, die vorläufigen Sätze in Code, Entwickler-Doku und
+      Hilfe sind weg. Damit ist Stufe 2 gebaut. Offen: Stufe 3 (die übrigen
+      Wege) und die Live-Messungen.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine

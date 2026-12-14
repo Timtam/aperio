@@ -191,15 +191,11 @@ DESIGN-event-time-zone.md): `shared/eventZoneForm.ts` is the shell around
 vitest, like every door), building its questions from what an editor holds
 and sequencing the answers (a pick asks at once, a save settles the series'
 clock), and `shared/zoneEdgeText.ts` has the words for each edge.
-`shared/seriesZoneForm.ts` keeps what stays beside the core whoever answers
-the zones (what a save writes and moved, what an answer of the core does to
-the fields of the forms it answers). The rest no form reads any more: the
-forms the core did not answer until stage 2g read there who edits a series'
-zone, the zone a series was stored on, which clock the fields stand on, by
-the editor's row of the table in DESIGN-series-time-zone.md, and which zone a
-save writes. The desktop gave the core every form by stage 2g-2d, the phone
-by stage 2g-3e (the scope chosen in the form was the last); stage 2g-4
-removes that rest.
+`shared/seriesZoneForm.ts` keeps what stays beside the core (the zones a
+calendar stores, what a save writes and moved, what an answer of the core
+does to the fields of the forms it answers). Which clock the fields stand
+on and which zones a save writes, every form asks the core: the desktop
+since stage 2g-2d, the phone since 2g-3e.
 `shared/ruleSetAt.ts` notes the start the user set a repeat rule at and reads
 it in the frame of the scope a save writes (the desktop since stage 2g-2d, the
 phone since 2g-3d), so a new date moves the rule from there.

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { Calendar, CalendarEvent } from '../api/types';
-import { defaultSeriesZone, deviceZoneName } from '@aperio/shared';
+import { deviceDefaultZone, deviceZoneFacts, deviceZoneName } from '@aperio/shared';
 
 /**
  * Editing a series as a whole keeps the zone it was written in.
@@ -1076,8 +1076,10 @@ describe('EventDialog → the whole series moves as from its first occurrence (1
       });
     });
     expect(sent.all_day).toBe(false);
-    // The zone a created series gets: the device's, written canonically (117a).
-    expect(sent.tzid ?? null).toBe(defaultSeriesZone(deviceZoneName(), 'all'));
+    // The zone a created series gets, the core's default for this device (E1):
+    // this pins that the save asks for it; its spelling (117a) is pinned in
+    // seriesSplit.test.ts and the core.
+    expect(sent.tzid ?? null).toBe(deviceDefaultZone(null, deviceZoneFacts(deviceZoneName(), [])).zone);
     expect(sent.recurrence?.exceptions).toEqual([new Date(Date.parse(sent.start) + 7 * 86_400_000).toISOString()]);
   });
 

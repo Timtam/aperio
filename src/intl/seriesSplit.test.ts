@@ -22,7 +22,8 @@ import {
   zoneAppliedSeries,
   zoneSlotMoves,
   ruleFromCut,
-  defaultSeriesZone,
+  deviceDefaultZone,
+  deviceZoneFacts,
   deviceZoneName,
   movedTailRule,
   tailSeriesFor,
@@ -1528,9 +1529,10 @@ describe('tailRecurrenceFor: deleted occurrences follow the edit (152, 188, 189)
       tail: { start: nineOn(24), all_day: false },
     });
     expect(tail?.exceptions).toEqual([nineOn(27)]);
-    // "Ganztägig aus": the series gets the device's zone, as a created one does.
-    // As a created series gets it: canonically (117a), whatever the runtime reports.
-    expect(tail?.tzid ?? null).toBe(defaultSeriesZone(deviceZoneName(), 'all'));
+    // "Ganztägig aus": the series gets the zone a created one does, the core's
+    // default for this device (E1). This pins that the tail asks for it; its
+    // spelling (117a, 22a) is pinned by the literal tests below and the core's.
+    expect(tail?.tzid ?? null).toBe(deviceDefaultZone(null, deviceZoneFacts(deviceZoneName(), [])).zone);
   });
 
   it('drops a deletion on a day a new rule never meets (188)', () => {

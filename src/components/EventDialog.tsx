@@ -192,7 +192,7 @@ import {
   zoneOffsets,
   listedZoneLabels,
   weekdayQuestion,
-  HELD_BACK_ZONE_VIEW,
+  DEVICE_CLOCK_ZONE_VIEW,
   answeredReference,
   appliedAnswer,
   deviceZoneFacts,
@@ -959,7 +959,7 @@ export function EventDialog({
    *  reads them (set below, once the series is known). */
   const zoneRef = useRef<ZoneReader>({
     formOf: () => null,
-    viewOf: () => HELD_BACK_ZONE_VIEW,
+    viewOf: () => DEVICE_CLOCK_ZONE_VIEW,
   });
   // Whether the calendar picked holds the imported appointment already (I4),
   // asked again whenever the pick changes: then it is created as a copy.
@@ -1564,7 +1564,7 @@ export function EventDialog({
   // `null` only where an instant is not RFC 3339: both edges on this device's
   // clock, nothing to choose or read, and the save refuses the times.
   const viewOf = useCallback(
-    (f: FormState): EventZoneView => eventZoneView(zoneFormOf(f)) ?? HELD_BACK_ZONE_VIEW,
+    (f: FormState): EventZoneView => eventZoneView(zoneFormOf(f)) ?? DEVICE_CLOCK_ZONE_VIEW,
     [zoneFormOf],
   );
   zoneRef.current = { formOf: zoneFormOf, viewOf };
@@ -1573,7 +1573,7 @@ export function EventDialog({
   // anywhere else.
   const zoneQuestionKey = JSON.stringify(zoneFormOf(form));
   const view = useMemo(
-    (): EventZoneView => eventZoneView(JSON.parse(zoneQuestionKey) as EventZoneForm) ?? HELD_BACK_ZONE_VIEW,
+    (): EventZoneView => eventZoneView(JSON.parse(zoneQuestionKey) as EventZoneForm) ?? DEVICE_CLOCK_ZONE_VIEW,
     [zoneQuestionKey],
   );
   // The clocks of both edges, by value: the fields keep their identity while
@@ -1724,11 +1724,11 @@ export function EventDialog({
   // from (a monthly or yearly day it does not name, the end it offers), read
   // as a frame reads days (`movedTailRule`): on the series' clock, or on
   // this device's days where the form's kind is not the series'. The form's
-  // start date where the rule is written from it; the series' own start
-  // where the whole series opened from an occurrence writes it there; and
-  // where no frame reads a rule a later scope may write (a start half typed)
-  // the start it is noted at (`noteRuleStart`), read in the scope's frame as
-  // `endFactsStart` reads it. So those parts stay unmoved with the rest of
+  // start date where the rule is written from it or no scope frames one; the
+  // series' own start where the whole series opened from an occurrence
+  // writes it there; and where the fields name no start a frame reads (a
+  // start half typed) the start it is noted at (`noteRuleStart`), read in
+  // the scope's frame as `endFactsStart` reads it. So those parts stay unmoved with the rest of
   // it, also where the fields stand on another clock, and a change writes
   // them at the start the save moves the rule from.
   const ruleStartDay = (() => {
@@ -1743,10 +1743,7 @@ export function EventDialog({
     // As noted, read in the scope's frame (`ruleFrames.noted`).
     return ruleStartDayOf({
       frames: ruleFrames,
-      ruleSetAt,
-      opened: event.start,
       fieldsDate: fields.start.date,
-      readsNoted: storedRule || isOccurrence,
       allDay: form.allDay,
       seriesAllDay,
       zone,
@@ -2572,7 +2569,7 @@ export function EventDialog({
     if (back !== null || !untouched(current, appliedInitialRef.current)) setForm(after);
     if (back !== null) setRuleSetAt(back.ruleSetAt);
     const said = scopeSwitchAnnouncement(zoneScopeAnnouncement({
-      view: eventZoneView(zoneFormFor(after, next)) ?? HELD_BACK_ZONE_VIEW,
+      view: eventZoneView(zoneFormFor(after, next)) ?? DEVICE_CLOCK_ZONE_VIEW,
       switched,
       // A pick of no zone is named as the list showed it before.
       pickedIn: zoneRef.current.viewOf(current).kind,

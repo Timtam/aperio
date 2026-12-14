@@ -1,104 +1,30 @@
 // The series clock form model — stage 10 of DESIGN-series-time-zone.md.
 //
-// Two parts. One stays whoever answers the zones: the zones a calendar
-// stores (`calendarZonesOf`), read by every form; what a save writes
+// What stays whoever answers the zones: the zones a calendar stores
+// (`calendarZonesOf`), read by every form; what a save writes
 // (`savedSeries`), read by every save, and what it moved
 // (`seriesZoneChanged`, `zoneMoveOf`), read after it; what an answer of the
 // core does to the fields (`applyClockChange`, `nextZoneAnswer`,
 // `zoneAppliedSeries`) and what a save reads of the series and of an
 // occurrence as the answers leave them (`seriesAsAnswered`,
-// `occurrenceAsAnswered`), read by the forms the core answers; and the zones of
-// an occurrence as its row has them (`occurrenceZonesToSave`), read by the
-// drag moves and the group carry. The other part no form reads any more:
-// the forms the core did not answer until stage 2g of
-// DESIGN-event-time-zone.md read it, the phone's scope chosen in the form
-// last (until 2g-3e); 2g-4 removes it. Who edits a series' zone
-// (`zoneEditingFor`), the zone a series was stored on (`storedZoneOf`),
-// which clock the date and time fields stand on (`zoneFormView`, the table
-// under "Wo die Auswahl erscheint"), which zone a new series starts with and
-// which zone a save writes (`zonesToSave`, "Prüfen und Speichern"); every
-// form asks the core for those now (`eventZoneForm.ts`). The fields
-// themselves are `clockFields.ts` (stage 8).
+// `occurrenceAsAnswered`), read by the forms the core answers; and the zones
+// of an occurrence as its row has them (`occurrenceZonesToSave`), read by the
+// drag moves and the group carry. Which zones a form shows and a save writes
+// the core answers (`eventZoneForm.ts`, DESIGN-event-time-zone.md). The
+// fields themselves are `clockFields.ts` (stage 8).
 //
 // Pure: nothing here reads the device or an editor.
 
-import {
-  DEVICE_CLOCK,
-  fieldAt,
-  fieldInstant,
-  seriesFieldClock,
-  type ClockFields,
-  type FieldClock,
-} from './clockFields';
+import { fieldAt, fieldInstant, type ClockFields } from './clockFields';
 import type { PickedZone } from './generated/PickedZone';
 import type { SeriesFacts } from './generated/SeriesFacts';
-import { seriesZoneOf, zoneUsableHere } from './recurrence';
+import { seriesZoneOf } from './recurrence';
 import { canonicalZone, seriesClockZone, type ClockChangeAnswer } from './seriesClock';
-
-/** What the editor edits, by the rows of the table in "Wo die Auswahl
- *  erscheint". */
-export type ZoneEditing =
-  /** A new event. */
-  | 'new'
-  /** A stored single event; it becomes a series when the form repeats. */
-  | 'single'
-  /** A whole series. */
-  | 'series'
-  /** "This and all following" (21a). */
-  | 'following'
-  /** "Only this one". */
-  | 'occurrence'
-  /** The scope picker inside the form, without the question before it. */
-  | 'scope-in-form';
 
 /** The zones the target calendar can store for an event with a time of day,
  *  as the calendar itself says (`Calendar.time_zones`, decision 97a;
  *  DESIGN-event-time-zone.md, T8). */
 export type CalendarZones = 'all' | 'none' | string[];
-
-/** What an editor opened, as the table in "Wo die Auswahl erscheint" asks. */
-export interface ZoneEditingQuestion {
-  /** Whether the editor opened something stored, not a new event or a file. */
-  isEdit: boolean;
-  /** Whether it opened one occurrence of a series (expanded, or an override). */
-  isOccurrence: boolean;
-  /** Whether the event opened as a series. */
-  repeats: boolean;
-  /** The scope asked before the editor opened; `null` where the form asks it
-   *  itself (the scope picker in the form, without the question before it). */
-  scope: 'series' | 'this_and_future' | 'occurrence' | null;
-  /** Whether an appointment read from a file fills the editor. */
-  imported: boolean;
-  /** Whether the editor only shows the event: a locked invitation, or an
-   *  invitation read from a file. */
-  readOnly: boolean;
-}
-
-/**
- * The row of the table in "Wo die Auswahl erscheint" an editor stands on, the
- * same for both editors; `null` where the editor only shows the event. Both
- * editors ask the core for such a form, which stands it on the event's
- * clocks (H1; the desktop since 2g-2a, the phone since 2g-3a).
- *
- * An appointment read from a file counts as a stored one (136a): the file
- * names its instants and its zone, so its fields stand on its clock and a zone
- * change keeps the instants.
- */
-export function zoneEditingFor(q: ZoneEditingQuestion): ZoneEditing | null {
-  if (q.readOnly) return null;
-  if (q.imported || (q.isEdit && !q.isOccurrence)) return q.repeats ? 'series' : 'single';
-  if (!q.isEdit) return 'new';
-  switch (q.scope) {
-    case null:
-      return 'scope-in-form';
-    case 'series':
-      return 'series';
-    case 'this_and_future':
-      return 'following';
-    case 'occurrence':
-      return 'occurrence';
-  }
-}
 
 /** The zones a calendar stores (97a), read from the calendar itself (T8);
  *  every zone for a calendar not known (yet), as the list says nothing
@@ -111,233 +37,6 @@ export function calendarZonesOf(
   return calendar?.time_zones ?? 'all';
 }
 
-/** Whether `calendarZones` stores `zone`, compared canonically as the core
- *  compares it (`CalendarZones::stores`). UTC is no zone and always fits,
- *  under any of its names; so does a name tzdata does not know, which the
- *  series repeats on as UTC and the adapter judges when it writes. */
-function storesZone(calendarZones: CalendarZones, zone: string | null): boolean {
-  const named = seriesClockZone(zone);
-  if (named === null || calendarZones === 'all') return true;
-  if (calendarZones === 'none') return false;
-  return calendarZones.includes(canonicalZone(named) ?? named);
-}
-
-/** The facts of a form, from what its editor holds. */
-export function zoneFacts(args: {
-  rrule: string | null | undefined;
-  allDay: boolean;
-  calendar: Parameters<typeof calendarZonesOf>[0];
-  /** `deviceZoneName()`, read by the editor. */
-  deviceZone: string | null;
-  /** Whether the target calendar is another than the one the event opened in. */
-  calendarMoved?: boolean;
-}): ZoneFormFacts {
-  return {
-    repeats: !!args.rrule?.trim(),
-    allDay: args.allDay,
-    calendarZones: calendarZonesOf(args.calendar),
-    deviceZone: args.deviceZone,
-    calendarMoved: args.calendarMoved ?? false,
-  };
-}
-
-/** The zone part of an editor's state. */
-export interface SeriesZoneForm {
-  editing: ZoneEditing;
-  /** The zone the series stored when the editor opened, as stored; `null` for
-   *  a series without one; `undefined` for a new or single event. */
-  stored: string | null | undefined;
-  /** Whether the event was all-day when the editor opened. */
-  openedAllDay: boolean;
-  /** The zone chosen in this session: `undefined` while untouched, `null`
-   *  for UTC. */
-  chosen: string | null | undefined;
-  /** Whether all-day was switched on in this session. */
-  allDayTurnedOn: boolean;
-}
-
-/** A form for what the editor opened. */
-export function openZoneForm(
-  editing: ZoneEditing,
-  stored: string | null | undefined,
-  openedAllDay: boolean,
-): SeriesZoneForm {
-  return { editing, stored, openedAllDay, chosen: undefined, allDayTurnedOn: false };
-}
-
-/** What the form shows of the zone, and the clock its fields stand on. */
-export interface ZoneFormView {
-  /** The choice itself, a hint naming the series' zone (21a), or nothing. */
-  choice: 'picker' | 'hint' | 'none';
-  /** The clock the date and time fields stand on. A series of days stands on
-   *  the device's days (48a), and so does every field the table puts on the
-   *  device's clock. */
-  clock: FieldClock;
-  /** The zone the series repeats on as the form stands, as it would be
-   *  written (`null` for UTC); `null` where no series zone applies. */
-  zone: string | null;
-  /** The stored name of a zone the core reads but this device refuses: the
-   *  fields stand on UTC. */
-  unusable: string | null;
-  /** The device's zone, canonically, where the calendar cannot store it and a
-   *  new series therefore starts on UTC (22a). `null` otherwise. */
-  calendarRefuses: string | null;
-  /** The zone in effect, canonically, where it was chosen here or the event
-   *  moves to another calendar, and the target calendar cannot store it
-   *  (139a). `null` otherwise; an untouched zone in its own calendar is
-   *  written as stored. */
-  notStorable: string | null;
-}
-
-/** The facts of the form a view and a save need. */
-export interface ZoneFormFacts {
-  /** Whether the form repeats now. */
-  repeats: boolean;
-  /** Whether the form is all-day now. */
-  allDay: boolean;
-  /** The target calendar's zones. */
-  calendarZones: CalendarZones;
-  /** The device's zone as its runtime reports it, `null` for none. */
-  deviceZone: string | null;
-  /** Whether the target calendar is another than the one the event opened in. */
-  calendarMoved?: boolean;
-}
-
-/**
- * A zone as the form writes it (117a): tzdata's spelling, or the name as given
- * where this device can use that and not tzdata's (old zone data reports
- * `Europe/Kiev` and refuses `Europe/Kyiv`). A name tzdata does not know stays
- * as it is. The default and a chosen zone both go through it, so picking the
- * device's own zone from the list (a group's pick from the device, its row
- * "Dieses Gerät") writes what the device can use.
- */
-export function writtenZone(name: string): string {
-  const canonical = canonicalZone(name);
-  if (canonical === null) return name;
-  return zoneUsableHere(canonical) || !zoneUsableHere(name) ? canonical : name;
-}
-
-/** The device's zone as a new series would get it, before the calendar has
- *  a say ([`writtenZone`]); `null` for a device on UTC or on a name tzdata does
- *  not know (26a). */
-function deviceSeriesZone(deviceZone: string | null): string | null {
-  const zone = seriesClockZone(deviceZone);
-  if (zone === null || canonicalZone(zone) === null) return null;
-  return writtenZone(zone);
-}
-
-/**
- * The zone a new series starts with: the device's, written canonically
- * (decision 117a) where this device can use that spelling, or
- * UTC where the device reports UTC or a name tzdata does not know (26a) or
- * the calendar cannot store the device's zone (22a). `null` for UTC, and in a
- * calendar that stores no zones.
- */
-export function defaultSeriesZone(deviceZone: string | null, calendarZones: CalendarZones): string | null {
-  if (calendarZones === 'none') return null;
-  const zone = deviceSeriesZone(deviceZone);
-  if (zone === null) return null;
-  if (calendarZones !== 'all' && !calendarZones.includes(canonicalZone(zone) ?? zone)) return null;
-  return zone;
-}
-
-/** Whether the table puts the fields on the series' clock, and shows the
- *  choice there. */
-function placement(form: SeriesZoneForm, facts: ZoneFormFacts): 'picker' | 'hint' | 'device' {
-  if (!facts.repeats || facts.allDay) return 'device';
-  switch (form.editing) {
-    case 'new':
-    case 'single':
-    case 'series':
-      // A calendar that says it stores no zones (`time_zones: "none"`) shows
-      // no choice; its series stand on the device's clock, as today.
-      return facts.calendarZones === 'none' ? 'device' : 'picker';
-    case 'following':
-      return 'hint';
-    default:
-      return 'device';
-  }
-}
-
-/** Whether the series takes the new series' default rather than a stored
- *  zone: nothing stored, or an all-day series that gets times here, which
- *  gets the device's zone whatever zone it carried (46a, 48a, "Ganztägig
- *  aus"), as `tailZone` writes it on a split. */
-function takesTheDefault(form: SeriesZoneForm): boolean {
-  return form.stored === undefined || form.openedAllDay;
-}
-
-/** The zone the series repeats on as the form stands, before a save writes
- *  it: the one chosen, else the stored one, else the new series' default. */
-function zoneInEffect(form: SeriesZoneForm, facts: ZoneFormFacts): string | null {
-  if (form.chosen !== undefined) return form.chosen;
-  if (!takesTheDefault(form)) return form.stored ?? null;
-  return defaultSeriesZone(facts.deviceZone, facts.calendarZones);
-}
-
-/** What a form says of a series' zone where its fields stand on the device's
- *  clock: nothing. */
-const DEVICE_ZONE_VIEW: ZoneFormView = Object.freeze({
-  choice: 'none',
-  clock: DEVICE_CLOCK,
-  zone: null,
-  unusable: null,
-  calendarRefuses: null,
-  notStorable: null,
-});
-
-/** The zone a stored event opened with, as `SeriesZoneForm.stored` takes it:
- *  its series' zone as stored, `null` for a series without one, `undefined`
- *  for an event that is no series. */
-export function storedZoneOf(
-  event: { recurrence?: unknown; tzid?: string | null } | null | undefined,
-): string | null | undefined {
-  return event?.recurrence ? seriesZoneOf(event) : undefined;
-}
-
-/** What the form shows of the zone, and the clock its fields stand on. */
-export function zoneFormView(form: SeriesZoneForm, facts: ZoneFormFacts): ZoneFormView {
-  const placed = placement(form, facts);
-  if (placed === 'device') return DEVICE_ZONE_VIEW;
-  const zone = zoneInEffect(form, facts);
-  const { clock, unusable } = seriesFieldClock(zone);
-  const device = deviceSeriesZone(facts.deviceZone);
-  const calendarRefuses =
-    form.chosen === undefined && takesTheDefault(form) && zone === null && device !== null
-      ? (canonicalZone(device) ?? device)
-      : null;
-  const chosenOrMoved = form.chosen !== undefined || facts.calendarMoved === true;
-  const notStorable =
-    zone !== null && chosenOrMoved && !storesZone(facts.calendarZones, zone)
-      ? (canonicalZone(zone) ?? zone)
-      : null;
-  return { choice: placed, clock, zone, unusable, calendarRefuses, notStorable };
-}
-
-/**
- * The zone a series repeats on as a save writes it, `null` for none ("Prüfen
- * und Speichern"): the zone of its start. Which zones a save writes on both
- * edges, also for an event that does not repeat, is `zonesToSave`'s answer.
- * - a form that does not repeat has no series zone;
- * - an all-day series writes none where all-day was switched on here, and its
- *   stored value, literally, where it opened all-day (46a);
- * - a chosen zone is written canonically, or in the device's spelling where
- *   the device cannot use tzdata's ([`writtenZone`]); a chosen UTC as none;
- * - an untouched stored zone is written literally, as stored;
- * - a new series, a single event that becomes one, and an all-day series that
- *   gets times here get the default, never over a chosen UTC.
- */
-export function zoneToSave(form: SeriesZoneForm, facts: ZoneFormFacts): string | null {
-  if (!facts.repeats) return null;
-  if (facts.allDay) {
-    return form.allDayTurnedOn || form.stored === undefined ? null : form.stored;
-  }
-  if (form.chosen !== undefined) {
-    return form.chosen === null ? null : writtenZone(form.chosen);
-  }
-  return zoneInEffect(form, facts);
-}
-
 /** The zones a save writes on the event: of its start and of its end
  *  (DESIGN-event-time-zone.md, T1). */
 export interface EventZones {
@@ -345,81 +44,20 @@ export interface EventZones {
   end_tzid: string | null;
 }
 
-/** The zones of what the editor opened, as stored or as a file names them. */
-export interface OpenedZones {
-  tzid?: string | null;
-  end_tzid?: string | null;
-}
-
 const NO_ZONES: EventZones = Object.freeze({ tzid: null, end_tzid: null });
-
-/**
- * The zones a save writes for the start and the end of the event
- * (DESIGN-event-time-zone.md, "PR 3 in fünf Schritten", 3a). `opened` is the
- * row the save writes over — the stored event, the whole series an occurrence
- * was opened from — or the appointment read from a file; `null` for a new
- * event.
- *
- * - A form that repeats writes the zone `zoneToSave` names on both edges,
- *   except that a stored series nobody chose a zone for, and that stays timed
- *   or stays all-day, keeps the end zone it stored, literally (E7) — only
- *   beside the start zone it stored: a row the form reads as a series without
- *   a zone (a whole series that stopped repeating elsewhere, saved from one
- *   of its occurrences) is written on one clock, as before.
- * - A form that does not repeat keeps the zones it opened with, exactly as
- *   read — never renamed, never made canonical, UTC kept as spelled — so a
- *   save changes nothing nobody changed (`changed_fields` compares the names
- *   as text): a stored single event, a series whose repeat was switched off
- *   here (F2), an appointment read from a file (F4). A zone chosen here before
- *   the repeat went off is written as chosen (E6).
- * - None for a new event nobody chose a zone for, for an event made all-day
- *   here, and for an all-day one that gets times here: a single event takes
- *   the device's zone only with stage 2 (E1).
- */
-export function zonesToSave(
-  form: SeriesZoneForm,
-  facts: ZoneFormFacts,
-  opened: OpenedZones | null | undefined,
-): EventZones {
-  if (facts.repeats) {
-    const zone = zoneToSave(form, facts);
-    const keepsStoredEnd =
-      opened != null &&
-      form.stored !== undefined &&
-      form.chosen === undefined &&
-      !form.allDayTurnedOn &&
-      form.openedAllDay === facts.allDay &&
-      zone === (opened.tzid ?? null);
-    return { tzid: zone, end_tzid: keepsStoredEnd ? (opened.end_tzid ?? null) : zone };
-  }
-  if (facts.allDay) {
-    return opened != null && form.openedAllDay
-      ? { tzid: opened.tzid ?? null, end_tzid: opened.end_tzid ?? null }
-      : NO_ZONES;
-  }
-  if (form.chosen !== undefined) {
-    const zone = form.chosen === null ? null : writtenZone(form.chosen);
-    return { tzid: zone, end_tzid: zone };
-  }
-  if (opened == null || form.openedAllDay) return NO_ZONES;
-  return { tzid: opened.tzid ?? null, end_tzid: opened.end_tzid ?? null };
-}
 
 /**
  * The zones a save writes on ONE occurrence of a series, in place or as a
  * single of its own (DESIGN-event-time-zone.md, T9, decision E6; step 4b):
  * the zones of the row it comes from, as read. An expanded occurrence
  * carries its series' (`expandEvent`), a changed one what its calendar read:
- * its own, its series' at Exchange (4e), or none. The
- * names go out as read, never respelled. None where the occurrence is
- * all-day now or was opened all-day: an all-day event has no zone (T2), and
- * one given a time of day stands on the device's clock, as a single does
- * (`zonesToSave`).
+ * its own, its series' at Exchange (4e), or none. The names go out as read,
+ * never respelled. None where the occurrence is all-day now or was opened
+ * all-day: an all-day event has no zone (T2).
  *
- * Not `zonesToSave`: an occurrence's form carries its series' rule, so that
- * one would take the series' branch and write the series' zone over an
- * exception's own. Read where nothing changes an occurrence's zone: the drag
- * moves and the group carry. "Nur dieser Termin" writes the core's zones, on
+ * Read where nothing changes an occurrence's zone: the drag moves and the
+ * group carry, which keep a changed occurrence's own zone rather than write
+ * its series' over it. "Nur dieser Termin" writes the core's zones, on
  * the desktop since 2g-2b and on the phone since 2g-3b, with pickers only
  * where the calendar declares `occurrence_zone` (T8, H6).
  */
@@ -439,8 +77,9 @@ export interface SavedSeries extends EventZones {
 
 /**
  * The repeat and the zones a save writes: the form's rule, the exceptions it
- * holds, and the zones `zonesToSave` names. `exceptions` are the series'
- * stored ones, or the ones a zone change moved (`ClockChangeApplied`).
+ * holds, and the zones the core names for the save (`eventZonesToSave`).
+ * `exceptions` are the series' stored ones, or the ones a zone change moved
+ * (`ClockChangeApplied`).
  */
 export function savedSeries(
   rrule: string | null | undefined,
