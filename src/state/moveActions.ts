@@ -462,8 +462,13 @@ export async function moveOrCopyEvent(
 
 /**
  * Move an event to another calendar DAY (drag-and-drop in the week /
- * month planners). The wall-clock time and the duration stay; only the
- * day shifts (`setDate` keeps the local time across DST transitions).
+ * month planners): `moveEventToSlot` with no time of day. A timed event
+ * keeps its time of day on its own clock (E13): a single or one occurrence
+ * lands on the dropped day (K1, `droppedOnDay`), a whole series moves by the
+ * days dragged (K6), and on this device either can start at another time;
+ * `onLanded` reports where. Only a single or occurrence without a zone, and
+ * an all-day event, keep the device's time of day (`setDate`); a whole
+ * series without a zone moves on UTC.
  *
  * Recurrence scope mirrors §7.5:
  *  - **series** — move every occurrence by the same distance: the master's

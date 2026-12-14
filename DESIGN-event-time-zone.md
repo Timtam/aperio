@@ -1,7 +1,7 @@
 # Zeitzone jedes Termins — Entwurf
 
 Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
-gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K5, 2026-12-14) und im
+gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K7, 2026-12-14) und im
 Bau, Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
@@ -59,7 +59,7 @@ und 13. Dezember) fragen ihn auf beiden Geräten auch die Formulare zum
 Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
-bis K5, 14. Dezember) und in neun Schritten geplant („Stufe 3 in neun
+bis K7, 14. Dezember) und in neun Schritten geplant („Stufe 3 in neun
 Schritten“); offen sind sie und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
@@ -3465,8 +3465,12 @@ wandert und wo er landet. Ohne Rückfrage festgelegt (Toni kann es ändern):
   `UTC` zurück (F7); bei Microsoft 365 ist es ungemessen.
 - Das Ziehen auf einen Tag rechnet seit 3.2 auf der Uhr des Termins
   (`droppedOnDay`, `moveSeries`); `setDate` in Gerätezeit gilt nur noch für
-  das Stundenraster (T13), Termine ohne Zone und ganztägige. Ein neuer Weg,
-  der einen Termin um Tage verschiebt, nimmt `droppedOnDay`.
+  das Stundenraster (T13), ganztägige Termine und Einzeltermine oder
+  Vorkommen ohne Zone. Eine ganze Serie ohne Zone wandert auf UTC (K6). Ein
+  neuer Weg, der einen Einzeltermin oder ein Vorkommen um Tage verschiebt,
+  nimmt `droppedOnDay`; einer, der eine ganze Serie verschiebt, zählt wie
+  `moveSeries` die gezogenen Tage auf der Uhr der Serie (K6), nie den Tag,
+  auf dem eine Zeile landet.
 - Die heutigen Tests halten das alte Verhalten fest (Einzeltermin ohne Zone,
   Zone nach der Wiederholung, Einzeltermin → Serie nimmt die Gerätezone); sie
   werden bewusst geändert, nie still.

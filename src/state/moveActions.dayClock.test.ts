@@ -215,6 +215,36 @@ describe('a whole series dropped on a day', () => {
     },
   );
 
+  it.skipIf(change === null)(
+    'moves by the days dragged even where its row then shows a day off (K6)',
+    async () => {
+      // Near the device's midnight, the day before it changes its clock: on
+      // UTC's clock the dragged row lands an hour off on this device, past
+      // midnight into the next day or back into the day before. A whole series
+      // still moves by the days dragged, never by the count that would land
+      // the row on the dropped day (K1 is for a single and one occurrence).
+      const { day, later } = change!;
+      const before = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1, later ? 23 : 0, 30);
+      const master = single({
+        id: 's1',
+        start: before.toISOString(),
+        end: new Date(before.getTime() + 30 * 60_000).toISOString(),
+        tzid: null,
+        end_tzid: null,
+        recurrence: { rrule: 'FREQ=DAILY;COUNT=20', exceptions: [] },
+      } as Partial<CalendarEvent>);
+      invokeMock.mockImplementation((cmd: string) =>
+        Promise.resolve(cmd === 'get_event_by_id' ? master : {}),
+      );
+      const landed = vi.fn();
+      await moveEventToDay(master, dayAfter(before, 2), 'series', null, { onLanded: landed });
+      const start = sent('update_event').start;
+      expect(start).toBe(new Date(before.getTime() + 2 * DAY).toISOString());
+      expect(localDateKey(new Date(start))).toBe(dayAfter(before, later ? 3 : 1));
+      expect(landed).toHaveBeenCalledWith(start);
+    },
+  );
+
   it('says where a zoned series row landed', async () => {
     // Fridays 09:00 in New York, dragged on to Monday across New York's
     // change to summer time.

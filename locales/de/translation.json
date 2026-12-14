@@ -2871,7 +2871,7 @@
     "eventCancelledSuffix": ", abgesagt",
     "eventMovedToDay": "„{{title}}“ auf {{date}} verschoben.",
     "eventMovedToDayNowAt": "„{{title}}“ auf {{date}} verschoben, auf deinem Gerät jetzt um {{time}}.",
-    "eventNowAt": "Auf deinem Gerät beginnt er jetzt am {{date}} um {{time}}.",
+    "eventNowAt": "„{{title}}“ beginnt auf deinem Gerät jetzt am {{date}} um {{time}}.",
     "eventMovedToTime": "„{{title}}“ auf {{date}} um {{time}} verschoben.",
     "taskScheduledAtTime": "Aufgabe „{{title}}“ am {{date}} um {{time}} eingeplant.",
     "taskScheduledDayOnly": "{{title}} für {{date}} geplant. Diese Liste speichert nur ganze Tage, die Uhrzeit wurde daher nicht übernommen.",

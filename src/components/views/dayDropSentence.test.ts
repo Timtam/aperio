@@ -62,7 +62,7 @@ describe('withLandedAfter', () => {
   it('adds where the event starts now where its time of day moved', () => {
     const landed = new Date(2026, 5, 12, 10, 15).toISOString();
     expect(withLandedAfter('Kept.', event, '2026-06-12', landed, fmt, t)).toBe(
-      'Kept. views.eventNowAt {"date":"2026-06-12","time":"10:15"}',
+      'Kept. views.eventNowAt {"title":"Call","date":"2026-06-12","time":"10:15"}',
     );
   });
 

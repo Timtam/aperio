@@ -65,7 +65,10 @@ export function withLandedAfter(
 ): string {
   const after = landedElsewhere(event, dayKey, landed);
   if (after === null) return said;
+  // Named by its title: the sentence before ends on the original left
+  // behind (277) or the occurrence that came back (253).
   return `${said} ${t('views.eventNowAt', {
+    title: event.title,
     date: fmt.format(after, 'PPP'),
     time: fmt.format(after, 'p'),
   })}`;

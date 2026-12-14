@@ -2,13 +2,15 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../../api/types';
+import { OriginalKeptError } from '../../state/moveActions';
 import type { WeekStart } from '../../state/viewMath';
 
 /**
  * What the month view says after a drop on a day (DESIGN-event-time-zone.md,
  * 3.2: K1, K6). The move reports where the dragged row's start landed; where
  * that is another time of day on this device, the sentence names it, also
- * after the deleted occurrences that came back (253).
+ * after the deleted occurrences that came back (253) and after an original
+ * that stayed (277).
  */
 
 const h = vi.hoisted(() => {
@@ -102,7 +104,7 @@ const call = {
 } as unknown as CalendarEvent;
 
 /** A drop of `event` on 20 May, the move reporting `landed` and `back`. */
-async function dropOn20May(landed: string, back?: string[]) {
+async function dropOn20May(landed: string, back?: string[], fail?: Error) {
   h.moveEventToDay.mockImplementation(
     async (
       _event: CalendarEvent,
@@ -116,6 +118,7 @@ async function dropOn20May(landed: string, back?: string[]) {
     ) => {
       if (back) options.onSeriesSaved?.({ deletions_not_restored: back });
       options.onLanded?.(landed);
+      if (fail) throw fail;
       return true;
     },
   );
@@ -156,5 +159,15 @@ describe('a drop on a day in the month view', () => {
       new Date(2026, 4, 27, 9, 15).toISOString(),
     ]);
     expect(said).toContain('jetzt am 20. Mai 2026 um 10:15');
+  });
+
+  it('names the moved time after an original that stayed (277)', async () => {
+    const said = await dropOn20May(
+      new Date(2026, 4, 20, 10, 15).toISOString(),
+      undefined,
+      new OriginalKeptError('Call', 'work'),
+    );
+    expect(said).toContain('das Original in „work“');
+    expect(said).toContain('„Call“ beginnt auf deinem Gerät jetzt am 20. Mai 2026 um 10:15');
   });
 });

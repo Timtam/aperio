@@ -2,6 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CalendarEvent } from '../../api/types';
+import { OriginalKeptError } from '../../state/moveActions';
 import type { WeekStart } from '../../state/viewMath';
 
 /**
@@ -9,7 +10,7 @@ import type { WeekStart } from '../../state/viewMath';
  * no hour geometry (DESIGN-event-time-zone.md, 3.2: K1, K6). The move reports
  * where the dragged row's start landed; where that is another time of day on
  * this device, the sentence names it, also after the deleted occurrences that
- * came back (253).
+ * came back (253) and an original that stayed (277).
  */
 
 const h = vi.hoisted(() => {
@@ -108,7 +109,7 @@ const call = {
 
 /** A drop of `event` on Thursday, 14 May, the move reporting `landed` and
  *  `back`. */
-async function dropOn14May(landed: string, back?: string[]) {
+async function dropOn14May(landed: string, back?: string[], fail?: Error) {
   h.moveEventToSlot.mockImplementation(
     async (
       _event: CalendarEvent,
@@ -123,6 +124,7 @@ async function dropOn14May(landed: string, back?: string[]) {
     ) => {
       if (back) options.onSeriesSaved?.({ deletions_not_restored: back });
       options.onLanded?.(landed);
+      if (fail) throw fail;
       return true;
     },
   );
@@ -163,5 +165,15 @@ describe('a drop on a day in the week view', () => {
       new Date(2026, 4, 21, 9, 15).toISOString(),
     ]);
     expect(said).toContain('jetzt am 14. Mai 2026 um 10:15');
+  });
+
+  it('names the moved time after an original that stayed (277)', async () => {
+    const said = await dropOn14May(
+      new Date(2026, 4, 14, 10, 15).toISOString(),
+      undefined,
+      new OriginalKeptError('Call', 'work'),
+    );
+    expect(said).toContain('das Original in „work“');
+    expect(said).toContain('„Call“ beginnt auf deinem Gerät jetzt am 14. Mai 2026 um 10:15');
   });
 });
