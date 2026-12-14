@@ -176,6 +176,31 @@ export function newEventZones(
   return { tzid: zone, end_tzid: zone };
 }
 
+/**
+ * The zones a row takes into `calendar` outside an editor, and why it is
+ * refused (DESIGN-event-time-zone.md, 3.3: E4, K2, K3, K7): the row a copy, a
+ * move or a duplicate would write (a series' head; one occurrence as the
+ * single it becomes there), or a file's appointment in the import list. The
+ * core judges it by the editor's rule for a move to another calendar: each
+ * edge writes the zone the row carries, literally; a calendar without zones
+ * takes a row with times without them (K7); an all-day row is never refused.
+ * `refusal` names the start's or the end's zone the calendar cannot store, or
+ * an end on another clock where it keeps none of its own; it is worded by
+ * `intoCalendarRefusalText`. `calendar` is `null` where its row is not known:
+ * the core then reads every default.
+ */
+export function zonesIntoCalendar(
+  row: NonNullable<Parameters<typeof openedZoneRow>[0]>,
+  calendar: Parameters<typeof calendarZoneFacts>[0],
+): SavedZones {
+  const question: EventZoneQuestion = {
+    op: 'intoCalendar',
+    row: openedZoneRow(row) as EventZoneOpened,
+    calendar: calendarZoneFacts(calendar),
+  };
+  return given(ask<SavedZones>(question), 'intoCalendar');
+}
+
 /** A zone as the form writes it (117a). */
 export function spelledZone(zone: string, device: EventZoneDevice): string {
   return given(ask<string>({ op: 'spell', zone, device }), 'spell');

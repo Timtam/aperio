@@ -3267,8 +3267,11 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
 - **Kopieren, Verschieben, Duplizieren, Import:** Das Urteil fällt vor jedem
   Schreiben, über die Zeile, die geschrieben würde; ein abgelehntes
   Verschieben eines Vorkommens schreibt auch die Ausnahme nicht. Ganztägige
-  Zeilen werden nie abgelehnt (46a). Eine Zeile von Microsoft 365 mit
-  `zones_read_only` geht ohne Zone (vorhersagbar statt geraten). Ein Termin
+  Zeilen werden nie abgelehnt (46a). Eine Zeile mit `zones_read_only` (H4)
+  geht als Einzeltermin mit den Zonen, die sie trägt, geprüft wie beim
+  Verschieben im Editor (2c); heute markiert nur Microsoft 365 solche
+  Zeilen, sie tragen keine Zone und gehen ohne, nie mit der des Geräts
+  (vorhersagbar statt geraten). Ein Termin
   aus einer Datei ohne Zone bleibt ohne. Die Sätze nennen die Stadt der Zone
   wie 98a und keinen Anbieter (132a). Am Handy ist eine Ablehnung eine
   Fehlerzeile mit Ansage, keine native Frage: Sie verlangt keine
@@ -3385,6 +3388,40 @@ wandert und wo er landet. Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Eine Ansage, keine Frage:** Die gewanderte Uhrzeit wird angesagt (K1).
     Der deutsche Satz „auf {{date}} um {{time}} verschoben“ hatte ein
     gerades schließendes Anführungszeichen; er hat jetzt das deutsche.
+
+**3.3 gebaut, das Urteil des Kerns:** Die Tür der Zonen des Formulars
+(`event_zone_form`) hat eine neue Frage, `intoCalendar`: die Zeile, die ein
+Kopieren, Verschieben oder Duplizieren schreiben würde (bei einer Serie ihr
+Kopf, bei einem Vorkommen der Einzeltermin, der es dort wird), oder ein
+Termin der Importliste, und der Zielkalender. Die Antwort ist die des
+Speicherns (`SavedZones`): die Zonen, die geschrieben werden, und warum der
+Kalender ablehnt. `zones_into_calendar` fragt dafür die Regel, mit der der
+Editor einen Termin in einen anderen Kalender verschiebt
+(`event_zones_to_save` mit `calendar_moved`, nichts geändert), so urteilen
+beide Wege gleich (K7): Jeder Rand schreibt die Zone, die die Zeile trägt,
+wörtlich (3a); ein Kalender ohne Zonen nimmt eine Zeile mit Uhrzeiten ohne
+sie und lehnt nichts ab; eine ganztägige Zeile behält ihre Zonen und wird
+nie abgelehnt (46a, 47a). Abgelehnt wird, in dieser Reihenfolge, die Zone
+des Beginns, die der Kalender nicht speichern kann, dann die des Endes
+(E4, kanonisch verglichen; keine Zone, UTC und ein unbekannter Name passen
+immer), dann zwei Uhren, wo der Kalender kein eigenes Ende behält (T4).
+Nichts nimmt eine Zone weg (H3 fragt nur im eigenen Kalender), nichts
+bekommt die des Geräts. `shared` fragt es mit `zonesIntoCalendar` und sagt
+es mit `intoCalendarRefusalText` an drei Stellen: im Dialog und beim Ziehen
+auf die Seitenleiste mit dem Ausweg „anderer Kalender oder Zeitzone im
+Termin“ (K2), beim Duplizieren im eigenen Kalender nur mit der Zeitzone im
+Termin, in der Importliste als Grund der Zeile (K3). Beide Türen (WASM,
+UniFFI) reichen die Frage durch; `eventZoneForm.json` hält fünf Zeilen
+dafür. Noch ruft es niemand: 3.4 und 3.5. Ohne Rückfrage festgelegt (Toni
+kann es ändern):
+  - **Eine Zeile mit `zones_read_only` geht mit ihren Zonen.** Der Plan
+    sagte „ohne Zone“; gemeint war, dass sie nicht die Zone des Geräts
+    bekommt. Der Editor verschiebt eine solche Zeile als Einzeltermin mit
+    den Zonen, die sie trägt (2c). Heute markiert nur Microsoft 365 solche
+    Zeilen, und die tragen keine Zone; gibt ein Adapter später einer eine,
+    gilt dieselbe Regel auf beiden Wegen.
+  - **Duplizieren hat einen eigenen Satz.** Es bleibt im Kalender des
+    Termins, der Ausweg „anderer Kalender“ passt dort nicht.
 
 ## Fallen, die still etwas kaputt machen würden
 

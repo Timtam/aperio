@@ -1076,6 +1076,7 @@ mod tests {
             "save-after-a-switch-asks-the-series-clock-change",
             "keep-rule-zone-puts-the-start-back-untouched",
             "an-instant-that-is-not-rfc-3339-answers-null",
+            "into-calendar-a-zone-the-list-lacks-is-refused",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),

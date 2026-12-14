@@ -2426,6 +2426,20 @@
       "event": "Termin",
       "task": "Aufgabe"
     },
+    "zoneIntoCalendar": {
+      "copy": {
+        "notStorable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im Termin.",
+        "endZone": "Dieser Kalender behält für das Ende keine eigene Zeitzone. Wähle einen anderen Kalender oder gib im Termin Beginn und Ende dieselbe Zeitzone."
+      },
+      "duplicate": {
+        "notStorable": "Dieser Kalender kann die Zeitzone {{clock}} nicht speichern. Ändere die Zeitzone im Termin.",
+        "endZone": "Dieser Kalender behält für das Ende keine eigene Zeitzone. Gib im Termin Beginn und Ende dieselbe Zeitzone."
+      },
+      "import": {
+        "notStorable": "Zeitzone {{clock}} kann dieser Kalender nicht speichern.",
+        "endZone": "Ein Ende mit eigener Zeitzone kann dieser Kalender nicht speichern."
+      }
+    },
     "moveCopy": {
       "titleEvent": "Termin „{{title}}\" verschieben oder kopieren",
       "titleTask": "Aufgabe „{{title}}\" verschieben oder kopieren",

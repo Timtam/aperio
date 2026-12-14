@@ -2426,6 +2426,20 @@
       "event": "Event",
       "task": "Task"
     },
+    "zoneIntoCalendar": {
+      "copy": {
+        "notStorable": "This calendar cannot store the time zone {{clock}}. Choose another calendar or change the time zone in the event.",
+        "endZone": "This calendar keeps no time zone of its own for the end. Choose another calendar or give the event's start and end the same time zone."
+      },
+      "duplicate": {
+        "notStorable": "This calendar cannot store the time zone {{clock}}. Change the time zone in the event.",
+        "endZone": "This calendar keeps no time zone of its own for the end. Give the event's start and end the same time zone."
+      },
+      "import": {
+        "notStorable": "This calendar cannot store the time zone {{clock}}.",
+        "endZone": "This calendar cannot store an end with a time zone of its own."
+      }
+    },
     "moveCopy": {
       "titleEvent": "Move or copy event \"{{title}}\"",
       "titleTask": "Move or copy task \"{{title}}\"",

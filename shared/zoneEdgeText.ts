@@ -312,6 +312,38 @@ export function zoneSaveRefusalText(args: {
   }
 }
 
+/** Where a row a calendar refuses is said (DESIGN-event-time-zone.md, 3.4,
+ *  3.5): the copy and move dialog and a drop on the sidebar, where another
+ *  calendar can be chosen (K2); a duplicate in the event's own calendar,
+ *  where only its zone can change; a row of the import list, its reason
+ *  (K3). */
+export type IntoCalendarWay = 'copy' | 'duplicate' | 'import';
+
+/**
+ * Why a row cannot go into a calendar (`zonesIntoCalendar`'s refusal),
+ * worded for where it is said, or `null` where it may: the start's or the
+ * end's zone the calendar cannot store, by its city (98a), or an end on
+ * another clock where the calendar keeps none of its own (T4). The core never
+ * refuses such a row for a zone this device cannot use or a zone taken away,
+ * as nothing in it changed and nothing is taken: those throw, loud.
+ */
+export function intoCalendarRefusalText(
+  refusal: ZoneSaveRefusal | undefined,
+  way: IntoCalendarWay,
+  t: Translate,
+): string | null {
+  if (refusal === undefined) return null;
+  switch (refusal.reason) {
+    case 'not_storable':
+      return t(`dialogs.zoneIntoCalendar.${way}.notStorable`, { clock: zoneCityName(refusal.zone) });
+    case 'end_zone':
+      return t(`dialogs.zoneIntoCalendar.${way}.endZone`);
+    case 'unusable':
+    case 'keeps_zone':
+      throw new Error(`the core refused a row going into a calendar for "${refusal.reason}", which it never does`);
+  }
+}
+
 /**
  * Why a save refuses where the new start zone waits for the moved start
  * (138a) and keeping the series' zone instead would be refused too (the
