@@ -83,6 +83,7 @@ import { useViewState } from '../../state/viewStateContext';
 import { visibleRange, type WeekStart } from '../../state/viewMath';
 import type { CalendarEvent, Task } from '../../api/types';
 import { BacklogRail } from '../BacklogRail';
+import { dayDropSentence, withLandedAfter } from './dayDropSentence';
 import { DeleteEventConfirm } from '../DeleteEventConfirm';
 import { DeleteEventScopeDialog } from '../DeleteEventScopeDialog';
 import {
@@ -574,6 +575,8 @@ export function MonthView() {
       /** The yes to the question a refused move asked (decision 250). */
       acceptsLoss = false,
     ) => {
+      // Where the dragged row's start landed, for the sentences below (K1).
+      let landed: string | undefined;
       try {
         let back: string[] | undefined;
         const moved = await moveEventToDay(
@@ -585,19 +588,23 @@ export function MonthView() {
             onSeriesSaved: (saved) => {
               back = saved.deletions_not_restored;
             },
+            onLanded: (start) => {
+              landed = start;
+            },
             acceptsLoss,
             calendar: calendarById.get(ev.calendar_id),
           },
         );
         if (!moved) return; // same-day drop — nothing to announce
         // Deleted occurrences of the series that came back and could not be
-        // deleted again (decision 253) are said in place of the plain move.
+        // deleted again (decision 253) are said in place of the plain move;
+        // a time of day that moved on this device is named either way (K1,
+        // K6).
+        const back253 = deletionsNotRestoredSentence(back, ev.title, i18n.language, t);
         announce(
-          deletionsNotRestoredSentence(back, ev.title, i18n.language, t) ??
-            t('views.eventMovedToDay', {
-              title: ev.title,
-              date: fmt.format(new Date(`${dayKey}T00:00:00`), 'PPP'),
-            }),
+          back253 === null
+            ? dayDropSentence(ev, dayKey, landed, fmt, t)
+            : withLandedAfter(back253, ev, dayKey, landed, fmt, t),
         );
         invalidateData();
       } catch (err) {
@@ -634,13 +641,14 @@ export function MonthView() {
           // The copy stands at the new slot; the occurrence it left could
           // not be skipped while the provider is busy (277).
           invalidateData();
-          announce(
+          const kept =
             originalKeptSentence(
               [{ title: err.title, original_left_in: err.calendarId }],
               (id) => calendars.find((c) => c.id === id)?.name,
               t,
-            ) ?? eventWriteErrorMessage(err, t),
-          );
+            ) ?? eventWriteErrorMessage(err, t);
+          // A drop on a day also says where the copy starts now (K1).
+          announce(withLandedAfter(kept, ev, dayKey, landed, fmt, t));
           return;
         }
         // A move that would drop occurrences of the series asks, after the
@@ -661,8 +669,10 @@ export function MonthView() {
         // stands — so the grid reads again (decision 277).
         invalidateData();
         // In words, a provider's refusal included (decisions 243-253: a move
-        // that would drop occurrences of the series says what and how many).
-        announce(eventWriteErrorMessage(err, t));
+        // that would drop occurrences of the series says what and how many);
+        // where a later step failed after the row landed, also where it
+        // starts now (K1).
+        announce(withLandedAfter(eventWriteErrorMessage(err, t), ev, dayKey, landed, fmt, t));
       }
     },
     [announce, t, i18n.language, fmt, invalidateData, calendarById, calendars, askLoss],

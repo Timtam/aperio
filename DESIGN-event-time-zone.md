@@ -1,7 +1,7 @@
 # Zeitzone jedes Termins — Entwurf
 
 Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
-gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K5, 2026-12-14) und im
+gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K7, 2026-12-14) und im
 Bau, Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
@@ -59,7 +59,7 @@ und 13. Dezember) fragen ihn auf beiden Geräten auch die Formulare zum
 Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
-bis K5, 14. Dezember) und in neun Schritten geplant („Stufe 3 in neun
+bis K7, 14. Dezember) und in neun Schritten geplant („Stufe 3 in neun
 Schritten“); offen sind sie und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
@@ -3206,8 +3206,8 @@ K5 nicht):
   wandern; die Ansage nennt dann die neue Uhrzeit.
 - **K2 — Kopieren, Verschieben und Duplizieren lehnen ab, mit Satz.** Kann
   der Zielkalender eine Zone des Termins nicht speichern (eine Zone, die
-  seine Liste nicht hat, ein Kalender ohne Zonen, am iPhone ein Ende auf
-  einer anderen Zone), wird nichts geschrieben (E4 statt F3). Der Dialog
+  seine Liste nicht hat, am iPhone ein Ende auf einer anderen Zone; ein
+  Kalender ohne Zonen nach K7 nicht), wird nichts geschrieben (E4 statt F3). Der Dialog
   bleibt offen und sagt: „Dieser Kalender kann die Zeitzone New York nicht
   speichern. Wähle einen anderen Kalender oder ändere die Zeitzone im
   Termin.“ Beim Ziehen auf die Seitenleiste und bei Strg+D kommt der Satz
@@ -3232,6 +3232,21 @@ K5 nicht):
   ändert (dort kam bisher gar keine Frage). Empfohlen war, „Diesen und alle
   folgenden“ nur mit einem Satz („Die Zeitzone zieht hier nicht mit.“)
   anzubieten; Toni hat den größeren Bau gewählt.
+- **K6 — Eine ganze Serie rückt um die gezogenen Tage** (Toni, 2026-12-14,
+  per Rückfrage nach Prüfrunde 1 von 3.2, nach Empfehlung). Auf einen Tag
+  gezogen, rückt jeder Termin der Serie so viele Tage, wie gezogen, auf der
+  Uhr der Serie. So steht sie fast das ganze Jahr am Zieltag; liegt sie auf
+  dem Gerät nahe Mitternacht, kann der gezogene Termin in Wochen zwischen
+  zwei Umstellungen einen Tag daneben stehen, und die Ansage nennt Tag und
+  Uhrzeit. Verworfen: K1 wörtlich auch für Serien (der gezogene Termin
+  landet immer am Zieltag, dafür steht die Serie im übrigen Jahr einen Tag
+  daneben und rückt um einen Tag mehr oder weniger als gezogen).
+  Einzeltermine und „Nur diesen Termin“ folgen weiter K1.
+- **K7 — Ein Kalender ohne Zonen nimmt Kopien ohne Zone** (Toni,
+  2026-12-14, per Rückfrage, nach Empfehlung). Kopieren, Verschieben und
+  Duplizieren in einen Kalender, der keine Zonen speichert (`"none"`, nur
+  über Plugins), schreiben den Termin ohne Zone und ohne Satz, wie das
+  Verschieben im Editor seit Stufe 2. Eine Regel im Kern für beide Wege.
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
@@ -3327,6 +3342,50 @@ kann es ändern):
   - **Kein eigener Vergleichstest Desktop gegen Handy:** Beide rufen
     dieselbe Funktion, und ihre Tests erwarten dieselben Zonen.
 
+**3.2 gebaut, Ziehen auf der Uhr des Termins:** `shared/dayDrag.ts`
+verschiebt den Beginn eines Einzeltermins oder eines Vorkommens um ganze
+Tage auf seiner Uhr (`droppedOnDay`): auf der Zone seines Beginns über den
+Kern (`wallOf`, `instantOf`), auf der Uhr des Geräts, wo er keine Zone, eine
+UTC-Zone oder einen unbekannten Namen trägt (E10, `dragClock`). Ganztägige
+Termine rücken um Gerätetage (48a). `landingOnDay` zählt die Tage: die des
+Geräts, und wo der Termin damit auf dem Gerät einen Tag daneben landet,
+einen Tag weniger oder mehr, wenn er so auf dem gezogenen Tag landet (K1).
+`moveActions` nimmt es für Einzeltermin, Vorkommen an Ort und
+herausgelöstes Vorkommen. `moveSeries` rückt eine Serie um die gezogenen
+Tage auf ihrer Uhr (K6, `moveSeriesInstant`), statt die Tage aus dem auf dem
+Gerät verschobenen Beginn zu lesen; daraus wurde nahe Mitternacht auf der
+Uhr der Serie in einer Woche, in der die beiden Uhren verschieden
+umstellen, ein Tag zu viel oder zu wenig. Das Ablegen im Stundenraster
+bleibt Gerätezeit (T13). `onLanded` meldet den neuen Beginn, sobald er
+geschrieben ist, auch wo ein späterer Schritt desselben Verschiebens
+scheitert (eine herausgelöste Kopie, deren Original stehen blieb oder sich
+nicht ausnehmen ließ, eine Farbe, die nicht folgte, 277); nie, wo das
+Schreiben selbst scheitert, da es vielleicht nicht ankam. Woche und Monat
+sagen „… verschoben, auf deinem Gerät jetzt um …“ an, wo die Uhrzeit auf
+dem Gerät gewandert ist oder der Tag ein anderer ist (`dayDropSentence`);
+wo statt des Verschiebens die zurückgekehrten gelöschten Termine (253), das
+stehen gebliebene Original (277) oder ein gescheiterter späterer Schritt
+gesagt werden, folgt „„Titel“ beginnt auf deinem Gerät jetzt am … um …“
+(`withLandedAfter`). Die Hilfe (Tutorial Termine, de und en) sagt, dass ein
+Termin seine Uhrzeit in seiner Zeitzone behält, wann er auf dem Gerät
+wandert und wo er landet. Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Wo kein Tag passt, bleibt die Zahl der gezogenen Tage.** Stellt eine
+    Umstellung die Gerätezeit eines Termins nahe Mitternacht über
+    Mitternacht hinaus, zeigt das Gerät ihn an einem Tag gar nicht (eine
+    Umstellung in die andere Richtung zeigt ihn an einem Tag zweimal).
+    Gezogen auf diesen Tag, rückt er so viele Tage wie gezogen, landet einen
+    Tag daneben, und die Ansage nennt Tag und Uhrzeit.
+  - **Das Ende behält die verstrichene Zeit, auch ohne Zone.** Bisher
+    behielt ein Termin auf der Uhr des Geräts beim Ziehen auf einen Tag beide
+    Uhrzeiten; jetzt behält das Ende wie beim Editor und beim Ziehen einer
+    Serie die Dauer (102a). Anders wird es nur für einen Termin über die
+    Nacht einer Umstellung.
+  - **Sekunden fahren mit:** Die Uhr des Kerns nennt Minuten; die Sekunden
+    eines gespeicherten Beginns bleiben.
+  - **Eine Ansage, keine Frage:** Die gewanderte Uhrzeit wird angesagt (K1).
+    Der deutsche Satz „auf {{date}} um {{time}} verschoben“ hatte ein
+    gerades schließendes Anführungszeichen; er hat jetzt das deutsche.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
@@ -3407,7 +3466,14 @@ kann es ändern):
 - Ein `UTC` am Ende neben einer Zone am Beginn kann als 43b-Marke
   zurückkommen und dann auch den Beginn leeren (L-c). Exchange gibt es als
   `UTC` zurück (F7); bei Microsoft 365 ist es ungemessen.
-- Das Ziehen in der Ansicht rechnet heute mit `setDate` in Gerätezeit (T13).
+- Das Ziehen auf einen Tag rechnet seit 3.2 auf der Uhr des Termins
+  (`droppedOnDay`, `moveSeries`); `setDate` in Gerätezeit gilt nur noch für
+  das Stundenraster (T13), ganztägige Termine und Einzeltermine oder
+  Vorkommen ohne Zone. Eine ganze Serie ohne Zone wandert auf UTC (K6). Ein
+  neuer Weg, der einen Einzeltermin oder ein Vorkommen um Tage verschiebt,
+  nimmt `droppedOnDay`; einer, der eine ganze Serie verschiebt, zählt wie
+  `moveSeries` die gezogenen Tage auf der Uhr der Serie (K6), nie den Tag,
+  auf dem eine Zeile landet.
 - Die heutigen Tests halten das alte Verhalten fest (Einzeltermin ohne Zone,
   Zone nach der Wiederholung, Einzeltermin → Serie nimmt die Gerätezone); sie
   werden bewusst geändert, nie still.

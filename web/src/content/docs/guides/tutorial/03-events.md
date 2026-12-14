@@ -181,16 +181,23 @@ In the event dialog you can also set:
   or choose **Edit** from the context menu.
 - **Move:** Change the times in the dialog – this works reliably and is
   screen-reader friendly. With a mouse you can also drag an event onto a
-  **different day** in the week or month view, which keeps its time of day
-  and duration, or into the hour grid of the day or week view, which gives it
-  the time you drop it on. Dragged onto a **calendar in the sidebar**, it moves
+  **different day** in the week or month view, which keeps its duration and
+  its time of day in its time zone. If a clock change lies between the old
+  and the new day, it can then start an hour earlier or later on your
+  device, and Aperio announces the new time. Where that moves it past
+  midnight, Aperio counts the days so it lands on the day you drop it on;
+  where your device never shows it on that day, the announcement names the
+  day it is on. Dragged into the hour grid of the day
+  or week view, it gets the time you drop it on. Dragged onto a **calendar in the sidebar**, it moves
   to that calendar. Where the target calendar does not keep some of its
   reminders (one after the start in Google, a second one in Exchange), Aperio
   asks first, when dragging as in the **Move or copy** dialog ("Move
   anyway?" or "Copy anyway?"). For recurring events Aperio asks whether to move just this
   occurrence or the whole series. The whole series moves every occurrence by
-  the same number of days, so "every Monday" becomes "every Tuesday" and the
-  end date moves along. Some rules cannot move that way, such as "the second
+  as many days as you drag, so "every Monday" becomes "every Tuesday" and the
+  end date moves along. Where the series lies near midnight on your device,
+  the dragged occurrence can end up a day off in the weeks between two clock
+  changes; the announcement then names its day and time. Some rules cannot move that way, such as "the second
   Sunday of every month" or a day after the 28th; Aperio then says why and
   offers to move just this occurrence. See also **Single changed or deleted
   occurrences** below.

@@ -200,16 +200,25 @@ Mit **Speichern** wird der Termin angelegt; eine Live-Region bestätigt
 - **Verschieben:** Im Dialog die Zeiten ändern – das funktioniert
   zuverlässig und screenreader-freundlich. Per Maus kannst du einen Termin
   auch auf einen **anderen Tag** in der Wochen- oder Monatsansicht ziehen,
-  dann bleiben Uhrzeit und Dauer erhalten, oder in das Stundenraster der
-  Tages- oder Wochenansicht, dann bekommt er die Uhrzeit, an der du ihn
+  dann behält er seine Dauer und seine Uhrzeit in seiner Zeitzone. Liegt
+  zwischen dem alten und dem neuen Tag eine Zeitumstellung, kann er auf
+  deinem Gerät dabei eine Stunde früher oder später beginnen, und Aperio sagt
+  die neue Uhrzeit an. Rückt er dadurch über Mitternacht, zählt Aperio die
+  Tage so, dass er auf dem Tag landet, auf den du ihn ziehst; zeigt dein
+  Gerät ihn an diesem Tag gar nicht, nennt die Ansage den Tag, an dem er
+  steht. Ziehst du ihn in das Stundenraster der
+  Tages- oder Wochenansicht, bekommt er die Uhrzeit, an der du ihn
   loslässt. Auf einen **Kalender in der Seitenleiste** gezogen, wandert er in
   diesen Kalender. Behält der Zielkalender einige seiner Erinnerungen nicht
   (etwa eine nach Beginn bei Google oder eine zweite bei Exchange), fragt
   Aperio vorher, beim Ziehen wie im Dialog **Verschieben oder kopieren**
   („Trotzdem verschieben?“ bzw. „Trotzdem kopieren?“). Bei Serienterminen fragt Aperio, ob nur dieser Termin oder
   die ganze Serie verschoben werden soll. Die ganze Serie verschiebt jeden
-  Termin um dieselbe Zahl von Tagen: Aus „jeden Montag“ wird „jeden
-  Dienstag“, und das Enddatum wandert mit. Manche Regeln lassen sich so nicht
+  Termin um so viele Tage, wie du ziehst: Aus „jeden Montag“ wird „jeden
+  Dienstag“, und das Enddatum wandert mit. Liegt die Serie auf deinem Gerät
+  nahe Mitternacht, kann der gezogene Termin in Wochen zwischen zwei
+  Zeitumstellungen dabei einen Tag daneben stehen; die Ansage nennt dann Tag
+  und Uhrzeit. Manche Regeln lassen sich so nicht
   verschieben, etwa „am zweiten Sonntag jedes Monats“ oder ein Tag nach dem
   28.; dann sagt Aperio, warum, und bietet an, nur diesen Termin zu
   verschieben. Siehe auch **Einzeln geänderte oder gelöschte Termine** unten.
