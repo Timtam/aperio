@@ -441,15 +441,13 @@ the time zone of its edge:
 - Where a time you typed does not exist on that day in its time zone, because
   the clocks go forward, Aperio says so at the field. It saves only with
   another time.
-- **This occurrence only** stands on the occurrence's clocks on the desktop.
+- **This occurrence only** stands on the occurrence's clocks.
   Where the calendar can store a time zone of its own for a single occurrence
   (CalDAV, iCloud, Google), the editor has both time zone buttons. Otherwise
   (Exchange, local calendars) the read-only fields **Start time zone** and
   **End time zone** name the series' time zone and say that it can only be
   changed for the whole series. Where you send a meeting's invitations
-  yourself, Aperio offers the update also when only the time zone changed. On
-  the phone, **This occurrence only** stands on your device's clock for now,
-  without time zone buttons.
+  yourself, Aperio offers the update also when only the time zone changed.
 - **This and all following** stands in the series' time zones; the read-only
   fields **Start time zone** and **End time zone** name them, and you can
   change them when you edit the whole series. Where the occurrences get times

@@ -902,7 +902,9 @@ stehen.
 
 Am Desktop gelten die Zeilen „nur dieser Termin“ und „Umfang-Auswahl im
 Formular“ nicht mehr: Dort antwortet der Kern, seit 2g-2b und 2g-2d des Bogens
-„Zeitzone jedes Termins“ (DESIGN-event-time-zone.md); das Handy folgt in 2g-3.
+„Zeitzone jedes Termins“ (DESIGN-event-time-zone.md). Am Handy gilt die Zeile
+„nur dieser Termin“ seit 2g-3b nicht mehr; die Umfang-Auswahl im Formular
+folgt in 2g-3e.
 
 Die Auswahl hat ihre **eigene** Sichtbarkeit nach dieser Tabelle. Sie folgt nicht
 dem Wiederholungs-Block, denn der Desktop zeigt diesen in jedem Umfang. In
@@ -1278,8 +1280,10 @@ Kopie, deren Regel nicht wandern kann, melden sie mit dem Grund. Das Ziehen
 einer ganzen Serie bleibt eine Verschiebung jedes Vorkommens um gleich viele
 Tage (`shift_series`, 198).
 
-**Nur dieser Termin:** Geräte-Uhr, keine Zone. **Diesen und alle folgenden:** Uhr
-der Serie (21a), der Rest behält die Zone der ganzen Serie.
+**Nur dieser Termin:** Geräte-Uhr, keine Zone; seit 2g-2b am Desktop und 2g-3b
+am Handy steht er auf seinen eigenen Uhren (E11 in DESIGN-event-time-zone.md).
+**Diesen und alle folgenden:** Uhr der Serie (21a), der Rest behält die Zone
+der ganzen Serie.
 
 **Titelvorschläge** füllen die Regel, lassen die Zone aber stehen.
 

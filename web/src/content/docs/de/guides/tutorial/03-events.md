@@ -477,15 +477,14 @@ der Zeitzone ihres Randes:
 - Gibt es eine getippte Uhrzeit an diesem Tag in ihrer Zeitzone nicht, weil
   die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird erst
   mit einer anderen Uhrzeit.
-- **Nur diesen Termin** steht am Desktop auf den Uhren dieses Termins. Kann
+- **Nur diesen Termin** steht auf den Uhren dieses Termins. Kann
   der Kalender für einen einzelnen Termin eine eigene Zeitzone speichern
   (CalDAV, iCloud, Google), hat der Editor beide Knöpfe für die Zeitzonen.
   Sonst (Exchange, lokale Kalender) nennen die Lesefelder **Zeitzone Beginn**
   und **Zeitzone Ende** die Zeitzone der Serie und sagen, dass sie sich nur
   für die ganze Serie ändern lässt. Verschickst du die Einladungen einer
   Besprechung selbst, bietet Aperio die Aktualisierung auch an, wenn sich nur
-  die Zeitzone geändert hat. Am Handy steht **Nur diesen Termin** vorerst auf
-  der Uhr deines Geräts, ohne Knöpfe für die Zeitzonen.
+  die Zeitzone geändert hat.
 - **Diesen und alle folgenden** steht in den Zeitzonen der Serie; die
   Lesefelder **Zeitzone Beginn** und **Zeitzone Ende** nennen sie, und ändern
   lassen sie sich, wenn du die ganze Serie bearbeitest. Bekommen die Termine

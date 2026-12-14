@@ -15,6 +15,9 @@ import {
   HELD_BACK_ZONE_VIEW,
   heldBackZoneView,
   isProviderOverride,
+  isSeriesOccurrence,
+  occurrenceUpdateOffer,
+  occurrenceZonesToSave,
   openedZoneRow,
   timeInput,
   zoneChoiceEntry,
@@ -29,6 +32,8 @@ import {
   type EventZoneView,
   type FieldClock,
   type ImportedEvent,
+  type InvitationSendOffer,
+  type SavedZones,
   type ZoneAnswer,
   type ZoneEdge,
   type ZoneEditing,
@@ -40,7 +45,8 @@ import {
  * What the phone's event editor asks the core about an event's zones, and
  * the lines it reads of them, apart from React: the editor screen cannot be
  * rendered under the tests, so what it asks and shows is tested here
- * (`src/state/eventEditorZones.phone.test.ts`). Which of these lines the
+ * (`src/state/eventEditorZones.phone.test.ts`, and "Nur dieser Termin" in
+ * `src/state/eventEditorOccurrence.phone.test.ts`). Which of these lines the
  * screen draws where is the screen's own, and no test sees it. Mirrors the
  * desktop's `EventDialog` (DESIGN-event-time-zone.md, Stufe 2).
  */
@@ -131,13 +137,20 @@ export interface EditorZoneSetting {
 /** How the editor stands towards the core's answers about its zones. */
 export interface EditorZoneSetup {
   /** The core reads the form as an occurrence of a series: one of a series
-   *  still repeating, or one the provider keeps as its own row. An
+   *  still repeating, or one the provider keeps as its own row, however it
+   *  opened (search opens such a row at no slot). An
    *  occurrence of a series that lost its rule on another device reads as
    *  the plain event it degrades to. */
   isOccurrence: boolean;
   /** The row of the table in "Wo die Auswahl erscheint" the form stands on,
    *  for a form held back. */
   editing: ZoneEditing;
+  /** "Nur dieser Termin": the form carries its series' rule, which its save
+   *  never writes (an occurrence owns none), so the rule's words and its end
+   *  day stay on the series' zone and kind as the row opened, whatever the
+   *  occurrence's own edges stand on and whether it is given times. Its
+   *  invitations go the series' way. */
+  onlyTheOccurrence: boolean;
   /** The core does not answer this form yet (2g): it stands on the clock its
    *  old path gives it, with nothing to choose or read. */
   heldBack: boolean;
@@ -152,32 +165,39 @@ export interface EditorZoneSetup {
 /**
  * How the editor stands towards the core's answers. A form only shown is
  * asked too, on the event's clocks with its zones to read (H1, as the
- * desktop since 2g-2a); "Nur dieser Termin", the scope chosen in the form and
- * a whole series opened from an occurrence are held back until the rest of
- * 2g-3.
+ * desktop since 2g-2a), and "Nur dieser Termin" on the occurrence's own row
+ * (T9), with pickers where its calendar keeps an occurrence's zone and lines
+ * to read with the reason where it does not (E11, H6, H13; as the desktop
+ * since 2g-2b). The scope chosen in the form and a whole series opened from
+ * an occurrence are held back until the rest of 2g-3.
  */
 export function editorZoneSetup(setting: EditorZoneSetting): EditorZoneSetup {
   const { original: ev, imported } = setting;
-  const isOccurrence =
-    setting.isOccurrence && ev != null && (ev.recurrence != null || isProviderOverride(ev));
+  // A provider's own row for one changed occurrence is that occurrence
+  // however it opened: search opens it by its own id at no slot, and its save
+  // writes it in place as "Nur dieser Termin" all the same. The desktop reads
+  // such a row as an occurrence too (`isSeriesOccurrence`). It has no rule,
+  // so the phone's form offers it no other scope: the scope it saves with is
+  // the one it stands on.
+  const override = ev != null && isProviderOverride(ev);
+  const isOccurrence = override || (setting.isOccurrence && ev?.recurrence != null);
   const editing =
     zoneEditingFor({
       isEdit: setting.editing,
       isOccurrence,
       repeats: !!(ev?.recurrence?.rrule ?? imported?.recurrence?.rrule)?.trim(),
-      scope: setting.initialScope ?? null,
+      scope: setting.initialScope ?? (override ? setting.editScope : null),
       imported: imported != null,
       // The row of a form only shown would be none: it is never held back.
       readOnly: false,
     }) ?? 'new';
   const heldBack =
     !setting.fieldsLocked &&
-    (editing === 'occurrence' ||
-      editing === 'scope-in-form' ||
-      (isOccurrence && editing === 'series'));
+    (editing === 'scope-in-form' || (isOccurrence && editing === 'series'));
   return {
     isOccurrence,
     editing,
+    onlyTheOccurrence: (setting.isOccurrence || override) && setting.editScope === 'occurrence',
     heldBack,
     // The scope as it stands: what the form edits of an occurrence's series;
     // the core reads it only for an occurrence.
@@ -246,6 +266,79 @@ export function editorZoneFormOf(
     baselineStart: setup.baselineStart,
     state,
   });
+}
+
+/**
+ * The master as the EDITED OCCURRENCE looked, for the carry's "what changed"
+ * and the update a series invited by file offers.
+ *
+ * `master` is the series here — for any occurrence that is not a provider
+ * override, `editEventWithScope` navigates with `seriesIdOf(ev)` and the
+ * editor loads that — so its start is the series' DTSTART, weeks or months
+ * before the occurrence on screen. Handed to the carry as the "before",
+ * every occurrence edit therefore looked like a move of both start and end,
+ * and the copies had those instants written onto them even when the user
+ * had only renamed the appointment.
+ */
+export function occurrenceBefore(master: CalendarEvent, occurrenceIso: string): CalendarEvent {
+  const duration = Math.max(0, new Date(master.end).getTime() - new Date(master.start).getTime());
+  const startMs = new Date(occurrenceIso).getTime();
+  if (!Number.isFinite(startMs)) return master;
+  return {
+    ...master,
+    start: new Date(startMs).toISOString(),
+    end: new Date(startMs + duration).toISOString(),
+  };
+}
+
+/** The zones "Nur dieser Termin" writes, in place or carved out: the core's
+ *  (`SavedZones`) — the row's as read while untouched, the series' on an
+ *  expanded occurrence and its own on an exception (T9), else the ones
+ *  picked. A form held back keeps the row's. Mirrors the desktop. */
+export function occurrenceZonesOf(
+  saved: SavedZones | null,
+  row: CalendarEvent,
+  allDay: boolean,
+): { tzid: string | null; end_tzid: string | null } {
+  return saved !== null
+    ? { tzid: saved.tzid, end_tzid: saved.end_tzid }
+    : occurrenceZonesToSave({ row, allDay, openedAllDay: row.all_day });
+}
+
+/**
+ * After "Nur dieser Termin" was written in place: the occurrence as it was
+ * before, and the update a series invited by file offers its guests (stage
+ * 7, E14).
+ *
+ * `before` is the override itself, or the series at the slot
+ * (`occurrenceBefore`). The update carries the row the editor loaded
+ * (`original`), the override itself or the series row: the slot's row keeps
+ * the master's id with the slot's times, which would be sent as a series
+ * starting there (review round 8). The zones the save wrote count against
+ * the row's, so a change of the zone alone is offered too (E14). Nothing
+ * where the change left the series (an occurrence Exchange detached is a
+ * meeting of its own). Mirrors the desktop.
+ */
+export function occurrenceInPlaceFollowUp(args: {
+  original: CalendarEvent;
+  slot: string;
+  landed: CalendarEvent;
+  written: { tzid: string | null; end_tzid: string | null };
+}): { before: CalendarEvent; followUp: InvitationSendOffer<CalendarEvent> | null } {
+  const { original, slot, landed } = args;
+  const before = isProviderOverride(original) ? original : occurrenceBefore(original, slot);
+  return {
+    before,
+    // A guest taken off this occurrence alone gets its cancellation first.
+    followUp: occurrenceUpdateOffer(
+      landed,
+      before,
+      isSeriesOccurrence(landed),
+      original,
+      slot,
+      args.written,
+    ),
+  };
 }
 
 /** What the core shows of `asked`, the form as the core reads it
