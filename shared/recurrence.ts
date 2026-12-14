@@ -990,9 +990,10 @@ export function localTimeZone(): string | null {
   // not installed, and swallowing that would quietly read every series of
   // days on UTC.
   try {
-    // The formatter is memoised, its ANSWER is not: building one costs real
-    // time and every all-day series on screen asks (48a), while a device that
-    // moves must still be able to say so.
+    // The formatter is memoised: building one costs real time and every
+    // all-day series on screen asks (48a). It fixes its zone when it is
+    // built, so a device that changes zone while the app runs reads its
+    // series of days on the zone it started in until the app starts again.
     deviceFormatter ??= new Intl.DateTimeFormat();
     tz = deviceFormatter.resolvedOptions().timeZone;
   } catch {
@@ -1011,11 +1012,15 @@ let deviceFormatter: Intl.DateTimeFormat | null = null;
  * a pick of the device's own zone is written in this spelling where the
  * device cannot use tzdata's (117a). {@link localTimeZone} is the same name
  * read as a series clock.
+ *
+ * Read afresh on every call, not from {@link localTimeZone}'s memoised
+ * formatter: a formatter fixes its zone when it is built, and a new event
+ * gets the zone the device is in NOW (E1). Only forms and creates ask, so the
+ * cost does not add up.
  */
 export function deviceZoneName(): string | null {
   try {
-    deviceFormatter ??= new Intl.DateTimeFormat();
-    return deviceFormatter.resolvedOptions().timeZone || null;
+    return new Intl.DateTimeFormat().resolvedOptions().timeZone || null;
   } catch {
     return null;
   }

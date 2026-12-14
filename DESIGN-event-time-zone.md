@@ -3308,9 +3308,10 @@ weg: Der Stempel traf keinen Termin mehr, weil jede Anlage, die eine Regel
 trägt, ihn abschaltete und ihre Zonen selbst nennt. Die Hilfe sagt in „Ein
 Termin zeigt nach dem Speichern in Aperio die Zeitzone UTC“, dass ein neuer
 Termin die Zone des Geräts bekommt, wo sein Kalender sie speichern kann, im
-Editor, mit „Termin schnell anlegen“ und mit Siri, und bei Android, dass ein
-Termin ohne eigene Zone, den du dorthin kopierst, verschiebst oder
-importierst, dort weiter in UTC steht (`applyZones` schreibt `UTC` für eine
+Editor, mit „Termin schnell anlegen“ und mit Siri, und in „Ein Android-Termin
+zeigt in einer anderen App die Zeitzone UTC“, dass ein Termin ohne eigene
+Zone, den du dorthin kopierst, verschiebst oder importierst, dort weiter in
+UTC steht (`applyZones` schreibt `UTC` für eine
 neue Zeile ohne Zone). Schnell-Hinzufügen liest eine Uhrzeit, die die Uhr
 überspringt, weiter vorwärts, statt sie wie der Editor abzulehnen (H5); das
 war vor 3.1 ebenso und steht in TODO.md. Ohne Rückfrage festgelegt (Toni

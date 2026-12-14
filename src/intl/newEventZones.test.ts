@@ -63,4 +63,24 @@ describe('newEventZones', () => {
     // An absent zone (a Siri request an older build queued) reads the same.
     expect(newEventZones(calendar('all'), undefined).tzid).toBe('Pacific/Auckland');
   });
+
+  it('reads the zone the device is in now, after it changed while the app ran', () => {
+    // A formatter fixes its zone when it is built, so the runtime is asked
+    // through a new one: one kept from an earlier read would still name the
+    // zone the device started in.
+    const Real = Intl.DateTimeFormat;
+    let deviceZone = 'Europe/Berlin';
+    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
+      locales?: string | string[],
+      options?: Intl.DateTimeFormatOptions,
+    ) {
+      return new Real(locales, { timeZone: deviceZone, ...options });
+    } as unknown as typeof Intl.DateTimeFormat);
+    expect(newEventZones(calendar('all')).tzid).toBe('Europe/Berlin');
+    deviceZone = 'America/New_York';
+    expect(newEventZones(calendar('all'))).toEqual({
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    });
+  });
 });

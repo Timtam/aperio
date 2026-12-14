@@ -1204,6 +1204,15 @@ Vorschläge sind nicht aufgenommen.
       (`src/components/QuickAddDialog.tsx`,
       `mobile/src/screens/QuickAddEventModal.tsx`). Fund der Prüfrunde 1 von
       3.1 (wf_5022fb84-be6).
+- [ ] **Ganztägige Serien lesen nach einem Zonenwechsel die alte Zone.**
+      `localTimeZone` in `shared/recurrence.ts` hält seinen Formatierer für
+      die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.
+      Wechselt das Gerät die Zone, während Aperio läuft, liest es Serien von
+      ganzen Tagen bis zum Neustart in der alten Zone, und ein Tag kann um
+      einen verrutschen. Neue Termine sind seit 3.1 nicht betroffen
+      (`deviceZoneName` liest frisch). Den Formatierer bei einem Zonenwechsel
+      neu bauen, ohne jede Serie auf dem Schirm einen bauen zu lassen (48a).
+      Fund der Prüfrunde 2 von 3.1 (wf_b46385e4-f37).
 - [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
       Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
