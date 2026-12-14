@@ -412,7 +412,7 @@ wurde. Seit 2g-2b schreibt „Nur diesen Termin“ am Desktop stattdessen die
 Zonen des Kerns: dieselben, solange niemand eine wählt, außer dass ein
 Vorkommen mit Knöpfen, das ganztägig geöffnet wurde und Uhrzeiten bekommt,
 die Zone des Geräts nimmt (E1); seit 2g-2d auch im Feld „Anwenden auf“
-gewählt. Das Handy schreibt sie seit 2g-3b, im Feld „Anwenden auf“ ab 2g-3e.
+gewählt. Das Handy schreibt sie seit 2g-3b, im Feld „Anwenden auf“ seit 2g-3e.
 
 **T10 — Beim Speichern ablehnen (E4).** `zoneSaveRefusal` gilt für jeden Termin
 und beide Zonen; die Sätze verlieren das Wort „Serie“, wo es nicht um eine
@@ -1595,7 +1595,7 @@ Entscheidungen (Toni, 2026-12-13, per Rückfrage, beide nach Empfehlung, vor
   beiden Geräten:** etwa „Wiederholung: jeden Mittwoch“, ohne Steuerung. Der
   Desktop zeigte dort das volle Feld, dessen Änderung das Speichern verwarf
   (ein einzelner Termin hat keine Regel); das Handy blendete es aus. Gebaut
-  in 2g-3e, mit dem Umfang im Formular.
+  in 2g-3e-2, nach dem Umfang im Formular (2g-3e-1).
 - **H15 — Eine Serie, die sich nicht mehr wiederholt, lehnt auch das Handy
   ab:** Hat eine Serie auf einem anderen Gerät ihre Wiederholung verloren und
   öffnest du eines ihrer alten Vorkommen als „Diesen und alle folgenden“,
@@ -1649,7 +1649,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
 - **Der Konfliktdialog** nennt die Felder wie T12: „Zeitzone Beginn“ und
   „Zeitzone Ende“ statt „Zeitzone am Beginn/am Ende“.
 - **Bereich im Formular** (der Rückfall ohne vorherige Frage): Die
-  Zonen-Knöpfe folgen dem gewählten Bereich (am Desktop gebaut in 2g-2d).
+  Zonen-Knöpfe folgen dem gewählten Bereich (am Desktop gebaut in 2g-2d,
+  am Handy in 2g-3e-1).
 - **Ganztägig geöffnet, mit Uhrzeit gespeichert:** Ein Einzeltermin und ein
   Vorkommen in einem Kalender mit `occurrence_zone` bekommen die Zone des
   Geräts (E1); eine Zeile mit `zones_read_only` nicht (H4, 2c).
@@ -2508,12 +2509,14 @@ Die Schritte, jeder lässt main lauffähig:
     Formulare zum Lesen, 2g-3b „Nur dieser Termin“, 2g-3c der Rest einer
     Serie und die ganze Serie aus einem Vorkommen (mit H15), 2g-3d der
     Beginn, bei dem eine Regel gesetzt gilt (`RuleSetAt`), 2g-3e der Umfang
-    im Formular als Umschalten (mit H14); danach hält auch das Handy nichts
-    mehr zurück.
+    im Formular als Umschalten (2g-3e-1) und H14 (2g-3e-2); danach hält auch
+    das Handy nichts mehr zurück.
   - **2g-4 — Hilfe, toter Code und Abschluss:** `zoneFormView`,
-    `zonesToSave`, `zoneEditingFor` und was nur sie lesen, die Hilfe
-    („vorerst“ fällt), und `git grep -n -i -E "stage 2|Stufe 2|in stage
-    1"` findet keinen vorläufigen Verweis zu Zonen mehr.
+    `zonesToSave`, `zoneEditingFor` und was nur sie lesen, die Hilfe (der
+    vorläufige Satz zum Handy fiel schon in 2g-3e-1; das „vorerst“ zu
+    Microsoft 365 bleibt, bis Graph Serienköpfe liest, H4), und `git grep -n -i -E
+    "stage 2|Stufe 2|in stage 1"` findet keinen vorläufigen Verweis zu
+    Zonen mehr.
 
   Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Eine Serie ohne Zone zum Lesen** (ein Abo, eine gesperrte Einladung)
@@ -2684,7 +2687,7 @@ Die Schritte, jeder lässt main lauffähig:
     Ausnahmen rechnet `tailSeriesFor` dort weiter auf der Zone der Serie.
   - **`tailSeriesFor` bleibt, wie es ist:** Der Desktop schreibt die Zonen
     des Kerns darüber, das Handy seit 2g-3c ebenso (im Feld „Anwenden auf“
-    ab 2g-3e). Die Übertragung an Kopien einer Gruppe erreicht den Zweig
+    seit 2g-3e). Die Übertragung an Kopien einer Gruppe erreicht den Zweig
     ohne Regel nie.
   - **Die Wochentagsfrage nennt den Beginn der Serie als solchen, mit
     Jahr:** „In Tokio fällt der Beginn der Serie auf Dienstag, 3. November
@@ -2832,7 +2835,7 @@ Die Schritte, jeder lässt main lauffähig:
     übersprungenen Uhrzeit (`ruleFrameInstant`) und den Tag, an dem das
     Feld die Teile liest, die die Regel ihrem Beginn überlässt
     (`ruleStartDay`), liest es seit 2g-3d wie der Desktop; die Zonen des
-    Umfangs im Formular bekommt es in 2g-3e.
+    Umfangs im Formular seit 2g-3e.
 
   **2g-3a gebaut, Formulare zum Lesen am Handy (H1):** wie 2g-2a. Eine
   Einladung, die jemand anderes organisiert, ein Kalender, in den Aperio
@@ -2859,8 +2862,8 @@ Die Schritte, jeder lässt main lauffähig:
   Ausweg; das Speichern schreibt an Ort und Stelle wie beim Herauslösen die
   Zonen des Kerns, und eine Besprechung, deren Einladungen du selbst
   verschickst, bietet die Aktualisierung auch an, wenn sich nur die Zone
-  geändert hat. Im Feld „Anwenden auf“ bleibt „Nur diesen Termin“ bis 2g-3e
-  zurückgehalten und schreibt die Zonen der Zeile. Ohne Rückfrage festgelegt
+  geändert hat. Im Feld „Anwenden auf“ blieb „Nur diesen Termin“ bis 2g-3e
+  zurückgehalten und schrieb die Zonen der Zeile. Ohne Rückfrage festgelegt
   (Toni kann es ändern):
   - **Die Zeile, die der Kern liest, ist am Handy die Serie selbst,** wo
     der Desktop das aufgeklappte Vorkommen liest: Das Handy öffnet für ein
@@ -2906,10 +2909,10 @@ Die Schritte, jeder lässt main lauffähig:
     Vorkommen lädt: Es öffnet für ein Vorkommen ohnehin die Serie selbst,
     und ein geändertes Vorkommen öffnet es immer als „Nur diesen Termin“.
     `fromOccurrence.changed` ist am Handy darum immer falsch.
-  - **Die ganze Serie aus einem Vorkommen fragt am Handy erst mit 2g-3e
+  - **Die ganze Serie aus einem Vorkommen fragt am Handy erst seit 2g-3e
     den Kern:** Nur das Feld „Anwenden auf“ öffnet sie so, und seine Zonen
-    bleiben bis dahin zurückgehalten (die Felder stehen dort auf der Uhr
-    des Geräts). Bis dahin prüfen den Zweig des Kerns nur die Tests
+    blieben bis dahin zurückgehalten (die Felder standen dort auf der Uhr
+    des Geräts). Bis dahin prüften den Zweig des Kerns nur die Tests
     (`src/state/eventEditorWholeSeries.phone.test.ts`, die Fälle aus
     `EventDialog.zoneChoice.test.tsx` ohne die eines geänderten
     Vorkommens; der Rest in `src/state/eventEditorFollowing.phone.test.ts`).
@@ -2967,33 +2970,88 @@ Die Schritte, jeder lässt main lauffähig:
   - **Ein halb eingegebenes Datum gibt es am Handy nicht:** Datum und
     Uhrzeit wählst du in Auswahlfeldern. Wo kein Rahmen die Regel liest,
     bleibt sie trotzdem, wo sie gemerkt war, wie am Desktop.
-  - **Der Umfang im Formular hält am Handy bis 2g-3e nur die Zonen
-    zurück:** Die Felder stehen dort auf der Uhr des Geräts, der Rahmen der
-    Regel wechselt aber schon mit dem Umfang. Diesen zurückgehaltenen Weg
-    prüft am Handy kein eigener Test, weil 2g-3e ihn ersetzt; dass ein
-    Wechsel den gemerkten Beginn in den neuen Rahmen umrechnet, prüfen
-    `src/intl/ruleSetAt.test.ts` und die Tests des Desktops.
+  - **Der Umfang im Formular hielt am Handy bis 2g-3e nur die Zonen
+    zurück:** Die Felder standen dort auf der Uhr des Geräts, der Rahmen der
+    Regel wechselte aber schon mit dem Umfang. Diesen zurückgehaltenen Weg
+    prüfte am Handy kein eigener Test, weil 2g-3e ihn ersetzte; seit
+    2g-3e-1 ist er weg. Dass ein Wechsel den gemerkten Beginn in den neuen
+    Rahmen umrechnet, prüfen `src/intl/ruleSetAt.test.ts`, die Tests des
+    Desktops und seit 2g-3e-1 `src/state/eventEditorScope.phone.test.ts`.
   - **`cutSetAt` rechnet am Handy wie am Desktop:** Ein vom Anbieter
     geänderter erster Termin öffnet dort zwar als „Nur diesen Termin“, und
     unter „Diesen und alle folgenden“ verschiebt keine Antwort das
     Vorkommen (die Zonen sind zum Lesen). Ob die Uhrzeit die des
     Vorkommens blieb, liest die Umrechnung aber auf der Uhr der Felder;
     blieb sie, zählt sie dort auch die Tage und rückt die Serie auf deren
-    eigener Uhr um so viele. Wo die Felder auf der Uhr des Geräts stehen (der Umfang im
-    Formular, bis 2g-3e zurückgehalten), landet ein Beginn mit der Uhrzeit
-    des Vorkommens hinter einer Zeitumstellung, die Gerät und Serie an
-    verschiedenen Tagen machen, eine Stunde neben dem gemerkten (eine neue
-    Uhrzeit nicht); ist das Formular dann ganztägig, kann das
-    gespeicherte Ende einen Termin vom Feld abweichen (Prüfrunde 3: Gerät
-    Berlin, Serie New York, erster Termin im März eine Woche später). Mit
-    2g-3e stehen diese Felder auf der Uhr der Serie, die Umrechnung gibt
-    den gemerkten Beginn dann unverändert zurück; 2g-3e prüft das mit einem
-    Test.
+    eigener Uhr um so viele. Wo die Felder auf der Uhr des Geräts standen
+    (der Umfang im Formular, bis 2g-3e zurückgehalten), landete ein Beginn
+    mit der Uhrzeit des Vorkommens hinter einer Zeitumstellung, die Gerät
+    und Serie an verschiedenen Tagen machen, eine Stunde neben dem
+    gemerkten (eine neue Uhrzeit nicht); war das Formular dann ganztägig,
+    konnte das gespeicherte Ende einen Termin vom Feld abweichen
+    (Prüfrunde 3: Gerät Berlin, Serie New York, erster Termin im März eine
+    Woche später). Seit 2g-3e stehen diese Felder auf der Uhr der Serie, die Umrechnung gibt
+    den gemerkten Beginn dann unverändert zurück; das prüft seit 2g-3e-1
+    ein Test mit genau diesem Fall
+    (`src/state/eventEditorScope.phone.test.ts`).
   - **Eine Serie, die sich nicht mehr wiederholt (H15),** liest am Handy
     den Tag für das Feld Wiederholung aus ihren Feldern, wie einen
     Einzeltermin: Das Handy öffnet die Serie selbst, also ist die Regel
     eines Vorkommens immer die gespeicherte. Das steht im Modul
     (`editorRuleStartDay`), wo die Tests es erreichen.
+
+  **2g-3e-1 gebaut, der Umfang im Formular am Handy (H8, H11, H12):** wie
+  2g-2d. Öffnest du ein Vorkommen einer Serie, die sich noch wiederholt,
+  ohne die Frage vorher (etwa aus einer Erinnerung), wählst du den Umfang
+  im Feld „Anwenden auf“. Das ist jetzt ein Umschalten wie am Desktop: Der
+  Kern liest jeden Umfang, wie er gerade steht, und zieht Zonen und Felder
+  auf die Zeile und die Uhren des gewählten Umfangs (`editorScopeSwitch` im
+  Modul, darunter `switchScopeZones` in `shared`, das auch der Desktop
+  jetzt nutzt). Verlässt du die ganze Serie, nimmt der Wechsel ihre
+  Antworten zurück: die Felder, wie sie vor der ersten Antwort standen, die
+  Regel, ihre Löschungen, den Beginn, an dem die Regel gesetzt wurde, die
+  Antworten und den Stand, an dem das Speichern misst. Die gewählte Zone
+  bleibt gemerkt; zurück bei der ganzen Serie gilt sie wieder, und das
+  Speichern beantwortet sie wieder oder fragt wieder. Ein Satz sagt, was
+  sich geändert hat (`zoneScopeAnnouncement`), mit dem Fokus auf dem Feld
+  „Anwenden auf“. Damit hält das Handy nichts mehr zurück:
+  `occurrenceZonesOf`, `tailZonesOf`, `withTailZones` und die Zweige für
+  zurückgehaltene Formulare sind weg; die Wege in `shared`, die nur sie
+  lasen, fallen in 2g-4. Unter „Diesen und alle folgenden“ stehen die
+  Felder jetzt auf der Uhr der Serie, also gibt `cutRuleSetAt` beim ersten
+  Termin den gemerkten Beginn unverändert zurück (der Fall aus Prüfrunde 3
+  von 2g-3d). Die Fälle des Desktops stehen in
+  `src/state/eventEditorScope.phone.test.ts`.
+  Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **2g-3e in zwei gestapelten Schritten:** 2g-3e-1 das Umschalten am
+    Handy, mit dem gemeinsamen Baustein in `shared`; dabei fallen das
+    Zurückhalten und der Satz der Hilfe, der das Handy noch auf der Uhr des
+    Geräts stehen ließ. 2g-3e-2 H14 auf beiden Geräten (die Lesezeile unter
+    „Nur diesen Termin“) mit seiner Hilfe.
+  - **Das Handy lädt beim Wechsel nichts nach:** Es hält die Serie selbst,
+    also wartet kein Wechsel, kein Speichern und keine Zonenliste auf sie.
+    Die Fälle des Desktops, in denen ein Speichern oder eine Liste auf die
+    Serie wartet, gibt es am Handy nicht.
+  - **Ein unberührtes Formular bleibt unberührt,** wie am Desktop: Der
+    Wechsel zieht seine Felder nicht um, sie werden auf den Uhren des
+    gewählten Umfangs gelesen und behalten ihre Zeitpunkte, und es gilt
+    weiter als unberührt: Private Erinnerungen, die danach ankommen,
+    verschieben seinen Stand, und „Einladung senden“ verlangt kein
+    Speichern. Unberührt heißt am Handy: Das Formular steht noch, wie es
+    geladen wurde (`loadedForm` gleich `formNow`); ob der Wechsel die
+    Felder schreibt, sagt das Modul (`setsTimes`).
+  - **Was das Handy nicht kann, prüft es nicht:** Die Fälle des Desktops zu
+    einer Regel, die unter „Nur diesen Termin“ geändert wird, fehlen (das
+    Handy zeigt dort kein Feld Wiederholung; H14 gibt ihm in 2g-3e-2 eine
+    Lesezeile), ebenso die eines halb getippten Felds (Auswahlfelder), die
+    einer veralteten Zeile (das Handy öffnet die Serie selbst) und die
+    eines vom Anbieter geänderten Vorkommens (das Handy öffnet es als „Nur
+    diesen Termin“, ohne das Feld „Anwenden auf“). Die privaten
+    Erinnerungen, die nach einem Wechsel ankommen, liest nur der
+    Bildschirm; der Test prüft, dass das Formular unberührt bleibt. Das
+    Feld Wiederholung am Handy schreibt die Wochentage von Montag an, in
+    welcher Reihenfolge du sie auch ankreuzt; der Desktop behält die
+    Reihenfolge.
 
 ## Fallen, die still etwas kaputt machen würden
 

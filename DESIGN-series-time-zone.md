@@ -903,8 +903,8 @@ stehen.
 Am Desktop gelten die Zeilen „nur dieser Termin“ und „Umfang-Auswahl im
 Formular“ nicht mehr: Dort antwortet der Kern, seit 2g-2b und 2g-2d des Bogens
 „Zeitzone jedes Termins“ (DESIGN-event-time-zone.md). Am Handy gilt die Zeile
-„nur dieser Termin“ seit 2g-3b nicht mehr; die Umfang-Auswahl im Formular
-folgt in 2g-3e.
+„nur dieser Termin“ seit 2g-3b nicht mehr, die Zeile „Umfang-Auswahl im
+Formular“ seit 2g-3e (2g-3e-1).
 
 Die Auswahl hat ihre **eigene** Sichtbarkeit nach dieser Tabelle. Sie folgt nicht
 dem Wiederholungs-Block, denn der Desktop zeigt diesen in jedem Umfang. In
@@ -950,12 +950,12 @@ alle folgenden“ ab dem ersten Vorkommen schreibt erst beim Speichern als ganze
 Serie: Sie behält die Uhrzeit ihrer eigenen Uhr, wo die Anzeige der Felder
 gleich blieb, und ihre Regel folgt dem. Seit Stufe 12 stehen die Felder dort
 auf der Uhr der Serie, sodass Feld und Speichern dieselbe Uhr lesen. Nur die
-Umfang-Auswahl im Formular stellt die Felder am Handy bis 2g-3 von
+Umfang-Auswahl im Formular stellte die Felder am Handy bis 2g-3e von
 DESIGN-event-time-zone.md auf die Uhr des Geräts; wo diese nicht die der Serie
-ist, kann das Feld dort um eine Zeitumstellung danebenliegen. Am Desktop stehen
-sie seit 2g-2d auch dort auf der Uhr der Serie, und der Beginn, bei dem die
-Regel gesetzt wurde, gilt nach einem Wechsel des Umfangs in dessen Rahmen
-(`RuleSetAt`).
+war, konnte das Feld dort um eine Zeitumstellung danebenliegen. Am Desktop
+stehen sie seit 2g-2d auch dort auf der Uhr der Serie, am Handy seit 2g-3e,
+und der Beginn, bei dem die Regel gesetzt wurde, gilt nach einem Wechsel des
+Umfangs in dessen Rahmen (`RuleSetAt`).
 
 Die gelöschten Termine gehen mit (152, 188, 189, 196; `cal_core::tail_exceptions`):
 Nach ihrem Platz in der Serie, wenn jedes Vorkommen mit dem Beginn wandert —
@@ -2019,8 +2019,8 @@ Handy im selben PR.
       `…T235959Z` heißt auf einer anderen Uhr einen anderen Tag. Die
       Beschriftung nennt diese Zone, wo sie nicht die des Geräts ist, auch
       wenn Beginn und Ende auf einer anderen Uhr stehen („Nur dieser Termin“
-      auf der des Vorkommens, am Handy bis 2g-3 der Umfang im Formular auf der
-      des Geräts) oder auf UTC (eine Zone, die dieses Gerät nicht kennt): „Ende-Datum (New
+      auf der des Vorkommens, am Handy bis 2g-3e der Umfang im Formular auf
+      der des Geräts) oder auf UTC (eine Zone, die dieses Gerät nicht kennt): „Ende-Datum (New
       York)“ neben „Startzeit“.
     - Kann der Kern nicht antworten (eine ältere Bibliothek), bleibt ein
       unberührtes Ende wie es ist, und ein neues Datum wird mit Grund

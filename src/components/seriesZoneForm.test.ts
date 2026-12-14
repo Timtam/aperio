@@ -29,10 +29,11 @@ import {
 /**
  * The series clock form model (stage 10 of DESIGN-series-time-zone.md): the
  * part that stays whoever answers the zones (what an answer of the core does
- * to the fields, what a save writes), and the part only the forms held back
- * from the core until stage 2g of DESIGN-event-time-zone.md read, on the
- * phone until 2g-3e: who edits a series' zone, the zone a series was stored
- * on, the clock the fields stand on, the default zone and what a save writes.
+ * to the fields, what a save writes), and the part no form reads any more:
+ * the forms held back from the core until stage 2g of
+ * DESIGN-event-time-zone.md read it, on the phone until 2g-3e (2g-4 removes
+ * it): who edits a series' zone, the zone a series was stored on, the clock
+ * the fields stand on, the default zone and what a save writes.
  */
 
 /** The form with all-day switched on or off here, as both editors build it:

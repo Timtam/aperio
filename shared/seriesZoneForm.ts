@@ -9,19 +9,16 @@
 // occurrence as the answers leave them (`seriesAsAnswered`,
 // `occurrenceAsAnswered`), read by the forms the core answers; and the zones of
 // an occurrence as its row has them (`occurrenceZonesToSave`), read by the
-// drag moves, the group carry and, until 2g-3e, the phone's scope chosen in
-// the form. The other part only the forms the core does not answer until
-// stage 2g of DESIGN-event-time-zone.md read, on the phone until 2g-3e (the
-// scope chosen in the form; the desktop gives the core that since 2g-2d, and
-// both editors a form only shown, "Nur dieser Termin" and a whole series
-// opened from an occurrence, the desktop since 2g-2a, 2g-2b and 2g-2c, the
-// phone since 2g-3a, 2g-3b and 2g-3c): who edits a series' zone
-// (`zoneEditingFor`), the zone a series was stored on
-// (`storedZoneOf`), which clock the date and time fields stand on
-// (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a
-// new series starts with and which zone a save writes (`zonesToSave`,
-// "Prüfen und Speichern"); every other form asks the core for those
-// (`eventZoneForm.ts`). The fields themselves are `clockFields.ts` (stage 8).
+// drag moves and the group carry. The other part no form reads any more:
+// the forms the core did not answer until stage 2g of
+// DESIGN-event-time-zone.md read it, the phone's scope chosen in the form
+// last (until 2g-3e); 2g-4 removes it. Who edits a series' zone
+// (`zoneEditingFor`), the zone a series was stored on (`storedZoneOf`),
+// which clock the date and time fields stand on (`zoneFormView`, the table
+// under "Wo die Auswahl erscheint"), which zone a new series starts with and
+// which zone a save writes (`zonesToSave`, "Prüfen und Speichern"); every
+// form asks the core for those now (`eventZoneForm.ts`). The fields
+// themselves are `clockFields.ts` (stage 8).
 //
 // Pure: nothing here reads the device or an editor.
 
@@ -422,10 +419,9 @@ export function zonesToSave(
  * Not `zonesToSave`: an occurrence's form carries its series' rule, so that
  * one would take the series' branch and write the series' zone over an
  * exception's own. Read where nothing changes an occurrence's zone: the drag
- * moves, the group carry and the phone's scope chosen in the form until
- * 2g-3e. "Nur dieser Termin" writes the core's zones, on the desktop since
- * 2g-2b and on the phone since 2g-3b, with pickers only where the calendar
- * declares `occurrence_zone` (T8, H6).
+ * moves and the group carry. "Nur dieser Termin" writes the core's zones, on
+ * the desktop since 2g-2b and on the phone since 2g-3b, with pickers only
+ * where the calendar declares `occurrence_zone` (T8, H6).
  */
 export function occurrenceZonesToSave(args: {
   row: { tzid?: string | null; end_tzid?: string | null };

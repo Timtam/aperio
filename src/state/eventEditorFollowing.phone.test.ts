@@ -37,7 +37,6 @@ import {
   type ImportedEvent,
   type RuleFacts,
   type RuleSetAt,
-  type SavedZones,
   type SeriesFromOccurrence,
   type ZoneAnswer,
 } from '@aperio/shared';
@@ -50,7 +49,7 @@ import {
  * desktop's `EventDialog.thisAndFuture.test.tsx` ("the zones 'this and all
  * following' writes are the core's"), from what the phone holds: it opens the
  * series itself at the occurrence's slot, and writes what the split computes
- * (`tailSeriesFor`) with the core's zones over it (`withTailZones`). The
+ * (`tailSeriesFor`) with the core's zones over it. The
  * phone's editor screen cannot be rendered here; the switches, the save's
  * zone step and the split run through the same shared steps the screen runs.
  */
@@ -66,7 +65,6 @@ interface Setting {
   imported: ImportedEvent | null;
   isOccurrence: boolean;
   occurrence: string | null;
-  initialScope: EditScope | null | undefined;
   editScope: EditScope;
   fieldsLocked: boolean;
   zoneAnswer: ZoneAnswer | null;
@@ -83,8 +81,8 @@ interface Values {
 }
 type Zones = { tzid: string | null; end_tzid: string | null };
 type ZonesModule = {
-  editorZoneFormOf: (setting: Setting, values: Values) => EventZoneForm | null;
-  editorZoneView: (asked: EventZoneForm | null, heldBack: FieldClock | null) => EventZoneView;
+  editorZoneFormOf: (setting: Setting, values: Values) => EventZoneForm;
+  editorZoneView: (asked: EventZoneForm) => EventZoneView;
   openedFields: (ev: CalendarEvent, seedFrom: string | null) => ClockFields;
   occurrenceEditTimes: (args: {
     series: CalendarEvent;
@@ -103,11 +101,6 @@ type ZonesModule = {
     allDay: boolean;
     startClock: FieldClock;
   }) => SeriesFromOccurrence;
-  tailZonesOf: (saved: SavedZones | null) => Zones | null;
-  withTailZones: <T extends { tzid?: string | null; end_tzid?: string | null }>(
-    series: T,
-    zones: Zones | null,
-  ) => T;
 };
 const zones = async () => (await import(/* @vite-ignore */ ZONES)) as ZonesModule;
 
@@ -187,7 +180,6 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
     imported: null,
     isOccurrence: true,
     occurrence: slot,
-    initialScope: 'this_and_future',
     editScope: 'this_and_future',
     fieldsLocked: false,
     zoneAnswer: null,
@@ -227,14 +219,10 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
       end: at(fieldInstant(fields.end, fields.endClock)),
     };
   };
-  const asked = (change: Partial<Values> = {}) => {
-    const form = m.editorZoneFormOf(setting, { ...values, ...change });
-    if (form === null) throw new Error('held back');
-    return form;
-  };
+  const asked = (change: Partial<Values> = {}) => m.editorZoneFormOf(setting, { ...values, ...change });
   const now = () => {
     const form = asked();
-    return { form, fields: onEdgeClocks(values.fields, edgeClocksOf(m.editorZoneView(form, null))) };
+    return { form, fields: onEdgeClocks(values.fields, edgeClocksOf(m.editorZoneView(form))) };
   };
   return {
     /** All-day or the repeat switched (H8), as `switchedTimes`; a repeat
@@ -279,7 +267,7 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
         rule,
       );
       if (step.kind !== 'write') throw new Error(`no write: ${step.kind}`);
-      const tailZones = m.tailZonesOf(step.saved);
+      const tailZones: Zones = { tzid: step.saved.tzid, end_tzid: step.saved.end_tzid };
       const { start, end } = formInstants(fields);
       if (start === null || end === null) throw new Error('no instants');
       const plan = planSeriesSplit(series, slot, []);
@@ -328,7 +316,7 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
               tzid:
                 values.allDay || !values.rrule?.trim()
                   ? seriesZoneOf(series)
-                  : m.editorZoneView(form, null).ruleZone,
+                  : m.editorZoneView(form).ruleZone,
               all_day: series.all_day,
               endsByDate: false,
             },
@@ -358,7 +346,7 @@ async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
         whole: plan.kind === 'whole',
         saved: tailZones,
         before: split(null),
-        after: m.withTailZones(split(tailZones), tailZones),
+        after: { ...split(tailZones), ...tailZones },
       };
     },
   };
@@ -515,15 +503,5 @@ describe('the phone editor → the zones "Diesen und alle folgenden" writes are 
     expect(whole).toBe(true);
     expect(after.recurrence?.rrule).toMatch(/BYDAY=WE,SA/);
     expect(after.recurrence?.rrule).toMatch(/UNTIL=20260718/);
-  });
-
-  it('keeps the split\'s zones where the form is held back (the scope chosen in the form, until 2g-3e)', async () => {
-    const { tailZonesOf, withTailZones } = await zones();
-    const split = { recurrence: null, tzid: 'Europe/Berlin', end_tzid: 'America/New_York' };
-    expect(tailZonesOf(null)).toBeNull();
-    expect(withTailZones(split, null)).toBe(split);
-    // Only the zones of what the core names, nothing else it carries.
-    const saved = tailZonesOf({ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } as SavedZones);
-    expect(Object.keys(saved ?? {})).toEqual(['tzid', 'end_tzid']);
   });
 });
