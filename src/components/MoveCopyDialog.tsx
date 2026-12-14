@@ -581,7 +581,12 @@ export function MoveCopyDialog({
             </span>
             <select
               value={targetContainerId}
-              onChange={(e) => setTargetContainerId(e.target.value)}
+              onChange={(e) => {
+                setTargetContainerId(e.target.value);
+                // A line about the calendar picked before ("Dieser Kalender
+                // …", K2) no longer speaks of this one.
+                setError(null);
+              }}
               required
             >
               {containers.map((c) => (

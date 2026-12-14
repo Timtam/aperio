@@ -563,7 +563,12 @@ export default function MoveCopyModal({
           )}
           value={targetContainerId}
           options={containerOptions}
-          onChange={setTargetContainerId}
+          onChange={(id) => {
+            setTargetContainerId(id);
+            // A line about the calendar picked before ("Dieser Kalender …",
+            // K2) no longer speaks of this one. Mirrors the desktop.
+            setError(null);
+          }}
         />
       ) : (
         <Text style={styles.hint} accessibilityRole="text">

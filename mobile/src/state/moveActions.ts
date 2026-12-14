@@ -237,7 +237,8 @@ export async function moveOrCopyTask(
  * 277), for the surface to say. `null` for everything else.
  *
  * The row written takes the zones the core gives for `steps.target`
- * (`zonesWrittenInto`, none where it stores none, K7); where the target
+ * (`zonesWrittenInto`; a row with times none where the calendar stores none,
+ * K7); where the target
  * cannot store them this throws `IntoCalendarRefusedError` before anything
  * is written, an occurrence's deletion included (K2). Mirrors the desktop.
  */

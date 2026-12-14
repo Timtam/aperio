@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { IntoCalendarRefusedError } from '@aperio/shared';
+import { IntoCalendarRefusedError, type StepWriteWait } from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
 import i18n from '../i18n';
@@ -145,10 +145,22 @@ describe('duplicateEvent', () => {
 
   it('refuses a zone its own calendar cannot store, writes nothing, and says the way out (K2)', async () => {
     serving({ ...MASTER, tzid: 'America/New_York', end_tzid: 'America/New_York' } as CalendarEvent);
-    const berlinOnly = { time_zones: ['Europe/Berlin'], end_zone: true };
-    const failure = await duplicateEvent(OCCURRENCE, { target: berlinOnly }).catch((err: unknown) => err);
+    // Its calendar creates a series in steps: no "please wait" dialog opens
+    // for a refusal (decisions 227, 265).
+    const berlinOnly = {
+      time_zones: ['Europe/Berlin'],
+      end_zone: true,
+      recurrence_capabilities: { deletions_in_steps: true },
+    };
+    const waited = vi.fn();
+    const wait: StepWriteWait = (inSteps, write) => {
+      waited(inSteps);
+      return write();
+    };
+    const failure = await duplicateEvent(OCCURRENCE, { target: berlinOnly, wait }).catch((err: unknown) => err);
     expect(failure).toBeInstanceOf(IntoCalendarRefusedError);
     expect(callsTo('create_event')).toHaveLength(0);
+    expect(waited).not.toHaveBeenCalled();
     // Its own calendar: no other calendar to pick, only the zone in the event.
     expect(duplicateFailedSentence(failure, 'Standup', i18n.getFixedT('de'))).toBe(
       'Dieser Kalender kann die Zeitzone New York nicht speichern. Ändere die Zeitzone im Termin.',

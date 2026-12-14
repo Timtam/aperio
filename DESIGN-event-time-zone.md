@@ -288,8 +288,8 @@ die Wanduhrzeit mit dem tzdata-Namen, und ein Rand eines Termins ohne
 Wiederholung, der in eine doppelte Stunde fällt, geht dort in UTC, weil
 ungemessen ist, welche der beiden Runden Exchange liest. Ein Kalender, der nur eine Zone je
 Termin kennt (EventKit), erklärt das (T8); zwei verschiedene Zonen lehnt der
-Editor dort ab (E4, seit Stufe 2), Kopieren, Verschieben und Duplizieren
-ebenso (K2, seit 3.4). Importiert speichert das iPhone die Zone des Beginns,
+Editor dort ab (E4, seit Stufe 2), Kopieren und Verschieben ebenso (K2,
+seit 3.4). Importiert speichert das iPhone die Zone des Beginns,
 und Aperio protokolliert das Ende (F3, 3e), bis die Importliste ablehnt
 (3.5).
 
@@ -3437,7 +3437,8 @@ Kerns (`zonesWrittenInto` in `shared/intoCalendar.ts`): der Kopf einer Serie
 (wie die Schreibweise ihn lädt) oder ein Einzeltermin, bei „Nur diesen
 Termin“ das Vorkommen als der Einzeltermin, der es wird, ohne Regel und mit
 den Zonen, auf denen es stand (E6, T9). Geschrieben werden die Zonen des
-Kerns, in einem Kalender ohne Zonen keine (K7). Lehnt der Kalender ab, wirft
+Kerns: Eine Zeile mit Uhrzeiten geht in einen Kalender ohne Zonen ohne sie
+(K7), eine ganztägige behält die Zonen, die sie trägt (46a, 47a). Lehnt der Kalender ab, wirft
 es `IntoCalendarRefusedError`, bevor etwas geschrieben ist; ein Vorkommen
 verliert auch seine Ausnahme nicht. Das gilt in `moveEventToCalendar`,
 `moveOrCopyEvent` (Desktop und Handy) und `duplicateEvent`. Der Dialog
@@ -3451,9 +3452,11 @@ Strg+D sagt den Satz des Duplizierens an (`duplicateFailedSentence`). Die
 Hilfe zur Fehlerbehebung, das Tutorial „Termine“, T4 und der Kommentar von
 `CalendarZones` sagen es. Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Zweimal geurteilt.** Die Oberfläche urteilt vor der Frage, die
-    Schreibweise noch einmal vor dem Schreiben: Nach „Ja“ auf eine Frage,
-    oder wo sich der Kalender inzwischen geändert hat, fängt das zweite
-    Urteil, was das erste nicht mehr sah. Beide sagen denselben Satz.
+    Schreibweise noch einmal vor dem Schreiben, beide mit demselben Satz.
+    Das zweite Urteil sieht, was das Schreiben neu liest: den Kopf einer
+    Serie, der sich seit dem ersten geändert hat. Die Zeile des Zielkalenders
+    ist in beiden Dialogen die des Drucks (nach „Ja“ schreibt derselbe Druck
+    weiter); nur die Seitenleiste liest sie nach einer Frage neu.
   - **Ein Kopf, der sich nicht laden lässt, wird vorher nicht beurteilt.**
     Dann sagt das Schreiben, dass die Serie nicht geladen werden konnte, und
     schreibt nichts, wie bisher.

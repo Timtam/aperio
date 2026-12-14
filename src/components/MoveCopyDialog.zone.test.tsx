@@ -148,6 +148,9 @@ describe('MoveCopyDialog → a calendar that cannot store the zone (K2)', () => 
     open({ ...NEW_YORK, reminders: [] } as unknown as CalendarEvent, 'move', onClose);
     await submitInto('cal-berlin', 'move');
     await screen.findByRole('alert');
+    // The line spoke of the calendar picked before: another pick takes it away.
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'cal-phone' } });
+    expect(screen.queryByRole('alert')).toBeNull();
     await submitInto('cal-phone', 'move');
     await waitFor(() => expect(writes()).toHaveLength(1));
     const written = (writes()[0][1] as { event: CalendarEvent }).event;

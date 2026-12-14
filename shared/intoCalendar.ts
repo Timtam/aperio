@@ -83,9 +83,10 @@ export function intoCalendarRefusalOf(
 
 /**
  * The zones a copy, a move or a duplicate writes `row` with in `calendar`
- * (K2, K7): the core's, each edge's zone as the row carries it, none in a
- * calendar without zones. `asOccurrence` judges one occurrence as the single
- * it becomes (no rule, the zones it stood on). Throws
+ * (K2, K7): the core's, each edge's zone as the row carries it; a row with
+ * times goes without them into a calendar without zones, an all-day row keeps
+ * the zones it carries (46a, 47a). `asOccurrence` judges one occurrence as
+ * the single it becomes (no rule, the zones it stood on). Throws
  * `IntoCalendarRefusedError` where the calendar cannot take them, so the
  * caller writes nothing.
  */

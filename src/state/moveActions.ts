@@ -305,7 +305,8 @@ export async function moveTaskToBacklog(task: Task): Promise<Task> {
  * on that calendar's facts before it goes (`carriedEnd`, 140a).
  *
  * `steps.target` is the calendar it goes to: it takes the zones the core
- * gives for it (`zonesWrittenInto`, none where it stores none, K7); where it
+ * gives for it (`zonesWrittenInto`; a row with times none where the calendar
+ * stores none, K7); where it
  * cannot store them this throws `IntoCalendarRefusedError` and writes
  * nothing (K2).
  */

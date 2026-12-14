@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IntoCalendarRefusedError, type StepWriteOptions } from '@aperio/shared';
+import { IntoCalendarRefusedError, type StepWriteOptions, type StepWriteWait } from '@aperio/shared';
 
 import type { CalendarEvent } from '../api/types';
 
@@ -405,6 +405,35 @@ describe('a move or copy into a calendar that cannot store its zones, on the des
       });
     }
   }
+
+  it('refuses before the wait: no "please wait" dialog opens for a refusal', async () => {
+    // A calendar that would create the series in steps (decisions 227, 265).
+    const inSteps = {
+      ...berlinOnly,
+      recurrence_capabilities: { deletions_in_steps: true },
+    };
+    const withDeletion = asEvent({
+      ...zonedMaster,
+      recurrence: { ...BASE.recurrence, exceptions: ['2026-06-03T09:00:00Z'] },
+    });
+    serve(withDeletion, []);
+    for (const mode of ['move', 'copy'] as const) {
+      const waited = vi.fn();
+      const wait: StepWriteWait = (inSteps, write) => {
+        waited(inSteps);
+        return write();
+      };
+      await expect(
+        desktopMoveOrCopy(withDeletion, 'c2', mode, 'series', { target: inSteps, wait }),
+      ).rejects.toBeInstanceOf(IntoCalendarRefusedError);
+      await expect(
+        phoneMoveOrCopy(withDeletion, 'c2', mode, 'series', { target: inSteps, wait }),
+      ).rejects.toBeInstanceOf(IntoCalendarRefusedError);
+      expect(waited).not.toHaveBeenCalled();
+    }
+    expect(desktopWrites()).toEqual([]);
+    expect(phoneWrites()).toBe(0);
+  });
 
   it('an end on another clock where the calendar keeps no end of its own: refused (T4)', async () => {
     const flight = asEvent({ ...BASE, recurrence: null, tzid: 'Europe/Berlin', end_tzid: 'America/New_York' });
