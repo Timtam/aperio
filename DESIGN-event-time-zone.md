@@ -285,9 +285,10 @@ an einer Ausnahme; Microsoft 365
 die Wanduhrzeit mit dem tzdata-Namen, und ein Rand eines Termins ohne
 Wiederholung, der in eine doppelte Stunde fällt, geht dort in UTC, weil
 ungemessen ist, welche der beiden Runden Exchange liest. Ein Kalender, der nur eine Zone je
-Termin kennt (EventKit), erklärt das (T8); zwei verschiedene Zonen lehnt das
-Speichern dort ab (E4), ab Stufe 2. Bis dahin speichert das iPhone die Zone
-des Beginns, und Aperio protokolliert das Ende (F3, 3e).
+Termin kennt (EventKit), erklärt das (T8); zwei verschiedene Zonen lehnt der
+Editor dort ab (E4, seit Stufe 2). Kopiert, verschoben oder importiert
+speichert das iPhone die Zone des Beginns, und Aperio protokolliert das Ende
+(F3, 3e).
 
 **T5 — Änderungen erkennen.** `EventField` (event_diff.rs) bekommt `Zone` und
 `EndZone`. Sonst schreibt eine Änderung nur der Zone nichts: Der Zeitpunkt ist
@@ -3152,9 +3153,12 @@ Die Schritte, jeder lässt main lauffähig:
   von Stufe 3; eine Zone, die der Kalender nicht speichert, und am iPhone
   ein Ende auf einer anderen Zone lehnt der Editor ab, Kopieren,
   Verschieben und Importieren lassen sie weg, und eine Zone, die der
-  Exchange-Server nicht kennt, obwohl Exchange sie sonst speichert, fällt
-  einem Einzeltermin auch aus dem Editor weg (die Liste des Kalenders
-  kennt den Server nicht, F3). `git grep -n -i -E "stage
+  Exchange-Server nicht kennt, obwohl Exchange sie sonst speichert, geht
+  bei einem Einzeltermin auch aus dem Editor nicht hinaus: Ein neuer hat
+  dann keine, ein geänderter behält die alte (die Liste des Kalenders
+  kennt den Server nicht, F3). Bei Microsoft 365 nennt die Hilfe dazu
+  die doppelte Stunde beim Zurückstellen der Uhr, in der ein Einzeltermin
+  in UTC hinausgeht (3c-2). `git grep -n -i -E "stage
   2|Stufe 2|in stage 1"` findet in Code, Tests, `web/` und TODO keinen
   vorläufigen Verweis zu Zonen mehr: Die Treffer verweisen auf Abschnitte,
   erzählen Geschichte oder gehören zu anderen Bögen (Gruppen,
@@ -3175,7 +3179,11 @@ Die Schritte, jeder lässt main lauffähig:
   - **Die Hilfe nennt Kopieren, Verschieben und Importieren** als die
     Wege, auf denen eine Zone noch wegfällt, bis Stufe 3 sie ablehnt (E4
     statt F3), und den Exchange-Server, der eine Zone nicht kennt (Prüfrunde
-    1: Die Liste ist die Windows-Tabelle, nicht die des Servers).
+    1: Die Liste ist die Windows-Tabelle, nicht die des Servers; Prüfrunde
+    2: Ein geänderter Termin behält dort seine alte Zone). Der Satz gilt
+    nur Zonen, die der Kalender nicht speichert, und zählt nicht jeden Weg
+    zu UTC auf; die doppelte Stunde von Microsoft 365 steht deshalb bei
+    Microsoft 365.
 
 ## Fallen, die still etwas kaputt machen würden
 
@@ -3292,4 +3300,4 @@ Die Schritte, jeder lässt main lauffähig:
   Wer sie verschieden beantwortet, hat danach zwei Zonen an der Serie, und
   das ist erlaubt (E7): Seit 3b schreiben CalDAV und die Einladungsdatei
   beide, seit 3c-2 auch Google und Microsoft 365; die Editoren zeigen sie
-  erst ab Stufe 2.
+  seit Stufe 2 (2a).

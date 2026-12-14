@@ -434,18 +434,22 @@ also beide. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
   geänderten über einen anderen Termin der Serie hinaus verschiebst.
 - **Microsoft 365**: Dort liest Aperio Serien nur als einzelne Termine. Jeder
   Termin einer Serie geht weiter in UTC hinaus, zur richtigen Uhrzeit, bis
-  Aperio Serien von Microsoft 365 liest.
+  Aperio Serien von Microsoft 365 liest. Ein Termin, der keine Serie ist und
+  in der Stunde beginnt oder endet, die die Uhr beim Zurückstellen zweimal
+  zeigt, geht ebenfalls in UTC hinaus, zur richtigen Uhrzeit, und das
+  Protokoll vermerkt es.
 - **iPhone**: Ein Kalender auf dem iPhone behält eine Zeitzone je Termin. Der
   Editor speichert einen Termin dort erst, wenn Beginn und Ende dieselbe
   Zeitzone haben; ein Termin, den du dorthin kopierst, verschiebst oder
   importierst, behält nur die des Beginns.
 - **Android**: siehe den nächsten Abschnitt.
 - Der Editor speichert einen Termin nur mit Zeitzonen, die sein Kalender
-  speichern kann. Ein Termin, der keine Serie ist, kann seine Zeitzone
-  trotzdem verlieren, und das Protokoll nennt sie: wenn du ihn in einen
-  Kalender kopierst, verschiebst oder importierst, der diese Zeitzone nicht
-  speichern kann, oder wenn dein Exchange-Server eine Zeitzone nicht kennt,
-  die Exchange sonst speichern kann.
+  speichern kann. Eine Zeitzone, die der Kalender doch nicht speichern kann,
+  lässt Aperio bei einem Termin, der keine Serie ist, trotzdem weg, und das
+  Protokoll nennt sie: wenn du ihn dorthin kopierst, verschiebst oder
+  importierst oder ihn auf einem Exchange-Server neu anlegst, der eine
+  Zeitzone nicht kennt, die Exchange sonst speichern kann. Stellst du einen
+  Termin, der schon dort ist, auf eine solche Zeitzone, behält er seine alte.
 
 Die Kalenderansichten, Erinnerungen und das Widget zeigen weiter jeden Termin
 auf der Uhr deines Geräts. Direkt nach dem Update kann ein Termin, den du

@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 /// does not tell which of its zones one server of a provider does not know,
 /// so no editor refuses those: a series' save that meets one is refused by
 /// name ([`crate::WriteRefusal::SeriesZoneNotStorable`], decision 98a), and a
-/// single's drops it with a log line (F3).
+/// single's does not send it, with a log line (F3): a created single has no
+/// zone there, a changed one keeps the zone the server holds.
 ///
 /// UTC is no zone ([`crate::series_clock_zone`] reads every UTC name as
 /// none) and is never listed: ask only for a named zone. An event in UTC is
