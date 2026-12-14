@@ -1360,10 +1360,11 @@ export function EventDialog({
 
   // The event's zones (DESIGN-event-time-zone.md, Stufe 2): the core answers
   // what each edge shows and the clock its fields stand on, and what a pick,
-  // a switch and the save do. A form it does not answer yet stands on this
-  // device's clock with nothing to choose or read, as before, until 2g:
-  // "Nur dieser Termin", the scope chosen in the form, a whole series opened
-  // from an occurrence and a form only shown (`zoneHeldBack`). Their saves
+  // a switch and the save do; a form only shown too, on the event's clocks
+  // with its zones to read (H1). A form it does not answer yet stands on
+  // this device's clock with nothing to choose or read, as before, until the
+  // rest of 2g-2: "Nur dieser Termin", the scope chosen in the form and a
+  // whole series opened from an occurrence (`zoneHeldBack`). Their saves
   // keep the rules they had (`zonesToSave`, `occurrenceZonesToSave`).
   const deviceZone = deviceZoneName();
   const zoneEditing = zoneEditingFor({
@@ -1375,10 +1376,10 @@ export function EventDialog({
     readOnly: fieldsLocked,
   });
   const zoneHeldBack =
-    zoneEditing === null ||
-    zoneEditing === 'occurrence' ||
-    zoneEditing === 'scope-in-form' ||
-    (isOccurrence && zoneEditing === 'series');
+    !fieldsLocked &&
+    (zoneEditing === 'occurrence' ||
+      zoneEditing === 'scope-in-form' ||
+      (isOccurrence && zoneEditing === 'series'));
   // A held-back row of a series edited as the series, or from here on, is
   // never a new series: its save writes the series' zone — the loaded
   // series', UTC where it stores none, else (until it loads) the one the
@@ -1418,15 +1419,17 @@ export function EventDialog({
     () => openedZoneRow(isOccurrence ? (wholeSeriesMaster ?? event) : isEdit ? event : imported),
     [isOccurrence, wholeSeriesMaster, event, isEdit, imported],
   );
+  // The scope as it stands: what the form edits of an occurrence's series;
+  // the core reads it only for an occurrence.
   const zoneEditor = useMemo(
     (): EventZoneEditor => ({
       isEdit,
       isOccurrence,
-      scope: initialScope ?? 'series',
+      scope: isOccurrence ? editScope : 'series',
       imported: imported !== null,
       readOnly: fieldsLocked,
     }),
-    [isEdit, isOccurrence, initialScope, imported, fieldsLocked],
+    [isEdit, isOccurrence, editScope, imported, fieldsLocked],
   );
   const zoneFormOf = useCallback(
     (f: FormState): EventZoneForm | null => {
@@ -4392,28 +4395,39 @@ export function EventDialog({
         {fieldsLocked ? (
           <>
             {/* The same labels as the editable form, so the dialog reads the
-                same way whoever organizes the meeting. An all-day invitation
-                has no times, exactly as the editable form has none. */}
+                same way whoever organizes the meeting: on the event's clocks,
+                each zone after its time to read, and the times on this device
+                after the end time (H1). An all-day invitation has no times,
+                exactly as the editable form has none. */}
             <ReadOnlyField
-              label={t('dialogs.event.fields.startDate')}
+              label={clockFieldLabel('startDate', fields.startClock, deviceZone, t)}
               value={readOnlyDay(fields.start.date)}
             />
             {!form.allDay && (
               <ReadOnlyField
-                label={t('dialogs.event.fields.startTime')}
+                label={clockFieldLabel('startTime', fields.startClock, deviceZone, t)}
                 value={fields.start.time}
               />
             )}
+            {zoneControl('start')}
             <ReadOnlyField
-              label={t('dialogs.event.fields.endDate')}
+              label={clockFieldLabel('endDate', fields.endClock, deviceZone, t)}
               value={readOnlyDay(fields.end.date)}
             />
             {!form.allDay && (
               <ReadOnlyField
-                label={t('dialogs.event.fields.endTime')}
+                label={clockFieldLabel('endTime', fields.endClock, deviceZone, t)}
                 value={fields.end.time}
               />
             )}
+            {zoneControl('end')}
+            {clockSentences.map((sentence) => (
+              <ReadOnlyText
+                key={`${sentence.label}:${sentence.value}`}
+                label={sentence.label}
+                value={sentence.value}
+              />
+            ))}
           </>
         ) : (
           <>

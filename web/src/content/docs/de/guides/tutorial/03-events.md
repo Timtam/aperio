@@ -478,12 +478,25 @@ der Zeitzone ihres Randes:
   die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird erst
   mit einer anderen Uhrzeit.
 - **Nur diesen Termin** steht vorerst auf der Uhr deines Geräts, ohne Knöpfe
-  für die Zeitzonen. **Diesen und alle folgenden** steht in den Zeitzonen der
+  für die Zeitzonen; einen Termin, den du nur lesen kannst, zeigt der Desktop
+  auf seinen eigenen Uhren (nächster Punkt). **Diesen und alle folgenden** steht in den Zeitzonen der
   Serie; die Lesefelder **Zeitzone Beginn** und **Zeitzone Ende** nennen sie,
   und ändern lassen sie sich, wenn du die ganze Serie bearbeitest. Kann Aperio
   die Serie dafür nicht laden, sagt der Editor es an der Stelle von **Zeitzone
   Beginn** und speichert nicht. Versuche es dann noch einmal, oder bearbeite
   nur diesen Termin.
+- Ein Termin, den du nur lesen kannst (eine Einladung, die jemand anderes
+  organisiert, oder ein Termin in einem Kalender, in den Aperio nicht
+  schreiben kann), steht am Desktop auf den Uhren des Termins, auch ein
+  einzelner Termin einer Serie. Die Lesefelder **Zeitzone Beginn** und
+  **Zeitzone Ende** nennen die Zeitzonen. Weicht eine Uhr von der deines
+  Geräts ab, nennt der Feldname sie, etwa **Startzeit (New York)**, und nach
+  der Endzeit steht, wann der Termin auf deinem Gerät liegt. Eine Serie ohne
+  Zeitzone steht in UTC. Eine Einladung aus einer Datei, die der Kalender so
+  behält, wie sie kam, steht am Desktop ebenso auf ihren Uhren; kann der
+  Kalender ihre Zeitzone nicht speichern, sagt Aperio es beim Anlegen, und du
+  legst sie in einem anderen Kalender an. Am Handy stehen all diese Termine
+  vorerst auf der Uhr deines Geräts.
 - Wählst du den Umfang erst im Editor selbst, im Feld **Anwenden auf** (etwa
   nach einer Erinnerung), stehen die Felder auf der Uhr deines Geräts, auch für
   die ganze Serie.

@@ -687,7 +687,8 @@ export default function EventEditorModal({
   // from an occurrence and a form only shown (`zoneHeldBack`). Their saves
   // keep the rules they had (`zonesToSave`, `occurrenceZonesToSave`). Read on
   // every render, as a lock or an import's way in can settle after the load.
-  // Mirrors the desktop.
+  // Mirrors the desktop, except that the desktop stands a form only shown on
+  // the event's clocks since 2g-2a (H1); the phone follows in 2g-3.
   // An occurrence of a series that lost its rule on another device reads as
   // the plain event it degrades to (`zoneEditingOf`).
   const zoneIsOccurrence =
@@ -3829,7 +3830,8 @@ export default function EventEditorModal({
    * like the other select fields, that opens the picker or says why a pick
    * waits (138a); a line to read where the core shows the zone only (H4,
    * 21a); nothing where it shows none, for all-day, nor where the times are
-   * only shown. Mirrors the desktop.
+   * only shown. Mirrors the desktop, which shows the lines where the times
+   * are only shown since 2g-2a (H1); the phone follows in 2g-3.
    */
   const zoneControl = (edge: ZoneEdge) => {
     if (allDay || fieldsLocked) return null;
