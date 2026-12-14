@@ -1169,7 +1169,14 @@ Vorschläge sind nicht aufgenommen.
       sein Satz, das Ende) gemessen an `baselineStart`. Ein geändertes
       Vorkommen erreicht kein Weg bearbeitbar als ganze Serie, auch nach
       2g-2d nicht; käme einer dazu, muss das Formular die Regel der Serie
-      halten (DESIGN, Absatz 2g-2c).
+      halten (DESIGN, Absatz 2g-2c). 2g-2d gebaut: Der Umfang im Feld
+      „Anwenden auf“ ist am Desktop ein Umschalten durch den Kern; wer die
+      ganze Serie nach einer Antwort verlässt, bekommt Zeiten, Regel und
+      Maß von vor der ersten Antwort zurück (`switchEdgeZones`,
+      `unanswered`, `timesBack`), ein Satz sagt es (`zoneScopeAnnouncement`).
+      Der Desktop liest die alten Wege nicht mehr, außer
+      `HELD_BACK_ZONE_VIEW` als Rückfall für unlesbare Zeiten; 2g-4 löscht
+      sie nach 2g-3 und gibt diesem Rückfall einen eigenen Platz.
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
@@ -1197,8 +1204,9 @@ Vorschläge sind nicht aufgenommen.
       …“ an den Platz von **Zeitzone Beginn**; das Handy ersetzt alle
       Datums- und Zeitfelder durch diese eine Zeile und sagt es beim Öffnen
       als Fehler an. Beide lehnen das Speichern ab. Eine Form für beide
-      wählen, auch für die ganze Serie aus einem Vorkommen (2g, „Ohne
-      Rückfrage festgelegt“).
+      wählen, auch für die ganze Serie aus einem Vorkommen und für den
+      Umfang im Formular, wo der Desktop es seit 2g-2d bei jedem Wechsel
+      sagt (2g, „Ohne Rückfrage festgelegt“).
 - [ ] **„Ja“ auf „Ohne neue Zeitzone speichern?“ über Mitternacht.** Eine
       Serie, die ganztägig geöffnet wurde, nimmt beim Ausschalten von
       „Ganztägig“ die Zone, die der Kalender dann gibt; ein anderer Kalender
@@ -1411,6 +1419,39 @@ Vorschläge sind nicht aufgenommen.
       sicheres Signal: den Host-Tests darauf warten lassen (der Host hält den
       Schreiber in `writer`). Aus Prüfrunde 1 der wackligen Tests
       (2026-11-30).
+- [ ] **Wiederholung bei „Ganztägig“ geändert, dann ausgeschaltet: rückt
+      einen Tag** (älter als 2g-2d, Prüfrunde 8 von PR #271, 2026-12-12).
+      Eine Serie auf einer Zone westlich des Geräts (Gerät Berlin, Serie
+      New York, monatlich am 2.): „Ganztägig“ an, Intervall 2, „Ganztägig“
+      aus. Der gemerkte Beginn (`RuleSetAt.at`) ist die Mitternacht des
+      Geräts, die `movedTailRule` auf der Uhr der Serie als Vortag liest;
+      das Feld und das Speichern schieben die Regel auf den 3., obwohl das
+      Datum blieb. Weg: in `RuleSetAt` die Art (ganztägig oder Uhrzeit)
+      merken und in `setAtIn` bei anderer Art den Tag des Formulars
+      vergleichen, also den Beginn des Rahmens um die Tage zurückschieben,
+      um die sich das Datum seither bewegt hat (`moveSeriesInstant`). Das
+      Handy in 2g-3 darauf mit prüfen. Zweite Form (Prüfrunde 9): Unter
+      „Nur diesen Termin“ mit „Ganztägig“ an liest `ruleStartDay` den
+      gemerkten Beginn auf den Tagen des Geräts (Serie New York 20:00,
+      Gerät Berlin: der 14. statt des 13.); eine Änderung schreibt den 14.
+      in die Regel, und nach „Ganztägig“ aus und dem Wechsel zum Rest
+      bleibt er. Mit festgehaltener Art in `RuleSetAt` muss auch
+      `ruleStartDay` den Tag in der Art lesen, in der die Regel später
+      geschrieben wird.
+- [ ] **„Diesen und alle folgenden“ ab einem verschobenen ersten Termin:
+      Monatstag aus dem falschen Tag** (älter als 2g-2d, Prüfrunde 10 von
+      PR #271, 2026-12-12). Der Kalender hat den ersten Termin einer Serie
+      auf einen anderen Tag gelegt (MO_TH: Montag 2. November auf Dienstag
+      den 3.). Wer ihn öffnet, „Diesen und alle folgenden“ wählt und
+      „Monatlich“ einstellt, sieht „am 3.“ (`ruleStartDay` = Datum des
+      Formulars). Das Speichern hat nichts davor (`wholeFromCut`) und
+      schreibt die ganze Serie ab ihrem Beginn am 2. neu, mit
+      `FREQ=MONTHLY` ohne Tag: Sie läuft am 2. Ob es so kommt, entscheidet
+      erst das Speichern (`planSeriesSplit` mit den Zeilen des Anbieters).
+      Weg: denselben Plan schon beim Laden der Serie machen und dann wie
+      bei der ganzen Serie den Tag am Beginn lesen, den das Speichern
+      schreibt; oder beim Speichern den Tag, den das Feld zeigte, in die
+      Regel schreiben. Am Handy ebenso prüfen.
 - [ ] **`writeErrorMessage` sagt `unsupported` und `forbidden` mit Code.**
       Die Termin-Fehlersätze (`eventWriteErrorMessage`) sagen beide Codes in
       Worten, mit der Erklärung des Anbieters. Die allgemeinen

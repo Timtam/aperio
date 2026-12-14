@@ -326,6 +326,62 @@ describe('EventDialog → a time the series clock skips', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(message);
     expect(calls('update_event')).toHaveLength(0);
   });
+
+  it('moves the rule to the day a skipped start shows, and notes a rule set there on it', async () => {
+    deviceInBerlin();
+    // Saturdays at 02:30 in New York from 28 February 2026.
+    await open({
+      ...NEW_YORK,
+      start: '2026-02-28T07:30:00.000Z',
+      end: '2026-02-28T08:30:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=SA', exceptions: [] },
+    } as unknown as CalendarEvent);
+    const day = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    const days = () => ['So', 'Mo', 'Di', 'Sa'].map((name) => day(name).checked);
+    // Sunday 8 March, 02:30, a time the clock skips there: the field moves
+    // the rule to Sundays all the same, and the user adds Mondays.
+    fireEvent.change(input(/^startdatum \(new york\)$/i), { target: { value: '2026-03-08' } });
+    await act(async () => {});
+    screen.getByText(/^02:30 gibt es am 8\. März 2026 in New York nicht/);
+    expect(days()).toEqual([true, false, false, false]);
+    fireEvent.click(day('Mo'));
+    await act(async () => {});
+    // Given a time that exists, the rule stays on the days chosen.
+    fireEvent.change(input(/^startzeit \(new york\)$/i), { target: { value: '03:30' } });
+    await act(async () => {});
+    expect(days()).toEqual([true, true, false, false]);
+    // Set there: a day later, Mondays and Tuesdays.
+    fireEvent.change(input(/^startdatum \(new york\)$/i), { target: { value: '2026-03-09' } });
+    await act(async () => {});
+    expect(days()).toEqual([false, true, true, false]);
+  });
+
+  it('notes a rule set while the start is skipped at midnight on the day the field shows', async () => {
+    deviceInBerlin();
+    // Thursdays at 23:30 in Nuuk from 4 March 2027. On Saturday 27 March
+    // its clocks skip from 23:00 to Sunday's midnight.
+    await open({
+      ...NEW_YORK,
+      start: '2027-03-05T01:30:00.000Z',
+      end: '2027-03-05T02:30:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=TH', exceptions: [] },
+      tzid: 'America/Nuuk',
+      end_tzid: 'America/Nuuk',
+    } as unknown as CalendarEvent);
+    const day = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+    const days = () => ['Do', 'Fr', 'Sa', 'So'].map((name) => day(name).checked);
+    fireEvent.change(input(/^startdatum \(nuuk\)$/i), { target: { value: '2027-03-27' } });
+    await act(async () => {});
+    screen.getByText(/^23:30 gibt es am 27\. März 2027 in Nuuk nicht/);
+    // Saturday, the day the field shows, not the Sunday its old offset
+    // would read: Saturdays, and Sundays added there.
+    expect(days()).toEqual([false, false, true, false]);
+    fireEvent.click(day('So'));
+    await act(async () => {});
+    fireEvent.change(input(/^startzeit \(nuuk\)$/i), { target: { value: '22:30' } });
+    await act(async () => {});
+    expect(days()).toEqual([false, false, true, true]);
+  });
 });
 
 describe('EventDialog → a reminder the calendar does not keep', () => {
@@ -631,5 +687,88 @@ describe('EventDialog → the whole series opened from an occurrence stands on t
     save();
     await screen.findByText(/wiederholt sich nicht mehr/i);
     expect(calls('update_event')).toHaveLength(0);
+  });
+});
+
+describe('EventDialog → the scope chosen in the form loads its series at each switch (2g-2d, 135a)', () => {
+  /** An occurrence as the views expand it, carrying the series' rule. */
+  const occurrence = (tzid: string | null) =>
+    ({
+      ...NEW_YORK,
+      id: 'ev-ny@2026-07-06T13:00:00.000Z',
+      series_id: 'ev-ny',
+      occurrence_start: '2026-07-06T13:00:00.000Z',
+      start: '2026-07-06T13:00:00.000Z',
+      end: '2026-07-06T14:00:00.000Z',
+      recurrence: { ...NEW_YORK.recurrence! },
+      tzid,
+      end_tzid: tzid,
+    }) as unknown as CalendarEvent;
+  const failure = 'Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.';
+  const zoneButtons = () => screen.queryAllByRole('button', { name: /^zeitzone (beginn|ende): /i });
+  /** Chooses `name` under "Anwenden auf"; for the series or its tail once
+   *  its load was asked for again. */
+  async function scope(name: RegExp, loads = true) {
+    const before = calls('get_event_by_id').length;
+    fireEvent.click(screen.getByRole('radio', { name }));
+    await act(async () => {});
+    if (loads) await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(before));
+    await act(async () => {});
+  }
+
+  it('stands on the occurrence, then on the series, its tail and back, and says nothing where no clock changes', async () => {
+    deviceInBerlin();
+    onFile.series = NEW_YORK;
+    await open(occurrence('America/New_York'));
+    // "Nur diesen Termin": the occurrence's own clock, its zone to read with
+    // the reason (H13); the series is not loaded.
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
+    expect(input(/^zeitzone beginn$/i).value).toMatch(
+      /Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich für die ganze Serie\.$/,
+    );
+    expect(calls('get_event_by_id')).toHaveLength(0);
+    await scope(/^diesen und alle folgenden$/i);
+    expect(input(/^zeitzone beginn$/i).value).toMatch(
+      /^New York\b.*\. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest\.$/,
+    );
+    await scope(/^ganze serie$/i);
+    expect(zoneButtons()).toHaveLength(2);
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
+    await scope(/^nur diesen termin$/i, false);
+    expect(zoneButtons()).toHaveLength(0);
+    expect(announced).toEqual([]);
+  });
+
+  it('says a series that cannot be loaded at each switch to it, refuses the save, and lets go for one occurrence', async () => {
+    deviceInBerlin();
+    onFile.fails = true;
+    await open(occurrence('America/New_York'));
+    await scope(/^ganze serie$/i);
+    expect(await screen.findByDisplayValue(failure)).toBeTruthy();
+    expect(announced.filter((said) => said === failure)).toHaveLength(1);
+    save();
+    expect((await screen.findByRole('alert')).textContent).toBe(failure);
+    expect(calls('update_event')).toHaveLength(0);
+    // Chosen again: loaded again, and said again where it fails again.
+    await scope(/^diesen und alle folgenden$/i);
+    await waitFor(() => expect(announced.filter((said) => said === failure)).toHaveLength(2));
+    await scope(/^nur diesen termin$/i, false);
+    expect(screen.queryByDisplayValue(failure)).toBeNull();
+  });
+
+  it('puts the fields of a series without a zone on UTC for the whole series, and says so', async () => {
+    deviceInBerlin();
+    onFile.series = { ...NEW_YORK, recurrence: { ...NEW_YORK.recurrence! }, tzid: null, end_tzid: null };
+    await open(occurrence(null));
+    // One occurrence without a zone of its own: this device's clock, which
+    // in a test is the machine's.
+    const local = new Date('2026-07-06T13:00:00.000Z');
+    const pad = (n: number) => String(n).padStart(2, '0');
+    expect(input(/^startzeit$/i).value).toBe(`${pad(local.getHours())}:${pad(local.getMinutes())}`);
+    await scope(/^ganze serie$/i);
+    expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
+    expect(announced).toEqual([
+      'Zeitzone Beginn und Ende: UTC. Die Zeiten stehen jetzt auf dieser Uhr: Montag, 6. Juli, 13:00 bis 14:00.',
+    ]);
   });
 });

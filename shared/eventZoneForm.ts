@@ -11,8 +11,10 @@
 // and applies its answer. It decides nothing the core answers.
 
 import {
+  clocksOf,
   fieldInstant,
   keepingInstants,
+  onEdgeClocks,
   keepingWallTimes,
   type ClockFields,
   type EdgeClocks,
@@ -343,14 +345,13 @@ export function edgeClocksOf(view: EventZoneView): EdgeClocks {
 }
 
 /**
- * What a form the core does not answer yet shows of its zones: the scope
- * chosen in the form, and on the phone a whole series opened from an
- * occurrence, "Nur dieser Termin" and a form only shown (H1, E11, H6; 2g
- * brings them, the desktop's form only shown since 2g-2a, its "Nur dieser
- * Termin" since 2g-2b and its whole series from an occurrence since
- * 2g-2c). Nothing to choose or to read; both edges on `clock`, the one the
- * old path puts the fields on until then (`zoneFormView`): this device's,
- * or for a whole series opened from an occurrence the series'.
+ * What a form the core does not answer yet shows of its zones: on the phone
+ * until 2g-3, the scope chosen in the form, a whole series opened from an
+ * occurrence, "Nur dieser Termin" and a form only shown (H1, E11, H6; the
+ * desktop asks the core for all of them since 2g-2a to 2g-2d). Nothing to
+ * choose or to read; both edges on `clock`, the one the old path puts the
+ * fields on until then (`zoneFormView`): this device's, or for a whole
+ * series opened from an occurrence the series'.
  */
 export function heldBackZoneView(clock: EdgeClock): EventZoneView {
   const edge: EdgeView = {
@@ -375,7 +376,8 @@ export function heldBackZoneView(clock: EdgeClock): EventZoneView {
 }
 
 /** A held-back view on this device's clock, as before Stufe 2
- *  (`heldBackZoneView`). */
+ *  (`heldBackZoneView`); on the desktop only where an instant is not
+ *  RFC 3339, so the core answers nothing. */
 export const HELD_BACK_ZONE_VIEW: EventZoneView = Object.freeze(
   heldBackZoneView(Object.freeze({ kind: 'device' })),
 );
@@ -700,17 +702,26 @@ export function answeredReference(reference: ZoneReference, applied: ZoneApplied
 
 /** What a switch does (H8): it always goes through; its wait or its
  *  question comes at the save. `null` where an instant is not RFC 3339.
- *  `fields` are the ones given with `moves` applied; where `dropsAnswer` is
- *  set they still hold the answers' times, and the shell moves the times
- *  from before the first answer instead (`ZoneSwitched.dropsAnswer`). */
+ *  `fields` are the ones given with `moves` applied. Where `dropsAnswer` is
+ *  set and the shell kept the fields as they stood before the first answer
+ *  (`unanswered`), those come back instead (H11): first onto the clocks the
+ *  fields stand on now, keeping their instants, or their dates where the
+ *  form is all-day, then they take `moves`; `timesBack` says so, and the
+ *  shell takes back the rest it kept with them (`ZoneSwitched.dropsAnswer`).
+ *  Without `unanswered` (a pick that asked nothing set the rule's clock, so
+ *  no answer moved anything) the fields given take `moves`. */
 export function switchEdgeZones(
   form: EventZoneForm,
   to: EventZoneSituation,
   fields: ClockFields,
-): (ZoneSwitched & { fields: ClockFields }) | null {
+  unanswered: ClockFields | null = null,
+): (ZoneSwitched & { fields: ClockFields; timesBack: boolean }) | null {
   const switched = switchEventZones(form, to);
   if (switched === null) return null;
-  return { ...switched, fields: applyEdgeMoves(fields, switched.moves) };
+  const back = switched.dropsAnswer ? unanswered : null;
+  const from =
+    back === null ? fields : onEdgeClocks(back, clocksOf(fields), form.now.allDay ? 'wall_times' : 'instants');
+  return { ...switched, fields: applyEdgeMoves(from, switched.moves), timesBack: back !== null };
 }
 
 /** What the save does next, after the gaps (the shell's own check). */

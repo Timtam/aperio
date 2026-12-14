@@ -22,12 +22,17 @@ import type { Calendar, CalendarEvent } from '../api/types';
  * The device is Berlin here, whatever clock the machine runs on.
  */
 
-const { invokeMock, announced, announce } = vi.hoisted(() => {
+const { invokeMock, onFile, announced, announce } = vi.hoisted(() => {
   const announced: string[] = [];
   const announce = (message: string) => {
     announced.push(message);
   };
+  /** The series `get_event_by_id` finds. */
+  const onFile: { series: unknown } = { series: null };
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
+    if (command === 'get_event_by_id') {
+      return Promise.resolve(onFile.series);
+    }
     if (command === 'update_event') {
       return Promise.resolve((payload as { event: unknown }).event);
     }
@@ -43,7 +48,7 @@ const { invokeMock, announced, announce } = vi.hoisted(() => {
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, announced, announce };
+  return { invokeMock, onFile, announced, announce };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -147,6 +152,7 @@ afterEach(() => {
   vi.useRealTimers();
   document.body.innerHTML = '';
   invokeMock.mockClear();
+  onFile.series = null;
   announced.length = 0;
   for (const key of [
     'time_zones',
@@ -741,6 +747,42 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     await waitFor(() => expect(calls('update_event')).toHaveLength(1));
     expect(updated().tzid).toBe('Europe/Berlin');
     expect(updated().end_tzid).toBe('Europe/Berlin');
+  });
+  it('keeps a pick of one occurrence for the way back, where the scope is chosen in the form (2g-2d, H11, H12)', async () => {
+    deviceInBerlin();
+    calendarKeeps({ occurrence_zone: true, stores_occurrence_exceptions: true });
+    onFile.series = {
+      ...OCCURRENCE,
+      id: 'ev-ny',
+      series_id: undefined,
+      occurrence_start: undefined,
+      start: '2026-11-04T14:00:00.000Z',
+      end: '2026-11-04T15:00:00.000Z',
+    };
+    // From a reminder: no scope asked first, "Nur diesen Termin" chosen.
+    const { EventDialog } = await import('./EventDialog');
+    render(
+      <StrictMode>
+        <EventDialog isOpen onClose={() => {}} event={OCCURRENCE} />
+      </StrictMode>,
+    );
+    await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+    await pick('beginn', 'London', 'London');
+    announced.length = 0;
+    fireEvent.click(screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }));
+    await waitFor(() => expect(calls('get_event_by_id')).not.toHaveLength(0));
+    await act(async () => {});
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
+    expect(announced).toEqual([
+      'Zeitzone Beginn und Ende: New York, wie die Serie. Die Zeiten stehen jetzt auf dieser Uhr: ' +
+        'Mittwoch, 25. November, 09:00 bis 10:00. Die gewählte Zeitzone London gilt hier nicht.',
+    ]);
+    announced.length = 0;
+    fireEvent.click(screen.getByRole('radio', { name: /^nur diesen termin$/i }));
+    await act(async () => {});
+    // The pick applies again.
+    expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: London/);
+    expect(input(/^startzeit \(london\)$/i).value).toBe('14:00');
   });
 });
 
