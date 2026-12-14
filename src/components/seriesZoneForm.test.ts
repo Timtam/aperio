@@ -31,7 +31,7 @@ import {
  * part that stays whoever answers the zones (what an answer of the core does
  * to the fields, what a save writes), and the part only the forms held back
  * from the core until stage 2g of DESIGN-event-time-zone.md read, on the
- * phone until 2g-3: who edits a series' zone, the zone a series was stored
+ * phone until 2g-3e: who edits a series' zone, the zone a series was stored
  * on, the clock the fields stand on, the default zone and what a save writes.
  */
 

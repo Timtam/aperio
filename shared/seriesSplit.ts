@@ -762,9 +762,10 @@ export function movedTailRule({
  *   series' first occurrence as the field showed it (decision 121). A cleared
  *   field gives no rule: the edit writes a single event, which keeps the
  *   series' zones while it keeps its kind (F2) and gets none where it changes
- *   it; the desktop writes the core's zones over these since 2g-2c, which
- *   give it the device's where it gets a time of day (E1), and the phone
- *   follows in 2g-3.
+ *   it; both editors write the core's zones over these, the desktop since
+ *   2g-2c and the phone since 2g-3c, which give it the device's where it
+ *   gets a time of day (E1); a form held back (the phone's scope chosen in
+ *   the form, until 2g-3e) writes these.
  *   The series' own rule moves with a new date and time read against
  *   `opened` (`movedTailRule`, decisions 189, 192-194), and one that cannot
  *   throws {@link TailShiftRefusedError}.
@@ -834,8 +835,9 @@ export function tailSeriesFor(input: {
   // The tail keeps the master's zones while it stays timed or stays all-day,
   // its own end zone included (E7); it takes a new one where it changes kind
   // (`tailZone`). Without a rule it is a single event, which keeps them too
-  // (F2) but takes none where it changes kind; the desktop's editor writes
-  // the core's zones over these (E1, 2g-2c), the phone's from 2g-3.
+  // (F2) but takes none where it changes kind; both editors write the
+  // core's zones over these (E1), the desktop since 2g-2c, the phone since
+  // 2g-3c.
   const keepsZones = tail.all_day === master.all_day;
   if (!rrule) {
     return keepsZones

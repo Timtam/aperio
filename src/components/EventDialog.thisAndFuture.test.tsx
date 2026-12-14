@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { occurrenceOfSeries } from '@aperio/shared';
+
 import type { Calendar, CalendarEvent } from '../api/types';
 
 /**
@@ -462,6 +464,21 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     deviceInBerlin();
     onFile.series = { ...SERIES, recurrence: null };
     await open(JULY);
+    save();
+    await screen.findByText(/wiederholt sich nicht mehr|no longer repeats/i);
+
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+
+  it('says it too where a changed occurrence opened the series that no longer repeats (H16)', async () => {
+    // "Diesen und alle folgenden" on a row the provider keeps for one changed
+    // occurrence: the scope prompt loads the series, finds no rule, and opens
+    // it at the slot all the same (DialogState), as the phone does (H15).
+    deviceInBerlin();
+    const gone = { ...SERIES, recurrence: null } as unknown as CalendarEvent;
+    onFile.series = gone;
+    await open(occurrenceOfSeries(gone, JULY.start) as unknown as CalendarEvent);
     save();
     await screen.findByText(/wiederholt sich nicht mehr|no longer repeats/i);
 

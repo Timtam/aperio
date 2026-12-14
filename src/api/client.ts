@@ -151,8 +151,10 @@ export const createEvent = (
     //
     // `preserveRecurrenceZone` skips that defaulting: a series-SPLIT tail
     // ("edit this and all following") is a CONTINUATION, not a fresh series, so
-    // it must keep the master's zone VERBATIM — including a floating (null) zone.
-    // The truncated head (updateEvent, never stamped) and this tail then expand
+    // it must keep the zones its editor names VERBATIM — the core's: the
+    // master's while it keeps its kind where its calendar keeps zones, the
+    // device's where it gets a time of day (E1) — including a floating (null)
+    // zone. The truncated head (updateEvent, never stamped) and this tail then expand
     // identically, so untouched occurrences never drift an hour across a DST
     // boundary; stamping only the tail would diverge the two halves.
     // A copy or a duplicate of a series passes it too: it keeps the source's

@@ -5,15 +5,17 @@
 // (`savedSeries`), read by every save, and what it moved
 // (`seriesZoneChanged`, `zoneMoveOf`), read after it; what an answer of the
 // core does to the fields (`applyClockChange`, `nextZoneAnswer`,
-// `zoneAppliedSeries`), read by the forms the core answers; and the zones of
+// `zoneAppliedSeries`) and what a save reads of the series and of an
+// occurrence as the answers leave them (`seriesAsAnswered`,
+// `occurrenceAsAnswered`), read by the forms the core answers; and the zones of
 // an occurrence as its row has them (`occurrenceZonesToSave`), read by the
 // drag moves, the group carry and, until 2g-3e, the phone's scope chosen in
 // the form. The other part only the forms the core does not answer until
-// stage 2g of DESIGN-event-time-zone.md read, on the phone until 2g-3 (a
-// whole series opened from an occurrence and the scope chosen in the form; the
-// desktop gives the core both since 2g-2c and 2g-2d, and both editors a form
-// only shown and "Nur dieser Termin", the desktop since 2g-2a and 2g-2b, the
-// phone since 2g-3a and 2g-3b): who edits a series' zone
+// stage 2g of DESIGN-event-time-zone.md read, on the phone until 2g-3e (the
+// scope chosen in the form; the desktop gives the core that since 2g-2d, and
+// both editors a form only shown, "Nur dieser Termin" and a whole series
+// opened from an occurrence, the desktop since 2g-2a, 2g-2b and 2g-2c, the
+// phone since 2g-3a, 2g-3b and 2g-3c): who edits a series' zone
 // (`zoneEditingFor`), the zone a series was stored on
 // (`storedZoneOf`), which clock the date and time fields stand on
 // (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a
@@ -31,6 +33,7 @@ import {
   type ClockFields,
   type FieldClock,
 } from './clockFields';
+import type { PickedZone } from './generated/PickedZone';
 import type { SeriesFacts } from './generated/SeriesFacts';
 import { seriesZoneOf, zoneUsableHere } from './recurrence';
 import { canonicalZone, seriesClockZone, type ClockChangeAnswer } from './seriesClock';
@@ -628,6 +631,47 @@ export function zoneAppliedSeries<
     recurrence,
     tzid: zones.tzid,
     end_tzid: zones.end_tzid,
+  };
+}
+
+/** The series a save of the whole series writes over, as the answers of
+ *  the core leave it (question 12 of stage 12): their start, rule and
+ *  exceptions, on the clock they were computed on, on both edges whatever
+ *  the save writes (all-day switched on afterwards writes none). As loaded
+ *  where no answer moved it onto another clock. Both editors read it for
+ *  every save of the whole series, also one opened from an occurrence. */
+export function seriesAsAnswered<
+  E extends {
+    start: string;
+    end: string;
+    recurrence?: { rrule: string; exceptions: string[] } | null;
+    tzid?: string | null;
+    end_tzid?: string | null;
+  },
+>(series: E, answer: ZoneAnswer | null, ruleClock: PickedZone | null): E {
+  const rule = series.recurrence;
+  if (ruleClock === null || !rule?.rrule) return series;
+  return zoneAppliedSeries(
+    series,
+    answer ?? { start: series.start, rrule: rule.rrule, exceptions: rule.exceptions ?? [] },
+    { tzid: ruleClock.tzid, end_tzid: ruleClock.tzid },
+  );
+}
+
+/** The occurrence the fields are read against: where the last answer put
+ *  it (`ZoneApplied.baselineStart`), as long as it was; the opened one
+ *  where no answer moved it. */
+export function occurrenceAsAnswered<E extends { start: string; end: string }>(
+  occurrence: E,
+  baseline: string | null,
+): E {
+  if (baseline === null) return occurrence;
+  const moved = Date.parse(baseline) - Date.parse(occurrence.start);
+  if (moved === 0 || Number.isNaN(moved)) return occurrence;
+  return {
+    ...occurrence,
+    start: baseline,
+    end: new Date(Date.parse(occurrence.end) + moved).toISOString(),
   };
 }
 
