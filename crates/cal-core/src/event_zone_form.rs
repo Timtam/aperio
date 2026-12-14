@@ -5463,9 +5463,11 @@ mod into_calendar {
 
     #[test]
     fn a_zone_goes_as_carried_where_the_calendar_cannot_take_one_away() {
-        // H3 is for the event's own calendar: a row going into another one
-        // takes its zones along, whether the calendar can clear a zone or
-        // not, and nothing is asked of it.
+        // A row going into another calendar takes its zones along, whether
+        // that calendar can clear a zone or not. H3 (keeping a zone the own
+        // calendar cannot clear) cannot be reached here: the question takes
+        // the row's zones as the form's, so no zone is ever cleared. The test
+        // pins the answer, not H3.
         let keeps = EventZoneCalendar {
             clears_zone: false,
             ..EventZoneCalendar::default()

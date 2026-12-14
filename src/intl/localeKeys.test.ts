@@ -38,7 +38,7 @@ describe('the locales', () => {
   it('give the zone words the same placeholders', () => {
     const differing: string[] = [];
     for (const [key, text] of german) {
-      if (!key.startsWith('dialogs.event.zone.') && !key.startsWith('dialogs.seriesTimeZone.')) continue;
+      if (!['dialogs.event.zone.', 'dialogs.seriesTimeZone.', 'dialogs.zoneIntoCalendar.'].some((prefix) => key.startsWith(prefix))) continue;
       const other = english.get(key);
       if (other !== undefined && placeholders(text).join() !== placeholders(other).join()) differing.push(key);
     }
