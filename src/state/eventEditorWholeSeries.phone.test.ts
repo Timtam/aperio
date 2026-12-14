@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   answeredReference,
+  answeredRuleSetAt,
   appliedAnswer,
   calendarZoneFacts,
   changeClockField,
@@ -12,16 +13,20 @@ import {
   fieldInstant,
   movedTailRule,
   nextZoneAnswer,
+  notedRuleStart,
   onEdgeClocks,
   openEventZones,
   openedZoneReference,
   openedZoneRow,
   pickEdgeZone,
   planSeriesSplit,
+  ruleFramesOf,
+  ruleSetAtIn,
   savedSeries,
   seriesAsAnswered,
   seriesClockChange,
   seriesDayKey,
+  seriesRuleScope,
   seriesZoneOf,
   switchEdgeZones,
   tailSeriesFor,
@@ -40,7 +45,10 @@ import {
   type FieldClock,
   type ImportedEvent,
   type RuleFacts,
+  type RuleFrames,
+  type RuleSetAt,
   type SavedZones,
+  type SeriesFromOccurrence,
   type TailSeries,
   type ZoneAnswer,
   type ZoneApplied,
@@ -115,6 +123,24 @@ type ZonesModule = {
     allDay: boolean;
     startClock: FieldClock;
   }) => { start: string; end: string };
+  seriesFromSlot: (args: {
+    series: CalendarEvent;
+    original: CalendarEvent;
+    slot: string;
+    baseline: string | null;
+    allDay: boolean;
+    startClock: FieldClock;
+  }) => SeriesFromOccurrence;
+  editorRuleStartDay: (args: {
+    editing: boolean;
+    original: CalendarEvent | null;
+    occurrence: string | null;
+    frames: RuleFrames | null;
+    ruleSetAt: RuleSetAt | null;
+    fields: ClockFields;
+    allDay: boolean;
+    zone: string | null;
+  }) => string;
   pickSubject: (
     setup: Setup,
     shownKind: EventZoneView['kind'],
@@ -211,12 +237,14 @@ interface Written extends TailSeries {
  * The phone's editor on the whole series `series`, opened at its occurrence
  * `slot`, as the screen holds it: its setting, its form values, the
  * exceptions an answer wrote, what the changes are measured against
- * (`answeredReference`) and the start a rule was set at (an answer's, or
- * where a repeat changed in the field, as `changeRecurrence` notes it), each
- * moved as `applyZoneApplied` moves them; a pick only where the zone button
- * opens the list (its `wait`); what a pick says
- * (`sayZonePick`), the repeat field's rule (`shownRule`) and what the save
- * writes, worked out as the screen works them out.
+ * (`answeredReference`) and the start a rule was set at (`RuleSetAt`: an
+ * answer's, or where a repeat changed in the field, as `changeRecurrence`
+ * notes it), each moved as `applyZoneApplied` moves them; a pick only where
+ * the zone button opens the list (its `wait`); what a pick says
+ * (`sayZonePick`), the rule's frame (`ruleFrames`), the repeat field's rule
+ * (`shownRule`) and the day it derives what a rule leaves to its start from
+ * (`ruleStartDay`), and what the save writes, worked out as the screen works
+ * them out (2g-3d).
  */
 async function wholeAt(series: CalendarEvent, slot: string) {
   const m = await zones();
@@ -245,7 +273,7 @@ async function wholeAt(series: CalendarEvent, slot: string) {
   };
   let exceptions: string[] | null = null;
   let reference = openedZoneReference(seeded, openedRule);
-  let ruleSetAt: string | null = null;
+  let ruleSetAt: RuleSetAt | null = null;
   const said: string[] = [];
   const calendar = calendarZoneFacts(WORK);
 
@@ -289,8 +317,29 @@ async function wholeAt(series: CalendarEvent, slot: string) {
   /** The zone the series' rule is read on, as the screen's `seriesZone`. */
   const ruleZone = (view: EventZoneView) =>
     values.allDay || !values.rrule?.trim() ? seriesZoneOf(series) : view.ruleZone;
-  /** `applyZoneApplied`. */
+  /** The rule's frame (`ruleFrames`): the series' own start, the form's
+   *  start read as the start the edit of the occurrence gives it. */
+  const frames = (fields: ClockFields) =>
+    ruleFramesOf({
+      scope: seriesRuleScope(
+        m.seriesFromSlot({
+          series: seriesAsAnswered(series, setting.zoneAnswer, values.state.ruleClock),
+          original: series,
+          slot,
+          baseline: setting.zoneBaseline,
+          allDay: values.allDay,
+          startClock: fields.startClock,
+        }),
+      ),
+      fields,
+      allDay: values.allDay,
+      ruleSetAt,
+    });
+  /** `applyZoneApplied`, with the frame the last render read
+   *  (`ruleNowRef`). */
   const apply = (applied: ZoneApplied) => {
+    const frame = frames(now().fields)?.frame ?? null;
+    const allDay = values.allDay;
     values = {
       ...values,
       state: applied.state,
@@ -306,7 +355,14 @@ async function wholeAt(series: CalendarEvent, slot: string) {
         ? {}
         : { zoneAnswer: nextZoneAnswer(setting.zoneAnswer, applied.answer) }),
     };
-    if (applied.answer !== null) ruleSetAt = applied.answer.start;
+    if (applied.answer !== null) {
+      ruleSetAt = answeredRuleSetAt(
+        applied.answer.start,
+        applied.fields,
+        allDay,
+        frame?.seriesFrame ?? false,
+      );
+    }
   };
   /** `sayZonePick`, on the form before the pick applied, as the screen's
    *  last render holds it. */
@@ -395,18 +451,12 @@ async function wholeAt(series: CalendarEvent, slot: string) {
     },
     /** All-day or the repeat switched (H8), as `switchedTimes`. A repeat
      *  changed notes the start it was set at, as `changeRecurrence`: where
-     *  the series' start stands as the fields read it (`ruleFrame`), or the
-     *  occurrence while they hold no instant. */
+     *  the series' start stands as the fields read it (`ruleFrame`), or as
+     *  noted while they hold no instant, else the slot it opened at. */
     switch(change: Partial<Pick<Values, 'allDay' | 'rrule'>>) {
       const { form, fields } = now();
       if ('rrule' in change) {
-        let written: string;
-        try {
-          written = seriesTimes(fields).times.start;
-        } catch {
-          written = slot;
-        }
-        ruleSetAt = written;
+        ruleSetAt = notedRuleStart(frames(fields)?.frame ?? null, ruleSetAt, slot, series.all_day);
       }
       const switched = switchEdgeZones(form, zoneSituationOf(asked(change)), fields);
       values = {
@@ -419,22 +469,38 @@ async function wholeAt(series: CalendarEvent, slot: string) {
       values = { ...values, fields: changeClockField(now().fields, key, value) };
     },
     /** The rule the repeat field shows (`shownRule`): moved from the
-     *  series' start as the answers leave it, or from the start an answer
-     *  set it at, to the start the save writes. */
+     *  series' start as the answers leave it, or from the start it was set
+     *  at in that frame, to the start the save writes; unmoved while the
+     *  fields name no start. */
     shownRule() {
       const { view, fields } = now();
       if (!values.rrule) return null;
-      const { base, times } = seriesTimes(fields);
-      const from = ruleSetAt ?? base.start;
+      const frame = frames(fields)?.frame ?? null;
+      if (frame === null) return values.rrule;
       const moved = movedTailRule({
         rrule: values.rrule,
         series: { tzid: ruleZone(view), all_day: series.all_day, endsByDate: false },
-        from,
-        opened: from,
-        tail: { start: times.start, all_day: values.allDay },
+        from: frame.setAt ?? frame.from,
+        opened: frame.setAt ?? frame.opened,
+        tail: { start: frame.written, all_day: values.allDay },
         calendar,
       });
       return moved.outcome === 'shifted' ? moved.rrule : values.rrule;
+    },
+    /** The day the repeat field derives what a rule leaves to its start
+     *  from (`ruleStartDay`). */
+    ruleStartDay() {
+      const { view, fields } = now();
+      return m.editorRuleStartDay({
+        editing: true,
+        original: series,
+        occurrence: slot,
+        frames: frames(fields),
+        ruleSetAt,
+        fields,
+        allDay: values.allDay,
+        zone: ruleZone(view),
+      });
     },
     /** The save's zone step. A weekday question comes back with its text and
      *  its answer, which applies, as the screen's alert; the save then runs
@@ -490,6 +556,7 @@ async function wholeAt(series: CalendarEvent, slot: string) {
     written(saved: SavedZones, view: EventZoneView, fields: ClockFields): Written {
       const { base, times } = seriesTimes(fields);
       const allDay = values.allDay;
+      const ruleSetAtHere = ruleSetAtIn(frames(fields)?.frame ?? null, ruleSetAt);
       const toSend = savedSeries(values.rrule, exceptions ?? series.recurrence?.exceptions, {
         tzid: saved.tzid,
         end_tzid: saved.end_tzid,
@@ -497,7 +564,7 @@ async function wholeAt(series: CalendarEvent, slot: string) {
       const rewritesFromStart =
         Date.parse(times.start) !== Date.parse(base.start) ||
         allDay !== base.all_day ||
-        (ruleSetAt !== null && Date.parse(ruleSetAt) !== Date.parse(times.start));
+        (ruleSetAtHere !== null && Date.parse(ruleSetAtHere) !== Date.parse(times.start));
       const ruleClock = values.state.ruleClock;
       const shift =
         ruleClock !== null && setting.zoneAnswer !== null && openedRule
@@ -508,13 +575,13 @@ async function wholeAt(series: CalendarEvent, slot: string) {
         const plan = planSeriesSplit(base, base.start, []);
         if (plan?.kind !== 'whole') throw new Error('no whole plan');
         let rule = values.rrule;
-        const set = ruleSetAt !== null || rule !== openedRule;
+        const set = ruleSetAtHere !== null || rule !== openedRule;
         if (set && rule) {
           const moved = movedTailRule({
             rrule: rule,
             series: { tzid: ruleZone(view), all_day: base.all_day, endsByDate: false },
-            from: ruleSetAt ?? base.start,
-            opened: ruleSetAt ?? base.start,
+            from: ruleSetAtHere ?? base.start,
+            opened: ruleSetAtHere ?? base.start,
             tail: { start: times.start, all_day: allDay },
             calendar,
             zone: toSend.tzid,
@@ -809,5 +876,70 @@ describe("the phone editor → what a pick says of the whole series opened from 
       subject: 'event',
       ruleDay: null,
     });
+  });
+});
+
+describe('the phone editor → the rule of the whole series opened from an occurrence, read in its frame (2g-3d)', () => {
+  it("derives what a rule leaves to its start from the series' own start, not the occurrence's", async () => {
+    deviceInBerlin();
+    const form = await wholeAt(MONDAYS, MONDAYS_DECEMBER);
+    // A monthly rule without a day names the series' day, 6 July, as the
+    // save writes it; the fields show 7 December.
+    expect(form.fields().start.date).toBe('2026-12-07');
+    expect(form.ruleStartDay()).toBe('2026-07-06');
+    // A day later moves the series a day later.
+    form.type('startDate', '2026-12-08');
+    expect(form.ruleStartDay()).toBe('2026-07-07');
+  });
+
+  it('reads the day of a series that lost its rule from its fields, as the single event it is now (H15)', async () => {
+    const { editorRuleStartDay, openedFields } = await zones();
+    // The rule went on another device; the phone opened an old occurrence,
+    // 7 December 00:30 in Berlin (the 6th in UTC), and its fields show the
+    // series' own start, in July, on this device's clock.
+    const gone = {
+      ...MONDAYS,
+      start: '2026-07-05T22:30:00.000Z',
+      end: '2026-07-05T23:30:00.000Z',
+      recurrence: null,
+    } as unknown as CalendarEvent;
+    const slot = '2026-12-06T23:30:00.000Z';
+    const fields = openedFields(gone, slot);
+    expect(fields.start.date.startsWith('2026-07-')).toBe(true);
+    const args = {
+      editing: true,
+      original: gone,
+      occurrence: slot,
+      frames: null,
+      ruleSetAt: null,
+      fields,
+      allDay: false,
+      zone: null,
+    };
+    expect(editorRuleStartDay(args)).toBe(fields.start.date);
+    // A series that still repeats reads the start it opened at, on its
+    // clock, while no frame reads its rule.
+    expect(
+      editorRuleStartDay({ ...args, original: MONDAYS, zone: 'Europe/Berlin' }),
+    ).toBe('2026-12-07');
+  });
+
+  it('moves the rule to the day a start the clock skips shows, and a rule set there stays on it', async () => {
+    deviceInBerlin();
+    const form = await wholeAt(MONDAYS, MONDAYS_DECEMBER);
+    // Sunday, 28 March 2027, 02:30: Berlin's clock skips it.
+    form.type('startDate', '2027-03-28');
+    form.type('startTime', '02:30');
+    expect(days(form.shownRule())).toBe('SU');
+    // Set there, the rule is noted on that Sunday, as the series' start
+    // the save would write for it.
+    form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=SU,WE' });
+    expect(days(form.shownRule())).toBe('SU,WE');
+    // A time the clock has leaves it on that Sunday.
+    form.type('startTime', '04:00');
+    expect(days(form.shownRule())).toBe('SU,WE');
+    const sent = savedBy(form);
+    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=SU,WE');
+    expect(seriesDayKey(sent.start, 'Europe/Berlin', false)).toBe('2026-10-25');
   });
 });

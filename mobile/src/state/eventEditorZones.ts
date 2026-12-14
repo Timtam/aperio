@@ -20,6 +20,7 @@ import {
   occurrenceUpdateOffer,
   occurrenceZonesToSave,
   openedZoneRow,
+  ruleStartDayOf,
   seriesDayKey,
   seriesTimesFromOccurrenceEdit,
   seriesZoneOf,
@@ -38,7 +39,10 @@ import {
   type FromOccurrence,
   type ImportedEvent,
   type InvitationSendOffer,
+  type RuleFrames,
+  type RuleSetAt,
   type SavedZones,
+  type SeriesFromOccurrence,
   type ZoneAnswer,
   type ZoneApplied,
   type ZoneEdge,
@@ -416,11 +420,74 @@ export function occurrenceInPlaceFollowUp(args: {
 }
 
 /**
+ * The whole series opened at its occurrence `slot`, as an edit of that
+ * occurrence carries onto it (`SeriesFromOccurrence`): `series` as the
+ * answers leave it (`seriesAsAnswered`), or the series from a cut where
+ * "this and all following" from the first occurrence rewrites it
+ * (`seriesFromCut`); and the occurrence where the answers put it
+ * (`occurrenceAsAnswered`), from the slot at the series' length
+ * (`occurrenceBefore`). The phone opens the series itself, never the
+ * occurrence's row, so the occurrence is always the series' own at the slot.
+ * Mirrors the desktop (2g-2c, 2g-3d).
+ */
+export function seriesFromSlot(args: {
+  series: CalendarEvent;
+  original: CalendarEvent;
+  slot: string;
+  baseline: string | null;
+  allDay: boolean;
+  startClock: FieldClock;
+}): SeriesFromOccurrence {
+  return {
+    series: args.series,
+    occurrence: occurrenceAsAnswered(occurrenceBefore(args.original, args.slot), args.baseline),
+    allDay: args.allDay,
+    startClock: args.startClock,
+  };
+}
+
+/**
+ * The day the repeat field derives the parts a rule leaves to its start
+ * from (a monthly or yearly day it does not name, the end it offers), as
+ * the desktop reads it (`ruleStartDayOf`): the form's start date where the
+ * rule is written from it, the series' own start where the whole series
+ * opened from an occurrence writes it there, and where no frame reads it
+ * the start it is noted at: on the series' clock (`zone`), on this
+ * device's days where the form's kind is not the series' (TODO.md B14).
+ * The desktop also reads the noted start for any occurrence, whose row may
+ * carry no rule; the phone opens the series itself, so an occurrence's rule
+ * is the stored one, and a series that lost it (H15) is the single event
+ * its fields show, read from them. `null` frames where none reads the
+ * rule.
+ */
+export function editorRuleStartDay(args: {
+  editing: boolean;
+  original: CalendarEvent | null;
+  occurrence: string | null;
+  frames: RuleFrames | null;
+  ruleSetAt: RuleSetAt | null;
+  fields: ClockFields;
+  allDay: boolean;
+  zone: string | null;
+}): string {
+  const { original } = args;
+  if (!args.editing || !original) return args.fields.start.date;
+  return ruleStartDayOf({
+    frames: args.frames,
+    ruleSetAt: args.ruleSetAt,
+    opened: args.occurrence ?? original.start,
+    fieldsDate: args.fields.start.date,
+    readsNoted: !!original.recurrence?.rrule,
+    allDay: args.allDay,
+    seriesAllDay: original.all_day ?? false,
+    zone: args.zone,
+  });
+}
+
+/**
  * The series' times a save of the whole series opened from an occurrence
- * writes: the edit of the fields read against the occurrence where the
- * answers put it (`occurrenceAsAnswered`, from the slot at the series'
- * length, `occurrenceBefore`) and carried onto `series`, the series as the
- * answers leave it (`seriesAsAnswered`). Mirrors the desktop (2g-2c).
+ * writes: the edit of the fields read against the occurrence and carried
+ * onto `series` (`seriesFromSlot`). Mirrors the desktop (2g-2c).
  */
 export function occurrenceEditTimes(args: {
   series: CalendarEvent;
@@ -431,13 +498,14 @@ export function occurrenceEditTimes(args: {
   allDay: boolean;
   startClock: FieldClock;
 }): { start: string; end: string } {
+  const from = seriesFromSlot(args);
   return seriesTimesFromOccurrenceEdit(
-    args.series,
-    seriesZoneOf(args.series),
-    occurrenceAsAnswered(occurrenceBefore(args.original, args.slot), args.baseline),
+    from.series,
+    seriesZoneOf(from.series),
+    from.occurrence,
     args.edited,
-    args.allDay,
-    args.startClock,
+    from.allDay,
+    from.startClock,
   );
 }
 
