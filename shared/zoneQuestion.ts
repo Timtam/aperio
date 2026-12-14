@@ -66,10 +66,16 @@ function unreadableEntry(name: string, t: Translate, kind: ZoneFormKind): string
 
 /** An instant on the clock of `zone` as the question says it: „Dienstag,
  *  16. Juni, 00:30“. */
-function onClock(at: string, zone: string | null, language: string): string {
+function onClock(at: string, zone: string | null, language: string, withYear = false): string {
   const timeZone = clockIntlZone(zone);
   const when = new Date(at);
-  const day = new Intl.DateTimeFormat(language, { weekday: 'long', day: 'numeric', month: 'long', timeZone });
+  const day = new Intl.DateTimeFormat(language, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    ...(withYear ? { year: 'numeric' as const } : {}),
+    timeZone,
+  });
   const time = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', timeZone });
   return `${day.format(when)}, ${time.format(when)}`;
 }
@@ -153,7 +159,10 @@ export function keepRefusedWhy(refusal: ZoneSaveRefusal, ruleZone: string | null
  *   alike) and „Jeden Dienstag, wo die Termine jetzt liegen“.
  *
  * `start` is the series' start as the form holds it, `rrule` its rule, `zone`
- * the zone chosen (`null` for UTC).
+ * the zone chosen (`null` for UTC). Where the fields hold one of the series'
+ * occurrences (`ofSeries`, the whole series opened from one), the message
+ * names that start as the series' and with its year: „In Tokio fällt der
+ * Beginn der Serie auf Dienstag, 3. November 2026, 05:00; …“.
  */
 export function weekdayQuestion(args: {
   change: SeriesClockChange;
@@ -162,6 +171,9 @@ export function weekdayQuestion(args: {
   zone: string | null;
   language: string;
   t: Translate;
+  /** The fields hold one of the series' occurrences
+   *  (`AskedClockChange.occurrenceOf`): `start` is not the start they show. */
+  ofSeries?: boolean;
   /** Asked at a save after a switch (H8, H9): with „Abbrechen“. */
   atSave?: boolean;
   /** At a save (`atSave`), why keeping the series' zone on `ruleZone` would
@@ -179,9 +191,9 @@ export function weekdayQuestion(args: {
   const ruleDays = daysOn(rrule, change.startDayBefore, language, t);
   const lines = [
     closed(
-      t('dialogs.seriesTimeZone.question.message', {
+      t(`dialogs.seriesTimeZone.question.${args.ofSeries === true ? 'messageOfSeries' : 'message'}`, {
         clock,
-        start: onClock(start, zone, language),
+        start: onClock(start, zone, language, args.ofSeries === true),
         days: ruleDays,
       }),
     ),

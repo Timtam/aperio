@@ -548,3 +548,88 @@ describe('EventDialog → "this and all following" stands on the series clock (2
     expect(calls('create_event')).toHaveLength(0);
   });
 });
+
+describe('EventDialog → the whole series opened from an occurrence stands on the series clock (2g-2c, 135a)', () => {
+  /** An occurrence as the views expand it, carrying the series' rule. */
+  const occurrence = (tzid: string | null) =>
+    ({
+      ...NEW_YORK,
+      id: 'ev-ny@2026-07-06T13:00:00.000Z',
+      series_id: 'ev-ny',
+      occurrence_start: '2026-07-06T13:00:00.000Z',
+      start: '2026-07-06T13:00:00.000Z',
+      end: '2026-07-06T14:00:00.000Z',
+      recurrence: { ...NEW_YORK.recurrence! },
+      tzid,
+      end_tzid: tzid,
+    }) as unknown as CalendarEvent;
+  const zoneButton = (edge: 'beginn' | 'ende') =>
+    screen.getByRole('button', { name: new RegExp(`^zeitzone ${edge}: `, 'i') });
+  const updated = () => (calls('update_event')[0][1] as { event: CalendarEvent }).event;
+
+  it("loads the series when it opens, and stands on its clock with both pickers", async () => {
+    deviceInBerlin();
+    onFile.series = NEW_YORK;
+    // The row says UTC; the series it belongs to says New York.
+    await open(occurrence(null), 'series');
+    await screen.findByLabelText(/^startzeit \(new york\)$/i);
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
+    expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: New York/);
+    expect(zoneButton('ende')).toHaveAccessibleName(/^Zeitzone Ende: New York/);
+  });
+
+  it('takes the loaded series on UTC over the zone the row still carries, and writes none untouched', async () => {
+    deviceInBerlin();
+    // Switched to UTC on another device; the cached row still says New York.
+    onFile.series = {
+      ...NEW_YORK,
+      recurrence: { ...NEW_YORK.recurrence! },
+      tzid: null,
+      end_tzid: null,
+    };
+    await open(occurrence('America/New_York'), 'series');
+    await screen.findByLabelText(/^startzeit \(utc\)$/i);
+    expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
+    expect(zoneButton('beginn')).toHaveAccessibleName('Zeitzone Beginn: UTC (ohne Sommerzeit)');
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().start).toBe(NEW_YORK.start);
+    expect(updated().tzid ?? null).toBeNull();
+    expect(updated().end_tzid ?? null).toBeNull();
+  });
+
+  it('says a series that cannot be loaded at the start, at once, and writes nothing', async () => {
+    deviceInBerlin();
+    onFile.fails = true;
+    await open(occurrence('America/New_York'), 'series');
+    const failure = 'Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.';
+    const field = await screen.findByDisplayValue(failure);
+    expect(field.getAttribute('aria-readonly')).toBe('true');
+    expect(announced).toContain(failure);
+    // Still on the clock the occurrence carries, not the device's, and
+    // nothing to choose.
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
+    expect(screen.queryByRole('button', { name: /^zeitzone (beginn|ende): /i })).toBeNull();
+
+    save();
+    expect((await screen.findByRole('alert')).textContent).toBe(failure);
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+
+  it('says why where the series no longer repeats, at a pick and at the save', async () => {
+    deviceInBerlin();
+    onFile.series = { ...NEW_YORK, recurrence: null };
+    await open(occurrence('America/New_York'), 'series');
+    await waitFor(() => expect(calls('get_event_by_id')).not.toHaveLength(0));
+    await act(async () => {});
+    expect(screen.queryByDisplayValue(/konnte nicht geladen werden/)).toBeNull();
+    fireEvent.click(zoneButton('beginn'));
+    await act(async () => {});
+    expect(screen.queryByRole('dialog', { name: /^zeitzone beginn$/i })).toBeNull();
+    expect(announced.some((said) => /wiederholt sich nicht mehr/.test(said))).toBe(true);
+    save();
+    await screen.findByText(/wiederholt sich nicht mehr/i);
+    expect(calls('update_event')).toHaveLength(0);
+  });
+});

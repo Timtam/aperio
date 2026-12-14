@@ -6,6 +6,7 @@ import {
   DEFAULT_RECURRENCE_CAPABILITIES,
   carryTargetKey,
   fieldInstant,
+  occurrenceOfSeries,
   seriesClockChange,
   zoneAppliedSeries,
   type CarryableFields,
@@ -40,10 +41,23 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
   const announce = (message: string) => {
     announced.push(message);
   };
-  const onFile: { groups: unknown[]; seriesRows: unknown[]; events: Record<string, unknown> } = {
+  const onFile: {
+    groups: unknown[];
+    seriesRows: unknown[];
+    events: Record<string, unknown>;
+    /** Holds every `get_event_by_id` answer back until it settles. */
+    eventGate: Promise<void> | null;
+    /** The rows `list_event_local_reminders` answers, once `privateGate`
+     *  settles. */
+    privateRows: unknown[];
+    privateGate: Promise<void> | null;
+  } = {
     groups: [],
     seriesRows: [],
     events: {},
+    eventGate: null,
+    privateRows: [],
+    privateGate: null,
   };
   /** What each `update_event` answers, in order; then the event as sent. */
   const answers: Array<(event: unknown) => Promise<unknown>> = [];
@@ -65,7 +79,12 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
       return Promise.resolve(onFile.groups);
     }
     if (command === 'get_event_by_id') {
-      return Promise.resolve(onFile.events[(payload as { id: string }).id] ?? null);
+      const found = onFile.events[(payload as { id: string }).id] ?? null;
+      return onFile.eventGate ? onFile.eventGate.then(() => found) : Promise.resolve(found);
+    }
+    if (command === 'list_event_local_reminders') {
+      const rows = onFile.privateRows;
+      return onFile.privateGate ? onFile.privateGate.then(() => rows) : Promise.resolve(rows);
     }
     if (command === 'calendar_current_user_email' || command === 'get_user_pref') {
       return Promise.resolve(null);
@@ -144,6 +163,9 @@ afterEach(() => {
   onFile.groups = [];
   onFile.seriesRows = [];
   onFile.events = {};
+  onFile.eventGate = null;
+  onFile.privateRows = [];
+  onFile.privateGate = null;
   answers.length = 0;
   announced.length = 0;
   vi.restoreAllMocks();
@@ -862,4 +884,732 @@ describe('EventDialog → a new series keeps its typed times on the new clock', 
     expect(request.tzid).toBe('America/New_York');
     expect(request.end_tzid).toBe('America/New_York');
   });
+});
+
+describe('EventDialog → the whole series opened from one of its occurrences (2g-2c, 2d-2)', () => {
+  /** Mondays and Thursdays at 21:00 in Berlin since 2 November: in Tokyo the
+   *  series starts on a Tuesday, 05:00, and the weekday question is asked. */
+  const MO_TH = {
+    ...UTC_SERIES,
+    id: 'ev-mt',
+    start: '2026-11-02T20:00:00.000Z',
+    end: '2026-11-02T21:00:00.000Z',
+    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH', exceptions: [] },
+    tzid: 'Europe/Berlin',
+    end_tzid: 'Europe/Berlin',
+  } as unknown as CalendarEvent;
+  /** Its Monday, 7 December: Tuesday, 05:00 in Tokyo. */
+  const MO_TH_DECEMBER = '2026-12-07T20:00:00.000Z';
+  /** Mondays at 16:30 in Berlin since 6 July: 23:30 the same Monday in
+   *  Tokyo, so nothing is asked; its winter occurrences stand an hour later
+   *  there until they move with the series. */
+  const MONDAYS = {
+    ...UTC_SERIES,
+    id: 'ev-mo',
+    start: '2026-07-06T14:30:00.000Z',
+    end: '2026-07-06T15:30:00.000Z',
+    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+    tzid: 'Europe/Berlin',
+    end_tzid: 'Europe/Berlin',
+  } as unknown as CalendarEvent;
+
+  /** The core's answers for moving `series` from Berlin onto Tokyo's clock. */
+  const toTokyo = (series: CalendarEvent) => {
+    const change = seriesClockChange({
+      rrule: series.recurrence!.rrule,
+      start: series.start,
+      exceptions: series.recurrence!.exceptions ?? [],
+      fromTzid: 'Europe/Berlin',
+      toTzid: 'Asia/Tokyo',
+      endsByDate: false,
+    });
+    if (change === null) throw new Error('the core gave no answer');
+    return change;
+  };
+  const changed = (answer: ReturnType<typeof toTokyo>['asNow']) => {
+    if (answer.outcome !== 'changed') throw new Error(answer.outcome);
+    return answer;
+  };
+
+  /** Opens `row`, one occurrence of `series`, as the whole series, once the
+   *  series' load has been asked for. */
+  async function openAsWholeSeries(series: CalendarEvent, row: CalendarEvent) {
+    onFile.events[series.id] = series;
+    const { EventDialog } = await import('./EventDialog');
+    render(
+      <StrictMode>
+        <EventDialog isOpen onClose={() => {}} event={row} initialScope="series" />
+      </StrictMode>,
+    );
+    await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+    await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
+    await settle();
+  }
+  const occurrence = (series: CalendarEvent, slot: string) =>
+    occurrenceOfSeries(series, slot) as unknown as CalendarEvent;
+
+  const tokyo = (field: 'startdatum' | 'startzeit') =>
+    input(new RegExp(`^${field} \\((tokyo|tokio)\\)$`, 'i'));
+  const weekday = (name: string) =>
+    (screen.getByRole('checkbox', { name }) as HTMLInputElement).checked;
+  /** A pick at the end, as `pick` makes one at the start. */
+  async function pickAtTheEnd(row: string, query: string) {
+    const button = screen.getByRole('button', { name: /^zeitzone ende: /i });
+    button.focus();
+    fireEvent.click(button);
+    const picker = await screen.findByRole('dialog', { name: /^zeitzone ende$/i });
+    fireEvent.change(within(picker).getByRole('combobox', { name: /^zeitzone suchen$/i }), {
+      target: { value: query },
+    });
+    const option = within(picker)
+      .getAllByRole('option')
+      .find((candidate) => candidate.textContent?.startsWith(row));
+    if (!option) throw new Error(`no row ${row}`);
+    await act(async () => {
+      fireEvent.mouseDown(option);
+    });
+    await settle();
+  }
+
+  it("opens the list at once: the occurrence's own start is no changed start", async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MONDAYS, occurrence(MONDAYS, '2026-12-07T15:30:00.000Z'));
+    expect(zoneButton()).toHaveAccessibleName(/^Zeitzone Beginn: Berlin/);
+    expect(screen.getByRole('button', { name: /^zeitzone ende: /i })).toBeTruthy();
+    zoneButton().focus();
+    fireEvent.click(zoneButton());
+    expect(await screen.findByRole('dialog', { name: /^zeitzone beginn$/i })).toBeTruthy();
+    expect(announced.filter((said) => /Speichere zuerst/.test(said))).toEqual([]);
+  });
+
+  it("moves the occurrence as the series moves, says it of the event, and saves the series' own start", async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MONDAYS, occurrence(MONDAYS, '2026-12-07T15:30:00.000Z'));
+    await pick('Tokyo', 'Tokyo');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    // Every Monday stands at 23:30 in Tokyo now, this one too.
+    expect(tokyo('startdatum').value).toBe('2026-12-07');
+    expect(tokyo('startzeit').value).toBe('23:30');
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatch(/Der Termin beginnt jetzt am Montag, 7\. Dezember, 23:30 auf dieser Uhr\.$/);
+    expect(announced[0]).not.toMatch(/Die Serie beginnt/);
+
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    const answer = changed(toTokyo(MONDAYS).asNow);
+    expect(sent.id).toBe('ev-mo');
+    // Measured against the occurrence's first place, the series would start
+    // an hour earlier.
+    expect(sent.start).toBe('2026-07-06T14:30:00.000Z');
+    expect(sent.end).toBe('2026-07-06T15:30:00.000Z');
+    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO');
+    expect(sent.tzid).toBe('Asia/Tokyo');
+    expect(sent.end_tzid).toBe('Asia/Tokyo');
+    expect(sent.occurrence_shift_minutes).toBe(answer.movedMinutes);
+  });
+
+  it("asks the weekday question about the series' own start, not the occurrence's", async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+    await pick('Tokyo', 'Tokyo');
+    const { dialog } = await question();
+    // The fields show 8 December: the start asked about is the series',
+    // and says so, with its year.
+    expect(dialog.textContent).toMatch(/fällt der Beginn der Serie auf Dienstag, 3\. November 2026, 05:00/);
+    expect(dialog.textContent).not.toMatch(/8\. Dezember/);
+  });
+
+  it('"wie die Regel sagt" moves the occurrence to its Monday, and the save writes the answer once', async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+    await pick('Tokyo', 'Tokyo');
+    const { dialog } = await question();
+    fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+    await settle();
+    await waitFor(() => expect(document.activeElement).toBe(zoneButton()));
+    expect(tokyo('startdatum').value).toBe('2026-12-07');
+    expect(tokyo('startzeit').value).toBe('05:00');
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatch(/Der Termin beginnt jetzt am Montag, 7\. Dezember, 05:00 auf dieser Uhr\./);
+    // The repeat field still says Mondays and Thursdays: the occurrence's
+    // move is the answer's, not a new date.
+    expect([weekday('Mo'), weekday('Do'), weekday('So'), weekday('Mi')]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    const answer = changed(toTokyo(MO_TH).asRule);
+    expect(Date.parse(sent.start)).toBe(Date.parse(answer.start));
+    expect(Date.parse(sent.end) - Date.parse(sent.start)).toBe(3_600_000);
+    expect(sent.recurrence).toEqual({ rrule: answer.rrule, exceptions: answer.exceptions });
+    expect(sent.tzid).toBe('Asia/Tokyo');
+    expect(sent.end_tzid).toBe('Asia/Tokyo');
+    expect(sent.occurrence_shift_minutes).toBe(answer.movedMinutes);
+  });
+
+  it('"wo die Termine jetzt liegen" leaves the occurrence where it is and rewrites the rule', async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+    await pick('Tokyo', 'Tokyo');
+    const { dialog } = await question();
+    fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
+    await settle();
+    expect(tokyo('startdatum').value).toBe('2026-12-08');
+    expect(tokyo('startzeit').value).toBe('05:00');
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).not.toMatch(/beginnt jetzt/);
+
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    const answer = changed(toTokyo(MO_TH).asNow);
+    expect(sent.start).toBe(MO_TH.start);
+    expect(sent.recurrence?.rrule).toBe(answer.rrule);
+    expect(answer.rrule).toBe('FREQ=WEEKLY;BYDAY=TU,FR');
+    expect(sent.tzid).toBe('Asia/Tokyo');
+  });
+
+  it('shows the rule the answer leaves, read where it put the series and the occurrence', async () => {
+    deviceInBerlin();
+    // Mondays and Thursdays at 17:30 in Berlin since 6 July: Tuesday,
+    // 00:30 in Tokyo. Its winter occurrences stand an hour later there
+    // until they move with the series; read against where the occurrence
+    // stood, the series would start on a Monday in Tokyo, and the field
+    // would move the rule back a day.
+    const late = {
+      ...MONDAYS,
+      id: 'ev-late',
+      start: '2026-07-06T15:30:00.000Z',
+      end: '2026-07-06T16:30:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH', exceptions: [] },
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(late, occurrence(late, '2026-12-07T16:30:00.000Z'));
+    await pick('Tokyo', 'Tokyo');
+    const { dialog } = await question();
+    fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
+    await settle();
+    expect(tokyo('startdatum').value).toBe('2026-12-08');
+    expect(tokyo('startzeit').value).toBe('00:30');
+    expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([false, true, false, true]);
+
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    expect(sent.start).toBe(late.start);
+    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TU,FR');
+    expect(sent.tzid).toBe('Asia/Tokyo');
+  });
+
+  it("moves the series' rule with a changed occurrence's date after an answer (197)", async () => {
+    deviceInBerlin();
+    // The provider gave the Monday of 7 December a row of its own, without
+    // a rule.
+    const own = {
+      ...MONDAYS,
+      id: 'ev-mo::rid::2026-12-07T15:30:00Z',
+      recurrence: null,
+      start: '2026-12-07T15:30:00.000Z',
+      end: '2026-12-07T16:30:00.000Z',
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(MONDAYS, own);
+    await pick('London', 'London');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect([weekday('Mo'), weekday('Di')]).toEqual([true, false]);
+    // A day later on London's clock: the series moves with it.
+    fireEvent.change(input(/^startdatum \(london\)$/i), { target: { value: '2026-12-08' } });
+    await settle();
+    expect([weekday('Mo'), weekday('Di')]).toEqual([false, true]);
+
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    expect(sent.id).toBe('ev-mo');
+    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
+    expect(sent.tzid).toBe('Europe/London');
+  });
+
+  it("names no repeat the answer kept for a changed occurrence's series", async () => {
+    deviceInBerlin();
+    // Weekly from Monday, 6 July, the day taken from its start, as Apple
+    // writes it; the provider moved the Monday of 7 December to Wednesday.
+    const weekly = {
+      ...MONDAYS,
+      id: 'ev-wk',
+      recurrence: { rrule: 'FREQ=WEEKLY', exceptions: [] },
+    } as unknown as CalendarEvent;
+    const moved = {
+      ...weekly,
+      id: 'ev-wk::rid::2026-12-07T15:30:00Z',
+      recurrence: null,
+      start: '2026-12-09T15:30:00.000Z',
+      end: '2026-12-09T16:30:00.000Z',
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(weekly, moved);
+    await pick('London', 'London');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).not.toMatch(/Wiederholt sich/);
+  });
+
+  it("says the days an answer gives a changed occurrence's series", async () => {
+    deviceInBerlin();
+    // The provider moved the Monday of 7 December to Wednesday, 9 December.
+    const moved = {
+      ...MO_TH,
+      id: 'ev-mt::rid::2026-12-07T20:00:00Z',
+      recurrence: null,
+      start: '2026-12-09T20:00:00.000Z',
+      end: '2026-12-09T21:00:00.000Z',
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(MO_TH, moved);
+    await pick('Tokyo', 'Tokyo');
+    const { dialog } = await question();
+    fireEvent.click(within(dialog).getByRole('button', { name: /wo die termine jetzt liegen$/i }));
+    await settle();
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatch(/Wiederholt sich jeden Dienstag und Freitag\.$/);
+  });
+
+  it("names the series' start at the save's question too, and saves the answer once (H9)", async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+    // A single asks nothing; repeating again on Mondays and Thursdays, the
+    // save asks (H8, H9).
+    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+      target: { value: 'NONE' },
+    });
+    await pick('Tokyo', 'Tokyo');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+      target: { value: 'WEEKLY' },
+    });
+    for (const day of ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']) {
+      if (weekday(day) !== (day === 'Mo' || day === 'Do')) {
+        fireEvent.click(screen.getByRole('checkbox', { name: day }));
+      }
+    }
+    save();
+    const dialog = await screen.findByRole('dialog', { name: 'Welcher Wochentag soll gelten?' });
+    expect(dialog.textContent).toMatch(/fällt der Beginn der Serie auf Dienstag, 3\. November 2026, 05:00/);
+    fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    const answer = changed(toTokyo(MO_TH).asRule);
+    expect(sent.id).toBe('ev-mt');
+    expect(Date.parse(sent.start)).toBe(Date.parse(answer.start));
+    expect(sent.recurrence?.rrule).toBe(answer.rrule);
+    expect(sent.tzid).toBe('Asia/Tokyo');
+  });
+
+  it("reads the days of a rewritten rule from the series' start, not from a changed occurrence's date", async () => {
+    deviceInBerlin();
+    // Mondays at 21:00 in Berlin until 1 March, the day taken from the
+    // start: Tuesdays, 05:00 in Tokyo, so nothing is asked, and the answer
+    // spells the end anew. The provider moved the Monday of 7 December to
+    // Wednesday, 9 December: Thursday in Tokyo.
+    const until = {
+      ...MO_TH,
+      id: 'ev-un',
+      recurrence: { rrule: 'FREQ=WEEKLY;UNTIL=20270301T225959Z', exceptions: [] },
+    } as unknown as CalendarEvent;
+    const moved = {
+      ...until,
+      id: 'ev-un::rid::2026-12-07T20:00:00Z',
+      recurrence: null,
+      start: '2026-12-09T20:00:00.000Z',
+      end: '2026-12-09T21:00:00.000Z',
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(until, moved);
+    await pick('Tokyo', 'Tokyo');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toMatch(/Wiederholt sich jeden Dienstag\.$/);
+  });
+
+  it('opens the list again after an answer, and a date moved afterwards moves the series from the answer, once', async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+    await pick('Tokyo', 'Tokyo');
+    const { dialog } = await question();
+    fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+    await settle();
+    zoneButton().focus();
+    fireEvent.click(zoneButton());
+    const picker = await screen.findByRole('dialog', { name: /^zeitzone beginn$/i });
+    fireEvent.keyDown(within(picker).getByRole('combobox', { name: /^zeitzone suchen$/i }), {
+      key: 'Escape',
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^zeitzone beginn$/i })).toBeNull());
+    expect(announced.filter((said) => /Speichere zuerst/.test(said))).toEqual([]);
+    // A week later on Tokyo's clock.
+    fireEvent.change(tokyo('startdatum'), { target: { value: '2026-12-14' } });
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    const answer = changed(toTokyo(MO_TH).asRule);
+    expect(Date.parse(sent.start)).toBe(Date.parse(answer.start) + 7 * 86_400_000);
+    expect(sent.recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO,TH');
+    expect(sent.tzid).toBe('Asia/Tokyo');
+    expect(sent.end_tzid).toBe('Asia/Tokyo');
+  });
+
+  it('writes an end chosen by itself where a new time rewrites the series from its start (E9, 198)', async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MONDAYS, occurrence(MONDAYS, '2026-12-07T15:30:00.000Z'));
+    // The end alone on London: a pick there takes the start along, a pick
+    // at the start then leaves it (E9). Mondays on both clocks: nothing is
+    // asked.
+    await pickAtTheEnd('London', 'London');
+    await pick('Berlin', 'Berlin');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    expect(input(/^endzeit \(london\)$/i)).toBeTruthy();
+    fireEvent.change(input(/^startzeit$/i), { target: { value: '17:00' } });
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    expect(sent.start).toBe('2026-07-06T15:00:00.000Z');
+    expect(sent.tzid).toBe('Europe/Berlin');
+    expect(sent.end_tzid).toBe('Europe/London');
+  });
+
+  it("opens the edges as the series reads them, not as a changed occurrence carries them (E9, T9)", async () => {
+    deviceInBerlin();
+    // Mondays at 16:30 in Berlin, ending on New York's clock (E7); the
+    // provider gave the occurrence of 7 December Tokyo on both edges.
+    const flight = { ...MONDAYS, end_tzid: 'America/New_York' } as unknown as CalendarEvent;
+    const own = {
+      ...flight,
+      id: 'ev-mo::rid::2026-12-07T15:30:00Z',
+      recurrence: null,
+      start: '2026-12-07T15:30:00.000Z',
+      end: '2026-12-07T16:30:00.000Z',
+      tzid: 'Asia/Tokyo',
+      end_tzid: 'Asia/Tokyo',
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(flight, own);
+    expect(screen.getByRole('button', { name: /^zeitzone ende: /i })).toHaveAccessibleName(
+      /^Zeitzone Ende: New York/,
+    );
+    // The series' end stands by itself: a pick at the start leaves it.
+    await pick('London', 'London');
+    await settle();
+    expect(input(/^endzeit \(new york\)$/i)).toBeTruthy();
+    // The series' rule stays as it is: nothing about it is said.
+    expect(announced.join(' ')).not.toMatch(/Wiederholt sich/);
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updatesSent()[0].tzid).toBe('Europe/London');
+    expect(updatesSent()[0].end_tzid).toBe('America/New_York');
+  });
+
+  it("opens the series' own edges and still takes the private reminders landing after them", async () => {
+    deviceInBerlin();
+    // The flight series ends on New York's clock (E7); the provider gave the
+    // occurrence of 7 December Tokyo on both edges, linked.
+    const flight = { ...MONDAYS, end_tzid: 'America/New_York' } as unknown as CalendarEvent;
+    const own = {
+      ...flight,
+      id: 'ev-mo::rid::2026-12-07T15:30:00Z',
+      recurrence: null,
+      start: '2026-12-07T15:30:00.000Z',
+      end: '2026-12-07T16:30:00.000Z',
+      tzid: 'Asia/Tokyo',
+      end_tzid: 'Asia/Tokyo',
+    } as unknown as CalendarEvent;
+    // Aperio's own reminder for the series, read after the series is loaded.
+    let letPrivateIn = () => {};
+    onFile.privateGate = new Promise<void>((resolve) => {
+      letPrivateIn = resolve;
+    });
+    onFile.privateRows = [
+      {
+        calendar_id: 'cal-work',
+        event_id: 'ev-mo',
+        reminders: [{ kind: { type: 'relative', minutes_before: 1440 }, sound: null }],
+        title: 'Abendrunde',
+        starts_at: MONDAYS.start,
+        updated_at: '2026-11-01T10:00:00.000Z',
+      },
+    ];
+    await openAsWholeSeries(flight, own);
+    const end = () => screen.getByRole('button', { name: /^zeitzone ende: /i });
+    expect(end()).toHaveAccessibleName(/^Zeitzone Ende: New York/);
+    await act(async () => letPrivateIn());
+    await settle();
+    expect(screen.queryAllByRole('group', { name: /Erinnerung \d/i })).toHaveLength(1);
+    expect(end()).toHaveAccessibleName(/^Zeitzone Ende: New York/);
+  });
+
+  it("asks to save a start changed before the choice first: the occurrence's own start counts", async () => {
+    deviceInBerlin();
+    await openAsWholeSeries(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+    fireEvent.change(input(/^startdatum$/i), { target: { value: '2026-12-14' } });
+    zoneButton().focus();
+    fireEvent.click(zoneButton());
+    await settle();
+    expect(screen.queryByRole('dialog', { name: /^zeitzone beginn$/i })).toBeNull();
+    expect(announced).toContain(
+      'Zeitzone Beginn nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.',
+    );
+  });
+
+  it("gives a series of days that gets times from an occurrence this device's zone (E1)", async () => {
+    deviceInBerlin();
+    // Mondays all day from 2 November, on the device's days.
+    const days = {
+      ...UTC_SERIES,
+      id: 'ev-days',
+      start: new Date(2026, 10, 2).toISOString(),
+      end: new Date(2026, 10, 3).toISOString(),
+      all_day: true,
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+      tzid: null,
+      end_tzid: null,
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(days, occurrence(days, new Date(2026, 11, 7).toISOString()));
+    fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig/i }));
+    fireEvent.change(input(/^startzeit$/i), { target: { value: '09:00' } });
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    expect(sent.id).toBe('ev-days');
+    expect(sent.all_day).toBe(false);
+    expect(sent.tzid).toBe('Europe/Berlin');
+    expect(sent.end_tzid).toBe('Europe/Berlin');
+  });
+
+  it('keeps the times of an occurrence the provider changed, and moves the series by the answer (95a)', async () => {
+    deviceInBerlin();
+    // Daily at 10:00 in Berlin since July, 8 December deleted: 17:00 in
+    // Tokyo. The provider moved the occurrence of 7 December to 10:30; it
+    // carries no rule, and none of the series' deletions.
+    const daily = {
+      ...MONDAYS,
+      id: 'ev-daily',
+      start: '2026-07-01T08:00:00.000Z',
+      end: '2026-07-01T09:00:00.000Z',
+      recurrence: { rrule: 'FREQ=DAILY', exceptions: ['2026-12-08T09:00:00.000Z'] },
+    } as unknown as CalendarEvent;
+    const moved = {
+      ...daily,
+      id: 'ev-daily::rid::2026-12-07T09:00:00Z',
+      start: '2026-12-07T09:30:00.000Z',
+      end: '2026-12-07T10:30:00.000Z',
+      recurrence: null,
+    } as unknown as CalendarEvent;
+    await openAsWholeSeries(daily, moved);
+    await pick('Tokyo', 'Tokyo');
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    // Its own times, now read in Tokyo.
+    expect(tokyo('startzeit').value).toBe('18:30');
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).not.toMatch(/beginnt jetzt/);
+    expect(announced[0]).not.toMatch(/Wiederholt sich/);
+
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const sent = updatesSent()[0];
+    const answer = changed(toTokyo(daily).asNow);
+    expect(sent.id).toBe('ev-daily');
+    expect(sent.start).toBe(daily.start);
+    expect(sent.recurrence?.rrule).toBe('FREQ=DAILY');
+    // The deletion moves with the series, as the series' own form moves it.
+    expect(answer.exceptions).toHaveLength(1);
+    expect(sent.recurrence?.exceptions).toEqual(answer.exceptions);
+    expect(sent.tzid).toBe('Asia/Tokyo');
+    expect(sent.occurrence_shift_minutes).toBe(answer.movedMinutes);
+  });
+});
+
+describe.each([
+  ['the whole series', 'series' as const],
+  ['"this and all following"', 'this_and_future' as const],
+])('EventDialog → %s from an occurrence waits for its series (2g-2c)', (_scope, scope) => {
+  /** Mondays and Thursdays at 21:00 in Berlin since 2 November. */
+  const SERIES = {
+    ...UTC_SERIES,
+    id: 'ev-mt',
+    start: '2026-11-02T20:00:00.000Z',
+    end: '2026-11-02T21:00:00.000Z',
+    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH', exceptions: [] },
+    tzid: 'Europe/Berlin',
+    end_tzid: 'Europe/Berlin',
+  } as unknown as CalendarEvent;
+  /** Its Monday, 7 December, drawn before the series moved to Berlin: the
+   *  row still says New York. */
+  const STALE = {
+    ...(occurrenceOfSeries(SERIES, '2026-12-07T20:00:00.000Z') as unknown as CalendarEvent),
+    tzid: 'America/New_York',
+    end_tzid: 'America/New_York',
+  } as unknown as CalendarEvent;
+
+  /** Opens the stale row with the series' load held back; returns what lets
+   *  it through, and what closes the editor. `series` is what the load
+   *  finds: `null` for none. */
+  async function openHeld(series: CalendarEvent | null = SERIES) {
+    let release = () => {};
+    onFile.eventGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    if (series !== null) onFile.events[SERIES.id] = series;
+    const { EventDialog } = await import('./EventDialog');
+    const editor = (isOpen: boolean) => (
+      <StrictMode>
+        <EventDialog isOpen={isOpen} onClose={() => {}} event={STALE} initialScope={scope} />
+      </StrictMode>
+    );
+    const { rerender } = render(editor(true));
+    await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+    await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
+    await settle();
+    return {
+      release: () => act(async () => release()),
+      close: () => rerender(editor(false)),
+    };
+  }
+
+  it("saves only once the series is loaded, with the series' zone, not the row's", async () => {
+    deviceInBerlin();
+    const { release } = await openHeld();
+    save();
+    await settle();
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+    await release();
+    if (scope === 'series') {
+      await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+      expect(updatesSent()[0].tzid).toBe('Europe/Berlin');
+      expect(updatesSent()[0].end_tzid).toBe('Europe/Berlin');
+      expect(updatesSent()[0].start).toBe(SERIES.start);
+    } else {
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as {
+        request: { tzid?: string | null; end_tzid?: string | null };
+      }).request;
+      expect(request.tzid).toBe('Europe/Berlin');
+      expect(request.end_tzid).toBe('Europe/Berlin');
+    }
+  });
+
+  it('saves nothing where the editor closed while the series loaded', async () => {
+    deviceInBerlin();
+    const { release, close } = await openHeld();
+    save();
+    await settle();
+    close();
+    await release();
+    // The frames the wait goes through, and a few more.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+
+  it('saves once where Save is pressed twice while the series loads', async () => {
+    deviceInBerlin();
+    const { release } = await openHeld();
+    save();
+    save();
+    await settle();
+    await release();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(calls(scope === 'series' ? 'update_event' : 'create_event')).toHaveLength(1);
+  });
+
+  it('says why, once, and writes nothing where a waiting save finds no series', async () => {
+    deviceInBerlin();
+    const { release } = await openHeld(null);
+    save();
+    await settle();
+    await release();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.',
+    );
+    // The alert says it; the load's own announcement does not say it again.
+    expect(announced.filter((said) => /konnte nicht geladen werden/.test(said))).toEqual([]);
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+
+  it('says why and writes nothing where a waiting save finds the series no longer repeating', async () => {
+    deviceInBerlin();
+    const { release } = await openHeld({ ...SERIES, recurrence: null } as unknown as CalendarEvent);
+    save();
+    await settle();
+    await release();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/wiederholt sich nicht mehr/);
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+
+  if (scope === 'series') {
+    it('keeps the focus in the dialog where the zone button it is on gives way to the 135a line', async () => {
+      deviceInBerlin();
+      const { release } = await openHeld(null);
+      screen.getByRole('button', { name: /^zeitzone ende: /i }).focus();
+      await release();
+      await settle();
+      const line = screen.getByDisplayValue(
+        'Die Serie konnte nicht geladen werden. Versuche es noch einmal, oder bearbeite nur diesen Termin.',
+      );
+      expect(document.activeElement).toBe(line);
+    });
+
+    it("keeps the focus in the dialog where a line to read becomes the series' zone button", async () => {
+      deviceInBerlin();
+      // A Microsoft 365 occurrence: its row's zones are read-only (H4), the
+      // series' are not.
+      let release = () => {};
+      onFile.eventGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      onFile.events[SERIES.id] = SERIES;
+      const { EventDialog } = await import('./EventDialog');
+      render(
+        <StrictMode>
+          <EventDialog
+            isOpen
+            onClose={() => {}}
+            event={{ ...STALE, zones_read_only: true } as unknown as CalendarEvent}
+            initialScope="series"
+          />
+        </StrictMode>,
+      );
+      await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+      await settle();
+      expect(screen.queryByRole('button', { name: /^zeitzone beginn: /i })).toBeNull();
+      screen.getByRole('textbox', { name: /^zeitzone beginn/i }).focus();
+      await act(async () => release());
+      await settle();
+      expect(document.activeElement).toBe(zoneButton());
+    });
+
+    it("opens the zone list only once the series is loaded, on the series' clock", async () => {
+      deviceInBerlin();
+      const { release } = await openHeld();
+      zoneButton().focus();
+      fireEvent.click(zoneButton());
+      await settle();
+      expect(screen.queryByRole('dialog', { name: /^zeitzone beginn$/i })).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+      await release();
+      expect(await screen.findByRole('dialog', { name: /^zeitzone beginn$/i })).toBeTruthy();
+    });
+  }
 });

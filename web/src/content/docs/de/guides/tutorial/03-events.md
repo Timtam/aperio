@@ -488,10 +488,14 @@ der Zeitzone ihres Randes:
   der Uhr deines Geräts, ohne Knöpfe für die Zeitzonen.
 - **Diesen und alle folgenden** steht in den Zeitzonen der Serie; die
   Lesefelder **Zeitzone Beginn** und **Zeitzone Ende** nennen sie, und ändern
-  lassen sie sich, wenn du die ganze Serie bearbeitest. Kann Aperio die Serie
-  dafür nicht laden, sagt der Editor es an der Stelle von **Zeitzone Beginn**
-  und speichert nicht. Versuche es dann noch einmal, oder bearbeite nur diesen
-  Termin.
+  lassen sie sich, wenn du die ganze Serie bearbeitest. Bekommen die Termine
+  Uhrzeiten, wo die Serie ganztägig war, nehmen sie die Zeitzone deines
+  Geräts, am Desktop auch, wenn du dabei die Wiederholung ausschaltest.
+  Speichert der Kalender diese Zeitzone nicht, stehen die Termine auf UTC,
+  ein einzelner Termin ohne eigene Zeitzone. Kann
+  Aperio die Serie dafür nicht laden, sagt der Editor es an der Stelle von
+  **Zeitzone Beginn** und speichert nicht. Versuche es dann noch einmal, oder
+  bearbeite nur diesen Termin.
 - Ein Termin, den du nur lesen kannst (eine Einladung, die jemand anderes
   organisiert, oder ein Termin in einem Kalender, in den Aperio nicht
   schreiben kann), steht am Desktop auf den Uhren des Termins, auch ein

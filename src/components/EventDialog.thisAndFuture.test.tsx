@@ -167,8 +167,8 @@ vi.mock('../state/useTitleSuggestions', async () => {
   );
   return { ...actual, useTitleSuggestions: () => [] };
 });
-// The rule picker, reduced to the rule it shows and two buttons: a plain
-// weekly rule, and a fortnightly one that ends after ten times.
+// The rule picker, reduced to the rule it shows and three buttons: a plain
+// weekly rule, a fortnightly one that ends after ten times, and none.
 vi.mock('./RecurrenceSelector', () => ({
   RecurrenceSelector: ({
     value,
@@ -184,6 +184,9 @@ vi.mock('./RecurrenceSelector', () => ({
       </button>
       <button type="button" onClick={() => onChange('FREQ=WEEKLY;INTERVAL=2;COUNT=10')}>
         fortnightly ten
+      </button>
+      <button type="button" onClick={() => onChange(null)}>
+        never
       </button>
     </>
   ),
@@ -201,6 +204,7 @@ afterEach(() => {
   onFile.createGate = null;
   onFile.savedId = null;
   delete (CALENDARS[0] as { recurrence_capabilities?: unknown }).recurrence_capabilities;
+  delete (CALENDARS[0] as { time_zones?: unknown }).time_zones;
   openEventGroupCarry.mockClear();
   announced.length = 0;
   vi.restoreAllMocks();
@@ -949,5 +953,138 @@ describe('EventDialog → the rule moves with "this and all following" (189, 192
     save();
     await waitFor(() => expect(calls('create_event')).toHaveLength(1));
     expect(tailRequest().recurrence?.rrule).toBe('FREQ=WEEKLY;BYDAY=MO');
+  });
+});
+
+describe('EventDialog → the zones "this and all following" writes are the core\'s (2g-2c)', () => {
+  /** Mondays all day from 15 June, on the device's days, without a zone. */
+  const DAYS = {
+    ...SERIES,
+    start: new Date(2026, 5, 15).toISOString(),
+    end: new Date(2026, 5, 16).toISOString(),
+    all_day: true,
+    recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+    tzid: null,
+    end_tzid: null,
+  } as unknown as CalendarEvent;
+  /** Mondays at 09:00 in Berlin, ending on New York's clock (E7). */
+  const FLIGHT = { ...SERIES, end_tzid: 'America/New_York' } as unknown as CalendarEvent;
+  const occurrenceOf = (series: CalendarEvent, iso: string) =>
+    ({
+      ...series,
+      id: `ev-series@${iso}`,
+      series_id: 'ev-series',
+      occurrence_start: iso,
+      start: iso,
+      end: new Date(Date.parse(iso) + Date.parse(series.end) - Date.parse(series.start)).toISOString(),
+    }) as unknown as CalendarEvent;
+  const tail = () =>
+    (calls('create_event')[0][1] as { request: CalendarEvent }).request;
+  const head = () => (calls('update_event')[0][1] as { event: CalendarEvent }).event;
+  /** All-day off, and the start at 09:00 on the fields' clock. */
+  const timesAtNine = () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
+    setStartTime('09:00');
+  };
+  const retitle = () =>
+    fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
+      target: { value: 'Neu' },
+    });
+
+  it("gives a tail without repeat that gets times this device's zone (E1)", async () => {
+    deviceInBerlin();
+    onFile.series = DAYS;
+    await open(occurrenceOf(DAYS, new Date(2026, 6, 6).toISOString()));
+    fireEvent.click(screen.getByRole('button', { name: 'never' }));
+    timesAtNine();
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(tail().recurrence ?? null).toBeNull();
+    expect(tail().all_day).toBe(false);
+    expect(tail().tzid).toBe('Europe/Berlin');
+    expect(tail().end_tzid).toBe('Europe/Berlin');
+    // The head stays the series it was.
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(head().tzid ?? null).toBeNull();
+    expect(head().recurrence?.rrule).toMatch(/UNTIL=/);
+  });
+
+  it('gives a tail with its repeat that gets times the same zone', async () => {
+    deviceInBerlin();
+    onFile.series = DAYS;
+    await open(occurrenceOf(DAYS, new Date(2026, 6, 6).toISOString()));
+    timesAtNine();
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(tail().recurrence?.rrule).toMatch(/^FREQ=WEEKLY/);
+    expect(tail().tzid).toBe('Europe/Berlin');
+    expect(tail().end_tzid).toBe('Europe/Berlin');
+  });
+
+  it("keeps the series' own end zone in the tail and the head (E7)", async () => {
+    deviceInBerlin();
+    onFile.series = FLIGHT;
+    await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
+    retitle();
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(tail().tzid).toBe('Europe/Berlin');
+    expect(tail().end_tzid).toBe('America/New_York');
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(head().tzid).toBe('Europe/Berlin');
+    expect(head().end_tzid).toBe('America/New_York');
+  });
+
+  it('writes the tail without a zone where its calendar keeps none, as the core says', async () => {
+    deviceInBerlin();
+    // A plugin's calendar that declares it stores no zones.
+    (CALENDARS[0] as { time_zones?: unknown }).time_zones = 'none';
+    onFile.series = FLIGHT;
+    await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
+    retitle();
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(tail().tzid ?? null).toBeNull();
+    expect(tail().end_tzid ?? null).toBeNull();
+  });
+
+  it('writes no zone for a tail made all-day', async () => {
+    deviceInBerlin();
+    onFile.series = FLIGHT;
+    await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /ganztägig|all day/i }));
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(tail().all_day).toBe(true);
+    expect(tail().tzid ?? null).toBeNull();
+    expect(tail().end_tzid ?? null).toBeNull();
+  });
+
+  it('keeps both zones for a tail whose repeat is cleared while it stays timed (F2)', async () => {
+    deviceInBerlin();
+    onFile.series = FLIGHT;
+    await open(occurrenceOf(FLIGHT, '2026-07-06T07:00:00.000Z'));
+    fireEvent.click(screen.getByRole('button', { name: 'never' }));
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(tail().recurrence ?? null).toBeNull();
+    expect(tail().tzid).toBe('Europe/Berlin');
+    expect(tail().end_tzid).toBe('America/New_York');
+  });
+
+  it("gives the series itself this device's zone at its first occurrence, without repeat and given times (E1)", async () => {
+    deviceInBerlin();
+    onFile.series = DAYS;
+    await open(occurrenceOf(DAYS, DAYS.start));
+    fireEvent.click(screen.getByRole('button', { name: 'never' }));
+    timesAtNine();
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(calls('create_event')).toHaveLength(0);
+    expect(head().id).toBe('ev-series');
+    expect(head().recurrence ?? null).toBeNull();
+    expect(head().all_day).toBe(false);
+    expect(head().tzid).toBe('Europe/Berlin');
+    expect(head().end_tzid).toBe('Europe/Berlin');
   });
 });

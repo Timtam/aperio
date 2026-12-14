@@ -9,9 +9,9 @@
 // "Nur dieser Termin" (`occurrenceZonesToSave`), read by that form, the drag
 // moves and the group carry. The other part only the forms the core does not
 // answer until stage 2g of DESIGN-event-time-zone.md read (the scope chosen
-// in the form, a whole series opened from an occurrence, and on the phone
+// in the form, and on the phone a whole series opened from an occurrence,
 // "Nur dieser Termin" and a form only shown, which the desktop gives the core
-// since 2g-2b and 2g-2a): the zone a series was stored on
+// since 2g-2c, 2g-2b and 2g-2a): the zone a series was stored on
 // (`storedZoneOf`), which clock the date and time fields stand on
 // (`zoneFormView`, the table under "Wo die Auswahl erscheint"), which zone a
 // new series starts with and which zone a save writes (`zonesToSave`,

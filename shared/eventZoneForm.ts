@@ -344,13 +344,13 @@ export function edgeClocksOf(view: EventZoneView): EdgeClocks {
 
 /**
  * What a form the core does not answer yet shows of its zones: the scope
- * chosen in the form, a whole series opened from an occurrence, and on the
- * phone "Nur dieser Termin" and a form only shown (H1, E11, H6; 2g brings
- * them, the desktop's form only shown since 2g-2a and its "Nur dieser
- * Termin" since 2g-2b). Nothing
- * to choose or to read; both edges on `clock`, the one the old path puts
- * the fields on until then (`zoneFormView`): this device's, or for a whole
- * series opened from an occurrence the series'.
+ * chosen in the form, and on the phone a whole series opened from an
+ * occurrence, "Nur dieser Termin" and a form only shown (H1, E11, H6; 2g
+ * brings them, the desktop's form only shown since 2g-2a, its "Nur dieser
+ * Termin" since 2g-2b and its whole series from an occurrence since
+ * 2g-2c). Nothing to choose or to read; both edges on `clock`, the one the
+ * old path puts the fields on until then (`zoneFormView`): this device's,
+ * or for a whole series opened from an occurrence the series'.
  */
 export function heldBackZoneView(clock: EdgeClock): EventZoneView {
   const edge: EdgeView = {

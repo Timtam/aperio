@@ -1162,12 +1162,14 @@ Vorschläge sind nicht aufgenommen.
       Hilfe „Die Zeitzone eines Termins“, der tote Code der alten Wege ist
       weg; damit ist 2f fertig. In 2g fallen mit `zoneFormView` auch die
       Felder seiner Ansicht, die nur noch Tests lesen, und
-      `SeriesZoneForm.chosen`. Mit 2g kommt die ganze Serie
-      aus einem Vorkommen: Sie gibt der Hülle ihren eigenen Beginn und ob
-      das Vorkommen geändert ist, erst wenn die Serie geladen ist, und
-      speichert die Serie, wie die Antwort sie lässt, auch in `ruleFrame`
-      (Feld Wiederholung, sein Satz, das Ende) gemessen an
-      `baselineStart`.
+      `SeriesZoneForm.chosen`. 2g-2c gebaut: Die ganze Serie aus einem
+      Vorkommen gibt der Hülle ihren eigenen Beginn und ob das Vorkommen
+      geändert ist, erst wenn die Serie geladen ist, und liest die Serie,
+      wie die Antwort sie lässt, auch in `ruleFrame` (Feld Wiederholung,
+      sein Satz, das Ende) gemessen an `baselineStart`. Ein geändertes
+      Vorkommen erreicht kein Weg bearbeitbar als ganze Serie, auch nach
+      2g-2d nicht; käme einer dazu, muss das Formular die Regel der Serie
+      halten (DESIGN, Absatz 2g-2c).
 - [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine

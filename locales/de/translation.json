@@ -2723,6 +2723,7 @@
         "title": "Welcher Wochentag soll gelten?",
         "titleNone": "Neue Zeitzone nicht möglich",
         "message": "In {{clock}} fällt der Beginn auf {{start}}; die Regel sagt {{days}}.",
+        "messageOfSeries": "In {{clock}} fällt der Beginn der Serie auf {{start}}; die Regel sagt {{days}}.",
         "messageNone": "Die Serie lässt sich nicht auf {{clock}} umstellen: {{reasons}}.",
         "ownDays": "ihre eigenen Tage",
         "keep": "Zeitzone nicht ändern",
