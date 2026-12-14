@@ -1010,8 +1010,8 @@ let deviceFormatter: Intl.DateTimeFormat | null = null;
  * `Europe/Kiev`, `UTC`, `+00:00`), or `null` when it reports none. The zone
  * list reads it so (decision 118a): the core resolves the name itself, and
  * a pick of the device's own zone is written in this spelling where the
- * device cannot use tzdata's (117a). {@link localTimeZone} is the same name
- * read as a series clock.
+ * device cannot use tzdata's (117a). {@link localTimeZone} reads it as a
+ * series clock, from the formatter it built first.
  *
  * Read afresh on every call, not from {@link localTimeZone}'s memoised
  * formatter: a formatter fixes its zone when it is built, and a new event

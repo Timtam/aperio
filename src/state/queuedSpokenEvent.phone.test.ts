@@ -138,7 +138,8 @@ describe('the spoken zone crosses from Swift to the app by one name', () => {
   it('names the zone "zone" in the intent\'s request and in the queue the app reads', () => {
     const swift = read('mobile/ios-app/AperioShortcuts.swift');
     const intent = swift.slice(swift.indexOf('struct CreateEventIntent'), swift.indexOf('struct CreateTaskIntent'));
-    // Anchored to the line's start, so a line commented out does not count.
+    // Anchored to the line's start, so a line commented out with `//` does
+    // not count.
     expect(intent).toMatch(/^\s*"action": "createEvent",/m);
     expect(intent).toMatch(/^\s*"zone": TimeZone\.current\.identifier,/m);
     const queue = read('mobile/src/state/queuedActions.ts');

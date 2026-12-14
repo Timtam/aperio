@@ -141,11 +141,12 @@ export interface CreateEventRequest extends NewEvent {
 }
 
 /** Create an event with the zones `request` names, as they are: every caller
- *  names its own (the editors and quick add the core's, E1; a series' tail
- *  its series', or the core's where an all-day series gets a time of day; a
- *  carved-out occurrence the ones it stood on, E6, T9; a copy, a duplicate
- *  and an import the source's, decisions 262 and 136a), so nothing stamps
- *  one here. */
+ *  names its own (the editors, quick add and a series' tail the core's: E1
+ *  for a new event; for a tail its series' while it keeps its kind, a new
+ *  event's where an all-day series gets a time of day, none where it becomes
+ *  all-day or its calendar stores none; a carved-out occurrence the ones it
+ *  stood on, E6, T9; a copy, a duplicate and an import the source's,
+ *  decisions 262 and 136a), so nothing stamps one here. */
 export const createEvent = (request: CreateEventRequest) =>
   invoke<CalendarEvent>('create_event', { request });
 

@@ -125,11 +125,12 @@ export const createEvent = async (
   request: { calendar_id: string; use_calendar_defaults?: boolean } & NewEvent,
 ): Promise<CalendarEvent> => {
   // The zones go as `request` names them: every caller names its own (the
-  // editors and quick add the core's, E1; a series' tail its series', or the
-  // core's where an all-day series gets a time of day; a carved-out
-  // occurrence the ones it stood on, E6, T9; a copy and an import the
-  // source's, decisions 262 and 136a), so nothing stamps one here. Mirrors
-  // the desktop.
+  // editors, quick add and a series' tail the core's: E1 for a new event;
+  // for a tail its series' while it keeps its kind, a new event's where an
+  // all-day series gets a time of day, none where it becomes all-day or its
+  // calendar stores none; a carved-out occurrence the ones it stood on, E6,
+  // T9; a copy and an import the source's, decisions 262 and 136a), so
+  // nothing stamps one here. Mirrors the desktop.
   let json: string;
   try {
     json = await CalFfi.createEventJson(JSON.stringify(request));

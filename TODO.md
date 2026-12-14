@@ -1209,9 +1209,11 @@ Vorschläge sind nicht aufgenommen.
       die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.
       Wechselt das Gerät die Zone, während Aperio läuft, liest es Serien von
       ganzen Tagen bis zum Neustart in der alten Zone, und ein Tag kann um
-      einen verrutschen. Neue Termine sind seit 3.1 nicht betroffen
-      (`deviceZoneName` liest frisch). Den Formatierer bei einem Zonenwechsel
-      neu bauen, ohne jede Serie auf dem Schirm einen bauen zu lassen (48a).
+      einen verrutschen. Seit 3.1 liest Aperio die Zone, die ein neuer
+      Termin mit Uhrzeit bekommt, frisch (`deviceZoneName`); eine neue
+      ganztägige Serie liest sich wie jede andere in der alten Zone. Den
+      Formatierer bei einem Zonenwechsel neu bauen, ohne jede Serie auf dem
+      Schirm einen bauen zu lassen (48a).
       Fund der Prüfrunde 2 von 3.1 (wf_b46385e4-f37).
 - [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
