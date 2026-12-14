@@ -378,9 +378,9 @@ export function rechosenForHeld(
 }
 
 /** The appointments at `rows` of a file, named as the ones `calendar` holds
- *  already: each by its title, never a count. Where `calendar` cannot take
- *  any of them for their zones (`refused`, K3) none can be checked to go in
- *  as a copy, and the sentence says only that they are unchecked. */
+ *  already: each by its title, never a count. Only those `calendar` can take
+ *  for their zones are offered as a copy; the ones it cannot (`refused`,
+ *  K3) cannot be checked, and are named apart as unchecked only. */
 export function heldSentence(
   events: readonly ImportedEvent[],
   rows: ReadonlySet<number>,
@@ -388,16 +388,24 @@ export function heldSentence(
   t: Translate,
   refused?: ReadonlyMap<number, unknown>,
 ): string {
-  const noneCheckable = rows.size > 0 && [...rows].every((index) => refused?.has(index));
-  return t(noneCheckable ? 'fileImport.held.someRefused' : 'fileImport.held.some', {
-    calendar,
-    titles: joinNames(
+  const titles = (pick: (index: number) => boolean) =>
+    joinNames(
       events
-        .filter((_, index) => rows.has(index))
+        .filter((_, index) => rows.has(index) && pick(index))
         .map((event) => t('fileImport.list.quoted', { title: event.title })),
       t,
-    ),
-  });
+    );
+  const stuck = [...rows].filter((index) => refused?.has(index));
+  if (stuck.length === 0) {
+    return t('fileImport.held.some', { calendar, titles: titles(() => true) });
+  }
+  if (stuck.length === rows.size) {
+    return t('fileImport.held.someRefused', { calendar, titles: titles(() => true) });
+  }
+  return [
+    t('fileImport.held.some', { calendar, titles: titles((index) => !refused?.has(index)) }),
+    t('fileImport.held.alsoRefused', { titles: titles((index) => !!refused?.has(index)) }),
+  ].join(' ');
 }
 
 /** What an import list says about what `calendar` holds of the file, or
@@ -505,8 +513,18 @@ export function zoneRefusedRows(
 ): Map<number, ZoneSaveRefusal> {
   const out = new Map<number, ZoneSaveRefusal>();
   if (calendar == null) return out;
+  // Asked once for each kind of row: the judgment reads only these, and a
+  // large file repeats them (review round 2).
+  const judged = new Map<string, ZoneSaveRefusal | undefined>();
   events.forEach((event, index) => {
-    const refusal = intoCalendarRefusalOf(event, calendar);
+    const key = JSON.stringify([
+      event.tzid ?? null,
+      event.end_tzid ?? null,
+      event.all_day,
+      event.recurrence?.rrule ?? null,
+    ]);
+    if (!judged.has(key)) judged.set(key, intoCalendarRefusalOf(event, calendar));
+    const refusal = judged.get(key);
     if (refusal) out.set(index, refusal);
   });
   return out;

@@ -813,10 +813,10 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   seiner Liste fehlt, oder ein Ende in einer anderen Zeitzone, wo der
   Kalender eine je Termin behält —, lässt ihre Zeile abgewählt; die Zeile
   sagt, warum, ebenso ein Hinweis unter dem Kalender. Der Rest wird
-  importiert; danach bleibt die Liste offen und nennt, was sie von dem
-  Angehakten ausgelassen hat. Wähle einen anderen Kalender, der die Liste neu
-  prüft, oder öffne diesen Termin über **Bearbeiten …** und ändere dort die
-  Zeitzone.
+  importiert; danach bleibt die Liste offen und nennt die ausgelassenen,
+  außer denen, die du selbst abgewählt hast oder die schon im Kalender
+  stehen. Wähle einen anderen Kalender, der die Liste neu prüft, oder öffne
+  diesen Termin über **Bearbeiten …** und ändere dort die Zeitzone.
 - **Ein Termin, der schon im Kalender steht** — derselbe, früher importiert
   oder doppelt geschickt —, wird an der Kennung erkannt, die ihm die Datei
   gibt, in einem lokalen, iCloud-, anderen CalDAV- oder Exchange-Kalender.

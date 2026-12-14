@@ -915,6 +915,33 @@ describe('ImportDialog → zones the calendar cannot take (K3)', () => {
     expect(announce).not.toHaveBeenCalledWith(SOME);
   });
 
+  it('drops what a change held back when another change comes first (review round 2)', async () => {
+    onlyBerlin('cal-work');
+    // What "Arbeit" holds is never answered: its sentences wait.
+    calendarRows.current = { 'cal-work': 'pending' };
+    await open({ read: withIds(ZONED) });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(announce).not.toHaveBeenCalledWith(expect.stringMatching(/kann das nicht speichern/));
+    // The note says it meanwhile.
+    expect(screen.getByText(SOME)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-home' } });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(announce).not.toHaveBeenCalledWith(expect.stringMatching(/Arbeit/));
+  });
+
+  it('says it once whose the appointments are is known, though nothing else is said', async () => {
+    onlyBerlin('cal-work');
+    // "Arbeit" sets someone else's invitations aside: no list sentence.
+    const invited: FileImport = {
+      ...ZONED,
+      events: ZONED.events.map((e) => ({ ...e, organizer: 'erika@example.org' })),
+    };
+    await open({ read: invited });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    await waitFor(() => expect(announce).toHaveBeenCalledWith(SOME));
+  });
+
   it('offers no copy of a held row it cannot take, and closes without naming it', async () => {
     onlyBerlin('cal-work');
     calendarRows.current = { 'cal-work': [{ ical_uid: 'messe-1' }] };

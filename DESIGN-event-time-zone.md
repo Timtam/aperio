@@ -3482,8 +3482,9 @@ Zeitzone“. Der andere Kalender steht vorn, weil der Editor die Zonen einer
 Einladung, die der Kalender als fremde behält (I6), nicht ändern lässt;
 „im Editor öffnen“ ist auch, was der Screenreader für den Knopf
 „Bearbeiten …“ sagt („„Messe“ im Editor öffnen“). Importiert wird der Rest;
-bleiben dabei Zeilen aus, die geschrieben werden sollten (angehakt, also
-weder von der Person abgewählt noch als vorhanden, I4), bleibt die Liste
+bleiben dabei Zeilen aus, die geschrieben werden sollten (gewählt: weder von
+der Person abgewählt noch als vorhanden, I4; eine abgelehnte Zeile wird
+abgewählt gezeigt, ihre Wahl bleibt darunter), bleibt die Liste
 offen und sagt nach dem Ergebnis „Nicht importiert, weil „Arbeit“ das nicht
 speichern kann: „Messe“ (Zeitzone New York).“ mit denselben Auswegen
 (`importedNotice`). Der Editor lehnt nach E4 ab und lässt eine andere Zone
@@ -3509,19 +3510,28 @@ Rückfrage festgelegt (Toni kann es
     steht trotzdem da, und „Importieren“ sagt, dass Aperio noch prüft. Ein
     weiterer Wechsel verwirft, was der vorige zurückhielt. Am iPhone reiht
     sich die Ansage hinter das Vorlesen der Auswahl, zu der der Fokus
-    zurückkehrt (`sayAfterFocusMove`). Ein Kalender, der alle nimmt, sagt
+    zurückkehrt (`sayAfterFocusMove`), unter Android wartet sie ebenso lange
+    (`FOCUS_SAY_DELAY_MS`). Öffnet man am Desktop den Editor, bevor die
+    Antworten da sind, geht der zurückgehaltene Satz mit der Liste verloren;
+    Hinweis und Zeilen sagen es weiter. Ein Kalender, der alle nimmt, sagt
     nichts; die Zeilen sind dann wieder angehakt.
+  - **Jede Art Zeile wird einmal beurteilt.** Das Urteil liest nur die
+    beiden Zonen, „Ganztägig“ und die Regel; gleiche Zeilen einer großen
+    Datei fragen den Kern nicht noch einmal (Prüfrunde 2).
   - **Eine Zeile, die schon dasteht und abgelehnt ist, bietet keine Kopie
-    an.** Steht jede vorhandene Zeile auch unter den abgelehnten, sagt der
-    Satz zu I4 nur „Schon in „Arbeit“: „Messe“. Abgewählt.“, ohne „wer
-    einen anwählt, importiert ihn als Kopie“; anwählen lässt sie sich nicht.
+    an.** Der Satz zu I4 bietet die Kopie nur für vorhandene Zeilen an, die
+    sich anwählen lassen, und nennt die abgelehnten danach: „Schon in
+    „Arbeit“: „Chorprobe“. Abgewählt; wer einen anwählt, importiert ihn als
+    Kopie. Auch schon dort und abgewählt: „Messe“.“ Sind alle abgelehnt,
+    heißt es nur „Schon in „Arbeit“: „Messe“. Abgewählt.“ (Prüfrunden 1
+    und 2).
   - **Ein Druck auf eine abgelehnte Zeile sagt, warum.** Am Desktop ist das
     Kästchen `aria-disabled` (kein natives `disabled`, das den Fokus
     strandet), am Handy nicht als nicht verfügbar markiert, damit seine
     Aktion „„Messe“ im Editor öffnen“ erreichbar bleibt; dort ist der Rahmen
     gestrichelt. Sehende lesen den Grund in der Zeile und im Hinweis.
   - **„Kein Termin ausgewählt.“** bekommt den Hinweis angehängt, wenn
-    angehakte Zeilen abgelehnt sind.
+    gewählte Zeilen abgelehnt sind.
   - **Am Handy verschwindet ein Hinweis, wenn der Editor sich öffnet**, wie
     am Desktop, wo die Liste unter dem Editor abgebaut wird: Er beschreibt
     die Liste, wie sie vor dem Editor war.

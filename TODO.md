@@ -1204,7 +1204,8 @@ Vorschläge sind nicht aufgenommen.
       ohne Zonen nimmt einen Termin mit Uhrzeit ohne sie (K7). 3.5 gebaut:
       Die Importliste wählt eine Zeile ab, deren Zone der Kalender nicht
       speichern kann, nennt den Grund und importiert den Rest; danach bleibt
-      sie offen und nennt die abgelehnten, „Bearbeiten“ ist der Ausweg (K3).
+      sie offen und nennt die gewählten, die ausblieben, mit den Auswegen
+      anderer Kalender oder Zeitzone im Editor (K3).
       Offen: 3.6 bis 3.9 und die Live-Messungen.
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit

@@ -519,8 +519,8 @@ function ImportList({
       writeLastUsedCalendar(calendarId);
       invalidateData();
     }
-    // The rows the calendar cannot take keep the list open, named, with
-    // "Edit …" at hand (K3).
+    // Chosen rows the calendar cannot take keep the list open, named, with
+    // another calendar and "Edit …" at hand (K3).
     const stays = importedNotice(
       {
         failed,

@@ -439,6 +439,13 @@ describe('zones the calendar cannot take (K3)', () => {
     ]);
   });
 
+  it('judges a row the file repeats like the first of its kind', () => {
+    const repeated = [...file, ...file];
+    expect([...zoneRefusedRows(repeated, calendar([BERLIN]))].map(([index]) => index)).toEqual([
+      1, 2, 6, 7,
+    ]);
+  });
+
   it('refuses nothing where the calendar takes every zone, stores none (K7) or is not known', () => {
     expect(zoneRefusedRows(file, calendar('all')).size).toBe(0);
     expect(zoneRefusedRows(file, calendar('none')).size).toBe(0);
@@ -500,8 +507,13 @@ describe('zones the calendar cannot take (K3)', () => {
     expect(heldSentence(file, new Set([1, 2]), 'Arbeit', t, refused)).toBe(
       'Schon in „Arbeit“: „New York“ und „Flug“. Abgewählt.',
     );
-    // One that can be checked keeps the way to a copy.
+    // One that can be checked keeps the way to a copy; the others are named
+    // apart (review round 2).
     expect(heldSentence(file, new Set([0, 1]), 'Arbeit', t, refused)).toBe(
+      'Schon in „Arbeit“: „Berlin“. Abgewählt; wer einen anwählt, importiert ihn als Kopie. ' +
+        'Auch schon dort und abgewählt: „New York“.',
+    );
+    expect(heldSentence(file, new Set([0, 1]), 'Arbeit', t)).toBe(
       'Schon in „Arbeit“: „Berlin“ und „New York“. Abgewählt; wer einen anwählt, importiert ihn als Kopie.',
     );
     expect(
@@ -531,6 +543,9 @@ describe('zones the calendar cannot take (K3)', () => {
         'To import it, choose another calendar, or open it in the editor and change its time zone there.',
     );
     expect(heldSentence(file, new Set([1]), 'Work', en, refused)).toBe('Already in “Work”: “New York”. Unchecked.');
+    expect(heldSentence(file, new Set([0, 2]), 'Work', en, refused)).toBe(
+      'Already in “Work”: “Berlin”. Unchecked; check one to import it as a copy. Also already there and unchecked: “Flug”.',
+    );
     expect(importRowLabel(file[1], 'tomorrow', false, false, 'Work', en, refused.get(1))).toBe(
       'New York, tomorrow, this calendar cannot store the time zone New York',
     );

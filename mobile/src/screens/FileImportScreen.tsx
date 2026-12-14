@@ -38,7 +38,7 @@ import {
 } from '@aperio/shared';
 
 import { selectableCheckState, selectableRole } from '../a11y/roles';
-import { sayAfterFocusMove } from '../a11y/said';
+import { FOCUS_SAY_DELAY_MS, sayAfterFocusMove } from '../a11y/said';
 import { createEvent, listCalendars, type Calendar } from '../api/calendar';
 import { SelectFieldButton } from '../components/SelectFieldButton';
 import { askNative } from '../components/askNative';
@@ -213,7 +213,8 @@ export default function FileImportScreen({
   // to the note under the picker. What a change brings is held back until
   // that calendar's answers are all in and said with them in one
   // announcement (review round 1), on iOS queued behind the read-out of the
-  // picker the focus returns to. Mirrors the desktop.
+  // picker the focus returns to, on Android after as long. Mirrors the
+  // desktop.
   const judgedFor = useRef<string | null>(null);
   const heldBack = useRef<string[] | null>(null);
   const unsay = useRef<() => void>(() => {});
@@ -263,16 +264,20 @@ export default function FileImportScreen({
     }
     if (said.length === 0) return;
     const sentence = said.join(' ');
+    // TalkBack, too, reads the picker the focus returns to: the sentence
+    // waits as long, as the editor's picker sentence does (review round 2).
+    let cancel: () => void;
     if (Platform.OS === 'ios') {
-      const cancel = sayAfterFocusMove(sentence);
-      const before = unsay.current;
-      unsay.current = () => {
-        before();
-        cancel();
-      };
+      cancel = sayAfterFocusMove(sentence);
     } else {
-      announce(sentence);
+      const timer = setTimeout(() => announce(sentence), FOCUS_SAY_DELAY_MS);
+      cancel = () => clearTimeout(timer);
     }
+    const before = unsay.current;
+    unsay.current = () => {
+      before();
+      cancel();
+    };
   }, [
     held,
     invitationSentence,
@@ -419,8 +424,8 @@ export default function FileImportScreen({
     await releaseWait();
     setBusy(false);
     if (done > 0 || standing.length > 0) void writeLastUsedCalendar(calendarId);
-    // The rows the calendar cannot take keep the list open, named, with
-    // "Edit …" at hand (K3).
+    // Chosen rows the calendar cannot take keep the list open, named, with
+    // another calendar and "Edit …" at hand (K3).
     const stays = importedNotice(
       {
         failed,

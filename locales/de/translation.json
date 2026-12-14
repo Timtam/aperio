@@ -3305,6 +3305,7 @@
       "none": "Nichts davon steht schon in „{{calendar}}“.",
       "some": "Schon in „{{calendar}}“: {{titles}}. Abgewählt; wer einen anwählt, importiert ihn als Kopie.",
       "someRefused": "Schon in „{{calendar}}“: {{titles}}. Abgewählt.",
+      "alsoRefused": "Auch schon dort und abgewählt: {{titles}}.",
       "row": "steht schon in „{{calendar}}“",
       "rowCopy": "steht schon in „{{calendar}}“, wird als Kopie importiert",
       "editor": "Dieser Termin steht schon in „{{calendar}}“. Anlegen legt eine Kopie an.",
