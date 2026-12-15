@@ -84,7 +84,8 @@ function viaShell(question: EventZoneQuestion): unknown {
         question.copy,
         question.calendar,
         question.occurrence ?? null,
-        question.device ?? undefined,
+        // A row without a device is answered on the core's default: none.
+        question.device ?? { zone: null, unusable: [] },
       );
   }
 }

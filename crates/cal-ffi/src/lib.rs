@@ -1081,6 +1081,7 @@ mod tests {
             "onto-copy-a-single-takes-both-zones",
             "onto-copy-an-occurrence-carved-out-is-refused-k9",
             "onto-copy-a-single-turning-timed-takes-a-new-events-zone-k12",
+            "onto-copy-an-occurrence-carrying-its-series-rule-is-a-single",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),

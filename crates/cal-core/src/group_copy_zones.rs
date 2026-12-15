@@ -1,5 +1,6 @@
 //! The zones a copy takes when a change is carried to it
-//! (DESIGN-event-time-zone.md, stage 3, step 3.6: E12, E7, K4, T10).
+//! (DESIGN-event-time-zone.md, stage 3, step 3.6: E12, E7, K4, T10; step
+//! 3.8a: K5, K9, K12).
 //!
 //! A series' START zone moves its occurrences: a series copy takes it with
 //! its own rule and times, or not at all ([`crate::zone_carry`], stage 13 of
@@ -27,11 +28,14 @@
 //! - A calendar without zones takes the copy without them, and says nothing
 //!   (K7).
 //! - One occurrence of a series copy, paired with a changed occurrence ("Nur
-//!   diesen Termin", 3.8: K5, K9), is asked as the single it is. Its
-//!   calendar keeps it inside the series, or it is carved out as an event of
-//!   its own on its series' zones and does not get the changed ones (K9,
-//!   E6); kept inside, it takes them where its calendar keeps an
-//!   occurrence's zone of its own (E11).
+//!   diesen Termin", 3.8: K5, K9), is asked as the single it is, whatever
+//!   rule its row carries (an expanded occurrence keeps its series'), as in
+//!   its own editor. Its calendar keeps it inside the series, or it is
+//!   carved out as an event of its own on its series' zones and does not
+//!   get the changed ones (K9, E6); kept inside, it takes them where its
+//!   calendar keeps an occurrence's zone of its own (E11). Either way it is
+//!   named only where an edge would move: one already on the changed
+//!   event's zones says nothing, as a whole copy.
 //! - Then the calendar, as the editor's save judges a pick: the start's zone
 //!   it cannot store, then the end's (E4), two clocks where it keeps no end
 //!   of its own (T4), a zone taken away where it cannot (H3).
@@ -39,9 +43,10 @@
 //! A refused copy still gets the other fields, and the surfaces name it
 //! (146a). No edge gets the device's zone, with one exception (K12): a
 //! single turning timed with the changed event, whose calendar cannot take
-//! the changed event's zones, has times and needs a zone, so it takes the
-//! one a new event takes in its calendar (E1). A series turning timed that
-//! way stays all-day and gets the texts only: its occurrences would move.
+//! the changed event's zones or which is carved out of its series, has
+//! times and needs a zone, so it takes the one a new event takes in its
+//! calendar (E1). A series turning timed that way stays all-day and gets
+//! the texts only: its occurrences would move.
 //!
 //! Pinned by `tests/fixtures/eventZoneForm.json` (op `ontoCopy`), which both
 //! surfaces replay through the event zone form's door.
@@ -138,6 +143,18 @@ pub fn zones_onto_copy(
     if !turns_timed && !start_changed && !end_changed {
         return CopyZones::Unchanged;
     }
+    // An occurrence is the single it is, whatever rule its row carries (an
+    // expanded occurrence keeps its series'), as in its own editor.
+    let single;
+    let copy = if occurrence.is_some() && copy.recurrence.is_some() {
+        single = EventZoneOpened {
+            recurrence: None,
+            ..copy.clone()
+        };
+        &single
+    } else {
+        copy
+    };
 
     // Row facts.
     let copy_repeats = copy
@@ -186,23 +203,6 @@ pub fn zones_onto_copy(
         }
     };
 
-    if let Some(occurrence) = occurrence {
-        // Carved out, the occurrence stands on its series' zones (K9, E6).
-        if !occurrence.in_place {
-            return on_default(ZoneCarryRefusal::CarvedOut);
-        }
-        // Kept inside, it stands on its series' zone where its calendar
-        // keeps none of its own (E11). Turning timed alone it is not named:
-        // its own editor would give it no zone and say nothing (T10).
-        if !calendar.occurrence_zone {
-            return if start_changed || end_changed {
-                refused(ZoneCarryRefusal::OccurrenceZone)
-            } else {
-                CopyZones::Unchanged
-            };
-        }
-    }
-
     // The edges picked: those whose zone changed and that are not on that
     // clock already (`kept_on` in the editor: a name tzdata does not know is
     // on none).
@@ -234,6 +234,24 @@ pub fn zones_onto_copy(
     if !start_picked && !end_picked {
         return CopyZones::Unchanged;
     }
+    if let Some(occurrence) = occurrence {
+        // An edge would move. Carved out, the occurrence stands on its
+        // series' zones (K9, E6).
+        if !occurrence.in_place {
+            return on_default(ZoneCarryRefusal::CarvedOut);
+        }
+        // Kept inside, it stands on its series' zone where its calendar
+        // keeps none of its own (E11). Turning timed alone it is not named:
+        // its own editor would give it no zone and say nothing (T10).
+        if !calendar.occurrence_zone {
+            return if start_changed || end_changed {
+                refused(ZoneCarryRefusal::OccurrenceZone)
+            } else {
+                CopyZones::Unchanged
+            };
+        }
+    }
+
     let edge = |picked: bool, zone: &Option<String>| EdgeState {
         chosen: picked.then(|| PickedZone { tzid: zone.clone() }),
         alone: true,
@@ -728,6 +746,53 @@ mod tests {
         );
         assert_eq!(
             onto_occurrence(&after, &BOTH, &copy, &occurrence_calendar(false), IN_PLACE),
+            refused(ZoneCarryRefusal::OccurrenceZone)
+        );
+        // An expanded occurrence keeps its series' rule: it is still the
+        // single it is, not a series (K4).
+        let expanded = EventZoneOpened {
+            recurrence: series(Some(BERLIN), Some(BERLIN)).recurrence,
+            ..copy.clone()
+        };
+        assert!(expanded.recurrence.is_some());
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &BOTH,
+                &expanded,
+                &occurrence_calendar(true),
+                IN_PLACE
+            ),
+            changed(Some(NEW_YORK), Some(NEW_YORK))
+        );
+    }
+
+    /// An occurrence already on the changed event's zones moves no edge, so
+    /// it is not named, wherever its calendar puts it: as a whole copy.
+    #[test]
+    fn an_occurrence_already_on_the_zones_says_nothing() {
+        let after = zones(Some(NEW_YORK), Some(NEW_YORK));
+        let on_them = single(Some(NEW_YORK), Some(NEW_YORK));
+        for (calendar, occurrence) in [
+            (occurrence_calendar(true), CARVED_OUT),
+            (occurrence_calendar(false), IN_PLACE),
+            (occurrence_calendar(true), IN_PLACE),
+        ] {
+            assert_eq!(
+                onto_occurrence(&after, &BOTH, &on_them, &calendar, occurrence),
+                CopyZones::Unchanged
+            );
+        }
+        // One edge off the clock is enough to name it.
+        let end_apart = single(Some(NEW_YORK), Some(BERLIN));
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &BOTH,
+                &end_apart,
+                &occurrence_calendar(false),
+                IN_PLACE
+            ),
             refused(ZoneCarryRefusal::OccurrenceZone)
         );
     }

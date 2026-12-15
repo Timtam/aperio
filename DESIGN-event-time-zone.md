@@ -61,7 +61,8 @@ Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
 geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.7 sind gebaut (3.7 in
-3.7a und 3.7b), offen sind 3.8 bis 3.10 und die Live-Messungen.
+3.7a und 3.7b), von 3.8 die ersten beiden von drei Schritten (3.8a und
+3.8b); offen sind 3.8c bis 3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3646,7 +3647,9 @@ bekommt, urteilt der Kern für jede Kopie:
     Kopie, weil die Serie vorher keine war). Dann ein Kalender ohne Zonen: nichts, ohne
     Satz (K7). Dann der Kalender wie oben. Eine Kopie, die mit dem
     geänderten Termin von ganztägig auf Uhrzeiten wechselt, bekommt beide
-    Zonen (T10).
+    Zonen (T10). Seit 3.8a bekommt ein Einzeltermin, der so Uhrzeiten
+    bekommt und dessen Kalender die Zonen nicht nehmen kann, die Zone
+    eines neuen Termins (K12).
 
 `ZoneCarryRefusal` gilt für beide Wege und hat fünf neue Gründe:
 `a_series`, `zones_read_only`, `end_zone_not_storable`, `end_zone`,
@@ -3879,17 +3882,20 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     jetzt, dass der Rest auf der gewählten Zone speichert. Das Zurücksetzen
     bleibt, damit eine spätere Antwort vom Stand vor der ersten aus misst.
 
-**3.8 gebaut, Mitziehen im Kern zu einem Vorkommen und ab einem Vorkommen
-(K5, K9 bis K13):** in drei Schritten, ohne Aufrufer; die Dialoge folgen
-mit 3.9.
+**3.8, Mitziehen im Kern zu einem Vorkommen und ab einem Vorkommen (K5, K9
+bis K13):** in drei Schritten, ohne Aufrufer: 3.8a das Urteil über ein
+Vorkommen einer Kopie, 3.8b das Mitziehen zu einem Vorkommen, 3.8c das
+Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9.
 
 - **3.8a, das Urteil über ein Vorkommen einer Kopie.** `zones_onto_copy`
   (Frage `ontoCopy`) nimmt zwei neue Angaben, beide mit Vorgabe, also ohne
   neue Tür. `occurrence` sagt für eine Serie als Kopie bei „Nur diesen
   Termin“, ob ihr Vorkommen in der Serie bleibt (`in_place`, K9); `device`
   ist das Gerät für K12. Das Vorkommen wird als der Einzeltermin gefragt,
-  der es ist. Die Reihenfolge: die Fakten der Zeile (ganztägig, H4), ein
-  Kalender ohne Zonen (K7, still), herausgelöst (`carved_out`, K9: der
+  der es ist, auch wo seine Zeile die Regel seiner Serie trägt
+  (Prüfrunde 1). Die Reihenfolge: die Fakten der Zeile (ganztägig, H4), ein
+  Kalender ohne Zonen (K7, still), Ränder schon auf den neuen Zonen
+  (still), herausgelöst (`carved_out`, K9: der
   Termin an seiner Stelle steht auf den Zonen der Serie, E6), in der Serie
   ohne eigene Zone (`occurrence_zone`, E11), dann der Kalender wie beim
   Speichern im Editor (E4, T4, H3). Neu ist die Antwort `onDefault` (K12):
@@ -3900,7 +3906,7 @@ mit 3.9.
   zwei neue Gründe mit Sätzen, und ein Test hält fest, dass jeder Grund
   außer dem der Regel einen Satz hat: Der Schlüssel wird aus dem Grund
   gebaut, und ein fehlender würde als Schlüssel vorgelesen.
-  `eventZoneForm.json` hat neun neue Zeilen.
+  `eventZoneForm.json` hat zwölf neue Zeilen.
 - **3.8b, ein Plan je Kopie für „Nur diesen Termin“.** `pairedOccurrence`
   in `shared/seriesSplit.ts`, neben `firstOccurrenceFrom`, findet das
   Vorkommen der Kopie, das für den geänderten Termin steht: das nächste
@@ -3929,7 +3935,13 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     Genannt wird es nur, wo sich eine Zone geändert hat.
   - **Ein herausgelöstes ganztägiges Vorkommen, das Uhrzeiten bekommt,** ist
     ein Einzeltermin und bekommt nach K12 die Zone eines neuen Termins:
-    Seine Serie hat dort keine Zonen.
+    Seine Serie hat dort keine Zonen. Der Satz zu `carved_out` sagt darum
+    nur, dass der Kalender den Termin als eigenen Termin herauslöst
+    (Prüfrunde 1), nicht, auf welcher Zone er danach steht.
+  - **Ein Vorkommen, das schon auf den neuen Zonen steht, wird nicht
+    genannt** (Prüfrunde 1), wo immer sein Kalender es hinlegt, wie eine
+    ganze Kopie auf ihnen (3a): Herausgelöst und in der Serie ohne eigene
+    Zone wird nur gefragt, wo ein Rand wechseln würde.
   - **Die Sätze zu K4 und K12 und der Satz ohne „Ihre Zeiten bleiben“**
     kommen mit 3.9 in die Dialoge, wo sie gebraucht werden. 3.8a bringt nur
     die Sätze der beiden neuen Gründe, weil deren Schlüssel aus dem Grund
