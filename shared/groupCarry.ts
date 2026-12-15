@@ -32,7 +32,7 @@ import type { EventGroup } from './eventGroups';
 import { endsByDateOf, seriesZoneOf, type RecurringEventLike } from './recurrence';
 import { calendarZoneFacts, zonesOntoCopy } from './eventZoneForm';
 import { occurrenceWrite, type ExceptionCalendar } from './occurrenceWrite';
-import { pairedOccurrence, pairs } from './seriesSplit';
+import { onDayNamedBy, pairedOccurrence, pairs } from './seriesSplit';
 import {
   calendarZonesOf,
   occurrenceZonesToSave,
@@ -337,9 +337,10 @@ function zonesToWrite(
  * (where a single copy an earlier carry moved with it stands). The copy's
  * occurrence keeps its own times unless the edit changed them, and then
  * takes the changed occurrence's instants, both edges (`occurrenceCarryRow`);
- * where it is of the other kind (paired by its day), it takes the move
- * instead, in whole days where it is all-day, and keeps its own length
- * (`futureCarryRow`'s narrowings). The zones are the core's verdict on that
+ * where it is of the other kind, all-day against a time of day, it goes to
+ * the day the changed occurrence now stands on, keeping its own kind, its
+ * own hour and its own length (`onDayNamedBy`). The zones are the core's
+ * verdict on that
  * occurrence (`zonesOntoCopy`, K5, K9, E11, K12). `device` is this device,
  * for a single turning timed (K12).
  */
@@ -364,12 +365,24 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
     ? [...new Set<CarryField>([...input.changed, 'start', 'end'])]
     : input.changed;
   const carried = { after: after.zone ?? null, changed, repeats: false };
-  // A copy's occurrence of the other kind than the changed one ends (paired
-  // by its day) cannot take its instants: an all-day row at 16:00, a meeting
-  // stretched from midnight to midnight. It takes the move, in whole days
-  // where it is all-day, and keeps its own length.
-  const otherKind = (row: { all_day: boolean }) =>
-    times && !changed.includes('all_day') && row.all_day !== after.all_day;
+  // A copy's occurrence of the other kind than the changed one ends cannot
+  // take its instants: an all-day row at 16:00, a meeting stretched from
+  // midnight to midnight. It goes to the day the changed one now stands on,
+  // as it is: the day pairs the two kinds (`pairs`), not a move rounded to
+  // days, which a same-day move to the evening would round to the next.
+  const build = (row: T, own: string): T | null => {
+    if (!times || changed.includes('all_day') || row.all_day === after.all_day) {
+      return occurrenceCarryRow(row, own, after, changed);
+    }
+    const kept = occurrenceCarryRow(
+      row,
+      own,
+      after,
+      changed.filter((field) => field !== 'start' && field !== 'end'),
+    );
+    const placed = kept && onDayNamedBy(kept, after);
+    return kept && placed && { ...kept, ...placed };
+  };
   if (!copy.recurrence?.rrule) {
     // A single is its own only occurrence: the same appointment where it
     // stands near the changed one (K10), or near where that stood before
@@ -381,9 +394,7 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
       pairs(single, { at, allDay: slotAllDay }) ||
       pairs(single, { at: Date.parse(before.start), allDay: before.all_day });
     if (!near) return { kind: 'none', reason: 'no_occurrence' };
-    const row = otherKind(copy)
-      ? futureCarryRow(copy, copy.start, before, after, changed)
-      : carryOnto(copy, after, changed);
+    const row = build(copy, copy.start);
     if (row === null) return { kind: 'none', reason: 'unreadable' };
     const verdict = zonesOntoCopy(carried, copy, calendar, null, device);
     return { kind: 'single', row, zones: zonesToWrite(verdict, copy, row), verdict };
@@ -393,10 +404,7 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
   // The occurrence as it stands: the provider's row where it was changed
   // before, else the series at its slot.
   const kept = paired.row;
-  const [master, own] = kept === null ? [copy, paired.slot] : [kept, kept.start];
-  const built = otherKind(master)
-    ? futureCarryRow(master, own, before, after, changed)
-    : occurrenceCarryRow(master, own, after, changed);
+  const built = kept === null ? build(copy, paired.slot) : build(kept, kept.start);
   if (built === null) return { kind: 'none', reason: 'unreadable' };
   const from = kept ?? copy;
   const write = occurrenceWrite({

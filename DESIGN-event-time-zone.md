@@ -3981,14 +3981,27 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     (`occurrence_carry_fields`), beide, auch wo nur Beginn oder Ende sich
     änderte (Prüfrunde 1 von 3.8b): Ihr eigener Beginn mit dem neuen Ende
     könnte vor dem Beginn enden.
-  - **Eine Kopie der anderen Art bekommt die Verschiebung** (Prüfrunde 2
-    von 3.8b): Ist sie ganztägig und der geänderte Termin nicht (oder
-    umgekehrt), wurden beide über den Tag gepaart, und seine Zeitpunkte
-    wären nicht ihre: ein ganztägiger Termin um 16 Uhr, eine Besprechung
-    von Mitternacht bis Mitternacht. Sie wird verschoben wie beim Mitziehen
-    von „Diesen und alle folgenden“ (`future_carry_fields`): ganztägig um
-    ganze Tage, und sie behält ihre eigene Länge. Wird sie dabei selbst
-    ganztägig oder bekommt Uhrzeiten, gelten die Zeitpunkte des Termins.
+  - **Eine Kopie der anderen Art kommt auf den neuen Tag** (Prüfrunden 2
+    und 3 von 3.8b): Ist sie ganztägig und der geänderte Termin nicht (oder
+    umgekehrt), wären seine Zeitpunkte nicht ihre: ein ganztägiger Termin
+    um 16 Uhr, eine Besprechung von Mitternacht bis Mitternacht. Sie kommt
+    auf den Tag des Geräts, an dem der Termin jetzt steht, und behält ihre
+    Art, ihre Uhrzeit und ihre Länge (`onDayNamedBy`). Gezählt wird in
+    Kalendertagen, nicht in einer auf Tage gerundeten Verschiebung: Die
+    würde eine Besprechung, die am selben Tag auf 21:30 Uhr rückt, auf den
+    nächsten Tag runden, und über die Zeitumstellung landete ein
+    ganztägiger Termin eine Stunde vor seiner Mitternacht, also am Vortag.
+    Wird die Kopie dabei selbst ganztägig oder bekommt Uhrzeiten, gelten
+    die Zeitpunkte des Termins.
+  - **Ein Vorkommen, das bleibt, wie es ist, wird trotzdem geschrieben**
+    (Prüfrunde 3 von 3.8b), wie bisher jede Kopie: Rückt der Termin am
+    selben Tag, bleibt eine ganztägige Kopie, wo sie ist, und wird an Ort
+    und Stelle oder herausgelöst geschrieben. Herausgelöst bleibt sie so
+    bei einem herausgelösten Termin. Ob das Angebot in 3.9 sie nennt,
+    entscheidet 3.9.
+  - **Wo ein Platz einen Tag nennt, sagt jeder Aufrufer** (Prüfrunde 3
+    von 3.8b): `pairedOccurrence` nimmt es ohne Vorgabe, wie
+    `occurrenceCarryFor`; die Art der Kopie war die falsche Vorgabe.
   - **Geschrieben werden die Zonen des Urteils,** wo es welche nennt
     (`changed`, `onDefault`), sonst die, auf denen das Vorkommen oder der
     Einzeltermin stand (E6, T9).
