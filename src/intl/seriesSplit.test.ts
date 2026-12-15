@@ -10,6 +10,7 @@ import {
 } from '../wasm/coreRules';
 
 import {
+  answeredTail,
   asNewSeries,
   firstOccurrenceFrom,
   newSeriesRecurrence,
@@ -26,6 +27,7 @@ import {
   deviceZoneFacts,
   deviceZoneName,
   movedTailRule,
+  nextZoneAnswer,
   tailSeriesFor,
   TailShiftRefusedError,
   seriesEndOf,
@@ -2564,5 +2566,371 @@ describe('rowsWithMovedSlots (95a)', () => {
   it('moves nothing for a master without a rule, or rows that name no slot', () => {
     expect(zoneSlotMoves({ ...lost, recurrence: null }, rows, 'Europe/Berlin', -1380, false)).toEqual([]);
     expect(zoneSlotMoves(lost, [{ ...lost, recurrence: null }], 'Europe/Berlin', -1380, false)).toEqual([]);
+  });
+});
+
+// Step 3.7 (K8, DESIGN-event-time-zone.md): "this and all following" with a
+// zone of its own. The tail is moved as a series of its own that starts at
+// the cut, then written as the whole series is.
+describe('answeredTail: the tail on the clock an answer chose (K8)', () => {
+  /** A series that lost its Berlin zone: Mondays 23:30 UTC from 2 November,
+   *  ten times. The 30 November occurrence was deleted; the 7 December one
+   *  was changed, and Exchange lists its slot among the exceptions; the 14
+   *  December one was deleted, kept as a cancelled row as Google keeps it. */
+  const lost = {
+    id: 'ev-1',
+    start: '2026-11-02T23:30:00.000Z',
+    end: '2026-11-03T00:00:00.000Z',
+    all_day: false,
+    recurrence: {
+      rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=10',
+      exceptions: ['2026-11-30T23:30:00Z', '2026-12-07T23:30:00Z'],
+    },
+    tzid: null as string | null,
+    end_tzid: null as string | null,
+  };
+  const rows = [
+    rowOf('2026-12-07T23:30:00Z', {
+      start: '2026-12-08T08:00:00.000Z',
+      end: '2026-12-08T08:30:00.000Z',
+    }),
+    rowOf('2026-12-14T23:30:00Z', undefined, { cancelled: true }),
+  ];
+  const berlin = { tzid: 'Europe/Berlin' };
+  /** Berlin as the rule says, asked as the editor asks it: at the cut, with
+   *  the rule as the repeat field shows it (its COUNT from the series'
+   *  first occurrence, 121) and the series' exceptions. */
+  const answerAt = (cut: string) => {
+    const answer = seriesClockChange({
+      rrule: lost.recurrence.rrule,
+      start: cut,
+      exceptions: lost.recurrence.exceptions,
+      fromTzid: null,
+      toTzid: 'Europe/Berlin',
+      endsByDate: false,
+    })?.asRule;
+    if (answer?.outcome !== 'changed') throw new Error('the core gave no answer');
+    return nextZoneAnswer(null, answer);
+  };
+  /** A plan's deletions as instants: the core and the rows spell them
+   *  differently (one instant, three spellings). */
+  const deletedOf = (plan: WholeSeriesPlan) => plan.deleted.map((slot) => new Date(slot).toISOString());
+
+  it('moves a cut tail onto the new clock, its deletions with it, and cuts its COUNT once', () => {
+    const cut = '2026-11-16T23:30:00.000Z';
+    const plan = cutOf(planSeriesSplit(lost, cut, rows));
+    expect(plan.occurrencesBefore).toBe(2);
+    const answer = answerAt(cut);
+    // Every occurrence onto Monday 00:30 Berlin, a day less 60 minutes back.
+    expect(answer.movedMinutes).toBe(-1380);
+    const tail = answeredTail({
+      master: lost,
+      plan,
+      cutoffIso: cut,
+      rows,
+      answer,
+      ruleClock: berlin,
+      endsByDate: false,
+    });
+    if (tail === undefined) throw new Error('no answered tail');
+    expect(tail.series).toMatchObject({
+      id: 'ev-1',
+      start: '2026-11-15T23:30:00Z',
+      end: '2026-11-16T00:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=8' },
+      tzid: 'Europe/Berlin',
+    });
+    // The whole tail from its own start; the deleted and the cancelled
+    // occurrences on the new clock, the changed one no deletion. A new
+    // series keeps no exception for a row: the changed occurrence comes
+    // back at its usual time, as after a split without a zone.
+    expect(tail.plan).toMatchObject({ kind: 'whole', occurrencesBefore: 2, standing: [] });
+    expect(deletedOf(tail.plan)).toEqual(['2026-11-29T23:30:00.000Z', '2026-12-13T23:30:00.000Z']);
+    const written = (rule?: { form: string; opened: string; touched: boolean }) =>
+      tailSeriesFor({
+        master: tail.series,
+        cutoffIso: tail.series.start,
+        plan: tail.plan,
+        tail: { start: tail.series.start, all_day: false },
+        opened: tail.series.start,
+        rule,
+        whole: true,
+        endsByDate: false,
+      });
+    const expected = {
+      recurrence: {
+        rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=8',
+        exceptions: ['2026-11-29T23:30:00.000Z', '2026-12-13T23:30:00.000Z'],
+      },
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    };
+    // The rule as stored, and the answer's as the editor hands it on (the
+    // series' COUNT): eight occurrences either way, never six.
+    expect(written()).toEqual(expected);
+    expect(written({ form: answer.rrule, opened: lost.recurrence.rrule, touched: true })).toEqual(expected);
+  });
+
+  it('keeps a changed occurrence standing where nothing comes before the cut', () => {
+    const cut = lost.start;
+    const plan = wholeOf(planSeriesSplit(lost, cut, rows));
+    const tail = answeredTail({
+      master: lost,
+      plan,
+      cutoffIso: cut,
+      rows,
+      answer: answerAt(cut),
+      ruleClock: berlin,
+      endsByDate: false,
+    });
+    if (tail === undefined) throw new Error('no answered tail');
+    expect(tail.series).toMatchObject({
+      start: '2026-11-01T23:30:00Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=10' },
+      tzid: 'Europe/Berlin',
+    });
+    // Written in place: the row of the changed occurrence stands in for its
+    // slot, now on the new clock, and keeps its exception (122).
+    expect(tail.plan).toMatchObject({ kind: 'whole', occurrencesBefore: 0, standing: ['2026-12-06T23:30:00Z'] });
+    expect(deletedOf(tail.plan)).toEqual(['2026-11-29T23:30:00.000Z', '2026-12-13T23:30:00.000Z']);
+  });
+
+  it('leaves the head its own rows: one changed before the cut is no occurrence of the tail', () => {
+    const cut = '2026-11-16T23:30:00.000Z';
+    const withHead = [
+      rowOf('2026-11-09T23:30:00Z', { start: '2026-11-10T08:00:00.000Z', end: '2026-11-10T08:30:00.000Z' }),
+      ...rows,
+    ];
+    const plan = cutOf(planSeriesSplit(lost, cut, withHead));
+    const tail = answeredTail({
+      master: lost,
+      plan,
+      cutoffIso: cut,
+      rows: withHead,
+      answer: answerAt(cut),
+      ruleClock: berlin,
+      endsByDate: false,
+    });
+    if (tail === undefined) throw new Error('no answered tail');
+    // Planned as without that row: the head keeps it, the tail never sees it.
+    expect(tail.plan).toMatchObject({ kind: 'whole', occurrencesBefore: 2, standing: [] });
+    expect(deletedOf(tail.plan)).toEqual(['2026-11-29T23:30:00.000Z', '2026-12-13T23:30:00.000Z']);
+  });
+
+  it("never carries the head's deletion onto the moved tail's first occurrence", () => {
+    // Mondays and Tuesdays 23:30 UTC from 26 October, the Monday of 2
+    // November deleted. Berlin as the rule says moves each a day less an
+    // hour back, so the tail cut at the Tuesday after it starts on the slot
+    // of that deleted Monday, which the head keeps.
+    const pair = {
+      ...lost,
+      start: '2026-10-26T23:30:00.000Z',
+      end: '2026-10-27T00:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TU;COUNT=10', exceptions: ['2026-11-02T23:30:00Z'] },
+    };
+    const cut = '2026-11-03T23:30:00.000Z';
+    const answer = (series: typeof pair) => {
+      const changed = seriesClockChange({
+        rrule: series.recurrence.rrule,
+        start: cut,
+        exceptions: series.recurrence.exceptions,
+        fromTzid: null,
+        toTzid: 'Europe/Berlin',
+        endsByDate: false,
+      })?.asRule;
+      if (changed?.outcome !== 'changed') throw new Error('the core gave no answer');
+      expect(changed.movedMinutes).toBe(-1380);
+      return nextZoneAnswer(null, changed);
+    };
+    const tailOf = (series: typeof pair, seriesRows: typeof rows) => {
+      const tail = answeredTail({
+        master: series,
+        plan: cutOf(planSeriesSplit(series, cut, seriesRows)),
+        cutoffIso: cut,
+        rows: seriesRows,
+        answer: answer(series),
+        ruleClock: berlin,
+        endsByDate: false,
+      });
+      if (tail === undefined) throw new Error('no answered tail');
+      return tail;
+    };
+    // Deleted by an exception, as most calendars keep it.
+    const byException = tailOf(pair, []);
+    expect(byException.series.start).toBe('2026-11-02T23:30:00Z');
+    expect(byException.series.recurrence?.exceptions).toEqual([]);
+    expect(deletedOf(byException.plan)).toEqual([]);
+    // Deleted as a cancelled row, as Google keeps it.
+    const byRow = tailOf({ ...pair, recurrence: { ...pair.recurrence, exceptions: [] } }, [
+      rowOf('2026-11-02T23:30:00Z', undefined, { cancelled: true }),
+    ]);
+    expect(byRow.series.start).toBe('2026-11-02T23:30:00Z');
+    expect(deletedOf(byRow.plan)).toEqual([]);
+  });
+
+  it("keeps a series of days' row spelled at UTC midnight, hours before the cut (within half a day)", () => {
+    // Mondays all day from 2 November, at New York's midnight; the first
+    // was changed, Exchange lists its slot among the exceptions and its row
+    // is named by the date at UTC midnight (decision 95).
+    const days = {
+      ...lost,
+      all_day: true,
+      start: '2026-11-02T05:00:00.000Z',
+      end: '2026-11-03T05:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=10', exceptions: ['2026-11-02T05:00:00Z'] },
+    };
+    const dayRows = [rowOf('2026-11-02T00:00:00Z', { start: '2026-11-03T05:00:00.000Z', end: '2026-11-04T05:00:00.000Z' }, { all_day: true })];
+    const tail = answeredTail({
+      master: days,
+      plan: wholeOf(planSeriesSplit(days, days.start, dayRows)),
+      cutoffIso: days.start,
+      rows: dayRows,
+      answer: null,
+      ruleClock: berlin,
+      endsByDate: false,
+    });
+    if (tail === undefined) throw new Error('no answered tail');
+    // The row stands in for its occurrence; read as the head's, the
+    // occurrence would be deleted.
+    expect(tail.plan.standing).toHaveLength(1);
+    expect(tail.plan.deleted).toEqual([]);
+  });
+
+  describe('an occurrence the answer moves before the kept start', () => {
+    // Weekdays at 18:00 New York, onto Berlin as the rule says: weekdays at
+    // midnight there. The rule's days do not follow its start, so the start
+    // stays (Wednesday midnight in Berlin) and each occurrence goes 18 hours
+    // back: the opened Tuesday onto Tuesday midnight, before that start.
+    const weekdays = {
+      ...lost,
+      start: '2026-11-02T23:00:00.000Z',
+      end: '2026-11-03T00:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', exceptions: [] as string[] },
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    };
+    const opened = '2026-11-10T23:00:00Z';
+    const changed = (slot: string) =>
+      rowOf(slot, {
+        start: new Date(Date.parse(slot) + 3_600_000).toISOString(),
+        end: new Date(Date.parse(slot) + 5_400_000).toISOString(),
+      });
+    const asRuleAt = (series: typeof weekdays, cut: string) => {
+      const answer = seriesClockChange({
+        rrule: series.recurrence.rrule,
+        start: cut,
+        exceptions: series.recurrence.exceptions,
+        fromTzid: 'America/New_York',
+        toTzid: 'Europe/Berlin',
+        endsByDate: false,
+      })?.asRule;
+      if (answer?.outcome !== 'changed') throw new Error('the core gave no answer');
+      expect(Date.parse(answer.start)).toBe(Date.parse(cut));
+      expect(answer.movedMinutes).toBe(-1080);
+      return nextZoneAnswer(null, answer);
+    };
+
+    it("plans the cut tail without the opened occurrence's changed row, kept or not among the exceptions", () => {
+      // As Exchange keeps it (the slot among the exceptions, and a row) and
+      // as Google does (a row only). The split writes the opened occurrence
+      // anew; moved before the start, the row would not go along either.
+      for (const exceptions of [[opened], []]) {
+        const series = { ...weekdays, recurrence: { ...weekdays.recurrence, exceptions } };
+        const seriesRows = [changed(opened)];
+        const tail = answeredTail({
+          master: series,
+          plan: cutOf(planSeriesSplit(series, opened, seriesRows)),
+          cutoffIso: opened,
+          rows: seriesRows,
+          answer: asRuleAt(series, opened),
+          ruleClock: berlin,
+          endsByDate: false,
+        });
+        if (tail === undefined) throw new Error('no answered tail');
+        expect(Date.parse(tail.series.start)).toBe(Date.parse(opened));
+        expect(tail.plan).toMatchObject({ kind: 'whole', deleted: [], standing: [] });
+      }
+    });
+
+    it('lets a row moved before the start go, and keeps those after it', () => {
+      // The series begins at the opened Tuesday; it and the Thursday after it
+      // were changed, as Exchange keeps them.
+      const thursday = '2026-11-12T23:00:00Z';
+      const series = {
+        ...weekdays,
+        start: '2026-11-10T23:00:00.000Z',
+        end: '2026-11-11T00:00:00.000Z',
+        recurrence: { ...weekdays.recurrence, exceptions: [opened, thursday] },
+      };
+      const seriesRows = [changed(opened), changed(thursday)];
+      const tail = answeredTail({
+        master: series,
+        plan: wholeOf(planSeriesSplit(series, series.start, seriesRows)),
+        cutoffIso: series.start,
+        rows: seriesRows,
+        answer: asRuleAt(series, series.start),
+        ruleClock: berlin,
+        endsByDate: false,
+      });
+      if (tail === undefined) throw new Error('no answered tail');
+      // The Thursday stands at Thursday midnight in Berlin; the Tuesday's
+      // row names no occurrence of the moved series and is no deletion, of
+      // the plan or of the series.
+      expect(tail.plan).toMatchObject({ kind: 'whole', deleted: [] });
+      expect(tail.plan.standing.map((slot) => new Date(slot).toISOString())).toEqual(['2026-11-11T23:00:00.000Z']);
+      expect(tail.series.recurrence?.exceptions.map((slot) => new Date(slot).toISOString())).toEqual([
+        '2026-11-11T23:00:00.000Z',
+      ]);
+    });
+  });
+
+  it('moves no row where the zone came without an answer: the tail keeps its instants', () => {
+    const cut = lost.start;
+    const tail = answeredTail({
+      master: lost,
+      plan: wholeOf(planSeriesSplit(lost, cut, rows)),
+      cutoffIso: cut,
+      rows,
+      answer: null,
+      ruleClock: berlin,
+      endsByDate: false,
+    });
+    if (tail === undefined) throw new Error('no answered tail');
+    expect(tail.series).toMatchObject({ start: lost.start, recurrence: lost.recurrence, tzid: 'Europe/Berlin' });
+    // Every slot where it was: the changed occurrence stands, the deleted
+    // and the cancelled ones stay deleted.
+    expect(tail.plan).toMatchObject({ kind: 'whole', occurrencesBefore: 0, standing: ['2026-12-07T23:30:00Z'] });
+    expect(deletedOf(tail.plan)).toEqual(['2026-11-30T23:30:00.000Z', '2026-12-14T23:30:00.000Z']);
+  });
+
+  it('is nothing where the rule clock did not change', () => {
+    const cut = '2026-11-16T23:30:00.000Z';
+    const plan = cutOf(planSeriesSplit(lost, cut, rows));
+    expect(
+      answeredTail({
+        master: lost,
+        plan,
+        cutoffIso: cut,
+        rows,
+        answer: null,
+        ruleClock: null,
+        endsByDate: false,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('reads the tail as stored after a cut too', () => {
+    const cut = '2026-11-16T23:30:00.000Z';
+    const plan = cutOf(planSeriesSplit(lost, cut, rows));
+    expect(seriesFromCut(lost, plan, cut)).toEqual({
+      ...lost,
+      start: cut,
+      end: '2026-11-17T00:00:00.000Z',
+      recurrence: {
+        rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=8',
+        exceptions: ['2026-11-30T23:30:00Z', '2026-12-14T23:30:00.000Z'],
+      },
+      tzid: null,
+    });
   });
 });

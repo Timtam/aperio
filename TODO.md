@@ -705,7 +705,17 @@ Vorschläge sind nicht aufgenommen.
       auch in UTC neben einem DTSTART mit TZID (DESIGN, „Gemessen“).
       ↳ 🚩 Google ungemessen (246): Was der Server mit geänderten
       Einzelterminen macht, wenn sich die `timeZone` des Masters ändert. Der
-      Google-Adapter übergeht `occurrence_shift_minutes`.
+      Google-Adapter übergeht `occurrence_shift_minutes`. Das trifft auch
+      den Rest ab dem ersten Termin mit eigener Zone (K8, 3.7): Eine
+      gelöschte Zeile vor dem Schnitt bleibt an ihrem Platz und kann auf
+      den gerückten ersten Termin fallen und ihn verdecken.
+      ↳ Rückt eine Antwort „wie die Regel sagt“ einen geänderten Termin vor
+      den Beginn, der bleibt (werktags 18 Uhr New York nach Berlin), rückt
+      CalDAV seine RECURRENCE-ID mit `occurrence_shift_minutes` vor
+      DTSTART; Aperio zeigt ihn dann neben dem neuen ersten Termin
+      (gefunden in Prüfrunde 3 von 3.7a, gilt für die ganze Serie und den
+      Rest ab dem ersten Termin). Entscheiden, ob so eine Zeile gelöscht
+      wird oder für den Beginn stehen bleibt.
 - [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
       Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
       `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine
@@ -1186,8 +1196,9 @@ Vorschläge sind nicht aufgenommen.
       Rückfall heißt `DEVICE_CLOCK_ZONE_VIEW` und steht in
       `eventZoneForm.ts`, die vorläufigen Sätze in Code, Entwickler-Doku und
       Hilfe sind weg. Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege)
-      ist entschieden (K1-K5, 2026-12-14) und in neun Schritten geplant
-      („Stufe 3 in neun Schritten“ in DESIGN-event-time-zone.md). 3.1
+      ist entschieden (K1-K7, 2026-12-14; K8 und K9, 2026-12-15) und in
+      zehn Schritten geplant („Stufe 3 in zehn Schritten“ in
+      DESIGN-event-time-zone.md). 3.1
       gebaut: Schnell-Hinzufügen auf beiden Geräten (auch Magic Tap und
       „+ Neuer Termin“ am Handy) und Siri geben die Zone des Geräts, wie der
       Kern sie für den Kalender nennt; `withCreatedSeriesZone` ist weg.
@@ -1209,8 +1220,12 @@ Vorschläge sind nicht aufgenommen.
       nennt beim Mitziehen die Zone jedes Randes eigens, das Ende einer
       Serie zieht als eigene Zone mit (E7), und er urteilt für jede Kopie,
       ob sie die Zonen eines Einzeltermins nehmen kann, wie ihr Editor eine
-      Wahl nähme (E12, K4); die Dialoge fragen es mit 3.8.
-      Offen: 3.7 bis 3.9 und die Live-Messungen.
+      Wahl nähme (E12, K4); die Dialoge fragen es mit 3.9.
+      Offen: 3.7 bis 3.10 und die Live-Messungen. 3.7 macht die Zone
+      bei „Diesen und alle folgenden“ wählbar (K8, 2026-12-15); 3.7a ist
+      gebaut (`answeredTail` liest den Rest wie gespeichert, rückt ihn mit
+      seinen eigenen Löschungen und Zeilen auf die gewählte Uhr und plant
+      ihn als ganze Serie), die Aufrufer kommen mit 3.7b.
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone
