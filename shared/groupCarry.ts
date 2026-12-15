@@ -339,18 +339,24 @@ function zonesToWrite(
  *
  * `copy` is the copy as read, `rows` its series' rows besides the master
  * (`readSeriesRows`; none for a single), `calendar` its calendar's row, `slot`
- * the changed occurrence's slot. `before`, `after` and `changed` are the
- * plan's: `before` the changed occurrence as it stood (where a single copy
- * an earlier carry moved with it stands, and whether its slot names a day).
- * The copy's occurrence keeps its own times unless the edit changed them,
- * and then takes the changed occurrence's instants, both edges
- * (`occurrenceCarryRow`); the zones are the core's verdict on that
+ * the changed occurrence's slot, and `slotAllDay` whether the series it
+ * belongs to is all-day: the slot is where that series' rule put it, so the
+ * series says whether it names a day, not the occurrence (one made all-day
+ * earlier still stands at a timed rule's slot). `before`, `after` and
+ * `changed` are the plan's: `before` the changed occurrence as it stood
+ * (where a single copy an earlier carry moved with it stands). The copy's
+ * occurrence keeps its own times unless the edit changed them, and then
+ * takes the changed occurrence's instants, both edges (`occurrenceCarryRow`);
+ * where it is of the other kind (paired by its day), it takes the move
+ * instead, in whole days where it is all-day, and keeps its own length
+ * (`futureCarryRow`'s narrowings). The zones are the core's verdict on that
  * occurrence (`zonesOntoCopy`, K5, K9, E11, K12). `device` is this device,
  * for a single turning timed (K12).
  */
 export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
   copy: T;
   slot: string;
+  slotAllDay: boolean;
   rows: readonly T[];
   calendar: (ExceptionCalendar & Parameters<typeof calendarZoneFacts>[0]) | null | undefined;
   before: CarryableFields;
@@ -358,7 +364,7 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
   changed: readonly CarryField[];
   device?: EventZoneDevice;
 }): OccurrenceCarry<T> {
-  const { copy, slot, rows, calendar, before, after, device } = input;
+  const { copy, slot, slotAllDay, rows, calendar, before, after, device } = input;
   const at = Date.parse(slot);
   if (!Number.isFinite(at)) return { kind: 'none', reason: 'unreadable' };
   // A changed time is the appointment's new instants, both edges: one edge
@@ -368,6 +374,12 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
     ? [...new Set<CarryField>([...input.changed, 'start', 'end'])]
     : input.changed;
   const carried = { after: after.zone ?? null, changed, repeats: false };
+  // A copy's occurrence of the other kind than the changed one ends (paired
+  // by its day) cannot take its instants: an all-day row at 16:00, a meeting
+  // stretched from midnight to midnight. It takes the move, in whole days
+  // where it is all-day, and keeps its own length.
+  const otherKind = (row: { all_day: boolean }) =>
+    times && !changed.includes('all_day') && row.all_day !== after.all_day;
   if (!copy.recurrence?.rrule) {
     // A single is its own only occurrence: the same appointment where it
     // stands near the changed one (K10), or near where that stood before
@@ -376,22 +388,25 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
     if (!Number.isFinite(own)) return { kind: 'none', reason: 'unreadable' };
     const single = { at: own, allDay: copy.all_day };
     const near =
-      pairs(single, { at, allDay: before.all_day }) ||
+      pairs(single, { at, allDay: slotAllDay }) ||
       pairs(single, { at: Date.parse(before.start), allDay: before.all_day });
     if (!near) return { kind: 'none', reason: 'no_occurrence' };
-    const row = carryOnto(copy, after, changed);
+    const row = otherKind(copy)
+      ? futureCarryRow(copy, copy.start, before, after, changed)
+      : carryOnto(copy, after, changed);
+    if (row === null) return { kind: 'none', reason: 'unreadable' };
     const verdict = zonesOntoCopy(carried, copy, calendar, null, device);
     return { kind: 'single', row, zones: zonesToWrite(verdict, copy, row), verdict };
   }
-  const paired = pairedOccurrence(copy, slot, rows, before.all_day);
+  const paired = pairedOccurrence(copy, slot, rows, slotAllDay);
   if (paired === null) return { kind: 'none', reason: 'no_occurrence' };
   // The occurrence as it stands: the provider's row where it was changed
   // before, else the series at its slot.
   const kept = paired.row;
-  const built =
-    kept === null
-      ? occurrenceCarryRow(copy, paired.slot, after, changed)
-      : occurrenceCarryRow(kept, kept.start, after, changed);
+  const [master, own] = kept === null ? [copy, paired.slot] : [kept, kept.start];
+  const built = otherKind(master)
+    ? futureCarryRow(master, own, before, after, changed)
+    : occurrenceCarryRow(master, own, after, changed);
   if (built === null) return { kind: 'none', reason: 'unreadable' };
   const from = kept ?? copy;
   const write = occurrenceWrite({

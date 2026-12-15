@@ -1337,10 +1337,11 @@ export function pairs(a: PairedAt, b: PairedAt): boolean {
  * provider keeps for it where it was changed before (`null` for an occurrence
  * only the rule names).
  *
- * The copy's occurrence nearest `slotIso` (the changed occurrence's slot,
- * where the rule put it) that pairs with it (`pairs`: less than
- * `PAIRING_MS` apart, on the same day where either is all-day,
- * `slotAllDay` saying whether the changed one was); on a tie the earlier.
+ * The copy's occurrence that pairs with `slotIso` (the changed occurrence's
+ * slot, where the rule put it; `pairs`: less than `PAIRING_MS` apart, on the
+ * same day where either is all-day), `slotAllDay` saying whether that rule's
+ * series is a series of days: the earliest on the slot's day where it is,
+ * else the nearest, the earlier on a tie.
  * An occurrence counts at its slot, not where it was moved, and is chosen
  * from the rule as it runs: where the calendar shows it deleted (decision
  * 141: `deletedSlots`, a cancelled row too), it pairs with nothing, rather
@@ -1367,7 +1368,7 @@ export function pairedOccurrence<E extends SplittableEvent, R extends RecurringE
   )
     .map((occ) => Date.parse(occ.start))
     .filter((at) => pairs({ at, allDay: master.all_day }, changed))
-    .sort((a, b) => Math.abs(a - slot) - Math.abs(b - slot) || a - b)[0];
+    .sort((a, b) => (slotAllDay ? a - b : Math.abs(a - slot) - Math.abs(b - slot) || a - b))[0];
   if (near === undefined) return null;
   const same = slotMatcher(master);
   const deleted = deletedSlots(master, rows).some((iso) => {
