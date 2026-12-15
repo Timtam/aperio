@@ -3192,7 +3192,7 @@ Grundlage ist eine Kartierung der übrigen Wege auf beiden Geräten (neue
 Termine außerhalb des Editors, Ziehen, Kopieren, Verschieben, Import,
 Mitziehen bei Gruppen) mit einem Kritiker, der die Angaben im Code
 nachgeprüft hat (wf_de5fcbe4-db8, nur lesend, auf 579711c7). Die Schritte
-heißen 3.1 bis 3.9, weil 3a bis 3e die Schritte von PR 3 in Stufe 1 sind.
+heißen 3.1 bis 3.10, weil 3a bis 3e die Schritte von PR 3 in Stufe 1 sind.
 
 Entscheidungen (Toni, 2026-12-14, per Rückfrage; K1 bis K4 nach Empfehlung,
 K5 nicht):
@@ -3246,6 +3246,25 @@ K5 nicht):
   Duplizieren in einen Kalender, der keine Zonen speichert (`"none"`, nur
   über Plugins), schreiben den Termin ohne Zone und ohne Satz, wie das
   Verschieben im Editor seit Stufe 2. Eine Regel im Kern für beide Wege.
+- **K8 — Bei „Diesen und alle folgenden“ ist die Zone wählbar** (Toni,
+  2026-12-15, per Rückfrage, gegen die Empfehlung; hebt 21a auf). Der Rest
+  einer Serie bekommt die beiden Zonen-Knöpfe wie die ganze Serie, und die
+  Kopien einer Gruppe wechseln ab derselben Stelle auf die neue Zone (K5,
+  143a). Anlass: Die Kartierung für das Mitziehen (wf_0c747fa2-2e3, nur
+  lesend) zeigte, dass sich die Zone des Rests nach 21a nur ändert, wo er in
+  einem Kalender ohne Zonen landet oder eine ganztägige Serie Uhrzeiten
+  bekommt; K5 hätte für den Rest fast nie gegriffen. Empfohlen war, 21a zu
+  behalten: Die Kopien behalten ihre Zone, und die übrigen Änderungen
+  ziehen auch dort mit, wo der Umfang ab dem ersten Termin die Zone ändert.
+  Verworfen auch: Die Kopien ziehen wörtlich auf keine Zone.
+- **K9 — Das Mitziehen zu einem Vorkommen schreibt in die Serie der Kopie
+  (79b)** (Toni, 2026-12-15, per Rückfrage, nach Empfehlung). Wo der
+  Kalender der Kopie Ausnahmen hält, bleibt ihr Vorkommen in der Serie und
+  bekommt die Änderung samt Zone (E11). Sonst wird es wie bisher
+  herausgelöst; die Zone gilt dort nicht, und die Frage nennt die Kopie.
+  Das gilt für jede Änderung an einem Vorkommen, nicht nur für die Zone.
+  Bisher löste das Mitziehen jedes Vorkommen heraus, obwohl
+  `occurrenceWrite` die Gruppe schon als Aufrufer nennt.
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
@@ -3303,9 +3322,13 @@ zusammen:
 - **3.4 — Kopieren, Verschieben, Duplizieren lehnen ab (K2).**
 - **3.5 — Die Importliste lehnt ab (K3).**
 - **3.6 — Mitziehen im Kern: die Zonen jedes Termins (E12, E7, K4).**
-- **3.7 — Mitziehen im Kern: Vorkommen und ab einem Vorkommen (K5).**
-- **3.8 — Editoren und Mitzieh-Dialoge auf beiden Geräten (E12, K4, K5).**
-- **3.9 — Abschluss:** Status, Hilfe, TODO, `git grep -n -i -E "stage
+- **3.7 — Die Zone des Rests ist wählbar (K8),** auf beiden Geräten, in
+  Teilschritten (seit 2026-12-15; bis dahin hieß 3.7 das Mitziehen bei
+  Vorkommen, die Schritte danach rücken um eins).
+- **3.8 — Mitziehen im Kern: Vorkommen und ab einem Vorkommen (K5, K9).**
+- **3.9 — Editoren und Mitzieh-Dialoge auf beiden Geräten (E12, K4, K5,
+  K9).**
+- **3.10 — Abschluss:** Status, Hilfe, TODO, `git grep -n -i -E "stage
   3|Stufe 3|until stage"` ohne vorläufigen Verweis.
 
 Außerhalb von Stufe 3 (in TODO.md): kein Duplizieren eines Termins am
@@ -3586,7 +3609,7 @@ bekommt, urteilt der Kern für jede Kopie:
 Ende, das der Kalender nicht speichern kann, nennt die Stadt des Endes. Die
 beiden Mitzieh-Dialoge schreiben das Ende einer Serie mit seiner eigenen
 Zone. `zones_onto_copy` fragt noch niemand: Einzeltermine, ein allein
-geändertes Ende einer Serie und die Sätze zu K4 kommen mit 3.8 in die
+geändertes Ende einer Serie und die Sätze zu K4 kommen mit 3.9 in die
 Dialoge. `eventZoneForm.json` hat 20 Zeilen dafür, `groupZoneCarry.json`
 18 neue. Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Jeder Rand reist für sich.** Geht nur das Ende auf eine andere Zone,
@@ -3641,6 +3664,84 @@ Dialoge. `eventZoneForm.json` hat 20 Zeilen dafür, `groupZoneCarry.json`
     einer Stadt (kanonisch, 3a; die Regeln kennt der Kern nur mit dem
     Merkmal `zones`). Ein Zeitpunkt ändert sich dadurch nie, nur der Name
     der Zone eines Endes, das sich allein geändert hat.
+
+**3.7 geplant, die Zone des Rests ist wählbar (K8):** Grundlage ist eine
+Kartierung mit Kritiker (wf_8ff4c894-753, nur lesend, auf 68dba5b2). Die
+Editoren beider Geräte zeigen Knöpfe, Fragen und Ablehnungen, sobald der
+Kern einem Rand Knöpfe gibt; 21a steckt nur im Kern (`ReadOnlyReason::Following`)
+und in drei Texten. Die Arbeit liegt im Speichern: Das Teilen rechnet Regel,
+Grenze und Löschungen des Rests auf der Uhr der Serie und schreibt die Zonen
+des Kerns nur darüber (`tailZone` nimmt eine neue Zone nur beim Wechsel
+ganztägig/Uhrzeit), und „ab dem ersten Termin“ (`wholeFromCut`) übergeht die
+Antworten, die Verschiebung nach 95a und das Mitziehen.
+
+Ohne Rückfrage festgelegt (Toni kann es ändern), überall nach K8s „wie die
+ganze Serie“: Der Rest verhält sich, als wäre er eine eigene Serie, die am
+geöffneten Termin beginnt.
+
+- **Die Frage gilt dem Rest:** Der Kern wird mit dem Beginn des Rests, der
+  Regel der Serie ab dort (mit ihrem vollen COUNT, wie das Feld sie zeigt,
+  121) und den Löschungen der geladenen Serie gefragt, auf beiden Geräten
+  gleich. Die Wochentagsfrage nennt den ersten Termin des Rests mit der
+  schlichten Nachricht, nicht „den Beginn der Serie“ mit Jahr; die Ansage
+  einer Wahl bleibt „Die Serie beginnt jetzt am …“: Sie nennt den Beginn der
+  neuen Serie. Keine neuen Texte.
+- **Eine Antwort gilt ihrem Umfang (H11 in beide Richtungen):** Ein Wechsel
+  zwischen „Ganze Serie“ und „Diesen und alle folgenden“, oder vom Rest zu
+  „Nur diesen Termin“, nimmt Antwort, Regel, Ausnahmen und Zeiten zurück;
+  die gewählte Zone bleibt gemerkt, und das Speichern fragt neu. Die
+  beiden Antworten haben verschiedene Anker (Beginn der Serie, Beginn des
+  Rests). H11s Grund („So fragt der Rest einer Serie nie nach einer Uhr,
+  die er nicht halten kann“) gilt nicht mehr; die Sätze dazu sagen „Die
+  Antworten zur Zeitzone gelten hier nicht; …“ statt „für die ganze Serie“.
+- **Ein verschobener Beginn wartet (138a):** Wählst du am Rest eine Zone,
+  nachdem du sein Datum oder seine Uhrzeit geändert oder „ganztägig“
+  ausgeschaltet hast, wartet die Wahl wie bei der ganzen Serie: „Speichere
+  zuerst den geänderten Beginn“. Das Speichern teilt die Serie; die Zone
+  wählst du danach an der neuen Serie.
+- **Der Rest wird auf der alten Uhr geplant und dann umgestellt wie eine
+  ganze Serie (95a):** Der Rest, wie er gespeichert ist (`seriesFromCut`,
+  auch für ein echtes Teilen), geht durch `seriesAsAnswered`; Löschungen und
+  geänderte Vorkommen nach dem Schnitt rücken mit `zoneSlotMoves`, das
+  COUNT verkürzt der Plan des Teilens genau einmal, und der Kopf behält
+  seine Regel bis zum Schnitt. Ein echtes Teilen lässt die geänderten
+  Vorkommen nach dem Schnitt weiter fallen (wie bisher); „ab dem ersten
+  Termin“ behält sie, und sie behalten ihre Zeiten (95a,
+  `occurrence_shift_minutes`).
+- **Kein Mitziehen nach einem Zonenwechsel im Rest bis 3.9 (137a),** auch
+  beim echten Teilen; bisher bot es das Mitziehen ohne Zone an. Ein Rest,
+  der nur ohne Zone ist, weil sein Kalender keine hält, ist keine Wahl und
+  zieht weiter wie bisher.
+- **H3 am geteilten Rest misst gegen den Kopf:** strenger als nötig, denn
+  der Rest ist eine neue Zeile; betroffen wären nur Gerätekalender, die
+  einem Termin keine Zone nehmen können und keine Wiederholung anbieten.
+- **Ein vom Anbieter geänderter Termin, als „Diesen und alle folgenden“
+  geöffnet (nur am Desktop; das Handy öffnet dafür immer die Serie):** Das
+  Formular hält die Regel der Serie, sobald sie geladen ist, und fragt am
+  Beginn der Felder, wo der Rest beginnt. Das schließt den offenen Punkt
+  „21a für solche Termine braucht die Regel der Serie im Formular“.
+- **Die 21a-Texte gehen** (`following`, `unusableSaveFollowing`,
+  `announce.likeSeries`, `ReadOnlyReason::Following`); eine Zone, die das
+  Gerät nicht verwenden kann, sagt am Rest den allgemeinen Satz (26a). Der
+  Ausweg bei „Nur diesen Termin“ ohne `occurrence_zone` (H13) nennt beide
+  Umfänge, wie die Zeile der Wiederholung.
+
+Die Teilschritte, gestapelt, jeder lässt main lauffähig:
+
+- **3.7a — Der Rest fragt und speichert wie eine Serie, in `shared` und
+  beiden Editoren,** noch ohne Knöpfe (die Teile in `shared` mit Tests, die
+  eine Antwort von Hand geben): Der Kern bekommt am Rest die Regel und die
+  Löschungen der geladenen Serie, auch für einen geänderten Termin am
+  Desktop; Teilen und „ab dem ersten Termin“ schreiben den beantworteten
+  Rest; der Desktop zählt verschobene Tage auf der Uhr der Regel (wie das
+  Handy); das Mitziehen schweigt nach einem gewählten Zonenwechsel auch
+  beim Teilen.
+- **3.7b — Der Kern gibt dem Rest Knöpfe, auf beiden Geräten zugleich:**
+  `Following` wird zur Wahl, sein Ausgangsstand zählt als gespeicherte
+  Regel und Serie (Frage, Warten, `typed_end`), ein Verlassen nimmt die
+  Antwort zurück; Fixtures, die Tests beider Editoren mit Wahl und Antwort,
+  die 21a-Texte, Hilfe und die Stellen in DESIGN, die 21a als geltend
+  beschreiben.
 
 ## Fallen, die still etwas kaputt machen würden
 
