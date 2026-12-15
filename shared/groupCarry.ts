@@ -29,10 +29,19 @@
 // `zonesOntoCopy` in `eventZoneForm` for every other edge).
 
 import type { EventGroup } from './eventGroups';
-import { endsByDateOf, seriesZoneOf } from './recurrence';
-import { calendarZoneFacts } from './eventZoneForm';
-import { calendarZonesOf, type ZoneMove } from './seriesZoneForm';
+import { endsByDateOf, seriesZoneOf, type RecurringEventLike } from './recurrence';
+import { calendarZoneFacts, zonesOntoCopy } from './eventZoneForm';
+import { occurrenceWrite, type ExceptionCalendar } from './occurrenceWrite';
+import { onDayNamedBy, pairedOccurrence, pairs } from './seriesSplit';
+import {
+  calendarZonesOf,
+  occurrenceZonesToSave,
+  type EventZones,
+  type ZoneMove,
+} from './seriesZoneForm';
 import { zoneCityName } from './zoneFormText';
+import type { CopyZones } from './generated/CopyZones';
+import type { EventZoneDevice } from './generated/EventZoneDevice';
 
 // The wire types are generated from `cal_core::group_carry` by
 // `cargo xtask ts-types`; nothing here mirrors them by hand, so a field the
@@ -163,14 +172,16 @@ export function worthCarrying(plan: CarryPlan): boolean {
 }
 
 /**
- * The standalone row a carried OCCURRENCE edit creates in a member's calendar.
+ * The row a carried OCCURRENCE edit writes on a member's occurrence, inside
+ * its series or carved out in its place (`occurrenceCarryFor`, K9; the carry
+ * dialogs until 3.9 carve out every copy).
  *
- * An occurrence edit is not an update: the series gets an EXDATE and a single
- * event is created in its place. Carrying it means doing that on each copy, and
- * the row created there is NOT the anchor's — it is the member's own occurrence
+ * The row written is NOT the anchor's — it is the member's own occurrence
  * with the carried fields laid over it. So a private copy keeps its own
  * reminder, its own colour and its own calendar; what travels is what the
- * appointment IS.
+ * appointment IS. `master` is the row the occurrence is read from (the
+ * series, or the provider's row for an occurrence changed before),
+ * `occurrenceIso` where that occurrence starts.
  *
  * `null` when the occurrence instant cannot be read: this copy could not be
  * carried, and the caller reports it rather than writing a row at an instant
@@ -248,6 +259,188 @@ export function carryOnto<T extends CarryableFields>(
     }),
   );
   return { ...member, ...(JSON.parse(answer) as CarryableFields) } as T;
+}
+
+// ─── One occurrence, carried to its copies (3.8: K5, K9 to K12) ────────────
+//
+// DESIGN-event-time-zone.md, stage 3. "Nur diesen Termin" changed one
+// occurrence; each copy gets the change at ITS occurrence that stands for it
+// (`pairedOccurrence`): inside its series where its calendar keeps a changed
+// occurrence, else carved out (K9, `occurrenceWrite`); a single copy near
+// that occurrence as the single it is (K10); a series with none there gets
+// nothing (K11). Until now every copy was carved out at the changed
+// occurrence's slot, which wrote a second event beside a single copy, a new
+// one into a series without that occurrence, and a duplicate beside a copy
+// at another hour.
+
+/** A copy as "Nur diesen Termin" carries to it: its row as read (a series'
+ *  master, or a single), with the fields the carry lays over. */
+type OccurrenceCopy = CarryableFields &
+  RecurringEventLike & {
+    all_day: boolean;
+    zones_read_only?: boolean;
+  };
+
+/**
+ * What "Nur diesen Termin" writes to one copy, decided before anything is
+ * written; one answer for the offer and the carry.
+ *
+ * - `in-place`: update the occurrence through `id`, as a single
+ *   (`recurrence: null`); it stays in its series.
+ * - `carve-out`: put a standalone event with `row` in its place, then skip
+ *   `slot` in the series `seriesId`.
+ * - `single`: the copy is a single near the occurrence (K10); update it by
+ *   its own id.
+ * - `none`: nothing is written, and the copy is named: it has no occurrence
+ *   there (K11), or the instant its row is built at names none.
+ *
+ * `row` is the copy's occurrence with the carried fields laid over it, its
+ * own colour and reminders kept; `zones` the zones to write on it; `verdict`
+ * the core's (`zonesOntoCopy`), for the offer's sentences.
+ */
+export type OccurrenceCarry<T> =
+  | { kind: 'in-place'; id: string; slot: string; row: T; zones: EventZones; verdict: CopyZones }
+  | {
+      kind: 'carve-out';
+      seriesId: string;
+      slot: string;
+      row: T;
+      zones: EventZones;
+      verdict: CopyZones;
+    }
+  | { kind: 'single'; row: T; zones: EventZones; verdict: CopyZones }
+  | { kind: 'none'; reason: 'no_occurrence' | 'unreadable' };
+
+/** The zones to write: the verdict's where it names some, else the ones the
+ *  occurrence or the single stood on, as read (E6, T9). */
+function zonesToWrite(
+  verdict: CopyZones,
+  from: { tzid?: string | null; end_tzid?: string | null; all_day: boolean },
+  row: { all_day: boolean },
+): EventZones {
+  if (verdict.outcome === 'changed' || verdict.outcome === 'onDefault') {
+    return { tzid: verdict.tzid, end_tzid: verdict.end_tzid };
+  }
+  return occurrenceZonesToSave({ row: from, allDay: row.all_day, openedAllDay: from.all_day });
+}
+
+/**
+ * What "Nur diesen Termin" writes to one copy (see `OccurrenceCarry`).
+ *
+ * `copy` is the copy as read, `rows` its series' rows besides the master
+ * (`readSeriesRows`; none for a single), `calendar` its calendar's row, `slot`
+ * the changed occurrence's slot, and `slotAllDay` whether the series it
+ * belongs to is all-day: the slot is where that series' rule put it, so the
+ * series says whether it names a day, not the occurrence (one made all-day
+ * earlier still stands at a timed rule's slot). `before`, `after` and
+ * `changed` are the plan's: `before` the changed occurrence as it stood
+ * (where a single copy an earlier carry moved with it stands). The copy's
+ * occurrence keeps its own times unless the edit changed them, and then
+ * takes the changed occurrence's instants, both edges (`occurrenceCarryRow`);
+ * where it is of the other kind, all-day against a time of day, it goes to
+ * the day the changed occurrence now stands on, keeping its own kind, its
+ * own hour and its own length (`onDayNamedBy`). The zones are the core's
+ * verdict on that
+ * occurrence (`zonesOntoCopy`, K5, K9, E11, K12). `device` is this device,
+ * for a single turning timed (K12).
+ */
+export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
+  copy: T;
+  slot: string;
+  slotAllDay: boolean;
+  rows: readonly T[];
+  calendar: (ExceptionCalendar & Parameters<typeof calendarZoneFacts>[0]) | null | undefined;
+  before: CarryableFields;
+  after: CarryableFields;
+  changed: readonly CarryField[];
+  device?: EventZoneDevice;
+}): OccurrenceCarry<T> {
+  const { copy, slot, slotAllDay, rows, calendar, before, after, device } = input;
+  const at = Date.parse(slot);
+  if (!Number.isFinite(at)) return { kind: 'none', reason: 'unreadable' };
+  // A changed time is the appointment's new instants, both edges: one edge
+  // laid over a copy at its own hour could end before it starts.
+  const times = input.changed.some((field) => field === 'start' || field === 'end');
+  const changed: readonly CarryField[] = times
+    ? [...new Set<CarryField>([...input.changed, 'start', 'end'])]
+    : input.changed;
+  const carried = { after: after.zone ?? null, changed, repeats: false };
+  // A copy's occurrence of the other kind than the changed one ends cannot
+  // take its instants: an all-day row at 16:00, a meeting stretched from
+  // midnight to midnight. It goes to the day the changed one now stands on,
+  // as it is: the day pairs the two kinds (`pairs`), not a move rounded to
+  // days, which a same-day move to the evening would round to the next.
+  const build = (row: T, own: string): T | null => {
+    if (!times || changed.includes('all_day') || row.all_day === after.all_day) {
+      return occurrenceCarryRow(row, own, after, changed);
+    }
+    const kept = occurrenceCarryRow(
+      row,
+      own,
+      after,
+      changed.filter((field) => field !== 'start' && field !== 'end'),
+    );
+    const placed = kept && onDayNamedBy(kept, after);
+    return kept && placed && { ...kept, ...placed };
+  };
+  if (!copy.recurrence?.rrule) {
+    // A single is its own only occurrence: the same appointment where it
+    // stands near the changed one (K10), or near where that stood before
+    // this edit (an earlier carry moved it there).
+    const own = Date.parse(copy.start);
+    if (!Number.isFinite(own)) return { kind: 'none', reason: 'unreadable' };
+    const single = { at: own, allDay: copy.all_day };
+    const near =
+      pairs(single, { at, allDay: slotAllDay }) ||
+      pairs(single, { at: Date.parse(before.start), allDay: before.all_day });
+    if (!near) return { kind: 'none', reason: 'no_occurrence' };
+    const row = build(copy, copy.start);
+    if (row === null) return { kind: 'none', reason: 'unreadable' };
+    const verdict = zonesOntoCopy(carried, copy, calendar, null, device);
+    return { kind: 'single', row, zones: zonesToWrite(verdict, copy, row), verdict };
+  }
+  const paired = pairedOccurrence(copy, slot, rows, slotAllDay);
+  if (paired === null) return { kind: 'none', reason: 'no_occurrence' };
+  // The occurrence as it stands: the provider's row where it was changed
+  // before, else the series at its slot.
+  const kept = paired.row;
+  const built = kept === null ? build(copy, paired.slot) : build(kept, kept.start);
+  if (built === null) return { kind: 'none', reason: 'unreadable' };
+  const from = kept ?? copy;
+  const write = occurrenceWrite({
+    row: kept ?? copy,
+    occurrence: paired.slot,
+    calendar,
+    scope: 'occurrence',
+  });
+  // Never `series` here: the scope is one occurrence and the slot is read.
+  if (write.kind === 'series') return { kind: 'none', reason: 'unreadable' };
+  const verdict = zonesOntoCopy(
+    carried,
+    { ...from, recurrence: null },
+    calendar,
+    { in_place: write.kind === 'in-place' },
+    device,
+  );
+  const zones = zonesToWrite(verdict, from, built);
+  if (write.kind === 'in-place') {
+    return {
+      kind: 'in-place',
+      id: write.id,
+      slot: paired.slot,
+      row: { ...built, id: write.id, recurrence: null },
+      zones,
+      verdict,
+    };
+  }
+  return {
+    kind: 'carve-out',
+    seriesId: write.seriesId,
+    slot: paired.slot,
+    row: { ...built, recurrence: null },
+    zones,
+    verdict,
+  };
 }
 
 // ─── A series' zone, carried to its copies (stage 13) ─────────────────────

@@ -16,12 +16,14 @@ import {
  * the series leaves it behind, and on a provider that mails its guests the
  * carve-out is a cancellation plus a new invitation. Where the provider can
  * keep the changed occurrence INSIDE the series (`stores_occurrence_exceptions`:
- * CalDAV's `RECURRENCE-ID`, Exchange's modified occurrence, Google's instance),
- * that is what the surfaces write.
+ * CalDAV's `RECURRENCE-ID`, Google's instance), that is what the surfaces
+ * write; an occurrence the provider already keeps changed (Exchange's
+ * modified occurrence too) is written through its own id.
  *
  * One rule, because six call sites asked the question and each answered it
- * slightly differently: both editors, both drag paths, the group carry and the
- * delete paths.
+ * slightly differently: both editors, both drag paths, the group carry
+ * (`occurrenceCarryFor`, for each copy's own occurrence) and the delete
+ * paths.
  */
 export type OccurrenceWrite =
   /** Write the occurrence itself, through `id`: it is already an exception, or

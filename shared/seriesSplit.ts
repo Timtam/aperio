@@ -1249,6 +1249,147 @@ export function firstOccurrenceFrom<E extends SplittableEvent>(
 }
 
 /**
+ * How close a copy's occurrence must stand to the changed one to be the same
+ * appointment: less than twelve hours, as the zone carry pairs a copy's
+ * occurrences with the series' (`PAIRING` in
+ * `crates/cal-core/src/group_zone_carry.rs`). Copies of one appointment start
+ * a little apart (08:45 for the walk over against 09:00); half a day apart,
+ * they are two appointments.
+ */
+export const PAIRING_MS = 12 * 60 * 60 * 1000;
+
+/** Whether two instants pair (`PAIRING_MS`). */
+export function withinPairing(a: number, b: number): boolean {
+  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < PAIRING_MS;
+}
+
+/** The local midnight of the device's day an instant names: a day of a
+ *  series of days by its nearest local midnight (stored at midnight, a zone
+ *  away or at noon, decision 95), a time of day by the day it falls on. */
+function midnightNamed(at: number, allDay: boolean): Date {
+  const d = new Date(at);
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  if (!allDay) return midnight;
+  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+  return at - midnight.getTime() <= next.getTime() - at ? midnight : next;
+}
+
+/** The device's day an instant names (`midnightNamed`), as a key. */
+function dayNamed(at: number, allDay: boolean): string {
+  return localDateKey(midnightNamed(at, allDay));
+}
+
+/**
+ * An occurrence put on the device's day another one names, keeping its own
+ * kind (3.8b): a day of a series of days from that day's midnight, as many
+ * days long as it was; a time of day at its own hour on that day, as long as
+ * it was. In local calendar days, so a change of summer time keeps the day,
+ * and the day is the one the other names, not where its move rounds to.
+ * `null` where an instant cannot be read.
+ */
+export function onDayNamedBy(
+  own: { start: string; end: string; all_day: boolean },
+  by: { start: string; all_day: boolean },
+): { start: string; end: string } | null {
+  const start = Date.parse(own.start);
+  const end = Date.parse(own.end);
+  const at = Date.parse(by.start);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(at)) return null;
+  const day = midnightNamed(at, by.all_day);
+  const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
+  if (own.all_day) {
+    const days = Math.max(1, Math.round((end - start) / (24 * 60 * 60 * 1000)));
+    return { start: day.toISOString(), end: new Date(y, m, d + days).toISOString() };
+  }
+  const hour = new Date(start);
+  const placed = new Date(
+    y,
+    m,
+    d,
+    hour.getHours(),
+    hour.getMinutes(),
+    hour.getSeconds(),
+    hour.getMilliseconds(),
+  ).getTime();
+  return { start: new Date(placed).toISOString(), end: new Date(placed + (end - start)).toISOString() };
+}
+
+/** An occurrence's instant, and whether it is a day of a series of days. */
+export interface PairedAt {
+  at: number;
+  allDay: boolean;
+}
+
+/**
+ * Whether two occurrences stand for one appointment: less than `PAIRING_MS`
+ * apart where both have times of day; on the same day of the device where
+ * either is all-day, whatever its hour (an all-day copy of a meeting at
+ * 15:00 is that day's, not the next one's, whose midnight is nearer).
+ */
+export function pairs(a: PairedAt, b: PairedAt): boolean {
+  if (!Number.isFinite(a.at) || !Number.isFinite(b.at)) return false;
+  return a.allDay || b.allDay
+    ? dayNamed(a.at, a.allDay) === dayNamed(b.at, b.allDay)
+    : withinPairing(a.at, b.at);
+}
+
+/**
+ * The occurrence of this copy's series that stands for a changed occurrence
+ * of another copy ("Nur diesen Termin", K9 to K11): its slot, and the row the
+ * provider keeps for it where it was changed before (`null` for an occurrence
+ * only the rule names).
+ *
+ * The copy's occurrence that pairs with `slotIso` (the changed occurrence's
+ * slot, where the rule put it; `pairs`: less than `PAIRING_MS` apart, on the
+ * same day where either is all-day), `slotAllDay` saying whether that rule's
+ * series is a series of days: the earliest on the slot's day where it is,
+ * else the nearest, the earlier on a tie.
+ * An occurrence counts at its slot, not where it was moved, and is chosen
+ * from the rule as it runs: where the calendar shows it deleted (decision
+ * 141: `deletedSlots`, a cancelled row too), it pairs with nothing, rather
+ * than hand its place to a neighbour of a series that repeats within a day.
+ *
+ * `null` where the copy has none that near (another pattern, deleted there,
+ * further away), where it has no rule, or where `slotIso` names no instant:
+ * the copy gets nothing, and is named (K11).
+ */
+export function pairedOccurrence<E extends SplittableEvent, R extends RecurringEventLike>(
+  master: E,
+  slotIso: string,
+  rows: readonly R[],
+  slotAllDay: boolean,
+): { slot: string; row: R | null } | null {
+  const slot = Date.parse(slotIso);
+  if (!Number.isFinite(slot) || !master.recurrence?.rrule) return null;
+  const changed = { at: slot, allDay: slotAllDay };
+  // A day and a half either side holds every occurrence on the slot's day.
+  const reach = 3 * PAIRING_MS;
+  const near = expandEvent(
+    { ...master, recurrence: { ...master.recurrence, exceptions: [] } },
+    { start: new Date(slot - reach), end: new Date(slot + reach) },
+  )
+    .map((occ) => Date.parse(occ.start))
+    .filter((at) => pairs({ at, allDay: master.all_day }, changed))
+    .sort((a, b) => (slotAllDay ? a - b : Math.abs(a - slot) - Math.abs(b - slot) || a - b))[0];
+  if (near === undefined) return null;
+  const same = slotMatcher(master);
+  const deleted = deletedSlots(master, rows).some((iso) => {
+    const at = Date.parse(iso);
+    return Number.isFinite(at) && same(at, near);
+  });
+  if (deleted) return null;
+  // The row the provider keeps there, live: a cancelled one's slot is among
+  // the deleted ones and paired with nothing above.
+  const row =
+    rows.find((candidate) => {
+      if (candidate.cancelled || overrideSeriesId(candidate) !== master.id) return false;
+      const at = Date.parse(overrideRecurrenceIso(candidate) ?? '');
+      return Number.isFinite(at) && same(at, near);
+    }) ?? null;
+  return { slot: new Date(near).toISOString(), row };
+}
+
+/**
  * The three writes a split needs, in the caller's own terms.
  *
  * Deliberately narrow: the shaping of the rows is the caller's business (a copy

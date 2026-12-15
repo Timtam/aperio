@@ -1237,7 +1237,11 @@ Vorschläge sind nicht aufgenommen.
       herausgelöst, K9, E11) und gibt einem Einzeltermin mit neuen
       Uhrzeiten, dessen Kalender die Zone nicht nehmen kann oder der
       herausgelöst wird, die Zone eines neuen Termins (K12).
-      Offen: 3.8b bis 3.10 und die Live-Messungen. Wo am Rest eine Zone am
+      3.8b gebaut: `pairedOccurrence` findet das Vorkommen einer Kopie
+      (weniger als 12 Stunden daneben), `occurrenceCarryFor` sagt je Kopie,
+      was „Nur diesen Termin“ schreibt (an Ort und Stelle, herausgelöst,
+      Einzeltermin, nichts).
+      Offen: 3.8c bis 3.10 und die Live-Messungen. Wo am Rest eine Zone am
       Beginn gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an,
       auch nicht für Titel oder Ort; 3.9 bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
@@ -1605,6 +1609,54 @@ Vorschläge sind nicht aufgenommen.
       Schnell-Hinzufügen und Gruppen-Übertrag von Terminen. Beide
       Codes dort genauso übersetzen, ohne „Kalender“ zu nennen. Aus Prüfrunde
       2 der schreibgeschützten Kalender (2026-11-30).
+
+### B15 · Gelöschte Termine einer Serie wiederherstellen `[ ]`
+
+Toni, 2026-12-15, nach der Recherche wf_815a0fbc-3d5 (nur lesend). Heute
+geht Löschen nur in eine Richtung: Es gibt keine Liste, kein Feld und kein
+Rückgängig. Die Standards sehen das Wiederherstellen vor (die EXDATE
+entfernen, RFC 5545; RFC 6638 §3.2.8 nennt es ausdrücklich). Bei den
+Anbietern kann es nur Googles Weboberfläche (Papierkorb, 30 Tage); Exchange,
+Graph und Apples Gerätekalender haben keine Schnittstelle dafür.
+
+- [ ] **Liste der gelöschten Termine im Serien-Editor, je mit
+      „Wiederherstellen“**, auf beiden Geräten. Die Liste kommt aus
+      `deletedSlots` (`shared/seriesSplit.ts`), das Ausnahmen und abgesagte
+      Zeilen schon zusammenführt. Je Anbieter:
+  - Lokal: die Ausnahme aus `exceptions` nehmen (`update_event`).
+  - CalDAV und iCloud: die EXDATE-Zeile entfernen, als Gegenstück zu
+    `add_event_exdate`, mit If-Match. Live testen (iCloud, Nextcloud).
+  - Google: die abgesagte Instanz wieder auf `confirmed` setzen. Das ist
+    nicht dokumentiert, also zuerst live testen. Der Inhalt eines vorher
+    geänderten Termins kann dabei verloren sein.
+  - Exchange, Graph, Gerätekalender, iCal-Abos: den Knopf nicht anbieten.
+    Bei Exchange käme nur mit einem neuen Muster alles auf einmal zurück,
+    und die geänderten Termine gingen verloren.
+  - Gäste: Für sie ist ein wiederhergestellter Termin eine neue Einladung,
+    sie müssen neu zusagen (RFC 6638 §3.2.8). Vorher fragen, ob sie
+    benachrichtigt werden, wie beim Speichern.
+  - Falle: Ein herausgelöster Termin (lokal, Exchange, Gerätekalender)
+    steht auch in den Ausnahmen, ohne Verweis auf den Termin, der an seiner
+    Stelle steht. Ihn wiederherzustellen ergäbe ein Duplikat. Vorher
+    unterscheiden: beim Herauslösen einen Verweis merken, oder einen
+    passenden Einzeltermin suchen.
+  - Kern: eine neue Methode im Adapter-Trait als Gegenstück zu
+    `add_event_exdate`, mit `Unsupported` als Vorgabe, und eine Fähigkeit am
+    Kalender, damit die Oberflächen den Knopf nur dort zeigen. Die
+    Schutzgitter bleiben: CalDAV `mint_override` und Google `update_event`
+    schreiben weiter nicht in einen gelöschten Platz.
+  - Sync: Ein Wiederherstellen reist als ganze Zeile (`EventUpdated`), und
+    das Zusammenführen nimmt die neuere ohne gemeinsamen Stand. Prüfen,
+    dass eine ältere Zeile eines anderen Geräts es nicht still zurücknimmt.
+  - Hilfe (Tutorial Termine, de und en): Sie schickt heute in die App des
+    Anbieters (`web/src/content/docs/de/guides/tutorial/03-events.md` um
+    Zeile 313).
+- [ ] **Entwickler-Doku zu CalDAV richtigstellen.**
+      `web/src/content/docs/developers/adapters/caldav.md` (um Zeile 157)
+      sagt, der Kopf einer Serie werde beim Überspringen eines Termins aus
+      den Feldern des Kerns neu gebaut. Der Code fügt eine rohe EXDATE-Zeile
+      ein (`crates/adapter-caldav/src/events.rs`, `add_event_exdate`).
+      Nebenfund der Recherche.
 
 ## 🟡 C. Bewusste Deferrals (dokumentiert, niedrigere Priorität)
 
