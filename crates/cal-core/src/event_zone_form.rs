@@ -5584,6 +5584,7 @@ mod contract {
             "onto-copy-an-occurrence-carrying-its-series-rule-is-a-single",
             "onto-copy-an-occurrence-already-on-the-zones-says-nothing",
             "onto-copy-an-occurrence-in-place-turning-timed-its-calendar-refuses-k12",
+            "onto-copy-a-single-turning-timed-with-a-series-takes-a-new-events-zone-k4-k12",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),

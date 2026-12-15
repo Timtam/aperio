@@ -161,7 +161,7 @@ export function nextZoneAnswer(
 
 /** A series as the carry reads it: its times, whether it is all-day, and
  *  its rule with its zone. */
-interface SeriesLike {
+export interface SeriesLike {
   start: string;
   end: string;
   all_day: boolean;

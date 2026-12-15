@@ -60,9 +60,9 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.7 sind gebaut (3.7 in
-3.7a und 3.7b), von 3.8 die ersten beiden von drei Schritten (3.8a und
-3.8b); offen sind 3.8c bis 3.10 und die Live-Messungen.
+geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8 sind gebaut (3.7 in
+3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind 3.9, 3.10 und die
+Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3882,8 +3882,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     jetzt, dass der Rest auf der gewählten Zone speichert. Das Zurücksetzen
     bleibt, damit eine spätere Antwort vom Stand vor der ersten aus misst.
 
-**3.8, Mitziehen im Kern zu einem Vorkommen und ab einem Vorkommen (K5, K9
-bis K13):** in drei Schritten, ohne Aufrufer: 3.8a das Urteil über ein
+**3.8 gebaut, Mitziehen im Kern zu einem Vorkommen und ab einem Vorkommen
+(K5, K8 bis K13):** in drei Schritten, ohne Aufrufer: 3.8a das Urteil über ein
 Vorkommen einer Kopie, 3.8b das Mitziehen zu einem Vorkommen, 3.8c das
 Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9.
 
@@ -3921,6 +3921,31 @@ Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9.
   als Einzeltermin (K10) oder nichts (K11). Dazu gibt es die Zeile, die
   Zonen und das Urteil des Kerns aus 3.8a, als eine Antwort für das Angebot
   und das Mitziehen.
+- **3.8c, ein Plan je Kopie für „Diesen und alle folgenden“.**
+  `futureCarryFor` in `shared/groupCarry.ts` sagt je Kopie, was geschrieben
+  wird: Sie wird wie bisher an ihrem eigenen ersten Termin ab dem Schnitt
+  geschnitten (`firstOccurrenceFrom`) und als Einzeltermin, als ganze Serie
+  oder geteilt geschrieben; nichts nur, wo sie ab dem Schnitt keinen Termin
+  hat, ihre Regel nicht mit dem neuen Datum gehen kann (193) oder ein
+  Zeitpunkt nicht zu lesen ist. Hat der Rest die Zone gewechselt
+  (K8), wird der Rest jeder Kopie wie eine ganze Serie gefragt
+  (`zone_carry`, K5): der Rest des geänderten Termins und der der Kopie,
+  jeder ab seinem eigenen Schnitt (`tailZoneMove` in
+  `shared/seriesSplit.ts`). Der Kern brauchte dafür nichts Neues;
+  `groupZoneCarry.json` hat vier Zeilen mit Resten (die wahre Kopie, eine
+  eine Stunde später, eine vierzehntägliche, ab dem ersten Termin die ganze
+  Serie). Geschrieben wird der Rest auf der Uhr des Urteils über
+  `answeredTail`, dessen Regel dann schon ab dem Schnitt zählt
+  (`answerFromCut`): COUNT wird nur einmal gekürzt. Ein Einzeltermin
+  bekommt deine Verschiebung und die Texte, nicht die Zone (K13). Ohne
+  Zonenwechsel bekommt der Rest einer Kopie die Zonen, die der Kern einer
+  Serie als Kopie gibt (`zonesOntoCopy`): ein allein geändertes Ende (E7),
+  beide Zonen beim Wechsel auf Uhrzeiten (T10); eine ganztägige Serie, deren
+  Kalender sie nicht nehmen kann, bleibt ganztägig und bekommt nur die Texte
+  (K12). Eine Kopie, die mit dem Termin ganztägig wird oder Uhrzeiten
+  bekommt, bekommt dessen neue Uhrzeit auf seiner Uhr und seine Länge
+  (`kindChangedOnto` in `futureCarryRow`), und im Kern ein Einzeltermin, der mit einer Serie
+  Uhrzeiten bekommt, die Zone eines neuen Termins (`zones_onto_copy`).
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Ob ein Vorkommen in der Serie bleibt, sagt `occurrenceWrite`** in
@@ -4012,6 +4037,78 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     der keiner ist, auch der Platz des geänderten Termins oder der Beginn
     eines Einzeltermins), schreibt das Mitziehen nichts (`unreadable`); 3.9
     nennt es wie einen Fehler.
+  - **Der Rest einer Kopie ist eine Serie für sich** (3.8c, vor dem Bau mit
+    den vier Zeilen gemessen): Der Kern bekommt keinen eigenen Schnitt.
+    Gefragt wird mit dem Rest des Termins und dem der Kopie, wie bei einer
+    ganzen Serie; so gelten dieselben Regeln für Uhr, Paarung und Ende.
+  - **Eine Kopie, die nicht an den Tagen des Rests liegt** (eine
+    vierzehntägliche, deren eigener Schnitt eine Woche nach dem des Termins
+    liegt), wird mit `off_pattern` genannt, wie eine ganze Kopie so weit
+    daneben.
+  - **Hat der Rest die Zone gewechselt, bekommt eine Kopie, die sie nicht
+    nehmen kann oder schon so steht,** ab ihrem Schnitt nur Titel, Ort und
+    Beschreibung; ihre Zeiten und ihre Zone bleiben (146a). Ohne Wechsel
+    der Zone bekommt eine Kopie, deren Kalender ein allein geändertes Ende
+    nicht nehmen kann, die Zeiten trotzdem, wie in 3.6.
+  - **Jede Kopie mit einem Termin ab dem Schnitt wird geschrieben,** auch
+    wo nichts sie erreicht (Prüfrunde 1 von 3.8c): Sie wird geschnitten wie
+    bisher, so kommt sie mit dem Rest in eine Gruppe. Das Zusammenfassen
+    am Ende nimmt nur die Zeilen, die das Mitziehen schreibt; eine Kopie
+    ohne Schnitt bliebe beim Kopf des Termins, und ab dem Schnitt stünde
+    der Termin doppelt da. Dasselbe gilt für einen Einzeltermin.
+  - **K13 misst von `appliedStart`:** Ein Einzeltermin bekommt nur die
+    Verschiebung, die du nach den Antworten zur Zone gemacht hast. Haben die
+    Antworten die Uhrzeit behalten und den Termin damit verschoben, bleibt
+    der Einzeltermin, wo er ist, mit seiner eigenen Länge (Prüfrunde 1):
+    Gemessen wird gegen die Serie, wie die Antworten sie hinterlassen
+    haben, Beginn bei `appliedStart` und Länge wie zuvor. Beginn und Ende
+    zählen nur, wo du sie danach verschoben hast. Schiebst du den Termin
+    nach den Antworten zurück, ist das deine Verschiebung, und der
+    Einzeltermin geht sie mit.
+  - **Wird der Termin ganztägig oder bekommt Uhrzeiten,** bekommt eine Kopie
+    seine neue Uhrzeit und Länge, ganztägig seine Tage ab Mitternacht, so
+    viele Kalendertage von seinem neuen Tag entfernt wie ihr Schnitt von
+    seinem alten (Prüfrunden 1 und 2 von 3.8c, `kindChangedOnto`): Von
+    Mitternacht auf eine Uhrzeit ist keine Verschiebung, die eine Kopie
+    nachmachen könnte. Bisher begann eine ganztägige Kopie, die Uhrzeiten
+    bekam, um Mitternacht und dauerte einen Tag; auch der heutige Dialog
+    schreibt es nun so. Die Tage werden gelesen wie beim Zuordnen
+    (`pairs`, Prüfrunde 3 von 3.8c): Haben Kopie und Termin beide
+    Uhrzeiten, zählen die ganzen Tage, die der Abstand am nächsten kommt,
+    so dass eine Kopie um 0:15 Uhr zur Besprechung um 23:45 Uhr am Abend
+    davor gehört und an deren Tag kommt. Ist einer ganztägig, zählen wie in
+    3.8b die Kalendertage des Geräts, jeder Zeitpunkt an dem Tag, den er
+    nennt: Eine ganztägige Kopie eines Termins um 14 Uhr steht an dessen
+    Tag, nicht am Vortag, auf den vierzehn Stunden runden würden. Die
+    Uhrzeit ist die auf der Uhr des Termins (Prüfrunde 3): in der Zone, die
+    er jetzt hat, sonst auf der des Geräts, wie beim Ziehen auf einen Tag
+    (`droppedOnDay`, K1). So bleibt sie auch über eine Zeitumstellung, die
+    nur eine der beiden Uhren macht; dasselbe gilt seither für eine Kopie
+    der anderen Art in 3.8b (`onDayNamedBy`). Darum steht das in `shared`
+    und nicht im Kern: Der kennt die Zone des Geräts hier nicht.
+  - **Ein Einzeltermin, der mit einer Serie Uhrzeiten bekommt,** bekommt
+    nicht deren Zone (K4), aber die eines neuen Termins (K12, E1) und wird
+    als „keine Serie“ genannt (Prüfrunde 1 von 3.8c). Ohne Zone stünde ein
+    Termin mit Uhrzeiten auf UTC. Sind seine Zonen nur lesbar oder kennt
+    sein Kalender keine (K7), bleibt es wie zuvor.
+  - **Ob der Rest sich noch wiederholt, sagt der Aufrufer** (`repeats`,
+    Prüfrunde 1 von 3.8c): Wird die Wiederholung beim Schnitt gelöscht, ist
+    der Rest ein Einzeltermin, und eine Serie als Kopie bekommt seine Zonen
+    nicht, ein Einzeltermin schon (K4).
+  - **Eine Regel, die nicht mit dem neuen Datum gehen kann (193),** ist die
+    Antwort für diese Kopie (`rule_cannot_move` mit dem Grund), nicht ein
+    Fehler, der das ganze Angebot abbricht.
+  - **Ein Schnitt, der kein Zeitpunkt ist,** heißt `unreadable`, nicht
+    „kein Termin mehr“: Das eine ist ein Fehler, das andere K11.
+  - **Eine ganze Kopie ab ihrem ersten Termin** wird an Ort und Stelle
+    geschrieben und nennt, wie weit ihre Vorkommen rücken (`shiftMinutes`,
+    95a), wie beim Mitziehen einer ganzen Serie.
+  - **Eine Serie, deren Teilung sich nicht planen lässt,** bekommt nichts
+    (`unreadable`). Bisher schrieb der Dialog sie wie einen Einzeltermin,
+    und damit hätte sich jedes Vorkommen verschoben.
+  - **Ein Einzeltermin beim Rest wird wie bisher gefunden**
+    (`firstOccurrenceFrom`, nicht die 12 Stunden von 3.8b): Er ist dabei,
+    solange er beim Schnitt nicht vorbei ist.
 
 ## Fallen, die still etwas kaputt machen würden
 

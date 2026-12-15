@@ -69,6 +69,11 @@ describe('zoneCarry contract (WebAssembly door and shared shell)', () => {
       'to-utc-where-the-calendar-cannot-take-a-zone-away',
       'an-end-moved-to-utc-where-the-calendar-cannot-take-a-zone-away',
       'a-copy-on-the-new-start-whose-end-would-be-a-second-clock-where-the-calendar-keeps-no-end',
+      // Event zone stage 3 (3.8c): the tail, from each one's own cut.
+      'from-a-cut-a-true-copy-cut-there-takes-the-tails-answer',
+      'from-a-cut-a-copy-an-hour-later-keeps-its-distance',
+      'from-a-cut-a-fortnightly-copy-cut-a-week-later-is-off-pattern',
+      'from-the-first-occurrence-the-tail-is-the-whole-series',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);
     }

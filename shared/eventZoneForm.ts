@@ -220,7 +220,8 @@ export function zonesIntoCalendar(
  * all-day now), `changed` the plan's fields, `repeats` whether the changed
  * event is a series: where its start's zone changed, a series copy's zones
  * are then `zoneCarry`'s and answer `unchanged` here, a single copy is
- * refused (K4). `copy` is the copy as read, `calendar` its calendar's row,
+ * refused (K4); a single turning timed with a series takes a new event's
+ * zone instead (`onDefault`, K4, K12, 3.8c). `copy` is the copy as read, `calendar` its calendar's row,
  * `null` where it is not known: the core then reads every default.
  *
  * `occurrence`, where one occurrence changed ("Nur diesen Termin") and the
@@ -230,8 +231,9 @@ export function zonesIntoCalendar(
  * series' zones, or on a new event's where it turns timed (K12); kept
  * inside, it takes the zones where its calendar keeps an occurrence's own
  * (E11). `device` is this device, for a single turning timed that its
- * calendar refuses the changed event's zones or that is carved out: it takes
- * the zone a new event takes there (`onDefault`, K12, E1).
+ * calendar refuses the changed event's zones, that is carved out, or that
+ * is no series where the changed event is one: it takes the zone a new
+ * event takes there (`onDefault`, K12, E1).
  */
 export function zonesOntoCopy(
   carried: { after: CarriedZone | null; changed: readonly CarryField[]; repeats: boolean },

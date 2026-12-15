@@ -71,6 +71,7 @@
 // Google only a window around today.
 
 import { localDateKey } from './dateKey';
+import { droppedOnDay } from './dayDrag';
 import { eventWriteLeftover, writeNeverLanded } from './eventWriteError';
 import { formatLongDay } from './intlNames';
 import type { SeriesReach } from './generated/SeriesReach';
@@ -99,7 +100,13 @@ import { deviceDefaultZone, deviceZoneFacts } from './eventZoneForm';
 import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { PickedZone } from './generated/PickedZone';
 import { movedSlots, type SlotMove } from './seriesClock';
-import { seriesAsAnswered, type ZoneAnswer } from './seriesZoneForm';
+import {
+  seriesAsAnswered,
+  zoneMoveOf,
+  type SeriesLike,
+  type ZoneAnswer,
+  type ZoneMove,
+} from './seriesZoneForm';
 import { shiftSeriesRule, type SeriesShift, type ShiftRefusal } from './seriesShift';
 import { tailExceptions } from './tailExceptions';
 import type { TailSlot } from './types';
@@ -1075,6 +1082,10 @@ export function seriesFromCut<E extends SplittableEvent & { end: string }>(
  * - The plan is the whole tail from its own start. After a cut the tail is a
  *   new series, which keeps no exception for a row (`asNewSeries`).
  *
+ * - A copy's tail is asked of the core from its own cut (`zone_carry`, 3.8c):
+ *   its verdict's rule counts from there already (`answerFromCut`), and is
+ *   not cut again.
+ *
  * The editors hand `series` to `tailSeriesFor` as the master, its start as
  * the cutoff and as the start the edit is read against, with `whole`; the
  * head is still cut by the split's own plan. Throws where the moved tail
@@ -1092,8 +1103,12 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
   ruleClock: PickedZone | null;
   /** Whether the series' own calendar stores a series' end as a date. */
   endsByDate: boolean;
+  /** The answer's rule counts its COUNT from the cut already (a copy's
+   *  verdict, asked of its tail as stored), not from the series' first
+   *  occurrence as the repeat field shows it. */
+  answerFromCut?: boolean;
 }): { series: E; plan: WholeSeriesPlan } | undefined {
-  const { master, plan, cutoffIso, rows, answer, ruleClock, endsByDate } = input;
+  const { master, plan, cutoffIso, rows, answer, ruleClock, endsByDate, answerFromCut } = input;
   if (ruleClock === null || !master.recurrence?.rrule) return undefined;
   const stored = seriesFromCut(master, plan, cutoffIso);
   // The tail's own rows, as the plan counts its exceptions (see
@@ -1137,7 +1152,10 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
     stored,
     answer && {
       ...answer,
-      rrule: ruleFromCut(answer.rrule, plan.occurrencesBefore),
+      rrule:
+        answerFromCut === true
+          ? answer.rrule
+          : ruleFromCut(answer.rrule, plan.occurrencesBefore),
       exceptions: exceptions.map(movedTo).filter(ofTail),
     },
     ruleClock,
@@ -1151,6 +1169,27 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
   }
   const tailPlan: WholeSeriesPlan = { ...whole, occurrencesBefore: plan.occurrencesBefore };
   return { series, plan: plan.kind === 'cut' ? asNewSeries(tailPlan) : tailPlan };
+}
+
+/**
+ * How "this and all following" moved the series' tail onto another clock,
+ * for the carry to its copies (K5, K8; `zoneMoveOf` for a whole series): the
+ * tail as stored (`seriesFromCut`) and as saved, where the session's zone
+ * answers left its start and how far they moved its occurrences. `null`
+ * where the tail's clock did not change or no answer was given, as for a
+ * whole series. From the series' first occurrence (a `whole` plan) the tail
+ * is the series, and so is the move.
+ */
+export function tailZoneMove<E extends SplittableEvent & { end: string }>(input: {
+  master: E;
+  plan: SeriesSplitPlan;
+  cutoffIso: string;
+  /** The tail as written: its start, end, rule and zones. */
+  saved: SeriesLike;
+  answer: ZoneAnswer | null;
+}): ZoneMove | null {
+  const { master, plan, cutoffIso, saved, answer } = input;
+  return zoneMoveOf(seriesFromCut(master, plan, cutoffIso), saved, answer);
 }
 
 /** What "delete this and all following" did. */
@@ -1284,11 +1323,14 @@ function dayNamed(at: number, allDay: boolean): string {
  * kind (3.8b): a day of a series of days from that day's midnight, as many
  * days long as it was; a time of day at its own hour on that day, as long as
  * it was. In local calendar days, so a change of summer time keeps the day,
- * and the day is the one the other names, not where its move rounds to.
+ * and the day is the one the other names, not where its move rounds to. Its
+ * hour is the one its own clock shows: the zone `zone` names, as a drop onto
+ * a day keeps it (`droppedOnDay`, K1), the device's where it names none, so a
+ * change of summer time in only one of the two keeps the hour it was given.
  * `null` where an instant cannot be read.
  */
 export function onDayNamedBy(
-  own: { start: string; end: string; all_day: boolean },
+  own: { start: string; end: string; all_day: boolean; zone?: { tzid: string | null } | null },
   by: { start: string; all_day: boolean },
 ): { start: string; end: string } | null {
   const start = Date.parse(own.start);
@@ -1296,22 +1338,56 @@ export function onDayNamedBy(
   const at = Date.parse(by.start);
   if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(at)) return null;
   const day = midnightNamed(at, by.all_day);
-  const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
   if (own.all_day) {
     const days = Math.max(1, Math.round((end - start) / (24 * 60 * 60 * 1000)));
-    return { start: day.toISOString(), end: new Date(y, m, d + days).toISOString() };
+    const last = new Date(day.getFullYear(), day.getMonth(), day.getDate() + days);
+    return { start: day.toISOString(), end: last.toISOString() };
   }
-  const hour = new Date(start);
-  const placed = new Date(
-    y,
-    m,
-    d,
-    hour.getHours(),
-    hour.getMinutes(),
-    hour.getSeconds(),
-    hour.getMilliseconds(),
-  ).getTime();
-  return { start: new Date(placed).toISOString(), end: new Date(placed + (end - start)).toISOString() };
+  return droppedOnDay(
+    { start: own.start, end: own.end, all_day: false, tzid: own.zone?.tzid ?? null },
+    localDateKey(day),
+  );
+}
+
+/**
+ * Where a copy goes when "Diesen und alle folgenden" turned the changed event
+ * all-day or gave it times of day (3.8c): as many of the device's calendar
+ * days from the changed event's new day as the copy's own cut (`cut`, of the
+ * copy's kind `cutAllDay`) was days from the changed event before (`before`),
+ * at the changed event's new hour on its own clock and its length, or from
+ * midnight for its days (`onDayNamedBy`). The days are read as `pairs` reads
+ * them: two times of day by the whole days nearest the time between them, so
+ * a copy at 00:15 of a meeting at 23:45 the evening before is that meeting's
+ * day; where either is all-day, by the device's days each names, so a copy
+ * of the other kind is on its own day, not on a day a gap of hours rounds to.
+ * A change of summer time between the two cuts keeps the hour. `null` where
+ * an instant cannot be read.
+ */
+export function kindChangedOnto(input: {
+  cut: string;
+  cutAllDay: boolean;
+  before: { start: string; all_day: boolean };
+  after: { start: string; end: string; all_day: boolean; zone?: { tzid: string | null } | null };
+}): { start: string; end: string } | null {
+  const { cut, cutAllDay, before, after } = input;
+  const at = Date.parse(cut);
+  const stood = Date.parse(before.start);
+  const now = Date.parse(after.start);
+  if (!Number.isFinite(at) || !Number.isFinite(stood) || !Number.isFinite(now)) return null;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  // Two times of day pair by hours, not by the dates they fall on; two local
+  // midnights differ by whole days but for the hour a change of summer time
+  // between them takes away, which the rounding takes back.
+  const days =
+    !cutAllDay && !before.all_day
+      ? Math.round((at - stood) / DAY_MS)
+      : Math.round(
+          (midnightNamed(at, cutAllDay).getTime() - midnightNamed(stood, before.all_day).getTime()) /
+            DAY_MS,
+        );
+  const is = midnightNamed(now, after.all_day);
+  const day = new Date(is.getFullYear(), is.getMonth(), is.getDate() + days);
+  return onDayNamedBy(after, { start: day.toISOString(), all_day: true });
 }
 
 /** An occurrence's instant, and whether it is a day of a series of days. */

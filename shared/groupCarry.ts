@@ -32,7 +32,21 @@ import type { EventGroup } from './eventGroups';
 import { endsByDateOf, seriesZoneOf, type RecurringEventLike } from './recurrence';
 import { calendarZoneFacts, zonesOntoCopy } from './eventZoneForm';
 import { occurrenceWrite, type ExceptionCalendar } from './occurrenceWrite';
-import { onDayNamedBy, pairedOccurrence, pairs } from './seriesSplit';
+import {
+  answeredTail,
+  firstOccurrenceFrom,
+  kindChangedOnto,
+  onDayNamedBy,
+  pairedOccurrence,
+  pairs,
+  planSeriesSplit,
+  seriesFromCut,
+  tailSeriesFor,
+  TailShiftRefusedError,
+  type SeriesCutPlan,
+  type TailSeries,
+} from './seriesSplit';
+import type { ShiftRefusal } from './generated/ShiftRefusal';
 import {
   calendarZonesOf,
   occurrenceZonesToSave,
@@ -214,9 +228,18 @@ export function occurrenceCarryRow<T extends CarryableFields>(
  * the anchor's. The whole reasoning, and the two narrowings for all-day copies,
  * are in `cal_core::group_carry::future_carry_fields`.
  *
- * `null` when the cut point cannot be read. The TypeScript this replaces THREW
- * there, abandoning the rest of the carry mid-loop rather than reporting the one
- * copy; both callers already keep a list of members they could not write.
+ * An edit that turned the anchor all-day or gave it times of day is no move a
+ * copy could repeat: the copy takes the anchor's new hour on the anchor's
+ * clock (its `zone`) and its length, or its days from midnight, on the
+ * device's calendar day as many days from the anchor's new one as its cut was
+ * from the anchor's (`kindChangedOnto`, 3.8c). Before, an all-day copy
+ * turning timed began at midnight and lasted a day.
+ *
+ * `null` when the cut point cannot be read, nor, where the kind changed, the
+ * anchor's start before or its start and end after. The TypeScript this
+ * replaces THREW there, abandoning the rest of the carry mid-loop rather than
+ * reporting the one copy; both callers already keep a list of members they
+ * could not write.
  */
 export function futureCarryRow<T extends CarryableFields>(
   master: T,
@@ -225,17 +248,23 @@ export function futureCarryRow<T extends CarryableFields>(
   after: CarryableFields,
   changed: readonly CarryField[],
 ): T | null {
+  const kindChanged = changed.includes('all_day') && before.all_day !== after.all_day;
+  const placed = kindChanged
+    ? kindChangedOnto({ cut: anchorIso, cutAllDay: master.all_day, before, after })
+    : null;
+  if (kindChanged && placed === null) return null;
   const answer = rules().futureCarryFieldsJson(
     JSON.stringify({
       master: onlyCarryable(master),
       at: anchorIso,
       before: onlyCarryable(before),
       after: onlyCarryable(after),
-      changed,
+      // Its times are placed above where the kind changed.
+      changed: kindChanged ? changed.filter((field) => field !== 'start' && field !== 'end') : changed,
     }),
   );
   const fields = JSON.parse(answer) as CarryableFields | null;
-  return fields == null ? null : ({ ...master, ...fields } as T);
+  return fields == null ? null : ({ ...master, ...fields, ...placed } as T);
 }
 
 /**
@@ -339,10 +368,10 @@ function zonesToWrite(
  * takes the changed occurrence's instants, both edges (`occurrenceCarryRow`);
  * where it is of the other kind, all-day against a time of day, it goes to
  * the day the changed occurrence now stands on, keeping its own kind, its
- * own hour and its own length (`onDayNamedBy`). The zones are the core's
- * verdict on that
- * occurrence (`zonesOntoCopy`, K5, K9, E11, K12). `device` is this device,
- * for a single turning timed (K12).
+ * own hour on its own clock (the zone its `zone` names) and its own length
+ * (`onDayNamedBy`). The zones are the core's verdict on that occurrence
+ * (`zonesOntoCopy`, K5, K9, E11, K12). `device` is this device, for a single
+ * turning timed (K12).
  */
 export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
   copy: T;
@@ -516,6 +545,274 @@ export function zoneVerdictFor(
     endZone: facts?.end_zone ?? true,
     clearsZone: facts?.clears_zone ?? true,
     today,
+  });
+}
+
+// ─── This and all following, carried to its copies (3.8: K5, K8, K13) ─────
+//
+// DESIGN-event-time-zone.md, stage 3. "Diesen und alle folgenden" cut the
+// series at an occurrence; each copy is cut at its own first occurrence not
+// yet over there (`firstOccurrenceFrom`) and gets the change from that cut
+// on, as before. Where the tail moved onto another clock (K8), each copy's
+// own tail is asked of the core as a whole series' copy is (`zone_carry`,
+// K5, 143a), the series and the copy each from its own cut, and written on
+// the clock it answers. A single copy gets your own move and the texts, not
+// the zone (K13, K4). Where no clock moved, an end changed alone (E7) or a
+// turn to times of day (T10, K12) is judged as for a series' copy
+// (`zonesOntoCopy`).
+
+/** A copy as "Diesen und alle folgenden" carries to it: its row as read. */
+type FutureCopy = OccurrenceCopy & { end: string; tzid?: string | null; end_tzid?: string | null };
+
+/** The verdict on a copy's zones, for the offer's sentences: the core's on
+ *  its tail where the tail moved onto another clock (`zoneVerdictFor`, a
+ *  `ZoneCarry`: where `zoneMove` was given), else on its edges
+ *  (`zonesOntoCopy`, a `CopyZones`). */
+export type FutureZoneVerdict = ZoneCarry | CopyZones;
+
+/**
+ * What "Diesen und alle folgenden" writes to one copy, decided before
+ * anything is written; one answer for the offer and the carry. `cut` is
+ * where the copy is cut, its own first occurrence not over at the series'.
+ *
+ * Every copy with an occurrence from the cut is written, also where no field
+ * reaches it (its zone refused or already as the tail's, and no text
+ * changed): it is cut there as before, so it joins the tail's group with the
+ * rows the carry writes, rather than stay with the series' head.
+ *
+ * - `single`: the copy is a single; update it by its own id with `row`, on
+ *   `zones`.
+ * - `whole`: nothing of the copy comes before its cut, so its whole series is
+ *   rewritten in place with `row` (decision 118); `shiftMinutes` is how far
+ *   its occurrences move (95a, `occurrence_shift_minutes`): its zone
+ *   answer's whole shift, a date moved after the answer included; zero
+ *   without one.
+ * - `split`: create `row` as the copy's new series from the cut, and cut its
+ *   old one short by `plan` (`writeSeriesSplit`).
+ * - `none`: nothing is written. `no_occurrence`: the copy has none left at
+ *   the cut (K11); `unreadable`: the cut or the copy's own times cannot be
+ *   read, nor the series' times its row is placed by (the zone answers'
+ *   `appliedStart` and the times before them for a single, the times before
+ *   and after where the series turned all-day or got times of day), or its
+ *   split cannot be planned; `rule_cannot_move`: its rule cannot move with
+ *   its tail's new date (`rule`, decision 193).
+ *
+ * `row` is the copy with the carried fields laid over it, its own colour and
+ * reminders kept; a series' with the repeat and the zones it is written
+ * with, a single's with its zones as read: a single is written on `zones`.
+ */
+export type FutureCarry<T> =
+  | { kind: 'single'; cut: string; row: T; zones: EventZones; verdict: FutureZoneVerdict }
+  | { kind: 'whole'; cut: string; row: T; shiftMinutes: number; verdict: FutureZoneVerdict }
+  | { kind: 'split'; cut: string; plan: SeriesCutPlan; row: T; verdict: FutureZoneVerdict }
+  | { kind: 'none'; reason: 'no_occurrence' | 'unreadable'; verdict: null }
+  | {
+      kind: 'none';
+      reason: 'rule_cannot_move';
+      rule: ShiftRefusal;
+      verdict: FutureZoneVerdict | null;
+    };
+
+/**
+ * What "Diesen und alle folgenden" writes to one copy (see `FutureCarry`).
+ *
+ * `copy` is the copy as read, `rows` its series' rows besides the master
+ * (`readSeriesRows`), `calendar` its calendar's row, `cutoffIso` where the
+ * series was cut. `before`, `after` and `changed` are the plan's; `repeats`
+ * whether the tail still repeats after its save (a cleared rule writes it as
+ * a single, and a series copy then does not get its zones, K4). `zoneMove`
+ * is how the tail moved onto another clock (`tailZoneMove`), `null` where it
+ * did not; `today` the surface's clock, `device` this device, for a single
+ * turning timed (K12).
+ *
+ * - The tail moved onto another clock: a series copy's tail is asked of the
+ *   core from its cut (`zoneVerdictFor` on `seriesFromCut`) and written as
+ *   it answers, through `answeredTail` (its COUNT cut once), with the texts.
+ *   Refused or already there, it gets the texts only, from its cut, and
+ *   keeps its times and zone (146a). A single gets the move you made after
+ *   the zone answers, measured from the series as they left it (its start
+ *   at `appliedStart`, its length as it was), and the texts; the zone is
+ *   refused (`not_a_series`, K13).
+ * - Otherwise each copy gets the edit from its cut (`futureCarryRow`), and
+ *   its tail the zones the core names for it (`zonesOntoCopy`): an end
+ *   changed alone (E7), or the changed series' zones where it turns timed
+ *   with it (T10). A series turning timed whose calendar cannot take them
+ *   stays all-day and gets the texts only (K12); a single turning timed
+ *   with a series gets a new event's zone (K4, K12).
+ *
+ * Throws where `answeredTail` cannot plan a tail the core answered for,
+ * before anything is written.
+ */
+export function futureCarryFor<T extends FutureCopy>(input: {
+  copy: T;
+  cutoffIso: string;
+  rows: readonly RecurringEventLike[];
+  calendar: CopyCalendar;
+  before: CarryableFields;
+  after: CarryableFields;
+  changed: readonly CarryField[];
+  repeats: boolean;
+  zoneMove: ZoneMove | null;
+  today: string;
+  device?: EventZoneDevice;
+}): FutureCarry<T> {
+  const { copy, cutoffIso, rows, calendar, before, after, changed, repeats, zoneMove, today, device } =
+    input;
+  const unreadable = { kind: 'none', reason: 'unreadable', verdict: null } as const;
+  const readable = (...isos: string[]) => isos.every((iso) => Number.isFinite(Date.parse(iso)));
+  // An instant nobody can read names no cut: an error, not a copy without
+  // occurrences (K11).
+  if (!readable(cutoffIso, copy.start, copy.end)) return unreadable;
+  const cut = firstOccurrenceFrom(copy, cutoffIso, rows);
+  if (cut === null) return { kind: 'none', reason: 'no_occurrence', verdict: null };
+  const carried = { after: after.zone ?? null, changed, repeats };
+  const texts = textFields(changed);
+
+  if (!copy.recurrence?.rrule) {
+    // A single is its own only occurrence. After zone answers it gets the
+    // move made after them, measured from where they left the series: its
+    // start at `appliedStart`, its length as it was. What they moved is not
+    // yours, so a start or an end they alone moved does not count (K13).
+    let from = before;
+    let own = changed;
+    if (zoneMove !== null) {
+      if (!readable(zoneMove.appliedStart, before.start, before.end)) return unreadable;
+      const start = Date.parse(zoneMove.appliedStart);
+      from = {
+        ...before,
+        start: zoneMove.appliedStart,
+        end: new Date(start + Date.parse(before.end) - Date.parse(before.start)).toISOString(),
+      };
+      const moved = (a: string, b: string) => Date.parse(a) !== Date.parse(b);
+      own = [
+        ...changed.filter((field) => field !== 'start' && field !== 'end'),
+        ...(moved(after.start, from.start) ? (['start'] as const) : []),
+        ...(moved(after.end, from.end) ? (['end'] as const) : []),
+      ];
+    }
+    const row = futureCarryRow(copy, cut, from, after, own);
+    if (row === null) return unreadable;
+    if (zoneMove !== null) {
+      const verdict = zoneVerdictFor(zoneMove, copy, calendar, today);
+      return { kind: 'single', cut, row, zones: zonesToWrite({ outcome: 'unchanged' }, copy, row), verdict };
+    }
+    const verdict = zonesOntoCopy(carried, copy, calendar, null, device);
+    return { kind: 'single', cut, row, zones: zonesToWrite(verdict, copy, row), verdict };
+  }
+
+  const plan = planSeriesSplit(copy, cut, rows);
+  if (plan === null) return unreadable;
+  const endsByDate = endsByDateOf(calendar);
+  const facts = calendarZoneFacts(calendar);
+  const shaped = (
+    row: T,
+    series: TailSeries,
+    verdict: FutureZoneVerdict,
+    shiftMinutes = 0,
+  ): FutureCarry<T> => {
+    const written = { ...row, ...series };
+    return plan.kind === 'whole'
+      ? { kind: 'whole', cut, row: written, shiftMinutes, verdict }
+      : { kind: 'split', cut, plan, row: written, verdict };
+  };
+  // A rule that cannot move with its tail's new date (decision 193) is this
+  // copy's answer, named with its reason, as the carry has always named it.
+  const orRefused = (verdict: FutureZoneVerdict, write: () => FutureCarry<T>): FutureCarry<T> => {
+    try {
+      return write();
+    } catch (err) {
+      if (err instanceof TailShiftRefusedError) {
+        return { kind: 'none', reason: 'rule_cannot_move', rule: err.reason, verdict };
+      }
+      throw err;
+    }
+  };
+  // The texts only, from the cut on: its times and zones stay (146a).
+  const textsOnly = (verdict: FutureZoneVerdict): FutureCarry<T> => {
+    const row = futureCarryRow(copy, cut, before, after, texts);
+    if (row === null) return unreadable;
+    return orRefused(verdict, () =>
+      shaped(
+        row,
+        tailSeriesFor({
+          master: copy,
+          cutoffIso: cut,
+          plan,
+          tail: { start: row.start, all_day: row.all_day },
+          opened: cut,
+          endsByDate,
+          calendar: facts,
+        }),
+        verdict,
+      ),
+    );
+  };
+
+  if (zoneMove !== null) {
+    const verdict = zoneVerdictFor(zoneMove, seriesFromCut(copy, plan, cut), calendar, today);
+    if (verdict.outcome !== 'changed') return textsOnly(verdict);
+    return orRefused(verdict, () => {
+      // Its tail on the clock the core chose, from its own cut: the
+      // verdict's rule counts from there already.
+      const answered = answeredTail({
+        master: copy,
+        plan,
+        cutoffIso: cut,
+        rows,
+        answer: {
+          start: verdict.start,
+          rrule: verdict.rrule,
+          exceptions: verdict.exceptions,
+          movedMinutes: verdict.shiftMinutes,
+        },
+        ruleClock: { tzid: verdict.tzid },
+        endsByDate,
+        answerFromCut: true,
+      });
+      // Never: the copy has a rule, and the clock is named.
+      if (answered === undefined) return unreadable;
+      const series = tailSeriesFor({
+        master: answered.series,
+        cutoffIso: answered.series.start,
+        plan: answered.plan,
+        tail: { start: answered.series.start, all_day: answered.series.all_day },
+        opened: answered.series.start,
+        whole: true,
+        endsByDate,
+      });
+      const row = { ...carryOnto(answered.series, after, texts), start: verdict.start, end: verdict.end };
+      return shaped(
+        row,
+        { ...series, tzid: verdict.tzid, end_tzid: verdict.end_tzid },
+        verdict,
+        verdict.shiftMinutes,
+      );
+    });
+  }
+
+  // No clock moved: the edges an end changed alone (E7) or a turn to times
+  // of day (T10) give its tail, as the core judges a series' copy.
+  const verdict = zonesOntoCopy(carried, seriesFromCut(copy, plan, cut), calendar, null, device);
+  const turnsTimed = changed.includes('all_day') && copy.all_day && !after.all_day;
+  // A series whose calendar cannot take the zones of the times it would get
+  // stays all-day, and gets the texts only (K12).
+  if (turnsTimed && verdict.outcome === 'refused') return textsOnly(verdict);
+  const row = futureCarryRow(copy, cut, before, after, changed);
+  if (row === null) return unreadable;
+  const zones =
+    verdict.outcome === 'changed' ? { tzid: verdict.tzid, end_tzid: verdict.end_tzid } : null;
+  return orRefused(verdict, () => {
+    const series = tailSeriesFor({
+      master: copy,
+      cutoffIso: cut,
+      plan,
+      tail: { start: row.start, all_day: row.all_day },
+      opened: cut,
+      endsByDate,
+      calendar: facts,
+      ...(zones === null ? {} : { zone: zones.tzid }),
+    });
+    return shaped(row, zones === null ? series : { ...series, ...zones }, verdict);
   });
 }
 

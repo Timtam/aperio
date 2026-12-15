@@ -421,6 +421,13 @@ fn whole_days(ms: i64) -> i64 {
 /// end lifted verbatim onto a copy cut at a different point could precede its
 /// own start, which no provider will accept and some will accept and mangle.
 ///
+/// Not asked for the times where the edit turned the anchor all-day or gave
+/// it times of day (`AllDay`): from midnight to an hour, or back, is no move
+/// a copy could repeat. `futureCarryRow` in `shared` asks without `Start` and
+/// `End` then, for `AllDay` and the texts, and puts the copy on the anchor's
+/// new hour and length itself, counted in the device's calendar days, which
+/// this function does not know (step 3.8c of DESIGN-event-time-zone.md).
+///
 /// # `None` means "this copy could not be carried"
 ///
 /// A cut point that cannot be read has no answer, and inventing one would put a

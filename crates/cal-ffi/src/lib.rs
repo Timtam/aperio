@@ -1040,6 +1040,7 @@ mod tests {
             "a-copy-an-hour-later-keeps-its-distance",
             "a-copy-in-vienna-keeps-vienna",
             "troll-on-a-calendar-that-cannot-store-it",
+            "from-a-cut-a-copy-an-hour-later-keeps-its-distance",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),
@@ -1082,6 +1083,7 @@ mod tests {
             "onto-copy-an-occurrence-carved-out-is-refused-k9",
             "onto-copy-a-single-turning-timed-takes-a-new-events-zone-k12",
             "onto-copy-an-occurrence-carrying-its-series-rule-is-a-single",
+            "onto-copy-a-single-turning-timed-with-a-series-takes-a-new-events-zone-k4-k12",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),

@@ -36,6 +36,7 @@ describe('eventZoneForm contract', () => {
       'onto-copy-an-occurrence-carved-out-is-refused-k9',
       'onto-copy-a-single-turning-timed-takes-a-new-events-zone-k12',
       'onto-copy-an-occurrence-carrying-its-series-rule-is-a-single',
+      'onto-copy-a-single-turning-timed-with-a-series-takes-a-new-events-zone-k4-k12',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);
     }

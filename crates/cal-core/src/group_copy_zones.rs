@@ -21,7 +21,8 @@
 //!   not count (46a).
 //! - Row facts first, as for a series (146a): a copy of the other kind (a
 //!   series where the changed event is a single, or a single where it is a
-//!   series, K4), a copy that stays all-day, a copy whose zones are only
+//!   series, K4; a single turning timed with a series takes a new event's
+//!   zone, below), a copy that stays all-day, a copy whose zones are only
 //!   read (`zones_read_only`, H4) does not get the zones. K4 is judged here
 //!   also where a series' start zone changed, so a single copy of an event
 //!   that became a series is named.
@@ -43,9 +44,9 @@
 //! A refused copy still gets the other fields, and the surfaces name it
 //! (146a). No edge gets the device's zone, with one exception (K12): a
 //! single turning timed with the changed event, whose calendar cannot take
-//! the changed event's zones or which is carved out of its series, has
-//! times and needs a zone, so it takes the one a new event takes in its
-//! calendar (E1). A series turning timed that way stays all-day and gets
+//! the changed event's zones, which is carved out of its series, or which
+//! is no series where the changed event is one (K4, 3.8c), has times and
+//! needs a zone, so it takes the one a new event takes in its calendar (E1). A series turning timed that way stays all-day and gets
 //! the texts only: its occurrences would move.
 //!
 //! Pinned by `tests/fixtures/eventZoneForm.json` (op `ontoCopy`), which both
@@ -121,8 +122,8 @@ pub enum CopyZones {
 ///   an expanded occurrence does, is dropped) and `repeats` false. `None`
 ///   for a whole copy.
 /// - `device`: the device, for a single turning timed that its calendar
-///   refuses the changed event's zones or that is carved out of its series
-///   (K12, E1).
+///   refuses the changed event's zones, that is carved out of its series,
+///   or that is no series where the changed event is one (K12, E1, K4).
 pub fn zones_onto_copy(
     after: Option<&CarriedZone>,
     changed: &[CarryField],
@@ -163,12 +164,17 @@ pub fn zones_onto_copy(
         .recurrence
         .as_ref()
         .is_some_and(|rule| !rule.rrule.trim().is_empty());
-    if copy_repeats != repeats {
-        return refused(if copy_repeats {
-            ZoneCarryRefusal::ASeries
-        } else {
-            ZoneCarryRefusal::NotASeries
-        });
+    // A single turning timed with a series does not get the series' zones
+    // (K4), but it has times and needs a zone: a new event's, below (K12).
+    let other_kind = (copy_repeats != repeats).then_some(if copy_repeats {
+        ZoneCarryRefusal::ASeries
+    } else {
+        ZoneCarryRefusal::NotASeries
+    });
+    if let Some(reason) = other_kind {
+        if !(turns_timed && !copy_repeats) {
+            return refused(reason);
+        }
     }
     // A series' start zone moves its occurrences: where it changed, the zone
     // carry takes both edges of a series copy (E7).
@@ -204,6 +210,9 @@ pub fn zones_onto_copy(
             refused(reason)
         }
     };
+    if let Some(reason) = other_kind {
+        return on_default(reason);
+    }
 
     // The edges picked: those whose zone changed and that are not on that
     // clock already (`kept_on` in the editor: a name tzdata does not know is
@@ -991,6 +1000,58 @@ mod tests {
                 end_tzid: Some(BERLIN.into()),
                 reason: ZoneCarryRefusal::EndZone,
             }
+        );
+    }
+
+    /// A single turning timed with a series does not get the series' zones
+    /// (K4), but it has times and needs a zone: a new event's (K12, E1),
+    /// named as no series (3.8c). A series turning timed with a single stays
+    /// refused, all-day.
+    #[test]
+    fn a_single_turning_timed_with_a_series_takes_a_new_events_zone() {
+        let after = zones(Some(NEW_YORK), Some(NEW_YORK));
+        let turning = [CarryField::Start, CarryField::End, CarryField::AllDay];
+        let all_day = EventZoneOpened {
+            all_day: true,
+            ..single(None, None)
+        };
+        let ask = |copy: &EventZoneOpened, repeats: bool, calendar: Option<&EventZoneCalendar>| {
+            zones_onto_copy(
+                Some(&after),
+                &turning,
+                repeats,
+                copy,
+                calendar,
+                None,
+                &device(BERLIN),
+            )
+        };
+        assert_eq!(
+            ask(&all_day, true, None),
+            CopyZones::OnDefault {
+                tzid: Some(BERLIN.into()),
+                end_tzid: Some(BERLIN.into()),
+                reason: ZoneCarryRefusal::NotASeries,
+            }
+        );
+        // Its zones only read, or a calendar without zones (K7): as ever.
+        let read_only = EventZoneOpened {
+            zones_read_only: true,
+            ..all_day.clone()
+        };
+        assert_eq!(
+            ask(&read_only, true, None),
+            refused(ZoneCarryRefusal::ZonesReadOnly)
+        );
+        let no_zones = calendar(CalendarZones::NoZone, true, true);
+        assert_eq!(ask(&all_day, true, Some(&no_zones)), CopyZones::Unchanged);
+        let all_day_series = EventZoneOpened {
+            all_day: true,
+            ..series(None, None)
+        };
+        assert_eq!(
+            ask(&all_day_series, false, None),
+            refused(ZoneCarryRefusal::ASeries)
         );
     }
 }
