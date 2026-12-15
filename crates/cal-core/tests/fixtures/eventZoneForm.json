@@ -3152,6 +3152,110 @@
         "end_tzid": "Europe/Berlin",
         "reason": "carved_out"
       }
+    },
+    {
+      "name": "onto-copy-an-occurrence-carrying-its-series-rule-is-a-single",
+      "note": "K5, K4: an expanded occurrence keeps its series' rule on its row; asked for \"Nur diesen Termin\" it is still the single it is, as in its own editor, and takes the zones.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": {
+            "rrule": "FREQ=WEEKLY"
+          }
+        },
+        "calendar": {
+          "occurrence_zone": true
+        },
+        "occurrence": {
+          "in_place": true
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-already-on-the-zones-says-nothing",
+      "note": "K9, 3a: a carved-out occurrence already on the changed event's zones moves no edge, so it is not named, as a whole copy on them.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York",
+          "all_day": false,
+          "recurrence": null
+        },
+        "occurrence": {
+          "in_place": false
+        }
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-in-place-turning-timed-its-calendar-refuses-k12",
+      "note": "K5, K12: an all-day occurrence kept inside its series, whose calendar keeps an occurrence's own zone but cannot store the changed one, turns timed: it takes a new event's zone (E1) and is named.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start",
+          "end",
+          "all_day"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": null
+        },
+        "calendar": {
+          "occurrence_zone": true,
+          "time_zones": [
+            "Europe/Berlin"
+          ]
+        },
+        "occurrence": {
+          "in_place": true
+        },
+        "device": {
+          "zone": "Europe/Berlin"
+        }
+      },
+      "expect": {
+        "outcome": "onDefault",
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "reason": "zone_not_storable"
+      }
     }
   ]
 }
