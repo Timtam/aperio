@@ -2421,8 +2421,9 @@ export function EventDialog({
       // is asked at the fields' start, where the series it becomes begins
       // (K8); a changed occurrence's tail at its place in the series, as
       // its save reads the tail (`answeredTail`), and the occurrence keeps
-      // its own time, which the save then moves the tail to, its deletions
-      // carried by place.
+      // its own time (95a): a split's tail begins there, its deletions
+      // carried by place; from the first occurrence the series stays where
+      // the answer puts it, as the whole series' would.
       fromOccurrence:
         wholeSeriesFromOccurrence && wholeSeriesMaster !== null && event
           ? {
@@ -2486,17 +2487,21 @@ export function EventDialog({
               }),
       }));
       if (applied.answer !== null) {
+        // A changed occurrence's tail is asked at its place in the series
+        // but keeps its own time (K8, 95a): its rule stands from that time,
+        // as it does without an answer, so the save moves it only by what
+        // the user moves.
+        const allDay = formRef.current.allDay;
+        const setAt =
+          changedSlot !== null && editScope === 'this_and_future'
+            ? (formInstants(applied.fields, allDay).start ?? applied.answer.start)
+            : applied.answer.start;
         setRuleSetAt(
-          answeredRuleSetAt(
-            applied.answer.start,
-            applied.fields,
-            formRef.current.allDay,
-            ruleFrameRef.current?.seriesFrame ?? false,
-          ),
+          answeredRuleSetAt(setAt, applied.fields, allDay, ruleFrameRef.current?.seriesFrame ?? false),
         );
       }
     },
-    [scopeInForm],
+    [scopeInForm, changedSlot, editScope],
   );
 
   /** What a pick at `edge` says once it applied, as one announcement. */

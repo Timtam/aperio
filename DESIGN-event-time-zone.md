@@ -3692,7 +3692,8 @@ geöffneten Termin beginnt.
   Regel der Serie ab dort (mit ihrem vollen COUNT, wie das Feld sie zeigt,
   121) und den Löschungen der geladenen Serie gefragt, auf beiden Geräten
   gleich. Die Wochentagsfrage nennt den ersten Termin des Rests mit der
-  schlichten Nachricht, nicht „den Beginn der Serie“ mit Jahr; die Ansage
+  schlichten Nachricht, nicht „den Beginn der Serie“ mit Jahr (außer bei
+  einem vom Anbieter geänderten Termin, siehe „3.7b gebaut“); die Ansage
   einer Wahl bleibt „Die Serie beginnt jetzt am …“: Sie nennt den Beginn der
   neuen Serie. Keine neuen Texte.
 - **Eine Antwort gilt ihrem Umfang (H11 in beide Richtungen):** Ein Wechsel
@@ -3727,10 +3728,12 @@ geöffneten Termin beginnt.
   der Rest ist eine neue Zeile; betroffen wären nur Gerätekalender, die
   einem Termin keine Zone nehmen können und keine Wiederholung anbieten.
 - **Ein vom Anbieter geänderter Termin, als „Diesen und alle folgenden“
-  geöffnet (nur am Desktop; das Handy öffnet dafür immer die Serie):** Das
-  Formular hält die Regel der Serie, sobald sie geladen ist, und fragt am
-  Beginn der Felder, wo der Rest beginnt. Das schließt den offenen Punkt
-  „21a für solche Termine braucht die Regel der Serie im Formular“.
+  geöffnet (nur am Desktop; das Handy öffnet ihn nur als „Nur diesen
+  Termin“):** Das Formular hält die Regel der Serie, sobald sie geladen
+  ist. Das schließt den offenen Punkt „21a für solche Termine braucht die
+  Regel der Serie im Formular“. Gefragt wird er seit Prüfrunde 2 von 3.7b
+  an seinem Platz in der Serie, nicht am Beginn der Felder (siehe „3.7b
+  gebaut“).
 - **Die 21a-Texte gehen** (`following`, `unusableSaveFollowing`,
   `announce.likeSeries`, `ReadOnlyReason::Following`); eine Zone, die das
   Gerät nicht verwenden kann, sagt am Rest den allgemeinen Satz (26a). Der
@@ -3819,14 +3822,20 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     seinem Platz in der Serie gefragt, wie die ganze Serie aus einem
     Vorkommen (95a): so, wie das Speichern den Rest liest
     (`answeredTail`). Die Frage nennt darum den Beginn der Serie mit Jahr.
-    Der Termin selbst behält seine Zeit, und der Rest beginnt dort; seine
-    Löschungen gehen nach ihrem Platz mit. Gefragt an der Zeit der Felder,
-    passten Antwort und Löschungen nicht zusammen, und die Löschungen gingen
-    verloren (Prüfrunde 2). Das Handy öffnet einen solchen Termin nur als
-    „Nur diesen Termin“. Ist es der erste Termin der Serie, rückt so die
-    ganze Serie an seine Zeit; die Zeile des Anbieters am alten Platz wird
-    nicht mitgenommen und bleibt dort stehen, wie bei einem Beginn, der vor
-    eine Ausnahme rückt (TODO.md, CalDAV RECURRENCE-ID vor DTSTART).
+    Der Termin selbst behält seine Zeit, und die Regel steht ab dieser Zeit,
+    wie ohne Antwort: Sie rückt beim Speichern nur um das, was du selbst
+    verschiebst, und behält die Tage der Antwort (Prüfrunde 3; am Platz
+    gemerkt, rückte sie um die Tage, die der Anbieter den Termin verschoben
+    hatte). Bei einem echten Teilen beginnt der Rest an der Zeit des
+    Termins, wie ohne Wahl, mit den Tagen der Antwort; hat der Anbieter ihn
+    auf einen anderen Tag gelegt, ist dieser erste Termin einer außer der
+    Regel, wie ohne Wahl auch. Seine Löschungen gehen nach ihrem Platz mit.
+    Gefragt an der Zeit der Felder, passten Antwort und Löschungen nicht
+    zusammen, und die Löschungen gingen verloren (Prüfrunde 2). Ist es der
+    erste Termin der Serie, wird die Serie geschrieben wie bei „Ganze
+    Serie“: an ihrem Platz, wie die Antwort sie rückt, und der geänderte
+    Termin behält seine Zeit (95a). Das Handy öffnet einen solchen Termin
+    nur als „Nur diesen Termin“.
   - **Die Ausnahmen, mit denen die Frage rechnet,** kommen auch beim Rest aus
     der ganzen Serie (`ruleFacts`); geschrieben werden die, die
     `answeredTail` zählt.

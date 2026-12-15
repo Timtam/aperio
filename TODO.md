@@ -715,11 +715,7 @@ Vorschläge sind nicht aufgenommen.
       DTSTART; Aperio zeigt ihn dann neben dem neuen ersten Termin
       (gefunden in Prüfrunde 3 von 3.7a, gilt für die ganze Serie und den
       Rest ab dem ersten Termin). Entscheiden, ob so eine Zeile gelöscht
-      wird oder für den Beginn stehen bleibt. Verwandt (3.7b): Ist der erste
-      Termin einer Serie beim Anbieter einzeln geändert und wird er als Rest
-      mit einer gewählten Zone gespeichert, rückt die Serie an seine
-      geänderte Zeit; seine Zeile am alten Platz nimmt Aperio nicht mit, sie
-      bleibt beim Anbieter verwaist stehen.
+      wird oder für den Beginn stehen bleibt.
 - [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
       Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
       `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine

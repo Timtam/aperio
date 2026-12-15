@@ -2420,6 +2420,105 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(screen.getByRole('button', { name: /^zeitzone ende: /i })).toHaveAccessibleName(/^Zeitzone Ende: London/);
     });
 
+    /** MO_TH with Monday 14 December deleted, and a row of it its calendar
+     *  changed: the occurrence at `slot`, standing at `at`. */
+    const changedRow = (slot: string, at: string) => {
+      const series = {
+        ...MO_TH,
+        recurrence: { ...MO_TH.recurrence!, exceptions: ['2026-12-14T20:00:00.000Z'] },
+      } as unknown as CalendarEvent;
+      const row = {
+        ...MO_TH,
+        id: `ev-mt::rid::${slot.replace('.000Z', 'Z')}`,
+        start: at,
+        end: new Date(Date.parse(at) + 3_600_000).toISOString(),
+        recurrence: null,
+      } as unknown as CalendarEvent;
+      return { series, row };
+    };
+
+    it("keeps a changed occurrence's tail on the days the rule answer names (K8, 95a)", async () => {
+      deviceInBerlin();
+      const { series, row } = changedRow(MO_TH_DECEMBER, '2026-12-07T21:00:00.000Z');
+      await openAsTail(series, row);
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+      await settle();
+      // Asked at its place, answered by the rule: the occurrence keeps its
+      // own time, and the days stay the rule's.
+      expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([true, false, true, false]);
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      expect(tail.start).toBe('2026-12-07T21:00:00.000Z');
+      expect(tail.tzid).toBe('Asia/Tokyo');
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=MO,TH(;|$)/);
+      expect(tail.recurrence?.exceptions).toHaveLength(1);
+    });
+
+    it('keeps the days of an occurrence its calendar moved to another day (K8, 95a)', async () => {
+      deviceInBerlin();
+      // Monday 7 December moved to Tuesday 8 December, 21:00 in Berlin.
+      const { series, row } = changedRow(MO_TH_DECEMBER, '2026-12-08T20:00:00.000Z');
+      await openAsTail(series, row);
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      expect([weekday('Mo'), weekday('Di'), weekday('Mi'), weekday('Fr'), weekday('Sa')]).toEqual([
+        false,
+        true,
+        false,
+        true,
+        false,
+      ]);
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      expect(tail.start).toBe('2026-12-08T20:00:00.000Z');
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+      // Tuesday 15 December, 05:00 in Tokyo, stays deleted.
+      expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+    });
+
+    it('keeps the days of a moved occurrence where the pick asks nothing (K8, 95a)', async () => {
+      deviceInBerlin();
+      const { series, row } = changedRow(MO_TH_DECEMBER, '2026-12-08T20:00:00.000Z');
+      await openAsTail(series, row);
+      // London: Mondays and Thursdays at 20:00 there, nothing asked.
+      await pick('London', 'London');
+      await settle();
+      expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      expect(tail.tzid).toBe('Europe/London');
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=MO,TH(;|$)/);
+    });
+
+    it("rewrites the series from a changed first occurrence as the whole series' answer does (K8, 95a)", async () => {
+      deviceInBerlin();
+      // Its first occurrence, Monday 2 November, an hour later.
+      const { series, row } = changedRow(MO_TH.start, '2026-11-02T21:00:00.000Z');
+      await openAsTail(series, row);
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+      await settle();
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(calls('create_event')).toHaveLength(0);
+      const answer = changed(toTokyo(series).asRule);
+      const sent = updatesSent()[0];
+      expect(sent.start).toBe(answer.start);
+      expect(sent.recurrence?.rrule).toBe(answer.rrule);
+      expect(sent.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual(
+        answer.exceptions.map((at) => Date.parse(at)),
+      );
+      expect(sent.occurrence_shift_minutes).toBe(answer.movedMinutes);
+    });
+
     /** MO_TH and a copy of it in a group, so a save may offer the carry. */
     function withCopy() {
       onFile.groups = [
