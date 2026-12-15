@@ -24,6 +24,7 @@ import {
   firstOccurrenceFrom,
   futureCarryRow,
   occurrenceCarryFor,
+  occurrenceWrites,
   organizerOf,
   inviteWayOf,
   planCarry,
@@ -49,7 +50,7 @@ import {
   deviceZoneName,
   zoneRefusalText,
   zoneVerdictFor,
-  zonesMovedTo,
+  carryZonesNamed,
   type CarryableFields,
   type ZoneSeriesRefused,
 } from '@aperio/shared';
@@ -261,9 +262,9 @@ export default function EventGroupCarryModal({
   // A series' zone carried to its copies (stage 13), or the event's own
   // zones (3.9a): the offer from each copy's verdict as read before the
   // question. Mirrors the desktop.
-  const zonesTo = useMemo(
-    () => zonesMovedTo(zoneMove) ?? (copyZones ? (after.zone ?? null) : null),
-    [zoneMove, copyZones, after.zone],
+  const { zonesTo } = useMemo(
+    () => carryZonesNamed({ zoneMove, copyZones, occurrences, after }),
+    [zoneMove, copyZones, occurrences, after],
   );
   const offer = useMemo(
     () =>
@@ -416,6 +417,29 @@ export default function EventGroupCarryModal({
               }
               continue;
             }
+            // The core's verdict on the changed occurrence's zones for this
+            // copy, as the offer had it (3.9c).
+            const offered = occurrences?.verdicts[carryTargetKey(target)] ?? null;
+            if (!occurrenceWrites(carried.verdict, plan.changed)) {
+              // Only the zones changed, and its occurrence stands on them
+              // already or cannot take them (E11): nothing is written. On a
+              // retry, already on them counts as written; refused is named,
+              // never retried. Mirrors the desktop.
+              const line = copyZonesReport({
+                verdict: carried.verdict,
+                offered,
+                copy: carried.row,
+                written: false,
+                calendar: calendarName(target.calendar_id),
+                changed: plan.changed,
+                after,
+                zonesTo,
+                t,
+              });
+              if (line) zoneLines.push(line);
+              else if (pending !== null) done += 1;
+              continue;
+            }
             if (carried.kind === 'carve-out') {
               // The standalone first, then the skip (decision 277).
               carvedAt = carried.slot;
@@ -480,6 +504,20 @@ export default function EventGroupCarryModal({
                 });
               }
             }
+            // Written without the zones, or on its calendar's default zone
+            // where it got times of day (K12): said, by its calendar.
+            const line = copyZonesReport({
+              verdict: carried.verdict,
+              offered,
+              copy: carried.row,
+              written: true,
+              calendar: calendarName(target.calendar_id),
+              changed: plan.changed,
+              after,
+              zonesTo,
+              t,
+            });
+            if (line) zoneLines.push(line);
           } else if (scope === 'future' && occurrence) {
             // What the edit did to the anchor: its series was cut in two at the
             // occurrence, and a new one took over from there. Each copy has a

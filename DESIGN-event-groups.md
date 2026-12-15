@@ -253,7 +253,11 @@ weil eines bearbeitet wurde; genau das verhindert die Umfangs-Rückfrage ja. Die
 geschriebene Zeile ist dabei die Kopie SELBST — ihre Erinnerung, ihre Farbe,
 ihr Kalender —, nur mit den geänderten Feldern überschrieben; Beginn und Ende
 kommen aus dem eigenen Vorkommen der Kopie, außer die Bearbeitung hat den
-Termin verschoben.
+Termin verschoben. Eine dabei gewählte Zeitzone zieht mit, wo der Kalender der
+Kopie sie halten kann; eine Kopie, deren Vorkommen sie nicht bekommt
+(herausgelöst, oder in einem Kalender, der Vorkommen auf der Zone der Serie
+hält), bekommt die übrigen Änderungen und wird mit dem Grund genannt (3.9c der
+Zeitzonen-Arbeit).
 
 „**Dieses und alle folgenden**" zieht ebenfalls mit. Zuerst wurde die heikle
 Rechnung — COUNT-Arithmetik, EXDATE-Übergabe an den Rest, die Zone des

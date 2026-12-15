@@ -489,12 +489,15 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
 export type OccurrenceKind = 'in-place' | 'carve-out' | 'single' | 'no_occurrence' | 'unreadable';
 
 /** Each copy's kind as read before the offer (3.9b), keyed by
- *  `carryTargetKey`, and whether the series the changed occurrence belongs
- *  to is all-day (`seriesAllDayOf`), which the carry asks each copy again
- *  with. A copy whose read failed has no kind: the carry reads it again. */
+ *  `carryTargetKey`, the core's verdict on the changed occurrence's zones
+ *  for each copy that has an occurrence there (3.9c), and whether the
+ *  series the changed occurrence belongs to is all-day (`seriesAllDayOf`),
+ *  which the carry asks each copy again with. A copy whose read failed has
+ *  no kind: the carry reads it again. */
 export interface OccurrenceCopiesAsked {
   slotAllDay: boolean;
   kinds: Record<string, OccurrenceKind>;
+  verdicts: Record<string, CopyZones>;
 }
 
 /** `OccurrenceCarry` as plain data (`OccurrenceKind`). */
@@ -524,8 +527,9 @@ export async function seriesAllDayOf<E extends RecurringEventLike & { all_day: b
 /**
  * What "Nur diesen Termin" does to each copy, asked before the offer opens
  * (3.9b, K9 to K11): each copy as read, with its series' rows
- * (`rowsOf`, none for a single), through `occurrenceCarryFor`. A copy whose
- * reads fail has no kind; the carry reads it again.
+ * (`rowsOf`, none for a single), through `occurrenceCarryFor`, and how its
+ * occurrence takes the changed one's zones (3.9c). A copy whose reads fail
+ * has no kind; the carry reads it again.
  */
 export async function occurrenceCopiesBeforeOffer<T extends OccurrenceCopy>(input: {
   plan: Pick<CarryPlan, 'changed' | 'targets'>;
@@ -542,57 +546,114 @@ export async function occurrenceCopiesBeforeOffer<T extends OccurrenceCopy>(inpu
 }): Promise<OccurrenceCopiesAsked> {
   const { plan, slot, slotAllDay, before, after, calendarOf, read, rowsOf, device } = input;
   const kinds: Record<string, OccurrenceKind> = {};
+  const verdicts: Record<string, CopyZones> = {};
   for (const target of plan.targets) {
     try {
       const copy = await read(target.event_id, target.calendar_id);
       if (copy == null) continue;
       const rows = copy.recurrence?.rrule ? await rowsOf(copy) : [];
-      kinds[carryTargetKey(target)] = occurrenceKindOf(
-        occurrenceCarryFor({
-          copy,
-          slot,
-          slotAllDay,
-          rows,
-          calendar: calendarOf(target.calendar_id),
-          before,
-          after,
-          changed: plan.changed,
-          device,
-        }),
-      );
+      const carry = occurrenceCarryFor({
+        copy,
+        slot,
+        slotAllDay,
+        rows,
+        calendar: calendarOf(target.calendar_id),
+        before,
+        after,
+        changed: plan.changed,
+        device,
+      });
+      const key = carryTargetKey(target);
+      kinds[key] = occurrenceKindOf(carry);
+      if (carry.kind !== 'none') verdicts[key] = carry.verdict;
     } catch {
       // No kind: the carry reads this copy again.
     }
   }
-  return { slotAllDay, kinds };
+  return { slotAllDay, kinds, verdicts };
+}
+
+/** Whether "Nur diesen Termin" writes anything to a copy's occurrence
+ *  (3.9c): a field besides the zones changed, which its occurrence gets
+ *  whatever its zones, or it gets zones of its own (`changed`, or a new
+ *  event's, K12). A refused zone, or zones it stands on already, with
+ *  nothing else changed, leave it as it is. */
+export function occurrenceWrites(verdict: CopyZones, changed: readonly CarryField[]): boolean {
+  return (
+    verdict.outcome === 'changed' ||
+    verdict.outcome === 'onDefault' ||
+    changed.some((field) => field !== 'start_zone' && field !== 'end_zone')
+  );
 }
 
 /**
- * The offer of "Nur diesen Termin" (3.9b), from each copy's kind as read
- * before it: every writable copy but one with no occurrence that stands for
- * the changed one (K11), which is named once and never written. A copy
- * without a kind, or whose occurrence cannot be read, is a target: the carry
- * reads it again and reports it. No copy left: the offer can only close.
+ * The offer of "Nur diesen Termin" (3.9b, 3.9c), from each copy's kind and
+ * zone verdict as read before it (`OccurrenceCopiesAsked`); `after` is the
+ * changed occurrence after its save.
+ *
+ * A copy with no occurrence that stands for the changed one (K11) is named
+ * once and never written. A copy without a kind or a verdict, or whose
+ * occurrence cannot be read, is a target: the carry reads it again and
+ * reports it. Of the others, a copy is a target where its occurrence gets
+ * something (`occurrenceWrites`); one whose calendar refuses the zone stays
+ * a target either way and is named with its reason (146a), so the carry
+ * says it written without the zone or not changed; one that turns timed on
+ * a new event's zone is named with it (K12), unless that zone is the
+ * changed occurrence's clock. Its times go with the changed occurrence's
+ * whatever its zone, so no copy keeps its times (`timesStay`). Nothing to
+ * say at all, where every copy stands on the zones already, nothing else
+ * changed, no copy was skipped and every copy has an occurrence there. No
+ * copy to write: the offer can only close.
  */
-export function occurrenceOffer(plan: CarryPlan, kinds: ReadonlyMap<string, OccurrenceKind>): ZoneOffer {
+export function occurrenceOffer(
+  plan: CarryPlan,
+  asked: Pick<OccurrenceCopiesAsked, 'kinds' | 'verdicts'>,
+  after: Pick<CarryableFields, 'zone'>,
+): ZoneOffer {
+  const others = plan.changed.some((field) => field !== 'start_zone' && field !== 'end_zone');
   const targets: CarryTarget[] = [];
+  const refused: ZoneOffer['refused'] = [];
+  const onDefault: ZoneOffer['onDefault'] = [];
   const noOccurrence: CarryTarget[] = [];
+  let written = 0;
+  let everyUnchanged = true;
   for (const target of plan.targets) {
-    if (kinds.get(carryTargetKey(target)) === 'no_occurrence') noOccurrence.push(target);
-    else targets.push(target);
+    const key = carryTargetKey(target);
+    const kind = asked.kinds[key];
+    if (kind === 'no_occurrence') {
+      noOccurrence.push(target);
+      continue;
+    }
+    const verdict = asked.verdicts[key];
+    if (kind === undefined || kind === 'unreadable' || verdict === undefined) {
+      everyUnchanged = false;
+      targets.push(target);
+      written += 1;
+      continue;
+    }
+    if (verdict.outcome !== 'unchanged') everyUnchanged = false;
+    const writes = occurrenceWrites(verdict, plan.changed);
+    if (verdict.outcome === 'onDefault' && !onDefaultOnItsClock(verdict, after.zone)) {
+      onDefault.push({ target, verdict });
+    }
+    if (verdict.outcome === 'refused') refused.push({ target, verdict });
+    if (writes || verdict.outcome === 'refused') targets.push(target);
+    if (writes) written += 1;
   }
   return {
     from: 'occurrences',
     targets,
-    refused: [],
+    refused,
     timesStay: false,
     notASeries: [],
     aSeries: [],
-    onDefault: [],
+    onDefault,
     days: [],
     noOccurrence,
-    nothingToCarry: targets.length === 0,
-    silent: false,
+    nothingToCarry: written === 0,
+    // A copy with no occurrence there is named once (K11), even where no
+    // other copy needs anything.
+    silent: everyUnchanged && !others && plan.skipped.length === 0 && noOccurrence.length === 0,
   };
 }
 
@@ -965,8 +1026,9 @@ export interface ZoneOffer {
   /** Whose verdicts it was made from: a series' zone moved and each copy
    *  was asked of `zone_carry` (`series`, stage 13), each copy was asked
    *  how it takes the changed event's zones (`copies`, 3.9a:
-   *  `copyZonesVerdict`), or what "Nur diesen Termin" does to each copy
-   *  (`occurrences`, 3.9b: `occurrenceCarryFor`). */
+   *  `copyZonesVerdict`), or what "Nur diesen Termin" does to each copy and
+   *  how its occurrence takes the zones (`occurrences`, 3.9b and 3.9c:
+   *  `occurrenceCarryFor`). */
   from: 'series' | 'copies' | 'occurrences';
   /** The copies the carry goes to: every writable copy but those it would
    *  write nothing to — one already standing as the series does
@@ -980,7 +1042,8 @@ export interface ZoneOffer {
   /** Whether a refused copy keeps its times as well: always where a
    *  series' zone moved (its times are the verdict's), and where the
    *  changed event got times of day, which a copy that does not get its
-   *  zones does not get either (K12). Otherwise it gets every other change. */
+   *  zones does not get either (K12). Otherwise it gets every other change,
+   *  as every copy's occurrence does for "Nur diesen Termin". */
   timesStay: boolean;
   /** The writable copies that are no series there: the zone does not apply
    *  to them, and the offer says so once. Those that get another change are
@@ -1322,14 +1385,35 @@ export function carryOfferFor(input: {
   occurrences: OccurrenceCopiesAsked | null;
 }): ZoneOffer | null {
   const { plan, scope, after, zoneMoved, zoneVerdicts, copyZones, occurrences } = input;
-  if (scope === 'occurrence') {
-    return occurrences ? occurrenceOffer(plan, new Map(Object.entries(occurrences.kinds))) : null;
-  }
+  if (scope === 'occurrence') return occurrences ? occurrenceOffer(plan, occurrences, after) : null;
   if (scope !== 'series') return null;
   if (zoneMoved && zoneVerdicts && plan.changed.includes('start_zone')) {
     return zoneOffer(plan, new Map(Object.entries(zoneVerdicts)));
   }
   return copyZones ? copyZonesOffer(plan, new Map(Object.entries(copyZones.verdicts)), after) : null;
+}
+
+/**
+ * The changed event's zones as the carry names them (`zonesTo` of
+ * `carryOfferText`, `carryFieldNames`, `zoneRefusalText`), and whether an
+ * edge without a zone is named as the device's clock (`ownClock`), for both
+ * surfaces: where a series' zone moved, the zones it moved to (stage 13);
+ * the changed event's own where each copy was asked of them (3.9a) or of
+ * its occurrence (3.9c). A single's edge without a zone stands on the
+ * device's clock (E10), and so does an occurrence's: it reads "no zone" as
+ * a single does.
+ */
+export function carryZonesNamed(input: {
+  zoneMove: ZoneMove | null;
+  copyZones: CopyZonesAsked | null;
+  occurrences: OccurrenceCopiesAsked | null;
+  after: Pick<CarryableFields, 'zone'>;
+}): { zonesTo: CarriedZone | null; ownClock: boolean } {
+  const { zoneMove, copyZones, occurrences, after } = input;
+  return {
+    zonesTo: zonesMovedTo(zoneMove) ?? (copyZones || occurrences ? (after.zone ?? null) : null),
+    ownClock: (copyZones !== null && !copyZones.question.repeats) || occurrences !== null,
+  };
 }
 
 /**
@@ -1522,12 +1606,14 @@ export function carryOfferText(input: {
       },
     ),
   );
-  // "Nur diesen Termin" carries no zone yet (3.9c): a skipped copy is
-  // named as skipped, not as one without the zone.
+  // A skipped copy does not get the zone either, where there is one to get:
+  // "Nur diesen Termin" names it as skipped only where no zone changed.
+  const zoneAsked =
+    offer.from !== 'occurrences' ||
+    plan.changed.includes('start_zone') ||
+    plan.changed.includes('end_zone');
   const refusedCount =
-    offer.from === 'occurrences'
-      ? 0
-      : offer.refused.length + offer.onDefault.length + plan.skipped.length;
+    offer.refused.length + offer.onDefault.length + (zoneAsked ? plan.skipped.length : 0);
   const refused =
     refusedCount > 0
       ? [t('dialogs.eventGroupCarry.zoneRefusedCount', { count: refusedCount })]
