@@ -41,6 +41,7 @@ import {
   writeSeriesSplit,
   textFields,
   calendarZoneFacts,
+  carryTargetKey,
   copyZonesCarry,
   copyZonesReport,
   copyZonesVerdict,
@@ -739,6 +740,7 @@ export default function EventGroupCarryModal({
               } else {
                 const line = copyZonesReport({
                   verdict: asked,
+                  offered: copyZones?.verdicts[carryTargetKey(target)] ?? null,
                   written: false,
                   calendar: calendarName(target.calendar_id),
                   changed: plan.changed,
@@ -805,6 +807,7 @@ export default function EventGroupCarryModal({
               asked &&
               copyZonesReport({
                 verdict: asked,
+                offered: copyZones?.verdicts[carryTargetKey(target)] ?? null,
                 written: true,
                 calendar: calendarName(target.calendar_id),
                 changed: plan.changed,

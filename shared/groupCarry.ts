@@ -54,6 +54,7 @@ import {
   type ZoneMove,
 } from './seriesZoneForm';
 import { zoneCityName } from './zoneFormText';
+import { canonicalZone, seriesClockZone } from './seriesClock';
 import type { CopyZones } from './generated/CopyZones';
 import type { EventZoneDevice } from './generated/EventZoneDevice';
 
@@ -857,8 +858,9 @@ export interface ZoneOffer {
    *  zones does not get either (K12). Otherwise it gets every other change. */
   timesStay: boolean;
   /** The writable copies that are no series there: the zone does not apply
-   *  to them, and the offer says so once. Those with a changed text field
-   *  are targets too. */
+   *  to them, and the offer says so once. Those that get another change are
+   *  targets too: a text field where a series' zone moved (146a), any other
+   *  field where each copy was asked (`copies`). */
   notASeries: CarryTarget[];
   /** The writable copies that are a series where the changed event is a
    *  single (K4): the zone does not apply to them, and the offer says so
@@ -967,22 +969,68 @@ export type CopyZonesOnDefault = Extract<CopyZones, { outcome: 'onDefault' }>;
 
 /**
  * The zones of a timed event as the carry carries them
- * (`CarryableFields`'s `zone`): the names it stores at each edge, an end
- * without a zone of its own on the start's, as the readers give them
- * (`read_edge_zones`), so a row that leaves the end blank is no change of
- * the end's zone. None for an all-day event (46a), and none where its
- * calendar stores no zones (K7): there the event has no zone because its
- * calendar keeps none, which is no choice of the user's, and the copies
- * take their times as before (as a tail without a zone carries, 137a).
+ * (`CarryableFields`'s `zone`): the names it stores at each edge, as stored.
+ * An end on the start's zone is stored with it (the readers give a provider's
+ * blank end the start's, `read_edge_zones`); an end without one beside a
+ * start with one is a clock of its own (the device's for a single, E10; UTC
+ * for a series), as a stage 13 carry reads it (`zonesMovedTo`). None for an
+ * all-day event (46a), and none where its calendar stores no zones (K7):
+ * there the event has no zone because its calendar keeps none, which is no
+ * choice of the user's, and the copies take their times as before (as a
+ * tail without a zone carries, 137a).
  */
 export function carriedZoneOf(
   row: { all_day: boolean; tzid?: string | null; end_tzid?: string | null },
   calendar?: { time_zones?: unknown } | null,
 ): CarriedZone | undefined {
   if (row.all_day || calendar?.time_zones === 'none') return undefined;
-  const tzid = row.tzid ?? null;
-  const end = row.end_tzid;
-  return { tzid, end_tzid: end == null || end.trim() === '' ? tzid : end };
+  return { tzid: row.tzid ?? null, end_tzid: row.end_tzid ?? null };
+}
+
+/** The clock a stored name names, as the core reads it (`named_clock`):
+ *  `null` for none, every UTC name and a name tzdata does not know; an
+ *  alias is its zone. */
+function clockOf(zone: string | null): string | null {
+  const named = seriesClockZone(zone);
+  return named === null ? null : canonicalZone(named);
+}
+
+/**
+ * The changed event's zones as the carry measures them after its save
+ * (3.9a), from its zones before (`before`) and as saved (`after`). A single
+ * without a zone at an edge stands on the device's clock (E10). Where it
+ * became a series in this save, the save gave such an edge the device's
+ * zone (H2, 117a): the clock it stood on already, no change of the user's,
+ * so that edge is measured as it stood and no copy is asked of it. A zone
+ * picked there is another clock and travels.
+ */
+export function zonesAfterSave(input: {
+  before: CarriedZone | undefined;
+  after: CarriedZone | undefined;
+  becameSeries: boolean;
+  /** This device's zone (`deviceZoneName`). */
+  deviceZone: string | null;
+}): CarriedZone | undefined {
+  const { before, after, becameSeries, deviceZone } = input;
+  if (!becameSeries || before === undefined || after === undefined) return after;
+  const device = clockOf(deviceZone);
+  const measured = (was: string | null, now: string | null) =>
+    was === null && now !== null && device !== null && clockOf(now) === device ? null : now;
+  return { tzid: measured(before.tzid, after.tzid), end_tzid: measured(before.end_tzid, after.end_tzid) };
+}
+
+/** A single that turned timed on a new event's zone that is the changed
+ *  event's clock at both edges (`to`): it got the zones after all, and is
+ *  not named (K12). One without a zone stands on each device's clock, never
+ *  the changed event's. */
+function onDefaultOnItsClock(verdict: CopyZonesOnDefault, to: CarriedZone | null | undefined): boolean {
+  return (
+    to != null &&
+    verdict.tzid !== null &&
+    verdict.end_tzid !== null &&
+    clockOf(verdict.tzid) === clockOf(to.tzid) &&
+    clockOf(verdict.end_tzid) === clockOf(to.end_tzid)
+  );
 }
 
 /** How each whole copy is asked of the changed event's zones where no
@@ -1120,7 +1168,7 @@ export async function copyZonesBeforeOffer<C>(input: {
 export function carryOfferFor(input: {
   plan: CarryPlan;
   scope: CarryScope;
-  after: Pick<CarryableFields, 'all_day'>;
+  after: Pick<CarryableFields, 'all_day' | 'zone'>;
   /** A series' start zone moved with an answer (`ZoneMove`). */
   zoneMoved: boolean;
   zoneVerdicts: Record<string, ZoneCarry> | null;
@@ -1142,7 +1190,10 @@ export function carryOfferFor(input: {
  * copy that turns timed with the changed event but does not get its zones
  * stays all-day and gets the texts only (K12): a series' occurrences would
  * move onto a clock nobody chose. A single turning timed that way is
- * `onDefault` and gets its times on a new event's zone.
+ * mostly `onDefault` and gets its times on a new event's zone; one whose
+ * zones are only read there (H4) is refused and stays all-day too. In a
+ * calendar without zones a copy is `unchanged` and gets the times without
+ * a zone (K7).
  */
 export function copyZonesCarry(
   verdict: CopyZones,
@@ -1172,13 +1223,15 @@ export function copyZonesCarry(
  * that refuses with a reason of its calendar's stays a target either way,
  * so the carry names it, written without the zones or not changed. A copy
  * of the other kind (K4) is named once, apart, and is a target only where
- * another field changed. Nothing to say at all, where every copy already
- * stands on the zones, no other field changed and no copy was skipped.
+ * another field changed. A single that turned timed on a new event's zone
+ * is named with it (K12), unless that zone is the changed event's clock.
+ * Nothing to say at all, where every copy already stands on the zones, no
+ * other field changed and no copy was skipped.
  */
 export function copyZonesOffer(
   plan: CarryPlan,
   verdicts: ReadonlyMap<string, CopyZones>,
-  after: Pick<CarryableFields, 'all_day'>,
+  after: Pick<CarryableFields, 'all_day' | 'zone'>,
 ): ZoneOffer {
   const timed = turnsTimed(plan.changed, after);
   const others = plan.changed.some((field) => field !== 'start_zone' && field !== 'end_zone');
@@ -1202,7 +1255,9 @@ export function copyZonesOffer(
       const carried = copyZonesCarry(verdict, plan.changed, after);
       return carried.zones !== null || carried.fields.length > 0;
     })();
-    if (verdict.outcome === 'onDefault') onDefault.push({ target, verdict });
+    if (verdict.outcome === 'onDefault' && !onDefaultOnItsClock(verdict, after.zone)) {
+      onDefault.push({ target, verdict });
+    }
     if (verdict.outcome === 'refused') {
       // A copy of the other kind that gets the other changes is named
       // apart; one that turns timed keeps its times (K12) and is named with
@@ -1343,12 +1398,15 @@ function onDefaultSentence(
  * What the carry's report says of a whole copy asked of the changed
  * event's zones (3.9a), `null` where it says nothing: written without the
  * zones or not changed, with the reason (146a), and a single on a new
- * event's zone with that zone (K12). A copy of the other kind that keeps
- * its times (K4) is named in the offer only, as one that is no series
- * where a series' zone moved always was.
+ * event's zone with that zone (K12), unless that zone is the changed
+ * event's clock (`zonesTo`). A copy of the other kind that gets the other
+ * changes (K4) is said where the offer did not name it already: `offered`
+ * is the verdict the offer was made from, none where the copy's read
+ * failed then.
  */
 export function copyZonesReport(input: {
   verdict: CopyZones;
+  offered?: CopyZones | null;
   written: boolean;
   calendar: string;
   changed: readonly CarryField[];
@@ -1356,15 +1414,17 @@ export function copyZonesReport(input: {
   zonesTo: CarriedZone | null;
   t: Translate;
 }): string | null {
-  const { verdict, written, calendar, changed, after, zonesTo, t } = input;
+  const { verdict, offered, written, calendar, changed, after, zonesTo, t } = input;
   if (verdict.outcome === 'onDefault') {
-    return onDefaultSentence('changedWithoutZone', calendar, verdict, zonesTo, t);
+    return onDefaultOnItsClock(verdict, zonesTo)
+      ? null
+      : onDefaultSentence('changedWithoutZone', calendar, verdict, zonesTo, t);
   }
   if (verdict.outcome !== 'refused') return null;
   const apart =
     (verdict.reason === 'not_a_series' || verdict.reason === 'a_series') &&
     !turnsTimed(changed, after);
-  if (apart) return null;
+  if (apart && offered?.outcome === 'refused' && offered.reason === verdict.reason) return null;
   return t(
     written ? 'dialogs.eventGroupCarry.changedWithoutZone' : 'dialogs.eventGroupCarry.notChangedReason',
     { calendar, reason: zoneRefusalText(verdict, zonesTo, t) },

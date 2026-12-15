@@ -4167,12 +4167,36 @@ es ändern):
     und die Zone, die sie nimmt: Eine Serie, die Uhrzeiten bekommt, liest
     Regel und gelöschte Termine auf dieser Uhr (E1, T10).
   - **Ein Einzeltermin ohne eigene Zone heißt in der Frage „Zeitzone:
-    keine eigene (Uhr dieses Geräts)“** (E10), nicht UTC. Eine Serie ohne
-    Zone heißt weiter UTC.
-  - **Ein Ende ohne eigene Zone zählt als das des Beginns,** auf beiden
-    Seiten: `carriedZoneOf` liest es so, und die Leser geben es einer Kopie
-    schon so (`read_edge_zones`). Sonst nennte die Frage eine „Zeitzone
-    Ende“, die sich nicht geändert hat.
+    keine eigene“** (E10), nicht UTC; ohne „(Uhr dieses Geräts)“, weil die
+    Frage ihre Felder schon in Klammern nennt (Prüfrunde 1). Eine Serie
+    ohne Zone heißt weiter UTC. Zwischen keiner Zone und UTC wechselt ein
+    Einzeltermin im Editor nicht: Die Zeile für UTC heißt bei ihm „Keine
+    eigene Zeitzone“.
+  - **Ein Ende ohne eigene Zone ist eine Uhr für sich** (Prüfrunde 1):
+    `carriedZoneOf` liest die Zonen, wie sie gespeichert sind, wie
+    `zonesMovedTo` bei Stufe 13. Ein Ende auf der Zone des Beginns wird mit
+    ihr gespeichert (die Leser geben einem leeren Ende eines Anbieters die
+    des Beginns, `read_edge_zones`); ein Ende ohne Zone neben einem Beginn
+    mit einer steht auf der Uhr des Geräts (Einzeltermin) oder auf UTC
+    (Serie). Bis Prüfrunde 1 las es die des Beginns: Ein so gewähltes Ende
+    zog dann nicht mit, und wo nur der Beginn wechselte, bekam das Ende
+    einer Kopie die neue Zone.
+  - **Die Zone, die das Speichern einem Einzeltermin gibt, der eine Serie
+    wird, ist keine Änderung** (Prüfrunde 1, `zonesAfterSave`): Ein Rand
+    ohne Zone stand auf der Uhr des Geräts (E10), und das Speichern gibt
+    ihm die Zone des Geräts (H2, 117a). Gemessen wird er darum, wie er
+    stand; bis Prüfrunde 1 öffnete das Einschalten der Wiederholung allein
+    eine Frage, die eine Zonenänderung nannte, die niemand gemacht hatte.
+    Eine dabei gewählte andere Zone zieht mit (und wird für die Kopien
+    genannt, K4).
+  - **Ein Einzeltermin, der Uhrzeiten auf der Zone eines neuen Termins
+    bekommt, die die Uhr des geänderten Termins ist, wird nicht genannt**
+    (Prüfrunde 1): Er hat die Zonen dann doch, etwa eine einzelne Kopie
+    einer ganztägigen Serie, die Uhrzeiten auf der Zone des Geräts bekommt.
+    Ohne Zone steht er auf der Uhr jedes Geräts und wird genannt.
+  - **Der Bericht nennt eine Kopie der anderen Art, die das Angebot nicht
+    nannte** (Prüfrunde 1): Ihr Lesen schlug vor dem Angebot fehl, oder sie
+    war da noch anders. Sonst endete das Mitziehen ohne ein Wort zu ihr.
   - **Ein Wettlauf bleibt wie bei Stufe 13:** Steht eine Kopie beim
     Schreiben schon auf den Zonen, zählt sie nur bei einem zweiten Versuch
     als geschrieben. Schrieb ein Durchgang so gar nichts, sagt er

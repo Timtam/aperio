@@ -252,6 +252,7 @@ import {
   carriedZoneOf,
   copyZonesBeforeOffer,
   copyZonesOffer,
+  zonesAfterSave,
   deviceZoneFacts,
   type CopyZonesAsked,
   type CarryableFields,
@@ -1460,12 +1461,26 @@ export default function EventEditorModal({
               zone: { tzid: zoneMove.anchorBefore.tzid, end_tzid: zoneMove.anchorBefore.endTzid },
             }
           : fieldsOf(saved);
+        const repeats = Boolean(edited.recurrence?.rrule);
+        const becameSeries = repeats && !saved.recurrence?.rrule;
         const after: CarryableFields = zoneMove
           ? {
               ...fieldsOf(edited),
               zone: { tzid: zoneMove.anchorAfter.tzid, end_tzid: zoneMove.anchorAfter.endTzid },
             }
-          : fieldsOf(edited);
+          : (() => {
+              // A zone the save gave a single that became a series is the
+              // device's clock it stood on already (H2): no change to carry.
+              // Mirrors the desktop.
+              const own = fieldsOf(edited);
+              const zone = zonesAfterSave({
+                before: before.zone ?? undefined,
+                after: own.zone ?? undefined,
+                becameSeries,
+                deviceZone: deviceZoneName(),
+              });
+              return zone ? { ...own, zone } : own;
+            })();
         const plan = planCarry(
           group,
           anchor,
@@ -1513,8 +1528,7 @@ export default function EventEditorModal({
         // Mirrors the desktop.
         let copyZones: CopyZonesAsked | null = null;
         if (asksCopyZones(scope, plan, after, zoneMove)) {
-          const repeats = Boolean(edited.recurrence?.rrule);
-          const question = { repeats, becameSeries: repeats && !saved.recurrence?.rrule };
+          const question = { repeats, becameSeries };
           const verdicts = await copyZonesBeforeOffer({
             plan,
             after,

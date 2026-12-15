@@ -1639,7 +1639,7 @@
       "zoneASeries": "Die Kopie in {{calendar}} ist dort eine Serie; die Zeitzone gilt für sie nicht.",
       "onDefaultZone": "Ihre Uhrzeiten stehen auf {{zone}}, wie bei einem neuen Termin dort.",
       "onDefaultNone": "Sie bekommt keine eigene Zeitzone, wie ein neuer Termin dort.",
-      "zoneNone": "keine eigene (Uhr dieses Geräts)",
+      "zoneNone": "keine eigene",
       "zoneRefusal": {
         "zone_not_storable": "dieser Kalender kann die Zeitzone {{zone}} nicht speichern",
         "end_zone_not_storable": "dieser Kalender kann die Zeitzone {{zone}} für das Ende nicht speichern",

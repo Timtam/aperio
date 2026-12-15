@@ -127,6 +127,8 @@ async function openDialog(
   from: CalendarEvent,
   to: CalendarEvent,
   changed: CarryField[],
+  /** The copies whose read failed before the offer: no verdict. */
+  unread: string[] = [],
 ) {
   for (const copy of copies) rows[copy.id] = copy;
   const member = (calendar_id: string, event_id: string) => ({
@@ -146,7 +148,7 @@ async function openDialog(
   const question: CopyZonesQuestion = { repeats, becameSeries: repeats && !from.recurrence?.rrule };
   const after = fields(to);
   const verdicts = Object.fromEntries(
-    copies.map((copy) => [
+    copies.filter((copy) => !unread.includes(copy.id)).map((copy) => [
       carryTargetKey({ calendar_id: copy.calendar_id, event_id: copy.id }),
       copyZonesVerdict(
         question,
@@ -299,6 +301,73 @@ describe("EventGroupCarryDialog → the event's own zones carried to its copies 
         `Die Kopie in Exchange wurde ohne die Zeitzone geändert: dieser Kalender kann die Zeitzone Berlin nicht speichern. ${second}`,
       ),
     ).toBeTruthy();
+  });
+
+  // Review round 1: the whole-series write on the clock the copy takes.
+  it('moves a series copy that gets times of day onto the zones it takes, its rule on that clock (T10)', async () => {
+    const rrule = 'FREQ=WEEKLY;BYDAY=SU;UNTIL=20261108';
+    const days = {
+      start: '2026-10-04T00:00:00.000Z',
+      end: '2026-10-05T00:00:00.000Z',
+      all_day: true,
+      tzid: null,
+      end_tzid: null,
+      recurrence: { rrule, exceptions: [] },
+    } as Partial<CalendarEvent>;
+    const allDay = { ...SINGLE, ...days } as CalendarEvent;
+    // Sundays 09:00 in Berlin from 4 October.
+    const timed = {
+      ...allDay,
+      start: '2026-10-04T07:00:00.000Z',
+      end: '2026-10-04T08:00:00.000Z',
+      all_day: false,
+      tzid: BERLIN,
+      end_tzid: BERLIN,
+    } as CalendarEvent;
+    await openDialog([copyIn('private', 'ev-b', days)], allDay, timed, ['start', 'end', 'all_day']);
+    fireEvent.click(await carryButton());
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    const [event] = sent();
+    expect(event.all_day).toBe(false);
+    expect(event.start).toBe(timed.start);
+    expect(event.tzid).toBe(BERLIN);
+    expect(event.end_tzid).toBe(BERLIN);
+    // The last Sunday, 8 November 09:00 in Berlin (08:00 UTC), still repeats.
+    const until = /UNTIL=(\d{8}T\d{6}Z)/.exec(event.recurrence?.rrule ?? '')?.[1];
+    expect(until).toBeDefined();
+    expect(until! >= '20261108T080000Z').toBe(true);
+    expect(until! < '20261115T000000Z').toBe(true);
+  });
+
+  // Review round 1: a single copy of a series that got times of day lands on
+  // the device's zone, the series' own: it got the zone after all.
+  const seriesZone = deviceDefaultZone(calendarZoneFacts(CALENDARS[0] as never), device()).zone ?? null;
+  it.skipIf(seriesZone === null)(
+    "does not name a single that gets times of day on the series' own zone (K12)",
+    async () => {
+      const weekly = { ...SINGLE, ...ALL_DAY, recurrence: WEEKLY } as CalendarEvent;
+      const timed = { ...SINGLE, recurrence: WEEKLY, tzid: seriesZone, end_tzid: seriesZone } as CalendarEvent;
+      await openDialog([copyIn('private', 'ev-b', ALL_DAY)], weekly, timed, ['start', 'end', 'all_day']);
+      const message = screen.getByText(/^Diese Verabredung liegt noch ein weiteres Mal vor/);
+      expect(message.textContent).not.toMatch(/Zeitzone nicht/);
+      fireEvent.click(await carryButton());
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0].tzid).toBe(seriesZone);
+      await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
+    },
+  );
+
+  // Review round 1: a copy of the other kind the offer could not name.
+  it('says why a series copy whose read failed before the offer was not changed (K4)', async () => {
+    const moved = { ...SINGLE, tzid: BERLIN, end_tzid: BERLIN } as CalendarEvent;
+    const series = copyIn('private', 'ev-b', { recurrence: WEEKLY } as Partial<CalendarEvent>);
+    await openDialog([series], SINGLE, moved, ZONES, ['ev-b']);
+    expect(screen.queryByText(/ist dort eine Serie/)).toBeNull();
+    fireEvent.click(await carryButton());
+    const note = 'Die Kopie in Privat wurde nicht geändert: sie ist dort eine Serie.';
+    expect(await screen.findByText(note)).toBeTruthy();
+    expect(announced.at(-1)).toContain(note);
+    expect(sent()).toHaveLength(0);
   });
 
   it('keeps a series that would get times of day all-day where its calendar refuses the zone, with its title only (K12)', async () => {

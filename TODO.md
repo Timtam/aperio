@@ -1249,10 +1249,10 @@ Vorschläge sind nicht aufgenommen.
       Mitternacht, auch im heutigen Dialog.
       3.9a gebaut: Bei „Ganze Serie“ (und einem Einzeltermin) fragen beide
       Editoren jede Kopie vor dem Angebot, wie sie die Zonen des Termins
-      nähme; die Dialoge schreiben sie mit, nennen eine Kopie der anderen
-      Art einmal (K4) und eine, die die Zonen nicht bekommt, mit dem Grund,
-      einen Einzeltermin mit Uhrzeiten auf der Zone eines neuen Termins mit
-      dieser Zone (K12).
+      nähme; die Dialoge schreiben sie mit und nennen eine Kopie der
+      anderen Art einmal (K4), eine, die die Zonen nicht bekommt, mit dem
+      Grund, und einen Einzeltermin mit Uhrzeiten auf der Zone eines neuen
+      Termins mit dieser Zone (K12).
       Offen: 3.9b bis 3.9d, 3.10 und die Live-Messungen. Wo am Rest eine
       Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d kein
       Mitziehen an, auch nicht für Titel oder Ort; 3.9d bringt es (K5, K8).

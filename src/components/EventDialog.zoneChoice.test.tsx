@@ -802,6 +802,8 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
       ...UTC_SERIES,
       recurrence: { ...UTC_SERIES.recurrence! },
       tzid: 'America/New_York',
+      // Its end on its start's zone, as the readers give it.
+      end_tzid: 'America/New_York',
     } as CalendarEvent);
     await pick('Berlin', 'Berlin');
     const { dialog } = await question();
@@ -873,6 +875,86 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
     await waitFor(() => expect(announced.at(-1)).toMatch(/Abendrunde.*wurde aktualisiert\.$/));
     expect(openEventGroupCarry).not.toHaveBeenCalled();
+  });
+
+  // 3.9a, review round 1: the zone the save gives a single without one
+  // that becomes a series (H2) is the device's clock it stood on already.
+  it('opens no carry where a single without a zone only became a series (H2)', async () => {
+    deviceInBerlin();
+    const single = { ...UTC_SERIES, recurrence: null, tzid: null, end_tzid: null } as unknown as CalendarEvent;
+    inGroup({ ...single, id: 'ev-copy' } as CalendarEvent);
+    await open(single);
+    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+      target: { value: 'WEEKLY' },
+    });
+    await settle();
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updatesSent()[0].tzid).toBe('Europe/Berlin');
+    await waitFor(() => expect(calls('event_groups_for_events').length).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(openEventGroupCarry).not.toHaveBeenCalled();
+  });
+
+  it('names a series copy where a single became a series on a zone picked (K4)', async () => {
+    deviceInBerlin();
+    // Monday 07:00 in New York, Monday 13:00 in Berlin: no weekday moves.
+    const at = { start: '2026-11-23T12:00:00.000Z', end: '2026-11-23T13:00:00.000Z' };
+    const single = {
+      ...UTC_SERIES,
+      ...at,
+      recurrence: null,
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent;
+    inGroup({
+      ...single,
+      id: 'ev-copy',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+    } as CalendarEvent);
+    await open(single);
+    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+      target: { value: 'WEEKLY' },
+    });
+    await pick('Berlin', 'Berlin');
+    await settle();
+    save();
+    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+    const { after, copyZones } = payload();
+    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+    expect(copyZones?.question).toEqual({ repeats: true, becameSeries: true });
+    expect(copyZones?.verdicts[COPY_KEY]).toEqual({ outcome: 'refused', reason: 'a_series' });
+  });
+
+  it('asks each copy of the zones where an all-day single got times of day (T10)', async () => {
+    deviceInBerlin();
+    const allDay = {
+      ...UTC_SERIES,
+      recurrence: null,
+      all_day: true,
+      start: '2026-11-25T00:00:00.000Z',
+      end: '2026-11-26T00:00:00.000Z',
+      tzid: null,
+      end_tzid: null,
+    } as unknown as CalendarEvent;
+    inGroup({ ...allDay, id: 'ev-copy' } as CalendarEvent);
+    await open(allDay);
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    await settle();
+    save();
+    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+    const { before, after, copyZones } = payload();
+    expect(before.zone ?? null).toBeNull();
+    expect(after.all_day).toBe(false);
+    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+    expect(copyZones?.question).toEqual({ repeats: false, becameSeries: false });
+    expect(copyZones?.verdicts[COPY_KEY]).toEqual({
+      outcome: 'changed',
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    });
   });
 
   it('offers none where every copy already stands as the series does and nothing else changed', async () => {

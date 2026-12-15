@@ -2,6 +2,7 @@ import {
   carryOfferFor,
   carryOfferText,
   type CarriedZone,
+  type CarryableFields,
   type CarryPlan,
   type CarryScope,
   type CopyZonesAsked,
@@ -24,7 +25,7 @@ export function carryOfferOf(
   zoneMoved: boolean,
   zoneVerdicts: Record<string, ZoneCarry> | null,
   copyZones: CopyZonesAsked | null = null,
-  after: { all_day: boolean } = { all_day: false },
+  after: Pick<CarryableFields, 'all_day' | 'zone'> = { all_day: false },
 ): CarryOffer | null {
   return carryOfferFor({ plan, scope, after, zoneMoved, zoneVerdicts, copyZones });
 }

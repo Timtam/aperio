@@ -248,7 +248,7 @@ describe('the carry question as one native alert', () => {
       t: de,
     }).message.split('\n');
     expect(lines[0]).toBe(
-      'Diese Verabredung liegt noch 2 weitere Male vor. Die Änderung (Zeitzone: keine eigene (Uhr dieses Geräts), Titel) mitziehen?',
+      'Diese Verabredung liegt noch 2 weitere Male vor. Die Änderung (Zeitzone: keine eigene, Titel) mitziehen?',
     );
     expect(lines).toContain('Die Kopie in Familie ist dort eine Serie; die Zeitzone gilt für sie nicht.');
   });

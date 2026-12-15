@@ -1641,8 +1641,8 @@
       "zoneRefusedOthers": "The copy in {{calendar}} will not get the time zone: {{reason}}.",
       "zoneASeries": "The copy in {{calendar}} is a series there; the time zone does not apply to it.",
       "onDefaultZone": "Its times are on {{zone}}, as for a new event there.",
-      "onDefaultNone": "It gets no time zone of its own, as a new event there does.",
-      "zoneNone": "none of its own (this device's clock)",
+      "onDefaultNone": "Like a new event there, it gets no time zone of its own.",
+      "zoneNone": "none of its own",
       "zoneRefusal": {
         "zone_not_storable": "that calendar cannot store the time zone {{zone}}",
         "end_zone_not_storable": "that calendar cannot store the time zone {{zone}} for the end",
