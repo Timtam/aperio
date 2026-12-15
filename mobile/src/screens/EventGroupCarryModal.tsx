@@ -741,6 +741,7 @@ export default function EventGroupCarryModal({
                 const line = copyZonesReport({
                   verdict: asked,
                   offered: copyZones?.verdicts[carryTargetKey(target)] ?? null,
+                  copy: current,
                   written: false,
                   calendar: calendarName(target.calendar_id),
                   changed: plan.changed,
@@ -808,6 +809,7 @@ export default function EventGroupCarryModal({
               copyZonesReport({
                 verdict: asked,
                 offered: copyZones?.verdicts[carryTargetKey(target)] ?? null,
+                copy: current,
                 written: true,
                 calendar: calendarName(target.calendar_id),
                 changed: plan.changed,

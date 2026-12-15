@@ -996,28 +996,36 @@ function clockOf(zone: string | null): string | null {
 }
 
 /**
- * The changed event's zones as the carry measures them after its save
+ * The changed event's zones as the carry measures them around its save
  * (3.9a), from its zones before (`before`) and as saved (`after`). A single
  * without a zone at an edge stands on the device's clock (E10): no name, a
  * UTC name or a name tzdata does not know, as the core reads them
  * (`named_clock`). Where it became a series in this save, the save gave
  * such an edge the device's zone (H2, 117a): the clock it stood on already,
  * no change of the user's, so that edge is measured as it stood and no copy
- * is asked of it. A zone picked there is another clock and travels.
+ * is asked of it. Another clock picked there, UTC's among them (review
+ * round 3), is measured from the device's, by its name, and travels.
  */
-export function zonesAfterSave(input: {
+export function zonesAroundSave(input: {
   before: CarriedZone | undefined;
   after: CarriedZone | undefined;
   becameSeries: boolean;
-  /** This device's zone (`deviceZoneName`). */
+  /** The device's zone the save gave such an edge (`deviceZoneName`). */
   deviceZone: string | null;
-}): CarriedZone | undefined {
+}): { before: CarriedZone | undefined; after: CarriedZone | undefined } {
   const { before, after, becameSeries, deviceZone } = input;
-  if (!becameSeries || before === undefined || after === undefined) return after;
   const device = clockOf(deviceZone);
-  const measured = (was: string | null, now: string | null) =>
-    clockOf(was) === null && now !== null && device !== null && clockOf(now) === device ? was : now;
-  return { tzid: measured(before.tzid, after.tzid), end_tzid: measured(before.end_tzid, after.end_tzid) };
+  if (!becameSeries || before === undefined || after === undefined || device === null) {
+    return { before, after };
+  }
+  // One edge as measured, before and after.
+  const edge = (was: string | null, now: string | null): [string | null, string | null] => {
+    if (clockOf(was) !== null) return [was, now];
+    return clockOf(now) === device ? [was, was] : [deviceZone, now];
+  };
+  const [tzidWas, tzid] = edge(before.tzid, after.tzid);
+  const [endWas, end] = edge(before.end_tzid, after.end_tzid);
+  return { before: { tzid: tzidWas, end_tzid: endWas }, after: { tzid, end_tzid: end } };
 }
 
 /** A single that turned timed on a new event's zone that is the changed
@@ -1404,11 +1412,14 @@ function onDefaultSentence(
  * changes (K4) is said where the offer did not name it already: `offered`
  * is the verdict the offer was made from, none where the copy's read
  * failed then. A single the offer put on a new event's zone is said with
- * it also where a retry finds it there already (review round 2).
+ * it also where a retry finds the copy as read for this write (`copy`) on
+ * that zone already (review rounds 2 and 3).
  */
 export function copyZonesReport(input: {
   verdict: CopyZones;
   offered?: CopyZones | null;
+  /** The copy's zones as read for this write. */
+  copy: { tzid?: string | null; end_tzid?: string | null } | null;
   written: boolean;
   calendar: string;
   changed: readonly CarryField[];
@@ -1416,12 +1427,18 @@ export function copyZonesReport(input: {
   zonesTo: CarriedZone | null;
   t: Translate;
 }): string | null {
-  const { offered, written, calendar, changed, after, zonesTo, t } = input;
+  const { offered, copy, written, calendar, changed, after, zonesTo, t } = input;
   // A single the offer put on a new event's zone that stands there already
   // when it is written: an earlier pass wrote it, its answer lost, and this
-  // one writes it again. It still stands on that zone (K12).
+  // one writes the rest again. It still stands on that zone (K12). One that
+  // came to times of day on another zone meanwhile keeps that one, unsaid.
   const verdict =
-    input.verdict.outcome === 'unchanged' && offered?.outcome === 'onDefault' && written
+    input.verdict.outcome === 'unchanged' &&
+    offered?.outcome === 'onDefault' &&
+    written &&
+    copy != null &&
+    clockOf(copy.tzid ?? null) === clockOf(offered.tzid) &&
+    clockOf(copy.end_tzid ?? null) === clockOf(offered.end_tzid)
       ? offered
       : input.verdict;
   if (verdict.outcome === 'onDefault') {

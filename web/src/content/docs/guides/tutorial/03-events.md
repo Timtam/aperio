@@ -484,10 +484,9 @@ the time zone of its edge:
   all-day single appointment gets a time of day, the copies get its time
   zones with it. A single copy that cannot take them gets its times on the
   time zone a new appointment gets in its calendar, and Aperio names that
-  time zone; a
-  copy that is a series, or whose time zone Aperio can only read there,
-  stays all-day and gets only the title, location and description, and
-  Aperio says why.
+  time zone; a copy that is a series, or whose time zone Aperio can only
+  read there, stays all-day and gets only the title, location and
+  description, and Aperio says why.
 - Where a time you typed does not exist on that day in its time zone, because
   the clocks go forward, Aperio says so at the field. It saves only with
   another time.

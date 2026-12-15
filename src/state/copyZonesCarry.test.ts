@@ -13,7 +13,7 @@ import {
   copyZonesReport,
   copyZonesVerdict,
   deviceZoneFacts,
-  zonesAfterSave,
+  zonesAroundSave,
   type CarryableFields,
   type CarryField,
   type CarryPlan,
@@ -110,39 +110,62 @@ describe('the zones a carry carries (carriedZoneOf)', () => {
   });
 });
 
-describe('the zones a save gave as the carry measures them (zonesAfterSave)', () => {
-  const measured = (before: ReturnType<typeof zones>, saved: ReturnType<typeof zones>, becameSeries = true) =>
-    zonesAfterSave({ before, after: saved, becameSeries, deviceZone: BERLIN });
+describe('the zones a save gave as the carry measures them (zonesAroundSave)', () => {
+  type Zones = ReturnType<typeof zones>;
+  const measured = (before: Zones, saved: Zones, becameSeries = true) =>
+    zonesAroundSave({ before, after: saved, becameSeries, deviceZone: BERLIN });
+  const as = (before: Zones | undefined, after: Zones | undefined) => ({ before, after });
 
   it("measures an edge the save gave the device's zone as it stood (H2)", () => {
-    expect(measured(zones(null), zones(BERLIN))).toEqual(zones(null));
+    expect(measured(zones(null), zones(BERLIN))).toEqual(as(zones(null), zones(null)));
     // One zone under two names is one clock, however the save spells it.
     expect(
-      zonesAfterSave({ before: zones(null), after: zones('Asia/Calcutta'), becameSeries: true, deviceZone: 'Asia/Kolkata' }),
-    ).toEqual(zones(null));
+      zonesAroundSave({ before: zones(null), after: zones('Asia/Calcutta'), becameSeries: true, deviceZone: 'Asia/Kolkata' }),
+    ).toEqual(as(zones(null), zones(null)));
     // Only the edge without a zone took the default.
-    expect(measured(zones(NEW_YORK, null), zones(NEW_YORK, BERLIN))).toEqual(zones(NEW_YORK, null));
+    expect(measured(zones(NEW_YORK, null), zones(NEW_YORK, BERLIN))).toEqual(
+      as(zones(NEW_YORK, null), zones(NEW_YORK, null)),
+    );
   });
 
   // Review round 2: the core reads a UTC name and a name tzdata does not
   // know as no zone too (`named_clock`), so the default is no change there.
   it('measures an edge whose name names no clock as it stood, like one without a name', () => {
-    expect(measured(zones('UTC'), zones(BERLIN))).toEqual(zones('UTC'));
-    expect(measured(zones('Customized Time Zone'), zones(BERLIN))).toEqual(zones('Customized Time Zone'));
-    expect(measured(zones(NEW_YORK, 'Etc/UTC'), zones(NEW_YORK, BERLIN))).toEqual(zones(NEW_YORK, 'Etc/UTC'));
-    // A zone picked there still travels.
-    expect(measured(zones('UTC'), zones(NEW_YORK))).toEqual(zones(NEW_YORK));
+    expect(measured(zones('UTC'), zones(BERLIN))).toEqual(as(zones('UTC'), zones('UTC')));
+    expect(measured(zones('Customized Time Zone'), zones(BERLIN))).toEqual(
+      as(zones('Customized Time Zone'), zones('Customized Time Zone')),
+    );
+    expect(measured(zones(NEW_YORK, 'Etc/UTC'), zones(NEW_YORK, BERLIN))).toEqual(
+      as(zones(NEW_YORK, 'Etc/UTC'), zones(NEW_YORK, 'Etc/UTC')),
+    );
   });
 
-  it('keeps a zone picked, and every zone of a save that did not make a series', () => {
-    expect(measured(zones(null), zones(NEW_YORK))).toEqual(zones(NEW_YORK));
-    expect(measured(zones(NEW_YORK), zones(BERLIN))).toEqual(zones(BERLIN));
-    expect(measured(zones(null), zones(BERLIN), false)).toEqual(zones(BERLIN));
-    expect(zonesAfterSave({ before: undefined, after: zones(BERLIN), becameSeries: true, deviceZone: BERLIN })).toEqual(
-      zones(BERLIN),
+  // Review round 3: the edge stood on the device's clock (E10), so another
+  // clock picked as it became a series, UTC's among them, is a change, said
+  // from the device's zone by its name.
+  it("measures another clock picked there from the device's, UTC's among them", () => {
+    expect(measured(zones(null), zones(NEW_YORK))).toEqual(as(zones(BERLIN), zones(NEW_YORK)));
+    expect(measured(zones('UTC'), zones(NEW_YORK))).toEqual(as(zones(BERLIN), zones(NEW_YORK)));
+    expect(measured(zones(null), zones(null))).toEqual(as(zones(BERLIN), zones(null)));
+    expect(measured(zones('Customized Time Zone'), zones('UTC'))).toEqual(as(zones(BERLIN), zones('UTC')));
+    // Only the edge that moved.
+    expect(measured(zones(null), zones(BERLIN, null))).toEqual(as(zones(null, BERLIN), zones(null, null)));
+  });
+
+  it('keeps every zone of a save that did not make a series, or where an edge had one', () => {
+    expect(measured(zones(NEW_YORK), zones(BERLIN))).toEqual(as(zones(NEW_YORK), zones(BERLIN)));
+    expect(measured(zones(NEW_YORK), zones(null))).toEqual(as(zones(NEW_YORK), zones(null)));
+    expect(measured(zones(null), zones(BERLIN), false)).toEqual(as(zones(null), zones(BERLIN)));
+    expect(measured(zones(null), zones(NEW_YORK), false)).toEqual(as(zones(null), zones(NEW_YORK)));
+    expect(zonesAroundSave({ before: undefined, after: zones(BERLIN), becameSeries: true, deviceZone: BERLIN })).toEqual(
+      as(undefined, zones(BERLIN)),
     );
-    expect(zonesAfterSave({ before: zones(null), after: zones(BERLIN), becameSeries: true, deviceZone: null })).toEqual(
-      zones(BERLIN),
+    expect(zonesAroundSave({ before: zones(null), after: undefined, becameSeries: true, deviceZone: BERLIN })).toEqual(
+      as(zones(null), undefined),
+    );
+    // A device whose zone is unknown: nothing to measure from.
+    expect(zonesAroundSave({ before: zones(null), after: zones(BERLIN), becameSeries: true, deviceZone: null })).toEqual(
+      as(zones(null), zones(BERLIN)),
     );
   });
 });
@@ -437,10 +460,17 @@ describe('what the offer says (carryOfferText)', () => {
 });
 
 describe('what the carry reports of a copy (copyZonesReport)', () => {
-  const report = (verdict: CopyZones, written: boolean, changed: CarryField[] = ZONES, offered: CopyZones | null = verdict) =>
+  const report = (
+    verdict: CopyZones,
+    written: boolean,
+    changed: CarryField[] = ZONES,
+    offered: CopyZones | null = verdict,
+    copy: ReturnType<typeof zones> | null = zones(BERLIN),
+  ) =>
     copyZonesReport({
       verdict,
       offered,
+      copy,
       written,
       calendar: 'Exchange',
       changed,
@@ -485,11 +515,18 @@ describe('what the carry reports of a copy (copyZonesReport)', () => {
   // finds the copy on that zone already and writes the rest again.
   it("says a single on a new event's zone also where a retry finds it there already (K12)", () => {
     const onDefault: CopyZones = { outcome: 'onDefault', tzid: NEW_YORK, end_tzid: NEW_YORK, reason: 'zone_not_storable' };
-    expect(report({ outcome: 'unchanged' }, true, TIMED, onDefault)).toBe(
+    const unchanged: CopyZones = { outcome: 'unchanged' };
+    expect(report(unchanged, true, TIMED, onDefault, zones(NEW_YORK))).toBe(
       'Die Kopie in Exchange wurde ohne die Zeitzone geändert: dieser Kalender kann die Zeitzone Berlin nicht speichern. Ihre Uhrzeiten stehen auf New York, wie bei einem neuen Termin dort.',
     );
     // Nothing written: nothing of it to say.
-    expect(report({ outcome: 'unchanged' }, false, TIMED, onDefault)).toBeNull();
+    expect(report(unchanged, false, TIMED, onDefault, zones(NEW_YORK))).toBeNull();
+    // Review round 3: a copy that got times of day on another zone
+    // meanwhile keeps that one, and is not said to stand on New York.
+    expect(report(unchanged, true, TIMED, onDefault, zones('America/Chicago'))).toBeNull();
+    expect(report(unchanged, true, TIMED, onDefault, zones(NEW_YORK, 'America/Chicago'))).toBeNull();
+    expect(report(unchanged, true, TIMED, onDefault, zones(null))).toBeNull();
+    expect(report(unchanged, true, TIMED, onDefault, null)).toBeNull();
   });
 
   it("names a single on a new event's zone where only its start is on the event's clock", () => {
@@ -497,6 +534,7 @@ describe('what the carry reports of a copy (copyZonesReport)', () => {
       copyZonesReport({
         verdict: { outcome: 'onDefault', tzid: BERLIN, end_tzid: BERLIN, reason: 'not_a_series' },
         offered: null,
+        copy: null,
         written: true,
         calendar: 'Exchange',
         changed: TIMED,
@@ -513,6 +551,7 @@ describe('a copy of the other kind the offer did not name (copyZonesReport, revi
     copyZonesReport({
       verdict: { outcome: 'refused', reason: 'a_series' },
       offered,
+      copy: zones(null),
       written,
       calendar: 'Privat',
       changed: ZONES,

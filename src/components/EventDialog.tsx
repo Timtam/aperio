@@ -119,7 +119,7 @@ import {
   carriedZoneOf,
   copyZonesBeforeOffer,
   copyZonesOffer,
-  zonesAfterSave,
+  zonesAroundSave,
   type CopyZonesAsked,
   type CarryableFields,
   type CarryScope,
@@ -866,7 +866,7 @@ export function EventDialog({
         // zone answers left it, as the save measured it: a start the answer
         // moved is no change of the user's, and the copies take it with the
         // zone. Only a move made after the choice is named as Start.
-        const before: CarryableFields = zoneMove
+        const stood: CarryableFields = zoneMove
           ? {
               ...fieldsOf(saved),
               start: zoneMove.appliedStart,
@@ -879,23 +879,26 @@ export function EventDialog({
           : fieldsOf(saved);
         const repeats = Boolean(edited.recurrence?.rrule);
         const becameSeries = repeats && !saved.recurrence?.rrule;
+        const own = fieldsOf(edited);
+        // A single that became a series is measured on the clocks it stood
+        // and stands on (E10): the zone the save gave it is the device's
+        // clock it stood on already (H2), no change to carry; another, UTC's
+        // among them, is one.
+        const zones = zonesAroundSave({
+          before: stood.zone ?? undefined,
+          after: own.zone ?? undefined,
+          becameSeries: becameSeries && !zoneMove,
+          deviceZone: deviceZoneName(),
+        });
+        const before: CarryableFields = zones.before ? { ...stood, zone: zones.before } : stood;
         const after: CarryableFields = zoneMove
           ? {
-              ...fieldsOf(edited),
+              ...own,
               zone: { tzid: zoneMove.anchorAfter.tzid, end_tzid: zoneMove.anchorAfter.endTzid },
             }
-          : (() => {
-              // A zone the save gave a single that became a series is the
-              // device's clock it stood on already (H2): no change to carry.
-              const own = fieldsOf(edited);
-              const zone = zonesAfterSave({
-                before: before.zone ?? undefined,
-                after: own.zone ?? undefined,
-                becameSeries,
-                deviceZone: deviceZoneName(),
-              });
-              return zone ? { ...own, zone } : own;
-            })();
+          : zones.after
+            ? { ...own, zone: zones.after }
+            : own;
         const plan = planCarry(
           group,
           anchor,

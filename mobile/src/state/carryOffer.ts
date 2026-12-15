@@ -24,8 +24,8 @@ export function carryOfferOf(
   scope: CarryScope,
   zoneMoved: boolean,
   zoneVerdicts: Record<string, ZoneCarry> | null,
-  copyZones: CopyZonesAsked | null = null,
-  after: Pick<CarryableFields, 'all_day' | 'zone'> = { all_day: false },
+  copyZones: CopyZonesAsked | null,
+  after: Pick<CarryableFields, 'all_day' | 'zone'>,
 ): CarryOffer | null {
   return carryOfferFor({ plan, scope, after, zoneMoved, zoneVerdicts, copyZones });
 }

@@ -928,6 +928,33 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     expect(copyZones?.verdicts[COPY_KEY]).toEqual({ outcome: 'refused', reason: 'a_series' });
   });
 
+  // Review round 3: a single without a zone stood on the device's clock
+  // (E10); a series on UTC stands on another, so it is a change too.
+  it('names a series copy where a single without a zone became a series on UTC (E10, K4)', async () => {
+    deviceInBerlin();
+    // Monday 13:00 in Berlin, Monday 12:00 in UTC: no weekday moves.
+    const at = { start: '2026-11-23T12:00:00.000Z', end: '2026-11-23T13:00:00.000Z' };
+    const single = { ...UTC_SERIES, ...at, recurrence: null, tzid: null, end_tzid: null } as unknown as CalendarEvent;
+    inGroup({
+      ...single,
+      id: 'ev-copy',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+    } as CalendarEvent);
+    await open(single);
+    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+      target: { value: 'WEEKLY' },
+    });
+    await pick('UTC (');
+    await settle();
+    save();
+    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+    const { before, after, copyZones } = payload();
+    expect(before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+    expect(after.zone?.tzid ?? null).toBeNull();
+    expect(copyZones?.question).toEqual({ repeats: true, becameSeries: true });
+    expect(copyZones?.verdicts[COPY_KEY]).toEqual({ outcome: 'refused', reason: 'a_series' });
+  });
+
   it('asks each copy of the zones where an all-day single got times of day (T10)', async () => {
     deviceInBerlin();
     const allDay = {

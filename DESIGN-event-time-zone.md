@@ -3662,9 +3662,10 @@ bekommt, urteilt der Kern für jede Kopie:
 „Zeitzone Beginn: Berlin“ und „Zeitzone Ende: London“. Der Satz für ein
 Ende, das der Kalender nicht speichern kann, nennt die Stadt des Endes. Die
 beiden Mitzieh-Dialoge schreiben das Ende einer Serie mit seiner eigenen
-Zone. `zones_onto_copy` fragen seit 3.9a die Dialoge: Einzeltermine, ein
-allein geändertes Ende einer Serie und die Sätze zu K4. `eventZoneForm.json` hat 20 Zeilen dafür, `groupZoneCarry.json`
-18 neue. Ohne Rückfrage festgelegt (Toni kann es ändern):
+Zone. Seit 3.9a fragen die Dialoge bei „Ganze Serie“ jede Kopie über
+`zones_onto_copy`: für die Zonen eines Einzeltermins, für ein allein
+geändertes Ende einer Serie und für die Sätze zu K4. `eventZoneForm.json`
+hat 20 Zeilen dafür, `groupZoneCarry.json` 18 neue. Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Jeder Rand reist für sich.** Geht nur das Ende auf eine andere Zone,
     bekommt die Kopie nur das neue Ende. Ihr Beginn bleibt, auch wo er auf
     einer anderen Uhr steht als der des geänderten Termins.
@@ -4182,15 +4183,18 @@ es ändern):
     zog dann nicht mit, und wo nur der Beginn wechselte, bekam das Ende
     einer Kopie die neue Zone.
   - **Die Zone, die das Speichern einem Einzeltermin gibt, der eine Serie
-    wird, ist keine Änderung** (Prüfrunde 1, `zonesAfterSave`): Ein Rand
+    wird, ist keine Änderung** (Prüfrunde 1, `zonesAroundSave`): Ein Rand
     ohne Zone stand auf der Uhr des Geräts (E10), und das Speichern gibt
     ihm die Zone des Geräts (H2, 117a). Gemessen wird er darum, wie er
     stand. Ohne Zone heißt wie im Kern (`named_clock`): kein Name, ein Name
     für UTC oder einer, den tzdata nicht kennt (Prüfrunde 2). Bis
     Prüfrunde 1 öffnete das Einschalten der Wiederholung allein
     eine Frage, die eine Zonenänderung nannte, die niemand gemacht hatte.
-    Eine dabei gewählte andere Zone zieht mit (und wird für die Kopien
-    genannt, K4).
+    Eine dabei gewählte andere Uhr zieht mit (und wird für die Kopien
+    genannt, K4), auch UTC (Prüfrunde 3): Gemessen wird sie dann von der
+    Zone des Geräts aus, mit deren Namen, denn im Kern ist UTC wie „ohne
+    Zone“. Das Handy misst mit der Zone des Geräts, die sein Formular
+    beim Öffnen las und das Speichern gab, nicht mit einer neu gelesenen.
   - **Ein Einzeltermin, der Uhrzeiten auf der Zone eines neuen Termins
     bekommt, die die Uhr des geänderten Termins ist, wird nicht genannt**
     (Prüfrunde 1): Er hat die Zonen dann doch, etwa eine einzelne Kopie
@@ -4203,7 +4207,10 @@ es ändern):
     einem zweiten Versuch genannt** (Prüfrunde 2): Kam beim ersten das
     Schreiben an, aber die Antwort nicht, steht er beim zweiten schon auf
     dieser Zone, und sein Urteil heißt `unchanged`. Der Bericht nimmt dann
-    das Urteil des Angebots.
+    das Urteil des Angebots, aber nur, wo die Kopie, wie sie für dieses
+    Schreiben gelesen wurde, auf dessen Zonen steht (Prüfrunde 3). Bekam
+    sie ihre Uhrzeiten inzwischen anderswo auf einer anderen Zone, behält
+    sie die, und der Bericht sagt nichts von ihr.
   - **Ein Wettlauf bleibt wie bei Stufe 13:** Steht eine Kopie beim
     Schreiben schon auf den Zonen, zählt sie nur bei einem zweiten Versuch
     als geschrieben. Schrieb ein Durchgang so gar nichts, sagt er

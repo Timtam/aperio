@@ -253,9 +253,10 @@ describe('the carry question as one native alert', () => {
     expect(lines).toContain('Die Kopie in Familie ist dort eine Serie; die Zeitzone gilt für sie nicht.');
   });
 
-  // Review round 2: the phone hands the changed event's zones on, so a
-  // single put on a new event's zone that is the event's own clock is not
-  // named there either.
+  // Review round 2: the phone's offer measures with the changed event's
+  // zones, so a single put on a new event's zone that is the event's own
+  // clock is not named there either. That its callers hand them on, the
+  // required parameter pins (mobile tsc).
   it("does not name a single whose new event's zone is the changed event's clock", async () => {
     const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
     const single = copy('a');
