@@ -1048,25 +1048,30 @@ export function seriesFromCut<E extends SplittableEvent & { end: string }>(
  *
  * - The tail is read as stored (`seriesFromCut`: from the cut, with what is
  *   left of its COUNT and its exceptions from the cut on) and moved as a
- *   whole series is (`seriesAsAnswered`): the answer's start, rule and
- *   exceptions, on the new clock.
+ *   whole series is (`seriesAsAnswered`): the answer's start and rule, on
+ *   the new clock.
  * - The core was asked with the series' rule as the repeat field shows it,
  *   its COUNT counted from the series' first occurrence (decision 121). That
  *   COUNT is cut here once, by the split's own `occurrencesBefore`, and the
  *   plan keeps that number, so a rule the editor hands `tailSeriesFor` as
  *   the user's is cut by the same (`ruleFromCut`) and never twice.
- * - The series' rows stand at their occurrences' new slots
- *   (`zoneSlotMoves`, 95a): a changed occurrence is no deletion, a cancelled
- *   one stays one, on the new clock.
+ * - Only the tail's own deletions and rows go along, those from the cut on:
+ *   one before it is the head's, and a changed one there would read as an
+ *   occurrence before the tail, a deleted one could fall on the moved
+ *   tail's first. They stand at their occurrences' new slots (the core's
+ *   `movedSlots`, 95a): a changed occurrence is no deletion, a cancelled one
+ *   stays one, on the new clock. Without an answer nothing moves: the tail
+ *   keeps its instants on the new clock, as `seriesAsAnswered` keeps them,
+ *   and so do its slots.
  * - The plan is the whole tail from its own start. After a cut the tail is a
  *   new series, which keeps no exception for a row (`asNewSeries`).
  *
  * The editors hand `series` to `tailSeriesFor` as the master, its start as
  * the cutoff and as the start the edit is read against, with `whole`; the
  * head is still cut by the split's own plan. Throws where the moved tail
- * cannot be planned (a rule the expander cannot read), before anything is
- * written: written on the old clock instead, it would stand where nobody put
- * it.
+ * cannot be planned (a rule the expander cannot read, which counts as an
+ * occurrence before the tail), before anything is written: written on the
+ * old clock instead, it would stand where nobody put it.
  */
 export function answeredTail<E extends SplittableEvent & { end: string }>(input: {
   master: E;
@@ -1082,13 +1087,43 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
   const { master, plan, cutoffIso, rows, answer, ruleClock, endsByDate } = input;
   if (ruleClock === null || !master.recurrence?.rrule) return undefined;
   const stored = seriesFromCut(master, plan, cutoffIso);
+  // The tail's own: its slots from the cut on, a series of days' within half
+  // a day of it (decision 95), as the plan hands it its exceptions.
+  const cut = Date.parse(cutoffIso);
+  const margin = master.all_day ? HALF_DAY_MS : 0;
+  const tailRows = rows.filter((row) => {
+    const slot = Date.parse(overrideRecurrenceIso(row) ?? '');
+    return Number.isFinite(slot) && slot >= cut - margin;
+  });
+  const exceptions = stored.recurrence?.exceptions ?? [];
+  const moves =
+    answer === null
+      ? []
+      : (movedSlots({
+          rrule: stored.recurrence?.rrule ?? '',
+          start: stored.start,
+          fromTzid: seriesZoneOf(stored),
+          toTzid: ruleClock.tzid,
+          endsByDate,
+          movedMinutes: answer.movedMinutes,
+          slots: [
+            ...tailRows
+              .map((row) => overrideRecurrenceIso(row))
+              .filter((slot): slot is string => slot !== null),
+            ...exceptions,
+          ],
+        }) ?? []);
+  const movedTo = (slot: string) => moves.find((m) => Date.parse(m.from) === Date.parse(slot))?.to ?? slot;
   const series = seriesAsAnswered(
     stored,
-    answer && { ...answer, rrule: ruleFromCut(answer.rrule, plan.occurrencesBefore) },
+    answer && {
+      ...answer,
+      rrule: ruleFromCut(answer.rrule, plan.occurrencesBefore),
+      exceptions: exceptions.map(movedTo),
+    },
     ruleClock,
   );
-  const moves = zoneSlotMoves(stored, rows, ruleClock.tzid, answer?.movedMinutes ?? 0, endsByDate);
-  const whole = planSeriesSplit(series, series.start, rowsWithMovedSlots(rows, moves));
+  const whole = planSeriesSplit(series, series.start, rowsWithMovedSlots(tailRows, moves));
   if (whole?.kind !== 'whole') {
     throw new Error(`the tail of ${master.id} cannot be planned on its new clock`);
   }

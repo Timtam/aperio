@@ -1,8 +1,8 @@
 # Zeitzone jedes Termins — Entwurf
 
 Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
-gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K7, 2026-12-14) und im
-Bau, Live-Messungen offen.** Erledigt: T11 (die
+gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K7, 2026-12-14; K8 und K9,
+2026-12-15) und im Bau, Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
 2026-12-04), zuerst nur für Serien: Ein Einzeltermin trägt eine Zone erst,
@@ -59,8 +59,9 @@ und 13. Dezember) fragen ihn auf beiden Geräten auch die Formulare zum
 Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
-bis K7, 14. Dezember) und in neun Schritten geplant („Stufe 3 in neun
-Schritten“); offen sind sie und die Live-Messungen.
+bis K7, 14. Dezember; K8 und K9, 15. Dezember) und in zehn Schritten
+geplant („Stufe 3 in zehn Schritten“); offen sind sie und die
+Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3186,7 +3187,7 @@ Die Schritte, jeder lässt main lauffähig:
     zu UTC auf; die doppelte Stunde von Microsoft 365 steht deshalb bei
     Microsoft 365.
 
-## Stufe 3 in neun Schritten (2026-12-14)
+## Stufe 3 in zehn Schritten (2026-12-14, 3.7 neu seit 2026-12-15)
 
 Grundlage ist eine Kartierung der übrigen Wege auf beiden Geräten (neue
 Termine außerhalb des Editors, Ziehen, Kopieren, Verschieben, Import,
@@ -3701,8 +3702,9 @@ geöffneten Termin beginnt.
   wählst du danach an der neuen Serie.
 - **Der Rest wird auf der alten Uhr geplant und dann umgestellt wie eine
   ganze Serie (95a):** Der Rest, wie er gespeichert ist (`seriesFromCut`,
-  auch für ein echtes Teilen), geht durch `seriesAsAnswered`; Löschungen und
-  geänderte Vorkommen nach dem Schnitt rücken mit `zoneSlotMoves`, das
+  auch für ein echtes Teilen), geht durch `seriesAsAnswered`; nur seine
+  eigenen Löschungen und geänderten Vorkommen, die ab dem Schnitt, rücken
+  mit (`movedSlots`), die davor gehören dem Kopf, das
   COUNT verkürzt der Plan des Teilens genau einmal, und der Kopf behält
   seine Regel bis zum Schnitt. Ein echtes Teilen lässt die geänderten
   Vorkommen nach dem Schnitt weiter fallen (wie bisher); „ab dem ersten
@@ -3749,16 +3751,28 @@ Die Teilschritte, gestapelt, jeder lässt main lauffähig:
 `answeredTail` in `shared/seriesSplit.ts` nimmt die Serie, den Plan des
 Teilens, den Schnitt, die Zeilen der Serie, die Antwort und die Uhr der
 Regel. Es liest den Rest mit `seriesFromCut` (jetzt auch nach einem echten
-Teilen), rückt ihn mit `seriesAsAnswered` und die Zeilen mit
-`zoneSlotMoves`, und plant ihn als ganze Serie ab seinem eigenen Beginn.
+Teilen), rückt ihn mit `seriesAsAnswered` und plant ihn als ganze Serie ab
+seinem eigenen Beginn. Seine Löschungen und Zeilen nimmt es nur ab dem
+Schnitt (bei einer Serie ganzer Tage einen halben Tag davor, Entscheidung
+95) und rückt sie selbst mit `movedSlots`: Eine geänderte Zeile vor dem
+Schnitt gehört dem Kopf, und eine Löschung dort könnte auf den ersten
+gerückten Termin des Rests fallen und ihn löschen (Prüfrunde 1). Ohne
+Antwort rückt nichts; der Rest behält seine Zeitpunkte auf der neuen Uhr,
+seine Löschungen und Zeilen auch.
 Das COUNT der Antwort (vom ersten Termin der Serie an gezählt, wie das
 Feld es zeigt) kürzt es genau einmal um die Termine vor dem Schnitt; der
 Plan behält diese Zahl, so kürzt `tailSeriesFor` eine Regel, die der Editor
 als die des Nutzers weitergibt, um dieselbe und nie doppelt. Nach einem
 echten Teilen ist der Rest eine neue Serie und hält keine Ausnahme für eine
 Zeile (`asNewSeries`). Ohne Uhr der Regel gibt es nichts zurück, und der
-Rest wird wie bisher geschrieben; lässt sich der gerückte Rest nicht planen,
-wirft es, bevor etwas geschrieben ist.
+Rest wird wie bisher geschrieben; lässt sich der gerückte Rest nicht planen
+(eine Regel, die die Erweiterung nicht lesen kann), wirft es, bevor etwas
+geschrieben ist. Rückt eine Antwort den Rest vor den Schnitt, wie Berlin
+nach der Regel einen Montag um 23:30 UTC um fast einen Tag zurück, steht er
+dort wie ein früher eingetippter Beginn: Der Kopf endet am Schnitt, wie er
+war, auch wenn sein letzter Termin dann zur selben Zeit steht wie der erste
+des Rests (bei Montag und Dienstag: der Montag um 23:30 UTC ist in Berlin
+schon Dienstag 0:30).
 
 ## Fallen, die still etwas kaputt machen würden
 

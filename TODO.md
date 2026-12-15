@@ -1186,8 +1186,9 @@ Vorschläge sind nicht aufgenommen.
       Rückfall heißt `DEVICE_CLOCK_ZONE_VIEW` und steht in
       `eventZoneForm.ts`, die vorläufigen Sätze in Code, Entwickler-Doku und
       Hilfe sind weg. Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege)
-      ist entschieden (K1-K5, 2026-12-14) und in neun Schritten geplant
-      („Stufe 3 in neun Schritten“ in DESIGN-event-time-zone.md). 3.1
+      ist entschieden (K1-K7, 2026-12-14; K8 und K9, 2026-12-15) und in
+      zehn Schritten geplant („Stufe 3 in zehn Schritten“ in
+      DESIGN-event-time-zone.md). 3.1
       gebaut: Schnell-Hinzufügen auf beiden Geräten (auch Magic Tap und
       „+ Neuer Termin“ am Handy) und Siri geben die Zone des Geräts, wie der
       Kern sie für den Kalender nennt; `withCreatedSeriesZone` ist weg.
