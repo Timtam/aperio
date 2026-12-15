@@ -1,5 +1,5 @@
 {
-  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1; stage 3, steps 3.3, 3.6 and 3.7): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone, intoCalendar, ontoCopy), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
+  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1; stage 3, steps 3.3, 3.6, 3.7 and 3.8): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone, intoCalendar, ontoCopy), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
   "rows": [
     {
       "name": "open-kiev-beside-kyiv-is-linked",
@@ -2857,6 +2857,404 @@
       },
       "expect": {
         "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-in-place-takes-its-zones-k5",
+      "note": "K5, K9: \"Nur diesen Termin\"; the copy's paired occurrence stays inside its series, whose calendar keeps an occurrence's own zone (CalDAV, Google): it takes the zones as a single.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "occurrence_zone": true
+        },
+        "occurrence": {
+          "in_place": true
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-carved-out-is-refused-k9",
+      "note": "K9: the copy's calendar keeps no changed occurrence inside its series; carved out, the event in its place stands on the series' zones (E6), and the copy is named.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        },
+        "occurrence": {
+          "in_place": false
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "carved_out"
+      }
+    },
+    {
+      "name": "onto-copy-an-exchange-override-in-place-is-refused-e11",
+      "note": "E11: an occurrence changed before is written in place by its own id (Exchange), and its calendar keeps it on the series' zone: named.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        },
+        "occurrence": {
+          "in_place": true
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "occurrence_zone"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-in-a-calendar-without-zones-says-nothing-k7",
+      "note": "K7 before K9: a calendar without zones takes the occurrence without them, carved out or not, and nothing is said.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "time_zones": "none"
+        },
+        "occurrence": {
+          "in_place": false
+        }
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-turning-timed-without-occurrence-zone-gets-none",
+      "note": "T10 against E11: an all-day occurrence kept on its series' zone turns timed with no zone and no sentence, as its own editor would.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start",
+          "end",
+          "all_day"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": null
+        },
+        "occurrence": {
+          "in_place": true
+        }
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-end-the-calendar-cannot-store",
+      "note": "E4: kept inside its series, the occurrence is judged as the editor judges a pick; its calendar cannot store the new end zone.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "occurrence_zone": true,
+          "time_zones": [
+            "Europe/Berlin"
+          ]
+        },
+        "occurrence": {
+          "in_place": true
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "end_zone_not_storable"
+      }
+    },
+    {
+      "name": "onto-copy-a-single-turning-timed-takes-a-new-events-zone-k12",
+      "note": "K12: an all-day single turning timed whose calendar cannot store the changed event's zone takes the zone a new event takes there (E1), and is named.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start",
+          "end",
+          "all_day"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": null
+        },
+        "calendar": {
+          "time_zones": [
+            "Europe/Berlin"
+          ]
+        },
+        "device": {
+          "zone": "Europe/Berlin"
+        }
+      },
+      "expect": {
+        "outcome": "onDefault",
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "reason": "zone_not_storable"
+      }
+    },
+    {
+      "name": "onto-copy-a-series-turning-timed-the-calendar-refuses-stays-all-day-k12",
+      "note": "K12: an all-day series turning timed whose calendar cannot store the changed series' zone stays all-day and gets the texts only (146a).",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start",
+          "end",
+          "all_day"
+        ],
+        "repeats": true,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": {
+            "rrule": "FREQ=WEEKLY"
+          }
+        },
+        "calendar": {
+          "time_zones": [
+            "Europe/Berlin"
+          ]
+        },
+        "device": {
+          "zone": "Europe/Berlin"
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "zone_not_storable"
+      }
+    },
+    {
+      "name": "onto-copy-a-carved-out-occurrence-turning-timed-takes-a-new-events-zone-k12",
+      "note": "K9, K12: an all-day occurrence carved out as an event of its own turns timed; its series has no zones there, so it takes a new event's (E1), and is named.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start",
+          "end",
+          "all_day"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": null
+        },
+        "occurrence": {
+          "in_place": false
+        },
+        "device": {
+          "zone": "Europe/Berlin"
+        }
+      },
+      "expect": {
+        "outcome": "onDefault",
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "reason": "carved_out"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-carrying-its-series-rule-is-a-single",
+      "note": "K5, K4: an expanded occurrence keeps its series' rule on its row; asked for \"Nur diesen Termin\" it is still the single it is, as in its own editor, and takes the zones.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": {
+            "rrule": "FREQ=WEEKLY"
+          }
+        },
+        "calendar": {
+          "occurrence_zone": true
+        },
+        "occurrence": {
+          "in_place": true
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-already-on-the-zones-says-nothing",
+      "note": "K9, 3a: a carved-out occurrence already on the changed event's zones moves no edge, so it is not named, as a whole copy on them.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York",
+          "all_day": false,
+          "recurrence": null
+        },
+        "occurrence": {
+          "in_place": false
+        }
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "onto-copy-an-occurrence-in-place-turning-timed-its-calendar-refuses-k12",
+      "note": "K5, K12: an all-day occurrence kept inside its series, whose calendar keeps an occurrence's own zone but cannot store the changed one, turns timed: it takes a new event's zone (E1) and is named.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start",
+          "end",
+          "all_day"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": null
+        },
+        "calendar": {
+          "occurrence_zone": true,
+          "time_zones": [
+            "Europe/Berlin"
+          ]
+        },
+        "occurrence": {
+          "in_place": true
+        },
+        "device": {
+          "zone": "Europe/Berlin"
+        }
+      },
+      "expect": {
+        "outcome": "onDefault",
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "reason": "zone_not_storable"
       }
     }
   ]

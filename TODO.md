@@ -1229,7 +1229,15 @@ Vorschläge sind nicht aufgenommen.
       Termin des Rests und schreiben ihn als eigene Serie auf der gewählten
       Uhr (ab dem ersten Termin der Serie: die ganze Serie), die 21a-Texte
       sind weg, Hilfe und DESIGN sagen es.
-      Offen: 3.8 bis 3.10 und die Live-Messungen. Wo am Rest eine Zone am
+      K10 bis K13 entschieden (2026-12-15): Einzeltermin wie der Termin,
+      Serie ohne Termin dort bekommt nichts, ganztägig zu Uhrzeiten auf der
+      Zone eines neuen Termins, wo der Kalender die Zone nicht nehmen kann,
+      Einzeltermin beim Rest mit deiner Verschiebung. 3.8a gebaut: Der Kern
+      urteilt über ein Vorkommen einer Kopie (in der Serie oder
+      herausgelöst, K9, E11) und gibt einem Einzeltermin mit neuen
+      Uhrzeiten, dessen Kalender die Zone nicht nehmen kann oder der
+      herausgelöst wird, die Zone eines neuen Termins (K12).
+      Offen: 3.8b bis 3.10 und die Live-Messungen. Wo am Rest eine Zone am
       Beginn gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an,
       auch nicht für Titel oder Ort; 3.9 bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**

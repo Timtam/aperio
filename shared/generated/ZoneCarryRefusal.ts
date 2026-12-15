@@ -5,4 +5,4 @@
  * (`cal_core::zone_carry`) or any other edge's
  * ([`crate::zones_onto_copy`]).
  */
-export type ZoneCarryRefusal = "not_a_series" | "a_series" | "all_day" | "zones_read_only" | "zone_not_storable" | "end_zone_not_storable" | "end_zone" | "keeps_zone" | "off_pattern" | "rule_cannot_move";
+export type ZoneCarryRefusal = "not_a_series" | "a_series" | "all_day" | "zones_read_only" | "carved_out" | "occurrence_zone" | "zone_not_storable" | "end_zone_not_storable" | "end_zone" | "keeps_zone" | "off_pattern" | "rule_cannot_move";

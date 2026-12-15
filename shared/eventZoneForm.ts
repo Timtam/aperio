@@ -21,6 +21,7 @@ import {
 } from './clockFields';
 import type { CarriedZone } from './generated/CarriedZone';
 import type { CarryField } from './generated/CarryField';
+import type { CopyOccurrence } from './generated/CopyOccurrence';
 import type { CopyZones } from './generated/CopyZones';
 import type { DeviceDefault } from './generated/DeviceDefault';
 import type { EdgeMoves } from './generated/EdgeMoves';
@@ -88,6 +89,7 @@ export type { KeepMode } from './generated/KeepMode';
 export type { PickedZone } from './generated/PickedZone';
 export type { ReadOnlyReason } from './generated/ReadOnlyReason';
 export type { RepeatClock } from './generated/RepeatClock';
+export type { CopyOccurrence } from './generated/CopyOccurrence';
 export type { CopyZones } from './generated/CopyZones';
 export type { SavedZones } from './generated/SavedZones';
 export type { ZoneAsk } from './generated/ZoneAsk';
@@ -207,7 +209,8 @@ export function zonesIntoCalendar(
 
 /**
  * The zones a copy takes when a change is carried to it
- * (DESIGN-event-time-zone.md, 3.6: E12, E7, K4, T10; `cal_core::zones_onto_copy`):
+ * (DESIGN-event-time-zone.md, 3.6 and 3.8: E12, E7, K4, K5, K9, K12, T10;
+ * `cal_core::zones_onto_copy`):
  * each edge whose zone changed (and an end on the copy's start's clock where
  * only the start changed and the copy's start moves, E9), as the copy's own
  * editor would take a pick of
@@ -219,11 +222,23 @@ export function zonesIntoCalendar(
  * are then `zoneCarry`'s and answer `unchanged` here, a single copy is
  * refused (K4). `copy` is the copy as read, `calendar` its calendar's row,
  * `null` where it is not known: the core then reads every default.
+ *
+ * `occurrence`, where one occurrence changed ("Nur diesen Termin") and the
+ * copy is a series: how its paired occurrence is written (`in_place` from
+ * `occurrenceWrite`, K9), with `copy` that occurrence's row (a rule it
+ * carries is dropped) and `repeats` false. Carved out, it stands on its
+ * series' zones, or on a new event's where it turns timed (K12); kept
+ * inside, it takes the zones where its calendar keeps an occurrence's own
+ * (E11). `device` is this device, for a single turning timed that its
+ * calendar refuses the changed event's zones or that is carved out: it takes
+ * the zone a new event takes there (`onDefault`, K12, E1).
  */
 export function zonesOntoCopy(
   carried: { after: CarriedZone | null; changed: readonly CarryField[]; repeats: boolean },
   copy: NonNullable<Parameters<typeof openedZoneRow>[0]>,
   calendar: Parameters<typeof calendarZoneFacts>[0],
+  occurrence: CopyOccurrence | null = null,
+  device: EventZoneDevice = deviceZoneFacts(deviceZoneName(), []),
 ): CopyZones {
   const question: EventZoneQuestion = {
     op: 'ontoCopy',
@@ -232,6 +247,8 @@ export function zonesOntoCopy(
     repeats: carried.repeats,
     copy: openedZoneRow(copy) as EventZoneOpened,
     calendar: calendarZoneFacts(calendar),
+    occurrence,
+    device,
   };
   return given(ask<CopyZones>(question), 'ontoCopy');
 }

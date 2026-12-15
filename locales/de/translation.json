@@ -1644,7 +1644,9 @@
         "all_day": "sie ist dort ganztägig",
         "a_series": "sie ist dort eine Serie",
         "not_a_series": "sie ist dort keine Serie",
-        "zones_read_only": "ihre Zeitzone kann Aperio dort nur lesen"
+        "zones_read_only": "ihre Zeitzone kann Aperio dort nur lesen",
+        "carved_out": "dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus",
+        "occurrence_zone": "dieser Kalender hält einen Termin einer Serie auf der Zeitzone der Serie"
       },
       "nothingToCarry": "Keine Kopie kann die Änderung bekommen.",
       "changedWithoutZone": "Die Kopie in {{calendar}} wurde ohne die Zeitzone geändert: {{reason}}.",

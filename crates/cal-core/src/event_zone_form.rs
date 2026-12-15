@@ -33,13 +33,13 @@
 //! (H13). Stage 3 (3.3) judges a row going into a calendar outside an
 //! editor by the same rule ([`zones_into_calendar`]), and 3.6 the zones a
 //! copy takes when a change is carried to it
-//! ([`crate::zones_onto_copy`]).
+//! ([`crate::zones_onto_copy`]), 3.8a also one occurrence of a series copy.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::group_carry::{CarriedZone, CarryField};
-use crate::group_copy_zones::CopyZones;
+use crate::group_copy_zones::{CopyOccurrence, CopyZones};
 use crate::rrule_parts::end_is_a_day;
 use crate::{canonical_zone, named_clock, one_clock, read_zone, series_clock_zone, CalendarZones};
 
@@ -746,10 +746,13 @@ pub enum EventZoneQuestion {
         calendar: Option<EventZoneCalendar>,
     },
     /// The zones a copy takes when a change is carried to it (stage 3,
-    /// 3.6: E12, E7, K4): answers [`CopyZones`]
+    /// 3.6 and 3.8: E12, E7, K4, K5, K9, K12): answers [`CopyZones`]
     /// ([`crate::zones_onto_copy`]). `after` is the changed event's zones
     /// (`CarryableFields::zone`, absent where it is all-day now), `changed`
-    /// the plan's fields, `repeats` whether the changed event is a series.
+    /// the plan's fields, `repeats` whether the changed event is a series,
+    /// `occurrence` how a series copy's paired occurrence is written where
+    /// one occurrence changed (absent for a whole copy), `device` the device
+    /// for a single that takes a new event's zone (K12).
     OntoCopy {
         #[serde(default)]
         after: Option<CarriedZone>,
@@ -759,6 +762,10 @@ pub enum EventZoneQuestion {
         copy: EventZoneOpened,
         #[serde(default)]
         calendar: Option<EventZoneCalendar>,
+        #[serde(default)]
+        occurrence: Option<CopyOccurrence>,
+        #[serde(default)]
+        device: EventZoneDevice,
     },
 }
 
@@ -812,12 +819,16 @@ pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> 
             repeats,
             copy,
             calendar,
+            occurrence,
+            device,
         } => Some(EventZoneAnswer::OntoCopy(crate::zones_onto_copy(
             after.as_ref(),
             changed,
             *repeats,
             copy,
             calendar.as_ref(),
+            occurrence.as_ref(),
+            device,
         ))),
     }
 }
@@ -5561,6 +5572,18 @@ mod contract {
             "onto-copy-two-clocks-where-the-calendar-keeps-no-end",
             "onto-copy-a-zone-taken-away-where-the-calendar-cannot",
             "onto-copy-a-calendar-without-zones-says-nothing-k7",
+            "onto-copy-an-occurrence-in-place-takes-its-zones-k5",
+            "onto-copy-an-occurrence-carved-out-is-refused-k9",
+            "onto-copy-an-exchange-override-in-place-is-refused-e11",
+            "onto-copy-an-occurrence-in-a-calendar-without-zones-says-nothing-k7",
+            "onto-copy-an-occurrence-turning-timed-without-occurrence-zone-gets-none",
+            "onto-copy-an-occurrence-end-the-calendar-cannot-store",
+            "onto-copy-a-single-turning-timed-takes-a-new-events-zone-k12",
+            "onto-copy-a-series-turning-timed-the-calendar-refuses-stays-all-day-k12",
+            "onto-copy-a-carved-out-occurrence-turning-timed-takes-a-new-events-zone-k12",
+            "onto-copy-an-occurrence-carrying-its-series-rule-is-a-single",
+            "onto-copy-an-occurrence-already-on-the-zones-says-nothing",
+            "onto-copy-an-occurrence-in-place-turning-timed-its-calendar-refuses-k12",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),

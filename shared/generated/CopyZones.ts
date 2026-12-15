@@ -4,4 +4,4 @@ import type { ZoneCarryRefusal } from "./ZoneCarryRefusal";
 /**
  * What one copy gets of the changed event's zones.
  */
-export type CopyZones = { "outcome": "unchanged" } | { "outcome": "changed", tzid: string | null, end_tzid: string | null, } | { "outcome": "refused", reason: ZoneCarryRefusal, };
+export type CopyZones = { "outcome": "unchanged" } | { "outcome": "changed", tzid: string | null, end_tzid: string | null, } | { "outcome": "refused", reason: ZoneCarryRefusal, } | { "outcome": "onDefault", tzid: string | null, end_tzid: string | null, reason: ZoneCarryRefusal, };
