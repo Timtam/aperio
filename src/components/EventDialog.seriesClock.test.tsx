@@ -485,7 +485,7 @@ describe('EventDialog → a new series', () => {
   });
 });
 
-describe('EventDialog → "this and all following" stands on the series clock (21a, 135a)', () => {
+describe('EventDialog → "this and all following" stands on the series clock (K8, 135a)', () => {
   /** An occurrence as the views expand it, carrying the series' rule. */
   const occurrence = (tzid: string | null) =>
     ({
@@ -500,7 +500,10 @@ describe('EventDialog → "this and all following" stands on the series clock (2
       end_tzid: tzid,
     }) as unknown as CalendarEvent;
 
-  it('loads the series when it opens, and names its zone where the choice would be', async () => {
+  const zoneButton = (edge: 'beginn' | 'ende') =>
+    screen.getByRole('button', { name: new RegExp(`^zeitzone ${edge}: `, 'i') });
+
+  it('loads the series when it opens, and stands on its clock with both pickers', async () => {
     deviceInBerlin();
     onFile.series = NEW_YORK;
     // The row says UTC; the series it belongs to says New York.
@@ -508,11 +511,10 @@ describe('EventDialog → "this and all following" stands on the series clock (2
     expect(calls('get_event_by_id')).not.toHaveLength(0);
     await screen.findByLabelText(/^startzeit \(new york\)$/i);
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
-    const hint = screen.getByRole('textbox', { name: /^zeitzone beginn$/i });
-    expect(hint.getAttribute('aria-readonly')).toBe('true');
-    expect((hint as HTMLTextAreaElement).value).toMatch(
-      /^New York\b.*\. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest\.$/,
-    );
+    // A series of its own from here on (K8): its zones can be picked.
+    expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: New York/);
+    expect(zoneButton('ende')).toHaveAccessibleName(/^Zeitzone Ende: New York/);
+    expect(screen.queryByRole('textbox', { name: /^zeitzone beginn$/i })).toBeNull();
   });
 
   it('takes the loaded series on UTC over the zone the row still carries', async () => {
@@ -527,12 +529,8 @@ describe('EventDialog → "this and all following" stands on the series clock (2
     await open(occurrence('America/New_York'), 'this_and_future');
     await screen.findByLabelText(/^startzeit \(utc\)$/i);
     expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
-    for (const edge of ['beginn', 'ende']) {
-      expect(
-        (screen.getByRole('textbox', { name: new RegExp(`^zeitzone ${edge}$`, 'i') }) as HTMLTextAreaElement)
-          .value,
-      ).toBe('UTC (ohne Sommerzeit). Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.');
-    }
+    expect(zoneButton('beginn')).toHaveAccessibleName('Zeitzone Beginn: UTC (ohne Sommerzeit)');
+    expect(zoneButton('ende')).toHaveAccessibleName('Zeitzone Ende: UTC (ohne Sommerzeit)');
   });
 
   it('says a series that cannot be loaded, refuses the save, and never falls back to the device clock', async () => {
@@ -724,13 +722,13 @@ describe('EventDialog → the scope chosen in the form loads its series at each 
     // the reason (H13); the series is not loaded.
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
     expect(input(/^zeitzone beginn$/i).value).toMatch(
-      /Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich für die ganze Serie\.$/,
+      /Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“\.$/,
     );
     expect(calls('get_event_by_id')).toHaveLength(0);
     await scope(/^diesen und alle folgenden$/i);
-    expect(input(/^zeitzone beginn$/i).value).toMatch(
-      /^New York\b.*\. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest\.$/,
-    );
+    // The tail picks its zones as a series of its own (K8).
+    expect(zoneButtons()).toHaveLength(2);
+    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
     await scope(/^ganze serie$/i);
     expect(zoneButtons()).toHaveLength(2);
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');

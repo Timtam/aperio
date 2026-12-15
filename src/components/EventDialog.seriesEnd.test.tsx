@@ -543,7 +543,7 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     expect(input(/^startzeit \(new york\)$/i).value).toBe('19:30');
     expect(screen.queryByRole('button', { name: /^zeitzone (beginn|ende): /i })).toBeNull();
     expect(input(/^zeitzone beginn$/i).value).toMatch(
-      /^New York\b.*Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich für die ganze Serie\.$/,
+      /^New York\b.*Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“\.$/,
     );
     // The series' rule a line to read, its last day on the series' clock
     // (H14).

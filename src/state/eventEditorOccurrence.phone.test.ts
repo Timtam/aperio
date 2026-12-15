@@ -169,7 +169,7 @@ const TOKYO = {
 } as unknown as CalendarEvent;
 /** Why an occurrence's zone is only read where its calendar keeps none (H13). */
 const NO_OCCURRENCE_ZONE =
-  'Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich für die ganze Serie.';
+  'Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.';
 
 /**
  * The phone's "Nur dieser Termin" opened on `row` at `slot`, with a pick, a

@@ -715,7 +715,11 @@ Vorschläge sind nicht aufgenommen.
       DTSTART; Aperio zeigt ihn dann neben dem neuen ersten Termin
       (gefunden in Prüfrunde 3 von 3.7a, gilt für die ganze Serie und den
       Rest ab dem ersten Termin). Entscheiden, ob so eine Zeile gelöscht
-      wird oder für den Beginn stehen bleibt.
+      wird oder für den Beginn stehen bleibt. Verwandt (3.7b): Ist der erste
+      Termin einer Serie beim Anbieter einzeln geändert und wird er als Rest
+      mit einer gewählten Zone gespeichert, rückt die Serie an seine
+      geänderte Zeit; seine Zeile am alten Platz nimmt Aperio nicht mit, sie
+      bleibt beim Anbieter verwaist stehen.
 - [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
       Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
       `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine
@@ -1221,11 +1225,17 @@ Vorschläge sind nicht aufgenommen.
       Serie zieht als eigene Zone mit (E7), und er urteilt für jede Kopie,
       ob sie die Zonen eines Einzeltermins nehmen kann, wie ihr Editor eine
       Wahl nähme (E12, K4); die Dialoge fragen es mit 3.9.
-      Offen: 3.7 bis 3.10 und die Live-Messungen. 3.7 macht die Zone
-      bei „Diesen und alle folgenden“ wählbar (K8, 2026-12-15); 3.7a ist
-      gebaut (`answeredTail` liest den Rest wie gespeichert, rückt ihn mit
-      seinen eigenen Löschungen und Zeilen auf die gewählte Uhr und plant
-      ihn als ganze Serie), die Aufrufer kommen mit 3.7b.
+      3.7 gebaut: Bei „Diesen und alle folgenden“ ist die Zone wählbar
+      (K8, 2026-12-15). 3.7a: `answeredTail` liest den Rest wie
+      gespeichert, rückt ihn mit seinen eigenen Löschungen und Zeilen auf
+      die gewählte Uhr und plant ihn als ganze Serie. 3.7b: Der Kern gibt
+      dem Rest die Wähler der ganzen Serie, beide Editoren fragen am ersten
+      Termin des Rests und schreiben ihn als eigene Serie auf der gewählten
+      Uhr (ab dem ersten Termin der Serie: die ganze Serie), die 21a-Texte
+      sind weg, Hilfe und DESIGN sagen es.
+      Offen: 3.8 bis 3.10 und die Live-Messungen. Wo am Rest eine Zone
+      gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an, auch
+      nicht für Titel oder Ort; 3.9 bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone
@@ -3765,9 +3775,9 @@ Vorteil.
   wandert so ein Platz wie eine Löschung mit, und das Vorkommen ist im neuen
   Kalender gelöscht, statt zu seiner üblichen Zeit wiederzukommen (224). Die
   Frage an den Kern müsste nur echte Löschungen nennen (`plan.standing`).
-  Offen: Ein vom Anbieter einzeln geänderter Termin (ohne eigene Regel), als
-  „diesen und alle folgenden“ geöffnet, steht noch auf der Uhr des Geräts
-  (21a für solche Termine braucht die Regel der Serie im Formular).
+  ↳ Erledigt (3.7b, 2026-12-15): Ein vom Anbieter einzeln geänderter Termin
+  (ohne eigene Regel), als „diesen und alle folgenden“ geöffnet, steht auf
+  den Zonen der Serie und fragt eine gewählte Zone mit ihrer Regel.
   ↳ **Die Zonenliste als Gruppen im Kern (Stufe 11, Kern, 2026-11-22, 118a bis
   129a):** Ohne Suche zeigt die Liste 62 Gruppen von Zonen mit denselben
   Regeln ab heute statt 313 Städte, jede mit ihrer Uhr zuerst und bis zu drei

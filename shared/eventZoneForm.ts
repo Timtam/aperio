@@ -803,10 +803,10 @@ export function switchEdgeZones(
   return { ...switched, fields: applyEdgeMoves(from, switched.moves), timesBack: back !== null };
 }
 
-/** What a switch of the scope away from the whole series puts back (H11,
- *  2g-2d): the form as it stood before the first answer given while the
- *  scope is chosen in the form — the fields as they were shown, and what the
- *  answers changed besides. Each editor keeps it from that first answer on
+/** What a switch of the scope away from the whole series or from "Diesen
+ *  und alle folgenden" puts back (H11, 2g-2d, K8): the form as it stood
+ *  before the first answer given while the scope is chosen in the form —
+ *  the fields as they were shown, and what the answers changed besides. Each editor keeps it from that first answer on
  *  (`applyZoneApplied`) until a switch brings it back. */
 export interface ZoneUnanswered {
   fields: ClockFields;
@@ -900,9 +900,9 @@ export type ZoneSaveStep =
  * answers cannot be written is asked all the same, so cancelling stays open,
  * and "Zeitzone nicht ändern" where keeping can be saved. The core keeps the
  * series' zone wherever it settles a clock change (only a picker's start
- * does; the tail of "Dieses und alle folgenden" holds no answer of the
- * whole series, H11), so H10's "Ja" and "Zeitzone nicht ändern" always
- * apply.
+ * does, the whole series' or, since K8, the tail's; a switch between them
+ * takes the answer back, H11), so H10's "Ja" and "Zeitzone nicht ändern"
+ * always apply.
  */
 export function zoneSaveStep(
   form: EventZoneForm,

@@ -260,9 +260,9 @@ function endZoneRefusedText(readOnly: boolean, t: Translate): string {
 
 /** An edge shown to read only: its title and the zone in effect, and why
  *  it is only read where that has a way out (the view's `readOnly`, H13):
- *  the tail of "Dieses und alle folgenden" changes with the whole series
- *  (21a), one occurrence in a calendar keeping no zone of its own for it
- *  too (H6). A form only shown says the zone alone (H1, H4). */
+ *  one occurrence in a calendar keeping no zone of its own for it changes
+ *  under the whole series or its tail (H6, K8). A form only shown says the
+ *  zone alone (H1, H4). */
 export function edgeReadOnlyLine(
   edge: ZoneEdge,
   entry: string,
@@ -270,9 +270,7 @@ export function edgeReadOnlyLine(
   t: Translate,
 ): ZoneSentence {
   const value =
-    reason === 'following' || reason === 'occurrence'
-      ? t(`dialogs.event.zone.${reason}`, { clock: entry })
-      : entry;
+    reason === 'occurrence' ? t('dialogs.event.zone.occurrence', { clock: entry }) : entry;
   return { label: edgeTitle(edge, t), value };
 }
 
@@ -283,9 +281,8 @@ export function edgeReadOnlyLine(
  * rule changed (26a), a zone the calendar cannot store (139a, E4), an end of
  * its own it does not keep (T4), a zone it cannot take away (H3). Under lines
  * to read (`readOnly`, the view's) no zone can be chosen: the way out is
- * another calendar, and for the tail's unusable zone the whole series. A
- * single's zone is never unusable (H5), and a form only shown changes no
- * times.
+ * another calendar. A single's zone is never unusable (H5), and a form only
+ * shown changes no times.
  */
 export function zoneSaveRefusalText(args: {
   fields: ClockFields;
@@ -301,10 +298,8 @@ export function zoneSaveRefusalText(args: {
   if (refusal === undefined) return null;
   const readOnly = args.readOnly !== null;
   switch (refusal.reason) {
-    case 'unusable': {
-      const key = args.readOnly === 'following' ? 'unusableSaveFollowing' : 'unusableSave';
-      return t(`dialogs.event.zone.${key}`, { clock: zoneCityName(refusal.zone) });
-    }
+    case 'unusable':
+      return t('dialogs.event.zone.unusableSave', { clock: zoneCityName(refusal.zone) });
     case 'not_storable':
       return notStorableText(refusal.zone, readOnly, t);
     case 'end_zone':
@@ -409,15 +404,14 @@ export function repeatClockSentence(
  * string, or `null` where the fields keep their clocks, every pick still
  * applies and no answer was dropped:
  * - each edge whose clock changed or whose pick no longer applies, with the
- *   clock it now stands on, „wie die Serie“ for the tail of "Dieses und alle
- *   folgenden": „Zeitzone Beginn und Ende: Berlin, wie die Serie.“. Where
+ *   clock it now stands on: „Zeitzone Beginn und Ende: Berlin.“. Where
  *   this device cannot use the series' zone, both fields stand on UTC in its
  *   stead (26a): each edge is named by its zone, as the line beside it, and
  *   one sentence says the times stand in UTC. A zone Aperio cannot read is
  *   named as the button names it, with the clock the times stand on;
  * - the times right after the clock they stand on: on their new clock, or,
- *   where dropping the whole series' answers put them back (H11,
- *   `timesBack`, the shell's), that the answers do not apply and both
+ *   where dropping the answers of the whole series or of its tail put them
+ *   back (H11, `timesBack`, the shell's), that the answers do not apply and both
  *   times, also where no clock changed (sighted users see the fields
  *   change). Two clocks are never one range: there each time names its
  *   clock. An all-day form (`allDay`) says its days;
@@ -451,8 +445,7 @@ export function zoneScopeAnnouncement(args: {
     unusable !== null
       ? zoneCityName(view[edge].zone)
       : (unreadableZoneEntry(view[edge].zone, t, view.kind) ?? edgeClockName(view[edge].clock, t));
-  const edgeLine = (title: string, clock: string) =>
-    t(key(view.readOnly === 'following' ? 'likeSeries' : 'picked'), { edge: title, clock });
+  const edgeLine = (title: string, clock: string) => t(key('picked'), { edge: title, clock });
   const together = named.length === 2 && nameOf('start') === nameOf('end');
   // The edges' times on one clock, said as one range.
   const rangeTimes = (onClock: string, typed: string) => {

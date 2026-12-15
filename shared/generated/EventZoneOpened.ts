@@ -3,8 +3,8 @@ import type { OpenedRule } from "./OpenedRule";
 
 /**
  * The row the editor opened, as read: the stored event; the series' head
- * for the whole series and for "Dieses und alle folgenden" (the tail takes
- * the series' zones and all-day, 21a); the occurrence's own row for "Nur
+ * for the whole series and for "Dieses und alle folgenden" (the tail starts
+ * from the series' zones and all-day, K8); the occurrence's own row for "Nur
  * dieser Termin" (its own zones, T9); or a file's appointment. A switch of
  * the scope swaps it. The fields carry `CalendarEvent`'s own names, so the
  * shell passes the row itself and every other field is ignored.
@@ -20,9 +20,8 @@ tzid?: string | null,
 end_tzid?: string | null, 
 /**
  * Whether the row is all-day. An all-day row's zones do not count while
- * the form has times: a picker and the tail of "Dieses und alle
- * folgenden" take the default (46a, 21a), a line to read shows none
- * (H1, H4, H6).
+ * the form has times: a picker takes the default (46a), a line to read
+ * shows none (H1, H4, H6).
  */
 all_day: boolean, 
 /**

@@ -513,9 +513,15 @@ der Zeitzone ihres Randes:
   für die ganze Serie ändern lässt. Verschickst du die Einladungen einer
   Besprechung selbst, bietet Aperio die Aktualisierung auch an, wenn sich nur
   die Zeitzone geändert hat.
-- **Diesen und alle folgenden** steht in den Zeitzonen der Serie; die
-  Lesefelder **Zeitzone Beginn** und **Zeitzone Ende** nennen sie, und ändern
-  lassen sie sich, wenn du die ganze Serie bearbeitest. Bekommen die Termine
+- **Diesen und alle folgenden** steht zuerst in den Zeitzonen der Serie. Mit
+  **Zeitzone Beginn** und **Zeitzone Ende** wählst du andere, wie bei der
+  ganzen Serie; die Frage **Welcher Wochentag soll gelten?** nennt dabei den
+  ersten Termin ab hier. Gespeichert beginnen diese Termine als eigene Serie
+  auf der gewählten Zeitzone, und die früheren behalten ihre Zeitzone und ihre
+  Tage. Ist es der erste Termin der Serie, ändert sich die ganze Serie. Liegt
+  die Serie in einer Termingruppe, fragt Aperio nach einer hier gewählten
+  Zeitzone vorerst nicht, ob die anderen Kopien die Änderungen mitnehmen.
+  Bekommen die Termine
   Uhrzeiten, wo die Serie ganztägig war, nehmen sie die Zeitzone deines
   Geräts, auch wenn du dabei die Wiederholung ausschaltest.
   Speichert der Kalender diese Zeitzone nicht, stehen die Termine auf UTC,
@@ -542,10 +548,11 @@ der Zeitzone ihres Randes:
   **Ganze Serie** zeigen die Felder dabei diesen Termin auf den Uhren der
   Serie. Wechselst du den Umfang, ziehen die Felder auf seine
   Uhren um, zum selben Zeitpunkt. Hat eine Zeitzone, die du für die ganze
-  Serie gewählt hast, die Termine verschoben, mit oder ohne Frage, nimmt ein
-  Wechsel zu einem anderen Umfang das zurück: Zeiten und Wiederholung stehen
-  wieder wie vorher; **Ganztägig** bleibt, wie es ist. Die gewählte Zeitzone
-  merkt sich der Editor; zurück bei **Ganze Serie** gilt sie wieder, und beim
+  Serie oder für diesen und alle folgenden Termine gewählt hast, die Termine
+  verschoben, mit oder ohne Frage, nimmt ein Wechsel zu einem anderen Umfang
+  das zurück: Zeiten und Wiederholung stehen wieder wie vorher; **Ganztägig**
+  bleibt, wie es ist. Die gewählte Zeitzone merkt sich der Editor; bei
+  **Ganze Serie** und bei **Diesen und alle folgenden** gilt sie, und beim
   Speichern wendet Aperio sie erneut an und fragt, wo es nötig ist. Wo
   sich dabei eine Uhr ändert, eine gewählte Zeitzone nicht gilt oder Antworten
   zurückgenommen werden, sagt Aperio es einmal. Hast du die Wiederholung

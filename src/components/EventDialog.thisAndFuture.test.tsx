@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { occurrenceOfSeries } from '@aperio/shared';
 
@@ -231,6 +231,9 @@ async function open(event: CalendarEvent, onClose: () => void = () => {}) {
     </StrictMode>,
   );
   await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+  // The series it loads settles first: an untouched form takes its edges
+  // (E9, K8), and a field typed in the same commit would be reset with it.
+  await act(async () => {});
 }
 
 const setStartTime = (value: string) =>

@@ -18,6 +18,8 @@ describe('eventZoneForm contract', () => {
     for (const needed of [
       'view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges',
       'save-a-moved-tail-the-calendar-cannot-keep-is-refused',
+      'choose-at-the-tail-asks-from-the-series-zone',
+      'switch-from-the-whole-series-to-its-tail-drops-the-answer',
       'choose-at-the-end-of-a-linked-stored-series-asks',
       'switch-the-whole-series-after-an-occurrence-pick-goes-through',
       'save-after-a-switch-asks-the-series-clock-change',

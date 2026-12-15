@@ -65,7 +65,10 @@ keinen, dort ist die Wahl Tonis Sache.
   lässt, fällt weg, mit Grund. Der ganze Wechsel wird nur abgelehnt, wenn gar
   keine Antwort geht.
 - **21a — „diesen und alle folgenden“** zeigt die Uhr der Serie, mit einem
-  Hinweis auf ihre Zone, die dort nicht änderbar ist.
+  Hinweis auf ihre Zone, die dort nicht änderbar ist. (Der zweite Teil ist seit
+  K8 aufgehoben, 2026-12-15 in DESIGN-event-time-zone.md: Der Rest bekommt die
+  Zonenwahl der ganzen Serie und fragt an seinem ersten Termin; er steht weiter
+  auf der Uhr der Serie, bis eine andere Zone gewählt ist.)
 - **22a — Zonen, die Exchange nicht speichern kann,** stehen markiert in der
   Liste und sind in Exchange-Kalendern nicht wählbar.
 - **23b — Kopien in anderen Kalendern.** Aperio bietet an, die Zone auf die
@@ -896,7 +899,7 @@ stehen.
 | gespeicherter Einzeltermin, hier zur Serie gemacht | ja | aus | wählbar; Vorgabe wie beim neuen Termin | Uhr der Serie |
 | ganze Serie | ja | aus | wählbar | gespeicherte Zone; UTC, wenn keine |
 | ganze Serie, auf „keine Wiederholung“ gestellt | – | egal | nicht da | Geräte-Uhr |
-| diesen und alle folgenden | ja; eine hier geänderte Regel gilt ab diesem Termin, ihr COUNT von Beginn der Serie an gezählt (121), sonst läuft das Muster der Serie weiter — mit einem neuen Datum verschoben, sofort im Feld (189, 192-194, 197) | aus | nur ein Hinweis: „Zeitzone der Serie: New York. Ändern lässt sie sich, wenn du die ganze Serie bearbeitest.“ | Uhr der Serie (21a) |
+| diesen und alle folgenden | ja; eine hier geänderte Regel gilt ab diesem Termin, ihr COUNT von Beginn der Serie an gezählt (121), sonst läuft das Muster der Serie weiter — mit einem neuen Datum verschoben, sofort im Feld (189, 192-194, 197) | aus | wählbar wie bei der ganzen Serie, gefragt am ersten Termin des Rests (K8; bis dahin nur ein Hinweis, 21a) | Uhr der Serie (21a), bis eine andere Zone gewählt ist |
 | nur dieser Termin | – | egal | nicht da | Geräte-Uhr |
 | Umfang-Auswahl im Formular (Ausweichweg ohne vorherige Frage) | egal | egal | nicht da | Geräte-Uhr |
 
@@ -1285,8 +1288,9 @@ Tage (`shift_series`, 198).
 
 **Nur dieser Termin:** Geräte-Uhr, keine Zone; seit 2g-2b am Desktop und 2g-3b
 am Handy steht er auf seinen eigenen Uhren (E11 in DESIGN-event-time-zone.md).
-**Diesen und alle folgenden:** Uhr der Serie (21a), der Rest behält die Zone
-der ganzen Serie.
+**Diesen und alle folgenden:** Uhr der Serie (21a); seit K8 lässt sich die Zone
+des Rests wählen, er beginnt dann als eigene Serie auf der gewählten Uhr
+(DESIGN-event-time-zone.md, 3.7).
 
 **Titelvorschläge** füllen die Regel, lassen die Zone aber stehen.
 

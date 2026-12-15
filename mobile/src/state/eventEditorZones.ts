@@ -569,7 +569,7 @@ export function edgeZoneEntry(
   return offsets === null ? null : zoneChoiceEntry(view[edge].zone, offsets, t, view.kind);
 }
 
-/** An edge's zone as a line to read, where the core shows it only (H4, 21a,
+/** An edge's zone as a line to read, where the core shows it only (H4, H13,
  *  H1); `null` where it shows none or offers a choice, or names no zone. */
 export function zoneReadLine(
   edge: ZoneEdge,

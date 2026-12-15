@@ -202,10 +202,8 @@ pub enum RecurrenceSummary {
         every: Phrase,
         #[serde(skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts-export", ts(optional))]
-        #[cfg_attr(feature = "ts-export", ts(optional))]
         on: Option<Phrase>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts-export", ts(optional))]
         #[cfg_attr(feature = "ts-export", ts(optional))]
         end: Option<Phrase>,
     },
@@ -215,7 +213,6 @@ pub enum RecurrenceSummary {
         /// Filled whenever `FREQ` was read, so the surfaces can still say
         /// "repeats monthly".
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts-export", ts(optional))]
         #[cfg_attr(feature = "ts-export", ts(optional))]
         unit: Option<RepeatUnit>,
     },
