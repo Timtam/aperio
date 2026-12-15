@@ -521,9 +521,10 @@ der Zeitzone ihres Randes:
   Kalender einer Kopie die Zeitzone nicht speichern, bekommt die Kopie
   trotzdem die übrigen Änderungen, und Aperio nennt den Grund. Eine Kopie
   in einem Kalender, der keine Zeitzonen speichert, bekommt die übrigen
-  Änderungen ohne Zeitzone, und Aperio sagt zur Zeitzone nichts, außer die
-  Kopie ist von der anderen Art. Bekommt ein ganztägiger einzelner Termin
-  eine Uhrzeit, bekommen die Kopien seine Zeitzonen mit. Eine einzelne
+  Änderungen ohne Zeitzone; Aperio nennt sie nur aus einem anderen Grund,
+  etwa weil sie von der anderen Art oder dort ganztägig ist. Bekommt ein
+  ganztägiger einzelner Termin eine Uhrzeit, bekommen die Kopien seine
+  Zeitzonen mit. Eine einzelne
   Kopie, die sie nicht bekommen kann, bekommt ihre Uhrzeiten auf der
   Zeitzone, die ein neuer Termin in ihrem Kalender bekommt, und Aperio
   nennt diese Zeitzone; eine Kopie, die eine Serie ist oder deren Zeitzone

@@ -998,11 +998,12 @@ function clockOf(zone: string | null): string | null {
 /**
  * The changed event's zones as the carry measures them after its save
  * (3.9a), from its zones before (`before`) and as saved (`after`). A single
- * without a zone at an edge stands on the device's clock (E10). Where it
- * became a series in this save, the save gave such an edge the device's
- * zone (H2, 117a): the clock it stood on already, no change of the user's,
- * so that edge is measured as it stood and no copy is asked of it. A zone
- * picked there is another clock and travels.
+ * without a zone at an edge stands on the device's clock (E10): no name, a
+ * UTC name or a name tzdata does not know, as the core reads them
+ * (`named_clock`). Where it became a series in this save, the save gave
+ * such an edge the device's zone (H2, 117a): the clock it stood on already,
+ * no change of the user's, so that edge is measured as it stood and no copy
+ * is asked of it. A zone picked there is another clock and travels.
  */
 export function zonesAfterSave(input: {
   before: CarriedZone | undefined;
@@ -1015,7 +1016,7 @@ export function zonesAfterSave(input: {
   if (!becameSeries || before === undefined || after === undefined) return after;
   const device = clockOf(deviceZone);
   const measured = (was: string | null, now: string | null) =>
-    was === null && now !== null && device !== null && clockOf(now) === device ? null : now;
+    clockOf(was) === null && now !== null && device !== null && clockOf(now) === device ? was : now;
   return { tzid: measured(before.tzid, after.tzid), end_tzid: measured(before.end_tzid, after.end_tzid) };
 }
 
@@ -1402,7 +1403,8 @@ function onDefaultSentence(
  * event's clock (`zonesTo`). A copy of the other kind that gets the other
  * changes (K4) is said where the offer did not name it already: `offered`
  * is the verdict the offer was made from, none where the copy's read
- * failed then.
+ * failed then. A single the offer put on a new event's zone is said with
+ * it also where a retry finds it there already (review round 2).
  */
 export function copyZonesReport(input: {
   verdict: CopyZones;
@@ -1414,7 +1416,14 @@ export function copyZonesReport(input: {
   zonesTo: CarriedZone | null;
   t: Translate;
 }): string | null {
-  const { verdict, offered, written, calendar, changed, after, zonesTo, t } = input;
+  const { offered, written, calendar, changed, after, zonesTo, t } = input;
+  // A single the offer put on a new event's zone that stands there already
+  // when it is written: an earlier pass wrote it, its answer lost, and this
+  // one writes it again. It still stands on that zone (K12).
+  const verdict =
+    input.verdict.outcome === 'unchanged' && offered?.outcome === 'onDefault' && written
+      ? offered
+      : input.verdict;
   if (verdict.outcome === 'onDefault') {
     return onDefaultOnItsClock(verdict, zonesTo)
       ? null

@@ -124,6 +124,16 @@ describe('the zones a save gave as the carry measures them (zonesAfterSave)', ()
     expect(measured(zones(NEW_YORK, null), zones(NEW_YORK, BERLIN))).toEqual(zones(NEW_YORK, null));
   });
 
+  // Review round 2: the core reads a UTC name and a name tzdata does not
+  // know as no zone too (`named_clock`), so the default is no change there.
+  it('measures an edge whose name names no clock as it stood, like one without a name', () => {
+    expect(measured(zones('UTC'), zones(BERLIN))).toEqual(zones('UTC'));
+    expect(measured(zones('Customized Time Zone'), zones(BERLIN))).toEqual(zones('Customized Time Zone'));
+    expect(measured(zones(NEW_YORK, 'Etc/UTC'), zones(NEW_YORK, BERLIN))).toEqual(zones(NEW_YORK, 'Etc/UTC'));
+    // A zone picked there still travels.
+    expect(measured(zones('UTC'), zones(NEW_YORK))).toEqual(zones(NEW_YORK));
+  });
+
   it('keeps a zone picked, and every zone of a save that did not make a series', () => {
     expect(measured(zones(null), zones(NEW_YORK))).toEqual(zones(NEW_YORK));
     expect(measured(zones(NEW_YORK), zones(BERLIN))).toEqual(zones(BERLIN));
@@ -324,6 +334,11 @@ describe('the offer where each copy was asked (copyZonesOffer)', () => {
     // Without a zone it stands on each device's clock: named.
     const none: CopyZones = { outcome: 'onDefault', tzid: null, end_tzid: null, reason: 'not_a_series' };
     expect(copyZonesOffer(plan(TIMED, [a]), verdicts([[a, none]]), after(zones(null))).onDefault).toHaveLength(1);
+    // Both edges must stand on the event's clocks: its end on another is named.
+    const berlin: CopyZones = { outcome: 'onDefault', tzid: BERLIN, end_tzid: BERLIN, reason: 'not_a_series' };
+    expect(copyZonesOffer(plan(TIMED, [a]), verdicts([[a, berlin]]), after(zones(BERLIN, NEW_YORK))).onDefault).toEqual([
+      { target: a, verdict: berlin },
+    ]);
   });
 
   it('counts a copy without a verdict as one to write', () => {
@@ -464,6 +479,32 @@ describe('what the carry reports of a copy (copyZonesReport)', () => {
     expect(report({ outcome: 'refused', reason: 'a_series' }, false, TIMED)).toBe(
       'Die Kopie in Exchange wurde nicht geändert: sie ist dort eine Serie.',
     );
+  });
+
+  // Review round 2: an earlier pass wrote it, its answer lost; the retry
+  // finds the copy on that zone already and writes the rest again.
+  it("says a single on a new event's zone also where a retry finds it there already (K12)", () => {
+    const onDefault: CopyZones = { outcome: 'onDefault', tzid: NEW_YORK, end_tzid: NEW_YORK, reason: 'zone_not_storable' };
+    expect(report({ outcome: 'unchanged' }, true, TIMED, onDefault)).toBe(
+      'Die Kopie in Exchange wurde ohne die Zeitzone geändert: dieser Kalender kann die Zeitzone Berlin nicht speichern. Ihre Uhrzeiten stehen auf New York, wie bei einem neuen Termin dort.',
+    );
+    // Nothing written: nothing of it to say.
+    expect(report({ outcome: 'unchanged' }, false, TIMED, onDefault)).toBeNull();
+  });
+
+  it("names a single on a new event's zone where only its start is on the event's clock", () => {
+    expect(
+      copyZonesReport({
+        verdict: { outcome: 'onDefault', tzid: BERLIN, end_tzid: BERLIN, reason: 'not_a_series' },
+        offered: null,
+        written: true,
+        calendar: 'Exchange',
+        changed: TIMED,
+        after: after(zones(BERLIN, NEW_YORK)),
+        zonesTo: zones(BERLIN, NEW_YORK),
+        t: de,
+      }),
+    ).not.toBeNull();
   });
 });
 

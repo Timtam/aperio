@@ -479,11 +479,12 @@ the time zone of its edge:
   gets the other changes but not the time zone, and Aperio says so once. If
   a copy's calendar cannot store the time zone, the copy still gets the
   other changes, and Aperio says why. A copy in a calendar that stores no
-  time zones gets the other changes without one, and Aperio says nothing
-  about the time zone, unless the copy is of the other kind. If an all-day
-  single appointment gets a time of day, the copies get its time zones with
-  it. A single copy that cannot take them gets its times on the time zone a
-  new appointment gets in its calendar, and Aperio names that time zone; a
+  time zones gets the other changes without one; Aperio names it only for
+  another reason, such as being of the other kind or all-day there. If an
+  all-day single appointment gets a time of day, the copies get its time
+  zones with it. A single copy that cannot take them gets its times on the
+  time zone a new appointment gets in its calendar, and Aperio names that
+  time zone; a
   copy that is a series, or whose time zone Aperio can only read there,
   stays all-day and gets only the title, location and description, and
   Aperio says why.

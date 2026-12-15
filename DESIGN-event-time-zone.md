@@ -4115,9 +4115,9 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
 
 **3.9a gebaut, „Ganze Serie“ fragt jede Kopie nach den Zonen des Termins:**
 Speichert ein Editor einen Einzeltermin oder eine ganze Serie, reisen die
-Zonen des Termins mit (`carriedZoneOf`: ein Ende ohne eigene Zone auf der
-des Beginns; keine, wo der Termin ganztägig ist oder sein Kalender keine
-Zonen speichert, K7). Hat sich eine seiner Zonen geändert (E12, E7) oder hat
+Zonen des Termins mit (`carriedZoneOf`: beide Ränder, wie gespeichert;
+keine, wo der Termin ganztägig ist oder sein Kalender keine Zonen
+speichert, K7). Hat sich eine seiner Zonen geändert (E12, E7) oder hat
 er Uhrzeiten bekommen (T10), und hat nicht eine Serie ihren Beginn mit einer
 Antwort auf eine andere Zone gelegt (das bleibt `zone_carry`, Stufe 13),
 fragt der Editor vor dem Angebot jede Kopie, wie ihr eigener Editor die
@@ -4185,7 +4185,9 @@ es ändern):
     wird, ist keine Änderung** (Prüfrunde 1, `zonesAfterSave`): Ein Rand
     ohne Zone stand auf der Uhr des Geräts (E10), und das Speichern gibt
     ihm die Zone des Geräts (H2, 117a). Gemessen wird er darum, wie er
-    stand; bis Prüfrunde 1 öffnete das Einschalten der Wiederholung allein
+    stand. Ohne Zone heißt wie im Kern (`named_clock`): kein Name, ein Name
+    für UTC oder einer, den tzdata nicht kennt (Prüfrunde 2). Bis
+    Prüfrunde 1 öffnete das Einschalten der Wiederholung allein
     eine Frage, die eine Zonenänderung nannte, die niemand gemacht hatte.
     Eine dabei gewählte andere Zone zieht mit (und wird für die Kopien
     genannt, K4).
@@ -4197,6 +4199,11 @@ es ändern):
   - **Der Bericht nennt eine Kopie der anderen Art, die das Angebot nicht
     nannte** (Prüfrunde 1): Ihr Lesen schlug vor dem Angebot fehl, oder sie
     war da noch anders. Sonst endete das Mitziehen ohne ein Wort zu ihr.
+  - **Ein Einzeltermin auf der Zone eines neuen Termins wird auch nach
+    einem zweiten Versuch genannt** (Prüfrunde 2): Kam beim ersten das
+    Schreiben an, aber die Antwort nicht, steht er beim zweiten schon auf
+    dieser Zone, und sein Urteil heißt `unchanged`. Der Bericht nimmt dann
+    das Urteil des Angebots.
   - **Ein Wettlauf bleibt wie bei Stufe 13:** Steht eine Kopie beim
     Schreiben schon auf den Zonen, zählt sie nur bei einem zweiten Versuch
     als geschrieben. Schrieb ein Durchgang so gar nichts, sagt er
