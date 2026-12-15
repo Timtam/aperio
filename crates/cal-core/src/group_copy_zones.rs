@@ -332,7 +332,8 @@ mod tests {
         );
         // A start already on that clock moves nothing. The second case pins
         // it: an end on a name tzdata does not know, on no clock, would
-        // otherwise be taken away (the editor's pick changes nothing there).
+        // otherwise follow and be refused in this calendar, which cannot take
+        // a zone away (H3); the editor's pick changes nothing there.
         assert_eq!(
             zones_onto_copy(
                 Some(&after),

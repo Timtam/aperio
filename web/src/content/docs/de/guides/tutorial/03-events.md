@@ -495,11 +495,13 @@ der Zeitzone ihres Randes:
   nicht.
 - Wechselst du so die Zeitzone einer Serie in einer Termingruppe, gilt für
   das Ende jeder Kopie, die die Zeitzone bekommt: Geht auch das Ende der
-  Serie auf eine neue Zeitzone, bekommt es diese. Ist sie eine andere als
-  die des Beginns, nennt die Liste „Zeitzone Beginn“ und „Zeitzone Ende“
-  einzeln. Behält das Ende der Serie seine Zeitzone, behält auch das Ende
-  der Kopie seine eigene. Nur ein Ende, das auf der Zeitzone des Beginns der
-  Kopie stand, wechselt mit diesem Beginn.
+  Serie auf eine neue Zeitzone, bekommt das Ende der Kopie diese. Ist sie
+  eine andere als die des Beginns, nennt die Liste „Zeitzone Beginn“ und
+  „Zeitzone Ende“ einzeln. Behält das Ende der Serie seine Zeitzone, behält
+  auch das Ende der Kopie seine eigene. Nur ein Ende, das auf der Zeitzone
+  des Beginns der Kopie stand, wechselt mit diesem Beginn. In einem
+  Kalender, der keine Zeitzonen speichert, bekommt das Ende keine, und
+  Aperio sagt dazu nichts.
 - Gibt es eine getippte Uhrzeit an diesem Tag in ihrer Zeitzone nicht, weil
   die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird erst
   mit einer anderen Uhrzeit.

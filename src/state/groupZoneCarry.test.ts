@@ -57,6 +57,7 @@ describe('zoneCarry contract (WebAssembly door and shared shell)', () => {
       'an-end-of-its-own-on-utc-stays-beside-a-start-on-another-clock',
       'an-end-on-a-name-tzdata-does-not-know-stays-as-read',
       'an-end-moved-in-a-calendar-without-zones-says-nothing',
+      'to-utc-in-a-calendar-without-zones-takes-both-edges-without-one',
       'the-end-moves-to-its-own-new-zone',
       'a-copy-on-the-new-start-gets-only-the-new-end',
       'an-end-the-calendar-cannot-store',
