@@ -336,6 +336,21 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(announced.some((line) => /keinen Termin, der diesem entspricht/.test(line))).toBe(false);
   });
 
+  it('names a copy found with none there only on the retry, which nothing wrote to (K11)', async () => {
+    // Fortnightly: nothing on the 24th. Its rows cannot be read on the first
+    // pass, so nothing goes out; the retry reads them.
+    copyRow.current = { ...COPY, recurrence: { rrule: 'FREQ=WEEKLY;INTERVAL=2;COUNT=5', exceptions: [] } };
+    rowsFail.current = { code: 'network', message: 'connection reset' };
+    await carry();
+    expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
+    rowsFail.current = null;
+    fireEvent.click(screen.getByRole('button', { name: /erneut|again/i }));
+    const none = /Die Kopie in Privat hat keinen Termin, der diesem entspricht/;
+    await waitFor(() => expect(announced.some((line) => none.test(line))).toBe(true));
+    expect(announced.find((line) => none.test(line))).toMatch(/^0 Kopien aktualisiert\./);
+    expect(calls('update_event')).toHaveLength(0);
+  });
+
   it('names a series with no occurrence there once, writes nothing and offers nothing again (K11)', async () => {
     // Fortnightly from 17 August: 31 August is next, nothing on the 24th.
     copyRow.current = { ...COPY, recurrence: { rrule: 'FREQ=WEEKLY;INTERVAL=2;COUNT=5', exceptions: [] } };

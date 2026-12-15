@@ -225,6 +225,11 @@ export function EventGroupCarryDialog({
    *  after its yes as after Cancel, and only Cancel says the pass's report. */
   const lossYes = useRef(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  /** The copies whose occurrence or single went out on an earlier pass and
+   *  whose answer was lost (3.9b), by `targetKey`: one of them with no
+   *  occurrence there on a retry moved with that write, and counts as
+   *  written. Any other is named as having none (K11). */
+  const lostWrites = useRef(new Set<string>());
   const outcomeRef = useRef<HTMLParagraphElement>(null);
   /**
    * Whether this dialog is still the one on screen.
@@ -277,6 +282,7 @@ export function EventGroupCarryDialog({
     setError(null);
     setOutcome(null);
     setPending(null);
+    lostWrites.current = new Set();
     setCreatedRows([]);
     setDoubts([]);
     setZoneNotes([]);
@@ -421,6 +427,8 @@ export function EventGroupCarryDialog({
         // copy's own (3.9b).
         let standaloneSent = false;
         let carvedAt: string | null = null;
+        // Whether its occurrence or single went out where it stands (3.9b).
+        let updateSent = false;
         // Whether its new series went out, and whether its create answered:
         // one whose answer was lost may stand (review round 18 of #128).
         let tailSent = false;
@@ -467,10 +475,10 @@ export function EventGroupCarryDialog({
               device: device ?? undefined,
             });
             if (carried.kind === 'none') {
-              if (carried.reason === 'no_occurrence' && pending !== null) {
-                // On a retry the copy was outstanding, so it had one there:
-                // its earlier write landed after all (a single moved with
-                // the occurrence), and it counts as written.
+              if (carried.reason === 'no_occurrence' && lostWrites.current.has(targetKey(target))) {
+                // Its earlier write went out and its answer was lost: it
+                // landed after all (a single moved with the occurrence), and
+                // the copy counts as written.
                 done += 1;
               } else if (carried.reason === 'no_occurrence') {
                 // Nothing there stands for it (K11): named once, never
@@ -547,6 +555,7 @@ export function EventGroupCarryDialog({
               // Written where it stands: its occurrence inside its series
               // (an id of its own, `recurrence: null`), or the single it is
               // (K10), by its own id. A retry writes it again by that id.
+              updateSent = true;
               const saved = await updateEvent(
                 { ...carried.row, ...carried.zones, send_invitations: false },
                 target.calendar_id,
@@ -954,6 +963,9 @@ export function EventGroupCarryDialog({
           }
           done += 1;
         } catch (err) {
+          // An occurrence or single whose answer was lost may have landed:
+          // offered again, and counted as written if it moved (3.9b).
+          if (updateSent && !writeNeverLanded(err)) lostWrites.current.add(targetKey(target));
           // A split whose new series could not be taken back may show this copy
           // twice from the cut. Reporting that as "not changed" would be the
           // opposite of true, and trying again would write the new series a

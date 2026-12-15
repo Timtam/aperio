@@ -200,6 +200,27 @@ describe('what "Nur diesen Termin" does to each copy, before the offer (occurren
     expect(read).toEqual(['ev-a', 'ev-b']);
   });
 
+  it("asks with the rows read: an occurrence cancelled there is none (K11)", async () => {
+    const cancelled = {
+      ...series('a'),
+      id: overrideIdFor('ev-a', SLOT),
+      recurrence: null,
+      cancelled: true,
+    };
+    const asked = await occurrenceCopiesBeforeOffer({
+      plan: plan(['title'], [a]),
+      slot: SLOT,
+      slotAllDay: false,
+      before: STOOD,
+      after: MOVED,
+      calendarOf: () => ({ stores_occurrence_exceptions: true }) as never,
+      read: async () => copies.a,
+      rowsOf: async () => [cancelled] as never,
+      device: deviceZoneFacts('Europe/Berlin', []),
+    });
+    expect(asked.kinds).toEqual({ [carryTargetKey(a)]: 'no_occurrence' });
+  });
+
   it("leaves a copy whose series' rows cannot be read without a kind", async () => {
     const asked = await occurrenceCopiesBeforeOffer({
       plan: plan(['title'], [a]),

@@ -196,8 +196,8 @@ export function worthCarrying(plan: CarryPlan): boolean {
 
 /**
  * The row a carried OCCURRENCE edit writes on a member's occurrence, inside
- * its series or carved out in its place (`occurrenceCarryFor`, K9; the carry
- * dialogs until 3.9 carve out every copy).
+ * its series or carved out in its place (`occurrenceCarryFor`, K9, which the
+ * carry dialogs ask since 3.9b).
  *
  * The row written is NOT the anchor's — it is the member's own occurrence
  * with the carried fields laid over it. So a private copy keeps its own

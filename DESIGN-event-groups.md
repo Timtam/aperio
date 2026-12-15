@@ -245,9 +245,9 @@ bekommt die Änderung an IHREM Vorkommen, das dem bearbeiteten entspricht
 (weniger als 12 Stunden daneben). Hält ihr Kalender geänderte Vorkommen, bleibt
 es in ihrer Serie (79b); sonst wird es an seinem eigenen Platz herausgelöst
 (EXDATE dort und ein Einzeltermin an seiner Stelle). Eine Kopie, die ein
-Einzeltermin in der Nähe ist, wird als dieser Einzeltermin geändert; eine,
-deren Serie dort keinen Termin hat, nennt das Angebot einmal und lässt sie,
-wie sie ist (3.9b der Zeitzonen-Arbeit, DESIGN-event-time-zone.md). Ein
+Einzeltermin in der Nähe ist, wird als dieser Einzeltermin geändert; eine
+ohne Termin dort (ihre Serie hat keinen, oder sie ist ein Einzeltermin
+weiter weg) nennt das Angebot einmal und lässt sie, wie sie ist (3.9b der Zeitzonen-Arbeit, DESIGN-event-time-zone.md). Ein
 Aktualisieren der Kopie-Zeile hätte JEDES Vorkommen dieser Kopie verschoben,
 weil eines bearbeitet wurde; genau das verhindert die Umfangs-Rückfrage ja. Die
 geschriebene Zeile ist dabei die Kopie SELBST — ihre Erinnerung, ihre Farbe,

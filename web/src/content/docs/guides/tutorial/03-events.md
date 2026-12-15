@@ -651,8 +651,8 @@ time, or the one near it where the copy meets at another hour. Where its
 calendar keeps changed occurrences, that occurrence is changed inside its
 series; elsewhere it is cut out of its series and a standalone event put in its
 place. A copy that is a single appointment near that time is changed as that
-single. A copy whose series has no occurrence there is named once and left as it
-is. Choose **this and all following** and each copy's series
+single. A copy with no occurrence there (its series has none, or it is a single
+on another day) is named once and left as it is. Choose **this and all following** and each copy's series
 is split at the same point — the earlier occurrences stay untouched, the later
 ones carry the change. A copy running to a different pattern (fortnightly
 against weekly) is split at its OWN next occurrence; a copy with none left from

@@ -708,8 +708,9 @@ dem zur selben Zeit oder dem in der Nähe, wo die Kopie zu einer anderen Uhrzeit
 stattfindet. Wo ihr Kalender geänderte Vorkommen hält, wird dieses Vorkommen in
 seiner Serie geändert; sonst wird es aus der Serie geschnitten und ein
 Einzeltermin an seine Stelle gesetzt. Eine Kopie, die ein einzelner Termin um
-diese Zeit ist, wird als dieser Termin geändert. Hat die Serie einer Kopie dort
-kein Vorkommen, wird die Kopie einmal genannt und bleibt, wie sie ist. Bei
+diese Zeit ist, wird als dieser Termin geändert. Hat eine Kopie dort keinen
+Termin (ihre Serie hat dort kein Vorkommen, oder sie ist ein einzelner Termin an
+einem anderen Tag), wird sie einmal genannt und bleibt, wie sie ist. Bei
 **diesem und allen folgenden** wird die Serie jeder Kopie an derselben Stelle
 geteilt — die früheren Vorkommen bleiben unangetastet, die späteren tragen die
 Änderung. Läuft eine Kopie in einem anderen Takt (zweiwöchentlich gegen

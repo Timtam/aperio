@@ -4264,18 +4264,20 @@ kann es ändern):
     eine Kopie liest.** Dass es eine Kopie, deren Einladung jemand anders
     verwaltet, nicht überspringt wie der Computer, bleibt offen (TODO.md).
 
-Prüfrunden 1 und 2 von 3.9b: Ein erneuter Versuch, nachdem die Antwort
+Prüfrunden 1 bis 3 von 3.9b: Ein erneuter Versuch, nachdem die Antwort
 auf das Schreiben eines Einzeltermins verloren ging, nannte ihn als einen
-ohne Termin dort, obwohl er geändert war. Jetzt zählt eine angebotene
-Kopie, die beim erneuten Versuch keinen Termin dort hat, als geschrieben,
-wie in den anderen Umfängen eine, an der nichts mehr zu schreiben ist. Ein
+ohne Termin dort, obwohl er geändert war. Jetzt zählt eine Kopie, die beim
+erneuten Versuch keinen Termin dort hat, als geschrieben, wenn ihr
+Schreiben beim vorigen Durchgang hinausging und nur die Antwort fehlte;
+jede andere nennt der Bericht wie beim ersten Durchgang (K11). Ein
 Einzeltermin nahe der neuen Stelle des geänderten Vorkommens gilt dagegen
 nicht als dieser Termin: Er steht für ein anderes Vorkommen (Runde 1 hatte
-ihn mitgezählt und hätte ihn überschrieben). Das Handy zeigt den
-Grund für eine Kopie, deren Vorkommen keinen Zeitpunkt nennt, auf dem
-Bildschirm, nicht nur dem Screenreader, und seine Frage, wenn keine Kopie
-die Änderung bekommen kann, sagt wie der Computer, dass sie nur dieses eine
-Vorkommen betrifft.
+ihn mitgezählt und hätte ihn überschrieben). Das Handy zeigt den Grund für
+eine Kopie, deren Vorkommen keinen Zeitpunkt nennt, auf dem Bildschirm,
+nicht nur dem Screenreader, und seine Frage, wenn keine Kopie die Änderung
+bekommen kann, sagt wie der Computer, dass sie nur dieses eine Vorkommen
+betrifft. Nach Runde 3 Schluss (Abbruchregel: Runden 2 und 3 brachten nur
+Folgen der vorigen).
 
 ## Fallen, die still etwas kaputt machen würden
 
