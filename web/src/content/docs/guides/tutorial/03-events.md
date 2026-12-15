@@ -461,8 +461,8 @@ the time zone of its edge:
   from the start's, the list names "start time zone" and "end time zone"
   one by one. If the series' end keeps its time zone, the copy's end keeps
   its own. Only an end that was on the copy's start's time zone changes with
-  that start. In a calendar that stores no time zones, the end gets none,
-  and Aperio says nothing about it.
+  that start. In a calendar that stores no time zones, an end that would
+  change gets none, and Aperio says nothing about it.
 - Where a time you typed does not exist on that day in its time zone, because
   the clocks go forward, Aperio says so at the field. It saves only with
   another time.

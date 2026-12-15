@@ -500,8 +500,8 @@ der Zeitzone ihres Randes:
   „Zeitzone Ende“ einzeln. Behält das Ende der Serie seine Zeitzone, behält
   auch das Ende der Kopie seine eigene. Nur ein Ende, das auf der Zeitzone
   des Beginns der Kopie stand, wechselt mit diesem Beginn. In einem
-  Kalender, der keine Zeitzonen speichert, bekommt das Ende keine, und
-  Aperio sagt dazu nichts.
+  Kalender, der keine Zeitzonen speichert, bekommt ein Ende, das wechseln
+  würde, keine, und Aperio sagt dazu nichts.
 - Gibt es eine getippte Uhrzeit an diesem Tag in ihrer Zeitzone nicht, weil
   die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird erst
   mit einer anderen Uhrzeit.

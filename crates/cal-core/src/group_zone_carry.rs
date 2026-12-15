@@ -74,10 +74,12 @@
 //! linked end (E9); an end of its own stays, written as read (3a). An end
 //! already on the clock it would take keeps its own (120a). In a calendar
 //! without zones an end that would change takes none instead, and nothing is
-//! said (K7): an end's zone moves no instant. The start of a copy that keeps
-//! its clock is written in the series' spelling, as since stage 13 (a UTC
-//! alias or a name tzdata does not know as none); an end that stays beside
-//! it keeps its name, one clock with it all the same.
+//! said (K7): an end's zone moves no instant; one that names no clock already
+//! stays as read. The start of a copy that keeps its clock keeps its name, as
+//! since stage 13, but a UTC alias or a name tzdata does not know is written
+//! as none; an end that stays keeps its name as read. So a copy whose start
+//! and end both read `Etc/UTC` is written with a start without a zone and an
+//! end on `Etc/UTC`, one clock all the same.
 //!
 //! A copy that is no series there, is all-day there, is off the series' days
 //! or whose rule cannot move is refused with that reason (146a); so is one
@@ -209,8 +211,9 @@ pub enum ZoneCarry {
         /// where the series' end moved to another clock, the start's where
         /// only the start moved and the copy's end stood on its start's
         /// clock, as spelled, `None` for UTC, and `None` for either in a
-        /// calendar without zones (K7); its own as read otherwise, or where
-        /// it is on that clock already.
+        /// calendar without zones (K7); its own as read otherwise, where it
+        /// is on that clock already, or where such a calendar finds it on no
+        /// clock already.
         end_tzid: Option<String>,
         /// How far, in wall minutes, every occurrence moves; a changed
         /// occurrence's slot moves by it too (95a). Zero where only the end
@@ -622,8 +625,9 @@ pub fn zone_carry(q: &ZoneCarryQuestion) -> ZoneCarry {
     let no_zones = q.time_zones == CalendarZones::NoZone;
     let end_moves = end_changes && !no_zones;
     // An end that stays is written as read (3a), a name tzdata does not know
-    // too.
-    let written_end = if !end_changes {
+    // too. Without zones a changing end is written without one, unless it
+    // names no clock already: respelling it would write nothing new.
+    let written_end = if !end_changes || (no_zones && one_clock(q.copy.end_tzid.as_deref(), None)) {
         q.copy.end_tzid.clone()
     } else if no_zones {
         None
@@ -950,6 +954,8 @@ mod contract {
         "an-end-of-its-own-on-utc-stays-beside-a-start-on-another-clock",
         "an-end-on-a-name-tzdata-does-not-know-stays-as-read",
         "an-end-moved-in-a-calendar-without-zones-says-nothing",
+        "an-end-moved-in-a-calendar-without-zones-takes-none",
+        "an-end-moved-in-a-calendar-without-zones-keeps-a-utc-name-as-read",
         "to-utc-in-a-calendar-without-zones-takes-both-edges-without-one",
         "the-end-moves-to-its-own-new-zone",
         "a-copy-on-the-new-start-gets-only-the-new-end",
