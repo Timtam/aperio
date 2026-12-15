@@ -247,8 +247,8 @@ export function occurrenceCarryRow<T extends CarryableFields>(
  * `null` when the cut point cannot be read, nor, where the kind changed, the
  * anchor's start before or its start and end after. The TypeScript this
  * replaces THREW there, abandoning the rest of the carry mid-loop rather than
- * reporting the one copy; both callers already keep a list of members they
- * could not write.
+ * reporting the one copy; `futureCarryFor` answers it as `unreadable`, which
+ * the dialogs name like a failure and offer again.
  */
 export function futureCarryRow<T extends CarryableFields>(
   master: T,
@@ -1181,7 +1181,8 @@ export function textFields(changed: readonly CarryField[]): CarryField[] {
 }
 
 /** What the offer says and does, from the plan and each copy's verdict:
- *  after a zone change, or for "Nur diesen Termin" (3.9b). */
+ *  after a zone change, for the changed event's own zones (3.9a), or for
+ *  "Nur diesen Termin" (3.9b) and "Diesen und alle folgenden" (3.9d). */
 export interface ZoneOffer {
   /** Whose verdicts it was made from: a series' zone moved and each copy
    *  was asked of `zone_carry` (`series`, stage 13), each copy was asked
@@ -1727,9 +1728,9 @@ const TIME_FIELDS: readonly CarryField[] = ['start', 'end', 'all_day'];
  * kind (K4), then the copies with no occurrence there (K11, 3.9b) or none
  * from the cut on, and the copies whose rule cannot move with their tail's
  * new date (3.9d). `zonesTo` is the changed event's zones now, named by
- * their city; `ownClock` where the changed event is a single or one
- * occurrence, whose edge without a zone stands on the device's clock, not
- * on UTC (`carryZonesNamed`).
+ * their city; `ownClock` where the changed event is a single, one
+ * occurrence or a tail whose save cleared its rule, whose edge without a
+ * zone stands on the device's clock, not on UTC (`carryZonesNamed`).
  */
 export function carryOfferText(input: {
   plan: CarryPlan;

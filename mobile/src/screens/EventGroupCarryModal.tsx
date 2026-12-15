@@ -332,8 +332,10 @@ export default function EventGroupCarryModal({
     // The last failure said on screen, which the outcome line reads too.
     let lastError = '';
     // Copies that did not get the zone, with their reason (146a): written
-    // without it, or not changed; and, for "Nur diesen Termin", the copies
-    // with no occurrence there (K11). Named in the report, never retried.
+    // without it, or not changed; the copies with no occurrence there, for
+    // "Nur diesen Termin" (K11), or none from the cut on; and, for "Diesen
+    // und alle folgenden", the copies whose rule cannot move (193), left as
+    // they are. Named in the report, never retried.
     const zoneLines: string[] = [];
     // The day this pass asks each copy on, for the rule groups (120a).
     const today = new Date().toISOString();
@@ -1305,9 +1307,10 @@ export default function EventGroupCarryModal({
         </Text>
       ))}
 
-      {/* The copies that did not get the zone, or had no occurrence there
-          (K11), as the passes said them: never offered again, so named
-          here. Mirrors the desktop. */}
+      {/* The copies that did not get the zone, had no occurrence there
+          (K11) or from the cut on, or whose rule cannot move (193), as the
+          passes said them: never offered again, so named here. Mirrors the
+          desktop. */}
       {zoneNotes.map((note) => (
         <Text key={note} style={styles.warning} accessibilityRole="text">
           {note}

@@ -650,6 +650,20 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     expect(request).toMatchObject({ start: CUT, tzid: BERLIN, end_tzid: BERLIN });
   });
 
+  it('writes a single copy on the zones of a tail that stopped repeating (K4)', async () => {
+    copyOnFile.current = { ...COPY, recurrence: null, tzid: BERLIN, end_tzid: BERLIN };
+    await carryTail(ON_BERLIN, END_LONDON, {
+      repeats: false,
+      kinds: { [key]: 'single' },
+      verdicts: { [key]: { outcome: 'changed', tzid: BERLIN, end_tzid: LONDON } },
+      rules: {},
+    });
+    fireEvent.click(await carryButton());
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    const sent = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    expect(sent).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: LONDON, send_invitations: false });
+  });
+
   it('rewrites a whole copy in place with its zones, and moves no occurrence where no clock moved', async () => {
     copyOnFile.current = { ...COPY, tzid: BERLIN, end_tzid: BERLIN };
     await carryTail(ON_BERLIN, END_LONDON);
@@ -819,6 +833,41 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
       eventId: 'ev-b',
       bookkeeping: true,
     });
+    const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
+    expect(members.map((m) => m.event_id)).toEqual(['ev-a', 'ev-b']);
+  });
+
+  it('counts a whole copy whose answer was lost as written where a retry finds it moved before the cut', async () => {
+    // One occurrence, at the cut: nothing before it, so it is rewritten whole.
+    const whole = {
+      ...COPY,
+      recurrence: { rrule: 'FREQ=WEEKLY;COUNT=1', exceptions: [] },
+      tzid: BERLIN,
+      end_tzid: BERLIN,
+    };
+    const earlier = { ...ON_BERLIN, start: '2026-08-24T06:00:00.000Z', end: '2026-08-24T07:00:00.000Z' };
+    copyOnFile.current = whole;
+    truncateFails.current = { code: 'network', message: 'connection reset' };
+    await carryTail(ON_BERLIN, earlier);
+    fireEvent.click(await carryButton());
+    const retry = await screen.findByRole('button', { name: /Rest erneut versuchen|Try the rest again/ });
+    // Its whole write went out: the series by its own id, two hours earlier.
+    const lost = (calls('update_event')[0][1] as {
+      event: { id: string; start: string; recurrence: { rrule: string } | null };
+    }).event;
+    expect(lost.id).toBe('ev-b');
+    expect(lost.start).toBe(earlier.start);
+    expect(lost.recurrence?.rrule).toMatch(/COUNT=1/);
+    // The retry finds it moved, before the cut.
+    truncateFails.current = null;
+    copyOnFile.current = { ...whole, start: earlier.start, end: earlier.end };
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(announced.at(-1)).toMatch(/Eine Kopie aktualisiert|One copy updated/),
+    );
+    expect(announced.at(-1)).not.toMatch(/keinen Termin mehr|no occurrence from this point/);
+    expect(calls('update_event')).toHaveLength(1);
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
     const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
     expect(members.map((m) => m.event_id)).toEqual(['ev-a', 'ev-b']);
   });

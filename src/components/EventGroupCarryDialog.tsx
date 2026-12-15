@@ -333,8 +333,9 @@ export function EventGroupCarryDialog({
     [plan, scope, after, zoneMove, zoneVerdicts, copyZones, occurrences, future],
   );
   /** The offer's message, the question, then how far the copies move, how
-   *  many do not get the zone and how many have no occurrence there (one
-   *  element, so the dialog's description says all of it); and why each
+   *  many do not get the zone, how many have no occurrence there and how
+   *  many have a rule that cannot move (one element, so the dialog's
+   *  description says all of it); and why each
    *  copy that does not get the change or the zone does not, as the offer
    *  says it before the carry. One text for both surfaces
    *  (`carryOfferText`). */
@@ -402,8 +403,10 @@ export function EventGroupCarryDialog({
     // the report says why (77a).
     const lockedOut: CarryTarget[] = [];
     // Copies that did not get the zone, with their reason (146a): written
-    // without it, or not changed; and, for "Nur diesen Termin", the copies
-    // with no occurrence there (K11). Named in the report, never retried.
+    // without it, or not changed; the copies with no occurrence there, for
+    // "Nur diesen Termin" (K11), or none from the cut on; and, for "Diesen
+    // und alle folgenden", the copies whose rule cannot move (193), left as
+    // they are. Named in the report, never retried.
     const zoneLines: string[] = [];
     // The day this pass asks each copy on, for the rule groups (120a).
     const today = new Date().toISOString();
@@ -1379,9 +1382,9 @@ export function EventGroupCarryDialog({
         </FocusableNote>
       ))}
 
-      {/* The copies that did not get the zone, or had no occurrence there
-          (K11), as the passes said them: never offered again, so named
-          here. */}
+      {/* The copies that did not get the zone, had no occurrence there
+          (K11) or from the cut on, or whose rule cannot move (193), as the
+          passes said them: never offered again, so named here. */}
       {zoneNotes.map((note) => (
         <FocusableNote key={note} className="form__hint form__hint--warning">
           {note}
