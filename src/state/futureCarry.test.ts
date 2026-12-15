@@ -4,6 +4,7 @@ import {
   answeredTail,
   futureCarryFor,
   futureCarryRow,
+  onDayNamedBy,
   planSeriesSplit,
   tailZoneMove,
   type CarryableFields,
@@ -828,5 +829,121 @@ describe('futureCarryRow, where the series turned all-day or got times of day (3
         turning,
       ),
     ).toBeNull();
+  });
+
+  it('keeps a copy across midnight on the day of the meeting it pairs with', () => {
+    // A meeting at 23:45 made all-day; its copy at 00:15 is half an hour
+    // later, the same appointment, and goes to the meeting's day, not the
+    // next one its own date names. And the other way round.
+    const at = (day: number, hour: number, minute: number) =>
+      new Date(2026, 7, day, hour, minute).toISOString();
+    expect(
+      futureCarryRow(
+        row(at(11, 0, 15), at(11, 1, 15), false),
+        at(11, 0, 15),
+        row(at(10, 23, 45), at(11, 0, 45), false),
+        row(local(8, 10), local(8, 11), true),
+        turning,
+      ),
+    ).toMatchObject({ all_day: true, start: local(8, 10), end: local(8, 11) });
+    expect(
+      futureCarryRow(
+        row(at(10, 23, 45), at(11, 0, 45), false),
+        at(10, 23, 45),
+        row(at(11, 0, 15), at(11, 1, 15), false),
+        row(local(8, 11), local(8, 12), true),
+        turning,
+      ),
+    ).toMatchObject({ all_day: true, start: local(8, 11), end: local(8, 12) });
+  });
+
+  it('puts a copy cut on an earlier day that many days earlier', () => {
+    // An all-day series given 14:00 from Monday; the copy's own cut is the
+    // Sunday before: Sunday at 14:00.
+    expect(
+      futureCarryRow(
+        row(local(8, 9, 13), local(8, 9, 14), false),
+        local(8, 9, 13),
+        row(local(8, 10), local(8, 11), true),
+        row(local(8, 10, 14), local(8, 10, 15), false),
+        turning,
+      ),
+    ).toMatchObject({ all_day: false, start: local(8, 9, 14), end: local(8, 9, 15) });
+  });
+
+  it('gives a copy as many days as the series has, across summer time', () => {
+    // A meeting made three days long; a week later, past the end of summer
+    // time in Berlin, its copy is three days long from its own Monday.
+    expect(
+      futureCarryRow(
+        row(local(10, 26, 14), local(10, 26, 15), false),
+        local(10, 26, 14),
+        row(local(10, 19, 14), local(10, 19, 15), false),
+        row(local(10, 19), local(10, 22), true),
+        turning,
+      ),
+    ).toMatchObject({ all_day: true, start: local(10, 26), end: local(10, 29) });
+  });
+
+  it("reads the series' new day by its nearest midnight", () => {
+    // Stored three hours before the device's midnight, as a calendar a zone
+    // away stores a day: still Monday, so a week on is the next Monday.
+    const before = (iso: string) => new Date(Date.parse(iso) - 3 * 60 * 60 * 1000).toISOString();
+    expect(
+      futureCarryRow(
+        row(local(8, 17, 14), local(8, 17, 15), false),
+        local(8, 17, 14),
+        row(local(8, 10, 14), local(8, 10, 15), false),
+        row(before(local(8, 10)), before(local(8, 11)), true),
+        turning,
+      ),
+    ).toMatchObject({ all_day: true, start: local(8, 17), end: local(8, 18) });
+  });
+
+  it("keeps the new hour on the series' own clock where only the device changes", () => {
+    // An all-day series given 10:00 in Tokyo, which keeps no summer time; the
+    // copy's cut two weeks on is past the end of summer time in Berlin and in
+    // New York: still 10:00 in Tokyo, not the hour this device showed.
+    const tokyo = { tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' };
+    expect(
+      futureCarryRow(
+        row(local(11, 2), local(11, 3), true),
+        local(11, 2),
+        row(local(10, 19), local(10, 20), true),
+        { ...row('2026-10-19T01:00:00.000Z', '2026-10-19T02:00:00.000Z', false), zone: tokyo },
+        turning,
+      ),
+    ).toMatchObject({
+      all_day: false,
+      start: '2026-11-02T01:00:00.000Z',
+      end: '2026-11-02T02:00:00.000Z',
+    });
+  });
+});
+
+describe('onDayNamedBy, a copy of the other kind onto the day the occurrence names (3.8b)', () => {
+  it("keeps a copy's hour on its own zone's clock", () => {
+    // A copy at 09:00 in New York put on a day past the end of summer time
+    // in Berlin, before New York's: 09:00 there still.
+    const ny = { tzid: 'America/New_York', end_tzid: 'America/New_York' };
+    const by = { start: new Date(2026, 9, 30).toISOString(), all_day: true };
+    const copy = {
+      start: '2026-10-19T13:00:00.000Z',
+      end: '2026-10-19T14:00:00.000Z',
+      all_day: false,
+      zone: ny,
+    };
+    const placed = onDayNamedBy(copy, by);
+    // 09:00 in New York on the date that is the device's 30 October.
+    expect(placed).not.toBeNull();
+    const start = new Date(placed!.start);
+    const newYork = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/New_York',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    expect(newYork.format(start)).toBe('09:00');
+    expect(start.getDate()).toBe(30);
+    expect(Date.parse(placed!.end) - start.getTime()).toBe(60 * 60 * 1000);
   });
 });

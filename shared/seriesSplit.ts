@@ -71,6 +71,7 @@
 // Google only a window around today.
 
 import { localDateKey } from './dateKey';
+import { droppedOnDay } from './dayDrag';
 import { eventWriteLeftover, writeNeverLanded } from './eventWriteError';
 import { formatLongDay } from './intlNames';
 import type { SeriesReach } from './generated/SeriesReach';
@@ -1322,11 +1323,14 @@ function dayNamed(at: number, allDay: boolean): string {
  * kind (3.8b): a day of a series of days from that day's midnight, as many
  * days long as it was; a time of day at its own hour on that day, as long as
  * it was. In local calendar days, so a change of summer time keeps the day,
- * and the day is the one the other names, not where its move rounds to.
+ * and the day is the one the other names, not where its move rounds to. Its
+ * hour is the one its own clock shows: the zone `zone` names, as a drop onto
+ * a day keeps it (`droppedOnDay`, K1), the device's where it names none, so a
+ * change of summer time in only one of the two keeps the hour it was given.
  * `null` where an instant cannot be read.
  */
 export function onDayNamedBy(
-  own: { start: string; end: string; all_day: boolean },
+  own: { start: string; end: string; all_day: boolean; zone?: { tzid: string | null } | null },
   by: { start: string; all_day: boolean },
 ): { start: string; end: string } | null {
   const start = Date.parse(own.start);
@@ -1334,52 +1338,54 @@ export function onDayNamedBy(
   const at = Date.parse(by.start);
   if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(at)) return null;
   const day = midnightNamed(at, by.all_day);
-  const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
   if (own.all_day) {
     const days = Math.max(1, Math.round((end - start) / (24 * 60 * 60 * 1000)));
-    return { start: day.toISOString(), end: new Date(y, m, d + days).toISOString() };
+    const last = new Date(day.getFullYear(), day.getMonth(), day.getDate() + days);
+    return { start: day.toISOString(), end: last.toISOString() };
   }
-  const hour = new Date(start);
-  const placed = new Date(
-    y,
-    m,
-    d,
-    hour.getHours(),
-    hour.getMinutes(),
-    hour.getSeconds(),
-    hour.getMilliseconds(),
-  ).getTime();
-  return { start: new Date(placed).toISOString(), end: new Date(placed + (end - start)).toISOString() };
+  return droppedOnDay(
+    { start: own.start, end: own.end, all_day: false, tzid: own.zone?.tzid ?? null },
+    localDateKey(day),
+  );
 }
 
 /**
  * Where a copy goes when "Diesen und alle folgenden" turned the changed event
  * all-day or gave it times of day (3.8c): as many of the device's calendar
  * days from the changed event's new day as the copy's own cut (`cut`, of the
- * copy's kind `cutAllDay`) was from the changed event's day before (`before`),
- * at the changed event's new hour and length, or from midnight for its days
- * (`onDayNamedBy`). Each instant names its day as `pairs` reads it, so a copy
- * of the other kind is on its own day, not on a day a gap of hours rounds
- * to, and a change of summer time between the two cuts keeps the hour.
- * `null` where an instant cannot be read.
+ * copy's kind `cutAllDay`) was days from the changed event before (`before`),
+ * at the changed event's new hour on its own clock and its length, or from
+ * midnight for its days (`onDayNamedBy`). The days are read as `pairs` reads
+ * them: two times of day by the whole days nearest the time between them, so
+ * a copy at 00:15 of a meeting at 23:45 the evening before is that meeting's
+ * day; where either is all-day, by the device's days each names, so a copy
+ * of the other kind is on its own day, not on a day a gap of hours rounds to.
+ * A change of summer time between the two cuts keeps the hour. `null` where
+ * an instant cannot be read.
  */
 export function kindChangedOnto(input: {
   cut: string;
   cutAllDay: boolean;
   before: { start: string; all_day: boolean };
-  after: { start: string; end: string; all_day: boolean };
+  after: { start: string; end: string; all_day: boolean; zone?: { tzid: string | null } | null };
 }): { start: string; end: string } | null {
   const { cut, cutAllDay, before, after } = input;
   const at = Date.parse(cut);
   const stood = Date.parse(before.start);
   const now = Date.parse(after.start);
   if (!Number.isFinite(at) || !Number.isFinite(stood) || !Number.isFinite(now)) return null;
-  const own = midnightNamed(at, cutAllDay);
-  const was = midnightNamed(stood, before.all_day);
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  // Two times of day pair by hours, not by the dates they fall on; two local
+  // midnights differ by whole days but for the hour a change of summer time
+  // between them takes away, which the rounding takes back.
+  const days =
+    !cutAllDay && !before.all_day
+      ? Math.round((at - stood) / DAY_MS)
+      : Math.round(
+          (midnightNamed(at, cutAllDay).getTime() - midnightNamed(stood, before.all_day).getTime()) /
+            DAY_MS,
+        );
   const is = midnightNamed(now, after.all_day);
-  // Both local midnights: a change of summer time between them is the hour
-  // the rounding takes away.
-  const days = Math.round((own.getTime() - was.getTime()) / (24 * 60 * 60 * 1000));
   const day = new Date(is.getFullYear(), is.getMonth(), is.getDate() + days);
   return onDayNamedBy(after, { start: day.toISOString(), all_day: true });
 }

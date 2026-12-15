@@ -229,14 +229,17 @@ export function occurrenceCarryRow<T extends CarryableFields>(
  * are in `cal_core::group_carry::future_carry_fields`.
  *
  * An edit that turned the anchor all-day or gave it times of day is no move a
- * copy could repeat: the copy takes the anchor's new hour and length, or its
- * days from midnight, on the device's calendar day as far from the anchor's
- * new one as its cut was from the anchor's (`kindChangedOnto`, 3.8c). Before,
- * an all-day copy turning timed began at midnight and lasted a day.
+ * copy could repeat: the copy takes the anchor's new hour on the anchor's
+ * clock (its `zone`) and its length, or its days from midnight, on the
+ * device's calendar day as many days from the anchor's new one as its cut was
+ * from the anchor's (`kindChangedOnto`, 3.8c). Before, an all-day copy
+ * turning timed began at midnight and lasted a day.
  *
- * `null` when the cut point cannot be read. The TypeScript this replaces THREW
- * there, abandoning the rest of the carry mid-loop rather than reporting the one
- * copy; both callers already keep a list of members they could not write.
+ * `null` when the cut point cannot be read, nor, where the kind changed, the
+ * anchor's start before or its start and end after. The TypeScript this
+ * replaces THREW there, abandoning the rest of the carry mid-loop rather than
+ * reporting the one copy; both callers already keep a list of members they
+ * could not write.
  */
 export function futureCarryRow<T extends CarryableFields>(
   master: T,
@@ -365,10 +368,10 @@ function zonesToWrite(
  * takes the changed occurrence's instants, both edges (`occurrenceCarryRow`);
  * where it is of the other kind, all-day against a time of day, it goes to
  * the day the changed occurrence now stands on, keeping its own kind, its
- * own hour and its own length (`onDayNamedBy`). The zones are the core's
- * verdict on that
- * occurrence (`zonesOntoCopy`, K5, K9, E11, K12). `device` is this device,
- * for a single turning timed (K12).
+ * own hour on its own clock (the zone its `zone` names) and its own length
+ * (`onDayNamedBy`). The zones are the core's verdict on that occurrence
+ * (`zonesOntoCopy`, K5, K9, E11, K12). `device` is this device, for a single
+ * turning timed (K12).
  */
 export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
   copy: T;
@@ -587,8 +590,10 @@ export type FutureZoneVerdict = ZoneCarry | CopyZones;
  * - `split`: create `row` as the copy's new series from the cut, and cut its
  *   old one short by `plan` (`writeSeriesSplit`).
  * - `none`: nothing is written. `no_occurrence`: the copy has none left at
- *   the cut (K11); `unreadable`: an instant its row is built from cannot be
- *   read (its cut, its own times, the series' before or after), or its
+ *   the cut (K11); `unreadable`: the cut or the copy's own times cannot be
+ *   read, nor the series' times its row is placed by (the zone answers'
+ *   `appliedStart` and the times before them for a single, the times before
+ *   and after where the series turned all-day or got times of day), or its
  *   split cannot be planned; `rule_cannot_move`: its rule cannot move with
  *   its tail's new date (`rule`, decision 193).
  *

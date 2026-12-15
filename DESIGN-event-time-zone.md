@@ -3943,8 +3943,8 @@ Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9.
   beide Zonen beim Wechsel auf Uhrzeiten (T10); eine ganztägige Serie, deren
   Kalender sie nicht nehmen kann, bleibt ganztägig und bekommt nur die Texte
   (K12). Eine Kopie, die mit dem Termin ganztägig wird oder Uhrzeiten
-  bekommt, bekommt dessen neue Uhrzeit und Länge (`kindChangedOnto` in
-  `futureCarryRow`), und im Kern ein Einzeltermin, der mit einer Serie
+  bekommt, bekommt dessen neue Uhrzeit auf seiner Uhr und seine Länge
+  (`kindChangedOnto` in `futureCarryRow`), und im Kern ein Einzeltermin, der mit einer Serie
   Uhrzeiten bekommt, die Zone eines neuen Termins (`zones_onto_copy`).
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
@@ -4072,12 +4072,20 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     Mitternacht auf eine Uhrzeit ist keine Verschiebung, die eine Kopie
     nachmachen könnte. Bisher begann eine ganztägige Kopie, die Uhrzeiten
     bekam, um Mitternacht und dauerte einen Tag; auch der heutige Dialog
-    schreibt es nun so. Gezählt wird wie in 3.8b in Kalendertagen des
-    Geräts, jeder Zeitpunkt an dem Tag, den er nennt: Eine ganztägige Kopie
-    eines Termins um 14 Uhr steht an dessen Tag, nicht am Vortag, auf den
-    vierzehn Stunden runden würden, und über die Zeitumstellung bleibt die
-    Uhrzeit. Darum steht das in `shared` und nicht im Kern: Der kennt die
-    Zone des Geräts hier nicht.
+    schreibt es nun so. Die Tage werden gelesen wie beim Zuordnen
+    (`pairs`, Prüfrunde 3 von 3.8c): Haben Kopie und Termin beide
+    Uhrzeiten, zählen die ganzen Tage, die der Abstand am nächsten kommt,
+    so dass eine Kopie um 0:15 Uhr zur Besprechung um 23:45 Uhr am Abend
+    davor gehört und an deren Tag kommt. Ist einer ganztägig, zählen wie in
+    3.8b die Kalendertage des Geräts, jeder Zeitpunkt an dem Tag, den er
+    nennt: Eine ganztägige Kopie eines Termins um 14 Uhr steht an dessen
+    Tag, nicht am Vortag, auf den vierzehn Stunden runden würden. Die
+    Uhrzeit ist die auf der Uhr des Termins (Prüfrunde 3): in der Zone, die
+    er jetzt hat, sonst auf der des Geräts, wie beim Ziehen auf einen Tag
+    (`droppedOnDay`, K1). So bleibt sie auch über eine Zeitumstellung, die
+    nur eine der beiden Uhren macht; dasselbe gilt seither für eine Kopie
+    der anderen Art in 3.8b (`onDayNamedBy`). Darum steht das in `shared`
+    und nicht im Kern: Der kennt die Zone des Geräts hier nicht.
   - **Ein Einzeltermin, der mit einer Serie Uhrzeiten bekommt,** bekommt
     nicht deren Zone (K4), aber die eines neuen Termins (K12, E1) und wird
     als „keine Serie“ genannt (Prüfrunde 1 von 3.8c). Ohne Zone stünde ein
