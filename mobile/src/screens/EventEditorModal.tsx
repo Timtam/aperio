@@ -2619,13 +2619,14 @@ export default function EventEditorModal({
         answered: { series: CalendarEvent; plan: WholeSeriesPlan } | undefined;
       } | null = null;
       // A split's new series, and the whole series rewritten from its first
-      // occurrence, write the zones the core names (`SavedZones`): the
-      // series' while it keeps its kind, where its calendar keeps zones
-      // (none where it keeps none), none all-day, and where it gets a time of
-      // day the default the core gives there (E1), also without a repeat.
-      // Its rule, its bound and its exceptions are computed on the series'
-      // zone, and on that default where it gets a time of day. Mirrors the
-      // desktop (2g-2c).
+      // occurrence, write the zones the core names (`SavedZones`): a zone
+      // picked here (K8), else the series' while it keeps its kind, where its
+      // calendar keeps zones (none where it keeps none), none all-day, and
+      // where it gets a time of day the default the core gives there (E1),
+      // also without a repeat. Its rule, its bound and its exceptions are
+      // computed on the series' zone, on the clock an answer moved the tail
+      // onto (`answeredTail`), and on that default where it gets a time of
+      // day. Mirrors the desktop (2g-2c).
       const tailZones = { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid };
       // The recurrence "this and all following" writes, with the rule the
       // repeat field shows (decision 197), moved to the start actually written:

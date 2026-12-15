@@ -3798,7 +3798,8 @@ ist weg; `eventZoneForm.json` hält sechs neue Zeilen. Beide Editoren öffnen
 den Rest auf den Zonen der Serie, nicht des Vorkommens (E9, T9; ein eigenes
 Ende der Serie bleibt bei einer Wahl am Beginn stehen), und fragen die
 Wochentag-Frage am ersten Termin des Rests, an der Zeit, die die Felder
-zeigen. Beim Speichern nimmt `answeredTail` (3.7a) die Antwort: Bei einem
+zeigen; einen vom Anbieter geänderten Termin am Desktop an seinem Platz in
+der Serie. Beim Speichern nimmt `answeredTail` (3.7a) die Antwort: Bei einem
 echten Teilen beginnt der Rest als eigene Serie auf der gewählten Uhr, mit
 den Tagen der Antwort, seinen Löschungen und Zeilen, geschrieben wie eine
 ganze Serie ab ihrem eigenen Beginn (`tailSeriesForEdit` mit `whole`); der
@@ -3814,11 +3815,18 @@ Antworten heißen „Die Antworten zur Zeitzone gelten hier nicht; …“, weil 
 jetzt auch vom Rest kommen. Hilfe (Tutorial Termine, de und en) und
 DESIGN-series-time-zone.md sagen, dass sich die Zone des Rests wählen lässt.
 Ohne Rückfrage festgelegt (Toni kann es ändern):
-  - **Ein vom Anbieter geänderter erster Termin** wird als Rest mit einer
-    gewählten Zone an der Zeit der Felder gefragt, wie jeder Rest; die Serie
-    rückt dorthin. Die Zeile des Anbieters am Schnitt wird nicht mitgenommen
-    und bleibt dort stehen, wie bei einem Beginn, der vor eine Ausnahme rückt
-    (TODO.md, CalDAV RECURRENCE-ID vor DTSTART).
+  - **Ein vom Anbieter geänderter Termin, als Rest geöffnet,** wird an
+    seinem Platz in der Serie gefragt, wie die ganze Serie aus einem
+    Vorkommen (95a): so, wie das Speichern den Rest liest
+    (`answeredTail`). Die Frage nennt darum den Beginn der Serie mit Jahr.
+    Der Termin selbst behält seine Zeit, und der Rest beginnt dort; seine
+    Löschungen gehen nach ihrem Platz mit. Gefragt an der Zeit der Felder,
+    passten Antwort und Löschungen nicht zusammen, und die Löschungen gingen
+    verloren (Prüfrunde 2). Das Handy öffnet einen solchen Termin nur als
+    „Nur diesen Termin“. Ist es der erste Termin der Serie, rückt so die
+    ganze Serie an seine Zeit; die Zeile des Anbieters am alten Platz wird
+    nicht mitgenommen und bleibt dort stehen, wie bei einem Beginn, der vor
+    eine Ausnahme rückt (TODO.md, CalDAV RECURRENCE-ID vor DTSTART).
   - **Die Ausnahmen, mit denen die Frage rechnet,** kommen auch beim Rest aus
     der ganzen Serie (`ruleFacts`); geschrieben werden die, die
     `answeredTail` zählt.

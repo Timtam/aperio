@@ -1424,6 +1424,9 @@ export function EventDialog({
   // occurrence: both read the series' head as opened, its rule and its
   // deletions once it is loaded (K8).
   const seriesFromOccurrence = isOccurrence && editScope !== 'occurrence';
+  // The place in its series of an occurrence its calendar changed: its
+  // tail is asked there (K8, 95a). `null` for any other row.
+  const changedSlot = isOccurrence && event && isProviderOverride(event) ? occurrenceIsoOf(event) : null;
   // An occurrence's series, edited whole or from here on: until it is loaded
   // nothing is asked or written, and where it cannot be, or no longer
   // repeats, nothing is (135a, 2g). `null` for any other form.
@@ -2415,21 +2418,27 @@ export function EventDialog({
       // is asked about the series' own start as an answer left it, and a
       // changed occurrence keeps its times (95a). Nothing is asked before
       // the series is loaded: the pick and the save wait for it. The tail
-      // is asked at the fields' start, where the series it becomes begins,
-      // a changed occurrence's own time included (K8).
+      // is asked at the fields' start, where the series it becomes begins
+      // (K8); a changed occurrence's tail at its place in the series, as
+      // its save reads the tail (`answeredTail`), and the occurrence keeps
+      // its own time, which the save then moves the tail to, its deletions
+      // carried by place.
       fromOccurrence:
         wholeSeriesFromOccurrence && wholeSeriesMaster !== null && event
           ? {
               seriesStart: f.zoneAnswer?.start ?? wholeSeriesMaster.start,
               changed: isProviderOverride(event),
             }
-          : null,
+          : seriesFromOccurrence && wholeSeriesMaster !== null && changedSlot !== null
+            ? { seriesStart: f.zoneAnswer?.start ?? changedSlot, changed: true }
+            : null,
     }),
     [
       seriesRuleOf,
       seriesFromOccurrence,
       wholeSeriesFromOccurrence,
       wholeSeriesMaster,
+      changedSlot,
       event,
       imported,
       seriesEndsByDate,
@@ -3321,10 +3330,11 @@ export function EventDialog({
           // The calendar the series is written to, for the rule moved there.
           // A split's new series, and the whole series rewritten from its
           // first occurrence, write the zones the core names (`SavedZones`):
-          // the series' while it keeps its kind, none all-day, and where it
-          // gets a time of day the default the core gives there (E1), also
-          // without a repeat; its rule, its bound and its exceptions are
-          // computed on that zone.
+          // a zone picked here (K8), else the series' while it keeps its
+          // kind, none all-day, and where it gets a time of day the default
+          // the core gives there (E1), also without a repeat; its rule, its
+          // bound and its exceptions are computed on that zone (on a picked
+          // clock as the answer moved the tail, `answeredTail`).
           const tailCalendar = calendarZoneFacts(
             calendars.find((c) => c.id === form.calendarId),
           );

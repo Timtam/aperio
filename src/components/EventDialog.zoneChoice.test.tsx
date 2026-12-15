@@ -2325,11 +2325,62 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(head.recurrence?.rrule).toMatch(/UNTIL=202612/);
     });
 
-    it('asks about an occurrence its calendar changed as the series it continues (K8)', async () => {
+    it('writes a tail the rule moves before the cut from where the answer puts it, the head ending at the cut (K8)', async () => {
+      deviceInBerlin();
+      // Monday 14 December deleted: it moves with the rest.
+      const deleted = {
+        ...MO_TH,
+        recurrence: { ...MO_TH.recurrence!, exceptions: ['2026-12-14T20:00:00.000Z'] },
+      } as unknown as CalendarEvent;
+      await openAsTail(deleted, occurrence(deleted, MO_TH_DECEMBER));
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+      await settle();
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      // Mondays and Thursdays at 05:00 in Tokyo: the first one Monday 7
+      // December, Sunday evening in Berlin.
+      expect(tail.start).toBe('2026-12-06T20:00:00.000Z');
+      expect(tail.tzid).toBe('Asia/Tokyo');
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=MO,TH(;|$)/);
+      // Monday 14 December, 05:00 in Tokyo.
+      expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-13T20:00:00.000Z')]);
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].recurrence?.rrule).toMatch(/UNTIL=202612/);
+    });
+
+    it('counts a tail of a series with a number of occurrences from the cut, once (K8)', async () => {
+      deviceInBerlin();
+      // Twenty from Monday 2 November: ten before Monday 7 December.
+      const counted = {
+        ...MO_TH,
+        recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;COUNT=20', exceptions: [] },
+      } as unknown as CalendarEvent;
+      await openAsTail(counted, occurrence(counted, MO_TH_DECEMBER));
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+      expect(tail.recurrence?.rrule).toMatch(/COUNT=10(;|$)/);
+    });
+
+    it('asks about an occurrence its calendar changed at its place in the series, and keeps the deletions after it (K8, 95a)', async () => {
       deviceInBerlin();
       // Its 7 December occurrence, moved an hour later by its calendar: the
-      // row carries no rule of its own. The tail asks with the series' rule,
-      // at the time the fields hold, where the tail will begin.
+      // row carries no rule of its own. The tail asks with the series' rule
+      // at the occurrence's place in the series, as its save reads the tail;
+      // the occurrence keeps its own time, where the tail then begins.
+      // Monday 14 December is deleted.
+      const deleted = {
+        ...MO_TH,
+        recurrence: { ...MO_TH.recurrence!, exceptions: ['2026-12-14T20:00:00.000Z'] },
+      } as unknown as CalendarEvent;
       const moved = {
         ...MO_TH,
         id: 'ev-mt::rid::2026-12-07T20:00:00Z',
@@ -2337,10 +2388,22 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         end: '2026-12-07T22:00:00.000Z',
         recurrence: null,
       } as unknown as CalendarEvent;
-      await openAsTail(MO_TH, moved);
+      await openAsTail(deleted, moved);
       await pick('Tokyo', 'Tokyo');
       const { dialog } = await question();
-      expect(dialog.textContent).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 06:00/);
+      expect(dialog.textContent).toMatch(/fällt der Beginn der Serie auf Dienstag, 8\. Dezember 2026, 05:00/);
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      expect(input(/^startzeit/i).value).toBe('06:00');
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      expect(tail.start).toBe('2026-12-07T21:00:00.000Z');
+      expect(tail.tzid).toBe('Asia/Tokyo');
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+      // The deleted Monday, an hour later with the rest: Tuesday 15
+      // December, 06:00 in Tokyo.
+      expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T21:00:00.000Z')]);
     });
 
     it("stands a tail on its series' edges where the row carries others (E9, T9)", async () => {
