@@ -72,10 +72,10 @@ import i18n from '../i18n';
  * "Anwenden auf" in the phone's event editor is a switch (2g-3e), as the
  * desktop's since 2g-2d (H8, H11, H12): opened at an occurrence with the
  * scope chosen in the form, the core moves the zones and the fields onto the
- * row and the clocks of the scope chosen; leaving the whole series takes its
- * answers back — the fields as shown before the first, the rule, its
- * deletions, the start it was set at, the answers and what the save
- * measures against — and one sentence says what changed. Under "Nur
+ * row and the clocks of the scope chosen; leaving the whole series or its
+ * tail (K8) takes their answers back — the fields as shown before the
+ * first, the rule, its deletions, the start it was set at, the answers and
+ * what the save measures against — and one sentence says what changed. Under "Nur
  * dieser Termin" the repeat is a line to read, the series' rule (H14, H19),
  * and a rule changed under another scope is said not to apply there (H17).
  * The same cases as the desktop's `EventDialog.zoneChoice.test.tsx` ("the
@@ -1181,10 +1181,13 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(days(form.shownRule())).toBe('TU,FR,SA');
   });
 
-  it('measures the changes against the form before the answers again (H11)', async () => {
+  it("saves the tail on the zone picked for the series where this device cannot use the series' own (26a, H11, K8)", async () => {
     deviceInBerlin();
-    // This device cannot use US/Arizona: the fields stand on UTC, and a save
-    // that changed the times there is refused (26a).
+    // This device cannot use US/Arizona: a save there that changed the
+    // times would be refused (26a). The pick stays at the tail and applies
+    // there, so nothing is refused. (Since K8 every scope that takes the
+    // answers back keeps a usable pick, so measuring against the form before
+    // the answers no longer shows in a refusal.)
     const Real = Intl.DateTimeFormat;
     vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
       locales?: string | string[],
@@ -1208,7 +1211,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(form.pick('start', 'Europe/Berlin')).toBeNull();
     expect(form.fields().start.time).toBe('15:00');
     // The tail keeps the pick (K8): the time before the answer, on Berlin's
-    // clock, unchanged.
+    // clock.
     form.scope('this_and_future');
     expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: 'Europe/Berlin' });
     expect(form.fields().start.time).toBe('14:00');

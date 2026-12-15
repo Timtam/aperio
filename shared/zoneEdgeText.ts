@@ -220,7 +220,7 @@ export function edgeWaitAnnouncement(edge: ZoneEdge, wait: ZoneWait, t: Translat
  * device cannot use, once (26a); a zone the target calendar cannot store, once
  * per zone, labelled with the edges that carry it (139a, E4); and an end of
  * its own the calendar does not keep (T4). Under lines to read (a file's
- * invitation, a moved tail) the way out is only another calendar. A new
+ * invitation) the way out is only another calendar. A new
  * series on UTC because the calendar cannot store the device's zone is asked
  * at the save instead (22a).
  */

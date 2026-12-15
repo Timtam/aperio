@@ -1233,9 +1233,9 @@ Vorschläge sind nicht aufgenommen.
       Termin des Rests und schreiben ihn als eigene Serie auf der gewählten
       Uhr (ab dem ersten Termin der Serie: die ganze Serie), die 21a-Texte
       sind weg, Hilfe und DESIGN sagen es.
-      Offen: 3.8 bis 3.10 und die Live-Messungen. Wo am Rest eine Zone
-      gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an, auch
-      nicht für Titel oder Ort; 3.9 bringt es (K5, K8).
+      Offen: 3.8 bis 3.10 und die Live-Messungen. Wo am Rest eine Zone am
+      Beginn gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an,
+      auch nicht für Titel oder Ort; 3.9 bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone

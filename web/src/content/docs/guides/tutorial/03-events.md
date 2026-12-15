@@ -470,8 +470,8 @@ the time zone of its edge:
   Where the calendar can store a time zone of its own for a single occurrence
   (CalDAV, iCloud, Google), the editor has both time zone buttons. Otherwise
   (Exchange, local calendars) the read-only fields **Start time zone** and
-  **End time zone** name the series' time zone and say that it can only be
-  changed for the whole series. Where you send a meeting's invitations
+  **End time zone** name the series' time zone and say that it can be
+  changed under **Whole series** or **This and all following**. Where you send a meeting's invitations
   yourself, Aperio offers the update also when only the time zone changed.
 - **This and all following** stands in the series' time zones at first.
   With **Start time zone** and **End time zone** you choose others, as for the
@@ -480,8 +480,8 @@ the time zone of its edge:
   of their own on the time zone chosen, and the earlier ones keep their time
   zone and their days. Where it is the series' first occurrence, the whole
   series changes. Where the series is in an appointment group, Aperio does
-  not yet ask after a time zone chosen here whether the other copies should
-  take the changes. Where the occurrences get times
+  not yet ask after a start time zone chosen here whether the other copies
+  should take the changes. Where the occurrences get times
   of day and the series was all-day, they take your device's time zone, also
   when you turn the repeat off at the same time. Where the
   calendar does not store that time zone, the occurrences are on UTC, and a

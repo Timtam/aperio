@@ -3752,10 +3752,11 @@ export default function EventEditorModal({
   const scopeButtonRef = useRef<ViewInstance | null>(null);
   /** "Anwenden auf" set to `next` (2g-3e): a switch like the calendar's
    *  (H8). The core moves the zones and the fields onto the row and the
-   *  clocks of the scope chosen; leaving the whole series takes its answers
-   *  back (H11) — the fields as they were shown before the first, the rule,
-   *  its deletions, the start it was set at, the answers and what the save
-   *  measures against — and its picks stay for a way back. Nothing waits:
+   *  clocks of the scope chosen; leaving the whole series or its tail takes
+   *  their answers back (H11, K8) — the fields as they were shown before the
+   *  first, the rule, its deletions, the start it was set at, the answers
+   *  and what the save measures against — and its picks stay for a way
+   *  back. Nothing waits:
    *  the editor holds the series itself and loads none. One sentence says
    *  what changed (H12), and that a rule changed elsewhere does not apply
    *  under "Nur dieser Termin" (H17), once the list is closed, with the

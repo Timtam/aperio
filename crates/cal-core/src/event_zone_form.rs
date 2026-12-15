@@ -348,7 +348,8 @@ pub enum ReadOnlyReason {
     /// an occurrence of a series it does not read (H4).
     Fixed,
     /// "Nur dieser Termin" in a calendar that keeps no zone of an
-    /// occurrence's own (H6, H13): it changes for all events.
+    /// occurrence's own (H6, H13): it changes for the whole series or its
+    /// tail (K8).
     Occurrence,
 }
 
@@ -667,8 +668,9 @@ pub struct ZoneSwitched {
     pub state: EventZoneState,
     pub moves: EdgeMoves,
     pub repeat_clock: Option<RepeatClock>,
-    /// The scope left the whole series, whose rule the answers there had
-    /// moved onto the start's new zone (H11): the state forgets them all, so
+    /// The scope left the whole series or its tail ("Diesen und alle
+    /// folgenden", K8), whose rule the answers there had moved onto the
+    /// start's new zone (H11): the state forgets them all, so
     /// the rule stands on its stored zone again. The shell takes back all it
     /// holds of them, as it stood before the first: the rule, the
     /// exceptions, the times, the start a change of the start is measured
@@ -678,8 +680,9 @@ pub struct ZoneSwitched {
     /// before the switch, keeping their instants, or, where the form is
     /// all-day by then, keep the dates they showed; then they take `moves`.
     /// Fields that already took `moves` keep the answers' times, so the
-    /// shell does not use them. The zone chosen stays in the state; back at
-    /// the whole series it applies again, and the save asks again.
+    /// shell does not use them. The zone chosen stays in the state; in a
+    /// scope that shows it a picker it applies again, and the save asks
+    /// again.
     pub drops_answer: bool,
     /// The edges whose zone chosen in this form applied before a switch of
     /// the scope and does not in the new one, where another clock is in
@@ -1167,11 +1170,11 @@ pub fn keep_rule_zone(form: &EventZoneForm) -> Option<ZoneChosen> {
 ///   all-day round trip (E9).
 /// - Where the switch swaps the row (the scope in the form), an edge no
 ///   pick touched links as that row opens (E9).
-/// - Leaving the whole series drops the answer that moved its rule onto
-///   the start's new zone (H11, `drops_answer`): the rule stands where it
-///   is stored again. The pick stays: a zone chosen there that the new
-///   scope shows only to read is named (H12, `unapplied`), and back at the
-///   whole series it applies again, so the save asks again.
+/// - Leaving the whole series or its tail (K8) drops the answer that moved
+///   its rule onto the start's new zone (H11, `drops_answer`): the rule
+///   stands where it is stored again. The pick stays: a zone chosen there
+///   that the new scope shows only to read is named (H12, `unapplied`), and
+///   in a scope with pickers it applies again, so the save asks again.
 /// - It always goes through (H8): a series whose start's zone the switch
 ///   puts on another clock than the one its rule stands on is settled by
 ///   the save ([`SavedZones::clock_change`]). A series that opened all-day

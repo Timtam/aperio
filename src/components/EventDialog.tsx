@@ -433,9 +433,9 @@ interface FormState {
    *  occurrence's new place where the whole series opened from one of its
    *  occurrences. `null` while no answer moved it. */
   zoneBaseline: string | null;
-  /** The form as it stood before the first answer for the whole series
-   *  chosen in the form: a switch to another scope takes the answers back
-   *  (H11). `null` while no answer was given there. */
+  /** The form as it stood before the first answer for the whole series or
+   *  its tail chosen in the form: a switch to another scope takes the
+   *  answers back (H11, K8). `null` while no answer was given there. */
   zoneUnanswered: ZoneUnanswered | null;
 }
 
@@ -1406,8 +1406,9 @@ export function EventDialog({
   // and lines to read with the reason where it does not (E11, H6, H13), and
   // the whole series opened from an occurrence on the series' clocks once
   // that series is loaded (2g-2c). The scope chosen in the form switches
-  // like the calendar or the repeat (2g-2d): leaving the whole series takes
-  // its answers back (H11), and one sentence says what changed (H12).
+  // like the calendar or the repeat (2g-2d): leaving the whole series or its
+  // tail takes their answers back (H11, K8), and one sentence says what
+  // changed (H12).
   const deviceZone = deviceZoneName();
   // "Nur dieser Termin" carries its series' rule, which its save never
   // writes (an occurrence owns none): a line to read says it, on the
@@ -2536,10 +2537,10 @@ export function EventDialog({
 
   /** "Anwenden auf" set to `next` (2g-2d): a switch like the calendar's
    *  (H8). The core moves the zones and the fields onto the row and the
-   *  clocks of the scope chosen; leaving the whole series takes its answers
-   *  back (H11) — the fields as they were shown before the first, the rule,
-   *  its deletions, the start it was set at, and what the save measures
-   *  against — and its picks stay for a way back. A save or a list waiting
+   *  clocks of the scope chosen; leaving the whole series or its tail takes
+   *  their answers back (H11, K8) — the fields as they were shown before the
+   *  first, the rule, its deletions, the start it was set at, and what the
+   *  save measures against — and its picks stay for a way back. A save or a list waiting
    *  for the series' load is cancelled: it was asked of the scope left. One
    *  sentence says what changed (H12), and that a rule changed elsewhere
    *  does not apply under "Nur dieser Termin" (H17). An untouched form

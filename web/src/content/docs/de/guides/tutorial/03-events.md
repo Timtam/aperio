@@ -509,8 +509,8 @@ der Zeitzone ihres Randes:
   der Kalender für einen einzelnen Termin eine eigene Zeitzone speichern
   (CalDAV, iCloud, Google), hat der Editor beide Knöpfe für die Zeitzonen.
   Sonst (Exchange, lokale Kalender) nennen die Lesefelder **Zeitzone Beginn**
-  und **Zeitzone Ende** die Zeitzone der Serie und sagen, dass sie sich nur
-  für die ganze Serie ändern lässt. Verschickst du die Einladungen einer
+  und **Zeitzone Ende** die Zeitzone der Serie und sagen, dass sie sich unter
+  **Ganze Serie** oder **Diesen und alle folgenden** ändern lässt. Verschickst du die Einladungen einer
   Besprechung selbst, bietet Aperio die Aktualisierung auch an, wenn sich nur
   die Zeitzone geändert hat.
 - **Diesen und alle folgenden** steht zuerst in den Zeitzonen der Serie. Mit
@@ -520,7 +520,8 @@ der Zeitzone ihres Randes:
   auf der gewählten Zeitzone, und die früheren behalten ihre Zeitzone und ihre
   Tage. Ist es der erste Termin der Serie, ändert sich die ganze Serie. Liegt
   die Serie in einer Termingruppe, fragt Aperio nach einer hier gewählten
-  Zeitzone vorerst nicht, ob die anderen Kopien die Änderungen mitnehmen.
+  Zeitzone am Beginn vorerst nicht, ob die anderen Kopien die Änderungen
+  mitnehmen.
   Bekommen die Termine
   Uhrzeiten, wo die Serie ganztägig war, nehmen sie die Zeitzone deines
   Geräts, auch wenn du dabei die Wiederholung ausschaltest.

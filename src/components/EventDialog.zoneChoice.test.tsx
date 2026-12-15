@@ -2102,10 +2102,13 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(sevenDays()).toEqual(moved);
     });
 
-    it('measures the changes against the form before the answers again (H11)', async () => {
+    it("saves the tail on the zone picked for the series where this device cannot use the series' own (26a, H11, K8)", async () => {
       deviceInBerlin();
-      // This device cannot use US/Arizona: the fields stand on UTC, and a
-      // save that changed the times there is refused (26a).
+      // This device cannot use US/Arizona: a save there that changed the
+      // times would be refused (26a). The pick stays at the tail and applies
+      // there, so nothing is refused. (Since K8 every scope that takes the
+      // answers back keeps a usable pick, so measuring against the form
+      // before the answers no longer shows in a refusal.)
       const Real = Intl.DateTimeFormat;
       vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
         locales?: string | string[],
@@ -2130,12 +2133,13 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await settle();
       expect(input(/^startzeit$/i).value).toBe('15:00');
       // The tail keeps the pick (K8): the time before the answer, on Berlin's
-      // clock, unchanged.
+      // clock.
       await scope(TAIL);
       expect(input(/^startzeit$/i).value).toBe('14:00');
       save();
-      await waitFor(() => expect(calls('create_event').length + calls('update_event').length).toBeGreaterThan(0));
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
       expect(screen.queryByRole('alert')).toBeNull();
+      expect((calls('create_event')[0][1] as { request: CalendarEvent }).request.tzid).toBe('Europe/Berlin');
     });
 
     it('says the times back on the clock the rule brought back puts them on (H11, H12, K8)', async () => {
@@ -2353,8 +2357,8 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(screen.getByRole('button', { name: /^zeitzone ende: /i })).toHaveAccessibleName(/^Zeitzone Ende: London/);
     });
 
-    it('offers the copies no carry after a zone picked for the tail (137a, until 3.9)', async () => {
-      deviceInBerlin();
+    /** MO_TH and a copy of it in a group, so a save may offer the carry. */
+    function withCopy() {
       onFile.groups = [
         {
           id: 'g1',
@@ -2367,6 +2371,11 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         },
       ];
       onFile.events['ev-copy'] = { ...MO_TH, id: 'ev-copy' };
+    }
+
+    it('offers the copies no carry after a zone picked for the tail (137a, until 3.9)', async () => {
+      deviceInBerlin();
+      withCopy();
       await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
       // A new title too, which the carry would offer without the zone: the
       // carry would write the copies' times without zone and rule.
@@ -2381,6 +2390,25 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
         await new Promise((resolve) => setTimeout(resolve, 50));
       });
       expect(openEventGroupCarry).not.toHaveBeenCalled();
+    });
+
+    it("offers the copies the carry where the tail ends on the series' own zone again (137a)", async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
+      await pick('Tokyo', 'Tokyo');
+      let { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      // Back on Berlin: answered, but on the zone the copies already have.
+      await pick('Berlin', 'Berlin');
+      ({ dialog } = await question());
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([true, false, true, false]);
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
     });
 
     /** MO_TH with Monday 14 December deleted. */

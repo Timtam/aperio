@@ -11,8 +11,9 @@ import type { ZoneEdge } from "./ZoneEdge";
  */
 export type ZoneSwitched = { state: EventZoneState, moves: EdgeMoves, repeatClock: RepeatClock | null, 
 /**
- * The scope left the whole series, whose rule the answers there had
- * moved onto the start's new zone (H11): the state forgets them all, so
+ * The scope left the whole series or its tail ("Diesen und alle
+ * folgenden", K8), whose rule the answers there had moved onto the
+ * start's new zone (H11): the state forgets them all, so
  * the rule stands on its stored zone again. The shell takes back all it
  * holds of them, as it stood before the first: the rule, the
  * exceptions, the times, the start a change of the start is measured
@@ -22,8 +23,9 @@ export type ZoneSwitched = { state: EventZoneState, moves: EdgeMoves, repeatCloc
  * before the switch, keeping their instants, or, where the form is
  * all-day by then, keep the dates they showed; then they take `moves`.
  * Fields that already took `moves` keep the answers' times, so the
- * shell does not use them. The zone chosen stays in the state; back at
- * the whole series it applies again, and the save asks again.
+ * shell does not use them. The zone chosen stays in the state; in a
+ * scope that shows it a picker it applies again, and the save asks
+ * again.
  */
 dropsAnswer: boolean, 
 /**

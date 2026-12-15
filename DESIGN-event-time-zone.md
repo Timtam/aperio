@@ -1585,21 +1585,25 @@ Entscheidungen (Toni, 2026-12-12, per Rückfrage, alle nach Empfehlung, vor
   wechselt, dem gilt die Antwort nicht mehr: Regel, Ausnahmen und Zeiten
   gehen auf den Stand vor der Antwort zurück. Die gewählte Zeitzone bleibt
   gemerkt: Zurück bei „Alle Termine“ gilt sie wieder, und das Speichern
-  fragt erneut (H8). So fragt der Rest einer Serie nie nach einer Uhr, die
-  er nicht halten kann. Seit K8 (3.7b) gilt das in beide Richtungen: Der
-  Rest wählt selbst, ein Wechsel weg von ihm nimmt seine Antwort ebenso
-  zurück, und die gewählte Zone gilt in jedem Umfang mit Knöpfen; das
-  Speichern fragt dort erneut, am ersten Termin des Umfangs.
+  fragt erneut (H8). So fragte der Rest einer Serie nie nach einer Uhr, die
+  er nicht halten kann. Seit K8 (3.7b) wählt der Rest selbst: Ein Wechsel
+  weg von ihm nimmt seine Antwort ebenso zurück, die gewählte Zone gilt in
+  jedem Umfang mit Knöpfen, und das Speichern fragt dort erneut, am ersten
+  Termin des Umfangs.
 - **H12 — Ein Wechsel des Umfangs sagt einmal, was sich an den Zeitzonen
   ändert:** nur wo die Uhr der Felder wirklich wechselt oder eine gewählte
   Zeitzone im neuen Umfang nicht gilt, ein Satz, etwa „Zeitzone Beginn:
   Berlin, wie die Serie. Die gewählte Zeitzone New York gilt hier nicht.“
   Sonst bleibt der Wechsel still, wie H2 es für die Wiederholung sagt.
+  (Seit 3.7b ohne „wie die Serie“, etwa „Zeitzone Beginn und Ende:
+  Berlin.“: Der Rest steht auf der gewählten Zone, K8.)
 - **H13 — „Nur diesen Termin“ ohne `occurrence_zone` nennt Grund und
   Ausweg:** Das Lesefeld sagt „Zeitzone Beginn: Berlin, Europa, UTC+01:00.
   Dieser Kalender speichert für einen einzelnen Termin keine eigene
   Zeitzone; ändern lässt sie sich für alle Termine.“, wie der Rest einer
-  Serie seinen Ausweg nennt.
+  Serie seinen Ausweg nennt. (Seit 3.7b: „…; ändern lässt sie sich unter
+  „Ganze Serie“ oder „Diesen und alle folgenden“.“ Der Rest hat keinen
+  Ausweg mehr, er wählt selbst, K8.)
 
 Entscheidungen (Toni, 2026-12-13, per Rückfrage, beide nach Empfehlung, vor
 2g-3c):
@@ -3801,9 +3805,10 @@ ganze Serie ab ihrem eigenen Beginn (`tailSeriesForEdit` mit `whole`); der
 Kopf behält Zone und Tage und endet vor dem Schnitt. Ist der Schnitt der
 erste Termin der Serie, wird die ganze Serie an Ort und Stelle so
 geschrieben, wie die Antwort sie rückt, und das Speichern gibt mit, um wie
-viel die Antwort ihre Termine rückt (95a, `occurrence_shift_minutes`). Wo am Rest eine Zone gewählt ist, bietet
-das Speichern bis 3.9 kein Mitziehen an; die Hilfe sagt es. Die Texte zu
-21a gehen (`following`, `unusableSaveFollowing`, `likeSeries`); der Ausweg
+viel die Antwort ihre Termine rückt (95a, `occurrence_shift_minutes`). Wo
+am Rest eine Zone am Beginn gewählt ist, bietet das Speichern bis 3.9 kein
+Mitziehen an; die Hilfe sagt es. Eine Wahl allein am Ende lässt die Uhr der
+Regel stehen und das Mitziehen wie bisher. Die Texte zu 21a gehen (`following`, `unusableSaveFollowing`, `likeSeries`); der Ausweg
 bei „Nur diesen Termin“ nennt beide Umfänge, und die zurückgenommenen
 Antworten heißen „Die Antworten zur Zeitzone gelten hier nicht; …“, weil sie
 jetzt auch vom Rest kommen. Hilfe (Tutorial Termine, de und en) und
@@ -3824,6 +3829,15 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     ersten Tastendruck.
   - **Das Handy hat keinen eigenen Test des Bildschirms:** Seine Tests prüfen
     die geteilten Bausteine, wie der Bildschirm sie ruft.
+  - **Der Vergleichsstand nach H11 bleibt, ist aber nicht mehr zu sehen:**
+    Ein Wechsel, der die Antworten zurücknimmt, setzt auch zurück, wogegen
+    die Änderungen gemessen werden (26a, `zoneReference`). Sichtbar war das
+    nur am Rest, der auf einer Zone stand, die das Gerät nicht nutzen kann.
+    Seit K8 behält jeder Umfang, der eine Antwort zurücknimmt, die gewählte
+    Zone, und die ist nutzbar; ohne Knöpfe („Nur diesen Termin“ ohne
+    `occurrence_zone`) lehnt 26a nichts ab. Die beiden Tests dazu prüfen
+    jetzt, dass der Rest auf der gewählten Zone speichert. Das Zurücksetzen
+    bleibt, damit eine spätere Antwort vom Stand vor der ersten aus misst.
 
 ## Fallen, die still etwas kaputt machen würden
 
