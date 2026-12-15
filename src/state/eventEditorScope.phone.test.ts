@@ -600,7 +600,7 @@ async function inForm(series: CalendarEvent, slot: string) {
       const moved = movedTailRule({
         rrule: values.rrule,
         series: { tzid: ruleZone(view), all_day: series.all_day, endsByDate: false },
-        from: frame.setFrom ?? frame.from,
+        from: frame.setAt ?? frame.from,
         opened: frame.setAt ?? frame.opened,
         tail: { start: frame.written, all_day: values.allDay },
         calendar,

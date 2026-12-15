@@ -3692,8 +3692,7 @@ geöffneten Termin beginnt.
   Regel der Serie ab dort (mit ihrem vollen COUNT, wie das Feld sie zeigt,
   121) und den Löschungen der geladenen Serie gefragt, auf beiden Geräten
   gleich. Die Wochentagsfrage nennt den ersten Termin des Rests mit der
-  schlichten Nachricht, nicht „den Beginn der Serie“ mit Jahr (außer bei
-  einem vom Anbieter geänderten Termin, siehe „3.7b gebaut“); die Ansage
+  schlichten Nachricht, nicht „den Beginn der Serie“ mit Jahr; die Ansage
   einer Wahl bleibt „Die Serie beginnt jetzt am …“: Sie nennt den Beginn der
   neuen Serie. Keine neuen Texte.
 - **Eine Antwort gilt ihrem Umfang (H11 in beide Richtungen):** Ein Wechsel
@@ -3727,13 +3726,12 @@ geöffneten Termin beginnt.
 - **H3 am geteilten Rest misst gegen den Kopf:** strenger als nötig, denn
   der Rest ist eine neue Zeile; betroffen wären nur Gerätekalender, die
   einem Termin keine Zone nehmen können und keine Wiederholung anbieten.
-- **Ein vom Anbieter geänderter Termin, als „Diesen und alle folgenden“
-  geöffnet (nur am Desktop; das Handy öffnet ihn nur als „Nur diesen
-  Termin“):** Das Formular hält die Regel der Serie, sobald sie geladen
-  ist. Das schließt den offenen Punkt „21a für solche Termine braucht die
-  Regel der Serie im Formular“. Gefragt wird er seit Prüfrunde 2 von 3.7b
-  an seinem Platz in der Serie, nicht am Beginn der Felder (siehe „3.7b
-  gebaut“).
+- **Ein vom Anbieter geänderter Termin kommt im Editor nie als Rest an:**
+  „Diesen und alle folgenden“ öffnet am Desktop dann die Serie an seinem
+  Platz (126), das Handy bietet ihn nur als „Nur diesen Termin“ an, und
+  eine Erinnerung öffnet ihn ebenso. Der Rest ist darum immer ein
+  gewöhnliches Vorkommen der Serie. Damit ist der offene Punkt „21a für
+  solche Termine braucht die Regel der Serie im Formular“ gegenstandslos.
 - **Die 21a-Texte gehen** (`following`, `unusableSaveFollowing`,
   `announce.likeSeries`, `ReadOnlyReason::Following`); eine Zone, die das
   Gerät nicht verwenden kann, sagt am Rest den allgemeinen Satz (26a). Der
@@ -3801,8 +3799,7 @@ ist weg; `eventZoneForm.json` hält sechs neue Zeilen. Beide Editoren öffnen
 den Rest auf den Zonen der Serie, nicht des Vorkommens (E9, T9; ein eigenes
 Ende der Serie bleibt bei einer Wahl am Beginn stehen), und fragen die
 Wochentag-Frage am ersten Termin des Rests, an der Zeit, die die Felder
-zeigen; einen vom Anbieter geänderten Termin am Desktop an seinem Platz in
-der Serie. Beim Speichern nimmt `answeredTail` (3.7a) die Antwort: Bei einem
+zeigen. Beim Speichern nimmt `answeredTail` (3.7a) die Antwort: Bei einem
 echten Teilen beginnt der Rest als eigene Serie auf der gewählten Uhr, mit
 den Tagen der Antwort, seinen Löschungen und Zeilen, geschrieben wie eine
 ganze Serie ab ihrem eigenen Beginn (`tailSeriesForEdit` mit `whole`); der
@@ -3818,37 +3815,12 @@ Antworten heißen „Die Antworten zur Zeitzone gelten hier nicht; …“, weil 
 jetzt auch vom Rest kommen. Hilfe (Tutorial Termine, de und en) und
 DESIGN-series-time-zone.md sagen, dass sich die Zone des Rests wählen lässt.
 Ohne Rückfrage festgelegt (Toni kann es ändern):
-  - **Ein vom Anbieter geänderter Termin, als Rest geöffnet,** wird an
-    seinem Platz in der Serie gefragt, wie die ganze Serie aus einem
-    Vorkommen (95a): so, wie das Speichern den Rest liest
-    (`answeredTail`). Die Frage nennt darum den Beginn der Serie mit Jahr.
-    Der Termin selbst behält seine Zeit. Die Regel behält die Tage der
-    Antwort und rückt danach wie ohne Antwort: erst, wenn du das Datum vom
-    Tag des Termins wegschiebst, und dann von seinem Platz in der Serie aus,
-    wie die Antwort ihn rückt (`RuleSetAt.from`). Zurück auf den Tag seines
-    Platzes bleibt sie, wie sie ist. Zwei Prüfrunden fanden die Lücken
-    dazwischen: Am Platz gemerkt, rückte sie schon um die Tage, die der
-    Anbieter den Termin verschoben hatte (Prüfrunde 3). An der Zeit des
-    Termins gemerkt, rückte ein danach getipptes Datum sie vom Tag des
-    Anbieters aus; der Rest begann außer seiner Regel, und die Löschungen
-    gingen verloren (Prüfrunde 4). Bei einem echten Teilen beginnt der Rest
-    an der Zeit des Termins, wie ohne Wahl, mit den Tagen der Antwort. Liegt
-    diese Zeit auf der Uhr der Serie an einem anderen Tag als sein Platz,
-    ist dieser erste Termin einer außer der Regel, wie ein Beginn nach 198.
-    Das ist so, wenn der Anbieter ihn auf einen anderen Tag gelegt hat, wie
-    ohne Wahl auch. Es ist aber auch so, wenn die gewählte Uhr eine
-    Verschiebung um Stunden über Mitternacht trägt: Montag 22:00 in Berlin
-    ist Dienstag 06:00 in Tokio, und mit „wie die Regel sagt“ bleibt die
-    Regel bei Montag und Donnerstag. Ohne Wahl beginnt ein solcher Rest auf
-    seiner Regel. Seine Löschungen gehen mit, wie der Kern sie trägt
-    (`tail_exceptions`): nach ihrem Platz, wo der Rest auf seiner Regel
-    beginnt, sonst nach ihrem Tag, zur Zeit des Rests.
-    Gefragt an der Zeit der Felder, passten Antwort und Löschungen nicht
-    zusammen, und die Löschungen gingen verloren (Prüfrunde 2). Ist es der
-    erste Termin der Serie, wird die Serie geschrieben wie bei „Ganze
-    Serie“: an ihrem Platz, wie die Antwort sie rückt, und der geänderte
-    Termin behält seine Zeit (95a). Das Handy öffnet einen solchen Termin
-    nur als „Nur diesen Termin“.
+  - **Ein vom Anbieter geänderter Termin als Rest:** Den gibt es in der App
+    nicht; der Desktop öffnet dann die Serie an seinem Platz (126). Die
+    Prüfrunden 2 bis 4 von 3.7b suchten Fehler an einer solchen Zeile, die
+    nur die Tests so öffneten. Die Sonderwege dafür (die Frage an seinem
+    Platz, die Regel ab der Zeit des Termins) sind wieder heraus, damit kein
+    Code für einen Weg bleibt, den niemand geht.
   - **Die Ausnahmen, mit denen die Frage rechnet,** kommen auch beim Rest aus
     der ganzen Serie (`ruleFacts`); geschrieben werden die, die
     `answeredTail` zählt.

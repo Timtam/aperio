@@ -3771,9 +3771,10 @@ Vorteil.
   wandert so ein Platz wie eine Löschung mit, und das Vorkommen ist im neuen
   Kalender gelöscht, statt zu seiner üblichen Zeit wiederzukommen (224). Die
   Frage an den Kern müsste nur echte Löschungen nennen (`plan.standing`).
-  ↳ Erledigt (3.7b, 2026-12-15): Ein vom Anbieter einzeln geänderter Termin
-  (ohne eigene Regel), als „diesen und alle folgenden“ geöffnet, steht auf
-  den Zonen der Serie und fragt eine gewählte Zone mit ihrer Regel.
+  ↳ Gegenstandslos (3.7b, 2026-12-15): Ein vom Anbieter einzeln geänderter
+  Termin kommt im Editor nie als „diesen und alle folgenden“ an; der
+  Desktop öffnet dann die Serie an seinem Platz (126), das Handy und eine
+  Erinnerung öffnen ihn nur als „Nur diesen Termin“.
   ↳ **Die Zonenliste als Gruppen im Kern (Stufe 11, Kern, 2026-11-22, 118a bis
   129a):** Ohne Suche zeigt die Liste 62 Gruppen von Zonen mit denselben
   Regeln ab heute statt 313 Städte, jede mit ihrer Uhr zuerst und bis zu drei
