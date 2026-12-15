@@ -26,6 +26,7 @@ import {
   zoneInstants,
   zoneSaveStep,
   zonesIntoCalendar,
+  zonesOntoCopy,
   type EdgeView,
   type EventZoneForm,
   type EventZoneState,
@@ -77,6 +78,12 @@ function viaShell(question: EventZoneQuestion): unknown {
       return keepRuleZone(question.form);
     case 'intoCalendar':
       return zonesIntoCalendar(question.row, question.calendar);
+    case 'ontoCopy':
+      return zonesOntoCopy(
+        { after: question.after, changed: question.changed, repeats: question.repeats },
+        question.copy,
+        question.calendar,
+      );
   }
 }
 
@@ -108,6 +115,9 @@ describe('eventZoneForm through the shell', () => {
     expect(() => shell.openEventZones(null)).toThrow(/open/);
     expect(() => shell.spelledZone('Europe/Kyiv', { zone: null, unusable: [] })).toThrow(/spell/);
     expect(() => shell.zonesIntoCalendar({ all_day: false }, null)).toThrow(/intoCalendar/);
+    expect(() =>
+      shell.zonesOntoCopy({ after: null, changed: [], repeats: false }, { all_day: false }, null),
+    ).toThrow(/ontoCopy/);
     expect(shell.eventZoneView(formOf('view-a-new-single-takes-the-device-zone'))).toBeNull();
   });
 });

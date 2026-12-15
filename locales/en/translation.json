@@ -1601,7 +1601,9 @@
         "all_day": "all-day",
         "location": "location",
         "description": "description",
-        "zone": "time zone: {{zone}}"
+        "zone": "time zone: {{zone}}",
+        "start_zone": "start time zone: {{zone}}",
+        "end_zone": "end time zone: {{zone}}"
       },
       "carry": "Carry over",
       "keep": "Leave the others",
@@ -1638,8 +1640,14 @@
       "zoneNotASeriesTimes": "The copy in {{calendar}} is not a series there; the series' time zone, start and end do not apply to it.",
       "zoneRefusal": {
         "zone_not_storable": "that calendar cannot store the time zone {{zone}}",
+        "end_zone_not_storable": "that calendar cannot store the time zone {{zone}} for the end",
+        "end_zone": "that calendar keeps no time zone of its own for the end",
+        "keeps_zone": "that calendar cannot take an event's time zone away",
         "off_pattern": "its occurrences are not on the series' days",
-        "all_day": "it is all-day there"
+        "all_day": "it is all-day there",
+        "a_series": "it is a series there",
+        "not_a_series": "it is not a series there",
+        "zones_read_only": "Aperio can only read its time zone there"
       },
       "nothingToCarry": "No copy can take the change.",
       "changedWithoutZone": "The copy in {{calendar}} was changed without the time zone: {{reason}}.",

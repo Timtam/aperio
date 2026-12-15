@@ -23,12 +23,14 @@
 // The core answers with FIELD VALUES, never with rows: a caller's own row
 // carries far more than these fields, and the core has no business knowing
 // about them. The door lays the answer over what the caller already holds,
-// which is also what keeps a copy's reminder untouched. A series' zone is
-// named and never copied: each copy is asked how it takes it (`zoneCarry`,
-// below).
+// which is also what keeps a copy's reminder untouched. An event's zones are
+// named and never copied: each copy is asked how it takes them (`zoneCarry`
+// for a series copy where the series' start changed, both edges, below;
+// `zonesOntoCopy` in `eventZoneForm` for every other edge).
 
 import type { EventGroup } from './eventGroups';
 import { endsByDateOf, seriesZoneOf } from './recurrence';
+import { calendarZoneFacts } from './eventZoneForm';
 import { calendarZonesOf, type ZoneMove } from './seriesZoneForm';
 import { zoneCityName } from './zoneFormText';
 
@@ -45,6 +47,7 @@ export type { SeriesFacts } from './generated/SeriesFacts';
 export type { ZoneCarry } from './generated/ZoneCarry';
 export type { ZoneCarryQuestion } from './generated/ZoneCarryQuestion';
 export type { ZoneCarryRefusal } from './generated/ZoneCarryRefusal';
+import type { CarriedZone } from './generated/CarriedZone';
 import type { CarryableFields } from './generated/CarryableFields';
 import type { CarryField } from './generated/CarryField';
 import type { CarryPlan } from './generated/CarryPlan';
@@ -100,9 +103,9 @@ function rules(): GroupCarryRules {
   return installedRules;
 }
 
-/** The carried fields, and nothing of the caller's own row. The zone of a
- *  timed series goes only where the caller set it (stage 13); a row without
- *  one sends none. */
+/** The carried fields, and nothing of the caller's own row. The zones go
+ *  only where the caller set them (a timed event's, E12, E7); a row without
+ *  them sends none. */
 function onlyCarryable(fields: CarryableFields): CarryableFields {
   return {
     title: fields.title,
@@ -111,7 +114,9 @@ function onlyCarryable(fields: CarryableFields): CarryableFields {
     all_day: fields.all_day,
     location: fields.location ?? null,
     description: fields.description ?? null,
-    ...(fields.zone ? { zone: { tzid: fields.zone.tzid ?? null } } : {}),
+    ...(fields.zone
+      ? { zone: { tzid: fields.zone.tzid ?? null, end_tzid: fields.zone.end_tzid ?? null } }
+      : {}),
   };
 }
 
@@ -175,7 +180,7 @@ export function occurrenceCarryRow<T extends CarryableFields>(
   master: T,
   occurrenceIso: string,
   after: CarryableFields,
-  changed: readonly (keyof CarryableFields)[],
+  changed: readonly CarryField[],
 ): T | null {
   const answer = rules().occurrenceCarryFieldsJson(
     JSON.stringify({
@@ -207,7 +212,7 @@ export function futureCarryRow<T extends CarryableFields>(
   anchorIso: string,
   before: CarryableFields,
   after: CarryableFields,
-  changed: readonly (keyof CarryableFields)[],
+  changed: readonly CarryField[],
 ): T | null {
   const answer = rules().futureCarryFieldsJson(
     JSON.stringify({
@@ -231,7 +236,7 @@ export function futureCarryRow<T extends CarryableFields>(
 export function carryOnto<T extends CarryableFields>(
   member: T,
   after: CarryableFields,
-  changed: readonly (keyof CarryableFields)[],
+  changed: readonly CarryField[],
 ): T {
   const answer = rules().carryOntoFieldsJson(
     JSON.stringify({
@@ -281,15 +286,19 @@ interface CopyRow {
   all_day: boolean;
   recurrence?: { rrule: string; exceptions?: string[] | null } | null;
   tzid?: string | null;
+  end_tzid?: string | null;
 }
-type CopyCalendar = Parameters<typeof calendarZonesOf>[0] & Parameters<typeof endsByDateOf>[0];
+type CopyCalendar = Parameters<typeof calendarZonesOf>[0] &
+  Parameters<typeof endsByDateOf>[0] &
+  Parameters<typeof calendarZoneFacts>[0];
 
 /**
  * What one copy, as just read, gets from a series' zone move: the core's
  * verdict (`zoneCarry`) on the copy's own facts and its calendar's (the
- * zones it stores, whether it stores an end as a date). The offer asks it of
- * every copy before it opens, the carry again of the copy it is about to
- * write, so both name the same reason. `today` is the surface's clock.
+ * zones it stores, whether it stores an end as a date, keeps an end zone of
+ * its own, can take a zone away). The offer asks it of every copy before it
+ * opens, the carry again of the copy it is about to write, so both name the
+ * same reason. `today` is the surface's clock.
  */
 export function zoneVerdictFor(
   move: ZoneMove,
@@ -297,6 +306,7 @@ export function zoneVerdictFor(
   calendar: CopyCalendar,
   today: string,
 ): ZoneCarry {
+  const facts = calendarZoneFacts(calendar);
   return zoneCarry({
     ...move,
     copy: {
@@ -305,12 +315,21 @@ export function zoneVerdictFor(
       end: copy.end,
       exceptions: copy.recurrence?.exceptions ?? [],
       tzid: seriesZoneOf(copy),
+      endTzid: copy.recurrence ? (copy.end_tzid ?? null) : null,
       allDay: copy.all_day,
     },
     timeZones: calendarZonesOf(calendar),
     endsByDate: endsByDateOf(calendar),
+    endZone: facts?.end_zone ?? true,
+    clearsZone: facts?.clears_zone ?? true,
     today,
   });
+}
+
+/** The zones a whole-series save moved the series onto (stage 13, E7): its
+ *  start's and its end's, as saved; `null` without a zone move. */
+export function zonesMovedTo(move: ZoneMove | null): CarriedZone | null {
+  return move ? { tzid: move.anchorAfter.tzid, end_tzid: move.anchorAfter.endTzid } : null;
 }
 
 /** The key a copy's verdict is kept under, for `zoneOffer`. */
@@ -423,13 +442,46 @@ export function zoneOffer(plan: CarryPlan, verdicts: ReadonlyMap<string, ZoneCar
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /**
- * Why a series does not get the zone, as the clause the offer and the report
- * put after "bekommt die Zeitzone nicht:". `zone` is the series' new zone,
- * named by its city. A rule that cannot move says the rule's own reason, as
- * the zone question does (`dialogs.moveScope.refusal.*`).
+ * The changed fields as the carry question names them, in the plan's order
+ * (143a, E12): the zones by the city of the zone each edge has now (`to`),
+ * "Zeitzone: New York" where both edges changed onto one city, else
+ * "Zeitzone Beginn: …" and "Zeitzone Ende: …" (E7); every other field by its
+ * name.
  */
-export function zoneRefusalText(verdict: ZoneSeriesRefused, zone: string | null, t: Translate): string {
-  const city = zoneCityName(zone);
+export function carryFieldNames(
+  changed: readonly CarryField[],
+  to: CarriedZone | null,
+  t: Translate,
+): string[] {
+  const start = zoneCityName(to?.tzid ?? null);
+  const end = zoneCityName(to?.end_tzid ?? null);
+  const together = changed.includes('start_zone') && changed.includes('end_zone') && start === end;
+  return changed.flatMap((field) => {
+    if (field === 'start_zone') {
+      return [
+        together
+          ? t('dialogs.eventGroupCarry.field.zone', { zone: start })
+          : t('dialogs.eventGroupCarry.field.start_zone', { zone: start }),
+      ];
+    }
+    if (field === 'end_zone') {
+      return together ? [] : [t('dialogs.eventGroupCarry.field.end_zone', { zone: end })];
+    }
+    return [t(`dialogs.eventGroupCarry.field.${field}`)];
+  });
+}
+
+/**
+ * Why a copy does not get the zone, as the clause the offer and the report
+ * put after "bekommt die Zeitzone nicht:". `to` is the changed event's zones
+ * now, named by their city: the start's, the end's where the end's zone is
+ * the one the calendar cannot store. A rule that cannot move says the rule's
+ * own reason, as the zone question does (`dialogs.moveScope.refusal.*`).
+ */
+export function zoneRefusalText(verdict: ZoneSeriesRefused, to: CarriedZone | null, t: Translate): string {
+  const city = zoneCityName(
+    verdict.reason === 'end_zone_not_storable' ? (to?.end_tzid ?? null) : (to?.tzid ?? null),
+  );
   if (verdict.reason === 'rule_cannot_move') {
     return t(`dialogs.moveScope.refusal.${verdict.rule ?? 'unreadable'}`, { clock: city });
   }

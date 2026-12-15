@@ -1,5 +1,5 @@
 {
-  "about": "Carrying a series' zone change to one of its copies (cal_core::zone_carry, DESIGN-series-time-zone.md section 23b and stage 13; decisions 143a to 146a, 120a). Each question is the series before and after its whole-series save (rule, start, zone; null for UTC), the start the applied zone answers left (appliedStart) and how far they moved its occurrences in wall minutes (movedMinutes, summed), the saved length where the end changed (newLengthMs, else null), one copy as its calendar stores it, the zones that calendar stores (timeZones: all, none or a list), whether it stores a series' end as a date (endsByDate) and today. The copy is paired with the series by instants: its occurrence nearest the series' first, less than 12 hours away, both patterns reaching past their starts and ends; it then moves by one wall shift, that occurrence read on the series' old clock plus the series' own shift, minus it read on the copy's clock (shiftMinutes). Failing that, a copy within 12 hours of the series' first new occurrence keeps its instants; else it is off the series' days. It keeps its own clock where that is the series' new one (both UTC, one canonical zone, or the same rules from today on); there, with no shift and its length right, it is unchanged. A shift equal to the copy's own as-the-rule-says or as-they-fall-now gives exactly that answer; any other moves it as a whole. zoneDays is how many days its first occurrence moves for the zone, read on the new clock before and after, a date move after the choice left out (negative is earlier). Refusals: not_a_series, all_day, zone_not_storable, off_pattern, rule_cannot_move with the rule's own reason; row facts first. Written by hand from tzdata's rules; the core, the phone's door and the desktop's WebAssembly door read this file.",
+  "about": "Carrying a series' zone change to one of its copies (cal_core::zone_carry, DESIGN-series-time-zone.md section 23b and stage 13; decisions 143a to 146a, 120a). Each question is the series before and after its whole-series save (rule, start, the start's zone and the end's, endTzid; null for UTC), the start the applied zone answers left (appliedStart) and how far they moved its occurrences in wall minutes (movedMinutes, summed), the saved length where the end changed (newLengthMs, else null), one copy as its calendar stores it (its end's zone too), the zones that calendar stores (timeZones: all, none or a list), whether it stores a series' end as a date (endsByDate), keeps an end zone of its own (endZone, absent: true) and can take a zone away (clearsZone, absent: true), and today. The copy is paired with the series by instants: its occurrence nearest the series' first, less than 12 hours away, both patterns reaching past their starts and ends; it then moves by one wall shift, that occurrence read on the series' old clock plus the series' own shift, minus it read on the copy's clock (shiftMinutes). Failing that, a copy within 12 hours of the series' first new occurrence keeps its instants; else it is off the series' days. It keeps its own clock where that is the series' new one (both UTC, one canonical zone, or the same rules from today on); there, with no shift, its length right and its end written as it stands, it is unchanged. A shift equal to the copy's own as-the-rule-says or as-they-fall-now gives exactly that answer; any other moves it as a whole. zoneDays is how many days its first occurrence moves for the zone, read on the new clock before and after, a date move after the choice left out (negative is earlier). The end's zone is its own value (E7 of DESIGN-event-time-zone.md, stage 3): where the series' end moved to another clock, the copy's end takes the new end zone; where only the start moved, an end on the copy's start's clock (compared canonically) goes with the copy's start, as the editor moves a linked end (E9); otherwise it keeps its own, written as read. An end already on the clock it would take keeps its own name; in a calendar without zones an end that would change takes none instead, one on no clock already stays as read, and nothing is said (K7) (end_tzid). Refusals: not_a_series, all_day, off_pattern, rule_cannot_move with the rule's own reason, then the calendar as the editor's save judges the zones the copy is written with: zone_not_storable (the start's), end_zone_not_storable, end_zone (two clocks where it keeps no end of its own), keeps_zone (a zone taken away where it cannot); row facts first. Written by hand from tzdata's rules; the core, the phone's door and the desktop's WebAssembly door read this file.",
   "rows": [
     {
       "name": "a-true-copy-as-they-fall-now",
@@ -8,12 +8,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=TU",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": 60,
@@ -24,6 +26,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -37,6 +40,7 @@
         "end": "2026-11-02T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -48,12 +52,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -64,6 +70,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -77,6 +84,7 @@
         "end": "2026-11-02T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1380,
         "zoneDays": -1
       }
@@ -88,12 +96,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -104,6 +114,7 @@
           "end": "2027-06-07T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -117,6 +128,7 @@
         "end": "2027-06-07T08:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -128,12 +140,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T22:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T22:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T22:30:00Z",
         "movedMinutes": 60,
@@ -144,6 +158,7 @@
           "end": "2027-06-07T23:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -157,6 +172,7 @@
         "end": "2027-06-07T22:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": -1
       }
@@ -168,12 +184,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-06-07T22:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-06-06T22:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-06-06T22:30:00Z",
         "movedMinutes": -1320,
@@ -184,6 +202,7 @@
           "end": "2027-01-04T23:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -197,6 +216,7 @@
         "end": "2027-01-04T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1320,
         "zoneDays": 0
       }
@@ -208,12 +228,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-06-07T22:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=TU",
           "start": "2027-06-07T22:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-06-07T22:30:00Z",
         "movedMinutes": 120,
@@ -224,6 +246,7 @@
           "end": "2027-01-04T23:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -237,6 +260,7 @@
         "end": "2027-01-05T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 120,
         "zoneDays": 1
       }
@@ -248,12 +272,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T09:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T09:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T09:00:00Z",
         "movedMinutes": 60,
@@ -264,6 +290,7 @@
           "end": "2027-06-07T11:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -277,6 +304,7 @@
         "end": "2027-06-07T10:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -288,12 +316,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -304,6 +334,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -321,12 +352,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -337,6 +370,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -350,6 +384,7 @@
         "end": "2026-11-02T01:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 0,
         "zoneDays": 0
       }
@@ -361,12 +396,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -377,6 +414,7 @@
           "end": "2026-11-03T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -390,6 +428,7 @@
         "end": "2026-11-02T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1440,
         "zoneDays": -1
       }
@@ -401,12 +440,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -417,6 +458,7 @@
           "end": "2027-06-07T23:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -430,6 +472,7 @@
         "end": "2027-06-06T23:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1440,
         "zoneDays": -1
       }
@@ -441,12 +484,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -457,6 +502,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": "Europe/Vienna",
+          "endTzid": "Europe/Vienna",
           "allDay": false
         },
         "timeZones": "all",
@@ -474,12 +520,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": -60,
@@ -490,6 +538,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": "Etc/UTC",
+          "endTzid": "Etc/UTC",
           "allDay": false
         },
         "timeZones": "all",
@@ -507,12 +556,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": -60,
@@ -523,6 +574,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -536,6 +588,7 @@
         "end": "2027-01-04T09:00:00Z",
         "exceptions": [],
         "tzid": null,
+        "end_tzid": null,
         "shiftMinutes": -60,
         "zoneDays": 0
       }
@@ -547,12 +600,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Antarctica/Troll"
+          "tzid": "Antarctica/Troll",
+          "endTzid": "Antarctica/Troll"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 0,
@@ -563,6 +618,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": [
@@ -584,12 +640,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -600,6 +658,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "none",
@@ -618,12 +677,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -634,6 +695,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -652,12 +714,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -668,6 +732,7 @@
           "end": "2027-01-05T00:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": true
         },
         "timeZones": "all",
@@ -686,12 +751,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -702,6 +769,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -721,12 +789,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -737,6 +807,7 @@
           "end": "2027-01-11T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -755,12 +826,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU",
           "start": "2026-11-01T01:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU",
           "start": "2026-11-01T01:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T01:30:00Z",
         "movedMinutes": 60,
@@ -771,6 +844,7 @@
           "end": "2027-03-28T02:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -790,12 +864,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -806,6 +882,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -825,12 +902,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -843,6 +922,7 @@
             "2027-06-21T08:00:00Z"
           ],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -858,6 +938,7 @@
           "2027-06-21T07:00:00Z"
         ],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -869,12 +950,14 @@
         "anchorBefore": {
           "rrule": "FREQ=DAILY",
           "start": "2026-11-03T00:00:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "anchorAfter": {
           "rrule": "FREQ=DAILY",
           "start": "2026-11-03T00:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-03T00:00:00Z",
         "movedMinutes": 360,
@@ -885,6 +968,7 @@
           "end": "2026-11-03T01:00:00Z",
           "exceptions": [],
           "tzid": "America/New_York",
+          "endTzid": "America/New_York",
           "allDay": false
         },
         "timeZones": "all",
@@ -898,6 +982,7 @@
         "end": "2026-11-03T01:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 360,
         "zoneDays": 0
       }
@@ -909,12 +994,14 @@
         "anchorBefore": {
           "rrule": "FREQ=DAILY",
           "start": "2026-11-03T00:00:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "anchorAfter": {
           "rrule": "FREQ=DAILY",
           "start": "2026-11-03T00:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-03T00:00:00Z",
         "movedMinutes": 360,
@@ -925,6 +1012,7 @@
           "end": "2026-11-03T01:00:00Z",
           "exceptions": [],
           "tzid": "America/New_York",
+          "endTzid": "America/New_York",
           "allDay": false
         },
         "timeZones": "all",
@@ -938,6 +1026,7 @@
         "end": "2026-11-03T01:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 360,
         "zoneDays": 0
       }
@@ -949,12 +1038,14 @@
         "anchorBefore": {
           "rrule": "FREQ=DAILY",
           "start": "2026-11-03T00:00:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "anchorAfter": {
           "rrule": "FREQ=DAILY",
           "start": "2026-11-03T00:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-03T00:00:00Z",
         "movedMinutes": 360,
@@ -965,6 +1056,7 @@
           "end": "2026-11-03T01:00:00Z",
           "exceptions": [],
           "tzid": "America/New_York",
+          "endTzid": "America/New_York",
           "allDay": false
         },
         "timeZones": "all",
@@ -978,6 +1070,7 @@
         "end": "2026-11-03T01:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 360,
         "zoneDays": 0
       }
@@ -989,12 +1082,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1008,6 +1103,7 @@
             "2026-11-04T23:30:00Z"
           ],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1024,6 +1120,7 @@
           "2026-11-04T23:30:00Z"
         ],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1380,
         "zoneDays": -1
       }
@@ -1035,12 +1132,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=TU",
           "start": "2027-01-05T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -1051,6 +1150,7 @@
           "end": "2027-06-07T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1064,6 +1164,7 @@
         "end": "2027-06-08T08:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 1500,
         "zoneDays": 0
       }
@@ -1075,12 +1176,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=TU",
           "start": "2026-11-02T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1091,6 +1194,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1104,6 +1208,7 @@
         "end": "2026-11-03T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": -1
       }
@@ -1115,12 +1220,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=TU",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": 60,
@@ -1131,6 +1238,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1144,6 +1252,7 @@
         "end": "2026-11-02T01:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -1155,12 +1264,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T18:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=TU",
           "start": "2027-01-04T18:00:00Z",
-          "tzid": "Asia/Tokyo"
+          "tzid": "Asia/Tokyo",
+          "endTzid": "Asia/Tokyo"
         },
         "appliedStart": "2027-01-04T18:00:00Z",
         "movedMinutes": 480,
@@ -1171,6 +1282,7 @@
           "end": "2027-01-04T19:00:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -1184,6 +1296,7 @@
         "end": "2027-01-04T19:00:00Z",
         "exceptions": [],
         "tzid": "Asia/Tokyo",
+        "end_tzid": "Asia/Tokyo",
         "shiftMinutes": 480,
         "zoneDays": 0
       }
@@ -1195,12 +1308,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -1211,6 +1326,7 @@
           "end": "2027-06-07T08:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1224,6 +1340,7 @@
         "end": "2027-06-07T07:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -1235,12 +1352,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2026-11-02T00:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1251,6 +1370,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -1264,6 +1384,7 @@
         "end": "2026-11-02T01:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -1275,12 +1396,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1291,6 +1414,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -1308,12 +1432,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1324,6 +1450,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -1341,12 +1468,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1357,6 +1486,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1370,6 +1500,7 @@
         "end": "2026-11-02T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -1381,12 +1512,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1397,6 +1530,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1410,6 +1544,7 @@
         "end": "2026-11-02T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1380,
         "zoneDays": -1
       }
@@ -1421,12 +1556,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA",
           "start": "2026-11-03T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA",
           "start": "2026-11-03T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-03T23:30:00Z",
         "movedMinutes": -1380,
@@ -1437,6 +1574,7 @@
           "end": "2026-11-04T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1450,6 +1588,7 @@
         "end": "2026-11-04T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1380,
         "zoneDays": -1
       }
@@ -1461,12 +1600,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA",
           "start": "2026-11-03T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA",
           "start": "2026-11-03T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-03T23:30:00Z",
         "movedMinutes": -1380,
@@ -1477,6 +1618,7 @@
           "end": "2026-11-04T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -1494,12 +1636,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-10-30T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=TU",
           "start": "2027-10-30T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-10-30T23:30:00Z",
         "movedMinutes": 120,
@@ -1510,6 +1654,7 @@
           "end": "2027-10-31T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -1527,12 +1672,14 @@
         "anchorBefore": {
           "rrule": "FREQ=MONTHLY;BYMONTHDAY=14",
           "start": "2027-03-14T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "anchorAfter": {
           "rrule": "FREQ=MONTHLY;BYMONTHDAY=13",
           "start": "2027-03-14T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "appliedStart": "2027-03-14T23:30:00Z",
         "movedMinutes": -60,
@@ -1543,6 +1690,7 @@
           "end": "2027-03-15T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1560,12 +1708,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU",
           "start": "2027-10-31T01:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU",
           "start": "2027-10-31T01:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-10-31T01:30:00Z",
         "movedMinutes": 60,
@@ -1576,6 +1726,7 @@
           "end": "2027-10-31T02:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -1593,12 +1744,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -1609,6 +1762,7 @@
           "end": "2027-04-10T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1627,12 +1781,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -1643,6 +1799,7 @@
           "end": "2027-01-29T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1661,12 +1818,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-11-02T00:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU",
           "start": "2027-11-02T00:00:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "appliedStart": "2027-11-02T00:00:00Z",
         "movedMinutes": -240,
@@ -1677,6 +1836,7 @@
           "end": "2027-11-02T02:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1690,6 +1850,7 @@
         "end": "2027-11-02T02:00:00Z",
         "exceptions": [],
         "tzid": "America/New_York",
+        "end_tzid": "America/New_York",
         "shiftMinutes": -240,
         "zoneDays": 0
       }
@@ -1701,12 +1862,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-11-02T00:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU",
           "start": "2027-11-02T00:00:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "appliedStart": "2027-11-02T00:00:00Z",
         "movedMinutes": -240,
@@ -1717,6 +1880,7 @@
           "end": "2027-11-02T01:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1730,6 +1894,7 @@
         "end": "2027-11-02T01:30:00Z",
         "exceptions": [],
         "tzid": "America/New_York",
+        "end_tzid": "America/New_York",
         "shiftMinutes": -240,
         "zoneDays": 0
       }
@@ -1741,12 +1906,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-11-02T00:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU",
           "start": "2027-11-02T00:00:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "appliedStart": "2027-11-02T00:00:00Z",
         "movedMinutes": -240,
@@ -1757,6 +1924,7 @@
           "end": "2027-11-02T00:00:00Z",
           "exceptions": [],
           "tzid": "America/New_York",
+          "endTzid": "America/New_York",
           "allDay": false
         },
         "timeZones": "all",
@@ -1774,12 +1942,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-03-14T06:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU,MO,TU,WE,TH",
           "start": "2027-03-13T06:30:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "appliedStart": "2027-03-14T06:30:00Z",
         "movedMinutes": -300,
@@ -1790,6 +1960,7 @@
           "end": "2027-03-14T07:30:00Z",
           "exceptions": [],
           "tzid": "America/New_York",
+          "endTzid": "America/New_York",
           "allDay": false
         },
         "timeZones": "all",
@@ -1803,6 +1974,7 @@
         "end": "2027-03-13T07:30:00Z",
         "exceptions": [],
         "tzid": "America/New_York",
+        "end_tzid": "America/New_York",
         "shiftMinutes": -1440,
         "zoneDays": 0
       }
@@ -1814,12 +1986,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1830,6 +2004,7 @@
           "end": "2027-05-03T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1848,12 +2023,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1864,6 +2041,7 @@
           "end": "2026-11-02T01:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1882,12 +2060,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1898,6 +2078,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1911,6 +2092,7 @@
         "end": "2026-11-02T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1380,
         "zoneDays": -1
       }
@@ -1922,12 +2104,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;UNTIL=20261121T233000Z",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;UNTIL=20261121T235959Z",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -1940,6 +2124,7 @@
             "2026-11-04T23:30:00Z"
           ],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -1955,6 +2140,7 @@
           "2026-11-03T23:30:00Z"
         ],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1380,
         "zoneDays": -1
       }
@@ -1966,12 +2152,14 @@
         "anchorBefore": {
           "rrule": "FREQ=DAILY",
           "start": "2027-03-27T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "anchorAfter": {
           "rrule": "FREQ=DAILY",
           "start": "2027-03-27T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "appliedStart": "2027-03-27T23:30:00Z",
         "movedMinutes": -60,
@@ -1982,6 +2170,7 @@
           "end": "2027-03-28T02:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -1995,6 +2184,7 @@
         "end": "2027-03-28T03:30:00Z",
         "exceptions": [],
         "tzid": null,
+        "end_tzid": null,
         "shiftMinutes": -60,
         "zoneDays": 0
       }
@@ -2006,12 +2196,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-10-29T16:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-10-28T16:00:00Z",
-          "tzid": "Asia/Tokyo"
+          "tzid": "Asia/Tokyo",
+          "endTzid": "Asia/Tokyo"
         },
         "appliedStart": "2027-10-28T16:00:00Z",
         "movedMinutes": -1020,
@@ -2022,6 +2214,7 @@
           "end": "2027-10-29T17:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -2035,6 +2228,7 @@
         "end": "2027-10-28T17:00:00Z",
         "exceptions": [],
         "tzid": "Asia/Tokyo",
+        "end_tzid": "Asia/Tokyo",
         "shiftMinutes": -900,
         "zoneDays": -1
       }
@@ -2046,12 +2240,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-10-30T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=TU",
           "start": "2027-10-30T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-10-30T23:30:00Z",
         "movedMinutes": 120,
@@ -2062,6 +2258,7 @@
           "end": "2027-10-31T02:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -2075,6 +2272,7 @@
         "end": "2027-10-31T03:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 120,
         "zoneDays": 0
       }
@@ -2086,12 +2284,14 @@
         "anchorBefore": {
           "rrule": "FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1",
           "start": "2027-01-29T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1",
           "start": "2027-01-29T08:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-29T08:00:00Z",
         "movedMinutes": 60,
@@ -2102,6 +2302,7 @@
           "end": "2027-01-29T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -2115,6 +2316,7 @@
         "end": "2027-01-29T09:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -2126,12 +2328,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=SA,SU",
           "start": "2027-03-27T02:30:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=SU,MO",
           "start": "2027-03-27T01:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-03-27T02:30:00Z",
         "movedMinutes": 300,
@@ -2142,6 +2346,7 @@
           "end": "2027-03-27T03:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -2155,6 +2360,7 @@
         "end": "2027-03-27T02:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -60,
         "zoneDays": 0
       }
@@ -2166,12 +2372,14 @@
         "anchorBefore": {
           "rrule": "FREQ=YEARLY;BYMONTH=3",
           "start": "2027-10-31T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "anchorAfter": {
           "rrule": "FREQ=YEARLY;BYMONTH=3",
           "start": "2027-10-31T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "appliedStart": "2027-10-31T23:30:00Z",
         "movedMinutes": 1380,
@@ -2182,6 +2390,7 @@
           "end": "2027-11-01T00:30:00Z",
           "exceptions": [],
           "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
           "allDay": false
         },
         "timeZones": "all",
@@ -2195,6 +2404,7 @@
         "end": "2027-11-01T00:30:00Z",
         "exceptions": [],
         "tzid": null,
+        "end_tzid": null,
         "shiftMinutes": 1380,
         "zoneDays": 1
       }
@@ -2206,12 +2416,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-01-13T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-01-12T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-13T23:30:00Z",
         "movedMinutes": 60,
@@ -2222,6 +2434,7 @@
           "end": "2027-01-14T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -2235,6 +2448,7 @@
         "end": "2027-01-13T00:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1380,
         "zoneDays": 0
       }
@@ -2246,12 +2460,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-01-13T00:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-01-14T00:30:00Z",
-          "tzid": "America/New_York"
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
         },
         "appliedStart": "2027-01-13T00:30:00Z",
         "movedMinutes": -300,
@@ -2262,6 +2478,7 @@
           "end": "2027-01-13T01:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -2275,6 +2492,7 @@
         "end": "2027-01-14T01:30:00Z",
         "exceptions": [],
         "tzid": "America/New_York",
+        "end_tzid": "America/New_York",
         "shiftMinutes": 1140,
         "zoneDays": 0
       }
@@ -2286,12 +2504,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-01-13T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
           "start": "2027-01-12T23:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-13T23:30:00Z",
         "movedMinutes": 60,
@@ -2302,6 +2522,7 @@
           "end": "2027-01-14T00:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -2315,6 +2536,7 @@
         "end": "2027-01-13T00:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1380,
         "zoneDays": 0
       }
@@ -2326,12 +2548,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2026-11-01T23:30:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
           "start": "2026-11-02T00:30:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2026-11-01T23:30:00Z",
         "movedMinutes": -1380,
@@ -2342,6 +2566,7 @@
           "end": "2026-11-02T00:30:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -2355,6 +2580,7 @@
         "end": "2026-11-02T01:30:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": -1320,
         "zoneDays": -1
       }
@@ -2366,12 +2592,14 @@
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T08:00:00Z",
-          "tzid": null
+          "tzid": null,
+          "endTzid": null
         },
         "anchorAfter": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
           "start": "2027-01-04T09:00:00Z",
-          "tzid": "Europe/Berlin"
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
         },
         "appliedStart": "2027-01-04T08:00:00Z",
         "movedMinutes": 60,
@@ -2382,6 +2610,7 @@
           "end": "2027-06-07T09:00:00Z",
           "exceptions": [],
           "tzid": null,
+          "endTzid": null,
           "allDay": false
         },
         "timeZones": "all",
@@ -2395,8 +2624,758 @@
         "end": "2027-06-07T09:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 120,
         "zoneDays": 0
+      }
+    },
+    {
+      "name": "an-end-that-did-not-change-stays-the-copys",
+      "note": "E7: the series' end stayed on London while its start moved to Berlin; a copy on UTC with an end of its own on Chicago (other rules than Berlin's) moves its start and keeps its end.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": "America/Chicago",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "America/Chicago",
+        "shiftMinutes": 60,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "a-linked-end-goes-with-its-start",
+      "note": "E7 with E9: the series' end stayed on London while its start moved to Berlin; the copy's end stood on its start's clock (UTC), so it goes with the start.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": null,
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "shiftMinutes": 60,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "a-linked-end-goes-with-its-start-where-the-calendar-keeps-no-end",
+      "note": "T4: the copy's calendar keeps no end zone of its own; its end on Etc/UTC stood on its start's clock (no zone, compared canonically), goes with the start, so it stays on one clock and is not refused.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": "Etc/UTC",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z",
+        "endZone": false
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "shiftMinutes": 60,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "a-linked-end-on-another-clock-than-the-series-goes-with-its-start",
+      "note": "E9: the copy stands on Chicago at both edges, another clock than the series' old start; its end goes with its own start to Berlin.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": "America/Chicago",
+          "endTzid": "America/Chicago",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "shiftMinutes": 420,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "an-end-of-its-own-on-utc-stays-beside-a-start-on-another-clock",
+      "note": "E7: the copy's start is on Chicago and its end on UTC, two clocks of its own; its end stays where only the series' start moved, though UTC was the series' old start.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": "America/Chicago",
+          "endTzid": null,
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": null,
+        "shiftMinutes": 420,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "an-end-on-a-name-tzdata-does-not-know-stays-as-read",
+      "note": "3a: the copy's end has a zone of its own on a name tzdata does not know; it stays as read where only the series' start moved.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": "America/Chicago",
+          "endTzid": "W. Europe Standard Time",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "W. Europe Standard Time",
+        "shiftMinutes": 420,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "the-end-moves-to-its-own-new-zone",
+      "note": "E7: the series moved its start to Berlin and its end to London; the copy on UTC takes each.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": null
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": null,
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/London",
+        "shiftMinutes": 60,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "a-copy-on-the-new-start-gets-only-the-new-end",
+      "note": "E7: the copy already stands on Berlin at the series' instants; only its end changes, without a shift.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": null
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Vienna",
+          "endTzid": "Europe/Vienna",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Vienna",
+        "end_tzid": "Europe/London",
+        "shiftMinutes": 0,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "an-end-the-calendar-cannot-store",
+      "note": "E4: the copy's calendar lists Berlin only, and the series' new end zone is London.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": null
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": null,
+          "allDay": false
+        },
+        "timeZones": [
+          "Europe/Berlin"
+        ],
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "end_zone_not_storable"
+      }
+    },
+    {
+      "name": "two-clocks-where-the-calendar-keeps-no-end",
+      "note": "T4: the copy's calendar keeps no end zone of its own; start Berlin and end London would be two clocks.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": null
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": null,
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z",
+        "endZone": false
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "end_zone"
+      }
+    },
+    {
+      "name": "a-copy-on-the-new-start-whose-end-would-be-a-second-clock-where-the-calendar-keeps-no-end",
+      "note": "T4: the copy already stands on Berlin, so only its end would move, to London; its calendar keeps no end zone of its own.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": null
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z",
+        "endZone": false
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "end_zone"
+      }
+    },
+    {
+      "name": "one-clock-where-the-calendar-keeps-no-end",
+      "note": "T4: start and end move to Berlin together; a calendar that keeps no end zone takes that.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": null
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": null,
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z",
+        "endZone": false
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "shiftMinutes": 60,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "to-utc-where-the-calendar-cannot-take-a-zone-away",
+      "note": "H3: the series moved from Berlin to UTC; a copy on Berlin in a calendar that cannot take a zone away does not get it.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": null
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": -60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z",
+        "clearsZone": false
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "keeps_zone"
+      }
+    },
+    {
+      "name": "an-end-moved-in-a-calendar-without-zones-says-nothing",
+      "note": "K7: the series moved its start from Berlin to UTC and its end to London; a copy on UTC in a calendar without zones keeps its clock, and its end takes no zone there, so nothing is said or written.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": -60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": null,
+          "allDay": false
+        },
+        "timeZones": "none",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "an-end-moved-in-a-calendar-without-zones-takes-none",
+      "note": "K7: as the row before, but the copy's row still names Paris for its end; that end would change, so it is written without a zone and nothing is said, and the copy keeps its instants.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": -60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": "Europe/Paris",
+          "allDay": false
+        },
+        "timeZones": "none",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": null,
+        "end_tzid": null,
+        "shiftMinutes": 0,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "an-end-moved-in-a-calendar-without-zones-keeps-a-utc-name-as-read",
+      "note": "K7: as the row before, but the copy's end names Etc/UTC, a spelling of no zone; writing it without one would write nothing new, so nothing is written.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": -60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": "Etc/UTC",
+          "allDay": false
+        },
+        "timeZones": "none",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "to-utc-in-a-calendar-without-zones-takes-both-edges-without-one",
+      "note": "K7: the series moved from Berlin to UTC at both edges; a copy whose row still names Berlin in a calendar without zones takes both edges without a zone, and nothing is said.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": null
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": -60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
+          "allDay": false
+        },
+        "timeZones": "none",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": null,
+        "end_tzid": null,
+        "shiftMinutes": -60,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "an-end-moved-to-utc-where-the-calendar-cannot-take-a-zone-away",
+      "note": "H3: the series moved its start to New York and its end to UTC; the copy on Berlin would lose its end zone, which its calendar cannot take away.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "America/New_York",
+          "endTzid": "Etc/UTC"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 360,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z",
+        "clearsZone": false
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "keeps_zone"
       }
     }
   ]

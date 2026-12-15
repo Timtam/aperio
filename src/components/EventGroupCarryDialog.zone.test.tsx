@@ -64,6 +64,11 @@ const CALENDARS = [
     time_zones: ['America/New_York'],
   },
   { id: 'device', name: 'Gerät', read_only: false, account_id: 'acc-d' },
+  // A plugin's calendar that keeps no end zone of its own (T4; the iPhone's
+  // does too, but holds no series).
+  { id: 'travel', name: 'Reisen', read_only: false, account_id: 'acc-e', end_zone: false },
+  // A plugin's calendar that cannot take a zone away from an event (H3).
+  { id: 'team', name: 'Team', read_only: false, account_id: 'acc-f', clears_zone: false },
 ] as unknown as Calendar[];
 const STORE = { calendars: CALENDARS, colorLabels: [], selectedCalendarIds: new Set(['work']) };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
@@ -137,9 +142,12 @@ function moved(which: 'asRule' | 'asNow', title = STORED.title, laterMs = 0) {
     ...fields(STORED),
     start: move.appliedStart,
     end: saved.end,
-    zone: { tzid: null },
+    zone: { tzid: null, end_tzid: null },
   };
-  const after: CarryableFields = { ...fields(saved), zone: { tzid: 'Europe/Berlin' } };
+  const after: CarryableFields = {
+    ...fields(saved),
+    zone: { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
+  };
   return { answer, saved, move, before, after };
 }
 
@@ -223,6 +231,50 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
     expect(event.occurrence_shift_minutes).toBe(m.answer.movedMinutes);
   });
 
+  /** The series moved with its end onto a zone of its own (E7). */
+  const withEndOn = (m: ReturnType<typeof moved>, endTzid: string): ReturnType<typeof moved> => ({
+    ...m,
+    move: { ...m.move, anchorAfter: { ...m.move.anchorAfter, endTzid } },
+    after: { ...m.after, zone: { tzid: 'Europe/Berlin', end_tzid: endTzid } },
+  });
+
+  it("carries the end's own zone, and names each edge (E7)", async () => {
+    const m = withEndOn(moved('asRule'), 'Europe/London');
+    await openDialog([copyIn('private', 'ev-b')], m);
+    const message = screen.getByText(/^Diese Verabredung liegt noch ein weiteres Mal vor/);
+    expect(message.textContent).toContain(
+      'Die Änderung (Zeitzone Beginn: Berlin, Zeitzone Ende: London) mitziehen?',
+    );
+    fireEvent.click(await carryButton());
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    const { event } = sent()[0];
+    expect(event.tzid).toBe('Europe/Berlin');
+    expect(event.end_tzid).toBe('Europe/London');
+  });
+
+  it('names a copy whose calendar keeps no end zone of its own, and writes nothing (T4)', async () => {
+    const m = withEndOn(moved('asRule'), 'Europe/London');
+    await openDialog([copyIn('travel', 'ev-i')], m);
+    // No copy can take the change: the dialog says why, and can only close.
+    expect(screen.getByText(/^Keine Kopie kann die Änderung bekommen\./).textContent).toContain(
+      'Die Kopie in Reisen bekommt die Zeitzone nicht: dieser Kalender behält für das Ende keine eigene Zeitzone. Ihre Zeiten bleiben.',
+    );
+    expect(screen.queryByRole('button', { name: /^mitziehen$/i })).toBeNull();
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('names a copy whose calendar cannot take its end zone away, and writes nothing (H3)', async () => {
+    // The series' end went from London to UTC; the copy's end is on London.
+    const m = withEndOn(moved('asRule'), 'Etc/UTC');
+    m.move = { ...m.move, anchorBefore: { ...m.move.anchorBefore, endTzid: 'Europe/London' } };
+    m.before = { ...m.before, zone: { tzid: null, end_tzid: 'Europe/London' } };
+    await openDialog([copyIn('team', 'ev-k', { end_tzid: 'Europe/London' })], m);
+    expect(screen.getByText(/^Keine Kopie kann die Änderung bekommen\./).textContent).toContain(
+      'Die Kopie in Team bekommt die Zeitzone nicht: dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Ihre Zeiten bleiben.',
+    );
+    expect(sent()).toHaveLength(0);
+  });
+
   it('carries a changed title with the zone to a copy that takes it', async () => {
     const m = moved('asRule', 'Abendrunde neu');
     await openDialog([copyIn('private', 'ev-b')], m);
@@ -254,12 +306,13 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
   it('leaves a copy alone that already stands as the series does, and does not count it', async () => {
     const m = moved('asNow');
     // Vienna is Berlin's clock (120a); this copy already repeats where the
-    // series now does.
+    // series now does, its end on its start's zone as the readers give it.
     const vienna = copyIn('private', 'ev-v', {
       start: m.saved.start,
       end: m.saved.end,
       recurrence: { ...m.saved.recurrence! },
       tzid: 'Europe/Vienna',
+      end_tzid: 'Europe/Vienna',
     } as Partial<CalendarEvent>);
     const trueCopy = copyIn('device', 'ev-b');
     await openDialog([vienna, trueCopy], m);

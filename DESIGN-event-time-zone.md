@@ -3542,6 +3542,106 @@ Rückfrage festgelegt (Toni kann es
   - **Kein Satz in der Frage vor dem Import.** Die abgelehnten Zeilen sind
     nicht gewählt; die Frage nennt nur, was geschrieben wird.
 
+**3.6 gebaut, Mitziehen im Kern: die Zonen jedes Termins (E12, E7, K4):**
+Die Mitnahme (`plan_carry`) nennt die Zone jedes Randes als eigenes Feld,
+`start_zone` und `end_zone` statt `zone`, verglichen auf der Uhr
+(`named_clock`); ein ganztägiger Termin hat keine, und das zählt nicht als
+Änderung. `carry_onto` schreibt weiter keine Zone; wie eine Kopie sie
+bekommt, urteilt der Kern für jede Kopie:
+  - **Der Beginn einer Serie** rückt ihre Vorkommen und bleibt bei
+    `zone_carry` (143a). Neu: Das Ende zieht dort als eigene Zone mit (E7).
+    Ging das Ende der Serie auf eine andere Uhr, bekommt das Ende der Kopie
+    die neue Zone. Ging nur der Beginn, geht ein Ende auf der Uhr des
+    Beginns der Kopie mit ihm (E9); ein Ende mit eigener Zone bleibt. Ein
+    Ende, das schon auf der Uhr steht, die es bekäme, behält seine Zone
+    (120a). Der Kalender urteilt über beide Ränder wie beim Editor: die
+    Zone des Beginns, die er nicht speichern kann, dann die des Endes (E4),
+    zwei Uhren, wo er kein eigenes Ende behält (T4), eine weggenommene Zone,
+    wo er das nicht kann (H3). Die Frage trägt dafür `endZone` und
+    `clearsZone` des Kalenders, die Antwort `end_tzid`.
+  - **Jede andere Zone** (Beginn und Ende eines Einzeltermins, das Ende
+    einer Serie, das sich allein geändert hat) benennt eine Uhr für
+    Zeitpunkte, die bleiben. Sie urteilt `zones_onto_copy`
+    (`group_copy_zones.rs`, über die Tür der Zonen des Formulars als
+    `ontoCopy`) mit der Regel, mit der der Editor der Kopie eine Wahl nähme
+    (`event_zones_to_save`). Jeder Rand reist für sich und nur, wo er sich
+    geändert hat; ging nur der Beginn, geht ein Ende auf der Uhr des Beginns
+    der Kopie mit (E9). Ein Rand, der schon auf dieser Uhr steht, behält
+    seine Schreibweise (3a); ein Name, den tzdata nicht kennt, steht wie im
+    Editor auf keiner. Zuerst die Zeile: Eine Kopie der anderen Art (K4),
+    eine, die ganztägig bleibt, und eine mit `zones_read_only` (H4)
+    bekommen die Zonen nicht. K4 gilt auch, wo der Beginn einer Serie
+    wechselt: So wird eine Kopie genannt, die Einzeltermin ist, wenn der
+    Termin beim Speichern zur Serie wurde (dann fragt `zone_carry` keine
+    Kopie, weil die Serie vorher keine war). Dann ein Kalender ohne Zonen: nichts, ohne
+    Satz (K7). Dann der Kalender wie oben. Eine Kopie, die mit dem
+    geänderten Termin von ganztägig auf Uhrzeiten wechselt, bekommt beide
+    Zonen (T10).
+
+`ZoneCarryRefusal` gilt für beide Wege und hat fünf neue Gründe:
+`a_series`, `zones_read_only`, `end_zone_not_storable`, `end_zone`,
+`keeps_zone`; `not_a_series` (seit 146a) hat jetzt einen eigenen Satz. Die Mitzieh-Frage nennt die Felder mit `carryFieldNames`:
+„Zeitzone: Berlin“, wo beide Ränder auf dieselbe Stadt gingen, sonst
+„Zeitzone Beginn: Berlin“ und „Zeitzone Ende: London“. Der Satz für ein
+Ende, das der Kalender nicht speichern kann, nennt die Stadt des Endes. Die
+beiden Mitzieh-Dialoge schreiben das Ende einer Serie mit seiner eigenen
+Zone. `zones_onto_copy` fragt noch niemand: Einzeltermine, ein allein
+geändertes Ende einer Serie und die Sätze zu K4 kommen mit 3.8 in die
+Dialoge. `eventZoneForm.json` hat 20 Zeilen dafür, `groupZoneCarry.json`
+18 neue. Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Jeder Rand reist für sich.** Geht nur das Ende auf eine andere Zone,
+    bekommt die Kopie nur das neue Ende. Ihr Beginn bleibt, auch wo er auf
+    einer anderen Uhr steht als der des geänderten Termins.
+  - **Ein verbundenes Ende geht mit dem Beginn** (Prüfrunde 1). Geht nur
+    der Beginn auf eine andere Zone, geht das Ende einer Kopie mit, wo es
+    auf der Uhr ihres Beginns stand, wie der Editor ein verbundenes Ende
+    mitnimmt (E9); ein Ende mit eigener Zone bleibt, und ein Beginn, der
+    schon auf der neuen Uhr steht, nimmt nichts mit (Prüfrunde 2), wie die
+    Wahl im Editor, die dort nichts ändert. Sonst stünde eine
+    Kopie, deren Ende nur dem Beginn folgte (wie bei jeder Kopie vor 3.6
+    und bei jeder Kopie am iPhone), danach auf zwei Uhren, die niemand
+    gewählt hat, und am iPhone würde sie abgelehnt (T4). Umgekehrt nimmt
+    ein Ende den Beginn nie mit: Der Beginn des geänderten Termins ist
+    geblieben. Der Preis: Der Kern sieht nur die Zonen davor und danach,
+    nicht die Wahlen. Hat jemand am geänderten Termin erst den Beginn
+    gewählt (das Ende ging mit) und das Ende dann zurückgestellt, steht
+    eine Kopie, die ihm glich, danach auf einer Uhr, nicht auf zweien.
+  - **Ein Ende, das bleibt, wird geschrieben, wie es gelesen wurde** (3a,
+    Prüfrunde 3), auch ein Name, den tzdata nicht kennt; nur ein Ende, das
+    wechselt, bekommt die Schreibweise der Serie. Der Beginn einer Kopie,
+    die ihre Uhr behält, geht wie seit Stufe 13 durch die Schreibweise der
+    Serie (ein UTC-Alias oder ein unbekannter Name wird keine Zone). Steht
+    daneben ein solches Ende, tragen die beiden danach verschiedene Namen,
+    lesen sich aber als eine Uhr (Prüfrunde 4).
+  - **Eine Kopie wird gefragt, wie ihr eigener Editor eine Wahl nähme.** So
+    gilt beim Mitziehen dieselbe Regel wie im Editor (E4, T4, H3), mit
+    denselben Gründen.
+  - **Eine abgelehnte Kopie bekommt keinen Rand.** Kann ihr Kalender das
+    Ende nicht nehmen, bekommt sie auch den Beginn nicht. Sie wird genannt
+    und bekommt die übrigen Felder (146a). Halb mitgezogen stünde sie auf
+    zwei Uhren, die niemand gewählt hat.
+  - **Ein Kalender ohne Zonen sagt nichts (K7),** wie beim Kopieren, für
+    die Zonen eines Einzeltermins und für das Ende einer Serie: Sie
+    verschieben keinen Zeitpunkt. `zone_carry` schreibt ein Ende, das
+    wechseln würde, dort ohne Zone; eines, das schon keine Uhr nennt
+    (`Etc/UTC`), bleibt wie gelesen, damit nichts Gleiches neu geschrieben
+    wird (Prüfrunden 3 bis 5: `zone_carry` lehnte eine solche Kopie wegen
+    ihres Endes ab, dann ließ es das Ende auf seiner alten Zone).
+    `zones_onto_copy` lässt eine Kopie in einem solchen Kalender, wie sie
+    ist, mit beiden Rändern. Geht der Beginn einer Serie auf eine Zone, lehnt
+    `zone_carry` eine solche Kopie weiter ab (seit Stufe 13): Ihre
+    Vorkommen rückten auf eine Uhr, die der Kalender nicht hält.
+  - **Wechselt der Beginn einer Serie, nimmt `zone_carry` beide Ränder
+    einer Kopie, die Serie ist;** `zones_onto_copy` nimmt das Ende einer
+    Serie nur, wo es sich allein geändert hat, und nennt eine Kopie, die
+    Einzeltermin ist (K4). So urteilt über jeden Rand einer Serie genau
+    eine Stelle. Die beiden vergleichen „schon auf dieser Uhr“ verschieden:
+    `zone_carry` wie zwischen Serien (dieselben Regeln ab heute, 120a: Wien
+    bleibt Wien neben Berlin), `zones_onto_copy` wie der Editor bei der Wahl
+    einer Stadt (kanonisch, 3a; die Regeln kennt der Kern nur mit dem
+    Merkmal `zones`). Ein Zeitpunkt ändert sich dadurch nie, nur der Name
+    der Zone eines Endes, das sich allein geändert hat.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

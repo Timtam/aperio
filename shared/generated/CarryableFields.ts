@@ -6,9 +6,9 @@ import type { CarriedZone } from "./CarriedZone";
  */
 export type CarryableFields = { title: string, start: string, end: string, all_day: boolean, location: string | null, description: string | null, 
 /**
- * The zone a timed series repeats on (DESIGN-series-time-zone.md, stage
- * 13, 143a); absent for anything else: a single event, an all-day
- * series. A change of it is named, never copied: each copy is asked how
- * it takes the zone (`cal_core::zone_carry`).
+ * The zones of a timed event, a single or a series (E12, E7; for a
+ * series since stage 13, 143a); absent for an all-day one. A change of
+ * them is named, never copied: each copy is asked how it takes them
+ * (`cal_core::zone_carry`, `cal_core::zones_onto_copy`).
  */
 zone?: CarriedZone, };

@@ -42,6 +42,16 @@ timeZones: "all" | "none" | Array<string>,
  */
 endsByDate: boolean, 
 /**
+ * The copy's calendar keeps an end zone of its own
+ * (`Calendar::end_zone`, T4). JSON without the field reads `true`.
+ */
+endZone?: boolean, 
+/**
+ * The copy's calendar can take a zone away (`Calendar::clears_zone`,
+ * H3). JSON without the field reads `true`.
+ */
+clearsZone?: boolean, 
+/**
  * Today, from the surface's clock: the rule groups are compared from it
  * on (120a, 123a).
  */

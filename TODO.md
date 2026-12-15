@@ -1205,8 +1205,12 @@ Vorschläge sind nicht aufgenommen.
       Die Importliste wählt eine Zeile ab, deren Zone der Kalender nicht
       speichern kann, nennt den Grund und importiert den Rest; danach bleibt
       sie offen und nennt die gewählten, die ausblieben, mit den Auswegen
-      anderer Kalender oder Zeitzone im Editor (K3).
-      Offen: 3.6 bis 3.9 und die Live-Messungen.
+      anderer Kalender oder Zeitzone im Editor (K3). 3.6 gebaut: Der Kern
+      nennt beim Mitziehen die Zone jedes Randes eigens, das Ende einer
+      Serie zieht als eigene Zone mit (E7), und er urteilt für jede Kopie,
+      ob sie die Zonen eines Einzeltermins nehmen kann, wie ihr Editor eine
+      Wahl nähme (E12, K4); die Dialoge fragen es mit 3.8.
+      Offen: 3.7 bis 3.9 und die Live-Messungen.
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone

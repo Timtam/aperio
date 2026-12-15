@@ -31,11 +31,15 @@
 //! has a scope switch drop the whole series' answer (H11) and name the
 //! picks it leaves behind (H12), and the view say why a zone is only read
 //! (H13). Stage 3 (3.3) judges a row going into a calendar outside an
-//! editor by the same rule ([`zones_into_calendar`]).
+//! editor by the same rule ([`zones_into_calendar`]), and 3.6 the zones a
+//! copy takes when a change is carried to it
+//! ([`crate::zones_onto_copy`]).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::group_carry::{CarriedZone, CarryField};
+use crate::group_copy_zones::CopyZones;
 use crate::rrule_parts::end_is_a_day;
 use crate::{canonical_zone, named_clock, one_clock, read_zone, series_clock_zone, CalendarZones};
 
@@ -741,6 +745,21 @@ pub enum EventZoneQuestion {
         #[serde(default)]
         calendar: Option<EventZoneCalendar>,
     },
+    /// The zones a copy takes when a change is carried to it (stage 3,
+    /// 3.6: E12, E7, K4): answers [`CopyZones`]
+    /// ([`crate::zones_onto_copy`]). `after` is the changed event's zones
+    /// (`CarryableFields::zone`, absent where it is all-day now), `changed`
+    /// the plan's fields, `repeats` whether the changed event is a series.
+    OntoCopy {
+        #[serde(default)]
+        after: Option<CarriedZone>,
+        changed: Vec<CarryField>,
+        #[serde(default)]
+        repeats: bool,
+        copy: EventZoneOpened,
+        #[serde(default)]
+        calendar: Option<EventZoneCalendar>,
+    },
 }
 
 /// The answer to an [`EventZoneQuestion`], in the shape its op names.
@@ -755,6 +774,7 @@ pub enum EventZoneAnswer {
     Spell(String),
     Choose(ZoneChosen),
     Switch(ZoneSwitched),
+    OntoCopy(CopyZones),
 }
 
 /// Answers one question; `None` where an instant is not RFC 3339, and for a
@@ -786,6 +806,19 @@ pub fn event_zone_form(question: &EventZoneQuestion) -> Option<EventZoneAnswer> 
         EventZoneQuestion::IntoCalendar { row, calendar } => {
             zones_into_calendar(row, calendar.as_ref()).map(EventZoneAnswer::Save)
         }
+        EventZoneQuestion::OntoCopy {
+            after,
+            changed,
+            repeats,
+            copy,
+            calendar,
+        } => Some(EventZoneAnswer::OntoCopy(crate::zones_onto_copy(
+            after.as_ref(),
+            changed,
+            *repeats,
+            copy,
+            calendar.as_ref(),
+        ))),
     }
 }
 
@@ -5526,6 +5559,20 @@ mod contract {
             "an-instant-that-is-not-rfc-3339-answers-null",
             "into-calendar-a-zone-the-list-lacks-is-refused",
             "into-calendar-without-zones-takes-none-k7",
+            "onto-copy-a-single-takes-both-zones",
+            "onto-copy-only-the-end-travels",
+            "onto-copy-a-series-whose-start-zone-changed-leaves-its-end-to-the-zone-carry",
+            "onto-copy-a-linked-end-goes-with-its-start",
+            "onto-copy-a-start-already-there-leaves-its-linked-end",
+            "onto-copy-an-end-of-its-own-stays-where-only-the-start-changed",
+            "onto-copy-a-linked-end-follows-where-the-calendar-keeps-no-end",
+            "onto-copy-a-single-copy-of-a-new-series-is-refused-k4",
+            "onto-copy-a-name-tzdata-does-not-know-is-on-no-clock",
+            "onto-copy-a-series-copy-of-a-single-is-refused-k4",
+            "onto-copy-a-copy-turning-timed-takes-both-zones-t10",
+            "onto-copy-two-clocks-where-the-calendar-keeps-no-end",
+            "onto-copy-a-zone-taken-away-where-the-calendar-cannot",
+            "onto-copy-a-calendar-without-zones-says-nothing-k7",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),
@@ -5543,6 +5590,7 @@ mod contract {
             "switch",
             "keepRuleZone",
             "intoCalendar",
+            "ontoCopy",
         ] {
             assert!(
                 rows.iter().any(|r| r["question"]["op"] == op),

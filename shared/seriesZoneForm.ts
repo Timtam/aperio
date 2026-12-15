@@ -165,6 +165,7 @@ interface SeriesLike {
   all_day: boolean;
   recurrence?: { rrule: string } | null;
   tzid?: string | null;
+  end_tzid?: string | null;
 }
 
 /** Whether a row is a series with times of day: the only kind a zone is
@@ -197,8 +198,9 @@ export function seriesZoneChanged(stored: SeriesLike, saved: SeriesLike): boolea
 /**
  * How a whole-series save moved a series onto another zone, for the carry to
  * its copies (stage 13, 143a; `cal_core::zone_carry`): the series as stored
- * and as saved, where the session's zone answers left its start, how far they
- * moved its occurrences, and the saved length where the save changed it.
+ * and as saved (its start's zone and its end's, E7), where the session's
+ * zone answers left its start, how far they moved its occurrences, and the
+ * saved length where the save changed it.
  */
 export interface ZoneMove {
   anchorBefore: SeriesFacts;
@@ -225,6 +227,8 @@ export function zoneMoveOf(
     rrule: row.recurrence?.rrule ?? '',
     start: row.start,
     tzid: seriesZoneOf(row),
+    // The end's zone, its own value (E7).
+    endTzid: row.recurrence ? (row.end_tzid ?? null) : null,
   });
   const storedLength = Date.parse(stored.end) - Date.parse(stored.start);
   const savedLength = Date.parse(saved.end) - Date.parse(saved.start);

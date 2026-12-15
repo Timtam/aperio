@@ -18,6 +18,10 @@ start: string, end: string,
  */
 exceptions: Array<string>, 
 /**
- * The zone name it stores; `None` for none (UTC).
+ * The start's zone name; `None` for none (UTC).
  */
-tzid: string | null, allDay: boolean, };
+tzid: string | null, 
+/**
+ * The end's zone name, as the readers give it; `None` for none (UTC).
+ */
+endTzid: string | null, allDay: boolean, };

@@ -35,10 +35,11 @@ import {
   removeOriginalAfterCopy,
   seriesIdAfterSave,
   textFields,
-  zoneCityName,
+  carryFieldNames,
   zoneOffer,
   zoneRefusalText,
   zoneVerdictFor,
+  zonesMovedTo,
   type CarryField,
   type ZoneCarry,
   type ZoneMove,
@@ -269,22 +270,13 @@ export function EventGroupCarryDialog({
 
   // A series' zone carried to its copies (stage 13): the offer from each
   // copy's verdict as read before the dialog opened.
-  const zoneTo = zoneMove?.anchorAfter.tzid ?? null;
+  const zonesTo = useMemo(() => zonesMovedTo(zoneMove), [zoneMove]);
   const offer = useMemo(
     () =>
-      scope === 'series' && zoneMove && zoneVerdicts && plan.changed.includes('zone')
+      scope === 'series' && zoneMove && zoneVerdicts && plan.changed.includes('start_zone')
         ? zoneOffer(plan, new Map(Object.entries(zoneVerdicts)))
         : null,
     [scope, zoneMove, zoneVerdicts, plan],
-  );
-  /** A changed field as the message names it: the zone by the city of the
-   *  series' new zone, first (143a). */
-  const fieldName = useCallback(
-    (field: CarryField) =>
-      field === 'zone'
-        ? t('dialogs.eventGroupCarry.field.zone', { zone: zoneCityName(zoneTo) })
-        : t(`dialogs.eventGroupCarry.field.${field}`),
-    [t, zoneTo],
   );
   /** Why each copy that does not get the zone does not, as the offer says it
    *  before the carry: the series refused with their reason, then the copies
@@ -296,7 +288,7 @@ export function EventGroupCarryDialog({
             ...offer.refused.map(({ target, verdict }) =>
               t('dialogs.eventGroupCarry.zoneRefused', {
                 calendar: calendarName(target.calendar_id),
-                reason: zoneRefusalText(verdict, zoneTo, t),
+                reason: zoneRefusalText(verdict, zonesTo, t),
               }),
             ),
             // Where the save also changed the series' times, the sentence says
@@ -312,7 +304,7 @@ export function EventGroupCarryDialog({
             ),
           ]
         : [],
-    [offer, plan.changed, t, calendarName, zoneTo],
+    [offer, plan.changed, t, calendarName, zonesTo],
   );
   /** The offer's message: the question, then how far the copies move and how
    *  many do not get the zone. One element, so the dialog's description says
@@ -320,7 +312,8 @@ export function EventGroupCarryDialog({
   const offerMessage = useMemo(() => {
     const question = t('dialogs.eventGroupCarry.message', {
       count: offer ? offer.targets.length : plan.targets.length,
-      fields: plan.changed.map(fieldName).join(', '),
+      // The zones by the city of the series' new zones, first (143a, E7).
+      fields: carryFieldNames(plan.changed, zonesTo, t).join(', '),
     });
     if (!offer) return question;
     const days = offer.days.map(({ days: moved, count }) =>
@@ -340,7 +333,7 @@ export function EventGroupCarryDialog({
         ? [t('dialogs.eventGroupCarry.zoneRefusedCount', { count: refusedCount })]
         : [];
     return [question, ...days, ...refused].join(' ');
-  }, [offer, plan, fieldName, t]);
+  }, [offer, plan, zonesTo, t]);
 
   // After a partial carry, only what is still outstanding.
   const targets = pending ?? offer?.targets ?? plan.targets;
@@ -752,9 +745,9 @@ export function EventGroupCarryDialog({
                   rrule: verdict.rrule,
                   exceptions: verdict.exceptions,
                 },
-                // The zone of the start and of the end alike (T1).
+                // The zone of the start, and of the end as its own (E7).
                 tzid: verdict.tzid,
-                end_tzid: verdict.tzid,
+                end_tzid: verdict.end_tzid,
                 ...(verdict.shiftMinutes !== 0
                   ? { occurrence_shift_minutes: verdict.shiftMinutes }
                   : {}),
@@ -791,7 +784,7 @@ export function EventGroupCarryDialog({
             } else {
               // A series that cannot take the zone keeps its times and zone,
               // and still gets its text (146a); either way it is named.
-              const reason = zoneRefusalText(verdict as ZoneSeriesRefused, zoneTo, t);
+              const reason = zoneRefusalText(verdict as ZoneSeriesRefused, zonesTo, t);
               const calendar = calendarName(target.calendar_id);
               if (texts.length === 0) {
                 zoneLines.push(

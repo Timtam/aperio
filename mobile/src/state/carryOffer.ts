@@ -1,7 +1,8 @@
 import {
-  zoneCityName,
+  carryFieldNames,
   zoneOffer,
   zoneRefusalText,
+  type CarriedZone,
   type CarryField,
   type CarryPlan,
   type CarryScope,
@@ -26,7 +27,7 @@ export function carryOfferOf(
   zoneMoved: boolean,
   zoneVerdicts: Record<string, ZoneCarry> | null,
 ): CarryOffer | null {
-  return scope === 'series' && zoneMoved && zoneVerdicts && plan.changed.includes('zone')
+  return scope === 'series' && zoneMoved && zoneVerdicts && plan.changed.includes('start_zone')
     ? zoneOffer(plan, new Map(Object.entries(zoneVerdicts)))
     : null;
 }
@@ -41,22 +42,18 @@ export function carryOfferOf(
 function carryOfferText(input: {
   plan: Plan;
   offer: CarryOffer | null;
-  /** The series' new zone, named by its city. */
-  zoneTo: string | null;
+  /** The series' new zones (`zonesMovedTo`), named by their city. */
+  zonesTo: CarriedZone | null;
   calendarName: (id: string) => string;
   t: Translate;
 }): { offerMessage: string; zoneReasons: string[] } {
-  const { plan, offer, zoneTo, calendarName, t } = input;
-  const fieldName = (field: CarryField) =>
-    field === 'zone'
-      ? t('dialogs.eventGroupCarry.field.zone', { zone: zoneCityName(zoneTo) })
-      : t(`dialogs.eventGroupCarry.field.${field}`);
+  const { plan, offer, zonesTo, calendarName, t } = input;
   const zoneReasons = offer
     ? [
         ...offer.refused.map(({ target, verdict }) =>
           t('dialogs.eventGroupCarry.zoneRefused', {
             calendar: calendarName(target.calendar_id),
-            reason: zoneRefusalText(verdict, zoneTo, t),
+            reason: zoneRefusalText(verdict, zonesTo, t),
           }),
         ),
         // Where the save also changed the series' times, the sentence says
@@ -74,7 +71,7 @@ function carryOfferText(input: {
     : [];
   const question = t('dialogs.eventGroupCarry.message', {
     count: offer ? offer.targets.length : plan.targets.length,
-    fields: plan.changed.map(fieldName).join(', '),
+    fields: carryFieldNames(plan.changed, zonesTo, t).join(', '),
   });
   if (!offer) return { offerMessage: question, zoneReasons };
   const days = offer.days.map(({ days: moved, count }) =>
@@ -108,7 +105,7 @@ export function carryQuestion(input: {
   plan: Plan;
   offer: CarryOffer | null;
   scope: CarryScope;
-  zoneTo: string | null;
+  zonesTo: CarriedZone | null;
   calendarName: (id: string) => string;
   t: Translate;
 }): { nothingToCarry: boolean; message: string } {

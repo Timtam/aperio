@@ -1598,7 +1598,9 @@
         "all_day": "ganztägig",
         "location": "Ort",
         "description": "Beschreibung",
-        "zone": "Zeitzone: {{zone}}"
+        "zone": "Zeitzone: {{zone}}",
+        "start_zone": "Zeitzone Beginn: {{zone}}",
+        "end_zone": "Zeitzone Ende: {{zone}}"
       },
       "carry": "Mitziehen",
       "keep": "Andere unverändert lassen",
@@ -1635,8 +1637,14 @@
       "zoneNotASeriesTimes": "Die Kopie in {{calendar}} ist dort keine Serie; Zeitzone, Beginn und Ende der Serie gelten für sie nicht.",
       "zoneRefusal": {
         "zone_not_storable": "dieser Kalender kann die Zeitzone {{zone}} nicht speichern",
+        "end_zone_not_storable": "dieser Kalender kann die Zeitzone {{zone}} für das Ende nicht speichern",
+        "end_zone": "dieser Kalender behält für das Ende keine eigene Zeitzone",
+        "keeps_zone": "dieser Kalender kann einem Termin seine Zeitzone nicht nehmen",
         "off_pattern": "ihre Termine liegen nicht an den Tagen der Serie",
-        "all_day": "sie ist dort ganztägig"
+        "all_day": "sie ist dort ganztägig",
+        "a_series": "sie ist dort eine Serie",
+        "not_a_series": "sie ist dort keine Serie",
+        "zones_read_only": "ihre Zeitzone kann Aperio dort nur lesen"
       },
       "nothingToCarry": "Keine Kopie kann die Änderung bekommen.",
       "changedWithoutZone": "Die Kopie in {{calendar}} wurde ohne die Zeitzone geändert: {{reason}}.",

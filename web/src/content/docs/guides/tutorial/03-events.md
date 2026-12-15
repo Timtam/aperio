@@ -450,11 +450,19 @@ the time zone of its edge:
   new time zone and afterwards lies like the series: at the same time of day
   and moved by the same days, even if it starts in the other half of the
   year. If it was at a different time before, it keeps that distance. A copy
-  that already lies that way keeps its times and gets only a changed title,
-  location or description. If a copy cannot take the time
-  zone, its times stay; title, location and description still go along, and
-  Aperio says why. A copy that is not a series there gets the title, location
-  and description; the series' time zone, start and end do not apply to it.
+  that already lies that way keeps its times and gets only the other
+  changes. If a copy cannot take the time zone, its times stay; title,
+  location and description still go along, and Aperio says why. A copy that
+  is not a series there gets the title, location and description; the
+  series' time zone, start and end do not apply to it.
+- When you change a grouped series' time zone this way, the end of each
+  copy that takes the time zone follows these rules: if the series' end
+  moves to a new time zone as well, the copy's end gets it. If it differs
+  from the start's, the list names "start time zone" and "end time zone"
+  one by one. If the series' end keeps its time zone, the copy's end keeps
+  its own. Only an end that was on the copy's start's time zone changes with
+  that start. In a calendar that stores no time zones, an end that would
+  change gets none, and Aperio says nothing about it.
 - Where a time you typed does not exist on that day in its time zone, because
   the clocks go forward, Aperio says so at the field. It saves only with
   another time.

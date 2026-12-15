@@ -244,6 +244,7 @@ import {
   carryTargetKey,
   seriesZoneChanged,
   zoneMoveOf,
+  zonesMovedTo,
   zoneOffer,
   zoneVerdictFor,
   type CarryableFields,
@@ -1439,11 +1440,14 @@ export default function EventEditorModal({
                 Date.parse(zoneMove.appliedStart) +
                   (Date.parse(saved.end) - Date.parse(saved.start)),
               ).toISOString(),
-              zone: { tzid: zoneMove.anchorBefore.tzid },
+              zone: { tzid: zoneMove.anchorBefore.tzid, end_tzid: zoneMove.anchorBefore.endTzid },
             }
           : fieldsOf(saved);
         const after: CarryableFields = zoneMove
-          ? { ...fieldsOf(edited), zone: { tzid: zoneMove.anchorAfter.tzid } }
+          ? {
+              ...fieldsOf(edited),
+              zone: { tzid: zoneMove.anchorAfter.tzid, end_tzid: zoneMove.anchorAfter.endTzid },
+            }
           : fieldsOf(edited);
         const plan = planCarry(
           group,
@@ -1462,7 +1466,7 @@ export default function EventEditorModal({
         // the ones that cannot take it (146a). A copy whose read fails has no
         // verdict and counts as one to write; the carry reads it again.
         let zoneVerdicts: Record<string, ZoneCarry> | null = null;
-        if (zoneMove && plan.changed.includes('zone')) {
+        if (zoneMove && plan.changed.includes('start_zone')) {
           const today = new Date().toISOString();
           const verdicts = new Map<string, ZoneCarry>();
           for (const target of plan.targets) {
@@ -1505,7 +1509,7 @@ export default function EventEditorModal({
           plan,
           offer: carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts),
           scope,
-          zoneTo: zoneMove?.anchorAfter.tzid ?? null,
+          zonesTo: zonesMovedTo(zoneMove),
           calendarName: (id) => cals.find((c) => c.id === id)?.name ?? id,
           t,
         });
