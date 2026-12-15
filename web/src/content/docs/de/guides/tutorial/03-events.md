@@ -552,9 +552,11 @@ der Zeitzone ihres Randes:
   ersten Termin ab hier. Gespeichert beginnen diese Termine als eigene Serie
   auf der gewählten Zeitzone, und die früheren behalten ihre Zeitzone und ihre
   Tage. Ist es der erste Termin der Serie, ändert sich die ganze Serie. Liegt
-  die Serie in einer Termingruppe, fragt Aperio nach einer hier gewählten
-  Zeitzone am Beginn vorerst nicht, ob die anderen Kopien die Änderungen
-  mitnehmen.
+  die Serie in einer Termingruppe, fragt Aperio, ob die anderen Kopien die
+  Änderungen samt Zeitzone mitnehmen: Jede Kopie, die sich wiederholt,
+  wechselt ab derselben Stelle auf sie, wie bei der ganzen Serie, und eine
+  Kopie, die ein einzelner Termin ist, bekommt nur die Verschiebung, die du
+  selbst gemacht hast, nicht die Zeitzone.
   Bekommen die Termine
   Uhrzeiten, wo die Serie ganztägig war, nehmen sie die Zeitzone deines
   Geräts, auch wenn du dabei die Wiederholung ausschaltest.
@@ -738,13 +740,18 @@ Datum oder der neuen Uhrzeit wandern kann, wird einmal genannt, bevor Sie
 entscheiden, und bleibt, wie sie ist. Jede andere Kopie wird so geändert, auch
 wo sonst nichts von der Änderung für sie gilt, damit sie bei der Verabredung
 bleibt. Eine allein geänderte Zeitzone am Ende geht an die späteren Vorkommen
-jeder Kopie. Geben Sie ganztägigen Vorkommen eine Uhrzeit, bekommen die Kopien
-deren Zeitzonen mit den Uhrzeiten, wie bei der ganzen Serie (siehe oben). Eine
-Kopie, die die Zeitzonen nicht nehmen kann, bekommt die übrigen Änderungen ohne
-die Zeitzonen, und Aperio nennt sie mit dem Grund, bevor Sie entscheiden. Eine
-Serie, die so eine Uhrzeit bekäme, bleibt dann ganztägig und bekommt nur Titel,
-Ort und Beschreibung; eine Kopie, die ein einzelner Termin ist, bekommt ihre
-Uhrzeiten.
+jeder Kopie, ebenso eine gewählte Zeitzone am Beginn: Die Vorkommen wechseln ab
+der Stelle, an der die Kopie geteilt wird, auf sie, wie bei der ganzen Serie,
+und Aperio sagt, um wie viele Tage sie dabei rücken, wo sie es tun. Geben Sie
+ganztägigen Vorkommen eine Uhrzeit, bekommen die Kopien deren Zeitzonen mit den
+Uhrzeiten, wie bei der ganzen Serie (siehe oben). Eine Kopie, die die
+Zeitzonen nicht nehmen kann, nennt Aperio mit dem Grund, bevor Sie
+entscheiden. Eine Serie behält dann ihre Zeiten, wo Sie eine Zeitzone am
+Beginn gewählt oder den Vorkommen eine Uhrzeit gegeben haben, und bekommt nur
+Titel, Ort und Beschreibung; sonst bekommt sie die übrigen Änderungen ohne die
+Zeitzonen. Eine Kopie, die ein einzelner Termin ist, bekommt ihre Uhrzeiten,
+und von einer gewählten Zeitzone am Beginn nur die Verschiebung, die Sie
+selbst gemacht haben.
 
 Der Dialog sagt jedes Mal dazu, welche Vorkommen betroffen sind. Und wo ein
 Umfang NEUE Einträge erzeugt, werden die anschließend wieder miteinander

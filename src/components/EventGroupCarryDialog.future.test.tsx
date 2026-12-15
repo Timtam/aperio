@@ -2,10 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import {
+  answeredTail,
   carryTargetKey,
+  futureCopiesBeforeOffer,
+  planSeriesSplit,
+  tailZoneMove,
   type CarryableFields,
   type EventGroup,
   type FutureCopiesAsked,
+  type ZoneAnswer,
+  type ZoneMove,
 } from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
@@ -1071,5 +1077,213 @@ describe('EventGroupCarryDialog → a copy whose series would lose occurrences (
     expect(announced[0]).toMatch(/Nicht geändert: Familie\.|Not changed: Familie\./);
     expect(announced[0]).toMatch(/Der Server antwortet nicht/);
     expect(screen.getByRole('alert').textContent).toMatch(/Der Server antwortet nicht/);
+  });
+});
+
+describe('EventGroupCarryDialog → a zone picked for "this and all following" (3.9d-2: K5, K8, K13)', () => {
+  const BERLIN = 'Europe/Berlin';
+  const NEW_YORK = 'America/New_York';
+  const HOUR = 60 * 60 * 1000;
+  /** The anchor: weekly from two weeks before the cut, 10:00 in Berlin. */
+  const SERIES = {
+    ...COPY,
+    id: 'ev-a',
+    calendar_id: 'work',
+    start: '2026-08-10T08:00:00.000Z',
+    end: '2026-08-10T09:00:00.000Z',
+    tzid: BERLIN,
+    end_tzid: BERLIN,
+  };
+  const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
+
+  /** The tail moved onto New York at the cut, its instants kept (or its
+   *  wall time, 10:00 there), then `laterMin` minutes later, retitled: the
+   *  move the editor hands the carry, and the fields before and after. */
+  function tailOntoNewYork(options: { keepWall?: boolean; laterMin?: number } = {}) {
+    const { keepWall = false, laterMin = 0 } = options;
+    const plan = planSeriesSplit(SERIES, CUT, []);
+    if (plan === null) throw new Error('plan');
+    const answer: ZoneAnswer = {
+      start: keepWall ? later(CUT, 6 * HOUR) : CUT,
+      rrule: 'FREQ=WEEKLY;COUNT=10',
+      exceptions: [],
+      movedMinutes: keepWall ? 0 : -360,
+    };
+    const answered = answeredTail({
+      master: SERIES,
+      plan,
+      cutoffIso: CUT,
+      rows: [],
+      answer,
+      ruleClock: { tzid: NEW_YORK },
+      endsByDate: false,
+    });
+    if (answered === undefined) throw new Error('answered');
+    const saved = {
+      ...answered.series,
+      start: later(answered.series.start, laterMin * 60_000),
+      end: later(answered.series.end, laterMin * 60_000),
+      tzid: NEW_YORK,
+      end_tzid: NEW_YORK,
+    };
+    const move = tailZoneMove({ master: SERIES, plan, cutoffIso: CUT, saved, answer });
+    if (move === null) throw new Error('move');
+    const before: CarryableFields = {
+      ...STOOD,
+      start: move.appliedStart,
+      end: later(move.appliedStart, HOUR),
+      zone: { tzid: BERLIN, end_tzid: BERLIN },
+    };
+    const after: CarryableFields = {
+      ...STOOD,
+      title: 'Wochenplanung kurz',
+      start: saved.start,
+      end: saved.end,
+      zone: { tzid: NEW_YORK, end_tzid: NEW_YORK },
+    };
+    return { move, before, after };
+  }
+
+  /** What the editor asks before the offer, through the core, for the copy
+   *  on file. */
+  async function asked(move: ZoneMove, before: CarryableFields, after: CarryableFields) {
+    return futureCopiesBeforeOffer({
+      plan: {
+        changed: [
+          'title',
+          'start_zone',
+          'end_zone',
+          ...(Date.parse(after.start) !== Date.parse(before.start) ? (['start', 'end'] as const) : []),
+        ],
+        targets: [{ calendar_id: 'private', event_id: 'ev-b', title: 'Wochenplanung', writable: true }],
+      },
+      cutoffIso: CUT,
+      before,
+      after,
+      repeats: true,
+      zoneMove: move,
+      calendarOf: (id) => CALENDARS.find((c) => c.id === id),
+      read: async () => copyOnFile.current as typeof COPY & { end: string },
+      rowsOf: async () => [],
+      today: '2026-08-01T12:00:00.000Z',
+      device: { zone: BERLIN, unusable: [] },
+    });
+  }
+
+  async function carryOnto(
+    { move, before, after }: ReturnType<typeof tailOntoNewYork>,
+    future: FutureCopiesAsked | null,
+  ) {
+    const { EventGroupCarryDialog } = await import('./EventGroupCarryDialog');
+    render(
+      <EventGroupCarryDialog
+        isOpen
+        onClose={() => {}}
+        group={GROUP}
+        anchor={ANCHOR}
+        before={before as unknown as CarryableFields}
+        after={after as unknown as CarryableFields}
+        scope="future"
+        occurrence={CUT}
+        successor={SUCCESSOR}
+        zoneMove={move}
+        future={future}
+      />,
+    );
+  }
+  const carryButton = () => screen.findByRole('button', { name: /mitziehen|carry over/i });
+  const key = carryTargetKey({ calendar_id: 'private', event_id: 'ev-b' });
+
+  it("cuts a copy at its own cut and writes its new part on the clock picked, the zone named first", async () => {
+    copyOnFile.current = { ...SERIES, id: 'ev-b', calendar_id: 'private' };
+    const tail = tailOntoNewYork();
+    const future = await asked(tail.move, tail.before, tail.after);
+    expect(future.kinds).toEqual({ [key]: 'split' });
+    expect(future.verdicts[key]).toMatchObject({ outcome: 'changed', tzid: NEW_YORK });
+    await carryOnto(tail, future);
+    const message = screen.getByText(/^Diese Verabredung liegt noch ein weiteres Mal vor|^This appointment exists/);
+    expect(message.textContent).toMatch(/Zeitzone: New York|time zone: New York/);
+    fireEvent.click(await carryButton());
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    expect(request).toMatchObject({
+      title: 'Wochenplanung kurz',
+      start: CUT,
+      tzid: NEW_YORK,
+      end_tzid: NEW_YORK,
+      recurrence: { rrule: 'FREQ=WEEKLY;COUNT=8' },
+      send_invitations: false,
+    });
+    expect(request).not.toHaveProperty('id');
+    // The head keeps its clock; only its rule is cut short.
+    const head = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    expect(head).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: BERLIN, truncate_tail_overrides: true });
+  });
+
+  it('rewrites a whole copy on the clock picked, how far its occurrences move in the same write (95a)', async () => {
+    copyOnFile.current = { ...COPY, tzid: BERLIN, end_tzid: BERLIN };
+    const tail = tailOntoNewYork();
+    const future = await asked(tail.move, tail.before, tail.after);
+    expect(future.kinds).toEqual({ [key]: 'whole' });
+    await carryOnto(tail, future);
+    fireEvent.click(await carryButton());
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    expect(calls('create_event')).toHaveLength(0);
+    const sent = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    // Where it stands, on New York's clock: six hours earlier there, and its
+    // occurrences changed on their own with it.
+    expect(sent).toMatchObject({ id: 'ev-b', tzid: NEW_YORK, end_tzid: NEW_YORK, send_invitations: false });
+    expect(Date.parse(sent.start as string)).toBe(Date.parse(CUT));
+    expect(sent.occurrence_shift_minutes).toBe(-360);
+  });
+
+  it('gives a single copy your own move and keeps its zone, named once (K13)', async () => {
+    copyOnFile.current = { ...COPY, recurrence: null, tzid: BERLIN, end_tzid: BERLIN };
+    const tail = tailOntoNewYork({ laterMin: 30 });
+    const future = await asked(tail.move, tail.before, tail.after);
+    expect(future.kinds).toEqual({ [key]: 'single' });
+    expect(future.verdicts[key]).toEqual({ outcome: 'refused', reason: 'not_a_series' });
+    await carryOnto(tail, future);
+    expect(
+      await screen.findByText(
+        /Die Kopie in Privat ist dort keine Serie; die Zeitzone gilt für sie nicht|The copy in Privat is not a series there; the time zone does not apply to it/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(await carryButton());
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    expect(calls('create_event')).toHaveLength(0);
+    const sent = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    // Half an hour later, as you moved it; not the six hours the zone's
+    // answer would have moved it by.
+    expect(sent).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: BERLIN, title: 'Wochenplanung kurz' });
+    expect(Date.parse(sent.start as string)).toBe(Date.parse(later(CUT, 30 * 60_000)));
+  });
+
+  it("cuts a series whose calendar cannot store the zone with the texts only, its times kept, and says so (146a)", async () => {
+    copyOnFile.current = { ...SERIES, id: 'ev-b', calendar_id: 'private' };
+    const privat = CALENDARS[1] as unknown as Record<string, unknown>;
+    privat.time_zones = [BERLIN];
+    try {
+      const tail = tailOntoNewYork({ keepWall: true });
+      const future = await asked(tail.move, tail.before, tail.after);
+      expect(future.verdicts[key]).toMatchObject({ outcome: 'refused', reason: 'zone_not_storable' });
+      await carryOnto(tail, future);
+      expect(
+        await screen.findByText(
+          /Die Kopie in Privat bekommt die Zeitzone nicht: .*New York.*\. Ihre Zeiten bleiben\.|The copy in Privat will not get the time zone: .*New York.*\. Its times stay as they are\./,
+        ),
+      ).toBeTruthy();
+      fireEvent.click(await carryButton());
+      await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+      const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+      expect(request).toMatchObject({ title: 'Wochenplanung kurz', start: CUT, tzid: BERLIN, end_tzid: BERLIN });
+      expect(
+        await screen.findByText(
+          /Die Kopie in Privat wurde ohne die Zeitzone geändert|The copy in Privat was changed without the time zone/,
+        ),
+      ).toBeTruthy();
+    } finally {
+      delete privat.time_zones;
+    }
   });
 });

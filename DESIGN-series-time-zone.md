@@ -1246,8 +1246,10 @@ Frage liest Aperio jede beschreibbare Kopie und fragt den Kern
   „vor“ ist früher) und wie viele Kopien die Zone nicht bekommen. Kann keine
   Kopie etwas bekommen, bleibt nur „Schließen“.
 
-Eine Zonenänderung ohne Antwort des Kerns, und eine in einem Speichern „dieser
-und alle folgenden“, bietet weiter keine Mitnahme an (137a für diesen Rand).
+Eine Zonenänderung ohne Antwort des Kerns bietet weiter keine Mitnahme an
+(137a für diesen Rand). Eine in einem Speichern „dieser und alle folgenden“
+zieht seit Schritt 3.9d-2 der Zeitzone jedes Termins mit, ab dem Schnitt
+jeder Kopie (DESIGN-event-time-zone.md, K5, K8, K13).
 
 ### Wiederholung, Ganztägig, Umfänge
 
@@ -2161,7 +2163,8 @@ Handy im selben PR.
     den Zonenwechsel (`zoneMoveOf`: Serie vorher und nachher, wo die
     Zonen-Antworten den Beginn ließen, ihre Verschiebung, eine neue Länge)
     an die bestehende Mitnahme-Frage; 137a fällt bis auf seinen Rand (keine
-    Antwort, „dieser und alle folgenden“). Vor der Frage liest der Editor
+    Antwort, „dieser und alle folgenden“; dieser seit 3.9d-2 der Zeitzone
+    jedes Termins nicht mehr). Vor der Frage liest der Editor
     jede beschreibbare Kopie und fragt den Kern (`zoneVerdictFor`); stehen
     alle schon wie die Serie und ändert sich sonst nichts, kommt keine Frage.
     Die Frage nennt die Zone zuerst, sagt in ihrer Beschreibung die

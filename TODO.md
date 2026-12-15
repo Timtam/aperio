@@ -1269,9 +1269,12 @@ Vorschläge sind nicht aufgenommen.
       ab dort oder mit einer Regel, die nicht mitwandern kann, einmal und
       ohne Wiederholen, und eine allein geänderte Zone am Ende (E7) oder die
       Zonen eines Rests mit neuen Uhrzeiten (T10, K12) ziehen mit.
-      Offen: 3.9d-2, 3.10 und die Live-Messungen. Wo am Rest eine
-      Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d-2 kein
-      Mitziehen an, auch nicht für Titel oder Ort; 3.9d-2 bringt es (K5, K8).
+      3.9d-2 gebaut: Eine am Rest gewählte Zone am Beginn zieht mit; jede
+      Serie als Kopie wechselt ab ihrem eigenen Schnitt auf die neue Zone
+      (K5, K8, 143a), eine, deren Kalender sie nicht halten kann, behält
+      ihre Zeiten und bekommt nur die Texte, und ein Einzeltermin bekommt
+      nur deine eigene Verschiebung (K13).
+      Offen: 3.10 und die Live-Messungen.
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone

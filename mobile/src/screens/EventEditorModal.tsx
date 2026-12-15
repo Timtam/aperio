@@ -245,6 +245,7 @@ import {
   worthCarrying,
   carryTargetKey,
   seriesZoneChanged,
+  tailZoneMove,
   zoneMoveOf,
   carryZonesNamed,
   zoneOffer,
@@ -1416,10 +1417,10 @@ export default function EventEditorModal({
       // touch from its own copy (decision 106), and that is not a change of
       // theirs to offer the other copies.
       edited: CalendarEvent = next,
-      // A whole-series save that moved the series onto another zone (stage
-      // 13): the zone is named first among the changes (143a), and each copy
-      // is asked of the core how it takes it before the offer opens. Mirrors
-      // the desktop.
+      // A save that moved the series onto another zone (stage 13), or its
+      // tail (3.9d-2): the zone is named first among the changes (143a), and
+      // each copy is asked of the core how it takes it before the offer
+      // opens, a tail's copy from its own cut. Mirrors the desktop.
       zoneMove: ZoneMove | null = null,
       // The invitation offer that comes after the carry, as on the desktop:
       // the carry screen opens it when it closes (E11).
@@ -1525,7 +1526,7 @@ export default function EventEditorModal({
         // the ones that cannot take it (146a). A copy whose read fails has no
         // verdict and counts as one to write; the carry reads it again.
         let zoneVerdicts: Record<string, ZoneCarry> | null = null;
-        if (zoneMove && plan.changed.includes('start_zone')) {
+        if (scope === 'series' && zoneMove && plan.changed.includes('start_zone')) {
           const today = new Date().toISOString();
           const verdicts = new Map<string, ZoneCarry>();
           for (const target of plan.targets) {
@@ -1593,9 +1594,10 @@ export default function EventEditorModal({
         // "Diesen und alle folgenden" (3.9d): what it does to each copy from
         // the cut, asked before the question, so that it names a copy with
         // no occurrence from there, or whose rule cannot move, once, and the
-        // ones that do not get the zones with their reason. Every other copy
-        // is cut all the same, so there is always something to ask. Mirrors
-        // the desktop.
+        // ones that do not get the zones with their reason. A zone picked for
+        // the tail is asked of each copy from its own cut (K5, K8, K13).
+        // Every other copy is cut all the same, so there is always something
+        // to ask. Mirrors the desktop.
         let future: FutureCopiesAsked | null = null;
         if (scope === 'future' && occurrenceIso) {
           const cutoffIso = occurrenceIso;
@@ -1605,6 +1607,7 @@ export default function EventEditorModal({
             before,
             after,
             repeats,
+            zoneMove,
             calendarOf: (id) => cals.find((c) => c.id === id),
             read: getEventById,
             rowsOf: async (copy) => (await readSeriesRows(copy, cutoffIso, getSeriesRows)).rows,
@@ -1682,7 +1685,9 @@ export default function EventEditorModal({
                   title: next.title,
                   starts_at: next.start,
                 },
-          zoneMove: zoneVerdicts ? zoneMove : null,
+          // A series' zone move goes with the verdicts it was asked of; a
+          // tail's with what its cut does to each copy (3.9d-2).
+          zoneMove: zoneVerdicts || future ? zoneMove : null,
           zoneVerdicts,
           copyZones,
           occurrences,
@@ -3047,22 +3052,36 @@ export default function EventEditorModal({
           }
           // The other copies have a series each, so carrying this means splitting
           // theirs at the same point — not updating a row. A tail moved onto a
-          // clock picked for it offers no carry until the copies can be asked
-          // how they take it (137a, 3.9d-2): the carry would write start and end
-          // without zone and rule. One without a zone only because its
-          // calendar keeps none was never picked, and carries as before.
-          // Mirrors the desktop.
-          const zonePicked =
-            answered !== undefined &&
-            seriesZoneChanged(original, { ...tailSeries, start, end, all_day: allDay });
+          // clock picked for it carries the clock (K5, K8): each copy is asked
+          // of the core how it takes it from its own cut, as a series' copy is
+          // (143a), and a single gets your own move (K13). A zone changed
+          // without an answer was never asked of the core and still offers no
+          // carry (137a): the carry would write start and end without zone and
+          // rule. One without a zone only because its calendar keeps none was
+          // never picked, and carries as before. Mirrors the desktop.
+          const tailAsSaved = { ...tailSeries, start, end, all_day: allDay };
+          const zoneMove =
+            answered === undefined
+              ? null
+              : tailZoneMove({
+                  master: original,
+                  plan,
+                  cutoffIso: occurrence,
+                  saved: tailAsSaved,
+                  answer: zoneAnswer,
+                });
+          const zoneUnasked =
+            answered !== undefined && seriesZoneChanged(original, tailAsSaved) && zoneMove === null;
           const goOn = async () => {
             if (
-              !zonePicked &&
+              !zoneUnasked &&
               await offerToCarry(
                 occurrenceBefore(original, occurrence),
                 created,
                 'future',
                 occurrence,
+                created,
+                zoneMove,
               )
             ) {
               return;
@@ -3406,13 +3425,26 @@ export default function EventEditorModal({
         // occurrences keeps them.
         // A save that moved the series onto another zone carries the zone to
         // the copies in the one question (stage 13, 143a; it replaces 137a):
-        // each copy is asked of the core how it takes it. A zone change the
-        // core was never asked about (no answer), or one made in a "this and
-        // all following" save, still offers no carry: the carry would write
-        // start and end without zone and rule, and the copies could slip by an
-        // hour or a day. Mirrors the desktop.
-        const zoneMove = wholeFromCut === null ? zoneMoveOf(original, sent, zoneAnswer) : null;
-        const zoneChanged = seriesZoneChanged(original, sent);
+        // each copy is asked of the core how it takes it. So does a "this and
+        // all following" save, from each copy's own cut (K5, K8, 3.9d-2), as
+        // at a split. A zone change the core was never asked about (no
+        // answer) still offers no carry: the carry would write start and end
+        // without zone and rule, and the copies could slip by an hour or a
+        // day. Measured against the series from the cut where the save
+        // rewrote it from there. Mirrors the desktop.
+        const zoneMove =
+          wholeFromCut === null
+            ? zoneMoveOf(original, sent, zoneAnswer)
+            : wholeCut === null || wholeCut.answered === undefined
+              ? null
+              : tailZoneMove({
+                  master: original,
+                  plan: wholeCut.plan,
+                  cutoffIso: wholeCut.occIso,
+                  saved: sent,
+                  answer: zoneAnswer,
+                });
+        const zoneChanged = seriesZoneChanged(wholeFromCut ?? original, sent);
         // A cancellation to the guests the save removed comes first, then the
         // update (stage 7). Mirrors the desktop.
         const followUp = sendsAfterSave(updated, wholeFromCut ?? original);
@@ -3426,7 +3458,7 @@ export default function EventEditorModal({
                   'future',
                   occurrence,
                   sent,
-                  null,
+                  zoneMove,
                   followUp,
                 )
               : offerToCarry(original, updated, 'series', null, sent, zoneMove, followUp);

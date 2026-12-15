@@ -282,10 +282,13 @@ oder der neuen Uhrzeit wandern kann, nennt das Angebot einmal statt sie still
 zu übergehen, und sie wird nie wieder angeboten; eine, deren Schnitt sich nicht
 lesen lässt, gilt als Fehler. Jede andere wird geschrieben (geteilt, als Ganzes
 umgeschrieben oder als Einzeltermin geändert), auch wo sonst nichts von der
-Änderung für sie gilt, damit sie mit dem Rest in eine Gruppe kommt. Eine allein geänderte Zeitzone am Ende
-und die Zeitzonen eines Rests, der Uhrzeiten bekam, ziehen mit, wo der
-Kalender der Kopie sie halten kann; eine Kopie, die sie nicht bekommt, wird mit
-dem Grund genannt.
+Änderung für sie gilt, damit sie mit dem Rest in eine Gruppe kommt. Eine
+allein geänderte Zeitzone am Ende und die Zeitzonen eines Rests, der Uhrzeiten
+bekam, ziehen mit, wo der Kalender der Kopie sie halten kann; seit 3.9d-2 auch
+eine am Rest gewählte Zeitzone am Beginn, die jede Kopie ab ihrem eigenen
+Schnitt so nimmt, wie eine Kopie die Zone einer ganzen Serie nimmt (143a). Ein
+Einzeltermin bekommt davon nur die eigene Verschiebung (K13). Eine Kopie, die
+die Zonen nicht bekommt, wird mit dem Grund genannt.
 
 **Die neuen Zeilen werden wieder verknüpft.** Sowohl „nur dieses Vorkommen" als
 auch „dieses und alle folgenden" hinterlassen eine NEUE Zeile je Kalender —

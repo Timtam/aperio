@@ -60,9 +60,9 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8, 3.9a bis 3.9c und
-3.9d-1 sind gebaut (3.7 in 3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind
-3.9d-2, 3.10 und die Live-Messungen.
+geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.9 sind gebaut (3.7 in
+3.7a und 3.7b, 3.8 in 3.8a bis 3.8c, 3.9 in 3.9a bis 3.9d-2); offen sind
+3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3766,7 +3766,8 @@ geöffneten Termin beginnt.
   rückt (Prüfrunde 2), und sie behalten ihre Zeiten (95a,
   `occurrence_shift_minutes`).
 - **Kein Mitziehen nach einem Zonenwechsel im Rest bis 3.9d-2 (137a),** auch
-  beim echten Teilen; bisher bot es das Mitziehen ohne Zone an. Ein Rest,
+  beim echten Teilen; bisher bot es das Mitziehen ohne Zone an. Seit 3.9d-2
+  zieht die Zone mit (K5, K8, K13). Ein Rest,
   der nur ohne Zone ist, weil sein Kalender keine hält, ist keine Wahl und
   zieht weiter wie bisher.
 - **H3 am geteilten Rest misst gegen den Kopf:** strenger als nötig, denn
@@ -3853,8 +3854,8 @@ Kopf behält Zone und Tage und endet vor dem Schnitt. Ist der Schnitt der
 erste Termin der Serie, wird die ganze Serie an Ort und Stelle so
 geschrieben, wie die Antwort sie rückt, und das Speichern gibt mit, um wie
 viel die Antwort ihre Termine rückt (95a, `occurrence_shift_minutes`). Wo
-am Rest eine Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d-2 kein
-Mitziehen an; die Hilfe sagt es. Eine Wahl allein am Ende lässt die Uhr der
+am Rest eine Zone am Beginn gewählt ist, bot das Speichern bis 3.9d-2 kein
+Mitziehen an; seit 3.9d-2 zieht sie mit (K5, K8, K13). Eine Wahl allein am Ende lässt die Uhr der
 Regel stehen und das Mitziehen wie bisher. Die Texte zu 21a gehen (`following`, `unusableSaveFollowing`, `likeSeries`); der Ausweg
 bei „Nur diesen Termin“ nennt beide Umfänge, und die zurückgenommenen
 Antworten heißen „Die Antworten zur Zeitzone gelten hier nicht; …“, weil sie
@@ -3891,7 +3892,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
 (K5, K8 bis K13):** in drei Schritten, ohne Aufrufer: 3.8a das Urteil über ein
 Vorkommen einer Kopie, 3.8b das Mitziehen zu einem Vorkommen, 3.8c das
 Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9 (ein Vorkommen
-seit 3.9b und 3.9c, der Rest seit 3.9d-1).
+seit 3.9b und 3.9c, der Rest seit 3.9d-1, eine am Rest gewählte Zone seit
+3.9d-2).
 
 - **3.8a, das Urteil über ein Vorkommen einer Kopie.** `zones_onto_copy`
   (Frage `ontoCopy`) nimmt zwei neue Angaben, beide mit Vorgabe, also ohne
@@ -4361,7 +4363,7 @@ jede Kopie so, wie `futureCarryFor` es beim Schreiben noch einmal sagt; der
 Bericht nennt, wo eine Kopie ohne die Zone geändert wurde, und eine Kopie,
 die erst dann keinen Termin mehr hat oder deren Regel erst dann nicht
 mitwandern kann, ohne „Rest erneut versuchen“. Eine am Rest gewählte Zone
-am Beginn bietet weiter kein Mitziehen an; das kommt mit 3.9d-2. Neue
+am Beginn bot noch kein Mitziehen an; das kam mit 3.9d-2. Neue
 Sätze: `noOccurrenceFrom`, `noOccurrenceFromCount`, `shiftRefusedStays`,
 `shiftRefusedCount`.
 Die Hilfe sagt es unter „Auch bei Serien, und in jedem Umfang“. Ohne
@@ -4398,6 +4400,42 @@ Rückfrage festgelegt (Toni kann es ändern):
     ohne „Ihre Zeiten bleiben“ genannt; eine Serie so bleibt ganztägig.
   - **Ohne Angaben des Editors** nimmt der Dialog den Rest für eine Serie,
     bietet jede Kopie an und fragt sie beim Schreiben.
+
+**3.9d-2 gebaut, eine am Rest gewählte Zone zieht mit (K5, K8, K13):** Wo
+am Rest eine Zone am Beginn gewählt ist, beim echten Teilen wie ab dem
+ersten Termin, messen beide Editoren den Wechsel an der Serie ab dem
+Schnitt (`tailZoneMove`) und geben ihn an `futureCopiesBeforeOffer` und an
+den Dialog. `futureCarryFor` (3.8c) fragt damit jede Kopie ab ihrem eigenen
+Schnitt: Eine Serie wechselt ab dort auf die neue Zone, so wie eine Kopie
+die Zone einer ganzen Serie nimmt (143a), und die Frage sagt, um wie viele
+Tage ihre Termine dabei rücken. Eine Serie, deren Kalender die Zone nicht
+halten kann, behält ihre Zeiten und bekommt nur Titel, Ort und
+Beschreibung („Ihre Zeiten bleiben“). Ein Einzeltermin bekommt die
+Verschiebung, die du selbst gemacht hast, gemessen von dem Beginn, auf den
+die Antwort die Serie legt, und die Texte, aber nicht die Zone; die Frage
+nennt ihn (K13, `zoneNotASeries`). Die Schranke aus 3.7a (137a für den
+Rest) fällt damit. Neue Sätze gibt es keine. Hilfe (de und en) und
+DESIGN-event-groups.md sagen es. Ohne Rückfrage festgelegt (Toni kann es
+ändern):
+  - **Ein Zonenwechsel ohne Antwort des Kerns bleibt still** (der Rand von
+    137a). Über das Formular ist er kaum erreichbar, denn jede Wahl einer
+    Zone gibt eine Antwort, auch wo keine Frage kam; die Schranke bleibt für
+    den Fall, dass er doch kommt.
+  - **Ein Rest in einem Kalender ohne Zonen** fragt nichts und zieht wie in
+    3.9d-1.
+  - **Eine Serie, die die Zone nicht nimmt, behält ihre Zeiten auch dann,
+    wenn du sie verschoben hast:** Die neuen Zeiten stehen auf der neuen
+    Zone; ohne sie geschrieben, stünden ihre Termine um den Abstand der
+    beiden Zonen daneben. So hält es auch eine ganztägige Serie mit neuen
+    Uhrzeiten (K12).
+  - **Der Satz zu den Tagen ist der der ganzen Serie** („Bei 2 Kopien rücken
+    die Termine dabei einen Tag vor.“), gezählt über die Kopien, die die
+    Zone bekommen.
+  - **Die Editoren geben den Wechsel dem Dialog auch beim Rest mit,** nicht
+    nur mit den Urteilen der ganzen Serie, damit der Dialog jede Kopie beim
+    Schreiben noch einmal fragt.
+  - **Das Handy misst einen Zonenwechsel ab dem ersten Termin an der Serie
+    am Schnitt,** wie der Desktop; bisher maß es an der geöffneten Zeile.
 
 ## Fallen, die still etwas kaputt machen würden
 

@@ -568,7 +568,9 @@ export default function EventGroupCarryModal({
               // A tail is a series unless its save cleared the rule; without
               // the editor's word, it is taken for one.
               repeats: future?.repeats ?? true,
-              zoneMove: null,
+              // A zone picked for the tail, asked of the copy from its own
+              // cut (K5, K8; a single gets your own move, K13).
+              zoneMove,
               today,
               device: device ?? undefined,
             });

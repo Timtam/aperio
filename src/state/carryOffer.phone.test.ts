@@ -460,4 +460,58 @@ describe('the carry question as one native alert', () => {
     expect(said.message).toContain('Keine Kopie kann die Änderung bekommen.');
     expect(said.message).toContain('Die Kopie in Arbeit hat ab dieser Stelle keinen Termin mehr');
   });
+
+  // 3.9d-2: a zone picked for the tail goes to each copy from its own cut
+  // (K5, K8); the alert says the days, keeps the times of a series that does
+  // not take the zone, and names a single once (K13).
+  it('names the days, a series that keeps its times and a single without the zone after a zone picked for the tail', async () => {
+    const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
+    const moved = copy('a');
+    const stays = copy('b');
+    const single = copy('c');
+    const plan: Plan = {
+      changed: ['start_zone', 'end_zone'],
+      targets: [moved, stays, single],
+      skipped: [],
+      worth_carrying: true,
+    };
+    const future = {
+      repeats: true,
+      kinds: { [key(moved)]: 'split', [key(stays)]: 'split', [key(single)]: 'single' },
+      verdicts: {
+        [key(moved)]: {
+          outcome: 'changed',
+          rrule: 'FREQ=WEEKLY;COUNT=8',
+          start: '2026-11-15T15:00:00.000Z',
+          end: '2026-11-15T16:00:00.000Z',
+          exceptions: [],
+          tzid: AUCKLAND.tzid,
+          end_tzid: AUCKLAND.end_tzid,
+          shiftMinutes: 0,
+          zoneDays: 1,
+        },
+        [key(stays)]: { outcome: 'refused', reason: 'zone_not_storable' },
+        [key(single)]: { outcome: 'refused', reason: 'not_a_series' },
+      },
+      rules: {},
+    };
+    const after = { all_day: false, zone: AUCKLAND };
+    const offer = carryOfferOf(plan, 'future', true, null, null, after, null, future);
+    expect(offer?.targets).toEqual([moved, stays, single]);
+    const lines = carryQuestion({ plan, offer, scope: 'future', zonesTo: AUCKLAND, calendarName, t: de }).message.split(
+      '\n',
+    );
+    expect(lines[0]).toContain('Bei einer Kopie rücken die Termine dabei einen Tag zurück.');
+    // The single is named on its own line, not counted here (K4).
+    expect(lines[0]).toContain('Eine Kopie bekommt die Zeitzone nicht.');
+    expect(lines.find((line) => line.startsWith('Die Kopie in Familie bekommt die Zeitzone nicht:'))).toMatch(
+      /Ihre Zeiten bleiben\.$/,
+    );
+    expect(lines).toContain('Die Kopie in Verein ist dort keine Serie; die Zeitzone gilt für sie nicht.');
+    // The phone hands the pick on: without it, the same series would get the
+    // other changes, its times among them.
+    const unpicked = carryOfferOf(plan, 'future', false, null, null, after, null, future);
+    const plain = carryQuestion({ plan, offer: unpicked, scope: 'future', zonesTo: AUCKLAND, calendarName, t: de });
+    expect(plain.message).not.toContain('Ihre Zeiten bleiben');
+  });
 });

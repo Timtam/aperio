@@ -106,6 +106,7 @@ describe('futureOffer', () => {
         ],
       ),
       END_LONDON,
+      false,
     );
     expect(offer).toMatchObject({
       from: 'future',
@@ -137,6 +138,7 @@ describe('futureOffer', () => {
         [[b, 'ordinal_weekday']],
       ),
       STOOD,
+      false,
     );
     expect(offer).toMatchObject({
       targets: [c],
@@ -157,13 +159,14 @@ describe('futureOffer', () => {
           [[b, 'ordinal_weekday']],
         ),
         STOOD,
+        false,
       ),
     ).toMatchObject({ targets: [], nothingToCarry: true, silent: false });
   });
 
   it('keeps a copy whose read failed, or whose cut cannot be read, among the ones it writes', () => {
     // The carry reads each again and reports it.
-    const offer = futureOffer(plan(['title'], [a, b]), asked([[b, 'unreadable']]), STOOD);
+    const offer = futureOffer(plan(['title'], [a, b]), asked([[b, 'unreadable']]), STOOD, false);
     expect(offer.targets).toEqual([a, b]);
     expect(offer.nothingToCarry).toBe(false);
   });
@@ -183,6 +186,7 @@ describe('futureOffer', () => {
         ],
       ),
       TIMED,
+      false,
     );
     expect(offer.refused).toEqual([
       { target: a, verdict: { outcome: 'refused', reason: 'zone_not_storable' }, timesStay: true },
@@ -208,13 +212,91 @@ describe('futureOffer', () => {
       [[a, 'single']],
       [[a, { outcome: 'onDefault', tzid: BERLIN, end_tzid: BERLIN, reason: 'not_a_series' }]],
     );
-    expect(futureOffer(plan(TURNING, [a]), onBerlin, TIMED).onDefault).toHaveLength(1);
+    expect(futureOffer(plan(TURNING, [a]), onBerlin, TIMED, false).onDefault).toHaveLength(1);
     expect(
-      futureOffer(plan(TURNING, [a]), onBerlin, {
-        ...TIMED,
-        zone: { tzid: BERLIN, end_tzid: BERLIN },
-      }).onDefault,
+      futureOffer(
+        plan(TURNING, [a]),
+        onBerlin,
+        { ...TIMED, zone: { tzid: BERLIN, end_tzid: BERLIN } },
+        false,
+      ).onDefault,
     ).toEqual([]);
+  });
+});
+
+describe('futureOffer after a zone picked for the tail (3.9d-2: K5, K8, K13)', () => {
+  /** A copy's tail moved onto New York, its first occurrence `zoneDays`
+   *  days on. */
+  const onNewYork = (zoneDays: number): FutureZoneVerdict => ({
+    outcome: 'changed',
+    rrule: 'FREQ=WEEKLY;COUNT=8',
+    start: CUT,
+    end: '2026-11-16T10:00:00.000Z',
+    exceptions: [],
+    tzid: NEW_YORK,
+    end_tzid: NEW_YORK,
+    shiftMinutes: -360,
+    zoneDays,
+  });
+  const TAIL_NY: CarryableFields = { ...STOOD, zone: { tzid: NEW_YORK, end_tzid: NEW_YORK } };
+  const PICKED: CarryField[] = ['start_zone', 'end_zone'];
+
+  it('says how many days each copy moves, keeps the times of a series that does not take the zone, and names a single once', () => {
+    const d = target('d');
+    const offer = futureOffer(
+      plan(PICKED, [a, b, c, d]),
+      asked(
+        [
+          [a, 'split'],
+          [b, 'whole'],
+          [c, 'split'],
+          [d, 'single'],
+        ],
+        [
+          [a, onNewYork(-1)],
+          [b, onNewYork(-1)],
+          [c, { outcome: 'refused', reason: 'zone_not_storable' }],
+          [d, { outcome: 'refused', reason: 'not_a_series' }],
+        ],
+      ),
+      TAIL_NY,
+      true,
+    );
+    expect(offer).toMatchObject({
+      from: 'future',
+      // Every copy is cut, the one that does not take the zone too.
+      targets: [a, b, c, d],
+      days: [{ days: -1, count: 2 }],
+      // Its occurrences stay where they are: it gets the texts only (146a).
+      refused: [{ target: c, timesStay: true }],
+      // A single gets your own move, not the zone (K13).
+      notASeries: [d],
+      silent: false,
+    });
+    const { offerMessage, zoneReasons } = carryOfferText({
+      plan: plan(PICKED, [a, b, c, d]),
+      offer,
+      zonesTo: TAIL_NY.zone ?? null,
+      ownClock: false,
+      calendarName,
+      t: de,
+    });
+    expect(offerMessage).toContain('Bei 2 Kopien rücken die Termine dabei einen Tag vor.');
+    expect(offerMessage).toContain('Eine Kopie bekommt die Zeitzone nicht.');
+    expect(zoneReasons[0]).toMatch(/^Die Kopie in Verein bekommt die Zeitzone nicht: .*\. Ihre Zeiten bleiben\.$/);
+    expect(zoneReasons).toContain('Die Kopie in d ist dort keine Serie; die Zeitzone gilt für sie nicht.');
+  });
+
+  it('keeps no times where no zone was picked and the tail did not turn timed', () => {
+    const offer = futureOffer(
+      plan(['end_zone'], [c]),
+      asked([[c, 'split']], [[c, { outcome: 'refused', reason: 'end_zone' }]]),
+      END_LONDON,
+      false,
+    );
+    expect(offer.refused).toEqual([
+      { target: c, verdict: { outcome: 'refused', reason: 'end_zone' }, timesStay: false },
+    ]);
   });
 });
 
@@ -233,6 +315,7 @@ describe('carryOfferText for "Diesen und alle folgenden"', () => {
         [[b, 'ordinal_weekday']],
       ),
       STOOD,
+      false,
     );
     const { offerMessage, zoneReasons } = carryOfferText({
       plan: p,
@@ -257,7 +340,7 @@ describe('carryOfferText for "Diesen und alle folgenden"', () => {
       const p = plan(changed, [a], [b]);
       return carryOfferText({
         plan: p,
-        offer: futureOffer(p, asked([[a, 'split']], [[a, { outcome: 'unchanged' }]]), after),
+        offer: futureOffer(p, asked([[a, 'split']], [[a, { outcome: 'unchanged' }]]), after, false),
         zonesTo: after.zone ?? null,
         ownClock: false,
         calendarName,
@@ -310,6 +393,7 @@ describe('futureCopiesBeforeOffer', () => {
       before: STOOD,
       after: END_LONDON,
       repeats: true,
+      zoneMove: null,
       calendarOf: () => ({}),
       read: async (_eventId, calendarId) => {
         if (calendarId === 'd') throw new Error('offline');
@@ -348,6 +432,7 @@ describe('futureCopiesBeforeOffer', () => {
       before: STOOD,
       after: END_LONDON,
       repeats: false,
+      zoneMove: null,
       calendarOf: () => ({}),
       read: async (_eventId, calendarId) => copies[calendarId],
       rowsOf: async () => [],
@@ -360,7 +445,7 @@ describe('futureCopiesBeforeOffer', () => {
       [carryTargetKey(b)]: { outcome: 'changed', tzid: BERLIN, end_tzid: LONDON },
     });
     // The series is named once as the other kind, and cut all the same.
-    expect(futureOffer(plan(['end_zone'], [a, b]), future, END_LONDON)).toMatchObject({
+    expect(futureOffer(plan(['end_zone'], [a, b]), future, END_LONDON, false)).toMatchObject({
       targets: [a, b],
       aSeries: [a],
       notASeries: [],
@@ -381,6 +466,7 @@ describe('futureCopiesBeforeOffer', () => {
       before: STOOD,
       after: { ...STOOD, start: '2026-11-17T09:00:00.000Z', end: '2026-11-17T10:00:00.000Z' },
       repeats: true,
+      zoneMove: null,
       calendarOf: () => ({}),
       read: async () => copy,
       rowsOf: async () => [],
