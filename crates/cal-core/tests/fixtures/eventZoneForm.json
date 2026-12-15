@@ -3082,6 +3082,38 @@
       }
     },
     {
+      "name": "onto-copy-a-single-turning-timed-with-a-series-takes-a-new-events-zone-k4-k12",
+      "note": "K4 and K12 (3.8c): an all-day single turning timed with a series does not get the series' zones (K4), but it has times and needs a zone: it takes the one a new event takes in its calendar (E1), named as no series.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start",
+          "end",
+          "all_day"
+        ],
+        "repeats": true,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": null
+        },
+        "device": {
+          "zone": "Europe/Berlin"
+        }
+      },
+      "expect": {
+        "outcome": "onDefault",
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
+        "reason": "not_a_series"
+      }
+    },
+    {
       "name": "onto-copy-a-series-turning-timed-the-calendar-refuses-stays-all-day-k12",
       "note": "K12: an all-day series turning timed whose calendar cannot store the changed series' zone stays all-day and gets the texts only (146a).",
       "question": {

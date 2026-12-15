@@ -35,6 +35,7 @@ import { occurrenceWrite, type ExceptionCalendar } from './occurrenceWrite';
 import {
   answeredTail,
   firstOccurrenceFrom,
+  kindChangedOnto,
   onDayNamedBy,
   pairedOccurrence,
   pairs,
@@ -227,6 +228,12 @@ export function occurrenceCarryRow<T extends CarryableFields>(
  * the anchor's. The whole reasoning, and the two narrowings for all-day copies,
  * are in `cal_core::group_carry::future_carry_fields`.
  *
+ * An edit that turned the anchor all-day or gave it times of day is no move a
+ * copy could repeat: the copy takes the anchor's new hour and length, or its
+ * days from midnight, on the device's calendar day as far from the anchor's
+ * new one as its cut was from the anchor's (`kindChangedOnto`, 3.8c). Before,
+ * an all-day copy turning timed began at midnight and lasted a day.
+ *
  * `null` when the cut point cannot be read. The TypeScript this replaces THREW
  * there, abandoning the rest of the carry mid-loop rather than reporting the one
  * copy; both callers already keep a list of members they could not write.
@@ -238,17 +245,23 @@ export function futureCarryRow<T extends CarryableFields>(
   after: CarryableFields,
   changed: readonly CarryField[],
 ): T | null {
+  const kindChanged = changed.includes('all_day') && before.all_day !== after.all_day;
+  const placed = kindChanged
+    ? kindChangedOnto({ cut: anchorIso, cutAllDay: master.all_day, before, after })
+    : null;
+  if (kindChanged && placed === null) return null;
   const answer = rules().futureCarryFieldsJson(
     JSON.stringify({
       master: onlyCarryable(master),
       at: anchorIso,
       before: onlyCarryable(before),
       after: onlyCarryable(after),
-      changed,
+      // Its times are placed above where the kind changed.
+      changed: kindChanged ? changed.filter((field) => field !== 'start' && field !== 'end') : changed,
     }),
   );
   const fields = JSON.parse(answer) as CarryableFields | null;
-  return fields == null ? null : ({ ...master, ...fields } as T);
+  return fields == null ? null : ({ ...master, ...fields, ...placed } as T);
 }
 
 /**
@@ -574,12 +587,14 @@ export type FutureZoneVerdict = ZoneCarry | CopyZones;
  * - `split`: create `row` as the copy's new series from the cut, and cut its
  *   old one short by `plan` (`writeSeriesSplit`).
  * - `none`: nothing is written. `no_occurrence`: the copy has none left at
- *   the cut (K11); `unreadable`: an instant its cut is read from cannot be
- *   read; `rule_cannot_move`: its rule cannot move with its tail's new date
- *   (`rule`, decision 193).
+ *   the cut (K11); `unreadable`: an instant its row is built from cannot be
+ *   read (its cut, its own times, the series' before or after), or its
+ *   split cannot be planned; `rule_cannot_move`: its rule cannot move with
+ *   its tail's new date (`rule`, decision 193).
  *
  * `row` is the copy with the carried fields laid over it, its own colour and
- * reminders kept, and with the repeat and zones it is written with.
+ * reminders kept; a series' with the repeat and the zones it is written
+ * with, a single's with its zones as read: a single is written on `zones`.
  */
 export type FutureCarry<T> =
   | { kind: 'single'; cut: string; row: T; zones: EventZones; verdict: FutureZoneVerdict }

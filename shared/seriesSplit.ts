@@ -1352,6 +1352,38 @@ export function onDayNamedBy(
   return { start: new Date(placed).toISOString(), end: new Date(placed + (end - start)).toISOString() };
 }
 
+/**
+ * Where a copy goes when "Diesen und alle folgenden" turned the changed event
+ * all-day or gave it times of day (3.8c): as many of the device's calendar
+ * days from the changed event's new day as the copy's own cut (`cut`, of the
+ * copy's kind `cutAllDay`) was from the changed event's day before (`before`),
+ * at the changed event's new hour and length, or from midnight for its days
+ * (`onDayNamedBy`). Each instant names its day as `pairs` reads it, so a copy
+ * of the other kind is on its own day, not on a day a gap of hours rounds
+ * to, and a change of summer time between the two cuts keeps the hour.
+ * `null` where an instant cannot be read.
+ */
+export function kindChangedOnto(input: {
+  cut: string;
+  cutAllDay: boolean;
+  before: { start: string; all_day: boolean };
+  after: { start: string; end: string; all_day: boolean };
+}): { start: string; end: string } | null {
+  const { cut, cutAllDay, before, after } = input;
+  const at = Date.parse(cut);
+  const stood = Date.parse(before.start);
+  const now = Date.parse(after.start);
+  if (!Number.isFinite(at) || !Number.isFinite(stood) || !Number.isFinite(now)) return null;
+  const own = midnightNamed(at, cutAllDay);
+  const was = midnightNamed(stood, before.all_day);
+  const is = midnightNamed(now, after.all_day);
+  // Both local midnights: a change of summer time between them is the hour
+  // the rounding takes away.
+  const days = Math.round((own.getTime() - was.getTime()) / (24 * 60 * 60 * 1000));
+  const day = new Date(is.getFullYear(), is.getMonth(), is.getDate() + days);
+  return onDayNamedBy(after, { start: day.toISOString(), all_day: true });
+}
+
 /** An occurrence's instant, and whether it is a day of a series of days. */
 export interface PairedAt {
   at: number;

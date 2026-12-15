@@ -3942,10 +3942,10 @@ Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9.
   Serie als Kopie gibt (`zonesOntoCopy`): ein allein geändertes Ende (E7),
   beide Zonen beim Wechsel auf Uhrzeiten (T10); eine ganztägige Serie, deren
   Kalender sie nicht nehmen kann, bleibt ganztägig und bekommt nur die Texte
-  (K12). Im Kern bekommt eine Kopie, die mit dem Termin ganztägig wird oder
-  Uhrzeiten bekommt, dessen neue Zeitpunkte (`future_carry_fields`), und
-  ein Einzeltermin, der mit einer Serie Uhrzeiten bekommt, die Zone eines
-  neuen Termins (`zones_onto_copy`).
+  (K12). Eine Kopie, die mit dem Termin ganztägig wird oder Uhrzeiten
+  bekommt, bekommt dessen neue Uhrzeit und Länge (`kindChangedOnto` in
+  `futureCarryRow`), und im Kern ein Einzeltermin, der mit einer Serie
+  Uhrzeiten bekommt, die Zone eines neuen Termins (`zones_onto_copy`).
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Ob ein Vorkommen in der Serie bleibt, sagt `occurrenceWrite`** in
@@ -4066,12 +4066,18 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     nach den Antworten zurück, ist das deine Verschiebung, und der
     Einzeltermin geht sie mit.
   - **Wird der Termin ganztägig oder bekommt Uhrzeiten,** bekommt eine Kopie
-    dessen neue Zeitpunkte, so viele ganze Tage davon entfernt wie ihr
-    Schnitt von seinem (Prüfrunde 1 von 3.8c, im Kern in
-    `future_carry_fields`): Von Mitternacht auf eine Uhrzeit ist keine
-    Verschiebung, die eine Kopie nachmachen könnte. Bisher begann eine
-    ganztägige Kopie, die Uhrzeiten bekam, um Mitternacht und dauerte einen
-    Tag; auch der heutige Dialog schreibt es nun so.
+    seine neue Uhrzeit und Länge, ganztägig seine Tage ab Mitternacht, so
+    viele Kalendertage von seinem neuen Tag entfernt wie ihr Schnitt von
+    seinem alten (Prüfrunden 1 und 2 von 3.8c, `kindChangedOnto`): Von
+    Mitternacht auf eine Uhrzeit ist keine Verschiebung, die eine Kopie
+    nachmachen könnte. Bisher begann eine ganztägige Kopie, die Uhrzeiten
+    bekam, um Mitternacht und dauerte einen Tag; auch der heutige Dialog
+    schreibt es nun so. Gezählt wird wie in 3.8b in Kalendertagen des
+    Geräts, jeder Zeitpunkt an dem Tag, den er nennt: Eine ganztägige Kopie
+    eines Termins um 14 Uhr steht an dessen Tag, nicht am Vortag, auf den
+    vierzehn Stunden runden würden, und über die Zeitumstellung bleibt die
+    Uhrzeit. Darum steht das in `shared` und nicht im Kern: Der kennt die
+    Zone des Geräts hier nicht.
   - **Ein Einzeltermin, der mit einer Serie Uhrzeiten bekommt,** bekommt
     nicht deren Zone (K4), aber die eines neuen Termins (K12, E1) und wird
     als „keine Serie“ genannt (Prüfrunde 1 von 3.8c). Ohne Zone stünde ein

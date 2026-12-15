@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   answeredTail,
   futureCarryFor,
+  futureCarryRow,
   planSeriesSplit,
   tailZoneMove,
   type CarryableFields,
@@ -388,6 +389,8 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
     const back = ask(-360);
     if (back.kind !== 'single') throw new Error(back.kind);
     expect(at(back.row.start)).toBe(at(single.start) - 6 * HOUR);
+    // With the series' length, as a move without a zone change gives it.
+    expect(at(back.row.end)).toBe(at(single.start) - 5 * HOUR);
   });
 
   it("writes a true copy at the series' new wall time where the answers kept it", () => {
@@ -474,10 +477,10 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
 
   it('names a cut that is no instant as unreadable, not as no occurrence', () => {
     const { move, before, after, changed } = tailMoved();
-    expect(
+    const ask = (cutoffIso: string, copy: Row) =>
       futureCarryFor({
-        copy: series(),
-        cutoffIso: 'irgendwann',
+        copy,
+        cutoffIso,
         rows: [],
         calendar: {},
         before,
@@ -486,8 +489,13 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
         repeats: true,
         zoneMove: move,
         today: TODAY,
-      }),
-    ).toEqual({ kind: 'none', reason: 'unreadable', verdict: null });
+      });
+    expect(ask('irgendwann', series())).toEqual({ kind: 'none', reason: 'unreadable', verdict: null });
+    expect(ask(CUT, series({ id: 'single', end: 'irgendwann', recurrence: null }))).toEqual({
+      kind: 'none',
+      reason: 'unreadable',
+      verdict: null,
+    });
   });
 });
 
@@ -533,6 +541,41 @@ describe('futureCarryFor, where no clock moved', () => {
       kind: 'split',
       verdict: { outcome: 'unchanged' },
       row: { title: 'Wochenplanung kurz', tzid: BERLIN, end_tzid: BERLIN },
+    });
+  });
+
+  it('writes a copy nothing reaches as it is, cut there (whole, single)', () => {
+    const first = '2026-11-02T09:00:00.000Z';
+    const at2 = (copy: Row, cutoffIso: string) =>
+      futureCarryFor({
+        copy,
+        cutoffIso,
+        rows: [],
+        calendar: {},
+        before: { ...anchor, start: cutoffIso, end: new Date(at(cutoffIso) + HOUR).toISOString() },
+        after: {
+          ...anchor,
+          start: cutoffIso,
+          end: new Date(at(cutoffIso) + HOUR).toISOString(),
+          zone: { tzid: NEW_YORK, end_tzid: NEW_YORK },
+        },
+        changed: ['start_zone', 'end_zone'],
+        repeats: true,
+        zoneMove: null,
+        today: TODAY,
+        device,
+      });
+    expect(at2(series(), first)).toMatchObject({
+      kind: 'whole',
+      row: { title: 'Wochenplanung', tzid: BERLIN, recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10' } },
+    });
+    expect(
+      at2(series({ id: 'single', start: CUT, end: '2026-11-16T10:00:00.000Z', recurrence: null }), CUT),
+    ).toMatchObject({
+      kind: 'single',
+      verdict: { outcome: 'refused', reason: 'not_a_series' },
+      row: { title: 'Wochenplanung', start: CUT },
+      zones: { tzid: BERLIN, end_tzid: BERLIN },
     });
   });
 
@@ -708,5 +751,82 @@ describe('futureCarryFor, where no clock moved', () => {
       if (carry.kind !== 'single') throw new Error(carry.kind);
       expect(at(carry.row.start)).toBe(at('2026-11-16T14:00:00.000Z'));
     });
+  });
+});
+
+describe('futureCarryRow, where the series turned all-day or got times of day (3.8c)', () => {
+  // The device's own days: local midnights, local hours.
+  const local = (month: number, day: number, hour = 0) =>
+    new Date(2026, month - 1, day, hour).toISOString();
+  const row = (start: string, end: string, all_day: boolean): CarryableFields => ({
+    title: 'Wochenplanung',
+    start,
+    end,
+    all_day,
+    location: null,
+    description: null,
+  });
+  const turning: CarryField[] = ['start', 'end', 'all_day'];
+
+  it('keeps a copy of the other kind on its own day, at the new hour', () => {
+    // A meeting at 14:00 made all-day; its all-day copy stays on Monday, not
+    // on Sunday, whose midnight a gap of fourteen hours rounds to.
+    const allDayCopy = row(local(8, 10), local(8, 11), true);
+    expect(
+      futureCarryRow(
+        allDayCopy,
+        local(8, 10),
+        row(local(8, 10, 14), local(8, 10, 15), false),
+        row(local(8, 10), local(8, 11), true),
+        turning,
+      ),
+    ).toMatchObject({ all_day: true, start: local(8, 10), end: local(8, 11) });
+    // An all-day series given 14:00; its copy at 13:00 is at 14:00 that day,
+    // not the next one.
+    const meeting = row(local(8, 10, 13), local(8, 10, 14), false);
+    expect(
+      futureCarryRow(
+        meeting,
+        local(8, 10, 13),
+        row(local(8, 10), local(8, 11), true),
+        row(local(8, 10, 14), local(8, 10, 15), false),
+        turning,
+      ),
+    ).toMatchObject({ all_day: false, start: local(8, 10, 14), end: local(8, 10, 15) });
+  });
+
+  it('counts the days between the cuts on the calendar, across summer time', () => {
+    // Cut two weeks later, past the end of summer time in Berlin and New
+    // York: the new hour there, and that day's midnight.
+    expect(
+      futureCarryRow(
+        row(local(11, 2), local(11, 3), true),
+        local(11, 2),
+        row(local(10, 19), local(10, 20), true),
+        row(local(10, 19, 14), local(10, 19, 15), false),
+        turning,
+      ),
+    ).toMatchObject({ all_day: false, start: local(11, 2, 14), end: local(11, 2, 15) });
+    expect(
+      futureCarryRow(
+        row(local(11, 2, 9), local(11, 2, 10), false),
+        local(11, 2, 9),
+        row(local(10, 19, 9), local(10, 19, 10), false),
+        row(local(10, 19), local(10, 20), true),
+        turning,
+      ),
+    ).toMatchObject({ all_day: true, start: local(11, 2), end: local(11, 3) });
+  });
+
+  it('is null where the series before cannot be read', () => {
+    expect(
+      futureCarryRow(
+        row(local(8, 10), local(8, 11), true),
+        local(8, 10),
+        row('irgendwann', local(8, 10, 15), false),
+        row(local(8, 10), local(8, 11), true),
+        turning,
+      ),
+    ).toBeNull();
   });
 });
