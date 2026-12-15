@@ -117,10 +117,12 @@ pub enum CopyZones {
 ///   default.
 /// - `occurrence`: where the changed event is one occurrence and the copy a
 ///   series ("Nur diesen Termin", K9), how the copy's paired occurrence is
-///   written; `copy` is then that occurrence's row (no rule) and `repeats`
-///   false. `None` for a whole copy.
+///   written; `copy` is then that occurrence's row (a rule it carries, as
+///   an expanded occurrence does, is dropped) and `repeats` false. `None`
+///   for a whole copy.
 /// - `device`: the device, for a single turning timed that its calendar
-///   refuses the changed event's zones (K12, E1).
+///   refuses the changed event's zones or that is carved out of its series
+///   (K12, E1).
 pub fn zones_onto_copy(
     after: Option<&CarriedZone>,
     changed: &[CarryField],
@@ -236,7 +238,8 @@ pub fn zones_onto_copy(
     }
     if let Some(occurrence) = occurrence {
         // An edge would move. Carved out, the occurrence stands on its
-        // series' zones (K9, E6).
+        // series' zones (K9, E6), or on a new event's where it turns timed
+        // (K12).
         if !occurrence.in_place {
             return on_default(ZoneCarryRefusal::CarvedOut);
         }
@@ -798,7 +801,8 @@ mod tests {
     }
 
     /// The order: the row's facts, then a calendar without zones (K7), then
-    /// a carve-out (K9) before the series' zone (E11), then the calendar.
+    /// edges already on the zones (silent), then a carve-out (K9) before the
+    /// series' zone (E11), then the calendar.
     #[test]
     fn an_occurrence_is_judged_in_order() {
         let after = zones(Some(NEW_YORK), Some(NEW_YORK));
@@ -892,6 +896,26 @@ mod tests {
                 &after,
                 &turning,
                 &all_day,
+                &occurrence_calendar(true),
+                CARVED_OUT
+            ),
+            CopyZones::OnDefault {
+                tzid: Some(BERLIN.into()),
+                end_tzid: Some(BERLIN.into()),
+                reason: ZoneCarryRefusal::CarvedOut,
+            }
+        );
+        // An expanded occurrence keeps its series' rule: still a single,
+        // and it takes a new event's zone rather than staying all-day.
+        let expanded = EventZoneOpened {
+            recurrence: series(None, None).recurrence,
+            ..all_day.clone()
+        };
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &turning,
+                &expanded,
                 &occurrence_calendar(true),
                 CARVED_OUT
             ),

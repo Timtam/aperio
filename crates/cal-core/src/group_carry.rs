@@ -118,7 +118,8 @@ pub enum ZoneCarryRefusal {
     ZonesReadOnly,
     /// Its occurrence is carved out of its series, whose calendar keeps no
     /// changed occurrence inside it: the event put in its place stands on
-    /// the series' zones there (K9, E6).
+    /// the series' zones there (K9, E6), or on a new event's where it turns
+    /// timed (K12).
     CarvedOut,
     /// Its occurrence stays inside its series, whose calendar keeps it on the
     /// series' zone (E11).
