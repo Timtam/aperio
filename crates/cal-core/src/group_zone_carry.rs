@@ -9,6 +9,11 @@
 //! skips refuses the move. This rule answers, for one copy, what that write
 //! is, or why there is none.
 //!
+//! "This and all following" asks the same of the series' tail and each
+//! copy's own tail, each from its own cut (DESIGN-event-time-zone.md, step
+//! 3.8c, K5, K8; `tailZoneMove` and `futureCarryFor` in `shared`): a tail
+//! is a series of its own, so the rule needs no cut of its own.
+//!
 //! # How far a copy moves
 //!
 //! The copy is paired with the series by instants, never by its start day,
@@ -968,6 +973,12 @@ mod contract {
         "to-utc-where-the-calendar-cannot-take-a-zone-away",
         "an-end-moved-to-utc-where-the-calendar-cannot-take-a-zone-away",
         "a-copy-on-the-new-start-whose-end-would-be-a-second-clock-where-the-calendar-keeps-no-end",
+        // Event zone stage 3 (3.8c): "this and all following" asks the
+        // series' tail and each copy's own tail, from their own cuts.
+        "from-a-cut-a-true-copy-cut-there-takes-the-tails-answer",
+        "from-a-cut-a-copy-an-hour-later-keeps-its-distance",
+        "from-a-cut-a-fortnightly-copy-cut-a-week-later-is-off-pattern",
+        "from-the-first-occurrence-the-tail-is-the-whole-series",
     ];
 
     #[test]

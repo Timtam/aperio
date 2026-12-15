@@ -99,7 +99,13 @@ import { deviceDefaultZone, deviceZoneFacts } from './eventZoneForm';
 import type { EventZoneCalendar } from './generated/EventZoneCalendar';
 import type { PickedZone } from './generated/PickedZone';
 import { movedSlots, type SlotMove } from './seriesClock';
-import { seriesAsAnswered, type ZoneAnswer } from './seriesZoneForm';
+import {
+  seriesAsAnswered,
+  zoneMoveOf,
+  type SeriesLike,
+  type ZoneAnswer,
+  type ZoneMove,
+} from './seriesZoneForm';
 import { shiftSeriesRule, type SeriesShift, type ShiftRefusal } from './seriesShift';
 import { tailExceptions } from './tailExceptions';
 import type { TailSlot } from './types';
@@ -1075,6 +1081,10 @@ export function seriesFromCut<E extends SplittableEvent & { end: string }>(
  * - The plan is the whole tail from its own start. After a cut the tail is a
  *   new series, which keeps no exception for a row (`asNewSeries`).
  *
+ * - A copy's tail is asked of the core from its own cut (`zone_carry`, 3.8c):
+ *   its verdict's rule counts from there already (`answerFromCut`), and is
+ *   not cut again.
+ *
  * The editors hand `series` to `tailSeriesFor` as the master, its start as
  * the cutoff and as the start the edit is read against, with `whole`; the
  * head is still cut by the split's own plan. Throws where the moved tail
@@ -1092,8 +1102,12 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
   ruleClock: PickedZone | null;
   /** Whether the series' own calendar stores a series' end as a date. */
   endsByDate: boolean;
+  /** The answer's rule counts its COUNT from the cut already (a copy's
+   *  verdict, asked of its tail as stored), not from the series' first
+   *  occurrence as the repeat field shows it. */
+  answerFromCut?: boolean;
 }): { series: E; plan: WholeSeriesPlan } | undefined {
-  const { master, plan, cutoffIso, rows, answer, ruleClock, endsByDate } = input;
+  const { master, plan, cutoffIso, rows, answer, ruleClock, endsByDate, answerFromCut } = input;
   if (ruleClock === null || !master.recurrence?.rrule) return undefined;
   const stored = seriesFromCut(master, plan, cutoffIso);
   // The tail's own rows, as the plan counts its exceptions (see
@@ -1137,7 +1151,10 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
     stored,
     answer && {
       ...answer,
-      rrule: ruleFromCut(answer.rrule, plan.occurrencesBefore),
+      rrule:
+        answerFromCut === true
+          ? answer.rrule
+          : ruleFromCut(answer.rrule, plan.occurrencesBefore),
       exceptions: exceptions.map(movedTo).filter(ofTail),
     },
     ruleClock,
@@ -1151,6 +1168,27 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
   }
   const tailPlan: WholeSeriesPlan = { ...whole, occurrencesBefore: plan.occurrencesBefore };
   return { series, plan: plan.kind === 'cut' ? asNewSeries(tailPlan) : tailPlan };
+}
+
+/**
+ * How "this and all following" moved the series' tail onto another clock,
+ * for the carry to its copies (K5, K8; `zoneMoveOf` for a whole series): the
+ * tail as stored (`seriesFromCut`) and as saved, where the session's zone
+ * answers left its start and how far they moved its occurrences. `null`
+ * where the tail's clock did not change or no answer was given, as for a
+ * whole series. From the series' first occurrence (a `whole` plan) the tail
+ * is the series, and so is the move.
+ */
+export function tailZoneMove<E extends SplittableEvent & { end: string }>(input: {
+  master: E;
+  plan: SeriesSplitPlan;
+  cutoffIso: string;
+  /** The tail as written: its start, end, rule and zones. */
+  saved: SeriesLike;
+  answer: ZoneAnswer | null;
+}): ZoneMove | null {
+  const { master, plan, cutoffIso, saved, answer } = input;
+  return zoneMoveOf(seriesFromCut(master, plan, cutoffIso), saved, answer);
 }
 
 /** What "delete this and all following" did. */

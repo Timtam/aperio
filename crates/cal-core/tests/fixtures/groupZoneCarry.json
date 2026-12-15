@@ -1,5 +1,5 @@
 {
-  "about": "Carrying a series' zone change to one of its copies (cal_core::zone_carry, DESIGN-series-time-zone.md section 23b and stage 13; decisions 143a to 146a, 120a). Each question is the series before and after its whole-series save (rule, start, the start's zone and the end's, endTzid; null for UTC), the start the applied zone answers left (appliedStart) and how far they moved its occurrences in wall minutes (movedMinutes, summed), the saved length where the end changed (newLengthMs, else null), one copy as its calendar stores it (its end's zone too), the zones that calendar stores (timeZones: all, none or a list), whether it stores a series' end as a date (endsByDate), keeps an end zone of its own (endZone, absent: true) and can take a zone away (clearsZone, absent: true), and today. The copy is paired with the series by instants: its occurrence nearest the series' first, less than 12 hours away, both patterns reaching past their starts and ends; it then moves by one wall shift, that occurrence read on the series' old clock plus the series' own shift, minus it read on the copy's clock (shiftMinutes). Failing that, a copy within 12 hours of the series' first new occurrence keeps its instants; else it is off the series' days. It keeps its own clock where that is the series' new one (both UTC, one canonical zone, or the same rules from today on); there, with no shift, its length right and its end written as it stands, it is unchanged. A shift equal to the copy's own as-the-rule-says or as-they-fall-now gives exactly that answer; any other moves it as a whole. zoneDays is how many days its first occurrence moves for the zone, read on the new clock before and after, a date move after the choice left out (negative is earlier). The end's zone is its own value (E7 of DESIGN-event-time-zone.md, stage 3): where the series' end moved to another clock, the copy's end takes the new end zone; where only the start moved, an end on the copy's start's clock (compared canonically) goes with the copy's start, as the editor moves a linked end (E9); otherwise it keeps its own, written as read. An end already on the clock it would take keeps its own name; in a calendar without zones an end that would change takes none instead, one on no clock already stays as read, and nothing is said (K7) (end_tzid). Refusals: not_a_series, all_day, off_pattern, rule_cannot_move with the rule's own reason, then the calendar as the editor's save judges the zones the copy is written with: zone_not_storable (the start's), end_zone_not_storable, end_zone (two clocks where it keeps no end of its own), keeps_zone (a zone taken away where it cannot); row facts first. Written by hand from tzdata's rules; the core, the phone's door and the desktop's WebAssembly door read this file.",
+  "about": "Carrying a series' zone change to one of its copies (cal_core::zone_carry, DESIGN-series-time-zone.md section 23b and stage 13; decisions 143a to 146a, 120a). Each question is the series before and after its whole-series save (or, for \"this and all following\", its tail from the cut, with the copy's own tail from its own cut: event zone stage 3, 3.8c) (rule, start, the start's zone and the end's, endTzid; null for UTC), the start the applied zone answers left (appliedStart) and how far they moved its occurrences in wall minutes (movedMinutes, summed), the saved length where the end changed (newLengthMs, else null), one copy as its calendar stores it (its end's zone too), the zones that calendar stores (timeZones: all, none or a list), whether it stores a series' end as a date (endsByDate), keeps an end zone of its own (endZone, absent: true) and can take a zone away (clearsZone, absent: true), and today. The copy is paired with the series by instants: its occurrence nearest the series' first, less than 12 hours away, both patterns reaching past their starts and ends; it then moves by one wall shift, that occurrence read on the series' old clock plus the series' own shift, minus it read on the copy's clock (shiftMinutes). Failing that, a copy within 12 hours of the series' first new occurrence keeps its instants; else it is off the series' days. It keeps its own clock where that is the series' new one (both UTC, one canonical zone, or the same rules from today on); there, with no shift, its length right and its end written as it stands, it is unchanged. A shift equal to the copy's own as-the-rule-says or as-they-fall-now gives exactly that answer; any other moves it as a whole. zoneDays is how many days its first occurrence moves for the zone, read on the new clock before and after, a date move after the choice left out (negative is earlier). The end's zone is its own value (E7 of DESIGN-event-time-zone.md, stage 3): where the series' end moved to another clock, the copy's end takes the new end zone; where only the start moved, an end on the copy's start's clock (compared canonically) goes with the copy's start, as the editor moves a linked end (E9); otherwise it keeps its own, written as read. An end already on the clock it would take keeps its own name; in a calendar without zones an end that would change takes none instead, one on no clock already stays as read, and nothing is said (K7) (end_tzid). Refusals: not_a_series, all_day, off_pattern, rule_cannot_move with the rule's own reason, then the calendar as the editor's save judges the zones the copy is written with: zone_not_storable (the start's), end_zone_not_storable, end_zone (two clocks where it keeps no end of its own), keeps_zone (a zone taken away where it cannot); row facts first. Written by hand from tzdata's rules; the core, the phone's door and the desktop's WebAssembly door read this file.",
   "rows": [
     {
       "name": "a-true-copy-as-they-fall-now",
@@ -3376,6 +3376,175 @@
       "expect": {
         "outcome": "refused",
         "reason": "keeps_zone"
+      }
+    },
+    {
+      "name": "from-a-cut-a-true-copy-cut-there-takes-the-tails-answer",
+      "note": "K5, K8 (event zone stage 3, 3.8c): \"Diesen und alle folgenden\" moved a weekly Monday 10:00 Berlin series (ten from 2 November) onto New York from 16 November, its instants kept. The series is asked as its tail (from the cut, eight left), and so is the copy, from its own cut: a true copy cut at the same point is the tail as it stood and takes its answer, COUNT counted from the cut.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;COUNT=8",
+          "start": "2026-11-16T09:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;COUNT=8",
+          "start": "2026-11-16T09:00:00Z",
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
+        },
+        "appliedStart": "2026-11-16T09:00:00Z",
+        "movedMinutes": -360,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;COUNT=8",
+          "start": "2026-11-16T09:00:00Z",
+          "end": "2026-11-16T10:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;COUNT=8",
+        "start": "2026-11-16T09:00:00Z",
+        "end": "2026-11-16T10:00:00Z",
+        "exceptions": [],
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York",
+        "shiftMinutes": -360,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "from-a-cut-a-copy-an-hour-later-keeps-its-distance",
+      "note": "K5, K8: the same tail; the copy runs an hour later and is cut at its own occurrence on 16 November. It pairs with the tail's first and keeps its hour's distance on the new clock.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;COUNT=8",
+          "start": "2026-11-16T09:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;COUNT=8",
+          "start": "2026-11-16T09:00:00Z",
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
+        },
+        "appliedStart": "2026-11-16T09:00:00Z",
+        "movedMinutes": -360,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;COUNT=8",
+          "start": "2026-11-16T10:00:00Z",
+          "end": "2026-11-16T11:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;COUNT=8",
+        "start": "2026-11-16T10:00:00Z",
+        "end": "2026-11-16T11:00:00Z",
+        "exceptions": [],
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York",
+        "shiftMinutes": -360,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "from-a-cut-a-fortnightly-copy-cut-a-week-later-is-off-pattern",
+      "note": "K5, K8: the same tail; the copy repeats every other week from 9 November, so its own cut is its occurrence on 23 November, a week after the tail's first. Nothing of it lies within 12 hours of the tail's first occurrence: it is named off the series' days, as a whole copy that far apart is.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;COUNT=8",
+          "start": "2026-11-16T09:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;COUNT=8",
+          "start": "2026-11-16T09:00:00Z",
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
+        },
+        "appliedStart": "2026-11-16T09:00:00Z",
+        "movedMinutes": -360,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;INTERVAL=2;COUNT=4",
+          "start": "2026-11-23T09:00:00Z",
+          "end": "2026-11-23T10:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "off_pattern"
+      }
+    },
+    {
+      "name": "from-the-first-occurrence-the-tail-is-the-whole-series",
+      "note": "K5, K8: \"Diesen und alle folgenden\" from the series' first occurrence rewrites the whole series; asked from that cut, the tail is the series itself, and a true copy takes the series' answer with its whole COUNT.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;COUNT=10",
+          "start": "2026-11-02T09:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;COUNT=10",
+          "start": "2026-11-02T09:00:00Z",
+          "tzid": "America/New_York",
+          "endTzid": "America/New_York"
+        },
+        "appliedStart": "2026-11-02T09:00:00Z",
+        "movedMinutes": -360,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;COUNT=10",
+          "start": "2026-11-02T09:00:00Z",
+          "end": "2026-11-02T10:00:00Z",
+          "exceptions": [],
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/Berlin",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;COUNT=10",
+        "start": "2026-11-02T09:00:00Z",
+        "end": "2026-11-02T10:00:00Z",
+        "exceptions": [],
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York",
+        "shiftMinutes": -360,
+        "zoneDays": 0
       }
     }
   ]

@@ -1241,7 +1241,10 @@ Vorschläge sind nicht aufgenommen.
       (weniger als 12 Stunden daneben), `occurrenceCarryFor` sagt je Kopie,
       was „Nur diesen Termin“ schreibt (an Ort und Stelle, herausgelöst,
       Einzeltermin, nichts).
-      Offen: 3.8c bis 3.10 und die Live-Messungen. Wo am Rest eine Zone am
+      3.8c gebaut: `futureCarryFor` sagt je Kopie, was „Diesen und alle
+      folgenden“ schreibt; der Rest jeder Kopie wird wie eine ganze Serie
+      gefragt (K5, K8), ein Einzeltermin bekommt deine Verschiebung (K13).
+      Offen: 3.9, 3.10 und die Live-Messungen. Wo am Rest eine Zone am
       Beginn gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an,
       auch nicht für Titel oder Ort; 3.9 bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**

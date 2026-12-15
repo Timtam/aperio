@@ -1040,6 +1040,7 @@ mod tests {
             "a-copy-an-hour-later-keeps-its-distance",
             "a-copy-in-vienna-keeps-vienna",
             "troll-on-a-calendar-that-cannot-store-it",
+            "from-a-cut-a-copy-an-hour-later-keeps-its-distance",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),
