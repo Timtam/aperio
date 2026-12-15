@@ -1201,8 +1201,12 @@ Vorschläge sind nicht aufgenommen.
       Geräten) und Duplizieren (am Desktop) fragen es vor dem Schreiben; ein
       abgelehnter Termin schreibt nichts, der Dialog bleibt offen und sagt
       Zone und Ausweg, Seitenleiste und Strg+D sagen es an (K2); ein Kalender
-      ohne Zonen nimmt einen Termin mit Uhrzeit ohne sie (K7). Offen: 3.5 bis
-      3.9 und die Live-Messungen.
+      ohne Zonen nimmt einen Termin mit Uhrzeit ohne sie (K7). 3.5 gebaut:
+      Die Importliste wählt eine Zeile ab, deren Zone der Kalender nicht
+      speichern kann, nennt den Grund und importiert den Rest; danach bleibt
+      sie offen und nennt die gewählten, die ausblieben, mit den Auswegen
+      anderer Kalender oder Zeitzone im Editor (K3).
+      Offen: 3.6 bis 3.9 und die Live-Messungen.
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone

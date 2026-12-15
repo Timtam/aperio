@@ -809,6 +809,14 @@ Ankreuzfeld; **Bearbeiten …** ist eine ihrer Aktionen (unter iOS im Rotor).
   angehakten auf einmal in einen Kalender schreiben. Erinnerungen aus der
   Datei, die der gewählte Kalender nicht behält, nennt Aperio vor dem
   Importieren in derselben Frage wie die übrigen Gründe.
+- **Eine Zeitzone, die der Kalender nicht speichern kann** — eine, die in
+  seiner Liste fehlt, oder ein Ende in einer anderen Zeitzone, wo der
+  Kalender eine je Termin behält —, lässt ihre Zeile abgewählt; die Zeile
+  sagt, warum, ebenso ein Hinweis unter dem Kalender. Der Rest wird
+  importiert; danach bleibt die Liste offen und nennt die ausgelassenen,
+  außer denen, die du selbst abgewählt hast oder die schon im Kalender
+  stehen. Wähle einen anderen Kalender, der die Liste neu prüft, oder öffne
+  diesen Termin über **Bearbeiten …** und ändere dort die Zeitzone.
 - **Ein Termin, der schon im Kalender steht** — derselbe, früher importiert
   oder doppelt geschickt —, wird an der Kennung erkannt, die ihm die Datei
   gibt, in einem lokalen, iCloud-, anderen CalDAV- oder Exchange-Kalender.

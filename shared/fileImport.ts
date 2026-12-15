@@ -9,10 +9,19 @@ import {
   saysBusy,
 } from './eventWriteError';
 import { errorMessage, withLaterForBusy } from './errors';
+import {
+  intoCalendarFailureText,
+  intoCalendarRefusalOf,
+  zonesWrittenInto,
+  type CalendarIntoWhich,
+} from './intoCalendar';
 import { joinNames } from './listWords';
 import type { ImportedEvent } from './generated/ImportedEvent';
 import type { InvitationImport } from './generated/InvitationImport';
 import type { SkippedPart } from './generated/SkippedPart';
+import type { ZoneSaveRefusal } from './generated/ZoneSaveRefusal';
+import { intoCalendarRefusalText } from './zoneEdgeText';
+import { zoneCityName } from './zoneFormText';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
@@ -369,31 +378,45 @@ export function rechosenForHeld(
 }
 
 /** The appointments at `rows` of a file, named as the ones `calendar` holds
- *  already: each by its title, never a count. */
+ *  already: each by its title, never a count. Only those `calendar` can take
+ *  for their zones are offered as a copy; the ones it cannot (`refused`,
+ *  K3) cannot be checked, and are named apart as unchecked only. */
 export function heldSentence(
   events: readonly ImportedEvent[],
   rows: ReadonlySet<number>,
   calendar: string,
   t: Translate,
+  refused?: ReadonlyMap<number, unknown>,
 ): string {
-  return t('fileImport.held.some', {
-    calendar,
-    titles: joinNames(
+  const titles = (pick: (index: number) => boolean) =>
+    joinNames(
       events
-        .filter((_, index) => rows.has(index))
+        .filter((_, index) => rows.has(index) && pick(index))
         .map((event) => t('fileImport.list.quoted', { title: event.title })),
       t,
-    ),
-  });
+    );
+  const stuck = [...rows].filter((index) => refused?.has(index));
+  if (stuck.length === 0) {
+    return t('fileImport.held.some', { calendar, titles: titles(() => true) });
+  }
+  if (stuck.length === rows.size) {
+    return t('fileImport.held.someRefused', { calendar, titles: titles(() => true) });
+  }
+  return [
+    t('fileImport.held.some', { calendar, titles: titles((index) => !refused?.has(index)) }),
+    t('fileImport.held.alsoRefused', { titles: titles((index) => !!refused?.has(index)) }),
+  ].join(' ');
 }
 
 /** What an import list says about what `calendar` holds of the file, or
- *  `null` when the file names no UID and there was nothing to ask. */
+ *  `null` when the file names no UID and there was nothing to ask.
+ *  `refused` as for `heldSentence`. */
 export function heldStatusSentence(
   events: readonly ImportedEvent[],
   check: HeldCheck,
   calendar: string,
   t: Translate,
+  refused?: ReadonlyMap<number, unknown>,
 ): string | null {
   if (!events.some((event) => event.uid?.trim())) return null;
   switch (check.status) {
@@ -406,7 +429,7 @@ export function heldStatusSentence(
     default:
       return check.held.size === 0
         ? t('fileImport.held.none', { calendar })
-        : heldSentence(events, check.held, calendar, t);
+        : heldSentence(events, check.held, calendar, t, refused);
   }
 }
 
@@ -454,8 +477,9 @@ export function importWhen(
   return event.recurrence ? `${text}, ${t('fileImport.list.series')}` : text;
 }
 
-/** One row of an import list: the title, when, and — where `calendar` holds
- *  it already — that it is there, or goes in as a copy while checked. */
+/** One row of an import list: the title, when, — where `calendar` holds it
+ *  already — that it is there, or goes in as a copy while checked, and —
+ *  where the calendar cannot take its zones (`refusal`, K3) — why. */
 export function importRowLabel(
   event: ImportedEvent,
   when: string,
@@ -463,14 +487,92 @@ export function importRowLabel(
   chosen: boolean,
   calendar: string,
   t: Translate,
+  refusal?: ZoneSaveRefusal,
 ): string {
   return [
     event.title,
     when,
     held ? t(chosen ? 'fileImport.held.rowCopy' : 'fileImport.held.row', { calendar }) : null,
+    intoCalendarRefusalText(refusal, 'import', t),
   ]
     .filter(Boolean)
     .join(', ');
+}
+
+/**
+ * The appointments of a file `calendar` cannot take for their zones (K3), by
+ * their place in the file, each with the core's refusal (`zonesIntoCalendar`,
+ * the editor's rule for a row going into a calendar): a zone the calendar
+ * cannot store, or an end on another clock where it keeps none of its own.
+ * None while no calendar is known. An import list shows them unchecked, with
+ * the reason, and does not write them; "Edit …" is the way to another zone.
+ */
+export function zoneRefusedRows(
+  events: readonly ImportedEvent[],
+  calendar: CalendarIntoWhich,
+): Map<number, ZoneSaveRefusal> {
+  const out = new Map<number, ZoneSaveRefusal>();
+  if (calendar == null) return out;
+  // Asked once for each kind of row: the judgment reads only these, and a
+  // large file repeats them (review round 2).
+  const judged = new Map<string, ZoneSaveRefusal | undefined>();
+  events.forEach((event, index) => {
+    const key = JSON.stringify([
+      event.tzid ?? null,
+      event.end_tzid ?? null,
+      event.all_day,
+      event.recurrence?.rrule ?? null,
+    ]);
+    if (!judged.has(key)) judged.set(key, intoCalendarRefusalOf(event, calendar));
+    const refusal = judged.get(key);
+    if (refusal) out.set(index, refusal);
+  });
+  return out;
+}
+
+/** One refused appointment in a sentence: its title and, in brackets, the
+ *  zone the calendar cannot store, or that its end is on another clock. */
+function zoneRefusedTitle(event: ImportedEvent, refusal: ZoneSaveRefusal, t: Translate): string {
+  return refusal.reason === 'not_storable'
+    ? t('fileImport.zone.rowNotStorable', { title: event.title, clock: zoneCityName(refusal.zone) })
+    : t('fileImport.zone.rowEndZone', { title: event.title });
+}
+
+/**
+ * What an import list says about the appointments `calendar` cannot take for
+ * their zones (K3): each by its title and why, never a count, with the ways
+ * out (another calendar, or the editor and another zone there; a kept
+ * invitation's zones cannot be changed there, so another calendar comes
+ * first) — as the note under the calendar and when a change of calendar
+ * brings them (`after` false: they are unchecked), or once the rest is
+ * imported (`after`: they were not). Rows the list imported already
+ * (`imported`, through the editor) are not named, nor, where `chosen` is
+ * given, rows the import was not to write anyway: unchecked by the person,
+ * or as held (I4). `null` when none is left.
+ */
+export function zoneRefusedSentence(
+  events: readonly ImportedEvent[],
+  refused: ReadonlyMap<number, ZoneSaveRefusal>,
+  calendar: string,
+  t: Translate,
+  {
+    imported,
+    chosen,
+    after = false,
+  }: { imported?: ReadonlySet<number>; chosen?: ReadonlySet<number>; after?: boolean } = {},
+): string | null {
+  const rows = [...refused].filter(
+    ([index]) => !imported?.has(index) && (chosen === undefined || chosen.has(index)),
+  );
+  if (rows.length === 0) return null;
+  return t(after ? 'fileImport.zone.notImported' : 'fileImport.zone.some', {
+    count: rows.length,
+    calendar,
+    titles: joinNames(
+      rows.map(([index, refusal]) => zoneRefusedTitle(events[index], refusal, t)),
+      t,
+    ),
+  });
 }
 
 /**
@@ -496,7 +598,9 @@ export function partlyImportedSentence(
       rows.map((f) =>
         t('fileImport.list.failedTitle', {
           title: f.title,
-          reason: eventWriteFailureReason(f.err, t),
+          // A row the calendar refused for its zones as it was written (K3):
+          // the row's own reason.
+          reason: intoCalendarFailureText(f.err, 'import', t) ?? eventWriteFailureReason(f.err, t),
         }),
       ),
       t,
@@ -518,21 +622,61 @@ export function partlyImportedSentence(
 }
 
 /**
+ * What an import list says once it wrote, where it stays open: some rows did
+ * not arrive whole (`partlyImportedSentence`), or rows the calendar cannot
+ * take for their zones are left (`notImported`, `zoneRefusedSentence` with
+ * `after`), named after what did arrive (K3). `null` where every chosen row
+ * arrived and none is left: the list closes and says
+ * `fileImport.list.done`.
+ */
+export function importedNotice(
+  outcome: {
+    failed: readonly { title: string; err: unknown }[];
+    standing: readonly { title: string; err: unknown }[];
+    done: number;
+    count: number;
+    calendar: string;
+    notImported: string | null;
+  },
+  t: Translate,
+): string | null {
+  const { failed, standing, done, count, calendar, notImported } = outcome;
+  const whole = failed.length === 0 && standing.length === 0;
+  if (whole && !notImported) return null;
+  return [
+    whole
+      ? t('fileImport.list.done', { count: done, calendar })
+      : partlyImportedSentence(failed, done, count, calendar, t, standing),
+    notImported,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** The calendar an import list writes into: its id, and its row as far as
+ *  the zone judgment reads it. */
+export type ImportCalendar = { id: string } & NonNullable<CalendarIntoWhich>;
+
+/**
  * The create an import list writes for one appointment from a file into
- * `calendarId`, as `into` says (I6), nobody told: its alarms, or the
+ * `calendar`, as `into` says (I6), nobody told: its alarms, or the
  * calendar's defaults where the file has none, as for an appointment nobody
  * chose reminders for; and the file's UID, so importing it again finds it
  * (I4) — unless the calendar holds it already (`held`): then it is a copy,
- * under a UID of its own. The surfaces send it keeping the file's zone.
+ * under a UID of its own. Its zones are the core's for that calendar
+ * (`zonesWrittenInto`): the file's, none for one with times where the
+ * calendar stores none (K7). Throws `IntoCalendarRefusedError` for one the
+ * calendar cannot take (K3), which a list never offers.
  */
 export function importedCreate(
   entry: ImportedEvent,
   into: ImportInto,
-  calendarId: string,
+  calendar: ImportCalendar,
   held: boolean,
 ) {
+  const zones = zonesWrittenInto(entry, calendar);
   return {
-    calendar_id: calendarId,
+    calendar_id: calendar.id,
     title: entry.title,
     description: entry.description ?? null,
     location: entry.location ?? null,
@@ -540,8 +684,7 @@ export function importedCreate(
     end: entry.end,
     all_day: entry.all_day,
     recurrence: entry.recurrence ?? null,
-    tzid: entry.tzid ?? null,
-    end_tzid: entry.end_tzid ?? null,
+    ...zones,
     color_label: null,
     reminders: entry.reminders,
     sound: null,

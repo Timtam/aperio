@@ -441,9 +441,8 @@ Siri ebenso. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
   zeigt, geht ebenfalls in UTC hinaus, zur richtigen Uhrzeit, und das
   Protokoll vermerkt es.
 - **iPhone**: Ein Kalender auf dem iPhone behält eine Zeitzone je Termin.
-  Aperio speichert, kopiert oder verschiebt einen Termin dorthin erst, wenn
-  Beginn und Ende dieselbe Zeitzone haben. Ein Termin, den du dorthin
-  importierst, behält nur die des Beginns.
+  Aperio speichert, kopiert, verschiebt oder importiert einen Termin dorthin
+  erst, wenn Beginn und Ende dieselbe Zeitzone haben.
 - **Android**: siehe den nächsten Abschnitt.
 - Der Editor speichert einen Termin nur mit Zeitzonen, die sein Kalender
   speichern kann, und Aperio kopiert oder verschiebt keinen Termin in einen
@@ -453,12 +452,17 @@ Siri ebenso. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
   Termin in der Seitenleiste auf einen solchen Kalender, bleibt er, wo er
   ist, und dein Screenreader hört denselben Satz. Ein Duplikat (`Strg+D`)
   bleibt im eigenen Kalender; dort hilft nur eine andere Zeitzone im Termin.
-  Ein Kalender, der gar keine Zeitzonen speichert, nimmt einen Termin mit
-  Uhrzeit ohne Zeitzone. Eine Zeitzone, die der Kalender doch nicht speichern
-  kann, lässt Aperio bei einem Termin, der keine Serie ist, trotzdem weg, und
-  das Protokoll nennt sie: wenn du ihn dorthin importierst, oder wenn du ihn
-  auf einem Exchange-Server anlegst oder dorthin kopierst oder verschiebst,
-  der eine Zeitzone nicht kennt, die Exchange sonst speichern kann. Stellst
+  Die Importliste wählt einen Termin ab, dessen Zeitzone der Kalender nicht
+  speichern kann, und sagt, warum; wähle einen anderen Kalender, oder öffne
+  ihn über **Bearbeiten …** und ändere dort die Zeitzone. Eine Einladung, die
+  der Kalender als fremde behält, behält im Editor ihre Zeitzone; bei ihr
+  hilft nur ein anderer Kalender. Ein Kalender, der gar keine
+  Zeitzonen speichert, nimmt einen Termin mit Uhrzeit ohne Zeitzone. Eine
+  Zeitzone, die der Kalender doch nicht speichern kann, lässt Aperio bei
+  einem Termin, der keine Serie ist, trotzdem weg, und das Protokoll nennt
+  sie: wenn du ihn auf einem Exchange-Server anlegst, dorthin importierst,
+  kopierst oder verschiebst, der eine Zeitzone nicht kennt, die Exchange
+  sonst speichern kann. Stellst
   du einen Termin, der schon dort ist, auf eine solche Zeitzone, behält er
   seine alte.
 

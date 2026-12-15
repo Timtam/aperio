@@ -749,6 +749,13 @@ checkbox; **Edit …** is one of its actions (on iOS in the rotor).
   checked one written to one calendar at once. Reminders from the file that
   the chosen calendar does not keep are named before the import, in the same
   question as the other reasons.
+- **A time zone the calendar cannot store** — one missing from its list, or
+  an end on another time zone where the calendar keeps one per appointment —
+  leaves its row unchecked, and the row says why, as does a note under the
+  calendar. The rest is imported; the list then stays open and names those
+  it left out, except any you had unchecked yourself or that the calendar
+  already holds. Pick another calendar, which judges the list again, or open
+  that appointment with **Edit …** and change its time zone there.
 - **An appointment the calendar already holds** — the same one, imported
   before or sent twice — is found by the identity the file gives it, in a
   local, iCloud or other CalDAV, or Exchange calendar. The list names it and

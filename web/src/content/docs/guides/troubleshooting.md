@@ -407,8 +407,8 @@ appointments have none. Some calendars keep less:
   starts or ends in the hour the clock shows twice when it is set back goes
   out in UTC as well, at the right time, and the log notes it.
 - **iPhone**: a calendar on the iPhone keeps one time zone per appointment.
-  Aperio saves, copies or moves an appointment there only once start and end
-  have the same time zone. One imported there keeps only the start's.
+  Aperio saves, copies, moves or imports an appointment there only once
+  start and end have the same time zone.
 - **Android**: see the next section.
 - The editor saves an appointment only with time zones its calendar can
   store, and Aperio does not copy or move an appointment into a calendar that
@@ -417,12 +417,16 @@ appointments have none. Some calendars keep less:
   appointment. Dropped on such a calendar in the sidebar, the appointment
   stays where it is, and your screen reader hears the same sentence. A
   duplicate (`Ctrl+D`) stays in its own calendar, so there the only way out
-  is another time zone in the appointment. A calendar that stores no time
-  zones at all takes an appointment with a time of day without one. A time
-  zone the calendar cannot store after all is still left out of an
-  appointment that is not a series, and the log names it: when you import it
-  there, or when you create, copy or move it onto an Exchange server that
-  does not know a time zone Exchange can otherwise store. If you set an
+  is another time zone in the appointment. The import list unchecks an
+  appointment whose time zone the calendar cannot store and says why; choose
+  another calendar, or open it with **Edit …** and change its time zone
+  there. An invitation the calendar keeps as someone else's keeps its time
+  zone in the editor, so for it only another calendar helps. A calendar
+  that stores no time zones at all takes an appointment with a time of day
+  without one. A time zone the calendar cannot store after all is still left
+  out of an appointment that is not a series, and the log names it: when you
+  create, import, copy or move it onto an Exchange server that does not know
+  a time zone Exchange can otherwise store. If you set an
   appointment that is already there to such a time zone, it keeps its old
   one.
 

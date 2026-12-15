@@ -103,12 +103,15 @@ afterEach(() => {
   heldCreates.on = false;
   heldCreates.release = [];
   STORE.selectedCalendarIds = new Set(['cal-home', 'cal-work']);
+  STORE.calendars = CALENDARS;
   calendarRows.current = {};
   ownAddress.current = {};
   for (const calendar of CALENDARS) {
     delete (calendar as { invitation_import?: string }).invitation_import;
     delete (calendar as { recurrence_capabilities?: unknown }).recurrence_capabilities;
     delete (calendar as { reminder_capabilities?: unknown }).reminder_capabilities;
+    delete (calendar as { time_zones?: unknown }).time_zones;
+    delete (calendar as { end_zone?: unknown }).end_zone;
     (calendar as { keeps_uid?: boolean }).keeps_uid = true;
   }
   localStorage.clear();
@@ -762,6 +765,252 @@ describe('ImportDialog → invitations, as the calendar takes them (I6)', () => 
       organized_elsewhere: false,
       keeps_invitation: false,
     });
+  });
+});
+
+// The rows a calendar cannot take for their zones (K3, stage 3 step 3.5 of
+// DESIGN-event-time-zone.md): unchecked with the reason, never written,
+// named once the rest is imported; "Edit …" is the way to another zone, and
+// another calendar judges them again.
+describe('ImportDialog → zones the calendar cannot take (K3)', () => {
+  const BERLIN = 'Europe/Berlin';
+  const NEW_YORK = 'America/New_York';
+  const ZONED: FileImport = {
+    events: [
+      event('Chorprobe', { tzid: BERLIN, end_tzid: BERLIN }),
+      event('Messe', { tzid: NEW_YORK, end_tzid: NEW_YORK }),
+    ],
+    skipped: [],
+    replies: [],
+  };
+  const onlyBerlin = (id: string) => {
+    const calendar = CALENDARS.find((c) => c.id === id) as unknown as { time_zones: string[] };
+    calendar.time_zones = [BERLIN];
+  };
+  const WAY_OUT =
+    'wähle einen anderen Kalender, oder öffne ihn im Editor und ändere dort die Zeitzone.';
+  const SOME = `„Arbeit“ kann das nicht speichern: „Messe“ (Zeitzone New York). Abgewählt; um ihn zu importieren, ${WAY_OUT}`;
+  const withIds = (read: FileImport): FileImport => ({
+    ...read,
+    events: read.events.map((e) => ({ ...e, uid: `${e.title.toLowerCase()}-1` })),
+  });
+  const box = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+
+  it('unchecks a row another calendar cannot take, says why, and writes the rest', async () => {
+    onlyBerlin('cal-work');
+    const onClose = await open({ read: ZONED });
+    expect(box(/^Messe, /).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    // A change of calendar says it, and the note under the picker keeps it.
+    expect(announce).toHaveBeenCalledWith(SOME);
+    expect(screen.getByText(SOME)).toBeTruthy();
+    const messe = box(/^Messe, .*, Zeitzone New York kann dieser Kalender nicht speichern$/);
+    expect(messe.checked).toBe(false);
+    expect(messe.getAttribute('aria-disabled')).toBe('true');
+    // Its Edit stays: the editor is the way to another zone.
+    expect(screen.getByRole('button', { name: '„Messe“ im Editor öffnen' })).toBeTruthy();
+
+    pressImport('1 Termin importieren');
+    // The list stays open on what it could not write, named, with the way out.
+    expect(
+      await screen.findByText(
+        '1 Termin in „Arbeit“ importiert. Nicht importiert, weil „Arbeit“ das nicht speichern ' +
+          `kann: „Messe“ (Zeitzone New York). Um ihn zu importieren, ${WAY_OUT}`,
+      ),
+    ).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(createRequests()).toEqual([
+      expect.objectContaining({ title: 'Chorprobe', tzid: BERLIN, end_tzid: BERLIN }),
+    ]);
+    expect(invalidateData).toHaveBeenCalled();
+  });
+
+  it('checks the row again in a calendar that takes it, and keeps what the person unchecked', async () => {
+    onlyBerlin('cal-work');
+    await open({ read: ZONED });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    expect(box(/^Messe, /).checked).toBe(false);
+    fireEvent.click(box(/^Chorprobe, /));
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-home' } });
+    expect(box(/^Messe, /).checked).toBe(true);
+    expect(box(/^Messe, /).getAttribute('aria-disabled')).toBeNull();
+    expect(box(/^Chorprobe, /).checked).toBe(false);
+    expect(screen.queryByText(SOME)).toBeNull();
+    pressImport('1 Termin importieren');
+    await waitFor(() => expect(createRequests()).toHaveLength(1));
+    expect(createRequests()[0]).toMatchObject({ title: 'Messe', calendar_id: 'cal-home', tzid: NEW_YORK });
+  });
+
+  it('does not check a refused row on a press, and says why', async () => {
+    onlyBerlin('cal-work');
+    await open({ read: ZONED });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    announce.mockClear();
+    fireEvent.click(box(/^Messe, /));
+    expect(box(/^Messe, /).checked).toBe(false);
+    expect(announce).toHaveBeenCalledWith(SOME);
+    expect(screen.getByRole('button', { name: '1 Termin importieren' })).toBeTruthy();
+  });
+
+  it('leaves the first calendar to the note, and says it where nothing else is chosen', async () => {
+    onlyBerlin('cal-home');
+    await open({ read: ZONED });
+    const note = `„Privat“ kann das nicht speichern: „Messe“ (Zeitzone New York). Abgewählt; um ihn zu importieren, ${WAY_OUT}`;
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(announce).not.toHaveBeenCalledWith(note);
+    fireEvent.click(box(/^Chorprobe, /));
+    pressImport('0 Termine importieren');
+    expect(await screen.findByText(`Kein Termin ausgewählt. ${note}`)).toBeTruthy();
+    expect(createRequests()).toEqual([]);
+  });
+
+  it('opens a refused row in the editor, and names it no more once created there', async () => {
+    onlyBerlin('cal-work');
+    await open({ read: ZONED });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    fireEvent.click(screen.getByRole('button', { name: '„Messe“ im Editor öffnen' }));
+    const [, options] = openEventDialog.mock.calls[0];
+    expect(options.calendarId).toBe('cal-work');
+    expect(options.importFrom).toMatchObject({ title: 'Messe', tzid: NEW_YORK });
+    act(() => options.onImported());
+    expect(screen.getByText(/Messe, .*, importiert/)).toBeTruthy();
+    expect(screen.queryByText(SOME)).toBeNull();
+    // The rest goes in and the list closes: nothing is left it cannot take.
+    pressImport('1 Termin importieren');
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith('1 Termin in „Arbeit“ importiert.'),
+    );
+  });
+
+  // Review round 1: what a calendar holds, and whose the invitations are,
+  // answer a moment after the change; a second announcement in that frame
+  // would replace the first.
+  it('says the rows a calendar cannot take with what it holds, in one announcement', async () => {
+    onlyBerlin('cal-work');
+    calendarRows.current = { 'cal-work': [{ ical_uid: 'chorprobe-1' }] };
+    await open({ read: withIds(ZONED) });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith(
+        `${SOME} Schon in „Arbeit“: „Chorprobe“. Abgewählt; wer einen anwählt, importiert ihn als Kopie.`,
+      ),
+    );
+    expect(announce).not.toHaveBeenCalledWith(SOME);
+  });
+
+  it('says them with how the calendar takes the invitations, in one announcement', async () => {
+    onlyBerlin('cal-work');
+    (CALENDARS[1] as { invitation_import?: string }).invitation_import = 'kept';
+    const invited: FileImport = {
+      ...ZONED,
+      events: ZONED.events.map((e) => ({ ...e, organizer: 'erika@example.org' })),
+    };
+    await open({ read: invited });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    await waitFor(() =>
+      expect(announce).toHaveBeenCalledWith(
+        `${SOME} ${t('fileImport.invitation.listKept', { calendar: 'Arbeit' })}`,
+      ),
+    );
+    expect(announce).not.toHaveBeenCalledWith(SOME);
+  });
+
+  it('drops what a change held back when another change comes first (review round 2)', async () => {
+    onlyBerlin('cal-work');
+    // What "Arbeit" holds is never answered: its sentences wait.
+    calendarRows.current = { 'cal-work': 'pending' };
+    await open({ read: withIds(ZONED) });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(announce).not.toHaveBeenCalledWith(expect.stringMatching(/kann das nicht speichern/));
+    // The note says it meanwhile.
+    expect(screen.getByText(SOME)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-home' } });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(announce).not.toHaveBeenCalledWith(expect.stringMatching(/Arbeit/));
+  });
+
+  it('says it once whose the appointments are is known, though nothing else is said', async () => {
+    onlyBerlin('cal-work');
+    // "Arbeit" sets someone else's invitations aside: no list sentence.
+    const invited: FileImport = {
+      ...ZONED,
+      events: ZONED.events.map((e) => ({ ...e, organizer: 'erika@example.org' })),
+    };
+    await open({ read: invited });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    await waitFor(() => expect(announce).toHaveBeenCalledWith(SOME));
+  });
+
+  it('offers no copy of a held row it cannot take, and closes without naming it', async () => {
+    onlyBerlin('cal-work');
+    calendarRows.current = { 'cal-work': [{ ical_uid: 'messe-1' }] };
+    const onClose = await open({ read: withIds(ZONED) });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    expect(await screen.findByText('Schon in „Arbeit“: „Messe“. Abgewählt.')).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith(`${SOME} Schon in „Arbeit“: „Messe“. Abgewählt.`);
+    // Held, so not to be written: nothing left out for its zone.
+    pressImport('1 Termin importieren');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announce).toHaveBeenCalledWith('1 Termin in „Arbeit“ importiert.');
+    expect(createRequests().map((r) => r.title)).toEqual(['Chorprobe']);
+  });
+
+  it('closes without naming a refused row the person unchecked', async () => {
+    onlyBerlin('cal-work');
+    const onClose = await open({ read: ZONED });
+    fireEvent.click(box(/^Messe, /));
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    // Nothing chosen: the row the person unchecked is not why.
+    fireEvent.click(box(/^Chorprobe, /));
+    pressImport('0 Termine importieren');
+    expect(await screen.findByText('Kein Termin ausgewählt.')).toBeTruthy();
+    fireEvent.click(box(/^Chorprobe, /));
+    pressImport('1 Termin importieren');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(announce).toHaveBeenCalledWith('1 Termin in „Arbeit“ importiert.');
+  });
+
+  it('says nothing again when the list comes back from the editor', async () => {
+    onlyBerlin('cal-work');
+    const outcome = { read: structuredClone(ZONED) };
+    await openSame(outcome);
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    expect(announce).toHaveBeenCalledWith(SOME);
+    fireEvent.click(screen.getByRole('button', { name: '„Chorprobe“ im Editor öffnen' }));
+    cleanup();
+    announce.mockClear();
+    await openSame(outcome);
+    expect(screen.getByText(SOME)).toBeTruthy();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('leaves a calendar that arrives after the list to the note', async () => {
+    onlyBerlin('cal-home');
+    STORE.calendars = [];
+    const { ImportDialog } = await import('./ImportDialog');
+    const outcome = { read: structuredClone(ZONED) };
+    const view = render(
+      <ImportDialog isOpen onClose={vi.fn()} fileName="export.ics" outcome={outcome} />,
+    );
+    STORE.calendars = CALENDARS;
+    view.rerender(<ImportDialog isOpen onClose={vi.fn()} fileName="export.ics" outcome={outcome} />);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(screen.getByText(/^„Privat“ kann das nicht speichern: „Messe“/)).toBeTruthy();
+    expect(announce).not.toHaveBeenCalledWith(expect.stringMatching(/kann das nicht speichern/));
+  });
+
+  it('writes a row with times without its zone where the calendar stores none (K7)', async () => {
+    (CALENDARS[1] as unknown as { time_zones: string }).time_zones = 'none';
+    await open({ read: ZONED });
+    fireEvent.change(screen.getByLabelText('In Kalender'), { target: { value: 'cal-work' } });
+    expect(screen.queryByText(/nicht speichern/)).toBeNull();
+    pressImport('2 Termine importieren');
+    await waitFor(() => expect(createRequests()).toHaveLength(2));
+    expect(createRequests().map((r) => [r.tzid, r.end_tzid])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
   });
 });
 
