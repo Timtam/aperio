@@ -508,38 +508,93 @@ describe('occurrenceCarryFor', () => {
     expect(carry).toMatchObject({ kind: 'in-place', slot: local(24, 2) });
   });
 
-  it('moves an all-day copy of a meeting by whole days, keeping its own length', () => {
+  it('puts an all-day copy of a meeting on the day the meeting moved to', () => {
+    const local = (month: number, day: number, hour = 0) =>
+      new Date(2026, month - 1, day, hour).toISOString();
+    const allDay = copy({
+      start: local(8, 3),
+      end: local(8, 4),
+      all_day: true,
+      tzid: null,
+      end_tzid: null,
+      recurrence: { rrule: 'FREQ=DAILY;COUNT=150', exceptions: [] },
+    });
+    const moved = (from: string, start: string, end: string, stood = from) =>
+      occurrenceCarryFor({
+        copy: allDay,
+        slot: from,
+        slotAllDay: false,
+        rows: [],
+        calendar: keepsOccurrences,
+        before: before({ start: stood, end: stood, zone: undefined }),
+        after: after({ start, end, zone: undefined }),
+        changed: ['start'],
+      });
+    // An hour later the same day: it stays where it is, a whole day.
+    expect(moved(local(8, 24, 15), local(8, 24, 16), local(8, 24, 17))).toMatchObject({
+      kind: 'in-place',
+      slot: local(8, 24),
+      row: { all_day: true, start: local(8, 24), end: local(8, 25) },
+    });
+    // To the evening of that day, more than twelve hours on: still that day.
+    expect(moved(local(8, 24, 9), local(8, 24, 21), local(8, 24, 22))).toMatchObject({
+      row: { all_day: true, start: local(8, 24), end: local(8, 25) },
+    });
+    // To the next afternoon: the next day.
+    expect(moved(local(8, 24, 15), local(8, 25, 16), local(8, 25, 17))).toMatchObject({
+      kind: 'in-place',
+      slot: local(8, 24),
+      row: { all_day: true, start: local(8, 25), end: local(8, 26) },
+    });
+    // Two weeks on, past the end of summer time (Berlin, New York): that
+    // day's midnight, not an hour before it.
+    expect(moved(local(10, 20, 15), local(11, 3, 15), local(11, 3, 16))).toMatchObject({
+      slot: local(10, 20),
+      row: { all_day: true, start: local(11, 3), end: local(11, 4) },
+    });
+    // The meeting was moved to Thursday before, the copy not with it: now
+    // on Friday, the copy goes to Friday, as a copy at the meeting's hour
+    // would.
+    expect(
+      moved(local(8, 24, 15), local(8, 28, 15), local(8, 28, 16), local(8, 27, 15)),
+    ).toMatchObject({ slot: local(8, 24), row: { start: local(8, 28), end: local(8, 29) } });
+  });
+
+  it('writes an all-day copy changed before onto the meeting\'s new day', () => {
     const local = (day: number, hour = 0) => new Date(2026, 7, day, hour).toISOString();
+    const changedBefore: Row = {
+      ...copy(),
+      id: `copy-1::rid::${local(24)}`,
+      start: local(24),
+      end: local(25),
+      all_day: true,
+      tzid: null,
+      end_tzid: null,
+      recurrence: null,
+    };
     const allDay = copy({
       start: local(3),
       end: local(4),
       all_day: true,
       tzid: null,
       end_tzid: null,
-      recurrence: { rrule: 'FREQ=DAILY;COUNT=60', exceptions: [] },
+      recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [local(24)] },
     });
-    const moved = (start: string, end: string) =>
-      occurrenceCarryFor({
-        copy: allDay,
-        slot: local(24, 15),
-        slotAllDay: false,
-        rows: [],
-        calendar: keepsOccurrences,
-        before: before({ start: local(24, 15), end: local(24, 16), zone: undefined }),
-        after: after({ start, end, zone: undefined }),
-        changed: ['start'],
-      });
-    // An hour later the same day: it stays where it is, a whole day.
-    expect(moved(local(24, 16), local(24, 17))).toMatchObject({
-      kind: 'in-place',
-      slot: local(24),
-      row: { all_day: true, start: local(24), end: local(25) },
+    const carry = occurrenceCarryFor({
+      copy: allDay,
+      slot: local(24, 15),
+      slotAllDay: false,
+      rows: [changedBefore],
+      calendar: carvesOut,
+      before: before({ start: local(24, 15), end: local(24, 16), zone: undefined }),
+      after: after({ start: local(26, 15), end: local(26, 16), zone: undefined }),
+      changed: ['start', 'end'],
     });
-    // To the next afternoon: the next day.
-    expect(moved(local(25, 16), local(25, 17))).toMatchObject({
+    // Changed before, Exchange keeps it as a row of its own: written there.
+    expect(carry).toMatchObject({
       kind: 'in-place',
-      slot: local(24),
-      row: { all_day: true, start: local(25), end: local(26) },
+      id: `copy-1::rid::${local(24)}`,
+      row: { all_day: true, start: local(26), end: local(27) },
     });
   });
 
@@ -556,7 +611,7 @@ describe('occurrenceCarryFor', () => {
         after: after({ start: local(25), end: local(26), all_day: true, zone: undefined }),
         changed: ['start', 'end'],
       });
-    // Its own 08:00-09:00 (UTC), a day later; not midnight to midnight.
+    // Its own 08:00-09:00 (UTC), on the next day; not midnight to midnight.
     expect(moveADay(copy())).toMatchObject({
       kind: 'in-place',
       slot: SLOT,

@@ -344,8 +344,9 @@ fn iso(ms: i64) -> Option<String> {
 /// premise of the group, so the anchor's new instants are the right ones
 /// (`occurrenceCarryFor` hands both edges where either changed: one edge laid
 /// on a copy at its own hour could end before it starts). A copy's occurrence
-/// of the other kind, all-day against a time of day, is paired by its day and
-/// takes the move through [`future_carry_fields`] instead.
+/// of the other kind, all-day against a time of day, goes to the day the
+/// changed one now stands on instead (`onDayNamedBy` in `shared`: the
+/// device's calendar days, which pair the two kinds).
 ///
 /// `None` when the occurrence instant cannot be read. See
 /// [`future_carry_fields`] for why that is an answer rather than a panic.

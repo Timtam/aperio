@@ -1301,15 +1301,55 @@ export function withinPairing(a: number, b: number): boolean {
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < PAIRING_MS;
 }
 
-/** The device's day an instant names: a day of a series of days by its
- *  nearest local midnight (stored at midnight, a zone away or at noon,
- *  decision 95), a time of day by the day it falls on. */
-function dayNamed(at: number, allDay: boolean): string {
+/** The local midnight of the device's day an instant names: a day of a
+ *  series of days by its nearest local midnight (stored at midnight, a zone
+ *  away or at noon, decision 95), a time of day by the day it falls on. */
+function midnightNamed(at: number, allDay: boolean): Date {
   const d = new Date(at);
-  if (!allDay) return localDateKey(d);
-  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
-  return localDateKey(new Date(at - midnight <= next - at ? midnight : next));
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  if (!allDay) return midnight;
+  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+  return at - midnight.getTime() <= next.getTime() - at ? midnight : next;
+}
+
+/** The device's day an instant names (`midnightNamed`), as a key. */
+function dayNamed(at: number, allDay: boolean): string {
+  return localDateKey(midnightNamed(at, allDay));
+}
+
+/**
+ * An occurrence put on the device's day another one names, keeping its own
+ * kind (3.8b): a day of a series of days from that day's midnight, as many
+ * days long as it was; a time of day at its own hour on that day, as long as
+ * it was. In local calendar days, so a change of summer time keeps the day,
+ * and the day is the one the other names, not where its move rounds to.
+ * `null` where an instant cannot be read.
+ */
+export function onDayNamedBy(
+  own: { start: string; end: string; all_day: boolean },
+  by: { start: string; all_day: boolean },
+): { start: string; end: string } | null {
+  const start = Date.parse(own.start);
+  const end = Date.parse(own.end);
+  const at = Date.parse(by.start);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(at)) return null;
+  const day = midnightNamed(at, by.all_day);
+  const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
+  if (own.all_day) {
+    const days = Math.max(1, Math.round((end - start) / (24 * 60 * 60 * 1000)));
+    return { start: day.toISOString(), end: new Date(y, m, d + days).toISOString() };
+  }
+  const hour = new Date(start);
+  const placed = new Date(
+    y,
+    m,
+    d,
+    hour.getHours(),
+    hour.getMinutes(),
+    hour.getSeconds(),
+    hour.getMilliseconds(),
+  ).getTime();
+  return { start: new Date(placed).toISOString(), end: new Date(placed + (end - start)).toISOString() };
 }
 
 /** An occurrence's instant, and whether it is a day of a series of days. */
@@ -1355,7 +1395,7 @@ export function pairedOccurrence<E extends SplittableEvent, R extends RecurringE
   master: E,
   slotIso: string,
   rows: readonly R[],
-  slotAllDay: boolean = master.all_day,
+  slotAllDay: boolean,
 ): { slot: string; row: R | null } | null {
   const slot = Date.parse(slotIso);
   if (!Number.isFinite(slot) || !master.recurrence?.rrule) return null;
