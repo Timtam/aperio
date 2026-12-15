@@ -3,10 +3,12 @@ import {
   endsByDateOf,
   eventWriteErrorMessage,
   eventWriteLeftover,
+  intoCalendarFailureText,
   organizerOf,
   inviteWayOf,
   writeFailureSentence,
   writeWithoutWaiting,
+  zonesWrittenInto,
   type StepWriteOptions,
 } from '@aperio/shared';
 
@@ -31,12 +33,18 @@ import { newSeriesRowOf, SeriesNotLoadedError } from '../state/moveActions';
  * Answers with what it wrote from, so the sentence names that. Its end is
  * settled on its own calendar first (`carriedEnd`, 140a): `steps.source`, or
  * the target, which is the same calendar.
+ *
+ * The copy takes the zones the core gives for `steps.target`
+ * (`zonesWrittenInto`); where even its own calendar cannot store them (a
+ * zone read from a definition without a name it keeps, 279) this throws
+ * `IntoCalendarRefusedError` and writes nothing (K2).
  */
 export async function duplicateEvent(
   event: CalendarEvent,
   steps: StepWriteOptions = {},
 ): Promise<CalendarEvent> {
   const source = await newSeriesRowOf(event, endsByDateOf(steps.source ?? steps.target));
+  const zones = zonesWrittenInto(source, steps.target);
   // A series whose calendar writes a new series' deletions in steps is
   // waited for (decisions 227, 265).
   await (steps.wait ?? writeWithoutWaiting)(
@@ -52,8 +60,7 @@ export async function duplicateEvent(
           end: source.end,
           all_day: source.all_day,
           recurrence: source.recurrence,
-          tzid: source.tzid,
-          end_tzid: source.end_tzid,
+          ...zones,
           color_label: source.color_label,
           reminders: source.reminders,
           sound: source.sound,
@@ -82,7 +89,8 @@ export function duplicatedSentence(
 
 /**
  * What a failed duplicate says (decision 261): the series that could not be
- * loaded, as a move says it, or the reason in words.
+ * loaded, as a move says it, a zone its calendar cannot store with the way
+ * out in the event (K2), or the reason in words.
  */
 export function duplicateFailedSentence(
   err: unknown,
@@ -92,6 +100,8 @@ export function duplicateFailedSentence(
   if (err instanceof SeriesNotLoadedError) {
     return t('dialogs.event.seriesLoadFailed', { title });
   }
+  const refused = intoCalendarFailureText(err, 'duplicate', t);
+  if (refused) return refused;
   // A new series that may stand: said so, and not to be done again (210).
   // Any other leftover says its own sentence.
   const leftover = eventWriteLeftover(err);

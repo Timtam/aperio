@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { IntoCalendarRefusedError, type StepWriteOptions, type StepWriteWait } from '@aperio/shared';
+
 import type { CalendarEvent } from '../api/types';
 
 const { invokeMock, phone } = vi.hoisted(() => ({
@@ -20,7 +22,7 @@ import {
   moveEventToDay,
   moveOrCopyEvent as desktopMoveOrCopy,
   OriginalKeptError,
-  remindersWrittenBy as desktopRemindersWrittenBy,
+  writtenByMove as desktopWrittenByMove,
 } from './moveActions';
 
 /**
@@ -36,6 +38,7 @@ type MoveOrCopy = (
   targetCalendarId: string,
   mode: 'move' | 'copy',
   scope: 'occurrence' | 'series',
+  steps?: StepWriteOptions,
 ) => Promise<CalendarEvent | null>;
 async function phoneMoveOrCopy(...args: Parameters<MoveOrCopy>): Promise<CalendarEvent | null> {
   const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
@@ -254,6 +257,19 @@ describe('an occurrence moved or copied keeps its zones, on the desktop and the 
       }),
       zones: { tzid: 'Asia/Calcutta', end_tzid: null },
     },
+    // An all-day series keeps its zones; one of its days goes without (T2).
+    'all-day': {
+      row: asEvent({
+        ...zonedMaster,
+        all_day: true,
+        id: 'e1@2026-06-08',
+        series_id: 'e1',
+        occurrence_start: '2026-06-08T00:00:00.000Z',
+        start: '2026-06-08T00:00:00.000Z',
+        end: '2026-06-09T00:00:00.000Z',
+      }),
+      zones: { tzid: null, end_tzid: null },
+    },
   };
   for (const [fromName, from] of Object.entries(FROM_ZONED)) {
     for (const mode of ['move', 'copy'] as const) {
@@ -273,17 +289,21 @@ describe('an occurrence moved or copied keeps its zones, on the desktop and the 
 });
 
 /**
- * The reminders the question before a move counts are the ones the move
- * writes (review round 6): from a changed occurrence, the whole series'
- * master's; for only that occurrence, its own. Both surfaces.
+ * What the surface says before a move asks anything is what the move writes
+ * (review round 6, K2): from a changed occurrence, the whole series' master's
+ * reminders and zones; for only that occurrence, its own. Both surfaces.
  */
-describe('remindersWrittenBy', () => {
-  type Written = (event: CalendarEvent, scope: 'occurrence' | 'series') => Promise<unknown>;
-  async function phoneRemindersWrittenBy(...args: Parameters<Written>) {
+describe('writtenByMove', () => {
+  type Written = (
+    event: CalendarEvent,
+    scope: 'occurrence' | 'series',
+    target?: StepWriteOptions['target'],
+  ) => Promise<unknown>;
+  async function phoneWrittenByMove(...args: Parameters<Written>) {
     const phoneModule = (await import(/* @vite-ignore */ PHONE_MOVE_ACTIONS)) as {
-      remindersWrittenBy: Written;
+      writtenByMove: Written;
     };
-    return phoneModule.remindersWrittenBy(...args);
+    return phoneModule.writtenByMove(...args);
   }
   const after = [{ kind: { type: 'relative', minutes_before: -10 }, sound: null }];
   const master = {
@@ -294,17 +314,22 @@ describe('remindersWrittenBy', () => {
     end: '2026-12-07T10:00:00Z',
     all_day: false,
     recurrence: { rrule: 'FREQ=WEEKLY' },
+    tzid: 'America/New_York',
+    end_tzid: 'America/New_York',
     reminders: after,
   } as unknown as CalendarEvent;
   const changed = {
     ...master,
     id: 'ev-series::rid::20261214T090000Z',
     recurrence: null,
+    tzid: 'Europe/Berlin',
+    end_tzid: 'Europe/Berlin',
     reminders: [],
   } as unknown as CalendarEvent;
+  const berlinOnly = { time_zones: ['Europe/Berlin'], end_zone: true };
   const surfaces = [
-    ['desktop', desktopRemindersWrittenBy as unknown as Written],
-    ['phone', phoneRemindersWrittenBy],
+    ['desktop', desktopWrittenByMove as unknown as Written],
+    ['phone', phoneWrittenByMove],
   ] as const;
 
   beforeEach(() => {
@@ -315,16 +340,143 @@ describe('remindersWrittenBy', () => {
   });
 
   it.each(surfaces)("%s: the whole series from a changed occurrence writes the master's", async (_n, written) => {
-    await expect(written(changed, 'series')).resolves.toEqual(after);
+    await expect(written(changed, 'series')).resolves.toEqual({ reminders: after });
+    // Judged on the master's zone, not the changed occurrence's (K2).
+    await expect(written(changed, 'series', berlinOnly)).resolves.toEqual({
+      reminders: after,
+      refusal: { reason: 'not_storable', edge: 'start', zone: 'America/New_York' },
+    });
   });
 
   it.each(surfaces)('%s: only that occurrence writes its own', async (_n, written) => {
-    await expect(written(changed, 'occurrence')).resolves.toEqual([]);
+    await expect(written(changed, 'occurrence', berlinOnly)).resolves.toEqual({ reminders: [] });
+    await expect(written(changed, 'occurrence', { time_zones: ['Asia/Tokyo'] })).resolves.toEqual({
+      reminders: [],
+      refusal: { reason: 'not_storable', edge: 'start', zone: 'Europe/Berlin' },
+    });
   });
 
-  it.each(surfaces)("%s: a master that cannot be loaded gives the event's", async (_n, written) => {
+  it.each(surfaces)("%s: a master that cannot be loaded gives the event's, and no refusal", async (_n, written) => {
     invokeMock.mockImplementation(() => Promise.resolve(null));
     phone.getEventById.mockResolvedValue(null);
-    await expect(written(changed, 'series')).resolves.toEqual([]);
+    await expect(written(changed, 'series', { time_zones: ['Asia/Tokyo'] })).resolves.toEqual({ reminders: [] });
+  });
+});
+
+/**
+ * A calendar that cannot store the zones a move or a copy writes refuses it
+ * before anything is written (K2): no update, no create, and for one
+ * occurrence no deletion either. A calendar without zones takes the row
+ * without them (K7). Both surfaces.
+ */
+describe('a move or copy into a calendar that cannot store its zones, on the desktop and the phone alike', () => {
+  const zonedMaster = asEvent({ ...BASE, tzid: 'America/New_York', end_tzid: 'America/New_York' });
+  const occurrence = asEvent({
+    ...zonedMaster,
+    id: 'e1@2026-06-08T09:00:00.000Z',
+    series_id: 'e1',
+    occurrence_start: '2026-06-08T09:00:00.000Z',
+    start: '2026-06-08T09:00:00.000Z',
+    end: '2026-06-08T09:30:00.000Z',
+  });
+  const steps = (target: StepWriteOptions['target']): StepWriteOptions => ({ target });
+  const berlinOnly = { time_zones: ['Europe/Berlin'], end_zone: true };
+  const desktopWrites = () =>
+    invokeMock.mock.calls.map((c) => c[0]).filter((cmd) => cmd !== 'get_event_by_id' && cmd !== 'get_series_rows');
+  const phoneWrites = () =>
+    phone.updateEvent.mock.calls.length + phone.createEvent.mock.calls.length + phone.addEventExdate.mock.calls.length;
+
+  for (const [fromName, from] of [
+    ['series', zonedMaster],
+    ['occurrence', occurrence],
+  ] as const) {
+    for (const mode of ['move', 'copy'] as const) {
+      it(`${mode} the ${fromName}: refused, nothing written`, async () => {
+        serve(zonedMaster, []);
+        const refusal = { reason: 'not_storable', edge: 'start', zone: 'America/New_York' };
+        const desktop = desktopMoveOrCopy(from, 'c2', mode, fromName, steps(berlinOnly));
+        await expect(desktop).rejects.toBeInstanceOf(IntoCalendarRefusedError);
+        await expect(desktop).rejects.toEqual(expect.objectContaining({ refusal }));
+        const onPhone = phoneMoveOrCopy(from, 'c2', mode, fromName, steps(berlinOnly));
+        await expect(onPhone).rejects.toBeInstanceOf(IntoCalendarRefusedError);
+        await expect(onPhone).rejects.toEqual(expect.objectContaining({ refusal }));
+        expect(desktopWrites()).toEqual([]);
+        expect(phoneWrites()).toBe(0);
+      });
+    }
+  }
+
+  it('refuses before the wait: no "please wait" dialog opens for a refusal', async () => {
+    // A calendar that would create the series in steps (decisions 227, 265).
+    const inSteps = {
+      ...berlinOnly,
+      recurrence_capabilities: { deletions_in_steps: true },
+    };
+    const withDeletion = asEvent({
+      ...zonedMaster,
+      recurrence: { ...BASE.recurrence, exceptions: ['2026-06-03T09:00:00Z'] },
+    });
+    serve(withDeletion, []);
+    for (const mode of ['move', 'copy'] as const) {
+      const waited = vi.fn();
+      const wait: StepWriteWait = (inSteps, write) => {
+        waited(inSteps);
+        return write();
+      };
+      await expect(
+        desktopMoveOrCopy(withDeletion, 'c2', mode, 'series', { target: inSteps, wait }),
+      ).rejects.toBeInstanceOf(IntoCalendarRefusedError);
+      await expect(
+        phoneMoveOrCopy(withDeletion, 'c2', mode, 'series', { target: inSteps, wait }),
+      ).rejects.toBeInstanceOf(IntoCalendarRefusedError);
+      expect(waited).not.toHaveBeenCalled();
+    }
+    expect(desktopWrites()).toEqual([]);
+    expect(phoneWrites()).toBe(0);
+  });
+
+  it('an end on another clock where the calendar keeps no end of its own: refused (T4)', async () => {
+    const flight = asEvent({ ...BASE, recurrence: null, tzid: 'Europe/Berlin', end_tzid: 'America/New_York' });
+    serve(flight, []);
+    const iPhoneLike = { time_zones: 'all' as const, end_zone: false };
+    await expect(desktopMoveOrCopy(flight, 'c2', 'copy', 'series', steps(iPhoneLike))).rejects.toEqual(
+      expect.objectContaining({ refusal: { reason: 'end_zone' } }),
+    );
+    await expect(phoneMoveOrCopy(flight, 'c2', 'copy', 'series', steps(iPhoneLike))).rejects.toEqual(
+      expect.objectContaining({ refusal: { reason: 'end_zone' } }),
+    );
+    expect(desktopWrites()).toEqual([]);
+    expect(phoneWrites()).toBe(0);
+  });
+
+  for (const mode of ['move', 'copy'] as const) {
+    it(`${mode} into a calendar without zones writes none (K7)`, async () => {
+      serve(zonedMaster, []);
+      phone.addEventExdate.mockResolvedValue(null);
+      await desktopMoveOrCopy(zonedMaster, 'c2', mode, 'series', steps({ time_zones: 'none' }));
+      await phoneMoveOrCopy(zonedMaster, 'c2', mode, 'series', steps({ time_zones: 'none' }));
+      const desktop = invokeMock.mock.calls.find((c) => c[0] === (mode === 'move' ? 'update_event' : 'create_event'));
+      const written = mode === 'move' ? desktop?.[1].event : desktop?.[1].request;
+      const onPhone = (mode === 'move' ? phone.updateEvent : phone.createEvent).mock.calls[0]?.[0];
+      expect({ tzid: written?.tzid, end_tzid: written?.end_tzid }).toEqual({ tzid: null, end_tzid: null });
+      expect({ tzid: onPhone?.tzid, end_tzid: onPhone?.end_tzid }).toEqual({ tzid: null, end_tzid: null });
+    });
+  }
+
+  it('a calendar that stores the zone takes it as the row carries it', async () => {
+    serve(zonedMaster, []);
+    const newYork = { time_zones: ['America/New_York'], end_zone: true };
+    await desktopMoveOrCopy(zonedMaster, 'c2', 'move', 'series', steps(newYork));
+    await phoneMoveOrCopy(zonedMaster, 'c2', 'move', 'series', steps(newYork));
+    const desktop = invokeMock.mock.calls.find((c) => c[0] === 'update_event')?.[1].event;
+    const onPhone = phone.updateEvent.mock.calls[0]?.[0];
+    expect({ tzid: desktop?.tzid, end_tzid: desktop?.end_tzid }).toEqual({
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    });
+    expect({ tzid: onPhone?.tzid, end_tzid: onPhone?.end_tzid }).toEqual({
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    });
   });
 });

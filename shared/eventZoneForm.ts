@@ -232,15 +232,16 @@ export function keepRuleZone(form: EventZoneForm): ZoneChosen | null {
  *  default. A field an older row lacks stays out of the question, and the
  *  core gives it its default. */
 export function calendarZoneFacts(
-  row: Pick<EventZoneCalendar, 'time_zones' | 'end_zone' | 'occurrence_zone' | 'clears_zone'> | null | undefined,
+  row: Partial<Pick<EventZoneCalendar, 'time_zones' | 'end_zone' | 'occurrence_zone' | 'clears_zone'>> | null | undefined,
 ): EventZoneCalendar | null {
   if (row == null) return null;
+  // A field left undefined goes off the wire, and the core's default reads.
   return {
     time_zones: row.time_zones,
     end_zone: row.end_zone,
     occurrence_zone: row.occurrence_zone,
     clears_zone: row.clears_zone,
-  };
+  } as EventZoneCalendar;
 }
 
 /** The row an editor opened, as the core reads it: its zones, all-day, its

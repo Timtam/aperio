@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { IntoCalendarRefusedError, type StepWriteWait } from '@aperio/shared';
+
 import type { CalendarEvent, Task } from '../api/types';
+import i18n from '../i18n';
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
@@ -138,6 +141,42 @@ describe('duplicateEvent', () => {
     expect(callsTo('create_event')).toHaveLength(0);
     const t = (key: string, values?: Record<string, unknown>) => `${key} ${JSON.stringify(values)}`;
     expect(duplicateFailedSentence(failure, 'Standup', t)).toMatch(/^dialogs\.event\.seriesLoadFailed/);
+  });
+
+  it('refuses a zone its own calendar cannot store, writes nothing, and says the way out (K2)', async () => {
+    serving({ ...MASTER, tzid: 'America/New_York', end_tzid: 'America/New_York' } as CalendarEvent);
+    // Its calendar creates a series in steps: no "please wait" dialog opens
+    // for a refusal (decisions 227, 265).
+    const berlinOnly = {
+      time_zones: ['Europe/Berlin'],
+      end_zone: true,
+      recurrence_capabilities: { deletions_in_steps: true },
+    };
+    const waited = vi.fn();
+    const wait: StepWriteWait = (inSteps, write) => {
+      waited(inSteps);
+      return write();
+    };
+    const failure = await duplicateEvent(OCCURRENCE, { target: berlinOnly, wait }).catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(IntoCalendarRefusedError);
+    expect(callsTo('create_event')).toHaveLength(0);
+    expect(waited).not.toHaveBeenCalled();
+    // Its own calendar: no other calendar to pick, only the zone in the event.
+    expect(duplicateFailedSentence(failure, 'Standup', i18n.getFixedT('de'))).toBe(
+      'Dieser Kalender kann die Zeitzone New York nicht speichern. Ändere die Zeitzone im Termin.',
+    );
+  });
+
+  it("writes the core's zones: as the series carries them, none in a calendar without zones (K7)", async () => {
+    serving({ ...MASTER, tzid: 'America/New_York', end_tzid: 'Europe/Berlin' } as CalendarEvent);
+    await duplicateEvent(OCCURRENCE, { target: { time_zones: 'all', end_zone: true } });
+    await duplicateEvent(OCCURRENCE, { target: { time_zones: 'none' } });
+    const [kept, none] = callsTo('create_event').map((call) => call[1].request);
+    expect({ tzid: kept.tzid, end_tzid: kept.end_tzid }).toEqual({
+      tzid: 'America/New_York',
+      end_tzid: 'Europe/Berlin',
+    });
+    expect({ tzid: none.tzid, end_tzid: none.end_tzid }).toEqual({ tzid: null, end_tzid: null });
   });
 
   it('says another failure with its reason', () => {

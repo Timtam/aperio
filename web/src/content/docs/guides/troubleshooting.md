@@ -407,15 +407,24 @@ appointments have none. Some calendars keep less:
   starts or ends in the hour the clock shows twice when it is set back goes
   out in UTC as well, at the right time, and the log notes it.
 - **iPhone**: a calendar on the iPhone keeps one time zone per appointment.
-  The editor saves an appointment there only once start and end have the same
-  time zone; one copied, moved or imported there keeps only the start's.
+  Aperio saves, copies or moves an appointment there only once start and end
+  have the same time zone. One imported there keeps only the start's.
 - **Android**: see the next section.
 - The editor saves an appointment only with time zones its calendar can
-  store. A time zone the calendar cannot store after all is still left out of
-  an appointment that is not a series, and the log names it: when you copy,
-  move or import it there, or create it on an Exchange server that does not
-  know a time zone Exchange can otherwise store. If you set an appointment
-  that is already there to such a time zone, it keeps its old one.
+  store, and Aperio does not copy or move an appointment into a calendar that
+  cannot store its time zone. The dialog **Move or copy** names the time zone
+  and stays open: choose another calendar, or change the time zone in the
+  appointment. Dropped on such a calendar in the sidebar, the appointment
+  stays where it is, and your screen reader hears the same sentence. A
+  duplicate (`Ctrl+D`) stays in its own calendar, so there the only way out
+  is another time zone in the appointment. A calendar that stores no time
+  zones at all takes an appointment with a time of day without one. A time
+  zone the calendar cannot store after all is still left out of an
+  appointment that is not a series, and the log names it: when you import it
+  there, or when you create, copy or move it onto an Exchange server that
+  does not know a time zone Exchange can otherwise store. If you set an
+  appointment that is already there to such a time zone, it keeps its old
+  one.
 
 The calendar views, reminders and the widget still show every appointment on
 your device's clock. Right after the update, an appointment you opened before

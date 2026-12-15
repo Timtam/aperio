@@ -440,18 +440,27 @@ Siri ebenso. Ganztägige Termine haben keine. Manche Kalender behalten weniger:
   in der Stunde beginnt oder endet, die die Uhr beim Zurückstellen zweimal
   zeigt, geht ebenfalls in UTC hinaus, zur richtigen Uhrzeit, und das
   Protokoll vermerkt es.
-- **iPhone**: Ein Kalender auf dem iPhone behält eine Zeitzone je Termin. Der
-  Editor speichert einen Termin dort erst, wenn Beginn und Ende dieselbe
-  Zeitzone haben; ein Termin, den du dorthin kopierst, verschiebst oder
+- **iPhone**: Ein Kalender auf dem iPhone behält eine Zeitzone je Termin.
+  Aperio speichert, kopiert oder verschiebt einen Termin dorthin erst, wenn
+  Beginn und Ende dieselbe Zeitzone haben. Ein Termin, den du dorthin
   importierst, behält nur die des Beginns.
 - **Android**: siehe den nächsten Abschnitt.
 - Der Editor speichert einen Termin nur mit Zeitzonen, die sein Kalender
-  speichern kann. Eine Zeitzone, die der Kalender doch nicht speichern kann,
-  lässt Aperio bei einem Termin, der keine Serie ist, trotzdem weg, und das
-  Protokoll nennt sie: wenn du ihn dorthin kopierst, verschiebst oder
-  importierst oder ihn auf einem Exchange-Server neu anlegst, der eine
-  Zeitzone nicht kennt, die Exchange sonst speichern kann. Stellst du einen
-  Termin, der schon dort ist, auf eine solche Zeitzone, behält er seine alte.
+  speichern kann, und Aperio kopiert oder verschiebt keinen Termin in einen
+  Kalender, der seine Zeitzone nicht speichern kann. Der Dialog
+  **Verschieben oder kopieren** nennt dann die Zeitzone und bleibt offen: Wähle
+  einen anderen Kalender oder ändere die Zeitzone im Termin. Ziehst du den
+  Termin in der Seitenleiste auf einen solchen Kalender, bleibt er, wo er
+  ist, und dein Screenreader hört denselben Satz. Ein Duplikat (`Strg+D`)
+  bleibt im eigenen Kalender; dort hilft nur eine andere Zeitzone im Termin.
+  Ein Kalender, der gar keine Zeitzonen speichert, nimmt einen Termin mit
+  Uhrzeit ohne Zeitzone. Eine Zeitzone, die der Kalender doch nicht speichern
+  kann, lässt Aperio bei einem Termin, der keine Serie ist, trotzdem weg, und
+  das Protokoll nennt sie: wenn du ihn dorthin importierst, oder wenn du ihn
+  auf einem Exchange-Server anlegst oder dorthin kopierst oder verschiebst,
+  der eine Zeitzone nicht kennt, die Exchange sonst speichern kann. Stellst
+  du einen Termin, der schon dort ist, auf eine solche Zeitzone, behält er
+  seine alte.
 
 Die Kalenderansichten, Erinnerungen und das Widget zeigen weiter jeden Termin
 auf der Uhr deines Geräts. Direkt nach dem Update kann ein Termin, den du

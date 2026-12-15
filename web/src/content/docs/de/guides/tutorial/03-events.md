@@ -332,7 +332,11 @@ Feld mit `Tab` erreichst.
 > Outlook, ist zu seiner üblichen Zeit mit den Angaben der Serie wieder da.
 > `Strg+D` auf einem Termin einer Serie dupliziert die ganze Serie ab ihrem
 > ersten Termin, im selben Kalender. Eine Kopie oder ein Duplikat behält die
-> Zeitzone der Serie. Nach Exchange oder Google verschoben oder kopiert, oder
+> Zeitzone der Serie. Kann der andere Kalender sie nicht speichern, sagt
+> Aperio das und schreibt nichts: Wähle einen anderen Kalender oder ändere
+> die Zeitzone in der Serie; ein Duplikat bleibt in seinem Kalender, dort
+> hilft nur die Zeitzone. Ein Kalender, der keine Zeitzonen speichert, nimmt
+> die Serie ohne. Nach Exchange oder Google verschoben oder kopiert, oder
 > dort dupliziert, behält die neue Serie die Löschungen ab heute (siehe den
 > nächsten Kasten); nach Microsoft 365 zeigt sie gelöschte Termine vorerst
 > wieder. Aus

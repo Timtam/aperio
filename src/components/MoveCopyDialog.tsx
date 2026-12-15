@@ -14,6 +14,8 @@ import {
   eventWriteErrorMessage,
   eventWriteLeftover,
   eventMoveQuestion,
+  intoCalendarFailureText,
+  intoCalendarRefusalText,
   invitationMoveQuestion,
   type MovedRow,
   originalKeptSentence,
@@ -34,7 +36,7 @@ import { isSeriesOccurrence } from '../intl/recurrence';
 import {
   moveOrCopyEvent,
   moveTaskToList,
-  remindersWrittenBy,
+  writtenByMove,
   type MoveCopyScope,
   SeriesNotLoadedError,
 } from '../state/moveActions';
@@ -334,17 +336,25 @@ export function MoveCopyDialog({
         if (preparing.current) return;
         preparing.current = true;
         setSubmitting(true);
-        let reminders: Awaited<ReturnType<typeof remindersWrittenBy>>;
+        const into = calendars.find((c) => c.id === targetContainerId);
+        let written: Awaited<ReturnType<typeof writtenByMove>>;
         try {
-          reminders = await remindersWrittenBy(target.event, scope);
+          written = await writtenByMove(target.event, scope, into);
         } finally {
           preparing.current = false;
           setSubmitting(false);
         }
+        // A zone the target cannot store is said before anything is asked,
+        // and the dialog stays open for another calendar (K2).
+        const refused = intoCalendarRefusalText(written.refusal, 'copy', t);
+        if (refused) {
+          setError(refused);
+          return;
+        }
         const ask = eventMoveQuestion(
           {
-            target: calendars.find((c) => c.id === targetContainerId),
-            reminders,
+            target: into,
+            reminders: written.reminders,
             mode,
             invitation: invitationMoveQuestion(
               calendars.find((c) => c.id === target.event.calendar_id),
@@ -424,8 +434,12 @@ export function MoveCopyDialog({
         invalidateData();
         // In words, a provider's refusal included.
         const say = target.kind === 'event' ? eventWriteErrorMessage : writeErrorMessage;
+        const refused = intoCalendarFailureText(err, 'copy', t);
         if (err instanceof SeriesNotLoadedError) {
           setError(t('dialogs.event.seriesLoadFailed', { title: itemTitle }));
+        } else if (refused) {
+          // Refused before anything was written (K2): the dialog stays open.
+          setError(refused);
         } else if (eventWriteLeftover(err)) {
           // Something stands — a new series (210), a task without one of its
           // steps (273): said on screen, focused, and only closed. Doing it
@@ -567,7 +581,12 @@ export function MoveCopyDialog({
             </span>
             <select
               value={targetContainerId}
-              onChange={(e) => setTargetContainerId(e.target.value)}
+              onChange={(e) => {
+                setTargetContainerId(e.target.value);
+                // A line about the calendar picked before ("Dieser Kalender
+                // …", K2) no longer speaks of this one.
+                setError(null);
+              }}
               required
             >
               {containers.map((c) => (
