@@ -326,17 +326,18 @@ fn iso(ms: i64) -> Option<String> {
 ///
 /// An occurrence edit changes one occurrence: it is written inside the
 /// series where its calendar keeps a changed occurrence, or carved out, an
-/// EXDATE on the series and a single event in its place (79b, K9;
-/// `occurrenceCarryFor` in `shared` decides which for the carry dialogs).
-/// Either way the row
-/// written is NOT the anchor's — it is the
-/// member's own occurrence with the carried fields laid over it. So a private
-/// copy keeps its own reminder, its own colour and its own calendar; what
-/// travels is what the appointment IS.
+/// EXDATE on the series and a single event in its place (79b, K9); a member
+/// that is a single event near it is written as that event (K10).
+/// `occurrenceCarryFor` in `shared` decides which for the carry dialogs.
+/// Either way the row written is NOT the anchor's — it is the member's own
+/// occurrence with the carried fields laid over it. So a private copy keeps
+/// its own reminder, its own colour and its own calendar; what travels is
+/// what the appointment IS.
 ///
-/// `master` is the row the occurrence is read from: the member's series, or
-/// the row its provider keeps for an occurrence changed before; `occurrence_iso`
-/// where that occurrence starts (the paired slot, or that row's own start).
+/// `master` is the row the occurrence is read from: the member's series, the
+/// row its provider keeps for an occurrence changed before, or the single
+/// event itself; `occurrence_iso` where that occurrence starts (the paired
+/// slot, or that row's own start).
 ///
 /// Start and end come from the member's own occurrence unless the edit MOVED it:
 /// a title-only edit must not drag the copy to the master's start, and a moved

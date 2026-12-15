@@ -1721,7 +1721,7 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   spränge etwa die Ankunft eines Flugs still um den Abstand der beiden
   Zonen.
 - **Gruppen:** Das Mitziehen bei Gruppen bleibt bis E12 (Stufe 3) bei der
-  Startzone einer Serie.
+  Startzone einer Serie. Seit 3.9 zieht es die Zonen jedes Termins mit.
 - **Abschluss:** `git grep -n -i -E "stage 2|Stufe 2|in stage 1"` in Code,
   Tests, `web/` und TODO findet keinen vorläufigen Verweis zu Zonen mehr.
 
@@ -3189,7 +3189,7 @@ Die Schritte, jeder lässt main lauffähig:
     den Tests der gelöschten Wege herausgelöst.
   - **Die Hilfe nennt Kopieren, Verschieben und Importieren** als die
     Wege, auf denen eine Zone noch wegfällt, bis Stufe 3 sie ablehnt (E4
-    statt F3), und den Exchange-Server, der eine Zone nicht kennt (Prüfrunde
+    statt F3; seit 3.4 und 3.5 lehnen sie sie ab), und den Exchange-Server, der eine Zone nicht kennt (Prüfrunde
     1: Die Liste ist die Windows-Tabelle, nicht die des Servers; Prüfrunde
     2: Ein geänderter Termin behält dort seine alte Zone). Der Satz gilt
     nur Zonen, die der Kalender nicht speichert, und zählt nicht jeden Weg
@@ -4448,13 +4448,18 @@ mittlerer Befund, kein Verhaltensfehler).
 
 **3.10 gebaut, Abschluss:** `git grep -n -i -E "stage 3|Stufe 3|until
 stage"` und die Suche nach „until“, „bis 3.“ und „from step 3“ finden
-keinen vorläufigen Verweis mehr. Was noch da ist, nennt einen gebauten
-Schritt als Herkunft. Der letzte vorläufige Satz stand im Kern
+keinen vorläufigen Verweis mehr. Die Treffer nennen einen gebauten Schritt
+als Herkunft, verweisen auf Abschnitte, erzählen Geschichte (zwei Sätze aus
+Plan und Stufe 2 tragen jetzt einen Vermerk „seit 3.x“) oder gehören zu
+anderen Bögen. Der letzte vorläufige Satz stand im Kern
 (`occurrence_carry_fields` in `group_carry.rs`: „from step 3.9 on; until then they
 carve out every copy“). Die Hilfe ist mit jedem Schritt mitgegangen; die
-Suche fand dort nichts Vorläufiges zu Stufe 3. Der Punkt „Eigene Zone eines
-Einzeltermins beim Speichern behalten“ in TODO.md steht jetzt unter
-„Erledigt“; die Live-Messungen stehen hier im Stufenplan.
+Suche fand dort nichts Vorläufiges zu Stufe 3. Die Entwickler-Doku
+(`architecture.md`) nennt die beiden Fragen, die Stufe 3 an die Tür
+`eventZoneForm` gab (`intoCalendar`, `ontoCopy`). Der Punkt „Eigene Zone
+eines Einzeltermins beim Speichern behalten“ in TODO.md steht jetzt unter
+„Erledigt“, und mit ihm ein in 3.7b gegenstandslos gewordener Punkt; die
+Live-Messungen stehen hier im Stufenplan.
 
 ## Fallen, die still etwas kaputt machen würden
 
