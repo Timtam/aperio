@@ -327,8 +327,8 @@ fn iso(ms: i64) -> Option<String> {
 /// An occurrence edit changes one occurrence: it is written inside the
 /// series where its calendar keeps a changed occurrence, or carved out, an
 /// EXDATE on the series and a single event in its place (79b, K9;
-/// `occurrenceCarryFor` in `shared` decides which, for the carry dialogs from
-/// step 3.9 on; until then they carve out every copy). Either way the row
+/// `occurrenceCarryFor` in `shared` decides which for the carry dialogs).
+/// Either way the row
 /// written is NOT the anchor's — it is the
 /// member's own occurrence with the carried fields laid over it. So a private
 /// copy keeps its own reminder, its own colour and its own calendar; what

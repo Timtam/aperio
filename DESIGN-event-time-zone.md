@@ -2,7 +2,7 @@
 
 Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
 gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K7, 2026-12-14; K8 bis K13,
-2026-12-15) und im Bau, Live-Messungen offen.** Erledigt: T11 (die
+2026-12-15) und gebaut (2026-12-15), Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
 2026-12-04), zuerst nur für Serien: Ein Einzeltermin trägt eine Zone erst,
@@ -60,9 +60,9 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.9 sind gebaut (3.7 in
-3.7a und 3.7b, 3.8 in 3.8a bis 3.8c, 3.9 in 3.9a bis 3.9d-2); offen sind
-3.10 und die Live-Messungen.
+geplant („Stufe 3 in zehn Schritten“); alle zehn sind gebaut (3.7 in 3.7a
+und 3.7b, 3.8 in 3.8a bis 3.8c, 3.9 in 3.9a bis 3.9d-2). Damit ist Stufe 3
+gebaut; offen sind die Live-Messungen, die Toni startet (E8).
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -4445,6 +4445,16 @@ Verschiebung auch die übrigen Änderungen bekommt. Dazu kam ein Test, der
 festhält, dass eine Antwort, die den Beginn des Rests verschiebt, nicht als
 deine Verschiebung zählt. Nach Runde 1 Schluss (Abbruchregel: kein
 mittlerer Befund, kein Verhaltensfehler).
+
+**3.10 gebaut, Abschluss:** `git grep -n -i -E "stage 3|Stufe 3|until
+stage"` und die Suche nach „until“, „bis 3.“ und „from step 3“ finden
+keinen vorläufigen Verweis mehr. Was noch da ist, nennt einen gebauten
+Schritt als Herkunft. Der letzte vorläufige Satz stand im Kern
+(`occurrence_carry_fields` in `group_carry.rs`: „from step 3.9 on; until then they
+carve out every copy“). Die Hilfe ist mit jedem Schritt mitgegangen; die
+Suche fand dort nichts Vorläufiges zu Stufe 3. Der Punkt „Eigene Zone eines
+Einzeltermins beim Speichern behalten“ in TODO.md steht jetzt unter
+„Erledigt“; die Live-Messungen stehen hier im Stufenplan.
 
 ## Fallen, die still etwas kaputt machen würden
 
