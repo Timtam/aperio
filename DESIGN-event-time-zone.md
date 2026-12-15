@@ -3911,7 +3911,8 @@ Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9.
   in `shared/seriesSplit.ts`, neben `firstOccurrenceFrom`, findet das
   Vorkommen der Kopie, das für den geänderten Termin steht: das nächste
   weniger als 12 Stunden neben seinem Platz, bei Gleichstand das frühere;
-  wo einer der beiden ganztägig ist, das am selben Tag (`pairs`). Ein
+  wo einer der beiden ganztägig ist, das früheste am selben Tag (`pairs`;
+  ob der Platz einen Tag nennt, sagt die Serie des Termins). Ein
   Vorkommen zählt an seinem Platz, nicht dort, wohin es verschoben wurde,
   und ist an diesem Platz gelöscht (141), steht kein Nachbar dafür ein;
   dazu kommt die Zeile, die der Anbieter für ein schon geändertes hält.
@@ -3955,8 +3956,12 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     3.8b): Eine ganztägige Kopie eines Termins um 15 Uhr ist die dieses
     Tages auf dem Gerät, nicht die des nächsten, dessen Mitternacht näher
     liegt; umgekehrt steht für einen ganztägigen Termin das Vorkommen der
-    Kopie an diesem Tag, das früheste. Ob der geänderte Termin ganztägig
-    ist, sagt sein Stand vor dem Speichern.
+    Kopie an diesem Tag, das früheste. Ob der Platz des geänderten Termins
+    einen Tag nennt, sagt seine Serie, nicht sein Stand vor dem Speichern
+    (Prüfrunde 2): Ein früher ganztägig gemachtes Vorkommen einer Serie um
+    15 Uhr steht weiter an deren Platz um 15 Uhr, und als Tag gelesen nennte
+    der den nächsten. Der Stand vor dem Speichern zählt nur dort, wo der
+    Termin stand (der Einzeltermin unten).
   - **Ein gelöschtes Vorkommen hat keinen Vertreter** (Prüfrunde 1 von
     3.8b): Gewählt wird aus der Regel, und ist das gewählte gelöscht, bekommt
     die Kopie nichts (K11), auch wo eine Serie mit zwei Terminen am Tag
@@ -3976,6 +3981,14 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     (`occurrence_carry_fields`), beide, auch wo nur Beginn oder Ende sich
     änderte (Prüfrunde 1 von 3.8b): Ihr eigener Beginn mit dem neuen Ende
     könnte vor dem Beginn enden.
+  - **Eine Kopie der anderen Art bekommt die Verschiebung** (Prüfrunde 2
+    von 3.8b): Ist sie ganztägig und der geänderte Termin nicht (oder
+    umgekehrt), wurden beide über den Tag gepaart, und seine Zeitpunkte
+    wären nicht ihre: ein ganztägiger Termin um 16 Uhr, eine Besprechung
+    von Mitternacht bis Mitternacht. Sie wird verschoben wie beim Mitziehen
+    von „Diesen und alle folgenden“ (`future_carry_fields`): ganztägig um
+    ganze Tage, und sie behält ihre eigene Länge. Wird sie dabei selbst
+    ganztägig oder bekommt Uhrzeiten, gelten die Zeitpunkte des Termins.
   - **Geschrieben werden die Zonen des Urteils,** wo es welche nennt
     (`changed`, `onDefault`), sonst die, auf denen das Vorkommen oder der
     Einzeltermin stand (E6, T9).

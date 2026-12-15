@@ -343,7 +343,9 @@ fn iso(ms: i64) -> Option<String> {
 /// occurrence must land where the user put it. The copies are aligned by the
 /// premise of the group, so the anchor's new instants are the right ones
 /// (`occurrenceCarryFor` hands both edges where either changed: one edge laid
-/// on a copy at its own hour could end before it starts).
+/// on a copy at its own hour could end before it starts). A copy's occurrence
+/// of the other kind, all-day against a time of day, is paired by its day and
+/// takes the move through [`future_carry_fields`] instead.
 ///
 /// `None` when the occurrence instant cannot be read. See
 /// [`future_carry_fields`] for why that is an answer rather than a panic.

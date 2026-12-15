@@ -81,6 +81,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: copy(),
       slot: SLOT,
+      slotAllDay: false,
       rows: [],
       calendar: keepsOccurrences,
       before: before(),
@@ -111,6 +112,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: copy(),
       slot: SLOT,
+      slotAllDay: false,
       rows: [],
       calendar: carvesOut,
       before: before(),
@@ -143,6 +145,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: series,
       slot: SLOT,
+      slotAllDay: false,
       rows: [changedBefore],
       calendar: carvesOut,
       before: before(),
@@ -170,6 +173,7 @@ describe('occurrenceCarryFor', () => {
     const kept = occurrenceCarryFor({
       copy: early,
       slot: SLOT,
+      slotAllDay: false,
       rows: [],
       calendar: keepsOccurrences,
       before: before(),
@@ -185,6 +189,7 @@ describe('occurrenceCarryFor', () => {
     const moved = occurrenceCarryFor({
       copy: early,
       slot: SLOT,
+      slotAllDay: false,
       rows: [],
       calendar: keepsOccurrences,
       before: before(),
@@ -207,6 +212,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: single,
       slot: SLOT,
+      slotAllDay: false,
       rows: [],
       calendar: carvesOut,
       before: before(),
@@ -235,6 +241,7 @@ describe('occurrenceCarryFor', () => {
         occurrenceCarryFor({
           copy: one,
           slot: SLOT,
+          slotAllDay: false,
           rows: [],
           calendar: keepsOccurrences,
           before: before(),
@@ -258,6 +265,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: moved,
       slot: SLOT,
+      slotAllDay: false,
       rows: [],
       calendar: carvesOut,
       before: before({ start: '2026-08-24T22:00:00.000Z', end: '2026-08-24T23:00:00.000Z' }),
@@ -277,6 +285,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: later,
       slot: SLOT,
+      slotAllDay: false,
       rows: [],
       calendar: keepsOccurrences,
       before: before(),
@@ -302,6 +311,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: allDay,
       slot: local(24),
+      slotAllDay: true,
       rows: [],
       calendar: carvesOut,
       before: before({ start: local(24), end: local(25), all_day: true, zone: undefined }),
@@ -333,6 +343,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: allDay,
       slot: local(24, 15),
+      slotAllDay: false,
       rows: [],
       calendar: keepsOccurrences,
       before: before({ start: local(24, 15), end: local(24, 16) }),
@@ -355,6 +366,7 @@ describe('occurrenceCarryFor', () => {
     const carry = occurrenceCarryFor({
       copy: copy(),
       slot: SLOT,
+      slotAllDay: false,
       rows: [changedBefore],
       calendar: keepsOccurrences,
       before: before(),
@@ -375,6 +387,7 @@ describe('occurrenceCarryFor', () => {
       occurrenceCarryFor({
         copy: copy(),
         slot: 'irgendwann',
+        slotAllDay: false,
         rows: [],
         calendar: keepsOccurrences,
         before: before(),
@@ -385,10 +398,11 @@ describe('occurrenceCarryFor', () => {
   });
 
   it("gives an all-day single turning timed its calendar's zone for a new event (K12)", () => {
+    const local = (day: number) => new Date(2026, 7, day).toISOString();
     const allDay = copy({
       id: 'single-1',
-      start: '2026-08-24T00:00:00.000Z',
-      end: '2026-08-25T00:00:00.000Z',
+      start: local(24),
+      end: local(25),
       all_day: true,
       recurrence: null,
       tzid: null,
@@ -396,10 +410,11 @@ describe('occurrenceCarryFor', () => {
     });
     const carry = occurrenceCarryFor({
       copy: allDay,
-      slot: SLOT,
+      slot: local(24),
+      slotAllDay: true,
       rows: [],
       calendar: { ...carvesOut, time_zones: [BERLIN] },
-      before: before(),
+      before: before({ start: local(24), end: local(25), all_day: true, zone: undefined }),
       after: after(),
       changed: ['start', 'end', 'all_day'],
       device,
@@ -409,6 +424,149 @@ describe('occurrenceCarryFor', () => {
       row: { all_day: false, start: SLOT, end: '2026-08-24T09:00:00.000Z' },
       zones: { tzid: BERLIN, end_tzid: BERLIN },
       verdict: { outcome: 'onDefault', reason: 'zone_not_storable' },
+    });
+  });
+
+  it('finds a single still at the slot where the occurrence stood elsewhere (K10)', () => {
+    // The occurrence was moved to 22:00 before, the single not with it: it
+    // still stands at the slot, fourteen hours from where the occurrence was.
+    const single = copy({
+      id: 'single-1',
+      start: SLOT,
+      end: '2026-08-24T09:00:00.000Z',
+      recurrence: null,
+    });
+    const carry = occurrenceCarryFor({
+      copy: single,
+      slot: SLOT,
+      slotAllDay: false,
+      rows: [],
+      calendar: carvesOut,
+      before: before({ start: '2026-08-24T22:00:00.000Z', end: '2026-08-24T23:00:00.000Z' }),
+      after: after({ start: '2026-08-24T22:00:00.000Z', end: '2026-08-24T23:00:00.000Z', zone: undefined }),
+      changed: ['title'],
+    });
+    expect(carry).toMatchObject({ kind: 'single', row: { id: 'single-1', start: SLOT } });
+  });
+
+  it("reads the slot by its series' kind, not by an occurrence made all-day before", () => {
+    // A series at 15:00 whose Monday was made all-day earlier, now renamed;
+    // its slot is still Monday 15:00, not a day whose nearest midnight is
+    // Tuesday's.
+    const local = (day: number, hour = 0) => new Date(2026, 7, day, hour).toISOString();
+    const daily = copy({
+      start: local(3, 15),
+      end: local(3, 16),
+      recurrence: { rrule: 'FREQ=DAILY;COUNT=60', exceptions: [] },
+    });
+    const carry = occurrenceCarryFor({
+      copy: daily,
+      slot: local(24, 15),
+      slotAllDay: false,
+      rows: [],
+      calendar: keepsOccurrences,
+      before: before({ start: local(24), end: local(25), all_day: true, zone: undefined }),
+      after: after({ start: local(24), end: local(25), all_day: true, zone: undefined }),
+      changed: ['title'],
+    });
+    expect(carry).toMatchObject({ kind: 'in-place', slot: local(24, 15), row: { start: local(24, 15) } });
+    // Nor does Tuesday's single at 15:00 stand for it.
+    const tuesday = copy({ id: 'single-1', start: local(25, 15), end: local(25, 16), recurrence: null });
+    expect(
+      occurrenceCarryFor({
+        copy: tuesday,
+        slot: local(24, 15),
+        slotAllDay: false,
+        rows: [],
+        calendar: keepsOccurrences,
+        before: before({ start: local(24), end: local(25), all_day: true, zone: undefined }),
+        after: after({ start: local(24), end: local(25), all_day: true, zone: undefined }),
+        changed: ['title'],
+      }),
+    ).toEqual({ kind: 'none', reason: 'no_occurrence' });
+  });
+
+  it("pairs an all-day slot with the copy's earliest occurrence that day", () => {
+    // Every six hours, the slot of a day spelled at its noon: the day's
+    // first, not the nearest at 14:00.
+    const local = (day: number, hour = 0) => new Date(2026, 7, day, hour).toISOString();
+    const sixHourly = copy({
+      start: local(3, 2),
+      end: local(3, 3),
+      recurrence: { rrule: 'FREQ=HOURLY;INTERVAL=6;COUNT=200', exceptions: [] },
+    });
+    const carry = occurrenceCarryFor({
+      copy: sixHourly,
+      slot: local(24, 12),
+      slotAllDay: true,
+      rows: [],
+      calendar: keepsOccurrences,
+      before: before({ start: local(24, 12), end: local(25, 12), all_day: true, zone: undefined }),
+      after: after({ start: local(24, 12), end: local(25, 12), all_day: true, zone: undefined }),
+      changed: ['title'],
+    });
+    expect(carry).toMatchObject({ kind: 'in-place', slot: local(24, 2) });
+  });
+
+  it('moves an all-day copy of a meeting by whole days, keeping its own length', () => {
+    const local = (day: number, hour = 0) => new Date(2026, 7, day, hour).toISOString();
+    const allDay = copy({
+      start: local(3),
+      end: local(4),
+      all_day: true,
+      tzid: null,
+      end_tzid: null,
+      recurrence: { rrule: 'FREQ=DAILY;COUNT=60', exceptions: [] },
+    });
+    const moved = (start: string, end: string) =>
+      occurrenceCarryFor({
+        copy: allDay,
+        slot: local(24, 15),
+        slotAllDay: false,
+        rows: [],
+        calendar: keepsOccurrences,
+        before: before({ start: local(24, 15), end: local(24, 16), zone: undefined }),
+        after: after({ start, end, zone: undefined }),
+        changed: ['start'],
+      });
+    // An hour later the same day: it stays where it is, a whole day.
+    expect(moved(local(24, 16), local(24, 17))).toMatchObject({
+      kind: 'in-place',
+      slot: local(24),
+      row: { all_day: true, start: local(24), end: local(25) },
+    });
+    // To the next afternoon: the next day.
+    expect(moved(local(25, 16), local(25, 17))).toMatchObject({
+      kind: 'in-place',
+      slot: local(24),
+      row: { all_day: true, start: local(25), end: local(26) },
+    });
+  });
+
+  it("moves a meeting copied from a day by the day's move, at its own hour", () => {
+    const local = (day: number) => new Date(2026, 7, day).toISOString();
+    const moveADay = (copyRow: Row) =>
+      occurrenceCarryFor({
+        copy: copyRow,
+        slot: local(24),
+        slotAllDay: true,
+        rows: [],
+        calendar: keepsOccurrences,
+        before: before({ start: local(24), end: local(25), all_day: true, zone: undefined }),
+        after: after({ start: local(25), end: local(26), all_day: true, zone: undefined }),
+        changed: ['start', 'end'],
+      });
+    // Its own 08:00-09:00 (UTC), a day later; not midnight to midnight.
+    expect(moveADay(copy())).toMatchObject({
+      kind: 'in-place',
+      slot: SLOT,
+      row: { all_day: false, start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z' },
+    });
+    expect(
+      moveADay(copy({ id: 'single-1', start: SLOT, end: '2026-08-24T09:00:00.000Z', recurrence: null })),
+    ).toMatchObject({
+      kind: 'single',
+      row: { all_day: false, start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z' },
     });
   });
 });
