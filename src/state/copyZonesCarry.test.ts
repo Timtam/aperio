@@ -394,6 +394,7 @@ describe('which offer a carry makes (carryOfferFor)', () => {
       zoneMoved: false,
       zoneVerdicts: null,
       occurrences: null,
+      future: null,
     };
     expect(carryOfferFor({ ...input, scope: 'series', copyZones: asked })?.from).toBe('copies');
     expect(carryOfferFor({ ...input, scope: 'series', copyZones: null })).toBeNull();

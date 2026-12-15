@@ -672,9 +672,15 @@ calendar, and Aperio names that time zone.
 Choose **this and all following** and each copy's series
 is split at the same point — the earlier occurrences stay untouched, the later
 ones carry the change. A copy running to a different pattern (fortnightly
-against weekly) is split at its OWN next occurrence; a copy with none left from
-there on is named rather than quietly skipped, and a copy with nothing before
-that point is changed as a whole instead of split.
+against weekly) is split at its OWN next occurrence, and a copy with nothing
+before that point is changed as a whole instead of split. A copy with no
+occurrence left from there on, or whose repeat cannot move with the new date,
+is named once before you decide and left as it is. Every other copy is split,
+also where it gets nothing but the split, so that it stays with the
+appointment. An end time zone you changed on its own goes to each copy's later
+occurrences; where they got a time of day, each copy gets it as with the whole
+series (see above). A copy that cannot take the time zones gets the other
+changes, and Aperio names it with the reason before you decide.
 
 The dialog says which occurrences it is about. And where a scope creates NEW
 entries, those are tied together afterwards — otherwise the appointment you had

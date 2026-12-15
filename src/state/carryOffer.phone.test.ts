@@ -27,6 +27,12 @@ type CarryModule = {
     copyZones: { question: { repeats: boolean; becameSeries: boolean }; verdicts: Record<string, unknown> } | null,
     after: { all_day: boolean; zone?: { tzid: string | null; end_tzid: string | null } },
     occurrences: { slotAllDay: boolean; kinds: Record<string, string> } | null,
+    future?: {
+      repeats: boolean;
+      kinds: Record<string, string>;
+      verdicts: Record<string, unknown>;
+      rules: Record<string, string>;
+    } | null,
   ) => { nothingToCarry: boolean; targets: Target[] } | null;
   carryQuestion: (input: {
     plan: Plan;
@@ -398,5 +404,60 @@ describe('the carry question as one native alert', () => {
         'Die Kopie in Feiertage kann nicht geändert werden — dieser Kalender ist nur lesbar.',
       ].join(' '),
     );
+  });
+
+  // 3.9d: "Diesen und alle folgenden" cuts every copy with an occurrence
+  // from the cut, and names a copy with none from there, or whose rule
+  // cannot move, once, in the alert.
+  it('names a copy with nothing from the cut, and one whose rule cannot move, in the alert', async () => {
+    const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
+    const cut = copy('a');
+    const none = copy('b');
+    const stuck = copy('c');
+    const plan: Plan = {
+      changed: ['start', 'end'],
+      targets: [cut, none, stuck],
+      skipped: [],
+      worth_carrying: true,
+    };
+    const future = (first: string) => ({
+      repeats: true,
+      kinds: { [key(cut)]: first, [key(none)]: 'no_occurrence', [key(stuck)]: 'rule_cannot_move' },
+      verdicts: { [key(cut)]: { outcome: 'unchanged' } },
+      rules: { [key(stuck)]: 'ordinal_weekday' },
+    });
+    const offer = carryOfferOf(plan, 'future', false, null, null, { all_day: false }, null, future('split'));
+    expect(offer?.targets).toEqual([cut]);
+    const question = carryQuestion({ plan, offer, scope: 'future', zonesTo: null, calendarName, t: de });
+    expect(question.nothingToCarry).toBe(false);
+    const lines = question.message.split('\n');
+    expect(lines[0]).toContain('Eine Kopie hat ab dieser Stelle keinen Termin mehr.');
+    expect(lines[0]).toContain('Bei einer Kopie kann die Wiederholung nicht mitwandern.');
+    expect(lines[1]).toMatch(/^Betrifft dieses und alle folgenden Vorkommen\./);
+    expect(lines).toContain('Die Kopie in Arbeit');
+    expect(lines).not.toContain('Die Kopie in Familie');
+    expect(lines).toContain(
+      'Die Kopie in Familie hat ab dieser Stelle keinen Termin mehr; sie bleibt, wie sie ist.',
+    );
+    expect(lines).toContain(
+      `In Verein kann die Wiederholung nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: ${de(
+        'dialogs.moveScope.refusal.ordinal_weekday',
+      )}.`,
+    );
+    // Nothing left to cut: the alert only closes, and says why.
+    const nothing = carryOfferOf(
+      plan,
+      'future',
+      false,
+      null,
+      null,
+      { all_day: false },
+      null,
+      future('no_occurrence'),
+    );
+    const said = carryQuestion({ plan, offer: nothing, scope: 'future', zonesTo: null, calendarName, t: de });
+    expect(said.nothingToCarry).toBe(true);
+    expect(said.message).toContain('Keine Kopie kann die Änderung bekommen.');
+    expect(said.message).toContain('Die Kopie in Arbeit hat ab dieser Stelle keinen Termin mehr');
   });
 });

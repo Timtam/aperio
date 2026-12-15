@@ -273,9 +273,17 @@ wiederholen hätte sie sonst an vier Stellen stehen lassen.
 
 Geteilt wird jede Kopie an IHREM eigenen nächsten Vorkommen ab dem Schnitt —
 meist ist das der Schnitt selbst; eine anders getaktete Kopie (zweiwöchentlich
-gegen wöchentlich) hat dort keines und wird an ihrem nächsten geteilt. Eine
-Kopie, die ab dem Schnitt gar keines mehr hat, wird GENANNT statt still
-übergangen.
+gegen wöchentlich) hat dort keines und wird an ihrem nächsten geteilt. Was der
+Schnitt mit jeder Kopie macht, fragt der Editor vor dem Angebot
+(`futureCarryFor`, 3.9d-1 der Zeitzonen-Arbeit). Eine Kopie, die ab dem
+Schnitt gar keines mehr hat, oder deren Wiederholung nicht mit dem neuen Datum
+wandern kann, nennt das Angebot einmal statt sie still zu übergehen, und sie
+wird nie wieder angeboten; eine, deren Schnitt sich nicht lesen lässt, gilt
+als Fehler. Jede andere wird geteilt, auch wo sie sonst nichts bekommt, damit
+sie mit dem Rest in eine Gruppe kommt. Eine allein geänderte Zeitzone am Ende
+und die Zeitzonen eines Rests, der Uhrzeiten bekam, ziehen mit, wo der
+Kalender der Kopie sie halten kann; eine Kopie, die sie nicht bekommt, wird mit
+dem Grund genannt.
 
 **Die neuen Zeilen werden wieder verknüpft.** Sowohl „nur dieses Vorkommen" als
 auch „dieses und alle folgenden" hinterlassen eine NEUE Zeile je Kalender —

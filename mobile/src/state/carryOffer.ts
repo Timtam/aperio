@@ -6,6 +6,7 @@ import {
   type CarryPlan,
   type CarryScope,
   type CopyZonesAsked,
+  type FutureCopiesAsked,
   type OccurrenceCopiesAsked,
   type ZoneCarry,
   type ZoneOffer,
@@ -18,9 +19,10 @@ export type CarryOffer = ZoneOffer;
 /** The offer from each copy's verdict as read before the question
  *  (`carryOfferFor`): a series' zone carried to its copies (stage 13), each
  *  copy asked of the changed event's zones (3.9a, `copyZones`, with the
- *  changed event `after` its save), or what "Nur diesen Termin" does to each
+ *  changed event `after` its save), what "Nur diesen Termin" does to each
  *  copy and how its occurrence takes the zones (3.9b and 3.9c,
- *  `occurrences`). `null` where none of these was asked. */
+ *  `occurrences`), or what "Diesen und alle folgenden" does to each copy
+ *  from its cut (3.9d, `future`). `null` where none of these was asked. */
 export function carryOfferOf(
   plan: Plan,
   scope: CarryScope,
@@ -29,8 +31,18 @@ export function carryOfferOf(
   copyZones: CopyZonesAsked | null,
   after: Pick<CarryableFields, 'all_day' | 'zone'>,
   occurrences: OccurrenceCopiesAsked | null,
+  future: FutureCopiesAsked | null = null,
 ): CarryOffer | null {
-  return carryOfferFor({ plan, scope, after, zoneMoved, zoneVerdicts, copyZones, occurrences });
+  return carryOfferFor({
+    plan,
+    scope,
+    after,
+    zoneMoved,
+    zoneVerdicts,
+    copyZones,
+    occurrences,
+    future,
+  });
 }
 
 /**

@@ -124,6 +124,7 @@ describe('the offer of "Nur diesen Termin" (occurrenceOffer)', () => {
       zoneMoved: false,
       zoneVerdicts: null,
       copyZones: null,
+      future: null,
     };
     const occurrences = {
       slotAllDay: false,
@@ -321,12 +322,16 @@ describe('the zone of "Nur diesen Termin" in the offer (3.9c: K5, E11, K12)', ()
 
   it("names the changed occurrence's zones, an edge without one as the device's clock (carryZonesNamed)", () => {
     const occurrences = { slotAllDay: false, kinds: {}, verdicts: {} };
-    expect(carryZonesNamed({ zoneMove: null, copyZones: null, occurrences, after: ZONED })).toEqual({
+    expect(
+      carryZonesNamed({ zoneMove: null, copyZones: null, occurrences, future: null, after: ZONED }),
+    ).toEqual({
       zonesTo: LONDON,
       ownClock: true,
     });
     // Not asked of its copies: no zones named.
-    expect(carryZonesNamed({ zoneMove: null, copyZones: null, occurrences: null, after: ZONED })).toEqual({
+    expect(
+      carryZonesNamed({ zoneMove: null, copyZones: null, occurrences: null, future: null, after: ZONED }),
+    ).toEqual({
       zonesTo: null,
       ownClock: false,
     });

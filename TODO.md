@@ -1263,9 +1263,15 @@ Vorschläge sind nicht aufgenommen.
       bekommt die übrigen Änderungen; bekommt der Termin Uhrzeiten, die
       eine herausgelöste oder einzelne Kopie nicht auf seinen Zonen nehmen
       kann, stehen ihre auf der Zone eines neuen Termins (K12).
-      Offen: 3.9d, 3.10 und die Live-Messungen. Wo am Rest eine
-      Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d kein
-      Mitziehen an, auch nicht für Titel oder Ort; 3.9d bringt es (K5, K8).
+      3.9d-1 gebaut: Bei „Diesen und alle folgenden“ fragen beide Editoren
+      jede Kopie vor dem Angebot, was der Schnitt mit ihr macht; das Angebot
+      schneidet jede Kopie mit einem Termin ab dort, nennt eine ohne Termin
+      ab dort oder mit einer Regel, die nicht mitwandern kann, einmal und
+      ohne Wiederholen, und eine allein geänderte Zone am Ende (E7) oder die
+      Zonen eines Rests mit neuen Uhrzeiten (T10, K12) ziehen mit.
+      Offen: 3.9d-2, 3.10 und die Live-Messungen. Wo am Rest eine
+      Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d-2 kein
+      Mitziehen an, auch nicht für Titel oder Ort; 3.9d-2 bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone
