@@ -209,7 +209,8 @@ export function zonesIntoCalendar(
  * The zones a copy takes when a change is carried to it
  * (DESIGN-event-time-zone.md, 3.6: E12, E7, K4, T10; `cal_core::zones_onto_copy`):
  * each edge whose zone changed (and an end on the copy's start's clock where
- * only the start changed, E9), as the copy's own editor would take a pick of
+ * only the start changed and the copy's start moves, E9), as the copy's own
+ * editor would take a pick of
  * it, and judged as its save would judge one; or why the copy does not get
  * them (the other kind, all-day, zones only read, the calendar). `after` is
  * the changed event's zones (`CarryableFields::zone`, `null` where it is

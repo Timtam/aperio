@@ -330,9 +330,9 @@ mod tests {
             ),
             changed(Some(NEW_YORK), Some(NEW_YORK))
         );
-        // A start already on that clock moves nothing, so its end stays
-        // too, even one on a name tzdata does not know (the editor's pick
-        // changes nothing there).
+        // A start already on that clock moves nothing. The second case pins
+        // it: an end on a name tzdata does not know, on no clock, would
+        // otherwise be taken away (the editor's pick changes nothing there).
         assert_eq!(
             zones_onto_copy(
                 Some(&after),

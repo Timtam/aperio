@@ -455,13 +455,13 @@ the time zone of its edge:
   location and description still go along, and Aperio says why. A copy that
   is not a series there gets the title, location and description; the
   series' time zone, start and end do not apply to it.
-- When you change a grouped series' time zone this way, for each copy's
-  end: if the series' end moves to a new time zone as well, every copy's end
-  gets that time zone. If it differs from the
-  start's, the list names "start time zone" and "end time zone" one by one.
-  If the series' end keeps its time zone, a copy's end keeps its own as
-  well. Only an end that was on its start's time zone changes with the
-  start.
+- When you change a grouped series' time zone this way, the end of each
+  copy that takes the time zone follows these rules: if the series' end
+  moves to a new time zone as well, the copy's end gets it. If it differs
+  from the start's, the list names "start time zone" and "end time zone"
+  one by one. If the series' end keeps its time zone, the copy's end keeps
+  its own. Only an end that was on the copy's start's time zone changes with
+  that start.
 - Where a time you typed does not exist on that day in its time zone, because
   the clocks go forward, Aperio says so at the field. It saves only with
   another time.

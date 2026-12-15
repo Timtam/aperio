@@ -1962,7 +1962,7 @@
     },
     {
       "name": "onto-copy-a-start-already-there-leaves-its-linked-end",
-      "note": "Only the start's zone changed, to none; the copy's start is on none already, so nothing moves, and its end on a name tzdata does not know keeps it, as the copy's own editor would (its pick changes nothing).",
+      "note": "Only the start's zone changed, to none; the copy's start is on none already, so nothing moves, and its end on a name tzdata does not know keeps it, as the copy's own editor would (its pick changes nothing). The calendar cannot take a zone away: an end that followed anyway would be refused there (H3).",
       "question": {
         "op": "ontoCopy",
         "after": {
