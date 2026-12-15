@@ -3901,6 +3901,18 @@ mit 3.9.
   außer dem der Regel einen Satz hat: Der Schlüssel wird aus dem Grund
   gebaut, und ein fehlender würde als Schlüssel vorgelesen.
   `eventZoneForm.json` hat neun neue Zeilen.
+- **3.8b, ein Plan je Kopie für „Nur diesen Termin“.** `pairedOccurrence`
+  in `shared/seriesSplit.ts`, neben `firstOccurrenceFrom`, findet das
+  Vorkommen der Kopie, das für den geänderten Termin steht: das nächste
+  weniger als 12 Stunden neben seinem Platz, bei Gleichstand das frühere.
+  Gelesen wird die Serie mit ihren gelöschten Plätzen (141), und ein
+  Vorkommen zählt an seinem Platz, nicht dort, wohin es verschoben wurde;
+  dazu kommt die Zeile, die der Anbieter für ein schon geändertes hält.
+  `occurrenceCarryFor` in `shared/groupCarry.ts` sagt je Kopie, was
+  geschrieben wird: an Ort und Stelle über `occurrenceWrite`, herausgelöst,
+  als Einzeltermin (K10) oder nichts (K11). Dazu gibt es die Zeile, die
+  Zonen und das Urteil des Kerns aus 3.8a, als eine Antwort für das Angebot
+  und das Mitziehen.
 
 Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Ob ein Vorkommen in der Serie bleibt, sagt `occurrenceWrite`** in
@@ -3922,6 +3934,24 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     kommen mit 3.9 in die Dialoge, wo sie gebraucht werden. 3.8a bringt nur
     die Sätze der beiden neuen Gründe, weil deren Schlüssel aus dem Grund
     gebaut wird.
+  - **Die 12 Stunden stehen zweimal:** im Kern für das Mitziehen einer
+    Zone (`PAIRING`) und in `shared` für ein Vorkommen (`PAIRING_MS`),
+    neben `firstOccurrenceFrom`, das schon in `shared` den Schnitt einer
+    Kopie findet. Eine neue Tür in den Kern hätte für eine Zahl zehn
+    Dateien samt Kotlin und Swift gekostet. Beide Stellen nennen einander.
+  - **Eine Kopie zu einer anderen Uhrzeit** behält ihre eigene Zeit, wo die
+    Änderung den Termin nicht verschoben hat; hat sie ihn verschoben,
+    bekommt die Kopie die Zeitpunkte des geänderten Termins, wie bisher
+    (`occurrence_carry_fields`).
+  - **Geschrieben werden die Zonen des Urteils,** wo es welche nennt
+    (`changed`, `onDefault`), sonst die, auf denen das Vorkommen oder der
+    Einzeltermin stand (E6, T9).
+  - **Das Angebot (`zoneOffer`) und die Namen der Felder** lernen das
+    Urteil über ein Vorkommen erst mit 3.9, wo die Dialoge es zum ersten
+    Mal zeigen; ohne Aufrufer wäre ihre Form geraten.
+  - **Lässt sich die Zeile eines Vorkommens nicht bauen** (ein Zeitpunkt,
+    der keiner ist), schreibt das Mitziehen nichts (`unreadable`); 3.9
+    nennt es wie einen Fehler.
 
 ## Fallen, die still etwas kaputt machen würden
 

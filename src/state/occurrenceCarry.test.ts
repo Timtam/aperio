@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+
+import { occurrenceCarryFor, type CarryableFields, type CarryField } from '@aperio/shared';
+
+/**
+ * "Nur diesen Termin", carried to one copy (DESIGN-event-time-zone.md, 3.8b:
+ * K5, K9 to K12), through the real core: which occurrence of the copy stands
+ * for the changed one, how it is written (inside its series or carved out,
+ * 79b), what a single copy and a series without that occurrence get, and the
+ * zones each writes. Until now every copy was carved out at the changed
+ * occurrence's slot.
+ */
+
+const SLOT = '2026-08-24T08:00:00.000Z';
+const BERLIN = 'Europe/Berlin';
+const NEW_YORK = 'America/New_York';
+
+interface Row extends CarryableFields {
+  id: string;
+  recurrence: { rrule: string; exceptions: string[] } | null;
+  tzid?: string | null;
+  end_tzid?: string | null;
+  cancelled?: boolean;
+  zones_read_only?: boolean;
+  reminders?: string[];
+}
+
+/** The copy: a weekly Monday series at 08:00 UTC on Berlin, with a reminder
+ *  of its own. */
+const copy = (over: Partial<Row> = {}): Row => ({
+  id: 'copy-1',
+  title: 'Wochenplanung',
+  start: '2026-08-03T08:00:00.000Z',
+  end: '2026-08-03T09:00:00.000Z',
+  all_day: false,
+  location: 'Raum 3',
+  description: null,
+  recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] },
+  tzid: BERLIN,
+  end_tzid: BERLIN,
+  reminders: ['-PT30M'],
+  ...over,
+});
+
+/** The changed occurrence after its save: renamed, onto New York. */
+const after = (over: Partial<CarryableFields> = {}): CarryableFields => ({
+  title: 'Wochenplanung kurz',
+  start: SLOT,
+  end: '2026-08-24T09:00:00.000Z',
+  all_day: false,
+  location: 'Raum 3',
+  description: null,
+  zone: { tzid: NEW_YORK, end_tzid: NEW_YORK },
+  ...over,
+});
+
+const TITLE_AND_ZONE: CarryField[] = ['start_zone', 'end_zone', 'title'];
+
+/** CalDAV, Google: a changed occurrence stays in its series, on its own zone. */
+const keepsOccurrences = { stores_occurrence_exceptions: true, occurrence_zone: true };
+/** Exchange, the device's calendar: a changed occurrence is carved out. */
+const carvesOut = { stores_occurrence_exceptions: false, occurrence_zone: false };
+
+const device = { zone: BERLIN, unusable: [] };
+
+describe('occurrenceCarryFor', () => {
+  it("writes inside the copy's series where its calendar keeps the occurrence (K9, K5)", () => {
+    const carry = occurrenceCarryFor({
+      copy: copy(),
+      slot: SLOT,
+      rows: [],
+      calendar: keepsOccurrences,
+      after: after(),
+      changed: TITLE_AND_ZONE,
+      device,
+    });
+    expect(carry).toMatchObject({
+      kind: 'in-place',
+      id: 'copy-1::rid::2026-08-24T08:00:00Z',
+      slot: SLOT,
+      zones: { tzid: NEW_YORK, end_tzid: NEW_YORK },
+      verdict: { outcome: 'changed' },
+    });
+    if (carry.kind !== 'in-place') throw new Error('in place');
+    expect(carry.row).toMatchObject({
+      id: 'copy-1::rid::2026-08-24T08:00:00Z',
+      title: 'Wochenplanung kurz',
+      start: SLOT,
+      end: '2026-08-24T09:00:00.000Z',
+      location: 'Raum 3',
+      recurrence: null,
+      reminders: ['-PT30M'],
+    });
+  });
+
+  it('carves out where its calendar keeps none, on the series zones (K9, E6)', () => {
+    const carry = occurrenceCarryFor({
+      copy: copy(),
+      slot: SLOT,
+      rows: [],
+      calendar: carvesOut,
+      after: after(),
+      changed: TITLE_AND_ZONE,
+      device,
+    });
+    expect(carry).toMatchObject({
+      kind: 'carve-out',
+      seriesId: 'copy-1',
+      slot: SLOT,
+      zones: { tzid: BERLIN, end_tzid: BERLIN },
+      verdict: { outcome: 'refused', reason: 'carved_out' },
+    });
+    if (carry.kind !== 'carve-out') throw new Error('carved out');
+    expect(carry.row).toMatchObject({ title: 'Wochenplanung kurz', start: SLOT, recurrence: null });
+  });
+
+  it('writes an occurrence changed before through its own id, on its own zone (E11)', () => {
+    // Exchange keeps it as a row of its own and lists its slot among the
+    // exceptions; Outlook moved it to 10:00.
+    const series = copy({ recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [SLOT] } });
+    const changedBefore: Row = {
+      ...copy(),
+      id: 'copy-1::rid::2026-08-24T08:00:00Z',
+      start: '2026-08-24T10:00:00.000Z',
+      end: '2026-08-24T11:00:00.000Z',
+      recurrence: null,
+    };
+    const carry = occurrenceCarryFor({
+      copy: series,
+      slot: SLOT,
+      rows: [changedBefore],
+      calendar: carvesOut,
+      after: after(),
+      changed: TITLE_AND_ZONE,
+      device,
+    });
+    expect(carry).toMatchObject({
+      kind: 'in-place',
+      id: 'copy-1::rid::2026-08-24T08:00:00Z',
+      zones: { tzid: BERLIN, end_tzid: BERLIN },
+      verdict: { outcome: 'refused', reason: 'occurrence_zone' },
+    });
+    if (carry.kind !== 'in-place') throw new Error('in place');
+    // Its own time stays: only the title changed besides the zone.
+    expect(carry.row).toMatchObject({
+      title: 'Wochenplanung kurz',
+      start: '2026-08-24T10:00:00.000Z',
+      end: '2026-08-24T11:00:00.000Z',
+    });
+  });
+
+  it('keeps a copy own time a little apart, unless the edit moved it', () => {
+    const early = copy({ start: '2026-08-03T07:45:00.000Z', end: '2026-08-03T09:00:00.000Z' });
+    const kept = occurrenceCarryFor({
+      copy: early,
+      slot: SLOT,
+      rows: [],
+      calendar: keepsOccurrences,
+      after: after({ zone: undefined }),
+      changed: ['title'],
+    });
+    expect(kept).toMatchObject({
+      kind: 'in-place',
+      slot: '2026-08-24T07:45:00.000Z',
+      row: { start: '2026-08-24T07:45:00.000Z', end: '2026-08-24T09:00:00.000Z' },
+      verdict: { outcome: 'unchanged' },
+    });
+    const moved = occurrenceCarryFor({
+      copy: early,
+      slot: SLOT,
+      rows: [],
+      calendar: keepsOccurrences,
+      after: after({ start: '2026-08-24T10:00:00.000Z', end: '2026-08-24T11:00:00.000Z', zone: undefined }),
+      changed: ['start', 'end'],
+    });
+    expect(moved).toMatchObject({
+      kind: 'in-place',
+      row: { start: '2026-08-24T10:00:00.000Z', end: '2026-08-24T11:00:00.000Z' },
+    });
+  });
+
+  it('writes a single near the occurrence as the single it is (K10)', () => {
+    const single = copy({
+      id: 'single-1',
+      start: '2026-08-24T07:45:00.000Z',
+      end: '2026-08-24T09:00:00.000Z',
+      recurrence: null,
+    });
+    const carry = occurrenceCarryFor({
+      copy: single,
+      slot: SLOT,
+      rows: [],
+      calendar: carvesOut,
+      after: after(),
+      changed: TITLE_AND_ZONE,
+      device,
+    });
+    expect(carry).toMatchObject({
+      kind: 'single',
+      row: { id: 'single-1', title: 'Wochenplanung kurz', start: '2026-08-24T07:45:00.000Z' },
+      zones: { tzid: NEW_YORK, end_tzid: NEW_YORK },
+      verdict: { outcome: 'changed' },
+    });
+  });
+
+  it('writes nothing to a single on another day, or a series without that occurrence (K11)', () => {
+    const elsewhere = copy({
+      start: '2026-08-31T08:00:00.000Z',
+      end: '2026-08-31T09:00:00.000Z',
+      recurrence: null,
+    });
+    const fortnightly = copy({ recurrence: { rrule: 'FREQ=WEEKLY;INTERVAL=2;COUNT=10', exceptions: [] } });
+    const deleted = copy({ recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [SLOT] } });
+    for (const one of [elsewhere, fortnightly, deleted]) {
+      expect(
+        occurrenceCarryFor({
+          copy: one,
+          slot: SLOT,
+          rows: [],
+          calendar: keepsOccurrences,
+          after: after(),
+          changed: TITLE_AND_ZONE,
+          device,
+        }),
+      ).toEqual({ kind: 'none', reason: 'no_occurrence' });
+    }
+  });
+
+  it("gives an all-day single turning timed its calendar's zone for a new event (K12)", () => {
+    const allDay = copy({
+      id: 'single-1',
+      start: '2026-08-24T00:00:00.000Z',
+      end: '2026-08-25T00:00:00.000Z',
+      all_day: true,
+      recurrence: null,
+      tzid: null,
+      end_tzid: null,
+    });
+    const carry = occurrenceCarryFor({
+      copy: allDay,
+      slot: SLOT,
+      rows: [],
+      calendar: { ...carvesOut, time_zones: [BERLIN] },
+      after: after(),
+      changed: ['start', 'end', 'all_day'],
+      device,
+    });
+    expect(carry).toMatchObject({
+      kind: 'single',
+      row: { all_day: false, start: SLOT, end: '2026-08-24T09:00:00.000Z' },
+      zones: { tzid: BERLIN, end_tzid: BERLIN },
+      verdict: { outcome: 'onDefault', reason: 'zone_not_storable' },
+    });
+  });
+});

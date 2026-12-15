@@ -16,6 +16,7 @@ import {
   newSeriesRecurrence,
   futureCarryRow,
   occurrenceOfSeries,
+  pairedOccurrence,
   planSeriesSplit,
   readSeriesRows,
   rowsWithMovedSlots,
@@ -720,6 +721,77 @@ describe('firstOccurrenceFrom', () => {
       '2026-08-03T08:00:00.000Z',
     );
     expect(firstOccurrenceFrom(single, '2026-08-24T08:00:00.000Z', [])).toBeNull();
+  });
+});
+
+describe('pairedOccurrence: the copy occurrence that stands for a changed one (K9 to K11)', () => {
+  it('is the occurrence at the slot, with no row where only the rule names it', () => {
+    expect(pairedOccurrence(weekly, CUT, [])).toEqual({ slot: CUT, row: null });
+  });
+
+  it('is a copy own occurrence a little apart, at its own slot', () => {
+    // 08:45 for the walk over, against 09:00: one appointment.
+    const startsEarlier = {
+      ...weekly,
+      start: '2026-08-03T07:45:00.000Z',
+      end: '2026-08-03T09:00:00.000Z',
+    };
+    expect(pairedOccurrence(startsEarlier, CUT, [])).toEqual({
+      slot: '2026-08-24T07:45:00.000Z',
+      row: null,
+    });
+  });
+
+  it('pairs less than twelve hours apart, not twelve', () => {
+    const at = (time: string) => ({
+      ...weekly,
+      start: `2026-08-03T${time}.000Z`,
+      end: `2026-08-03T${time}.000Z`,
+    });
+    expect(pairedOccurrence(at('19:59:59'), CUT, [])?.slot).toBe('2026-08-24T19:59:59.000Z');
+    expect(pairedOccurrence(at('20:00:00'), CUT, [])).toBeNull();
+  });
+
+  it('takes the nearer, and the earlier of two as near', () => {
+    const twiceADay = {
+      ...weekly,
+      start: '2026-08-03T02:00:00.000Z',
+      end: '2026-08-03T03:00:00.000Z',
+      recurrence: { rrule: 'FREQ=DAILY;BYHOUR=2,14;BYMINUTE=0;BYSECOND=0', exceptions: [] },
+    };
+    expect(pairedOccurrence(twiceADay, CUT, [])?.slot).toBe('2026-08-24T02:00:00.000Z');
+    expect(pairedOccurrence(twiceADay, '2026-08-24T09:00:00.000Z', [])?.slot).toBe(
+      '2026-08-24T14:00:00.000Z',
+    );
+  });
+
+  it('is nothing on another pattern, or where the occurrence is deleted', () => {
+    const fortnightly = {
+      ...weekly,
+      recurrence: { ...weekly.recurrence, rrule: 'FREQ=WEEKLY;INTERVAL=2;COUNT=10' },
+    };
+    expect(pairedOccurrence(fortnightly, CUT, [])).toBeNull();
+    const cancelled = rowOf('2026-08-24T08:00:00Z', undefined, { cancelled: true });
+    expect(pairedOccurrence(weekly, CUT, [cancelled])).toBeNull();
+    const skipped = { ...weekly, recurrence: { ...weekly.recurrence, exceptions: [CUT] } };
+    expect(pairedOccurrence(skipped, CUT, [])).toBeNull();
+  });
+
+  it('names the row the provider keeps for an occurrence changed before, by its slot', () => {
+    // Outlook moved it to 10:00 and Exchange lists its slot among the
+    // exceptions; it is there all the same, at its slot (decision 141).
+    const copy = { ...weekly, recurrence: { ...weekly.recurrence, exceptions: [CUT] } };
+    const moved = rowOf('2026-08-24T08:00:00Z', {
+      start: '2026-08-24T10:00:00.000Z',
+      end: '2026-08-24T11:00:00.000Z',
+    });
+    const other = rowOf('2026-08-24T08:00:00Z', undefined, {}, 'ev-10');
+    expect(pairedOccurrence(copy, CUT, [other, moved])).toEqual({ slot: CUT, row: moved });
+  });
+
+  it('is nothing for a single, or a slot that names no instant', () => {
+    expect(pairedOccurrence({ ...weekly, recurrence: null }, CUT, [])).toBeNull();
+    expect(pairedOccurrence(weekly, 'irgendwann', [])).toBeNull();
   });
 });
 

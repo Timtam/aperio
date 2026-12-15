@@ -321,14 +321,19 @@ fn iso(ms: i64) -> Option<String> {
         .map(|at| at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
 }
 
-/// The fields of the standalone row a carried OCCURRENCE edit creates.
+/// The fields a carried OCCURRENCE edit writes on a member's occurrence.
 ///
-/// An occurrence edit is not an update: the series gets an EXDATE and a single
-/// event is created in its place. Carrying it means doing that on each copy, and
-/// the row created there is NOT the anchor's — it is the member's own occurrence
-/// with the carried fields laid over it. So a private copy keeps its own
-/// reminder, its own colour and its own calendar; what travels is what the
-/// appointment IS.
+/// An occurrence edit does not touch the series: the occurrence is written
+/// inside it where its calendar keeps a changed occurrence, or carved out as
+/// a single event in its place (79b, K9; `occurrenceCarryFor` in `shared`
+/// decides which). Either way the row written is NOT the anchor's — it is the
+/// member's own occurrence with the carried fields laid over it. So a private
+/// copy keeps its own reminder, its own colour and its own calendar; what
+/// travels is what the appointment IS.
+///
+/// `master` is the row the occurrence is read from: the member's series, or
+/// the row its provider keeps for an occurrence changed before; `occurrence_iso`
+/// where that occurrence starts (the paired slot, or that row's own start).
 ///
 /// Start and end come from the member's own occurrence unless the edit MOVED it:
 /// a title-only edit must not drag the copy to the master's start, and a moved

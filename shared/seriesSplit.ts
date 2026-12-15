@@ -1249,6 +1249,69 @@ export function firstOccurrenceFrom<E extends SplittableEvent>(
 }
 
 /**
+ * How close a copy's occurrence must stand to the changed one to be the same
+ * appointment: less than twelve hours, as the zone carry pairs a copy's
+ * occurrences with the series' (`PAIRING` in
+ * `crates/cal-core/src/group_zone_carry.rs`). Copies of one appointment start
+ * a little apart (08:45 for the walk over against 09:00); half a day apart,
+ * they are two appointments.
+ */
+export const PAIRING_MS = 12 * 60 * 60 * 1000;
+
+/** Whether two instants pair (`PAIRING_MS`). */
+export function withinPairing(a: number, b: number): boolean {
+  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < PAIRING_MS;
+}
+
+/**
+ * The occurrence of this copy's series that stands for a changed occurrence
+ * of another copy ("Nur diesen Termin", K9 to K11): its slot, and the row the
+ * provider keeps for it where it was changed before (`null` for an occurrence
+ * only the rule names).
+ *
+ * The copy's occurrence nearest `slotIso` (the changed occurrence's slot,
+ * where the rule put it) and less than `PAIRING_MS` from it; on a tie the
+ * earlier. As for `firstOccurrenceFrom`, which occurrences there ARE is what
+ * the calendar shows (decision 141): the series is read with its deleted
+ * slots (`deletedSlots`), so a deleted or cancelled occurrence pairs with
+ * nothing, and an occurrence counts at its slot, not where it was moved.
+ *
+ * `null` where the copy has none that near (another pattern, deleted there,
+ * further away), where it has no rule, or where `slotIso` names no instant:
+ * the copy gets nothing, and is named (K11).
+ */
+export function pairedOccurrence<E extends SplittableEvent, R extends RecurringEventLike>(
+  master: E,
+  slotIso: string,
+  rows: readonly R[],
+): { slot: string; row: R | null } | null {
+  const slot = Date.parse(slotIso);
+  if (!Number.isFinite(slot) || !master.recurrence?.rrule) return null;
+  const shown = {
+    ...master,
+    recurrence: { ...master.recurrence, exceptions: deletedSlots(master, rows) },
+  };
+  const near = expandEvent(shown, {
+    start: new Date(slot - PAIRING_MS),
+    end: new Date(slot + PAIRING_MS),
+  })
+    .map((occ) => Date.parse(occ.start))
+    .filter((at) => withinPairing(at, slot))
+    .sort((a, b) => Math.abs(a - slot) - Math.abs(b - slot) || a - b)[0];
+  if (near === undefined) return null;
+  // The row the provider keeps there, live: a cancelled one's slot is among
+  // the deleted ones and paired with nothing above.
+  const same = slotMatcher(master);
+  const row =
+    rows.find((candidate) => {
+      if (candidate.cancelled || overrideSeriesId(candidate) !== master.id) return false;
+      const at = Date.parse(overrideRecurrenceIso(candidate) ?? '');
+      return Number.isFinite(at) && same(at, near);
+    }) ?? null;
+  return { slot: new Date(near).toISOString(), row };
+}
+
+/**
  * The three writes a split needs, in the caller's own terms.
  *
  * Deliberately narrow: the shaping of the rows is the caller's business (a copy
