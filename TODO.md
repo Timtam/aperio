@@ -1244,6 +1244,9 @@ Vorschläge sind nicht aufgenommen.
       3.8c gebaut: `futureCarryFor` sagt je Kopie, was „Diesen und alle
       folgenden“ schreibt; der Rest jeder Kopie wird wie eine ganze Serie
       gefragt (K5, K8), ein Einzeltermin bekommt deine Verschiebung (K13).
+      Seit Prüfrunde 1 bekommt eine Kopie, die mit dem Termin ganztägig wird
+      oder Uhrzeiten bekommt, dessen neue Zeitpunkte statt eines Tages ab
+      Mitternacht, auch im heutigen Dialog.
       Offen: 3.9, 3.10 und die Live-Messungen. Wo am Rest eine Zone am
       Beginn gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an,
       auch nicht für Titel oder Ort; 3.9 bringt es (K5, K8).

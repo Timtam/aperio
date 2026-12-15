@@ -421,6 +421,15 @@ fn whole_days(ms: i64) -> i64 {
 /// end lifted verbatim onto a copy cut at a different point could precede its
 /// own start, which no provider will accept and some will accept and mangle.
 ///
+/// One exception: an edit that turned the anchor all-day or gave it times of
+/// day (`AllDay`). From midnight to an hour, or back, is no move a copy could
+/// repeat, and its own length was a day's or an hour's: an all-day copy
+/// turning timed with it would start at midnight and last a day. The copy
+/// takes the anchor's new instants, both, as many whole days from them as
+/// its cut is from where the anchor stood (step 3.8c of
+/// DESIGN-event-time-zone.md). Both come from one row, so the end cannot
+/// precede the start.
+///
 /// # `None` means "this copy could not be carried"
 ///
 /// A cut point that cannot be read has no answer, and inventing one would put a
@@ -438,6 +447,30 @@ pub fn future_carry_fields(
     changed: &[CarryField],
 ) -> Option<CarryableFields> {
     let anchor_ms = millis(anchor_iso)?;
+    // Everything else travels as it does everywhere else; start and end are
+    // decided here and must not be overwritten with the anchor's instants,
+    // and a zone is never copied.
+    let rest: Vec<CarryField> = changed
+        .iter()
+        .copied()
+        .filter(|&f| {
+            !matches!(
+                f,
+                CarryField::StartZone | CarryField::EndZone | CarryField::Start | CarryField::End
+            )
+        })
+        .collect();
+    if changed.contains(&CarryField::AllDay) && before.all_day != after.all_day {
+        let days = millis(&before.start).map_or(0, |stood| whole_days(anchor_ms - stood));
+        let start = millis(&after.start)? + days * DAY_MS;
+        let end = millis(&after.end)? + days * DAY_MS;
+        let row = CarryableFields {
+            start: iso(start)?,
+            end: iso(end.max(start))?,
+            ..master.clone()
+        };
+        return Some(carry_onto(&row, after, &rest));
+    }
     let own_duration = match (millis(&master.start), millis(&master.end)) {
         (Some(start), Some(end)) => (end - start).max(0),
         _ => 0,
@@ -470,19 +503,6 @@ pub fn future_carry_fields(
         end: iso(start + duration)?,
         ..master.clone()
     };
-    // Everything else travels as it does everywhere else; start and end were
-    // just decided above and must not be overwritten with the anchor's
-    // instants, and a zone is never copied.
-    let rest: Vec<CarryField> = changed
-        .iter()
-        .copied()
-        .filter(|&f| {
-            !matches!(
-                f,
-                CarryField::StartZone | CarryField::EndZone | CarryField::Start | CarryField::End
-            )
-        })
-        .collect();
     Some(carry_onto(&row, after, &rest))
 }
 
@@ -1082,6 +1102,60 @@ mod tests {
         .expect("a readable cut point");
         assert_eq!(row.start, "2026-08-12T00:00:00.000Z");
         assert_eq!(row.end, "2026-08-15T00:00:00.000Z");
+    }
+
+    /// A copy turning timed with the anchor takes its new instants, on the
+    /// day of its own cut; not midnight for a day (3.8c).
+    #[test]
+    fn an_all_day_copy_turning_timed_takes_the_new_instants() {
+        let mut before = all_day_copy();
+        before.start = "2026-08-10T00:00:00Z".into();
+        before.end = "2026-08-11T00:00:00Z".into();
+        let after = fields("2026-08-10T14:00:00Z", "2026-08-10T15:00:00Z");
+        let changed = [CarryField::Start, CarryField::End, CarryField::AllDay];
+        let row = future_carry_fields(
+            &all_day_copy(),
+            "2026-08-10T00:00:00Z",
+            &before,
+            &after,
+            &changed,
+        )
+        .expect("a readable cut point");
+        assert_eq!(row.start, "2026-08-10T14:00:00.000Z");
+        assert_eq!(row.end, "2026-08-10T15:00:00.000Z");
+        assert!(!row.all_day);
+        // A copy cut two days later keeps its day.
+        let later = future_carry_fields(
+            &all_day_copy(),
+            "2026-08-12T00:00:00Z",
+            &before,
+            &after,
+            &changed,
+        )
+        .expect("a readable cut point");
+        assert_eq!(later.start, "2026-08-12T14:00:00.000Z");
+        assert_eq!(later.end, "2026-08-12T15:00:00.000Z");
+    }
+
+    /// And back: a copy a little apart turning all-day with the anchor is
+    /// that day, from its midnight, not at its own hour for an hour.
+    #[test]
+    fn a_timed_copy_turning_all_day_takes_the_day() {
+        let after = CarryableFields {
+            all_day: true,
+            ..fields("2026-08-10T00:00:00Z", "2026-08-11T00:00:00Z")
+        };
+        let row = future_carry_fields(
+            &fields("2026-08-10T07:45:00Z", "2026-08-10T09:00:00Z"),
+            "2026-08-10T07:45:00Z",
+            &base(),
+            &after,
+            &[CarryField::Start, CarryField::End, CarryField::AllDay],
+        )
+        .expect("a readable cut point");
+        assert_eq!(row.start, "2026-08-10T00:00:00.000Z");
+        assert_eq!(row.end, "2026-08-11T00:00:00.000Z");
+        assert!(row.all_day);
     }
 
     /// An unreadable cut point has no answer, and inventing one would put a row

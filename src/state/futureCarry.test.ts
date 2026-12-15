@@ -26,6 +26,7 @@ const LONDON = 'Europe/London';
 const CUT = '2026-11-16T09:00:00.000Z';
 const TODAY = '2026-11-28T12:00:00Z';
 const HOUR = 60 * 60 * 1000;
+const at = (iso: string) => Date.parse(iso);
 
 interface Row extends CarryableFields {
   id: string;
@@ -99,14 +100,14 @@ function tailMoved(
     end: saved.end,
     zone: { tzid: NEW_YORK, end_tzid: endTzid },
   };
+  // As the plan compares: instants against the occurrence as it stood.
   const changed: CarryField[] = ['start_zone', 'title'];
   if (endTzid !== BERLIN) changed.push('end_zone');
-  if (later !== 0 || keepWall) changed.push('start');
-  if (later !== 0 || keepWall || longer !== 0) changed.push('end');
+  if (at(after.start) !== at(before.start)) changed.push('start');
+  if (at(after.end) !== at(before.end)) changed.push('end');
   return { move, before, after, changed };
 }
 
-const at = (iso: string) => Date.parse(iso);
 const device = { zone: BERLIN, unusable: [] };
 
 describe('tailZoneMove', () => {
@@ -143,6 +144,7 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
       before,
       after,
       changed,
+      repeats: true,
       zoneMove: move,
       today: TODAY,
       device,
@@ -177,6 +179,7 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
       before,
       after,
       changed,
+      repeats: true,
       zoneMove: move,
       today: TODAY,
     });
@@ -202,6 +205,7 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
         before,
         after,
         changed: fields,
+        repeats: true,
         zoneMove: move,
         today: TODAY,
       });
@@ -214,12 +218,17 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
     if (carry.kind !== 'split') throw new Error(carry.kind);
     // Its own cut, a week after the series'.
     expect(at(carry.row.start)).toBe(at('2026-11-23T09:00:00.000Z'));
-    // Nothing reaches it without a text: named, not written.
-    expect(ask(['start_zone', 'end_zone'])).toEqual({
-      kind: 'none',
-      reason: 'nothing',
+    // Without a text nothing reaches it, and it is still cut there: so it
+    // joins the tail's group, as every copy did.
+    const bare = ask(['start_zone', 'end_zone']);
+    expect(bare).toMatchObject({
+      kind: 'split',
       verdict: { outcome: 'refused', reason: 'off_pattern' },
+      row: { title: 'Wochenplanung', tzid: BERLIN, end_tzid: BERLIN },
     });
+    if (bare.kind !== 'split') throw new Error(bare.kind);
+    expect(at(bare.row.start)).toBe(at('2026-11-23T09:00:00.000Z'));
+    expect(at(bare.row.end)).toBe(at('2026-11-23T10:00:00.000Z'));
   });
 
   it("keeps a copy's times and zone where its calendar cannot store the new one", () => {
@@ -233,6 +242,7 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
       before,
       after,
       changed,
+      repeats: true,
       zoneMove: move,
       today: TODAY,
     });
@@ -256,14 +266,48 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
       before,
       after,
       changed,
+      repeats: true,
       zoneMove: move,
       today: TODAY,
     });
     expect(carry).toMatchObject({
       kind: 'whole',
       shiftMinutes: -360,
-      row: { id: 'copy-1', recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10' }, tzid: NEW_YORK },
+      row: {
+        id: 'copy-1',
+        recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: [] },
+        tzid: NEW_YORK,
+        end_tzid: NEW_YORK,
+      },
     });
+    if (carry.kind !== 'whole') throw new Error(carry.kind);
+    expect(at(carry.row.start)).toBe(at(first));
+    expect(at(carry.row.end)).toBe(at(first) + HOUR);
+  });
+
+  it("moves a copy's deletions after the cut with the shift a later move adds", () => {
+    // Berlin 10:00 on 30 November is deleted; the tail onto New York with
+    // the instants kept, then an hour later: -300 wall minutes, 05:00 there.
+    const { move, before, after, changed } = tailMoved({ later: 60 });
+    const carry = futureCarryFor({
+      copy: series({
+        recurrence: { rrule: 'FREQ=WEEKLY;COUNT=10', exceptions: ['2026-11-30T09:00:00.000Z'] },
+      }),
+      cutoffIso: CUT,
+      rows: [],
+      calendar: {},
+      before,
+      after,
+      changed,
+      repeats: true,
+      zoneMove: move,
+      today: TODAY,
+    });
+    expect(carry).toMatchObject({ kind: 'split', verdict: { outcome: 'changed', shiftMinutes: -300 } });
+    if (carry.kind !== 'split') throw new Error(carry.kind);
+    expect(at(carry.row.start)).toBe(at(CUT) + HOUR);
+    expect(carry.row.recurrence?.rrule).toBe('FREQ=WEEKLY;COUNT=8');
+    expect(carry.row.recurrence?.exceptions.map(at)).toEqual([at('2026-11-30T10:00:00.000Z')]);
   });
 
   it('gives a single copy your own move and the texts, not the zone (K13)', () => {
@@ -283,6 +327,7 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
         before,
         after,
         changed,
+        repeats: true,
         zoneMove: move,
         today: TODAY,
       });
@@ -308,6 +353,41 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
     const wallLater = ask(60, true);
     if (wallLater.kind !== 'single') throw new Error(wallLater.kind);
     expect(at(wallLater.row.start)).toBe(at(CUT) + HOUR);
+    expect(still).toMatchObject({ zones: { tzid: BERLIN, end_tzid: BERLIN } });
+  });
+
+  it('keeps a single copy of its own length where the answers alone moved the series (K13)', () => {
+    // The walk over: a quarter of an hour before the series, until its end.
+    const single = series({
+      id: 'single',
+      start: '2026-11-16T08:45:00.000Z',
+      end: '2026-11-16T10:00:00.000Z',
+      recurrence: null,
+    });
+    const ask = (later: number) => {
+      const { move, before, after, changed } = tailMoved({ later, keepWall: true });
+      return futureCarryFor({
+        copy: single,
+        cutoffIso: CUT,
+        rows: [],
+        calendar: {},
+        before,
+        after,
+        changed,
+        repeats: true,
+        zoneMove: move,
+        today: TODAY,
+      });
+    };
+    const wall = ask(0);
+    if (wall.kind !== 'single') throw new Error(wall.kind);
+    expect(at(wall.row.start)).toBe(at(single.start));
+    expect(at(wall.row.end)).toBe(at(single.end));
+    // Moved back to where it stood after the answers moved it six hours on:
+    // that move is yours, measured from them.
+    const back = ask(-360);
+    if (back.kind !== 'single') throw new Error(back.kind);
+    expect(at(back.row.start)).toBe(at(single.start) - 6 * HOUR);
   });
 
   it("writes a true copy at the series' new wall time where the answers kept it", () => {
@@ -320,6 +400,7 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
       before,
       after,
       changed,
+      repeats: true,
       zoneMove: move,
       today: TODAY,
     });
@@ -343,6 +424,7 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
       before,
       after,
       changed,
+      repeats: true,
       zoneMove: move,
       today: TODAY,
     });
@@ -361,6 +443,7 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
       before,
       after,
       changed,
+      repeats: true,
       zoneMove: move,
       today: TODAY,
     });
@@ -382,10 +465,29 @@ describe('futureCarryFor, where the tail moved onto another clock (K5, K8)', () 
         before,
         after,
         changed,
+        repeats: true,
         zoneMove: move,
         today: TODAY,
       }),
     ).toEqual({ kind: 'none', reason: 'no_occurrence', verdict: null });
+  });
+
+  it('names a cut that is no instant as unreadable, not as no occurrence', () => {
+    const { move, before, after, changed } = tailMoved();
+    expect(
+      futureCarryFor({
+        copy: series(),
+        cutoffIso: 'irgendwann',
+        rows: [],
+        calendar: {},
+        before,
+        after,
+        changed,
+        repeats: true,
+        zoneMove: move,
+        today: TODAY,
+      }),
+    ).toEqual({ kind: 'none', reason: 'unreadable', verdict: null });
   });
 });
 
@@ -401,6 +503,7 @@ describe('futureCarryFor, where no clock moved', () => {
       before,
       after: { ...before, zone: { tzid: BERLIN, end_tzid: LONDON } },
       changed: ['end_zone'],
+      repeats: true,
       zoneMove: null,
       today: TODAY,
       device,
@@ -421,6 +524,7 @@ describe('futureCarryFor, where no clock moved', () => {
       before,
       after: { ...before, title: 'Wochenplanung kurz' },
       changed: ['title'],
+      repeats: true,
       zoneMove: null,
       today: TODAY,
       device,
@@ -430,6 +534,86 @@ describe('futureCarryFor, where no clock moved', () => {
       verdict: { outcome: 'unchanged' },
       row: { title: 'Wochenplanung kurz', tzid: BERLIN, end_tzid: BERLIN },
     });
+  });
+
+  it('gives a single copy the times, not an end zone of a series (K4)', () => {
+    const carry = futureCarryFor({
+      copy: series({ id: 'single', start: CUT, end: '2026-11-16T10:00:00.000Z', recurrence: null }),
+      cutoffIso: CUT,
+      rows: [],
+      calendar: {},
+      before,
+      after: { ...before, end: '2026-11-16T10:30:00.000Z', zone: { tzid: BERLIN, end_tzid: LONDON } },
+      changed: ['end_zone', 'end'],
+      repeats: true,
+      zoneMove: null,
+      today: TODAY,
+      device,
+    });
+    expect(carry).toMatchObject({
+      kind: 'single',
+      verdict: { outcome: 'refused', reason: 'not_a_series' },
+      zones: { tzid: BERLIN, end_tzid: BERLIN },
+    });
+    if (carry.kind !== 'single') throw new Error(carry.kind);
+    expect(at(carry.row.end)).toBe(at('2026-11-16T10:30:00.000Z'));
+  });
+
+  it('gives the zones to a single, not a series, where the tail stopped repeating (K4)', () => {
+    const ask = (copy: Row) =>
+      futureCarryFor({
+        copy,
+        cutoffIso: CUT,
+        rows: [],
+        calendar: {},
+        before,
+        after: { ...before, zone: { tzid: BERLIN, end_tzid: LONDON } },
+        changed: ['end_zone'],
+        repeats: false,
+        zoneMove: null,
+        today: TODAY,
+        device,
+      });
+    expect(ask(series())).toMatchObject({
+      kind: 'split',
+      verdict: { outcome: 'refused', reason: 'a_series' },
+      row: { tzid: BERLIN, end_tzid: BERLIN },
+    });
+    expect(
+      ask(series({ id: 'single', start: CUT, end: '2026-11-16T10:00:00.000Z', recurrence: null })),
+    ).toMatchObject({
+      kind: 'single',
+      verdict: { outcome: 'changed', tzid: BERLIN, end_tzid: LONDON },
+      zones: { tzid: BERLIN, end_tzid: LONDON },
+    });
+  });
+
+  it('names a copy whose rule cannot move with its new date (193)', () => {
+    // The second Monday of each month, moved a day on: no second Monday.
+    const carry = futureCarryFor({
+      copy: series({
+        start: '2026-11-09T09:00:00.000Z',
+        end: '2026-11-09T10:00:00.000Z',
+        recurrence: { rrule: 'FREQ=MONTHLY;BYDAY=2MO;COUNT=6', exceptions: [] },
+      }),
+      cutoffIso: CUT,
+      rows: [],
+      calendar: {},
+      before,
+      after: { ...before, start: '2026-11-17T09:00:00.000Z', end: '2026-11-17T10:00:00.000Z' },
+      changed: ['start', 'end'],
+      repeats: true,
+      zoneMove: null,
+      today: TODAY,
+      device,
+    });
+    expect(carry).toMatchObject({
+      kind: 'none',
+      reason: 'rule_cannot_move',
+      verdict: { outcome: 'unchanged' },
+    });
+    if (carry.kind !== 'none' || carry.reason !== 'rule_cannot_move') throw new Error(carry.kind);
+    expect(carry.rule).toBeTruthy();
   });
 
   describe('a copy turning timed with the series', () => {
@@ -456,34 +640,73 @@ describe('futureCarryFor, where no clock moved', () => {
       zone: { tzid: NEW_YORK, end_tzid: NEW_YORK },
     };
     const turning: CarryField[] = ['start', 'end', 'all_day', 'title'];
-    const ask = (calendar: { time_zones?: 'all' | 'none' | string[] }) =>
+    const ask = (
+      calendar: { time_zones?: 'all' | 'none' | string[] },
+      copy: Row = allDay(),
+      after: CarryableFields = timed,
+    ) =>
       futureCarryFor({
-        copy: allDay(),
+        copy,
         cutoffIso: '2026-11-16T00:00:00.000Z',
         rows: [],
         calendar,
         before: allDayBefore,
-        after: timed,
+        after,
         changed: turning,
+        repeats: true,
         zoneMove: null,
         today: TODAY,
         device,
       });
 
-    it("takes the series' zones (T10)", () => {
-      expect(ask({})).toMatchObject({
+    it("takes the series' zones and its new times (T10)", () => {
+      const carry = ask({});
+      expect(carry).toMatchObject({
         kind: 'split',
         verdict: { outcome: 'changed', tzid: NEW_YORK, end_tzid: NEW_YORK },
         row: { all_day: false, tzid: NEW_YORK, end_tzid: NEW_YORK, title: 'Wochenplanung kurz' },
       });
+      if (carry.kind !== 'split') throw new Error(carry.kind);
+      // Its new hour, not midnight a day later for a whole day.
+      expect(at(carry.row.start)).toBe(at('2026-11-16T14:00:00.000Z'));
+      expect(at(carry.row.end)).toBe(at('2026-11-16T15:00:00.000Z'));
+      // Each edge its own: the start's and the end's zone as the series has
+      // them now.
+      const own = ask({}, allDay(), { ...timed, zone: { tzid: NEW_YORK, end_tzid: LONDON } });
+      expect(own).toMatchObject({ row: { tzid: NEW_YORK, end_tzid: LONDON } });
     });
 
     it('stays all-day with the texts where its calendar cannot take them (K12)', () => {
-      expect(ask({ time_zones: [BERLIN] })).toMatchObject({
+      const carry = ask({ time_zones: [BERLIN] });
+      expect(carry).toMatchObject({
         kind: 'split',
         verdict: { outcome: 'refused', reason: 'zone_not_storable' },
-        row: { all_day: true, title: 'Wochenplanung kurz' },
+        row: { all_day: true, title: 'Wochenplanung kurz', recurrence: { rrule: 'FREQ=WEEKLY;COUNT=8' } },
       });
+      if (carry.kind !== 'split') throw new Error(carry.kind);
+      expect(at(carry.row.start)).toBe(at('2026-11-16T00:00:00.000Z'));
+      expect(at(carry.row.end)).toBe(at('2026-11-17T00:00:00.000Z'));
+    });
+
+    it("gives a single turning timed with the series a new event's zone (K4, K12)", () => {
+      const single = series({
+        id: 'single',
+        start: '2026-11-16T00:00:00.000Z',
+        end: '2026-11-17T00:00:00.000Z',
+        all_day: true,
+        recurrence: null,
+        tzid: null,
+        end_tzid: null,
+      });
+      const carry = ask({}, single);
+      expect(carry).toMatchObject({
+        kind: 'single',
+        verdict: { outcome: 'onDefault', reason: 'not_a_series', tzid: BERLIN },
+        zones: { tzid: BERLIN, end_tzid: BERLIN },
+        row: { all_day: false },
+      });
+      if (carry.kind !== 'single') throw new Error(carry.kind);
+      expect(at(carry.row.start)).toBe(at('2026-11-16T14:00:00.000Z'));
     });
   });
 });
