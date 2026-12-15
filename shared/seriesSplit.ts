@@ -1043,8 +1043,8 @@ export function seriesFromCut<E extends SplittableEvent & { end: string }>(
  * "This and all following" after a zone answer (K8,
  * DESIGN-event-time-zone.md, step 3.7): the tail as a series of its own,
  * moved onto the clock the answer chose, and the plan it is written by.
- * `undefined` where no answer moved the rule's clock (`ruleClock`): the tail
- * is written as before.
+ * `undefined` where the rule's clock did not change (`ruleClock` null): the
+ * tail is written as before.
  *
  * - The tail is read as stored (`seriesFromCut`: from the cut, with what is
  *   left of its COUNT and its exceptions from the cut on) and moved as a
@@ -1055,14 +1055,21 @@ export function seriesFromCut<E extends SplittableEvent & { end: string }>(
  *   COUNT is cut here once, by the split's own `occurrencesBefore`, and the
  *   plan keeps that number, so a rule the editor hands `tailSeriesFor` as
  *   the user's is cut by the same (`ruleFromCut`) and never twice.
- * - Only the tail's own deletions and rows go along, those from the cut on:
- *   one before it is the head's, and a changed one there would read as an
- *   occurrence before the tail, a deleted one could fall on the moved
- *   tail's first. They stand at their occurrences' new slots (the core's
- *   `movedSlots`, 95a): a changed occurrence is no deletion, a cancelled one
- *   stays one, on the new clock. Without an answer nothing moves: the tail
- *   keeps its instants on the new clock, as `seriesAsAnswered` keeps them,
- *   and so do its slots.
+ * - Only the tail's own deletions and rows go along, as the split's plan
+ *   counts them: after a cut those after it (the cut's own occurrence is
+ *   the one the split writes anew), else from the cut on; a series of days'
+ *   by half a day (decision 95). One before them is the head's, or where
+ *   nothing shows before the cut an occurrence before the tail's: a changed
+ *   one there would read as an occurrence before the tail, a deleted one
+ *   could fall on the moved tail's first.
+ * - They stand at their occurrences' new slots (the core's `movedSlots`,
+ *   95a): a changed occurrence is no deletion, a cancelled one stays one, on
+ *   the new clock. An occurrence the answer moved before the tail's start
+ *   (as the rule says, where the rule's days do not follow its start: the
+ *   start stays, and the occurrence it held moves to before it) is none of
+ *   the tail any more, and its row does not go along either. Without an answer
+ *   (`answer` null) nothing moves: the tail keeps its instants on the new
+ *   clock, as `seriesAsAnswered` keeps them, and so do its slots.
  * - The plan is the whole tail from its own start. After a cut the tail is a
  *   new series, which keeps no exception for a row (`asNewSeries`).
  *
@@ -1087,13 +1094,18 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
   const { master, plan, cutoffIso, rows, answer, ruleClock, endsByDate } = input;
   if (ruleClock === null || !master.recurrence?.rrule) return undefined;
   const stored = seriesFromCut(master, plan, cutoffIso);
-  // The tail's own: its slots from the cut on, a series of days' within half
-  // a day of it (decision 95), as the plan hands it its exceptions.
+  // The tail's own rows, as the plan counts its exceptions (see
+  // `planSeriesSplit`).
   const cut = Date.parse(cutoffIso);
   const margin = master.all_day ? HALF_DAY_MS : 0;
+  const tailOwns =
+    plan.kind === 'cut'
+      ? (slot: number) => (master.all_day ? slot >= cut + margin : slot > cut)
+      : (slot: number) => slot >= cut - margin;
+  const slotOf = (row: RecurringEventLike) => Date.parse(overrideRecurrenceIso(row) ?? '');
   const tailRows = rows.filter((row) => {
-    const slot = Date.parse(overrideRecurrenceIso(row) ?? '');
-    return Number.isFinite(slot) && slot >= cut - margin;
+    const slot = slotOf(row);
+    return Number.isFinite(slot) && tailOwns(slot);
   });
   const exceptions = stored.recurrence?.exceptions ?? [];
   const moves =
@@ -1123,7 +1135,12 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
     },
     ruleClock,
   );
-  const whole = planSeriesSplit(series, series.start, rowsWithMovedSlots(tailRows, moves));
+  // A row the answer moved before the tail's start names none of its
+  // occurrences; read by the plan, a changed one would be a head. Before
+  // means as the plan counts it: a series of days' by at least half a day.
+  const startsAt = Date.parse(series.start) - margin;
+  const movedRows = rowsWithMovedSlots(tailRows, moves).filter((row) => !(slotOf(row) < startsAt));
+  const whole = planSeriesSplit(series, series.start, movedRows);
   if (whole?.kind !== 'whole') {
     throw new Error(`the tail of ${master.id} cannot be planned on its new clock`);
   }

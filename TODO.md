@@ -705,7 +705,10 @@ Vorschläge sind nicht aufgenommen.
       auch in UTC neben einem DTSTART mit TZID (DESIGN, „Gemessen“).
       ↳ 🚩 Google ungemessen (246): Was der Server mit geänderten
       Einzelterminen macht, wenn sich die `timeZone` des Masters ändert. Der
-      Google-Adapter übergeht `occurrence_shift_minutes`.
+      Google-Adapter übergeht `occurrence_shift_minutes`. Das trifft auch
+      den Rest ab dem ersten Termin mit eigener Zone (K8, 3.7): Eine
+      gelöschte Zeile vor dem Schnitt bleibt an ihrem Platz und kann auf
+      den gerückten ersten Termin fallen und ihn verdecken.
 - [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
       Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
       `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine
@@ -1212,7 +1215,10 @@ Vorschläge sind nicht aufgenommen.
       ob sie die Zonen eines Einzeltermins nehmen kann, wie ihr Editor eine
       Wahl nähme (E12, K4); die Dialoge fragen es mit 3.9.
       Offen: 3.7 bis 3.10 und die Live-Messungen. 3.7 macht die Zone
-      bei „Diesen und alle folgenden“ wählbar (K8, 2026-12-15).
+      bei „Diesen und alle folgenden“ wählbar (K8, 2026-12-15); 3.7a ist
+      gebaut (`answeredTail` liest den Rest wie gespeichert, rückt ihn mit
+      seinen eigenen Löschungen und Zeilen auf die gewählte Uhr und plant
+      ihn als ganze Serie), die Aufrufer kommen mit 3.7b.
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone

@@ -60,8 +60,8 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 und K9, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); offen sind sie und die
-Live-Messungen.
+geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.6 und 3.7a sind gebaut,
+offen sind 3.7b bis 3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3703,8 +3703,8 @@ geöffneten Termin beginnt.
 - **Der Rest wird auf der alten Uhr geplant und dann umgestellt wie eine
   ganze Serie (95a):** Der Rest, wie er gespeichert ist (`seriesFromCut`,
   auch für ein echtes Teilen), geht durch `seriesAsAnswered`; nur seine
-  eigenen Löschungen und geänderten Vorkommen, die ab dem Schnitt, rücken
-  mit (`movedSlots`), die davor gehören dem Kopf, das
+  eigenen Löschungen und geänderten Vorkommen, so wie der Plan des Teilens
+  sie ihm gibt, rücken mit (`movedSlots`), die davor gehören dem Kopf, das
   COUNT verkürzt der Plan des Teilens genau einmal, und der Kopf behält
   seine Regel bis zum Schnitt. Ein echtes Teilen lässt die geänderten
   Vorkommen nach dem Schnitt weiter fallen (wie bisher); „ab dem ersten
@@ -3752,13 +3752,19 @@ Die Teilschritte, gestapelt, jeder lässt main lauffähig:
 Teilens, den Schnitt, die Zeilen der Serie, die Antwort und die Uhr der
 Regel. Es liest den Rest mit `seriesFromCut` (jetzt auch nach einem echten
 Teilen), rückt ihn mit `seriesAsAnswered` und plant ihn als ganze Serie ab
-seinem eigenen Beginn. Seine Löschungen und Zeilen nimmt es nur ab dem
-Schnitt (bei einer Serie ganzer Tage einen halben Tag davor, Entscheidung
-95) und rückt sie selbst mit `movedSlots`: Eine geänderte Zeile vor dem
-Schnitt gehört dem Kopf, und eine Löschung dort könnte auf den ersten
-gerückten Termin des Rests fallen und ihn löschen (Prüfrunde 1). Ohne
-Antwort rückt nichts; der Rest behält seine Zeitpunkte auf der neuen Uhr,
-seine Löschungen und Zeilen auch.
+seinem eigenen Beginn. Seine Löschungen und Zeilen nimmt es nur so, wie der
+Plan des Teilens sie zählt: nach einem echten Teilen die nach dem Schnitt
+(den Termin am Schnitt schreibt das Teilen neu), sonst die ab dem Schnitt;
+bei einer Serie ganzer Tage um einen halben Tag versetzt (Entscheidung 95).
+Es rückt sie selbst mit `movedSlots`: Eine geänderte Zeile davor gehört
+dem Kopf, und eine Löschung dort könnte auf den ersten gerückten Termin des
+Rests fallen und ihn löschen (Prüfrunde 1). Ein Termin, den die Antwort
+vor den Beginn des Rests rückt, gehört nicht mehr zu ihm, und seine Zeile
+geht nicht mit (Prüfrunde 2): Werktags um 18 Uhr in New York, nach der
+Regel nach Berlin, sind werktags Mitternacht; der Beginn bleibt (Mittwoch
+0 Uhr in Berlin), und der geöffnete Dienstag rückt auf Dienstag 0 Uhr,
+davor. Ohne Antwort rückt nichts; der Rest behält seine Zeitpunkte auf der
+neuen Uhr, seine Löschungen und Zeilen auch.
 Das COUNT der Antwort (vom ersten Termin der Serie an gezählt, wie das
 Feld es zeigt) kürzt es genau einmal um die Termine vor dem Schnitt; der
 Plan behält diese Zahl, so kürzt `tailSeriesFor` eine Regel, die der Editor
