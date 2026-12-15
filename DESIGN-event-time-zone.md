@@ -60,9 +60,9 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8 sind gebaut (3.7 in
-3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind 3.9, 3.10 und die
-Live-Messungen.
+geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8 und 3.9a sind gebaut
+(3.7 in 3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind 3.9b bis 3.9d,
+3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3375,7 +3375,11 @@ zusammen:
 - **3.8 — Mitziehen im Kern: Vorkommen und ab einem Vorkommen (K5, K9
   bis K13).**
 - **3.9 — Editoren und Mitzieh-Dialoge auf beiden Geräten (E12, K4, K5,
-  K9 bis K13).**
+  K9 bis K13),** in fünf Teilschritten (kartiert am 2026-12-15): 3.9a
+  „Ganze Serie“ (E12, E7, T10, K4, K12); 3.9b „Nur diesen Termin“ schreibt
+  in das Vorkommen jeder Kopie, ohne Zone (K9 bis K11); 3.9c die Zone bei
+  „Nur diesen Termin“ (K5, E11, K12); 3.9d-1 der Rest ohne Zonenwechsel;
+  3.9d-2 eine am Rest gewählte Zone zieht mit (K5, K8, K13).
 - **3.10 — Abschluss:** Status, Hilfe, TODO, `git grep -n -i -E "stage
   3|Stufe 3|until stage"` ohne vorläufigen Verweis.
 
@@ -3658,9 +3662,8 @@ bekommt, urteilt der Kern für jede Kopie:
 „Zeitzone Beginn: Berlin“ und „Zeitzone Ende: London“. Der Satz für ein
 Ende, das der Kalender nicht speichern kann, nennt die Stadt des Endes. Die
 beiden Mitzieh-Dialoge schreiben das Ende einer Serie mit seiner eigenen
-Zone. `zones_onto_copy` fragt noch niemand: Einzeltermine, ein allein
-geändertes Ende einer Serie und die Sätze zu K4 kommen mit 3.9 in die
-Dialoge. `eventZoneForm.json` hat 20 Zeilen dafür, `groupZoneCarry.json`
+Zone. `zones_onto_copy` fragen seit 3.9a die Dialoge: Einzeltermine, ein
+allein geändertes Ende einer Serie und die Sätze zu K4. `eventZoneForm.json` hat 20 Zeilen dafür, `groupZoneCarry.json`
 18 neue. Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Jeder Rand reist für sich.** Geht nur das Ende auf eine andere Zone,
     bekommt die Kopie nur das neue Ende. Ihr Beginn bleibt, auch wo er auf
@@ -3970,7 +3973,7 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     ganze Kopie auf ihnen (3a): Herausgelöst und in der Serie ohne eigene
     Zone wird nur gefragt, wo ein Rand wechseln würde.
   - **Die Sätze zu K4 und K12 und der Satz ohne „Ihre Zeiten bleiben“**
-    kommen mit 3.9 in die Dialoge, wo sie gebraucht werden. 3.8a bringt nur
+    kamen mit 3.9a in die Dialoge, wo sie gebraucht werden. 3.8a bringt nur
     die Sätze der beiden neuen Gründe, weil deren Schlüssel aus dem Grund
     gebaut wird.
   - **Weniger als 12 Stunden, nicht höchstens** (Prüfrunde 1 von 3.8b):
@@ -4109,6 +4112,71 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Ein Einzeltermin beim Rest wird wie bisher gefunden**
     (`firstOccurrenceFrom`, nicht die 12 Stunden von 3.8b): Er ist dabei,
     solange er beim Schnitt nicht vorbei ist.
+
+**3.9a gebaut, „Ganze Serie“ fragt jede Kopie nach den Zonen des Termins:**
+Speichert ein Editor einen Einzeltermin oder eine ganze Serie, reisen die
+Zonen des Termins mit (`carriedZoneOf`: ein Ende ohne eigene Zone auf der
+des Beginns; keine, wo der Termin ganztägig ist oder sein Kalender keine
+Zonen speichert, K7). Hat sich eine seiner Zonen geändert (E12, E7) oder hat
+er Uhrzeiten bekommen (T10), und hat nicht eine Serie ihren Beginn mit einer
+Antwort auf eine andere Zone gelegt (das bleibt `zone_carry`, Stufe 13),
+fragt der Editor vor dem Angebot jede Kopie, wie ihr eigener Editor die
+Zonen nähme (`copyZonesVerdict` über `zones_onto_copy`), und gibt die
+Urteile dem Dialog mit (`copyZones`). Steht jede Kopie schon darauf und hat
+sich sonst nichts geändert, fragt er nichts. Das Angebot (`copyZonesOffer`)
+lässt die Kopien weg, die nichts bekämen, nennt eine Kopie der anderen Art
+einmal (K4: „ist dort eine Serie“, „ist dort keine Serie“), eine, deren
+Kalender die Zonen nicht nimmt, mit dem Grund, und einen Einzeltermin, der
+Uhrzeiten auf der Zone eines neuen Termins bekommt, mit dieser Zone (K12).
+Das Mitziehen fragt jede Kopie beim Schreiben noch einmal und schreibt die
+übrigen Änderungen mit den Zonen, die sie nimmt, oder ohne sie; der Bericht
+nennt, was ohne die Zeitzone oder gar nicht geändert wurde. Beide Geräte
+nehmen Angebot und Text aus `shared` (`carryOfferFor`, `carryOfferText`);
+das Handy fragt wie bisher mit einem Pop-up und hat damit auch bei einer
+reinen Zonenänderung eines Einzeltermins eines. Neue Sätze:
+`zoneRefusedOthers`, `zoneASeries`, `onDefaultZone`, `onDefaultNone`,
+`zoneNone`. Die Hilfe sagt es unter „Zeitzone“ und beim Wechsel einer
+Serie zwischen ganztägig und Uhrzeit. Ohne Rückfrage festgelegt (Toni kann
+es ändern):
+  - **Drei Fragen der Kartierung, abgeleitet aus früheren
+    Entscheidungen:** Ein herausgelöstes Vorkommen darf außerhalb einer
+    Gruppe allein stehen (79b; für 3.9b). Eine Kopie im Rest wird auch
+    geschnitten, wo sie die Zone nicht nimmt, damit sie verbunden bleibt
+    (wie 3.8c; für 3.9d). Eine ganztägige Serie als Kopie eines
+    Einzeltermins, der Uhrzeiten bekommt, bleibt ganztägig und bekommt nur
+    Titel, Ort und Beschreibung, wie 3.8c es im Rest tut (K12 sinngemäß;
+    der Kern antwortet `a_series`).
+  - **Die Zonen reisen nur bei „Ganze Serie“:** Die anderen Umfänge
+    bekommen sie mit ihren Schritten (3.9b bis 3.9d).
+  - **Eine Serie, die erst in diesem Speichern eine wurde,** hatte keinen
+    Beginn, den `zone_carry` mitnehmen könnte; der Kern überlässt ihm eine
+    Serie als Kopie trotzdem (`unchanged`). Sie wird darum wie in K4
+    genannt (`a_series`) und behält ihre Zone.
+  - **Eine reine Zonenänderung, die eine Kopie nicht nimmt,** schreibt
+    nichts und nennt die Kopie („wurde nicht geändert: …“), nie zum
+    Wiederholen. Nimmt keine Kopie etwas, kann der Dialog nur schließen und
+    nennt den Grund in seiner Meldung, wie bei Stufe 13.
+  - **„Ihre Zeiten bleiben“ steht nur, wo sie bleiben:** Bekommt eine
+    Kopie die übrigen Änderungen, endet ihr Satz nach dem Grund
+    (`zoneRefusedOthers`), und eine Kopie, die keine Serie ist, hört nicht,
+    dass Beginn und Ende für sie nicht gelten. Nur wo der Termin Uhrzeiten
+    bekam, die sie nicht bekommt (K12), steht der Satz da.
+  - **Das Gerät wird einmal je Durchgang gebaut** (`deviceZoneFacts`), für
+    Einzeltermine, die Uhrzeiten bekommen (K12).
+  - **`tailSeriesFor` bekommt immer die Fakten des Kalenders der Kopie,**
+    und die Zone, die sie nimmt: Eine Serie, die Uhrzeiten bekommt, liest
+    Regel und gelöschte Termine auf dieser Uhr (E1, T10).
+  - **Ein Einzeltermin ohne eigene Zone heißt in der Frage „Zeitzone:
+    keine eigene (Uhr dieses Geräts)“** (E10), nicht UTC. Eine Serie ohne
+    Zone heißt weiter UTC.
+  - **Ein Ende ohne eigene Zone zählt als das des Beginns,** auf beiden
+    Seiten: `carriedZoneOf` liest es so, und die Leser geben es einer Kopie
+    schon so (`read_edge_zones`). Sonst nennte die Frage eine „Zeitzone
+    Ende“, die sich nicht geändert hat.
+  - **Ein Wettlauf bleibt wie bei Stufe 13:** Steht eine Kopie beim
+    Schreiben schon auf den Zonen, zählt sie nur bei einem zweiten Versuch
+    als geschrieben. Schrieb ein Durchgang so gar nichts, sagt er
+    „0 Kopien aktualisiert.“
 
 ## Fallen, die still etwas kaputt machen würden
 

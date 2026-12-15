@@ -10,6 +10,7 @@ import {
   seriesClockChange,
   zoneAppliedSeries,
   type CarryableFields,
+  type CopyZonesAsked,
   type ZoneCarry,
   type ZoneMove,
 } from '@aperio/shared';
@@ -716,6 +717,7 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
       after: CarryableFields;
       zoneMove: ZoneMove | null;
       zoneVerdicts: Record<string, ZoneCarry> | null;
+      copyZones: CopyZonesAsked | null;
     };
   const COPY_KEY = carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' });
 
@@ -727,7 +729,11 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     save();
     await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
     expect(payload().zoneMove ?? null).toBeNull();
-    expect(payload().after.zone).toBeUndefined();
+    // The series' zones ride along as they are (3.9a); unchanged, no copy is
+    // asked of them.
+    expect(payload().before.zone).toEqual({ tzid: null, end_tzid: null });
+    expect(payload().after.zone).toEqual({ tzid: null, end_tzid: null });
+    expect(payload().copyZones ?? null).toBeNull();
   });
 
   it('offers it for a series the save handed back under a new id, anchored there', async () => {
@@ -809,11 +815,64 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     });
     save();
     await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
-    const { after, zoneMove, zoneVerdicts } = payload();
+    const { before, after, zoneMove, zoneVerdicts, copyZones } = payload();
     expect(zoneMove ?? null).toBeNull();
     expect(zoneVerdicts ?? null).toBeNull();
-    expect(after.zone).toBeUndefined();
     expect(after.title).toBe('Abendrunde neu');
+    // A single now, on the zone chosen: its zones go to the copies as a
+    // single's do (3.9a, E12), and the copy that is a series is named (K4).
+    expect(before.zone).toEqual({ tzid: 'America/New_York', end_tzid: 'America/New_York' });
+    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+    expect(copyZones?.question).toEqual({ repeats: false, becameSeries: false });
+    expect(copyZones?.verdicts[COPY_KEY]).toEqual({ outcome: 'refused', reason: 'a_series' });
+  });
+
+  // 3.9a (E12): a single's zones go to each copy as its own editor takes a
+  // pick of them, each copy asked before the dialog opens.
+  it("hands a single's zone change over with each copy's verdict", async () => {
+    deviceInBerlin();
+    const single = {
+      ...UTC_SERIES,
+      recurrence: null,
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent;
+    inGroup({ ...single, id: 'ev-copy' } as CalendarEvent);
+    await open(single);
+    await pick('Berlin', 'Berlin');
+    await settle();
+    save();
+    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+    const { before, after, zoneMove, copyZones } = payload();
+    expect(zoneMove ?? null).toBeNull();
+    expect(before.zone).toEqual({ tzid: 'America/New_York', end_tzid: 'America/New_York' });
+    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+    expect(copyZones?.question).toEqual({ repeats: false, becameSeries: false });
+    expect(copyZones?.verdicts[COPY_KEY]).toEqual({
+      outcome: 'changed',
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    });
+  });
+
+  it("opens no carry where every copy already stands on a single's new zones", async () => {
+    deviceInBerlin();
+    const single = {
+      ...UTC_SERIES,
+      recurrence: null,
+      tzid: 'America/New_York',
+      end_tzid: 'America/New_York',
+    } as unknown as CalendarEvent;
+    // Its end on its start's zone, as the readers give it.
+    inGroup({ ...single, id: 'ev-copy', tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' } as CalendarEvent);
+    await open(single);
+    await pick('Berlin', 'Berlin');
+    await settle();
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
+    await waitFor(() => expect(announced.at(-1)).toMatch(/Abendrunde.*wurde aktualisiert\.$/));
+    expect(openEventGroupCarry).not.toHaveBeenCalled();
   });
 
   it('offers none where every copy already stands as the series does and nothing else changed', async () => {

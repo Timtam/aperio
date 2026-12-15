@@ -1635,6 +1635,11 @@
       "zoneRefused": "Die Kopie in {{calendar}} bekommt die Zeitzone nicht: {{reason}}. Ihre Zeiten bleiben.",
       "zoneNotASeries": "Die Kopie in {{calendar}} ist dort keine Serie; die Zeitzone gilt für sie nicht.",
       "zoneNotASeriesTimes": "Die Kopie in {{calendar}} ist dort keine Serie; Zeitzone, Beginn und Ende der Serie gelten für sie nicht.",
+      "zoneRefusedOthers": "Die Kopie in {{calendar}} bekommt die Zeitzone nicht: {{reason}}.",
+      "zoneASeries": "Die Kopie in {{calendar}} ist dort eine Serie; die Zeitzone gilt für sie nicht.",
+      "onDefaultZone": "Ihre Uhrzeiten stehen auf {{zone}}, wie bei einem neuen Termin dort.",
+      "onDefaultNone": "Sie bekommt keine eigene Zeitzone, wie ein neuer Termin dort.",
+      "zoneNone": "keine eigene (Uhr dieses Geräts)",
       "zoneRefusal": {
         "zone_not_storable": "dieser Kalender kann die Zeitzone {{zone}} nicht speichern",
         "end_zone_not_storable": "dieser Kalender kann die Zeitzone {{zone}} für das Ende nicht speichern",

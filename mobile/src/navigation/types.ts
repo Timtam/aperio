@@ -7,6 +7,7 @@ import type {
   InvitationOffer,
   InvitationSendOffer,
   OccurrenceCancel,
+  CopyZonesAsked,
   ZoneCarry,
   ZoneMove,
 } from '@aperio/shared';
@@ -126,6 +127,10 @@ export type RootStackParamList = {
      *  `carryTargetKey`. Both or neither; both are plain data. */
     zoneMove?: ZoneMove | null;
     zoneVerdicts?: Record<string, ZoneCarry> | null;
+    /** A save that changed the event's own zones or gave it times of day
+     *  (3.9a), and each copy's verdict on them as read before the question
+     *  (`copyZonesBeforeOffer`); plain data. */
+    copyZones?: CopyZonesAsked | null;
     /** The invitation offer that comes after the carry (E11): the screen
      *  opens it whichever way it is left. */
     followUp?: InvitationFollowUp | null;

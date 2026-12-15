@@ -248,6 +248,12 @@ import {
   zonesMovedTo,
   zoneOffer,
   zoneVerdictFor,
+  asksCopyZones,
+  carriedZoneOf,
+  copyZonesBeforeOffer,
+  copyZonesOffer,
+  deviceZoneFacts,
+  type CopyZonesAsked,
   type CarryableFields,
   type CarryScope,
   type ZoneCarry,
@@ -1411,14 +1417,6 @@ export default function EventEditorModal({
       // the carry screen opens it when it closes (E11).
       followUp: InvitationFollowUp | null = null,
     ): Promise<boolean> => {
-      const fieldsOf = (ev: CalendarEvent): CarryableFields => ({
-        title: ev.title,
-        start: ev.start,
-        end: ev.end,
-        all_day: ev.all_day,
-        location: ev.location,
-        description: ev.description,
-      });
       try {
         // Where the save left the series: a provider may hand it back under a
         // new id (Exchange's ChangeKey), and the hosts move its membership
@@ -1429,6 +1427,24 @@ export default function EventEditorModal({
         if (!held) return false;
         const { group, anchor } = held;
         const cals = await listCalendars();
+        const fieldsOf = (ev: CalendarEvent): CarryableFields => {
+          // The event's own zones travel for "Ganze Serie" (a single's save
+          // is one, 3.9a: E12, E7, T10); the other scopes carry them in
+          // their own steps of 3.9 and none until then. Mirrors the desktop.
+          const zone =
+            scope === 'series'
+              ? carriedZoneOf(ev, cals.find((c) => c.id === ev.calendar_id))
+              : undefined;
+          return {
+            title: ev.title,
+            start: ev.start,
+            end: ev.end,
+            all_day: ev.all_day,
+            location: ev.location,
+            description: ev.description,
+            ...(zone ? { zone } : {}),
+          };
+        };
         // After a zone move the edit is measured against the series as its
         // zone answers left it, as the save measured it: a start the answer
         // moved is no change of the user's, and the copies take it with the
@@ -1492,6 +1508,24 @@ export default function EventEditorModal({
           if (zoneOffer(plan, verdicts).silent) return false;
           zoneVerdicts = Object.fromEntries(verdicts);
         }
+        // The event's own zones changed, or it got times of day (3.9a): each
+        // copy as it is now, asked how it takes them, before the question.
+        // Mirrors the desktop.
+        let copyZones: CopyZonesAsked | null = null;
+        if (asksCopyZones(scope, plan, after, zoneMove)) {
+          const repeats = Boolean(edited.recurrence?.rrule);
+          const question = { repeats, becameSeries: repeats && !saved.recurrence?.rrule };
+          const verdicts = await copyZonesBeforeOffer({
+            plan,
+            after,
+            question,
+            calendarOf: (id) => cals.find((c) => c.id === id),
+            read: getEventById,
+            device: deviceZoneFacts(deviceZoneName(), []),
+          });
+          if (copyZonesOffer(plan, new Map(Object.entries(verdicts)), after).silent) return false;
+          copyZones = { question, verdicts };
+        }
         // The carry screen lives on the CALENDAR stack only. The editor is
         // also reachable from Tasks and Settings (search results, a task's
         // linked event), and replacing with a route this navigator does not
@@ -1508,9 +1542,11 @@ export default function EventEditorModal({
         // the same.
         const question = carryQuestion({
           plan,
-          offer: carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts),
+          offer: carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts, copyZones, after),
           scope,
-          zonesTo: zonesMovedTo(zoneMove),
+          zonesTo: zonesMovedTo(zoneMove) ?? (copyZones ? (after.zone ?? null) : null),
+          // A single's edge without a zone is on the device's clock (E10).
+          ownClock: copyZones !== null && !copyZones.question.repeats,
           calendarName: (id) => cals.find((c) => c.id === id)?.name ?? id,
           t,
         });
@@ -1562,6 +1598,7 @@ export default function EventEditorModal({
                 },
           zoneMove: zoneVerdicts ? zoneMove : null,
           zoneVerdicts,
+          copyZones,
           followUp,
         });
         return true;
