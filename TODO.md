@@ -1289,12 +1289,16 @@ Vorschläge sind nicht aufgenommen.
       Serie öffnete ganztägig). Dort sollte die Frage sagen, was hilft
       (auf UTC speichern und danach wählen, oder ein anderer Kalender), und
       Abbrechen nicht auf den wartenden Knopf führen.
-- [ ] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
+- [x] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
       öffnet auf Handy und Desktop verschieden.** Hat ein anderes Programm
       ein Vorkommen einzeln geändert, öffnet das Handy den Rest am Platz der
       Serie mit der Länge der Serie, der Desktop an den Zeiten des geänderten
       Termins. Eine Regel für beide finden (im Kern oder in `shared`), dann
       beide Editoren darauf stellen (Kartierung zu 2g, wf_345daecf-c06).
+      Gegenstandslos (Prüfrunde 5 von 3.7b, 2026-12-15): Der Desktop öffnet
+      den Rest seit 126 ebenfalls an der Stelle der Serie mit ihrer Länge
+      (`occurrenceOfSeries` in `chooseEventEditScope`); nur ein Test, der den
+      Editor direkt mit der Zeile öffnete, sah die Zeiten des Termins.
 - [ ] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
       geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem
@@ -3772,9 +3776,9 @@ Vorteil.
   Kalender gelöscht, statt zu seiner üblichen Zeit wiederzukommen (224). Die
   Frage an den Kern müsste nur echte Löschungen nennen (`plan.standing`).
   ↳ Gegenstandslos (3.7b, 2026-12-15): Ein vom Anbieter einzeln geänderter
-  Termin kommt im Editor nie als „diesen und alle folgenden“ an; der
-  Desktop öffnet dann die Serie an seinem Platz (126), das Handy und eine
-  Erinnerung öffnen ihn nur als „Nur diesen Termin“.
+  Termin kommt im Editor nie als „diesen und alle folgenden“ an. Beide
+  Geräte öffnen dann die Serie an seinem Platz (126); eine Erinnerung
+  öffnet ihn als „Nur diesen Termin“.
   ↳ **Die Zonenliste als Gruppen im Kern (Stufe 11, Kern, 2026-11-22, 118a bis
   129a):** Ohne Suche zeigt die Liste 62 Gruppen von Zonen mit denselben
   Regeln ab heute statt 313 Städte, jede mit ihrer Uhr zuerst und bis zu drei

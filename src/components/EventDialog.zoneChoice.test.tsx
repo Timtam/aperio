@@ -2370,6 +2370,54 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(tail.recurrence?.rrule).toMatch(/COUNT=10(;|$)/);
     });
 
+    it.each([
+      { spelling: 'Google', listed: [] as string[] },
+      { spelling: 'Exchange', listed: ['2026-12-07T20:00:00.000Z'] },
+    ])(
+      'writes the tail of an occurrence its calendar changed as the scope prompt opens it, at its place in the series ($spelling, 126, K8)',
+      async ({ listed }) => {
+        deviceInBerlin();
+        // Monday 7 December, moved an hour later by its calendar: a row of
+        // its own. "Diesen und alle folgenden" opens the series at that
+        // place (126), so the tail is an occurrence of the series, at the
+        // series' time; the row is one of the series' rows. Exchange also
+        // lists its place among the exceptions. Monday 14 December deleted.
+        const series = {
+          ...MO_TH,
+          recurrence: { ...MO_TH.recurrence!, exceptions: [...listed, '2026-12-14T20:00:00.000Z'] },
+        } as unknown as CalendarEvent;
+        onFile.seriesRows = [
+          {
+            ...MO_TH,
+            id: 'ev-mt::rid::2026-12-07T20:00:00Z',
+            start: '2026-12-07T21:00:00.000Z',
+            end: '2026-12-07T22:00:00.000Z',
+            recurrence: null,
+          },
+        ];
+        await openAsTail(series, occurrence(series, MO_TH_DECEMBER));
+        expect(input(/^startzeit$/i).value).toBe('21:00');
+        await pick('Tokyo', 'Tokyo');
+        const { dialog } = await question();
+        expect(dialog.textContent).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 05:00/);
+        fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+        await settle();
+        save();
+        await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+        const tail = created();
+        expect(tail.start).toBe(MO_TH_DECEMBER);
+        expect(tail.tzid).toBe('Asia/Tokyo');
+        expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+        // Only the real deletion goes along: the place the row stands in for
+        // is the tail's own first occurrence, never deleted with it.
+        expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+        // The head ends before the cut, and the row goes with the cut.
+        await waitFor(() => expect(updatesSent()).toHaveLength(1));
+        expect(updatesSent()[0].recurrence?.rrule).toMatch(/UNTIL=20261207T195959Z/);
+        expect(updatesSent()[0]).toMatchObject({ truncate_tail_overrides: true });
+      },
+    );
+
     it("stands a tail on its series' edges where the row carries others (E9, T9)", async () => {
       deviceInBerlin();
       // The series ends on London's clock; the row, drawn before that, on

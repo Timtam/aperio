@@ -3727,10 +3727,11 @@ geöffneten Termin beginnt.
   der Rest ist eine neue Zeile; betroffen wären nur Gerätekalender, die
   einem Termin keine Zone nehmen können und keine Wiederholung anbieten.
 - **Ein vom Anbieter geänderter Termin kommt im Editor nie als Rest an:**
-  „Diesen und alle folgenden“ öffnet am Desktop dann die Serie an seinem
-  Platz (126), das Handy bietet ihn nur als „Nur diesen Termin“ an, und
-  eine Erinnerung öffnet ihn ebenso. Der Rest ist darum immer ein
-  gewöhnliches Vorkommen der Serie. Damit ist der offene Punkt „21a für
+  „Diesen und alle folgenden“ öffnet dann auf beiden Geräten die Serie an
+  seinem Platz (126), und eine Erinnerung öffnet ihn als „Nur diesen
+  Termin“. Der Rest ist darum immer ein Vorkommen der Serie, an der Zeit
+  der Serie; die Zeile des Anbieters an diesem Platz liest das Speichern
+  wie jede andere Zeile (`answeredTail`). Damit ist der offene Punkt „21a für
   solche Termine braucht die Regel der Serie im Formular“ gegenstandslos.
 - **Die 21a-Texte gehen** (`following`, `unusableSaveFollowing`,
   `announce.likeSeries`, `ReadOnlyReason::Following`); eine Zone, die das
@@ -3750,8 +3751,7 @@ Die Teilschritte, gestapelt, jeder lässt main lauffähig:
   `Following` wird zur Wahl, sein Ausgangsstand zählt als gespeicherte
   Regel und Serie (Frage, Warten, `typed_end`), ein Verlassen nimmt die
   Antwort zurück. Die Editoren fragen den Kern am Rest mit der Regel und
-  den Löschungen der geladenen Serie (auch für einen geänderten Termin am
-  Desktop), schreiben beim Teilen und „ab dem ersten Termin“ den Rest aus
+  den Löschungen der geladenen Serie, schreiben beim Teilen und „ab dem ersten Termin“ den Rest aus
   `answeredTail` (dort mit der Verschiebung nach 95a), und das Mitziehen
   schweigt nach einem gewählten Zonenwechsel auch beim Teilen. Dazu
   Fixtures, die Tests beider Editoren mit Wahl und Antwort, die 21a-Texte,
@@ -3816,7 +3816,7 @@ jetzt auch vom Rest kommen. Hilfe (Tutorial Termine, de und en) und
 DESIGN-series-time-zone.md sagen, dass sich die Zone des Rests wählen lässt.
 Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Ein vom Anbieter geänderter Termin als Rest:** Den gibt es in der App
-    nicht; der Desktop öffnet dann die Serie an seinem Platz (126). Die
+    nicht; beide Geräte öffnen dann die Serie an seinem Platz (126). Die
     Prüfrunden 2 bis 4 von 3.7b suchten Fehler an einer solchen Zeile, die
     nur die Tests so öffneten. Die Sonderwege dafür (die Frage an seinem
     Platz, die Regel ab der Zeit des Termins) sind wieder heraus, damit kein
