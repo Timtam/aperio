@@ -1068,6 +1068,69 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
     expect(openEventGroupCarry).not.toHaveBeenCalled();
   });
+
+  // 3.9b (K9 to K11): "Nur diesen Termin" asks each copy before the offer
+  // what writing its own occurrence would do, and hands the answers over
+  // with whether the changed occurrence's series is all-day.
+  it('hands each copy\'s occurrence over for "Nur diesen Termin"', async () => {
+    deviceInBerlin();
+    const TUESDAYS = {
+      ...UTC_SERIES,
+      id: 'ev-tue',
+      start: '2026-11-24T10:00:00.000Z',
+      end: '2026-11-24T11:00:00.000Z',
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=TU', exceptions: [] },
+    } as unknown as CalendarEvent;
+    const member = (event_id: string, added_at: string) => ({
+      calendar_id: 'cal-work',
+      event_id,
+      title: 'Abendrunde',
+      starts_at: SUNDAY_LATE,
+      added_at,
+    });
+    onFile.groups = [
+      {
+        id: 'g1',
+        created_at: '2026-06-01T00:00:00Z',
+        updated_at: '2026-06-01T00:00:00Z',
+        members: [
+          member('ev-utc', '2026-06-01T00:00:00Z'),
+          member('ev-copy', '2026-06-01T00:00:01Z'),
+          member('ev-tue', '2026-06-01T00:00:02Z'),
+        ],
+      },
+    ];
+    onFile.events = {
+      'ev-utc': UTC_SERIES,
+      'ev-copy': { ...UTC_SERIES, id: 'ev-copy' },
+      'ev-tue': TUESDAYS,
+    };
+    /** Wednesday 25 November, 23:30 UTC. */
+    const WEDNESDAY = '2026-11-25T23:30:00.000Z';
+    await open(occurrenceOfSeries(UTC_SERIES, WEDNESDAY) as unknown as CalendarEvent);
+    await settle();
+    fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
+      target: { value: 'Abendrunde neu' },
+    });
+    save();
+    await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+    const { scope, occurrence, occurrences } = openEventGroupCarry.mock.calls[0][0] as {
+      scope: string;
+      occurrence: string | null;
+      occurrences: { slotAllDay: boolean; kinds: Record<string, string> } | null;
+    };
+    expect(scope).toBe('occurrence');
+    expect(Date.parse(occurrence ?? '')).toBe(Date.parse(WEDNESDAY));
+    // The copy's own Wednesday is carved out of its series (its calendar
+    // keeps no changed occurrence); the Tuesday series has none there.
+    expect(occurrences).toEqual({
+      slotAllDay: false,
+      kinds: {
+        [carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' })]: 'carve-out',
+        [carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-tue' })]: 'no_occurrence',
+      },
+    });
+  });
 });
 
 describe('EventDialog → a new series keeps its typed times on the new clock', () => {

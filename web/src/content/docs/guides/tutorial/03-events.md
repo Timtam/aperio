@@ -646,17 +646,22 @@ The question comes after the save, never before, so your own change is never at
 stake and cancelling costs nothing.
 
 **Series too, at every scope.** Change **this occurrence only** and each copy
-gets what your event got: the occurrence cut out of its series and a standalone
-event put in its place. Choose **this and all following** and each copy's series
+gets the change at its own occurrence that stands for yours: the one at that
+time, or the one near it where the copy meets at another hour. Where its
+calendar keeps changed occurrences, that occurrence is changed inside its
+series; elsewhere it is cut out of its series and a standalone event put in its
+place. A copy that is a single appointment near that time is changed as that
+single. A copy whose series has no occurrence there is named once and left as it
+is. Choose **this and all following** and each copy's series
 is split at the same point — the earlier occurrences stay untouched, the later
 ones carry the change. A copy running to a different pattern (fortnightly
 against weekly) is split at its OWN next occurrence; a copy with none left from
 there on is named rather than quietly skipped, and a copy with nothing before
 that point is changed as a whole instead of split.
 
-The dialog says which occurrences it is about. And because both scopes create
-NEW entries, those are tied together afterwards — otherwise the appointment you
-had just made one row would be four again from that point on.
+The dialog says which occurrences it is about. And where a scope creates NEW
+entries, those are tied together afterwards — otherwise the appointment you had
+just made one row would be four again from that point on.
 
 **The meeting belongs to the appointment.** A meeting link hangs on exactly one
 event, and which one is a coincidence of the moment it was attached. Inside a

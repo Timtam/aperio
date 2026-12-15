@@ -6,9 +6,8 @@ import {
   firstOccurrenceFrom,
   futureCarryRow,
   invitationLocked,
-  occurrenceCarryRow,
+  occurrenceCarryFor,
   organizerOf,
-  occurrenceZonesToSave,
   inviteWayOf,
   planCarry,
   planSeriesSplit,
@@ -34,6 +33,7 @@ import {
   carvedOccurrenceKeptSentence,
   removeOriginalAfterCopy,
   seriesIdAfterSave,
+  seriesIdOf,
   textFields,
   calendarZoneFacts,
   carryTargetKey,
@@ -48,6 +48,7 @@ import {
   zoneVerdictFor,
   zonesMovedTo,
   type CopyZonesAsked,
+  type OccurrenceCopiesAsked,
   type ZoneCarry,
   type ZoneMove,
   type ZoneSeriesRefused,
@@ -110,10 +111,11 @@ export interface EventGroupCarryDialogProps {
   after: CarryableFields;
   /** Which occurrences this carry is about.
    *
-   *  `series` updates each copy's row. `occurrence` does to each copy what the
-   *  edit did to the anchor: EXDATE the series at that instant and put a
-   *  standalone event in its place — anything else would move every occurrence
-   *  of a copy because one of them was edited. */
+   *  `series` updates each copy's row. `occurrence` writes the edit into the
+   *  copy's own matching occurrence (3.9b): inside its series where its
+   *  calendar keeps a changed occurrence, else carved out at its slot; a
+   *  single copy near it as that single — anything else would move every
+   *  occurrence of a copy because one of them was edited. */
   scope?: CarryScope;
   /** The occurrence's original instant, for `scope: 'occurrence'`. */
   occurrence?: string | null;
@@ -146,6 +148,14 @@ export interface EventGroupCarryDialogProps {
    * (146a, K4, K12); the carry asks each copy again as it writes it.
    */
   copyZones?: CopyZonesAsked | null;
+  /**
+   * "Nur diesen Termin" (3.9b): what it does to each copy as read before
+   * the offer opened, keyed by `carryTargetKey`, and whether the changed
+   * occurrence's series is all-day. The offer names a copy with no
+   * occurrence there once (K11) and writes the rest; the carry asks each
+   * copy again as it writes it.
+   */
+  occurrences?: OccurrenceCopiesAsked | null;
   onChanged?: () => void;
 }
 
@@ -162,6 +172,7 @@ export function EventGroupCarryDialog({
   zoneMove = null,
   zoneVerdicts = null,
   copyZones = null,
+  occurrences = null,
   onChanged,
 }: EventGroupCarryDialogProps) {
   const { t, i18n } = useTranslation();
@@ -300,8 +311,9 @@ export function EventGroupCarryDialog({
         zoneMoved: zoneMove !== null,
         zoneVerdicts,
         copyZones,
+        occurrences,
       }),
-    [plan, scope, after, zoneMove, zoneVerdicts, copyZones],
+    [plan, scope, after, zoneMove, zoneVerdicts, copyZones, occurrences],
   );
   /** The offer's message, the question, then how far the copies move and
    *  how many do not get the zone (one element, so the dialog's
@@ -376,7 +388,8 @@ export function EventGroupCarryDialog({
     // The day this pass asks each copy on, for the rule groups (120a).
     const today = new Date().toISOString();
     // This device, for a single turning timed (K12), built once per pass.
-    const device = copyZones ? deviceZoneFacts(deviceZoneName(), []) : null;
+    const device =
+      copyZones || scope === 'occurrence' ? deviceZoneFacts(deviceZoneName(), []) : null;
     // The last failure shown, which a question asked after the loop would
     // otherwise cut off: said again with the report the question holds.
     let lastError = '';
@@ -402,8 +415,10 @@ export function EventGroupCarryDialog({
         // a failure after that is never "not changed".
         let landed = false;
         // Whether its standalone went out: one whose answer was lost may
-        // stand (review round 17 of #128).
+        // stand (review round 17 of #128); and the slot it stands at, the
+        // copy's own (3.9b).
         let standaloneSent = false;
+        let carvedAt: string | null = null;
         // Whether its new series went out, and whether its create answered:
         // one whose answer was lost may stand (review round 18 of #128).
         let tailSent = false;
@@ -429,78 +444,119 @@ export function EventGroupCarryDialog({
             continue;
           }
           if (scope === 'occurrence' && occurrence) {
-            // What the edit did to the anchor, done to this copy: carve the
-            // occurrence out of its series and put a standalone event there.
-            // Updating the row instead would move EVERY occurrence of the copy
-            // because one of them was edited — the outcome the scope prompt
-            // exists to prevent.
-            const row = occurrenceCarryRow(
-              current as CalendarEvent & CarryableFields,
-              occurrence,
+            // What the edit did to the anchor's occurrence, done to the one
+            // that stands for it in this copy (3.9b, K9 to K11): inside its
+            // series where its calendar keeps a changed occurrence, else
+            // carved out at ITS slot; a single copy near it as the single it
+            // is; nothing where its series has none there. Updating the
+            // copy's row instead would move EVERY occurrence of it because
+            // one of them was edited — the outcome the scope prompt exists to
+            // prevent.
+            const rows = (await readSeriesRows(current, occurrence, getSeriesRows)).rows;
+            const carried = occurrenceCarryFor({
+              copy: current as CalendarEvent & CarryableFields,
+              slot: occurrence,
+              slotAllDay: occurrences?.slotAllDay ?? before.all_day,
+              rows: rows as (CalendarEvent & CarryableFields)[],
+              calendar: calendars.find((c) => c.id === target.calendar_id),
+              before,
               after,
-              plan.changed,
-            );
-            if (row == null) {
-              // The instant this copy is cut at cannot be read, so there is no
-              // row to write — and inventing one would put an appointment where
-              // nobody put it. Reported, not counted as done, exactly like a copy
-              // with nothing left after the cutoff.
-              failed.push(target);
+              changed: plan.changed,
+              device: device ?? undefined,
+            });
+            if (carried.kind === 'none') {
+              if (carried.reason === 'no_occurrence') {
+                // Nothing there stands for it (K11): named once, never
+                // offered again, and not counted as written.
+                zoneLines.push(
+                  t('dialogs.eventGroupCarry.noOccurrence', {
+                    calendar: calendarName(target.calendar_id),
+                  }),
+                );
+              } else {
+                // Its occurrence names no instant: nothing is written at one
+                // nobody chose. Named like a failure, and offered again.
+                failed.push(target);
+                lastError = t('dialogs.eventGroupCarry.unreadable', {
+                  calendar: calendarName(target.calendar_id),
+                });
+                setError(lastError);
+              }
               continue;
             }
-            // The standalone first, then the skip, as the move and the
-            // editors do: a create that fails leaves the copy whole, and a skip
-            // that fails after it is a later step (decision 277).
-            standaloneSent = true;
-            const standalone = await createEvent({
-              calendar_id: target.calendar_id,
-              title: row.title,
-              description: row.description,
-              location: row.location,
-              start: row.start,
-              end: row.end,
-              all_day: row.all_day,
-              recurrence: null,
-              // The standalone keeps the zones of the copy's series, where the
-              // occurrence stood (E6, T9).
-              ...occurrenceZonesToSave({
-                row,
-                allDay: row.all_day,
-                openedAllDay: current.all_day,
-              }),
-              // The copy keeps its own: what travels is what the appointment IS.
-              color_label: current.color_label,
-              reminders: current.reminders,
-              sound: null,
-              attendees: current.attendees,
-              send_invitations: false,
-              ...organizerOf(current),
-              ...inviteWayOf(current),
-            });
-            created.push({
-              calendar_id: standalone.calendar_id,
-              event_id: standalone.id,
-              title: standalone.title,
-              starts_at: standalone.start,
-            });
-            landed = true;
-            const removed = await removeOriginalAfterCopy('skip', () =>
-              addEventExdate(target.event_id, occurrence, target.calendar_id),
-            );
-            if (!removed) {
-              // A busy provider kept the copy's occurrence in its series: said,
-              // and counted as written — its standalone stands and joins the
-              // new rows — so it is not offered again, which would make a
-              // second standalone.
-              unsure.push(
-                carvedOccurrenceKeptSentence(
-                  standalone.title,
-                  target.calendar_id,
-                  target.calendar_id,
-                  calendarName,
-                  t,
-                ),
+            if (carried.kind === 'carve-out') {
+              // The standalone first, then the skip, as the move and the
+              // editors do: a create that fails leaves the copy whole, and a
+              // skip that fails after it is a later step (decision 277).
+              carvedAt = carried.slot;
+              standaloneSent = true;
+              const standalone = await createEvent({
+                calendar_id: target.calendar_id,
+                title: carried.row.title,
+                description: carried.row.description,
+                location: carried.row.location,
+                start: carried.row.start,
+                end: carried.row.end,
+                all_day: carried.row.all_day,
+                recurrence: null,
+                // The zones of the occurrence it stands for (E6, T9).
+                ...carried.zones,
+                // The copy keeps its own: what travels is what the
+                // appointment IS.
+                color_label: current.color_label,
+                reminders: current.reminders,
+                sound: null,
+                attendees: current.attendees,
+                send_invitations: false,
+                ...organizerOf(current),
+                ...inviteWayOf(current),
+              });
+              created.push({
+                calendar_id: standalone.calendar_id,
+                event_id: standalone.id,
+                title: standalone.title,
+                starts_at: standalone.start,
+              });
+              landed = true;
+              const removed = await removeOriginalAfterCopy('skip', () =>
+                addEventExdate(carried.seriesId, carried.slot, target.calendar_id),
               );
+              if (!removed) {
+                // A busy provider kept the copy's occurrence in its series:
+                // said, and counted as written — its standalone stands and
+                // joins the new rows — so it is not offered again, which
+                // would make a second standalone.
+                unsure.push(
+                  carvedOccurrenceKeptSentence(
+                    standalone.title,
+                    target.calendar_id,
+                    target.calendar_id,
+                    calendarName,
+                    t,
+                  ),
+                );
+              }
+            } else {
+              // Written where it stands: its occurrence inside its series
+              // (an id of its own, `recurrence: null`), or the single it is
+              // (K10), by its own id. A retry writes it again by that id.
+              const saved = await updateEvent(
+                { ...carried.row, ...carried.zones, send_invitations: false },
+                target.calendar_id,
+              );
+              // Exchange may hand an occurrence written this way back as a
+              // single of its own, out of its series: it joins the new rows
+              // (79b). An id that still names its series never does — no
+              // group lookup resolves it — nor does a single copy, a member
+              // of this group already.
+              if (carried.kind === 'in-place' && seriesIdOf(saved) === saved.id) {
+                created.push({
+                  calendar_id: saved.calendar_id,
+                  event_id: saved.id,
+                  title: saved.title,
+                  starts_at: saved.start,
+                });
+              }
             }
           } else if (scope === 'future' && occurrence) {
             // What the edit did to the anchor: its series was cut in two at the
@@ -924,13 +980,13 @@ export function EventGroupCarryDialog({
             );
             continue;
           }
-          if (standaloneSent && occurrence && !writeNeverLanded(err)) {
+          if (standaloneSent && carvedAt && !writeNeverLanded(err)) {
             // Its standalone may stand, its answer lost, say: said, and not
             // offered again, which would make a second one.
             unsure.push(
               t('dialogs.eventGroupCarry.standaloneMayStand', {
                 calendar: calendarName(target.calendar_id),
-                date: cutoffDay(occurrence, i18n.language),
+                date: cutoffDay(carvedAt, i18n.language),
                 reason: eventWriteFailureReason(err, t),
               }),
             );

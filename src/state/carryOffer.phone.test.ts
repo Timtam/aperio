@@ -26,6 +26,7 @@ type CarryModule = {
     zoneVerdicts: Record<string, unknown> | null,
     copyZones: { question: { repeats: boolean; becameSeries: boolean }; verdicts: Record<string, unknown> } | null,
     after: { all_day: boolean; zone?: { tzid: string | null; end_tzid: string | null } },
+    occurrences: { slotAllDay: boolean; kinds: Record<string, string> } | null,
   ) => { nothingToCarry: boolean; targets: Target[] } | null;
   carryQuestion: (input: {
     plan: Plan;
@@ -61,7 +62,7 @@ describe('the carry question as one native alert', () => {
       skipped: [copy('r', false)],
       worth_carrying: true,
     };
-    const offer = carryOfferOf(plan, 'series', false, null, null, { all_day: false });
+    const offer = carryOfferOf(plan, 'series', false, null, null, { all_day: false }, null);
     expect(offer).toBeNull();
     const question = carryQuestion({ plan, offer, scope: 'series', zonesTo: null, calendarName, t: de });
     expect(question.nothingToCarry).toBe(false);
@@ -109,8 +110,8 @@ describe('the carry question as one native alert', () => {
       [key(single)]: { outcome: 'refused', reason: 'not_a_series' },
     };
     // Only a series' save offers the zone.
-    expect(carryOfferOf(plan, 'occurrence', true, verdicts, null, { all_day: false })).toBeNull();
-    const offer = carryOfferOf(plan, 'series', true, verdicts, null, { all_day: false });
+    expect(carryOfferOf(plan, 'occurrence', true, verdicts, null, { all_day: false }, null)).toBeNull();
+    const offer = carryOfferOf(plan, 'series', true, verdicts, null, { all_day: false }, null);
     const question = carryQuestion({
       plan,
       offer,
@@ -155,6 +156,7 @@ describe('the carry question as one native alert', () => {
       { [key(phone)]: { outcome: 'refused', reason: 'end_zone' } },
       null,
       { all_day: false },
+      null,
     );
     const question = carryQuestion({
       plan,
@@ -200,8 +202,8 @@ describe('the carry question as one native alert', () => {
       },
     };
     // Only "Ganze Serie" asks the copies (a single's save is one).
-    expect(carryOfferOf(plan, 'occurrence', false, null, copyZones, { all_day: false })).toBeNull();
-    const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false });
+    expect(carryOfferOf(plan, 'occurrence', false, null, copyZones, { all_day: false }, null)).toBeNull();
+    const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false }, null);
     const question = carryQuestion({
       plan,
       offer,
@@ -242,7 +244,7 @@ describe('the carry question as one native alert', () => {
         [key(series)]: { outcome: 'refused', reason: 'a_series' },
       },
     };
-    const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false });
+    const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false }, null);
     const lines = carryQuestion({
       plan,
       offer,
@@ -273,7 +275,7 @@ describe('the carry question as one native alert', () => {
       },
     };
     const said = (zone: { tzid: string | null; end_tzid: string | null }) => {
-      const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false, zone });
+      const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false, zone }, null);
       expect(offer?.targets).toEqual([single]);
       return carryQuestion({ plan, offer, scope: 'series', zonesTo: zone, calendarName, t: de }).message;
     };
@@ -281,6 +283,41 @@ describe('the carry question as one native alert', () => {
     expect(said(AUCKLAND)).toContain(
       'Die Kopie in Arbeit bekommt die Zeitzone nicht: sie ist dort keine Serie. Ihre Uhrzeiten stehen auf Kolkata, wie bei einem neuen Termin dort.',
     );
+  });
+
+  // 3.9b: "Nur diesen Termin" names a copy with no occurrence there once,
+  // in the alert, and leaves it out of the ones it writes (K11).
+  it('names a copy with no occurrence there in the alert, and only closes where none has one (K11)', async () => {
+    const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
+    const inPlace = copy('a');
+    const none = copy('b');
+    const plan: Plan = { changed: ['start', 'end'], targets: [inPlace, none], skipped: [], worth_carrying: true };
+    const asked = (first: string, second: string) => ({
+      slotAllDay: false,
+      kinds: { [key(inPlace)]: first, [key(none)]: second },
+    });
+    const offer = carryOfferOf(plan, 'occurrence', false, null, null, { all_day: false }, asked('in-place', 'no_occurrence'));
+    expect(offer?.targets).toEqual([inPlace]);
+    const question = carryQuestion({ plan, offer, scope: 'occurrence', zonesTo: null, calendarName, t: de });
+    expect(question.nothingToCarry).toBe(false);
+    const lines = question.message.split('\n');
+    expect(lines[0]).toContain('Eine Kopie hat dort keinen Termin.');
+    expect(lines).toContain('Die Kopie in Arbeit');
+    expect(lines).not.toContain('Die Kopie in Familie');
+    expect(lines).toContain('Die Kopie in Familie hat keinen Termin, der diesem entspricht; sie bleibt, wie sie ist.');
+    const nothing = carryOfferOf(
+      plan,
+      'occurrence',
+      false,
+      null,
+      null,
+      { all_day: false },
+      asked('no_occurrence', 'no_occurrence'),
+    );
+    const said = carryQuestion({ plan, offer: nothing, scope: 'occurrence', zonesTo: null, calendarName, t: de });
+    expect(said.nothingToCarry).toBe(true);
+    expect(said.message).toContain('Keine Kopie kann die Änderung bekommen.');
+    expect(said.message).toContain('Die Kopie in Arbeit hat keinen Termin, der diesem entspricht');
   });
 
   it('only says so when no copy can take the change: nothing to ask', async () => {
@@ -299,6 +336,7 @@ describe('the carry question as one native alert', () => {
       { [key(single)]: { outcome: 'refused', reason: 'not_a_series' } },
       null,
       { all_day: false },
+      null,
     );
     const question = carryQuestion({
       plan,

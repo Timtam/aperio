@@ -1253,7 +1253,11 @@ Vorschläge sind nicht aufgenommen.
       anderen Art einmal (K4), eine, die die Zonen nicht bekommt, mit dem
       Grund, und einen Einzeltermin mit Uhrzeiten auf der Zone eines neuen
       Termins mit dieser Zone (K12).
-      Offen: 3.9b bis 3.9d, 3.10 und die Live-Messungen. Wo am Rest eine
+      3.9b gebaut: Bei „Nur diesen Termin“ bekommt jede Kopie die Änderung
+      an ihrem eigenen Vorkommen, in ihrer Serie, wo ihr Kalender geänderte
+      Vorkommen hält, sonst herausgelöst; ein Einzeltermin in der Nähe als
+      dieser (K10); eine Serie ohne Termin dort wird einmal genannt (K11).
+      Offen: 3.9c bis 3.9d, 3.10 und die Live-Messungen. Wo am Rest eine
       Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d kein
       Mitziehen an, auch nicht für Titel oder Ort; 3.9d bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
@@ -1268,6 +1272,13 @@ Vorschläge sind nicht aufgenommen.
       (Strg+D in Tag- und Agenda-Ansicht, `src/components/duplicateActions.ts`),
       das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der
       Kartierung zu Stufe 3 (wf_de5fcbe4-db8).
+- [ ] **Mitziehen am Handy überspringt keine fremde Einladung.** Der
+      Computer schreibt eine Kopie nicht, deren Einladung jemand anders
+      verwaltet und deren Kalender nur Antworten annimmt (`invitationLocked`
+      in `src/components/EventGroupCarryDialog.tsx`), und nennt sie; das
+      Handy (`mobile/src/screens/EventGroupCarryModal.tsx`) versucht es und
+      bekommt die Ablehnung des Anbieters, in jedem Umfang. Gleich machen.
+      Fund der Kartierung zu 3.9 (wf_524f39f2-6e8).
 - [ ] **Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit nicht ab.**
       Der Editor lehnt 02:30 am Tag der Umstellung auf Sommerzeit ab (H5,
       100a); Schnell-Hinzufügen auf beiden Geräten liest sie über `toIso`

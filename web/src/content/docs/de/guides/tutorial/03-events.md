@@ -703,8 +703,13 @@ Die Frage kommt nach dem Speichern, nie davor: Ihre eigene Änderung steht damit
 nie auf dem Spiel, und Abbrechen kostet nichts.
 
 **Auch bei Serien, und in jedem Umfang.** Ändern Sie **nur dieses Vorkommen**,
-wird bei jeder Kopie dasselbe getan, was mit Ihrem Termin geschah: das Vorkommen
-aus der Serie geschnitten und ein Einzeltermin an seine Stelle gesetzt. Bei
+bekommt jede Kopie die Änderung an ihrem eigenen Vorkommen, das Ihrem entspricht:
+dem zur selben Zeit, oder dem in der Nähe, wo die Kopie zu einer anderen Uhrzeit
+stattfindet. Wo ihr Kalender geänderte Vorkommen hält, wird dieses Vorkommen in
+seiner Serie geändert; sonst wird es aus der Serie geschnitten und ein
+Einzeltermin an seine Stelle gesetzt. Eine Kopie, die ein einzelner Termin um
+diese Zeit ist, wird als dieser Termin geändert. Hat die Serie einer Kopie dort
+kein Vorkommen, wird sie einmal genannt und bleibt, wie sie ist. Bei
 **diesem und allen folgenden** wird die Serie jeder Kopie an derselben Stelle
 geteilt — die früheren Vorkommen bleiben unangetastet, die späteren tragen die
 Änderung. Läuft eine Kopie in einem anderen Takt (zweiwöchentlich gegen
@@ -712,8 +717,8 @@ wöchentlich), wird sie an ihrem eigenen nächsten Vorkommen geteilt; hat sie ab
 dort keines mehr, wird sie genannt statt still übergangen, und hat sie davor
 keines, wird sie als Ganzes geändert statt geteilt.
 
-Der Dialog sagt jedes Mal dazu, welche Vorkommen betroffen sind. Und weil beide
-Umfänge NEUE Einträge erzeugen, werden die anschließend wieder miteinander
+Der Dialog sagt jedes Mal dazu, welche Vorkommen betroffen sind. Und wo ein
+Umfang NEUE Einträge erzeugt, werden die anschließend wieder miteinander
 verknüpft: Sonst wäre die Verabredung, die Sie gerade zu einer Zeile gemacht
 haben, ab dieser Stelle wieder vier.
 

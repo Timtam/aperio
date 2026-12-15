@@ -6,6 +6,7 @@ import {
   type CarryPlan,
   type CarryScope,
   type CopyZonesAsked,
+  type OccurrenceCopiesAsked,
   type ZoneCarry,
   type ZoneOffer,
 } from '@aperio/shared';
@@ -15,10 +16,10 @@ type Plan = CarryPlan;
 export type CarryOffer = ZoneOffer;
 
 /** The offer from each copy's verdict as read before the question
- *  (`carryOfferFor`): a series' zone carried to its copies (stage 13), or
- *  each copy asked of the changed event's zones (3.9a, `copyZones`, with
- *  the changed event `after` its save). `null` where the carry moves no
- *  zone. */
+ *  (`carryOfferFor`): a series' zone carried to its copies (stage 13), each
+ *  copy asked of the changed event's zones (3.9a, `copyZones`, with the
+ *  changed event `after` its save), or what "Nur diesen Termin" does to each
+ *  copy (3.9b, `occurrences`). `null` where none of these was asked. */
 export function carryOfferOf(
   plan: Plan,
   scope: CarryScope,
@@ -26,8 +27,9 @@ export function carryOfferOf(
   zoneVerdicts: Record<string, ZoneCarry> | null,
   copyZones: CopyZonesAsked | null,
   after: Pick<CarryableFields, 'all_day' | 'zone'>,
+  occurrences: OccurrenceCopiesAsked | null,
 ): CarryOffer | null {
-  return carryOfferFor({ plan, scope, after, zoneMoved, zoneVerdicts, copyZones });
+  return carryOfferFor({ plan, scope, after, zoneMoved, zoneVerdicts, copyZones, occurrences });
 }
 
 /**

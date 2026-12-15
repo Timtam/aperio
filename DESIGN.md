@@ -1454,7 +1454,9 @@ Besprechung sagte sie dem Gast ab. Jetzt:
   §3.8.4.4), mit dessen eigener Zonen-Schreibweise — die einzige, die gegen
   eine `VTIMEZONE` in derselben Ressource auflöst — und liest sie zur Probe
   zurück, bevor sie geschrieben wird. Lehnt der Anbieter ab, sagt Aperio es
-  (92) und löst nicht heimlich heraus.
+  (92) und löst nicht heimlich heraus. Seit 3.9b der Zeitzonen-Arbeit gilt
+  das auch für die Kopien einer Gruppe, wenn „Nur diesen Termin“ mitgezogen
+  wird (`occurrenceCarryFor`, DESIGN-event-time-zone.md).
 - **Fremde Einladungen sind schreibgeschützt (77a, 83b, 84a):** Auf einem
   Server mit Terminplanung nimmt der Anbieter von einem Gast nur dessen
   eigene Antwort und dessen eigene Wecker an (RFC 6638 §3.2.2.1); alles

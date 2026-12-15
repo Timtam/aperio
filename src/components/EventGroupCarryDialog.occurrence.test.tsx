@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import type { EventGroup } from '@aperio/shared';
+import { carryTargetKey, overrideIdFor, type EventGroup, type OccurrenceCopiesAsked } from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
 
@@ -16,7 +16,14 @@ import type { Calendar } from '../api/types';
  * not offered again — a retry would make a second standalone.
  */
 
-const { invokeMock, createFails, skipFails, announced } = vi.hoisted(() => {
+const { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rowsFail, updatedAs } = vi.hoisted(() => {
+  /** What a write hands back, where a test says the provider changed it. */
+  const updatedAs: { current: Record<string, unknown> | null } = { current: null };
+  /** The copy as read, where a test reads another than `COPY`. */
+  const copyRow: { current: Record<string, unknown> | null } = { current: null };
+  /** Its series' rows besides the master (3.9b), and whether reading them fails. */
+  const seriesRows: { current: unknown[] } = { current: [] };
+  const rowsFail: { current: unknown } = { current: null };
   /** What creating the copy's standalone fails with, when a test says so. */
   const createFails: { current: unknown } = { current: null };
   /** What leaving the occurrence out of the copy's series fails with. */
@@ -24,7 +31,14 @@ const { invokeMock, createFails, skipFails, announced } = vi.hoisted(() => {
   /** What the dialog announced, in order. */
   const announced: string[] = [];
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
-    if (command === 'get_event_by_id') return Promise.resolve(COPY);
+    if (command === 'get_event_by_id') return Promise.resolve(copyRow.current ?? COPY);
+    if (command === 'get_series_rows') {
+      if (rowsFail.current != null) return Promise.reject(rowsFail.current);
+      return Promise.resolve({ rows: seriesRows.current, reach: { kind: 'complete' } });
+    }
+    if (command === 'update_event') {
+      return Promise.resolve(updatedAs.current ?? (payload as { event: unknown }).event);
+    }
     if (command === 'create_event') {
       if (createFails.current != null) return Promise.reject(createFails.current);
       const request = (payload as { request: Record<string, unknown> }).request;
@@ -38,7 +52,7 @@ const { invokeMock, createFails, skipFails, announced } = vi.hoisted(() => {
     if (command === 'group_events') return Promise.resolve({ id: 'g-new', members: [] });
     return Promise.resolve(null);
   });
-  return { invokeMock, createFails, skipFails, announced };
+  return { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rowsFail, updatedAs };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -126,9 +140,16 @@ afterEach(() => {
   createFails.current = null;
   skipFails.current = null;
   announced.length = 0;
+  copyRow.current = null;
+  seriesRows.current = [];
+  rowsFail.current = null;
+  updatedAs.current = null;
+  delete (CALENDARS[1] as { stores_occurrence_exceptions?: boolean }).stores_occurrence_exceptions;
 });
 
-async function carry() {
+async function open(
+  options: { after?: typeof MOVED; occurrence?: string; occurrences?: OccurrenceCopiesAsked | null } = {},
+) {
   const { EventGroupCarryDialog } = await import('./EventGroupCarryDialog');
   render(
     <EventGroupCarryDialog
@@ -137,12 +158,17 @@ async function carry() {
       group={GROUP}
       anchor={{ calendar_id: 'work', event_id: 'ev-a' }}
       before={STOOD}
-      after={MOVED}
+      after={options.after ?? MOVED}
       scope="occurrence"
-      occurrence={OCCURRENCE}
+      occurrence={options.occurrence ?? OCCURRENCE}
       successor={SUCCESSOR}
+      occurrences={options.occurrences ?? null}
     />,
   );
+}
+
+async function carry(options: Parameters<typeof open>[0] = {}) {
+  await open(options);
   fireEvent.click(await screen.findByRole('button', { name: /mitziehen|carry over/i }));
 }
 
@@ -220,5 +246,119 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     const said = announced.find((line) => /Privat:/.test(line));
     expect(said).toBeDefined();
     expect(said).not.toMatch(/nichts geändert|nothing was changed/i);
+  });
+
+  // 3.9b: each copy gets the change at ITS occurrence that stands for this
+  // one (K9 to K11).
+  it('writes the occurrence inside its series where the calendar keeps changed ones (K9)', async () => {
+    (CALENDARS[1] as { stores_occurrence_exceptions?: boolean }).stores_occurrence_exceptions = true;
+    await carry();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const event = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    expect(event.id).toBe(overrideIdFor('ev-b', OCCURRENCE));
+    expect(event.recurrence).toBeNull();
+    expect(event.send_invitations).toBe(false);
+    expect(event.start).toBe(MOVED.start);
+    expect(event.color_label).toBe('blue');
+    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('add_event_exdate')).toHaveLength(0);
+    // Its id names its series: it joins no new group. A clean pass closes.
+    await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
+    expect(calls('group_events')).toHaveLength(0);
+  });
+
+  it('writes an occurrence the provider keeps changed under its own id', async () => {
+    (CALENDARS[1] as { stores_occurrence_exceptions?: boolean }).stores_occurrence_exceptions = true;
+    const id = overrideIdFor('ev-b', OCCURRENCE);
+    seriesRows.current = [
+      { ...COPY, id, recurrence: null, start: OCCURRENCE, end: '2026-08-24T09:00:00.000Z', title: 'Wochenplanung (früher)' },
+    ];
+    await carry();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const event = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    expect(event.id).toBe(id);
+    expect(event.start).toBe(MOVED.start);
+    // Only what changed travels: its own title stays.
+    expect(event.title).toBe('Wochenplanung (früher)');
+  });
+
+  it('joins an occurrence Exchange hands back as a single of its own to the new rows', async () => {
+    (CALENDARS[1] as { stores_occurrence_exceptions?: boolean }).stores_occurrence_exceptions = true;
+    updatedAs.current = { ...COPY, id: 'ev-b-detached', recurrence: null, start: MOVED.start, end: MOVED.end };
+    await carry();
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
+    expect(members.map((m) => m.event_id)).toEqual(['ev-a-single', 'ev-b-detached']);
+  });
+
+  it('writes a single copy near the occurrence as that single (K10)', async () => {
+    copyRow.current = { ...COPY, recurrence: null, start: OCCURRENCE, end: '2026-08-24T09:00:00.000Z' };
+    await carry();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const event = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    expect(event.id).toBe('ev-b');
+    expect(event.start).toBe(MOVED.start);
+    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('add_event_exdate')).toHaveLength(0);
+    expect(calls('get_series_rows')).toHaveLength(0);
+    await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
+    // A member of this group already: it joins no new one.
+    expect(calls('group_events')).toHaveLength(0);
+  });
+
+  it('names a series with no occurrence there once, writes nothing and offers nothing again (K11)', async () => {
+    // Fortnightly from 17 August: 31 August is next, nothing on the 24th.
+    copyRow.current = { ...COPY, recurrence: { rrule: 'FREQ=WEEKLY;INTERVAL=2;COUNT=5', exceptions: [] } };
+    await carry();
+    const none = /Die Kopie in Privat hat keinen Termin, der diesem entspricht|The copy in Privat has no occurrence matching this one/;
+    await waitFor(() => expect(announced.some((line) => none.test(line))).toBe(true));
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('add_event_exdate')).toHaveLength(0);
+    expect(screen.queryByText(/Nicht geändert|Not changed/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
+  });
+
+  it('names such a copy in the offer, which can only close where it is the only one (K11)', async () => {
+    const key = carryTargetKey({ calendar_id: 'private', event_id: 'ev-b' });
+    await open({ occurrences: { slotAllDay: false, kinds: { [key]: 'no_occurrence' } } });
+    expect(await screen.findByText(/Keine Kopie kann die Änderung bekommen|No copy can take the change/)).toBeTruthy();
+    expect(
+      screen.getByText(/Die Kopie in Privat hat keinen Termin, der diesem entspricht|The copy in Privat has no occurrence matching this one/),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /mitziehen|carry over/i })).toBeNull();
+  });
+
+  it("carves out a copy at another hour at ITS occurrence, and skips that one", async () => {
+    // The private copy meets at 07:45: its occurrence stands for the 08:00 one.
+    const at = '2026-08-24T07:45:00.000Z';
+    copyRow.current = { ...COPY, start: '2026-08-17T07:45:00.000Z', end: '2026-08-17T08:45:00.000Z' };
+    await carry({ after: { ...STOOD, title: 'Wochenplanung neu' } });
+    await waitFor(() => expect(calls('add_event_exdate')).toHaveLength(1));
+    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    expect(request.start).toBe(at);
+    expect(request.title).toBe('Wochenplanung neu');
+    const skip = calls('add_event_exdate')[0][1] as Record<string, unknown>;
+    expect(Date.parse(String(Object.values(skip).find((value) => typeof value === 'string' && value.includes('T'))))).toBe(
+      Date.parse(at),
+    );
+  });
+
+  it('names a copy whose occurrence names no instant like a failure, and writes nothing', async () => {
+    await carry({ occurrence: 'nicht-lesbar' });
+    expect(await screen.findByText(/Aperio kann ihren Termin an dieser Stelle nicht lesen|Aperio cannot read its occurrence there/)).toBeTruthy();
+    // Counted as not changed, and offered again.
+    expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /erneut|again/i })).toBeTruthy();
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
+  });
+
+  it("writes nothing where its series' rows cannot be read", async () => {
+    rowsFail.current = { code: 'network', message: 'connection reset' };
+    await carry();
+    expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
+    expect(calls('update_event')).toHaveLength(0);
+    expect(calls('create_event')).toHaveLength(0);
   });
 });
