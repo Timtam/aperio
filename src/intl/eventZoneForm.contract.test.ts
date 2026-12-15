@@ -27,6 +27,8 @@ describe('eventZoneForm contract', () => {
       'onto-copy-a-single-takes-both-zones',
       'onto-copy-a-series-copy-of-a-single-is-refused-k4',
       'onto-copy-a-copy-turning-timed-takes-both-zones-t10',
+      'onto-copy-a-linked-end-goes-with-its-start',
+      'onto-copy-a-single-copy-of-a-new-series-is-refused-k4',
     ]) {
       expect(names, `fixture lost ${needed}`).toContain(needed);
     }

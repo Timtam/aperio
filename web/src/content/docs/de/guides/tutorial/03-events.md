@@ -490,13 +490,14 @@ der Zeitzone ihres Randes:
   Eine Kopie, die schon so liegt, behält ihre Zeiten und bekommt nur einen
   geänderten Titel, Ort oder eine geänderte Beschreibung. Kann eine Kopie die
   Zeitzone nicht bekommen, bleiben ihre Zeiten; Titel, Ort und Beschreibung
-  gehen trotzdem mit, und Aperio nennt den Grund. Hat das Ende der Serie eine
-  eigene Zeitzone bekommen, bekommt das Ende jeder Kopie sie auch, und die
-  Liste nennt „Zeitzone Beginn“ und „Zeitzone Ende“ einzeln. Kann der
-  Kalender einer Kopie für das Ende keine eigene Zeitzone behalten, wie am
-  iPhone, bekommt sie keine der beiden. Eine Kopie, die dort keine
-  Serie ist, bekommt Titel, Ort und Beschreibung; Zeitzone, Beginn und Ende
-  der Serie gelten für sie nicht.
+  gehen trotzdem mit, und Aperio nennt den Grund. Bekommt das Ende der Serie
+  dabei eine eigene Zeitzone, bekommt das Ende jeder Kopie sie auch, und die
+  Liste nennt „Zeitzone Beginn“ und „Zeitzone Ende“ einzeln. Behält das Ende
+  der Serie seine eigene Zeitzone, behält jede Kopie ihr Ende, wo es eine
+  eigene Zeitzone hat; steht es auf der Zeitzone ihres Beginns, geht es mit
+  dem Beginn mit. Eine Kopie, die dort keine Serie ist, bekommt Titel, Ort
+  und Beschreibung; Zeitzone, Beginn und Ende der Serie gelten für sie
+  nicht.
 - Gibt es eine getippte Uhrzeit an diesem Tag in ihrer Zeitzone nicht, weil
   die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird erst
   mit einer anderen Uhrzeit.

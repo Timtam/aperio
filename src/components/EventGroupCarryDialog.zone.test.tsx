@@ -66,6 +66,8 @@ const CALENDARS = [
   { id: 'device', name: 'Gerät', read_only: false, account_id: 'acc-d' },
   // An iPhone calendar: it keeps no end zone of its own (T4).
   { id: 'iphone', name: 'iPhone', read_only: false, account_id: 'acc-e', end_zone: false },
+  // A calendar that cannot take a zone away from an event (H3).
+  { id: 'keeper', name: 'Behalter', read_only: false, account_id: 'acc-f', clears_zone: false },
 ] as unknown as Calendar[];
 const STORE = { calendars: CALENDARS, colorLabels: [], selectedCalendarIds: new Set(['work']) };
 vi.mock('../state/calendarStoreContext', () => ({ useCalendarStore: () => STORE }));
@@ -257,6 +259,18 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
       'Die Kopie in iPhone bekommt die Zeitzone nicht: dieser Kalender behält für das Ende keine eigene Zeitzone. Ihre Zeiten bleiben.',
     );
     expect(screen.queryByRole('button', { name: /^mitziehen$/i })).toBeNull();
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('names a copy whose calendar cannot take its end zone away, and writes nothing (H3)', async () => {
+    // The series' end went from London to UTC; the copy's end is on London.
+    const m = withEndOn(moved('asRule'), 'Etc/UTC');
+    m.move = { ...m.move, anchorBefore: { ...m.move.anchorBefore, endTzid: 'Europe/London' } };
+    m.before = { ...m.before, zone: { tzid: null, end_tzid: 'Europe/London' } };
+    await openDialog([copyIn('keeper', 'ev-k', { end_tzid: 'Europe/London' })], m);
+    expect(screen.getByText(/^Keine Kopie kann die Änderung bekommen\./).textContent).toContain(
+      'Die Kopie in Behalter bekommt die Zeitzone nicht: dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Ihre Zeiten bleiben.',
+    );
     expect(sent()).toHaveLength(0);
   });
 

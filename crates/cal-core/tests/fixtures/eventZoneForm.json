@@ -1935,6 +1935,140 @@
       }
     },
     {
+      "name": "onto-copy-a-linked-end-goes-with-its-start",
+      "note": "Only the start's zone changed on an event on two clocks: the copy's end stood on its start's clock, so it goes with the start, as the editor moves a linked end (E9).",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "Europe/London"
+        },
+        "changed": [
+          "start_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York"
+      }
+    },
+    {
+      "name": "onto-copy-an-end-of-its-own-stays-where-only-the-start-changed",
+      "note": "Only the start's zone changed: the copy's end has a zone of its own, and keeps it (E7).",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "Europe/London"
+        },
+        "changed": [
+          "start_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Paris",
+          "all_day": false,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "America/New_York",
+        "end_tzid": "Europe/Paris"
+      }
+    },
+    {
+      "name": "onto-copy-a-linked-end-follows-where-the-calendar-keeps-no-end",
+      "note": "T4: the copy's calendar keeps no end zone of its own; its end goes with its start, so it stays on one clock and takes the change.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "Europe/London"
+        },
+        "changed": [
+          "start_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "end_zone": false
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York"
+      }
+    },
+    {
+      "name": "onto-copy-a-single-copy-of-a-new-series-is-refused-k4",
+      "note": "K4: the event became a series with a new start zone; the zone carry asks no copy (its series was no series before), so a single copy is named here.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": true,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": false,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "not_a_series"
+      }
+    },
+    {
+      "name": "onto-copy-a-name-tzdata-does-not-know-is-on-no-clock",
+      "note": "The zones were taken away; a copy on a name tzdata does not know stands on no clock, as in the editor, and is written without them.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": null,
+          "end_tzid": null
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "W. Europe Standard Time",
+          "end_tzid": "W. Europe Standard Time",
+          "all_day": false,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": null,
+        "end_tzid": null
+      }
+    },
+    {
       "name": "onto-copy-a-series-copy-of-a-single-is-refused-k4",
       "note": "K4: the changed event is a single, the copy a series there: the zone does not apply to it.",
       "question": {

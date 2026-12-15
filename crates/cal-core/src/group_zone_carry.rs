@@ -68,8 +68,10 @@
 //!
 //! The end's zone is its own value (E7, DESIGN-event-time-zone.md, stage
 //! 3): where the series' end moved to another clock, the copy's end takes
-//! the series' new end zone, unless it already stands on that clock (120a);
-//! otherwise the copy keeps its own.
+//! the series' new end zone. Where only the start moved, an end on the
+//! copy's start's clock goes with the copy's start, as the editor moves a
+//! linked end (E9); an end of its own stays. An end already on the clock it
+//! would take keeps its own (120a).
 //!
 //! A copy that is no series there, is all-day there, is off the series' days
 //! or whose rule cannot move is refused with that reason (146a); so is one
@@ -198,8 +200,10 @@ pub enum ZoneCarry {
         /// its clock, the series' otherwise; `None` for UTC.
         tzid: Option<String>,
         /// The end's zone it is written with (E7), as spelled: the series'
-        /// new end zone where the series' end moved to another clock and the
-        /// copy's is not on it already, its own otherwise; `None` for UTC.
+        /// new end zone where the series' end moved to another clock, the
+        /// start's where only the start moved and the copy's end stood on
+        /// its start's clock, its own otherwise or where it is on that clock
+        /// already; `None` for UTC.
         end_tzid: Option<String>,
         /// How far, in wall minutes, every occurrence moves; a changed
         /// occurrence's slot moves by it too (95a). Zero where only the end
@@ -588,18 +592,26 @@ pub fn zone_carry(q: &ZoneCarryQuestion) -> ZoneCarry {
     let length = q.new_length_ms.map_or(own_length, |ms| ms.max(0));
     let written_tzid = series_clock_zone(target_tzid).map(str::to_string);
     // The end's zone, its own value (E7): where the series' end moved to
-    // another clock, the copy's end takes its new zone, unless it already
-    // stands on that clock (120a); otherwise the copy keeps its own.
-    let end_moves = !one_clock(
+    // another clock, the copy's end takes its new zone. Where only the
+    // start moved, an end on the copy's start's clock goes with the start,
+    // as the editor moves a linked end (E9); an end of its own stays. An
+    // end already on the clock it would take keeps its own (120a).
+    let series_end_moved = !one_clock(
         q.anchor_before.end_tzid.as_deref(),
         q.anchor_after.end_tzid.as_deref(),
-    ) && !same_clock(
-        q.copy.end_tzid.as_deref(),
-        q.anchor_after.end_tzid.as_deref(),
-        q.today,
     );
-    let written_end = series_clock_zone(if end_moves {
+    let end_follows = !series_end_moved
+        && !keeps_clock
+        && one_clock(q.copy.end_tzid.as_deref(), q.copy.tzid.as_deref());
+    let end_to = if series_end_moved {
         q.anchor_after.end_tzid.as_deref()
+    } else {
+        target_tzid
+    };
+    let end_moves = (series_end_moved || end_follows)
+        && !same_clock(q.copy.end_tzid.as_deref(), end_to, q.today);
+    let written_end = series_clock_zone(if end_moves {
+        end_to
     } else {
         q.copy.end_tzid.as_deref()
     })
@@ -918,6 +930,8 @@ mod contract {
         // and the calendar judges the zones as the editor's save (E4, T4,
         // H3).
         "an-end-that-did-not-change-stays-the-copys",
+        "a-linked-end-goes-with-its-start",
+        "a-linked-end-goes-with-its-start-where-the-calendar-keeps-no-end",
         "the-end-moves-to-its-own-new-zone",
         "a-copy-on-the-new-start-gets-only-the-new-end",
         "an-end-the-calendar-cannot-store",

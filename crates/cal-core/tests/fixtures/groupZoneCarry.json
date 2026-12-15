@@ -2631,7 +2631,51 @@
     },
     {
       "name": "an-end-that-did-not-change-stays-the-copys",
-      "note": "E7: the series' end stayed on London while its start moved to Berlin; a copy on UTC moves its start and keeps its own end.",
+      "note": "E7: the series' end stayed on London while its start moved to Berlin; a copy on UTC with an end of its own on Paris moves its start and keeps its end.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": "Europe/Paris",
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z"
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Paris",
+        "shiftMinutes": 60,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "a-linked-end-goes-with-its-start",
+      "note": "E7 with E9: the series' end stayed on London while its start moved to Berlin; the copy's end stood on its start's clock (UTC), so it goes with the start.",
       "question": {
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
@@ -2668,7 +2712,52 @@
         "end": "2027-01-04T09:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
-        "end_tzid": null,
+        "end_tzid": "Europe/Berlin",
+        "shiftMinutes": 60,
+        "zoneDays": 0
+      }
+    },
+    {
+      "name": "a-linked-end-goes-with-its-start-where-the-calendar-keeps-no-end",
+      "note": "T4: the copy's calendar keeps no end zone of its own; its end goes with its start, so it stays on one clock and is not refused.",
+      "question": {
+        "anchorBefore": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": null,
+          "endTzid": "Europe/London"
+        },
+        "anchorAfter": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "tzid": "Europe/Berlin",
+          "endTzid": "Europe/London"
+        },
+        "appliedStart": "2027-01-04T08:00:00Z",
+        "movedMinutes": 60,
+        "newLengthMs": null,
+        "copy": {
+          "rrule": "FREQ=WEEKLY;BYDAY=MO",
+          "start": "2027-01-04T08:00:00Z",
+          "end": "2027-01-04T09:00:00Z",
+          "exceptions": [],
+          "tzid": null,
+          "endTzid": null,
+          "allDay": false
+        },
+        "timeZones": "all",
+        "endsByDate": false,
+        "today": "2026-11-28T12:00:00Z",
+        "endZone": false
+      },
+      "expect": {
+        "outcome": "changed",
+        "rrule": "FREQ=WEEKLY;BYDAY=MO",
+        "start": "2027-01-04T08:00:00Z",
+        "end": "2027-01-04T09:00:00Z",
+        "exceptions": [],
+        "tzid": "Europe/Berlin",
+        "end_tzid": "Europe/Berlin",
         "shiftMinutes": 60,
         "zoneDays": 0
       }

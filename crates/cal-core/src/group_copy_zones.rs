@@ -1,24 +1,29 @@
 //! The zones a copy takes when a change is carried to it
 //! (DESIGN-event-time-zone.md, stage 3, step 3.6: E12, E7, K4, T10).
 //!
-//! A series' START zone moves its occurrences: a copy takes it with its own
-//! rule and times, or not at all ([`crate::zone_carry`], stage 13 of
-//! DESIGN-series-time-zone.md), and with it the series' end where that
-//! changed too (E7). Every other carried zone names a clock for instants
-//! that stay where they are: a single's start and end (E12), a series' end
-//! that changed alone (E7). A copy takes such a zone as its own editor takes a pick
-//! of it, by the editor's rule ([`crate::event_zones_to_save`]):
+//! A series' START zone moves its occurrences: a series copy takes it with
+//! its own rule and times, or not at all ([`crate::zone_carry`], stage 13 of
+//! DESIGN-series-time-zone.md), and its end with it (E7). Every other
+//! carried zone names a clock for instants that stay where they are: a
+//! single's start and end (E12), a series' end that changed alone (E7). A
+//! copy takes such a zone as its own editor takes a pick of it, by the
+//! editor's rule ([`crate::event_zones_to_save`]):
 //!
 //! - Each edge whose zone changed travels on its own (E7), onto the zone the
-//!   changed event now has there; an edge already on that clock, compared
-//!   canonically, keeps its own spelling (3a, 98a), and an edge whose zone
-//!   did not change keeps its own. A copy turning from all-day to a time of
-//!   day with the changed event takes both of its zones, instead of the
-//!   device's (T10): an all-day row's zones do not count (46a).
+//!   changed event now has there. Where only the start changed, an end on
+//!   the copy's start's clock goes with the start, as the editor moves a
+//!   linked end (E9); an end of its own stays. An edge already on the clock
+//!   it would take, compared canonically, keeps its own spelling (3a, 98a);
+//!   a name tzdata does not know is on none, as in the editor. A copy
+//!   turning from all-day to a time of day with the changed event takes both
+//!   of its zones, instead of the device's (T10): an all-day row's zones do
+//!   not count (46a).
 //! - Row facts first, as for a series (146a): a copy of the other kind (a
 //!   series where the changed event is a single, or a single where it is a
 //!   series, K4), a copy that stays all-day, a copy whose zones are only
-//!   read (`zones_read_only`, H4) does not get the zones.
+//!   read (`zones_read_only`, H4) does not get the zones. K4 is judged here
+//!   also where a series' start zone changed, so a single copy of an event
+//!   that became a series is named.
 //! - A calendar without zones takes the copy without them, and says nothing
 //!   (K7).
 //! - Then the calendar, as the editor's save judges a pick: the start's zone
@@ -40,7 +45,7 @@ use crate::event_zone_form::{
     ZoneSaveRefusal,
 };
 use crate::group_carry::{CarriedZone, CarryField};
-use crate::{one_clock, CalendarZones, ZoneCarryRefusal};
+use crate::{canonical_zone, one_clock, CalendarZones, ZoneCarryRefusal};
 
 /// What one copy gets of the changed event's zones.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -66,10 +71,10 @@ pub enum CopyZones {
 ///   (`CarryableFields::zone`); `None` where it is all-day now, and then no
 ///   zone travels: a copy turning all-day keeps the zones it carries.
 /// - `changed`: the plan's changed fields (`CarryPlan::changed`).
-/// - `repeats`: the changed event is a series after its save. Its start
-///   zone is then [`crate::zone_carry`]'s, and is left out here; so is its
-///   end where the start's zone changed too, as the zone carry takes both
-///   edges then (E7).
+/// - `repeats`: the changed event is a series after its save. Where its
+///   start's zone changed, a series copy's zones are [`crate::zone_carry`]'s
+///   (it moves the occurrences, and the end with them, E7) and answer
+///   `Unchanged` here, unless the copy turns timed with it (T10).
 /// - `copy`: the copy as read; `calendar` its calendar, `None` for every
 ///   default.
 pub fn zones_onto_copy(
@@ -89,17 +94,7 @@ pub fn zones_onto_copy(
     let turns_timed = all_day_changed && copy.all_day;
     let start_changed = changed.contains(&CarryField::StartZone);
     let end_changed = changed.contains(&CarryField::EndZone);
-    let (start, end) = if turns_timed {
-        (true, true)
-    } else if repeats {
-        // A series' start zone moves its occurrences: where it changed,
-        // the zone carry takes both edges (E7), so its end is left here
-        // only where it changed alone.
-        (false, end_changed && !start_changed)
-    } else {
-        (start_changed, end_changed)
-    };
-    if !start && !end {
+    if !turns_timed && !start_changed && !end_changed {
         return CopyZones::Unchanged;
     }
 
@@ -114,6 +109,11 @@ pub fn zones_onto_copy(
         } else {
             ZoneCarryRefusal::NotASeries
         });
+    }
+    // A series' start zone moves its occurrences: where it changed, the zone
+    // carry takes both edges of a series copy (E7).
+    if repeats && start_changed && !turns_timed {
+        return CopyZones::Unchanged;
     }
     // `after` names zones, so the changed event has times: a copy that
     // took the all-day change has them too.
@@ -130,12 +130,30 @@ pub fn zones_onto_copy(
         return CopyZones::Unchanged;
     }
 
-    // The edges picked: those that travel and are not on that clock already.
+    // The edges that travel: each whose zone changed; where only the start
+    // did, an end on the copy's start's clock goes with it (E9).
+    let start = turns_timed || start_changed;
+    let end_follows = !turns_timed
+        && start_changed
+        && !end_changed
+        && one_clock(copy.end_tzid.as_deref(), copy.tzid.as_deref());
+    let end = turns_timed || end_changed || end_follows;
+    let end_to = if end_follows {
+        &after.tzid
+    } else {
+        &after.end_tzid
+    };
+    // The edges picked: those that travel and are not on that clock already
+    // (`kept_on` in the editor: a name tzdata does not know is on none).
     let picked = |travels: bool, own: &Option<String>, to: &Option<String>| {
-        travels && (turns_timed || !one_clock(own.as_deref(), to.as_deref()))
+        let on_it = one_clock(own.as_deref(), to.as_deref())
+            && own
+                .as_deref()
+                .is_none_or(|zone| canonical_zone(zone).is_some());
+        travels && (turns_timed || !on_it)
     };
     let start_picked = picked(start, &copy.tzid, &after.tzid);
-    let end_picked = picked(end, &copy.end_tzid, &after.end_tzid);
+    let end_picked = picked(end, &copy.end_tzid, end_to);
     if !start_picked && !end_picked {
         return CopyZones::Unchanged;
     }
@@ -157,7 +175,7 @@ pub fn zones_onto_copy(
         },
         state: EventZoneState {
             start: edge(start_picked, &after.tzid),
-            end: edge(end_picked, &after.end_tzid),
+            end: edge(end_picked, end_to),
             ..EventZoneState::default()
         },
         ..EventZoneForm::default()
@@ -258,6 +276,93 @@ mod tests {
         );
     }
 
+    /// Where only the start changed, an end on the copy's start's clock
+    /// goes with it, as the editor moves a linked end (E9); an end of its
+    /// own stays. So a copy in a calendar that keeps no end of its own
+    /// follows a start move of an event on two clocks (T4).
+    #[test]
+    fn a_linked_end_goes_with_its_start() {
+        let after = zones(Some(NEW_YORK), Some(LONDON));
+        let start = [CarryField::StartZone];
+        assert_eq!(
+            zones_onto_copy(
+                Some(&after),
+                &start,
+                false,
+                &single(Some(BERLIN), Some(BERLIN)),
+                None
+            ),
+            changed(Some(NEW_YORK), Some(NEW_YORK))
+        );
+        assert_eq!(
+            zones_onto_copy(
+                Some(&after),
+                &start,
+                false,
+                &single(Some(BERLIN), Some("Europe/Paris")),
+                None
+            ),
+            changed(Some(NEW_YORK), Some("Europe/Paris"))
+        );
+        // No zone at either edge is one clock too.
+        assert_eq!(
+            zones_onto_copy(
+                Some(&after),
+                &start,
+                false,
+                &single(None, Some("Etc/UTC")),
+                None
+            ),
+            changed(Some(NEW_YORK), Some(NEW_YORK))
+        );
+        let iphone = calendar(CalendarZones::Every, false, false);
+        assert_eq!(
+            zones_onto_copy(
+                Some(&after),
+                &start,
+                false,
+                &single(Some(BERLIN), Some(BERLIN)),
+                Some(&iphone)
+            ),
+            changed(Some(NEW_YORK), Some(NEW_YORK))
+        );
+        // An end-only change never moves the start.
+        assert_eq!(
+            zones_onto_copy(
+                Some(&after),
+                &[CarryField::EndZone],
+                false,
+                &single(Some(BERLIN), Some(BERLIN)),
+                None
+            ),
+            changed(Some(BERLIN), Some(LONDON))
+        );
+    }
+
+    /// A name tzdata does not know stands on no clock, as in the editor
+    /// (`kept_on`): taking the zone away replaces it, or is refused where
+    /// the calendar cannot take a zone away (H3).
+    #[test]
+    fn a_name_tzdata_does_not_know_is_on_no_clock() {
+        const UNKNOWN: &str = "W. Europe Standard Time";
+        let after = zones(None, None);
+        let copy = single(Some(UNKNOWN), Some(UNKNOWN));
+        assert_eq!(
+            zones_onto_copy(Some(&after), &BOTH, false, &copy, None),
+            changed(None, None)
+        );
+        assert_eq!(
+            zones_onto_copy(
+                Some(&after),
+                &BOTH,
+                false,
+                &copy,
+                Some(&calendar(CalendarZones::Every, true, false))
+            ),
+            refused(ZoneCarryRefusal::KeepsZone)
+        );
+    }
+
     /// A series' start zone moves its occurrences: it is `zone_carry`'s,
     /// and so is the end that changed with it.
     #[test]
@@ -296,6 +401,12 @@ mod tests {
                 &single(None, None),
                 None
             ),
+            refused(ZoneCarryRefusal::NotASeries)
+        );
+        // Also where the event became a series with a new start zone: the
+        // zone carry asks no copy then (its series was no series before).
+        assert_eq!(
+            zones_onto_copy(Some(&after), &BOTH, true, &single(None, None), None),
             refused(ZoneCarryRefusal::NotASeries)
         );
     }

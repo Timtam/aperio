@@ -51,6 +51,8 @@ describe('zoneCarry contract (WebAssembly door and shared shell)', () => {
       // Event zone stage 3 (3.6): the end's zone is its own value (E7), and
       // the calendar judges as the editor's save (E4, T4, H3).
       'an-end-that-did-not-change-stays-the-copys',
+      'a-linked-end-goes-with-its-start',
+      'a-linked-end-goes-with-its-start-where-the-calendar-keeps-no-end',
       'the-end-moves-to-its-own-new-zone',
       'a-copy-on-the-new-start-gets-only-the-new-end',
       'an-end-the-calendar-cannot-store',
