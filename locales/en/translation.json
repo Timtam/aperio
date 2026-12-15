@@ -1647,7 +1647,9 @@
         "all_day": "it is all-day there",
         "a_series": "it is a series there",
         "not_a_series": "it is not a series there",
-        "zones_read_only": "Aperio can only read its time zone there"
+        "zones_read_only": "Aperio can only read its time zone there",
+        "carved_out": "that calendar takes an occurrence changed on its own out of the series, and it keeps the series' time zone",
+        "occurrence_zone": "that calendar keeps an occurrence of a series on the series' time zone"
       },
       "nothingToCarry": "No copy can take the change.",
       "changedWithoutZone": "The copy in {{calendar}} was changed without the time zone: {{reason}}.",

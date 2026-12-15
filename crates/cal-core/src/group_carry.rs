@@ -116,6 +116,13 @@ pub enum ZoneCarryRefusal {
     /// The reader holds it as an occurrence of a series it does not read
     /// (`zones_read_only`, H4): its zones are only read.
     ZonesReadOnly,
+    /// Its occurrence is carved out of its series, whose calendar keeps no
+    /// changed occurrence inside it: the event put in its place stands on
+    /// the series' zones there (K9, E6).
+    CarvedOut,
+    /// Its occurrence stays inside its series, whose calendar keeps it on the
+    /// series' zone (E11).
+    OccurrenceZone,
     /// Its calendar cannot store the changed event's new start zone (E4).
     ZoneNotStorable,
     /// Its calendar cannot store the changed event's new end zone (E4).

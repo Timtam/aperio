@@ -83,6 +83,8 @@ function viaShell(question: EventZoneQuestion): unknown {
         { after: question.after, changed: question.changed, repeats: question.repeats },
         question.copy,
         question.calendar,
+        question.occurrence ?? null,
+        question.device ?? undefined,
       );
   }
 }
@@ -116,7 +118,10 @@ describe('eventZoneForm through the shell', () => {
     expect(() => shell.spelledZone('Europe/Kyiv', { zone: null, unusable: [] })).toThrow(/spell/);
     expect(() => shell.zonesIntoCalendar({ all_day: false }, null)).toThrow(/intoCalendar/);
     expect(() =>
-      shell.zonesOntoCopy({ after: null, changed: [], repeats: false }, { all_day: false }, null),
+      shell.zonesOntoCopy({ after: null, changed: [], repeats: false }, { all_day: false }, null, null, {
+        zone: null,
+        unusable: [],
+      }),
     ).toThrow(/ontoCopy/);
     expect(shell.eventZoneView(formOf('view-a-new-single-takes-the-device-zone'))).toBeNull();
   });

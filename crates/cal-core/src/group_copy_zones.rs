@@ -26,26 +26,48 @@
 //!   that became a series is named.
 //! - A calendar without zones takes the copy without them, and says nothing
 //!   (K7).
+//! - One occurrence of a series copy, paired with a changed occurrence ("Nur
+//!   diesen Termin", 3.8: K5, K9), is asked as the single it is. Its
+//!   calendar keeps it inside the series, or it is carved out as an event of
+//!   its own on its series' zones and does not get the changed ones (K9,
+//!   E6); kept inside, it takes them where its calendar keeps an
+//!   occurrence's zone of its own (E11).
 //! - Then the calendar, as the editor's save judges a pick: the start's zone
 //!   it cannot store, then the end's (E4), two clocks where it keeps no end
 //!   of its own (T4), a zone taken away where it cannot (H3).
 //!
 //! A refused copy still gets the other fields, and the surfaces name it
-//! (146a). The question carries no device: no edge gets the device's zone
-//! (E1 is for a new event).
+//! (146a). No edge gets the device's zone, with one exception (K12): a
+//! single turning timed with the changed event, whose calendar cannot take
+//! the changed event's zones, has times and needs a zone, so it takes the
+//! one a new event takes in its calendar (E1). A series turning timed that
+//! way stays all-day and gets the texts only: its occurrences would move.
 //!
 //! Pinned by `tests/fixtures/eventZoneForm.json` (op `ontoCopy`), which both
 //! surfaces replay through the event zone form's door.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::event_zone_form::{
-    event_zones_to_save, EdgeState, EventZoneCalendar, EventZoneEditor, EventZoneForm,
-    EventZoneNow, EventZoneOpened, EventZoneState, PickedZone, ZoneChanges, ZoneEdge,
-    ZoneSaveRefusal,
+    device_default_zone, event_zones_to_save, EdgeState, EventZoneCalendar, EventZoneDevice,
+    EventZoneEditor, EventZoneForm, EventZoneNow, EventZoneOpened, EventZoneState, PickedZone,
+    ZoneChanges, ZoneEdge, ZoneSaveRefusal,
 };
 use crate::group_carry::{CarriedZone, CarryField};
 use crate::{canonical_zone, one_clock, CalendarZones, ZoneCarryRefusal};
+
+/// How one occurrence of a series copy is written, where a changed
+/// occurrence is carried to it ("Nur diesen Termin", K9): the answer of
+/// `occurrenceWrite` in `shared` for the copy's occurrence, which keeps the
+/// one rule for every surface that writes an occurrence (79b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct CopyOccurrence {
+    /// It stays inside its series: it is a changed occurrence already, or
+    /// its calendar keeps one. Otherwise it is carved out.
+    #[serde(default)]
+    pub in_place: bool,
+}
 
 /// What one copy gets of the changed event's zones.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -61,8 +83,19 @@ pub enum CopyZones {
         tzid: Option<String>,
         end_tzid: Option<String>,
     },
-    /// It does not get the zones; it still gets the other fields.
+    /// It does not get the zones; it still gets the other fields. A series
+    /// turning timed with the changed event stays all-day and gets the texts
+    /// only (K12, 146a).
     Refused { reason: ZoneCarryRefusal },
+    /// A single turning timed with the changed event does not get its zones:
+    /// it is written with the zones a new event takes in its calendar (E1;
+    /// none where there is none), and the surfaces name it with `reason`
+    /// (K12).
+    OnDefault {
+        tzid: Option<String>,
+        end_tzid: Option<String>,
+        reason: ZoneCarryRefusal,
+    },
 }
 
 /// What one copy gets of the changed event's zones (see the module's doc).
@@ -77,12 +110,20 @@ pub enum CopyZones {
 ///   `Unchanged` here, unless the copy turns timed with it (T10).
 /// - `copy`: the copy as read; `calendar` its calendar, `None` for every
 ///   default.
+/// - `occurrence`: where the changed event is one occurrence and the copy a
+///   series ("Nur diesen Termin", K9), how the copy's paired occurrence is
+///   written; `copy` is then that occurrence's row (no rule) and `repeats`
+///   false. `None` for a whole copy.
+/// - `device`: the device, for a single turning timed that its calendar
+///   refuses the changed event's zones (K12, E1).
 pub fn zones_onto_copy(
     after: Option<&CarriedZone>,
     changed: &[CarryField],
     repeats: bool,
     copy: &EventZoneOpened,
     calendar: Option<&EventZoneCalendar>,
+    occurrence: Option<&CopyOccurrence>,
+    device: &EventZoneDevice,
 ) -> CopyZones {
     let refused = |reason| CopyZones::Refused { reason };
     let Some(after) = after else {
@@ -129,6 +170,38 @@ pub fn zones_onto_copy(
     if calendar.time_zones == CalendarZones::NoZone {
         return CopyZones::Unchanged;
     }
+    // A single turning timed has times and needs a zone: where it cannot
+    // take the changed event's, it takes a new event's (K12, E1). A series
+    // stays all-day (`Refused`).
+    let on_default = |reason| {
+        if turns_timed && !copy_repeats {
+            let zone = device_default_zone(Some(&calendar), device).zone;
+            CopyZones::OnDefault {
+                tzid: zone.clone(),
+                end_tzid: zone,
+                reason,
+            }
+        } else {
+            refused(reason)
+        }
+    };
+
+    if let Some(occurrence) = occurrence {
+        // Carved out, the occurrence stands on its series' zones (K9, E6).
+        if !occurrence.in_place {
+            return on_default(ZoneCarryRefusal::CarvedOut);
+        }
+        // Kept inside, it stands on its series' zone where its calendar
+        // keeps none of its own (E11). Turning timed alone it is not named:
+        // its own editor would give it no zone and say nothing (T10).
+        if !calendar.occurrence_zone {
+            return if start_changed || end_changed {
+                refused(ZoneCarryRefusal::OccurrenceZone)
+            } else {
+                CopyZones::Unchanged
+            };
+        }
+    }
 
     // The edges picked: those whose zone changed and that are not on that
     // clock already (`kept_on` in the editor: a name tzdata does not know is
@@ -168,10 +241,12 @@ pub fn zones_onto_copy(
     let form = EventZoneForm {
         editor: EventZoneEditor {
             is_edit: true,
+            // "Nur dieser Termin", the scope's default.
+            is_occurrence: occurrence.is_some(),
             ..EventZoneEditor::default()
         },
         opened: Some(copy.clone()),
-        calendar: Some(calendar),
+        calendar: Some(calendar.clone()),
         now: EventZoneNow {
             rrule: copy.recurrence.as_ref().map(|rule| rule.rrule.clone()),
             all_day: false,
@@ -196,12 +271,13 @@ pub fn zones_onto_copy(
         Some(ZoneSaveRefusal::NotStorable {
             edge: ZoneEdge::End,
             ..
-        }) => refused(ZoneCarryRefusal::EndZoneNotStorable),
+        }) => on_default(ZoneCarryRefusal::EndZoneNotStorable),
         // `Unusable` never: the question changes no times and no rule.
         Some(ZoneSaveRefusal::NotStorable { .. } | ZoneSaveRefusal::Unusable { .. }) => {
-            refused(ZoneCarryRefusal::ZoneNotStorable)
+            on_default(ZoneCarryRefusal::ZoneNotStorable)
         }
-        Some(ZoneSaveRefusal::EndZone) => refused(ZoneCarryRefusal::EndZone),
+        Some(ZoneSaveRefusal::EndZone) => on_default(ZoneCarryRefusal::EndZone),
+        // A copy turning timed never: its all-day row's zones do not count.
         Some(ZoneSaveRefusal::KeepsZone { .. }) => refused(ZoneCarryRefusal::KeepsZone),
     }
 }
@@ -210,6 +286,25 @@ pub fn zones_onto_copy(
 mod tests {
     use super::*;
     use crate::event_zone_form::OpenedRule;
+
+    /// A whole copy, asked without a device (3.6).
+    fn onto(
+        after: Option<&CarriedZone>,
+        changed: &[CarryField],
+        repeats: bool,
+        copy: &EventZoneOpened,
+        calendar: Option<&EventZoneCalendar>,
+    ) -> CopyZones {
+        zones_onto_copy(
+            after,
+            changed,
+            repeats,
+            copy,
+            calendar,
+            None,
+            &EventZoneDevice::default(),
+        )
+    }
 
     const BERLIN: &str = "Europe/Berlin";
     const NEW_YORK: &str = "America/New_York";
@@ -258,7 +353,7 @@ mod tests {
         let after = zones(Some(NEW_YORK), Some(NEW_YORK));
         let copy = single(Some(BERLIN), Some(BERLIN));
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, false, &copy, None),
+            onto(Some(&after), &BOTH, false, &copy, None),
             changed(Some(NEW_YORK), Some(NEW_YORK))
         );
     }
@@ -270,12 +365,12 @@ mod tests {
         let after = zones(Some(BERLIN), Some(LONDON));
         let copy = single(Some("Europe/Vienna"), Some("Europe/Vienna"));
         assert_eq!(
-            zones_onto_copy(Some(&after), &[CarryField::EndZone], false, &copy, None),
+            onto(Some(&after), &[CarryField::EndZone], false, &copy, None),
             changed(Some("Europe/Vienna"), Some(LONDON))
         );
         let copy = series(Some("Europe/Vienna"), Some("Europe/Vienna"));
         assert_eq!(
-            zones_onto_copy(Some(&after), &[CarryField::EndZone], true, &copy, None),
+            onto(Some(&after), &[CarryField::EndZone], true, &copy, None),
             changed(Some("Europe/Vienna"), Some(LONDON))
         );
     }
@@ -289,7 +384,7 @@ mod tests {
         let after = zones(Some(NEW_YORK), Some(LONDON));
         let start = [CarryField::StartZone];
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &start,
                 false,
@@ -299,7 +394,7 @@ mod tests {
             changed(Some(NEW_YORK), Some(NEW_YORK))
         );
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &start,
                 false,
@@ -310,7 +405,7 @@ mod tests {
         );
         // No zone at either edge is one clock too.
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &start,
                 false,
@@ -321,7 +416,7 @@ mod tests {
         );
         let iphone = calendar(CalendarZones::Every, false, false);
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &start,
                 false,
@@ -335,7 +430,7 @@ mod tests {
         // otherwise follow and be refused in this calendar, which cannot take
         // a zone away (H3); the editor's pick changes nothing there.
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &start,
                 false,
@@ -345,7 +440,7 @@ mod tests {
             CopyZones::Unchanged
         );
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&zones(None, Some(LONDON))),
                 &start,
                 false,
@@ -356,7 +451,7 @@ mod tests {
         );
         // An end-only change never moves the start.
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &[CarryField::EndZone],
                 false,
@@ -376,11 +471,11 @@ mod tests {
         let after = zones(None, None);
         let copy = single(Some(UNKNOWN), Some(UNKNOWN));
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, false, &copy, None),
+            onto(Some(&after), &BOTH, false, &copy, None),
             changed(None, None)
         );
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &BOTH,
                 false,
@@ -398,16 +493,16 @@ mod tests {
         let after = zones(Some(NEW_YORK), Some(NEW_YORK));
         let copy = series(Some(BERLIN), Some(BERLIN));
         assert_eq!(
-            zones_onto_copy(Some(&after), &[CarryField::StartZone], true, &copy, None),
+            onto(Some(&after), &[CarryField::StartZone], true, &copy, None),
             CopyZones::Unchanged
         );
         // Both changed: the zone carry takes the end with the start.
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, true, &copy, None),
+            onto(Some(&after), &BOTH, true, &copy, None),
             CopyZones::Unchanged
         );
         assert_eq!(
-            zones_onto_copy(Some(&after), &[CarryField::EndZone], true, &copy, None),
+            onto(Some(&after), &[CarryField::EndZone], true, &copy, None),
             changed(Some(BERLIN), Some(NEW_YORK))
         );
     }
@@ -418,11 +513,11 @@ mod tests {
     fn the_other_kind_does_not_take_the_zones() {
         let after = zones(Some(NEW_YORK), Some(NEW_YORK));
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, false, &series(None, None), None),
+            onto(Some(&after), &BOTH, false, &series(None, None), None),
             refused(ZoneCarryRefusal::ASeries)
         );
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &[CarryField::EndZone],
                 true,
@@ -434,7 +529,7 @@ mod tests {
         // Also where the event became a series with a new start zone: the
         // zone carry asks no copy then (its series was no series before).
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, true, &single(None, None), None),
+            onto(Some(&after), &BOTH, true, &single(None, None), None),
             refused(ZoneCarryRefusal::NotASeries)
         );
     }
@@ -446,12 +541,12 @@ mod tests {
         let after = zones(Some("Europe/Kyiv"), Some("Europe/Kyiv"));
         let copy = single(Some("Europe/Kiev"), Some(BERLIN));
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, false, &copy, None),
+            onto(Some(&after), &BOTH, false, &copy, None),
             changed(Some("Europe/Kiev"), Some("Europe/Kyiv"))
         );
         let copy = single(Some("Europe/Kiev"), Some("Europe/Kiev"));
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, false, &copy, None),
+            onto(Some(&after), &BOTH, false, &copy, None),
             CopyZones::Unchanged
         );
     }
@@ -463,11 +558,11 @@ mod tests {
         let copy = single(Some(BERLIN), Some(BERLIN));
         let after = zones(Some(NEW_YORK), Some(NEW_YORK));
         assert_eq!(
-            zones_onto_copy(Some(&after), &[CarryField::Title], false, &copy, None),
+            onto(Some(&after), &[CarryField::Title], false, &copy, None),
             CopyZones::Unchanged
         );
         assert_eq!(
-            zones_onto_copy(None, &[CarryField::AllDay], false, &copy, None),
+            onto(None, &[CarryField::AllDay], false, &copy, None),
             CopyZones::Unchanged
         );
     }
@@ -483,7 +578,7 @@ mod tests {
             ..single(Some(NEW_YORK), Some(NEW_YORK))
         };
         assert_eq!(
-            zones_onto_copy(
+            onto(
                 Some(&after),
                 &[CarryField::Start, CarryField::AllDay],
                 false,
@@ -493,7 +588,7 @@ mod tests {
             changed(Some(NEW_YORK), Some(NEW_YORK))
         );
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, false, &copy, None),
+            onto(Some(&after), &BOTH, false, &copy, None),
             refused(ZoneCarryRefusal::AllDay)
         );
     }
@@ -507,7 +602,7 @@ mod tests {
             ..single(Some(BERLIN), Some(BERLIN))
         };
         assert_eq!(
-            zones_onto_copy(Some(&after), &BOTH, false, &copy, None),
+            onto(Some(&after), &BOTH, false, &copy, None),
             refused(ZoneCarryRefusal::ZonesReadOnly)
         );
     }
@@ -529,7 +624,7 @@ mod tests {
         let berlin_only = CalendarZones::Only(vec![BERLIN.into()]);
         let copy = single(Some(BERLIN), Some(BERLIN));
         let ask = |after: &CarriedZone, calendar: &EventZoneCalendar| {
-            zones_onto_copy(Some(after), &BOTH, false, &copy, Some(calendar))
+            onto(Some(after), &BOTH, false, &copy, Some(calendar))
         };
         assert_eq!(
             ask(
@@ -572,6 +667,241 @@ mod tests {
                 &calendar(CalendarZones::Every, false, false)
             ),
             changed(Some(NEW_YORK), Some(NEW_YORK))
+        );
+    }
+
+    const TOKYO: &str = "Asia/Tokyo";
+
+    fn device(zone: &str) -> EventZoneDevice {
+        EventZoneDevice {
+            zone: Some(zone.into()),
+            unusable: Vec::new(),
+        }
+    }
+
+    /// A calendar that keeps a changed occurrence inside its series, and its
+    /// zone with it (CalDAV, Google), or not.
+    fn occurrence_calendar(occurrence_zone: bool) -> EventZoneCalendar {
+        EventZoneCalendar {
+            occurrence_zone,
+            ..EventZoneCalendar::default()
+        }
+    }
+
+    const IN_PLACE: CopyOccurrence = CopyOccurrence { in_place: true };
+    const CARVED_OUT: CopyOccurrence = CopyOccurrence { in_place: false };
+
+    /// "Nur diesen Termin" (K5, K9): the copy's paired occurrence, asked as
+    /// the single it is.
+    fn onto_occurrence(
+        after: &CarriedZone,
+        changed: &[CarryField],
+        copy: &EventZoneOpened,
+        calendar: &EventZoneCalendar,
+        occurrence: CopyOccurrence,
+    ) -> CopyZones {
+        zones_onto_copy(
+            Some(after),
+            changed,
+            false,
+            copy,
+            Some(calendar),
+            Some(&occurrence),
+            &device(BERLIN),
+        )
+    }
+
+    /// K5, K9, E11: an occurrence kept inside its series takes the zones
+    /// where its calendar keeps an occurrence's own; one carved out stands
+    /// on its series' zones; one kept on its series' zone is named.
+    #[test]
+    fn an_occurrence_takes_the_zones_where_its_series_keeps_them() {
+        let after = zones(Some(NEW_YORK), Some(NEW_YORK));
+        let copy = single(Some(BERLIN), Some(BERLIN));
+        assert_eq!(
+            onto_occurrence(&after, &BOTH, &copy, &occurrence_calendar(true), IN_PLACE),
+            changed(Some(NEW_YORK), Some(NEW_YORK))
+        );
+        assert_eq!(
+            onto_occurrence(&after, &BOTH, &copy, &occurrence_calendar(true), CARVED_OUT),
+            refused(ZoneCarryRefusal::CarvedOut)
+        );
+        assert_eq!(
+            onto_occurrence(&after, &BOTH, &copy, &occurrence_calendar(false), IN_PLACE),
+            refused(ZoneCarryRefusal::OccurrenceZone)
+        );
+    }
+
+    /// The order: the row's facts, then a calendar without zones (K7), then
+    /// a carve-out (K9) before the series' zone (E11), then the calendar.
+    #[test]
+    fn an_occurrence_is_judged_in_order() {
+        let after = zones(Some(NEW_YORK), Some(NEW_YORK));
+        let all_day = EventZoneOpened {
+            all_day: true,
+            ..single(None, None)
+        };
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &BOTH,
+                &all_day,
+                &occurrence_calendar(false),
+                CARVED_OUT
+            ),
+            refused(ZoneCarryRefusal::AllDay)
+        );
+        let copy = single(Some(BERLIN), Some(BERLIN));
+        let no_zones = EventZoneCalendar {
+            time_zones: CalendarZones::NoZone,
+            ..occurrence_calendar(false)
+        };
+        assert_eq!(
+            onto_occurrence(&after, &BOTH, &copy, &no_zones, CARVED_OUT),
+            CopyZones::Unchanged
+        );
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &BOTH,
+                &copy,
+                &occurrence_calendar(false),
+                CARVED_OUT
+            ),
+            refused(ZoneCarryRefusal::CarvedOut)
+        );
+        let berlin_only = EventZoneCalendar {
+            time_zones: CalendarZones::Only(vec![BERLIN.into()]),
+            ..occurrence_calendar(true)
+        };
+        assert_eq!(
+            onto_occurrence(&after, &BOTH, &copy, &berlin_only, IN_PLACE),
+            refused(ZoneCarryRefusal::ZoneNotStorable)
+        );
+        // No zone changed: nothing is said, wherever the occurrence goes.
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &[CarryField::Title],
+                &copy,
+                &occurrence_calendar(false),
+                CARVED_OUT
+            ),
+            CopyZones::Unchanged
+        );
+    }
+
+    /// T10 against E11: an occurrence kept on its series' zone that turns
+    /// timed gets no zone and no sentence, as its own editor; one carved out
+    /// is a single and takes a new event's zone (K12).
+    #[test]
+    fn an_occurrence_turning_timed() {
+        let after = zones(Some(NEW_YORK), Some(NEW_YORK));
+        let all_day = EventZoneOpened {
+            all_day: true,
+            ..single(None, None)
+        };
+        let turning = [CarryField::Start, CarryField::End, CarryField::AllDay];
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &turning,
+                &all_day,
+                &occurrence_calendar(false),
+                IN_PLACE
+            ),
+            CopyZones::Unchanged
+        );
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &turning,
+                &all_day,
+                &occurrence_calendar(true),
+                IN_PLACE
+            ),
+            changed(Some(NEW_YORK), Some(NEW_YORK))
+        );
+        assert_eq!(
+            onto_occurrence(
+                &after,
+                &turning,
+                &all_day,
+                &occurrence_calendar(true),
+                CARVED_OUT
+            ),
+            CopyZones::OnDefault {
+                tzid: Some(BERLIN.into()),
+                end_tzid: Some(BERLIN.into()),
+                reason: ZoneCarryRefusal::CarvedOut,
+            }
+        );
+    }
+
+    /// K12: a single turning timed whose calendar cannot take the changed
+    /// event's zones takes a new event's (E1), none where its calendar
+    /// cannot store the device's either; a series stays all-day.
+    #[test]
+    fn a_single_turning_timed_takes_a_new_events_zone() {
+        let after = zones(Some(NEW_YORK), Some(NEW_YORK));
+        let turning = [CarryField::Start, CarryField::End, CarryField::AllDay];
+        let berlin_only = calendar(CalendarZones::Only(vec![BERLIN.into()]), true, true);
+        let all_day = EventZoneOpened {
+            all_day: true,
+            ..single(None, None)
+        };
+        let ask = |copy: &EventZoneOpened, repeats: bool, at: &str| {
+            zones_onto_copy(
+                Some(&after),
+                &turning,
+                repeats,
+                copy,
+                Some(&berlin_only),
+                None,
+                &device(at),
+            )
+        };
+        assert_eq!(
+            ask(&all_day, false, BERLIN),
+            CopyZones::OnDefault {
+                tzid: Some(BERLIN.into()),
+                end_tzid: Some(BERLIN.into()),
+                reason: ZoneCarryRefusal::ZoneNotStorable,
+            }
+        );
+        assert_eq!(
+            ask(&all_day, false, TOKYO),
+            CopyZones::OnDefault {
+                tzid: None,
+                end_tzid: None,
+                reason: ZoneCarryRefusal::ZoneNotStorable,
+            }
+        );
+        let all_day_series = EventZoneOpened {
+            all_day: true,
+            ..series(None, None)
+        };
+        assert_eq!(
+            ask(&all_day_series, true, BERLIN),
+            refused(ZoneCarryRefusal::ZoneNotStorable)
+        );
+        // Two clocks where its calendar keeps no end of its own (T4).
+        let no_end = calendar(CalendarZones::Every, false, true);
+        assert_eq!(
+            zones_onto_copy(
+                Some(&zones(Some(NEW_YORK), Some(LONDON))),
+                &turning,
+                false,
+                &all_day,
+                Some(&no_end),
+                None,
+                &device(BERLIN),
+            ),
+            CopyZones::OnDefault {
+                tzid: Some(BERLIN.into()),
+                end_tzid: Some(BERLIN.into()),
+                reason: ZoneCarryRefusal::EndZone,
+            }
         );
     }
 }

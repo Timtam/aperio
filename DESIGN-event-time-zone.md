@@ -1,7 +1,7 @@
 # Zeitzone jedes Termins — Entwurf
 
 Status: **entschieden (2026-12-01), Stufe 1 gebaut (2026-12-06), Stufe 2
-gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K7, 2026-12-14; K8 und K9,
+gebaut (2026-12-14), Stufe 3 entschieden (K1 bis K7, 2026-12-14; K8 bis K13,
 2026-12-15) und im Bau, Live-Messungen offen.** Erledigt: T11 (die
 Termin-Typen werden erzeugt, 2026-12-04); T1, T5 und T6 (die Zone liegt am
 Termin, Migration 0053, Sync mit Schema-Version 3 und App 0.3.0, Konfliktdialog;
@@ -59,7 +59,7 @@ und 13. Dezember) fragen ihn auf beiden Geräten auch die Formulare zum
 Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
-bis K7, 14. Dezember; K8 und K9, 15. Dezember) und in zehn Schritten
+bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
 geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.7 sind gebaut (3.7 in
 3.7a und 3.7b), offen sind 3.8 bis 3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
@@ -3275,6 +3275,43 @@ K5 nicht):
   Bisher löste das Mitziehen jedes Vorkommen heraus, obwohl
   `occurrenceWrite` die Gruppe schon als Aufrufer nennt.
 
+K10 bis K13 kamen aus der Kartierung für 3.8 (wf_a731519d-396, nur
+lesend). Sie zeigte, dass das Mitziehen bei „Nur diesen Termin“ jede Kopie
+am Platz des geänderten Termins herauslöst: Ein Einzeltermin bekam einen
+zweiten Termin daneben und eine Fehlermeldung, eine Serie ohne Termin an
+diesem Tag einen neuen, eine Kopie zu einer anderen Uhrzeit ein Duplikat.
+
+- **K10 — Ein Einzeltermin wird wie der geänderte Termin geschrieben**
+  (Toni, 2026-12-15, per Rückfrage, nach Empfehlung). Ist eine Kopie bei
+  „Nur diesen Termin“ ein Einzeltermin und liegt sie höchstens 12 Stunden
+  neben dem geänderten Vorkommen, bekommt sie die Änderung samt Zonen wie
+  ein Einzeltermin: Beide sind ein einzelner Termin, K4 trennt nur eine
+  Serie von einem Einzeltermin. Liegt sie weiter weg, gilt K11. Verworfen:
+  die Felder ohne Zone (K4 wörtlich); nichts schreiben und nur nennen.
+- **K11 — Eine Serie ohne Termin an dieser Stelle bekommt nichts** (Toni,
+  2026-12-15, per Rückfrage, nach Empfehlung). Hat eine Kopie bei „Nur
+  diesen Termin“ kein Vorkommen höchstens 12 Stunden neben dem geänderten
+  (ein anderes Muster, dort gelöscht, weiter weg), schreibt das Mitziehen
+  nichts und nennt sie einmal, ohne „Erneut versuchen“, das nie gelingen
+  könnte. Verworfen: wie bisher ein neuer Termin zur Zeit des geänderten
+  und eine Ausnahme, die nichts trifft.
+- **K12 — Eine ganztägige Kopie mit neuen Uhrzeiten, deren Kalender die
+  Zone nicht nehmen kann** (Toni, 2026-12-15, per Rückfrage, nach
+  Empfehlung). Ein Einzeltermin bekommt die Uhrzeiten auf der Zone, die
+  ein neuer Termin in seinem Kalender bekäme (E1, keine, wo es keine gibt),
+  und wird genannt; die geänderten Zeiten bleiben so erhalten (E12). Eine
+  Serie bleibt ganztägig, bekommt nur die Texte und wird genannt, damit
+  ihre Termine nicht wandern (146a). Verworfen: jede solche Kopie bleibt
+  ganztägig; die Zone des Geräts ohne Prüfung wie vor T10.
+- **K13 — Ein Einzeltermin beim Rest mit neuer Zone bekommt deine
+  Verschiebung** (Toni, 2026-12-15, per Rückfrage, nach Empfehlung).
+  Ändert „Diesen und alle folgenden“ die Zone, bekommt eine Kopie, die ein
+  Einzeltermin ist, die Verschiebung, die du selbst gemacht hast (gemessen
+  von dem Beginn, auf den die Antwort zur Zone die Serie legt), und die
+  Texte, wie ohne Zonenwechsel; die Zone bekommt sie nicht (K4), und die
+  Frage nennt sie. Verworfen: nur die Texte wie beim Ändern der ganzen
+  Serie.
+
 Ohne Rückfrage festgelegt (Toni kann es ändern):
 
 - **Neue Termine außerhalb des Editors** (Schnell-Hinzufügen auf beiden
@@ -3334,9 +3371,10 @@ zusammen:
 - **3.7 — Die Zone des Rests ist wählbar (K8),** auf beiden Geräten, in
   Teilschritten (seit 2026-12-15; bis dahin hieß 3.7 das Mitziehen bei
   Vorkommen, die Schritte danach rücken um eins).
-- **3.8 — Mitziehen im Kern: Vorkommen und ab einem Vorkommen (K5, K9).**
+- **3.8 — Mitziehen im Kern: Vorkommen und ab einem Vorkommen (K5, K9
+  bis K13).**
 - **3.9 — Editoren und Mitzieh-Dialoge auf beiden Geräten (E12, K4, K5,
-  K9).**
+  K9 bis K13).**
 - **3.10 — Abschluss:** Status, Hilfe, TODO, `git grep -n -i -E "stage
   3|Stufe 3|until stage"` ohne vorläufigen Verweis.
 
@@ -3840,6 +3878,50 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     `occurrence_zone`) lehnt 26a nichts ab. Die beiden Tests dazu prüfen
     jetzt, dass der Rest auf der gewählten Zone speichert. Das Zurücksetzen
     bleibt, damit eine spätere Antwort vom Stand vor der ersten aus misst.
+
+**3.8 gebaut, Mitziehen im Kern zu einem Vorkommen und ab einem Vorkommen
+(K5, K9 bis K13):** in drei Schritten, ohne Aufrufer; die Dialoge folgen
+mit 3.9.
+
+- **3.8a, das Urteil über ein Vorkommen einer Kopie.** `zones_onto_copy`
+  (Frage `ontoCopy`) nimmt zwei neue Angaben, beide mit Vorgabe, also ohne
+  neue Tür. `occurrence` sagt für eine Serie als Kopie bei „Nur diesen
+  Termin“, ob ihr Vorkommen in der Serie bleibt (`in_place`, K9); `device`
+  ist das Gerät für K12. Das Vorkommen wird als der Einzeltermin gefragt,
+  der es ist. Die Reihenfolge: die Fakten der Zeile (ganztägig, H4), ein
+  Kalender ohne Zonen (K7, still), herausgelöst (`carved_out`, K9: der
+  Termin an seiner Stelle steht auf den Zonen der Serie, E6), in der Serie
+  ohne eigene Zone (`occurrence_zone`, E11), dann der Kalender wie beim
+  Speichern im Editor (E4, T4, H3). Neu ist die Antwort `onDefault` (K12):
+  Ein Einzeltermin, der mit dem geänderten Termin Uhrzeiten bekommt und
+  dessen Kalender dessen Zonen nicht nehmen kann, bekommt die Zone eines
+  neuen Termins in seinem Kalender (`device_default_zone`) und wird mit dem
+  Grund genannt; eine Serie bleibt bei `refused`. `ZoneCarryRefusal` hat
+  zwei neue Gründe mit Sätzen, und ein Test hält fest, dass jeder Grund
+  außer dem der Regel einen Satz hat: Der Schlüssel wird aus dem Grund
+  gebaut, und ein fehlender würde als Schlüssel vorgelesen.
+  `eventZoneForm.json` hat neun neue Zeilen.
+
+Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Ob ein Vorkommen in der Serie bleibt, sagt `occurrenceWrite`** in
+    `shared`, wie für jeden anderen Weg, der ein Vorkommen schreibt (79b).
+    Der Kern bekommt nur das Ergebnis, weder `stores_occurrence_exceptions`
+    noch die Ids geänderter Termine.
+  - **Herausgelöst kommt vor E11.** Ein schon geänderter Termin bei
+    Exchange wird mit seiner eigenen Id an Ort und Stelle geschrieben und
+    bekommt die Zone nicht (E11); ein noch nicht geänderter wird
+    herausgelöst (K9).
+  - **Ein Vorkommen in der Serie ohne eigene Zone, das nur Uhrzeiten
+    bekommt,** bekommt keine Zone und wird nicht genannt, wie in seinem
+    eigenen Editor (T10 gegen E11): Es steht auf der Zone der Serie.
+    Genannt wird es nur, wo sich eine Zone geändert hat.
+  - **Ein herausgelöstes ganztägiges Vorkommen, das Uhrzeiten bekommt,** ist
+    ein Einzeltermin und bekommt nach K12 die Zone eines neuen Termins:
+    Seine Serie hat dort keine Zonen.
+  - **Die Sätze zu K4 und K12 und der Satz ohne „Ihre Zeiten bleiben“**
+    kommen mit 3.9 in die Dialoge, wo sie gebraucht werden. 3.8a bringt nur
+    die Sätze der beiden neuen Gründe, weil deren Schlüssel aus dem Grund
+    gebaut wird.
 
 ## Fallen, die still etwas kaputt machen würden
 

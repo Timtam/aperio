@@ -165,7 +165,7 @@ pub use group_carry::{
     occurrence_carry_fields, occurrence_carry_fields_json, plan_carry, plan_carry_json,
     CarriedZone, CarryField, CarryPlan, CarryTarget, CarryableFields, ZoneCarryRefusal,
 };
-pub use group_copy_zones::{zones_onto_copy, CopyZones};
+pub use group_copy_zones::{zones_onto_copy, CopyOccurrence, CopyZones};
 pub use group_suggestion::{
     find_group_suggestions, find_group_suggestions_json, is_meeting_calendar, suggest_group_mate,
     suggest_group_mate_json, GroupSuggestion, SuggestibleEvent, MEETINGS_CALENDAR_SUFFIX,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import contract from '../../crates/cal-core/tests/fixtures/groupZoneCarry.json';
+import de from '../../locales/de/translation.json';
 import {
   carryFieldNames,
   carryTargetKey,
@@ -15,6 +16,7 @@ import {
   type EventGroup,
   type ZoneCarry,
   type ZoneCarryQuestion,
+  type ZoneCarryRefusal,
   type ZoneSeriesRefused,
 } from '@aperio/shared';
 
@@ -297,6 +299,30 @@ describe('the reason a series does not get the zone (zoneRefusalText)', () => {
     expect(zoneRefusalText(refusal(skippedTime), to('Europe/Berlin'), t)).toBe(
       'dialogs.moveScope.refusal.skipped_time {"clock":"Berlin"}',
     );
+  });
+
+  // The key is built from the reason, so a reason the core gains (3.8:
+  // `carved_out`, `occurrence_zone`) without a sentence would be read out as
+  // its key. Every reason but the rule's, which says its own, is listed here,
+  // and the compiler holds the list to the core's (the locales test holds
+  // English to German).
+  const SAID: Record<Exclude<ZoneCarryRefusal, 'rule_cannot_move'>, true> = {
+    not_a_series: true,
+    a_series: true,
+    all_day: true,
+    zones_read_only: true,
+    carved_out: true,
+    occurrence_zone: true,
+    zone_not_storable: true,
+    end_zone_not_storable: true,
+    end_zone: true,
+    keeps_zone: true,
+    off_pattern: true,
+  };
+
+  it.each(Object.keys(SAID))('has a sentence for %s', (reason) => {
+    const sentences = de.dialogs.eventGroupCarry.zoneRefusal as Record<string, string>;
+    expect(sentences[reason], reason).toEqual(expect.any(String));
   });
 });
 

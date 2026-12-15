@@ -1079,6 +1079,8 @@ mod tests {
             "an-instant-that-is-not-rfc-3339-answers-null",
             "into-calendar-a-zone-the-list-lacks-is-refused",
             "onto-copy-a-single-takes-both-zones",
+            "onto-copy-an-occurrence-carved-out-is-refused-k9",
+            "onto-copy-a-single-turning-timed-takes-a-new-events-zone-k12",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),
