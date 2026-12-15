@@ -315,11 +315,12 @@ export function EventGroupCarryDialog({
       }),
     [plan, scope, after, zoneMove, zoneVerdicts, copyZones, occurrences],
   );
-  /** The offer's message, the question, then how far the copies move and
-   *  how many do not get the zone (one element, so the dialog's
-   *  description says all of it); and why each copy that does not get the
-   *  zone does not, as the offer says it before the carry. One text for
-   *  both surfaces (`carryOfferText`). */
+  /** The offer's message, the question, then how far the copies move, how
+   *  many do not get the zone and how many have no occurrence there (one
+   *  element, so the dialog's description says all of it); and why each
+   *  copy that does not get the change or the zone does not, as the offer
+   *  says it before the carry. One text for both surfaces
+   *  (`carryOfferText`). */
   const { offerMessage, zoneReasons } = useMemo(
     () =>
       carryOfferText({
@@ -383,7 +384,8 @@ export function EventGroupCarryDialog({
     // the report says why (77a).
     const lockedOut: CarryTarget[] = [];
     // Copies that did not get the zone, with their reason (146a): written
-    // without it, or not changed. Named in the report, never retried.
+    // without it, or not changed; and, for "Nur diesen Termin", the copies
+    // with no occurrence there (K11). Named in the report, never retried.
     const zoneLines: string[] = [];
     // The day this pass asks each copy on, for the rule groups (120a).
     const today = new Date().toISOString();
@@ -1224,8 +1226,9 @@ export function EventGroupCarryDialog({
           </FocusableNote>
         ))}
 
-      {/* The copies that will not get the zone, each with its reason (146a),
-          before the user decides — as the read-only ones below. */}
+      {/* The copies that will not get the zone, or have no occurrence there
+          (K11), each with its reason (146a), before the user decides — as
+          the read-only ones below. */}
       {!outcome &&
         !nothingToCarry &&
         zoneReasons.map((reason) => (
@@ -1257,8 +1260,9 @@ export function EventGroupCarryDialog({
         </FocusableNote>
       ))}
 
-      {/* The copies that did not get the zone, as the passes said them: never
-          offered again, so named here. */}
+      {/* The copies that did not get the zone, or had no occurrence there
+          (K11), as the passes said them: never offered again, so named
+          here. */}
       {zoneNotes.map((note) => (
         <FocusableNote key={note} className="form__hint form__hint--warning">
           {note}

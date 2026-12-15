@@ -56,15 +56,8 @@ export function carryQuestion(input: {
   const skipped = plan.skipped.map((target) =>
     t('dialogs.eventGroupCarry.skipped', { calendar: calendarName(target.calendar_id) }),
   );
-  if (offer?.nothingToCarry) {
-    return {
-      nothingToCarry: true,
-      message: [t('dialogs.eventGroupCarry.nothingToCarry'), ...zoneReasons, ...skipped].join(' '),
-    };
-  }
-  const targets = (offer?.targets ?? plan.targets).map((target) =>
-    t('dialogs.eventGroupCarry.target', { calendar: calendarName(target.calendar_id) }),
-  );
+  // Which occurrences it is about, as the screen says it after the message,
+  // whether or not there is anything to ask.
   const about =
     scope === 'series'
       ? []
@@ -75,6 +68,17 @@ export function carryQuestion(input: {
               : 'dialogs.eventGroupCarry.scopeOccurrence',
           ),
         ];
+  if (offer?.nothingToCarry) {
+    return {
+      nothingToCarry: true,
+      message: [t('dialogs.eventGroupCarry.nothingToCarry'), ...zoneReasons, ...skipped, ...about].join(
+        ' ',
+      ),
+    };
+  }
+  const targets = (offer?.targets ?? plan.targets).map((target) =>
+    t('dialogs.eventGroupCarry.target', { calendar: calendarName(target.calendar_id) }),
+  );
   return {
     nothingToCarry: false,
     message: [offerMessage, ...about, ...targets, ...zoneReasons, ...skipped].join('\n'),

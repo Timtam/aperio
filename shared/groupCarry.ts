@@ -89,9 +89,11 @@ import type { ZoneCarryRefusal } from './generated/ZoneCarryRefusal';
 /**
  * Which occurrences an edit — and therefore its carry — is about.
  *
- * `series` updates each copy's row. `occurrence` does to each copy what the
- * edit did to the anchor: EXDATE the series at that instant and put a
- * standalone event in its place. `future` splits each copy's own series at the
+ * `series` updates each copy's row. `occurrence` writes the edit into each
+ * copy's own matching occurrence (3.9b, `occurrenceCarryFor`): inside its
+ * series where its calendar keeps a changed occurrence, else carved out at
+ * its own slot; a single copy near it as that single; nothing where its
+ * series has none there. `future` splits each copy's own series at the
  * same point, the way the anchor's was split — an update there would move
  * EVERY occurrence of that copy because one of them was edited, which is the
  * outcome the scope question exists to prevent.
@@ -421,14 +423,17 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
   };
   if (!copy.recurrence?.rrule) {
     // A single is its own only occurrence: the same appointment where it
-    // stands near the changed one (K10), or near where that stood before
-    // this edit (an earlier carry moved it there).
+    // stands near the changed one (K10), near where that stood before this
+    // edit (an earlier carry moved it there), or near where it stands now
+    // (this carry wrote it already, and the answer was lost: a retry writes
+    // it again rather than name it as having none).
     const own = Date.parse(copy.start);
     if (!Number.isFinite(own)) return { kind: 'none', reason: 'unreadable' };
     const single = { at: own, allDay: copy.all_day };
     const near =
       pairs(single, { at, allDay: slotAllDay }) ||
-      pairs(single, { at: Date.parse(before.start), allDay: before.all_day });
+      pairs(single, { at: Date.parse(before.start), allDay: before.all_day }) ||
+      pairs(single, { at: Date.parse(after.start), allDay: after.all_day });
     if (!near) return { kind: 'none', reason: 'no_occurrence' };
     const row = build(copy, copy.start);
     if (row === null) return { kind: 'none', reason: 'unreadable' };
@@ -954,8 +959,8 @@ export function textFields(changed: readonly CarryField[]): CarryField[] {
   return changed.filter((field) => TEXT_FIELDS.includes(field));
 }
 
-/** What the offer after a zone change says and does, from the plan and each
- *  copy's verdict. */
+/** What the offer says and does, from the plan and each copy's verdict:
+ *  after a zone change, or for "Nur diesen Termin" (3.9b). */
 export interface ZoneOffer {
   /** Whose verdicts it was made from: a series' zone moved and each copy
    *  was asked of `zone_carry` (`series`, stage 13), each copy was asked
@@ -965,9 +970,10 @@ export interface ZoneOffer {
   from: 'series' | 'copies' | 'occurrences';
   /** The copies the carry goes to: every writable copy but those it would
    *  write nothing to — one already standing as the series does
-   *  (`unchanged`) or that is no series there, with no text field changed.
-   *  A refused series stays: it gets the text fields, or its reason is
-   *  reported. */
+   *  (`unchanged`) or that is no series there, with no text field changed,
+   *  or, for "Nur diesen Termin", one with no occurrence there
+   *  (`noOccurrence`, K11). A refused series stays: it gets the text
+   *  fields, or its reason is reported. */
   targets: CarryTarget[];
   /** The copies that do not get the zone, with their verdict (146a). */
   refused: { target: CarryTarget; verdict: ZoneRefusedFor }[];
@@ -1299,8 +1305,9 @@ export async function copyZonesBeforeOffer<C>(input: {
 /**
  * The offer a carry makes, for both surfaces: from each copy's `zone_carry`
  * verdict where a series' start zone moved (stage 13), from each copy's
- * `copyZonesVerdict` where the editor asked them (3.9a), `null` where no
- * zone is part of the carry.
+ * `copyZonesVerdict` where the editor asked them (3.9a), from each copy's
+ * kind for "Nur diesen Termin" where the editor asked them (3.9b,
+ * `occurrenceOffer`); `null` otherwise: every writable copy is offered.
  */
 export function carryOfferFor(input: {
   plan: CarryPlan;
@@ -1442,11 +1449,13 @@ const TIME_FIELDS: readonly CarryField[] = ['start', 'end', 'all_day'];
 
 /**
  * What the carry question says (DESIGN-event-groups.md, Stufe 2), for both
- * surfaces: the question with how far the copies move and how many do not
- * get the zone (`offerMessage`), and why each copy that does not get the
- * zone does not (`zoneReasons`): the copies refused with their reason, the
- * singles on a new event's zone (K12), then the copies of the other kind
- * (K4). `zonesTo` is the changed event's zones now, named by their city;
+ * surfaces: the question with how far the copies move, how many do not get
+ * the zone and how many have no occurrence there (`offerMessage`), and why
+ * each copy that does not get the change or the zone does not
+ * (`zoneReasons`): the copies refused with their reason, the singles on a
+ * new event's zone (K12), the copies of the other kind (K4), then the
+ * copies with no occurrence there (K11, 3.9b). `zonesTo` is the changed
+ * event's zones now, named by their city;
  * `ownClock` where the changed event is a single, whose edge without a zone
  * stands on the device's clock, not on UTC.
  */

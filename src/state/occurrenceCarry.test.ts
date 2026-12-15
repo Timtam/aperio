@@ -278,6 +278,32 @@ describe('occurrenceCarryFor', () => {
     });
   });
 
+  it('finds a single this carry wrote already, its answer lost (K10)', () => {
+    // The occurrence moved to Tuesday; the first pass moved the single there
+    // and lost the answer. A retry reads it a day from the slot and from
+    // where the occurrence stood, and writes it again.
+    const written = copy({
+      id: 'single-1',
+      start: '2026-08-25T08:00:00.000Z',
+      end: '2026-08-25T09:00:00.000Z',
+      recurrence: null,
+    });
+    const carry = occurrenceCarryFor({
+      copy: written,
+      slot: SLOT,
+      slotAllDay: false,
+      rows: [],
+      calendar: carvesOut,
+      before: before(),
+      after: after({ start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z', zone: undefined }),
+      changed: ['start', 'end'],
+    });
+    expect(carry).toMatchObject({
+      kind: 'single',
+      row: { id: 'single-1', start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z' },
+    });
+  });
+
   it('gives a copy at its own hour both new instants where only one edge changed', () => {
     // An hour later than the changed one, which now ends at 08:30: its own
     // start with that end would end before it starts.

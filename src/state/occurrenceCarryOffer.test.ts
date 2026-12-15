@@ -135,6 +135,8 @@ describe('what the offer of "Nur diesen Termin" says (carryOfferText)', () => {
       calendarName,
       t: de,
     });
+    // The question counts the one copy written, not the one left alone.
+    expect(offerMessage).toContain('ein weiteres Mal');
     expect(offerMessage).toContain('Eine Kopie hat dort keinen Termin.');
     expect(offerMessage).not.toContain('Zeitzone');
     expect(zoneReasons).toEqual([
@@ -227,7 +229,15 @@ describe("whether the changed occurrence's series is all-day (seriesAllDayOf)", 
   const kept = { ...master, id: overrideIdFor('ev-a', '2026-08-24T00:00:00.000Z'), recurrence: null, all_day: false };
 
   it("reads the series of an occurrence the provider keeps changed, its own where that fails", async () => {
-    expect(await seriesAllDayOf(kept, async () => master)).toBe(true);
+    const asked: string[][] = [];
+    expect(
+      await seriesAllDayOf(kept, async (eventId, calendarId) => {
+        asked.push([eventId, calendarId]);
+        return eventId === 'ev-a' ? master : kept;
+      }),
+    ).toBe(true);
+    // Its series, in its calendar: not the occurrence itself.
+    expect(asked).toEqual([['ev-a', kept.calendar_id]]);
     expect(await seriesAllDayOf(kept, async () => null)).toBe(false);
     expect(
       await seriesAllDayOf(kept, async () => {

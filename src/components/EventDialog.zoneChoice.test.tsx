@@ -1112,6 +1112,9 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
       target: { value: 'Abendrunde neu' },
     });
+    // Made all-day: the slot is still where the timed series put it, so
+    // the series as opened says how it pairs, not the occurrence as saved.
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
     save();
     await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
     const { scope, occurrence, occurrences } = openEventGroupCarry.mock.calls[0][0] as {

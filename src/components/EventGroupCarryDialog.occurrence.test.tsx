@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { carryTargetKey, overrideIdFor, type EventGroup, type OccurrenceCopiesAsked } from '@aperio/shared';
+import {
+  carryTargetKey,
+  cutoffDay,
+  overrideIdFor,
+  type EventGroup,
+  type OccurrenceCopiesAsked,
+} from '@aperio/shared';
 
 import type { Calendar } from '../api/types';
 
@@ -312,6 +318,8 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     await carry();
     const none = /Die Kopie in Privat hat keinen Termin, der diesem entspricht|The copy in Privat has no occurrence matching this one/;
     await waitFor(() => expect(announced.some((line) => none.test(line))).toBe(true));
+    // Not counted as written.
+    expect(announced.find((line) => none.test(line))).toMatch(/^0 Kopien aktualisiert\.|^0 copies updated\./);
     expect(calls('update_event')).toHaveLength(0);
     expect(calls('create_event')).toHaveLength(0);
     expect(calls('add_event_exdate')).toHaveLength(0);
@@ -342,6 +350,22 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(Date.parse(String(Object.values(skip).find((value) => typeof value === 'string' && value.includes('T'))))).toBe(
       Date.parse(at),
     );
+  });
+
+  it("names the day of the copy's own occurrence where its standalone may stand", async () => {
+    // Sundays at 20:30: the occurrence eleven and a half hours before the
+    // Monday 08:00 one stands for it, on the day before in most zones.
+    const own = '2026-08-23T20:30:00.000Z';
+    copyRow.current = { ...COPY, start: '2026-08-16T20:30:00.000Z', end: '2026-08-16T21:30:00.000Z' };
+    createFails.current = { code: 'network', message: 'connection reset' };
+    await carry();
+    const mayStand = /In Privat steht der Termin am (.*) möglicherweise doppelt/;
+    await waitFor(() => expect(announced.some((line) => mayStand.test(line))).toBe(true));
+    const said = announced.find((line) => mayStand.test(line)) ?? '';
+    expect(said).toContain(cutoffDay(own, 'de'));
+    if (cutoffDay(own, 'de') !== cutoffDay(OCCURRENCE, 'de')) {
+      expect(said).not.toContain(cutoffDay(OCCURRENCE, 'de'));
+    }
   });
 
   it('names a copy whose occurrence names no instant like a failure, and writes nothing', async () => {

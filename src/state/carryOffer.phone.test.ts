@@ -318,6 +318,8 @@ describe('the carry question as one native alert', () => {
     expect(said.nothingToCarry).toBe(true);
     expect(said.message).toContain('Keine Kopie kann die Änderung bekommen.');
     expect(said.message).toContain('Die Kopie in Arbeit hat keinen Termin, der diesem entspricht');
+    // Which occurrences it was about, as the desktop says it there too.
+    expect(said.message.endsWith(de('dialogs.eventGroupCarry.scopeOccurrence'))).toBe(true);
   });
 
   it('only says so when no copy can take the change: nothing to ask', async () => {
