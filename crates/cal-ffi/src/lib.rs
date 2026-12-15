@@ -1071,6 +1071,7 @@ mod tests {
         for needed in [
             "view-a-series-on-a-zone-the-device-refuses-stands-on-utc-at-both-edges",
             "save-a-moved-tail-the-calendar-cannot-keep-is-refused",
+            "choose-at-the-tail-asks-from-the-series-zone",
             "choose-at-the-end-of-a-linked-stored-series-asks",
             "switch-the-whole-series-after-an-occurrence-pick-goes-through",
             "save-after-a-switch-asks-the-series-clock-change",

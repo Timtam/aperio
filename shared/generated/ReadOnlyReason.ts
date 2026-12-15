@@ -2,6 +2,6 @@
 
 /**
  * Why the zones show as lines to read, for the words of the line and of a
- * refusal under it (H1, H4, H13, 21a).
+ * refusal under it (H1, H4, H13).
  */
-export type ReadOnlyReason = "fixed" | "following" | "occurrence";
+export type ReadOnlyReason = "fixed" | "occurrence";

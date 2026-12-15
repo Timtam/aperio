@@ -10,10 +10,10 @@ export type EventZoneState = { start: EdgeState, end: EdgeState,
 /**
  * The zone the series' rule and exceptions stand on where the core
  * moved them with the start (an answered [`ZoneAsk`]); `None`: a series
- * as stored (a file's too) on its stored start's zone, or where it
- * opened all-day on [`Self::took_default`] (46a); a rule typed in this
- * form and the tail of "Dieses und alle folgenden" on the start's zone
- * in effect.
+ * as stored (a file's too, and the tail of "Dieses und alle folgenden",
+ * K8) on its stored start's zone, or where it opened all-day on
+ * [`Self::took_default`] (46a); a rule typed in this form on the start's
+ * zone in effect.
  */
 ruleClock: PickedZone | null, 
 /**

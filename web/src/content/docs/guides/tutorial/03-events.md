@@ -470,12 +470,18 @@ the time zone of its edge:
   Where the calendar can store a time zone of its own for a single occurrence
   (CalDAV, iCloud, Google), the editor has both time zone buttons. Otherwise
   (Exchange, local calendars) the read-only fields **Start time zone** and
-  **End time zone** name the series' time zone and say that it can only be
-  changed for the whole series. Where you send a meeting's invitations
+  **End time zone** name the series' time zone and say that it can be
+  changed under **Whole series** or **This and all following**. Where you send a meeting's invitations
   yourself, Aperio offers the update also when only the time zone changed.
-- **This and all following** stands in the series' time zones; the read-only
-  fields **Start time zone** and **End time zone** name them, and you can
-  change them when you edit the whole series. Where the occurrences get times
+- **This and all following** stands in the series' time zones at first.
+  With **Start time zone** and **End time zone** you choose others, as for the
+  whole series; the question **Which weekday should apply?** then names the
+  first occurrence from here on. Saved, these occurrences start as a series
+  of their own on the time zone chosen, and the earlier ones keep their time
+  zone and their days. Where it is the series' first occurrence, the whole
+  series changes. Where the series is in an appointment group, Aperio does
+  not yet ask after a start time zone chosen here whether the other copies
+  should take the changes. Where the occurrences get times
   of day and the series was all-day, they take your device's time zone, also
   when you turn the repeat off at the same time. Where the
   calendar does not store that time zone, the occurrences are on UTC, and a
@@ -498,12 +504,13 @@ the time zone of its edge:
 - When you choose the scope in the editor itself, in the **Apply to** field
   (after a reminder, for example), each scope stands as described above; for
   **Whole series** the fields show this occurrence on the series' clocks. When you switch the scope, the fields move onto its clocks,
-  at the same moment. Where a time zone you chose for the whole series moved
-  the occurrences, with or without a question, switching to another scope
-  takes that back: the times and the repeat stand as they did before;
-  **All day** stays as it is. The editor remembers the time zone you chose;
-  back at **Whole series** it applies again, and Aperio applies it again when
-  you save, asking where it needs to. Where a clock
+  at the same moment. Where a time zone you chose for the whole series or
+  for this and all following moved the occurrences, with or without a
+  question, switching to another scope takes that back: the times and the
+  repeat stand as they did before; **All day** stays as it is. The editor
+  remembers the time zone you chose; at **Whole series** and at **This and
+  all following** it applies, and Aperio applies it again when you save,
+  asking where it needs to. Where a clock
   changes, a time zone you chose does not apply, or answers are taken back,
   Aperio says so once. If you changed the repeat and switch to **This
   occurrence only**, the change stays in the form for the way back, and

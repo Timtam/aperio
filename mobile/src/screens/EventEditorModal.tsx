@@ -107,6 +107,7 @@ import {
   allDayDefaultKind,
   allDayWireEnd,
   applyDateTimeChange,
+  answeredTail,
   applySignature,
   asNewSeries,
   attendeeNotice,
@@ -433,7 +434,7 @@ export default function EventEditorModal({
   // instant) — offer the edit scope + seed the dates from the occurrence.
   const isOccurrence = occurrence != null;
   // "This and all following", asked before the editor opened: its fields
-  // stand on the series' clock, so the series has to load (21a, 135a).
+  // stand on the series' clock, so the series has to load (K8, 135a).
   const opensFollowing = editing && isOccurrence && initialScope === 'this_and_future';
   // Seeded from the up-front "this occurrence vs whole series" prompt
   // (eventEditScope). When the prompt set it, the control below is read-only.
@@ -1234,8 +1235,8 @@ export default function EventEditorModal({
                 : null);
             // The fields hold the stored instants; the form shows them on
             // the clocks the core's view names — for "this and all
-            // following" the series' (21a; DESIGN-event-time-zone.md, Stufe
-            // 2). Mirrors the desktop.
+            // following" the series' until another is picked (K8;
+            // DESIGN-event-time-zone.md, Stufe 3). Mirrors the desktop.
             const seeded = openedFields(ev, seedFrom);
             // The edges open as the core reads the row (E9), measured from
             // here: the times the fields name and the series' rule.
@@ -2609,16 +2610,23 @@ export default function EventEditorModal({
       // "This and all following" where nothing comes before: the whole series
       // from here, written in place by the series branch below (decision 118).
       let wholeFromCut: CalendarEvent | null = null;
-      // Its plan and its cut, for what it repeats by from there.
-      let wholeCut: { plan: WholeSeriesPlan; occIso: string } | null = null;
+      // Its plan and its cut, for what it repeats by from there, and the
+      // series from the cut moved onto the clock picked for it with its plan
+      // (K8; `undefined` where the rule's clock did not change).
+      let wholeCut: {
+        plan: WholeSeriesPlan;
+        occIso: string;
+        answered: { series: CalendarEvent; plan: WholeSeriesPlan } | undefined;
+      } | null = null;
       // A split's new series, and the whole series rewritten from its first
-      // occurrence, write the zones the core names (`SavedZones`): the
-      // series' while it keeps its kind, where its calendar keeps zones
-      // (none where it keeps none), none all-day, and where it gets a time of
-      // day the default the core gives there (E1), also without a repeat.
-      // Its rule, its bound and its exceptions are computed on the series'
-      // zone, and on that default where it gets a time of day. Mirrors the
-      // desktop (2g-2c).
+      // occurrence, write the zones the core names (`SavedZones`): a zone
+      // picked here (K8), else the series' while it keeps its kind, where its
+      // calendar keeps zones (none where it keeps none), none all-day, and
+      // where it gets a time of day the default the core gives there (E1),
+      // also without a repeat. Its rule, its bound and its exceptions are
+      // computed on the series' zone, on the clock an answer moved the tail
+      // onto (`answeredTail`), and on that default where it gets a time of
+      // day. Mirrors the desktop (2g-2c).
       const tailZones = { tzid: savedZones.tzid, end_tzid: savedZones.end_tzid };
       // The recurrence "this and all following" writes, with the rule the
       // repeat field shows (decision 197), moved to the start actually written:
@@ -2721,17 +2729,35 @@ export default function EventEditorModal({
         // With the rows the provider keeps for single occurrences: one changed
         // elsewhere is listed among the master's exceptions, and only its own
         // row says it is still there (decision 125). Mirrors the desktop.
-        const plan = planSeriesSplit(
-          original,
-          occurrence,
-          (await readSeriesRows(original, occurrence, getSeriesRows)).rows,
-        );
+        const cutRows = (await readSeriesRows(original, occurrence, getSeriesRows)).rows;
+        const plan = planSeriesSplit(original, occurrence, cutRows);
         if (plan == null) {
+          throw new Error(t('dialogs.event.thisAndFutureLoadFailed', { title }));
+        }
+        // A zone picked here (K8): the tail is written as a series of its
+        // own that begins at the cut, moved onto the clock the answers chose
+        // as a whole series is (95a), with only its own deletions and rows;
+        // the head is still cut by the split's own plan. Nothing where the
+        // rule's clock did not change. A tail that cannot be planned on its
+        // new clock is refused before anything is written, as a split that
+        // cannot be planned is. Mirrors the desktop.
+        let answered: { series: CalendarEvent; plan: WholeSeriesPlan } | undefined;
+        try {
+          answered = answeredTail({
+            master: original,
+            plan,
+            cutoffIso: occurrence,
+            rows: cutRows,
+            answer: zoneAnswer,
+            ruleClock,
+            endsByDate: seriesEndsByDate,
+          });
+        } catch {
           throw new Error(t('dialogs.event.thisAndFutureLoadFailed', { title }));
         }
         if (plan.kind === 'whole') {
           wholeFromCut = seriesFromCut(original, plan, occurrence);
-          wholeCut = { plan, occIso: occurrence };
+          wholeCut = { plan, occIso: occurrence, answered };
         } else {
           // What the repeat field shows — the series' own pattern from here
           // on, moved with a new date, or what the user set there — the zone;
@@ -2739,22 +2765,40 @@ export default function EventEditorModal({
           // place or their day (decisions 152, 188, 189, 197; the core's
           // rule, see `tailSeriesFor`). Decided before anything is
           // written, so a failure — a native library older than the door
-          // included — changes nothing. Mirrors the desktop.
+          // included — changes nothing. On a picked clock the tail is that
+          // series of its own, rewritten from its start as a whole series is
+          // (198, K8). Mirrors the desktop.
           const tailSeries = {
-            ...tailSeriesForEdit(
-              {
-                master: original,
-                cutoffIso: occurrence,
-                plan,
-                tail: { start, all_day: allDay },
-              },
-              occurrence,
-              {
-                from: occurrence,
-                refused: 'thisAndFuture',
-                zone: tailZones.tzid,
-              },
-            ),
+            ...(answered
+              ? tailSeriesForEdit(
+                  {
+                    master: answered.series,
+                    cutoffIso: answered.series.start,
+                    plan: answered.plan,
+                    tail: { start, all_day: allDay },
+                  },
+                  answered.series.start,
+                  {
+                    from: answered.series.start,
+                    refused: 'thisAndFuture',
+                    whole: true,
+                    zone: tailZones.tzid,
+                  },
+                )
+              : tailSeriesForEdit(
+                  {
+                    master: original,
+                    cutoffIso: occurrence,
+                    plan,
+                    tail: { start, all_day: allDay },
+                  },
+                  occurrence,
+                  {
+                    from: occurrence,
+                    refused: 'thisAndFuture',
+                    zone: tailZones.tzid,
+                  },
+                )),
             ...tailZones,
           };
           const masterRecurrence = original.recurrence;
@@ -2875,9 +2919,18 @@ export default function EventEditorModal({
             await setEventColor(created.id, calId, colorCapable ? null : colorToSend);
           }
           // The other copies have a series each, so carrying this means splitting
-          // theirs at the same point — not updating a row.
+          // theirs at the same point — not updating a row. A tail moved onto a
+          // clock picked for it offers no carry until the copies can be asked
+          // how they take it (137a, 3.9): the carry would write start and end
+          // without zone and rule. One without a zone only because its
+          // calendar keeps none was never picked, and carries as before.
+          // Mirrors the desktop.
+          const zonePicked =
+            answered !== undefined &&
+            seriesZoneChanged(original, { ...tailSeries, start, end, all_day: allDay });
           const goOn = async () => {
             if (
+              !zonePicked &&
               await offerToCarry(
                 occurrenceBefore(original, occurrence),
                 created,
@@ -2957,7 +3010,12 @@ export default function EventEditorModal({
         // Where the fields hold one of its occurrences, against that
         // occurrence where the answer put it (`zoneBaseline`), as the repeat
         // field reads it. Mirrors the desktop.
-        const base = wholeFromCut ?? seriesAsAnswered(original, zoneAnswer, ruleClock);
+        // "This and all following" from the first occurrence on stands on
+        // the clock picked for it as `answeredTail` moved it (K8).
+        const base =
+          wholeCut?.answered?.series ??
+          wholeFromCut ??
+          seriesAsAnswered(original, zoneAnswer, ruleClock);
         const times =
           isOccurrence && occurrence != null && base.recurrence != null
             ? occurrenceEditTimes({
@@ -2990,9 +3048,9 @@ export default function EventEditorModal({
           (ruleSetAtHere !== null && Date.parse(ruleSetAtHere) !== Date.parse(times.start));
         // How far the zone answers moved every occurrence (95a), for a whole
         // series moved onto another zone here with an answer, also one opened
-        // from an occurrence. Mirrors the desktop.
+        // from an occurrence, and one rewritten from its first occurrence on
+        // (K8). Mirrors the desktop.
         const zoneShift =
-          wholeFromCut === null &&
           ruleClock !== null &&
           zoneAnswer !== null &&
           original.recurrence?.rrule
@@ -3061,7 +3119,32 @@ export default function EventEditorModal({
         // new time of day, or the occurrences they cancel would come back at
         // that time. The zones go with the repeat (T1); from the cut, the
         // zones the core names, as a split's new series.
-        const seriesWrite = wholeCut
+        const seriesWrite = wholeCut?.answered
+          ? {
+              // On the clock picked for it, the series from its cut is
+              // rewritten from its own start as a whole series is (198,
+              // K8): its changed occurrences stay, at their times (95a).
+              ...tailSeriesForEdit(
+                {
+                  master: wholeCut.answered.series,
+                  cutoffIso: wholeCut.answered.series.start,
+                  plan: movesCalendar
+                    ? asNewSeries(wholeCut.answered.plan)
+                    : wholeCut.answered.plan,
+                  tail: { start: times.start, all_day: allDay },
+                },
+                wholeCut.answered.series.start,
+                {
+                  from: wholeCut.answered.series.start,
+                  setAt: cutSetAt,
+                  refused: 'thisAndFuture',
+                  whole: true,
+                  zone: tailZones.tzid,
+                },
+              ),
+              ...tailZones,
+            }
+          : wholeCut
           ? {
               ...tailSeriesForEdit(
                 {
@@ -3670,10 +3753,11 @@ export default function EventEditorModal({
   const scopeButtonRef = useRef<ViewInstance | null>(null);
   /** "Anwenden auf" set to `next` (2g-3e): a switch like the calendar's
    *  (H8). The core moves the zones and the fields onto the row and the
-   *  clocks of the scope chosen; leaving the whole series takes its answers
-   *  back (H11) — the fields as they were shown before the first, the rule,
-   *  its deletions, the start it was set at, the answers and what the save
-   *  measures against — and its picks stay for a way back. Nothing waits:
+   *  clocks of the scope chosen; leaving the whole series or its tail takes
+   *  their answers back (H11, K8) — the fields as they were shown before the
+   *  first, the rule, its deletions, the start it was set at, the answers
+   *  and what the save measures against — and its picks stay for a way
+   *  back. Nothing waits:
    *  the editor holds the series itself and loads none. One sentence says
    *  what changed (H12), and that a rule changed elsewhere does not apply
    *  under "Nur dieser Termin" (H17), once the list is closed, with the
@@ -3855,7 +3939,7 @@ export default function EventEditorModal({
    * An edge's zone after its time (E2, T12): a button "Zeitzone Beginn: …"
    * like the other select fields, that opens the picker or says why a pick
    * waits (138a); a line to read where the core shows the zone only (H4,
-   * 21a); nothing where it shows none, nor for all-day. A form only shown
+   * H13); nothing where it shows none, nor for all-day. A form only shown
    * never comes here: `lockedTimeLines` reads its zones with the same line
    * (`zoneReadLine`, H1). Mirrors the desktop.
    */

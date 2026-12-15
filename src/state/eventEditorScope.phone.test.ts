@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   answeredReference,
   answeredRuleSetAt,
+  answeredTail,
   appliedAnswer,
   buildRRule,
   calendarZoneFacts,
@@ -71,10 +72,10 @@ import i18n from '../i18n';
  * "Anwenden auf" in the phone's event editor is a switch (2g-3e), as the
  * desktop's since 2g-2d (H8, H11, H12): opened at an occurrence with the
  * scope chosen in the form, the core moves the zones and the fields onto the
- * row and the clocks of the scope chosen; leaving the whole series takes its
- * answers back — the fields as shown before the first, the rule, its
- * deletions, the start it was set at, the answers and what the save
- * measures against — and one sentence says what changed. Under "Nur
+ * row and the clocks of the scope chosen; leaving the whole series or its
+ * tail (K8) takes their answers back — the fields as shown before the
+ * first, the rule, its deletions, the start it was set at, the answers and
+ * what the save measures against — and one sentence says what changed. Under "Nur
  * dieser Termin" the repeat is a line to read, the series' rule (H14, H19),
  * and a rule changed under another scope is said not to apply there (H17).
  * The same cases as the desktop's `EventDialog.zoneChoice.test.tsx` ("the
@@ -277,6 +278,11 @@ interface Split {
   whole: boolean;
   setAt: string | null;
   cutSetAt: string | null;
+  /** The start written. */
+  start: string;
+  /** How far the answers moved the occurrences of a series rewritten from
+   *  its first occurrence (95a), `null` where none moved it. */
+  shift: number | null;
   written: TailSeries;
 }
 
@@ -530,6 +536,16 @@ async function inForm(series: CalendarEvent, slot: string) {
       const question = step.question;
       if (question === null) throw new Error('neither applied nor asked');
       return {
+        /** The question's sentence, as the screen's native alert says it. */
+        message: weekdayQuestion({
+          change: question.change,
+          start: question.start,
+          rrule: question.rrule,
+          zone,
+          language: 'de',
+          t: de,
+          ofSeries: question.occurrenceOf !== null,
+        }).message,
         answer(which: 'rule' | 'now') {
           const applied = appliedAnswer(
             step.state,
@@ -727,6 +743,74 @@ async function inForm(series: CalendarEvent, slot: string) {
       const plan = planSeriesSplit(series, slot, []);
       if (plan == null) throw new Error('no plan');
       const setAt = ruleSetAtIn(frames(fields)?.frame ?? null, ruleSetAt);
+      // A zone picked here (K8): the tail as a series of its own on the
+      // clock picked, rewritten from its start as a whole series is, as the
+      // screen writes it (`answeredTail`).
+      const answered = answeredTail({
+        master: series,
+        plan,
+        cutoffIso: slot,
+        rows: [],
+        answer: setting.zoneAnswer,
+        ruleClock: values.state.ruleClock,
+        endsByDate: false,
+      });
+      if (answered !== undefined) {
+        const base = answered.series;
+        const whole = plan.kind === 'whole';
+        const written = whole
+          ? m.occurrenceEditTimes({
+              series: base,
+              original: series,
+              slot,
+              baseline: setting.zoneBaseline,
+              edited: { start, end },
+              allDay: values.allDay,
+              startClock: fields.startClock,
+            }).start
+          : start;
+        const cutSetAt = whole
+          ? cutRuleSetAt(fromSlot(base, fields), setAt, ruleSetAt, Date.parse(end) - Date.parse(start))
+          : setAt;
+        let rule = values.rrule;
+        const set = cutSetAt !== null || rule !== openedRule;
+        if (set && rule) {
+          const moved = movedTailRule({
+            rrule: rule,
+            series: { tzid: ruleZone(view), all_day: base.all_day, endsByDate: false },
+            from: cutSetAt ?? base.start,
+            opened: cutSetAt ?? base.start,
+            tail: { start: written, all_day: values.allDay },
+            calendar,
+            zone: zone.tzid,
+          });
+          if (moved.outcome !== 'shifted') throw new Error('the rule cannot move');
+          rule = moved.rrule;
+        }
+        return {
+          whole,
+          setAt,
+          cutSetAt,
+          start: written,
+          shift: whole && setting.zoneAnswer !== null ? setting.zoneAnswer.movedMinutes : null,
+          written: {
+            ...tailSeriesFor({
+              master: base,
+              cutoffIso: base.start,
+              plan: answered.plan,
+              tail: { start: written, all_day: values.allDay },
+              opened: base.start,
+              rule: { form: rule, opened: openedRule, touched: set },
+              whole: true,
+              calendar,
+              zone: zone.tzid,
+              endsByDate: false,
+              intoAnotherCalendar: false,
+            }),
+            ...zone,
+          },
+        };
+      }
       const fromCut = plan.kind === 'whole' ? seriesFromCut(series, plan, slot) : null;
       const cut = fromCut !== null ? fromSlot(fromCut, fields) : null;
       const tailStart =
@@ -762,6 +846,8 @@ async function inForm(series: CalendarEvent, slot: string) {
         whole: plan.kind === 'whole',
         setAt,
         cutSetAt,
+        start: tailStart,
+        shift: null,
         written: {
           ...tailSeriesFor({
             master: series,
@@ -825,22 +911,22 @@ async function moThOnTokyo() {
 }
 
 describe('the phone editor → the scope chosen in the form is a switch (2g-3e, H8, H11, H12)', () => {
-  it('takes the answers back for "Diesen und alle folgenden", and says so once (H11, H12)', async () => {
+  it('takes the answers back for "Diesen und alle folgenden", keeps the pick there, and says so once (H11, H12, K8)', async () => {
     deviceInBerlin();
     const form = await mondaysOnTokyo();
     form.scope('this_and_future');
-    // The times before the answer, on the series' clock: Berlin's, this
-    // device's.
-    expect(startShown(form)).toEqual(['2026-12-07', '16:30']);
-    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: 'Europe/Berlin' });
+    // The tail picks as a series of its own (K8): the pick applies there,
+    // and the times before the answer stand on its clock. The zone stays,
+    // so only the answers are named.
+    expect(startShown(form)).toEqual(['2026-12-08', '00:30']);
+    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: 'Asia/Tokyo' });
     expect(form.said).toEqual([
-      'Zeitzone Beginn und Ende: Berlin, wie die Serie. Die Antworten für die ganze Serie gelten hier nicht; ' +
-        'die Zeiten stehen wieder wie vorher: Montag, 7. Dezember, 16:30 bis 17:30. ' +
-        'Die gewählte Zeitzone Tokyo gilt hier nicht.',
+      'Die Antworten zur Zeitzone gelten hier nicht; ' +
+        'die Zeiten stehen wieder wie vorher: Dienstag, 8. Dezember, 00:30 bis 01:30.',
     ]);
   });
 
-  it('applies the pick again back at the whole series, and the save answers it once (H11)', async () => {
+  it('keeps the pick through the tail and back at the whole series, and the save answers it once (H11, K8)', async () => {
     deviceInBerlin();
     const form = await mondaysOnTokyo();
     form.scope('this_and_future');
@@ -848,11 +934,10 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     form.scope('series');
     expect(form.view().start.zone).toBe('Asia/Tokyo');
     // The occurrence where it stands, on Tokyo's clock: the answer that
-    // moved it is gone.
+    // moved it is gone. The tail answered nothing, and the clock stays:
+    // nothing is said.
     expect(startShown(form)).toEqual(['2026-12-08', '00:30']);
-    expect(form.said).toEqual([
-      'Zeitzone Beginn und Ende: Tokyo. Die Zeiten stehen jetzt auf dieser Uhr: Dienstag, 8. Dezember, 00:30 bis 01:30.',
-    ]);
+    expect(form.said).toEqual([]);
     // No "Ohne neue Zeitzone speichern?": the save answers the pick again.
     const sent = form.saveWhole();
     expect(sent.start).toBe('2026-07-06T14:30:00.000Z');
@@ -867,7 +952,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     form.scope('occurrence');
     expect(startShown(form)).toEqual(['2026-12-07', '16:30']);
     expect(form.said).toEqual([
-      'Zeitzone Beginn und Ende: Berlin. Die Antworten für die ganze Serie gelten hier nicht; ' +
+      'Zeitzone Beginn und Ende: Berlin. Die Antworten zur Zeitzone gelten hier nicht; ' +
         'die Zeiten stehen wieder wie vorher: Montag, 7. Dezember, 16:30 bis 17:30. ' +
         'Die gewählte Zeitzone Tokyo gilt hier nicht. ' +
         'Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone.',
@@ -878,8 +963,9 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     deviceInBerlin();
     const form = await mondaysOnTokyo();
     form.scope('this_and_future');
-    // Ending later once the answers are taken back, then answered again.
-    form.type('endTime', '18:30');
+    // Ending later once the answers are taken back, then answered again:
+    // 18:30 in Berlin, typed on Tokyo's clock, which the tail keeps (K8).
+    form.type('endTime', '02:30');
     form.scope('series');
     expect(form.pick('start', 'America/New_York')).toBeNull();
     form.said.length = 0;
@@ -889,12 +975,12 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     // was, so the times alone would not tell.
     expect(form.ruleSetAt()).toBeNull();
     expect(form.exceptions()).toBeNull();
-    expect(form.fields().end.time).toBe('18:30');
-    expect(form.said).toHaveLength(1);
-    expect(form.said[0]).toContain(
-      'Die Antworten für die ganze Serie gelten hier nicht; die Zeiten stehen wieder wie vorher: ' +
-        'Montag, 7. Dezember, 16:30 bis 18:30.',
-    );
+    expect(form.fields().endClock).toEqual({ kind: 'zone', tzid: 'America/New_York' });
+    expect(form.fields().end.time).toBe('12:30');
+    expect(form.said).toEqual([
+      'Die Antworten zur Zeitzone gelten hier nicht; die Zeiten stehen wieder wie vorher: ' +
+        'Montag, 7. Dezember, 10:30 bis 12:30.',
+    ]);
   });
 
   it('puts the rule back, and the save asks the weekday question again (H11)', async () => {
@@ -919,7 +1005,7 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(form.fields().start.date).toBe('2026-12-07');
     expect(form.said).toHaveLength(1);
     expect(form.said[0]).toMatch(
-      /Die Antworten für die ganze Serie gelten hier nicht; die Tage stehen wieder wie vorher: Montag, 7\. Dezember\./,
+      /^Die Antworten zur Zeitzone gelten hier nicht; die Tage stehen wieder wie vorher: Montag, 7\. Dezember\.$/,
     );
   });
 
@@ -1095,10 +1181,13 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     expect(days(form.shownRule())).toBe('TU,FR,SA');
   });
 
-  it('measures the changes against the form before the answers again (H11)', async () => {
+  it("saves the tail on the zone picked for the series where this device cannot use the series' own (26a, H11, K8)", async () => {
     deviceInBerlin();
-    // This device cannot use US/Arizona: the fields stand on UTC, and a save
-    // that changed the times there is refused (26a).
+    // This device cannot use US/Arizona: a save there that changed the
+    // times would be refused (26a). The pick stays at the tail and applies
+    // there, so nothing is refused. (Since K8 every scope that takes the
+    // answers back keeps a usable pick, so measuring against the form before
+    // the answers no longer shows in a refusal.)
     const Real = Intl.DateTimeFormat;
     vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
       locales?: string | string[],
@@ -1121,28 +1210,30 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     // Every Monday at 15:00 in Berlin: this one an hour later.
     expect(form.pick('start', 'Europe/Berlin')).toBeNull();
     expect(form.fields().start.time).toBe('15:00');
+    // The tail keeps the pick (K8): the time before the answer, on Berlin's
+    // clock.
     form.scope('this_and_future');
-    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: null });
-    expect(form.fields().start.time).toBe('13:00');
+    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: 'Europe/Berlin' });
+    expect(form.fields().start.time).toBe('14:00');
     expect(form.saveStep().kind).toBe('write');
   });
 
-  it('says the times back on the clock the rule brought back puts them on (H11, H12)', async () => {
+  it('says the times back on the clock the rule brought back puts them on (H11, H12, K8)', async () => {
     deviceInBerlin();
     // A series without a zone stands on UTC; with its repeat switched off
-    // after the answer, the rule that comes back keeps the tail there.
+    // after the answer, the rule comes back, and the tail stands on the
+    // zone picked for the series as a series of its own.
     const form = await inForm(UTC_SERIES, '2026-11-25T23:30:00.000Z');
     form.scope('series');
     form.pick('start', 'Asia/Tokyo')!.answer('now');
     form.repeat('NONE');
     form.said.length = 0;
     form.scope('this_and_future');
-    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: null });
-    expect(form.fields().start.time).toBe('23:30');
+    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: 'Asia/Tokyo' });
+    expect(form.fields().start.time).toBe('08:30');
     expect(form.said).toEqual([
-      'Zeitzone Beginn und Ende: UTC, wie die Serie. Die Antworten für die ganze Serie gelten hier nicht; ' +
-        'die Zeiten stehen wieder wie vorher: Mittwoch, 25. November, 23:30 bis Donnerstag, 26. November, 00:30. ' +
-        'Die gewählte Zeitzone Tokyo gilt hier nicht.',
+      'Die Antworten zur Zeitzone gelten hier nicht; ' +
+        'die Zeiten stehen wieder wie vorher: Donnerstag, 26. November, 08:30 bis 09:30.',
     ]);
   });
 
@@ -1153,8 +1244,11 @@ describe('the phone editor → the scope chosen in the form is a switch (2g-3e, 
     // clock, still a Monday.
     expect(form.pick('start', 'America/New_York')).toBeNull();
     expect(form.fields().start.time).toBe('10:30');
+    // The form before the first answer, on the clock picked last (K8):
+    // Monday 16:30 in Berlin.
     form.scope('this_and_future');
-    expect(startShown(form)).toEqual(['2026-12-07', '16:30']);
+    expect(startShown(form)).toEqual(['2026-12-07', '10:30']);
+    expect(form.fields().startClock).toEqual({ kind: 'zone', tzid: 'America/New_York' });
   });
 });
 
@@ -1192,6 +1286,79 @@ describe('the phone editor → "Diesen und alle folgenden" chosen in the form at
     expect(split.setAt).toBe('2026-03-09T14:00:00.000Z');
     expect(split.cutSetAt).toBe(split.setAt);
     expect(split.written.recurrence?.rrule).toBe(form.shownRule());
+  });
+});
+
+describe('the phone editor → "Diesen und alle folgenden" picks its zones as a series of its own (K8)', () => {
+  /** Mondays and Thursdays with Monday 14 December deleted: Tuesday, 05:00
+   *  in Tokyo. Where the occurrences stand now, the deletion stays at its
+   *  instant; carried by its day under the new rule it would fall on no
+   *  Tuesday, and the occurrence would come back. */
+  const DELETED = {
+    ...MO_TH,
+    recurrence: { ...MO_TH.recurrence!, exceptions: ['2026-12-14T20:00:00.000Z'] },
+  } as unknown as CalendarEvent;
+  const instantsOf = (at: string[] | undefined) => (at ?? []).map((one) => Date.parse(one));
+
+  it("asks about the tail's first occurrence, and writes the tail as a new series on the clock picked", async () => {
+    deviceInBerlin();
+    const form = await inForm(DELETED, MO_TH_DECEMBER);
+    form.scope('this_and_future');
+    const question = form.pick('start', 'Asia/Tokyo');
+    if (question === null) throw new Error('nothing asked');
+    // The tail's own start in the plain sentence, not the series' first.
+    expect(question.message).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 05:00/);
+    question.answer('now');
+    expect(days(form.shownRule())).toBe('TU,FR');
+    const split = form.saveTail();
+    expect(split.whole).toBe(false);
+    expect(split.start).toBe(MO_TH_DECEMBER);
+    expect(split.shift).toBeNull();
+    expect(split.written.tzid).toBe('Asia/Tokyo');
+    expect(split.written.end_tzid).toBe('Asia/Tokyo');
+    expect(days(split.written.recurrence?.rrule)).toBe('TU,FR');
+    expect(instantsOf(split.written.recurrence?.exceptions)).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+  });
+
+  it("rewrites a tail cut at the series' first occurrence as the answer moves it (K8, 95a)", async () => {
+    deviceInBerlin();
+    const form = await inForm(DELETED, DELETED.start);
+    form.scope('this_and_future');
+    const question = form.pick('start', 'Asia/Tokyo');
+    if (question === null) throw new Error('nothing asked');
+    question.answer('rule');
+    const answer = changed(toTokyo(DELETED).asRule);
+    const split = form.saveTail();
+    expect(split.whole).toBe(true);
+    expect(split.start).toBe(answer.start);
+    expect(split.written.recurrence?.rrule).toBe(answer.rrule);
+    expect(instantsOf(split.written.recurrence?.exceptions)).toEqual(instantsOf(answer.exceptions));
+    expect(split.written.tzid).toBe('Asia/Tokyo');
+    // The answer moved every occurrence: the save says by how much once.
+    expect(split.shift).toBe(answer.movedMinutes);
+  });
+
+  it("keeps a deletion at its instant where a tail cut at the series' first occurrence takes the days the occurrences stand on now", async () => {
+    deviceInBerlin();
+    const form = await inForm(DELETED, DELETED.start);
+    form.scope('this_and_future');
+    const question = form.pick('start', 'Asia/Tokyo');
+    if (question === null) throw new Error('nothing asked');
+    question.answer('now');
+    const split = form.saveTail();
+    expect(split.whole).toBe(true);
+    expect(days(split.written.recurrence?.rrule)).toBe('TU,FR');
+    expect(instantsOf(split.written.recurrence?.exceptions)).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+  });
+
+  it("asks again at the tail's save after the whole series' answer was taken back (H8, H11, K8)", async () => {
+    deviceInBerlin();
+    const form = await moThOnTokyo();
+    form.scope('this_and_future');
+    // The pick stays, the answer is gone: the save asks about the tail's
+    // first occurrence, not the series'.
+    expect(form.view().start.zone).toBe('Asia/Tokyo');
+    expect(form.saveQuestion()?.message).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 05:00/);
   });
 });
 
@@ -1240,7 +1407,7 @@ describe('the phone editor → the repeat under "Nur diesen Termin" is a line to
     // The series' rule, Mondays alone.
     expect(form.repeatLine()).toMatch(/^jeden Montag\. /);
     expect(form.said).toHaveLength(1);
-    expect(form.said[0]).toMatch(/^Zeitzone Beginn und Ende: Berlin\. Die Antworten für die ganze Serie gelten hier nicht; /);
+    expect(form.said[0]).toMatch(/^Zeitzone Beginn und Ende: Berlin\. Die Antworten zur Zeitzone gelten hier nicht; /);
     expect(form.said[0]).toMatch(/ Die gewählte Zeitzone Tokyo gilt hier nicht\. .* Die geänderte Wiederholung gilt hier nicht\.$/);
   });
 
@@ -1252,7 +1419,7 @@ describe('the phone editor → the repeat under "Nur diesen Termin" is a line to
     form.scope('occurrence');
     expect(form.repeatLine()).toBe(`jeden Montag und Donnerstag. ${WAY_OUT}`);
     expect(form.said).toHaveLength(1);
-    expect(form.said[0]).toMatch(/Die Antworten für die ganze Serie gelten hier nicht; /);
+    expect(form.said[0]).toMatch(/Die Antworten zur Zeitzone gelten hier nicht; /);
     expect(form.said[0]).not.toMatch(/Die geänderte Wiederholung gilt hier nicht\./);
   });
 

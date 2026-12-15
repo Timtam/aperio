@@ -169,8 +169,10 @@ const JULY_6_DAY = new Date(2026, 6, 6).toISOString();
  * what the save writes: the series a split starts, or the whole series where
  * the slot is its first occurrence, with the rule moved as
  * `tailSeriesForEdit` moves it, from the start it was set at as that save
- * reads it (`cutSetAt`, 2g-3d). Its zones are read only, so nothing answers
- * and the occurrence's baseline stays where it opened.
+ * reads it (`cutSetAt`, 2g-3d). No zone is picked here, so nothing answers
+ * and the occurrence's baseline stays where it opened; a tail with a zone
+ * picked (K8) is written through `answeredTail`, as
+ * eventEditorScope.phone.test.ts mirrors it.
  */
 async function tailAt(series: CalendarEvent, slot: string, cal: Calendar) {
   const m = await zones();
@@ -464,9 +466,9 @@ describe('the phone editor → the zones "Diesen und alle folgenden" writes are 
     const form = await tailAt(SERIES, SERIES.start, calendar());
     // The start moved to Wednesday, 17 June, the rule set there, then the
     // start moved on to Thursday: the rule moves the one day since it was
-    // set (`cutSetAt`), not the three since the cut on Monday. The tail's
-    // zones are read only, so nothing answers and the harness's baseline
-    // stays `null`, as the screen's.
+    // set (`cutSetAt`), not the three since the cut on Monday. No zone is
+    // picked, so nothing answers and the harness's baseline stays `null`,
+    // as the screen's.
     form.type('startDate', '2026-06-17');
     form.switch({ rrule: 'FREQ=WEEKLY;BYDAY=WE,SA' });
     form.type('startDate', '2026-06-18');

@@ -1477,21 +1477,22 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       announced.length = 0;
     }
 
-    it('takes the answers back for "Diesen und alle folgenden", and says so once (H11, H12)', async () => {
+    it('takes the answers back for "Diesen und alle folgenden", keeps the pick there, and says so once (H11, H12, K8)', async () => {
       deviceInBerlin();
       await mondaysOnTokyo();
       await scope(TAIL);
-      // The times before the answer, on the series' clock: Berlin's, this
-      // device's, so the labels name none.
-      expect([input(/^startdatum$/i).value, input(/^startzeit$/i).value]).toEqual(['2026-12-07', '16:30']);
+      // The tail picks as a series of its own (K8): the pick applies there,
+      // and the times before the answer stand on its clock. The zone stays,
+      // so only the answers are named.
+      expect(zoneButton()).toHaveAccessibleName(/^Zeitzone Beginn: (Tokyo|Tokio)/);
+      expect([tokyo('startdatum').value, tokyo('startzeit').value]).toEqual(['2026-12-08', '00:30']);
       expect(announced).toEqual([
-        'Zeitzone Beginn und Ende: Berlin, wie die Serie. Die Antworten für die ganze Serie gelten hier nicht; ' +
-          'die Zeiten stehen wieder wie vorher: Montag, 7. Dezember, 16:30 bis 17:30. ' +
-          'Die gewählte Zeitzone Tokyo gilt hier nicht.',
+        'Die Antworten zur Zeitzone gelten hier nicht; ' +
+          'die Zeiten stehen wieder wie vorher: Dienstag, 8. Dezember, 00:30 bis 01:30.',
       ]);
     });
 
-    it('applies the pick again back at the whole series, and the save answers it once (H11)', async () => {
+    it('keeps the pick through the tail and back at the whole series, and the save answers it once (H11, K8)', async () => {
       deviceInBerlin();
       await mondaysOnTokyo();
       await scope(TAIL);
@@ -1499,11 +1500,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await scope(WHOLE);
       expect(zoneButton()).toHaveAccessibleName(/^Zeitzone Beginn: (Tokyo|Tokio)/);
       // The occurrence where it stands, on Tokyo's clock: the answer that
-      // moved it is gone.
+      // moved it is gone. The tail answered nothing, and the clock stays:
+      // nothing is said.
       expect([tokyo('startdatum').value, tokyo('startzeit').value]).toEqual(['2026-12-08', '00:30']);
-      expect(announced).toEqual([
-        'Zeitzone Beginn und Ende: Tokyo. Die Zeiten stehen jetzt auf dieser Uhr: Dienstag, 8. Dezember, 00:30 bis 01:30.',
-      ]);
+      expect(announced).toEqual([]);
 
       save();
       await waitFor(() => expect(calls('update_event')).toHaveLength(1));
@@ -1522,7 +1522,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await scope(ONLY);
       expect([input(/^startdatum$/i).value, input(/^startzeit$/i).value]).toEqual(['2026-12-07', '16:30']);
       expect(announced).toEqual([
-        'Zeitzone Beginn und Ende: Berlin. Die Antworten für die ganze Serie gelten hier nicht; ' +
+        'Zeitzone Beginn und Ende: Berlin. Die Antworten zur Zeitzone gelten hier nicht; ' +
           'die Zeiten stehen wieder wie vorher: Montag, 7. Dezember, 16:30 bis 17:30. ' +
           'Die gewählte Zeitzone Tokyo gilt hier nicht. ' +
           'Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone.',
@@ -1554,7 +1554,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(input(/^startdatum$/i).value).toBe('2026-12-07');
       expect(announced).toHaveLength(1);
       expect(announced[0]).toMatch(
-        /Die Antworten für die ganze Serie gelten hier nicht; die Tage stehen wieder wie vorher: Montag, 7\. Dezember\./,
+        /^Die Antworten zur Zeitzone gelten hier nicht; die Tage stehen wieder wie vorher: Montag, 7\. Dezember\.$/,
       );
     });
 
@@ -1771,7 +1771,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await scope(ONLY);
       expect(repeatLine()?.value).toBe(`jeden Montag und Donnerstag. ${WAY_OUT}`);
       expect(announced).toHaveLength(1);
-      expect(announced[0]).toMatch(/Die Antworten für die ganze Serie gelten hier nicht; /);
+      expect(announced[0]).toMatch(/Die Antworten zur Zeitzone gelten hier nicht; /);
       expect(announced[0]).not.toMatch(/Die geänderte Wiederholung gilt hier nicht\./);
     });
 
@@ -1790,7 +1790,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(repeatLine()?.value).toBe(`jeden Montag. ${WAY_OUT}`);
       expect(announced).toHaveLength(1);
       expect(announced[0]).toMatch(
-        /^Zeitzone Beginn und Ende: Berlin\. Die Antworten für die ganze Serie gelten hier nicht; /,
+        /^Zeitzone Beginn und Ende: Berlin\. Die Antworten zur Zeitzone gelten hier nicht; /,
       );
       expect(announced[0]).toMatch(
         / Die gewählte Zeitzone Tokyo gilt hier nicht\. .* Die geänderte Wiederholung gilt hier nicht\.$/,
@@ -2102,10 +2102,13 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(sevenDays()).toEqual(moved);
     });
 
-    it('measures the changes against the form before the answers again (H11)', async () => {
+    it("saves the tail on the zone picked for the series where this device cannot use the series' own (26a, H11, K8)", async () => {
       deviceInBerlin();
-      // This device cannot use US/Arizona: the fields stand on UTC, and a
-      // save that changed the times there is refused (26a).
+      // This device cannot use US/Arizona: a save there that changed the
+      // times would be refused (26a). The pick stays at the tail and applies
+      // there, so nothing is refused. (Since K8 every scope that takes the
+      // answers back keeps a usable pick, so measuring against the form
+      // before the answers no longer shows in a refusal.)
       const Real = Intl.DateTimeFormat;
       vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
         locales?: string | string[],
@@ -2129,17 +2132,21 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await pick('Berlin', 'Berlin');
       await settle();
       expect(input(/^startzeit$/i).value).toBe('15:00');
+      // The tail keeps the pick (K8): the time before the answer, on Berlin's
+      // clock.
       await scope(TAIL);
-      expect(input(/^startzeit \(utc\)$/i).value).toBe('13:00');
+      expect(input(/^startzeit$/i).value).toBe('14:00');
       save();
-      await waitFor(() => expect(calls('create_event').length + calls('update_event').length).toBeGreaterThan(0));
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
       expect(screen.queryByRole('alert')).toBeNull();
+      expect((calls('create_event')[0][1] as { request: CalendarEvent }).request.tzid).toBe('Europe/Berlin');
     });
 
-    it('says the times back on the clock the rule brought back puts them on (H11, H12)', async () => {
+    it('says the times back on the clock the rule brought back puts them on (H11, H12, K8)', async () => {
       deviceInBerlin();
       // A series without a zone stands on UTC; with its repeat switched off
-      // after the answer, the rule that comes back keeps the tail there.
+      // after the answer, the rule comes back, and the tail stands on the
+      // zone picked for the series as a series of its own.
       await openFromReminder(UTC_SERIES, occurrence(UTC_SERIES, '2026-11-25T23:30:00.000Z'));
       await scope(WHOLE);
       await pick('Tokyo', 'Tokyo');
@@ -2150,11 +2157,10 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await settle();
       announced.length = 0;
       await scope(TAIL);
-      expect(input(/^startzeit \(utc\)$/i).value).toBe('23:30');
+      expect(tokyo('startzeit').value).toBe('08:30');
       expect(announced).toEqual([
-        'Zeitzone Beginn und Ende: UTC, wie die Serie. Die Antworten für die ganze Serie gelten hier nicht; ' +
-          'die Zeiten stehen wieder wie vorher: Mittwoch, 25. November, 23:30 bis Donnerstag, 26. November, 00:30. ' +
-          'Die gewählte Zeitzone Tokyo gilt hier nicht.',
+        'Die Antworten zur Zeitzone gelten hier nicht; ' +
+          'die Zeiten stehen wieder wie vorher: Donnerstag, 26. November, 08:30 bis 09:30.',
       ]);
     });
 
@@ -2166,8 +2172,13 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await pick('New York', 'New York');
       await settle();
       expect(input(/^startzeit \(new york\)$/i).value).toBe('10:30');
+      // The form before the first answer, on the clock picked last (K8):
+      // Monday 16:30 in Berlin.
       await scope(TAIL);
-      expect([input(/^startdatum$/i).value, input(/^startzeit$/i).value]).toEqual(['2026-12-07', '16:30']);
+      expect([input(/^startdatum \(new york\)$/i).value, input(/^startzeit \(new york\)$/i).value]).toEqual([
+        '2026-12-07',
+        '10:30',
+      ]);
     });
 
     it("puts a touched form back on the occurrence's own edges", async () => {
@@ -2259,6 +2270,289 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       await act(async () => letPrivateIn());
       await settle();
       expect(screen.queryAllByRole('group', { name: /Erinnerung \d/i })).toHaveLength(1);
+    });
+  });
+
+  describe('"Diesen und alle folgenden" picks its zones as a series of its own (K8)', () => {
+    /** Opens `row`, one occurrence of `series`, as its tail, once the
+     *  series has loaded. */
+    async function openAsTail(series: CalendarEvent, row: CalendarEvent) {
+      onFile.events[series.id] = series;
+      const { EventDialog } = await import('./EventDialog');
+      render(
+        <StrictMode>
+          <EventDialog isOpen onClose={() => {}} event={row} initialScope="this_and_future" />
+        </StrictMode>,
+      );
+      await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
+      await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
+      await settle();
+    }
+    const created = () => (calls('create_event')[0][1] as { request: CalendarEvent }).request;
+    const AS_NOW = /wo die termine jetzt liegen$/i;
+
+    it("asks about the tail's first occurrence, and writes the tail as a new series on the clock picked", async () => {
+      deviceInBerlin();
+      // Monday 14 December deleted: Tuesday, 05:00 in Tokyo. Where the
+      // occurrences stand now, the deletion stays at its instant; carried by
+      // its day under the new rule it would fall on no Tuesday, and the
+      // occurrence would come back.
+      const deleted = {
+        ...MO_TH,
+        recurrence: { ...MO_TH.recurrence!, exceptions: ['2026-12-14T20:00:00.000Z'] },
+      } as unknown as CalendarEvent;
+      await openAsTail(deleted, occurrence(deleted, MO_TH_DECEMBER));
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      // The tail's own start in the plain sentence, not the series' first.
+      expect(dialog.textContent).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 05:00/);
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([false, true, false, true]);
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      expect(tail.start).toBe(MO_TH_DECEMBER);
+      expect(tail.tzid).toBe('Asia/Tokyo');
+      expect(tail.end_tzid).toBe('Asia/Tokyo');
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+      expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+      // The head keeps its clock and its days, and ends before the cut.
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      const head = updatesSent()[0];
+      expect(head.tzid).toBe('Europe/Berlin');
+      expect(head.recurrence?.rrule).toMatch(/BYDAY=MO,TH/);
+      expect(head.recurrence?.rrule).toMatch(/UNTIL=202612/);
+    });
+
+    it('writes a tail the rule moves before the cut from where the answer puts it, the head ending at the cut (K8)', async () => {
+      deviceInBerlin();
+      // Monday 14 December deleted: it moves with the rest.
+      const deleted = {
+        ...MO_TH,
+        recurrence: { ...MO_TH.recurrence!, exceptions: ['2026-12-14T20:00:00.000Z'] },
+      } as unknown as CalendarEvent;
+      await openAsTail(deleted, occurrence(deleted, MO_TH_DECEMBER));
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+      await settle();
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      // Mondays and Thursdays at 05:00 in Tokyo: the first one Monday 7
+      // December, Sunday evening in Berlin.
+      expect(tail.start).toBe('2026-12-06T20:00:00.000Z');
+      expect(tail.tzid).toBe('Asia/Tokyo');
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=MO,TH(;|$)/);
+      // Monday 14 December, 05:00 in Tokyo.
+      expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-13T20:00:00.000Z')]);
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(updatesSent()[0].recurrence?.rrule).toMatch(/UNTIL=202612/);
+    });
+
+    it('counts a tail of a series with a number of occurrences from the cut, once (K8)', async () => {
+      deviceInBerlin();
+      // Twenty from Monday 2 November: ten before Monday 7 December.
+      const counted = {
+        ...MO_TH,
+        recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO,TH;COUNT=20', exceptions: [] },
+      } as unknown as CalendarEvent;
+      await openAsTail(counted, occurrence(counted, MO_TH_DECEMBER));
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+      expect(tail.recurrence?.rrule).toMatch(/COUNT=10(;|$)/);
+    });
+
+    it.each([
+      { spelling: 'Google', listed: [] as string[] },
+      { spelling: 'Exchange', listed: ['2026-12-07T20:00:00.000Z'] },
+    ])(
+      'writes the tail of an occurrence its calendar changed as the scope prompt opens it, at its place in the series ($spelling, 126, K8)',
+      async ({ listed }) => {
+        deviceInBerlin();
+        // Monday 7 December, moved an hour later by its calendar: a row of
+        // its own. "Diesen und alle folgenden" opens the series at that
+        // place (126), so the tail is an occurrence of the series, at the
+        // series' time; the row is one of the series' rows. Exchange also
+        // lists its place among the exceptions. Monday 14 December deleted.
+        const series = {
+          ...MO_TH,
+          recurrence: { ...MO_TH.recurrence!, exceptions: [...listed, '2026-12-14T20:00:00.000Z'] },
+        } as unknown as CalendarEvent;
+        onFile.seriesRows = [
+          {
+            ...MO_TH,
+            id: 'ev-mt::rid::2026-12-07T20:00:00Z',
+            start: '2026-12-07T21:00:00.000Z',
+            end: '2026-12-07T22:00:00.000Z',
+            recurrence: null,
+          },
+        ];
+        await openAsTail(series, occurrence(series, MO_TH_DECEMBER));
+        expect(input(/^startzeit$/i).value).toBe('21:00');
+        await pick('Tokyo', 'Tokyo');
+        const { dialog } = await question();
+        expect(dialog.textContent).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 05:00/);
+        fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+        await settle();
+        save();
+        await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+        const tail = created();
+        expect(tail.start).toBe(MO_TH_DECEMBER);
+        expect(tail.tzid).toBe('Asia/Tokyo');
+        expect(tail.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+        // Only the real deletion goes along: the place the row stands in for
+        // is the tail's own first occurrence, never deleted with it.
+        expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+        // The head ends before the cut, and the row goes with the cut.
+        await waitFor(() => expect(updatesSent()).toHaveLength(1));
+        expect(updatesSent()[0].recurrence?.rrule).toMatch(/UNTIL=20261207T195959Z/);
+        expect(updatesSent()[0]).toMatchObject({ truncate_tail_overrides: true });
+      },
+    );
+
+    it("stands a tail on its series' edges where the row carries others (E9, T9)", async () => {
+      deviceInBerlin();
+      // The series ends on London's clock; the row, drawn before that, on
+      // Berlin's at both edges. A pick at the start leaves the series' end.
+      const ends = { ...MO_TH, end_tzid: 'Europe/London' } as unknown as CalendarEvent;
+      await openAsTail(ends, occurrence(MO_TH, MO_TH_DECEMBER));
+      expect(screen.getByRole('button', { name: /^zeitzone ende: /i })).toHaveAccessibleName(/^Zeitzone Ende: London/);
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      expect(screen.getByRole('button', { name: /^zeitzone ende: /i })).toHaveAccessibleName(/^Zeitzone Ende: London/);
+    });
+
+    /** MO_TH and a copy of it in a group, so a save may offer the carry. */
+    function withCopy() {
+      onFile.groups = [
+        {
+          id: 'g1',
+          created_at: '2026-06-01T00:00:00Z',
+          updated_at: '2026-06-01T00:00:00Z',
+          members: [
+            { calendar_id: 'cal-work', event_id: MO_TH.id, title: MO_TH.title, starts_at: MO_TH.start, added_at: '2026-06-01T00:00:00Z' },
+            { calendar_id: 'cal-work', event_id: 'ev-copy', title: MO_TH.title, starts_at: MO_TH.start, added_at: '2026-06-01T00:00:01Z' },
+          ],
+        },
+      ];
+      onFile.events['ev-copy'] = { ...MO_TH, id: 'ev-copy' };
+    }
+
+    it('offers the copies no carry after a zone picked for the tail (137a, until 3.9)', async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+      // A new title too, which the carry would offer without the zone: the
+      // carry would write the copies' times without zone and rule.
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(openEventGroupCarry).not.toHaveBeenCalled();
+    });
+
+    it("offers the copies the carry where the tail ends on the series' own zone again (137a)", async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
+      await pick('Tokyo', 'Tokyo');
+      let { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      // Back on Berlin: answered, but on the zone the copies already have.
+      await pick('Berlin', 'Berlin');
+      ({ dialog } = await question());
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([true, false, true, false]);
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+    });
+
+    /** MO_TH with Monday 14 December deleted. */
+    const DELETED = {
+      ...MO_TH,
+      recurrence: { ...MO_TH.recurrence!, exceptions: ['2026-12-14T20:00:00.000Z'] },
+    } as unknown as CalendarEvent;
+
+    it('rewrites the series from its first occurrence on the clock picked, its occurrences moved along (95a)', async () => {
+      deviceInBerlin();
+      await openAsTail(DELETED, occurrence(DELETED, DELETED.start));
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+      await settle();
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      expect(calls('create_event')).toHaveLength(0);
+      const sent = updatesSent()[0];
+      const answer = changed(toTokyo(DELETED).asRule);
+      expect(sent.id).toBe(DELETED.id);
+      expect(Date.parse(sent.start)).toBe(Date.parse(answer.start));
+      expect(sent.recurrence?.rrule).toBe(answer.rrule);
+      expect(sent.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual(answer.exceptions.map((at) => Date.parse(at)));
+      expect(sent.tzid).toBe('Asia/Tokyo');
+      expect(sent.occurrence_shift_minutes).toBe(answer.movedMinutes);
+    });
+
+    it('keeps a deletion at its instant where the series from its first occurrence stays where it stands', async () => {
+      deviceInBerlin();
+      await openAsTail(DELETED, occurrence(DELETED, DELETED.start));
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      save();
+      await waitFor(() => expect(updatesSent()).toHaveLength(1));
+      const sent = updatesSent()[0];
+      expect(sent.recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
+      // Tuesday, 05:00 in Tokyo: the deleted Monday evening in Berlin.
+      expect(sent.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
+    });
+
+    it("asks again at the tail's save once the whole series' answer was taken back (H8, H11)", async () => {
+      deviceInBerlin();
+      onFile.events[MO_TH.id] = MO_TH;
+      await open(occurrence(MO_TH, MO_TH_DECEMBER));
+      await settle();
+      fireEvent.click(screen.getByRole('radio', { name: /^ganze serie$/i }));
+      await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(0));
+      await settle();
+      await pick('Tokyo', 'Tokyo');
+      const first = await question();
+      fireEvent.click(within(first.dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      const loads = calls('get_event_by_id').length;
+      fireEvent.click(screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }));
+      await waitFor(() => expect(calls('get_event_by_id').length).toBeGreaterThan(loads));
+      await settle();
+      // The answer is gone, the pick stays: the series' own days again.
+      expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([true, false, true, false]);
+      save();
+      const dialog = await screen.findByRole('dialog', { name: 'Welcher Wochentag soll gelten?' });
+      expect(dialog.textContent).toMatch(/fällt der Beginn auf Dienstag, 8\. Dezember, 05:00/);
+      expect(calls('create_event')).toHaveLength(0);
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      expect(created().tzid).toBe('Asia/Tokyo');
+      expect(created().recurrence?.rrule).toMatch(/BYDAY=TU,FR(;|$)/);
     });
   });
 });

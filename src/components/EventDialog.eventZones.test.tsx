@@ -714,7 +714,7 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect(queryZoneButton('ende')).toBeNull();
     expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
     const reason =
-      'Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich für die ganze Serie.';
+      'Dieser Kalender speichert für einen einzelnen Termin keine eigene Zeitzone; ändern lässt sie sich unter „Ganze Serie“ oder „Diesen und alle folgenden“.';
     for (const name of [/^zeitzone beginn$/i, /^zeitzone ende$/i]) {
       const line = screen.getByRole('textbox', { name }) as HTMLTextAreaElement;
       expect(line.value).toBe(`New York, Amerika, UTC−05:00. ${reason}`);
@@ -783,7 +783,7 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     expect(input(/^wiederholung$/i).value).toBe(line);
   });
 
-  it('keeps a pick of one occurrence for the way back, where the scope is chosen in the form (2g-2d, H11, H12)', async () => {
+  it('takes a pick of one occurrence to its tail and back, where the scope is chosen in the form (2g-2d, H11, K8)', async () => {
     deviceInBerlin();
     calendarKeeps({ occurrence_zone: true, stores_occurrence_exceptions: true });
     onFile.series = {
@@ -804,20 +804,34 @@ describe('EventDialog → "Nur dieser Termin" on the occurrence\'s own row (E11,
     await screen.findByRole('combobox', { name: /kalender/i }, { timeout: 8000 });
     await pick('beginn', 'London', 'London');
     announced.length = 0;
+    // The tail has pickers as a series of its own (K8): the pick applies
+    // there too, and no clock changes, so nothing is said.
     fireEvent.click(screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }));
     await waitFor(() => expect(calls('get_event_by_id')).not.toHaveLength(0));
     await act(async () => {});
-    expect(input(/^startzeit \(new york\)$/i).value).toBe('09:00');
-    expect(announced).toEqual([
-      'Zeitzone Beginn und Ende: New York, wie die Serie. Die Zeiten stehen jetzt auf dieser Uhr: ' +
-        'Mittwoch, 25. November, 09:00 bis 10:00. Die gewählte Zeitzone London gilt hier nicht.',
-    ]);
-    announced.length = 0;
-    fireEvent.click(screen.getByRole('radio', { name: /^nur diesen termin$/i }));
-    await act(async () => {});
-    // The pick applies again.
     expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: London/);
     expect(input(/^startzeit \(london\)$/i).value).toBe('14:00');
+    expect(announced).toEqual([]);
+    fireEvent.click(screen.getByRole('radio', { name: /^nur diesen termin$/i }));
+    await act(async () => {});
+    expect(zoneButton('beginn')).toHaveAccessibleName(/^Zeitzone Beginn: London/);
+    expect(input(/^startzeit \(london\)$/i).value).toBe('14:00');
+    fireEvent.click(screen.getByRole('radio', { name: /^diesen und alle folgenden$/i }));
+    await act(async () => {});
+    // Wednesdays on both clocks: the save asks nothing, and the tail is a
+    // new series on London from the opened Wednesday; the head keeps New
+    // York and ends before it.
+    save();
+    await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+    expect(screen.queryByRole('dialog', { name: 'Welcher Wochentag soll gelten?' })).toBeNull();
+    const tail = created();
+    expect(tail.start).toBe('2026-11-25T14:00:00.000Z');
+    expect(tail.tzid).toBe('Europe/London');
+    expect(tail.end_tzid).toBe('Europe/London');
+    expect(tail.recurrence?.rrule).toMatch(/^FREQ=WEEKLY;BYDAY=WE;UNTIL=/);
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().tzid).toBe('America/New_York');
+    expect(updated().recurrence?.rrule).toMatch(/UNTIL=202611/);
   });
 });
 

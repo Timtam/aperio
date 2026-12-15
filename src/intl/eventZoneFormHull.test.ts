@@ -773,14 +773,24 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
   });
 
   it('a refusal under lines to read says why they are only read', () => {
-    // The tail moved into a calendar that cannot keep the series' zone: no
-    // zone can be chosen there, so the words name another calendar.
+    // The tail moved into a calendar that cannot keep the series' zone has
+    // pickers (K8): the words say to choose another zone.
     const name = 'save-a-moved-tail-the-calendar-cannot-keep-is-refused';
     const row = contract.rows.find((r) => r.name === name)!;
     const { form, changed } = row.question as unknown as { form: EventZoneForm; changed?: ZoneChanges };
     const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', BERLIN);
     const step = zoneSaveStep(form, changed ?? { times: false, rule: false }, fields, WEEKLY);
-    expect(step.kind === 'refused' && step.readOnly).toBe('following');
+    expect(step.kind === 'refused' && step.readOnly).toBeNull();
+    // An invitation from a file, only shown, into that calendar: no zone
+    // can be chosen there, so the words name another calendar.
+    const shown: EventZoneForm = {
+      ...form,
+      editor: { isEdit: false, isOccurrence: false, scope: 'occurrence', imported: true, readOnly: true },
+      opened: { tzid: 'Asia/Kathmandu', end_tzid: 'Asia/Kathmandu', all_day: false, recurrence: null },
+      now: { ...form.now, rrule: null, calendarMoved: false },
+    };
+    const refused = zoneSaveStep(shown, { times: false, rule: false }, fields, WEEKLY);
+    expect(refused.kind === 'refused' && refused.readOnly).toBe('fixed');
   });
 
   it('a refusal comes before the clock change', () => {
@@ -804,33 +814,30 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
   });
 });
 
-describe('leaving the whole series drops its answer (H11, H12)', () => {
-  it('the tail saves without a question, and the whole series asks again', () => {
-    const name = 'switch-leaving-the-whole-series-drops-the-answer-and-names-the-pick';
+describe('a switch between the whole series and its tail drops the answer (H11, K8)', () => {
+  it('the tail settles the clock change from the series zone, and the whole series again', () => {
+    const name = 'switch-from-the-whole-series-to-its-tail-drops-the-answer';
     const row = contract.rows.find((r) => r.name === name)!;
     const to = (row.question as unknown as { to: Parameters<typeof switchEdgeZones>[1] }).to;
     const form = formOf(name);
-    // The answer put the fields on Tokyo; the tail shows Berlin.
+    // The answer put the fields on Tokyo; the pick stays and applies at the
+    // tail, which is asked at its own start.
     const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', TOKYO);
     const switched = switchEdgeZones(form, to, fields)!;
-    expect([switched.dropsAnswer, switched.unapplied]).toEqual([true, ['start', 'end']]);
-    expect([switched.fields.startClock, switched.fields.endClock]).toEqual([BERLIN, BERLIN]);
+    expect([switched.dropsAnswer, switched.unapplied]).toEqual([true, []]);
+    expect([switched.fields.startClock, switched.fields.endClock]).toEqual([TOKYO, TOKYO]);
     const tail: EventZoneForm = { ...form, ...to, state: switched.state };
     const unchanged = { times: false, rule: false };
-    const saved = zoneSaveStep(tail, unchanged, switched.fields, WEEKLY);
-    expect(saved).toEqual({
-      kind: 'write',
-      saved: { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
-    });
-    // Back at the whole series the remembered pick applies again, and the
-    // save settles the clock change again.
+    // Monday 10:00 in Berlin is Monday 18:00 in Tokyo: the day stays, so the
+    // answer applies without a question, as at the first pick.
+    expect(zoneSaveStep(tail, unchanged, switched.fields, WEEKLY).kind).toBe('apply');
+    // Back at the whole series nothing was answered at the tail: nothing
+    // goes, and the save settles the clock change again.
     const whole = { ...to, editor: { ...to.editor, scope: 'series' as const } };
     const back = switchEdgeZones(tail, whole, switched.fields)!;
     expect([back.dropsAnswer, back.unapplied]).toEqual([false, []]);
     expect([back.fields.startClock, back.fields.endClock]).toEqual([TOKYO, TOKYO]);
     const again = zoneSaveStep({ ...tail, ...whole, state: back.state }, unchanged, back.fields, WEEKLY);
-    // Monday 10:00 in Berlin is Monday 18:00 in Tokyo: the day stays, so the
-    // answer applies without a question, as at the first pick.
     expect(again.kind).toBe('apply');
     // The fields kept from before the first answer play no part where the
     // switch drops nothing.
@@ -841,7 +848,7 @@ describe('leaving the whole series drops its answer (H11, H12)', () => {
   });
 
   it('the times from before the first answer come back, onto the clocks the fields stand on (H11)', () => {
-    const name = 'switch-leaving-the-whole-series-drops-the-answer-and-names-the-pick';
+    const name = 'switch-from-the-whole-series-to-its-tail-drops-the-answer';
     const row = contract.rows.find((r) => r.name === name)!;
     const to = (row.question as unknown as { to: Parameters<typeof switchEdgeZones>[1] }).to;
     const form = formOf(name);
@@ -852,22 +859,18 @@ describe('leaving the whole series drops its answer (H11, H12)', () => {
     // Without the fields kept, the answer's times stay where they are.
     const plain = switchEdgeZones(form, to, answered)!;
     expect(plain.timesBack).toBe(false);
-    expect([plain.fields.start.date, plain.fields.start.time]).toEqual(['2026-12-07', '10:00']);
+    expect([plain.fields.start.date, plain.fields.start.time]).toEqual(['2026-12-07', '18:00']);
+    // Kept, the instants come back onto Tokyo, where the pick keeps the
+    // fields at the tail.
     const switched = switchEdgeZones(form, to, answered, unanswered)!;
     expect(switched.timesBack).toBe(true);
-    expect([switched.fields.startClock, switched.fields.endClock]).toEqual([BERLIN, BERLIN]);
-    expect([switched.fields.start.date, switched.fields.start.time]).toEqual(['2026-12-07', '09:00']);
-    expect([switched.fields.end.date, switched.fields.end.time]).toEqual(['2026-12-07', '10:00']);
-    // Kept on Tokyo (a field moved onto the answer's clock before it): the
-    // instants still come back, on Berlin, where the switch moves both edges
-    // keeping their instants.
-    const onTokyo = fieldsAt('2026-12-07T08:00:00Z', '2026-12-07T09:00:00Z', TOKYO);
-    const fromTokyo = switchEdgeZones(form, to, answered, onTokyo)!;
-    expect([fromTokyo.fields.startClock, fromTokyo.fields.start.time]).toEqual([BERLIN, '09:00']);
+    expect([switched.fields.startClock, switched.fields.endClock]).toEqual([TOKYO, TOKYO]);
+    expect([switched.fields.start.date, switched.fields.start.time]).toEqual(['2026-12-07', '17:00']);
+    expect([switched.fields.end.date, switched.fields.end.time]).toEqual(['2026-12-07', '18:00']);
   });
 
   it('an all-day form gets its dates back, not its instants (H11)', () => {
-    const name = 'switch-leaving-the-whole-series-drops-the-answer-and-names-the-pick';
+    const name = 'switch-from-the-whole-series-to-its-tail-drops-the-answer';
     const row = contract.rows.find((r) => r.name === name)!;
     const raw = (row.question as unknown as { to: Parameters<typeof switchEdgeZones>[1] }).to;
     const timed = formOf(name);

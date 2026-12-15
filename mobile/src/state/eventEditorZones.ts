@@ -481,8 +481,9 @@ export function editorZoneView(asked: EventZoneForm): EventZoneView {
  * "Anwenden auf" set to `next` (2g-3e), as the desktop's `onScopeChange`
  * makes it (H8, H11): the core moves the zones and the fields onto the row
  * and the clocks of the scope chosen, from the fields as shown (`shown`;
- * `values` and `setting` as the form stands). Leaving the whole series takes its answers
- * back where the form kept itself as it stood before the first
+ * `values` and `setting` as the form stands). Leaving the whole series or
+ * its tail (K8) takes their answers back where the form kept itself as it
+ * stood before the first
  * (`unanswered`): `back` is that, which the screen puts back — the fields as
  * they were shown, the rule, its deletions, the start it was set at, the
  * answers and what the save measures against — and its picks stay for a way
@@ -569,7 +570,7 @@ export function edgeZoneEntry(
   return offsets === null ? null : zoneChoiceEntry(view[edge].zone, offsets, t, view.kind);
 }
 
-/** An edge's zone as a line to read, where the core shows it only (H4, 21a,
+/** An edge's zone as a line to read, where the core shows it only (H4, H13,
  *  H1); `null` where it shows none or offers a choice, or names no zone. */
 export function zoneReadLine(
   edge: ZoneEdge,

@@ -1221,11 +1221,17 @@ Vorschläge sind nicht aufgenommen.
       Serie zieht als eigene Zone mit (E7), und er urteilt für jede Kopie,
       ob sie die Zonen eines Einzeltermins nehmen kann, wie ihr Editor eine
       Wahl nähme (E12, K4); die Dialoge fragen es mit 3.9.
-      Offen: 3.7 bis 3.10 und die Live-Messungen. 3.7 macht die Zone
-      bei „Diesen und alle folgenden“ wählbar (K8, 2026-12-15); 3.7a ist
-      gebaut (`answeredTail` liest den Rest wie gespeichert, rückt ihn mit
-      seinen eigenen Löschungen und Zeilen auf die gewählte Uhr und plant
-      ihn als ganze Serie), die Aufrufer kommen mit 3.7b.
+      3.7 gebaut: Bei „Diesen und alle folgenden“ ist die Zone wählbar
+      (K8, 2026-12-15). 3.7a: `answeredTail` liest den Rest wie
+      gespeichert, rückt ihn mit seinen eigenen Löschungen und Zeilen auf
+      die gewählte Uhr und plant ihn als ganze Serie. 3.7b: Der Kern gibt
+      dem Rest die Wähler der ganzen Serie, beide Editoren fragen am ersten
+      Termin des Rests und schreiben ihn als eigene Serie auf der gewählten
+      Uhr (ab dem ersten Termin der Serie: die ganze Serie), die 21a-Texte
+      sind weg, Hilfe und DESIGN sagen es.
+      Offen: 3.8 bis 3.10 und die Live-Messungen. Wo am Rest eine Zone am
+      Beginn gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an,
+      auch nicht für Titel oder Ort; 3.9 bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone
@@ -1283,12 +1289,16 @@ Vorschläge sind nicht aufgenommen.
       Serie öffnete ganztägig). Dort sollte die Frage sagen, was hilft
       (auf UTC speichern und danach wählen, oder ein anderer Kalender), und
       Abbrechen nicht auf den wartenden Knopf führen.
-- [ ] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
+- [x] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
       öffnet auf Handy und Desktop verschieden.** Hat ein anderes Programm
       ein Vorkommen einzeln geändert, öffnet das Handy den Rest am Platz der
       Serie mit der Länge der Serie, der Desktop an den Zeiten des geänderten
       Termins. Eine Regel für beide finden (im Kern oder in `shared`), dann
       beide Editoren darauf stellen (Kartierung zu 2g, wf_345daecf-c06).
+      Gegenstandslos (Prüfrunde 5 von 3.7b, 2026-12-15): Der Desktop öffnet
+      den Rest seit 126 ebenfalls an der Stelle der Serie mit ihrer Länge
+      (`occurrenceOfSeries` in `chooseEventEditScope`); nur ein Test, der den
+      Editor direkt mit der Zeile öffnete, sah die Zeiten des Termins.
 - [ ] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
       geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem
@@ -3765,9 +3775,10 @@ Vorteil.
   wandert so ein Platz wie eine Löschung mit, und das Vorkommen ist im neuen
   Kalender gelöscht, statt zu seiner üblichen Zeit wiederzukommen (224). Die
   Frage an den Kern müsste nur echte Löschungen nennen (`plan.standing`).
-  Offen: Ein vom Anbieter einzeln geänderter Termin (ohne eigene Regel), als
-  „diesen und alle folgenden“ geöffnet, steht noch auf der Uhr des Geräts
-  (21a für solche Termine braucht die Regel der Serie im Formular).
+  ↳ Gegenstandslos (3.7b, 2026-12-15): Ein vom Anbieter einzeln geänderter
+  Termin kommt im Editor nie als „diesen und alle folgenden“ an. Beide
+  Geräte öffnen dann die Serie an seinem Platz (126); eine Erinnerung
+  öffnet ihn als „Nur diesen Termin“.
   ↳ **Die Zonenliste als Gruppen im Kern (Stufe 11, Kern, 2026-11-22, 118a bis
   129a):** Ohne Suche zeigt die Liste 62 Gruppen von Zonen mit denselben
   Regeln ab heute statt 313 Städte, jede mit ihrer Uhr zuerst und bis zu drei

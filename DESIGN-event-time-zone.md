@@ -60,8 +60,8 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 und K9, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.6 und 3.7a sind gebaut,
-offen sind 3.7b bis 3.10 und die Live-Messungen.
+geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.7 sind gebaut (3.7 in
+3.7a und 3.7b), offen sind 3.8 bis 3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -454,8 +454,9 @@ Gerätezeit, die die Ansicht zeigt.
   wie Serie. Nicht bei ganztägigen Terminen. Bei gesperrten Einladungen, bei
   Terminen in Kalendern nur zum Lesen, bei Einladungen aus einer Datei (E3,
   H1) und bei „Nur dieser Termin“ ohne `occurrence_zone` (E11, H6) stehen
-  dort Lesefelder mit der Zone. „Dieses und alle folgenden“ zeigt die Zonen
-  der Serie zum Lesen (21a).
+  dort Lesefelder mit der Zone. „Dieses und alle folgenden“ zeigte die Zonen
+  der Serie zum Lesen (21a); seit 3.7b wählt der Rest sie wie die ganze
+  Serie (K8).
 - **Liste:** dieselbe wie für Serien (118a bis 131a: Regelgruppen, Städte,
   Suche, „Aktuell“, „Dieses Gerät“), mit den Versätzen am jeweiligen Rand des
   Termins. Bei Einzelterminen heißt die UTC-Zeile „Keine eigene Zeitzone (Uhr
@@ -1584,18 +1585,25 @@ Entscheidungen (Toni, 2026-12-12, per Rückfrage, alle nach Empfehlung, vor
   wechselt, dem gilt die Antwort nicht mehr: Regel, Ausnahmen und Zeiten
   gehen auf den Stand vor der Antwort zurück. Die gewählte Zeitzone bleibt
   gemerkt: Zurück bei „Alle Termine“ gilt sie wieder, und das Speichern
-  fragt erneut (H8). So fragt der Rest einer Serie nie nach einer Uhr, die
-  er nicht halten kann.
+  fragt erneut (H8). So fragte der Rest einer Serie nie nach einer Uhr, die
+  er nicht halten kann. Seit K8 (3.7b) wählt der Rest selbst: Ein Wechsel
+  weg von ihm nimmt seine Antwort ebenso zurück, die gewählte Zone gilt in
+  jedem Umfang mit Knöpfen, und das Speichern fragt dort erneut, am ersten
+  Termin des Umfangs.
 - **H12 — Ein Wechsel des Umfangs sagt einmal, was sich an den Zeitzonen
   ändert:** nur wo die Uhr der Felder wirklich wechselt oder eine gewählte
   Zeitzone im neuen Umfang nicht gilt, ein Satz, etwa „Zeitzone Beginn:
   Berlin, wie die Serie. Die gewählte Zeitzone New York gilt hier nicht.“
   Sonst bleibt der Wechsel still, wie H2 es für die Wiederholung sagt.
+  (Seit 3.7b ohne „wie die Serie“, etwa „Zeitzone Beginn und Ende:
+  Berlin.“: Der Rest steht auf der gewählten Zone, K8.)
 - **H13 — „Nur diesen Termin“ ohne `occurrence_zone` nennt Grund und
   Ausweg:** Das Lesefeld sagt „Zeitzone Beginn: Berlin, Europa, UTC+01:00.
   Dieser Kalender speichert für einen einzelnen Termin keine eigene
   Zeitzone; ändern lässt sie sich für alle Termine.“, wie der Rest einer
-  Serie seinen Ausweg nennt.
+  Serie seinen Ausweg nennt. (Seit 3.7b: „…; ändern lässt sie sich unter
+  „Ganze Serie“ oder „Diesen und alle folgenden“.“ Der Rest hat keinen
+  Ausweg mehr, er wählt selbst, K8.)
 
 Entscheidungen (Toni, 2026-12-13, per Rückfrage, beide nach Empfehlung, vor
 2g-3c):
@@ -3718,11 +3726,13 @@ geöffneten Termin beginnt.
 - **H3 am geteilten Rest misst gegen den Kopf:** strenger als nötig, denn
   der Rest ist eine neue Zeile; betroffen wären nur Gerätekalender, die
   einem Termin keine Zone nehmen können und keine Wiederholung anbieten.
-- **Ein vom Anbieter geänderter Termin, als „Diesen und alle folgenden“
-  geöffnet (nur am Desktop; das Handy öffnet dafür immer die Serie):** Das
-  Formular hält die Regel der Serie, sobald sie geladen ist, und fragt am
-  Beginn der Felder, wo der Rest beginnt. Das schließt den offenen Punkt
-  „21a für solche Termine braucht die Regel der Serie im Formular“.
+- **Ein vom Anbieter geänderter Termin kommt im Editor nie als Rest an:**
+  „Diesen und alle folgenden“ öffnet dann auf beiden Geräten die Serie an
+  seinem Platz (126), und eine Erinnerung öffnet ihn als „Nur diesen
+  Termin“. Der Rest ist darum immer ein Vorkommen der Serie, an der Zeit
+  der Serie; die Zeile des Anbieters an diesem Platz liest das Speichern
+  wie jede andere Zeile (`answeredTail`). Damit ist der offene Punkt „21a für
+  solche Termine braucht die Regel der Serie im Formular“ gegenstandslos.
 - **Die 21a-Texte gehen** (`following`, `unusableSaveFollowing`,
   `announce.likeSeries`, `ReadOnlyReason::Following`); eine Zone, die das
   Gerät nicht verwenden kann, sagt am Rest den allgemeinen Satz (26a). Der
@@ -3741,8 +3751,7 @@ Die Teilschritte, gestapelt, jeder lässt main lauffähig:
   `Following` wird zur Wahl, sein Ausgangsstand zählt als gespeicherte
   Regel und Serie (Frage, Warten, `typed_end`), ein Verlassen nimmt die
   Antwort zurück. Die Editoren fragen den Kern am Rest mit der Regel und
-  den Löschungen der geladenen Serie (auch für einen geänderten Termin am
-  Desktop), schreiben beim Teilen und „ab dem ersten Termin“ den Rest aus
+  den Löschungen der geladenen Serie, schreiben beim Teilen und „ab dem ersten Termin“ den Rest aus
   `answeredTail` (dort mit der Verschiebung nach 95a), und das Mitziehen
   schweigt nach einem gewählten Zonenwechsel auch beim Teilen. Dazu
   Fixtures, die Tests beider Editoren mit Wahl und Antwort, die 21a-Texte,
@@ -3780,6 +3789,57 @@ dort wie ein früher eingetippter Beginn: Der Kopf endet am Schnitt, wie er
 war, auch wenn sein letzter Termin dann zur selben Zeit steht wie der erste
 des Rests (bei Montag und Dienstag: der Montag um 23:30 UTC ist in Berlin
 schon Dienstag 0:30).
+
+**3.7b gebaut, die Zone des Rests ist wählbar (K8):** Im Kern
+(`event_zone_form`) ist „Diesen und alle folgenden“ ein Wähler wie die ganze
+Serie: Er liest die Regel und die Zonen der Serie (`stored_rule`,
+`stored_series`), ein Wechsel weg von ihm nimmt die Antwort zurück wie einer
+weg von der ganzen Serie (`drops_answer`, H11), und `ReadOnlyReason::Following`
+ist weg; `eventZoneForm.json` hält sechs neue Zeilen. Beide Editoren öffnen
+den Rest auf den Zonen der Serie, nicht des Vorkommens (E9, T9; ein eigenes
+Ende der Serie bleibt bei einer Wahl am Beginn stehen), und fragen die
+Wochentag-Frage am ersten Termin des Rests, an der Zeit, die die Felder
+zeigen. Beim Speichern nimmt `answeredTail` (3.7a) die Antwort: Bei einem
+echten Teilen beginnt der Rest als eigene Serie auf der gewählten Uhr, mit
+den Tagen der Antwort, seinen Löschungen und Zeilen, geschrieben wie eine
+ganze Serie ab ihrem eigenen Beginn (`tailSeriesForEdit` mit `whole`); der
+Kopf behält Zone und Tage und endet vor dem Schnitt. Ist der Schnitt der
+erste Termin der Serie, wird die ganze Serie an Ort und Stelle so
+geschrieben, wie die Antwort sie rückt, und das Speichern gibt mit, um wie
+viel die Antwort ihre Termine rückt (95a, `occurrence_shift_minutes`). Wo
+am Rest eine Zone am Beginn gewählt ist, bietet das Speichern bis 3.9 kein
+Mitziehen an; die Hilfe sagt es. Eine Wahl allein am Ende lässt die Uhr der
+Regel stehen und das Mitziehen wie bisher. Die Texte zu 21a gehen (`following`, `unusableSaveFollowing`, `likeSeries`); der Ausweg
+bei „Nur diesen Termin“ nennt beide Umfänge, und die zurückgenommenen
+Antworten heißen „Die Antworten zur Zeitzone gelten hier nicht; …“, weil sie
+jetzt auch vom Rest kommen. Hilfe (Tutorial Termine, de und en) und
+DESIGN-series-time-zone.md sagen, dass sich die Zone des Rests wählen lässt.
+Ohne Rückfrage festgelegt (Toni kann es ändern):
+  - **Ein vom Anbieter geänderter Termin als Rest:** Den gibt es in der App
+    nicht; beide Geräte öffnen dann die Serie an seinem Platz (126). Die
+    Prüfrunden 2 bis 4 von 3.7b suchten Fehler an einer solchen Zeile, die
+    nur die Tests so öffneten. Die Sonderwege dafür (die Frage an seinem
+    Platz, die Regel ab der Zeit des Termins) sind wieder heraus, damit kein
+    Code für einen Weg bleibt, den niemand geht.
+  - **Die Ausnahmen, mit denen die Frage rechnet,** kommen auch beim Rest aus
+    der ganzen Serie (`ruleFacts`); geschrieben werden die, die
+    `answeredTail` zählt.
+  - **Die Tests des Desktops warten das Laden der Serie ab,** bevor sie
+    tippen: Ein Feld, das im selben Durchlauf getippt wird, in dem die Serie
+    ankommt, setzt der Ausgangsstand des Formulars zurück. Das galt schon für
+    die ganze Serie aus einem Vorkommen; im Gebrauch kommt die Serie vor dem
+    ersten Tastendruck.
+  - **Das Handy hat keinen eigenen Test des Bildschirms:** Seine Tests prüfen
+    die geteilten Bausteine, wie der Bildschirm sie ruft.
+  - **Der Vergleichsstand nach H11 bleibt, ist aber nicht mehr zu sehen:**
+    Ein Wechsel, der die Antworten zurücknimmt, setzt auch zurück, wogegen
+    die Änderungen gemessen werden (26a, `zoneReference`). Sichtbar war das
+    nur am Rest, der auf einer Zone stand, die das Gerät nicht nutzen kann.
+    Seit K8 behält jeder Umfang, der eine Antwort zurücknimmt, die gewählte
+    Zone, und die ist nutzbar; ohne Knöpfe („Nur diesen Termin“ ohne
+    `occurrence_zone`) lehnt 26a nichts ab. Die beiden Tests dazu prüfen
+    jetzt, dass der Rest auf der gewählten Zone speichert. Das Zurücksetzen
+    bleibt, damit eine spätere Antwort vom Stand vor der ersten aus misst.
 
 ## Fallen, die still etwas kaputt machen würden
 
