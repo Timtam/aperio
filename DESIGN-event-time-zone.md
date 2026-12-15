@@ -3910,9 +3910,10 @@ Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9.
 - **3.8b, ein Plan je Kopie für „Nur diesen Termin“.** `pairedOccurrence`
   in `shared/seriesSplit.ts`, neben `firstOccurrenceFrom`, findet das
   Vorkommen der Kopie, das für den geänderten Termin steht: das nächste
-  weniger als 12 Stunden neben seinem Platz, bei Gleichstand das frühere.
-  Gelesen wird die Serie mit ihren gelöschten Plätzen (141), und ein
-  Vorkommen zählt an seinem Platz, nicht dort, wohin es verschoben wurde;
+  weniger als 12 Stunden neben seinem Platz, bei Gleichstand das frühere;
+  wo einer der beiden ganztägig ist, das am selben Tag (`pairs`). Ein
+  Vorkommen zählt an seinem Platz, nicht dort, wohin es verschoben wurde,
+  und ist an diesem Platz gelöscht (141), steht kein Nachbar dafür ein;
   dazu kommt die Zeile, die der Anbieter für ein schon geändertes hält.
   `occurrenceCarryFor` in `shared/groupCarry.ts` sagt je Kopie, was
   geschrieben wird: an Ort und Stelle über `occurrenceWrite`, herausgelöst,
@@ -3946,6 +3947,24 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     kommen mit 3.9 in die Dialoge, wo sie gebraucht werden. 3.8a bringt nur
     die Sätze der beiden neuen Gründe, weil deren Schlüssel aus dem Grund
     gebaut wird.
+  - **Weniger als 12 Stunden, nicht höchstens** (Prüfrunde 1 von 3.8b):
+    Genau 12 Stunden zählen nicht, wie im Kern. K10 und K11 sagen
+    „höchstens“; mit genau 12 Stunden stünde ein Termin zwischen zwei
+    gleich weit entfernten Vorkommen einer täglichen Serie.
+  - **Ganztägig gegen eine Uhrzeit zählt der Tag** (Prüfrunde 1 von
+    3.8b): Eine ganztägige Kopie eines Termins um 15 Uhr ist die dieses
+    Tages auf dem Gerät, nicht die des nächsten, dessen Mitternacht näher
+    liegt; umgekehrt steht für einen ganztägigen Termin das Vorkommen der
+    Kopie an diesem Tag, das früheste. Ob der geänderte Termin ganztägig
+    ist, sagt sein Stand vor dem Speichern.
+  - **Ein gelöschtes Vorkommen hat keinen Vertreter** (Prüfrunde 1 von
+    3.8b): Gewählt wird aus der Regel, und ist das gewählte gelöscht, bekommt
+    die Kopie nichts (K11), auch wo eine Serie mit zwei Terminen am Tag
+    einen Nachbarn unter 12 Stunden hat. Sonst bekäme ein anderer Termin
+    die Änderung.
+  - **Ein Einzeltermin wird auch dort gefunden, wo der geänderte Termin vor
+    dem Speichern stand** (Prüfrunde 1 von 3.8b): Ein früheres Mitziehen hat
+    ihn mit dem Termin verschoben, der Platz des Termins blieb.
   - **Die 12 Stunden stehen zweimal:** im Kern für das Mitziehen einer
     Zone (`PAIRING`) und in `shared` für ein Vorkommen (`PAIRING_MS`),
     neben `firstOccurrenceFrom`, das schon in `shared` den Schnitt einer
@@ -3954,7 +3973,9 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Eine Kopie zu einer anderen Uhrzeit** behält ihre eigene Zeit, wo die
     Änderung den Termin nicht verschoben hat; hat sie ihn verschoben,
     bekommt die Kopie die Zeitpunkte des geänderten Termins, wie bisher
-    (`occurrence_carry_fields`).
+    (`occurrence_carry_fields`), beide, auch wo nur Beginn oder Ende sich
+    änderte (Prüfrunde 1 von 3.8b): Ihr eigener Beginn mit dem neuen Ende
+    könnte vor dem Beginn enden.
   - **Geschrieben werden die Zonen des Urteils,** wo es welche nennt
     (`changed`, `onDefault`), sonst die, auf denen das Vorkommen oder der
     Einzeltermin stand (E6, T9).
@@ -3962,7 +3983,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     Urteil über ein Vorkommen erst mit 3.9, wo die Dialoge es zum ersten
     Mal zeigen; ohne Aufrufer wäre ihre Form geraten.
   - **Lässt sich die Zeile eines Vorkommens nicht bauen** (ein Zeitpunkt,
-    der keiner ist), schreibt das Mitziehen nichts (`unreadable`); 3.9
+    der keiner ist, auch der Platz des geänderten Termins oder der Beginn
+    eines Einzeltermins), schreibt das Mitziehen nichts (`unreadable`); 3.9
     nennt es wie einen Fehler.
 
 ## Fallen, die still etwas kaputt machen würden

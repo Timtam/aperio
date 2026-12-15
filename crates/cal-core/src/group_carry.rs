@@ -324,10 +324,12 @@ fn iso(ms: i64) -> Option<String> {
 
 /// The fields a carried OCCURRENCE edit writes on a member's occurrence.
 ///
-/// An occurrence edit does not touch the series: the occurrence is written
-/// inside it where its calendar keeps a changed occurrence, or carved out as
-/// a single event in its place (79b, K9; `occurrenceCarryFor` in `shared`
-/// decides which). Either way the row written is NOT the anchor's — it is the
+/// An occurrence edit changes one occurrence: it is written inside the
+/// series where its calendar keeps a changed occurrence, or carved out, an
+/// EXDATE on the series and a single event in its place (79b, K9;
+/// `occurrenceCarryFor` in `shared` decides which, for the carry dialogs from
+/// step 3.9 on; until then they carve out every copy). Either way the row
+/// written is NOT the anchor's — it is the
 /// member's own occurrence with the carried fields laid over it. So a private
 /// copy keeps its own reminder, its own colour and its own calendar; what
 /// travels is what the appointment IS.
@@ -339,7 +341,9 @@ fn iso(ms: i64) -> Option<String> {
 /// Start and end come from the member's own occurrence unless the edit MOVED it:
 /// a title-only edit must not drag the copy to the master's start, and a moved
 /// occurrence must land where the user put it. The copies are aligned by the
-/// premise of the group, so the anchor's new instants are the right ones.
+/// premise of the group, so the anchor's new instants are the right ones
+/// (`occurrenceCarryFor` hands both edges where either changed: one edge laid
+/// on a copy at its own hour could end before it starts).
 ///
 /// `None` when the occurrence instant cannot be read. See
 /// [`future_carry_fields`] for why that is an answer rather than a panic.

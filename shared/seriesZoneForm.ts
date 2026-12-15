@@ -57,7 +57,8 @@ const NO_ZONES: EventZones = Object.freeze({ tzid: null, end_tzid: null });
  *
  * Read where nothing changes an occurrence's zone: the drag moves, and the
  * group carry where the core's verdict names no zones for the copy
- * (`occurrenceCarryFor`), which keep a changed occurrence's own zone rather
+ * (`occurrenceCarryFor`; the carry dialogs until 3.9 read it for every
+ * copy), which keep a changed occurrence's own zone rather
  * than write its series' over it. "Nur dieser Termin" writes the core's zones, on
  * the desktop since 2g-2b and on the phone since 2g-3b, with pickers only
  * where the calendar declares `occurrence_zone` (T8, H6).

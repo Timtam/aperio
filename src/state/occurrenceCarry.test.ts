@@ -14,6 +14,7 @@ import { occurrenceCarryFor, type CarryableFields, type CarryField } from '@aper
 const SLOT = '2026-08-24T08:00:00.000Z';
 const BERLIN = 'Europe/Berlin';
 const NEW_YORK = 'America/New_York';
+const LONDON = 'Europe/London';
 
 interface Row extends CarryableFields {
   id: string;
@@ -54,6 +55,18 @@ const after = (over: Partial<CarryableFields> = {}): CarryableFields => ({
   ...over,
 });
 
+/** The changed occurrence as it stood before the edit. */
+const before = (over: Partial<CarryableFields> = {}): CarryableFields => ({
+  title: 'Wochenplanung',
+  start: SLOT,
+  end: '2026-08-24T09:00:00.000Z',
+  all_day: false,
+  location: 'Raum 3',
+  description: null,
+  zone: { tzid: BERLIN, end_tzid: BERLIN },
+  ...over,
+});
+
 const TITLE_AND_ZONE: CarryField[] = ['start_zone', 'end_zone', 'title'];
 
 /** CalDAV, Google: a changed occurrence stays in its series, on its own zone. */
@@ -70,6 +83,7 @@ describe('occurrenceCarryFor', () => {
       slot: SLOT,
       rows: [],
       calendar: keepsOccurrences,
+      before: before(),
       after: after(),
       changed: TITLE_AND_ZONE,
       device,
@@ -99,6 +113,7 @@ describe('occurrenceCarryFor', () => {
       slot: SLOT,
       rows: [],
       calendar: carvesOut,
+      before: before(),
       after: after(),
       changed: TITLE_AND_ZONE,
       device,
@@ -130,6 +145,7 @@ describe('occurrenceCarryFor', () => {
       slot: SLOT,
       rows: [changedBefore],
       calendar: carvesOut,
+      before: before(),
       after: after(),
       changed: TITLE_AND_ZONE,
       device,
@@ -156,6 +172,7 @@ describe('occurrenceCarryFor', () => {
       slot: SLOT,
       rows: [],
       calendar: keepsOccurrences,
+      before: before(),
       after: after({ zone: undefined }),
       changed: ['title'],
     });
@@ -170,6 +187,7 @@ describe('occurrenceCarryFor', () => {
       slot: SLOT,
       rows: [],
       calendar: keepsOccurrences,
+      before: before(),
       after: after({ start: '2026-08-24T10:00:00.000Z', end: '2026-08-24T11:00:00.000Z', zone: undefined }),
       changed: ['start', 'end'],
     });
@@ -191,6 +209,7 @@ describe('occurrenceCarryFor', () => {
       slot: SLOT,
       rows: [],
       calendar: carvesOut,
+      before: before(),
       after: after(),
       changed: TITLE_AND_ZONE,
       device,
@@ -218,12 +237,151 @@ describe('occurrenceCarryFor', () => {
           slot: SLOT,
           rows: [],
           calendar: keepsOccurrences,
+          before: before(),
           after: after(),
           changed: TITLE_AND_ZONE,
           device,
         }),
       ).toEqual({ kind: 'none', reason: 'no_occurrence' });
     }
+  });
+
+  it('finds a single an earlier carry moved with the occurrence (K10)', () => {
+    // The occurrence was moved to 22:00 before, and the single with it; its
+    // slot stays 08:00, fourteen hours away.
+    const moved = copy({
+      id: 'single-1',
+      start: '2026-08-24T22:00:00.000Z',
+      end: '2026-08-24T23:00:00.000Z',
+      recurrence: null,
+    });
+    const carry = occurrenceCarryFor({
+      copy: moved,
+      slot: SLOT,
+      rows: [],
+      calendar: carvesOut,
+      before: before({ start: '2026-08-24T22:00:00.000Z', end: '2026-08-24T23:00:00.000Z' }),
+      after: after({ start: '2026-08-24T22:00:00.000Z', end: '2026-08-24T23:00:00.000Z', zone: undefined }),
+      changed: ['title'],
+    });
+    expect(carry).toMatchObject({
+      kind: 'single',
+      row: { id: 'single-1', title: 'Wochenplanung kurz', start: '2026-08-24T22:00:00.000Z' },
+    });
+  });
+
+  it('gives a copy at its own hour both new instants where only one edge changed', () => {
+    // An hour later than the changed one, which now ends at 08:30: its own
+    // start with that end would end before it starts.
+    const later = copy({ start: '2026-08-03T09:00:00.000Z', end: '2026-08-03T10:00:00.000Z' });
+    const carry = occurrenceCarryFor({
+      copy: later,
+      slot: SLOT,
+      rows: [],
+      calendar: keepsOccurrences,
+      before: before(),
+      after: after({ end: '2026-08-24T08:30:00.000Z', zone: undefined }),
+      changed: ['end'],
+    });
+    expect(carry).toMatchObject({
+      kind: 'in-place',
+      slot: '2026-08-24T09:00:00.000Z',
+      row: { start: SLOT, end: '2026-08-24T08:30:00.000Z' },
+    });
+  });
+
+  it("gives an all-day series' occurrence carved out and turning timed a new event's zone (K9, K12)", () => {
+    const local = (day: number) => new Date(2026, 7, day).toISOString();
+    const allDay = copy({
+      start: local(3),
+      end: local(4),
+      all_day: true,
+      tzid: null,
+      end_tzid: null,
+    });
+    const carry = occurrenceCarryFor({
+      copy: allDay,
+      slot: local(24),
+      rows: [],
+      calendar: carvesOut,
+      before: before({ start: local(24), end: local(25), all_day: true, zone: undefined }),
+      after: after(),
+      changed: ['start', 'end', 'all_day'],
+      device,
+    });
+    expect(carry).toMatchObject({
+      kind: 'carve-out',
+      slot: local(24),
+      row: { all_day: false, start: SLOT, end: '2026-08-24T09:00:00.000Z' },
+      zones: { tzid: BERLIN, end_tzid: BERLIN },
+      verdict: { outcome: 'onDefault', reason: 'carved_out' },
+    });
+  });
+
+  it("pairs an all-day series with an afternoon's occurrence on its day", () => {
+    // A meeting at 15:00 on this device, copied as a daily all-day series:
+    // Monday's, not Tuesday's, whose midnight is nearer.
+    const local = (day: number, hour = 0) => new Date(2026, 7, day, hour).toISOString();
+    const allDay = copy({
+      start: local(3),
+      end: local(4),
+      all_day: true,
+      tzid: null,
+      end_tzid: null,
+      recurrence: { rrule: 'FREQ=DAILY;COUNT=60', exceptions: [] },
+    });
+    const carry = occurrenceCarryFor({
+      copy: allDay,
+      slot: local(24, 15),
+      rows: [],
+      calendar: keepsOccurrences,
+      before: before({ start: local(24, 15), end: local(24, 16) }),
+      after: after({ start: local(24, 15), end: local(24, 16), zone: undefined }),
+      changed: ['title'],
+    });
+    expect(carry).toMatchObject({ kind: 'in-place', slot: local(24), row: { all_day: true } });
+  });
+
+  it('reads the zones of an occurrence changed before, not its series (E11, E6)', () => {
+    // Google keeps it inside the series, on a zone of its own, under an id
+    // of its own making.
+    const changedBefore: Row = {
+      ...copy(),
+      id: 'copy-1::rid::2026-08-24T08:00:00.000Z',
+      tzid: LONDON,
+      end_tzid: LONDON,
+      recurrence: null,
+    };
+    const carry = occurrenceCarryFor({
+      copy: copy(),
+      slot: SLOT,
+      rows: [changedBefore],
+      calendar: keepsOccurrences,
+      before: before(),
+      after: after({ zone: { tzid: LONDON, end_tzid: LONDON } }),
+      changed: ['start_zone', 'end_zone', 'title'],
+    });
+    // Already on London: nothing travels, and it stays as it was read.
+    expect(carry).toMatchObject({
+      kind: 'in-place',
+      id: 'copy-1::rid::2026-08-24T08:00:00.000Z',
+      zones: { tzid: LONDON, end_tzid: LONDON },
+      verdict: { outcome: 'unchanged' },
+    });
+  });
+
+  it('names a slot that is no instant as unreadable', () => {
+    expect(
+      occurrenceCarryFor({
+        copy: copy(),
+        slot: 'irgendwann',
+        rows: [],
+        calendar: keepsOccurrences,
+        before: before(),
+        after: after(),
+        changed: TITLE_AND_ZONE,
+      }),
+    ).toEqual({ kind: 'none', reason: 'unreadable' });
   });
 
   it("gives an all-day single turning timed its calendar's zone for a new event (K12)", () => {
@@ -241,6 +399,7 @@ describe('occurrenceCarryFor', () => {
       slot: SLOT,
       rows: [],
       calendar: { ...carvesOut, time_zones: [BERLIN] },
+      before: before(),
       after: after(),
       changed: ['start', 'end', 'all_day'],
       device,

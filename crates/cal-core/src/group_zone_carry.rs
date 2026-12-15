@@ -238,7 +238,10 @@ pub enum ZoneCarry {
     },
 }
 
-/// How close a copy's occurrence must stand to the series' to pair with it.
+/// How close a copy's occurrence must stand to the series' to pair with it,
+/// in hours: less than this. `PAIRING_MS` in `shared/seriesSplit.ts` mirrors
+/// it, pairing a copy's occurrence with a changed one ("Nur diesen Termin",
+/// step 3.8b of DESIGN-event-time-zone.md).
 const PAIRING: i64 = 12;
 
 /// How far a shift may reach: further than any date a stored series names,

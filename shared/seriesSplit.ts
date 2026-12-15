@@ -1263,6 +1263,36 @@ export function withinPairing(a: number, b: number): boolean {
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < PAIRING_MS;
 }
 
+/** The device's day an instant names: a day of a series of days by its
+ *  nearest local midnight (stored at midnight, a zone away or at noon,
+ *  decision 95), a time of day by the day it falls on. */
+function dayNamed(at: number, allDay: boolean): string {
+  const d = new Date(at);
+  if (!allDay) return localDateKey(d);
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  return localDateKey(new Date(at - midnight <= next - at ? midnight : next));
+}
+
+/** An occurrence's instant, and whether it is a day of a series of days. */
+export interface PairedAt {
+  at: number;
+  allDay: boolean;
+}
+
+/**
+ * Whether two occurrences stand for one appointment: less than `PAIRING_MS`
+ * apart where both have times of day; on the same day of the device where
+ * either is all-day, whatever its hour (an all-day copy of a meeting at
+ * 15:00 is that day's, not the next one's, whose midnight is nearer).
+ */
+export function pairs(a: PairedAt, b: PairedAt): boolean {
+  if (!Number.isFinite(a.at) || !Number.isFinite(b.at)) return false;
+  return a.allDay || b.allDay
+    ? dayNamed(a.at, a.allDay) === dayNamed(b.at, b.allDay)
+    : withinPairing(a.at, b.at);
+}
+
 /**
  * The occurrence of this copy's series that stands for a changed occurrence
  * of another copy ("Nur diesen Termin", K9 to K11): its slot, and the row the
@@ -1270,11 +1300,13 @@ export function withinPairing(a: number, b: number): boolean {
  * only the rule names).
  *
  * The copy's occurrence nearest `slotIso` (the changed occurrence's slot,
- * where the rule put it) and less than `PAIRING_MS` from it; on a tie the
- * earlier. As for `firstOccurrenceFrom`, which occurrences there ARE is what
- * the calendar shows (decision 141): the series is read with its deleted
- * slots (`deletedSlots`), so a deleted or cancelled occurrence pairs with
- * nothing, and an occurrence counts at its slot, not where it was moved.
+ * where the rule put it) that pairs with it (`pairs`: less than
+ * `PAIRING_MS` apart, on the same day where either is all-day,
+ * `slotAllDay` saying whether the changed one was); on a tie the earlier.
+ * An occurrence counts at its slot, not where it was moved, and is chosen
+ * from the rule as it runs: where the calendar shows it deleted (decision
+ * 141: `deletedSlots`, a cancelled row too), it pairs with nothing, rather
+ * than hand its place to a neighbour of a series that repeats within a day.
  *
  * `null` where the copy has none that near (another pattern, deleted there,
  * further away), where it has no rule, or where `slotIso` names no instant:
@@ -1284,24 +1316,29 @@ export function pairedOccurrence<E extends SplittableEvent, R extends RecurringE
   master: E,
   slotIso: string,
   rows: readonly R[],
+  slotAllDay: boolean = master.all_day,
 ): { slot: string; row: R | null } | null {
   const slot = Date.parse(slotIso);
   if (!Number.isFinite(slot) || !master.recurrence?.rrule) return null;
-  const shown = {
-    ...master,
-    recurrence: { ...master.recurrence, exceptions: deletedSlots(master, rows) },
-  };
-  const near = expandEvent(shown, {
-    start: new Date(slot - PAIRING_MS),
-    end: new Date(slot + PAIRING_MS),
-  })
+  const changed = { at: slot, allDay: slotAllDay };
+  // A day and a half either side holds every occurrence on the slot's day.
+  const reach = 3 * PAIRING_MS;
+  const near = expandEvent(
+    { ...master, recurrence: { ...master.recurrence, exceptions: [] } },
+    { start: new Date(slot - reach), end: new Date(slot + reach) },
+  )
     .map((occ) => Date.parse(occ.start))
-    .filter((at) => withinPairing(at, slot))
+    .filter((at) => pairs({ at, allDay: master.all_day }, changed))
     .sort((a, b) => Math.abs(a - slot) - Math.abs(b - slot) || a - b)[0];
   if (near === undefined) return null;
+  const same = slotMatcher(master);
+  const deleted = deletedSlots(master, rows).some((iso) => {
+    const at = Date.parse(iso);
+    return Number.isFinite(at) && same(at, near);
+  });
+  if (deleted) return null;
   // The row the provider keeps there, live: a cancelled one's slot is among
   // the deleted ones and paired with nothing above.
-  const same = slotMatcher(master);
   const row =
     rows.find((candidate) => {
       if (candidate.cancelled || overrideSeriesId(candidate) !== master.id) return false;
