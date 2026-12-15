@@ -19,6 +19,9 @@ import {
   type ClockFields,
   type EdgeClocks,
 } from './clockFields';
+import type { CarriedZone } from './generated/CarriedZone';
+import type { CarryField } from './generated/CarryField';
+import type { CopyZones } from './generated/CopyZones';
 import type { DeviceDefault } from './generated/DeviceDefault';
 import type { EdgeMoves } from './generated/EdgeMoves';
 import type { EdgePick } from './generated/EdgePick';
@@ -85,6 +88,7 @@ export type { KeepMode } from './generated/KeepMode';
 export type { PickedZone } from './generated/PickedZone';
 export type { ReadOnlyReason } from './generated/ReadOnlyReason';
 export type { RepeatClock } from './generated/RepeatClock';
+export type { CopyZones } from './generated/CopyZones';
 export type { SavedZones } from './generated/SavedZones';
 export type { ZoneAsk } from './generated/ZoneAsk';
 export type { ZoneChanges } from './generated/ZoneChanges';
@@ -199,6 +203,34 @@ export function zonesIntoCalendar(
     calendar: calendarZoneFacts(calendar),
   };
   return given(ask<SavedZones>(question), 'intoCalendar');
+}
+
+/**
+ * The zones a copy takes when a change is carried to it
+ * (DESIGN-event-time-zone.md, 3.6: E12, E7, K4, T10; `cal_core::zones_onto_copy`):
+ * each edge whose zone changed, as the copy's own editor would take a pick of
+ * it, and judged as its save would judge one; or why the copy does not get
+ * them (the other kind, all-day, zones only read, the calendar). `after` is
+ * the changed event's zones (`CarryableFields::zone`, `null` where it is
+ * all-day now), `changed` the plan's fields, `repeats` whether the changed
+ * event is a series: its start's zone is then `zoneCarry`'s and left out
+ * here. `copy` is the copy as read, `calendar` its calendar's row, `null`
+ * where it is not known: the core then reads every default.
+ */
+export function zonesOntoCopy(
+  carried: { after: CarriedZone | null; changed: readonly CarryField[]; repeats: boolean },
+  copy: NonNullable<Parameters<typeof openedZoneRow>[0]>,
+  calendar: Parameters<typeof calendarZoneFacts>[0],
+): CopyZones {
+  const question: EventZoneQuestion = {
+    op: 'ontoCopy',
+    after: carried.after,
+    changed: [...carried.changed],
+    repeats: carried.repeats,
+    copy: openedZoneRow(copy) as EventZoneOpened,
+    calendar: calendarZoneFacts(calendar),
+  };
+  return given(ask<CopyZones>(question), 'ontoCopy');
 }
 
 /** A zone as the form writes it (117a). */

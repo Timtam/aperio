@@ -192,12 +192,18 @@ describe('the zone move a whole-series save made (zoneMoveOf, stage 13)', () => 
     end: '2026-11-22T00:30:00.000Z',
     recurrence: { rrule: answer.rrule },
     tzid: 'Europe/Berlin',
+    end_tzid: 'Europe/Berlin',
   };
 
   it('is the series before and after, where the answers left its start, and how far', () => {
     expect(zoneMoveOf(stored, saved, answer)).toEqual({
-      anchorBefore: { rrule: 'FREQ=WEEKLY;BYDAY=SU,WE', start: stored.start, tzid: null },
-      anchorAfter: { rrule: answer.rrule, start: answer.start, tzid: 'Europe/Berlin' },
+      anchorBefore: { rrule: 'FREQ=WEEKLY;BYDAY=SU,WE', start: stored.start, tzid: null, endTzid: null },
+      anchorAfter: {
+        rrule: answer.rrule,
+        start: answer.start,
+        tzid: 'Europe/Berlin',
+        endTzid: 'Europe/Berlin',
+      },
       appliedStart: answer.start,
       movedMinutes: -1380,
       newLengthMs: null,

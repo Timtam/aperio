@@ -453,7 +453,11 @@ the time zone of its edge:
   that already lies that way keeps its times and gets only a changed title,
   location or description. If a copy cannot take the time
   zone, its times stay; title, location and description still go along, and
-  Aperio says why. A copy that is not a series there gets the title, location
+  Aperio says why. If the series' end got a time zone of its own, every
+  copy's end gets it too, and the list names "start time zone" and "end time
+  zone" one by one. If a copy's calendar cannot keep a time zone of its own
+  for the end, as on the iPhone, the copy gets neither. A copy that is not a
+  series there gets the title, location
   and description; the series' time zone, start and end do not apply to it.
 - Where a time you typed does not exist on that day in its time zone, because
   the clocks go forward, Aperio says so at the field. It saves only with

@@ -24,6 +24,12 @@ exceptions: Array<string>,
  */
 tzid: string | null, 
 /**
+ * The end's zone it is written with (E7), as spelled: the series'
+ * new end zone where the series' end moved to another clock and the
+ * copy's is not on it already, its own otherwise; `None` for UTC.
+ */
+end_tzid: string | null, 
+/**
  * How far, in wall minutes, every occurrence moves; a changed
  * occurrence's slot moves by it too (95a). Zero where only the end
  * changes.

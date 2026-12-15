@@ -757,8 +757,8 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     save();
     await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
     const { before, after, zoneMove, zoneVerdicts } = payload();
-    expect(before.zone).toEqual({ tzid: null });
-    expect(after.zone).toEqual({ tzid: 'Europe/Berlin' });
+    expect(before.zone).toEqual({ tzid: null, end_tzid: null });
+    expect(after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
     // Measured against the series as the answer left it: the start the
     // answer moved is no change of the user's.
     expect(Date.parse(before.start)).toBe(Date.parse(after.start));

@@ -29,7 +29,7 @@ type CarryModule = {
     plan: Plan;
     offer: unknown;
     scope: 'series' | 'occurrence' | 'future';
-    zoneTo: string | null;
+    zonesTo: { tzid: string | null; end_tzid: string | null } | null;
     calendarName: (id: string) => string;
     t: Translate;
   }) => { nothingToCarry: boolean; message: string };
@@ -44,6 +44,8 @@ const copy = (calendar_id: string, writable = true): Target => ({
   title: 'Teamrunde',
   writable,
 });
+/** A series moved onto Auckland at both edges. */
+const AUCKLAND = { tzid: 'Pacific/Auckland', end_tzid: 'Pacific/Auckland' };
 /** The verdicts are keyed as `carryTargetKey` keys them. */
 const key = (target: Target) => JSON.stringify([target.calendar_id, target.event_id]);
 
@@ -58,7 +60,7 @@ describe('the carry question as one native alert', () => {
     };
     const offer = carryOfferOf(plan, 'series', false, null);
     expect(offer).toBeNull();
-    const question = carryQuestion({ plan, offer, scope: 'series', zoneTo: null, calendarName, t: de });
+    const question = carryQuestion({ plan, offer, scope: 'series', zonesTo: null, calendarName, t: de });
     expect(question.nothingToCarry).toBe(false);
     expect(question.message.split('\n')).toEqual([
       'Diese Verabredung liegt noch 2 weitere Male vor. Die Änderung (Titel) mitziehen?',
@@ -72,7 +74,7 @@ describe('the carry question as one native alert', () => {
     const { carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
     const plan: Plan = { changed: ['location'], targets: [copy('a')], skipped: [], worth_carrying: true };
     const lines = (scope: 'occurrence' | 'future') =>
-      carryQuestion({ plan, offer: null, scope, zoneTo: null, calendarName, t: de }).message.split('\n');
+      carryQuestion({ plan, offer: null, scope, zonesTo: null, calendarName, t: de }).message.split('\n');
     expect(lines('occurrence')[1]).toBe('Betrifft nur dieses eine Vorkommen.');
     expect(lines('future')[1]).toMatch(/^Betrifft dieses und alle folgenden Vorkommen\./);
   });
@@ -83,7 +85,7 @@ describe('the carry question as one native alert', () => {
     const refused = copy('b');
     const single = copy('c');
     const plan: Plan = {
-      changed: ['zone'],
+      changed: ['start_zone', 'end_zone'],
       targets: [moved, refused, single],
       skipped: [],
       worth_carrying: true,
@@ -96,6 +98,7 @@ describe('the carry question as one native alert', () => {
         end: '2026-12-15T10:00:00Z',
         exceptions: [],
         tzid: 'Pacific/Auckland',
+        end_tzid: 'Pacific/Auckland',
         shiftMinutes: 0,
         zoneDays: 1,
       },
@@ -109,7 +112,7 @@ describe('the carry question as one native alert', () => {
       plan,
       offer,
       scope: 'series',
-      zoneTo: 'Pacific/Auckland',
+      zonesTo: AUCKLAND,
       calendarName,
       t: de,
     });
@@ -133,11 +136,40 @@ describe('the carry question as one native alert', () => {
     );
   });
 
+  it("names each edge's zone and why a copy cannot keep two clocks (E7, T4)", async () => {
+    const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
+    const phone = copy('a');
+    const plan: Plan = {
+      changed: ['start_zone', 'end_zone', 'title'],
+      targets: [phone],
+      skipped: [],
+      worth_carrying: true,
+    };
+    const offer = carryOfferOf(plan, 'series', true, {
+      [key(phone)]: { outcome: 'refused', reason: 'end_zone' },
+    });
+    const question = carryQuestion({
+      plan,
+      offer,
+      scope: 'series',
+      zonesTo: { tzid: 'Europe/Berlin', end_tzid: 'Europe/London' },
+      calendarName,
+      t: de,
+    });
+    const lines = question.message.split('\n');
+    expect(lines[0]).toContain(
+      'Die Änderung (Zeitzone Beginn: Berlin, Zeitzone Ende: London, Titel) mitziehen?',
+    );
+    expect(lines).toContain(
+      'Die Kopie in Arbeit bekommt die Zeitzone nicht: dieser Kalender behält für das Ende keine eigene Zeitzone. Ihre Zeiten bleiben.',
+    );
+  });
+
   it('only says so when no copy can take the change: nothing to ask', async () => {
     const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
     const single = copy('c');
     const plan: Plan = {
-      changed: ['zone'],
+      changed: ['start_zone', 'end_zone'],
       targets: [single],
       skipped: [copy('r', false)],
       worth_carrying: true,
@@ -149,7 +181,7 @@ describe('the carry question as one native alert', () => {
       plan,
       offer,
       scope: 'series',
-      zoneTo: 'Pacific/Auckland',
+      zonesTo: AUCKLAND,
       calendarName,
       t: de,
     });

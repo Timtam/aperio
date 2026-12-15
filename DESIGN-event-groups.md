@@ -228,6 +228,12 @@ Kopie kopiert. Jede Kopie wird einzeln gefragt, wie sie die Zone bekommt
 (`cal_core::zone_carry`), mit ihrer eigenen Regel und ihren eigenen Zeiten.
 Eine reine Zonenänderung ist auch dann ein Angebot wert, wenn jede andere
 Kopie nur lesbar ist: Sie werden genannt. Die Dialoge folgen mit Teil 4.
+Seit Schritt 3.6 der Zonen jedes Termins (DESIGN-event-time-zone.md, E12,
+E7, K4) nennt die Mitnahme die Zone jedes Randes eigens (`start_zone`,
+`end_zone`), das Ende einer Serie zieht als eigene Zone mit, und
+`zones_onto_copy` urteilt für die Zonen eines Einzeltermins und ein allein
+geändertes Ende einer Serie, wie der Editor der Kopie eine Wahl nähme; eine
+Kopie der anderen Art (Serie gegen Einzeltermin) bekommt sie nicht.
 
 Und ein Schnittpunkt, der sich nicht lesen lässt, trägt jetzt NICHTS statt zu
 werfen: die betroffene Kopie wird gemeldet wie eine, die nach dem Schnitt nichts

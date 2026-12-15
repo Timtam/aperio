@@ -1077,6 +1077,7 @@ mod tests {
             "keep-rule-zone-puts-the-start-back-untouched",
             "an-instant-that-is-not-rfc-3339-answers-null",
             "into-calendar-a-zone-the-list-lacks-is-refused",
+            "onto-copy-a-single-takes-both-zones",
         ] {
             assert!(
                 rows.iter().any(|r| r["name"] == needed),

@@ -42,6 +42,7 @@ import {
   textFields,
   zoneRefusalText,
   zoneVerdictFor,
+  zonesMovedTo,
   type CarryableFields,
   type ZoneSeriesRefused,
 } from '@aperio/shared';
@@ -245,7 +246,7 @@ export default function EventGroupCarryModal({
 
   // A series' zone carried to its copies (stage 13): the offer from each
   // copy's verdict as read before the question. Mirrors the desktop.
-  const zoneTo = zoneMove?.anchorAfter.tzid ?? null;
+  const zonesTo = useMemo(() => zonesMovedTo(zoneMove), [zoneMove]);
   const offer = useMemo(
     () =>
       calendars != null ? carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts) : null,
@@ -646,9 +647,9 @@ export default function EventGroupCarryModal({
                   rrule: verdict.rrule,
                   exceptions: verdict.exceptions,
                 },
-                // The zone of the start and of the end alike (T1).
+                // The zone of the start, and of the end as its own (E7).
                 tzid: verdict.tzid,
-                end_tzid: verdict.tzid,
+                end_tzid: verdict.end_tzid,
                 ...(verdict.shiftMinutes !== 0
                   ? { occurrence_shift_minutes: verdict.shiftMinutes }
                   : {}),
@@ -685,7 +686,7 @@ export default function EventGroupCarryModal({
             } else {
               // A series that cannot take the zone keeps its times and zone,
               // and still gets its text (146a); either way it is named.
-              const reason = zoneRefusalText(verdict as ZoneSeriesRefused, zoneTo, t);
+              const reason = zoneRefusalText(verdict as ZoneSeriesRefused, zonesTo, t);
               const calendar = calendarName(target.calendar_id);
               if (texts.length === 0) {
                 zoneLines.push(
@@ -979,7 +980,7 @@ export default function EventGroupCarryModal({
     zoneNotes,
     offer,
     zoneMove,
-    zoneTo,
+    zonesTo,
     successor,
     group.id,
     plan.changed,

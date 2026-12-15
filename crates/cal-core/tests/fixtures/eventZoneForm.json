@@ -1,5 +1,5 @@
 {
-  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1; stage 3, step 3.3): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone, intoCalendar), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
+  "about": "The zone part of an event's form (cal_core::event_zone_form, DESIGN-event-time-zone.md stage 2, steps 2d, 2e-1 and 2g-1; stage 3, steps 3.3 and 3.6): one question per row, as the editors ask it through the door (op: open, view, save, deviceDefault, spell, choose, switch, keepRuleZone, intoCalendar, ontoCopy), and the answer as the core gives it; null where an instant is not RFC 3339 or a pick does not go through. The calendar and event rows carry their own snake_case names, the form camelCase. The answers were read from the core and checked against the decisions row by row; the core and both surfaces read this file.",
   "rows": [
     {
       "name": "open-kiev-beside-kyiv-is-linked",
@@ -1824,6 +1824,388 @@
         }
       },
       "expect": null
+    },
+    {
+      "name": "onto-copy-a-single-takes-both-zones",
+      "note": "A single's zones changed (E12): a single copy takes both, as its own editor would take the pick.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York"
+      }
+    },
+    {
+      "name": "onto-copy-only-the-end-travels",
+      "note": "Only a series' end zone changed (E7): the series copy's end takes it, its start keeps its own.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/London"
+        },
+        "changed": [
+          "end_zone"
+        ],
+        "repeats": true,
+        "copy": {
+          "tzid": "Europe/Vienna",
+          "end_tzid": "Europe/Vienna",
+          "all_day": false,
+          "recurrence": {
+            "rrule": "FREQ=WEEKLY;BYDAY=MO"
+          }
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "Europe/Vienna",
+        "end_tzid": "Europe/London"
+      }
+    },
+    {
+      "name": "onto-copy-a-series-whose-start-zone-changed-leaves-its-end-to-the-zone-carry",
+      "note": "E7: a series moved its start's zone and its end's; the zone carry takes both edges with the occurrences, so nothing is judged here.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/London"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": true,
+        "copy": {
+          "tzid": "Europe/Vienna",
+          "end_tzid": "Europe/Vienna",
+          "all_day": false,
+          "recurrence": {
+            "rrule": "FREQ=WEEKLY;BYDAY=MO"
+          }
+        }
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "onto-copy-an-edge-on-that-clock-keeps-its-spelling",
+      "note": "Kiev is Kyiv's clock: the copy's start keeps its own spelling (3a, 98a), its end takes the new zone.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "Europe/Kyiv",
+          "end_tzid": "Europe/Kyiv"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Kiev",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "Europe/Kiev",
+        "end_tzid": "Europe/Kyiv"
+      }
+    },
+    {
+      "name": "onto-copy-a-series-copy-of-a-single-is-refused-k4",
+      "note": "K4: the changed event is a single, the copy a series there: the zone does not apply to it.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": {
+            "rrule": "FREQ=WEEKLY;BYDAY=MO"
+          }
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "a_series"
+      }
+    },
+    {
+      "name": "onto-copy-a-single-copy-of-a-series-is-refused-k4",
+      "note": "K4 the other way: a series' end zone changed, the copy is a single there.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/London"
+        },
+        "changed": [
+          "end_zone"
+        ],
+        "repeats": true,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "not_a_series"
+      }
+    },
+    {
+      "name": "onto-copy-a-copy-turning-timed-takes-both-zones-t10",
+      "note": "T10: the changed event went from all-day to a time of day; the all-day copy turns timed with it and takes both of its zones instead of the device's.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start",
+          "end",
+          "all_day"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "changed",
+        "tzid": "America/New_York",
+        "end_tzid": "America/New_York"
+      }
+    },
+    {
+      "name": "onto-copy-a-copy-that-stays-all-day-is-refused",
+      "note": "The zones changed, the copy is all-day there: it does not get them.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": true,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "all_day"
+      }
+    },
+    {
+      "name": "onto-copy-zones-only-read-are-refused-h4",
+      "note": "H4: the reader holds the copy as an occurrence of a series it does not read; its zones are only read.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null,
+          "zones_read_only": true
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "zones_read_only"
+      }
+    },
+    {
+      "name": "onto-copy-an-end-the-list-lacks-is-refused",
+      "note": "E4: the calendar lists Berlin only; the new end zone does not fit.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "time_zones": [
+            "Europe/Berlin"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "end_zone_not_storable"
+      }
+    },
+    {
+      "name": "onto-copy-two-clocks-where-the-calendar-keeps-no-end",
+      "note": "T4: the calendar keeps no end zone of its own; the copy would stand on two clocks.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/London"
+        },
+        "changed": [
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "end_zone": false
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "end_zone"
+      }
+    },
+    {
+      "name": "onto-copy-a-zone-taken-away-where-the-calendar-cannot",
+      "note": "H3: the zones were taken away, and the copy's calendar cannot take a zone away.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": null,
+          "end_tzid": null
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "clears_zone": false
+        }
+      },
+      "expect": {
+        "outcome": "refused",
+        "reason": "keeps_zone"
+      }
+    },
+    {
+      "name": "onto-copy-a-calendar-without-zones-says-nothing-k7",
+      "note": "K7: a calendar without zones takes the copy without them, and nothing is said.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "start_zone",
+          "end_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": null,
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "time_zones": "none"
+        }
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
+      "name": "onto-copy-no-zone-changed-writes-nothing",
+      "note": "Only the title changed: no zone travels.",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": "America/New_York",
+          "end_tzid": "America/New_York"
+        },
+        "changed": [
+          "title"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": "Europe/Berlin",
+          "end_tzid": "Europe/Berlin",
+          "all_day": false,
+          "recurrence": null
+        }
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
     }
   ]
 }

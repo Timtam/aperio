@@ -27,9 +27,11 @@
 //! fields to write, and the caller lays them over what it already holds. That
 //! is also what keeps a copy's reminder, the reason it exists, untouched.
 //!
-//! A series' ZONE is named here and never written: a copy takes it with its
-//! own rule and times, or not at all (`crate::group_zone_carry`, stage 13 of
-//! DESIGN-series-time-zone.md).
+//! An event's ZONES are named here and never written. A copy takes them
+//! through its own verdict, or not at all: a series' start with its rule and
+//! times (`crate::group_zone_carry`, stage 13 of DESIGN-series-time-zone.md),
+//! every other edge as the copy's own editor would take a pick
+//! (`crate::zones_onto_copy`, DESIGN-event-time-zone.md, E12, E7, K4).
 
 use serde::{Deserialize, Serialize};
 
@@ -45,21 +47,25 @@ pub struct CarryableFields {
     pub all_day: bool,
     pub location: Option<String>,
     pub description: Option<String>,
-    /// The zone a timed series repeats on (DESIGN-series-time-zone.md, stage
-    /// 13, 143a); absent for anything else: a single event, an all-day
-    /// series. A change of it is named, never copied: each copy is asked how
-    /// it takes the zone (`cal_core::zone_carry`).
+    /// The zones of a timed event, a single or a series (E12, E7; for a
+    /// series since stage 13, 143a); absent for an all-day one. A change of
+    /// them is named, never copied: each copy is asked how it takes them
+    /// (`cal_core::zone_carry`, `cal_core::zones_onto_copy`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-export", ts(optional))]
     pub zone: Option<CarriedZone>,
 }
 
-/// The zone of a timed series, as [`CarryableFields::zone`] carries it.
+/// The zones of a timed event, as [`CarryableFields::zone`] carries them:
+/// the names it stores at each edge, read as the readers give them (an end
+/// without its own zone on the start's, [`crate::read_edge_zones`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct CarriedZone {
-    /// The zone name it stores; `None` for none (UTC).
+    /// The start's zone; `None` for none (a series: UTC).
     pub tzid: Option<String>,
+    /// The end's zone; `None` for none (a series: UTC).
+    pub end_tzid: Option<String>,
 }
 
 /// One of the fields that travel.
@@ -67,9 +73,11 @@ pub struct CarriedZone {
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum CarryField {
-    /// The zone of a timed series (143a): first, so the offer names it first
-    /// ("Zeitzone: New York, Titel").
-    Zone,
+    /// The start's zone (143a, E12): first, so the offer names the zones
+    /// first ("Zeitzone: New York, Titel").
+    StartZone,
+    /// The end's zone, its own value (E7).
+    EndZone,
     Title,
     Start,
     End,
@@ -79,8 +87,9 @@ pub enum CarryField {
 }
 
 /// The order they are reported in, which is the order they are declared in.
-const CARRIED: [CarryField; 7] = [
-    CarryField::Zone,
+const CARRIED: [CarryField; 8] = [
+    CarryField::StartZone,
+    CarryField::EndZone,
     CarryField::Title,
     CarryField::Start,
     CarryField::End,
@@ -88,6 +97,39 @@ const CARRIED: [CarryField; 7] = [
     CarryField::Location,
     CarryField::Description,
 ];
+
+/// Why a copy does not get a zone: a series' start
+/// (`cal_core::zone_carry`) or any other edge's
+/// ([`crate::zones_onto_copy`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneCarryRefusal {
+    /// It has no rule there, and the changed event is a series: the zone
+    /// does not apply to it (K4).
+    NotASeries,
+    /// It is a series there, and the changed event is not (K4).
+    ASeries,
+    /// It is all-day there.
+    AllDay,
+    /// The reader holds it as an occurrence of a series it does not read
+    /// (`zones_read_only`, H4): its zones are only read.
+    ZonesReadOnly,
+    /// Its calendar cannot store the changed event's new start zone (E4).
+    ZoneNotStorable,
+    /// Its calendar cannot store the changed event's new end zone (E4).
+    EndZoneNotStorable,
+    /// Its calendar keeps no end zone of its own, and the copy would stand
+    /// on two clocks (T4).
+    EndZone,
+    /// Its calendar cannot take a zone away, and the copy would lose one
+    /// (H3).
+    KeepsZone,
+    /// Its occurrences are not on the series' days.
+    OffPattern,
+    /// Its rule cannot move by its shift; `rule` says why.
+    RuleCannotMove,
+}
 
 /// One member of the group, as the caller knows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,9 +154,9 @@ pub struct CarryPlan {
     /// Members it must leave alone, and the user has to be told about.
     pub skipped: Vec<CarryTarget>,
     /// Whether the plan is worth asking the user about at all: something
-    /// changed and some copy can be written, or the zone changed and some
-    /// copy exists — a zone change names its read-only copies even where
-    /// none can be written (stage 13).
+    /// changed and some copy can be written, or a zone changed and some copy
+    /// exists — a zone change names its read-only copies even where none can
+    /// be written (stage 13).
     ///
     /// Part of the plan rather than a separate call: it is two comparisons, and
     /// crossing a door for them would be silly — but writing them out on the
@@ -158,27 +200,32 @@ fn field_of(fields: &CarryableFields, field: CarryField) -> Option<&str> {
         CarryField::Title => Some(fields.title.as_str()),
         CarryField::Start => Some(fields.start.as_str()),
         CarryField::End => Some(fields.end.as_str()),
-        CarryField::Zone | CarryField::AllDay => None,
+        CarryField::StartZone | CarryField::EndZone | CarryField::AllDay => None,
         CarryField::Location => fields.location.as_deref(),
         CarryField::Description => fields.description.as_deref(),
     }
 }
 
-/// The clock a carried zone names, canonically: `None` for UTC under any of
-/// its names, for none, and for a name tzdata does not know, as a series
-/// repeats on it; an alias is its zone ([`named_clock`]).
-fn zone_clock(zone: &CarriedZone) -> Option<&'static str> {
-    named_clock(zone.tzid.as_deref())
+/// Whether an edge's zone names another clock after than before, compared
+/// canonically ([`named_clock`]): none, every UTC name and a name tzdata
+/// does not know are one, an alias is its zone. Only between two timed
+/// sides: turning all-day on or off leaves one side without zones, and that
+/// is no zone change (the other fields still are).
+fn zone_differs(
+    before: &CarryableFields,
+    after: &CarryableFields,
+    edge: fn(&CarriedZone) -> Option<&str>,
+) -> bool {
+    match (&before.zone, &after.zone) {
+        (Some(before), Some(after)) => named_clock(edge(before)) != named_clock(edge(after)),
+        _ => false,
+    }
 }
 
 fn differs(before: &CarryableFields, after: &CarryableFields, field: CarryField) -> bool {
     match field {
-        // Only between two timed series: turning the repeat off or all-day
-        // on leaves one side without a zone, and that is no zone change.
-        CarryField::Zone => match (&before.zone, &after.zone) {
-            (Some(before), Some(after)) => zone_clock(before) != zone_clock(after),
-            _ => false,
-        },
+        CarryField::StartZone => zone_differs(before, after, |zone| zone.tzid.as_deref()),
+        CarryField::EndZone => zone_differs(before, after, |zone| zone.end_tzid.as_deref()),
         CarryField::Start => !same_instant(&before.start, &after.start),
         CarryField::End => !same_instant(&before.end, &after.end),
         CarryField::AllDay => before.all_day != after.all_day,
@@ -191,9 +238,9 @@ fn differs(before: &CarryableFields, after: &CarryableFields, field: CarryField)
 /// Decided from the data, before the question is even asked: with nothing
 /// changed there is nothing to carry and no reason to ask, and with every other
 /// member read-only the honest answer is "this cannot be carried" rather than a
-/// dialog that does nothing. A change of a series' zone is the exception
-/// (stage 13): it is worth offering while any other copy exists, so the
-/// copies that cannot take it — read-only ones included — are named.
+/// dialog that does nothing. A change of a zone is the exception (stage 13,
+/// E12): it is worth offering while any other copy exists, so the copies
+/// that cannot take it — read-only ones included — are named.
 ///
 /// `members` is the group's membership, already annotated by the caller with the
 /// name to show and whether Aperio may write there — two things only a surface
@@ -222,7 +269,8 @@ pub fn plan_carry(
         }
     }
     let changed: Vec<CarryField> = changed;
-    let zone_changed = changed.contains(&CarryField::Zone);
+    let zone_changed =
+        changed.contains(&CarryField::StartZone) || changed.contains(&CarryField::EndZone);
     let worth_carrying =
         !changed.is_empty() && (!targets.is_empty() || (zone_changed && !skipped.is_empty()));
     CarryPlan {
@@ -236,9 +284,9 @@ pub fn plan_carry(
 /// Apply the carried fields onto one member's own current values.
 ///
 /// A member keeps everything else it has — its calendar, its colour, and above
-/// all its reminders. Only what the appointment IS travels. Its zone is never
-/// copied: a copy takes a series' zone with its own rule and times, or not at
-/// all (`cal_core::zone_carry`).
+/// all its reminders. Only what the appointment IS travels. Its zones are
+/// never copied: a copy takes them through its own verdict, or not at all
+/// (`cal_core::zone_carry`, `cal_core::zones_onto_copy`).
 pub fn carry_onto(
     member: &CarryableFields,
     after: &CarryableFields,
@@ -247,7 +295,7 @@ pub fn carry_onto(
     let mut next = member.clone();
     for &field in changed {
         match field {
-            CarryField::Zone => {}
+            CarryField::StartZone | CarryField::EndZone => {}
             CarryField::Title => next.title = after.title.clone(),
             CarryField::Start => next.start = after.start.clone(),
             CarryField::End => next.end = after.end.clone(),
@@ -407,7 +455,12 @@ pub fn future_carry_fields(
     let rest: Vec<CarryField> = changed
         .iter()
         .copied()
-        .filter(|&f| !matches!(f, CarryField::Zone | CarryField::Start | CarryField::End))
+        .filter(|&f| {
+            !matches!(
+                f,
+                CarryField::StartZone | CarryField::EndZone | CarryField::Start | CarryField::End
+            )
+        })
         .collect();
     Some(carry_onto(&row, after, &rest))
 }
@@ -495,20 +548,29 @@ mod tests {
         fields("2026-08-10T08:00:00Z", "2026-08-10T09:00:00Z")
     }
 
-    /// A timed series on `tzid`, as a surface hands it for a zone change.
-    fn on_zone(tzid: Option<&str>) -> CarryableFields {
+    /// A timed event with `tzid` at its start and `end_tzid` at its end, as
+    /// a surface hands it.
+    fn on_zones(tzid: Option<&str>, end_tzid: Option<&str>) -> CarryableFields {
         CarryableFields {
             zone: Some(CarriedZone {
                 tzid: tzid.map(str::to_string),
+                end_tzid: end_tzid.map(str::to_string),
             }),
             ..base()
         }
     }
 
-    // ── the zone of a series (stage 13, 143a) ────────────────────────────
+    /// A timed event on one zone at both edges.
+    fn on_zone(tzid: Option<&str>) -> CarryableFields {
+        on_zones(tzid, tzid)
+    }
+
+    const BOTH_ZONES: [CarryField; 2] = [CarryField::StartZone, CarryField::EndZone];
+
+    // ── the zones of an event (stage 13, 143a; E12, E7) ──────────────────
 
     /// A save that changed only the zone is still a change worth offering:
-    /// the copies are told, and asked.
+    /// the copies are told, and asked. Both edges on the new zone name both.
     #[test]
     fn a_zone_only_change_is_worth_offering() {
         let plan = plan_carry(
@@ -517,12 +579,45 @@ mod tests {
             &on_zone(None),
             &on_zone(Some("Europe/Berlin")),
         );
-        assert_eq!(plan.changed, vec![CarryField::Zone]);
+        assert_eq!(plan.changed, BOTH_ZONES.to_vec());
         assert!(plan.worth_carrying);
     }
 
+    /// Each edge is its own value (E7): only the end changed names only the
+    /// end, only the start only the start; an end losing its zone is a
+    /// change, as a single gaining one is.
+    #[test]
+    fn each_edge_is_its_own_change() {
+        for (before, after, changed) in [
+            (
+                on_zone(Some("Europe/Berlin")),
+                on_zones(Some("Europe/Berlin"), Some("Europe/London")),
+                vec![CarryField::EndZone],
+            ),
+            (
+                on_zones(Some("Europe/Berlin"), Some("Europe/London")),
+                on_zones(Some("America/New_York"), Some("Europe/London")),
+                vec![CarryField::StartZone],
+            ),
+            (
+                on_zones(Some("Europe/Berlin"), Some("Europe/London")),
+                on_zones(Some("Europe/Berlin"), None),
+                vec![CarryField::EndZone],
+            ),
+            (
+                on_zone(None),
+                on_zone(Some("Asia/Tokyo")),
+                BOTH_ZONES.to_vec(),
+            ),
+        ] {
+            let plan = plan_carry(&members(), ("work", "ev-a"), &before, &after);
+            assert_eq!(plan.changed, changed, "{before:?} -> {after:?}");
+            assert!(plan.worth_carrying);
+        }
+    }
+
     /// One zone under two names is no change: an alias and its zone, and
-    /// every UTC name and none.
+    /// every UTC name and none, at either edge.
     #[test]
     fn one_zone_by_two_names_is_no_change() {
         for (before, after) in [
@@ -541,6 +636,13 @@ mod tests {
             assert!(plan.changed.is_empty(), "{before:?} -> {after:?}");
             assert!(!plan.worth_carrying, "{before:?} -> {after:?}");
         }
+        let plan = plan_carry(
+            &members(),
+            ("work", "ev-a"),
+            &on_zones(Some("Europe/Berlin"), Some("Europe/Kiev")),
+            &on_zones(Some("Europe/Berlin"), Some("Europe/Kyiv")),
+        );
+        assert!(plan.changed.is_empty());
     }
 
     /// A zone change names the copies that cannot take it, read-only ones
@@ -573,9 +675,9 @@ mod tests {
         assert!(!plan.worth_carrying);
     }
 
-    /// A zone counts only between two timed series: turning the repeat off,
-    /// or all-day on, leaves the saved side without one, and that is no zone
-    /// change (the other fields still are).
+    /// A zone counts only between two timed sides: turning all-day on or
+    /// off leaves one side without zones, as the surfaces send an all-day
+    /// event, and that is no zone change (the other fields still are).
     #[test]
     fn a_side_without_a_zone_is_no_zone_change() {
         let mut all_day = base();
@@ -587,7 +689,10 @@ mod tests {
                 &on_zone(Some("Europe/Berlin")),
                 &after,
             );
-            assert!(!plan.changed.contains(&CarryField::Zone), "{after:?}");
+            assert!(
+                !BOTH_ZONES.iter().any(|field| plan.changed.contains(field)),
+                "{after:?}"
+            );
         }
         let plan = plan_carry(
             &members(),
@@ -598,7 +703,7 @@ mod tests {
         assert!(plan.changed.is_empty());
     }
 
-    /// The offer names the zone first: "Zeitzone: New York, Titel".
+    /// The offer names the zones first: "Zeitzone: New York, Titel".
     #[test]
     fn the_zone_is_named_first() {
         let mut after = on_zone(Some("America/New_York"));
@@ -607,18 +712,28 @@ mod tests {
         let plan = plan_carry(&members(), ("work", "ev-a"), &on_zone(None), &after);
         assert_eq!(
             plan.changed,
-            vec![CarryField::Zone, CarryField::Title, CarryField::Description]
+            vec![
+                CarryField::StartZone,
+                CarryField::EndZone,
+                CarryField::Title,
+                CarryField::Description
+            ]
         );
     }
 
-    /// A zone is never copied onto a copy: it takes the series' zone with its
-    /// own rule and times (`zone_carry`), or keeps its own.
+    /// A zone is never copied onto a copy: it takes the zones through its own
+    /// verdict (`zone_carry`, `zones_onto_copy`), or keeps its own.
     #[test]
     fn carrying_never_touches_the_zone() {
         let mine = on_zone(Some("Europe/Vienna"));
-        let mut after = on_zone(Some("America/New_York"));
+        let mut after = on_zones(Some("America/New_York"), Some("Europe/London"));
         after.title = "Neu".into();
-        let carried = carry_onto(&mine, &after, &[CarryField::Zone, CarryField::Title]);
+        let changed = [
+            CarryField::StartZone,
+            CarryField::EndZone,
+            CarryField::Title,
+        ];
+        let carried = carry_onto(&mine, &after, &changed);
         assert_eq!(carried.zone, mine.zone);
         assert_eq!(carried.title, "Neu");
 
@@ -627,17 +742,12 @@ mod tests {
             "2026-08-10T08:00:00Z",
             &on_zone(None),
             &after,
-            &[CarryField::Zone, CarryField::Title],
+            &changed,
         )
         .expect("a readable cut point");
         assert_eq!(row.zone, mine.zone);
-        let row = occurrence_carry_fields(
-            &mine,
-            "2026-08-10T08:00:00Z",
-            &after,
-            &[CarryField::Zone, CarryField::Title],
-        )
-        .expect("a readable occurrence");
+        let row = occurrence_carry_fields(&mine, "2026-08-10T08:00:00Z", &after, &changed)
+            .expect("a readable occurrence");
         assert_eq!(row.zone, mine.zone);
     }
 
@@ -656,8 +766,11 @@ mod tests {
         }))
         .expect("fields without a zone");
         assert_eq!(read, base());
-        let json = serde_json::to_value(on_zone(None)).expect("json");
-        assert_eq!(json["zone"], serde_json::json!({ "tzid": null }));
+        let json = serde_json::to_value(on_zones(None, Some("Europe/London"))).expect("json");
+        assert_eq!(
+            json["zone"],
+            serde_json::json!({ "tzid": null, "end_tzid": "Europe/London" })
+        );
     }
 
     fn member(calendar_id: &str, event_id: &str, writable: bool) -> CarryTarget {
