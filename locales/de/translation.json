@@ -1622,6 +1622,7 @@
       "tailMayStand": "In {{calendar}} steht die Serie ab {{date}} möglicherweise doppelt: Ob ihr neuer Teil angelegt wurde, ist unklar ({{reason}}). Bitte dort prüfen.",
       "standaloneMayStand": "In {{calendar}} steht der Termin am {{date}} möglicherweise doppelt: Ob seine Einzelkopie angelegt wurde, ist unklar ({{reason}}). Bitte dort prüfen.",
       "shiftRefused": "In {{calendar}} kann die Wiederholung nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}.",
+      "shiftRefusedStays": "Die Kopie in {{calendar}} bleibt, wie sie ist, denn ihre Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: {{reason}}.",
       "unsureCut": "In {{calendar}} steht die Serie ab {{date}} möglicherweise doppelt: Ihr neuer Teil ist angelegt, aber ob der alte jetzt davor endet, ist unklar. Bitte dort prüfen.",
       "skippedInvitation": "Die Kopie in {{calendar}} wurde nicht geändert – sie organisiert jemand anderes.",
       "zoneDaysEarlier_one": "Bei einer Kopie rücken die Termine dabei {{days}} vor.",

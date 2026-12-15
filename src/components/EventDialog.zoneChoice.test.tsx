@@ -2867,7 +2867,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       onFile.events['ev-copy'] = { ...MO_TH, id: 'ev-copy' };
     }
 
-    it('offers the copies no carry after a zone picked for the tail (137a, until 3.9)', async () => {
+    it('offers the copies no carry after a zone picked for the tail (137a, until 3.9d-2)', async () => {
       deviceInBerlin();
       withCopy();
       await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));

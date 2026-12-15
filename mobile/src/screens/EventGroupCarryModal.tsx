@@ -573,8 +573,19 @@ export default function EventGroupCarryModal({
             if (carried.kind === 'none') {
               if (carried.reason === 'no_occurrence' && lostWrites.current.has(targetKey(target))) {
                 // Its earlier write went out and its answer was lost: it
-                // landed after all (a single moved with the tail), and the
-                // copy counts as written.
+                // landed after all (a single, or a whole copy, moved with the
+                // tail), and the copy counts as written. What that pass never
+                // reached is done now: it leaves the group of heads and joins
+                // the new rows, under the id it is read by.
+                await ungroupEvent(target.calendar_id, current.id, true).catch(
+                  () => undefined,
+                );
+                created.push({
+                  calendar_id: target.calendar_id,
+                  event_id: current.id,
+                  title: current.title,
+                  starts_at: current.start,
+                });
                 done += 1;
               } else if (carried.reason === 'no_occurrence') {
                 // Nothing of it is left from the cut on (K11): named once,
@@ -586,10 +597,11 @@ export default function EventGroupCarryModal({
                 );
               } else if (carried.reason === 'rule_cannot_move') {
                 // Its rule cannot move with its tail's new date (decision
-                // 193): named once, as the offer names it, and never offered
-                // again, where it would meet the same rule.
+                // 193): named once, as the offer names it, with the copy left
+                // as it is, and never offered again, where it would meet the
+                // same rule.
                 zoneLines.push(
-                  t('dialogs.eventGroupCarry.shiftRefused', {
+                  t('dialogs.eventGroupCarry.shiftRefusedStays', {
                     calendar: calendarName(target.calendar_id),
                     reason: t(`dialogs.moveScope.refusal.${carried.rule}`),
                   }),

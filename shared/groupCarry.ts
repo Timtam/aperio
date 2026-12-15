@@ -1037,8 +1037,9 @@ export function futureKindOf(carry: FutureCarry<unknown>): FutureKind {
  * a single), through `futureCarryFor` from the changed series' cut, so that
  * the offer names a copy with no occurrence from there and one whose rule
  * cannot move once, and the ones that do not get the zones with their
- * reason. A copy whose reads fail, or that `futureCarryFor` cannot plan, has
- * no kind; the carry reads it again.
+ * reason. A copy `futureCarryFor` cannot plan is kept as `unreadable`; one
+ * whose reads fail has no kind. Either is offered, and the carry reads it
+ * again.
  */
 export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
   plan: Pick<CarryPlan, 'changed' | 'targets'>;
@@ -1781,9 +1782,10 @@ export function carryOfferText(input: {
           ),
         ),
         // A rule that cannot move with its tail's new date (decision 193),
-        // as the carry has always said it.
+        // and that the copy is left as it is for it: nothing else of the
+        // change is written to it either.
         ...offer.ruleCannotMove.map(({ target, rule }) =>
-          t('dialogs.eventGroupCarry.shiftRefused', {
+          t('dialogs.eventGroupCarry.shiftRefusedStays', {
             calendar: calendarName(target.calendar_id),
             reason: t(`dialogs.moveScope.refusal.${rule}`),
           }),

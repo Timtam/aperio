@@ -1625,6 +1625,7 @@
       "tailMayStand": "In {{calendar}}, the series may now show twice from {{date}}: whether its new part was created is unclear ({{reason}}). Please check it there.",
       "standaloneMayStand": "In {{calendar}}, the appointment may now show twice on {{date}}: whether its single copy was created is unclear ({{reason}}). Please check it there.",
       "shiftRefused": "In {{calendar}}, the repeat cannot move with the new date or time: {{reason}}.",
+      "shiftRefusedStays": "The copy in {{calendar}} stays as it is, because its repeat cannot move with the new date or time: {{reason}}.",
       "unsureCut": "In {{calendar}}, the series may show twice from {{date}}: its new part was created, but whether the old one now ends before it is unclear. Please check it there.",
       "skippedInvitation": "The copy in {{calendar}} was not changed — someone else organizes it.",
       "zoneDaysEarlier_one": "For one copy, the occurrences move {{days}} earlier.",

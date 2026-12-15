@@ -246,7 +246,7 @@ describe('carryOfferText for "Diesen und alle folgenden"', () => {
     expect(offerMessage).toContain('Bei einer Kopie kann die Wiederholung nicht mitwandern.');
     expect(zoneReasons).toEqual([
       'Die Kopie in Arbeit hat ab dieser Stelle keinen Termin mehr; sie bleibt, wie sie ist.',
-      `In Familie kann die Wiederholung nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: ${de(
+      `Die Kopie in Familie bleibt, wie sie ist, denn ihre Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: ${de(
         'dialogs.moveScope.refusal.ordinal_weekday',
       )}.`,
     ]);
@@ -337,6 +337,37 @@ describe('futureCopiesBeforeOffer', () => {
     expect(rowsRead).toEqual(['a', 'c']);
   });
 
+  it('tells a series the zones of a tail that stopped repeating are not for it, and gives them to a single (K4)', async () => {
+    const copies: Record<string, Row> = {
+      a: series(),
+      b: series({ id: 'single', calendar_id: 'b', start: CUT, end: STOOD.end, recurrence: null }),
+    };
+    const future = await futureCopiesBeforeOffer({
+      plan: plan(['end_zone'], [a, b]),
+      cutoffIso: CUT,
+      before: STOOD,
+      after: END_LONDON,
+      repeats: false,
+      calendarOf: () => ({}),
+      read: async (_eventId, calendarId) => copies[calendarId],
+      rowsOf: async () => [],
+      today: TODAY,
+      device,
+    });
+    expect(future.repeats).toBe(false);
+    expect(future.verdicts).toEqual({
+      [carryTargetKey(a)]: { outcome: 'refused', reason: 'a_series' },
+      [carryTargetKey(b)]: { outcome: 'changed', tzid: BERLIN, end_tzid: LONDON },
+    });
+    // The series is named once as the other kind, and cut all the same.
+    expect(futureOffer(plan(['end_zone'], [a, b]), future, END_LONDON)).toMatchObject({
+      targets: [a, b],
+      aSeries: [a],
+      notASeries: [],
+      refused: [],
+    });
+  });
+
   it('keeps why a rule cannot move with its new date (193)', async () => {
     // The second Monday of each month, moved a day on: no second Monday.
     const copy = series({
@@ -358,7 +389,7 @@ describe('futureCopiesBeforeOffer', () => {
     });
     expect(future.kinds).toEqual({ [carryTargetKey(a)]: 'rule_cannot_move' });
     expect(future.verdicts).toEqual({ [carryTargetKey(a)]: { outcome: 'unchanged' } });
-    expect(future.rules[carryTargetKey(a)]).toBeTruthy();
+    expect(future.rules[carryTargetKey(a)]).toBe('ordinal_weekday');
   });
 
   it('is the kind of `futureCarryFor` (futureKindOf)', () => {

@@ -4362,7 +4362,8 @@ Bericht nennt, wo eine Kopie ohne die Zone geändert wurde, und eine Kopie,
 die erst dann keinen Termin mehr hat oder deren Regel erst dann nicht
 mitwandern kann, ohne „Rest erneut versuchen“. Eine am Rest gewählte Zone
 am Beginn bietet weiter kein Mitziehen an; das kommt mit 3.9d-2. Neue
-Sätze: `noOccurrenceFrom`, `noOccurrenceFromCount`, `shiftRefusedCount`.
+Sätze: `noOccurrenceFrom`, `noOccurrenceFromCount`, `shiftRefusedStays`,
+`shiftRefusedCount`.
 Die Hilfe sagt es unter „Auch bei Serien, und in jedem Umfang“. Ohne
 Rückfrage festgelegt (Toni kann es ändern):
   - **Das Angebot ist beim Rest nie still:** Jede Kopie mit einem Termin ab
@@ -4385,7 +4386,13 @@ Rückfrage festgelegt (Toni kann es ändern):
     nur hier.
   - **Ein Einzeltermin oder eine ganze Kopie, deren Antwort verloren ging,**
     zählt beim zweiten Versuch als geschrieben, wenn sie dann keinen Termin
-    ab dem Schnitt mehr hat (wie 3.9b).
+    ab dem Schnitt mehr hat (wie 3.9b), und wechselt dabei wie jede
+    geschriebene in die Gruppe des Rests; der verlorene Durchgang kam nicht
+    mehr dazu (Prüfrunde 1).
+  - **Eine Kopie, deren Regel nicht mitwandern kann, heißt „bleibt, wie sie
+    ist“** (`shiftRefusedStays`), wie eine ohne Termin ab dem Schnitt: Sie
+    steht nicht unter „nicht geändert“, und der bisherige Satz allein ließ
+    offen, ob sie den Rest der Änderung bekam (Prüfrunde 1).
   - **Ein Einzeltermin, der mit dem Rest Uhrzeiten bekommt, dessen Zonen
     aber nur lesbar sind,** bekommt die Uhrzeiten trotzdem (3.8c) und wird
     ohne „Ihre Zeiten bleiben“ genannt; eine Serie so bleibt ganztägig.

@@ -551,16 +551,19 @@ describe('EventGroupCarryDialog → a copy whose rule names its days (189, 193)'
     });
     expect(
       await screen.findByText(
-        /In Privat kann die Wiederholung nicht mit dem neuen Datum oder der neuen Uhrzeit wandern|In Privat, the repeat cannot move with the new date or time/,
+        /Die Kopie in Privat bleibt, wie sie ist, denn ihre Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern|The copy in Privat stays as it is, because its repeat cannot move with the new date or time/,
       ),
     ).toBeTruthy();
     expect(calls('create_event')).toHaveLength(0);
     expect(calls('update_event')).toHaveLength(0);
     // Named once, never offered again: a retry would meet the same rule
-    // (3.9d), and it is not among the ones not changed.
+    // (3.9d), and it is not among the ones not changed, nor the ones written,
+    // nor an error.
     await waitFor(() => expect(announced).toHaveLength(1));
     expect(screen.queryByRole('button', { name: /Rest erneut versuchen|Try the rest again/ })).toBeNull();
     expect(screen.queryByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeNull();
+    expect(announced[0]).not.toMatch(/Eine Kopie aktualisiert|One copy updated/);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -624,6 +627,27 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     // The head keeps its zones; only its rule is cut short.
     const head = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
     expect(head).toMatchObject({ id: 'ev-b', tzid: BERLIN, end_tzid: BERLIN, truncate_tail_overrides: true });
+  });
+
+  it("keeps a series copy's own zones where the tail stopped repeating, as the offer named it (K4)", async () => {
+    copyOnFile.current = EARLIER;
+    await carryTail(ON_BERLIN, END_LONDON, {
+      repeats: false,
+      kinds: { [key]: 'split' },
+      verdicts: { [key]: { outcome: 'refused', reason: 'a_series' } },
+      rules: {},
+    });
+    // Named once, before the carry (K4)...
+    expect(
+      await screen.findByText(
+        /Die Kopie in Privat ist dort eine Serie; die Zeitzone gilt für sie nicht|The copy in Privat is a series there; the time zone does not apply to it/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(await carryButton());
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    // ...and cut on its own zones: the end's zone was the tail's, a single's.
+    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    expect(request).toMatchObject({ start: CUT, tzid: BERLIN, end_tzid: BERLIN });
   });
 
   it('rewrites a whole copy in place with its zones, and moves no occurrence where no clock moved', async () => {
@@ -750,6 +774,9 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     expect(screen.queryByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeNull();
     expect(calls('update_event')).toHaveLength(0);
     expect(calls('create_event')).toHaveLength(0);
+    // Not counted as written either.
+    await waitFor(() => expect(announced).toHaveLength(1));
+    expect(announced[0]).not.toMatch(/Eine Kopie aktualisiert|One copy updated/);
   });
 
   it('names a copy whose cut is no instant like a failure, and offers it again', async () => {
@@ -784,6 +811,16 @@ describe('EventGroupCarryDialog → "this and all following" through the core (3
     );
     expect(announced.at(-1)).not.toMatch(/keinen Termin mehr|no occurrence from this point/);
     expect(calls('update_event')).toHaveLength(1);
+    // Counted as written, it is also moved as a written single is: out of the
+    // heads' group and into the tail's, which its lost pass never reached.
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    expect(calls('ungroup_event').map((call) => call[1])).toContainEqual({
+      calendarId: 'private',
+      eventId: 'ev-b',
+      bookkeeping: true,
+    });
+    const members = (calls('group_events')[0][1] as { members: { event_id: string }[] }).members;
+    expect(members.map((m) => m.event_id)).toEqual(['ev-a', 'ev-b']);
   });
 });
 

@@ -440,7 +440,7 @@ describe('the carry question as one native alert', () => {
       'Die Kopie in Familie hat ab dieser Stelle keinen Termin mehr; sie bleibt, wie sie ist.',
     );
     expect(lines).toContain(
-      `In Verein kann die Wiederholung nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: ${de(
+      `Die Kopie in Verein bleibt, wie sie ist, denn ihre Wiederholung kann nicht mit dem neuen Datum oder der neuen Uhrzeit wandern: ${de(
         'dialogs.moveScope.refusal.ordinal_weekday',
       )}.`,
     );
