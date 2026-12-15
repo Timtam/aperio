@@ -2830,9 +2830,10 @@ describe('answeredTail: the tail on the clock an answer chose (K8)', () => {
       return nextZoneAnswer(null, answer);
     };
 
-    it("leaves the cut's own changed row to the split", () => {
+    it("plans the cut tail without the opened occurrence's changed row, kept or not among the exceptions", () => {
       // As Exchange keeps it (the slot among the exceptions, and a row) and
-      // as Google does (a row only).
+      // as Google does (a row only). The split writes the opened occurrence
+      // anew; moved before the start, the row would not go along either.
       for (const exceptions of [[opened], []]) {
         const series = { ...weekdays, recurrence: { ...weekdays.recurrence, exceptions } };
         const seriesRows = [changed(opened)];
@@ -2873,9 +2874,13 @@ describe('answeredTail: the tail on the clock an answer chose (K8)', () => {
       });
       if (tail === undefined) throw new Error('no answered tail');
       // The Thursday stands at Thursday midnight in Berlin; the Tuesday's
-      // row names no occurrence of the moved series and is no deletion.
+      // row names no occurrence of the moved series and is no deletion, of
+      // the plan or of the series.
       expect(tail.plan).toMatchObject({ kind: 'whole', deleted: [] });
       expect(tail.plan.standing.map((slot) => new Date(slot).toISOString())).toEqual(['2026-11-11T23:00:00.000Z']);
+      expect(tail.series.recurrence?.exceptions.map((slot) => new Date(slot).toISOString())).toEqual([
+        '2026-11-11T23:00:00.000Z',
+      ]);
     });
   });
 

@@ -1067,7 +1067,9 @@ export function seriesFromCut<E extends SplittableEvent & { end: string }>(
  *   the new clock. An occurrence the answer moved before the tail's start
  *   (as the rule says, where the rule's days do not follow its start: the
  *   start stays, and the occurrence it held moves to before it) is none of
- *   the tail any more, and its row does not go along either. Without an answer
+ *   the tail any more: neither the series nor the plan names it, as a
+ *   deletion or for its row. What the provider does with that row is the
+ *   adapters' (95a, `occurrence_shift_minutes`). Without an answer
  *   (`answer` null) nothing moves: the tail keeps its instants on the new
  *   clock, as `seriesAsAnswered` keeps them, and so do its slots.
  * - The plan is the whole tail from its own start. After a cut the tail is a
@@ -1126,20 +1128,23 @@ export function answeredTail<E extends SplittableEvent & { end: string }>(input:
           ],
         }) ?? []);
   const movedTo = (slot: string) => moves.find((m) => Date.parse(m.from) === Date.parse(slot))?.to ?? slot;
+  // A slot the answer moved before the tail's start names none of its
+  // occurrences; read by the plan, a changed one would be a head. Before
+  // means as the plan counts it: a series of days' by at least half a day.
+  const startsAt = Date.parse(answer?.start ?? stored.start) - margin;
+  const ofTail = (slot: string) => !(Date.parse(slot) < startsAt);
   const series = seriesAsAnswered(
     stored,
     answer && {
       ...answer,
       rrule: ruleFromCut(answer.rrule, plan.occurrencesBefore),
-      exceptions: exceptions.map(movedTo),
+      exceptions: exceptions.map(movedTo).filter(ofTail),
     },
     ruleClock,
   );
-  // A row the answer moved before the tail's start names none of its
-  // occurrences; read by the plan, a changed one would be a head. Before
-  // means as the plan counts it: a series of days' by at least half a day.
-  const startsAt = Date.parse(series.start) - margin;
-  const movedRows = rowsWithMovedSlots(tailRows, moves).filter((row) => !(slotOf(row) < startsAt));
+  const movedRows = rowsWithMovedSlots(tailRows, moves).filter(
+    (row) => ofTail(overrideRecurrenceIso(row) ?? ''),
+  );
   const whole = planSeriesSplit(series, series.start, movedRows);
   if (whole?.kind !== 'whole') {
     throw new Error(`the tail of ${master.id} cannot be planned on its new clock`);

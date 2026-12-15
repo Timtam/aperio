@@ -709,6 +709,13 @@ Vorschläge sind nicht aufgenommen.
       den Rest ab dem ersten Termin mit eigener Zone (K8, 3.7): Eine
       gelöschte Zeile vor dem Schnitt bleibt an ihrem Platz und kann auf
       den gerückten ersten Termin fallen und ihn verdecken.
+      ↳ Rückt eine Antwort „wie die Regel sagt“ einen geänderten Termin vor
+      den Beginn, der bleibt (werktags 18 Uhr New York nach Berlin), rückt
+      CalDAV seine RECURRENCE-ID mit `occurrence_shift_minutes` vor
+      DTSTART; Aperio zeigt ihn dann neben dem neuen ersten Termin
+      (gefunden in Prüfrunde 3 von 3.7a, gilt für die ganze Serie und den
+      Rest ab dem ersten Termin). Entscheiden, ob so eine Zeile gelöscht
+      wird oder für den Beginn stehen bleibt.
 - [ ] **Serien, die in der Frühjahrslücke enden: drei kleine Reste** (zweite
       Prüfrunde von Stufe 8, Schritt 6, 2026-11-22; keiner neu, alle selten):
       `occurrenceCount` antwortet `limit + 1`, wenn genau `limit` Termine

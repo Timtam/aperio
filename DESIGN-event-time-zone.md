@@ -3708,7 +3708,8 @@ geöffneten Termin beginnt.
   COUNT verkürzt der Plan des Teilens genau einmal, und der Kopf behält
   seine Regel bis zum Schnitt. Ein echtes Teilen lässt die geänderten
   Vorkommen nach dem Schnitt weiter fallen (wie bisher); „ab dem ersten
-  Termin“ behält sie, und sie behalten ihre Zeiten (95a,
+  Termin“ behält sie, außer einem, den die Antwort vor den Beginn des Rests
+  rückt (Prüfrunde 2), und sie behalten ihre Zeiten (95a,
   `occurrence_shift_minutes`).
 - **Kein Mitziehen nach einem Zonenwechsel im Rest bis 3.9 (137a),** auch
   beim echten Teilen; bisher bot es das Mitziehen ohne Zone an. Ein Rest,
