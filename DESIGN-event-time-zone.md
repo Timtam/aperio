@@ -4437,6 +4437,15 @@ DESIGN-event-groups.md sagen es. Ohne Rückfrage festgelegt (Toni kann es
   - **Das Handy misst einen Zonenwechsel ab dem ersten Termin an der Serie
     am Schnitt,** wie der Desktop; bisher maß es an der geöffneten Zeile.
 
+Prüfrunde 1 von 3.9d-2 brachte nur Kleines: Zwei Beschreibungen der
+Übergabe an den Dialog sagten noch, Zonenwechsel und Urteile kämen nur
+zusammen; der Eintrag 137a in DESIGN-series-time-zone.md nannte den Rest
+noch. Die Hilfe sagt jetzt, dass ein Einzeltermin mit der eigenen
+Verschiebung auch die übrigen Änderungen bekommt. Dazu kam ein Test, der
+festhält, dass eine Antwort, die den Beginn des Rests verschiebt, nicht als
+deine Verschiebung zählt. Nach Runde 1 Schluss (Abbruchregel: kein
+mittlerer Befund, kein Verhaltensfehler).
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

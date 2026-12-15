@@ -555,8 +555,9 @@ der Zeitzone ihres Randes:
   die Serie in einer Termingruppe, fragt Aperio, ob die anderen Kopien die
   Änderungen samt Zeitzone mitnehmen: Jede Kopie, die sich wiederholt,
   wechselt ab derselben Stelle auf sie, wie bei der ganzen Serie, und eine
-  Kopie, die ein einzelner Termin ist, bekommt nur die Verschiebung, die du
-  selbst gemacht hast, nicht die Zeitzone.
+  Kopie, die ein einzelner Termin ist, bekommt die Verschiebung, die du
+  selbst gemacht hast, und deine übrigen Änderungen, aber nicht die
+  Zeitzone.
   Bekommen die Termine
   Uhrzeiten, wo die Serie ganztägig war, nehmen sie die Zeitzone deines
   Geräts, auch wenn du dabei die Wiederholung ausschaltest.
@@ -749,9 +750,10 @@ Zeitzonen nicht nehmen kann, nennt Aperio mit dem Grund, bevor Sie
 entscheiden. Eine Serie behält dann ihre Zeiten, wo Sie eine Zeitzone am
 Beginn gewählt oder den Vorkommen eine Uhrzeit gegeben haben, und bekommt nur
 Titel, Ort und Beschreibung; sonst bekommt sie die übrigen Änderungen ohne die
-Zeitzonen. Eine Kopie, die ein einzelner Termin ist, bekommt ihre Uhrzeiten,
-und von einer gewählten Zeitzone am Beginn nur die Verschiebung, die Sie
-selbst gemacht haben.
+Zeitzonen. Eine Kopie, die ein einzelner Termin ist, bekommt die Uhrzeiten,
+die Sie den Vorkommen gegeben haben; von einer gewählten Zeitzone am Beginn
+bekommt sie nur die Verschiebung, die Sie selbst gemacht haben, mit den
+übrigen Änderungen.
 
 Der Dialog sagt jedes Mal dazu, welche Vorkommen betroffen sind. Und wo ein
 Umfang NEUE Einträge erzeugt, werden die anschließend wieder miteinander

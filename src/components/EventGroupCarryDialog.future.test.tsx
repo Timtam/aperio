@@ -1239,7 +1239,10 @@ describe('EventGroupCarryDialog → a zone picked for "this and all following" (
 
   it('gives a single copy your own move and keeps its zone, named once (K13)', async () => {
     copyOnFile.current = { ...COPY, recurrence: null, tzid: BERLIN, end_tzid: BERLIN };
-    const tail = tailOntoNewYork({ laterMin: 30 });
+    // The answer keeps the wall time: the tail's occurrences move six hours
+    // on, and you moved it half an hour more.
+    const tail = tailOntoNewYork({ keepWall: true, laterMin: 30 });
+    expect(Date.parse(tail.move.appliedStart)).toBe(Date.parse(later(CUT, 6 * HOUR)));
     const future = await asked(tail.move, tail.before, tail.after);
     expect(future.kinds).toEqual({ [key]: 'single' });
     expect(future.verdicts[key]).toEqual({ outcome: 'refused', reason: 'not_a_series' });

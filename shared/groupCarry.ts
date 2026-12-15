@@ -1570,7 +1570,8 @@ export function carryOfferFor(input: {
   plan: CarryPlan;
   scope: CarryScope;
   after: Pick<CarryableFields, 'all_day' | 'zone'>;
-  /** A series' start zone moved with an answer (`ZoneMove`). */
+  /** A series' start zone moved with an answer (`ZoneMove`), or a tail's
+   *  (3.9d-2): a copy that does not take it keeps its times. */
   zoneMoved: boolean;
   zoneVerdicts: Record<string, ZoneCarry> | null;
   copyZones: CopyZonesAsked | null;

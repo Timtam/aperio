@@ -2924,6 +2924,29 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(sent.zoneVerdicts).toBeNull();
     });
 
+    it("measures the tail's edit from where the zone's answer put it, so the answer's move is no change of yours (143a, K13)", async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+      await settle();
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const sent = tailCarried();
+      // The answer moved the tail's start off the opened occurrence ...
+      expect(Date.parse(sent.zoneMove!.appliedStart)).not.toBe(Date.parse(MO_TH_DECEMBER));
+      // ... and the carry measures from there: no start or end of the user's
+      // to offer, only the title and the zone.
+      expect(Date.parse(sent.before.start)).toBe(Date.parse(sent.zoneMove!.appliedStart));
+      expect(Date.parse(sent.after.start)).toBe(Date.parse(sent.before.start));
+      expect(Date.parse(sent.after.end)).toBe(Date.parse(sent.before.end));
+      expect(sent.before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+      expect(sent.after.title).toBe('Neu');
+    });
+
     it("offers the copies the carry where the tail ends on the series' own zone again (137a)", async () => {
       deviceInBerlin();
       withCopy();
