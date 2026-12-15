@@ -471,9 +471,9 @@ the time zone of its edge:
   that start. In a calendar that stores no time zones, an end that would
   change gets none, and Aperio says nothing about it.
 - If a single appointment in an event group gets another time zone, or a
-  series only another end time zone, the other copies get it when you carry
-  the change, as their own editor would take that choice; a copy already on
-  it keeps its own. If the single appointment gets **No time zone of its
+  series saved with **Whole series** only another end time zone, the other
+  copies get it when you carry the change, as their own editor would take
+  that choice; a copy already on it keeps its own. If the single appointment gets **No time zone of its
   own**, the list of changes says "time zone: none of its own". A copy that
   is a series where this appointment is a single, or the other way round,
   gets the other changes but not the time zone, and Aperio says so once. If

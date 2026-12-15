@@ -1001,27 +1001,32 @@ function clockOf(zone: string | null): string | null {
  * without a zone at an edge stands on the device's clock (E10): no name, a
  * UTC name or a name tzdata does not know, as the core reads them
  * (`named_clock`). Where it became a series in this save, the save gave
- * such an edge the device's zone (H2, 117a): the clock it stood on already,
- * no change of the user's, so that edge is measured as it stood and no copy
- * is asked of it. Another clock picked there, UTC's among them (review
- * round 3), is measured from the device's, by its name, and travels.
+ * such an edge its default (`defaultZone`, H2, 117a): the device's zone, the
+ * clock it stood on already, or none where its calendar cannot store that
+ * zone (22a) or its zones are only read (H4). Either is no change of the
+ * user's, so that edge is measured as it stood and no copy is asked of it.
+ * Another clock picked there, UTC's among them (review round 3), is
+ * measured from the device's, by its name, and travels.
  */
 export function zonesAroundSave(input: {
   before: CarriedZone | undefined;
   after: CarriedZone | undefined;
   becameSeries: boolean;
-  /** The device's zone the save gave such an edge (`deviceZoneName`). */
+  /** The device's zone as the save read it (`deviceZoneName`). */
   deviceZone: string | null;
+  /** The zone the save gave an edge without one: the device's where its
+   *  calendar takes it (`deviceDefaultZone`), else none (review round 4). */
+  defaultZone: string | null;
 }): { before: CarriedZone | undefined; after: CarriedZone | undefined } {
-  const { before, after, becameSeries, deviceZone } = input;
-  const device = clockOf(deviceZone);
-  if (!becameSeries || before === undefined || after === undefined || device === null) {
+  const { before, after, becameSeries, deviceZone, defaultZone } = input;
+  if (!becameSeries || before === undefined || after === undefined || clockOf(deviceZone) === null) {
     return { before, after };
   }
+  const given = clockOf(defaultZone);
   // One edge as measured, before and after.
   const edge = (was: string | null, now: string | null): [string | null, string | null] => {
     if (clockOf(was) !== null) return [was, now];
-    return clockOf(now) === device ? [was, was] : [deviceZone, now];
+    return clockOf(now) === given ? [was, was] : [deviceZone, now];
   };
   const [tzidWas, tzid] = edge(before.tzid, after.tzid);
   const [endWas, end] = edge(before.end_tzid, after.end_tzid);

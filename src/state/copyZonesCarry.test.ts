@@ -112,15 +112,15 @@ describe('the zones a carry carries (carriedZoneOf)', () => {
 
 describe('the zones a save gave as the carry measures them (zonesAroundSave)', () => {
   type Zones = ReturnType<typeof zones>;
-  const measured = (before: Zones, saved: Zones, becameSeries = true) =>
-    zonesAroundSave({ before, after: saved, becameSeries, deviceZone: BERLIN });
+  const measured = (before: Zones, saved: Zones, becameSeries = true, defaultZone: string | null = BERLIN) =>
+    zonesAroundSave({ before, after: saved, becameSeries, deviceZone: BERLIN, defaultZone });
   const as = (before: Zones | undefined, after: Zones | undefined) => ({ before, after });
 
   it("measures an edge the save gave the device's zone as it stood (H2)", () => {
     expect(measured(zones(null), zones(BERLIN))).toEqual(as(zones(null), zones(null)));
     // One zone under two names is one clock, however the save spells it.
     expect(
-      zonesAroundSave({ before: zones(null), after: zones('Asia/Calcutta'), becameSeries: true, deviceZone: 'Asia/Kolkata' }),
+      zonesAroundSave({ before: zones(null), after: zones('Asia/Calcutta'), becameSeries: true, deviceZone: 'Asia/Kolkata', defaultZone: 'Asia/Kolkata' }),
     ).toEqual(as(zones(null), zones(null)));
     // Only the edge without a zone took the default.
     expect(measured(zones(NEW_YORK, null), zones(NEW_YORK, BERLIN))).toEqual(
@@ -152,19 +152,31 @@ describe('the zones a save gave as the carry measures them (zonesAroundSave)', (
     expect(measured(zones(null), zones(BERLIN, null))).toEqual(as(zones(null, BERLIN), zones(null, null)));
   });
 
+  // Review round 4: where its calendar cannot store the device's zone (22a)
+  // or its zones are only read (H4), the save gives such an edge none: that
+  // is no change either, but a clock picked there still is.
+  it('measures the none a save gave where the device\'s zone does not go as it stood', () => {
+    expect(measured(zones(null), zones(null), true, null)).toEqual(as(zones(null), zones(null)));
+    expect(measured(zones('UTC'), zones('UTC'), true, null)).toEqual(as(zones('UTC'), zones('UTC')));
+    expect(measured(zones(NEW_YORK, null), zones(NEW_YORK, null), true, null)).toEqual(
+      as(zones(NEW_YORK, null), zones(NEW_YORK, null)),
+    );
+    expect(measured(zones(null), zones(NEW_YORK), true, null)).toEqual(as(zones(BERLIN), zones(NEW_YORK)));
+  });
+
   it('keeps every zone of a save that did not make a series, or where an edge had one', () => {
     expect(measured(zones(NEW_YORK), zones(BERLIN))).toEqual(as(zones(NEW_YORK), zones(BERLIN)));
     expect(measured(zones(NEW_YORK), zones(null))).toEqual(as(zones(NEW_YORK), zones(null)));
     expect(measured(zones(null), zones(BERLIN), false)).toEqual(as(zones(null), zones(BERLIN)));
     expect(measured(zones(null), zones(NEW_YORK), false)).toEqual(as(zones(null), zones(NEW_YORK)));
-    expect(zonesAroundSave({ before: undefined, after: zones(BERLIN), becameSeries: true, deviceZone: BERLIN })).toEqual(
+    expect(zonesAroundSave({ before: undefined, after: zones(BERLIN), becameSeries: true, deviceZone: BERLIN, defaultZone: BERLIN })).toEqual(
       as(undefined, zones(BERLIN)),
     );
-    expect(zonesAroundSave({ before: zones(null), after: undefined, becameSeries: true, deviceZone: BERLIN })).toEqual(
+    expect(zonesAroundSave({ before: zones(null), after: undefined, becameSeries: true, deviceZone: BERLIN, defaultZone: BERLIN })).toEqual(
       as(zones(null), undefined),
     );
     // A device whose zone is unknown: nothing to measure from.
-    expect(zonesAroundSave({ before: zones(null), after: zones(BERLIN), becameSeries: true, deviceZone: null })).toEqual(
+    expect(zonesAroundSave({ before: zones(null), after: zones(BERLIN), becameSeries: true, deviceZone: null, defaultZone: null })).toEqual(
       as(zones(null), zones(BERLIN)),
     );
   });

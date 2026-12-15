@@ -3665,7 +3665,8 @@ beiden Mitzieh-Dialoge schreiben das Ende einer Serie mit seiner eigenen
 Zone. Seit 3.9a fragen die Dialoge bei „Ganze Serie“ jede Kopie über
 `zones_onto_copy`: für die Zonen eines Einzeltermins, für ein allein
 geändertes Ende einer Serie und für die Sätze zu K4. `eventZoneForm.json`
-hat 20 Zeilen dafür, `groupZoneCarry.json` 18 neue. Ohne Rückfrage festgelegt (Toni kann es ändern):
+hat 20 Zeilen dafür, `groupZoneCarry.json` 18 neue. Ohne Rückfrage
+festgelegt (Toni kann es ändern):
   - **Jeder Rand reist für sich.** Geht nur das Ende auf eine andere Zone,
     bekommt die Kopie nur das neue Ende. Ihr Beginn bleibt, auch wo er auf
     einer anderen Uhr steht als der des geänderten Termins.
@@ -4195,6 +4196,10 @@ es ändern):
     Zone des Geräts aus, mit deren Namen, denn im Kern ist UTC wie „ohne
     Zone“. Das Handy misst mit der Zone des Geräts, die sein Formular
     beim Öffnen las und das Speichern gab, nicht mit einer neu gelesenen.
+    Kann der Kalender die Zone des Geräts nicht speichern (22a) oder liest
+    Aperio die Zonen des Termins nur (H4), gibt das Speichern keine; die
+    neue Serie steht dann von selbst auf UTC, und auch das ist keine
+    Änderung (Prüfrunde 4, `deviceDefaultZone`).
   - **Ein Einzeltermin, der Uhrzeiten auf der Zone eines neuen Termins
     bekommt, die die Uhr des geänderten Termins ist, wird nicht genannt**
     (Prüfrunde 1): Er hat die Zonen dann doch, etwa eine einzelne Kopie

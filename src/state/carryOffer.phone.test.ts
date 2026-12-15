@@ -24,8 +24,8 @@ type CarryModule = {
     scope: 'series' | 'occurrence' | 'future',
     zoneMoved: boolean,
     zoneVerdicts: Record<string, unknown> | null,
-    copyZones?: { question: { repeats: boolean; becameSeries: boolean }; verdicts: Record<string, unknown> } | null,
-    after?: { all_day: boolean; zone?: { tzid: string | null; end_tzid: string | null } },
+    copyZones: { question: { repeats: boolean; becameSeries: boolean }; verdicts: Record<string, unknown> } | null,
+    after: { all_day: boolean; zone?: { tzid: string | null; end_tzid: string | null } },
   ) => { nothingToCarry: boolean; targets: Target[] } | null;
   carryQuestion: (input: {
     plan: Plan;
@@ -61,7 +61,7 @@ describe('the carry question as one native alert', () => {
       skipped: [copy('r', false)],
       worth_carrying: true,
     };
-    const offer = carryOfferOf(plan, 'series', false, null);
+    const offer = carryOfferOf(plan, 'series', false, null, null, { all_day: false });
     expect(offer).toBeNull();
     const question = carryQuestion({ plan, offer, scope: 'series', zonesTo: null, calendarName, t: de });
     expect(question.nothingToCarry).toBe(false);
@@ -109,8 +109,8 @@ describe('the carry question as one native alert', () => {
       [key(single)]: { outcome: 'refused', reason: 'not_a_series' },
     };
     // Only a series' save offers the zone.
-    expect(carryOfferOf(plan, 'occurrence', true, verdicts)).toBeNull();
-    const offer = carryOfferOf(plan, 'series', true, verdicts);
+    expect(carryOfferOf(plan, 'occurrence', true, verdicts, null, { all_day: false })).toBeNull();
+    const offer = carryOfferOf(plan, 'series', true, verdicts, null, { all_day: false });
     const question = carryQuestion({
       plan,
       offer,
@@ -148,9 +148,14 @@ describe('the carry question as one native alert', () => {
       skipped: [],
       worth_carrying: true,
     };
-    const offer = carryOfferOf(plan, 'series', true, {
-      [key(phone)]: { outcome: 'refused', reason: 'end_zone' },
-    });
+    const offer = carryOfferOf(
+      plan,
+      'series',
+      true,
+      { [key(phone)]: { outcome: 'refused', reason: 'end_zone' } },
+      null,
+      { all_day: false },
+    );
     const question = carryQuestion({
       plan,
       offer,
@@ -287,9 +292,14 @@ describe('the carry question as one native alert', () => {
       skipped: [copy('r', false)],
       worth_carrying: true,
     };
-    const offer = carryOfferOf(plan, 'series', true, {
-      [key(single)]: { outcome: 'refused', reason: 'not_a_series' },
-    });
+    const offer = carryOfferOf(
+      plan,
+      'series',
+      true,
+      { [key(single)]: { outcome: 'refused', reason: 'not_a_series' } },
+      null,
+      { all_day: false },
+    );
     const question = carryQuestion({
       plan,
       offer,

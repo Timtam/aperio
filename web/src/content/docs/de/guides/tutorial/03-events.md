@@ -511,9 +511,10 @@ der Zeitzone ihres Randes:
   Kalender, der keine Zeitzonen speichert, bekommt ein Ende, das wechseln
   würde, keine, und Aperio sagt dazu nichts.
 - Bekommt ein einzelner Termin in einer Termingruppe eine andere Zeitzone,
-  oder eine Serie nur am Ende eine andere, bekommen die anderen Kopien sie,
-  wenn du die Änderung mitziehst, so wie ihr eigener Editor diese Wahl
-  übernähme; eine Kopie, die schon darauf steht, behält ihre. Bekommt der
+  oder eine Serie, mit **Ganze Serie** gespeichert, nur am Ende eine andere,
+  bekommen die anderen Kopien sie, wenn du die Änderung mitziehst, so wie
+  ihr eigener Editor diese Wahl übernähme; eine Kopie, die schon darauf
+  steht, behält ihre. Bekommt der
   einzelne Termin **Keine eigene Zeitzone**, steht in der Liste der
   Änderungen „Zeitzone: keine eigene“. Eine Kopie, die dort eine Serie ist,
   wo dieser Termin ein einzelner ist, oder umgekehrt, bekommt die übrigen

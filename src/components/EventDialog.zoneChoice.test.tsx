@@ -955,6 +955,63 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     expect(copyZones?.verdicts[COPY_KEY]).toEqual({ outcome: 'refused', reason: 'a_series' });
   });
 
+  // Review round 4: where the calendar cannot store the device's zone, the
+  // save itself leaves the new series on UTC (22a); nobody picked that.
+  it("opens no carry where the calendar left a new series on UTC by itself (22a, H2)", async () => {
+    deviceInBerlin();
+    const calendar = CALENDARS[0] as unknown as { time_zones?: unknown };
+    calendar.time_zones = ['America/New_York'];
+    try {
+      const at = { start: '2026-11-23T12:00:00.000Z', end: '2026-11-23T13:00:00.000Z' };
+      const single = { ...UTC_SERIES, ...at, recurrence: null, tzid: null, end_tzid: null } as unknown as CalendarEvent;
+      inGroup({ ...single, id: 'ev-copy' } as CalendarEvent);
+      await open(single);
+      fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+        target: { value: 'WEEKLY' },
+      });
+      await settle();
+      save();
+      const question = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+      fireEvent.click(within(question).getByRole('button', { name: 'Trotzdem speichern' }));
+      await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+      expect(updatesSent()[0].tzid ?? null).toBeNull();
+      await waitFor(() => expect(calls('event_groups_for_events').length).toBeGreaterThan(0));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(openEventGroupCarry).not.toHaveBeenCalled();
+    } finally {
+      delete calendar.time_zones;
+    }
+  });
+
+  it('opens no carry where a single whose zones are only read became a series (H4, H2)', async () => {
+    deviceInBerlin();
+    const at = { start: '2026-11-23T12:00:00.000Z', end: '2026-11-23T13:00:00.000Z' };
+    const single = {
+      ...UTC_SERIES,
+      ...at,
+      recurrence: null,
+      tzid: null,
+      end_tzid: null,
+      zones_read_only: true,
+    } as unknown as CalendarEvent;
+    inGroup({ ...single, id: 'ev-copy', zones_read_only: false } as CalendarEvent);
+    await open(single);
+    fireEvent.change(screen.getByRole('combobox', { name: /^wiederholung$/i }), {
+      target: { value: 'WEEKLY' },
+    });
+    await settle();
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updatesSent()[0].tzid ?? null).toBeNull();
+    await waitFor(() => expect(calls('event_groups_for_events').length).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(openEventGroupCarry).not.toHaveBeenCalled();
+  });
+
   it('asks each copy of the zones where an all-day single got times of day (T10)', async () => {
     deviceInBerlin();
     const allDay = {

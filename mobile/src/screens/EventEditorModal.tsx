@@ -46,6 +46,7 @@ import {
   calendarZonesOf,
   calendarZoneFacts,
   changeClockField,
+  deviceDefaultZone,
   onEdgeClocks,
   clockFieldGaps,
   clockFieldLabel,
@@ -1467,13 +1468,22 @@ export default function EventEditorModal({
         // A single that became a series is measured on the clocks it stood
         // and stands on (E10): the zone the save gave it is the device's
         // clock it stood on already (H2), no change to carry; another, UTC's
-        // among them, is one.
+        // among them, is one. Where its calendar cannot store the device's
+        // zone (22a) or its zones are only read (H4), the save gave none.
         // Mirrors the desktop.
+        const savedZone = deviceZone;
+        const zonesRead = saved.zones_read_only === true && saved.calendar_id === edited.calendar_id;
         const zones = zonesAroundSave({
           before: stood.zone ?? undefined,
           after: own.zone ?? undefined,
           becameSeries: becameSeries && !zoneMove,
-          deviceZone: deviceZone,
+          deviceZone: savedZone,
+          defaultZone: zonesRead
+            ? null
+            : (deviceDefaultZone(
+                calendarZoneFacts(cals.find((c) => c.id === edited.calendar_id)),
+                deviceZoneFacts(savedZone, []),
+              ).zone ?? null),
         });
         const before: CarryableFields = zones.before ? { ...stood, zone: zones.before } : stood;
         const after: CarryableFields = zoneMove
