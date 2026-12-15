@@ -467,7 +467,12 @@ export function EventGroupCarryDialog({
               device: device ?? undefined,
             });
             if (carried.kind === 'none') {
-              if (carried.reason === 'no_occurrence') {
+              if (carried.reason === 'no_occurrence' && pending !== null) {
+                // On a retry the copy was outstanding, so it had one there:
+                // its earlier write landed after all (a single moved with
+                // the occurrence), and it counts as written.
+                done += 1;
+              } else if (carried.reason === 'no_occurrence') {
                 // Nothing there stands for it (K11): named once, never
                 // offered again, and not counted as written.
                 zoneLines.push(

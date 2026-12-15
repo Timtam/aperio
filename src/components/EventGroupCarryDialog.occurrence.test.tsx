@@ -22,9 +22,12 @@ import type { Calendar } from '../api/types';
  * not offered again — a retry would make a second standalone.
  */
 
-const { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rowsFail, updatedAs } = vi.hoisted(() => {
+const { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rowsFail, updatedAs, updateLost } = vi.hoisted(() => {
   /** What a write hands back, where a test says the provider changed it. */
   const updatedAs: { current: Record<string, unknown> | null } = { current: null };
+  /** A write that lands and whose answer is lost, once: the copy reads as
+   *  written afterwards. */
+  const updateLost: { current: unknown } = { current: null };
   /** The copy as read, where a test reads another than `COPY`. */
   const copyRow: { current: Record<string, unknown> | null } = { current: null };
   /** Its series' rows besides the master (3.9b), and whether reading them fails. */
@@ -43,6 +46,12 @@ const { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rows
       return Promise.resolve({ rows: seriesRows.current, reach: { kind: 'complete' } });
     }
     if (command === 'update_event') {
+      if (updateLost.current != null) {
+        const lost = updateLost.current;
+        updateLost.current = null;
+        copyRow.current = { ...(payload as { event: Record<string, unknown> }).event };
+        return Promise.reject(lost);
+      }
       return Promise.resolve(updatedAs.current ?? (payload as { event: unknown }).event);
     }
     if (command === 'create_event') {
@@ -58,7 +67,7 @@ const { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rows
     if (command === 'group_events') return Promise.resolve({ id: 'g-new', members: [] });
     return Promise.resolve(null);
   });
-  return { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rowsFail, updatedAs };
+  return { invokeMock, createFails, skipFails, announced, copyRow, seriesRows, rowsFail, updatedAs, updateLost };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -150,6 +159,7 @@ afterEach(() => {
   seriesRows.current = [];
   rowsFail.current = null;
   updatedAs.current = null;
+  updateLost.current = null;
   delete (CALENDARS[1] as { stores_occurrence_exceptions?: boolean }).stores_occurrence_exceptions;
 });
 
@@ -310,6 +320,20 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
     // A member of this group already: it joins no new one.
     expect(calls('group_events')).toHaveLength(0);
+  });
+
+  it('counts a single whose write landed with its answer lost as written on the retry (K10)', async () => {
+    // Moved to Tuesday: the single written there stands a day from the
+    // slot, and pairs with nothing on the retry.
+    const tuesday = { ...STOOD, start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z' };
+    copyRow.current = { ...COPY, recurrence: null, start: OCCURRENCE, end: '2026-08-24T09:00:00.000Z' };
+    updateLost.current = { code: 'network', message: 'connection reset' };
+    await carry({ after: tuesday });
+    expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /erneut|again/i }));
+    await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
+    expect(calls('update_event')).toHaveLength(1);
+    expect(announced.some((line) => /keinen Termin, der diesem entspricht/.test(line))).toBe(false);
   });
 
   it('names a series with no occurrence there once, writes nothing and offers nothing again (K11)', async () => {

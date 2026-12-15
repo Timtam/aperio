@@ -704,7 +704,7 @@ nie auf dem Spiel, und Abbrechen kostet nichts.
 
 **Auch bei Serien, und in jedem Umfang.** Ändern Sie **nur dieses Vorkommen**,
 bekommt jede Kopie die Änderung an ihrem eigenen Vorkommen, das Ihrem entspricht:
-dem zur selben Zeit, oder dem in der Nähe, wo die Kopie zu einer anderen Uhrzeit
+dem zur selben Zeit oder dem in der Nähe, wo die Kopie zu einer anderen Uhrzeit
 stattfindet. Wo ihr Kalender geänderte Vorkommen hält, wird dieses Vorkommen in
 seiner Serie geändert; sonst wird es aus der Serie geschnitten und ein
 Einzeltermin an seine Stelle gesetzt. Eine Kopie, die ein einzelner Termin um

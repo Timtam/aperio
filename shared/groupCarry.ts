@@ -423,17 +423,17 @@ export function occurrenceCarryFor<T extends OccurrenceCopy>(input: {
   };
   if (!copy.recurrence?.rrule) {
     // A single is its own only occurrence: the same appointment where it
-    // stands near the changed one (K10), near where that stood before this
-    // edit (an earlier carry moved it there), or near where it stands now
-    // (this carry wrote it already, and the answer was lost: a retry writes
-    // it again rather than name it as having none).
+    // stands near the changed one (K10), or near where that stood before
+    // this edit (an earlier carry moved it there). Not near where it stands
+    // now: a single there stands for another occurrence (round 2 of 3.9b),
+    // and a retry after this carry's own lost write counts it as written
+    // (the dialogs).
     const own = Date.parse(copy.start);
     if (!Number.isFinite(own)) return { kind: 'none', reason: 'unreadable' };
     const single = { at: own, allDay: copy.all_day };
     const near =
       pairs(single, { at, allDay: slotAllDay }) ||
-      pairs(single, { at: Date.parse(before.start), allDay: before.all_day }) ||
-      pairs(single, { at: Date.parse(after.start), allDay: after.all_day });
+      pairs(single, { at: Date.parse(before.start), allDay: before.all_day });
     if (!near) return { kind: 'none', reason: 'no_occurrence' };
     const row = build(copy, copy.start);
     if (row === null) return { kind: 'none', reason: 'unreadable' };

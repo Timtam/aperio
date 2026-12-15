@@ -278,18 +278,18 @@ describe('occurrenceCarryFor', () => {
     });
   });
 
-  it('finds a single this carry wrote already, its answer lost (K10)', () => {
-    // The occurrence moved to Tuesday; the first pass moved the single there
-    // and lost the answer. A retry reads it a day from the slot and from
-    // where the occurrence stood, and writes it again.
-    const written = copy({
-      id: 'single-1',
-      start: '2026-08-25T08:00:00.000Z',
-      end: '2026-08-25T09:00:00.000Z',
+  it("leaves a single near where the occurrence now stands: another occurrence's (K11)", () => {
+    // Tuesday's copy at 09:00, a day from the slot and from where the
+    // occurrence stood; the occurrence moved to Tuesday 08:00, an hour from
+    // it. Tuesday's copy stands for Tuesday's occurrence, not this one.
+    const tuesday = copy({
+      id: 'single-2',
+      start: '2026-08-25T09:00:00.000Z',
+      end: '2026-08-25T10:00:00.000Z',
       recurrence: null,
     });
     const carry = occurrenceCarryFor({
-      copy: written,
+      copy: tuesday,
       slot: SLOT,
       slotAllDay: false,
       rows: [],
@@ -298,10 +298,7 @@ describe('occurrenceCarryFor', () => {
       after: after({ start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z', zone: undefined }),
       changed: ['start', 'end'],
     });
-    expect(carry).toMatchObject({
-      kind: 'single',
-      row: { id: 'single-1', start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z' },
-    });
+    expect(carry).toEqual({ kind: 'none', reason: 'no_occurrence' });
   });
 
   it('gives a copy at its own hour both new instants where only one edge changed', () => {
