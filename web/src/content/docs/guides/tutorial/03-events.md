@@ -662,11 +662,13 @@ A time zone you chose for this occurrence goes with it: the copy's occurrence
 gets it where its calendar keeps an occurrence's own time zone inside the
 series, and a single copy where its calendar can store it. A copy whose
 occurrence is cut out of its series stays on its series' time zones, as does
-one whose calendar keeps an occurrence on the series' time zone; it gets the
+one whose calendar keeps an occurrence on the series' time zone, and a single
+copy whose calendar cannot store the time zone keeps its own; each gets the
 other changes, and Aperio names it with the reason before you decide. If only
-the time zone changed, such a copy stays as it is. A copy's occurrence that
-gets a time of day and is cut out of its series gets its times on the time zone
-a new appointment gets in its calendar, and Aperio names that time zone.
+the time zone changed, such a copy stays as it is. If the occurrence got a time
+of day and a copy cut out of its series, or a single copy, cannot take its time
+zones, the copy gets its times on the time zone a new appointment gets in its
+calendar, and Aperio names that time zone.
 Choose **this and all following** and each copy's series
 is split at the same point — the earlier occurrences stay untouched, the later
 ones carry the change. A copy running to a different pattern (fortnightly

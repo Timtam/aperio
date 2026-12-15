@@ -19,7 +19,8 @@ export type CarryOffer = ZoneOffer;
  *  (`carryOfferFor`): a series' zone carried to its copies (stage 13), each
  *  copy asked of the changed event's zones (3.9a, `copyZones`, with the
  *  changed event `after` its save), or what "Nur diesen Termin" does to each
- *  copy (3.9b, `occurrences`). `null` where none of these was asked. */
+ *  copy and how its occurrence takes the zones (3.9b and 3.9c,
+ *  `occurrences`). `null` where none of these was asked. */
 export function carryOfferOf(
   plan: Plan,
   scope: CarryScope,
@@ -45,8 +46,9 @@ export function carryQuestion(input: {
   offer: CarryOffer | null;
   scope: CarryScope;
   zonesTo: CarriedZone | null;
-  /** The changed event is a single: an edge without a zone is named as the
-   *  device's clock (`carryFieldNames`). */
+  /** The changed event is a single or one occurrence: an edge without a
+   *  zone is named as the device's clock (`carryFieldNames`,
+   *  `carryZonesNamed`). */
   ownClock?: boolean;
   calendarName: (id: string) => string;
   t: Translate;

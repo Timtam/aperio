@@ -54,6 +54,9 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
      *  settles. */
     privateRows: unknown[];
     privateGate: Promise<void> | null;
+    /** What `create_event` answers besides the request, where a provider
+     *  hands the new event back changed. */
+    createdOver: Record<string, unknown> | null;
   } = {
     groups: [],
     seriesRows: [],
@@ -61,6 +64,7 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
     eventGate: null,
     privateRows: [],
     privateGate: null,
+    createdOver: null,
   };
   /** What each `update_event` answers, in order; then the event as sent. */
   const answers: Array<(event: unknown) => Promise<unknown>> = [];
@@ -73,7 +77,7 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
     }
     if (command === 'create_event') {
       const request = (payload as { request: Record<string, unknown> }).request;
-      return Promise.resolve({ ...request, id: 'created-1' });
+      return Promise.resolve({ ...request, id: 'created-1', ...(onFile.createdOver ?? {}) });
     }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: onFile.seriesRows, reach: { kind: 'complete' } });
@@ -169,6 +173,7 @@ afterEach(() => {
   onFile.eventGate = null;
   onFile.privateRows = [];
   onFile.privateGate = null;
+  onFile.createdOver = null;
   answers.length = 0;
   announced.length = 0;
   vi.restoreAllMocks();
@@ -1196,6 +1201,9 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
     try {
       const LONDON_SERIES = { ...UTC_SERIES, tzid: 'Europe/London', end_tzid: '' } as unknown as CalendarEvent;
       inGroup({ ...LONDON_SERIES, id: 'ev-copy' } as CalendarEvent);
+      // A provider that hands the carved-out event back without its zones:
+      // measured by the zones written, not by its answer.
+      if (!inside) onFile.createdOver = { tzid: null, end_tzid: null };
       onFile.events['ev-utc'] = LONDON_SERIES;
       const WEDNESDAY = '2026-11-25T23:30:00.000Z';
       await open(occurrenceOfSeries(LONDON_SERIES, WEDNESDAY) as unknown as CalendarEvent);

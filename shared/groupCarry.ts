@@ -1067,8 +1067,11 @@ export interface ZoneOffer {
   noOccurrence: CarryTarget[];
   /** No copy would be written: the offer can only close. */
   nothingToCarry: boolean;
-  /** Nothing to say at all: every copy already stands as the series does,
-   *  no text field changed, and no copy was skipped. No dialog opens. */
+  /** Nothing to say at all: every copy already stands as the series does
+   *  (or on the changed event's zones, `copies` and `occurrences`), nothing
+   *  else it would get changed, no copy was skipped, and for
+   *  `occurrences` every copy has an occurrence there (K11). No dialog
+   *  opens. */
   silent: boolean;
 }
 
@@ -1540,8 +1543,9 @@ const TIME_FIELDS: readonly CarryField[] = ['start', 'end', 'all_day'];
  * new event's zone (K12), the copies of the other kind (K4), then the
  * copies with no occurrence there (K11, 3.9b). `zonesTo` is the changed
  * event's zones now, named by their city;
- * `ownClock` where the changed event is a single, whose edge without a zone
- * stands on the device's clock, not on UTC.
+ * `ownClock` where the changed event is a single or one occurrence, whose
+ * edge without a zone stands on the device's clock, not on UTC
+ * (`carryZonesNamed`).
  */
 export function carryOfferText(input: {
   plan: CarryPlan;
@@ -1607,11 +1611,13 @@ export function carryOfferText(input: {
     ),
   );
   // A skipped copy does not get the zone either, where there is one to get:
-  // "Nur diesen Termin" names it as skipped only where no zone changed.
+  // "Nur diesen Termin" names it as skipped only where no zone changed and
+  // the occurrence did not get times of day on one (T10).
   const zoneAsked =
     offer.from !== 'occurrences' ||
     plan.changed.includes('start_zone') ||
-    plan.changed.includes('end_zone');
+    plan.changed.includes('end_zone') ||
+    (plan.changed.includes('all_day') && zonesTo !== null);
   const refusedCount =
     offer.refused.length + offer.onDefault.length + (zoneAsked ? plan.skipped.length : 0);
   const refused =
@@ -1647,7 +1653,8 @@ function onDefaultSentence(
 
 /**
  * What the carry's report says of a whole copy asked of the changed
- * event's zones (3.9a), `null` where it says nothing: written without the
+ * event's zones (3.9a), or of a copy's occurrence (3.9c), `null` where it
+ * says nothing: written without the
  * zones or not changed, with the reason (146a), and a single on a new
  * event's zone with that zone (K12), unless that zone is the changed
  * event's clock (`zonesTo`). A copy of the other kind that gets the other
@@ -1706,9 +1713,9 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
  * (143a, E12): the zones by the city of the zone each edge has now (`to`),
  * "Zeitzone: New York" where both edges changed onto one city, else
  * "Zeitzone Beginn: …" and "Zeitzone Ende: …" (E7); every other field by its
- * name. `ownClock` where the changed event is a single: an edge without a
- * zone stands on the device's clock there, "keine eigene", not on UTC
- * (E10).
+ * name. `ownClock` where the changed event is a single or one occurrence:
+ * an edge without a zone stands on the device's clock there, "keine
+ * eigene", not on UTC (E10).
  */
 export function carryFieldNames(
   changed: readonly CarryField[],

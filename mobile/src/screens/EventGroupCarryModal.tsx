@@ -260,8 +260,8 @@ export default function EventGroupCarryModal({
   );
 
   // A series' zone carried to its copies (stage 13), or the event's own
-  // zones (3.9a): the offer from each copy's verdict as read before the
-  // question. Mirrors the desktop.
+  // zones (3.9a) or its occurrence's (3.9c): the offer from each copy's
+  // verdict as read before the question. Mirrors the desktop.
   const { zonesTo } = useMemo(
     () => carryZonesNamed({ zoneMove, copyZones, occurrences, after }),
     [zoneMove, copyZones, occurrences, after],
@@ -440,6 +440,23 @@ export default function EventGroupCarryModal({
               else if (pending !== null) done += 1;
               continue;
             }
+            // Written without the zones, or on its calendar's default zone
+            // where it got times of day (K12): said, by its calendar, once
+            // its write stands.
+            const sayZones = () => {
+              const line = copyZonesReport({
+                verdict: carried.verdict,
+                offered,
+                copy: carried.row,
+                written: true,
+                calendar: calendarName(target.calendar_id),
+                changed: plan.changed,
+                after,
+                zonesTo,
+                t,
+              });
+              if (line) zoneLines.push(line);
+            };
             if (carried.kind === 'carve-out') {
               // The standalone first, then the skip (decision 277).
               carvedAt = carried.slot;
@@ -470,6 +487,9 @@ export default function EventGroupCarryModal({
                 starts_at: standalone.start,
               });
               landed = true;
+              // Said once it stands: a skip that fails after it still
+              // leaves it written on these zones.
+              sayZones();
               const removed = await removeOriginalAfterCopy('skip', () =>
                 addEventExdate(carried.seriesId, carried.slot, target.calendar_id),
               );
@@ -492,6 +512,7 @@ export default function EventGroupCarryModal({
                 { ...carried.row, ...carried.zones, send_invitations: false },
                 target.calendar_id,
               );
+              sayZones();
               // An Exchange occurrence handed back as a single of its own
               // joins the new rows (79b); an id that still names its series,
               // or a single copy, never does.
@@ -504,20 +525,6 @@ export default function EventGroupCarryModal({
                 });
               }
             }
-            // Written without the zones, or on its calendar's default zone
-            // where it got times of day (K12): said, by its calendar.
-            const line = copyZonesReport({
-              verdict: carried.verdict,
-              offered,
-              copy: carried.row,
-              written: true,
-              calendar: calendarName(target.calendar_id),
-              changed: plan.changed,
-              after,
-              zonesTo,
-              t,
-            });
-            if (line) zoneLines.push(line);
           } else if (scope === 'future' && occurrence) {
             // What the edit did to the anchor: its series was cut in two at the
             // occurrence, and a new one took over from there. Each copy has a

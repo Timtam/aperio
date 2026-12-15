@@ -474,11 +474,9 @@ describe('EventGroupCarryDialog → the zone of "only this occurrence" (3.9c: K5
     await carry({ before: NO_ZONE, after: { ...STOOD, zone: LONDON } });
     const said = /Die Kopie in Privat wurde nicht geändert: dieser Kalender hält einen Termin einer Serie auf der Zeitzone der Serie\./;
     await waitFor(() => expect(line(said)).toBeDefined());
-    // Not counted as written; nothing carved out to keep it as it is.
+    // Not counted as written, and its occurrence not written as it is.
     expect(line(said)).toMatch(/^0 Kopien aktualisiert\./);
     expect(calls('update_event')).toHaveLength(0);
-    expect(calls('create_event')).toHaveLength(0);
-    expect(calls('add_event_exdate')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
   });
 
@@ -490,6 +488,55 @@ describe('EventGroupCarryDialog → the zone of "only this occurrence" (3.9c: K5
     expect(request.tzid).toBeNull();
     const said = /Die Kopie in Privat wurde ohne die Zeitzone geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;
     await waitFor(() => expect(line(said)).toBeDefined());
+  });
+
+  it('cuts nothing out where only the zones changed and the copy\'s calendar carves occurrences out (K9)', async () => {
+    await carry({ before: NO_ZONE, after: { ...STOOD, zone: LONDON } });
+    const said = /Die Kopie in Privat wurde nicht geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+    expect(line(said)).toMatch(/^0 Kopien aktualisiert\./);
+    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('add_event_exdate')).toHaveLength(0);
+    expect(calls('update_event')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
+  });
+
+  it('says a carved-out copy without the zones even where leaving its occurrence out failed after (277)', async () => {
+    skipFails.current = { code: 'forbidden', message: 'server-refused: 403' };
+    await carry({ before: NO_ZONE, after: { ...MOVED, zone: LONDON } });
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    const said = /Die Kopie in Privat wurde ohne die Zeitzone geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+    expect(line(said)).toMatch(/^Eine Kopie aktualisiert\./);
+  });
+
+  it("says a single the offer put on a new event's zone with it, where it stands there when written (K12)", async () => {
+    // An earlier pass wrote it there and its answer was lost: asked again,
+    // it stands on the zones, and only the offer's verdict knows why.
+    const key = carryTargetKey({ calendar_id: 'private', event_id: 'ev-b' });
+    copyRow.current = {
+      ...COPY,
+      recurrence: null,
+      start: OCCURRENCE,
+      end: '2026-08-24T09:00:00.000Z',
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    };
+    await carry({
+      before: NO_ZONE,
+      after: { ...NO_ZONE, title: 'Wochenplanung neu' },
+      occurrences: {
+        slotAllDay: false,
+        kinds: { [key]: 'single' },
+        verdicts: {
+          [key]: { outcome: 'onDefault', tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin', reason: 'zone_not_storable' },
+        },
+      },
+    });
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const said = /Ihre Uhrzeiten stehen auf Berlin, wie bei einem neuen Termin dort\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+    expect(line(said)).toMatch(/Die Kopie in Privat wurde ohne die Zeitzone geändert: /);
   });
 
   it('counts an occurrence whose zones landed with the answer lost as written on the retry', async () => {

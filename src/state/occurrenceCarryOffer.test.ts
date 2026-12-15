@@ -337,6 +337,11 @@ describe('the zone of "Nur diesen Termin" in the offer (3.9c: K5, E11, K12)', ()
     expect(text(zoned, occurrenceOffer(zoned, kinds([[a, 'in-place']], [[a, takes]]), ZONED)).offerMessage).toContain(
       'Eine Kopie bekommt die Zeitzone nicht.',
     );
+    // Turned timed, the occurrence got zones to get (round 1 of 3.9c).
+    const timed = plan(['start', 'end', 'all_day'], [a], [b]);
+    expect(
+      text(timed, occurrenceOffer(timed, kinds([[a, 'in-place']], [[a, takes]]), ZONED)).offerMessage,
+    ).toContain('Eine Kopie bekommt die Zeitzone nicht.');
     const titled = plan(['title'], [a], [b]);
     expect(
       text(titled, occurrenceOffer(titled, kinds([[a, 'in-place']], [[a, stands]]), STOOD), STOOD).offerMessage,

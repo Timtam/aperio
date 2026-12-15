@@ -4291,8 +4291,10 @@ Kerns über die Zonen ihres Vorkommens fest (`verdicts`). Das Angebot
 (`occurrenceWrites`: ein anderes Feld als die Zonen, oder Zonen). Eine,
 deren Kalender die Zone nicht nimmt, nennt es mit dem Grund
 (`zoneRefusedOthers`; herausgelöst `carved_out`, in der Serie auf deren
-Zone `occurrence_zone`, E11), eine, die herausgelöst Uhrzeiten auf der
-Zone eines neuen Termins bekommt, mit dieser Zone (K12). Steht das
+Zone `occurrence_zone`, E11; ein Einzeltermin mit dem Grund seines
+Kalenders). Eine Kopie, die mit dem Termin Uhrzeiten bekommt, seine Zonen
+aber nicht nehmen kann (herausgelöst, oder ein Einzeltermin), nennt es mit
+der Zone eines neuen Termins, auf der sie dann steht (K12). Steht das
 Vorkommen jeder Kopie schon auf den Zonen (auch in einem Kalender ohne
 Zonen, K7), hat sich sonst nichts geändert, wurde keine übersprungen und
 hat jede dort einen Termin, fragt der Editor nichts. Die Frage nennt die
@@ -4313,7 +4315,8 @@ festgelegt (Toni kann es ändern):
   - **Ein Vorkommen liest „keine Zone“ wie ein Einzeltermin** (E10): In der
     Frage heißt ein Rand ohne Zone „keine eigene“, nicht UTC.
   - **Eine übersprungene Kopie zählt nur dort zu denen ohne Zone, wo sich
-    eine Zone geändert hat;** sonst ist sie nur übersprungen.
+    eine Zone geändert hat** oder der Termin Uhrzeiten auf einer bekam
+    (Prüfrunde 1); sonst ist sie nur übersprungen.
   - **Eine Kopie ohne Termin dort lässt die Frage stehen,** auch wo jede
     andere schon auf den Zonen steht: Sie wird einmal genannt (K11).
   - **Ein zweiter Versuch zählt ein Vorkommen, das schon auf den Zonen
@@ -4323,6 +4326,16 @@ festgelegt (Toni kann es ändern):
     reine Daten. Der Dialog fragt beim Schreiben jede Kopie noch einmal und
     nimmt das Urteil des Angebots nur für den Bericht (ein Einzeltermin auf
     der Zone eines neuen Termins nach verlorener Antwort, K12).
+
+Prüfrunde 1 von 3.9c brachte nur Kleines: Der Satz zu einer
+herausgelösten Kopie ohne die Zone fehlte im Bericht, wenn das Auslassen
+ihres Vorkommens danach scheiterte. Jetzt sagt ihn das Mitziehen, sobald
+ihr Schreiben steht. Bekam der Termin Uhrzeiten, zählt eine übersprungene
+Kopie zu denen ohne Zone, wie bei „Ganze Serie“. Hilfe, TODO und Kommentare
+nennen auch den Einzeltermin, der die Zone nicht bekommt, und dazu kamen
+Tests, die die Übergabe der geschriebenen Zonen nach dem Herauslösen und
+das Urteil des Angebots im Bericht festhalten. Nach Runde 1 Schluss
+(Abbruchregel: kein mittlerer Befund, kein Verhaltensfehler).
 
 ## Fallen, die still etwas kaputt machen würden
 

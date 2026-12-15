@@ -525,6 +525,23 @@ export function EventGroupCarryDialog({
               else if (pending !== null) done += 1;
               continue;
             }
+            // Written without the zones, or on its calendar's default zone
+            // where it got times of day (K12): said, by its calendar, once
+            // its write stands.
+            const sayZones = () => {
+              const line = copyZonesReport({
+                verdict: carried.verdict,
+                offered,
+                copy: carried.row,
+                written: true,
+                calendar: calendarName(target.calendar_id),
+                changed: plan.changed,
+                after,
+                zonesTo,
+                t,
+              });
+              if (line) zoneLines.push(line);
+            };
             if (carried.kind === 'carve-out') {
               // The standalone first, then the skip, as the move and the
               // editors do: a create that fails leaves the copy whole, and a
@@ -559,6 +576,9 @@ export function EventGroupCarryDialog({
                 starts_at: standalone.start,
               });
               landed = true;
+              // Said once it stands: a skip that fails after it still
+              // leaves it written on these zones.
+              sayZones();
               const removed = await removeOriginalAfterCopy('skip', () =>
                 addEventExdate(carried.seriesId, carried.slot, target.calendar_id),
               );
@@ -586,6 +606,7 @@ export function EventGroupCarryDialog({
                 { ...carried.row, ...carried.zones, send_invitations: false },
                 target.calendar_id,
               );
+              sayZones();
               // Exchange may hand an occurrence written this way back as a
               // single of its own, out of its series: it joins the new rows
               // (79b). An id that still names its series never does — no
@@ -600,20 +621,6 @@ export function EventGroupCarryDialog({
                 });
               }
             }
-            // Written without the zones, or on its calendar's default zone
-            // where it got times of day (K12): said, by its calendar.
-            const line = copyZonesReport({
-              verdict: carried.verdict,
-              offered,
-              copy: carried.row,
-              written: true,
-              calendar: calendarName(target.calendar_id),
-              changed: plan.changed,
-              after,
-              zonesTo,
-              t,
-            });
-            if (line) zoneLines.push(line);
           } else if (scope === 'future' && occurrence) {
             // What the edit did to the anchor: its series was cut in two at the
             // occurrence, and a new one took over from there. Each copy has a

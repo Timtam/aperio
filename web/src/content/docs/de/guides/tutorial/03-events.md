@@ -721,12 +721,13 @@ Vorkommen der Kopie bekommt sie, wo ihr Kalender einem Vorkommen in seiner
 Serie eine eigene Zeitzone lässt, und eine einzelne Kopie, wo ihr Kalender sie
 speichern kann. Eine Kopie, deren Vorkommen aus der Serie geschnitten wird,
 bleibt auf den Zeitzonen ihrer Serie, ebenso eine, deren Kalender ein Vorkommen
-auf der Zeitzone der Serie hält; sie bekommt die übrigen Änderungen, und Aperio
-nennt sie mit dem Grund, bevor Sie entscheiden. Hat sich nur die Zeitzone
-geändert, bleibt eine solche Kopie, wie sie ist. Bekommt das Vorkommen einer
-Kopie eine Uhrzeit und wird es aus der Serie geschnitten, stehen seine
-Uhrzeiten auf der Zeitzone, die ein neuer Termin in ihrem Kalender bekommt, und
-Aperio nennt diese Zeitzone.
+auf der Zeitzone der Serie hält, und eine einzelne Kopie, deren Kalender die
+Zeitzone nicht speichern kann, behält ihre eigene; jede bekommt die übrigen
+Änderungen, und Aperio nennt sie mit dem Grund, bevor Sie entscheiden. Hat sich
+nur die Zeitzone geändert, bleibt eine solche Kopie, wie sie ist. Bekommt das
+Vorkommen eine Uhrzeit und kann eine herausgelöste oder eine einzelne Kopie
+seine Zeitzonen nicht nehmen, stehen ihre Uhrzeiten auf der Zeitzone, die ein
+neuer Termin in ihrem Kalender bekommt, und Aperio nennt diese Zeitzone.
 Bei **diesem und allen folgenden** wird die Serie jeder Kopie an derselben Stelle
 geteilt — die früheren Vorkommen bleiben unangetastet, die späteren tragen die
 Änderung. Läuft eine Kopie in einem anderen Takt (zweiwöchentlich gegen
