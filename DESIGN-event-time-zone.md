@@ -3822,14 +3822,27 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     seinem Platz in der Serie gefragt, wie die ganze Serie aus einem
     Vorkommen (95a): so, wie das Speichern den Rest liest
     (`answeredTail`). Die Frage nennt darum den Beginn der Serie mit Jahr.
-    Der Termin selbst behält seine Zeit, und die Regel steht ab dieser Zeit,
-    wie ohne Antwort: Sie rückt beim Speichern nur um das, was du selbst
-    verschiebst, und behält die Tage der Antwort (Prüfrunde 3; am Platz
-    gemerkt, rückte sie um die Tage, die der Anbieter den Termin verschoben
-    hatte). Bei einem echten Teilen beginnt der Rest an der Zeit des
-    Termins, wie ohne Wahl, mit den Tagen der Antwort; hat der Anbieter ihn
-    auf einen anderen Tag gelegt, ist dieser erste Termin einer außer der
-    Regel, wie ohne Wahl auch. Seine Löschungen gehen nach ihrem Platz mit.
+    Der Termin selbst behält seine Zeit. Die Regel behält die Tage der
+    Antwort und rückt danach wie ohne Antwort: erst, wenn du das Datum vom
+    Tag des Termins wegschiebst, und dann von seinem Platz in der Serie aus,
+    wie die Antwort ihn rückt (`RuleSetAt.from`). Zurück auf den Tag seines
+    Platzes bleibt sie, wie sie ist. Zwei Prüfrunden fanden die Lücken
+    dazwischen: Am Platz gemerkt, rückte sie schon um die Tage, die der
+    Anbieter den Termin verschoben hatte (Prüfrunde 3). An der Zeit des
+    Termins gemerkt, rückte ein danach getipptes Datum sie vom Tag des
+    Anbieters aus; der Rest begann außer seiner Regel, und die Löschungen
+    gingen verloren (Prüfrunde 4). Bei einem echten Teilen beginnt der Rest
+    an der Zeit des Termins, wie ohne Wahl, mit den Tagen der Antwort. Liegt
+    diese Zeit auf der Uhr der Serie an einem anderen Tag als sein Platz,
+    ist dieser erste Termin einer außer der Regel, wie ein Beginn nach 198.
+    Das ist so, wenn der Anbieter ihn auf einen anderen Tag gelegt hat, wie
+    ohne Wahl auch. Es ist aber auch so, wenn die gewählte Uhr eine
+    Verschiebung um Stunden über Mitternacht trägt: Montag 22:00 in Berlin
+    ist Dienstag 06:00 in Tokio, und mit „wie die Regel sagt“ bleibt die
+    Regel bei Montag und Donnerstag. Ohne Wahl beginnt ein solcher Rest auf
+    seiner Regel. Seine Löschungen gehen mit, wie der Kern sie trägt
+    (`tail_exceptions`): nach ihrem Platz, wo der Rest auf seiner Regel
+    beginnt, sonst nach ihrem Tag, zur Zeit des Rests.
     Gefragt an der Zeit der Felder, passten Antwort und Löschungen nicht
     zusammen, und die Löschungen gingen verloren (Prüfrunde 2). Ist es der
     erste Termin der Serie, wird die Serie geschrieben wie bei „Ganze

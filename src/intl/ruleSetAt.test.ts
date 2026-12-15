@@ -9,6 +9,7 @@ import {
   ruleFrameInstant,
   ruleFramesOf,
   ruleSetAtIn,
+  ruleSetFromIn,
   ruleStartDayOf,
   seriesRuleScope,
   seriesStartFromOccurrence,
@@ -87,6 +88,7 @@ describe('ruleFramesOf: the frame each scope reads the rule in', () => {
         seriesFrame: false,
         allDay: false,
         setAt: null,
+        setFrom: null,
       },
       noted: OCCURRENCE.start,
     });
@@ -216,6 +218,7 @@ describe('the start a rule is noted at', () => {
       seriesFrame: true,
       allDay: true,
       setAt: null,
+      setFrom: null,
     };
     expect(notedRuleStart(frame, null, 'x', false)).toEqual({
       at: frame.written,
@@ -243,6 +246,45 @@ describe('the start a rule is noted at', () => {
       allDay: false,
     });
   });
+
+  it("is set at the fields' own start and moves from the answer's where the fields keep their own (K8, 95a)", () => {
+    // A changed occurrence's tail, asked at its place in the series (Monday
+    // 05:00 in Tokyo) while the occurrence keeps its own time (Tuesday 06:00).
+    const fields = fieldsAt('2026-12-07T21:00:00.000Z', '2026-12-07T22:00:00.000Z', zone('Asia/Tokyo'));
+    const setAt = answeredRuleSetAt('2026-12-06T20:00:00.000Z', fields, false, false, true);
+    expect(setAt).toEqual({
+      at: '2026-12-07T21:00:00.000Z',
+      from: '2026-12-06T20:00:00.000Z',
+      formStart: '2026-12-07T21:00:00.000Z',
+      seriesFrame: false,
+      allDay: false,
+    });
+    // Read in the frame it was set in: from the answer's start, opened at
+    // the fields'; so a date moved a day later counts two days from there.
+    const scope = ownRuleScope('2026-12-07T20:00:00.000Z', '2026-12-08T20:00:00.000Z');
+    const later = changeClockField(fields, 'startDate', '2026-12-09');
+    const frame = ruleFramesOf({ scope, fields: later, allDay: false, ruleSetAt: setAt })?.frame;
+    expect(frame).toMatchObject({ setAt: setAt.at, setFrom: setAt.from });
+    expect(ruleSetFromIn(frame ?? null, setAt)).toBe(setAt.from);
+    expect(ruleSetFromIn(null, setAt)).toBe(setAt.from);
+    // Another kind of frame reads it at the start it is set at.
+    const whole = ruleFramesOf({
+      scope: seriesRuleScope({
+        series: { start: '2026-12-06T20:00:00.000Z', end: '2026-12-06T21:00:00.000Z', tzid: 'Asia/Tokyo' },
+        occurrence: { start: '2026-12-07T21:00:00.000Z', end: '2026-12-07T22:00:00.000Z' },
+        allDay: false,
+        startClock: zone('Asia/Tokyo'),
+      }),
+      fields,
+      allDay: false,
+      ruleSetAt: setAt,
+    })?.frame;
+    expect(whole?.setFrom).toBe(whole?.setAt);
+    // Set anywhere else, it moves from where it is set.
+    const noted: RuleSetAt = { at: 'n', formStart: 'n', seriesFrame: false, allDay: false };
+    expect(ruleSetFromIn(null, noted)).toBe('n');
+    expect(ruleSetFromIn(null, null)).toBeNull();
+  });
 });
 
 describe('ruleStartDayOf: the day the parts a rule leaves to its start are read from', () => {
@@ -264,6 +306,7 @@ describe('ruleStartDayOf: the day the parts a rule leaves to its start are read 
       seriesFrame,
       allDay: false,
       setAt: null,
+      setFrom: null,
     },
     noted: OPENED,
   });

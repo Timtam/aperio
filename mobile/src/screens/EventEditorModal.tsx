@@ -68,6 +68,7 @@ import {
   ownRuleScope,
   ruleFramesOf,
   ruleSetAtIn,
+  ruleSetFromIn,
   seriesRuleScope,
   cutRuleSetAt,
   zoneSlotMoves,
@@ -1785,6 +1786,8 @@ export default function EventEditorModal({
   /** The start the user set the rule at, read in the frame the scope saves
    *  in (`RuleSetAt`); where no frame reads it, as it was set. */
   const ruleSetAtHere = ruleSetAtIn(ruleFrame, ruleSetAt);
+  /** Where that rule moves from (`RuleFrame.setFrom`). */
+  const ruleSetFromHere = ruleSetFromIn(ruleFrame, ruleSetAt);
   // The rule "this and all following" — or the whole series — writes, shown in
   // the repeat field as it will be saved (decisions 197, 199): moved with a new
   // date (decisions 189, 192-194) in `ruleFrame`, or from the start the user
@@ -1805,7 +1808,7 @@ export default function EventEditorModal({
       const answer = movedTailRule({
         rrule: recurrence,
         series: { tzid: seriesZone, all_day: original.all_day, endsByDate: seriesEndsByDate },
-        from: ruleFrame.setAt ?? ruleFrame.from,
+        from: ruleFrame.setFrom ?? ruleFrame.from,
         opened: ruleFrame.setAt ?? ruleFrame.opened,
         tail: { start: ruleFrame.written, all_day: allDay },
         calendar: targetCalendar,
@@ -2644,7 +2647,8 @@ export default function EventEditorModal({
         own: {
           from: string;
           /** The start the user set the rule at, in the frame this save
-           *  writes; `ruleSetAtHere` where not given. */
+           *  writes, which it also moves from; `ruleSetAtHere`, moving from
+           *  `ruleSetFromHere`, where not given. */
           setAt?: string | null;
           refused: 'thisAndFuture' | 'series';
           whole?: boolean;
@@ -2657,6 +2661,7 @@ export default function EventEditorModal({
           const openedRule = original?.recurrence?.rrule ?? null;
           let rule = recurrence;
           const setAt = own.setAt === undefined ? ruleSetAtHere : own.setAt;
+          const setFrom = own.setAt === undefined ? ruleSetFromHere : own.setAt;
           const set = setAt !== null || rule !== openedRule;
           if (set && rule) {
             // The user's rule names the days the field showed: it moves from
@@ -2669,7 +2674,7 @@ export default function EventEditorModal({
                 all_day: args.master.all_day,
                 endsByDate: seriesEndsByDate,
               },
-              from: setAt ?? own.from,
+              from: setFrom ?? own.from,
               opened: setAt ?? opened,
               tail: args.tail,
               calendar: targetCalendar,
@@ -3493,6 +3498,7 @@ export default function EventEditorModal({
     reminders,
     ruleSetAt,
     ruleSetAtHere,
+    ruleSetFromHere,
     t,
     i18n.language,
     title,

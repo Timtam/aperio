@@ -471,7 +471,7 @@ async function wholeAt(series: CalendarEvent, slot: string) {
       const moved = movedTailRule({
         rrule: values.rrule,
         series: { tzid: ruleZone(view), all_day: series.all_day, endsByDate: false },
-        from: frame.setAt ?? frame.from,
+        from: frame.setFrom ?? frame.from,
         opened: frame.setAt ?? frame.opened,
         tail: { start: frame.written, all_day: values.allDay },
         calendar,

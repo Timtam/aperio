@@ -41,12 +41,20 @@ import { wallOf } from './wallClock';
  *  against a form of another kind than it was noted in, in this frame or
  *  another, the start keeps its kind: one noted while the form was all-day
  *  (this device's midnight) and read once it is timed again names the day
- *  before on a series' zone west of this device (TODO.md B14). */
+ *  before on a series' zone west of this device (TODO.md B14). Where the
+ *  rule stands from another start than the one it is set at (`from`), it
+ *  moves from that one once the form's start leaves the day of `at`: an
+ *  answer for the tail of an occurrence its calendar changed sets it at the
+ *  fields' start and from the occurrence's place in the series, as the
+ *  frame without an answer reads that occurrence (`answeredRuleSetAt`). */
 export interface RuleSetAt {
   at: string;
   formStart: string;
   seriesFrame: boolean;
   allDay: boolean;
+  /** Where the rule moves from, where that is not `at`; read only in a
+   *  frame of the kind it was set in. */
+  from?: string;
 }
 
 /** The instant a field names, as the wire writes it; `null` where it names
@@ -201,6 +209,9 @@ export interface RuleFrame {
   allDay: boolean;
   /** `RuleSetAt` as this frame writes it; `null` where it is not set. */
   setAt: string | null;
+  /** Where the rule set at `setAt` moves from: `RuleSetAt.from` in a frame
+   *  of the kind it was set in, else `setAt`; `null` where it is not set. */
+  setFrom: string | null;
 }
 
 /** The rule's frame, and the start the rule is noted at, read in the
@@ -246,6 +257,10 @@ export function ruleFramesOf(input: {
       : ruleSetAt.seriesFrame === scope.seriesFrame
         ? ruleSetAt.at
         : scope.writtenAt(ruleSetAt.formStart, length, ruleSetAt.allDay);
+  const setFrom =
+    ruleSetAt !== null && ruleSetAt.seriesFrame === scope.seriesFrame
+      ? (ruleSetAt.from ?? setAt)
+      : setAt;
   return {
     frame:
       start === null
@@ -258,6 +273,7 @@ export function ruleFramesOf(input: {
             seriesFrame: scope.seriesFrame,
             allDay,
             setAt,
+            setFrom,
           },
     noted: setAt ?? scope.opened,
   };
@@ -267,6 +283,12 @@ export function ruleFramesOf(input: {
  *  where no frame reads it, as it was set. */
 export function ruleSetAtIn(frame: RuleFrame | null, ruleSetAt: RuleSetAt | null): string | null {
   return frame?.setAt ?? ruleSetAt?.at ?? null;
+}
+
+/** Where the rule the user set moves from, read in the frame the scope
+ *  saves in (`RuleFrame.setFrom`); where no frame reads it, as it was set. */
+export function ruleSetFromIn(frame: RuleFrame | null, ruleSetAt: RuleSetAt | null): string | null {
+  return frame?.setFrom ?? ruleSetAt?.from ?? ruleSetAt?.at ?? null;
 }
 
 /** The start a rule changed now is set at: as the scope's frame writes it.
@@ -291,21 +313,26 @@ export function notedRuleStart(
   return ruleSetAt ?? { at: opened, formStart: opened, seriesFrame: false, allDay: openedAllDay };
 }
 
-/** The start an answer of the core sets the rule at: the answer's, as the
- *  frame the form stands in writes it, with the form's start the answer
- *  left (`fields`). */
+/** The start an answer of the core sets the rule at: the answer's start
+ *  (`answered`), as the frame the form stands in writes it, with the form's
+ *  start the answer left (`fields`). Where the fields keep a start of their
+ *  own (`ownStart`) — the tail of an occurrence its calendar changed, asked
+ *  at its place in the series while the occurrence keeps its time (K8,
+ *  95a) — it is set at the fields' start and moves from the answer's, as
+ *  the frame without an answer reads that occurrence (`ownRuleScope` from
+ *  its place, opened at its own start): the rule then moves only once the
+ *  date leaves the fields' day, and from that place. */
 export function answeredRuleSetAt(
-  answerStart: string,
+  answered: string,
   fields: ClockFields,
   allDay: boolean,
   seriesFrame: boolean,
+  ownStart = false,
 ): RuleSetAt {
-  return {
-    at: answerStart,
-    formStart: formInstants(fields, allDay).start ?? answerStart,
-    seriesFrame,
-    allDay,
-  };
+  const formStart = formInstants(fields, allDay).start ?? answered;
+  return ownStart
+    ? { at: formStart, from: answered, formStart, seriesFrame, allDay }
+    : { at: answered, formStart, seriesFrame, allDay };
 }
 
 /**

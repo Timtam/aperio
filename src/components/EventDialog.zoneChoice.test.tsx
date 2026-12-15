@@ -2454,7 +2454,30 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect(tail.start).toBe('2026-12-07T21:00:00.000Z');
       expect(tail.tzid).toBe('Asia/Tokyo');
       expect(tail.recurrence?.rrule).toMatch(/BYDAY=MO,TH(;|$)/);
-      expect(tail.recurrence?.exceptions).toHaveLength(1);
+      // The deleted Monday, at the tail's time: Monday 14 December, 06:00
+      // in Tokyo, not the rule's 05:00, which no occurrence of it has.
+      expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-13T21:00:00.000Z')]);
+    });
+
+    it("moves a changed occurrence's tail from its place by a date typed after the rule answer (K8, 95a)", async () => {
+      deviceInBerlin();
+      const { series, row } = changedRow(MO_TH_DECEMBER, '2026-12-07T21:00:00.000Z');
+      await openAsTail(series, row);
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+      await settle();
+      // Tuesday to Wednesday: two days from its place, Monday 05:00 there.
+      fireEvent.change(input(/^startdatum/i), { target: { value: '2026-12-09' } });
+      await settle();
+      expect([weekday('Mo'), weekday('Mi'), weekday('Do'), weekday('Sa')]).toEqual([false, true, false, true]);
+      save();
+      await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+      const tail = created();
+      expect(tail.start).toBe('2026-12-08T21:00:00.000Z');
+      expect(tail.recurrence?.rrule).toMatch(/BYDAY=WE,SA(;|$)/);
+      // The deleted Monday by its place: Wednesday 16 December, 06:00.
+      expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-15T21:00:00.000Z')]);
     });
 
     it('keeps the days of an occurrence its calendar moved to another day (K8, 95a)', async () => {
@@ -2493,9 +2516,40 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       save();
       await waitFor(() => expect(calls('create_event')).toHaveLength(1));
       const tail = created();
+      expect(tail.start).toBe('2026-12-08T20:00:00.000Z');
       expect(tail.tzid).toBe('Europe/London');
       expect(tail.recurrence?.rrule).toMatch(/BYDAY=MO,TH(;|$)/);
+      expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse('2026-12-14T20:00:00.000Z')]);
     });
+
+    it.each([
+      { picked: 'London', date: '2026-12-07', days: 'MO,TH', deleted: '2026-12-14T20:00:00.000Z' },
+      { picked: 'London', date: '2026-12-09', days: 'WE,SA', deleted: '2026-12-16T20:00:00.000Z' },
+      { picked: null, date: '2026-12-07', days: 'MO,TH', deleted: '2026-12-14T20:00:00.000Z' },
+      { picked: null, date: '2026-12-09', days: 'WE,SA', deleted: '2026-12-16T20:00:00.000Z' },
+    ])(
+      'moves a moved occurrence\'s tail from its place by a date typed after the pick as without one: $picked, $date (K8, 95a)',
+      async ({ picked, date, days, deleted }) => {
+        deviceInBerlin();
+        // Monday 7 December moved to Tuesday 8 December. Typed back to its
+        // Monday, the rule stays; to Wednesday, it moves two days from its
+        // place. The deleted Monday goes along by its place either way.
+        const { series, row } = changedRow(MO_TH_DECEMBER, '2026-12-08T20:00:00.000Z');
+        await openAsTail(series, row);
+        if (picked !== null) {
+          await pick(picked, picked);
+          await settle();
+        }
+        fireEvent.change(input(/^startdatum/i), { target: { value: date } });
+        await settle();
+        save();
+        await waitFor(() => expect(calls('create_event')).toHaveLength(1));
+        const tail = created();
+        expect(tail.start).toBe(`${date}T20:00:00.000Z`);
+        expect(tail.recurrence?.rrule).toMatch(new RegExp(`BYDAY=${days}(;|$)`));
+        expect(tail.recurrence?.exceptions.map((at) => Date.parse(at))).toEqual([Date.parse(deleted)]);
+      },
+    );
 
     it("rewrites the series from a changed first occurrence as the whole series' answer does (K8, 95a)", async () => {
       deviceInBerlin();

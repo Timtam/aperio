@@ -255,6 +255,7 @@ import {
   ownRuleScope,
   ruleFramesOf,
   ruleSetAtIn,
+  ruleSetFromIn,
   ruleStartDayOf,
   seriesRuleScope,
   wireInstant,
@@ -1323,10 +1324,11 @@ export function EventDialog({
    *  changed it in the field (`noteRuleStart`), the start the scope's frame
    *  would have written then, and the form's own; where no frame read the
    *  rule, the one noted before, or the opened start. A zone answer sets it
-   *  at the answer's start, and a switch that takes the answers back puts
-   *  back the one from before them (H11). `ruleFrame` reads it in the
-   *  scope's frame; `null` while the rule is the one the editor was filled
-   *  with and no answer moved it. */
+   *  at the answer's start — the tail of an occurrence its calendar changed
+   *  at the fields' start, moving from the answer's (`answeredRuleSetAt`) —
+   *  and a switch that takes the answers back puts back the one from before
+   *  them (H11). `ruleFrame` reads it in the scope's frame; `null` while the
+   *  rule is the one the editor was filled with and no answer moved it. */
   const [ruleSetAt, setRuleSetAt] = useState<RuleSetAt | null>(null);
   const ruleSetAtRef = useRef(ruleSetAt);
   ruleSetAtRef.current = ruleSetAt;
@@ -1664,6 +1666,8 @@ export function EventDialog({
   /** The start the user set the rule at, read in the frame the scope saves
    *  in (`RuleSetAt`); where no frame reads it, as it was set. */
   const ruleSetAtHere = ruleSetAtIn(ruleFrame, ruleSetAt);
+  /** Where that rule moves from (`RuleFrame.setFrom`). */
+  const ruleSetFromHere = ruleSetFromIn(ruleFrame, ruleSetAt);
   /** The start a rule changed now is set at (`RuleSetAt`): as the scope's
    *  frame writes it. Where no frame reads the rule (a start date or time
    *  half typed, or a stored event given one) the field shows it unmoved,
@@ -1691,7 +1695,7 @@ export function EventDialog({
       const answer = movedTailRule({
         rrule: form.rrule,
         series: { tzid: seriesZone, all_day: series.all_day, endsByDate: seriesEndsByDate },
-        from: ruleFrame.setAt ?? ruleFrame.from,
+        from: ruleFrame.setFrom ?? ruleFrame.from,
         opened: ruleFrame.setAt ?? ruleFrame.opened,
         tail: { start: ruleFrame.written, all_day: form.allDay },
         calendar: calendarZoneFacts(calendars.find((c) => c.id === form.calendarId)),
@@ -2421,9 +2425,11 @@ export function EventDialog({
       // is asked at the fields' start, where the series it becomes begins
       // (K8); a changed occurrence's tail at its place in the series, as
       // its save reads the tail (`answeredTail`), and the occurrence keeps
-      // its own time (95a): a split's tail begins there, its deletions
-      // carried by place; from the first occurrence the series stays where
-      // the answer puts it, as the whole series' would.
+      // its own time (95a): a split's tail begins there, off its rule where
+      // that time is on another day than its place, and its deletions go
+      // along as the core carries them (`tailSeriesFor`); from the first
+      // occurrence the series stays where the answer puts it, as the whole
+      // series' would.
       fromOccurrence:
         wholeSeriesFromOccurrence && wholeSeriesMaster !== null && event
           ? {
@@ -2450,8 +2456,9 @@ export function EventDialog({
    *  where it moved the series onto another clock, the rule and the
    *  exceptions it wrote. The start the answer gives is where the rule now
    *  stands (question 12 of stage 12), so a date moved afterwards moves the
-   *  rule from there, and only once; what the changes are measured against
-   *  moves along with it (26a). Where the scope is chosen in the form, the
+   *  rule from there, and only once — for the tail of a changed occurrence
+   *  once the date leaves the day its fields keep (`answeredRuleSetAt`);
+   *  what the changes are measured against moves along with it (26a). Where the scope is chosen in the form, the
    *  first answer keeps the form as it stood before it, for a switch to
    *  another scope that takes the answers back (H11): the fields as shown,
    *  since no answer comes while the form can change. */
@@ -2488,16 +2495,18 @@ export function EventDialog({
       }));
       if (applied.answer !== null) {
         // A changed occurrence's tail is asked at its place in the series
-        // but keeps its own time (K8, 95a): its rule stands from that time,
-        // as it does without an answer, so the save moves it only by what
-        // the user moves.
-        const allDay = formRef.current.allDay;
-        const setAt =
-          changedSlot !== null && editScope === 'this_and_future'
-            ? (formInstants(applied.fields, allDay).start ?? applied.answer.start)
-            : applied.answer.start;
+        // but keeps its own time (K8, 95a): its rule is set at that time and
+        // moves from the place the answer gives, as the frame without an
+        // answer reads it, so it moves only once the date leaves the
+        // fields' day.
         setRuleSetAt(
-          answeredRuleSetAt(setAt, applied.fields, allDay, ruleFrameRef.current?.seriesFrame ?? false),
+          answeredRuleSetAt(
+            applied.answer.start,
+            applied.fields,
+            formRef.current.allDay,
+            ruleFrameRef.current?.seriesFrame ?? false,
+            changedSlot !== null && editScope === 'this_and_future',
+          ),
         );
       }
     },
@@ -3353,7 +3362,8 @@ export function EventDialog({
             own: {
               from: string;
               /** The start the user set the rule at, in the frame this save
-               *  writes; `ruleSetAtHere` where not given. */
+               *  writes, which it also moves from; `ruleSetAtHere`, moving
+               *  from `ruleSetFromHere`, where not given. */
               setAt?: string | null;
               refused: 'thisAndFuture' | 'series';
               whole?: boolean;
@@ -3366,6 +3376,7 @@ export function EventDialog({
               const openedRule = event.recurrence?.rrule ?? null;
               let rule = form.rrule;
               const setAt = own.setAt === undefined ? ruleSetAtHere : own.setAt;
+              const setFrom = own.setAt === undefined ? ruleSetFromHere : own.setAt;
               const set = setAt !== null || rule !== openedRule;
               if (set && rule) {
                 // The user's rule names the days the field showed: it moves
@@ -3378,7 +3389,7 @@ export function EventDialog({
                     all_day: args.master.all_day,
                     endsByDate: seriesEndsByDate,
                   },
-                  from: setAt ?? own.from,
+                  from: setFrom ?? own.from,
                   opened: setAt ?? opened,
                   tail: args.tail,
                   calendar: tailCalendar,
@@ -4294,6 +4305,7 @@ export function EventDialog({
       editScope,
       ruleSetAt,
       ruleSetAtHere,
+      ruleSetFromHere,
       storedRule,
       seriesEndsByDate,
       keepRemindersAsDefault,
