@@ -1,5 +1,5 @@
 {
-  "about": "Carrying a series' zone change to one of its copies (cal_core::zone_carry, DESIGN-series-time-zone.md section 23b and stage 13; decisions 143a to 146a, 120a). Each question is the series before and after its whole-series save (rule, start, the start's zone and the end's, endTzid; null for UTC), the start the applied zone answers left (appliedStart) and how far they moved its occurrences in wall minutes (movedMinutes, summed), the saved length where the end changed (newLengthMs, else null), one copy as its calendar stores it (its end's zone too), the zones that calendar stores (timeZones: all, none or a list), whether it stores a series' end as a date (endsByDate), keeps an end zone of its own (endZone, absent: true) and can take a zone away (clearsZone, absent: true), and today. The copy is paired with the series by instants: its occurrence nearest the series' first, less than 12 hours away, both patterns reaching past their starts and ends; it then moves by one wall shift, that occurrence read on the series' old clock plus the series' own shift, minus it read on the copy's clock (shiftMinutes). Failing that, a copy within 12 hours of the series' first new occurrence keeps its instants; else it is off the series' days. It keeps its own clock where that is the series' new one (both UTC, one canonical zone, or the same rules from today on); there, with no shift and its length right, it is unchanged. A shift equal to the copy's own as-the-rule-says or as-they-fall-now gives exactly that answer; any other moves it as a whole. zoneDays is how many days its first occurrence moves for the zone, read on the new clock before and after, a date move after the choice left out (negative is earlier). The end's zone is its own value (E7 of DESIGN-event-time-zone.md, stage 3): where the series' end moved to another clock, the copy's end takes the new end zone unless it stands on that clock already; otherwise it keeps its own (end_tzid). Refusals: not_a_series, all_day, off_pattern, rule_cannot_move with the rule's own reason, then the calendar as the editor's save judges the zones the copy is written with: zone_not_storable (the start's), end_zone_not_storable, end_zone (two clocks where it keeps no end of its own), keeps_zone (a zone taken away where it cannot); row facts first. Written by hand from tzdata's rules; the core, the phone's door and the desktop's WebAssembly door read this file.",
+  "about": "Carrying a series' zone change to one of its copies (cal_core::zone_carry, DESIGN-series-time-zone.md section 23b and stage 13; decisions 143a to 146a, 120a). Each question is the series before and after its whole-series save (rule, start, the start's zone and the end's, endTzid; null for UTC), the start the applied zone answers left (appliedStart) and how far they moved its occurrences in wall minutes (movedMinutes, summed), the saved length where the end changed (newLengthMs, else null), one copy as its calendar stores it (its end's zone too), the zones that calendar stores (timeZones: all, none or a list), whether it stores a series' end as a date (endsByDate), keeps an end zone of its own (endZone, absent: true) and can take a zone away (clearsZone, absent: true), and today. The copy is paired with the series by instants: its occurrence nearest the series' first, less than 12 hours away, both patterns reaching past their starts and ends; it then moves by one wall shift, that occurrence read on the series' old clock plus the series' own shift, minus it read on the copy's clock (shiftMinutes). Failing that, a copy within 12 hours of the series' first new occurrence keeps its instants; else it is off the series' days. It keeps its own clock where that is the series' new one (both UTC, one canonical zone, or the same rules from today on); there, with no shift, its length right and its end's zone staying, it is unchanged. A shift equal to the copy's own as-the-rule-says or as-they-fall-now gives exactly that answer; any other moves it as a whole. zoneDays is how many days its first occurrence moves for the zone, read on the new clock before and after, a date move after the choice left out (negative is earlier). The end's zone is its own value (E7 of DESIGN-event-time-zone.md, stage 3): where the series' end moved to another clock, the copy's end takes the new end zone; where only the start moved, an end on the copy's start's clock (compared canonically) goes with the copy's start, as the editor moves a linked end (E9); otherwise it keeps its own. An end already on the clock it would take keeps its own name (end_tzid). Refusals: not_a_series, all_day, off_pattern, rule_cannot_move with the rule's own reason, then the calendar as the editor's save judges the zones the copy is written with: zone_not_storable (the start's), end_zone_not_storable, end_zone (two clocks where it keeps no end of its own), keeps_zone (a zone taken away where it cannot); row facts first. Written by hand from tzdata's rules; the core, the phone's door and the desktop's WebAssembly door read this file.",
   "rows": [
     {
       "name": "a-true-copy-as-they-fall-now",
@@ -2631,7 +2631,7 @@
     },
     {
       "name": "an-end-that-did-not-change-stays-the-copys",
-      "note": "E7: the series' end stayed on London while its start moved to Berlin; a copy on UTC with an end of its own on Paris moves its start and keeps its end.",
+      "note": "E7: the series' end stayed on London while its start moved to Berlin; a copy on UTC with an end of its own on Chicago (other rules than Berlin's) moves its start and keeps its end.",
       "question": {
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
@@ -2654,7 +2654,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": null,
-          "endTzid": "Europe/Paris",
+          "endTzid": "America/Chicago",
           "allDay": false
         },
         "timeZones": "all",
@@ -2668,7 +2668,7 @@
         "end": "2027-01-04T09:00:00Z",
         "exceptions": [],
         "tzid": "Europe/Berlin",
-        "end_tzid": "Europe/Paris",
+        "end_tzid": "America/Chicago",
         "shiftMinutes": 60,
         "zoneDays": 0
       }
@@ -2719,7 +2719,7 @@
     },
     {
       "name": "a-linked-end-goes-with-its-start-where-the-calendar-keeps-no-end",
-      "note": "T4: the copy's calendar keeps no end zone of its own; its end goes with its start, so it stays on one clock and is not refused.",
+      "note": "T4: the copy's calendar keeps no end zone of its own; its end on Etc/UTC stood on its start's clock (no zone, compared canonically), goes with the start, so it stays on one clock and is not refused.",
       "question": {
         "anchorBefore": {
           "rrule": "FREQ=WEEKLY;BYDAY=MO",
@@ -2742,7 +2742,7 @@
           "end": "2027-01-04T09:00:00Z",
           "exceptions": [],
           "tzid": null,
-          "endTzid": null,
+          "endTzid": "Etc/UTC",
           "allDay": false
         },
         "timeZones": "all",

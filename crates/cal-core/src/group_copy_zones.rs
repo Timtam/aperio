@@ -130,21 +130,9 @@ pub fn zones_onto_copy(
         return CopyZones::Unchanged;
     }
 
-    // The edges that travel: each whose zone changed; where only the start
-    // did, an end on the copy's start's clock goes with it (E9).
-    let start = turns_timed || start_changed;
-    let end_follows = !turns_timed
-        && start_changed
-        && !end_changed
-        && one_clock(copy.end_tzid.as_deref(), copy.tzid.as_deref());
-    let end = turns_timed || end_changed || end_follows;
-    let end_to = if end_follows {
-        &after.tzid
-    } else {
-        &after.end_tzid
-    };
-    // The edges picked: those that travel and are not on that clock already
-    // (`kept_on` in the editor: a name tzdata does not know is on none).
+    // The edges picked: those whose zone changed and that are not on that
+    // clock already (`kept_on` in the editor: a name tzdata does not know is
+    // on none).
     let picked = |travels: bool, own: &Option<String>, to: &Option<String>| {
         let on_it = one_clock(own.as_deref(), to.as_deref())
             && own
@@ -152,8 +140,24 @@ pub fn zones_onto_copy(
                 .is_none_or(|zone| canonical_zone(zone).is_some());
         travels && (turns_timed || !on_it)
     };
-    let start_picked = picked(start, &copy.tzid, &after.tzid);
-    let end_picked = picked(end, &copy.end_tzid, end_to);
+    let start_picked = picked(turns_timed || start_changed, &copy.tzid, &after.tzid);
+    // Where only the start changed, an end on the copy's start's clock goes
+    // with a start that moves, as the editor moves a linked end (E9); a
+    // start already there moves nothing.
+    let end_follows = !turns_timed
+        && start_picked
+        && !end_changed
+        && one_clock(copy.end_tzid.as_deref(), copy.tzid.as_deref());
+    let end_to = if end_follows {
+        &after.tzid
+    } else {
+        &after.end_tzid
+    };
+    let end_picked = picked(
+        turns_timed || end_changed || end_follows,
+        &copy.end_tzid,
+        end_to,
+    );
     if !start_picked && !end_picked {
         return CopyZones::Unchanged;
     }
@@ -325,6 +329,29 @@ mod tests {
                 Some(&iphone)
             ),
             changed(Some(NEW_YORK), Some(NEW_YORK))
+        );
+        // A start already on that clock moves nothing, so its end stays
+        // too, even one on a name tzdata does not know (the editor's pick
+        // changes nothing there).
+        assert_eq!(
+            zones_onto_copy(
+                Some(&after),
+                &start,
+                false,
+                &single(Some(NEW_YORK), Some(NEW_YORK)),
+                None
+            ),
+            CopyZones::Unchanged
+        );
+        assert_eq!(
+            zones_onto_copy(
+                Some(&zones(None, Some(LONDON))),
+                &start,
+                false,
+                &single(None, Some("W. Europe Standard Time")),
+                Some(&calendar(CalendarZones::Every, true, false))
+            ),
+            CopyZones::Unchanged
         );
         // An end-only change never moves the start.
         assert_eq!(

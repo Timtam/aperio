@@ -58,8 +58,9 @@
 //!
 //! The copy's target clock is its own where that is the series' new clock
 //! (both UTC, the same canonical zone, or the same rules from today on, 120a),
-//! else the series' new zone. On its own clock with `S_C` zero and its length
-//! right it is [`ZoneCarry::Unchanged`] and is not written. Otherwise its move
+//! else the series' new zone. On its own clock with `S_C` zero, its length
+//! right and its end's zone staying it is [`ZoneCarry::Unchanged`] and is not
+//! written. Otherwise its move
 //! is composed as the series' was: for the zone part of its shift (without
 //! `Δ`) it takes its own "as the rule says" or "as they fall now" where the
 //! part is one of them, so an identical copy ends identical to the series,

@@ -487,17 +487,19 @@ der Zeitzone ihres Randes:
   kommt auf die neue Zeitzone und liegt danach wie die Serie: zur selben
   Uhrzeit und um dieselben Tage gerückt, auch wenn sie im anderen Halbjahr
   beginnt. Lag sie vorher zu einer anderen Uhrzeit, behält sie diesen Abstand.
-  Eine Kopie, die schon so liegt, behält ihre Zeiten und bekommt nur einen
-  geänderten Titel, Ort oder eine geänderte Beschreibung. Kann eine Kopie die
-  Zeitzone nicht bekommen, bleiben ihre Zeiten; Titel, Ort und Beschreibung
-  gehen trotzdem mit, und Aperio nennt den Grund. Bekommt das Ende der Serie
-  dabei eine eigene Zeitzone, bekommt das Ende jeder Kopie sie auch, und die
-  Liste nennt „Zeitzone Beginn“ und „Zeitzone Ende“ einzeln. Behält das Ende
-  der Serie seine eigene Zeitzone, behält jede Kopie ihr Ende, wo es eine
-  eigene Zeitzone hat; steht es auf der Zeitzone ihres Beginns, geht es mit
-  dem Beginn mit. Eine Kopie, die dort keine Serie ist, bekommt Titel, Ort
+  Eine Kopie, die schon so liegt, behält ihre Zeiten und bekommt nur die
+  übrigen Änderungen. Kann eine Kopie die Zeitzone nicht bekommen, bleiben
+  ihre Zeiten; Titel, Ort und Beschreibung gehen trotzdem mit, und Aperio
+  nennt den Grund. Eine Kopie, die dort keine Serie ist, bekommt Titel, Ort
   und Beschreibung; Zeitzone, Beginn und Ende der Serie gelten für sie
   nicht.
+- Wechselst du so die Zeitzone einer Serie in einer Termingruppe, gilt für
+  das Ende jeder Kopie: Geht auch das Ende der Serie auf eine neue Zeitzone,
+  bekommt das Ende jeder Kopie diese Zeitzone.
+  Ist sie eine andere als die des Beginns, nennt die Liste „Zeitzone Beginn“
+  und „Zeitzone Ende“ einzeln. Behält das Ende der Serie seine Zeitzone,
+  behält auch das Ende einer Kopie seine eigene. Nur ein Ende, das auf der
+  Zeitzone ihres Beginns stand, wechselt mit dem Beginn.
 - Gibt es eine getippte Uhrzeit an diesem Tag in ihrer Zeitzone nicht, weil
   die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird erst
   mit einer anderen Uhrzeit.

@@ -1961,6 +1961,33 @@
       }
     },
     {
+      "name": "onto-copy-a-start-already-there-leaves-its-linked-end",
+      "note": "Only the start's zone changed, to none; the copy's start is on none already, so nothing moves, and its end on a name tzdata does not know keeps it, as the copy's own editor would (its pick changes nothing).",
+      "question": {
+        "op": "ontoCopy",
+        "after": {
+          "tzid": null,
+          "end_tzid": "Europe/London"
+        },
+        "changed": [
+          "start_zone"
+        ],
+        "repeats": false,
+        "copy": {
+          "tzid": null,
+          "end_tzid": "W. Europe Standard Time",
+          "all_day": false,
+          "recurrence": null
+        },
+        "calendar": {
+          "clears_zone": false
+        }
+      },
+      "expect": {
+        "outcome": "unchanged"
+      }
+    },
+    {
       "name": "onto-copy-an-end-of-its-own-stays-where-only-the-start-changed",
       "note": "Only the start's zone changed: the copy's end has a zone of its own, and keeps it (E7).",
       "question": {

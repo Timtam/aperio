@@ -5563,6 +5563,7 @@ mod contract {
             "onto-copy-only-the-end-travels",
             "onto-copy-a-series-whose-start-zone-changed-leaves-its-end-to-the-zone-carry",
             "onto-copy-a-linked-end-goes-with-its-start",
+            "onto-copy-a-start-already-there-leaves-its-linked-end",
             "onto-copy-an-end-of-its-own-stays-where-only-the-start-changed",
             "onto-copy-a-linked-end-follows-where-the-calendar-keeps-no-end",
             "onto-copy-a-single-copy-of-a-new-series-is-refused-k4",

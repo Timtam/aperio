@@ -25,8 +25,8 @@
 // about them. The door lays the answer over what the caller already holds,
 // which is also what keeps a copy's reminder untouched. An event's zones are
 // named and never copied: each copy is asked how it takes them (`zoneCarry`
-// for a series' start, below; `zonesOntoCopy` in `eventZoneForm` for every
-// other edge).
+// for a series copy where the series' start changed, both edges, below;
+// `zonesOntoCopy` in `eventZoneForm` for every other edge).
 
 import type { EventGroup } from './eventGroups';
 import { endsByDateOf, seriesZoneOf } from './recurrence';

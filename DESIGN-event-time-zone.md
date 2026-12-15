@@ -3587,7 +3587,7 @@ Ende, das der Kalender nicht speichern kann, nennt die Stadt des Endes. Die
 beiden Mitzieh-Dialoge schreiben das Ende einer Serie mit seiner eigenen
 Zone. `zones_onto_copy` fragt noch niemand: Einzeltermine, ein allein
 geändertes Ende einer Serie und die Sätze zu K4 kommen mit 3.8 in die
-Dialoge. `eventZoneForm.json` hat 19 Zeilen dafür, `groupZoneCarry.json`
+Dialoge. `eventZoneForm.json` hat 20 Zeilen dafür, `groupZoneCarry.json`
 11 neue. Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Jeder Rand reist für sich.** Geht nur das Ende auf eine andere Zone,
     bekommt die Kopie nur das neue Ende. Ihr Beginn bleibt, auch wo er auf
@@ -3595,7 +3595,9 @@ Dialoge. `eventZoneForm.json` hat 19 Zeilen dafür, `groupZoneCarry.json`
   - **Ein verbundenes Ende geht mit dem Beginn** (Prüfrunde 1). Geht nur
     der Beginn auf eine andere Zone, geht das Ende einer Kopie mit, wo es
     auf der Uhr ihres Beginns stand, wie der Editor ein verbundenes Ende
-    mitnimmt (E9); ein Ende mit eigener Zone bleibt. Sonst stünde eine
+    mitnimmt (E9); ein Ende mit eigener Zone bleibt, und ein Beginn, der
+    schon auf der neuen Uhr steht, nimmt nichts mit (Prüfrunde 2), wie die
+    Wahl im Editor, die dort nichts ändert. Sonst stünde eine
     Kopie, deren Ende nur dem Beginn folgte (wie bei jeder Kopie vor 3.6
     und bei jeder Kopie am iPhone), danach auf zwei Uhren, die niemand
     gewählt hat, und am iPhone würde sie abgelehnt (T4). Umgekehrt nimmt
@@ -3608,7 +3610,11 @@ Dialoge. `eventZoneForm.json` hat 19 Zeilen dafür, `groupZoneCarry.json`
     Ende nicht nehmen, bekommt sie auch den Beginn nicht. Sie wird genannt
     und bekommt die übrigen Felder (146a). Halb mitgezogen stünde sie auf
     zwei Uhren, die niemand gewählt hat.
-  - **Ein Kalender ohne Zonen sagt nichts (K7),** wie beim Kopieren.
+  - **Ein Kalender ohne Zonen sagt nichts (K7),** wie beim Kopieren, für
+    die Zonen eines Einzeltermins und ein allein geändertes Ende einer
+    Serie: Sie verschieben keinen Zeitpunkt. Wechselt der Beginn einer
+    Serie, lehnt `zone_carry` eine solche Kopie weiter ab (seit Stufe 13):
+    Ihre Vorkommen rücken auf eine Uhr, die der Kalender nicht hält.
   - **Wechselt der Beginn einer Serie, nimmt `zone_carry` beide Ränder
     einer Kopie, die Serie ist;** `zones_onto_copy` nimmt das Ende einer
     Serie nur, wo es sich allein geändert hat, und nennt eine Kopie, die

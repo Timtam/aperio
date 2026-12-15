@@ -28,8 +28,9 @@
 //! is also what keeps a copy's reminder, the reason it exists, untouched.
 //!
 //! An event's ZONES are named here and never written. A copy takes them
-//! through its own verdict, or not at all: a series' start with its rule and
-//! times (`crate::group_zone_carry`, stage 13 of DESIGN-series-time-zone.md),
+//! through its own verdict, or not at all: a series copy, where the series'
+//! start changed, at both edges with its rule and times
+//! (`crate::group_zone_carry`, stage 13 of DESIGN-series-time-zone.md),
 //! every other edge as the copy's own editor would take a pick
 //! (`crate::zones_onto_copy`, DESIGN-event-time-zone.md, E12, E7, K4).
 
