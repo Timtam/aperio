@@ -3728,20 +3728,37 @@ geöffneten Termin beginnt.
 
 Die Teilschritte, gestapelt, jeder lässt main lauffähig:
 
-- **3.7a — Der Rest fragt und speichert wie eine Serie, in `shared` und
-  beiden Editoren,** noch ohne Knöpfe (die Teile in `shared` mit Tests, die
-  eine Antwort von Hand geben): Der Kern bekommt am Rest die Regel und die
-  Löschungen der geladenen Serie, auch für einen geänderten Termin am
-  Desktop; Teilen und „ab dem ersten Termin“ schreiben den beantworteten
-  Rest; der Desktop zählt verschobene Tage auf der Uhr der Regel (wie das
-  Handy); das Mitziehen schweigt nach einem gewählten Zonenwechsel auch
-  beim Teilen.
+- **3.7a — Der Rest als eigene Serie auf der neuen Uhr, in `shared`**
+  (ohne Aufrufer, wie 3.3): `answeredTail` liest den Rest, wie er
+  gespeichert ist, rückt ihn wie eine ganze Serie (95a) und gibt den Plan,
+  nach dem `tailSeriesFor` ihn schreibt; `seriesFromCut` nimmt auch den Plan
+  eines Teilens. Die Editoren rufen es erst in 3.7b, wo eine Antwort am
+  Rest entstehen kann; erst dort lässt es sich durch die Editoren prüfen.
 - **3.7b — Der Kern gibt dem Rest Knöpfe, auf beiden Geräten zugleich:**
   `Following` wird zur Wahl, sein Ausgangsstand zählt als gespeicherte
   Regel und Serie (Frage, Warten, `typed_end`), ein Verlassen nimmt die
-  Antwort zurück; Fixtures, die Tests beider Editoren mit Wahl und Antwort,
-  die 21a-Texte, Hilfe und die Stellen in DESIGN, die 21a als geltend
-  beschreiben.
+  Antwort zurück. Die Editoren fragen den Kern am Rest mit der Regel und
+  den Löschungen der geladenen Serie (auch für einen geänderten Termin am
+  Desktop), schreiben beim Teilen und „ab dem ersten Termin“ den Rest aus
+  `answeredTail` (dort mit der Verschiebung nach 95a), und das Mitziehen
+  schweigt nach einem gewählten Zonenwechsel auch beim Teilen. Dazu
+  Fixtures, die Tests beider Editoren mit Wahl und Antwort, die 21a-Texte,
+  Hilfe und die Stellen in DESIGN, die 21a als geltend beschreiben.
+
+**3.7a gebaut, der Rest als eigene Serie auf der neuen Uhr:**
+`answeredTail` in `shared/seriesSplit.ts` nimmt die Serie, den Plan des
+Teilens, den Schnitt, die Zeilen der Serie, die Antwort und die Uhr der
+Regel. Es liest den Rest mit `seriesFromCut` (jetzt auch nach einem echten
+Teilen), rückt ihn mit `seriesAsAnswered` und die Zeilen mit
+`zoneSlotMoves`, und plant ihn als ganze Serie ab seinem eigenen Beginn.
+Das COUNT der Antwort (vom ersten Termin der Serie an gezählt, wie das
+Feld es zeigt) kürzt es genau einmal um die Termine vor dem Schnitt; der
+Plan behält diese Zahl, so kürzt `tailSeriesFor` eine Regel, die der Editor
+als die des Nutzers weitergibt, um dieselbe und nie doppelt. Nach einem
+echten Teilen ist der Rest eine neue Serie und hält keine Ausnahme für eine
+Zeile (`asNewSeries`). Ohne Uhr der Regel gibt es nichts zurück, und der
+Rest wird wie bisher geschrieben; lässt sich der gerückte Rest nicht planen,
+wirft es, bevor etwas geschrieben ist.
 
 ## Fallen, die still etwas kaputt machen würden
 
