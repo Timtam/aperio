@@ -225,12 +225,13 @@ export function zonesIntoCalendar(
  *
  * `occurrence`, where one occurrence changed ("Nur diesen Termin") and the
  * copy is a series: how its paired occurrence is written (`in_place` from
- * `occurrenceWrite`, K9), with `copy` that occurrence's row and `repeats`
- * false. Carved out, it stands on its series' zones; kept inside, it takes
- * the zones where its calendar keeps an occurrence's own (E11). `device` is
- * this device, for a single turning timed that its calendar refuses the
- * changed event's zones: it takes the zone a new event takes there
- * (`onDefault`, K12, E1).
+ * `occurrenceWrite`, K9), with `copy` that occurrence's row (a rule it
+ * carries is dropped) and `repeats` false. Carved out, it stands on its
+ * series' zones, or on a new event's where it turns timed (K12); kept
+ * inside, it takes the zones where its calendar keeps an occurrence's own
+ * (E11). `device` is this device, for a single turning timed that its
+ * calendar refuses the changed event's zones or that is carved out: it takes
+ * the zone a new event takes there (`onDefault`, K12, E1).
  */
 export function zonesOntoCopy(
   carried: { after: CarriedZone | null; changed: readonly CarryField[]; repeats: boolean },
