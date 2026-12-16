@@ -8,6 +8,7 @@ import type {
   InvitationSendOffer,
   OccurrenceCancel,
   CopyZonesAsked,
+  OccurrenceCopiesAsked,
   ZoneCarry,
   ZoneMove,
 } from '@aperio/shared';
@@ -112,9 +113,9 @@ export type RootStackParamList = {
     anchor: { calendar_id: string; event_id: string };
     before: CarryableFields;
     after: CarryableFields;
-    /** Which occurrences the carry is about — `occurrence` and `future` do to
-     *  each copy what the edit did to the anchor (carve one out / cut the
-     *  series in two) rather than moving its whole series. */
+    /** Which occurrences the carry is about — `occurrence` writes the edit
+     *  into each copy's own matching occurrence (3.9b) and `future` cuts its
+     *  series in two, rather than moving its whole series. */
     scope?: CarryScope;
     occurrence?: string | null;
     /** The row the anchor's edit left behind, when it made one. The copies the
@@ -131,6 +132,10 @@ export type RootStackParamList = {
      *  (3.9a), and each copy's verdict on them as read before the question
      *  (`copyZonesBeforeOffer`); plain data. */
     copyZones?: CopyZonesAsked | null;
+    /** "Nur diesen Termin": what it does to each copy as read before the
+     *  question, and whether the changed occurrence's series is all-day
+     *  (3.9b, `occurrenceCopiesBeforeOffer`); plain data. */
+    occurrences?: OccurrenceCopiesAsked | null;
     /** The invitation offer that comes after the carry (E11): the screen
      *  opens it whichever way it is left. */
     followUp?: InvitationFollowUp | null;

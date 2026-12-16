@@ -278,6 +278,29 @@ describe('occurrenceCarryFor', () => {
     });
   });
 
+  it("leaves a single near where the occurrence now stands: another occurrence's (K11)", () => {
+    // Tuesday's copy at 09:00, a day from the slot and from where the
+    // occurrence stood; the occurrence moved to Tuesday 08:00, an hour from
+    // it. Tuesday's copy stands for Tuesday's occurrence, not this one.
+    const tuesday = copy({
+      id: 'single-2',
+      start: '2026-08-25T09:00:00.000Z',
+      end: '2026-08-25T10:00:00.000Z',
+      recurrence: null,
+    });
+    const carry = occurrenceCarryFor({
+      copy: tuesday,
+      slot: SLOT,
+      slotAllDay: false,
+      rows: [],
+      calendar: carvesOut,
+      before: before(),
+      after: after({ start: '2026-08-25T08:00:00.000Z', end: '2026-08-25T09:00:00.000Z', zone: undefined }),
+      changed: ['start', 'end'],
+    });
+    expect(carry).toEqual({ kind: 'none', reason: 'no_occurrence' });
+  });
+
   it('gives a copy at its own hour both new instants where only one edge changed', () => {
     // An hour later than the changed one, which now ends at 08:30: its own
     // start with that end would end before it starts.

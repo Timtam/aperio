@@ -119,8 +119,11 @@ import {
   carriedZoneOf,
   copyZonesBeforeOffer,
   copyZonesOffer,
+  occurrenceCopiesBeforeOffer,
+  seriesAllDayOf,
   zonesAroundSave,
   type CopyZonesAsked,
+  type OccurrenceCopiesAsked,
   type CarryableFields,
   type CarryScope,
   type ExceptionsLoss,
@@ -968,6 +971,25 @@ export function EventDialog({
           if (copyZonesOffer(plan, new Map(Object.entries(verdicts)), after).silent) return false;
           copyZones = { question, verdicts };
         }
+        // "Nur diesen Termin" (3.9b): what it does to each copy, asked
+        // before the offer opens, so that it names a copy with no occurrence
+        // there once (K11). The slot is where the series' rule put it, so the
+        // series says whether it names a day (`seriesAllDayOf`).
+        let occurrences: OccurrenceCopiesAsked | null = null;
+        if (scope === 'occurrence' && occurrence) {
+          const slot = occurrence;
+          occurrences = await occurrenceCopiesBeforeOffer({
+            plan,
+            slot,
+            slotAllDay: await seriesAllDayOf(saved, getEventById),
+            before,
+            after,
+            calendarOf: (id) => calendars.find((c) => c.id === id),
+            read: getEventById,
+            rowsOf: async (copy) => (await readSeriesRows(copy, slot, getSeriesRows)).rows,
+            device: deviceZoneFacts(deviceZoneName(), []),
+          });
+        }
         // An occurrence edit and a "this and all following" edit both leave a
         // NEW row behind, outside the group. The copies the carry makes are
         // outside it too, so they are tied to this one afterwards — otherwise
@@ -1003,6 +1025,7 @@ export function EventDialog({
           zoneMove: zoneVerdicts ? zoneMove : null,
           zoneVerdicts,
           copyZones,
+          occurrences,
           followUp,
         });
         return true;

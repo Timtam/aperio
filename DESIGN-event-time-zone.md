@@ -60,9 +60,9 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8 und 3.9a sind gebaut
-(3.7 in 3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind 3.9b bis 3.9d,
-3.10 und die Live-Messungen.
+geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8, 3.9a und 3.9b sind
+gebaut (3.7 in 3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind 3.9c bis
+3.9d, 3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -4027,8 +4027,7 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     (Prüfrunde 3 von 3.8b), wie bisher jede Kopie: Rückt der Termin am
     selben Tag, bleibt eine ganztägige Kopie, wo sie ist, und wird an Ort
     und Stelle oder herausgelöst geschrieben. Herausgelöst bleibt sie so
-    bei einem herausgelösten Termin. Ob das Angebot in 3.9 sie nennt,
-    entscheidet 3.9.
+    bei einem herausgelösten Termin. Das Angebot nennt sie nicht (3.9b).
   - **Wo ein Platz einen Tag nennt, sagt jeder Aufrufer** (Prüfrunde 3
     von 3.8b): `pairedOccurrence` nimmt es ohne Vorgabe, wie
     `occurrenceCarryFor`; die Art der Kopie war die falsche Vorgabe.
@@ -4040,8 +4039,9 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     Mal zeigen; ohne Aufrufer wäre ihre Form geraten.
   - **Lässt sich die Zeile eines Vorkommens nicht bauen** (ein Zeitpunkt,
     der keiner ist, auch der Platz des geänderten Termins oder der Beginn
-    eines Einzeltermins), schreibt das Mitziehen nichts (`unreadable`); 3.9
-    nennt es wie einen Fehler.
+    eines Einzeltermins), schreibt das Mitziehen nichts (`unreadable`); seit
+    3.9b nennen die Dialoge es wie einen Fehler und bieten die Kopie wieder
+    an.
   - **Der Rest einer Kopie ist eine Serie für sich** (3.8c, vor dem Bau mit
     den vier Zeilen gemessen): Der Kern bekommt keinen eigenen Schnitt.
     Gefragt wird mit dem Rest des Termins und dem der Kopie, wie bei einer
@@ -4220,6 +4220,64 @@ es ändern):
     Schreiben schon auf den Zonen, zählt sie nur bei einem zweiten Versuch
     als geschrieben. Schrieb ein Durchgang so gar nichts, sagt er
     „0 Kopien aktualisiert.“
+
+**3.9b gebaut, „Nur diesen Termin“ schreibt in das Vorkommen jeder
+Kopie:** Vor dem Angebot fragen beide Editoren jede Kopie, was das
+Mitziehen mit ihr täte (`occurrenceCopiesBeforeOffer` über
+`occurrenceCarryFor`, mit den Zeilen ihrer Serie), und geben die Antworten
+dem Dialog mit (`occurrences`), zusammen damit, ob die Serie des
+geänderten Vorkommens ganztägig ist (`seriesAllDayOf`: ein Vorkommen, das
+der Anbieter geändert hält, sagt sein eigenes, darum wird seine Serie
+gelesen). Das Angebot (`occurrenceOffer`) nennt eine Kopie, deren Serie
+dort keinen Termin hat, einmal (K11: „hat keinen Termin, der diesem
+entspricht; sie bleibt, wie sie ist“) und schreibt sie nicht; hat keine
+Kopie einen, kann es nur schließen. Das Mitziehen fragt jede Kopie beim
+Schreiben noch einmal: Ihr Vorkommen wird in seiner Serie geschrieben, wo
+ihr Kalender geänderte Vorkommen hält, sonst an ihrem eigenen Platz
+herausgelöst (das Auslassen dort, nicht am Platz des Termins), und ein
+Einzeltermin in der Nähe als dieser Einzeltermin (K10). Eine Kopie, die
+erst beim Schreiben keinen Termin dort hat, nennt der Bericht, ohne
+„Erneut versuchen“. Die Zonen bleiben die, auf denen das Vorkommen stand;
+die Zone bei „Nur diesen Termin“ kommt mit 3.9c. Neue Sätze:
+`noOccurrence`, `noOccurrenceCount`, `unreadable`. Die Hilfe sagt es unter
+„Auch bei Serien, und in jedem Umfang“. Ohne Rückfrage festgelegt (Toni
+kann es ändern):
+  - **Was eine Kopie bekommt, wird vor dem Angebot gefragt,** wie die
+    Zonen bei „Ganze Serie“: Das kostet je Kopie ein Lesen ihrer Serie vor
+    der Frage, nennt dafür eine Kopie ohne Termin dort schon in der Frage.
+    Eine Kopie, deren Lesen scheitert, bleibt im Angebot; das Mitziehen
+    liest sie noch einmal.
+  - **Eine Kopie ohne Termin dort wird nicht als „nicht geändert“
+    gezählt** und nie wieder angeboten (K11); eine, deren Vorkommen keinen
+    Zeitpunkt nennt, schon (wie ein Fehler).
+  - **Ein Vorkommen in seiner Serie oder ein Einzeltermin (K10) kommt in
+    keine neue Gruppe:** Die Id eines Vorkommens nennt seine Serie, und der
+    Einzeltermin gehört schon zu dieser Gruppe. Gibt Exchange ein so
+    geschriebenes Vorkommen als eigenen Einzeltermin zurück, kommt der zu
+    den neuen Zeilen (79b).
+  - **Ein herausgelöster Termin, dessen Kopien alle in ihrer Serie bleiben,
+    steht allein** (79b, die erste der drei abgeleiteten Fragen bei 3.9a).
+  - **Ohne Angaben des Editors** (ein Aufruf ohne `occurrences`) nimmt der
+    Dialog die Art des geänderten Vorkommens vor dem Speichern als die
+    seiner Serie und bietet jede Kopie an.
+  - **Das Handy prüft, ob der Mitzieh-Bildschirm erreichbar ist, bevor es
+    eine Kopie liest.** Dass es eine Kopie, deren Einladung jemand anders
+    verwaltet, nicht überspringt wie der Computer, bleibt offen (TODO.md).
+
+Prüfrunden 1 bis 3 von 3.9b: Ein erneuter Versuch, nachdem die Antwort
+auf das Schreiben eines Einzeltermins verloren ging, nannte ihn als einen
+ohne Termin dort, obwohl er geändert war. Jetzt zählt eine Kopie, die beim
+erneuten Versuch keinen Termin dort hat, als geschrieben, wenn ihr
+Schreiben beim vorigen Durchgang hinausging und nur die Antwort fehlte;
+jede andere nennt der Bericht wie beim ersten Durchgang (K11). Ein
+Einzeltermin nahe der neuen Stelle des geänderten Vorkommens gilt dagegen
+nicht als dieser Termin: Er steht für ein anderes Vorkommen (Runde 1 hatte
+ihn mitgezählt und hätte ihn überschrieben). Das Handy zeigt den Grund für
+eine Kopie, deren Vorkommen keinen Zeitpunkt nennt, auf dem Bildschirm,
+nicht nur dem Screenreader, und seine Frage, wenn keine Kopie die Änderung
+bekommen kann, sagt wie der Computer, dass sie nur dieses eine Vorkommen
+betrifft. Nach Runde 3 Schluss (Abbruchregel: Runden 2 und 3 brachten nur
+Folgen der vorigen).
 
 ## Fallen, die still etwas kaputt machen würden
 

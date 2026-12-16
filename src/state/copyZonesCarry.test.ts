@@ -388,10 +388,17 @@ describe('which offer a carry makes (carryOfferFor)', () => {
   const asked = { question: SINGLE, verdicts: { [carryTargetKey(a)]: { outcome: 'unchanged' } as CopyZones } };
 
   it("makes the copies' offer where they were asked, and none past the whole series", () => {
-    const input = { plan: plan(ZONES, [a]), after: after(zones(BERLIN)), zoneMoved: false, zoneVerdicts: null };
+    const input = {
+      plan: plan(ZONES, [a]),
+      after: after(zones(BERLIN)),
+      zoneMoved: false,
+      zoneVerdicts: null,
+      occurrences: null,
+    };
     expect(carryOfferFor({ ...input, scope: 'series', copyZones: asked })?.from).toBe('copies');
     expect(carryOfferFor({ ...input, scope: 'series', copyZones: null })).toBeNull();
     expect(carryOfferFor({ ...input, scope: 'occurrence', copyZones: asked })).toBeNull();
+    expect(carryOfferFor({ ...input, scope: 'future', copyZones: asked })).toBeNull();
   });
 });
 

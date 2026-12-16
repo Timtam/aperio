@@ -253,9 +253,12 @@ import {
   carriedZoneOf,
   copyZonesBeforeOffer,
   copyZonesOffer,
+  occurrenceCopiesBeforeOffer,
+  seriesAllDayOf,
   zonesAroundSave,
   deviceZoneFacts,
   type CopyZonesAsked,
+  type OccurrenceCopiesAsked,
   type CarryableFields,
   type CarryScope,
   type ZoneCarry,
@@ -1506,6 +1509,16 @@ export default function EventEditorModal({
           (_cal, ev) => ev,
         );
         if (!worthCarrying(plan)) return false;
+        // The carry screen lives on the CALENDAR stack only. The editor is
+        // also reachable from Tasks and Settings (search results, a task's
+        // linked event), and replacing with a route this navigator does not
+        // have would strand the user in an editor that will not close. Ask
+        // first, before any copy is read; when it is not there, the save
+        // simply stands on its own.
+        const reachable = navigation
+          .getState()
+          ?.routeNames?.includes('EventGroupCarry');
+        if (!reachable) return false;
         // Each copy as it is now, asked how it takes the zone, before the
         // offer opens: the offer leaves out the copies already right and names
         // the ones that cannot take it (146a). A copy whose read fails has no
@@ -1553,15 +1566,26 @@ export default function EventEditorModal({
           if (copyZonesOffer(plan, new Map(Object.entries(verdicts)), after).silent) return false;
           copyZones = { question, verdicts };
         }
-        // The carry screen lives on the CALENDAR stack only. The editor is
-        // also reachable from Tasks and Settings (search results, a task's
-        // linked event), and replacing with a route this navigator does not
-        // have would strand the user in an editor that will not close. Ask
-        // first; when it is not there, the save simply stands on its own.
-        const reachable = navigation
-          .getState()
-          ?.routeNames?.includes('EventGroupCarry');
-        if (!reachable) return false;
+        // "Nur diesen Termin" (3.9b): what it does to each copy, asked
+        // before the offer opens, so that it names a copy with no occurrence
+        // there once (K11). The slot is where the series' rule put it, so the
+        // series says whether it names a day (`seriesAllDayOf`).
+        // Mirrors the desktop.
+        let occurrences: OccurrenceCopiesAsked | null = null;
+        if (scope === 'occurrence' && occurrenceIso) {
+          const slot = occurrenceIso;
+          occurrences = await occurrenceCopiesBeforeOffer({
+            plan,
+            slot,
+            slotAllDay: await seriesAllDayOf(saved, getEventById),
+            before,
+            after,
+            calendarOf: (id) => cals.find((c) => c.id === id),
+            read: getEventById,
+            rowsOf: async (copy) => (await readSeriesRows(copy, slot, getSeriesRows)).rows,
+            device: deviceZoneFacts(deviceZone, []),
+          });
+        }
         // The question itself, in a native alert, before the carry screen
         // opens (Toni, 2026-11-30: the question native, the screen only for
         // the report). No: the save stands on its own, and the editor closes
@@ -1569,7 +1593,7 @@ export default function EventEditorModal({
         // the same.
         const question = carryQuestion({
           plan,
-          offer: carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts, copyZones, after),
+          offer: carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts, copyZones, after, occurrences),
           scope,
           zonesTo: zonesMovedTo(zoneMove) ?? (copyZones ? (after.zone ?? null) : null),
           // A single's edge without a zone is on the device's clock (E10).
@@ -1626,6 +1650,7 @@ export default function EventEditorModal({
           zoneMove: zoneVerdicts ? zoneMove : null,
           zoneVerdicts,
           copyZones,
+          occurrences,
           followUp,
         });
         return true;

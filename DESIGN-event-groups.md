@@ -240,15 +240,20 @@ werfen: die betroffene Kopie wird gemeldet wie eine, die nach dem Schnitt nichts
 mehr hat. Vorher brach ein solcher Fall den ganzen Übertrag mitten in der
 Schleife ab.
 
-„**Nur dieses Vorkommen**" zieht ebenfalls mit, und zwar richtig: Was die
-Bearbeitung mit dem Ausgangstermin gemacht hat — Vorkommen per EXDATE aus der
-Serie schneiden und einen Einzeltermin an seine Stelle setzen —, geschieht mit
-jeder Kopie. Ein Aktualisieren der Kopie-Zeile hätte JEDES Vorkommen dieser
-Kopie verschoben, weil eines bearbeitet wurde; genau das verhindert die
-Umfangs-Rückfrage ja. Die erzeugte Zeile ist dabei die Kopie SELBST — ihre
-Erinnerung, ihre Farbe, ihr Kalender —, nur mit den geänderten Feldern
-überschrieben; Beginn und Ende kommen aus dem eigenen Vorkommen der Kopie,
-außer die Bearbeitung hat den Termin verschoben.
+„**Nur dieses Vorkommen**" zieht ebenfalls mit, und zwar richtig: Jede Kopie
+bekommt die Änderung an IHREM Vorkommen, das dem bearbeiteten entspricht
+(weniger als 12 Stunden daneben). Hält ihr Kalender geänderte Vorkommen, bleibt
+es in ihrer Serie (79b); sonst wird es an seinem eigenen Platz herausgelöst
+(EXDATE dort und ein Einzeltermin an seiner Stelle). Eine Kopie, die ein
+Einzeltermin in der Nähe ist, wird als dieser Einzeltermin geändert; eine
+ohne Termin dort (ihre Serie hat keinen, oder sie ist ein Einzeltermin
+weiter weg) nennt das Angebot einmal und lässt sie, wie sie ist (3.9b der Zeitzonen-Arbeit, DESIGN-event-time-zone.md). Ein
+Aktualisieren der Kopie-Zeile hätte JEDES Vorkommen dieser Kopie verschoben,
+weil eines bearbeitet wurde; genau das verhindert die Umfangs-Rückfrage ja. Die
+geschriebene Zeile ist dabei die Kopie SELBST — ihre Erinnerung, ihre Farbe,
+ihr Kalender —, nur mit den geänderten Feldern überschrieben; Beginn und Ende
+kommen aus dem eigenen Vorkommen der Kopie, außer die Bearbeitung hat den
+Termin verschoben.
 
 „**Dieses und alle folgenden**" zieht ebenfalls mit. Zuerst wurde die heikle
 Rechnung — COUNT-Arithmetik, EXDATE-Übergabe an den Rest, die Zone des

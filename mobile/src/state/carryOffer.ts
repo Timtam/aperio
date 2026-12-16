@@ -6,6 +6,7 @@ import {
   type CarryPlan,
   type CarryScope,
   type CopyZonesAsked,
+  type OccurrenceCopiesAsked,
   type ZoneCarry,
   type ZoneOffer,
 } from '@aperio/shared';
@@ -15,10 +16,10 @@ type Plan = CarryPlan;
 export type CarryOffer = ZoneOffer;
 
 /** The offer from each copy's verdict as read before the question
- *  (`carryOfferFor`): a series' zone carried to its copies (stage 13), or
- *  each copy asked of the changed event's zones (3.9a, `copyZones`, with
- *  the changed event `after` its save). `null` where the carry moves no
- *  zone. */
+ *  (`carryOfferFor`): a series' zone carried to its copies (stage 13), each
+ *  copy asked of the changed event's zones (3.9a, `copyZones`, with the
+ *  changed event `after` its save), or what "Nur diesen Termin" does to each
+ *  copy (3.9b, `occurrences`). `null` where none of these was asked. */
 export function carryOfferOf(
   plan: Plan,
   scope: CarryScope,
@@ -26,8 +27,9 @@ export function carryOfferOf(
   zoneVerdicts: Record<string, ZoneCarry> | null,
   copyZones: CopyZonesAsked | null,
   after: Pick<CarryableFields, 'all_day' | 'zone'>,
+  occurrences: OccurrenceCopiesAsked | null,
 ): CarryOffer | null {
-  return carryOfferFor({ plan, scope, after, zoneMoved, zoneVerdicts, copyZones });
+  return carryOfferFor({ plan, scope, after, zoneMoved, zoneVerdicts, copyZones, occurrences });
 }
 
 /**
@@ -54,15 +56,8 @@ export function carryQuestion(input: {
   const skipped = plan.skipped.map((target) =>
     t('dialogs.eventGroupCarry.skipped', { calendar: calendarName(target.calendar_id) }),
   );
-  if (offer?.nothingToCarry) {
-    return {
-      nothingToCarry: true,
-      message: [t('dialogs.eventGroupCarry.nothingToCarry'), ...zoneReasons, ...skipped].join(' '),
-    };
-  }
-  const targets = (offer?.targets ?? plan.targets).map((target) =>
-    t('dialogs.eventGroupCarry.target', { calendar: calendarName(target.calendar_id) }),
-  );
+  // Which occurrences it is about, as the screen says it after the message,
+  // whether or not there is anything to ask.
   const about =
     scope === 'series'
       ? []
@@ -73,6 +68,17 @@ export function carryQuestion(input: {
               : 'dialogs.eventGroupCarry.scopeOccurrence',
           ),
         ];
+  if (offer?.nothingToCarry) {
+    return {
+      nothingToCarry: true,
+      message: [t('dialogs.eventGroupCarry.nothingToCarry'), ...zoneReasons, ...skipped, ...about].join(
+        ' ',
+      ),
+    };
+  }
+  const targets = (offer?.targets ?? plan.targets).map((target) =>
+    t('dialogs.eventGroupCarry.target', { calendar: calendarName(target.calendar_id) }),
+  );
   return {
     nothingToCarry: false,
     message: [offerMessage, ...about, ...targets, ...zoneReasons, ...skipped].join('\n'),

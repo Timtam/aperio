@@ -1253,7 +1253,11 @@ Vorschläge sind nicht aufgenommen.
       anderen Art einmal (K4), eine, die die Zonen nicht bekommt, mit dem
       Grund, und einen Einzeltermin mit Uhrzeiten auf der Zone eines neuen
       Termins mit dieser Zone (K12).
-      Offen: 3.9b bis 3.9d, 3.10 und die Live-Messungen. Wo am Rest eine
+      3.9b gebaut: Bei „Nur diesen Termin“ bekommt jede Kopie die Änderung
+      an ihrem eigenen Vorkommen, in ihrer Serie, wo ihr Kalender geänderte
+      Vorkommen hält, sonst herausgelöst; ein Einzeltermin in der Nähe als
+      dieser (K10); eine Serie ohne Termin dort wird einmal genannt (K11).
+      Offen: 3.9c bis 3.9d, 3.10 und die Live-Messungen. Wo am Rest eine
       Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d kein
       Mitziehen an, auch nicht für Titel oder Ort; 3.9d bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
