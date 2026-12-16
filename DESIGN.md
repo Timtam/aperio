@@ -3142,7 +3142,7 @@ gewählten Tag als geplanten Tag ein (`selectedCalendarDay`), wie es
 `Eingabe` auf einem leeren Tag (die Anlege-Auswahl) schon tat. Vorher begann die Aufgabe immer ohne Tag
 im Backlog. `Entf` löscht in der Tages-, Wochen- und Monatsansicht und in der
 Backlog-Liste jetzt auch eine Aufgabe, mit derselben Rückfrage wie in der
-Aufgabenansicht (`useTaskDeleteRequest`, ein Baustein für alle vier).
+Aufgabenansicht (`useTaskDeleteRequest`, ein Baustein für alle Stellen).
 Vorher reagierte die Taste dort nur auf Termine.
 
 Ohne Rückfrage festgelegt:
@@ -3169,6 +3169,9 @@ Ohne Rückfrage festgelegt:
   Das gilt jetzt auch in der Aufgabenansicht, die bei einer
   schreibgeschützten Liste bisher erst fragte und dann am Anbieter scheiterte.
 - Die Backlog-Liste neben Wochen- und Monatsansicht bekommt `Entf` ebenfalls.
+  Geht so ihre letzte Aufgabe, verschwindet die Liste; stand der Fokus in
+  ihr, landet er auf der Zeile „Keine Aufgaben im Backlog.“ der Leiste,
+  nie außerhalb der App, wo NVDA nichts sagt (Prüfrunde 2).
 - Das Handy übergibt den Tag aus dem Kalender schon (`useNewTaskOnDay`);
   nur der Desktop zieht nach.
 

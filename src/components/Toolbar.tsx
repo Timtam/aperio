@@ -214,8 +214,9 @@ export function Toolbar() {
         </button>
         <button
           type="button"
-          // Planned on the day the calendar has selected; from the tasks or
-          // contacts view, in the backlog (Toni, 2026-12-16).
+          // Planned on the day the calendar has selected; where nothing names
+          // a day (tasks, contacts, year view), in the backlog (Toni,
+          // 2026-12-16; `selectedCalendarDay`).
           onClick={() =>
             openQuickAddTask({ defaultDate: selectedCalendarDay(view, anchor) })
           }

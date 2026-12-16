@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ViewId } from '../state/viewMath';
 
 /**
- * Alt+N and Alt+Shift+N from a calendar view plan the new task on the day
- * the calendar has selected (Toni, 2026-12-16), as Enter on a day does; from
- * the tasks view the task starts in the backlog, as before.
+ * Alt+N and Alt+Shift+N plan the new task on the day the calendar has
+ * selected (Toni, 2026-12-16), as Enter on an empty day does; where nothing
+ * names a day — the tasks view, the backlog rail — the task starts in the
+ * backlog, as before.
  */
 
 const h = vi.hoisted(() => ({

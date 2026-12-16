@@ -53,10 +53,11 @@ your day or week, and work through them.
   popping open.
 - **Delete:** Choose **Delete** (default: `Delete`). The key also works in
   the day, week and month views and in the backlog list; Aperio asks first.
-  If the task is in a list Aperio cannot edit, or is only a future
-  occurrence of a repeating task, Aperio says so and deletes nothing. You
-  then delete the task itself in its editor, or after **Go to the current
-  task** in the context menu.
+  If the task is in a list Aperio cannot edit, Aperio says so and deletes
+  nothing; it can then only be deleted at the provider. If it is only a
+  future occurrence of a repeating task, Aperio deletes nothing either:
+  delete the task itself in its editor, or go to it with **Go to the current
+  task** in the context menu and press `Delete` there.
 
 > **Quick status & priority:** Right-click a task — or press the Menu key
 > (`Shift+F10`) — for a context menu with **Status** and **Priority**

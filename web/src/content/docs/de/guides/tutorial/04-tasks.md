@@ -58,9 +58,11 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 - **Löschen:** **Löschen** wählen (Standard: `Entf`). Die Taste wirkt auch in
   der Tages-, Wochen- und Monatsansicht und in der Backlog-Liste; Aperio fragt
   vorher nach. Liegt die Aufgabe in einer Liste, die Aperio nicht bearbeiten
-  kann, oder ist sie nur ein künftiges Vorkommen einer wiederkehrenden
-  Aufgabe, sagt Aperio das und löscht nichts. Die Aufgabe selbst löschst du
-  dann in ihrem Editor oder nach **Zur aktuellen Aufgabe** im Kontextmenü.
+  kann, sagt Aperio das und löscht nichts; löschen lässt sie sich dann nur
+  beim Anbieter. Ist sie nur ein künftiges Vorkommen einer wiederkehrenden
+  Aufgabe, löscht Aperio ebenfalls nichts: Die Aufgabe selbst löschst du in
+  ihrem Editor oder springst mit **Zur aktuellen Aufgabe** im Kontextmenü zu
+  ihr und drückst dort `Entf`.
 
 > **Status & Priorität schnell ändern:** Rechtsklick auf eine Aufgabe – oder
 > die Menü-Taste (`Umschalt+F10`) – öffnet ein Kontextmenü mit den

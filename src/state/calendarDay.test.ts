@@ -4,8 +4,8 @@ import { selectedCalendarDay } from './calendarDay';
 
 /**
  * The day a new task is planned on when it is made from the calendar (Toni,
- * 2026-12-16): the day the calendar has selected, none from the tasks or
- * contacts view.
+ * 2026-12-16): the day the calendar has selected; none where nothing names
+ * a day — the tasks, contacts and year views, the backlog rail.
  */
 
 afterEach(() => {

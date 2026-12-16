@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -122,6 +123,11 @@ export function BacklogRail() {
   // the month grid lays its columns out by.
   const { weekStartsOn, weekNumbers } = useViewState();
   const rootRef = useRef<HTMLElement>(null);
+  // The list leaves when its last task goes, the Delete key's included; with
+  // the focus in it, the focus lands on the rail's "empty" line, which says
+  // so, never on the page outside the app (review round 2 of #310).
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  const focusLeftList = useRef(false);
 
   // Drag the column's right edge to resize; the width persists and the grid
   // beside it flexes to fill the rest.
@@ -286,6 +292,14 @@ export function BacklogRail() {
   };
 
   const total = deadlineTasks.length + priorityBacklog.length;
+  useEffect(() => {
+    if (!focusLeftList.current) return;
+    focusLeftList.current = false;
+    const active = document.activeElement;
+    if (total === 0 && (active == null || active === document.body)) {
+      emptyRef.current?.focus();
+    }
+  }, [total]);
 
   return (
     <section
@@ -331,7 +345,9 @@ export function BacklogRail() {
       />
       <div className="backlog-rail__body">
         {total === 0 ? (
-          <p className="backlog-rail__empty">{t('views.backlog.empty')}</p>
+          <p ref={emptyRef} tabIndex={-1} className="backlog-rail__empty">
+            {t('views.backlog.empty')}
+          </p>
         ) : (
           <BacklogList
             labelledBy={headingId}
@@ -356,6 +372,9 @@ export function BacklogRail() {
             ]}
             labelById={labelById}
             todayKey={todayKey}
+            onFocusLeaves={() => {
+              focusLeftList.current = true;
+            }}
           />
         )}
       </div>
@@ -394,6 +413,8 @@ interface BacklogListProps {
   sections: BacklogSection[];
   labelById: ReturnType<typeof labelsLookup>;
   todayKey: string;
+  /** Called when the list leaves the page with the focus in it. */
+  onFocusLeaves?: () => void;
 }
 
 /**
@@ -408,6 +429,7 @@ export function BacklogList({
   sections,
   labelById,
   todayKey,
+  onFocusLeaves,
 }: BacklogListProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
@@ -420,6 +442,19 @@ export function BacklogList({
   const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
   const [activeIndex, setActiveIndex] = useState(0);
   const groupId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  const onFocusLeavesRef = useRef(onFocusLeaves);
+  useLayoutEffect(() => {
+    onFocusLeavesRef.current = onFocusLeaves;
+  });
+  // A layout cleanup runs while the list is still in the page, so it can
+  // still tell whether the focus was in it.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    return () => {
+      if (list?.contains(document.activeElement)) onFocusLeavesRef.current?.();
+    };
+  }, []);
 
   const shown = sections.filter((section) => section.items.length > 0);
   const items = shown.flatMap((section) => section.items);
@@ -632,6 +667,7 @@ export function BacklogList({
   return (
     <>
       <div
+        ref={listRef}
         className="backlog-rail__list"
         role="listbox"
         aria-labelledby={labelledBy}

@@ -5232,8 +5232,9 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Jahresansicht und Backlog-Leiste ohne Tag, Prüfrunde 1),
       `useTaskDeleteRequest` für Aufgaben-, Tages-, Wochen-, Monatsansicht
       und Backlog-Liste (Rückfrage; schreibgeschützte Liste und künftiges
-      Vorkommen werden angesagt). DESIGN §15.7, Hilfe Kapitel Aufgaben und
-      Tastaturkürzel.
+      Vorkommen werden angesagt; geht die letzte Aufgabe der Leiste, bleibt
+      der Fokus in ihr, Prüfrunde 2). DESIGN §15.7, Hilfe Kapitel Aufgaben
+      und Tastaturkürzel.
 - [x] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
       geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem

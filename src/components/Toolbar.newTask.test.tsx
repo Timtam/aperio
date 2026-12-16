@@ -5,8 +5,8 @@ import type { ViewId, WeekStart } from '../state/viewMath';
 
 /**
  * The toolbar's "New task" plans the task on the day the calendar has
- * selected (Toni, 2026-12-16), as Alt+N does; from the tasks view it starts
- * in the backlog.
+ * selected (Toni, 2026-12-16), as Alt+N does; where nothing names a day —
+ * the tasks view here — it starts in the backlog.
  */
 
 const h = vi.hoisted(() => ({
