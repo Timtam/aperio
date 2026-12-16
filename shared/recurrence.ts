@@ -992,13 +992,18 @@ export function localTimeZone(): string | null {
   try {
     // The formatter is memoised: building one costs real time and every
     // all-day series on screen asks (48a). It fixes its zone when it is
-    // built, so it is built again when the clock `Date` reads days on
-    // changes: the views place every day by that clock, and a series of
-    // days read on another would slip a day beside them.
-    const clock = dateClockKey();
-    if (deviceFormatter === null || clock !== deviceFormatterClock) {
+    // built, so it is built again when the device may have changed zone:
+    // at once where the clock `Date` reads days on changed (the views place
+    // every day by that clock, and a series of days read on another would
+    // slip a day beside them), and at the latest a second after the last
+    // build, for two zones the key cannot tell apart (R2).
+    const now = new Date();
+    const clock = dateClockKey(now);
+    const builtAgo = Math.abs(now.getTime() - deviceFormatterBuilt);
+    if (deviceFormatter === null || clock !== deviceFormatterClock || builtAgo >= DEVICE_ZONE_RECHECK_MS) {
       deviceFormatter = new Intl.DateTimeFormat();
       deviceFormatterClock = clock;
+      deviceFormatterBuilt = now.getTime();
     }
     tz = deviceFormatter.resolvedOptions().timeZone;
   } catch {
@@ -1013,14 +1018,22 @@ let deviceFormatter: Intl.DateTimeFormat | null = null;
 /** The {@link dateClockKey} the formatter was built under. */
 let deviceFormatterClock = '';
 
+/** When the formatter was built, in ms since the epoch. */
+let deviceFormatterBuilt = 0;
+
+/** How long a formatter stands without a change of the key: a render of
+ *  every series on screen shares one, and a zone change the key misses is
+ *  seen a second later. */
+const DEVICE_ZONE_RECHECK_MS = 1000;
+
 /**
  * The offsets `Date` reads now and on this year's first of January and of
- * July: cheap beside a formatter, and different for any two clocks that set
- * days apart this year, also two that agree in winter or in summer alone
- * (Berlin and Lagos).
+ * July: cheap beside a formatter, and different for most pairs of clocks
+ * that set days apart this year, also two that agree in winter or in summer
+ * alone (Berlin and Lagos). Two zones that change on other days of the same
+ * months (Athens and Cairo) share it for weeks; the recheck finds those.
  */
-function dateClockKey(): string {
-  const now = new Date();
+function dateClockKey(now: Date): string {
   const year = now.getFullYear();
   return [
     now.getTimezoneOffset(),
@@ -1035,7 +1048,8 @@ function dateClockKey(): string {
  * list reads it so (decision 118a): the core resolves the name itself, and
  * a pick of the device's own zone is written in this spelling where the
  * device cannot use tzdata's (117a). {@link localTimeZone} reads it as a
- * series clock, from a formatter it keeps until `Date`'s clock changes.
+ * series clock, from a formatter it keeps until `Date`'s clock changes, a
+ * second at most.
  *
  * Read afresh on every call, not from {@link localTimeZone}'s memoised
  * formatter: a formatter fixes its zone when it is built, and a new event
