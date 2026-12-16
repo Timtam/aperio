@@ -1,4 +1,4 @@
-import { newEventZones } from '@aperio/shared';
+import { type FieldInstant, newEventStart, newEventZones } from '@aperio/shared';
 
 import type { Calendar } from '../api/calendar';
 
@@ -23,4 +23,40 @@ export async function quickAddZones(
     loaded.find((c) => c.id === calendarId) ??
     (await list().catch(() => [] as Calendar[])).find((c) => c.id === calendarId);
   return newEventZones(row ?? null);
+}
+
+/** What the phone's quick add saves, or the typed start it refuses. */
+export type QuickAddTimes =
+  | {
+      kind: 'save';
+      start: string;
+      end: string;
+      zones: { tzid: string | null; end_tzid: string | null };
+    }
+  | { kind: 'refuse'; typed: Exclude<FieldInstant, { kind: 'at' }> };
+
+/**
+ * The zones (`quickAddZones`) and the hour a quick add saves: the typed date
+ * and time read on the clock of the zone it gets, as the editor reads them
+ * (`newEventStart`, H5), so a time that clock skips is refused instead of
+ * read an hour on ("Nach Stufe 3: kleine Reste", R1). Mirrors the desktop's
+ * quick add.
+ */
+export async function quickAddTimes(
+  calendarId: string,
+  loaded: readonly Calendar[],
+  list: () => Promise<Calendar[]>,
+  date: string,
+  time: string,
+): Promise<QuickAddTimes> {
+  const zones = await quickAddZones(calendarId, loaded, list);
+  const typed = newEventStart(date, time, zones.tzid);
+  if (typed.kind !== 'at') return { kind: 'refuse', typed };
+  const start = new Date(typed.at);
+  return {
+    kind: 'save',
+    start: start.toISOString(),
+    end: new Date(start.getTime() + 60 * 60 * 1000).toISOString(),
+    zones,
+  };
 }

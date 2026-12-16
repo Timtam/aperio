@@ -4,9 +4,9 @@ import { newEventStart } from '@aperio/shared';
 
 /**
  * What both quick adds read a typed start as (DESIGN-event-time-zone.md,
- * „Nach Stufe 3“): the clock the new appointment gets, as the editor reads a
- * single's start (E10, H5). The phone's screen has no test runner; it calls
- * the same function.
+ * „Nach Stufe 3: kleine Reste“, R1): the clock the new appointment gets, as
+ * the editor reads a single's start (E10, H5). The phone reaches it through
+ * `quickAddTimes` (quickAddZones.phone.test.ts).
  */
 describe('newEventStart', () => {
   it("reads the time on the zone the appointment gets", () => {

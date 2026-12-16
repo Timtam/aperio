@@ -634,10 +634,6 @@ mod tests {
         assert!(text.rfind("END:VTIMEZONE").unwrap() < first_event, "{text}");
     }
 
-    /// A zone whose rules changed over the years of the file is defined by
-    /// each of its changes across them, whichever occurrence comes first:
-    /// Vancouver changed its clock twice a year until 2026 and then stayed
-    /// on -07 (review of 4c).
     /// A series without changed occurrences goes out with a definition for
     /// its later years too (L4): Vancouver stayed on -07 from the end of
     /// 2026, and a definition for 2018 alone would carry that year's rule on
@@ -659,6 +655,38 @@ mod tests {
         assert_eq!(text.matches("BEGIN:VTIMEZONE").count(), 1, "{text}");
     }
 
+    /// So does one whose changed occurrences all fall in its first year: the
+    /// file's blocks then span that year alone, and the series' own years
+    /// keep the definition from shrinking back to it (review of L4).
+    #[test]
+    fn a_series_changed_only_in_its_first_year_is_defined_for_its_later_years() {
+        let ev = event(serde_json::json!({
+            "start": "2018-01-08T17:00:00Z", "end": "2018-01-08T18:00:00Z",
+            "recurrence": { "rrule": "FREQ=WEEKLY", "exceptions": [] },
+            "tzid": "America/Vancouver",
+            "end_tzid": "America/Vancouver"
+        }));
+        let changed = event(serde_json::json!({
+            "id": "https://dav/cal/abc.ics|uid-1::rid::2018-01-15T17:00:00Z",
+            "start": "2018-01-15T18:00:00Z", "end": "2018-01-15T19:00:00Z",
+            "tzid": "America/Vancouver",
+            "end_tzid": "America/Vancouver"
+        }));
+        let overrides = [changed];
+        let attendees = ev.attendees.clone();
+        let mut with = invitation(InvitationMethod::Request, &attendees);
+        with.overrides = &overrides;
+        let text = invitation_file(&ev, &with).expect("a file");
+        let spanning =
+            crate::vtimezone::vtimezone_spanning("America/Vancouver", 2018, 2019).unwrap();
+        assert!(text.contains(&spanning), "{text}");
+        assert_eq!(text.matches("BEGIN:VTIMEZONE").count(), 1, "{text}");
+    }
+
+    /// A zone whose rules changed over the years of the file is defined by
+    /// each of its changes across them, whichever occurrence comes first:
+    /// Vancouver changed its clock twice a year until 2026 and then stayed
+    /// on -07 (review of 4c).
     #[test]
     fn a_zone_whose_rules_changed_is_defined_for_every_year_of_the_file() {
         let ev = event(serde_json::json!({

@@ -3404,10 +3404,10 @@ Editor, mit „Termin schnell anlegen“ und mit Siri, und in „Ein Android-Ter
 zeigt in einer anderen App die Zeitzone UTC“, dass ein Termin ohne eigene
 Zone, den du dorthin kopierst, verschiebst oder importierst, dort weiter in
 UTC steht (`applyZones` schreibt `UTC` für eine
-neue Zeile ohne Zone). Schnell-Hinzufügen liest eine Uhrzeit, die die Uhr
-überspringt, weiter vorwärts, statt sie wie der Editor abzulehnen (H5); das
-war vor 3.1 ebenso und steht in TODO.md. Ohne Rückfrage festgelegt (Toni
-kann es ändern):
+neue Zeile ohne Zone). Schnell-Hinzufügen las eine Uhrzeit, die die Uhr
+überspringt, damals weiter vorwärts, statt sie wie der Editor abzulehnen
+(H5), wie schon vor 3.1; seit R1 lehnt es sie ab (siehe „Nach Stufe 3:
+kleine Reste“). Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Das Handy liest die Kalender beim Speichern noch einmal,** wo das
     Laden beim Öffnen noch nicht da ist, damit die Fakten des Kalenders
     entscheiden und nicht das „alle Zonen“ des Kerns für einen Kalender, den
@@ -4592,20 +4592,37 @@ Ohne Rückfrage festgelegt:
   Definitionen mit. Dort schreibt Aperio den Kopf selbst, mit bekannten
   Zonen; die Definitionen kosten nichts und halten die Regel an einer Stelle.
 - Nur ein Vorkommen, das Aperio und die Definition gleich legen
-  (`expands_alike`, Prüfrunde 1). Aperio legt die Serie auf die Uhr, die der
-  Leser für die Definition nennt (F5): eine tzdata-Zone mit derselben Uhr,
-  oder UTC, wo keine sie fährt. Ein Programm ohne tzdata legt sie auf die
-  Definition selbst. Beide treffen sich nur, wo die zwei Uhren beim
-  Vorkommen so weit auseinander stehen wie beim ersten Beginn. Sonst lehnt
-  es ab (`unknown-zone`), wie vor L3: Eine Definition mit Sommerzeit, die
-  keine Zone fährt (Mexikos alte Regeln), läge im Sommer eine Stunde neben
-  jedem Vorkommen beim Server, und die Ausnahme träfe keins.
-- Für die Wahl dieser Uhr nimmt es die Liste ohne die Zone des Geräts, wie
-  der Kopf der Serie beim Speichern gelesen wird. Der Zwischenspeicher nimmt
-  die Zone des Geräts zuerst. Beide fahren im Vergleichsfenster dieselbe Uhr
-  (fünf Jahre ab dem ersten Beginn, frühestens ab dem Stichtag der
-  Zonentabelle); außerhalb gehen sie nur auseinander, wo sich die Regeln der
-  einen Zone ändern oder geändert haben.
+  (`expands_alike`, Prüfrunden 1 und 2). Aperio legt die Serie auf die Uhr,
+  die der Leser für die Definition nennt (F5): eine tzdata-Zone mit
+  derselben Uhr, oder UTC, wo keine sie fährt; es wiederholt die Regel ab
+  der Uhrzeit, die diese Uhr beim ersten Beginn zeigt. Ein Programm ohne
+  tzdata wiederholt sie auf der Definition selbst, ab der Uhrzeit des
+  `DTSTART`. Beide geben dieselben Vorkommen nur, wenn sie bei derselben
+  Uhrzeit beginnen, und ein Vorkommen ist dasselbe nur, wo beide Uhren ihm
+  dieselbe Uhrzeit zeigen. Sonst lehnt es ab (`unknown-zone`), wie vor L3.
+  Das trifft etwa: eine Definition, die keine Zone fährt und nicht
+  auf UTC steht (Aperio legt sie auf die Tage von UTC; montags 19:00 bei
+  -06:00 ist in UTC dienstags, und eine Regel nach Wochentag oder Datum
+  läge einen Tag daneben); eine solche Definition auf UTC im Sommer; einen
+  Beginn, den Aperios Uhr als andere Uhrzeit zeigt, etwa in der Stunde, die
+  diese Uhr überspringt (Aperio liest ihn eine Stunde später).
+- In der Stunde, nachdem Aperios Uhr vorgestellt wurde, kann ein Vorkommen
+  eine übersprungene Uhrzeit sein, eine Stunde später gelesen. Ein Programm
+  ohne tzdata liest sie auf der Definition; das trifft dasselbe Vorkommen
+  nur, wo auch die Definition in dieser Stunde umgestellt hat. Dort müssen
+  beide Uhren darum auch den Zeitpunkt eine Stunde vor dem Vorkommen gleich
+  zeigen (Prüfrunde 3). Beispiel: heutige US-Regeln, seit 1601 definiert,
+  messen sich an New York, das 2006 erst am 2. April umstellte; 02:30 an
+  diesem Tag liegt bei Aperio um 07:30 UTC, auf der Definition um 06:30 UTC.
+  Stellt die Definition zu anderer Zeit um, lehnt es dort auch ein echtes
+  Vorkommen ab: eine seltene Absage, nie eine falsche Zeile.
+- Für die Wahl dieser Uhr nimmt es die Zone des Geräts zuerst, wie die
+  Leser, die das Vorkommen gelegt haben (Prüfrunde 2). Ohne sie hätte es in
+  Mexiko-Stadt eine feste -06:00-Definition an Regina gemessen statt an
+  Mexiko-Stadt, das bis 2022 Sommerzeit hatte. Ein Test prüft, dass
+  `expands_alike` die Zone des Geräts nutzt; dass `mint_recurrence_id` sie
+  übergibt, prüft keiner: Auf den Zonen der CI (UTC, New York, Auckland)
+  wählt die Zone des Geräts dieselbe Uhr wie gar keine.
 - Ein Zonenname mit Doppelpunkt, Semikolon oder Komma (Outlooks
   Anzeigenamen wie „(UTC+01:00) Amsterdam, Berlin“) steht in
   Anführungszeichen, wie RFC 5545 §3.2 es verlangt (`param_value`,
@@ -4619,6 +4636,28 @@ immer gleiche Parameter für die Uhrzeitregel ist jetzt weg), und mehrere
 Beschreibungen von `unknown-zone` ließen die nur teilweise lesbare
 Definition aus.
 
+Prüfrunde 2 von L3 (wf_40da81df-058) fand, dass die Prüfung aus Runde 1 zu
+weit war: Sie verglich nur die Abstände der Uhren. Bei einer Definition, die
+keine Zone fährt, legt Aperio eine Regel nach Wochentag auf die Tage von
+UTC, und ein Vorkommen konnte einen Tag neben jedem des Servers geprägt
+werden (mittel). Dazu kleine: der Beginn in der übersprungenen Stunde, die
+fehlende Zone des Geräts (die Begründung oben war falsch: auch der Kopf der
+Serie wird mit ihr gelesen), ein fehlender Test für eine Zone, die außerhalb
+des Vergleichsfensters anders läuft, und die veraltete Notiz in TODO.md.
+`expands_alike` verlangt jetzt denselben Anfang und dieselbe Uhrzeit am
+Vorkommen (oben). Ein Befund zum Verschieben einer Serie traf nicht zu: Dort
+schreibt Aperio den Kopf selbst, nur mit bekannten Zonen.
+
+Prüfrunde 3 von L3 (wf_4d9084f1-fab) fand nur Kleines, davon einen echten,
+sehr seltenen Fehler: ein Vorkommen in der übersprungenen Stunde, wo die
+Definition früher umstellt als Aperios Uhr (oben, mit Beispiel). Dazu drei
+fehlende Tests (die Zone des Geräts, ein Beginn, den nur die erste Bedingung
+ablehnt, und dieser Fall), ein Testkommentar, der die Definition „Spät“
+falsch beschrieb (ihr Sommer beginnt jetzt wirklich am 29. März 2020), die
+Beschreibung von `expands_alike` zum Beginn in der übersprungenen Stunde
+und die Notiz in TODO.md, die „nur im Winter“ als Regel nannte. Alles
+behoben.
+
 **L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
 Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und
 schrieb dessen Jahresregel für immer, sobald sie sechs Jahre hielt. Eine
@@ -4626,7 +4665,7 @@ Serie in Vancouver ab 2018 stand darum ab Ende 2026 in jedem Kalender, der
 die Definition liest, eine Stunde daneben; eine Serie in Karachi ab 2000
 stand in den Sommern 2002, 2008 und 2009 daneben. Jetzt nennt `series_years`
 die Jahre einer Serie, vom Startjahr bis zum Jahr ihres `UNTIL`, mindestens
-aber das Jahr danach. Über mehr als ein Jahr baut `vtimezone_spanning` die
+aber bis zum Jahr nach dem Startjahr. Über mehr als ein Jahr baut `vtimezone_spanning` die
 Definition (aus 4c und 4e): jeden Wechsel bis zu dem Jahr, ab dem die Wechsel
 der Zone gleich bleiben, und von da an deren Regel. Damit gilt sie auch über
 das letzte genannte Jahr hinaus. Ein Einzeltermin behält die Definition
@@ -4657,6 +4696,39 @@ Ohne Rückfrage festgelegt:
   Vorkommen zu schreiben ersetzt nie die Definition des Servers.
 - „Freitag ab dem 23.“ (Jerusalem und andere) bleibt offen (TODO.md). Für
   solche Zonen listet die Definition weiter jeden Wechsel einzeln.
+- Ein `UNTIL` nach 2100 zählt als 2100 (Prüfrunde 1). Eine Zone ohne feste
+  Regel (Jerusalem) steht Wechsel für Wechsel in der Definition; ein fernes
+  `UNTIL` listete sie bis dorthin, bei einem `UNTIL` im Jahr 9000 rund
+  14 000 Abschnitte, Megabytes bei jedem Speichern. Ein `UNTIL` ab 9988
+  reichte über die mitgelieferten Jahre hinaus und fiel auf die Definition
+  des Startjahrs zurück. Der Preis (Prüfrunde 2): Die Liste einer solchen
+  Zone endet zehn Jahre nach dem letzten Jahr der Serie, also höchstens
+  2110, bei einer Serie, die erst nach 2100 beginnt, elf Jahre nach ihrem
+  Beginn. Danach liest ein Programm ohne tzdata den letzten Versatz, in
+  Jerusalem also die Sommer ab 2111 eine Stunde daneben, wie bei jeder
+  offenen Serie in so einer Zone. Vor L4 endete die Liste schon zehn Jahre
+  nach dem Startjahr. Geänderte Vorkommen in späteren Jahren verlängern die
+  Liste bis zehn Jahre nach ihrem Jahr, beim Speichern über CalDAV und in
+  der Einladungsdatei, wie vor L4 schon beim Schreiben eines Vorkommens.
+
+Prüfrunde 1 von L4 (wf_207dfb65-649) brachte nur kleine Befunde: das ferne
+`UNTIL` (oben), zwei Tests, die die neuen Teile beim Speichern über CalDAV
+und in der Einladungsdatei nicht wirklich prüften (jetzt eine Serie in
+Jerusalem mit einem Vorkommen 2040 und eine Einladung mit einem Vorkommen im
+Startjahr), ein fehlender Test für den Rückfall auf das Startjahr, eine
+verrutschte Testbeschreibung und ungenaue Sätze („das Jahr danach“ meint das
+Jahr nach dem Startjahr).
+
+Prüfrunde 2 von L4 (wf_e9a69042-060) brachte wieder nur Kleines: Die
+Begründung der Grenze 2100 nannte das falsche Jahr (ein `UNTIL` im Jahr 9999
+fiel auf das Startjahr zurück; Megabytes brachte eines bis 9987), „höchstens
+bis 2110“ galt nicht für spätere Serien und Blöcke, und die Grenze kostet
+Zonen ohne feste Regel die Jahre nach 2110 (oben; angenommen, denn
+gegenüber vor L4 listet sie immer noch rund neunzig Jahre mehr). Ein Test
+prüft jetzt den Fall, der wirklich groß wurde: Jerusalem mit `UNTIL` im
+Jahr 9000. Ein Befund zu Blöcken in fernen Jahren traf diese Änderung
+nicht: Das ist älter und hier unverändert. Nach der Abbruchregel (zwei
+Runden hintereinander nur Kleines) ist L4 damit fertig geprüft.
 
 ## Nach Stufe 3: kleine Reste (2026-12-16)
 
@@ -4683,13 +4755,24 @@ vorwärts (03:30) und gab dem Termin seit 3.1 dazu die Zone des Geräts.
 
 Ohne Rückfrage festgelegt:
 
-- Der Satz steht als Fehler unter dem Formular, wie die anderen Fehler des
-  Schnell-Dialogs, und nicht schon beim Tippen am Feld wie im Editor. Der
+- Der Satz steht als Fehler dort, wo der Schnell-Dialog seine anderen
+  Fehler zeigt: am Desktop unter dem Formular, am Handy über den Feldern und
+  angesagt. Nicht schon beim Tippen am Feld wie im Editor: Der
   Schnell-Dialog prüft erst beim Anlegen.
+- Am Handy rechnet `quickAddTimes` (mobile/src/state/quickAddZones.ts) Zonen,
+  Beginn und Ende zusammen aus, damit der Desktop-Testlauf auch den Weg des
+  Handys prüft (`quickAddZones.phone.test.ts`).
 - Ohne Zone (ein Kalender ohne Zonen, ein Gerät auf UTC) bleibt es bei der
   Uhr des Geräts und ihrem Vorwärtslesen, wie im Editor.
 - Siri bekommt einen Zeitpunkt vom System, keine getippte Uhrzeit; dort gibt
   es nichts abzulehnen.
+
+Prüfrunde 1 von R1 (wf_d57df88b-391) fand keinen Fehler im Verhalten, nur
+Kleines: Der Weg des Handys war ungetestet (jetzt `quickAddTimes` mit Test),
+ein Test für einen Kalender ohne Zonen fehlte (jetzt am Desktop und am
+Handy), dieser Abschnitt nannte den Ort des Fehlers am Handy falsch, und der
+Satz bei 3.1 sagte noch, Schnell-Hinzufügen lese vorwärts. Alles behoben;
+nach der Abbruchregel ist R1 damit fertig geprüft.
 
 **R2 gebaut:** `localTimeZone` (`shared/recurrence.ts`) behält seinen
 Formatierer nur, solange `Date` dieselbe Uhr liest. Wechselt das Gerät die

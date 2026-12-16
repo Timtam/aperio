@@ -16,7 +16,6 @@ import {
   defaultNewEventTimes,
   findOffer,
   gapMessage,
-  newEventStart,
   offerOptions,
   offerUsable,
   pickedOverOffer,
@@ -42,7 +41,7 @@ import {
   readLastUsedCalendar,
   writeLastUsedCalendar,
 } from '../state/lastUsedCalendar';
-import { quickAddZones } from '../state/quickAddZones';
+import { quickAddTimes } from '../state/quickAddZones';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -208,33 +207,33 @@ export default function QuickAddEventModal({
     setSubmitting(true);
     try {
       // The device's zone as the core gives it for this calendar, at both
-      // edges, or none (E1, T10); the editor asks the same.
-      const zones = await quickAddZones(calId, calendars, listCalendars);
-      // Read on the clock the event gets, as the editor reads it: a time
-      // that clock skips is refused with the editor's words (H5).
-      const typed = newEventStart(date, time, zones.tzid);
-      if (typed.kind === 'gap') {
-        fail(gapMessage(typed, i18n.language, t));
+      // edges, or none (E1, T10), and the typed time read on that zone's
+      // clock: a time it skips is refused with the editor's words (H5).
+      const times = await quickAddTimes(
+        calId,
+        calendars,
+        listCalendars,
+        date,
+        time,
+      );
+      if (times.kind === 'refuse') {
+        fail(
+          times.typed.kind === 'gap'
+            ? gapMessage(times.typed, i18n.language, t)
+            : t('mobile.invalidDateTime'),
+        );
         return;
       }
-      if (typed.kind !== 'at') {
-        fail(t('mobile.invalidDateTime'));
-        return;
-      }
-      const start = new Date(typed.at).toISOString();
-      const end = new Date(
-        new Date(start).getTime() + 60 * 60 * 1000,
-      ).toISOString();
       await createEvent({
         calendar_id: calId,
         title: trimmed,
         description: null,
         location: null,
-        start,
-        end,
+        start: times.start,
+        end: times.end,
         all_day: false,
         recurrence: null,
-        ...zones,
+        ...times.zones,
         color_label: null,
         reminders: [],
         sound: null,

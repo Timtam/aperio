@@ -1466,13 +1466,21 @@ pub fn new_event_to_ical(uid: &str, event: &NewEvent) -> String {
 
 /// The years an event's zone definitions serve: its start's year for a single
 /// event; for a series, from its start's year to the year its rule ends in
-/// (`UNTIL`), and at least the year after, so the definition is built across
-/// the years ([`crate::vtimezone::vtimezone_spanning`]) and runs on as far as
-/// the zone's changes stay the same (step L4). Built for the start's year
-/// alone, it wrote that year's rule for good: a series in Vancouver from 2018
-/// read an hour off from the end of 2026, when Vancouver stopped changing its
-/// clock. A series bounded by `COUNT` has no year of its own to end in here;
-/// the definition runs on all the same.
+/// (`UNTIL`), and at least to the year after its start, so the definition is
+/// built across the years ([`crate::vtimezone::vtimezone_spanning`]) and runs
+/// on as far as the zone's changes stay the same (step L4). Built for the
+/// start's year alone, it wrote that year's rule for good: a series in
+/// Vancouver from 2018 read an hour off from the end of 2026, when Vancouver
+/// stopped changing its clock. A series bounded by `COUNT` has no year of its
+/// own to end in here; the definition runs on all the same.
+///
+/// An `UNTIL` after [`crate::vtimezone::RULES_CHECKED_UNTIL`] counts as that
+/// year. A zone without a yearly rule (Jerusalem) is listed change by change,
+/// up to ten years past the last year: a far `UNTIL` made every save carry
+/// thousands of changes (megabytes for one in 9000), and one past the
+/// bundled years fell back to the start's year alone (rounds 1 and 2 of L4).
+/// The price: such a zone's listing ends in 2110, and a reader without
+/// tzdata keeps its last offset after that.
 pub fn series_years(
     start: DateTime<Utc>,
     recurrence: Option<&EventRecurrence>,
@@ -1482,7 +1490,8 @@ pub fn series_years(
         return first..=first;
     };
     let until = cal_core::rrule_until_instant(&recurrence.rrule).map_or(first, |u| u.year());
-    first..=until.max(first.saturating_add(1))
+    let last = until.min(crate::vtimezone::RULES_CHECKED_UNTIL);
+    first..=last.max(first.saturating_add(1))
 }
 
 /// A meeting someone else organizes, as the request its organizer would have
@@ -2071,9 +2080,10 @@ pub fn dtstart_form(master_block: &str) -> Option<SlotForm> {
 /// resource's definitions (step L3; before, such a slot was refused as
 /// `unknown-zone` until the master had been saved once on a named zone).
 /// Only where Aperio's expansion and the definition's meet at `slot`
-/// ([`ZoneDefinitions::expands_alike`]): Aperio placed the slot on the clock
-/// its reader names for the definition, and a reader without tzdata expands
-/// the master on the definition itself. Only `TZID` and `VALUE` are carried
+/// ([`ZoneDefinitions::expands_alike`], with the device's zone as the
+/// readers pass it): Aperio placed the slot on the clock its reader names
+/// for the definition, and a reader without tzdata expands the master on the
+/// definition itself. Only `TZID` and `VALUE` are carried
 /// over: any other parameter the master's `DTSTART` happens to have belongs
 /// to a DTSTART, and copying it onto a RECURRENCE-ID would invent a
 /// property. `RANGE` is never written — "this and all following" is the
@@ -2116,8 +2126,11 @@ pub fn mint_recurrence_id(
                         WallRefusal::Undefined => SlotRefusal::UnknownZone(tzid.clone()),
                         WallRefusal::NotAlone => SlotRefusal::AmbiguousLocalTime,
                     })?;
-                    let first = dtstart_wall(master_block).and_then(|at| zones.resolve(&tzid, at));
-                    if !first.is_some_and(|first| zones.expands_alike(&tzid, first, slot, None)) {
+                    // The device as the readers that placed `slot` name it.
+                    let alike = dtstart_wall(master_block).is_some_and(|first| {
+                        zones.expands_alike(&tzid, first, slot, device_zone())
+                    });
+                    if !alike {
                         return Err(SlotRefusal::UnknownZone(tzid));
                     }
                     wall
@@ -5459,6 +5472,62 @@ DTEND:20260101T010000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             series_years(start, Some(&rule("FREQ=WEEKLY;UNTIL=20260401T000000Z"))),
             2026..=2027
         );
+        // Past the years the zone data predicts, only its last rule.
+        assert_eq!(
+            series_years(start, Some(&rule("FREQ=WEEKLY;UNTIL=99991231T235959Z"))),
+            2026..=2100
+        );
+        let late = Utc.with_ymd_and_hms(2150, 3, 2, 9, 0, 0).unwrap();
+        assert_eq!(
+            series_years(late, Some(&rule("FREQ=WEEKLY;UNTIL=22001231T235959Z"))),
+            2150..=2151
+        );
+    }
+
+    /// A series that "never ends" by an `UNTIL` in 9999 still gets a
+    /// definition across its years, not its start's alone (review of L4):
+    /// January 2027 reads -07 in Vancouver. A zone without a yearly rule
+    /// (Jerusalem) lists its changes no further than ten years past 2100;
+    /// with an `UNTIL` in 9000 it listed them to 9010, megabytes per save.
+    /// Where the span reaches past the bundled years (a series starting in
+    /// 9987), the start's year alone still defines the zone the start names
+    /// (RFC 5545 §3.6.5).
+    #[test]
+    fn a_far_end_keeps_the_definition_bounded() {
+        let until = |tzid: &str, start: DateTime<Utc>, year: i32| {
+            let mut event = event_in(tzid, start);
+            event.recurrence = Some(EventRecurrence {
+                rrule: format!("FREQ=WEEKLY;UNTIL={year}1231T235959Z"),
+                exceptions: Vec::new(),
+            });
+            event_to_ical(&event)
+        };
+        let written = |tzid: &str, start: DateTime<Utc>| until(tzid, start, 9999);
+        let vancouver = written(
+            "America/Vancouver",
+            Utc.with_ymd_and_hms(2018, 1, 8, 17, 0, 0).unwrap(),
+        );
+        let at = NaiveDateTime::parse_from_str("2027-01-11 09:00", "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(
+            ZoneDefinitions::from_body(&vancouver).resolve("America/Vancouver", at),
+            Some(Utc.with_ymd_and_hms(2027, 1, 11, 16, 0, 0).unwrap())
+        );
+        let jerusalem = until(
+            "Asia/Jerusalem",
+            Utc.with_ymd_and_hms(2026, 1, 5, 8, 0, 0).unwrap(),
+            9000,
+        );
+        assert!(jerusalem.contains("DTSTART:21100"), "lists to 2110");
+        assert!(!jerusalem.contains("DTSTART:2111"), "and no further");
+        let late = written(
+            "America/Vancouver",
+            Utc.with_ymd_and_hms(9987, 1, 8, 17, 0, 0).unwrap(),
+        );
+        assert!(
+            late.contains("DTSTART;TZID=America/Vancouver:9987"),
+            "{late}"
+        );
+        assert!(late.contains("TZID:America/Vancouver\r\n"), "{late}");
     }
 
     /// A series whose start names a zone only its resource defines (Outlook's
@@ -5508,39 +5577,78 @@ RRULE:FREQ=DAILY\r\nEND:VEVENT\r\n";
         );
     }
 
-    /// A definition with summer time that no tzdata zone runs (Mexico's
-    /// before 2023) is expanded in UTC (F5), so its summer occurrences stand
-    /// an hour from the ones the definition gives. Only a slot where both
-    /// meet gets a RECURRENCE-ID; a summer slot would name no occurrence of
-    /// the master on the server and is refused, as before L3 (round 1 of L3).
+    /// A definition no tzdata zone runs is repeated on UTC (F5). Off UTC,
+    /// Aperio's days are not the definition's: Monday 19:00 at -06:00 is
+    /// Tuesday in UTC, and Aperio's "Mondays" fall on the definition's
+    /// Sundays. No slot of such a series gets a RECURRENCE-ID; each would
+    /// name no occurrence of the master on the server (rounds 1 and 2 of L3).
+    /// On UTC in winter the two agree, and only the summer slots, an hour off
+    /// there, are refused.
     #[test]
     fn a_defined_zone_names_only_the_occurrences_aperio_shares_with_it() {
-        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
-BEGIN:VTIMEZONE\r\nTZID:Alt Mexiko\r\n\
-BEGIN:STANDARD\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0600\r\n\
+        let definition = |name: &str, winter: &str, summer: &str| {
+            format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:{name}\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:{summer}\r\nTZOFFSETTO:{winter}\r\n\
 RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
-BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0600\r\nTZOFFSETTO:-0500\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:{winter}\r\nTZOFFSETTO:{summer}\r\n\
 RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n\
-END:VCALENDAR\r\n";
-        let zones = ZoneDefinitions::from_body(body);
-        let first = Utc.with_ymd_and_hms(2026, 1, 5, 15, 0, 0).unwrap();
+END:VCALENDAR\r\n"
+            )
+        };
+        // Mexico's rules before 2023, and London's offsets on those dates.
+        let mexico = ZoneDefinitions::from_body(&definition("Alt Mexiko", "-0600", "-0500"));
+        let london = ZoneDefinitions::from_body(&definition("Alt London", "+0000", "+0100"));
+        for (zones, name, first) in [
+            (
+                &mexico,
+                "Alt Mexiko",
+                Utc.with_ymd_and_hms(2026, 1, 6, 1, 0, 0).unwrap(),
+            ),
+            (
+                &london,
+                "Alt London",
+                Utc.with_ymd_and_hms(2026, 1, 5, 19, 0, 0).unwrap(),
+            ),
+        ] {
+            for device in [None, Some("Europe/Berlin"), Some("America/Mexico_City")] {
+                assert_eq!(
+                    zones.zone_with_clock(name, first, device),
+                    Some(cal_core::ClockMatch::NoZone),
+                    "{name}"
+                );
+            }
+        }
+        let master = |name: &str| {
+            format!(
+                "BEGIN:VEVENT\r\nUID:m-1\r\nDTSTART;TZID={name}:20260105T190000\r\n\
+RRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:VEVENT\r\n"
+            )
+        };
+        // Aperio's Mondays at 01:00 UTC; on the definition, Sunday 19:00.
+        let at = |month, day, hour| Utc.with_ymd_and_hms(2026, month, day, hour, 0, 0).unwrap();
         assert_eq!(
-            zones.zone_with_clock("Alt Mexiko", first, None),
-            Some(cal_core::ClockMatch::NoZone)
-        );
-        let master = "BEGIN:VEVENT\r\nUID:m-1\r\n\
-DTSTART;TZID=Alt Mexiko:20260105T090000\r\n\
-RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n";
-        let mint = |slot| mint_recurrence_id(master, slot, "\r\n", &zones);
-        // Winter: Aperio's 15:00 UTC is the definition's 09:00.
-        assert_eq!(
-            mint(Utc.with_ymd_and_hms(2026, 2, 2, 15, 0, 0).unwrap()),
-            Ok("RECURRENCE-ID;TZID=Alt Mexiko:20260202T090000\r\n".to_string())
-        );
-        // Summer: 15:00 UTC is 10:00 there, and the master has none at 10:00.
-        assert_eq!(
-            mint(Utc.with_ymd_and_hms(2026, 5, 4, 15, 0, 0).unwrap()),
+            mint_recurrence_id(&master("Alt Mexiko"), at(1, 19, 1), "\r\n", &mexico),
             Err(SlotRefusal::UnknownZone("Alt Mexiko".into()))
+        );
+        // On UTC in winter: Monday 19:00 on both.
+        assert_eq!(
+            mint_recurrence_id(&master("Alt London"), at(2, 2, 19), "\r\n", &london),
+            Ok("RECURRENCE-ID;TZID=Alt London:20260202T190000\r\n".to_string())
+        );
+        // In summer the definition shows Aperio's 19:00 UTC as 20:00.
+        assert_eq!(
+            mint_recurrence_id(&master("Alt London"), at(5, 4, 19), "\r\n", &london),
+            Err(SlotRefusal::UnknownZone("Alt London".into()))
+        );
+        // A series from summer starts at 18:00 UTC, and Aperio repeats it
+        // there; in winter both clocks show that as 18:00, but the
+        // definition's occurrences stay at 19:00 (round 3 of L3).
+        let from_summer = "BEGIN:VEVENT\r\nUID:m-2\r\nDTSTART;TZID=Alt London:20260504T190000\r\n\
+RRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:VEVENT\r\n";
+        assert_eq!(
+            mint_recurrence_id(from_summer, at(11, 2, 18), "\r\n", &london),
+            Err(SlotRefusal::UnknownZone("Alt London".into()))
         );
     }
 
