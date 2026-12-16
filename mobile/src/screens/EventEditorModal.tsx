@@ -246,7 +246,7 @@ import {
   carryTargetKey,
   seriesZoneChanged,
   zoneMoveOf,
-  zonesMovedTo,
+  carryZonesNamed,
   zoneOffer,
   zoneVerdictFor,
   asksCopyZones,
@@ -254,6 +254,7 @@ import {
   copyZonesBeforeOffer,
   copyZonesOffer,
   occurrenceCopiesBeforeOffer,
+  occurrenceOffer,
   seriesAllDayOf,
   zonesAroundSave,
   deviceZoneFacts,
@@ -1434,10 +1435,11 @@ export default function EventEditorModal({
         const cals = await listCalendars();
         const fieldsOf = (ev: CalendarEvent): CarryableFields => {
           // The event's own zones travel for "Ganze Serie" (a single's save
-          // is one, 3.9a: E12, E7, T10); the other scopes carry them in
-          // their own steps of 3.9 and none until then. Mirrors the desktop.
+          // is one, 3.9a: E12, E7, T10) and for "Nur diesen Termin" (3.9c:
+          // K5, E11, K12); the tail carries them in its own step of 3.9 and
+          // none until then. Mirrors the desktop.
           const zone =
-            scope === 'series'
+            scope === 'series' || scope === 'occurrence'
               ? carriedZoneOf(ev, cals.find((c) => c.id === ev.calendar_id))
               : undefined;
           return {
@@ -1585,6 +1587,9 @@ export default function EventEditorModal({
             rowsOf: async (copy) => (await readSeriesRows(copy, slot, getSeriesRows)).rows,
             device: deviceZoneFacts(deviceZone, []),
           });
+          // Every copy's occurrence stands on the zones already and nothing
+          // else changed: there is nothing to ask (3.9c).
+          if (occurrenceOffer(plan, occurrences, after).silent) return false;
         }
         // The question itself, in a native alert, before the carry screen
         // opens (Toni, 2026-11-30: the question native, the screen only for
@@ -1595,9 +1600,9 @@ export default function EventEditorModal({
           plan,
           offer: carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts, copyZones, after, occurrences),
           scope,
-          zonesTo: zonesMovedTo(zoneMove) ?? (copyZones ? (after.zone ?? null) : null),
-          // A single's edge without a zone is on the device's clock (E10).
-          ownClock: copyZones !== null && !copyZones.question.repeats,
+          // A single's or an occurrence's edge without a zone is on the
+          // device's clock (E10).
+          ...carryZonesNamed({ zoneMove, copyZones, occurrences, after }),
           calendarName: (id) => cals.find((c) => c.id === id)?.name ?? id,
           t,
         });
@@ -2685,7 +2690,9 @@ export default function EventEditorModal({
             created,
             'occurrence',
             occurrenceWriteKind.occurrence,
-            undefined,
+            // The zones it was written with, as the in-place branch hands
+            // them over (3.9c). Mirrors the desktop.
+            { ...created, tzid: savedZones.tzid, end_tzid: savedZones.end_tzid },
             null,
             carvedFollowUp,
           )

@@ -7,6 +7,7 @@ import {
   futureCarryRow,
   invitationLocked,
   occurrenceCarryFor,
+  occurrenceWrites,
   organizerOf,
   inviteWayOf,
   planCarry,
@@ -46,7 +47,7 @@ import {
   deviceZoneName,
   zoneRefusalText,
   zoneVerdictFor,
-  zonesMovedTo,
+  carryZonesNamed,
   type CopyZonesAsked,
   type OccurrenceCopiesAsked,
   type ZoneCarry,
@@ -302,11 +303,11 @@ export function EventGroupCarryDialog({
   }, [outcome, lossAsk, busy]);
 
   // A series' zone carried to its copies (stage 13), or the event's own
-  // zones (3.9a): the offer from each copy's verdict as read before the
-  // dialog opened.
-  const zonesTo = useMemo(
-    () => zonesMovedTo(zoneMove) ?? (copyZones ? (after.zone ?? null) : null),
-    [zoneMove, copyZones, after.zone],
+  // zones (3.9a) or its occurrence's (3.9c): the offer from each copy's
+  // verdict as read before the dialog opened.
+  const { zonesTo, ownClock } = useMemo(
+    () => carryZonesNamed({ zoneMove, copyZones, occurrences, after }),
+    [zoneMove, copyZones, occurrences, after],
   );
   const offer = useMemo(
     () =>
@@ -333,12 +334,13 @@ export function EventGroupCarryDialog({
         plan,
         offer,
         zonesTo,
-        // A single's edge without a zone is on the device's clock (E10).
-        ownClock: copyZones !== null && !copyZones.question.repeats,
+        // A single's or an occurrence's edge without a zone is on the
+        // device's clock (E10).
+        ownClock,
         calendarName,
         t,
       }),
-    [plan, offer, zonesTo, copyZones, calendarName, t],
+    [plan, offer, zonesTo, ownClock, calendarName, t],
   );
 
   // After a partial carry, only what is still outstanding.
@@ -499,6 +501,47 @@ export function EventGroupCarryDialog({
               }
               continue;
             }
+            // The core's verdict on the changed occurrence's zones for this
+            // copy, as the offer had it (3.9c).
+            const offered = occurrences?.verdicts[carryTargetKey(target)] ?? null;
+            if (!occurrenceWrites(carried.verdict, plan.changed)) {
+              // Only the zones changed, and its occurrence stands on them
+              // already or cannot take them (E11): nothing is written, and
+              // nothing carved out to keep it as it is. Already on them on a
+              // retry: its earlier write landed after all, and it counts as
+              // written. Refused: named, never retried.
+              const line = copyZonesReport({
+                verdict: carried.verdict,
+                offered,
+                copy: carried.row,
+                written: false,
+                calendar: calendarName(target.calendar_id),
+                changed: plan.changed,
+                after,
+                zonesTo,
+                t,
+              });
+              if (line) zoneLines.push(line);
+              else if (pending !== null) done += 1;
+              continue;
+            }
+            // Written without the zones, or on its calendar's default zone
+            // where it got times of day (K12): said, by its calendar, once
+            // its write stands.
+            const sayZones = () => {
+              const line = copyZonesReport({
+                verdict: carried.verdict,
+                offered,
+                copy: carried.row,
+                written: true,
+                calendar: calendarName(target.calendar_id),
+                changed: plan.changed,
+                after,
+                zonesTo,
+                t,
+              });
+              if (line) zoneLines.push(line);
+            };
             if (carried.kind === 'carve-out') {
               // The standalone first, then the skip, as the move and the
               // editors do: a create that fails leaves the copy whole, and a
@@ -533,6 +576,9 @@ export function EventGroupCarryDialog({
                 starts_at: standalone.start,
               });
               landed = true;
+              // Said once it stands: a skip that fails after it still
+              // leaves it written on these zones.
+              sayZones();
               const removed = await removeOriginalAfterCopy('skip', () =>
                 addEventExdate(carried.seriesId, carried.slot, target.calendar_id),
               );
@@ -560,6 +606,7 @@ export function EventGroupCarryDialog({
                 { ...carried.row, ...carried.zones, send_invitations: false },
                 target.calendar_id,
               );
+              sayZones();
               // Exchange may hand an occurrence written this way back as a
               // single of its own, out of its series: it joins the new rows
               // (79b). An id that still names its series never does — no

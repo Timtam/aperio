@@ -538,7 +538,12 @@ der Zeitzone ihres Randes:
   (CalDAV, iCloud, Google), hat der Editor beide Knöpfe für die Zeitzonen.
   Sonst (Exchange, lokale Kalender) nennen die Lesefelder **Zeitzone Beginn**
   und **Zeitzone Ende** die Zeitzone der Serie und sagen, dass sie sich unter
-  **Ganze Serie** oder **Diesen und alle folgenden** ändern lässt. Verschickst du die Einladungen einer
+  **Ganze Serie** oder **Diesen und alle folgenden** ändern lässt.
+  In einer Termingruppe bekommen die Kopien eine hier gewählte Zeitzone, wenn
+  du die Änderung mitziehst, jede an ihrem Termin, der diesem entspricht (siehe
+  [Derselbe Termin in mehreren
+  Kalendern](#derselbe-termin-in-mehreren-kalendern)).
+  Verschickst du die Einladungen einer
   Besprechung selbst, bietet Aperio die Aktualisierung auch an, wenn sich nur
   die Zeitzone geändert hat.
 - **Diesen und alle folgenden** steht zuerst in den Zeitzonen der Serie. Mit
@@ -710,8 +715,20 @@ seiner Serie geändert; sonst wird es aus der Serie geschnitten und ein
 Einzeltermin an seine Stelle gesetzt. Eine Kopie, die ein einzelner Termin um
 diese Zeit ist, wird als dieser Termin geändert. Hat eine Kopie dort keinen
 Termin (ihre Serie hat dort kein Vorkommen, oder sie ist ein einzelner Termin an
-einem anderen Tag), wird sie einmal genannt und bleibt, wie sie ist. Bei
-**diesem und allen folgenden** wird die Serie jeder Kopie an derselben Stelle
+einem anderen Tag), wird sie einmal genannt und bleibt, wie sie ist.
+Eine Zeitzone, die Sie für dieses Vorkommen gewählt haben, geht mit: Das
+Vorkommen der Kopie bekommt sie, wo ihr Kalender einem Vorkommen in seiner
+Serie eine eigene Zeitzone lässt, und eine einzelne Kopie, wo ihr Kalender sie
+speichern kann. Eine Kopie, deren Vorkommen aus der Serie geschnitten wird,
+bleibt auf den Zeitzonen ihrer Serie, ebenso eine, deren Kalender ein Vorkommen
+auf der Zeitzone der Serie hält, und eine einzelne Kopie, deren Kalender die
+Zeitzone nicht speichern kann, behält ihre eigene; jede bekommt die übrigen
+Änderungen, und Aperio nennt sie mit dem Grund, bevor Sie entscheiden. Hat sich
+nur die Zeitzone geändert, bleibt eine solche Kopie, wie sie ist. Bekommt das
+Vorkommen eine Uhrzeit und kann eine herausgelöste oder eine einzelne Kopie
+seine Zeitzonen nicht nehmen, stehen ihre Uhrzeiten auf der Zeitzone, die ein
+neuer Termin in ihrem Kalender bekommt, und Aperio nennt diese Zeitzone.
+Bei **diesem und allen folgenden** wird die Serie jeder Kopie an derselben Stelle
 geteilt — die früheren Vorkommen bleiben unangetastet, die späteren tragen die
 Änderung. Läuft eine Kopie in einem anderen Takt (zweiwöchentlich gegen
 wöchentlich), wird sie an ihrem eigenen nächsten Vorkommen geteilt; hat sie ab

@@ -295,6 +295,7 @@ describe('the carry question as one native alert', () => {
     const asked = (first: string, second: string) => ({
       slotAllDay: false,
       kinds: { [key(inPlace)]: first, [key(none)]: second },
+      verdicts: {},
     });
     const offer = carryOfferOf(plan, 'occurrence', false, null, null, { all_day: false }, asked('in-place', 'no_occurrence'));
     expect(offer?.targets).toEqual([inPlace]);
@@ -320,6 +321,47 @@ describe('the carry question as one native alert', () => {
     expect(said.message).toContain('Die Kopie in Arbeit hat keinen Termin, der diesem entspricht');
     // Which occurrences it was about, as the desktop says it there too.
     expect(said.message.endsWith(de('dialogs.eventGroupCarry.scopeOccurrence'))).toBe(true);
+  });
+
+  // 3.9c: the zones of "Nur diesen Termin" travel; a copy whose calendar
+  // keeps its occurrence on the series' zone is named with its reason, and
+  // still gets the other changes (K5, E11).
+  it('names the zones of "Nur diesen Termin", and a copy that does not get them, in the alert', async () => {
+    const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
+    const takes = copy('a');
+    const keeps = copy('b');
+    const LONDON = { tzid: 'Europe/London', end_tzid: 'Europe/London' };
+    const plan: Plan = {
+      changed: ['start_zone', 'end_zone', 'title'],
+      targets: [takes, keeps],
+      skipped: [],
+      worth_carrying: true,
+    };
+    const offer = carryOfferOf(plan, 'occurrence', false, null, null, { all_day: false, zone: LONDON }, {
+      slotAllDay: false,
+      kinds: { [key(takes)]: 'in-place', [key(keeps)]: 'in-place' },
+      verdicts: {
+        [key(takes)]: { outcome: 'changed', ...LONDON },
+        [key(keeps)]: { outcome: 'refused', reason: 'occurrence_zone' },
+      },
+    } as never);
+    expect(offer?.targets).toEqual([takes, keeps]);
+    const lines = carryQuestion({
+      plan,
+      offer,
+      scope: 'occurrence',
+      zonesTo: LONDON,
+      ownClock: true,
+      calendarName,
+      t: de,
+    }).message.split('\n');
+    expect(lines[0]).toContain('Die Änderung (Zeitzone: London, Titel) mitziehen?');
+    expect(lines[0]).toContain('Eine Kopie bekommt die Zeitzone nicht.');
+    expect(lines).toContain('Die Kopie in Arbeit');
+    expect(lines).toContain('Die Kopie in Familie');
+    expect(lines).toContain(
+      'Die Kopie in Familie bekommt die Zeitzone nicht: dieser Kalender hält einen Termin einer Serie auf der Zeitzone der Serie.',
+    );
   });
 
   it('only says so when no copy can take the change: nothing to ask', async () => {

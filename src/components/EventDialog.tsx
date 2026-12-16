@@ -120,6 +120,7 @@ import {
   copyZonesBeforeOffer,
   copyZonesOffer,
   occurrenceCopiesBeforeOffer,
+  occurrenceOffer,
   seriesAllDayOf,
   zonesAroundSave,
   type CopyZonesAsked,
@@ -841,10 +842,11 @@ export function EventDialog({
     ): Promise<boolean> => {
       const fieldsOf = (ev: CalendarEvent): CarryableFields => {
         // The event's own zones travel for "Ganze Serie" (a single's save is
-        // one, 3.9a: E12, E7, T10); the other scopes carry them in their
-        // own steps of 3.9 and none until then.
+        // one, 3.9a: E12, E7, T10) and for "Nur diesen Termin" (3.9c: K5,
+        // E11, K12); the tail carries them in its own step of 3.9 and none
+        // until then.
         const zone =
-          scope === 'series'
+          scope === 'series' || scope === 'occurrence'
             ? carriedZoneOf(ev, calendars.find((c) => c.id === ev.calendar_id))
             : undefined;
         return {
@@ -989,6 +991,9 @@ export function EventDialog({
             rowsOf: async (copy) => (await readSeriesRows(copy, slot, getSeriesRows)).rows,
             device: deviceZoneFacts(deviceZoneName(), []),
           });
+          // Every copy's occurrence stands on the zones already and nothing
+          // else changed: there is nothing to ask (3.9c).
+          if (occurrenceOffer(plan, occurrences, after).silent) return false;
         }
         // An occurrence edit and a "this and all following" edit both leave a
         // NEW row behind, outside the group. The copies the carry makes are
@@ -3379,7 +3384,9 @@ export function EventDialog({
                   created,
                   'occurrence',
                   occIso,
-                  undefined,
+                  // The zones it was written with, as the in-place branch
+                  // hands them over (3.9c).
+                  { ...created, ...occurrenceZones },
                   null,
                   carvedFollowUp,
                 ))

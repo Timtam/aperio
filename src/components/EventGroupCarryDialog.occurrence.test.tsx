@@ -161,10 +161,18 @@ afterEach(() => {
   updatedAs.current = null;
   updateLost.current = null;
   delete (CALENDARS[1] as { stores_occurrence_exceptions?: boolean }).stores_occurrence_exceptions;
+  delete (CALENDARS[1] as { occurrence_zone?: boolean }).occurrence_zone;
 });
 
+type Fields = typeof STOOD & { zone?: { tzid: string | null; end_tzid: string | null } };
+
 async function open(
-  options: { after?: typeof MOVED; occurrence?: string; occurrences?: OccurrenceCopiesAsked | null } = {},
+  options: {
+    before?: Fields;
+    after?: Fields;
+    occurrence?: string;
+    occurrences?: OccurrenceCopiesAsked | null;
+  } = {},
 ) {
   const { EventGroupCarryDialog } = await import('./EventGroupCarryDialog');
   render(
@@ -173,7 +181,7 @@ async function open(
       onClose={() => {}}
       group={GROUP}
       anchor={{ calendar_id: 'work', event_id: 'ev-a' }}
-      before={STOOD}
+      before={options.before ?? STOOD}
       after={options.after ?? MOVED}
       scope="occurrence"
       occurrence={options.occurrence ?? OCCURRENCE}
@@ -368,7 +376,7 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
 
   it('names such a copy in the offer, which can only close where it is the only one (K11)', async () => {
     const key = carryTargetKey({ calendar_id: 'private', event_id: 'ev-b' });
-    await open({ occurrences: { slotAllDay: false, kinds: { [key]: 'no_occurrence' } } });
+    await open({ occurrences: { slotAllDay: false, kinds: { [key]: 'no_occurrence' }, verdicts: {} } });
     expect(await screen.findByText(/Keine Kopie kann die Änderung bekommen|No copy can take the change/)).toBeTruthy();
     expect(
       screen.getByText(/Die Kopie in Privat hat keinen Termin, der diesem entspricht|The copy in Privat has no occurrence matching this one/),
@@ -423,5 +431,160 @@ describe('EventGroupCarryDialog → "only this occurrence" to a copy', () => {
     expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
     expect(calls('update_event')).toHaveLength(0);
     expect(calls('create_event')).toHaveLength(0);
+  });
+});
+
+describe('EventGroupCarryDialog → the zone of "only this occurrence" (3.9c: K5, E11, K12)', () => {
+  // The changed occurrence stood on the device's clock and now stands on
+  // London's, both edges.
+  const NO_ZONE = { ...STOOD, zone: { tzid: null, end_tzid: null } };
+  const LONDON = { tzid: 'Europe/London', end_tzid: 'Europe/London' };
+  const keepsOwn = (zone: boolean) => {
+    Object.assign(CALENDARS[1], { stores_occurrence_exceptions: true, ...(zone ? { occurrence_zone: true } : {}) });
+  };
+  const line = (pattern: RegExp) => announced.find((said) => pattern.test(said));
+
+  it("writes the zones onto the copy's occurrence where its calendar keeps an occurrence's own (E11)", async () => {
+    keepsOwn(true);
+    await carry({ before: NO_ZONE, after: { ...STOOD, zone: LONDON } });
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const event = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    expect(event.id).toBe(overrideIdFor('ev-b', OCCURRENCE));
+    expect(event.tzid).toBe('Europe/London');
+    expect(event.end_tzid).toBe('Europe/London');
+    // Its times stay: only the zones changed.
+    expect(event.start).toBe(OCCURRENCE);
+    await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
+  });
+
+  it("writes the other changes without the zones where its calendar keeps it on its series' zone, and says so (E11)", async () => {
+    keepsOwn(false);
+    await carry({ before: NO_ZONE, after: { ...MOVED, zone: LONDON } });
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const event = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    expect(event.start).toBe(MOVED.start);
+    expect(event.tzid).toBeNull();
+    const said = /Die Kopie in Privat wurde ohne die Zeitzone geändert: dieser Kalender hält einen Termin einer Serie auf der Zeitzone der Serie\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+    expect(line(said)).toMatch(/^Eine Kopie aktualisiert\./);
+  });
+
+  it('writes nothing where only the zones changed and its calendar cannot take them: named, never retried', async () => {
+    keepsOwn(false);
+    await carry({ before: NO_ZONE, after: { ...STOOD, zone: LONDON } });
+    const said = /Die Kopie in Privat wurde nicht geändert: dieser Kalender hält einen Termin einer Serie auf der Zeitzone der Serie\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+    // Not counted as written, and its occurrence not written as it is.
+    expect(line(said)).toMatch(/^0 Kopien aktualisiert\./);
+    expect(calls('update_event')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
+  });
+
+  it("carves an occurrence out on its series' zones, and says it changed without the new ones (K9, E6)", async () => {
+    await carry({ before: NO_ZONE, after: { ...MOVED, zone: LONDON } });
+    await waitFor(() => expect(calls('add_event_exdate')).toHaveLength(1));
+    const request = (calls('create_event')[0][1] as { request: Record<string, unknown> }).request;
+    expect(request.start).toBe(MOVED.start);
+    expect(request.tzid).toBeNull();
+    const said = /Die Kopie in Privat wurde ohne die Zeitzone geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+  });
+
+  it('cuts nothing out where only the zones changed and the copy\'s calendar carves occurrences out (K9)', async () => {
+    await carry({ before: NO_ZONE, after: { ...STOOD, zone: LONDON } });
+    const said = /Die Kopie in Privat wurde nicht geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+    expect(line(said)).toMatch(/^0 Kopien aktualisiert\./);
+    expect(calls('create_event')).toHaveLength(0);
+    expect(calls('add_event_exdate')).toHaveLength(0);
+    expect(calls('update_event')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /erneut|again/i })).toBeNull();
+  });
+
+  it('says a carved-out copy without the zones even where leaving its occurrence out failed after (277)', async () => {
+    skipFails.current = { code: 'forbidden', message: 'server-refused: 403' };
+    await carry({ before: NO_ZONE, after: { ...MOVED, zone: LONDON } });
+    await waitFor(() => expect(calls('group_events')).toHaveLength(1));
+    const said = /Die Kopie in Privat wurde ohne die Zeitzone geändert: dieser Kalender löst einen einzeln geänderten Termin als eigenen Termin aus der Serie heraus\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+    expect(line(said)).toMatch(/^Eine Kopie aktualisiert\./);
+  });
+
+  it("says a single the offer put on a new event's zone with it, where it stands there when written (K12)", async () => {
+    // An earlier pass wrote it there and its answer was lost: asked again,
+    // it stands on the zones, and only the offer's verdict knows why.
+    const key = carryTargetKey({ calendar_id: 'private', event_id: 'ev-b' });
+    copyRow.current = {
+      ...COPY,
+      recurrence: null,
+      start: OCCURRENCE,
+      end: '2026-08-24T09:00:00.000Z',
+      tzid: 'Europe/Berlin',
+      end_tzid: 'Europe/Berlin',
+    };
+    await carry({
+      before: NO_ZONE,
+      after: { ...NO_ZONE, title: 'Wochenplanung neu' },
+      occurrences: {
+        slotAllDay: false,
+        kinds: { [key]: 'single' },
+        verdicts: {
+          [key]: { outcome: 'onDefault', tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin', reason: 'zone_not_storable' },
+        },
+      },
+    });
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    const said = /Ihre Uhrzeiten stehen auf Berlin, wie bei einem neuen Termin dort\./;
+    await waitFor(() => expect(line(said)).toBeDefined());
+    expect(line(said)).toMatch(/Die Kopie in Privat wurde ohne die Zeitzone geändert: /);
+  });
+
+  it('counts an occurrence whose zones landed with the answer lost as written on the retry', async () => {
+    keepsOwn(true);
+    updateLost.current = { code: 'network', message: 'connection reset' };
+    await carry({ before: NO_ZONE, after: { ...STOOD, zone: LONDON } });
+    expect(await screen.findByText(/Nicht geändert: Privat|Not changed: Privat/)).toBeTruthy();
+    // The write landed: the copy is the series again, its occurrence kept
+    // changed on London's clock.
+    const written = (calls('update_event')[0][1] as { event: Record<string, unknown> }).event;
+    copyRow.current = null;
+    seriesRows.current = [written];
+    fireEvent.click(screen.getByRole('button', { name: /erneut|again/i }));
+    await waitFor(() => expect(announced.at(-1)).toBe('Eine Kopie aktualisiert.'));
+    expect(calls('update_event')).toHaveLength(1);
+  });
+
+  it('names the zones in the question by their city', async () => {
+    const key = carryTargetKey({ calendar_id: 'private', event_id: 'ev-b' });
+    await open({
+      before: NO_ZONE,
+      after: { ...STOOD, zone: LONDON },
+      occurrences: {
+        slotAllDay: false,
+        kinds: { [key]: 'in-place' },
+        verdicts: { [key]: { outcome: 'changed', ...LONDON } },
+      },
+    });
+    expect(await screen.findByText(/Zeitzone: London/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /mitziehen|carry over/i })).toBeTruthy();
+  });
+
+  it('names a copy that does not get the zones with its reason, and only closes where nothing else changed', async () => {
+    const key = carryTargetKey({ calendar_id: 'private', event_id: 'ev-b' });
+    await open({
+      before: NO_ZONE,
+      after: { ...STOOD, zone: LONDON },
+      occurrences: {
+        slotAllDay: false,
+        kinds: { [key]: 'in-place' },
+        verdicts: { [key]: { outcome: 'refused', reason: 'occurrence_zone' } },
+      },
+    });
+    expect(
+      (await screen.findByText(/Keine Kopie kann die Änderung bekommen/)).textContent,
+    ).toBe(
+      'Keine Kopie kann die Änderung bekommen. Die Kopie in Privat bekommt die Zeitzone nicht: dieser Kalender hält einen Termin einer Serie auf der Zeitzone der Serie.',
+    );
+    expect(screen.queryByRole('button', { name: /mitziehen|carry over/i })).toBeNull();
   });
 });

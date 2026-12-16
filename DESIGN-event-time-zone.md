@@ -60,8 +60,8 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8, 3.9a und 3.9b sind
-gebaut (3.7 in 3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind 3.9c bis
+geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8 und 3.9a bis 3.9c
+sind gebaut (3.7 in 3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind
 3.9d, 3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
@@ -4036,7 +4036,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     Einzeltermin stand (E6, T9).
   - **Das Angebot (`zoneOffer`) und die Namen der Felder** lernen das
     Urteil über ein Vorkommen erst mit 3.9, wo die Dialoge es zum ersten
-    Mal zeigen; ohne Aufrufer wäre ihre Form geraten.
+    Mal zeigen; ohne Aufrufer wäre ihre Form geraten. Seit 3.9c tun sie es
+    (`occurrenceOffer`, `carryZonesNamed`).
   - **Lässt sich die Zeile eines Vorkommens nicht bauen** (ein Zeitpunkt,
     der keiner ist, auch der Platz des geänderten Termins oder der Beginn
     eines Einzeltermins), schreibt das Mitziehen nichts (`unreadable`); seit
@@ -4149,7 +4150,8 @@ es ändern):
     Titel, Ort und Beschreibung, wie 3.8c es im Rest tut (K12 sinngemäß;
     der Kern antwortet `a_series`).
   - **Die Zonen reisen nur bei „Ganze Serie“:** Die anderen Umfänge
-    bekommen sie mit ihren Schritten (3.9b bis 3.9d).
+    bekommen sie mit ihren Schritten („Nur diesen Termin“ seit 3.9c, der
+    Rest mit 3.9d).
   - **Eine Serie, die erst in diesem Speichern eine wurde,** hatte keinen
     Beginn, den `zone_carry` mitnehmen könnte; der Kern überlässt ihm eine
     Serie als Kopie trotzdem (`unchanged`). Sie wird darum wie in K4
@@ -4238,7 +4240,7 @@ herausgelöst (das Auslassen dort, nicht am Platz des Termins), und ein
 Einzeltermin in der Nähe als dieser Einzeltermin (K10). Eine Kopie, die
 erst beim Schreiben keinen Termin dort hat, nennt der Bericht, ohne
 „Erneut versuchen“. Die Zonen bleiben die, auf denen das Vorkommen stand;
-die Zone bei „Nur diesen Termin“ kommt mit 3.9c. Neue Sätze:
+die Zone bei „Nur diesen Termin“ kam mit 3.9c. Neue Sätze:
 `noOccurrence`, `noOccurrenceCount`, `unreadable`. Die Hilfe sagt es unter
 „Auch bei Serien, und in jedem Umfang“. Ohne Rückfrage festgelegt (Toni
 kann es ändern):
@@ -4278,6 +4280,62 @@ nicht nur dem Screenreader, und seine Frage, wenn keine Kopie die Änderung
 bekommen kann, sagt wie der Computer, dass sie nur dieses eine Vorkommen
 betrifft. Nach Runde 3 Schluss (Abbruchregel: Runden 2 und 3 brachten nur
 Folgen der vorigen).
+
+**3.9c gebaut, die Zone bei „Nur diesen Termin“ (K5, E11, K12):** Beide
+Editoren geben bei „Nur diesen Termin“ die Zonen des Vorkommens vor und
+nach dem Speichern mit (`carriedZoneOf`; herausgelöst die, mit denen der
+neue Termin geschrieben wurde). Vor dem Angebot hält
+`occurrenceCopiesBeforeOffer` neben der Art jeder Kopie das Urteil des
+Kerns über die Zonen ihres Vorkommens fest (`verdicts`). Das Angebot
+(`occurrenceOffer`) schreibt eine Kopie, deren Vorkommen etwas bekommt
+(`occurrenceWrites`: ein anderes Feld als die Zonen, oder Zonen). Eine,
+deren Kalender die Zone nicht nimmt, nennt es mit dem Grund
+(`zoneRefusedOthers`; herausgelöst `carved_out`, in der Serie auf deren
+Zone `occurrence_zone`, E11; ein Einzeltermin mit dem Grund seines
+Kalenders). Eine Kopie, die mit dem Termin Uhrzeiten bekommt, seine Zonen
+aber nicht nehmen kann (herausgelöst, oder ein Einzeltermin), nennt es mit
+der Zone eines neuen Termins, auf der sie dann steht (K12). Steht das
+Vorkommen jeder Kopie schon auf den Zonen (auch in einem Kalender ohne
+Zonen, K7), hat sich sonst nichts geändert, wurde keine übersprungen und
+hat jede dort einen Termin, fragt der Editor nichts. Die Frage nennt die
+Zonen mit ihrer Stadt (`carryZonesNamed`). Das Mitziehen schreibt die
+Zonen des Urteils und sagt im Bericht, wo eine Kopie ohne sie geändert
+wurde (`changedWithoutZone`) oder nicht geändert (`notChangedReason`).
+Keine neuen Sätze. Die Hilfe sagt es unter „Auch bei Serien, und in jedem
+Umfang“ und bei „Nur diesen Termin“ unter den Zonen. Ohne Rückfrage
+festgelegt (Toni kann es ändern):
+  - **Eine Kopie, deren Vorkommen die Zone nicht nehmen kann, bekommt die
+    übrigen Änderungen,** wie bei „Ganze Serie“ (146a, K4). Ihr Satz endet
+    nach dem Grund, ohne „Ihre Zeiten bleiben“: Ihr Vorkommen bekommt die
+    Zeiten des geänderten.
+  - **Hat sich nur die Zone geändert, schreibt eine solche Kopie nichts**
+    und wird im Bericht als „nicht geändert“ mit dem Grund genannt, nie zum
+    Wiederholen. Herausgelöst wird sie dafür nicht: Ein herausgelöster
+    Termin, der aussieht wie das Vorkommen, wäre nur eine Zeile mehr.
+  - **Ein Vorkommen liest „keine Zone“ wie ein Einzeltermin** (E10): In der
+    Frage heißt ein Rand ohne Zone „keine eigene“, nicht UTC.
+  - **Eine übersprungene Kopie zählt nur dort zu denen ohne Zone, wo sich
+    eine Zone geändert hat** oder der Termin Uhrzeiten auf einer bekam
+    (Prüfrunde 1); sonst ist sie nur übersprungen.
+  - **Eine Kopie ohne Termin dort lässt die Frage stehen,** auch wo jede
+    andere schon auf den Zonen steht: Sie wird einmal genannt (K11).
+  - **Ein zweiter Versuch zählt ein Vorkommen, das schon auf den Zonen
+    steht, als geschrieben,** wie bei „Ganze Serie“: Es war offen, also kam
+    das Schreiben des vorigen Durchgangs an.
+  - **Die Urteile reisen mit den Arten** (`OccurrenceCopiesAsked`), als
+    reine Daten. Der Dialog fragt beim Schreiben jede Kopie noch einmal und
+    nimmt das Urteil des Angebots nur für den Bericht (ein Einzeltermin auf
+    der Zone eines neuen Termins nach verlorener Antwort, K12).
+
+Prüfrunde 1 von 3.9c brachte nur Kleines: Der Satz zu einer
+herausgelösten Kopie ohne die Zone fehlte im Bericht, wenn das Auslassen
+ihres Vorkommens danach scheiterte. Jetzt sagt ihn das Mitziehen, sobald
+ihr Schreiben steht. Bekam der Termin Uhrzeiten, zählt eine übersprungene
+Kopie zu denen ohne Zone, wie bei „Ganze Serie“. Hilfe, TODO und Kommentare
+nennen auch den Einzeltermin, der die Zone nicht bekommt, und dazu kamen
+Tests, die die Übergabe der geschriebenen Zonen nach dem Herauslösen und
+das Urteil des Angebots im Bericht festhalten. Nach Runde 1 Schluss
+(Abbruchregel: kein mittlerer Befund, kein Verhaltensfehler).
 
 ## Fallen, die still etwas kaputt machen würden
 

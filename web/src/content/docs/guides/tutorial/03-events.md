@@ -495,7 +495,12 @@ the time zone of its edge:
   (CalDAV, iCloud, Google), the editor has both time zone buttons. Otherwise
   (Exchange, local calendars) the read-only fields **Start time zone** and
   **End time zone** name the series' time zone and say that it can be
-  changed under **Whole series** or **This and all following**. Where you send a meeting's invitations
+  changed under **Whole series** or **This and all following**.
+  In an event group, the copies get a time zone chosen here when you carry the
+  change, each at its occurrence that stands for this one (see [The same
+  appointment in several
+  calendars](#the-same-appointment-in-several-calendars)).
+  Where you send a meeting's invitations
   yourself, Aperio offers the update also when only the time zone changed.
 - **This and all following** stands in the series' time zones at first.
   With **Start time zone** and **End time zone** you choose others, as for the
@@ -652,7 +657,19 @@ calendar keeps changed occurrences, that occurrence is changed inside its
 series; elsewhere it is cut out of its series and a standalone event put in its
 place. A copy that is a single appointment near that time is changed as that
 single. A copy with no occurrence there (its series has none, or it is a single
-on another day) is named once and left as it is. Choose **this and all following** and each copy's series
+on another day) is named once and left as it is.
+A time zone you chose for this occurrence goes with it: the copy's occurrence
+gets it where its calendar keeps an occurrence's own time zone inside the
+series, and a single copy where its calendar can store it. A copy whose
+occurrence is cut out of its series stays on its series' time zones, as does
+one whose calendar keeps an occurrence on the series' time zone, and a single
+copy whose calendar cannot store the time zone keeps its own; each gets the
+other changes, and Aperio names it with the reason before you decide. If only
+the time zone changed, such a copy stays as it is. If the occurrence got a time
+of day and a copy cut out of its series, or a single copy, cannot take its time
+zones, the copy gets its times on the time zone a new appointment gets in its
+calendar, and Aperio names that time zone.
+Choose **this and all following** and each copy's series
 is split at the same point — the earlier occurrences stay untouched, the later
 ones carry the change. A copy running to a different pattern (fortnightly
 against weekly) is split at its OWN next occurrence; a copy with none left from

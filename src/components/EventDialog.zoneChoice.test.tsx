@@ -7,6 +7,8 @@ import {
   carryTargetKey,
   fieldInstant,
   occurrenceOfSeries,
+  overrideIdFor,
+  planCarry,
   seriesClockChange,
   zoneAppliedSeries,
   type CarryableFields,
@@ -52,6 +54,9 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
      *  settles. */
     privateRows: unknown[];
     privateGate: Promise<void> | null;
+    /** What `create_event` answers besides the request, where a provider
+     *  hands the new event back changed. */
+    createdOver: Record<string, unknown> | null;
   } = {
     groups: [],
     seriesRows: [],
@@ -59,6 +64,7 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
     eventGate: null,
     privateRows: [],
     privateGate: null,
+    createdOver: null,
   };
   /** What each `update_event` answers, in order; then the event as sent. */
   const answers: Array<(event: unknown) => Promise<unknown>> = [];
@@ -71,7 +77,7 @@ const { invokeMock, onFile, answers, announced, announce, openEventGroupCarry } 
     }
     if (command === 'create_event') {
       const request = (payload as { request: Record<string, unknown> }).request;
-      return Promise.resolve({ ...request, id: 'created-1' });
+      return Promise.resolve({ ...request, id: 'created-1', ...(onFile.createdOver ?? {}) });
     }
     if (command === 'get_series_rows') {
       return Promise.resolve({ rows: onFile.seriesRows, reach: { kind: 'complete' } });
@@ -167,6 +173,7 @@ afterEach(() => {
   onFile.eventGate = null;
   onFile.privateRows = [];
   onFile.privateGate = null;
+  onFile.createdOver = null;
   answers.length = 0;
   announced.length = 0;
   vi.restoreAllMocks();
@@ -1132,7 +1139,127 @@ describe('EventDialog → the carry to the group after a zone change (143a)', ()
         [carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' })]: 'carve-out',
         [carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-tue' })]: 'no_occurrence',
       },
+      // No zone changed: the copy's occurrence stands as it is (3.9c).
+      verdicts: {
+        [carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' })]: { outcome: 'unchanged' },
+      },
     });
+  });
+
+  // 3.9c (K5, E11, K12): a zone picked for "Nur diesen Termin" travels, and
+  // each copy's occurrence is asked of it before the offer.
+  it.each([
+    [
+      'kept inside its series, on a zone of its own (E11)',
+      { stores_occurrence_exceptions: true, occurrence_zone: true },
+      { outcome: 'changed', tzid: 'Europe/London', end_tzid: 'Europe/London' },
+    ],
+    [
+      // Its calendar takes a zone picked for one occurrence, and carves it
+      // out to keep it.
+      'carved out of it (K9)',
+      { stores_occurrence_exceptions: false, occurrence_zone: true },
+      { outcome: 'refused', reason: 'carved_out' },
+    ],
+  ])('hands over the zone picked for "Nur diesen Termin" and each copy\'s verdict, %s', async (_how, keeps, verdict) => {
+    deviceInBerlin();
+    const calendar = CALENDARS[0] as unknown as Record<string, unknown>;
+    Object.assign(calendar, keeps);
+    try {
+      inGroup();
+      onFile.events['ev-utc'] = UTC_SERIES;
+      const WEDNESDAY = '2026-11-25T23:30:00.000Z';
+      await open(occurrenceOfSeries(UTC_SERIES, WEDNESDAY) as unknown as CalendarEvent);
+      await settle();
+      await pick('London', 'London');
+      await settle();
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const { scope, before, after, occurrences } = openEventGroupCarry.mock.calls[0][0] as {
+        scope: string;
+        before: CarryableFields;
+        after: CarryableFields;
+        occurrences: { verdicts: Record<string, unknown> } | null;
+      };
+      expect(scope).toBe('occurrence');
+      expect(before.zone).toEqual({ tzid: null, end_tzid: null });
+      expect(after.zone).toEqual({ tzid: 'Europe/London', end_tzid: 'Europe/London' });
+      expect(occurrences?.verdicts).toEqual({ [COPY_KEY]: verdict });
+    } finally {
+      delete calendar.stores_occurrence_exceptions;
+      delete calendar.occurrence_zone;
+    }
+  });
+
+  it.each([
+    ['kept inside', true],
+    ['carved out', false],
+  ])('names no end zone for "Nur diesen Termin" where the series stores none at its end, %s', async (_how, inside) => {
+    deviceInBerlin();
+    const calendar = CALENDARS[0] as unknown as Record<string, unknown>;
+    Object.assign(calendar, { stores_occurrence_exceptions: inside, occurrence_zone: true });
+    try {
+      const LONDON_SERIES = { ...UTC_SERIES, tzid: 'Europe/London', end_tzid: '' } as unknown as CalendarEvent;
+      inGroup({ ...LONDON_SERIES, id: 'ev-copy' } as CalendarEvent);
+      // A provider that hands the carved-out event back without its zones:
+      // measured by the zones written, not by its answer.
+      if (!inside) onFile.createdOver = { tzid: null, end_tzid: null };
+      onFile.events['ev-utc'] = LONDON_SERIES;
+      const WEDNESDAY = '2026-11-25T23:30:00.000Z';
+      await open(occurrenceOfSeries(LONDON_SERIES, WEDNESDAY) as unknown as CalendarEvent);
+      await settle();
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), {
+        target: { value: 'Abendrunde neu' },
+      });
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const { before, after, group, anchor } = openEventGroupCarry.mock.calls[0][0] as {
+        before: CarryableFields;
+        after: CarryableFields;
+        group: Parameters<typeof planCarry>[0];
+        anchor: Parameters<typeof planCarry>[1];
+      };
+      // Only the title changed: no zone, at either edge.
+      expect(planCarry(group, anchor, before, after, () => true, (_cal, ev) => ev).changed).toEqual(['title']);
+    } finally {
+      delete calendar.stores_occurrence_exceptions;
+      delete calendar.occurrence_zone;
+    }
+  });
+
+  it('opens no carry for "Nur diesen Termin" where every copy stands on the zone picked already', async () => {
+    deviceInBerlin();
+    const calendar = CALENDARS[0] as unknown as Record<string, unknown>;
+    Object.assign(calendar, { stores_occurrence_exceptions: true, occurrence_zone: true });
+    try {
+      const WEDNESDAY = '2026-11-25T23:30:00.000Z';
+      inGroup();
+      onFile.events['ev-utc'] = UTC_SERIES;
+      // The copy's Wednesday stands on London's clock already.
+      onFile.seriesRows = [
+        {
+          ...(occurrenceOfSeries({ ...UTC_SERIES, id: 'ev-copy' } as CalendarEvent, WEDNESDAY) as object),
+          id: overrideIdFor('ev-copy', WEDNESDAY),
+          recurrence: null,
+          tzid: 'Europe/London',
+          end_tzid: 'Europe/London',
+        },
+      ];
+      await open(occurrenceOfSeries(UTC_SERIES, WEDNESDAY) as unknown as CalendarEvent);
+      await settle();
+      await pick('London', 'London');
+      await settle();
+      save();
+      await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+      await waitFor(() => expect(calls('get_series_rows').length).toBeGreaterThan(0));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(openEventGroupCarry).not.toHaveBeenCalled();
+    } finally {
+      delete calendar.stores_occurrence_exceptions;
+      delete calendar.occurrence_zone;
+    }
   });
 });
 
