@@ -6,6 +6,7 @@ import type { Task } from '@aperio/shared';
 import {
   WITHOUT_TIMES,
   afterLanded,
+  assigneesAfterMove,
   createsInSteps,
   endsByDateOf,
   isSeriesOccurrence,
@@ -110,7 +111,14 @@ export async function moveTaskToList(
 ): Promise<Task[]> {
   const times = options.withoutTimes ? WITHOUT_TIMES : {};
   const movedParent = await updateTask(
-    { ...task, list_id: targetListId, section_id: sectionId, ...times },
+    {
+      ...task,
+      list_id: targetListId,
+      section_id: sectionId,
+      // The people of the list it leaves are not the target's.
+      assignees: assigneesAfterMove(task, targetListId),
+      ...times,
+    },
     task.list_id,
   );
   const moved = [movedParent];
@@ -123,6 +131,7 @@ export async function moveTaskToList(
           parent_id: movedParent.id,
           // A family in two sections is the same surprise as one in two lists.
           section_id: sectionId,
+          assignees: assigneesAfterMove(child, targetListId),
           ...times,
         },
         child.list_id,

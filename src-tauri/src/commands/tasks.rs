@@ -951,29 +951,9 @@ pub async fn update_task(
         // surfaces the new id naturally without any caller
         // having to translate the old id to the new one. Create
         // BEFORE delete so a half-failed move never leaves the
-        // user with nothing.
-        let new_payload = NewTask {
-            assignees: Vec::new(),
-            title: task.title.clone(),
-            description: task.description.clone(),
-            status: task.status,
-            priority: task.priority,
-            effort: task.effort,
-            scheduled_date: task.scheduled_date,
-            scheduled_time: task.scheduled_time,
-            scheduled_end_time: task.scheduled_end_time,
-            deadline_date: task.deadline_date,
-            deadline_time: task.deadline_time,
-            deadline_reminder_days: task.deadline_reminder_days,
-            recurrence: task.recurrence.clone(),
-            resurface_date: task.resurface_date,
-            series_id: task.series_id.clone(),
-            parent_id: task.parent_id.clone(),
-            section_id: None,
-            color_label: task.color_label.clone(),
-            reminders: task.reminders.clone(),
-            sound: task.sound.clone(),
-        };
+        // user with nothing. The people the editor picked from the target
+        // list's members ride along.
+        let new_payload = host_core::moves::moved_task(&task);
 
         let mut created = if target_account == LOCAL_ID {
             adapter.create_task(&task.list_id, new_payload).await?

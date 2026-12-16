@@ -2135,7 +2135,7 @@ Aperio hält zwei unabhängige Datums-Slots pro Aufgabe: `scheduled_date` (+ opt
 
 **Eigen-Identität („ich").** Um „mir / anderen / niemandem zugewiesen" zu unterscheiden, liefert jeder Adapter `current_user() -> Option<TaskUser>` (Vikunja `GET /user`); die Identität wird beim Verbinden einmal geholt und am Account abgelegt.
 
-**Capability.** ✅ Pro Adapter im Plugin-Manifest deklariert (`task_assignment: none | single | multiple`, `plugin-core/src/manifest.rs`); das UI blendet den Picker aus, wo nicht unterstützt (lokal, Google), und schaltet bei Todoist auf Einfach-Auswahl. Default ist `none` — ein Manifest, das schweigt, wird nicht mit einer Fähigkeit beliehen, deren Scheitern unsichtbar ist (dieselbe Regel wie `task_span`). `single` ist ein **eigenes** Control, kein kleineres: Desktop eine Auswahl mit „Niemand" als erster Möglichkeit, Mobile eine Radiogruppe; eine neue Wahl **ersetzt** die alte. Beim Listenwechsel kappen beide Editoren auf die **erste** Person — dieselbe, die auch der Adapter behält. Die Regel liegt einmal in `shared/taskAssignment.ts`. Bis dahin hing der Picker an `members.length > 0`, also an einer Netzwerkantwort statt an dem, was die Quelle halten kann: Todoist bot Mehrfachauswahl an, der Adapter verwarf die zweite Person beim Schreiben, und das Speichern meldete Erfolg (d5ab891e).
+**Capability.** ✅ Pro Adapter im Plugin-Manifest deklariert (`task_assignment: none | single | multiple`, `plugin-core/src/manifest.rs`); das UI blendet den Picker aus, wo nicht unterstützt (lokal, Google), und schaltet bei Todoist auf Einfach-Auswahl. Default ist `none` — ein Manifest, das schweigt, wird nicht mit einer Fähigkeit beliehen, deren Scheitern unsichtbar ist (dieselbe Regel wie `task_span`). `single` ist ein **eigenes** Control, kein kleineres: Desktop eine Auswahl mit „Niemand" als erster Möglichkeit, Mobile eine Radiogruppe; eine neue Wahl **ersetzt** die alte. Hält eine Liste nur eine Person, kappen beide Editoren auf die **erste** — dieselbe, die auch der Adapter behält (`clamp_assignees` im Kern, über `shared/taskAssignment.ts`). Beim Listenwechsel leeren beide Editoren die Personen (siehe „Verschieben in eine andere Liste“). Bis dahin hing der Picker an `members.length > 0`, also an einer Netzwerkantwort statt an dem, was die Quelle halten kann: Todoist bot Mehrfachauswahl an, der Adapter verwarf die zweite Person beim Schreiben, und das Speichern meldete Erfolg (d5ab891e).
 
 **Wem eine Aufgabe gehört — die Regel liegt im Kern.** „Ist das meine Aufgabe?"
 beantworten drei Stellen: der Erinnerungs-Planer (klingelt sie?), der
@@ -2158,6 +2158,36 @@ baut. Das ist kein Wire-Format, sondern eine **Entscheidung** — und ein
 Auseinanderlaufen wäre still in beide Richtungen: ein Telefon, das für die
 Aufgabe einer Kollegin klingelt, oder eine eigene, die nie klingelt. Nichts
 stürzt ab, nichts protokolliert.
+
+**Verschieben in eine andere Liste (Toni, 2026-12-16).** Eine Aufgabe aus der
+lokalen Liste kam im Editor in eine Vikunja-Liste, im selben Speichern mit
+Personen aus der Vikunja-Liste — angekommen ist sie ohne sie. Beide
+Programmkerne legten beim Verschieben, wo eine Seite bei einem Anbieter liegt,
+die Kopie am Ziel mit leerer Personenliste an (`assignees: Vec::new()`, beim Einführen des Feldes
+mechanisch gesetzt). Jetzt baut `host_core::moves::moved_task` diese Kopie für
+Desktop und Handy und nimmt mit, wen die gespeicherte Zeile nennt.
+
+Entschieden (Toni, „Leeren wie am Handy“): Beim Listenwechsel im Editor leert
+auch der Desktop die Personen, wie das Handy (`changeList`) es schon tat; der
+Picker bietet die Mitglieder der neuen Liste an. Vorher behielt der Desktop die
+Personen der alten Liste im Formular und schickte sie mit.
+
+Ohne Rückfrage festgelegt:
+
+- Unteraufgaben, die beim Listenwechsel mitgehen, und Ziehen oder „Verschieben“
+  im Dialog schicken keine Personen mit (`assigneesAfterMove` in
+  `shared/assigneePool.ts`): Die Personen der alten Liste sind nicht die der
+  neuen. Im Ergebnis bleibt das, wie es war — die Kerne verwarfen sie bisher —,
+  nur sagt es jetzt die Oberfläche statt des Kerns. Bleibt eine Aufgabe in
+  ihrer Liste, behält sie ihre Personen.
+- Kehrt die Liste im Editor zur eigenen Liste der Aufgabe zurück, kommen ihre
+  gespeicherten Personen wieder (beide Editoren, `assigneesAfterMove` mit der
+  geladenen Zeile). Am Desktop ändern die Pfeiltasten auf der Listenauswahl die
+  Liste bei jedem Schritt; wer an einer anderen Liste vorbeiläuft, soll dabei
+  nicht die Personen verlieren.
+- Eine Person, die in beiden Listen Mitglied ist, wird nicht von selbst
+  übernommen: Dafür müsste der Editor die Mitglieder beider Listen vergleichen.
+  Man wählt sie in der neuen Liste neu.
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 

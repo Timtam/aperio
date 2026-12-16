@@ -50,6 +50,7 @@ import {
   normalPriority,
   selectableTaskLists,
   assigneeField,
+  assigneesAfterMove,
   assigneePoolErrorMessage,
   clampAssignees,
   selfAssignOnStatusChange,
@@ -535,17 +536,18 @@ export default function TaskEditorModal({
         const secs = sectionsByList[nextListId] ?? [];
         const keep = secs.some((s) => s.id === f.sectionId);
         // A different list means a different member pool, so drop the assignees
-        // (the new list's picker re-offers from its own pool).
+        // (the new list's picker re-offers from its own pool). Back on the
+        // task's own list, its saved people return, as on the desktop.
         return {
           ...f,
           listId: nextListId,
           sectionId: keep ? f.sectionId : '',
-          assignees: [],
+          assignees: loaded ? assigneesAfterMove(loaded, nextListId) : [],
         };
       });
       if (!(nextListId in sectionsByList)) void loadSections(nextListId);
     },
-    [acted, sectionsByList, loadSections],
+    [acted, sectionsByList, loadSections, loaded],
   );
 
   const clearSlot = useCallback(
@@ -744,8 +746,8 @@ export default function TaskEditorModal({
       });
     }
   }, [pool, t]);
-  // Moving a task to a list that holds ONE assignee has to trim the form, not
-  // just the picker: the form would otherwise still carry both, the save would
+  // A list that holds ONE assignee has to trim the form, not just the
+  // picker: the form would otherwise still carry both, the save would
   // send both, and the adapter would drop one without saying so.
   useEffect(() => {
     if (assignmentMode !== 'single') return;
@@ -1292,7 +1294,12 @@ export default function TaskEditorModal({
             const row = await writeAfterLanded('subtasks', () =>
               // Without its time too, as the user answered for the family.
               updateTask(
-                { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
+                {
+                  ...child,
+                  list_id: form.listId,
+                  assignees: assigneesAfterMove(child, form.listId),
+                  ...(withoutTimes ? WITHOUT_TIMES : {}),
+                },
                 child.list_id,
               ),
             );

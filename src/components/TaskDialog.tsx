@@ -30,6 +30,7 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import {
   assigneeField,
+  assigneesAfterMove,
   type AssigneePool,
   assigneePoolErrorMessage,
   clampAssignees,
@@ -658,8 +659,8 @@ export function TaskDialog({
   // — a source that keeps a single assignee must not be asked for two, or the
   // second is dropped on write with the save still reporting success.
   const assignmentMode = taskAssignmentMode(listForSections);
-  // Moving a task to a list that holds ONE assignee has to trim the form, not
-  // just the picker: the form would otherwise still carry both, the save would
+  // A list that holds ONE assignee has to trim the form, not just the
+  // picker: the form would otherwise still carry both, the save would
   // send both, and the adapter would drop one without saying so. Keyed on the
   // mode alone — the only thing that can make an existing selection too big.
   useEffect(() => {
@@ -1670,7 +1671,12 @@ export function TaskDialog({
                 invoke<Task>('update_task', {
                   // Without its time too, as the user answered for the
                   // family (`taskTimeLossQuestion` named it).
-                  task: { ...child, list_id: form.listId, ...(withoutTimes ? WITHOUT_TIMES : {}) },
+                  task: {
+                    ...child,
+                    list_id: form.listId,
+                    assignees: assigneesAfterMove(child, form.listId),
+                    ...(withoutTimes ? WITHOUT_TIMES : {}),
+                  },
                   previousListId: child.list_id,
                 }),
               );
@@ -1847,6 +1853,11 @@ export function TaskDialog({
               // follows to another, even while that list's sections are
               // still being read, or could not be.
               update('sectionId', '');
+              // Nor do its people: the picker offers the new list's members
+              // (Toni, 2026-12-16; the phone's `changeList` does the same).
+              // Back on the task's own list, its saved people return: arrow
+              // keys on this select change the list at every step.
+              update('assignees', task ? assigneesAfterMove(task, e.target.value) : []);
             }}
             required
             // Subtasks must live in the same list as their parent

@@ -331,10 +331,13 @@ offers only what will still be there afterwards. **Vikunja** holds any number �
 the chosen people appear as a list you add to. **Todoist** holds exactly one,
 so there you get a single choice with "Nobody" as its first option: picking
 someone replaces the previous person instead of putting a second one beside
-them, which would be dropped on save. Move a task with several people to a list
-that holds one and the **first** stays — visible in the editor before you save.
-Only Vikunja and Todoist lists carry assignees; everywhere else the field is
-not shown at all.
+them, which would be dropped on save. Change the list in the editor and Aperio
+clears the people: the new list has its own members, and the editor offers
+exactly those. Pick them there and save — they arrive with the task. Go back
+to the task's own list and its people are there again. Drag a
+task to another list or move it with Move/Copy and it arrives there
+unassigned, as do its subtasks. Only Vikunja and Todoist lists carry
+assignees; everywhere else the field is not shown at all.
 
 ### Letting Aperio assign you automatically
 

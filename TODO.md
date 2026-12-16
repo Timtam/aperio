@@ -5222,6 +5222,20 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Verschoben mit Personen, angekommen ohne sie.** (Toni, 2026-12-16)
+      Eine Aufgabe aus der lokalen Liste im Editor in eine Vikunja-Liste
+      verschoben und im selben Speichern Personen der Vikunja-Liste
+      zugewiesen: Gespeichert wurde nur die Verschiebung. Beide Kerne legten
+      die Kopie am Ziel mit leerer Personenliste an; der Desktop behielt
+      zudem beim Listenwechsel die Personen der alten Liste im Formular.
+      ↳ Gebaut 2026-12-16: `host_core::moves::moved_task` baut die Kopie für
+      Desktop und Handy und nimmt die Personen mit; der Desktop leert sie
+      beim Listenwechsel wie das Handy (Toni: „Leeren wie am Handy“), zurück
+      auf der eigenen Liste kommen die gespeicherten wieder; Unteraufgaben, Ziehen und „Verschieben“ schicken keine
+      (`assigneesAfterMove`). Tests `TaskDialog.assignees.test.tsx`,
+      `moveActions.parity.test.ts`, `assigneePool.test.ts`, Rust
+      `moves.rs`; DESIGN „Verschieben in eine andere Liste“, Hilfe Kapitel
+      Aufgaben.
 - [x] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
       geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem
