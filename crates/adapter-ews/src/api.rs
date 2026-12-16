@@ -1625,7 +1625,7 @@ pub async fn move_event(
             id,
             calendar_id: to_calendar_id.to_string(),
             event: None,
-            read_error: Some(err.to_string()),
+            read_error: Some(crate::to_core_error(err).coded_text()),
         },
     })
 }
@@ -2554,6 +2554,31 @@ mod tests {
     /// finding 1).
     #[tokio::test]
     async fn a_move_whose_read_back_fails_still_names_the_new_item() {
+        let landed = move_whose_read_answers(500).await;
+        assert_eq!(landed.id, "S:MOVED|CK2");
+        assert_eq!(landed.calendar_id, "FOLDER-B");
+        assert!(landed.event.is_none());
+        // The read's own error, with its code: said in words, never as busy
+        // (review round 3 of #309).
+        assert_eq!(
+            cal_core::Error::read_back_failed(landed.read_error.as_deref()).message(),
+            "partly-saved: read-back protocol: EWS HTTP 500: down"
+        );
+    }
+
+    /// A read back a throttling Exchange turned away says so: busy, try the
+    /// rest later (review round 3 of #309).
+    #[tokio::test]
+    async fn a_throttled_read_back_reads_as_busy() {
+        let landed = move_whose_read_answers(429).await;
+        assert_eq!(
+            cal_core::Error::read_back_failed(landed.read_error.as_deref()).message(),
+            "partly-saved: read-back"
+        );
+    }
+
+    /// A move that lands, then a read back answered with `status`.
+    async fn move_whose_read_answers(status: usize) -> cal_core::MovedEvent {
         let mut server = Server::new_async().await;
         const MOVED: &str = r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><m:MoveItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages><m:MoveItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:CalendarItem><t:ItemId Id="MOVED" ChangeKey="CK2"/></t:CalendarItem></m:Items></m:MoveItemResponseMessage></m:ResponseMessages></m:MoveItemResponse></s:Body></s:Envelope>"#;
         let _moved = server
@@ -2566,17 +2591,13 @@ mod tests {
         let _read = server
             .mock("POST", "/")
             .match_body(mockito::Matcher::Regex("<m:GetItem>".into()))
-            .with_status(500)
+            .with_status(status)
             .with_body("down")
             .create_async()
             .await;
-        let landed = move_event(&client_for(&server), "S:ITEM-1|CK1", "FOLDER-B")
+        move_event(&client_for(&server), "S:ITEM-1|CK1", "FOLDER-B")
             .await
-            .unwrap();
-        assert_eq!(landed.id, "S:MOVED|CK2");
-        assert_eq!(landed.calendar_id, "FOLDER-B");
-        assert!(landed.event.is_none());
-        assert!(landed.read_error.is_some());
+            .unwrap()
     }
 
     fn client_for(server: &Server) -> EwsClient {

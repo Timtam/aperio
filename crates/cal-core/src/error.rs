@@ -123,17 +123,48 @@ impl Error {
         )))
     }
 
-    /// A save whose `step` failed after an earlier request had landed, for a
-    /// cause known only as text — a read whose error crossed the plugin
-    /// boundary as a string: partly saved, the text behind the step, so it
-    /// never reads as a busy provider (review round 2 of #309). Without a
-    /// text it is [`Self::partly_saved`].
-    pub fn partly_saved_said(step: &str, text: &str) -> Self {
+    /// This error as one line, `code: text`, for a place that carries an
+    /// error across the plugin boundary as text — a moved event's failed read
+    /// back ([`crate::MovedEvent::read_error`]) — so the host can rebuild it
+    /// ([`Self::from_coded_text`]).
+    pub fn coded_text(&self) -> String {
+        format!("{}: {}", self.code(), self.message())
+    }
+
+    /// The error [`Self::coded_text`] wrote. A text without a known code is
+    /// kept whole as an internal error: never a busy provider.
+    pub fn from_coded_text(text: &str) -> Self {
         let text = text.trim();
-        if text.is_empty() {
-            return Self::partly_saved(step);
+        let Some((code, message)) = text.split_once(':') else {
+            return Self::Internal(text.to_string());
+        };
+        let message = message.trim().to_string();
+        match code.trim() {
+            "auth" => Self::Authentication(message),
+            "forbidden" => Self::Forbidden(message),
+            "not_found" => Self::NotFound(message),
+            "conflict" => Self::Conflict(message),
+            "network" => Self::Network(message),
+            "protocol" => Self::Protocol(message),
+            "invalid_input" => Self::InvalidInput(message),
+            "unsupported" => Self::Unsupported(message),
+            "internal" => Self::Internal(message),
+            _ => Self::Internal(text.to_string()),
         }
-        Self::Network(crate::WriteLeftover::PartlySaved.message(&format!("{step} {text}")))
+    }
+
+    /// What a host says when a moved event could not be read back at its new
+    /// place: the move stands, so the save stands in part (decision 277), and
+    /// the read's own error says why, as [`Self::after_landed`] reads it — a
+    /// busy read as busy, any other with its code, so a surface says it in
+    /// words (review rounds 2 and 3 of #309). `read_error` is
+    /// [`crate::MovedEvent::read_error`].
+    pub fn read_back_failed(read_error: Option<&str>) -> Self {
+        let read = match read_error.map(str::trim).filter(|text| !text.is_empty()) {
+            Some(text) => Self::from_coded_text(text),
+            None => Self::Internal("the moved event could not be read back".into()),
+        };
+        read.after_landed(READ_BACK_STEP)
     }
 
     /// Whether a task's save stands in part WITH its status: partly saved
@@ -279,10 +310,15 @@ pub const PARTLY_SAVED_PARTS: [&str; 4] = [ASSIGNEES_STEP, SECTION_STEP, PARENT_
 
 /// The step that writes a task's people after its fields.
 pub const ASSIGNEES_STEP: &str = "assignees";
-/// The step that files a task under a section after its fields.
+/// The step that files a task under its section after its fields, or takes
+/// it out of one.
 pub const SECTION_STEP: &str = "section";
-/// The step that hangs a task under its parent after its fields.
+/// The step that hangs a task under its parent after its fields, or takes it
+/// from one.
 pub const PARENT_STEP: &str = "parent";
+/// The step a moved event's read back at its new place goes under
+/// ([`Error::read_back_failed`]).
+const READ_BACK_STEP: &str = "read-back";
 /// The step that writes a contact group's members after the group.
 pub const MEMBERS_STEP: &str = "members";
 
@@ -382,20 +418,50 @@ mod tests {
         }
     }
 
+    /// A moved event's failed read back says its own cause: busy as busy,
+    /// any other with its code, never the adapter's text alone, never busy
+    /// without a cause (review rounds 2 and 3 of #309).
+    #[test]
+    fn a_failed_read_back_says_its_own_cause() {
+        let busy = Error::provider_busy(BusyDetail::RateLimit).coded_text();
+        assert_eq!(
+            Error::read_back_failed(Some(&busy)).message(),
+            "partly-saved: read-back"
+        );
+        let gone = Error::NotFound("event gone".into()).coded_text();
+        assert_eq!(gone, "not_found: event gone");
+        assert_eq!(
+            Error::read_back_failed(Some(&gone)).message(),
+            "partly-saved: read-back not_found: event gone"
+        );
+        // A text without a code, or none at all, is an internal error.
+        assert_eq!(
+            Error::read_back_failed(Some("HTTP 404: gone")).message(),
+            "partly-saved: read-back internal: HTTP 404: gone"
+        );
+        let unknown = Error::read_back_failed(None);
+        assert!(unknown.is_partly_saved());
+        assert_ne!(unknown.message(), "partly-saved: read-back");
+        // Every code comes back as it went.
+        for err in [
+            Error::Authentication("a".into()),
+            Error::Forbidden("b".into()),
+            Error::NotFound("c".into()),
+            Error::Conflict("d".into()),
+            Error::Network("e: f".into()),
+            Error::Protocol("g".into()),
+            Error::InvalidInput("h".into()),
+            Error::Unsupported("i".into()),
+            Error::Internal("j".into()),
+        ] {
+            let back = Error::from_coded_text(&err.coded_text());
+            assert_eq!((back.code(), back.message()), (err.code(), err.message()));
+        }
+    }
+
     /// A status lands with the fields whatever the cause of a later step,
     /// and never when the status step itself failed: the step is the first
     /// word of the detail.
-    #[test]
-    fn a_cause_known_only_as_text_never_reads_as_busy() {
-        let said = Error::partly_saved_said("read-back", "HTTP 404: gone");
-        assert_eq!(said.message(), "partly-saved: read-back HTTP 404: gone");
-        assert!(said.is_partly_saved());
-        assert_eq!(
-            Error::partly_saved_said("read-back", "  ").message(),
-            "partly-saved: read-back"
-        );
-    }
-
     #[test]
     fn the_step_is_read_before_the_cause() {
         let busy = Error::provider_busy(BusyDetail::RateLimit);

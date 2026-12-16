@@ -2304,12 +2304,16 @@ Ohne Rückfrage festgelegt:
   `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
   Ausnahme in shared/ (Prüfrunde 2): Schreibt eine Oberfläche nach dem
   Speichern ANDERE Elemente mit — die Familie beim Abhaken (`cascade`), die
-  Unteraufgaben nach ihrer Mutter (`subtasks`) —, nennt ein `partly-saved`
-  eines dieser Elemente dessen eigenen Schritt (etwa den `status` einer
-  Unteraufgabe). Das läse sich, als sei das bearbeitete Element dort
-  stecken geblieben; `afterLanded` sagt es darum unter dem eigenen Schritt,
-  mit der Ursache. Der Kern umhüllt nie das Speichern eines anderen
-  Elements und behält den Schritt.
+  Unteraufgaben nach ihrer Mutter (`subtasks`), mehrere Aufgaben beim
+  Tagesstart (`batch`, `undo`) —, nennt ein `partly-saved` eines dieser
+  Elemente dessen eigenen Schritt (etwa die Personen einer Unteraufgabe).
+  Das läse sich, als sei die ganze Aktion dort stecken geblieben;
+  `afterLanded` und `failureOfWrites` sagen es darum unter dem eigenen
+  Schritt, mit der Ursache, auch wenn sonst nichts sicher ankam
+  (Prüfrunde 3). Beim Abhaken steht der eigene Fehler der Aufgabe vorn und
+  wird mit umbenannt; ob ihr Status ankam (`writeStatusLanded`), lesen beide
+  Wege darum vorher an ihrem eigenen Fehler. Der Kern umhüllt nie das
+  Speichern eines anderen Elements und behält den Schritt.
   Ein Netzwerkfehler, der angekommen sein kann, zählt jetzt auch als zum
   Teil gespeichert: Auch dann steht das Element schon. Schreibt eine Aktion
   mehrere Elemente nebeneinander (`failureOfWrites`, über `writeAll` beim
@@ -2325,14 +2329,19 @@ Ohne Rückfrage festgelegt:
   scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei
   Auslastung.
 - Benannt werden die Schritte `assignees` („Sie brach beim Speichern der
-  Personen ab“), `section` (beim Einordnen in den Abschnitt), `parent` (beim
-  Einordnen unter die übergeordnete Aufgabe) und `members` (beim Speichern
+  Personen ab“), `section` (bei der Zuordnung zum Abschnitt), `parent` (bei
+  der Zuordnung zur übergeordneten Aufgabe) und `members` (beim Speichern
   der Mitglieder), als Konstanten im Kern (`PARTLY_SAVED_PARTS`, dieselbe
   Liste in `writeOutcome.json`, gegen beide Seiten geprüft), dazu die
   Schritte der Oberflächen `subtasks` (bei den übrigen Unteraufgaben) und
   `section-color` (beim Speichern der Farbe). Ganze Wendungen statt
   Hauptwörtern, weil „beim Speichern der übergeordneten Aufgabe“ klang, als
-  sei die Mutter gespeichert worden (Prüfrunde 2). Der Satz sagt, wo es
+  sei die Mutter gespeichert worden (Prüfrunde 2). „Zuordnung“ statt
+  „Einordnen“, weil derselbe Schritt auch ein Herausnehmen ist (Todoist
+  verschiebt dann in die Wurzel des Projekts) und Vikunja ihn bei jedem
+  Bearbeiten prüft, auch ohne Abschnitt oder Mutter (Prüfrunde 3); im
+  Englischen „while updating the task's section“, ohne zweites „it“. Der
+  Satz sagt, wo es
   abbrach, nie, dass nur dieser Teil fehle: Was nach dem Schritt kam, fehlt
   auch (Vikunja schreibt die Personen bei jedem Bearbeiten vor Abschnitt und
   Eltern; Prüfrunde 1). `status` nennt keinen Teil: Todoist meldet unter
@@ -2360,7 +2369,8 @@ Ohne Rückfrage festgelegt:
   Klammern. Aus demselben Grund setzen die älteren Rahmen, die einen Grund
   in Klammern einbetteten, ihn jetzt mit „denn“ (eine Unteraufgabe, die
   vielleicht steht; ein neuer Serienteil oder eine Einzelkopie, die
-  vielleicht doppelt steht) bzw. mit Gedankenstrich (die Liste nicht
+  vielleicht doppelt steht; eine alte Serie, die sich nicht kürzen ließ oder
+  deren Kürzen unklar ist, Prüfrunde 3) bzw. mit Gedankenstrich (die Liste nicht
   importierter Termine): Die Gründe in Worten tragen den Text des Anbieters
   selbst in Klammern (Prüfrunde 2).
 - Ein Entwurf einer Unteraufgabe, der aus anderem Grund als Auslastung nur
@@ -2373,9 +2383,13 @@ Ohne Rückfrage festgelegt:
   Kalendern“ (`moveMayStand`) nur bei `created-may-stand`; ein verschobener
   Termin, dessen Bearbeiten danach nur zum Teil ankam, sagt seinen eigenen
   Satz (Prüfrunde 1). Ließ sich der verschobene Termin danach nicht zurück
-  lesen, trägt der Fehler den Text dieses Lesefehlers als Grund
-  (`Error::partly_saved_said`), statt als Auslastung zu klingen
-  (Prüfrunde 2).
+  lesen, sagt der Fehler den Grund dieses Lesefehlers in Worten, statt
+  immer als Auslastung zu klingen (Prüfrunde 2): Der Adapter legt ihn mit
+  Code ab (`MovedEvent::read_error` als `code: Text`,
+  `Error::coded_text`), der Host baut ihn zurück und reicht ihn durch
+  `after_landed` (`Error::read_back_failed`). Ein ausgelastetes Lesen heißt
+  so wieder „ausgelastet … später“, jedes andere sagt seinen Grund, nie den
+  englischen Text des Adapters (Prüfrunde 3).
 - Scheitert in einem Editor nach einem Verschieben ein Entwurf einer
   Unteraufgabe, sagt er zuerst den Satz zum Verschieben (`makeDrafts`
   bekommt ihn mit); am Handy auch, wenn nach dem Speichern ein späterer

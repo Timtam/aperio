@@ -831,11 +831,10 @@ pub async fn update_event(
                                 error = landed.read_error.as_deref().unwrap_or(""),
                                 "the moved event could not be read back"
                             );
-                            // The read's own error, in words, never as a busy
-                            // provider (review round 2 of #309).
-                            Err(cal_core::Error::partly_saved_said(
-                                "read-back",
-                                landed.read_error.as_deref().unwrap_or(""),
+                            // The read's own error: busy as busy, any other in
+                            // words (review rounds 2 and 3 of #309).
+                            Err(cal_core::Error::read_back_failed(
+                                landed.read_error.as_deref(),
                             ))
                         }
                     };

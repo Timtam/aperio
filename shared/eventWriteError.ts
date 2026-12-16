@@ -326,10 +326,12 @@ export function writeNeverLanded(err: unknown): boolean {
  * so a surface says why in words. A task's status request is `status`, which
  * `writeStatusLanded` reads; the surfaces name the part of the steps
  * `PARTLY_SAVED_PART_KEYS` knows. What already says something stands (a
- * leftover) stays as it is, under `network`. The same rule as
- * `cal_core::Error::after_landed`, for the saves a surface sends as several
- * calls (a move's subtasks after their parent, a cascade); both read the
- * `after_landed` rows of `writeOutcome.json`. The cause rides in the text,
+ * leftover) stays as it is, under `network` — except a save made in part
+ * under a step that carries OTHER items' writes ({@link OTHER_ITEMS_STEPS}),
+ * which is said under that step, with its cause. The same rule as
+ * `cal_core::Error::after_landed` otherwise, for the saves a surface sends as
+ * several calls (a move's subtasks after their parent, a cascade); both read
+ * the `after_landed` rows of `writeOutcome.json`. The cause rides in the text,
  * not the code: on iOS no host error reaches JavaScript with its code (TODO
  * "iPhone: verliert Expo den Fehlercode?"); an error without one keeps its
  * text alone.
@@ -338,28 +340,37 @@ export function afterLanded(err: unknown, step: string): CodedError {
   if (isProviderBusy(err)) return { code: 'network', message: partlySavedAt(step, null) };
   const message = errorMessageText(err);
   const leftover = eventWriteLeftover(err);
-  if (leftover) {
-    // Another item's own save stood in part: said under this save's step,
-    // with its cause, never as where this one stopped.
-    return leftover.leftover === 'partly-saved' && OTHER_ITEMS_STEPS.has(step)
-      ? { code: 'network', message: partlySavedAt(step, leftover.cause) }
-      : { code: 'network', message };
-  }
+  if (leftover) return otherItemsPartlySaved(leftover, step) ?? { code: 'network', message };
   const code = codedError(err)?.code;
   return { code: 'network', message: partlySavedAt(step, code == null ? { message } : { code, message }) };
 }
 
 /**
- * The steps a surface sends OTHER items' writes under after this save landed:
- * the family's statuses (`cascade`) and the subtasks after their parent
- * (`subtasks`). A leftover one of those items' own save gave names ITS step —
- * a subtask's `status`, say — which would read as where this save stopped
- * (review round 2 of #309); {@link afterLanded} says it under this step
- * instead, keeping its cause. The core never wraps another item's save, so
- * `cal_core::Error::after_landed` keeps a leftover's step, and the shared
- * rows use a step of its own.
+ * The steps a surface sends OTHER items' writes under: the family's statuses
+ * (`cascade`), the subtasks after their parent (`subtasks`), and the
+ * day-start review's writes over several tasks (`batch`, and `undo` taking
+ * them back). A leftover one of those items' own save gave names ITS step —
+ * a subtask's people, say — which would read as where the whole action
+ * stopped (review rounds 2 and 3 of #309); {@link afterLanded} and
+ * {@link failureOfWrites} say it under this step instead, keeping its cause.
+ * A `cascade` carries the checked task's own failure too, first: wrapped, it
+ * names this step as well, so `writeStatusLanded` is read on an item's own
+ * error before it is wrapped, as both check-off paths do. The core never
+ * wraps another item's save, so `cal_core::Error::after_landed` keeps a
+ * leftover's step, and the shared rows use a step of its own.
  */
-const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks']);
+const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks', 'batch', 'undo']);
+
+/** Another item's save made in part, said under `step` with its cause when
+ *  `step` carries other items' writes; else `null`. */
+function otherItemsPartlySaved(
+  leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,
+  step: string,
+): CodedError | null {
+  return leftover.leftover === 'partly-saved' && OTHER_ITEMS_STEPS.has(step)
+    ? { code: 'network', message: partlySavedAt(step, leftover.cause) }
+    : null;
+}
 
 /** A save made in part at `step`: busy without a cause, else the cause behind
  *  the step (`Error::partly_saved` / `Error::partly_saved_because`). */
@@ -411,9 +422,11 @@ export async function removeOriginalAfterCopy(
  * failure still reads as partly saved, as 277 decided — its sentence says to
  * try the rest later —; any other reads as the failure that may have landed,
  * itself, never as "partly saved" while nothing surely stands (review round 1
- * of #309: one check-off whose answer was lost). Where every write certainly
- * changed nothing, the first failure as itself. The Rust walks keep an answer
- * that may have landed over a later busy one for the same reason.
+ * of #309: one check-off whose answer was lost) — unless it is another item's
+ * save made in part, said under this step as {@link afterLanded} says it
+ * (review round 3). Where every write certainly changed nothing, the first
+ * failure as itself. The Rust walks keep an answer that may have landed over
+ * a later busy one for the same reason.
  */
 export function failureOfWrites(
   step: string,
@@ -424,7 +437,9 @@ export function failureOfWrites(
   if (landed) return afterLanded(first, step);
   const mayStand = failures.find((err) => !writeNeverLanded(err));
   if (mayStand == null) return first;
-  return isProviderBusy(first) ? afterLanded(first, step) : mayStand;
+  if (isProviderBusy(first)) return afterLanded(first, step);
+  const leftover = eventWriteLeftover(mayStand);
+  return (leftover && otherItemsPartlySaved(leftover, step)) ?? mayStand;
 }
 
 /**

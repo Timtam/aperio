@@ -488,14 +488,14 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     const own = afterLanded(new Error('Vikunja HTTP 403: nope'), 'parent');
     expect(own).toEqual({ code: 'network', message: 'partly-saved: parent Vikunja HTTP 403: nope' });
     expect(writeErrorMessage(own, t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Einordnen unter die übergeordnete Aufgabe ab. ' +
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei der Zuordnung zur übergeordneten Aufgabe ab. ' +
         'Grund: Vikunja HTTP 403: nope. Prüfe, was angekommen ist.',
     );
     // In English too.
     const english = (k: string, v?: Record<string, unknown>) =>
       i18n.getFixedT('en')(k, v as never) as unknown as string;
     expect(writeErrorMessage(afterLanded(command('auth', 'token refused'), 'section'), english)).toBe(
-      'The change was only partly saved: it stopped when placing it in the section. Reason: the provider ' +
+      "The change was only partly saved: it stopped while updating the task's section. Reason: the provider " +
         'refused access (token refused). Check what got through.',
     );
   });
@@ -534,6 +534,19 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     });
   });
 
+  it("says another task's save left in part under the day-start review's step (round 3 of #309)", () => {
+    // "All to today" over several Vikunja tasks: one task's date landed, its
+    // people met a busy provider. The bulk move touched no people.
+    const other = command('network', 'partly-saved: assignees');
+    for (const step of ['batch', 'undo']) {
+      expect(afterLanded(other, step), step).toEqual({
+        code: 'network',
+        message: `partly-saved: ${step}`,
+      });
+      expect(writeErrorMessage(afterLanded(other, step), t), step).not.toMatch(/Personen/);
+    }
+  });
+
   it('says where a save stopped for every step the core names (PARTLY_SAVED_PARTS)', () => {
     // The fixture's words are the core's constants (checked in error.rs):
     // a renamed step in either language fails here.
@@ -562,6 +575,20 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     // Every write certainly changed nothing: the first as itself.
     expect(failureOfWrites('cascade', [refused], false)).toBe(refused);
     expect(failureOfWrites('cascade', [busy, refused], false)).toBe(busy);
+    // A relative's save made in part beside a refused root: something of
+    // the family stands, said under this step, never as the root's people
+    // (round 3 of #309).
+    const relative = command('network', 'partly-saved: assignees');
+    expect(failureOfWrites('cascade', [refused, relative], false)).toEqual({
+      code: 'network',
+      message: 'partly-saved: cascade',
+    });
+    expect(writeErrorMessage(failureOfWrites('batch', [refused, relative], false), t)).not.toMatch(
+      /Personen/,
+    );
+    // A series that may stand is never re-stepped.
+    const mayStand = command('network', 'created-may-stand: time');
+    expect(failureOfWrites('cascade', [refused, mayStand], false)).toBe(mayStand);
     // Another write landed: the change stands in part.
     expect(eventWriteLeftover(failureOfWrites('cascade', [lost], true))).toMatchObject({
       leftover: 'partly-saved',
@@ -710,6 +737,37 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
     expect(eventWriteFailureReason(command('network', 'partly-saved: members'), t)).toBe(
       'die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist',
     );
+  });
+
+  it('never puts a worded reason in brackets, which carries the provider\'s text in its own (rounds 2 and 3 of #309)', () => {
+    const frames = [
+      'dialogs.eventGroupCarry.tailMayStand',
+      'dialogs.eventGroupCarry.standaloneMayStand',
+      'dialogs.event.thisAndFutureMaybeTwice',
+      'dialogs.event.thisAndFutureUpdatedMaybeTwice',
+      'dialogs.task.subtasks.draftMayStand',
+      'dialogs.task.subtasks.draftMayStandThenRest',
+    ];
+    for (const lng of ['de', 'en']) {
+      const fixed = (key: string, values?: Record<string, unknown>): string =>
+        i18n.getFixedT(lng)(key, values as never) as unknown as string;
+      const reason = eventWriteFailureReason(command('network', 'reset'), fixed);
+      expect(reason, lng).toMatch(/\(reset\)$/);
+      for (const frame of frames) {
+        const sentence = fixed(frame, {
+          reason,
+          detail: reason,
+          title: 'Team',
+          draft: '„Milch“',
+          titles: '„Brot“',
+          count: 1,
+          calendar: 'Arbeit',
+          date: '5. Januar',
+        });
+        expect(sentence, `${lng} ${frame}`).toContain(reason);
+        expect(sentence, `${lng} ${frame}`).not.toContain(`(${reason}`);
+      }
+    }
   });
 
   it('has every sentence in both languages', () => {

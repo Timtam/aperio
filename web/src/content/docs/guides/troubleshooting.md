@@ -532,8 +532,8 @@ first the item, then, for example, its assignees, its photo or a group's
 members. When a later step fails after the first — because the provider is
 busy, the connection drops or the provider turns it away — the item stands,
 but not everything about it. Aperio then says the change was only partly
-saved, at which step it stopped, such as when saving the people or when
-placing it in a section, and why. What came after that step is missing too. The
+saved, at which step it stopped, such as when saving the people or while
+updating the task's section, and why. What came after that step is missing too. The
 message only closes: saving again would create the item a second time. The
 view reloads and shows what the provider holds.
 

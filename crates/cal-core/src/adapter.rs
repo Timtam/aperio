@@ -308,7 +308,8 @@ pub struct MovedEvent {
     /// The event read back at its new place; `None` when that read failed.
     #[serde(default)]
     pub event: Option<Event>,
-    /// Why the read back failed, for the log.
+    /// Why the read back failed, as `code: text` ([`crate::Error::coded_text`]):
+    /// logged, and said in words through [`crate::Error::read_back_failed`].
     #[serde(default)]
     pub read_error: Option<String>,
 }

@@ -5240,7 +5240,7 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Anlegen zählt als „nur zum Teil gespeichert“, mit der Ursache hinter
       dem Schritt (`partly-saved: assignees auth: …`). Der Satz nennt, bei
       welchem Schritt das Speichern abbrach, wo der Schritt einen Namen hat
-      (Personen, Abschnitt, übergeordnete Aufgabe, Status, Mitglieder, übrige
+      (Personen, Abschnitt, übergeordnete Aufgabe, Mitglieder, übrige
       Unteraufgaben, Farbe), und den Grund in Worten; der Editor schließt,
       nichts bietet ein zweites Speichern an. Jeder Code hat jetzt einen
       Grund in Worten, auch in „Grund: …“ anderer Sätze. Ein fehlgeschlagener
@@ -5254,7 +5254,13 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       (Familie, Unteraufgaben) nur zum Teil speicherte, steht unter dem
       eigenen Schritt; `status` nennt keinen Teil mehr; Teilnamen als ganze
       Wendungen; keine Klammern in Klammern; ein Lesefehler nach dem
-      Verschieben nennt seinen Text. Offen davon:
+      Verschieben nennt seinen Text. Prüfrunde 3 (Schluss nach der
+      Abbruchregel): dasselbe auch, wenn sonst nichts sicher ankam, und für
+      die Sammel-Schritte des Tagesstarts (`batch`, `undo`); ein Lesefehler
+      nach dem Verschieben kommt mit Code an und sagt sich in Worten,
+      Auslastung wieder als Auslastung; „bei der Zuordnung zum Abschnitt“
+      statt „beim Einordnen“; die zwei Sätze zu „dieser und folgende“ ohne
+      Klammern in Klammern. Offen davon:
       Auslastung doppelt beim Verschieben, Vikunjas stumme Schritte beim
       Bearbeiten (eigene Punkte oben). Tests `eventWriteError.test.ts`,
       `TaskDialog.assignees.test.tsx`, Rust `error.rs`, Vikunja; DESIGN
