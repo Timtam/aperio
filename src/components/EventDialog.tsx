@@ -4830,7 +4830,7 @@ export function EventDialog({
             // answer and the save, and times without an instant give the
             // core nothing to answer: said instead (138a).
             if (edgeView.wait !== null) {
-              announce(edgeWaitAnnouncement(edge, edgeView.wait, t));
+              announce(edgeWaitAnnouncement(edge, edgeView.wait, t, view.start.unusable !== null));
               return;
             }
             setZonePickerEdge(edge);

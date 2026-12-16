@@ -137,7 +137,8 @@ export function defaultsQuestion(
  * list, which write the appointment's reminders as they are (review round
  * 5). `zone` is true where the zone is a reason and can be chosen now, so
  * "Nein" lands on its button; where that picker waits (`zoneWaits`), the
- * question says what helps instead and "Nein" leaves the focus alone (R3).
+ * question says what helps instead and "Nein" leaves the focus where it was
+ * (R3).
  */
 export function saveAnywayQuestion(
   input: {
@@ -161,9 +162,16 @@ export function saveAnywayQuestion(
       t('dialogs.event.saveAnyway.utc', { calendar, clock: zoneCityName(utcClock) }),
     );
     // What helps where no zone can be chosen now: saving on UTC and choosing
-    // one then, or another calendar first ("Nach Stufe 3: kleine Reste", R3).
+    // one then, or another calendar with all-day on in between: a calendar
+    // changed while the times stand keeps the default the start took when
+    // all-day went off (46a) ("Nach Stufe 3: kleine Reste", R3).
     if (zoneWaits) {
-      sentences.push(t('dialogs.event.saveAnyway.utcZoneWaits', { edge: t('dialogs.event.zone.startTitle') }));
+      sentences.push(
+        t('dialogs.event.saveAnyway.utcZoneWaits', {
+          edge: t('dialogs.event.zone.startTitle'),
+          allDay: t('dialogs.event.fields.allDay'),
+        }),
+      );
     }
   }
   if (lost.afterStart > 0) {

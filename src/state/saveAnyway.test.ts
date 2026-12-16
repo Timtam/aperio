@@ -98,7 +98,8 @@ describe('saveAnywayQuestion', () => {
     expect(q?.message).toBe(
       '„Arbeit“ kann die Zeitzone Berlin nicht speichern: Die Serie steht dann auf UTC, ihre Zeiten gelten in UTC und verrutschen bei der Zeitumstellung. ' +
         'Eine andere Zeitzone lässt sich unter „Zeitzone Beginn“ erst nach dem Speichern wählen. ' +
-        'Soll die Serie nicht auf UTC stehen, wähle vorher einen anderen Kalender. Trotzdem so speichern?',
+        'Soll die Serie nicht auf UTC stehen, schalte „Ganztägig“ wieder ein, wähle einen anderen Kalender und schalte „Ganztägig“ dann aus. ' +
+        'Trotzdem so speichern?',
     );
     // Without a zone among the reasons, a waiting picker changes nothing.
     const reminders = saveAnywayQuestion(

@@ -5241,10 +5241,10 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Abbrechen nicht auf den wartenden Knopf führen.
       ↳ Gebaut 2026-12-16 (R3): Die Absage sagt „Setze zuerst den Beginn
       zurück, wähle dann eine andere Zeitzone und ändere den Beginn
-      danach.“, wo der Beginn wartet; „Trotzdem speichern?“ nennt beide Wege,
-      und Abbrechen lässt den Fokus auf Speichern (DESIGN-event-time-zone.md,
-      „Nach Stufe 3: kleine Reste“).
-
+      danach.“, wo der Beginn wartet, und der wartende Knopf sagt dasselbe;
+      „Trotzdem speichern?“ nennt den Weg über **Ganztägig** zu einem
+      anderen Kalender, und Abbrechen lässt den Fokus, wo er war
+      (DESIGN-event-time-zone.md, „Nach Stufe 3: kleine Reste“).
 - [x] **Ganztägige Serien lesen nach einem Zonenwechsel die alte Zone.**
       `localTimeZone` in `shared/recurrence.ts` hält seinen Formatierer für
       die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.

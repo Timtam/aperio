@@ -208,11 +208,19 @@ export function edgeRefusedAnnouncement(
 }
 
 /** Why a pick waits (138a): „Zeitzone Beginn nicht geändert: Speichere
- *  zuerst den geänderten Beginn, dann wähle die Zeitzone.“ */
-export function edgeWaitAnnouncement(edge: ZoneEdge, wait: ZoneWait, t: Translate): string {
-  return t(`dialogs.event.zone.announce.${wait === 'start' ? 'saveStartFirst' : 'validTimesFirst'}`, {
-    edge: edgeTitle(edge, t),
-  });
+ *  zuerst den geänderten Beginn, dann wähle die Zeitzone.“ Where this
+ *  device cannot use the start's zone (`startUnusable`), that save is
+ *  refused (`unusableSaveStartWaits`), so the start goes back first, as the
+ *  refusal says (R3). A pick at the end that waits for the start moves the
+ *  start too. */
+export function edgeWaitAnnouncement(
+  edge: ZoneEdge,
+  wait: ZoneWait,
+  t: Translate,
+  startUnusable = false,
+): string {
+  const key = wait === 'start' ? (startUnusable ? 'startBackFirst' : 'saveStartFirst') : 'validTimesFirst';
+  return t(`dialogs.event.zone.announce.${key}`, { edge: edgeTitle(edge, t) });
 }
 
 /**

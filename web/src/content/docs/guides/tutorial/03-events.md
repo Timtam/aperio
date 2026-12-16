@@ -377,8 +377,10 @@ the time zone of its edge:
   and a series is on UTC. For the series, Aperio asks on save whether to save it like that ("Save
   anyway?"); **Cancel** takes you to **Start time zone**, to choose a time zone
   the calendar stores. Where a saved all-day series gets times, its time zone
-  can be chosen only after saving; the question says so, and **Cancel**
-  leaves you on the save button, so you can choose another calendar first.
+  can be chosen only after saving. The question says so and names the way to
+  another calendar: turn **All day** back on, choose the calendar and turn
+  **All day** off again. Another calendar alone keeps the series on UTC.
+  **Cancel** leaves the focus where it was when you saved.
 - A single appointment without a time zone stands on your device's clock. A
   series without a time zone repeats on UTC; its fields then read, for
   example, **Start time (UTC)**.
@@ -412,7 +414,9 @@ the time zone of its edge:
   nothing. Where an answer cannot be carried out, its button is missing, and
   the question says why.
 - If you changed the start of a stored series, or a stored all-day series got
-  times here, save first; then the time zone can be chosen. The other way
+  times here, save first; then the time zone can be chosen. Where your device
+  cannot use the series' time zone, such a save is refused; the button then
+  says to put the start back first (see below). The other way
   round works in one go: the time zone first, then the date. Where the start
   or the end has no valid time, the button says so instead of opening the
   list.
