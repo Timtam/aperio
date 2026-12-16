@@ -4604,12 +4604,25 @@ Ohne Rückfrage festgelegt:
   auf UTC steht (Aperio legt sie auf die Tage von UTC; montags 19:00 bei
   -06:00 ist in UTC dienstags, und eine Regel nach Wochentag oder Datum
   läge einen Tag daneben); eine solche Definition auf UTC im Sommer; einen
-  Beginn in der Stunde, die die Definition überspringt (Aperio liest ihn
-  eine Stunde später).
+  Beginn, den Aperios Uhr als andere Uhrzeit zeigt, etwa in der Stunde, die
+  diese Uhr überspringt (Aperio liest ihn eine Stunde später).
+- In der Stunde, nachdem Aperios Uhr vorgestellt wurde, kann ein Vorkommen
+  eine übersprungene Uhrzeit sein, eine Stunde später gelesen. Ein Programm
+  ohne tzdata liest sie auf der Definition; das trifft dasselbe Vorkommen
+  nur, wo auch die Definition in dieser Stunde umgestellt hat. Dort müssen
+  beide Uhren darum auch den Zeitpunkt eine Stunde vor dem Vorkommen gleich
+  zeigen (Prüfrunde 3). Beispiel: heutige US-Regeln, seit 1601 definiert,
+  messen sich an New York, das 2006 erst am 2. April umstellte; 02:30 an
+  diesem Tag liegt bei Aperio um 07:30 UTC, auf der Definition um 06:30 UTC.
+  Stellt die Definition zu anderer Zeit um, lehnt es dort auch ein echtes
+  Vorkommen ab: eine seltene Absage, nie eine falsche Zeile.
 - Für die Wahl dieser Uhr nimmt es die Zone des Geräts zuerst, wie die
   Leser, die das Vorkommen gelegt haben (Prüfrunde 2). Ohne sie hätte es in
   Mexiko-Stadt eine feste -06:00-Definition an Regina gemessen statt an
-  Mexiko-Stadt, das bis 2022 Sommerzeit hatte.
+  Mexiko-Stadt, das bis 2022 Sommerzeit hatte. Ein Test prüft, dass
+  `expands_alike` die Zone des Geräts nutzt; dass `mint_recurrence_id` sie
+  übergibt, prüft keiner: Auf den Zonen der CI (UTC, New York, Auckland)
+  wählt die Zone des Geräts dieselbe Uhr wie gar keine.
 - Ein Zonenname mit Doppelpunkt, Semikolon oder Komma (Outlooks
   Anzeigenamen wie „(UTC+01:00) Amsterdam, Berlin“) steht in
   Anführungszeichen, wie RFC 5545 §3.2 es verlangt (`param_value`,
@@ -4634,6 +4647,16 @@ des Vergleichsfensters anders läuft, und die veraltete Notiz in TODO.md.
 `expands_alike` verlangt jetzt denselben Anfang und dieselbe Uhrzeit am
 Vorkommen (oben). Ein Befund zum Verschieben einer Serie traf nicht zu: Dort
 schreibt Aperio den Kopf selbst, nur mit bekannten Zonen.
+
+Prüfrunde 3 von L3 (wf_4d9084f1-fab) fand nur Kleines, davon einen echten,
+sehr seltenen Fehler: ein Vorkommen in der übersprungenen Stunde, wo die
+Definition früher umstellt als Aperios Uhr (oben, mit Beispiel). Dazu drei
+fehlende Tests (die Zone des Geräts, ein Beginn, den nur die erste Bedingung
+ablehnt, und dieser Fall), ein Testkommentar, der die Definition „Spät“
+falsch beschrieb (ihr Sommer beginnt jetzt wirklich am 29. März 2020), die
+Beschreibung von `expands_alike` zum Beginn in der übersprungenen Stunde
+und die Notiz in TODO.md, die „nur im Winter“ als Regel nannte. Alles
+behoben.
 
 **L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
 Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und
@@ -4673,14 +4696,20 @@ Ohne Rückfrage festgelegt:
   Vorkommen zu schreiben ersetzt nie die Definition des Servers.
 - „Freitag ab dem 23.“ (Jerusalem und andere) bleibt offen (TODO.md). Für
   solche Zonen listet die Definition weiter jeden Wechsel einzeln.
-- Ein `UNTIL` nach 2100 zählt als 2100 (Prüfrunde 1): Weiter sagen die
-  Zonendaten nichts Neues voraus, nur ihre letzte Regel. Sonst listete eine
-  Serie in Jerusalem mit `UNTIL` im Jahr 9999 jeden Wechsel bis dorthin,
-  Megabytes bei jedem Speichern, und ein `UNTIL` ab 9988 reichte über die
-  mitgelieferten Jahre hinaus und fiel auf die Definition des Startjahrs
-  zurück. Eine Zone ohne feste Regel ist damit höchstens bis 2110 gelistet;
-  danach liest ein Programm ohne tzdata den letzten Versatz, wie bei jeder
-  offenen Serie in so einer Zone.
+- Ein `UNTIL` nach 2100 zählt als 2100 (Prüfrunde 1). Eine Zone ohne feste
+  Regel (Jerusalem) steht Wechsel für Wechsel in der Definition; ein fernes
+  `UNTIL` listete sie bis dorthin, bei einem `UNTIL` im Jahr 9000 rund
+  14 000 Abschnitte, Megabytes bei jedem Speichern. Ein `UNTIL` ab 9988
+  reichte über die mitgelieferten Jahre hinaus und fiel auf die Definition
+  des Startjahrs zurück. Der Preis (Prüfrunde 2): Die Liste einer solchen
+  Zone endet zehn Jahre nach dem letzten Jahr der Serie, also höchstens
+  2110, bei einer Serie, die erst nach 2100 beginnt, elf Jahre nach ihrem
+  Beginn. Danach liest ein Programm ohne tzdata den letzten Versatz, in
+  Jerusalem also die Sommer ab 2111 eine Stunde daneben, wie bei jeder
+  offenen Serie in so einer Zone. Vor L4 endete die Liste schon zehn Jahre
+  nach dem Startjahr. Geänderte Vorkommen in späteren Jahren verlängern die
+  Liste bis zehn Jahre nach ihrem Jahr, beim Speichern über CalDAV und in
+  der Einladungsdatei, wie vor L4 schon beim Schreiben eines Vorkommens.
 
 Prüfrunde 1 von L4 (wf_207dfb65-649) brachte nur kleine Befunde: das ferne
 `UNTIL` (oben), zwei Tests, die die neuen Teile beim Speichern über CalDAV
@@ -4689,6 +4718,17 @@ Jerusalem mit einem Vorkommen 2040 und eine Einladung mit einem Vorkommen im
 Startjahr), ein fehlender Test für den Rückfall auf das Startjahr, eine
 verrutschte Testbeschreibung und ungenaue Sätze („das Jahr danach“ meint das
 Jahr nach dem Startjahr).
+
+Prüfrunde 2 von L4 (wf_e9a69042-060) brachte wieder nur Kleines: Die
+Begründung der Grenze 2100 nannte das falsche Jahr (ein `UNTIL` im Jahr 9999
+fiel auf das Startjahr zurück; Megabytes brachte eines bis 9987), „höchstens
+bis 2110“ galt nicht für spätere Serien und Blöcke, und die Grenze kostet
+Zonen ohne feste Regel die Jahre nach 2110 (oben; angenommen, denn
+gegenüber vor L4 listet sie immer noch rund neunzig Jahre mehr). Ein Test
+prüft jetzt den Fall, der wirklich groß wurde: Jerusalem mit `UNTIL` im
+Jahr 9000. Ein Befund zu Blöcken in fernen Jahren traf diese Änderung
+nicht: Das ist älter und hier unverändert. Nach der Abbruchregel (zwei
+Runden hintereinander nur Kleines) ist L4 damit fertig geprüft.
 
 ## Nach Stufe 3: kleine Reste (2026-12-16)
 

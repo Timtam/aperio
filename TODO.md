@@ -5309,8 +5309,9 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       über `ZoneDefinitions::wall_alone`; die doppelte Stunde im Herbst
       lehnt es ab wie bei einer tzdata-Zone. Es prägt nur, wo Aperio die
       Serie wie die Definition legt (`expands_alike`): Eine Definition, die
-      keine bekannte Zone fährt, geht nur auf UTC und dort nur im Winter;
-      sonst bleibt es bei `unknown-zone` (Prüfrunden 1 und 2).
+      keine bekannte Zone fährt, geht nur, wo sie beim ersten Beginn und am
+      Vorkommen auf UTC steht; sonst bleibt es bei `unknown-zone`
+      (Prüfrunden 1 bis 3).
 
 - [x] **VTIMEZONE-Definitionen: drei Lesefehler** (`zone_definitions.rs`).
       Ein `UNTIL` in der Regel einer Definition steht in UTC, wird aber als

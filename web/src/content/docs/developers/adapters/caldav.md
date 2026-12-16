@@ -155,8 +155,10 @@ Apple's well-known endpoints.
     an occurrence is written; saving the series writes its zone's definition
     again, built the same way across the series' own years and those of
     every block (`series_years`, step L4): from its start year on, as far as
-    its rule's `UNTIL` (no further than 2100, past which the zone data
-    predicts only its last rule) and at least to the year after its start,
+    its rule's `UNTIL` (no further than 2100: a zone whose changes never
+    settle is listed change by change, and a far `UNTIL` would list
+    thousands; such a zone's listing ends in 2110) and at least to the year
+    after its start,
     so a zone whose changes later stop or move (Vancouver from the end of
     2026) reads right in the series' later years. Creating a series builds
     it across its own years.
@@ -331,7 +333,10 @@ Apple's well-known endpoints.
   only where that expansion starts from the `DTSTART`'s own wall time and
   shows the slot the wall time the definition shows it
   (`ZoneDefinitions::expands_alike`). So a series on a definition no zone
-  runs is minted only on UTC, where UTC's days are its days. The minted
+  runs is minted only on UTC, where UTC's days are its days. Within an hour
+  after that expansion's clock moved forward, a slot may be a skipped wall
+  time read an hour on, so the definition must also show the instant that
+  hour earlier alike. The minted
   value is read back the way the reader reads it and must answer the same
   slot. Where it cannot (a local time that happens twice, a zone neither the
   build nor the resource defines in full, a slot the definition places
