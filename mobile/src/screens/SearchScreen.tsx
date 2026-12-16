@@ -19,7 +19,6 @@ import {
 
 import {
   eventInstanceKey,
-  isBirthdayEventId,
   readErrorMessage,
   statusI18nKey,
   type TaskStatus,
@@ -37,6 +36,7 @@ import {
 import { CheckboxGroup } from '../components/CheckboxGroup';
 import { RadioGroup } from '../components/RadioGroup';
 import type { RootStackScreenProps } from '../navigation/types';
+import { editEventWithScope } from '../state/eventEditScope';
 import { useTaskStore } from '../state/taskStoreContext';
 import { useThemedStyles, type ThemeColors } from '../theme';
 import { SaidText } from '../components/SaidText';
@@ -349,16 +349,22 @@ export default function SearchScreen({ navigation }: RootStackScreenProps<'Searc
                 })}
                 // A search hit has no row actions — it only opens the editor.
                 accessibilityHint={t('mobile.openHint')}
+                // As the calendar opens a row: an occurrence the provider
+                // changed on its own (`::rid::`) asks for the scope first, so
+                // the editor names it and shows "Anwenden auf" ("Nach Stufe
+                // 3: kleine Reste", R4). A series or a single opens directly;
+                // a birthday hit hands its name over.
                 onPress={() =>
-                  navigation.navigate('EventEditor', {
-                    eventId: ev.id,
-                    calendarId: ev.calendar_id,
-                    // A synthetic birthday hit opens a read-only summary that
-                    // can't re-fetch its own name — hand it over from the row.
-                    initialTitle: isBirthdayEventId(ev.id)
-                      ? ev.title
-                      : undefined,
-                  })
+                  editEventWithScope(
+                    ev,
+                    t,
+                    (params) => navigation.navigate('EventEditor', params),
+                    {
+                      calendar: calendars.find(
+                        (c) => c.id === ev.calendar_id,
+                      ),
+                    },
+                  )
                 }
                 style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               >

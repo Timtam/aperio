@@ -29,6 +29,9 @@ This lets you quickly find the right entry even among many.
   sidebar, it is also left out of search.
 - A selected result opens in its place in the calendar or list, so you see
   the context.
+- If a result is a single changed event of a series, Aperio asks what you
+  want to edit, as the calendar does: **This occurrence only**, **This and
+  all following** or **Whole series**. The same on the phone.
 - Coming back from a result keeps your search: the term and the filters are
   still there, and the results are looked up again, so an entry you just
   edited comes back the way it is now. Closing search ends it – the next

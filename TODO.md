@@ -1091,17 +1091,15 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.
-- [ ] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
-      Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
-      geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem
-      Umfang (`isSeriesOccurrence`). Das Handy öffnet sie aus der Suche
-      direkt (`SearchScreen`, nur `eventId`): Zonen, Speichern und
-      Einladungswege behandeln sie seit 2g-3b als „Nur diesen Termin“, aber
-      der Titel sagt nur „Termin bearbeiten“, und die Zeile „Anwenden auf:
-      Nur diesen Termin“ fehlt. Das Feld Wiederholung, das dort bearbeitbar
-      stand, ist seit 2g-3e-2 weg (H14 prüft `onlyTheOccurrence`; eine
-      Zeile steht für so einen Termin nicht, H18). Die Suche über
-      `eventEditScope` öffnen wie der Kalender (2g-3b, Prüfrunde 2).
+- [ ] **CI lässt vitest aus, wenn ein PR nur `mobile/` ändert.** Der Filter
+      `frontend` in `.github/workflows/ci.yml` kennt `mobile/**` nicht, und
+      der Handy-Job prüft nur Typen. Die rund 30 `src/**/*.phone.test.ts`
+      importieren aber Handy-Module oder lesen Handy-Quelltext
+      (`queuedSpokenEvent.phone.test.ts`, `searchHitScope.phone.test.ts`):
+      Eine Änderung nur dort bleibt grün, auch wenn sie den Test bricht.
+      `mobile/src/**` in den Filter aufnehmen, wie schon
+      `src-tauri/tauri.conf.json` für `csp.test.ts`; das kostet einen
+      Frontend-Lauf pro Handy-PR. Fund der Prüfrunde 1 von R4.
 - [ ] **Eine Serie ohne Wiederholung, am Handy an einem alten Vorkommen
       geöffnet: Löschen und „Nur diesen Termin“ fragen nicht nach.** Seit
       2g-3c lehnen Zonen-Knöpfe und Speichern unter „Diesen und alle
@@ -5224,6 +5222,20 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
+      Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
+      geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem
+      Umfang (`isSeriesOccurrence`). Das Handy öffnet sie aus der Suche
+      direkt (`SearchScreen`, nur `eventId`): Zonen, Speichern und
+      Einladungswege behandeln sie seit 2g-3b als „Nur diesen Termin“, aber
+      der Titel sagt nur „Termin bearbeiten“, und die Zeile „Anwenden auf:
+      Nur diesen Termin“ fehlt. Das Feld Wiederholung, das dort bearbeitbar
+      stand, ist seit 2g-3e-2 weg (H14 prüft `onlyTheOccurrence`; eine
+      Zeile steht für so einen Termin nicht, H18). Die Suche über
+      `eventEditScope` öffnen wie der Kalender (2g-3b, Prüfrunde 2).
+      ↳ Gebaut 2026-12-16 (R4): `SearchScreen` öffnet über
+      `editEventWithScope` mit dem Kalender des Treffers; Test
+      `src/state/searchHitScope.phone.test.ts`, Hilfe Kapitel Suche.
 - [x] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
       (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
       verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
