@@ -258,7 +258,13 @@ pub fn invitation_file(
     // The series' own definitions serve those years too: a zone it names is
     // kept for an occurrence that names it as well (`with_missing_vtimezones`
     // below), as an Exchange exception names its series' zones (4e).
-    let ical = crate::mapping::with_definitions_spanning(&ical, first_year..=last_year);
+    // And the series' own years (L4), else a file whose blocks all start in
+    // one year would build its definition for that year alone.
+    let own_years = crate::mapping::series_years(event.start, event.recurrence.as_ref());
+    let ical = crate::mapping::with_definitions_spanning(
+        &ical,
+        first_year.min(*own_years.start())..=last_year.max(*own_years.end()),
+    );
     for (slot, occurrence) in changed {
         let single = NewEvent {
             organized_elsewhere: false,
@@ -632,6 +638,27 @@ mod tests {
     /// each of its changes across them, whichever occurrence comes first:
     /// Vancouver changed its clock twice a year until 2026 and then stayed
     /// on -07 (review of 4c).
+    /// A series without changed occurrences goes out with a definition for
+    /// its later years too (L4): Vancouver stayed on -07 from the end of
+    /// 2026, and a definition for 2018 alone would carry that year's rule on
+    /// for good.
+    #[test]
+    fn a_series_alone_is_defined_for_its_later_years() {
+        let ev = event(serde_json::json!({
+            "start": "2018-01-08T17:00:00Z", "end": "2018-01-08T18:00:00Z",
+            "recurrence": { "rrule": "FREQ=WEEKLY", "exceptions": [] },
+            "tzid": "America/Vancouver",
+            "end_tzid": "America/Vancouver"
+        }));
+        let attendees = ev.attendees.clone();
+        let text = invitation_file(&ev, &invitation(InvitationMethod::Request, &attendees))
+            .expect("a file");
+        let spanning =
+            crate::vtimezone::vtimezone_spanning("America/Vancouver", 2018, 2019).unwrap();
+        assert!(text.contains(&spanning), "{text}");
+        assert_eq!(text.matches("BEGIN:VTIMEZONE").count(), 1, "{text}");
+    }
+
     #[test]
     fn a_zone_whose_rules_changed_is_defined_for_every_year_of_the_file() {
         let ev = event(serde_json::json!({

@@ -154,7 +154,8 @@ pub fn vtimezone_for(tzid: &str, ref_year: i32) -> Option<String> {
 /// series' own zones for the years of all its blocks too (4e).
 ///
 /// Where both years are one, [`vtimezone_for`]'s definition, built for that
-/// year alone (its later years are a TODO). Else every real change from the
+/// year alone: a single event's. A series asks for more years than its
+/// start's (`series_years` in mapping.rs, step L4). Else every real change from the
 /// year before `first_year` on, so every year between resolves, up to the
 /// year from which the zone's changes stay the same, the time of day and the
 /// offsets of each included ([`lasting_rule`]): from there its yearly

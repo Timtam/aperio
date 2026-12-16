@@ -1181,31 +1181,6 @@ Vorschläge sind nicht aufgenommen.
       nicht). Weg, falls es vorkommt: das Ende eines
       ganztägigen Termins nie vor die Mitternacht des Beginns legen und
       vorher an einem solchen Termin messen, welchen Tag Outlook dann zeigt.
-- [ ] **Die Zonen-Definition einer Serie für ihre späteren Jahre bauen.**
-      `with_vtimezone` (crates/ical-mapping/src/mapping.rs) baut die
-      VTIMEZONE einer Serie für ihr Startjahr (`vtimezone_for`). Hielt die
-      Regel der Zone die sechs Jahre danach, schreibt sie diese Jahresregel
-      für immer, auch wenn die Zone sie später ändert. Beispiel: Eine
-      jährliche Vancouver-Serie ab 2018 steht ab Ende 2026 in jedem
-      Kalender, der die Definition liest, eine Stunde daneben, weil Vancouver
-      seit 2026 auf -07 bleibt. Das betrifft jedes Speichern einer Serie
-      über CalDAV und iCloud, auch mit geänderten Vorkommen in späteren
-      Jahren: `update_master` (crates/adapter-caldav/src/events.rs) schreibt
-      die Definition aus `with_vtimezone`, und `with_missing_vtimezones`
-      behält sie statt der des Servers; das Schreiben eines Vorkommens lässt
-      eine Definition, die die Ressource schon hat, stehen. Nur die
-      Einladungsdatei spannt die Definition der Serie seit 4e über die Jahre
-      aller Blöcke (`with_definitions_spanning`), bis zu dem Jahr, ab dem die
-      Wechsel der Zone gleich bleiben (`lasting_rule`). Ebenso schreibt
-      `vtimezone_for` einen festen Versatz, wo weder das Startjahr noch das
-      Jahr davor die Uhr stellt, auch wenn spätere Jahre es tun: Eine Serie
-      in Karachi ab 2000 steht in der Sommerzeit 2002, 2008 und 2009 eine
-      Stunde daneben. Weg: die Definition einer Serie in `with_vtimezone`
-      wie `vtimezone_spanning` bauen, über die Jahre der Serie, in
-      `update_master` über die Jahre aller Blöcke der Ressource
-      (`resource_years`); bei einer Serie mit Ende (UNTIL, COUNT) reicht ihr
-      letztes Jahr. Gefunden in Prüfrunde 1 von 4e und mit dem Test über
-      alle Zonen (DESIGN-event-time-zone.md, „4e ist gebaut“).
 - [ ] **Zonen-Wechsel wie „Freitag ab dem 23.“ als Jahresregel schreiben.**
       `vtimezone_for` und `vtimezone_spanning`
       (crates/ical-mapping/src/vtimezone.rs) schreiben als Jahresregel nur
@@ -5282,6 +5257,37 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
   sagt sie nach 0,5 s „Lädt …“.
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
+
+- [x] **Die Zonen-Definition einer Serie für ihre späteren Jahre bauen.**
+      `with_vtimezone` (crates/ical-mapping/src/mapping.rs) baut die
+      VTIMEZONE einer Serie für ihr Startjahr (`vtimezone_for`). Hielt die
+      Regel der Zone die sechs Jahre danach, schreibt sie diese Jahresregel
+      für immer, auch wenn die Zone sie später ändert. Beispiel: Eine
+      jährliche Vancouver-Serie ab 2018 steht ab Ende 2026 in jedem
+      Kalender, der die Definition liest, eine Stunde daneben, weil Vancouver
+      seit 2026 auf -07 bleibt. Das betrifft jedes Speichern einer Serie
+      über CalDAV und iCloud, auch mit geänderten Vorkommen in späteren
+      Jahren: `update_master` (crates/adapter-caldav/src/events.rs) schreibt
+      die Definition aus `with_vtimezone`, und `with_missing_vtimezones`
+      behält sie statt der des Servers; das Schreiben eines Vorkommens lässt
+      eine Definition, die die Ressource schon hat, stehen. Nur die
+      Einladungsdatei spannt die Definition der Serie seit 4e über die Jahre
+      aller Blöcke (`with_definitions_spanning`), bis zu dem Jahr, ab dem die
+      Wechsel der Zone gleich bleiben (`lasting_rule`). Ebenso schreibt
+      `vtimezone_for` einen festen Versatz, wo weder das Startjahr noch das
+      Jahr davor die Uhr stellt, auch wenn spätere Jahre es tun: Eine Serie
+      in Karachi ab 2000 steht in der Sommerzeit 2002, 2008 und 2009 eine
+      Stunde daneben. Weg: die Definition einer Serie in `with_vtimezone`
+      wie `vtimezone_spanning` bauen, über die Jahre der Serie, in
+      `update_master` über die Jahre aller Blöcke der Ressource
+      (`resource_years`); bei einer Serie mit Ende (UNTIL, COUNT) reicht ihr
+      letztes Jahr. Gefunden in Prüfrunde 1 von 4e und mit dem Test über
+      alle Zonen (DESIGN-event-time-zone.md, „4e ist gebaut“).
+      ↳ Gebaut 2026-12-16 (L4): `with_vtimezone` baut die Definition einer
+      Serie über `series_years` (Startjahr bis `UNTIL`, mindestens das Jahr
+      danach) mit `vtimezone_spanning`; `update_master` baut sie über diese
+      und die Jahre aller Blöcke (`resource_years`), die Einladungsdatei
+      ebenso.
 
 - [x] **Ein Vorkommen einer Serie in einer Zone, die nur der Server
       definiert, lässt sich nicht zum ersten Mal einzeln ändern.** Ein schon

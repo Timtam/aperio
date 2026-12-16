@@ -4581,6 +4581,45 @@ Ohne Rückfrage festgelegt:
   Definitionen mit. Dort schreibt Aperio den Kopf selbst, mit bekannten
   Zonen; die Definitionen kosten nichts und halten die Regel an einer Stelle.
 
+**L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
+Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und
+schrieb dessen Jahresregel für immer, sobald sie sechs Jahre hielt. Eine
+Serie in Vancouver ab 2018 stand darum ab Ende 2026 in jedem Kalender, der
+die Definition liest, eine Stunde daneben; eine Serie in Karachi ab 2000
+stand in den Sommern 2002, 2008 und 2009 daneben. Jetzt nennt `series_years`
+die Jahre einer Serie, vom Startjahr bis zum Jahr ihres `UNTIL`, mindestens
+aber das Jahr danach. Über mehr als ein Jahr baut `vtimezone_spanning` die
+Definition (aus 4c und 4e): jeden Wechsel bis zu dem Jahr, ab dem die Wechsel
+der Zone gleich bleiben, und von da an deren Regel. Damit gilt sie auch über
+das letzte genannte Jahr hinaus. Ein Einzeltermin behält die Definition
+seines Jahres.
+
+- **Anlegen und Speichern:** `new_event_to_ical` und
+  `event_to_ical_preserving` bauen sie über `series_years`.
+- **Speichern einer Serie über CalDAV und iCloud:** `update_master` baut sie
+  zusätzlich über die Jahre aller Blöcke der Ressource (`resource_years`),
+  wie das Schreiben eines Vorkommens. Der Server behält für die Zonen des
+  Kopfes unsere Definition.
+- **Einladungsdatei:** Sie nimmt die Jahre der Serie zu denen ihrer Blöcke
+  dazu. Sonst baute eine Datei, deren Blöcke alle in einem Jahr beginnen,
+  die Definition wieder nur für dieses Jahr.
+
+Ohne Rückfrage festgelegt:
+
+- Eine Serie mit `COUNT` hat hier kein eigenes Endjahr; sie bekommt wie eine
+  offene Serie Startjahr und Folgejahr. Die Definition läuft trotzdem weiter,
+  solange die Wechsel der Zone gleich bleiben. Nur bei einer Zone ohne feste
+  Regel endet die Liste zehn Jahre nach dem letzten Jahr, wie bisher.
+- Lässt sich die Definition über die Jahre nicht bauen, weil spätere Jahre
+  außerhalb der mitgelieferten Daten liegen, schreibt Aperio die für das
+  Startjahr, wie bisher. So hat jede geschriebene `TZID` ihre Definition
+  (RFC 5545 §3.6.5).
+- Eine Ressource, die eine ältere Version von Aperio schon geschrieben hat,
+  behält ihre Definition, bis die Serie das nächste Mal gespeichert wird. Ein
+  Vorkommen zu schreiben ersetzt nie die Definition des Servers.
+- „Freitag ab dem 23.“ (Jerusalem und andere) bleibt offen (TODO.md). Für
+  solche Zonen listet die Definition weiter jeden Wechsel einzeln.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

@@ -1462,7 +1462,32 @@ pub fn new_event_to_ical(uid: &str, event: &NewEvent) -> String {
     let written = apply_common(&mut ical_ev, uid, event, &mut PriorAlarms::default());
     let mut cal = ICalendar::new();
     cal.push(ical_ev.done());
-    with_vtimezone(cal.to_string(), event.start.year(), written)
+    with_vtimezone(
+        cal.to_string(),
+        series_years(event.start, event.recurrence.as_ref()),
+        written,
+    )
+}
+
+/// The years an event's zone definitions serve: its start's year for a single
+/// event; for a series, from its start's year to the year its rule ends in
+/// (`UNTIL`), and at least the year after, so the definition is built across
+/// the years ([`crate::vtimezone::vtimezone_spanning`]) and runs on as far as
+/// the zone's changes stay the same (step L4). Built for the start's year
+/// alone, it wrote that year's rule for good: a series in Vancouver from 2018
+/// read an hour off from the end of 2026, when Vancouver stopped changing its
+/// clock. A series bounded by `COUNT` has no year of its own to end in here;
+/// the definition runs on all the same.
+pub fn series_years(
+    start: DateTime<Utc>,
+    recurrence: Option<&EventRecurrence>,
+) -> RangeInclusive<i32> {
+    let first = start.year();
+    let Some(recurrence) = recurrence else {
+        return first..=first;
+    };
+    let until = cal_core::rrule_until_instant(&recurrence.rrule).map_or(first, |u| u.year());
+    first..=until.max(first.saturating_add(1))
 }
 
 /// A meeting someone else organizes, as the request its organizer would have
@@ -1511,21 +1536,32 @@ pub fn invitation_request(
 ///
 /// `written` is what `apply_common` answered: the zone each edge was written
 /// in, `None` for one written as a UTC instant. Taking its answer, rather than
-/// asking again, defines every `TZID` written and nothing else. `ref_year` is
-/// the event's start year, as `apply_common` took it: a yearly rule is stable
-/// across adjacent years for every modern zone, so the exact year only has to
-/// be in the right era, and the same year makes `vtimezone_for` and
-/// `zoned_datetime` refuse the same zones (`writable_zone`).
-fn with_vtimezone(mut ical: String, ref_year: i32, written: [Option<&str>; 2]) -> String {
+/// asking again, defines every `TZID` written and nothing else. `years` are
+/// [`series_years`]: its first is the event's start year, as `apply_common`
+/// took it, and a series' definition serves every year after it
+/// ([`crate::vtimezone::vtimezone_spanning`], step L4). Where the later
+/// years cannot be built (they leave the bundled data), the definition for
+/// the start's year alone, so `vtimezone_for` and `zoned_datetime` still
+/// refuse the same zones (`writable_zone`) and every `TZID` written is
+/// defined.
+fn with_vtimezone(
+    mut ical: String,
+    years: RangeInclusive<i32>,
+    written: [Option<&str>; 2],
+) -> String {
     let mut zones: Vec<&str> = Vec::with_capacity(2);
     for zone in written.into_iter().flatten() {
         if !zones.contains(&zone) {
             zones.push(zone);
         }
     }
+    let (first, last) = (*years.start(), *years.end());
     let definitions: String = zones
         .into_iter()
-        .filter_map(|tzid| crate::vtimezone::vtimezone_for(tzid, ref_year))
+        .filter_map(|tzid| {
+            crate::vtimezone::vtimezone_spanning(tzid, first, last)
+                .or_else(|| crate::vtimezone::vtimezone_for(tzid, first))
+        })
         .collect();
     if definitions.is_empty() {
         return ical;
@@ -1636,7 +1672,7 @@ pub fn event_to_ical_preserving(event: &Event, mut prior: PriorAlarms) -> String
     cal.push(ical_ev.done());
     with_vtimezone(
         with_hidden_alarms(cal.to_string(), &prior.hidden),
-        new.start.year(),
+        series_years(new.start, new.recurrence.as_ref()),
         written,
     )
 }
@@ -1746,8 +1782,11 @@ pub(crate) fn definitions_spanning(vcal: &str, years: RangeInclusive<i32>) -> St
 /// `vcal` with each VTIMEZONE block it holds built again to serve every event
 /// of `years`, in place ([`definitions_spanning`]): for a file whose series
 /// names a zone its changed occurrences name too, which keeps the series'
-/// definition for all of them.
-pub(crate) fn with_definitions_spanning(vcal: &str, years: RangeInclusive<i32>) -> String {
+/// definition for all of them, and for a series saved into a resource whose
+/// blocks start in other years (step L4). `years` should take in the
+/// series' own ([`series_years`]): a single year builds the definition for
+/// that year alone.
+pub fn with_definitions_spanning(vcal: &str, years: RangeInclusive<i32>) -> String {
     let mut out = String::with_capacity(vcal.len());
     let mut at = 0;
     for range in crate::ical_raw::component_ranges(vcal, "VTIMEZONE") {
@@ -5321,6 +5360,88 @@ END:VCALENDAR\r
         );
         let vtz = crate::vtimezone::vtimezone_for("europe/berlin", 2026).expect("a definition");
         assert!(vtz.contains("TZID:europe/berlin"), "{vtz}");
+    }
+
+    /// An hour-long event at `start` on both edges in `tzid`.
+    fn event_in(tzid: &str, start: DateTime<Utc>) -> Event {
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:z-1\r\nSUMMARY:Zone\r\nDTSTART:20260101T000000Z\r\n\
+DTEND:20260101T010000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut event = parse_calendar_data(body, "cal-1").unwrap().remove(0);
+        event.start = start;
+        event.end = start + chrono::Duration::hours(1);
+        event.tzid = Some(tzid.into());
+        event.end_tzid = Some(tzid.into());
+        event
+    }
+
+    /// A series' zone definition serves the years after its start (L4), read
+    /// as a strict reader reads it, through the definition alone. Vancouver
+    /// changed its clock twice a year until 2026 and then stayed on -07: a
+    /// series from 2018 reads January 2027 at -07. Built for 2018 alone, the
+    /// definition took that year's rule for good, and January 2027 read
+    /// -08. Karachi kept +05 in 1999 and 2000 but went to +06 in the summers
+    /// of 2002, 2008 and 2009: a series from 2000 reads July 2008 at +06,
+    /// where one fixed offset read it at +05. A single event keeps the
+    /// definition of its own year.
+    #[test]
+    fn a_series_zone_definition_serves_its_later_years() {
+        let read = |tzid: &str, start: DateTime<Utc>, wall: &str| {
+            let mut event = event_in(tzid, start);
+            event.recurrence = Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY".into(),
+                exceptions: Vec::new(),
+            });
+            let written = event_to_ical(&event);
+            let at = NaiveDateTime::parse_from_str(wall, "%Y-%m-%d %H:%M").unwrap();
+            ZoneDefinitions::from_body(&written).resolve(tzid, at)
+        };
+        let vancouver = Utc.with_ymd_and_hms(2018, 1, 8, 17, 0, 0).unwrap();
+        assert_eq!(
+            read("America/Vancouver", vancouver, "2027-01-11 09:00"),
+            Some(Utc.with_ymd_and_hms(2027, 1, 11, 16, 0, 0).unwrap())
+        );
+        assert_eq!(
+            read("America/Vancouver", vancouver, "2019-01-14 09:00"),
+            Some(Utc.with_ymd_and_hms(2019, 1, 14, 17, 0, 0).unwrap())
+        );
+        let karachi = Utc.with_ymd_and_hms(2000, 1, 3, 4, 0, 0).unwrap();
+        assert_eq!(
+            read("Asia/Karachi", karachi, "2008-07-07 09:00"),
+            Some(Utc.with_ymd_and_hms(2008, 7, 7, 3, 0, 0).unwrap())
+        );
+        assert_eq!(
+            read("Asia/Karachi", karachi, "2008-12-01 09:00"),
+            Some(Utc.with_ymd_and_hms(2008, 12, 1, 4, 0, 0).unwrap())
+        );
+        let single = event_to_ical(&event_in("America/Vancouver", vancouver));
+        assert!(
+            single.contains(&crate::vtimezone::vtimezone_for("America/Vancouver", 2018).unwrap()),
+            "{single}"
+        );
+    }
+
+    #[test]
+    fn series_years_run_from_the_start_to_the_rules_end() {
+        let start = Utc.with_ymd_and_hms(2026, 3, 2, 9, 0, 0).unwrap();
+        let rule = |rrule: &str| EventRecurrence {
+            rrule: rrule.into(),
+            exceptions: Vec::new(),
+        };
+        assert_eq!(series_years(start, None), 2026..=2026);
+        assert_eq!(series_years(start, Some(&rule("FREQ=WEEKLY"))), 2026..=2027);
+        assert_eq!(
+            series_years(start, Some(&rule("FREQ=WEEKLY;COUNT=3"))),
+            2026..=2027
+        );
+        assert_eq!(
+            series_years(start, Some(&rule("FREQ=WEEKLY;UNTIL=20301231T225959Z"))),
+            2026..=2030
+        );
+        assert_eq!(
+            series_years(start, Some(&rule("FREQ=WEEKLY;UNTIL=20260401T000000Z"))),
+            2026..=2027
+        );
     }
 
     /// A series whose start names a zone only its resource defines (Outlook's
