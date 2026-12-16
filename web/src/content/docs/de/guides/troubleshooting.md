@@ -577,8 +577,9 @@ mehreren Schritten: erst das Element, dann zum Beispiel die Zuständigen, das
 Foto oder die Mitglieder einer Gruppe. Scheitert nach dem ersten ein
 späterer Schritt, weil der Anbieter ausgelastet ist, die Verbindung abbricht
 oder er ihn ablehnt, steht das Element, aber nicht alles daran. Aperio sagt
-dann, dass die Änderung nur zum Teil gespeichert ist, was fehlt, etwa die
-Personen oder der Abschnitt, und warum. Die Meldung lässt sich nur schließen:
+dann, dass die Änderung nur zum Teil gespeichert ist, bei welchem Schritt sie
+abbrach, etwa beim Speichern der Personen oder des Abschnitts, und warum. Was
+nach diesem Schritt kam, fehlt ebenfalls. Die Meldung lässt sich nur schließen:
 Erneutes Speichern legte das Element ein zweites Mal an. Die Ansicht lädt neu
 und zeigt, was beim Anbieter steht.
 
@@ -600,8 +601,10 @@ der Editor sie, wie sie waren; beim Abhaken schreibt Aperio sie trotzdem, und
 manche können den neuen Status haben, während die Aufgabe ihren alten
 behielt.
 
-Was du tun kannst: Öffne das Element noch einmal und ergänze, was fehlt;
-war der Anbieter ausgelastet, warte damit einen Moment.
+Was du tun kannst: Öffne das Element noch einmal, prüfe, was angekommen ist,
+und ergänze, was fehlt; war der Anbieter ausgelastet, warte damit einen
+Moment. Hat der Anbieter den Schritt abgelehnt, etwa weil dir dort ein Recht
+fehlt, hilft erneutes Speichern nicht; kläre das zuerst beim Anbieter.
 
 ## Nach dem Verschieben steht das Original noch da
 

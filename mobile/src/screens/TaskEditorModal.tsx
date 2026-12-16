@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   eventWriteFailureReason,
+  partlySavedCauseReason,
   eventWriteLeftover,
   familyNotAllSentence,
   joinNames,
@@ -1080,6 +1081,7 @@ export default function TaskEditorModal({
           const draft =
             partly != null ? t('actions.quotedTitle', { title: partly }) : '';
           const reason = eventWriteFailureReason(err, t);
+          const partlyWhy = partlySavedCauseReason(err, t);
           if (left.length === 0) {
             showNotice(
               first(
@@ -1114,12 +1116,21 @@ export default function TaskEditorModal({
                 titles,
               })
             : partly != null
-              ? t('dialogs.task.subtasks.draftPartlyThenRest', {
-                  title: parent.title,
-                  draft,
-                  count: left.length,
-                  titles,
-                })
+              ? // A draft made in part says why, as on the desktop.
+                partlyWhy
+                ? t('dialogs.task.subtasks.draftPartlyWhyThenRest', {
+                    title: parent.title,
+                    draft,
+                    reason: partlyWhy,
+                    count: left.length,
+                    titles,
+                  })
+                : t('dialogs.task.subtasks.draftPartlyThenRest', {
+                    title: parent.title,
+                    draft,
+                    count: left.length,
+                    titles,
+                  })
               : withLaterForBusy(
                   t('dialogs.task.subtasks.draftsFailed', {
                     title: parent.title,
@@ -1420,12 +1431,12 @@ export default function TaskEditorModal({
         );
         return;
       }
-      // A step after the create failed — recomputing its parent, say: the
-      // task stands, and so do its drafts. Said in place of the form, which
-      // only closes, so the create is not offered again.
+      // A step after the create failed that came back as no leftover — the
+      // later steps all go through `writeAfterLanded`, so this is a safety
+      // net: the task stands, and so do its drafts. Said in place of the
+      // form, which only closes, so the create is not offered again, with
+      // what a list change before it needs said.
       if (made != null) {
-        // With what a list change before it needs said (an original kept,
-        // a copy short of a part), as on the desktop.
         showNotice(
           `${t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title })} ${failure}`,
         );

@@ -560,7 +560,9 @@ describe('TaskDialog → moving to another list', () => {
     fireEvent.change(list, { target: { value: 'list-other' } });
     fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
 
-    const notice = await screen.findByText(/ohne die übrigen Unteraufgaben|without the remaining subtasks/);
+    const notice = await screen.findByText(
+      /beim Speichern der übrigen Unteraufgaben|when saving the remaining subtasks/,
+    );
     expect(notice.textContent).toMatch(
       /Grund: der Anbieter hat den Zugang abgelehnt \(Vikunja HTTP 403\)|Reason: the provider refused access \(Vikunja HTTP 403\)/,
     );

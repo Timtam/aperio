@@ -29,13 +29,16 @@ pub enum WriteLeftover {
     /// [`crate::step_write::step_detail`], as for
     /// [`crate::WriteRefusal::DeletionsNotKept`].
     CreatedMayStand,
-    /// A save of several requests was turned away by a busy provider after an
-    /// earlier request of it had landed (decision 277): part of the change
-    /// stands, the rest does not. It counts as landed — nothing is taken back
-    /// or sent again —, and the surfaces say to check it and try the rest
-    /// later. The detail names the step turned away, and it decides:
-    /// [`crate::STATUS_STEP`] when that was a task's status request (or one
-    /// before it while the status was still due), which
+    /// A save of several requests failed at a later request after an earlier
+    /// one of it had landed (decision 277; any cause since Toni, 2026-12-16):
+    /// part of the change stands, the save stopped there. It counts as
+    /// landed — nothing is taken back or sent again —, and the surfaces say
+    /// where it stopped and to check what got through; a busy provider adds
+    /// "try the rest later". The detail is the step turned away, one word,
+    /// then for any other cause than a busy provider its code and text
+    /// (`assignees auth: token refused`, [`crate::Error::after_landed`]).
+    /// The step decides: [`crate::STATUS_STEP`] when that was a task's status
+    /// request (or one before it while the status was still due), which
     /// [`crate::Error::status_landed`] reads as a status that did not land;
     /// any other step means the status went out with the fields.
     PartlySaved,

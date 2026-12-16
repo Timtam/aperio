@@ -5230,13 +5230,17 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Entwurf schon angelegt war.
       ↳ Gebaut 2026-12-16 (Toni: „Wie Auslastung“): Jeder Fehler nach dem
       Anlegen zählt als „nur zum Teil gespeichert“, mit der Ursache hinter
-      dem Schritt (`partly-saved: assignees auth: …`). Der Satz nennt, was
-      fehlt, wo der Schritt einen Namen hat (Personen, Abschnitt,
-      übergeordnete Aufgabe, Status, Mitglieder, übrige Unteraufgaben,
-      Farbe), und den Grund in Worten; der Editor schließt, nichts bietet ein
-      zweites Speichern an. Jeder Code hat jetzt einen Grund in Worten, auch
-      in „Grund: …“ anderer Sätze. Ein fehlgeschlagener Entwurf nach einem
-      Verschieben sagt den Satz zum Verschieben zuerst. Offen davon:
+      dem Schritt (`partly-saved: assignees auth: …`). Der Satz nennt, bei
+      welchem Schritt das Speichern abbrach, wo der Schritt einen Namen hat
+      (Personen, Abschnitt, übergeordnete Aufgabe, Status, Mitglieder, übrige
+      Unteraufgaben, Farbe), und den Grund in Worten; der Editor schließt,
+      nichts bietet ein zweites Speichern an. Jeder Code hat jetzt einen
+      Grund in Worten, auch in „Grund: …“ anderer Sätze. Ein fehlgeschlagener
+      Entwurf nach einem Verschieben sagt den Satz zum Verschieben zuerst,
+      und ein Entwurf, der aus anderem Grund nur zum Teil steht, nennt diesen
+      Grund. Prüfrunde 1: Sammel-Schreiben, von denen keines sicher ankam,
+      sagen wieder den Fehler selbst; Ziehen eines Termins sagt „vielleicht
+      in beiden Kalendern“ nur, wo das sein kann. Offen davon:
       Auslastung doppelt beim Verschieben, Vikunjas stumme Schritte beim
       Bearbeiten (eigene Punkte oben). Tests `eventWriteError.test.ts`,
       `TaskDialog.assignees.test.tsx`, Rust `error.rs`, Vikunja; DESIGN

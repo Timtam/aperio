@@ -36,6 +36,7 @@ import {
   clampAssignees,
   type CodedError,
   eventWriteFailureReason,
+  partlySavedCauseReason,
   eventWriteLeftover,
   familyNotAllSentence,
   findOffer,
@@ -1494,6 +1495,7 @@ export function TaskDialog({
             const draft =
               partly != null ? t('actions.quotedTitle', { title: partly }) : '';
             const reason = eventWriteFailureReason(err, t);
+            const partlyWhy = partlySavedCauseReason(err, t);
             if (left.length === 0) {
               showNotice(
                 first(
@@ -1539,12 +1541,22 @@ export function TaskDialog({
                     titles,
                   })
                 : partly != null
-                  ? t('dialogs.task.subtasks.draftPartlyThenRest', {
-                      title: parent.title,
-                      draft,
-                      count: left.length,
-                      titles,
-                    })
+                  ? // A draft made in part says why: busy in its own
+                    // sentence, any other cause in words (#309).
+                    partlyWhy
+                    ? t('dialogs.task.subtasks.draftPartlyWhyThenRest', {
+                        title: parent.title,
+                        draft,
+                        reason: partlyWhy,
+                        count: left.length,
+                        titles,
+                      })
+                    : t('dialogs.task.subtasks.draftPartlyThenRest', {
+                        title: parent.title,
+                        draft,
+                        count: left.length,
+                        titles,
+                      })
                   : withLaterForBusy(
                       t('dialogs.task.subtasks.draftsFailed', {
                         title: parent.title,

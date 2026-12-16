@@ -382,5 +382,13 @@
       "message": "created-may-stand: time",
       "status_landed": false
     }
+  ],
+  "_doc_partly_saved_parts": "The steps whose part a surface names when a save stopped at them (cal_core::PARTLY_SAVED_PARTS, shared/eventWriteError.ts PARTLY_SAVED_PART_KEYS): the core checks the list is its constants, the surfaces that each word renders a sentence naming where the save stopped.",
+  "partly_saved_parts": [
+    "assignees",
+    "section",
+    "parent",
+    "status",
+    "members"
   ]
 }

@@ -48,8 +48,8 @@ describe('SectionDialog → a colour that failed after the section landed', () =
     fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
     expect(
       await screen.findByText(
-        'Die Änderung ist nur zum Teil gespeichert, ohne die Farbe. Grund: in Aperio ist ein Fehler ' +
-          'aufgetreten (database is locked). Prüfe sie und versuche den Rest noch einmal.',
+        'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der Farbe ab. Grund: in ' +
+          'Aperio ist ein Fehler aufgetreten (database is locked). Prüfe, was angekommen ist.',
       ),
     ).toBeTruthy();
     // The section shows as it stands: without the colour.

@@ -385,8 +385,9 @@ them through `cal_core` and never writes the token text itself.
   again, creating a second item. Send a follow-up request only where it
   changes something. Name the step after the request that was turned away,
   in one word; use the core's words where they fit (`ASSIGNEES_STEP`,
-  `SECTION_STEP`, `PARENT_STEP`, `MEMBERS_STEP`), since the surfaces name
-  those parts as missing. A task's status change sent as a request of its own is
+  `SECTION_STEP`, `PARENT_STEP`, `MEMBERS_STEP`), since the surfaces say
+  the save stopped when saving that part (and whatever came after it is
+  missing too). A task's status change sent as a request of its own is
   `cal_core::STATUS_STEP`, and so is any request before it that fails while
   that change is still due, since the status was not sent either. The hosts
   read any other step as a status that went out with the fields (a completed

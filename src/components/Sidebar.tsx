@@ -2088,12 +2088,14 @@ function LeafRow({
       if (dropping.current) return;
       dropping.current = true;
       // In words, a provider's refusal included; a new series that may stand
-      // says so, and not to do it again (210).
+      // says so, and not to do it again (210). A move saved in part — its
+      // edit after the move did not follow — says that in its own words: it
+      // stands in one calendar (#309).
       const failure = (err: unknown) =>
         err instanceof SeriesNotLoadedError
           ? t('dialogs.moveScope.seriesLoadFailed', { title: event.title })
           : (intoCalendarFailureText(err, 'copy', t) ??
-            (eventWriteLeftover(err)
+            (eventWriteLeftover(err)?.leftover === 'created-may-stand'
               ? t('actions.moveMayStand', { title: event.title })
               : eventWriteErrorMessage(err, t)));
       try {

@@ -117,7 +117,7 @@ Verschieben über Kalender und Listen (heute doppelt in Desktop und Handy, mit s
 
 ## 5. Der Bogen (vorläufig, wird zu Beginn mit §4 neu geschnitten)
 
-- **O1** Schreib-Ergebnisse als Daten (`WriteError`, ABI 5), alle Adapter melden Folgeschritte nach einem Anlegen als `partly{row}`, Desktop- und Handy-Oberflächen lesen sie; hier kommt „Editor bleibt auf dem Angelegten“ für abgelehnte oder verlorene Folgeschritte. Laut Kritik mehrere PRs.
+- **O1** Schreib-Ergebnisse als Daten (`WriteError`, ABI 5), alle Adapter melden Folgeschritte nach einem Anlegen als `partly{row}`, Desktop- und Handy-Oberflächen lesen sie; hier sollte „Editor bleibt auf dem Angelegten“ für abgelehnte oder verlorene Folgeschritte kommen. Überholt: Toni entschied am 2026-12-16 („Wie Auslastung“), dass jeder Fehler eines Folgeschritts nach dem Anlegen als „nur zum Teil gespeichert“ gilt, mit dem Schritt, an dem es abbrach, und dem Grund in Worten; der Editor schließt (DESIGN.md, „Jeder spätere Fehler zählt als ‚zum Teil gespeichert‘“). O1 trägt dann nur Schritt und Grund als Daten statt im Text. Laut Kritik mehrere PRs.
 - **O2** Ein Lesepfad in `host-core` (Überlagerungs-Haken, noch leer).
 - **O3** Ehrliches Verschieben, einmal im Kern; Tagesstart-Sammelaktionen mit Satz.
 - **O4** Wartende Änderungen für Aufgaben: Journal, Ablaufplaner, Überlagerung, Liste „Wartende Änderungen“. Erster spürbarer Gewinn. Laut Kritik zwei PRs.
@@ -137,7 +137,7 @@ PR 7 bleibt, wie gebaut: `Error::provider_busy`, `Error::never_landed`, `Error::
 
 **Anlegen mit gescheitertem Folgeschritt, bis der Bogen kommt (Toni, 2026-10-23: „ehrlicher Abschluss“):**
 
-- Google-Gruppe, deren Mitglieder nicht ankamen: Der Editor schließt mit dem allgemeinen Hinweis, die Änderung sei nur zum Teil gespeichert; der Hinweis lässt sich nur schließen, und die Daten laden neu. Kein zweites Anlegen.
+- Google-Gruppe, deren Mitglieder nicht ankamen: Der Editor schließt mit dem Hinweis, die Änderung sei nur zum Teil gespeichert; seit 2026-12-16 sagt er, dass es beim Speichern der Mitglieder abbrach, und bei einem anderen Grund als Auslastung diesen Grund in Worten. Der Hinweis lässt sich nur schließen, und die Daten laden neu. Kein zweites Anlegen.
 - Google-Foto: wird weiter verschluckt; der Editor vergleicht `has_photo` der zurückgegebenen Zeile mit dem gesendeten Foto und sagt „Kontakt … angelegt, aber ohne Foto“.
 - Unteraufgaben-Entwürfe: Der Editor bearbeitet danach die angelegte Aufgabe (Überschrift und Knopf sagen es), zeigt die noch nicht angelegten Entwürfe unter eigener Überschrift, und Speichern schreibt die Felder der Aufgabe und legt dann diese Entwürfe an (Toni, 2026-10-24). Das Formular übernimmt dabei die Aufgabe, wie sie gespeichert wurde.
 - Vikunja (Zuständige), Todoist (Abschließen), Exchange (Herauslösen, Kontaktfoto ersetzen): Diese Folgeschritte laufen über `Error::after_landed` und nehmen denselben Weg wie die Google-Gruppe. Das Foto eines neuen Kontakts bleibt bei Graph und Exchange wie bei Google verschluckt; der Editor sagt „ohne Foto angelegt“.

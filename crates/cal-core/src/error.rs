@@ -462,6 +462,25 @@ mod tests {
             .any(|row| row["message"] == format!("partly-saved: {STATUS_STEP}")));
     }
 
+    /// The steps whose part the surfaces name are the core's constants
+    /// (`writeOutcome.json`; `src/state/eventWriteError.test.ts` renders
+    /// each one): a renamed step fails here or there, never in silence.
+    #[test]
+    fn the_shared_rows_name_the_steps_a_surface_names() {
+        let rows: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/writeOutcome.json"
+        )))
+        .unwrap();
+        let parts: Vec<&str> = rows["partly_saved_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|part| part.as_str().unwrap())
+            .collect();
+        assert_eq!(parts, PARTLY_SAVED_PARTS);
+    }
+
     /// The rows both surfaces decide "never landed" by (`writeOutcome.json`;
     /// `src/state/eventWriteError.test.ts` reads them too), each carried
     /// under the code a host gives it.

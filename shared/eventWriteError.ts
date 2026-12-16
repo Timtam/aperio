@@ -381,10 +381,14 @@ export async function removeOriginalAfterCopy(
 /**
  * What one action of several writes says when some of them failed
  * (decision 277): the first failure, read as {@link afterLanded} says where
- * another write landed or may have — one whose failure is not a certain
- * "never landed", as a lost answer — and as itself where every write
- * certainly changed nothing. The Rust walks keep an answer that may have
- * landed over a later busy one for the same reason.
+ * another write landed — the change stands in part. Where none landed but
+ * one may have (a lost answer), never "nothing was changed": a busy first
+ * failure still reads as partly saved, as 277 decided — its sentence says to
+ * try the rest later —; any other reads as the failure that may have landed,
+ * itself, never as "partly saved" while nothing surely stands (review round 1
+ * of #309: one check-off whose answer was lost). Where every write certainly
+ * changed nothing, the first failure as itself. The Rust walks keep an answer
+ * that may have landed over a later busy one for the same reason.
  */
 export function failureOfWrites(
   step: string,
@@ -392,8 +396,10 @@ export function failureOfWrites(
   landed: boolean,
 ): unknown {
   const [first] = failures;
-  const mayStand = landed || failures.some((err) => !writeNeverLanded(err));
-  return mayStand ? afterLanded(first, step) : first;
+  if (landed) return afterLanded(first, step);
+  const mayStand = failures.find((err) => !writeNeverLanded(err));
+  if (mayStand == null) return first;
+  return isProviderBusy(first) ? afterLanded(first, step) : mayStand;
 }
 
 /**
@@ -523,6 +529,18 @@ const CODE_REASON_KEYS: Record<string, string> = {
   internal: 'dialogs.event.writeError.reason.code.internal',
 };
 
+/**
+ * Why a save stands only in part, in words, where another cause than a busy
+ * provider left it so (Toni, 2026-12-16); `null` for a busy provider, whose
+ * sentences say so themselves, and for anything else.
+ */
+export function partlySavedCauseReason(err: unknown, t: Translate): string | null {
+  const leftover = eventWriteLeftover(err);
+  return leftover?.leftover === 'partly-saved' && leftover.cause
+    ? causeReason(leftover.cause, t)
+    : null;
+}
+
 /** The reason a save made in part gives for its cause. A cause without a
  *  known code reads as its text, as any error without one does. */
 function causeReason(cause: { code?: string; message: string }, t: Translate): string {
@@ -533,10 +551,13 @@ function causeReason(cause: { code?: string; message: string }, t: Translate): s
 }
 
 /**
- * What a save made in part names as missing, by the step that failed
+ * Where a save made in part stopped, by the step that failed
  * (`cal_core::PARTLY_SAVED_PARTS`, and the surfaces' own `subtasks` after a
- * moved parent and `section-color` after a new section). Any other step reads
- * as "partly saved" alone: a contact's `photo`, say, may have gone in part.
+ * moved parent and `section-color` after a new section): the sentence says
+ * it stopped there, never that only that part is missing — the steps after it
+ * were not sent either (Vikunja syncs the people before the section). Any
+ * other step reads as "partly saved" alone: Exchange's steps have no word a
+ * reader knows.
  */
 const PARTLY_SAVED_PART_KEYS: Record<string, string> = {
   assignees: 'dialogs.event.writeError.part.assignees',
@@ -603,9 +624,9 @@ export function refusalVars(refusal: { refusal: WriteRefusal; detail: string }):
 }
 
 /**
- * A save made in part (decision 277): what it stands without, where the step
- * names a part, and why — a busy provider, to try the rest later, or the
- * cause in words (Toni, 2026-12-16).
+ * A save made in part (decision 277): where it stopped, where the step names
+ * a part, and why — a busy provider, to try the rest later, or the cause in
+ * words, to check what got through (Toni, 2026-12-16).
  */
 function partlySavedSentence(
   leftover: NonNullable<ReturnType<typeof eventWriteLeftover>>,

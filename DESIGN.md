@@ -2286,10 +2286,10 @@ Scheitert ein späterer Schritt eines Speicherns, nachdem ein früherer
 angekommen ist, steht die Änderung zum Teil, aus welchem Grund auch immer:
 Auslastung, Netz, Rechte, eine Ablehnung. Der Editor schließt mit einem Satz,
 die Daten laden neu, und nichts bietet ein zweites Speichern an. Der Satz
-nennt, was fehlt, wo Aperio den Schritt benennen kann, und den Grund in
-Worten („Die Änderung ist nur zum Teil gespeichert, ohne die Personen. Grund:
-der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403). Prüfe sie und
-versuche den Rest noch einmal.“). Vorher galt das nur bei Auslastung: Jeder
+nennt, wo das Speichern abbrach, wo Aperio den Schritt benennen kann, und den
+Grund in Worten („Die Änderung ist nur zum Teil gespeichert: Sie brach beim
+Speichern der Personen ab. Grund: der Anbieter hat den Zugang abgelehnt
+(Vikunja HTTP 403). Prüfe, was angekommen ist.“). Vorher galt das nur bei Auslastung: Jeder
 andere Grund kam als technischer Fehler („auth: …“), der Editor blieb offen,
 und erneutes Speichern legte das Element doppelt an — nach einem Verschieben
 eine zweite Kopie.
@@ -2303,17 +2303,29 @@ Ohne Rückfrage festgelegt:
   Ein Fehler, der schon sagt, dass etwas steht (`created-may-stand`,
   `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
   Ein Netzwerkfehler, der angekommen sein kann, zählt jetzt auch als zum
-  Teil gespeichert: Auch dann steht das Element schon.
+  Teil gespeichert: Auch dann steht das Element schon. Schreibt eine Aktion
+  mehrere Elemente nebeneinander (`writeAll`: Tagesstart, Abhaken einer
+  Familie), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
+  an, sagt sich der Fehler selbst, und zwar der erste, der angekommen sein
+  kann (`failureOfWrites`, Prüfrunde 1 von #309): Ein einzelnes Abhaken,
+  dessen Antwort verloren ging, ist nicht „zum Teil gespeichert“. Nur ein
+  ausgelasteter erster Fehler neben einem, der angekommen sein kann, heißt
+  wie seit 277 „zum Teil gespeichert … später“, nie „nichts geändert“.
 - Der Schritt ist das erste Wort (`partly_saved_step`); daran liest
   `status_landed` (Rust) bzw. `writeStatusLanded` (TS), ob der Status mit
   den Feldern ankam. Ein Abhaken, dessen Personen danach aus anderem Grund
   scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei
   Auslastung.
-- Benannt werden die Schritte `assignees` (die Personen), `section` (den
-  Abschnitt), `parent` (die übergeordnete Aufgabe), `status` (den neuen
-  Status) und `members` (die Mitglieder), als Konstanten im Kern
-  (`PARTLY_SAVED_PARTS`), dazu die Schritte der Oberflächen `subtasks` (die
-  übrigen Unteraufgaben) und `section-color` (die Farbe). Vikunja und
+- Benannt werden die Schritte `assignees` („beim Speichern der Personen“),
+  `section` (des Abschnitts), `parent` (der übergeordneten Aufgabe), `status`
+  (des neuen Status) und `members` (der Mitglieder), als Konstanten im Kern
+  (`PARTLY_SAVED_PARTS`, dieselbe Liste in `writeOutcome.json`, gegen beide
+  Seiten geprüft), dazu die Schritte der Oberflächen `subtasks` (der übrigen
+  Unteraufgaben) und `section-color` (der Farbe). Der Satz sagt, wo es
+  abbrach, nie, dass nur dieser Teil fehle: Was nach dem Schritt kam, fehlt
+  auch (Vikunja schreibt die Personen bei jedem Bearbeiten vor Abschnitt und
+  Eltern; Todoist nennt ein gescheitertes Verschieben `status`, solange der
+  Status noch aussteht; Prüfrunde 1). Vikunja und
   Todoist nennen den Abschnitts-Schritt dafür `section` statt `move`, Google
   den Eltern-Schritt `parent` statt `move`. Alle anderen Schritte sagen nur
   „nur zum Teil gespeichert“: `photo` etwa kann beim Entfernen halb
@@ -2327,8 +2339,20 @@ Ohne Rückfrage festgelegt:
   nicht angenommen“, `internal` „in Aperio ist ein Fehler aufgetreten“. Das
   gilt für jedes „Grund: …“, auch in den Sätzen zu Familien, Verschieben und
   Meetings.
-- Bei Auslastung rät der Satz, den Rest später noch einmal zu versuchen,
-  sonst nur, ihn noch einmal zu versuchen.
+- Bei Auslastung rät der Satz, den Rest später noch einmal zu versuchen;
+  sonst sagt er nur „Prüfe, was angekommen ist“: Nach einer Ablehnung hilft
+  Wiederholen nicht, und „sie“ hatte kein klares Bezugswort (Prüfrunde 1).
+  Bettet ein Rahmen den Grund ein („… konnte nicht …: Grund“), heißt er „die
+  Änderung ist nur zum Teil gespeichert, denn …“, ohne Klammern in
+  Klammern.
+- Ein Entwurf einer Unteraufgabe, der aus anderem Grund als Auslastung nur
+  zum Teil steht, nennt diesen Grund („… die Unteraufgabe „Milch“ aber nur
+  zum Teil, denn der Anbieter hat den Zugang abgelehnt (…); prüfe sie …“,
+  `draftPartlyWhyThenRest`); nur ein ausgelasteter sagt „ausgelastet“.
+- Ziehen eines Termins in einen anderen Kalender sagt „vielleicht in beiden
+  Kalendern“ (`moveMayStand`) nur bei `created-may-stand`; ein verschobener
+  Termin, dessen Bearbeiten danach nur zum Teil ankam, sagt seinen eigenen
+  Satz (Prüfrunde 1).
 - Scheitert in einem Editor nach einem Verschieben ein Entwurf einer
   Unteraufgabe, sagt er zuerst den Satz zum Verschieben (`makeDrafts`
   bekommt ihn mit); am Handy auch, wenn nach dem Speichern ein späterer
