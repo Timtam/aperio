@@ -4592,20 +4592,24 @@ Ohne Rückfrage festgelegt:
   Definitionen mit. Dort schreibt Aperio den Kopf selbst, mit bekannten
   Zonen; die Definitionen kosten nichts und halten die Regel an einer Stelle.
 - Nur ein Vorkommen, das Aperio und die Definition gleich legen
-  (`expands_alike`, Prüfrunde 1). Aperio legt die Serie auf die Uhr, die der
-  Leser für die Definition nennt (F5): eine tzdata-Zone mit derselben Uhr,
-  oder UTC, wo keine sie fährt. Ein Programm ohne tzdata legt sie auf die
-  Definition selbst. Beide treffen sich nur, wo die zwei Uhren beim
-  Vorkommen so weit auseinander stehen wie beim ersten Beginn. Sonst lehnt
-  es ab (`unknown-zone`), wie vor L3: Eine Definition mit Sommerzeit, die
-  keine Zone fährt (Mexikos alte Regeln), läge im Sommer eine Stunde neben
-  jedem Vorkommen beim Server, und die Ausnahme träfe keins.
-- Für die Wahl dieser Uhr nimmt es die Liste ohne die Zone des Geräts, wie
-  der Kopf der Serie beim Speichern gelesen wird. Der Zwischenspeicher nimmt
-  die Zone des Geräts zuerst. Beide fahren im Vergleichsfenster dieselbe Uhr
-  (fünf Jahre ab dem ersten Beginn, frühestens ab dem Stichtag der
-  Zonentabelle); außerhalb gehen sie nur auseinander, wo sich die Regeln der
-  einen Zone ändern oder geändert haben.
+  (`expands_alike`, Prüfrunden 1 und 2). Aperio legt die Serie auf die Uhr,
+  die der Leser für die Definition nennt (F5): eine tzdata-Zone mit
+  derselben Uhr, oder UTC, wo keine sie fährt; es wiederholt die Regel ab
+  der Uhrzeit, die diese Uhr beim ersten Beginn zeigt. Ein Programm ohne
+  tzdata wiederholt sie auf der Definition selbst, ab der Uhrzeit des
+  `DTSTART`. Beide geben dieselben Vorkommen nur, wenn sie bei derselben
+  Uhrzeit beginnen, und ein Vorkommen ist dasselbe nur, wo beide Uhren ihm
+  dieselbe Uhrzeit zeigen. Sonst lehnt es ab (`unknown-zone`), wie vor L3.
+  Das trifft etwa: eine Definition, die keine Zone fährt und nicht
+  auf UTC steht (Aperio legt sie auf die Tage von UTC; montags 19:00 bei
+  -06:00 ist in UTC dienstags, und eine Regel nach Wochentag oder Datum
+  läge einen Tag daneben); eine solche Definition auf UTC im Sommer; einen
+  Beginn in der Stunde, die die Definition überspringt (Aperio liest ihn
+  eine Stunde später).
+- Für die Wahl dieser Uhr nimmt es die Zone des Geräts zuerst, wie die
+  Leser, die das Vorkommen gelegt haben (Prüfrunde 2). Ohne sie hätte es in
+  Mexiko-Stadt eine feste -06:00-Definition an Regina gemessen statt an
+  Mexiko-Stadt, das bis 2022 Sommerzeit hatte.
 - Ein Zonenname mit Doppelpunkt, Semikolon oder Komma (Outlooks
   Anzeigenamen wie „(UTC+01:00) Amsterdam, Berlin“) steht in
   Anführungszeichen, wie RFC 5545 §3.2 es verlangt (`param_value`,
@@ -4619,6 +4623,18 @@ immer gleiche Parameter für die Uhrzeitregel ist jetzt weg), und mehrere
 Beschreibungen von `unknown-zone` ließen die nur teilweise lesbare
 Definition aus.
 
+Prüfrunde 2 von L3 (wf_40da81df-058) fand, dass die Prüfung aus Runde 1 zu
+weit war: Sie verglich nur die Abstände der Uhren. Bei einer Definition, die
+keine Zone fährt, legt Aperio eine Regel nach Wochentag auf die Tage von
+UTC, und ein Vorkommen konnte einen Tag neben jedem des Servers geprägt
+werden (mittel). Dazu kleine: der Beginn in der übersprungenen Stunde, die
+fehlende Zone des Geräts (die Begründung oben war falsch: auch der Kopf der
+Serie wird mit ihr gelesen), ein fehlender Test für eine Zone, die außerhalb
+des Vergleichsfensters anders läuft, und die veraltete Notiz in TODO.md.
+`expands_alike` verlangt jetzt denselben Anfang und dieselbe Uhrzeit am
+Vorkommen (oben). Ein Befund zum Verschieben einer Serie traf nicht zu: Dort
+schreibt Aperio den Kopf selbst, nur mit bekannten Zonen.
+
 **L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
 Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und
 schrieb dessen Jahresregel für immer, sobald sie sechs Jahre hielt. Eine
@@ -4626,7 +4642,7 @@ Serie in Vancouver ab 2018 stand darum ab Ende 2026 in jedem Kalender, der
 die Definition liest, eine Stunde daneben; eine Serie in Karachi ab 2000
 stand in den Sommern 2002, 2008 und 2009 daneben. Jetzt nennt `series_years`
 die Jahre einer Serie, vom Startjahr bis zum Jahr ihres `UNTIL`, mindestens
-aber das Jahr danach. Über mehr als ein Jahr baut `vtimezone_spanning` die
+aber bis zum Jahr nach dem Startjahr. Über mehr als ein Jahr baut `vtimezone_spanning` die
 Definition (aus 4c und 4e): jeden Wechsel bis zu dem Jahr, ab dem die Wechsel
 der Zone gleich bleiben, und von da an deren Regel. Damit gilt sie auch über
 das letzte genannte Jahr hinaus. Ein Einzeltermin behält die Definition
@@ -4657,6 +4673,22 @@ Ohne Rückfrage festgelegt:
   Vorkommen zu schreiben ersetzt nie die Definition des Servers.
 - „Freitag ab dem 23.“ (Jerusalem und andere) bleibt offen (TODO.md). Für
   solche Zonen listet die Definition weiter jeden Wechsel einzeln.
+- Ein `UNTIL` nach 2100 zählt als 2100 (Prüfrunde 1): Weiter sagen die
+  Zonendaten nichts Neues voraus, nur ihre letzte Regel. Sonst listete eine
+  Serie in Jerusalem mit `UNTIL` im Jahr 9999 jeden Wechsel bis dorthin,
+  Megabytes bei jedem Speichern, und ein `UNTIL` ab 9988 reichte über die
+  mitgelieferten Jahre hinaus und fiel auf die Definition des Startjahrs
+  zurück. Eine Zone ohne feste Regel ist damit höchstens bis 2110 gelistet;
+  danach liest ein Programm ohne tzdata den letzten Versatz, wie bei jeder
+  offenen Serie in so einer Zone.
+
+Prüfrunde 1 von L4 (wf_207dfb65-649) brachte nur kleine Befunde: das ferne
+`UNTIL` (oben), zwei Tests, die die neuen Teile beim Speichern über CalDAV
+und in der Einladungsdatei nicht wirklich prüften (jetzt eine Serie in
+Jerusalem mit einem Vorkommen 2040 und eine Einladung mit einem Vorkommen im
+Startjahr), ein fehlender Test für den Rückfall auf das Startjahr, eine
+verrutschte Testbeschreibung und ungenaue Sätze („das Jahr danach“ meint das
+Jahr nach dem Startjahr).
 
 ## Nach Stufe 3: kleine Reste (2026-12-16)
 

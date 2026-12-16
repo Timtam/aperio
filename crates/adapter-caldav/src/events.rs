@@ -3773,6 +3773,62 @@ RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         );
     }
 
+    /// A weekly series in Jerusalem from 2026 with one occurrence changed in
+    /// July 2040. Jerusalem's changes follow no yearly rule a VTIMEZONE can
+    /// write, so its definition lists them one by one.
+    const JERUSALEM_SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:jerusalem-series\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:Shiur\r\n\
+DTSTART;TZID=Asia/Jerusalem:20260105T100000\r\n\
+DTEND;TZID=Asia/Jerusalem:20260105T110000\r\n\
+RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:jerusalem-series\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:Shiur spaeter\r\n\
+RECURRENCE-ID;TZID=Asia/Jerusalem:20400702T100000\r\n\
+DTSTART;TZID=Asia/Jerusalem:20400702T120000\r\n\
+DTEND;TZID=Asia/Jerusalem:20400702T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    /// Saving a series builds its zone's definition across the years of
+    /// every block of its resource too, not only its own (review of L4): the
+    /// open series alone spans 2026 and 2027, and its list would end ten
+    /// years on, so the occurrence changed in July 2040 would read the last
+    /// listed offset, +02, instead of summer time, +03.
+    #[tokio::test]
+    async fn a_saved_series_defines_its_zone_for_the_years_of_its_blocks() {
+        let mut server = Server::new_async().await;
+        let (seen, get, put) =
+            serve_series(&mut server, JERUSALEM_SERIES, "\"server-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = crate::mapping::parse_calendar_data_as(
+            JERUSALEM_SERIES,
+            cal_url.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &OwnIdentity::default(),
+        )
+        .unwrap()
+        .into_iter()
+        .find(|e| e.recurrence.is_some())
+        .unwrap();
+        edit.title = "Shiur neu".into();
+
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        assert_eq!(sent.matches("BEGIN:VTIMEZONE").count(), 1, "{sent}");
+        assert!(
+            sent.contains("RECURRENCE-ID;TZID=Asia/Jerusalem:20400702T100000"),
+            "{sent}"
+        );
+        let zones = ical_mapping::zone_definitions::ZoneDefinitions::from_body(&sent);
+        let wall =
+            |text: &str| chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(
+            zones.resolve("Asia/Jerusalem", wall("2040-07-02 12:00")),
+            Some(Utc.with_ymd_and_hms(2040, 7, 2, 9, 0, 0).unwrap())
+        );
+    }
+
     /// The first change to an occurrence of a series in a zone only its body
     /// defines (L3): the new block names the slot as the master does, through
     /// the resource's own definition. Before, it was refused as

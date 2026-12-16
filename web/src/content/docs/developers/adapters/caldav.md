@@ -155,9 +155,11 @@ Apple's well-known endpoints.
     an occurrence is written; saving the series writes its zone's definition
     again, built the same way across the series' own years and those of
     every block (`series_years`, step L4): from its start year on, as far as
-    its rule's `UNTIL` and at least the year after, so a zone whose changes
-    later stop or move (Vancouver from the end of 2026) reads right in the
-    series' later years. Creating a series builds it across its own years.
+    its rule's `UNTIL` (no further than 2100, past which the zone data
+    predicts only its last rule) and at least to the year after its start,
+    so a zone whose changes later stop or move (Vancouver from the end of
+    2026) reads right in the series' later years. Creating a series builds
+    it across its own years.
   - Skipping an occurrence (`add_event_exdate`, and `delete_event` with an
     override id) adds the `EXDATE` to the master and drops the override in
     that slot. The master is rebuilt from core fields, as for any master
@@ -324,9 +326,12 @@ Apple's well-known endpoints.
   `Customized Time Zone`) is read through that `VTIMEZONE`
   (`ZoneDefinitions::wall_alone`, step L3), and quoted where it holds a
   colon, a semicolon or a comma (`(UTC+01:00) Amsterdam, Berlin`). Aperio
-  expands such a series on the tzdata zone that runs the definition's clock,
-  or in UTC where none does; a slot is minted only where that expansion and
-  the definition's own meet (`ZoneDefinitions::expands_alike`). The minted
+  expands such a series on the tzdata zone that runs the definition's clock
+  (the device's zone first), or in UTC where none does; a slot is minted
+  only where that expansion starts from the `DTSTART`'s own wall time and
+  shows the slot the wall time the definition shows it
+  (`ZoneDefinitions::expands_alike`). So a series on a definition no zone
+  runs is minted only on UTC, where UTC's days are its days. The minted
   value is read back the way the reader reads it and must answer the same
   slot. Where it cannot (a local time that happens twice, a zone neither the
   build nor the resource defines in full, a slot the definition places
