@@ -7,7 +7,10 @@ import type { Task, TaskList } from '../api/types';
  * Delete on the backlog's last task (review round 2 of #310): the list
  * leaves the page once the data reads again, and the focus would fall on
  * the page outside the app, where NVDA says nothing. It lands on the rail's
- * "empty" line instead, which says the backlog is empty.
+ * "empty" line instead, which says the backlog is empty. And back (round 3):
+ * a task that arrives while the empty line has the focus brings the list,
+ * which takes it; a list that leaves with its Delete question open hands the
+ * focus on as well.
  */
 
 const LIST = { id: 'L1', name: 'Arbeit', read_only: false } as unknown as TaskList;
@@ -27,6 +30,9 @@ const TASK = {
   reminders: [],
   assignees: [],
 } as unknown as Task;
+
+const WITH_TASK = () => ({ tasks: [TASK], taskListById: new Map([[LIST.id, LIST]]) });
+const EMPTY = () => ({ tasks: [] as Task[], taskListById: new Map([[LIST.id, LIST]]) });
 
 const h = vi.hoisted(() => ({
   tasks: { tasks: [] as Task[], taskListById: new Map() },
@@ -109,5 +115,47 @@ describe('Delete on the backlog rail’s last task', () => {
     h.tasks = { tasks: [], taskListById: new Map([[LIST.id, LIST]]) };
     act(() => view.rerender(<BacklogRail />));
     expect(document.activeElement).toBe(outside);
+  });
+
+  it('leaves the focus on the page when it was there, not in the list', async () => {
+    h.tasks = WITH_TASK();
+    const { BacklogRail } = await import('./BacklogRail');
+    const view = render(<BacklogRail />);
+    expect(document.activeElement).toBe(document.body);
+    h.tasks = EMPTY();
+    act(() => view.rerender(<BacklogRail />));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('hands the focus to the list when a task arrives on the empty line', async () => {
+    h.tasks = EMPTY();
+    const { BacklogRail } = await import('./BacklogRail');
+    const view = render(<BacklogRail />);
+    const empty = screen.getByText('Keine Aufgaben im Backlog.');
+    act(() => empty.focus());
+    expect(document.activeElement).toBe(empty);
+    // A sync, or Alt+N from the empty line, brings an undated task.
+    h.tasks = WITH_TASK();
+    act(() => view.rerender(<BacklogRail />));
+    expect(document.activeElement).toBe(screen.getByRole('listbox'));
+  });
+
+  it('hands the focus on when the list leaves with its Delete question open', async () => {
+    h.tasks = WITH_TASK();
+    const { BacklogRail } = await import('./BacklogRail');
+    const view = render(<BacklogRail />);
+    const list = screen.getByRole('listbox');
+    act(() => list.focus());
+    fireEvent.keyDown(list, { key: 'Delete' });
+    await screen.findByRole('button', { name: /^löschen$|^bestätigen$/i });
+    expect(list.contains(document.activeElement)).toBe(false);
+    // Before the answer, another device completes the task.
+    h.tasks = EMPTY();
+    act(() => view.rerender(<BacklogRail />));
+    // The question's own restore (a microtask, to the list that is gone)
+    // has run too.
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: /^löschen$|^bestätigen$/i })).toBeNull();
+    expect(document.activeElement?.textContent).toBe('Keine Aufgaben im Backlog.');
   });
 });

@@ -56,8 +56,10 @@ your day or week, and work through them.
   If the task is in a list Aperio cannot edit, Aperio says so and deletes
   nothing; it can then only be deleted at the provider. If it is only a
   future occurrence of a repeating task, Aperio deletes nothing either:
-  delete the task itself in its editor, or go to it with **Go to the current
-  task** in the context menu and press `Delete` there.
+  delete the task itself in its editor, or use **Go to the current task** in
+  the context menu to jump to the real task's day and press `Delete` on it
+  there. In the day view the jump already selects it; in the week and month
+  views, press `Tab` to reach it.
 
 > **Quick status & priority:** Right-click a task — or press the Menu key
 > (`Shift+F10`) — for a context menu with **Status** and **Priority**

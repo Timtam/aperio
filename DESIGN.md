@@ -3171,7 +3171,15 @@ Ohne Rückfrage festgelegt:
 - Die Backlog-Liste neben Wochen- und Monatsansicht bekommt `Entf` ebenfalls.
   Geht so ihre letzte Aufgabe, verschwindet die Liste; stand der Fokus in
   ihr, landet er auf der Zeile „Keine Aufgaben im Backlog.“ der Leiste,
-  nie außerhalb der App, wo NVDA nichts sagt (Prüfrunde 2).
+  nie außerhalb der App, wo NVDA nichts sagt (Prüfrunde 2). Das gilt in
+  beide Richtungen (`FocusHandoff`, Prüfrunde 3): Kommt eine Aufgabe dazu,
+  während die leere Zeile den Fokus hat (Synchronisation, `Alt+N` von dort),
+  nimmt die Liste ihn. Verschwindet die Liste, während ihre Löschfrage offen
+  ist, gilt der Fokus als ihrer; die Frage geht mit, der Fokus landet auf
+  der leeren Zeile. Stand der Fokus anderswo, bleibt er dort. Schließt der
+  Schnell-Dialog nach `Alt+N` erst, nachdem die neue Aufgabe die leere Zeile
+  schon ersetzt hat, greift der allgemeine Rückweg des Dialogs: der Fokus
+  geht in die Ansicht, angesagt, nicht in die Liste.
 - Das Handy übergibt den Tag aus dem Kalender schon (`useNewTaskOnDay`);
   nur der Desktop zieht nach.
 

@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -58,6 +59,82 @@ import { backlogSectionNames } from '../intl/backlogSections';
 function parseDayKey(key: string): Date {
   const [y, m, d] = key.split('-').map(Number);
   return new Date(y, m - 1, d);
+}
+
+/**
+ * The rail's body is either the list or its "empty" line, and one takes the
+ * other's place as tasks come and go: the Delete key's included, and a task
+ * that arrives (by sync, or by Alt+N) while the empty line has the focus. The
+ * part that leaves with the focus in it hands the focus to the part that
+ * takes its place, so the focus never falls onto the page outside the app,
+ * where a screen reader says nothing (review rounds 2 and 3 of #310).
+ */
+interface FocusHandoff {
+  /** The leaving part had the focus. */
+  leave(): void;
+  /** Whether the arriving part takes the focus: the leaving part had it, and
+   *  nothing else has taken it since. Answers once per leave. */
+  take(): boolean;
+}
+
+function useFocusHandoff(): FocusHandoff {
+  const left = useRef(false);
+  return useMemo(
+    () => ({
+      leave: () => {
+        left.current = true;
+      },
+      take: () => {
+        if (!left.current) return false;
+        left.current = false;
+        const active = document.activeElement;
+        return active == null || active === document.body;
+      },
+    }),
+    [],
+  );
+}
+
+/**
+ * One part of the rail's body on the handoff: it says when it leaves with the
+ * focus in it, or in a question of its own (`holdsFocus`: the question is a
+ * portal and leaves with it), and takes the focus when it arrives in the
+ * other's place. A layout cleanup runs while the part is still in the page,
+ * so it can still tell where the focus is.
+ */
+function useFocusHandoffPart(
+  handoff: FocusHandoff | undefined,
+  ref: RefObject<HTMLElement | null>,
+  holdsFocus?: () => boolean,
+) {
+  const holdsFocusRef = useRef(holdsFocus);
+  useLayoutEffect(() => {
+    holdsFocusRef.current = holdsFocus;
+  });
+  useLayoutEffect(() => {
+    const node = ref.current;
+    return () => {
+      if (node?.contains(document.activeElement) || holdsFocusRef.current?.()) {
+        handoff?.leave();
+      }
+    };
+  }, [handoff, ref]);
+  useEffect(() => {
+    if (handoff?.take()) ref.current?.focus();
+  }, [handoff, ref]);
+}
+
+/** The rail's body when no task is in it. Not a tab stop: it holds the focus
+ *  only when the list hands it over. */
+function BacklogEmpty({ focusHandoff }: { focusHandoff: FocusHandoff }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLParagraphElement>(null);
+  useFocusHandoffPart(focusHandoff, ref);
+  return (
+    <p ref={ref} tabIndex={-1} className="backlog-rail__empty">
+      {t('views.backlog.empty')}
+    </p>
+  );
 }
 
 /**
@@ -123,11 +200,7 @@ export function BacklogRail() {
   // the month grid lays its columns out by.
   const { weekStartsOn, weekNumbers } = useViewState();
   const rootRef = useRef<HTMLElement>(null);
-  // The list leaves when its last task goes, the Delete key's included; with
-  // the focus in it, the focus lands on the rail's "empty" line, which says
-  // so, never on the page outside the app (review round 2 of #310).
-  const emptyRef = useRef<HTMLParagraphElement>(null);
-  const focusLeftList = useRef(false);
+  const focusHandoff = useFocusHandoff();
 
   // Drag the column's right edge to resize; the width persists and the grid
   // beside it flexes to fill the rest.
@@ -292,14 +365,6 @@ export function BacklogRail() {
   };
 
   const total = deadlineTasks.length + priorityBacklog.length;
-  useEffect(() => {
-    if (!focusLeftList.current) return;
-    focusLeftList.current = false;
-    const active = document.activeElement;
-    if (total === 0 && (active == null || active === document.body)) {
-      emptyRef.current?.focus();
-    }
-  }, [total]);
 
   return (
     <section
@@ -345,9 +410,7 @@ export function BacklogRail() {
       />
       <div className="backlog-rail__body">
         {total === 0 ? (
-          <p ref={emptyRef} tabIndex={-1} className="backlog-rail__empty">
-            {t('views.backlog.empty')}
-          </p>
+          <BacklogEmpty focusHandoff={focusHandoff} />
         ) : (
           <BacklogList
             labelledBy={headingId}
@@ -372,9 +435,7 @@ export function BacklogRail() {
             ]}
             labelById={labelById}
             todayKey={todayKey}
-            onFocusLeaves={() => {
-              focusLeftList.current = true;
-            }}
+            focusHandoff={focusHandoff}
           />
         )}
       </div>
@@ -413,8 +474,9 @@ interface BacklogListProps {
   sections: BacklogSection[];
   labelById: ReturnType<typeof labelsLookup>;
   todayKey: string;
-  /** Called when the list leaves the page with the focus in it. */
-  onFocusLeaves?: () => void;
+  /** Hands the focus to the rail's "empty" line when the list leaves with
+   *  it, and takes it back when the list returns (`FocusHandoff`). */
+  focusHandoff?: FocusHandoff;
 }
 
 /**
@@ -429,7 +491,7 @@ export function BacklogList({
   sections,
   labelById,
   todayKey,
-  onFocusLeaves,
+  focusHandoff,
 }: BacklogListProps) {
   const { t } = useTranslation();
   const announce = useAnnouncer();
@@ -438,23 +500,14 @@ export function BacklogList({
   const { openTaskDialog, openPlanTask, invalidateData } = useDialogState();
   const { sectionColorById } = useCalendarStore();
   const { openForTask } = useChipContextMenu();
-  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
+  const { requestTaskDelete, taskDeleteDialog, taskDeleteOpen } = useTaskDeleteRequest();
   const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
   const [activeIndex, setActiveIndex] = useState(0);
   const groupId = useId();
   const listRef = useRef<HTMLDivElement>(null);
-  const onFocusLeavesRef = useRef(onFocusLeaves);
-  useLayoutEffect(() => {
-    onFocusLeavesRef.current = onFocusLeaves;
-  });
-  // A layout cleanup runs while the list is still in the page, so it can
-  // still tell whether the focus was in it.
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    return () => {
-      if (list?.contains(document.activeElement)) onFocusLeavesRef.current?.();
-    };
-  }, []);
+  // The Delete question is the list's own: a list that leaves while it is
+  // open takes it along, and with it the focus (review round 3 of #310).
+  useFocusHandoffPart(focusHandoff, listRef, () => taskDeleteOpen);
 
   const shown = sections.filter((section) => section.items.length > 0);
   const items = shown.flatMap((section) => section.items);

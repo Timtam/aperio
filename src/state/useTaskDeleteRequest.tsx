@@ -23,10 +23,12 @@ import { useDialogState } from './dialogStateContext';
  * itself is deleted in its editor or after "Go to the current task".
  *
  * `taskDeleteDialog` is the question; the view renders it once.
+ * `taskDeleteOpen` says it is open, and so holds the focus.
  */
 export function useTaskDeleteRequest(): {
   requestTaskDelete: (task: Task) => void;
   taskDeleteDialog: ReactNode;
+  taskDeleteOpen: boolean;
 } {
   const { t } = useTranslation();
   const announce = useAnnouncer();
@@ -84,5 +86,5 @@ export function useTaskDeleteRequest(): {
     />
   );
 
-  return { requestTaskDelete, taskDeleteDialog };
+  return { requestTaskDelete, taskDeleteDialog, taskDeleteOpen: target !== null };
 }

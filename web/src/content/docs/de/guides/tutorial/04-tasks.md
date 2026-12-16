@@ -61,8 +61,10 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
   kann, sagt Aperio das und löscht nichts; löschen lässt sie sich dann nur
   beim Anbieter. Ist sie nur ein künftiges Vorkommen einer wiederkehrenden
   Aufgabe, löscht Aperio ebenfalls nichts: Die Aufgabe selbst löschst du in
-  ihrem Editor oder springst mit **Zur aktuellen Aufgabe** im Kontextmenü zu
-  ihr und drückst dort `Entf`.
+  ihrem Editor, oder du springst mit **Zur aktuellen Aufgabe** im Kontextmenü
+  auf den Tag der echten Aufgabe und drückst dort auf ihr `Entf`. In der
+  Tagesansicht steht die Auswahl nach dem Sprung schon auf ihr, in der
+  Wochen- und Monatsansicht gehst du mit `Tab` zu ihr.
 
 > **Status & Priorität schnell ändern:** Rechtsklick auf eine Aufgabe – oder
 > die Menü-Taste (`Umschalt+F10`) – öffnet ein Kontextmenü mit den
