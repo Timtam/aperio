@@ -126,7 +126,10 @@ export type RootStackParamList = {
     successor?: NewGroupMember | null;
     /** A whole-series save that moved the series onto another zone (stage
      *  13), and each copy's verdict as read before the offer opened, keyed by
-     *  `carryTargetKey`. Both or neither; both are plain data. */
+     *  `carryTargetKey`. Both or neither, except for "Diesen und alle
+     *  folgenden": a zone picked for the tail (3.9d-2) comes without
+     *  verdicts, and `future` holds what it does to each copy. Both are plain
+     *  data. Mirrors the desktop. */
     zoneMove?: ZoneMove | null;
     zoneVerdicts?: Record<string, ZoneCarry> | null;
     /** A save that changed the event's own zones or gave it times of day

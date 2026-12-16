@@ -774,8 +774,9 @@ Desktop-Messungen und einer Bestandsaufnahme beider Editoren:
   Kopien einer Termingruppe mitzunehmen;** das Angebot schriebe Beginn und
   Ende ohne Zone und Regel, und die Kopien könnten um eine Stunde oder einen
   Tag verrutschen. Mit Stufe 13 ersetzt durch 143a bis 146a; es gilt nur
-  noch für eine Zonenänderung ohne Antwort des Kerns und eine in „dieser und
-  alle folgenden“.
+  noch für eine Zonenänderung ohne Antwort des Kerns, und bis Schritt 3.9d-2
+  des Bogens „Zeitzone jedes Termins“ (K5, K8) für eine in „dieser und alle
+  folgenden“.
 - **138a — die Wochentag-Frage spricht aus, was mit den Terminen geschieht**
   (die alten Texte waren Toni unklar): Titel „Welcher Wochentag soll
   gelten?“, Nachricht „In {Uhr} fällt der Beginn auf {Tag}, {Uhrzeit}; die
@@ -1246,8 +1247,10 @@ Frage liest Aperio jede beschreibbare Kopie und fragt den Kern
   „vor“ ist früher) und wie viele Kopien die Zone nicht bekommen. Kann keine
   Kopie etwas bekommen, bleibt nur „Schließen“.
 
-Eine Zonenänderung ohne Antwort des Kerns, und eine in einem Speichern „dieser
-und alle folgenden“, bietet weiter keine Mitnahme an (137a für diesen Rand).
+Eine Zonenänderung ohne Antwort des Kerns bietet weiter keine Mitnahme an
+(137a für diesen Rand). Eine in einem Speichern „dieser und alle folgenden“
+zieht seit Schritt 3.9d-2 des Bogens „Zeitzone jedes Termins“ mit, ab dem
+Schnitt jeder Kopie (DESIGN-event-time-zone.md, K5, K8, K13).
 
 ### Wiederholung, Ganztägig, Umfänge
 
@@ -2161,7 +2164,8 @@ Handy im selben PR.
     den Zonenwechsel (`zoneMoveOf`: Serie vorher und nachher, wo die
     Zonen-Antworten den Beginn ließen, ihre Verschiebung, eine neue Länge)
     an die bestehende Mitnahme-Frage; 137a fällt bis auf seinen Rand (keine
-    Antwort, „dieser und alle folgenden“). Vor der Frage liest der Editor
+    Antwort, „dieser und alle folgenden“; dieser seit Schritt 3.9d-2 des
+    Bogens „Zeitzone jedes Termins“ nicht mehr). Vor der Frage liest der Editor
     jede beschreibbare Kopie und fragt den Kern (`zoneVerdictFor`); stehen
     alle schon wie die Serie und ändert sich sonst nichts, kommt keine Frage.
     Die Frage nennt die Zone zuerst, sagt in ihrer Beschreibung die

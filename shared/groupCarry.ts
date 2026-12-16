@@ -1037,9 +1037,11 @@ export function futureKindOf(carry: FutureCarry<unknown>): FutureKind {
  * a single), through `futureCarryFor` from the changed series' cut, so that
  * the offer names a copy with no occurrence from there and one whose rule
  * cannot move once, and the ones that do not get the zones with their
- * reason. A copy `futureCarryFor` cannot plan is kept as `unreadable`; one
- * whose reads fail has no kind. Either is offered, and the carry reads it
- * again.
+ * reason. A zone picked for the tail (`zoneMove`, K8) is asked of each copy
+ * as `zone_carry` asks a series' copy, from its own cut (K5, 143a); a single
+ * gets your own move only (K13). A copy `futureCarryFor` cannot plan is kept
+ * as `unreadable`; one whose reads fail has no kind. Either is offered, and
+ * the carry reads it again.
  */
 export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
   plan: Pick<CarryPlan, 'changed' | 'targets'>;
@@ -1047,13 +1049,15 @@ export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
   before: CarryableFields;
   after: CarryableFields;
   repeats: boolean;
+  zoneMove: ZoneMove | null;
   calendarOf: (calendarId: string) => CopyCalendar;
   read: (eventId: string, calendarId: string) => Promise<T | null | undefined>;
   rowsOf: (copy: T) => Promise<readonly RecurringEventLike[]>;
   today: string;
   device: EventZoneDevice;
 }): Promise<FutureCopiesAsked> {
-  const { plan, cutoffIso, before, after, repeats, calendarOf, read, rowsOf, today, device } = input;
+  const { plan, cutoffIso, before, after, repeats, zoneMove, calendarOf, read, rowsOf, today, device } =
+    input;
   const kinds: Record<string, FutureKind> = {};
   const verdicts: Record<string, FutureZoneVerdict> = {};
   const rules: Record<string, ShiftRefusal> = {};
@@ -1071,7 +1075,7 @@ export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
         after,
         changed: plan.changed,
         repeats,
-        zoneMove: null,
+        zoneMove,
         today,
         device,
       });
@@ -1098,17 +1102,26 @@ export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
  * never written. A copy without a kind or a verdict, or that cannot be read
  * there, is a target: the carry reads it again and reports it. A copy that
  * does not get the zones is named with its reason (146a): a series that
- * would turn timed on them keeps its times (K12), any other gets the other
- * changes; one of the other kind is named once (K4), and a single turning
- * timed on a new event's zone with that zone (K12). Never silent: a copy is
- * cut even where it would get nothing else.
+ * would turn timed on them keeps its times (K12), and so does one that does
+ * not take a zone picked for the tail (`zoneMoved`, K8: its occurrences stay
+ * where they are); any other gets the other changes. One of the other kind
+ * is named once (K4, K13), and a single turning timed on a new event's zone
+ * with that zone (K12). Where a picked zone moves a copy's occurrences to
+ * other days, the offer says by how many (`days`, as for a whole series).
+ * Never silent: a copy is cut even where it would get nothing else.
  */
 export function futureOffer(
   plan: CarryPlan,
   asked: Pick<FutureCopiesAsked, 'kinds' | 'verdicts' | 'rules'>,
   after: Pick<CarryableFields, 'all_day' | 'zone'>,
+  zoneMoved: boolean,
 ): ZoneOffer {
   const timed = turnsTimed(plan.changed, after);
+  // A series that does not take the zones keeps its times: where it would
+  // turn timed on them (K12), or where a zone picked for the tail moved it
+  // (it gets the texts only, 146a).
+  const timesStay = timed || zoneMoved;
+  const days = new Map<number, number>();
   const targets: CarryTarget[] = [];
   const refused: ZoneOffer['refused'] = [];
   const notASeries: CarryTarget[] = [];
@@ -1133,6 +1146,9 @@ export function futureOffer(
     if (verdict.outcome === 'onDefault' && !onDefaultOnItsClock(verdict, after.zone)) {
       onDefault.push({ target, verdict });
     }
+    if (verdict.outcome === 'changed' && 'zoneDays' in verdict && verdict.zoneDays !== 0) {
+      days.set(verdict.zoneDays, (days.get(verdict.zoneDays) ?? 0) + 1);
+    }
     if (verdict.outcome === 'refused') {
       const apart =
         timed ? null
@@ -1140,20 +1156,21 @@ export function futureOffer(
         : verdict.reason === 'a_series' ? aSeries
         : null;
       if (apart) apart.push(target);
-      // A series that would turn timed stays all-day (K12); a single gets
-      // its times all the same (3.8c).
-      else refused.push({ target, verdict, timesStay: timed && kind !== 'single' });
+      // A series that would turn timed stays all-day (K12), and one a picked
+      // zone does not reach keeps its times (146a); a single gets its times
+      // all the same (3.8c).
+      else refused.push({ target, verdict, timesStay: timesStay && kind !== 'single' });
     }
   }
   return {
     from: 'future',
     targets,
     refused,
-    timesStay: timed,
+    timesStay,
     notASeries,
     aSeries,
     onDefault,
-    days: [],
+    days: [...days].sort(([a], [b]) => a - b).map(([moved, count]) => ({ days: moved, count })),
     noOccurrence,
     ruleCannotMove,
     nothingToCarry: targets.length === 0,
@@ -1553,7 +1570,8 @@ export function carryOfferFor(input: {
   plan: CarryPlan;
   scope: CarryScope;
   after: Pick<CarryableFields, 'all_day' | 'zone'>;
-  /** A series' start zone moved with an answer (`ZoneMove`). */
+  /** A series' start zone moved with an answer (`ZoneMove`), or a tail's
+   *  (3.9d-2): a copy that does not take it keeps its times. */
   zoneMoved: boolean;
   zoneVerdicts: Record<string, ZoneCarry> | null;
   copyZones: CopyZonesAsked | null;
@@ -1566,7 +1584,7 @@ export function carryOfferFor(input: {
 }): ZoneOffer | null {
   const { plan, scope, after, zoneMoved, zoneVerdicts, copyZones, occurrences, future } = input;
   if (scope === 'occurrence') return occurrences ? occurrenceOffer(plan, occurrences, after) : null;
-  if (scope === 'future') return future ? futureOffer(plan, future, after) : null;
+  if (scope === 'future') return future ? futureOffer(plan, future, after, zoneMoved) : null;
   if (scope !== 'series') return null;
   if (zoneMoved && zoneVerdicts && plan.changed.includes('start_zone')) {
     return zoneOffer(plan, new Map(Object.entries(zoneVerdicts)));

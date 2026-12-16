@@ -2867,23 +2867,84 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       onFile.events['ev-copy'] = { ...MO_TH, id: 'ev-copy' };
     }
 
-    it('offers the copies no carry after a zone picked for the tail (137a, until 3.9d-2)', async () => {
+    /** What the tail's save handed the carry (3.9d). */
+    const tailCarried = () =>
+      openEventGroupCarry.mock.calls[0][0] as {
+        scope: string;
+        before: CarryableFields;
+        after: CarryableFields;
+        future: FutureCopiesAsked | null;
+        zoneMove: ZoneMove | null;
+        zoneVerdicts: Record<string, unknown> | null;
+      };
+    const TAIL_COPY = carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' });
+
+    it("offers the copies the carry after a zone picked for the tail, asked from each copy's cut (K5, K8, 3.9d-2)", async () => {
       deviceInBerlin();
       withCopy();
       await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
-      // A new title too, which the carry would offer without the zone: the
-      // carry would write the copies' times without zone and rule.
       fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
       await pick('Tokyo', 'Tokyo');
       const { dialog } = await question();
       fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
       await settle();
       save();
-      await waitFor(() => expect(updatesSent()).toHaveLength(1));
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
-      expect(openEventGroupCarry).not.toHaveBeenCalled();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const sent = tailCarried();
+      expect(sent.scope).toBe('future');
+      expect(sent.zoneMove?.anchorBefore.tzid).toBe('Europe/Berlin');
+      expect(sent.zoneMove?.anchorAfter.tzid).toBe('Asia/Tokyo');
+      expect(sent.before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+      expect(sent.after.zone).toEqual({ tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' });
+      // The copy is asked of the core from its own cut, as a series' copy is
+      // (143a): it is cut there and moves onto Tokyo's clock.
+      expect(sent.future?.kinds).toEqual({ [TAIL_COPY]: 'split' });
+      expect(sent.future?.verdicts[TAIL_COPY]).toMatchObject({ outcome: 'changed', tzid: 'Asia/Tokyo' });
+      // Not as a whole series: no copy is asked from the series' start.
+      expect(sent.zoneVerdicts).toBeNull();
+    });
+
+    it('offers the carry after a zone picked where the tail starts at the first occurrence (K5, 3.9d-2)', async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH.start));
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: AS_NOW }));
+      await settle();
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const sent = tailCarried();
+      expect(sent.scope).toBe('future');
+      expect(sent.zoneMove?.anchorAfter.tzid).toBe('Asia/Tokyo');
+      // Nothing of the copy comes before the cut: it is rewritten whole, on
+      // the new clock.
+      expect(sent.future?.kinds).toEqual({ [TAIL_COPY]: 'whole' });
+      expect(sent.future?.verdicts[TAIL_COPY]).toMatchObject({ outcome: 'changed', tzid: 'Asia/Tokyo' });
+      expect(sent.zoneVerdicts).toBeNull();
+    });
+
+    it("measures the tail's edit from where the zone's answer put it, so the answer's move is no change of yours (143a, K13)", async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
+      await pick('Tokyo', 'Tokyo');
+      const { dialog } = await question();
+      fireEvent.click(within(dialog).getByRole('button', { name: /wie die regel sagt/i }));
+      await settle();
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const sent = tailCarried();
+      // The answer moved the tail's start off the opened occurrence ...
+      expect(Date.parse(sent.zoneMove!.appliedStart)).not.toBe(Date.parse(MO_TH_DECEMBER));
+      // ... and the carry measures from there: no start or end of the user's
+      // to offer, only the title and the zone.
+      expect(Date.parse(sent.before.start)).toBe(Date.parse(sent.zoneMove!.appliedStart));
+      expect(Date.parse(sent.after.start)).toBe(Date.parse(sent.before.start));
+      expect(Date.parse(sent.after.end)).toBe(Date.parse(sent.before.end));
+      expect(sent.before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+      expect(sent.after.title).toBe('Neu');
     });
 
     it("offers the copies the carry where the tail ends on the series' own zone again (137a)", async () => {
@@ -2904,16 +2965,6 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       save();
       await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
     });
-
-    /** What the tail's save handed the carry (3.9d). */
-    const tailCarried = () =>
-      openEventGroupCarry.mock.calls[0][0] as {
-        scope: string;
-        before: CarryableFields;
-        after: CarryableFields;
-        future: FutureCopiesAsked | null;
-      };
-    const TAIL_COPY = carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' });
 
     it("hands the tail's zones and what the cut does to each copy to the carry (3.9d)", async () => {
       deviceInBerlin();

@@ -508,9 +508,12 @@ the time zone of its edge:
   first occurrence from here on. Saved, these occurrences start as a series
   of their own on the time zone chosen, and the earlier ones keep their time
   zone and their days. Where it is the series' first occurrence, the whole
-  series changes. Where the series is in an appointment group, Aperio does
-  not yet ask after a start time zone chosen here whether the other copies
-  should take the changes. Where the occurrences get times
+  series changes. Where the series is in an appointment group, Aperio asks
+  whether the other copies should take the changes, the time zone included:
+  each copy that repeats changes to it from the same point, as with the whole
+  series, and a copy that is a single appointment gets the move you made
+  yourself and your other changes, but not the time zone. Where the
+  occurrences get times
   of day and the series was all-day, they take your device's time zone, also
   when you turn the repeat off at the same time. Where the
   calendar does not store that time zone, the occurrences are on UTC, and a
@@ -678,13 +681,17 @@ occurrence left from there on, or whose repeat cannot move with the new date or
 time, is named once before you decide and left as it is. Every other copy is
 changed this way even where nothing else of the change applies to it, so that
 it stays with the appointment. An end time zone you changed on its own goes to
-each copy's later occurrences. If you give all-day occurrences a time of day,
-the copies get their time zones along with the times, as with the whole series
-(see above). A copy that cannot take the time zones gets the other changes
-without them, and Aperio names it with the reason before you decide. A series
-copy that would get a time of day that way stays all-day and gets only the
-title, location and description; a copy that is a single appointment gets its
-times.
+each copy's later occurrences, and so does a start time zone you chose: they
+change to it from the point where the copy is split, as with the whole series,
+and Aperio says by how many days they move where they do. If you give all-day
+occurrences a time of day, the copies get their time zones along with the
+times, as with the whole series (see above). A copy that cannot take the time
+zones is named with the reason before you decide. A series copy then keeps its
+times where you chose a start time zone or gave the occurrences a time of day,
+and gets only the title, location and description; otherwise it gets the other
+changes without the time zones. A copy that is a single appointment gets the
+times you gave the occurrences; of a start time zone you chose, it gets only
+the move you made yourself, with the other changes.
 
 The dialog says which occurrences it is about. And where a scope creates NEW
 entries, those are tied together afterwards — otherwise the appointment you had

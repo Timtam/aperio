@@ -137,7 +137,9 @@ export interface EventGroupCarryDialogProps {
    * `carryTargetKey`. With both, and the zone among the changes, the offer
    * leaves out the copies already right, says how far the others move, and
    * names the ones that cannot take the zone (146a); the carry asks each
-   * copy again as it writes it.
+   * copy again as it writes it. For "Diesen und alle folgenden" the zone
+   * picked for the tail (K8, 3.9d-2) comes without verdicts: `future` holds
+   * what it does to each copy.
    */
   zoneMove?: ZoneMove | null;
   zoneVerdicts?: Record<string, ZoneCarry> | null;
@@ -665,7 +667,9 @@ export function EventGroupCarryDialog({
               // A tail is a series unless its save cleared the rule; without
               // the editor's word, it is taken for one.
               repeats: future?.repeats ?? true,
-              zoneMove: null,
+              // A zone picked for the tail, asked of the copy from its own
+              // cut (K5, K8; a single gets your own move, K13).
+              zoneMove,
               today,
               device: device ?? undefined,
             });
