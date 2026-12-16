@@ -4604,12 +4604,25 @@ Ohne Rückfrage festgelegt:
   auf UTC steht (Aperio legt sie auf die Tage von UTC; montags 19:00 bei
   -06:00 ist in UTC dienstags, und eine Regel nach Wochentag oder Datum
   läge einen Tag daneben); eine solche Definition auf UTC im Sommer; einen
-  Beginn in der Stunde, die die Definition überspringt (Aperio liest ihn
-  eine Stunde später).
+  Beginn, den Aperios Uhr als andere Uhrzeit zeigt, etwa in der Stunde, die
+  diese Uhr überspringt (Aperio liest ihn eine Stunde später).
+- In der Stunde, nachdem Aperios Uhr vorgestellt wurde, kann ein Vorkommen
+  eine übersprungene Uhrzeit sein, eine Stunde später gelesen. Ein Programm
+  ohne tzdata liest sie auf der Definition; das trifft dasselbe Vorkommen
+  nur, wo auch die Definition in dieser Stunde umgestellt hat. Dort müssen
+  beide Uhren darum auch den Zeitpunkt eine Stunde vor dem Vorkommen gleich
+  zeigen (Prüfrunde 3). Beispiel: heutige US-Regeln, seit 1601 definiert,
+  messen sich an New York, das 2006 erst am 2. April umstellte; 02:30 an
+  diesem Tag liegt bei Aperio um 07:30 UTC, auf der Definition um 06:30 UTC.
+  Stellt die Definition zu anderer Zeit um, lehnt es dort auch ein echtes
+  Vorkommen ab: eine seltene Absage, nie eine falsche Zeile.
 - Für die Wahl dieser Uhr nimmt es die Zone des Geräts zuerst, wie die
   Leser, die das Vorkommen gelegt haben (Prüfrunde 2). Ohne sie hätte es in
   Mexiko-Stadt eine feste -06:00-Definition an Regina gemessen statt an
-  Mexiko-Stadt, das bis 2022 Sommerzeit hatte.
+  Mexiko-Stadt, das bis 2022 Sommerzeit hatte. Ein Test prüft, dass
+  `expands_alike` die Zone des Geräts nutzt; dass `mint_recurrence_id` sie
+  übergibt, prüft keiner: Auf den Zonen der CI (UTC, New York, Auckland)
+  wählt die Zone des Geräts dieselbe Uhr wie gar keine.
 - Ein Zonenname mit Doppelpunkt, Semikolon oder Komma (Outlooks
   Anzeigenamen wie „(UTC+01:00) Amsterdam, Berlin“) steht in
   Anführungszeichen, wie RFC 5545 §3.2 es verlangt (`param_value`,
@@ -4634,6 +4647,16 @@ des Vergleichsfensters anders läuft, und die veraltete Notiz in TODO.md.
 `expands_alike` verlangt jetzt denselben Anfang und dieselbe Uhrzeit am
 Vorkommen (oben). Ein Befund zum Verschieben einer Serie traf nicht zu: Dort
 schreibt Aperio den Kopf selbst, nur mit bekannten Zonen.
+
+Prüfrunde 3 von L3 (wf_4d9084f1-fab) fand nur Kleines, davon einen echten,
+sehr seltenen Fehler: ein Vorkommen in der übersprungenen Stunde, wo die
+Definition früher umstellt als Aperios Uhr (oben, mit Beispiel). Dazu drei
+fehlende Tests (die Zone des Geräts, ein Beginn, den nur die erste Bedingung
+ablehnt, und dieser Fall), ein Testkommentar, der die Definition „Spät“
+falsch beschrieb (ihr Sommer beginnt jetzt wirklich am 29. März 2020), die
+Beschreibung von `expands_alike` zum Beginn in der übersprungenen Stunde
+und die Notiz in TODO.md, die „nur im Winter“ als Regel nannte. Alles
+behoben.
 
 **L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
 Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und
