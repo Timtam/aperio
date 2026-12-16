@@ -3137,10 +3137,15 @@ END:VCALENDAR";
             "zt-{}.1~Europe/Paris:sync:ST1",
             zone_definitions::zone_reading().rsplit_once('.').unwrap().0
         );
-        // The rule before a definition's `UNTIL`, an ended rule and a skipped
-        // time read as RFC 5545 has them (L2).
+        // The rule before an event's `DURATION` was read (L1).
         let rule_two = format!(
             "zt-{}.2~Europe/Paris:sync:ST1",
+            zone_definitions::zone_reading().rsplit_once('.').unwrap().0
+        );
+        // The rule before a definition's `UNTIL`, an ended rule and a skipped
+        // time read as RFC 5545 has them (L2).
+        let rule_three = format!(
+            "zt-{}.3~Europe/Paris:sync:ST1",
             zone_definitions::zone_reading().rsplit_once('.').unwrap().0
         );
         for stale in [
@@ -3149,6 +3154,7 @@ END:VCALENDAR";
             other_rule,
             rule_one,
             rule_two,
+            rule_three,
         ] {
             let mut server = Server::new_async().await;
             let enumerate = server

@@ -5304,7 +5304,7 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       ↳ Gebaut 2026-12-16 (L2, `zone_definitions.rs`): `UNTIL` in UTC
       steht auf der Uhr vor dem Wechsel, eine beendete Regel gibt ihren
       letzten Wechsel auch Jahre danach, eine übersprungene Uhrzeit liest
-      den Versatz davor; Leseregel 3, jedes CalDAV-Konto liest einmal neu.
+      den Versatz davor; Leseregel 4, jedes CalDAV-Konto liest einmal neu.
 
 - [x] **iCal: `DURATION` statt `DTEND` wird als Länge null gelesen.** RFC 5545
       §3.6.1 erlaubt einem VEVENT `DURATION` an Stelle von `DTEND`. Der
@@ -5320,7 +5320,8 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       ↳ Gebaut 2026-12-16 (`end_after` in
       crates/ical-mapping/src/mapping.rs): Tage auf der Uhr der Zone des
       Beginns, der Rest als feste Zeit; ein ganztägiger Termin dauert ganze
-      Tage. Speichern schreibt `DTEND` für dieselbe Spanne.
+      Tage. Speichern schreibt `DTEND` für dieselbe Spanne. Leseregel 3:
+      Jedes CalDAV-Konto liest einmal neu.
 
 - [x] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
       öffnet auf Handy und Desktop verschieden.** Hat ein anderes Programm

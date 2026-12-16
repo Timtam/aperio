@@ -36,13 +36,16 @@ use crate::ical_raw::all_lines;
 /// 2: step 4c (DESIGN-event-time-zone.md, T9). A changed occurrence (a
 /// RECURRENCE-ID block) reads the zones of its own DTSTART and DTEND. Before,
 /// it read none.
-/// 3: step L2 (DESIGN-event-time-zone.md, "Nach Stufe 3"). A definition's
-/// rule ends at its `UTC` `UNTIL`, an ended rule's last onset counts years
-/// later too, and a wall time a change skips reads with the offset before it
-/// (RFC 5545 §3.3.5). Before, a zone east of UTC lost the last change before
-/// an `UNTIL`, an ended rule fell back to its first onset, and a skipped time
-/// read an hour early.
-pub const READING_RULE: u32 = 3;
+/// 3: step L1 (DESIGN-event-time-zone.md, "Nach Stufe 3"). An event that
+/// gives its length as `DURATION` instead of DTEND lasts it. Before, one with
+/// a time ended at its start, and a save from such a cached row wrote that to
+/// the server.
+/// 4: step L2. A definition's rule ends at its UTC `UNTIL`, an ended rule's
+/// last onset counts years later too, and a wall time a change skips reads
+/// with the offset before it (RFC 5545 §3.3.5). Before, a zone east of UTC
+/// lost the last change before an `UNTIL`, an ended rule fell back to its
+/// first onset, and a skipped time read an hour early.
+pub const READING_RULE: u32 = 4;
 
 /// What the name of a zone only a body defines depends on besides the body:
 /// the core's zone table, the first day its clocks are compared from, and
@@ -509,13 +512,13 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         Utc.from_utc_datetime(&at(text))
     }
 
-    /// The reading this build mints names rule 3, which reads a definition's
+    /// The reading this build mints names rule 4, which reads a definition's
     /// `UNTIL`, an ended rule and a skipped time as RFC 5545 has them (L2): a
-    /// token minted under rule 2 reads its calendar again.
+    /// token minted under rule 3 (L1) reads its calendar again.
     #[test]
-    fn the_reading_names_rule_three() {
-        assert_eq!(READING_RULE, 3);
-        assert!(zone_reading().ends_with(".3"), "{}", zone_reading());
+    fn the_reading_names_rule_four() {
+        assert_eq!(READING_RULE, 4);
+        assert!(zone_reading().ends_with(".4"), "{}", zone_reading());
     }
 
     /// A wall time the spring change skips reads with the offset before it
@@ -561,6 +564,26 @@ END:VTIMEZONE\r\n";
         assert_eq!(ended.offset_at(utc("2026-07-01 08:00")), Some(7200));
         assert_eq!(ended.offset_at(utc("2026-10-25 01:30")), Some(3600));
         assert_eq!(ended.offset_at(utc("2030-07-01 09:00")), Some(3600));
+    }
+
+    /// An `UNTIL` without the `Z` stays the wall time it names, west of UTC
+    /// too: New York's rules end at their last changes, 8 March and 1
+    /// November 2026, each written as its wall time, so November is winter
+    /// time. Moved by the offset like a UTC one, the November change would be
+    /// lost (review round 1 of L2).
+    #[test]
+    fn a_wall_until_ends_a_rule_at_its_own_wall_time() {
+        let body = "BEGIN:VTIMEZONE\r\nTZID:Ost\r\n\
+BEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\n\
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11;UNTIL=20261101T020000\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\n\
+RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3;UNTIL=20260308T020000\r\nEND:DAYLIGHT\r\n\
+END:VTIMEZONE\r\n";
+        let zones = ZoneDefinitions::from_body(body);
+        let read = |text| zones.resolve("Ost", at(text));
+        assert_eq!(read("2026-07-01 10:00"), Some(utc("2026-07-01 14:00")));
+        assert_eq!(read("2026-11-16 10:00"), Some(utc("2026-11-16 15:00")));
+        assert_eq!(read("2028-07-01 10:00"), Some(utc("2028-07-01 15:00")));
     }
 
     /// An `UNTIL` without the `Z`, or a date, is a wall time, as before.
