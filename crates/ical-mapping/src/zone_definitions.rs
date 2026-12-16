@@ -317,14 +317,16 @@ impl ZoneDefinitions {
     /// definition no zone runs that is not on UTC: Aperio repeats that one on
     /// UTC's days, and a rule by weekday or date would fall a day apart.
     ///
-    /// A slot within an hour after Aperio's clock moved forward may be a wall
-    /// time that change skipped, read an hour on; a reader without tzdata
-    /// reads it on the definition, which agrees only where the definition
-    /// moved within that hour too. So there both clocks must also show the
-    /// instant that hour before the slot alike (round 3 of L3). A definition
-    /// that changed at another instant is refused there even for a slot that
-    /// was no skipped wall time; that costs a rare refusal, never a wrong
-    /// line. `false` where `tzid` is not defined here, or lost an observance.
+    /// In the day after Aperio's clock moved forward, a slot may be a wall
+    /// time that change skipped, read on by as much as the clock moved (an
+    /// hour mostly, half an hour on Lord Howe); a reader without tzdata reads
+    /// it on the definition, which agrees only where the definition moved
+    /// within that span before the slot too. So there both clocks must also
+    /// show the instant that span before the slot alike (round 3 of L3). A
+    /// definition that moved at another instant that day is refused there
+    /// even for a slot that was no skipped wall time; that costs a rare
+    /// refusal, never a wrong line. `false` where `tzid` is not defined
+    /// here, or lost an observance.
     pub fn expands_alike(
         &self,
         tzid: &str,
@@ -791,6 +793,34 @@ RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
         assert!(!meets("2006-01-01 02:30", "2006-04-02 07:30"));
         assert!(meets("2006-01-01 02:30", "2006-01-08 07:30"));
         assert!(meets("2026-01-04 02:30", "2026-03-08 07:30"));
+        // Later that day, 10:00 is no skipped wall time, and both clocks have
+        // moved an hour before it.
+        assert!(meets("2026-01-04 10:00", "2026-03-08 14:00"));
+    }
+
+    /// The instant compared is the slot less the change: a definition that
+    /// moves at 01:30 instead of 02:00 shows the same offsets as New York at
+    /// every full hour, so it is named New York; but on 14 March 2027 the
+    /// 02:45 New York skips is no skipped time on it. Aperio reads it at
+    /// 07:45 UTC, the definition at 06:45 UTC, where the two clocks part;
+    /// the day before, they agree (round 4 of L3).
+    #[test]
+    fn a_skipped_wall_time_is_compared_the_change_before_the_slot() {
+        let zones = ZoneDefinitions::from_body(
+            "BEGIN:VTIMEZONE\r\nTZID:Früh\r\n\
+BEGIN:STANDARD\r\nDTSTART:16011104T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\n\
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010311T013000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\n\
+RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
+        );
+        let york = Some("America/New_York");
+        assert_eq!(
+            zones.zone_with_clock("Früh", utc("2027-01-03 07:45"), york),
+            Some(cal_core::ClockMatch::Zone("America/New_York"))
+        );
+        let first = at("2027-01-03 02:45");
+        assert!(zones.expands_alike("Früh", first, utc("2027-01-10 07:45"), york));
+        assert!(!zones.expands_alike("Früh", first, utc("2027-03-14 07:45"), york));
     }
 
     /// The clock Aperio repeats a definition on is the reader's, which tries
