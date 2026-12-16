@@ -26,10 +26,11 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, U
 use crate::ical_raw::all_lines;
 
 /// The reading rule's version, in every CalDAV events token
-/// ([`zone_reading`]). Bump it when the zones a body reads as change without
-/// the core's zone table changing (a zone only a body defines gets another
-/// name, a block reads zones it did not), so every CalDAV calendar is read
-/// again.
+/// ([`zone_reading`]). Bump it whenever the shared reader turns the same body
+/// into other cached events without the core's zone table changing: a zone
+/// only a body defines gets another name, a block reads zones it did not, an
+/// event's start or end reads differently. Every CalDAV calendar is then read
+/// again; an iCal feed reads its body on every fetch and needs nothing.
 ///
 /// 1: decision F5. A zone only a body defines is named by its clock, the
 /// device's zone first. Before, it kept its own name, which no expansion
@@ -48,11 +49,12 @@ use crate::ical_raw::all_lines;
 /// first onset, and a skipped time read an hour early.
 pub const READING_RULE: u32 = 4;
 
-/// What the name of a zone only a body defines depends on besides the body:
-/// the core's zone table, the first day its clocks are compared from, and
-/// [`READING_RULE`]. Not the tzdata release, unlike Exchange's translation: a
-/// CalDAV account reads every calendar from the server again when this
-/// changes, and would after every update that brings a new release.
+/// What CalDAV's cached events depend on besides the body: the core's zone
+/// table and the first day its clocks are compared from (they name a zone
+/// only a body defines), and [`READING_RULE`] (every other change in how the
+/// shared reader reads a body). Not the tzdata release, unlike Exchange's
+/// translation: a CalDAV account reads every calendar from the server again
+/// when this changes, and would after every update that brings a new release.
 pub fn zone_reading() -> String {
     let (y, m, d) = cal_core::windows_zone::CLOCKS_COMPARED_FROM;
     format!(
@@ -298,6 +300,40 @@ impl ZoneDefinitions {
             known.insert(key, answer);
         }
         Some(answer)
+    }
+
+    /// Whether a series first starting at `first_start` on the zone `tzid`
+    /// defines here has an occurrence at `slot` both as Aperio expands it and
+    /// as a reader without tzdata does. Aperio repeats the series on the
+    /// clock its reader names for the definition ([`Self::zone_with_clock`]
+    /// with `device`: a tzdata zone, or UTC where none runs it, decision F5);
+    /// such a reader repeats it on the definition. The two meet at `slot`
+    /// only where their clocks stand as far apart there as at the first
+    /// start: a definition with summer time that no zone runs, expanded in
+    /// UTC, puts every summer occurrence an hour from Aperio's. `false` where
+    /// `tzid` is not defined here, or lost an observance.
+    pub fn expands_alike(
+        &self,
+        tzid: &str,
+        first_start: DateTime<Utc>,
+        slot: DateTime<Utc>,
+        device: Option<&str>,
+    ) -> bool {
+        let Some(named) = self.zone_with_clock(tzid, first_start, device) else {
+            return false;
+        };
+        let Some(observances) = self.zones.get(tzid) else {
+            return false;
+        };
+        let defined = DefinedClock(observances);
+        let aperio = |at: DateTime<Utc>| match named {
+            cal_core::ClockMatch::Zone(zone) => {
+                cal_core::zone_of(zone).map(|tz| tz.offset_at(at).local_minus_utc())
+            }
+            cal_core::ClockMatch::Utc | cal_core::ClockMatch::NoZone => Some(0),
+        };
+        let apart = |at| Some(defined.offset_at(at)? - aperio(at)?);
+        apart(slot).is_some() && apart(slot) == apart(first_start)
     }
 }
 

@@ -4505,22 +4505,33 @@ Ohne Rückfrage festgelegt:
   Länge des ersten, weil die Ausweitung Ende minus Beginn misst, und geht als
   `DTEND` zurück, was nach RFC 5545 §3.8.5.3 dasselbe sagt. `DURATION` in
   Tagen würde jedes Vorkommen auf seiner eigenen Uhr messen. Das ändert nur
-  eine Serie mit Uhrzeit, die Tage dauert: Liegt ihr erstes Vorkommen über
-  einer Zeitumstellung, endet jedes andere um deren Stunde daneben, sonst nur
-  die über einer. Das ist besser als die Länge null von vorher.
+  eine Serie mit Uhrzeit, die Tage dauert. Liegt ihr erstes Vorkommen über
+  keiner Zeitumstellung, enden nur die Vorkommen über einer um eine Stunde
+  daneben. Liegt es über einer, enden die über einer gleichen Umstellung
+  richtig, die über keiner um eine Stunde und die über der anderen um zwei
+  Stunden daneben (Prüfrunde 2). Das ist besser als die Länge null von
+  vorher.
 - Die Leseregel in der Sync-Marke der CalDAV-Termine steigt auf 3
   (`READING_RULE`, Prüfrunde 1). Ohne das blieben Termine im
-  Zwischenspeicher bei der Länge null, bis sich ihre Ressource beim Server
-  ändert, und ein Speichern aus diesem Stand schriebe die Länge null weiter
-  zum Server. So liest jedes CalDAV- und iCloud-Konto seine Kalender nach dem
+  Zwischenspeicher bei der alten Länge (mit Uhrzeit null, ganztägig ein Tag),
+  bis sich ihre Ressource beim Server ändert, und ein Speichern aus diesem
+  Stand schriebe sie weiter zum Server. So liest jedes CalDAV- und iCloud-Konto seine Kalender nach dem
   Update einmal neu. iCal-Abos lesen ohnehin bei jedem Abruf neu, der
   Datei-Import liest einmal.
 
 Prüfrunde 1 von L1 (wf_c54c3df5-e52) brachte zwei mittlere Befunde: den
 fehlenden Neuabruf (oben, Leseregel 3) und das Ende nach dem Jahr 9999
-(oben). Dazu kleine: Ein Vorzeichen in der Zahl (`P-1D`) galt als negative
-Dauer statt als unlesbar, und mehrere Sätze stimmten nur für Termine mit
-Uhrzeit oder nannten L3 und L4 Lesefehler. Alles behoben.
+(oben). Dazu kleine: Ein Vorzeichen in der Zahl wurde gelesen, sodass ein
+Termin mit Uhrzeit und `P-1D` einen Tag vor seinem Beginn endete und `P+1D`
+als ein Tag galt; und mehrere Sätze stimmten nur für Termine mit Uhrzeit oder
+nannten L3 und L4 Lesefehler. Alles behoben.
+
+Prüfrunde 2 von L1 (wf_e6b1aa32-4fb) brachte nur kleine Befunde: Die
+Beschreibung der Leseregel sprach nur von Zonen, obwohl Regel 3 die Dauer
+betrifft; ein Test für das Jahr 9999 bei einem ganztägigen Termin fehlte;
+drei Sätze hier waren ungenau (die alte Länge, die Serie über einer
+Zeitumstellung, `P-1D`). Alles behoben. Nach der Abbruchregel ist L1 damit
+fertig geprüft.
 
 **L2 gebaut:** Die Zonen-Definitionen einer Datei (`zone_definitions.rs`)
 lesen drei Dinge jetzt, wie RFC 5545 sie meint:
@@ -4580,6 +4591,33 @@ Ohne Rückfrage festgelegt:
 - Die Einladungsdatei und das Verschieben einer Serie geben ihre eigenen
   Definitionen mit. Dort schreibt Aperio den Kopf selbst, mit bekannten
   Zonen; die Definitionen kosten nichts und halten die Regel an einer Stelle.
+- Nur ein Vorkommen, das Aperio und die Definition gleich legen
+  (`expands_alike`, Prüfrunde 1). Aperio legt die Serie auf die Uhr, die der
+  Leser für die Definition nennt (F5): eine tzdata-Zone mit derselben Uhr,
+  oder UTC, wo keine sie fährt. Ein Programm ohne tzdata legt sie auf die
+  Definition selbst. Beide treffen sich nur, wo die zwei Uhren beim
+  Vorkommen so weit auseinander stehen wie beim ersten Beginn. Sonst lehnt
+  es ab (`unknown-zone`), wie vor L3: Eine Definition mit Sommerzeit, die
+  keine Zone fährt (Mexikos alte Regeln), läge im Sommer eine Stunde neben
+  jedem Vorkommen beim Server, und die Ausnahme träfe keins.
+- Für die Wahl dieser Uhr nimmt es die Liste ohne die Zone des Geräts, wie
+  der Kopf der Serie beim Speichern gelesen wird. Der Zwischenspeicher nimmt
+  die Zone des Geräts zuerst. Beide fahren im Vergleichsfenster dieselbe Uhr
+  (fünf Jahre ab dem ersten Beginn, frühestens ab dem Stichtag der
+  Zonentabelle); außerhalb gehen sie nur auseinander, wo sich die Regeln der
+  einen Zone ändern oder geändert haben.
+- Ein Zonenname mit Doppelpunkt, Semikolon oder Komma (Outlooks
+  Anzeigenamen wie „(UTC+01:00) Amsterdam, Berlin“) steht in
+  Anführungszeichen, wie RFC 5545 §3.2 es verlangt (`param_value`,
+  Prüfrunde 1). Ohne sie zerbrach die Zeile am ersten Doppelpunkt.
+
+Prüfrunde 1 von L3 (wf_be7ebe01-b07) brachte zwei mittlere Befunde, beide
+oben behoben: die Uhr, auf die Aperio die Serie legt, und der Zonenname ohne
+Anführungszeichen. Dazu zwei kleine: Die Beschreibung von
+`resolve_with_tzid` nannte noch das Prägen, das nicht mehr hindurchgeht (der
+immer gleiche Parameter für die Uhrzeitregel ist jetzt weg), und mehrere
+Beschreibungen von `unknown-zone` ließen die nur teilweise lesbare
+Definition aus.
 
 **L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
 Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und

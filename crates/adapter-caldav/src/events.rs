@@ -1399,7 +1399,8 @@ fn override_slot_moves(
 /// overlap), its wall time would name two instants: the line then names the
 /// slot in UTC, which RFC 5545 allows beside a zoned `DTSTART` and which
 /// reads back exactly. `None` where the slot cannot be named at all (no
-/// start, a zone this build cannot read).
+/// start, a zone neither this build nor `zones`, the new master's own
+/// definitions, define in full).
 fn moved_recurrence_id(
     master_block: &str,
     slot: DateTime<Utc>,
