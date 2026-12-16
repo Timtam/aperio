@@ -214,7 +214,7 @@ describe('EventGroupCarryDialog → a series\' zone carried to its copies (stage
     await openDialog([copyIn('private', 'ev-b')], m);
     const message = screen.getByText(/^Diese Verabredung liegt noch ein weiteres Mal vor/);
     expect(message.textContent).toContain('Die Änderung (Zeitzone: Berlin) mitziehen?');
-    expect(message.textContent).toContain('Bei einer Kopie rücken die Termine dabei einen Tag vor.');
+    expect(message.textContent).toContain('Bei einer Kopie liegen die Termine danach einen Tag früher.');
     fireEvent.click(await carryButton());
     await waitFor(() => expect(sent()).toHaveLength(1));
     const { event } = sent()[0];

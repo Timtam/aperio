@@ -131,7 +131,7 @@ describe('the carry question as one native alert', () => {
     // The question, the day it moves and the count of copies left out make
     // one paragraph, as on the screen.
     expect(lines[0]).toContain('Die Änderung (Zeitzone: Auckland) mitziehen?');
-    expect(lines[0]).toContain('Bei einer Kopie rücken die Termine dabei einen Tag zurück.');
+    expect(lines[0]).toContain('Bei einer Kopie liegen die Termine danach einen Tag später.');
     expect(lines[0]).toContain('Eine Kopie bekommt die Zeitzone nicht.');
     // The copies it goes to: the refused series stays one, the single event
     // with no text changed does not.
@@ -501,7 +501,7 @@ describe('the carry question as one native alert', () => {
     const lines = carryQuestion({ plan, offer, scope: 'future', zonesTo: AUCKLAND, calendarName, t: de }).message.split(
       '\n',
     );
-    expect(lines[0]).toContain('Bei einer Kopie rücken die Termine dabei einen Tag zurück.');
+    expect(lines[0]).toContain('Bei einer Kopie liegen die Termine danach einen Tag später.');
     // The single is named on its own line, not counted here (K4).
     expect(lines[0]).toContain('Eine Kopie bekommt die Zeitzone nicht.');
     expect(lines.find((line) => line.startsWith('Die Kopie in Familie bekommt die Zeitzone nicht:'))).toMatch(
