@@ -888,8 +888,11 @@ export type ZoneSaveStep =
   | { kind: 'none' }
   /** The core refuses the save (E4, H3, T4, 26a); nothing is written.
    *  `readOnly` is the view's, for the words: under lines to read no zone
-   *  can be chosen (`zoneSaveRefusalText`). */
-  | { kind: 'refused'; refusal: ZoneSaveRefusal; readOnly: ReadOnlyReason | null }
+   *  can be chosen (`zoneSaveRefusalText`). `undo` is `'start'` where the
+   *  refusal asks for another zone at the start (`unusable`) but that
+   *  picker waits for the moved start (138a): the start goes back first
+   *  ("Nach Stufe 3: kleine Reste", R3). */
+  | { kind: 'refused'; refusal: ZoneSaveRefusal; readOnly: ReadOnlyReason | null; undo?: 'start' }
   /** The series' new clock waits (138a): asked "Ohne neue Zeitzone
    *  speichern?" (H10). `ruleZone` is the zone the series stays on;
    *  `refusal` the refusal of this form that keeping that zone cures,
@@ -989,9 +992,16 @@ export function zoneSaveStep(
   };
 }
 
-/** A refusal with why the form's zones are only read, if they are. */
+/** A refusal with why the form's zones are only read, if they are, and
+ *  whether the start must go back before its zone can be chosen: the
+ *  start's picker waits for a moved start (138a), so "Wähle eine andere
+ *  Zeitzone" alone could not be followed (R3). A series that opened all-day
+ *  stands on this device's zone, which is never unusable here. */
 function refused(form: EventZoneForm, refusal: ZoneSaveRefusal): ZoneSaveStep {
-  return { kind: 'refused', refusal, readOnly: eventZoneView(form)?.readOnly ?? null };
+  const view = eventZoneView(form);
+  const readOnly = view?.readOnly ?? null;
+  const startWaits = refusal.reason === 'unusable' && view?.start.wait === 'start' && form.opened?.all_day !== true;
+  return startWaits ? { kind: 'refused', refusal, readOnly, undo: 'start' } : { kind: 'refused', refusal, readOnly };
 }
 
 /** Whether the kept form's `refusal` can be met at the end now: it is the

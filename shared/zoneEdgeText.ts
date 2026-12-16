@@ -288,6 +288,9 @@ export function zoneSaveRefusalText(args: {
   fields: ClockFields;
   refusal: ZoneSaveRefusal | undefined;
   readOnly: ReadOnlyReason | null;
+  /** `'start'` where the start's picker waits for the moved start: the
+   *  start goes back first (`ZoneSaveStep`, R3). */
+  undo?: 'start';
   language: string;
   t: Translate;
 }): string | null {
@@ -299,7 +302,9 @@ export function zoneSaveRefusalText(args: {
   const readOnly = args.readOnly !== null;
   switch (refusal.reason) {
     case 'unusable':
-      return t('dialogs.event.zone.unusableSave', { clock: zoneCityName(refusal.zone) });
+      return t(args.undo === 'start' ? 'dialogs.event.zone.unusableSaveStartWaits' : 'dialogs.event.zone.unusableSave', {
+        clock: zoneCityName(refusal.zone),
+      });
     case 'not_storable':
       return notStorableText(refusal.zone, readOnly, t);
     case 'end_zone':

@@ -135,7 +135,9 @@ export function defaultsQuestion(
  * says whether the editor offers "Nur in Aperio", which keeps such a
  * reminder. `action` words the question for a move, a copy or an import
  * list, which write the appointment's reminders as they are (review round
- * 5).
+ * 5). `zone` is true where the zone is a reason and can be chosen now, so
+ * "Nein" lands on its button; where that picker waits (`zoneWaits`), the
+ * question says what helps instead and "Nein" leaves the focus alone (R3).
  */
 export function saveAnywayQuestion(
   input: {
@@ -144,16 +146,25 @@ export function saveAnywayQuestion(
     lost: { afterStart: number; fromEnd: number; beyondFirst?: number };
     placement: boolean;
     action?: LossAction;
+    /** The start's zone picker waits until the save (138a: a stored series
+     *  that opened all-day), so no other zone can be chosen before it. */
+    zoneWaits?: boolean;
   },
   t: Translate,
 ): Question & { zone: boolean } | null {
   const { calendar, utcClock, lost, placement } = input;
+  const zoneWaits = input.zoneWaits === true;
   const frame = FRAME[input.action ?? 'save'];
   const sentences: string[] = [];
   if (utcClock !== null) {
     sentences.push(
       t('dialogs.event.saveAnyway.utc', { calendar, clock: zoneCityName(utcClock) }),
     );
+    // What helps where no zone can be chosen now: saving on UTC and choosing
+    // one then, or another calendar first ("Nach Stufe 3: kleine Reste", R3).
+    if (zoneWaits) {
+      sentences.push(t('dialogs.event.saveAnyway.utcZoneWaits', { edge: t('dialogs.event.zone.startTitle') }));
+    }
   }
   if (lost.afterStart > 0) {
     sentences.push(t('dialogs.event.saveAnyway.afterStart', { calendar, count: lost.afterStart }));
@@ -177,7 +188,7 @@ export function saveAnywayQuestion(
     confirm: t(frame.yes),
     reasons: sentences,
     ask,
-    zone: utcClock !== null,
+    zone: utcClock !== null && !zoneWaits,
   };
 }
 

@@ -1013,6 +1013,34 @@ describe("EventDialog → the save settles a series' clock change a switch left 
     });
   });
 
+  it('says what helps where a series that opened all-day goes on UTC, and "Abbrechen" leaves its waiting zone button alone', async () => {
+    deviceInBerlin();
+    // Mondays, all-day, in the calendar that keeps New York's zone only.
+    await open({
+      ...UTC_SERIES,
+      calendar_id: 'cal-ny',
+      start: '2026-11-23T10:00:00.000Z',
+      end: '2026-11-24T10:00:00.000Z',
+      all_day: true,
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+    } as unknown as CalendarEvent);
+    // Times here take UTC: Berlin cannot be stored (22a), and "Zeitzone
+    // Beginn" waits for the save (138a).
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    save();
+    const dialog = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(dialog.textContent).toMatch(
+      /Eine andere Zeitzone lässt sich unter „Zeitzone Beginn“ erst nach dem Speichern wählen\. Soll die Serie nicht auf UTC stehen, wähle vorher einen anderen Kalender\. Trotzdem so speichern\?/,
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull(),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).not.toBe(zoneButton('beginn'));
+    expect(calls('update_event')).toHaveLength(0);
+  });
+
   it('writes a series that opened all-day, kept on the zone it took, with its bound on that zone', async () => {
     deviceInBerlin();
     // Mondays, all-day, until 14 June 2027, in the calendar that keeps New

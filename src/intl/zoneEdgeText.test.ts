@@ -329,6 +329,21 @@ describe('why a save is refused', () => {
       'Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.',
     );
     expect(say({ reason: 'unusable', zone: 'Asia/Tokyo' })).toMatch(/^Dieses Gerät kann die Zeitzone Tokyo nicht verwenden/);
+    // Where the start's picker waits for the moved start, the start goes
+    // back first ("Nach Stufe 3: kleine Reste", R3).
+    expect(
+      zoneSaveRefusalText({
+        fields,
+        refusal: { reason: 'unusable', zone: 'Asia/Tokyo' },
+        readOnly: null,
+        undo: 'start',
+        language: 'de',
+        t: de,
+      }),
+    ).toBe(
+      'Dieses Gerät kann die Zeitzone Tokyo nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. ' +
+        'Setze zuerst den Beginn zurück, wähle dann eine andere Zeitzone und ändere den Beginn danach.',
+    );
   });
 
   it('names only what goes under lines to read: another calendar', () => {

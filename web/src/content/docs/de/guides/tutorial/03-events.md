@@ -411,6 +411,10 @@ der Zeitzone ihres Randes:
   Zeitzone, und eine Serie steht auf UTC. Bei der Serie fragt Aperio beim Speichern, ob sie so
   gespeichert werden soll („Trotzdem speichern?“); **Abbrechen** führt zu
   **Zeitzone Beginn**, um eine Zeitzone zu wählen, die der Kalender speichert.
+  Bekommt eine gespeicherte ganztägige Serie Uhrzeiten, lässt sich ihre
+  Zeitzone erst nach dem Speichern wählen; die Frage sagt das, und
+  **Abbrechen** lässt dich beim Speichern-Knopf, damit du vorher einen
+  anderen Kalender wählen kannst.
 - Ein einzelner Termin ohne Zeitzone steht auf der Uhr deines Geräts. Eine
   Serie ohne Zeitzone wiederholt sich nach UTC; ihre Felder heißen dann etwa
   **Startzeit (UTC)**.

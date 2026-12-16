@@ -2834,7 +2834,7 @@ export function EventDialog({
       // What the calendar cannot store, asked once before anything is written
       // (Toni, 2026-11-30: "Erinnerung kommt nicht an", "Serie auf UTC"):
       // `true` where the question is now open and the save waits for it.
-      const askSaveAnyway = (utcClock: string | null): boolean => {
+      const askSaveAnyway = (utcClock: string | null, zoneWaits = false): boolean => {
         if (consent.savesAnyway === true) return false;
         // An appointment from a file: someone else's invitation set aside,
         // one the calendar holds already, or a calendar that cannot tell —
@@ -2870,6 +2870,7 @@ export function EventDialog({
               utcClock,
               lost,
               placement: !targetIsLocal && !viewOnly,
+              zoneWaits,
             },
             t,
           ),
@@ -3107,6 +3108,7 @@ export function EventDialog({
               fields,
               refusal: step.refusal,
               readOnly: step.readOnly,
+              undo: step.undo,
               language: i18n.language,
               t,
             }),
@@ -3155,7 +3157,9 @@ export function EventDialog({
           savedZones = step.saved;
           break;
       }
-      if (askSaveAnyway(view.calendarRefuses)) return;
+      // The start's picker may wait for the save (138a): then "Nein" does
+      // not land on it, and the question says what helps (R3).
+      if (askSaveAnyway(view.calendarRefuses, view.start.wait !== null)) return;
 
       // The series keeps its exceptions; its zones are the ones the core
       // names (`SavedZones`): the stored ones as they are written while

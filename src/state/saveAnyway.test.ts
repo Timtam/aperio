@@ -79,6 +79,34 @@ describe('saveAnywayQuestion', () => {
     expect(q?.zone).toBe(false);
     expect(q?.message).not.toMatch(/Nur in Aperio/);
   });
+
+  // A stored all-day series that gets times: its zone picker waits until the
+  // save (138a), so the question says what helps, and "Nein" does not land
+  // on a button that cannot be used ("Nach Stufe 3: kleine Reste", R3).
+  it('says what helps where the zone cannot be chosen before the save', () => {
+    const q = saveAnywayQuestion(
+      {
+        calendar: 'Arbeit',
+        utcClock: 'Europe/Berlin',
+        lost: { afterStart: 0, fromEnd: 0 },
+        placement: true,
+        zoneWaits: true,
+      },
+      de,
+    );
+    expect(q?.zone).toBe(false);
+    expect(q?.message).toBe(
+      '„Arbeit“ kann die Zeitzone Berlin nicht speichern: Die Serie steht dann auf UTC, ihre Zeiten gelten in UTC und verrutschen bei der Zeitumstellung. ' +
+        'Eine andere Zeitzone lässt sich unter „Zeitzone Beginn“ erst nach dem Speichern wählen. ' +
+        'Soll die Serie nicht auf UTC stehen, wähle vorher einen anderen Kalender. Trotzdem so speichern?',
+    );
+    // Without a zone among the reasons, a waiting picker changes nothing.
+    const reminders = saveAnywayQuestion(
+      { calendar: 'Arbeit', utcClock: null, lost: { afterStart: 1, fromEnd: 0 }, placement: false, zoneWaits: true },
+      de,
+    );
+    expect(reminders?.message).not.toMatch(/Zeitzone/);
+  });
 });
 
 describe('defaultsQuestion', () => {

@@ -4794,6 +4794,35 @@ Ohne Rückfrage festgelegt:
   Blättern, ein geänderter Termin). Ein eigenes Neuladen beim Zonenwechsel
   gibt es nicht.
 
+**R3 gebaut:** Zwei Meldungen führten zum Knopf **Zeitzone Beginn**, der
+bis zum Speichern wartet (138a), und damit ins Leere.
+
+- Kann das Gerät die Zeitzone einer gespeicherten Serie nicht verwenden und
+  ist der Beginn verschoben, sagt die Absage jetzt den Weg: „Setze zuerst
+  den Beginn zurück, wähle dann eine andere Zeitzone und ändere den Beginn
+  danach.“ (`unusableSaveStartWaits`). Der Speicher-Schritt (`zoneSaveStep`)
+  gibt dazu `undo: 'start'` mit, wo die Auswahl am Beginn wartet. Eine
+  gewählte Zone nimmt ihre Antwort sofort an (H8), danach darf der Beginn
+  wieder wandern; ein Test geht diesen Weg ganz durch.
+- Bekommt eine gespeicherte ganztägige Serie Uhrzeiten in einem Kalender,
+  der die Zeitzone des Geräts nicht speichert, sagt „Trotzdem speichern?“
+  jetzt, was hilft: „Eine andere Zeitzone lässt sich unter „Zeitzone
+  Beginn“ erst nach dem Speichern wählen. Soll die Serie nicht auf UTC
+  stehen, wähle vorher einen anderen Kalender.“ **Abbrechen** setzt den
+  Fokus dort nicht mehr auf den wartenden Knopf (`saveAnywayQuestion`,
+  `zoneWaits`). Desktop und Handy gleich.
+
+Ohne Rückfrage festgelegt:
+
+- Nach **Abbrechen** bleibt der Fokus auf **Speichern**, wie bei jeder
+  Frage ohne Zone, und springt nicht in die Kalenderwahl: Ob ein anderer
+  Kalender hilft, entscheidest du; der Satz nennt beide Wege.
+- Der neue Satz zur Absage gilt nur für `unusable`. Die anderen Absagen
+  nennen schon einen zweiten Weg (einen anderen Kalender) oder betreffen
+  das Ende, dessen Auswahl nicht wartet, solange der Beginn allein steht.
+- Eine Serie, die ganztägig geöffnet wurde, steht auf der Zeitzone des
+  Geräts, die hier nie unbrauchbar ist; dort gibt es den Satz nicht.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
