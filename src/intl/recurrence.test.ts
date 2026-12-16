@@ -606,6 +606,38 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
       expect(localTimeZone()).toBe(zone);
     },
   );
+
+  // A device that changes zone while Aperio runs reads its series of days on
+  // the new one, as `Date` places the days (DESIGN-event-time-zone.md, „Nach
+  // Stufe 3: kleine Reste“, R2). Before, the first formatter's zone stayed
+  // until the app started again. The runtime here is faked as browsers and
+  // Node run it: a formatter keeps the zone it was built in, `Date` reads the
+  // zone of now. Berlin and Lagos agree in winter alone.
+  it.each([
+    ['America/New_York', 'Europe/Berlin'],
+    ['Europe/Berlin', 'Africa/Lagos'],
+  ])('follows the device from %s to %s while the app runs', (from, to) => {
+    const minutesWest: Record<string, [winter: number, summer: number]> = {
+      'America/New_York': [300, 240],
+      'Europe/Berlin': [-60, -120],
+      'Africa/Lagos': [-60, -60],
+    };
+    let zone = from;
+    const RealFormat = Intl.DateTimeFormat;
+    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(((...args: ConstructorParameters<typeof RealFormat>) => {
+      const built = zone;
+      const formatter = new RealFormat(...args);
+      const options = formatter.resolvedOptions();
+      return Object.assign(formatter, { resolvedOptions: () => ({ ...options, timeZone: built }) });
+    }) as unknown as typeof Intl.DateTimeFormat);
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (this: Date) {
+      const month = this.getUTCMonth();
+      return minutesWest[zone][month >= 3 && month <= 9 ? 1 : 0];
+    });
+    expect(localTimeZone()).toBe(from);
+    zone = to;
+    expect(localTimeZone()).toBe(to);
+  });
 });
 
 describe('truncateRRuleBefore', () => {

@@ -1080,17 +1080,6 @@ Vorschläge sind nicht aufgenommen.
       (Strg+D in Tag- und Agenda-Ansicht, `src/components/duplicateActions.ts`),
       das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der
       Kartierung zu Stufe 3 (wf_de5fcbe4-db8).
-- [ ] **Ganztägige Serien lesen nach einem Zonenwechsel die alte Zone.**
-      `localTimeZone` in `shared/recurrence.ts` hält seinen Formatierer für
-      die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.
-      Wechselt das Gerät die Zone, während Aperio läuft, liest es Serien von
-      ganzen Tagen bis zum Neustart in der alten Zone, und ein Tag kann um
-      einen verrutschen. Seit 3.1 liest Aperio die Zone, die ein neuer
-      Termin mit Uhrzeit bekommt, frisch (`deviceZoneName`); eine neue
-      ganztägige Serie liest sich wie jede andere in der alten Zone. Den
-      Formatierer bei einem Zonenwechsel neu bauen, ohne jede Serie auf dem
-      Schirm einen bauen zu lassen (48a).
-      Fund der Prüfrunde 2 von 3.1 (wf_b46385e4-f37).
 - [ ] **Ziehen fragt nie „Teilnehmer benachrichtigen“.** Ein gezogener
       Termin mit Gästen geht ohne die Fragen des Editors hinaus: Gäste bei
       Google und Exchange hören nichts, bei iCloud und Microsoft 365 bekommen
@@ -5250,6 +5239,20 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Ganztägige Serien lesen nach einem Zonenwechsel die alte Zone.**
+      `localTimeZone` in `shared/recurrence.ts` hält seinen Formatierer für
+      die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.
+      Wechselt das Gerät die Zone, während Aperio läuft, liest es Serien von
+      ganzen Tagen bis zum Neustart in der alten Zone, und ein Tag kann um
+      einen verrutschen. Seit 3.1 liest Aperio die Zone, die ein neuer
+      Termin mit Uhrzeit bekommt, frisch (`deviceZoneName`); eine neue
+      ganztägige Serie liest sich wie jede andere in der alten Zone. Den
+      Formatierer bei einem Zonenwechsel neu bauen, ohne jede Serie auf dem
+      Schirm einen bauen zu lassen (48a).
+      Fund der Prüfrunde 2 von 3.1 (wf_b46385e4-f37).
+      ↳ Gebaut 2026-12-16 (R2): `localTimeZone` baut den Formatierer neu,
+      wenn `Date` eine andere Uhr liest (DESIGN-event-time-zone.md, „Nach
+      Stufe 3: kleine Reste“).
 - [x] **Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit nicht ab.**
       Der Editor lehnt 02:30 am Tag der Umstellung auf Sommerzeit ab (H5,
       100a); Schnell-Hinzufügen auf beiden Geräten liest sie über `toIso`

@@ -4691,6 +4691,26 @@ Ohne Rückfrage festgelegt:
 - Siri bekommt einen Zeitpunkt vom System, keine getippte Uhrzeit; dort gibt
   es nichts abzulehnen.
 
+**R2 gebaut:** `localTimeZone` (`shared/recurrence.ts`) behält seinen
+Formatierer nur, solange `Date` dieselbe Uhr liest. Wechselt das Gerät die
+Zone, während Aperio läuft, baut es beim nächsten Lesen einen neuen und liest
+Serien von ganzen Tagen in der neuen Zone. Bisher blieb die Zone des Starts
+bis zum Neustart, und ein Tag konnte neben den Ansichten um einen
+verrutschen.
+
+Ohne Rückfrage festgelegt:
+
+- Das Zeichen für einen Wechsel ist die Uhr von `Date`: ihr Versatz jetzt,
+  am 1. Januar und am 1. Juli dieses Jahres. Die Ansichten legen jeden Tag
+  nach `Date`. Liest `Date` noch die alte Zone, bleibt auch die Serie dort,
+  und beide passen zusammen. Zwei Zonen mit denselben drei Versätzen (Berlin
+  und Paris) legen die Tage dieses Jahres gleich.
+- Ein Formatierer pro Wechsel, sonst drei `Date` pro Lesen: billig neben
+  einem Formatierer für jede Serie auf dem Schirm (48a).
+- Die Ansichten rechnen mit der neuen Zone, sobald sie neu laden (Aktualisieren,
+  Blättern, ein geänderter Termin). Ein eigenes Neuladen beim Zonenwechsel
+  gibt es nicht.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

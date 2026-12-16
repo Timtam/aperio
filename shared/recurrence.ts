@@ -992,9 +992,14 @@ export function localTimeZone(): string | null {
   try {
     // The formatter is memoised: building one costs real time and every
     // all-day series on screen asks (48a). It fixes its zone when it is
-    // built, so a device that changes zone while the app runs reads its
-    // series of days on the zone it started in until the app starts again.
-    deviceFormatter ??= new Intl.DateTimeFormat();
+    // built, so it is built again when the clock `Date` reads days on
+    // changes: the views place every day by that clock, and a series of
+    // days read on another would slip a day beside them.
+    const clock = dateClockKey();
+    if (deviceFormatter === null || clock !== deviceFormatterClock) {
+      deviceFormatter = new Intl.DateTimeFormat();
+      deviceFormatterClock = clock;
+    }
     tz = deviceFormatter.resolvedOptions().timeZone;
   } catch {
     return null;
@@ -1005,13 +1010,32 @@ export function localTimeZone(): string | null {
 /** The formatter {@link localTimeZone} reads the device's zone from. */
 let deviceFormatter: Intl.DateTimeFormat | null = null;
 
+/** The {@link dateClockKey} the formatter was built under. */
+let deviceFormatterClock = '';
+
+/**
+ * The offsets `Date` reads now and on this year's first of January and of
+ * July: cheap beside a formatter, and different for any two clocks that set
+ * days apart this year, also two that agree in winter or in summer alone
+ * (Berlin and Lagos).
+ */
+function dateClockKey(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  return [
+    now.getTimezoneOffset(),
+    new Date(year, 0, 1).getTimezoneOffset(),
+    new Date(year, 6, 1).getTimezoneOffset(),
+  ].join(',');
+}
+
 /**
  * The device's zone name exactly as the runtime reports it (`Asia/Calcutta`,
  * `Europe/Kiev`, `UTC`, `+00:00`), or `null` when it reports none. The zone
  * list reads it so (decision 118a): the core resolves the name itself, and
  * a pick of the device's own zone is written in this spelling where the
  * device cannot use tzdata's (117a). {@link localTimeZone} reads it as a
- * series clock, from the formatter it built first.
+ * series clock, from a formatter it keeps until `Date`'s clock changes.
  *
  * Read afresh on every call, not from {@link localTimeZone}'s memoised
  * formatter: a formatter fixes its zone when it is built, and a new event
