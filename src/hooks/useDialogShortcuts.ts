@@ -15,14 +15,15 @@ import { useViewState } from '../state/viewStateContext';
  *  - `Ctrl/Cmd+Shift+N` → full new-event dialog
  *  - `Alt+N` → quick-add task
  *  - `Alt+Shift+N` → full new-task dialog
- *
- *  A new task from a calendar view is planned on the day it has selected
- *  (`selectedCalendarDay`, Toni 2026-12-16); from the tasks or contacts
- *  view it starts in the backlog.
  *  - `Ctrl/Cmd+,` → Settings dialog (matches the platform convention
  *    used by Visual Studio Code, macOS apps and most modern desktops)
  *  - `Ctrl/Cmd+O` → import a calendar file (DESIGN-file-import.md), as
  *    "Open" in most desktop apps
+ *
+ *  A new task is planned on the day the calendar has selected
+ *  (`selectedCalendarDay`, Toni 2026-12-16); where nothing names a day — the
+ *  tasks, contacts and year views, the backlog rail — it starts in the
+ *  backlog.
  *
  * All ignore keystrokes inside form controls so a stray `N` while
  * typing in a description field doesn't pop another dialog. The

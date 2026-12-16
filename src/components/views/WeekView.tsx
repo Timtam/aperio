@@ -702,7 +702,7 @@ export function WeekView() {
   // Two-level focus: `null` means the day cell itself is focused (arrow
   // keys move the day). A number means the user has tabbed into the
   // day and is focused on the n-th item of that day — Enter opens it,
-  // Delete removes events, Escape returns to the day cell.
+  // Delete removes it (a task asks first), Escape returns to the day cell.
   //
   // Tab is handled by the shared hook below: it crosses day boundaries
   // and moves the anchor for us, so the visual day selection follows

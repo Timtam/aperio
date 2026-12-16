@@ -3127,8 +3127,8 @@ Alle Kürzel sind individuell umbelegbar (siehe Abschnitt 15.10), um Konflikte m
 
 | Kürzel | Aktion |
 |---|---|
-| `Alt+N` | Aufgabe schnell anlegen (Quick-Add-Dialog); aus einer Kalenderansicht auf dem dort gewählten Tag |
-| `Alt+Shift+N` | Neue Aufgabe (vollständiges Formular); aus einer Kalenderansicht auf dem dort gewählten Tag |
+| `Alt+N` | Aufgabe schnell anlegen (Quick-Add-Dialog); aus Tages-, Wochen-, Monats- oder Agendaansicht auf dem dort gewählten Tag |
+| `Alt+Shift+N` | Neue Aufgabe (vollständiges Formular); aus Tages-, Wochen-, Monats- oder Agendaansicht auf dem dort gewählten Tag |
 | `Space` | Fokussierte Aufgabe als erledigt markieren / rückgängig |
 | `Delete` / `Backspace` | Fokussierte Aufgabe löschen (mit Rückfrage), in der Aufgaben-, Tages-, Wochen- und Monatsansicht und in der Backlog-Liste |
 | `Shift+D` | Datum für fokussierte Aufgabe setzen |
@@ -3137,7 +3137,7 @@ Alle Kürzel sind individuell umbelegbar (siehe Abschnitt 15.10), um Konflikte m
 
 **Neue Aufgabe aus dem Kalender, `Entf` auf Aufgaben (Toni, 2026-12-16).**
 `Alt+N`, `Alt+Shift+N` und der Knopf „Neue Aufgabe“ in der Symbolleiste
-tragen in der Tages-, Wochen-, Monats-, Jahres- und Agendaansicht den dort
+tragen in der Tages-, Wochen-, Monats- und Agendaansicht den dort
 gewählten Tag als geplanten Tag ein (`selectedCalendarDay`), wie es
 `Eingabe` auf einem leeren Tag (die Anlege-Auswahl) schon tat. Vorher begann die Aufgabe immer ohne Tag
 im Backlog. `Entf` löscht in der Tages-, Wochen- und Monatsansicht und in der
@@ -3149,14 +3149,23 @@ Ohne Rückfrage festgelegt:
 
 - In der Aufgaben- und der Kontaktansicht bleibt der Tag leer; die Aufgabe
   landet wie bisher im Backlog.
-- In der Agenda zählt der Tag des Eintrags, auf dem der Fokus steht
-  (`data-active-day`), sonst der Ankertag. Tages-, Wochen- und Monatsansicht
-  ziehen den Ankertag mit dem Fokus mit. Die Jahresansicht wählt nur Monate;
-  dort zählt der Ankertag, also der Tag, auf dem die Monatsansicht beim
-  Öffnen stünde.
+- Ebenso in der Jahresansicht: Sie wählt nur Monate, und der Tag des Ankers
+  in diesem Monat ist keiner, den man gewählt oder gehört hat (er wandert
+  beim Blättern sogar, 31. → 28.; Prüfrunde 1 von #310). Und ebenso mit dem
+  Fokus in der Backlog-Leiste neben Wochen- und Monatsansicht: ein eigener
+  Bereich, der auf keinem Tag steht (wie für `K`); eine dort erfasste
+  Aufgabe gehört in diese Liste (Prüfrunde 1). Aus der Seitenleiste zählt
+  der Tag der Ansicht, wie für `Strg+N`.
+- In der Agenda zählt der Tag ihres gewählten Eintrags (`data-active-day`),
+  auch wenn der Fokus in der Symbolleiste steht; nur eine leere Agenda steht
+  auf ihrem Ankertag. Tages-, Wochen- und Monatsansicht ziehen den Ankertag
+  mit dem Fokus mit.
 - `Entf` fragt vorher, wie in der Aufgabenansicht. Eine Aufgabe in einer
-  Liste, die Aperio nicht bearbeiten kann, und eine künftige Wiederholung
-  (Vorschau) werden angesagt; es wird nichts gefragt und nichts gelöscht.
+  Liste, die Aperio nicht bearbeiten kann, und ein künftiges Vorkommen einer
+  wiederkehrenden Aufgabe (Vorschau) werden angesagt; es wird nichts gefragt
+  und nichts gelöscht. Die schreibgeschützte Liste zuerst, weil auch kein
+  anderer Weg die Aufgabe löscht; das Vorkommen nennt den Editor und „Zur
+  aktuellen Aufgabe“ (Prüfrunde 1).
   Das gilt jetzt auch in der Aufgabenansicht, die bei einer
   schreibgeschützten Liste bisher erst fragte und dann am Anbieter scheiterte.
 - Die Backlog-Liste neben Wochen- und Monatsansicht bekommt `Entf` ebenfalls.

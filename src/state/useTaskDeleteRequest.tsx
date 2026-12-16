@@ -11,15 +11,16 @@ import { useCalendarStore } from './calendarStoreContext';
 import { useDialogState } from './dialogStateContext';
 
 /**
- * The Delete key on a task, in every view that shows tasks: the tasks view
+ * The Delete key on a task, in every place that lists tasks: the tasks view
  * and, since Toni asked on 2026-12-16, the day, week and month views, where
- * the key used to delete only events.
+ * the key used to delete only events, and the backlog rail beside them.
  *
  * It asks first ("Aufgabe löschen"), then deletes. A task in a list Aperio
  * cannot edit is said and nothing is asked, as the calendar views do for an
- * event in such a calendar. A future turn of a recurring task (a projection)
+ * event in such a calendar — first, as no other way deletes it either
+ * (review round 1 of #310). A future turn of a recurring task (a projection)
  * has nothing of its own to delete: said, and nothing is asked — the task
- * itself is deleted on its current day or in its editor.
+ * itself is deleted in its editor or after "Go to the current task".
  *
  * `taskDeleteDialog` is the question; the view renders it once.
  */
@@ -35,12 +36,12 @@ export function useTaskDeleteRequest(): {
 
   const requestTaskDelete = useCallback(
     (task: Task) => {
-      if (isRecurringProjection(task)) {
-        announce(t('views.taskProjection.deleteRefused', { title: task.title }));
-        return;
-      }
       if (taskLists.find((list) => list.id === task.list_id)?.read_only === true) {
         announce(t('views.readOnlyTaskList.deleteRefused', { title: task.title }));
+        return;
+      }
+      if (isRecurringProjection(task)) {
+        announce(t('views.taskProjection.deleteRefused', { title: task.title }));
         return;
       }
       setTarget(task);

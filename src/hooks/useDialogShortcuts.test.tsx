@@ -50,6 +50,14 @@ describe('a new task from the keyboard', () => {
     expect(h.dialogState.openTaskDialog).toHaveBeenCalledWith(null, { defaultDate: '2026-12-16' });
   });
 
+  it('starts in the backlog from the backlog rail beside the week (review round 1 of #310)', async () => {
+    document.body.innerHTML = '<div data-region="backlog"><ul tabindex="0"></ul></div>';
+    document.querySelector<HTMLElement>('ul')!.focus();
+    await press('n');
+    expect(h.dialogState.openQuickAddTask).toHaveBeenCalledWith({ defaultDate: undefined });
+    document.body.innerHTML = '';
+  });
+
   it('starts in the backlog from the tasks view', async () => {
     h.viewState.view = 'tasks';
     await press('n');

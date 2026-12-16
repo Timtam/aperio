@@ -5228,11 +5228,12 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Kalenderansicht den dort gewählten Tag als geplantes Datum eintragen,
       und `Entf` soll dort auch Aufgaben löschen.
       ↳ Gebaut 2026-12-16 (Toni-Wunsch): `selectedCalendarDay` (Tages-,
-      Wochen-, Monats-, Jahres-, Agendaansicht; Agenda nach dem fokussierten
-      Eintrag), `useTaskDeleteRequest` für Aufgaben-, Tages-, Wochen-,
-      Monatsansicht und Backlog-Liste (Rückfrage; schreibgeschützte Liste
-      und Wiederholungs-Vorschau werden angesagt). DESIGN §15.7, Hilfe
-      Kapitel Aufgaben und Tastaturkürzel.
+      Wochen-, Monats-, Agendaansicht; Agenda nach dem gewählten Eintrag;
+      Jahresansicht und Backlog-Leiste ohne Tag, Prüfrunde 1),
+      `useTaskDeleteRequest` für Aufgaben-, Tages-, Wochen-, Monatsansicht
+      und Backlog-Liste (Rückfrage; schreibgeschützte Liste und künftiges
+      Vorkommen werden angesagt). DESIGN §15.7, Hilfe Kapitel Aufgaben und
+      Tastaturkürzel.
 - [x] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
       geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem

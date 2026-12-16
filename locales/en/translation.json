@@ -3118,7 +3118,7 @@
       "deleteRefused": "“{{title}}” is in a list Aperio cannot edit. Nothing was deleted."
     },
     "taskProjection": {
-      "deleteRefused": "This is a future repeat of “{{title}}”. You can delete the task on its current day or in its editor; nothing was deleted."
+      "deleteRefused": "“{{title}}” is only a future occurrence here. Delete the task itself in its editor (Enter), or after “Go to the current task” in the context menu. Nothing was deleted."
     }
   },
   "widgets": {

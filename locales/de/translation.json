@@ -3118,7 +3118,7 @@
       "deleteRefused": "„{{title}}“ steht in einer Liste, die Aperio nicht bearbeiten kann. Es wurde nichts gelöscht."
     },
     "taskProjection": {
-      "deleteRefused": "Das ist eine künftige Wiederholung von „{{title}}“. Löschen kannst du die Aufgabe an ihrem aktuellen Tag oder in ihrem Editor; es wurde nichts gelöscht."
+      "deleteRefused": "„{{title}}“ ist hier nur ein künftiges Vorkommen. Die Aufgabe selbst löschst du in ihrem Editor (Eingabe) oder nach „Zur aktuellen Aufgabe“ im Kontextmenü. Es wurde nichts gelöscht."
     }
   },
   "widgets": {
