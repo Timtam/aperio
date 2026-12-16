@@ -1097,184 +1097,6 @@ Vorschläge sind nicht aufgenommen.
       aus Daten, auf parseDayKey umstellen und null behandeln; kommt er aus
       localDateKey, begründet so lassen. Außerdem prüfen, ob parseDayKey in
       shared überhaupt noch einen Aufrufer hat.
-- [~] **Eigene Zone eines Einzeltermins beim Speichern behalten.**
-      ↳ Seit 2026-12-01 Stufe 1 von `DESIGN-event-time-zone.md` (Toni: Zone
-      jedes Termins, mit Auswahl; die Zone wandert an den Termin). Seit
-      2026-12-04 liegt die Zone am Termin (`Event::tzid`, `end_tzid`,
-      Migration 0053), vorerst nur bei Serien; die Leser je Anbieter folgen
-      (T3, T4, T7). Seit 2026-12-05 reichen die Editoren die Zonen durch (3a),
-      und CalDAV, iCal-Abos, Datei-Import und Einladungsdatei lesen und
-      schreiben sie für jeden Termin mit Uhrzeit außer geänderten Vorkommen
-      (3b, F1); Google und Microsoft 365 ebenso (3c-2), deren geänderte
-      Vorkommen (bei Microsoft 365 alle Vorkommen) weiter in `Etc/UTC` bzw.
-      `UTC` hinausgehen (F1; bei Google nur bis 4d); Exchange ebenso (3d, `READ_RULE` 9, seit
-      2026-12-06); die Gerätekalender auf iPhone und Android ebenso, jedes
-      Vorkommen wie einen Einzeltermin (3e, seit 2026-12-06; Android setzt
-      nicht mehr bei jedem Speichern `UTC` und nimmt ohne Beweis keine Zone
-      weg, A1). Seit 4b reichen die Editoren, das Verschieben, Kopieren
-      und Ziehen eines Vorkommens und das Mitziehen bei Gruppen die Zonen
-      eines Vorkommens durch, und ein herausgelöstes behält die seiner Serie
-      (T9, E6). Seit 4c liest und schreibt CalDAV (mit iCloud, iCal-Abos,
-      Datei-Import und Einladungsdatei) die Zonen eines geänderten
-      Vorkommens, seit 4d auch Google (eigene Lesemarke, P4). Seit 4e trägt
-      es bei Exchange die Zonen seiner Serie, nur zum Lesen (`READ_RULE`
-      10); der Schreiber bleibt gesperrt (E11, P3), und eine Ausnahme, die
-      Exchange nicht verschieben will, geht in diesen Zonen als Einzeltermin
-      hinaus (E6). Die Fehlersuche (de, en) erklärt es je Anbieter. Bei
-      Microsoft 365 trägt jedes Vorkommen erst eine Zone, wenn der
-      Graph-Adapter Serienköpfe liest („Microsoft 365 zeigt Serien nur als
-      einzelne Vorkommen“). Damit war Stufe 1 gebaut; offen blieben die
-      Auswahl in den Editoren (Stufe 2) und die übrigen Wege (Stufe 3).
-      ↳ Live-Runde F7 bei Exchange gemessen (2026-12-07, `ews-zones` `f7`
-      bis `f7d`, vier Läufe, alles bestanden; Ergebnisse in
-      DESIGN-event-time-zone.md nach der F7-Liste). Seither fragt Aperio
-      vor einem Wechsel nur der Endzone einer Serie nicht mehr, wo
-      Exchange beide Ränder unter einer benannten Zone speichert, und
-      `ErrorItemSavePropertyError` gilt als Ablehnung des Servers.
-      ↳ Stufe 2 entschieden (H1 bis H7, 2026-12-07) und in sieben
-      Schritten geplant (DESIGN-event-time-zone.md, „Stufe 2 in sieben
-      Schritten“). 2a gebaut: Die Felder eines Formulars tragen eine Uhr
-      je Rand; sichtbar ändert sich nichts. 2b gebaut: Die Gerätekalender
-      nennen die Zonen ihrer Plattform und sagen, dass ein Speichern dort
-      keine Zone nehmen kann; sichtbar nur auf den Umwegen unten. 2c
-      gebaut: Microsoft 365 markiert jede Vorkommen-Zeile
-      (`zones_read_only`, H4), mit eigener Lesart in seiner Sync-Marke;
-      sichtbar ändert sich nichts. 2d in vier Teilen geplant; 2d-1 gebaut:
-      Der Kern liest einen gespeicherten Namen an einer Stelle als Uhr und
-      urteilt je Rand, ob ein Kalender eine Zone behält; sichtbar ändert
-      sich nichts. 2d-2 gebaut: Der Kern beantwortet, wie die Ränder eines
-      Formulars öffnen, was es je Rand zeigt und was ein Speichern schreibt;
-      noch ohne Tür, sichtbar ändert sich nichts. 2d-3 gebaut: Der Kern
-      beantwortet auch, was eine Wahl und ein Umschalten tun (Mitziehen,
-      Umzug der Felder, Frage nach der Serie). 2d-4 gebaut: Die Frage hat
-      ihre Türen zu WebAssembly und UniFFI, festgenagelt durch
-      `eventZoneForm.json`; noch fragt sie niemand. Für 2e und 2f
-      entschied Toni H8 bis H10 (2026-12-08): Ein Umschalten geht immer
-      durch, Warten und Wochentag-Frage kommen erst beim Speichern. 2e-1
-      gebaut: Der Kern antwortet danach (das Speichern nennt die
-      ausstehende Uhränderung, „Zeitzone nicht ändern“ ist eine eigene
-      Operation, die Liste markiert nach dem Kern). 2e-2 gebaut:
-      `shared/eventZoneForm.ts` ist die Hülle um die Tür (auf dem Desktop,
-      im Handy und in vitest eingehängt), `shared/zoneEdgeText.ts` hat die
-      Wörter je Rand, deutsch und englisch; noch ruft sie kein Editor.
-      2f in fünf Teilen; 2f-1 gebaut: Ein Ändern im Gerätekalender schickt
-      eine neu genannte Zone in der Schreibweise der Plattform, eine
-      gelesene wie gelesen (der Host markiert die Ränder); sichtbar ändert
-      sich nichts. 2f-2 gebaut: beide Editoren unsichtbar umgebaut (Felder
-      je Rand, ein Zonenwähler mit Titel vom Aufrufer, der Fokus kehrt zum
-      auslösenden Knopf zurück, der Rest einer Serie nimmt die Vorgabe des
-      Kerns). 2f-3 gebaut: Der Desktop-Editor fragt den Kern; hinter der
-      Startzeit steht „Zeitzone Beginn“, hinter der Endzeit „Zeitzone
-      Ende“, Umschalten geht durch, das Speichern fragt (H8 bis H10), und
-      der Konfliktdialog sagt „Zeitzone Beginn“ und „Zeitzone Ende“. 2f-4
-      gebaut: Das Handy ebenso, die Wochentag-Frage beim Speichern auf
-      Android im App-Dialog (vier Knöpfe), auf iOS nativ. 2f-5 gebaut: die
-      Hilfe „Die Zeitzone eines Termins“, der tote Code der alten Wege ist
-      weg; damit ist 2f fertig. In 2g fallen mit `zoneFormView` auch die
-      Felder seiner Ansicht, die nur noch Tests lesen, und
-      `SeriesZoneForm.chosen`. 2g-2c gebaut: Die ganze Serie aus einem
-      Vorkommen gibt der Hülle ihren eigenen Beginn und ob das Vorkommen
-      geändert ist, erst wenn die Serie geladen ist, und liest die Serie,
-      wie die Antwort sie lässt, auch in `ruleFrame` (Feld Wiederholung,
-      sein Satz, das Ende) gemessen an `baselineStart`. Ein geändertes
-      Vorkommen erreicht kein Weg bearbeitbar als ganze Serie, auch nach
-      2g-2d nicht; käme einer dazu, muss das Formular die Regel der Serie
-      halten (DESIGN, Absatz 2g-2c). 2g-2d gebaut: Der Umfang im Feld
-      „Anwenden auf“ ist am Desktop ein Umschalten durch den Kern; wer die
-      ganze Serie nach einer Antwort verlässt, bekommt Zeiten, Regel und
-      Maß von vor der ersten Antwort zurück (`switchEdgeZones`,
-      `unanswered`, `timesBack`), ein Satz sagt es (`zoneScopeAnnouncement`).
-      Der Desktop liest die alten Wege nicht mehr, außer
-      `HELD_BACK_ZONE_VIEW` als Rückfall für unlesbare Zeiten; 2g-4 löscht
-      sie nach 2g-3 und gibt diesem Rückfall einen eigenen Platz. 2g-3a bis
-      2g-3e-1 gebaut: Das Handy fragt den Kern für jedes Formular, auch für
-      den Umfang im Feld „Anwenden auf“ (ein Umschalten wie am Desktop),
-      und liest die alten Wege nicht mehr, außer `HELD_BACK_ZONE_VIEW` als
-      Rückfall wie der Desktop. 2g-3e-2 gebaut: Unter „Nur diesen Termin“
-      ist die Wiederholung auf beiden Geräten eine Zeile zum Lesen (H14,
-      H17-H19). 2g-4 gebaut: Die alten Wege in `shared` sind weg, der
-      Rückfall heißt `DEVICE_CLOCK_ZONE_VIEW` und steht in
-      `eventZoneForm.ts`, die vorläufigen Sätze in Code, Entwickler-Doku und
-      Hilfe sind weg. Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege)
-      ist entschieden (K1-K7, 2026-12-14; K8 und K9, 2026-12-15) und in
-      zehn Schritten geplant („Stufe 3 in zehn Schritten“ in
-      DESIGN-event-time-zone.md). 3.1
-      gebaut: Schnell-Hinzufügen auf beiden Geräten (auch Magic Tap und
-      „+ Neuer Termin“ am Handy) und Siri geben die Zone des Geräts, wie der
-      Kern sie für den Kalender nennt; `withCreatedSeriesZone` ist weg.
-      3.2 gebaut: Ein auf einen Tag gezogener Termin behält seine Uhrzeit
-      in seiner Zone und landet auf dem gezogenen Tag, wo das Gerät ihn dort
-      zeigt (K1); eine ganze Serie rückt um die gezogenen Tage auf ihrer Uhr
-      (K6), und die Ansage nennt eine auf dem Gerät gewanderte Uhrzeit.
-      3.3 gebaut: Der Kern urteilt, welche Zonen eine Zeile in einen
-      Kalender mitnimmt und warum er sie ablehnt (`intoCalendar`), nach der
-      Regel des Editors. 3.4 gebaut: Kopieren und Verschieben (auf beiden
-      Geräten) und Duplizieren (am Desktop) fragen es vor dem Schreiben; ein
-      abgelehnter Termin schreibt nichts, der Dialog bleibt offen und sagt
-      Zone und Ausweg, Seitenleiste und Strg+D sagen es an (K2); ein Kalender
-      ohne Zonen nimmt einen Termin mit Uhrzeit ohne sie (K7). 3.5 gebaut:
-      Die Importliste wählt eine Zeile ab, deren Zone der Kalender nicht
-      speichern kann, nennt den Grund und importiert den Rest; danach bleibt
-      sie offen und nennt die gewählten, die ausblieben, mit den Auswegen
-      anderer Kalender oder Zeitzone im Editor (K3). 3.6 gebaut: Der Kern
-      nennt beim Mitziehen die Zone jedes Randes eigens, das Ende einer
-      Serie zieht als eigene Zone mit (E7), und er urteilt für jede Kopie,
-      ob sie die Zonen eines Einzeltermins nehmen kann, wie ihr Editor eine
-      Wahl nähme (E12, K4); die Dialoge fragen es seit 3.9a.
-      3.7 gebaut: Bei „Diesen und alle folgenden“ ist die Zone wählbar
-      (K8, 2026-12-15). 3.7a: `answeredTail` liest den Rest wie
-      gespeichert, rückt ihn mit seinen eigenen Löschungen und Zeilen auf
-      die gewählte Uhr und plant ihn als ganze Serie. 3.7b: Der Kern gibt
-      dem Rest die Wähler der ganzen Serie, beide Editoren fragen am ersten
-      Termin des Rests und schreiben ihn als eigene Serie auf der gewählten
-      Uhr (ab dem ersten Termin der Serie: die ganze Serie), die 21a-Texte
-      sind weg, Hilfe und DESIGN sagen es.
-      K10 bis K13 entschieden (2026-12-15): Einzeltermin wie der Termin,
-      Serie ohne Termin dort bekommt nichts, ganztägig zu Uhrzeiten auf der
-      Zone eines neuen Termins, wo der Kalender die Zone nicht nehmen kann,
-      Einzeltermin beim Rest mit deiner Verschiebung. 3.8a gebaut: Der Kern
-      urteilt über ein Vorkommen einer Kopie (in der Serie oder
-      herausgelöst, K9, E11) und gibt einem Einzeltermin mit neuen
-      Uhrzeiten, dessen Kalender die Zone nicht nehmen kann oder der
-      herausgelöst wird, die Zone eines neuen Termins (K12).
-      3.8b gebaut: `pairedOccurrence` findet das Vorkommen einer Kopie
-      (weniger als 12 Stunden daneben), `occurrenceCarryFor` sagt je Kopie,
-      was „Nur diesen Termin“ schreibt (an Ort und Stelle, herausgelöst,
-      Einzeltermin, nichts).
-      3.8c gebaut: `futureCarryFor` sagt je Kopie, was „Diesen und alle
-      folgenden“ schreibt; der Rest jeder Kopie wird wie eine ganze Serie
-      gefragt (K5, K8), ein Einzeltermin bekommt deine Verschiebung (K13).
-      Seit Prüfrunde 1 bekommt eine Kopie, die mit dem Termin ganztägig wird
-      oder Uhrzeiten bekommt, dessen neue Zeitpunkte statt eines Tages ab
-      Mitternacht, auch im heutigen Dialog.
-      3.9a gebaut: Bei „Ganze Serie“ (und einem Einzeltermin) fragen beide
-      Editoren jede Kopie vor dem Angebot, wie sie die Zonen des Termins
-      nähme; die Dialoge schreiben sie mit und nennen eine Kopie der
-      anderen Art einmal (K4), eine, die die Zonen nicht bekommt, mit dem
-      Grund, und einen Einzeltermin mit Uhrzeiten auf der Zone eines neuen
-      Termins mit dieser Zone (K12).
-      3.9b gebaut: Bei „Nur diesen Termin“ bekommt jede Kopie die Änderung
-      an ihrem eigenen Vorkommen, in ihrer Serie, wo ihr Kalender geänderte
-      Vorkommen hält, sonst herausgelöst; ein Einzeltermin in der Nähe als
-      dieser (K10); eine Serie ohne Termin dort wird einmal genannt (K11).
-      3.9c gebaut: Eine bei „Nur diesen Termin“ gewählte Zone zieht mit, an
-      das Vorkommen jeder Kopie, wo ihr Kalender sie halten kann (K5, E11);
-      eine Kopie, die sie nicht bekommt, wird mit dem Grund genannt und
-      bekommt die übrigen Änderungen; bekommt der Termin Uhrzeiten, die
-      eine herausgelöste oder einzelne Kopie nicht auf seinen Zonen nehmen
-      kann, stehen ihre auf der Zone eines neuen Termins (K12).
-      3.9d-1 gebaut: Bei „Diesen und alle folgenden“ fragen beide Editoren
-      jede Kopie vor dem Angebot, was der Schnitt mit ihr macht; das Angebot
-      schneidet jede Kopie mit einem Termin ab dort, nennt eine ohne Termin
-      ab dort oder mit einer Regel, die nicht mitwandern kann, einmal und
-      ohne Wiederholen, und eine allein geänderte Zone am Ende (E7) oder die
-      Zonen eines Rests mit neuen Uhrzeiten (T10, K12) ziehen mit.
-      3.9d-2 gebaut: Eine am Rest gewählte Zone am Beginn zieht mit; jede
-      Serie als Kopie wechselt ab ihrem eigenen Schnitt auf die neue Zone
-      (K5, K8, 143a), eine, deren Kalender sie nicht halten kann, behält
-      ihre Zeiten und bekommt nur die Texte, und ein Einzeltermin bekommt
-      nur deine eigene Verschiebung (K13).
-      Offen: 3.10 und die Live-Messungen.
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone
@@ -1332,16 +1154,6 @@ Vorschläge sind nicht aufgenommen.
       Serie öffnete ganztägig). Dort sollte die Frage sagen, was hilft
       (auf UTC speichern und danach wählen, oder ein anderer Kalender), und
       Abbrechen nicht auf den wartenden Knopf führen.
-- [x] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
-      öffnet auf Handy und Desktop verschieden.** Hat ein anderes Programm
-      ein Vorkommen einzeln geändert, öffnet das Handy den Rest am Platz der
-      Serie mit der Länge der Serie, der Desktop an den Zeiten des geänderten
-      Termins. Eine Regel für beide finden (im Kern oder in `shared`), dann
-      beide Editoren darauf stellen (Kartierung zu 2g, wf_345daecf-c06).
-      Gegenstandslos (Prüfrunde 5 von 3.7b, 2026-12-15): Der Desktop öffnet
-      den Rest seit 126 ebenfalls an der Stelle der Serie mit ihrer Länge
-      (`occurrenceOfSeries` in `chooseEventEditScope`); nur ein Test, der den
-      Editor direkt mit der Zeile öffnete, sah die Zeiten des Termins.
 - [ ] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
       geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem
@@ -5500,6 +5312,198 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
+      öffnet auf Handy und Desktop verschieden.** Hat ein anderes Programm
+      ein Vorkommen einzeln geändert, öffnet das Handy den Rest am Platz der
+      Serie mit der Länge der Serie, der Desktop an den Zeiten des geänderten
+      Termins. Eine Regel für beide finden (im Kern oder in `shared`), dann
+      beide Editoren darauf stellen (Kartierung zu 2g, wf_345daecf-c06).
+      Gegenstandslos (Prüfrunde 5 von 3.7b, 2026-12-15): Der Desktop öffnet
+      den Rest seit 126 ebenfalls an der Stelle der Serie mit ihrer Länge
+      (`occurrenceOfSeries` in `chooseEventEditScope`); nur ein Test, der den
+      Editor direkt mit der Zeile öffnete, sah die Zeiten des Termins.
+- [x] **Eigene Zone eines Einzeltermins beim Speichern behalten.**
+      ↳ Seit 2026-12-01 Stufe 1 von `DESIGN-event-time-zone.md` (Toni: Zone
+      jedes Termins, mit Auswahl; die Zone wandert an den Termin). Seit
+      2026-12-04 liegt die Zone am Termin (`Event::tzid`, `end_tzid`,
+      Migration 0053), vorerst nur bei Serien; die Leser je Anbieter folgen
+      (T3, T4, T7). Seit 2026-12-05 reichen die Editoren die Zonen durch (3a),
+      und CalDAV, iCal-Abos, Datei-Import und Einladungsdatei lesen und
+      schreiben sie für jeden Termin mit Uhrzeit außer geänderten Vorkommen
+      (3b, F1); Google und Microsoft 365 ebenso (3c-2), deren geänderte
+      Vorkommen (bei Microsoft 365 alle Vorkommen) weiter in `Etc/UTC` bzw.
+      `UTC` hinausgehen (F1; bei Google nur bis 4d); Exchange ebenso (3d, `READ_RULE` 9, seit
+      2026-12-06); die Gerätekalender auf iPhone und Android ebenso, jedes
+      Vorkommen wie einen Einzeltermin (3e, seit 2026-12-06; Android setzt
+      nicht mehr bei jedem Speichern `UTC` und nimmt ohne Beweis keine Zone
+      weg, A1). Seit 4b reichen die Editoren, das Verschieben, Kopieren
+      und Ziehen eines Vorkommens und das Mitziehen bei Gruppen die Zonen
+      eines Vorkommens durch, und ein herausgelöstes behält die seiner Serie
+      (T9, E6). Seit 4c liest und schreibt CalDAV (mit iCloud, iCal-Abos,
+      Datei-Import und Einladungsdatei) die Zonen eines geänderten
+      Vorkommens, seit 4d auch Google (eigene Lesemarke, P4). Seit 4e trägt
+      es bei Exchange die Zonen seiner Serie, nur zum Lesen (`READ_RULE`
+      10); der Schreiber bleibt gesperrt (E11, P3), und eine Ausnahme, die
+      Exchange nicht verschieben will, geht in diesen Zonen als Einzeltermin
+      hinaus (E6). Die Fehlersuche (de, en) erklärt es je Anbieter. Bei
+      Microsoft 365 trägt jedes Vorkommen erst eine Zone, wenn der
+      Graph-Adapter Serienköpfe liest („Microsoft 365 zeigt Serien nur als
+      einzelne Vorkommen“). Damit war Stufe 1 gebaut; offen blieben die
+      Auswahl in den Editoren (Stufe 2) und die übrigen Wege (Stufe 3).
+      ↳ Live-Runde F7 bei Exchange gemessen (2026-12-07, `ews-zones` `f7`
+      bis `f7d`, vier Läufe, alles bestanden; Ergebnisse in
+      DESIGN-event-time-zone.md nach der F7-Liste). Seither fragt Aperio
+      vor einem Wechsel nur der Endzone einer Serie nicht mehr, wo
+      Exchange beide Ränder unter einer benannten Zone speichert, und
+      `ErrorItemSavePropertyError` gilt als Ablehnung des Servers.
+      ↳ Stufe 2 entschieden (H1 bis H7, 2026-12-07) und in sieben
+      Schritten geplant (DESIGN-event-time-zone.md, „Stufe 2 in sieben
+      Schritten“). 2a gebaut: Die Felder eines Formulars tragen eine Uhr
+      je Rand; sichtbar ändert sich nichts. 2b gebaut: Die Gerätekalender
+      nennen die Zonen ihrer Plattform und sagen, dass ein Speichern dort
+      keine Zone nehmen kann; sichtbar nur auf den Umwegen unten. 2c
+      gebaut: Microsoft 365 markiert jede Vorkommen-Zeile
+      (`zones_read_only`, H4), mit eigener Lesart in seiner Sync-Marke;
+      sichtbar ändert sich nichts. 2d in vier Teilen geplant; 2d-1 gebaut:
+      Der Kern liest einen gespeicherten Namen an einer Stelle als Uhr und
+      urteilt je Rand, ob ein Kalender eine Zone behält; sichtbar ändert
+      sich nichts. 2d-2 gebaut: Der Kern beantwortet, wie die Ränder eines
+      Formulars öffnen, was es je Rand zeigt und was ein Speichern schreibt;
+      noch ohne Tür, sichtbar ändert sich nichts. 2d-3 gebaut: Der Kern
+      beantwortet auch, was eine Wahl und ein Umschalten tun (Mitziehen,
+      Umzug der Felder, Frage nach der Serie). 2d-4 gebaut: Die Frage hat
+      ihre Türen zu WebAssembly und UniFFI, festgenagelt durch
+      `eventZoneForm.json`; noch fragt sie niemand. Für 2e und 2f
+      entschied Toni H8 bis H10 (2026-12-08): Ein Umschalten geht immer
+      durch, Warten und Wochentag-Frage kommen erst beim Speichern. 2e-1
+      gebaut: Der Kern antwortet danach (das Speichern nennt die
+      ausstehende Uhränderung, „Zeitzone nicht ändern“ ist eine eigene
+      Operation, die Liste markiert nach dem Kern). 2e-2 gebaut:
+      `shared/eventZoneForm.ts` ist die Hülle um die Tür (auf dem Desktop,
+      im Handy und in vitest eingehängt), `shared/zoneEdgeText.ts` hat die
+      Wörter je Rand, deutsch und englisch; noch ruft sie kein Editor.
+      2f in fünf Teilen; 2f-1 gebaut: Ein Ändern im Gerätekalender schickt
+      eine neu genannte Zone in der Schreibweise der Plattform, eine
+      gelesene wie gelesen (der Host markiert die Ränder); sichtbar ändert
+      sich nichts. 2f-2 gebaut: beide Editoren unsichtbar umgebaut (Felder
+      je Rand, ein Zonenwähler mit Titel vom Aufrufer, der Fokus kehrt zum
+      auslösenden Knopf zurück, der Rest einer Serie nimmt die Vorgabe des
+      Kerns). 2f-3 gebaut: Der Desktop-Editor fragt den Kern; hinter der
+      Startzeit steht „Zeitzone Beginn“, hinter der Endzeit „Zeitzone
+      Ende“, Umschalten geht durch, das Speichern fragt (H8 bis H10), und
+      der Konfliktdialog sagt „Zeitzone Beginn“ und „Zeitzone Ende“. 2f-4
+      gebaut: Das Handy ebenso, die Wochentag-Frage beim Speichern auf
+      Android im App-Dialog (vier Knöpfe), auf iOS nativ. 2f-5 gebaut: die
+      Hilfe „Die Zeitzone eines Termins“, der tote Code der alten Wege ist
+      weg; damit ist 2f fertig. In 2g fallen mit `zoneFormView` auch die
+      Felder seiner Ansicht, die nur noch Tests lesen, und
+      `SeriesZoneForm.chosen`. 2g-2c gebaut: Die ganze Serie aus einem
+      Vorkommen gibt der Hülle ihren eigenen Beginn und ob das Vorkommen
+      geändert ist, erst wenn die Serie geladen ist, und liest die Serie,
+      wie die Antwort sie lässt, auch in `ruleFrame` (Feld Wiederholung,
+      sein Satz, das Ende) gemessen an `baselineStart`. Ein geändertes
+      Vorkommen erreicht kein Weg bearbeitbar als ganze Serie, auch nach
+      2g-2d nicht; käme einer dazu, muss das Formular die Regel der Serie
+      halten (DESIGN, Absatz 2g-2c). 2g-2d gebaut: Der Umfang im Feld
+      „Anwenden auf“ ist am Desktop ein Umschalten durch den Kern; wer die
+      ganze Serie nach einer Antwort verlässt, bekommt Zeiten, Regel und
+      Maß von vor der ersten Antwort zurück (`switchEdgeZones`,
+      `unanswered`, `timesBack`), ein Satz sagt es (`zoneScopeAnnouncement`).
+      Der Desktop liest die alten Wege nicht mehr, außer
+      `HELD_BACK_ZONE_VIEW` als Rückfall für unlesbare Zeiten; 2g-4 löscht
+      sie nach 2g-3 und gibt diesem Rückfall einen eigenen Platz. 2g-3a bis
+      2g-3e-1 gebaut: Das Handy fragt den Kern für jedes Formular, auch für
+      den Umfang im Feld „Anwenden auf“ (ein Umschalten wie am Desktop),
+      und liest die alten Wege nicht mehr, außer `HELD_BACK_ZONE_VIEW` als
+      Rückfall wie der Desktop. 2g-3e-2 gebaut: Unter „Nur diesen Termin“
+      ist die Wiederholung auf beiden Geräten eine Zeile zum Lesen (H14,
+      H17-H19). 2g-4 gebaut: Die alten Wege in `shared` sind weg, der
+      Rückfall heißt `DEVICE_CLOCK_ZONE_VIEW` und steht in
+      `eventZoneForm.ts`, die vorläufigen Sätze in Code, Entwickler-Doku und
+      Hilfe sind weg. Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege)
+      ist entschieden (K1-K7, 2026-12-14; K8 und K9, 2026-12-15) und in
+      zehn Schritten geplant („Stufe 3 in zehn Schritten“ in
+      DESIGN-event-time-zone.md). 3.1
+      gebaut: Schnell-Hinzufügen auf beiden Geräten (auch Magic Tap und
+      „+ Neuer Termin“ am Handy) und Siri geben die Zone des Geräts, wie der
+      Kern sie für den Kalender nennt; `withCreatedSeriesZone` ist weg.
+      3.2 gebaut: Ein auf einen Tag gezogener Termin behält seine Uhrzeit
+      in seiner Zone und landet auf dem gezogenen Tag, wo das Gerät ihn dort
+      zeigt (K1); eine ganze Serie rückt um die gezogenen Tage auf ihrer Uhr
+      (K6), und die Ansage nennt eine auf dem Gerät gewanderte Uhrzeit.
+      3.3 gebaut: Der Kern urteilt, welche Zonen eine Zeile in einen
+      Kalender mitnimmt und warum er sie ablehnt (`intoCalendar`), nach der
+      Regel des Editors. 3.4 gebaut: Kopieren und Verschieben (auf beiden
+      Geräten) und Duplizieren (am Desktop) fragen es vor dem Schreiben; ein
+      abgelehnter Termin schreibt nichts, der Dialog bleibt offen und sagt
+      Zone und Ausweg, Seitenleiste und Strg+D sagen es an (K2); ein Kalender
+      ohne Zonen nimmt einen Termin mit Uhrzeit ohne sie (K7). 3.5 gebaut:
+      Die Importliste wählt eine Zeile ab, deren Zone der Kalender nicht
+      speichern kann, nennt den Grund und importiert den Rest; danach bleibt
+      sie offen und nennt die gewählten, die ausblieben, mit den Auswegen
+      anderer Kalender oder Zeitzone im Editor (K3). 3.6 gebaut: Der Kern
+      nennt beim Mitziehen die Zone jedes Randes eigens, das Ende einer
+      Serie zieht als eigene Zone mit (E7), und er urteilt für jede Kopie,
+      ob sie die Zonen eines Einzeltermins nehmen kann, wie ihr Editor eine
+      Wahl nähme (E12, K4); die Dialoge fragen es seit 3.9a.
+      3.7 gebaut: Bei „Diesen und alle folgenden“ ist die Zone wählbar
+      (K8, 2026-12-15). 3.7a: `answeredTail` liest den Rest wie
+      gespeichert, rückt ihn mit seinen eigenen Löschungen und Zeilen auf
+      die gewählte Uhr und plant ihn als ganze Serie. 3.7b: Der Kern gibt
+      dem Rest die Wähler der ganzen Serie, beide Editoren fragen am ersten
+      Termin des Rests und schreiben ihn als eigene Serie auf der gewählten
+      Uhr (ab dem ersten Termin der Serie: die ganze Serie), die 21a-Texte
+      sind weg, Hilfe und DESIGN sagen es.
+      K10 bis K13 entschieden (2026-12-15): Einzeltermin wie der Termin,
+      Serie ohne Termin dort bekommt nichts, ganztägig zu Uhrzeiten auf der
+      Zone eines neuen Termins, wo der Kalender die Zone nicht nehmen kann,
+      Einzeltermin beim Rest mit deiner Verschiebung. 3.8a gebaut: Der Kern
+      urteilt über ein Vorkommen einer Kopie (in der Serie oder
+      herausgelöst, K9, E11) und gibt einem Einzeltermin mit neuen
+      Uhrzeiten, dessen Kalender die Zone nicht nehmen kann oder der
+      herausgelöst wird, die Zone eines neuen Termins (K12).
+      3.8b gebaut: `pairedOccurrence` findet das Vorkommen einer Kopie
+      (weniger als 12 Stunden daneben), `occurrenceCarryFor` sagt je Kopie,
+      was „Nur diesen Termin“ schreibt (an Ort und Stelle, herausgelöst,
+      Einzeltermin, nichts).
+      3.8c gebaut: `futureCarryFor` sagt je Kopie, was „Diesen und alle
+      folgenden“ schreibt; der Rest jeder Kopie wird wie eine ganze Serie
+      gefragt (K5, K8), ein Einzeltermin bekommt deine Verschiebung (K13).
+      Seit Prüfrunde 1 bekommt eine Kopie, die mit dem Termin ganztägig wird
+      oder Uhrzeiten bekommt, dessen neue Zeitpunkte statt eines Tages ab
+      Mitternacht, auch im heutigen Dialog.
+      3.9a gebaut: Bei „Ganze Serie“ (und einem Einzeltermin) fragen beide
+      Editoren jede Kopie vor dem Angebot, wie sie die Zonen des Termins
+      nähme; die Dialoge schreiben sie mit und nennen eine Kopie der
+      anderen Art einmal (K4), eine, die die Zonen nicht bekommt, mit dem
+      Grund, und einen Einzeltermin mit Uhrzeiten auf der Zone eines neuen
+      Termins mit dieser Zone (K12).
+      3.9b gebaut: Bei „Nur diesen Termin“ bekommt jede Kopie die Änderung
+      an ihrem eigenen Vorkommen, in ihrer Serie, wo ihr Kalender geänderte
+      Vorkommen hält, sonst herausgelöst; ein Einzeltermin in der Nähe als
+      dieser (K10); eine Serie ohne Termin dort wird einmal genannt (K11).
+      3.9c gebaut: Eine bei „Nur diesen Termin“ gewählte Zone zieht mit, an
+      das Vorkommen jeder Kopie, wo ihr Kalender sie halten kann (K5, E11);
+      eine Kopie, die sie nicht bekommt, wird mit dem Grund genannt und
+      bekommt die übrigen Änderungen; bekommt der Termin Uhrzeiten, die
+      eine herausgelöste oder einzelne Kopie nicht auf seinen Zonen nehmen
+      kann, stehen ihre auf der Zone eines neuen Termins (K12).
+      3.9d-1 gebaut: Bei „Diesen und alle folgenden“ fragen beide Editoren
+      jede Kopie vor dem Angebot, was der Schnitt mit ihr macht; das Angebot
+      schneidet jede Kopie mit einem Termin ab dort, nennt eine ohne Termin
+      ab dort oder mit einer Regel, die nicht mitwandern kann, einmal und
+      ohne Wiederholen, und eine allein geänderte Zone am Ende (E7) oder die
+      Zonen eines Rests mit neuen Uhrzeiten (T10, K12) ziehen mit.
+      3.9d-2 gebaut: Eine am Rest gewählte Zone am Beginn zieht mit; jede
+      Serie als Kopie wechselt ab ihrem eigenen Schnitt auf die neue Zone
+      (K5, K8, 143a), eine, deren Kalender sie nicht halten kann, behält
+      ihre Zeiten und bekommt nur die Texte, und ein Einzeltermin bekommt
+      deine eigene Verschiebung und die übrigen Änderungen, aber nicht die
+      Zone (K13).
+      3.10 gebaut: Kein vorläufiger Verweis auf Stufe 3 mehr in Code,
+      Entwickler-Doku und Hilfe; damit ist Stufe 3 gebaut. Die
+      Live-Messungen je Anbieter stehen im Stufenplan von
+      DESIGN-event-time-zone.md; Toni startet sie (E8).
 - [x] **Wischen bei offener Tastatur: Diagnose-Build auswerten** (Toni,
       2026-11-21, zurückgestellt). Mit offener Tastatur springt VoiceOver nach
       dem letzten sichtbaren Feld in die Tastatur; drei Flächen-Varianten
