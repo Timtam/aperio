@@ -691,34 +691,6 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
-- [ ] **Verschieben in einen Abschnitt einer anderen Liste landet ohne
-      Abschnitt.** Ziehen auf die Überschrift eines Abschnitts einer anderen
-      Liste und „Verschieben“ mit gewähltem Abschnitt schicken den Abschnitt
-      des Ziels mit (`moveTaskToList`, beide Oberflächen). Wo eine Seite bei
-      einem Anbieter liegt, legt der Kern die Kopie aber immer ohne Abschnitt
-      an (`host_core::moves::moved_task`, schon vorher so in beiden Kernen),
-      und die Aufgaben-Ansicht sagt trotzdem „in den Abschnitt verschoben“.
-      Die Editoren bieten nach einem Listenwechsel die Abschnitte der neuen
-      Liste an, schicken beim Speichern aber keinen (`section_id: null`, wenn
-      die Liste wechselt, auch zwischen zwei lokalen Listen); der gewählte
-      Abschnitt fällt stumm weg. Prüfen, ob die Anbieter den Abschnitt beim
-      Anlegen nehmen (Vikunja verschiebt in den Eimer als eigenen Schritt),
-      dann aus Editor, Ziehen und Dialog mitschicken. Gefunden in den
-      Prüfrunden 1 und 2 von #307 (2026-12-16), älter.
-- [ ] **Verschieben mit Personen: scheitert der Personen-Schritt, bleibt das
-      Original stehen.** Seit #307 nimmt die Kopie beim Verschieben in eine
-      Vikunja-Liste die gewählten Personen mit; Vikunja setzt sie in einem
-      zweiten Schritt nach dem Anlegen. Scheitert dieser, gibt der Kern den
-      Fehler zurück, bevor er das Original löscht: Die Kopie steht ohne
-      Personen, das Original und seine Unteraufgaben bleiben in der alten
-      Liste, und bei einer anderen Ursache als Auslastung bleibt der Editor
-      offen, sodass erneutes Speichern eine zweite Kopie anlegt. Derselbe
-      Weg wie jeder spätere Schritt eines Verschiebens (Entscheidung 273,
-      Vikunja-Unteraufgaben, Google), dazu der Punkt „Ein späterer Schritt,
-      der aus anderem Grund scheitert …“ unten. Abhilfe wäre, dass ein
-      Verschieben nach einer angekommenen Kopie das Original trotzdem löscht
-      und die Kopie mit dem fehlenden Schritt zurückgibt. Aus Prüfrunde 1
-      von #307 (2026-12-16).
 - [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
       (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
       Speichern der ganzen Serie sie auf ein anderes Datum oder eine andere
@@ -5250,6 +5222,30 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Verschieben in einen Abschnitt einer anderen Liste landet ohne
+      Abschnitt.** Ziehen auf den Kopf eines Abschnitts einer anderen Liste
+      und „Verschieben“ mit gewähltem Abschnitt schickten ihn mit, aber wo
+      eine Seite bei einem Anbieter liegt, legte der Kern die Kopie immer
+      ohne Abschnitt an; die Editoren schickten nach einem Listenwechsel gar
+      keinen, auch zwischen zwei lokalen Listen. Aus den Prüfrunden 1 und 2
+      von #307 (2026-12-16).
+      ↳ Gebaut 2026-12-16: `moved_task` nimmt den Abschnitt mit, beide
+      Editoren schicken den gewählten Abschnitt des Ziels, mitgehende
+      Unteraufgaben kommen in denselben. Tests `TaskDialog.assignees.test.tsx`
+      („moving to another list“), Rust `moves.rs`; DESIGN „Verschieben
+      abschließen“, Hilfe Kapitel Aufgaben.
+- [x] **Verschieben mit Personen: scheitert der Personen-Schritt, bleibt das
+      Original stehen.** Die Kopie stand ohne Personen, Original und
+      Unteraufgaben blieben in der alten Liste, und erneutes Speichern legte
+      eine zweite Kopie an. Aus Prüfrunde 1 von #307 (2026-12-16).
+      ↳ Gebaut 2026-12-16 (Toni: „Verschieben abschließen“): Ein Verschieben
+      bittet mit `NewTask::keep_what_landed` um die Kopie, sobald sie steht;
+      Vikunja (Personen, Abschnitt, Unteraufgaben-Beziehung) und Todoist
+      (Status) geben sie mit `Task::left_out` zurück, das Original geht, und
+      `movedSentence` sagt, was fehlt. Tests Vikunja und Todoist
+      (`a_moves_copy_…`), `cal-ffi` (Verschieben ohne Personen),
+      `movedOriginals.test.ts`, `TaskDialog.assignees.test.tsx`; DESIGN
+      „Verschieben abschließen“, Hilfe Kapitel Aufgaben.
 - [x] **Verschoben mit Personen, angekommen ohne sie.** (Toni, 2026-12-16)
       Eine Aufgabe aus der lokalen Liste im Editor in eine Vikunja-Liste
       verschoben und im selben Speichern Personen der Vikunja-Liste

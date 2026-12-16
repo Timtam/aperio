@@ -952,7 +952,9 @@ pub async fn update_task(
         // having to translate the old id to the new one. Create
         // BEFORE delete so a half-failed move never leaves the
         // user with nothing. The people the editor picked from the target
-        // list's members ride along.
+        // list's members ride along, and so does the target section; a copy
+        // that stands without some of its parts still finishes the move
+        // (`left_out` on the row, see `moved_task`).
         let new_payload = host_core::moves::moved_task(&task);
 
         let mut created = if target_account == LOCAL_ID {

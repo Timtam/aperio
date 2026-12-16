@@ -674,6 +674,7 @@ fn map_reminder(d: DeviceReminder) -> Result<Task> {
         None => created_at,
     };
     Ok(Task {
+        left_out: Vec::new(),
         original_left_in: None,
         id: d.id,
         list_id: d.list_id,
@@ -1589,6 +1590,7 @@ mod tests {
 
     fn new_task(status: TaskStatus, priority: TaskPriority) -> NewTask {
         NewTask {
+            keep_what_landed: false,
             title: "Task".into(),
             description: None,
             status,

@@ -78,6 +78,7 @@ import {
   invitationMoveQuestion,
   isBirthdayCalendarId,
   eventWriteLeftover,
+  movedSentence,
   originalKeptSentence,
   shownInNotice,
   taskTimeLossQuestion,
@@ -1992,9 +1993,10 @@ function LeafRow({
           withoutTimes,
         });
         invalidateData();
-        // An original the provider was too busy to delete is said (277).
+        // An original the provider was too busy to delete is said (277), and
+        // a copy that stands without a part.
         announce(
-          originalKeptSentence(
+          movedSentence(
             moved,
             (id) => taskLists.find((l) => l.id === id)?.name,
             t,

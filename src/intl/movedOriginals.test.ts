@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { carvedOccurrenceKeptSentence, originalKeptSentence } from '@aperio/shared';
+import {
+  carvedOccurrenceKeptSentence,
+  leftOutSentence,
+  movedSentence,
+  originalKeptSentence,
+} from '@aperio/shared';
+import type { LeftOut } from '@aperio/shared';
 
 import i18n from '../i18n';
 
@@ -62,5 +68,70 @@ describe('carvedOccurrenceKeptSentence', () => {
     expect(carvedOccurrenceKeptSentence('Planung', 'work', 'home', calendarName, de)).toContain(
       'wurde verschoben, aber das Original in „Arbeit“',
     );
+  });
+});
+
+/**
+ * A move whose copy stood without some of its parts — the people, the
+ * section — finishes all the same, and the original goes (Toni, 2026-12-16).
+ * The sentence names what is missing and why, so it can be set again.
+ */
+describe('leftOutSentence', () => {
+  const people: LeftOut = {
+    part: 'assignees',
+    code: 'network',
+    message: 'partly-saved: assignees',
+  };
+  const section: LeftOut = { part: 'section', code: 'network', message: 'partly-saved: move' };
+
+  it('says nothing when every copy is whole', () => {
+    expect(leftOutSentence([{ title: 'Einkaufen' }], de)).toBeNull();
+    expect(leftOutSentence([{ title: 'Einkaufen', left_out: [] }], de)).toBeNull();
+  });
+
+  it('names the parts one copy is without and why', () => {
+    const rows = [{ title: 'Einkaufen', left_out: [people, section] }, { title: 'Milch' }];
+    expect(leftOutSentence(rows, de)).toBe(
+      '„Einkaufen“ wurde verschoben, aber ohne die Personen und den Abschnitt: der Anbieter ist gerade ausgelastet. Setze das im Editor erneut.',
+    );
+    expect(leftOutSentence(rows, en)).toBe(
+      '"Einkaufen" was moved, but without its people and its section: the provider is busy right now. Set that again in the editor.',
+    );
+  });
+
+  it('names each copy that is short, a subtask among them', () => {
+    const rows = [
+      { title: 'Einkaufen', left_out: [people] },
+      { title: 'Milch', left_out: [{ ...section, part: 'parent' as const }] },
+    ];
+    expect(leftOutSentence(rows, de)).toBe(
+      'Verschoben, aber nicht vollständig: „Einkaufen“ ohne die Personen und „Milch“ ohne die übergeordnete Aufgabe. Grund: der Anbieter ist gerade ausgelastet. Setze das im Editor erneut.',
+    );
+  });
+
+  it('says a failure that was not a busy provider as any write error', () => {
+    const lost: LeftOut = { part: 'status', code: 'network', message: 'status: reset' };
+    const said = leftOutSentence([{ title: 'Einkaufen', left_out: [lost] }], de);
+    expect(said).toContain('ohne den Status „erledigt“');
+    expect(said).not.toContain('ausgelastet');
+  });
+});
+
+describe('movedSentence', () => {
+  it('says a kept original first, then the parts a copy is without', () => {
+    const rows = [
+      {
+        title: 'Einkaufen',
+        original_left_in: 'L1',
+        left_out: [{ part: 'assignees' as const, code: 'network', message: 'partly-saved: assignees' }],
+      },
+    ];
+    expect(movedSentence(rows, nameOf, de)).toBe(
+      `${originalKeptSentence(rows, nameOf, de)} ${leftOutSentence(rows, de)}`,
+    );
+  });
+
+  it('says nothing for a whole move', () => {
+    expect(movedSentence([{ title: 'Einkaufen' }], nameOf, de)).toBeNull();
   });
 });

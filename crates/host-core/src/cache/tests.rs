@@ -97,6 +97,7 @@ fn event(id: &str, start_h: u32, end_h: u32) -> Event {
 
 fn task(id: &str) -> Task {
     Task {
+        left_out: Vec::new(),
         original_left_in: None,
         assignees: Vec::new(),
         id: id.into(),

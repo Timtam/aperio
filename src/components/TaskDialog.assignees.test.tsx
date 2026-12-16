@@ -25,13 +25,19 @@ import { TaskDialog } from './TaskDialog';
 /** The rows `useTasks` answers: the family a moved task takes along. */
 const TASKS = vi.hoisted(() => ({ rows: [] as unknown[] }));
 
-const { invokeMock, members } = vi.hoisted(() => {
+const { invokeMock, members, saved } = vi.hoisted(() => {
   /** What `task_list_members` answers, one entry per call; the last repeats. */
   const members: { answers: Array<() => Promise<unknown>> } = { answers: [] };
+  /** The parts a moved task's copy stands without, by task id. */
+  const saved: { leftOut: Record<string, unknown[]> } = { leftOut: {} };
   let calls = 0;
   const invokeMock = vi.fn((command: string, args?: unknown) => {
     // The host answers a save with the row it wrote.
-    if (command === 'update_task') return Promise.resolve((args as { task: unknown }).task);
+    if (command === 'update_task') {
+      const task = (args as { task: { id: string } }).task;
+      const leftOut = saved.leftOut[task.id];
+      return Promise.resolve(leftOut ? { ...task, left_out: leftOut } : task);
+    }
     if (command === 'task_list_members') {
       const answer = members.answers[Math.min(calls, members.answers.length - 1)];
       calls += 1;
@@ -43,7 +49,7 @@ const { invokeMock, members } = vi.hoisted(() => {
   const reset = () => {
     calls = 0;
   };
-  return { invokeMock, members: Object.assign(members, { reset }) };
+  return { invokeMock, members: Object.assign(members, { reset }), saved };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -72,7 +78,7 @@ const STORE = {
   taskLists: [SHARED, OTHER, LOCAL],
   selectedTaskListIds: new Set(['list-shared', 'list-other', 'list-local']),
   colorLabels: [],
-  sectionsByList: {},
+  sectionsByList: {} as Record<string, unknown[]>,
   sectionsWritten: {},
   sectionsReadFailure: {},
   loadSections: () => Promise.resolve(),
@@ -115,6 +121,8 @@ afterEach(() => {
   members.reset();
   TASKS.rows = [];
   STORE.taskLists = [SHARED, OTHER, LOCAL];
+  STORE.sectionsByList = {};
+  saved.leftOut = {};
 });
 
 async function open(listId: string) {
@@ -402,5 +410,63 @@ describe('TaskDialog → "Assigned to"', () => {
     await open('list-local');
     await waitFor(() => expect(poolReads()).toBe(1));
     expect(screen.queryByText(/^Zugewiesen an$|^Assigned to$/)).toBeNull();
+  });
+});
+
+describe('TaskDialog → moving to another list', () => {
+  /** Haushalt and Arbeit, both with sections. */
+  const withSections = (list: TaskList) =>
+    ({
+      ...list,
+      task_capabilities: { ...list.task_capabilities, sections: true },
+    }) as unknown as TaskList;
+
+  it('files the task and its subtasks in the section picked there, and says what the copy is without', async () => {
+    // Toni, 2026-12-16: a move dropped the section picked in the new list,
+    // and a copy that stood without its people kept the original. Now the
+    // picked section goes with the task and the subtasks that follow it, and
+    // a copy short of a part finishes the move and says so.
+    STORE.taskLists = [withSections(SHARED), withSections(OTHER), LOCAL];
+    STORE.sectionsByList = {
+      'list-shared': [{ id: 's1', list_id: 'list-shared', name: 'Wochenende' }],
+      'list-other': [{ id: 's9', list_id: 'list-other', name: 'Diese Woche' }],
+    };
+    saved.leftOut = {
+      t1: [{ part: 'assignees', code: 'network', message: 'partly-saved: assignees' }],
+    };
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [],
+      reminders: [],
+      parent_id: null,
+      section_id: 's1',
+    } as unknown as Task;
+    const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
+    TASKS.rows = [task, child];
+    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    const section = screen.getByRole('combobox', { name: /^abschnitt$|^section$/i });
+    await waitFor(() => expect(section.querySelector('option[value="s9"]')).not.toBeNull());
+    fireEvent.change(section, { target: { value: 's9' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+    const saves = () =>
+      invokeMock.mock.calls
+        .filter(([command]) => command === 'update_task')
+        .map(([, args]) => args as { task: Task });
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    const [written, followed] = saves();
+    expect(written.task.list_id).toBe('list-other');
+    expect(written.task.section_id).toBe('s9');
+    expect(followed.task.id).toBe('t2');
+    expect(followed.task.section_id).toBe('s9');
+    await screen.findByText(/„Einkaufen“ wurde verschoben, aber ohne die Personen|"Einkaufen" was moved, but without its people/);
   });
 });

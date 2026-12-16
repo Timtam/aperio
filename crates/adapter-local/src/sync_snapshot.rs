@@ -839,6 +839,7 @@ mod tests {
     fn fake_task(id: &str, list_id: &str) -> Task {
         let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
         Task {
+            left_out: Vec::new(),
             original_left_in: None,
             assignees: Vec::new(),
             id: id.into(),

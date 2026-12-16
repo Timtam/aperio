@@ -16,12 +16,18 @@ pub fn original_kept(delete: &cal_core::Result<()>) -> bool {
 /// is a provider (a local-to-local move is one `UPDATE` instead). It carries
 /// everything the row the editor saved holds, the people it names included:
 /// the editor empties them when the list changes and offers the new list's
-/// members, so the ones that reach here were picked for the target. It lands
-/// in no section, as both hosts' copies always did; a section of the target
-/// that a drag, the move dialog or the editor names is not carried yet (the
-/// editors even send none on a list change; TODO B14).
+/// members, so the ones that reach here were picked for the target. The same
+/// holds for its section: every caller sends a section of the target, which
+/// the editor, a drag onto a section heading or the move dialog chose, or
+/// none.
+///
+/// It asks for the copy back once it stands ([`cal_core::NewTask::keep_what_landed`]):
+/// a later request of the create that fails — the people, the section — no
+/// longer stops the move. The original goes as on any move, and the row names
+/// what the copy is without (Toni, 2026-12-16).
 pub fn moved_task(task: &cal_core::Task) -> cal_core::NewTask {
     cal_core::NewTask {
+        keep_what_landed: true,
         assignees: task.assignees.clone(),
         title: task.title.clone(),
         description: task.description.clone(),
@@ -38,7 +44,7 @@ pub fn moved_task(task: &cal_core::Task) -> cal_core::NewTask {
         resurface_date: task.resurface_date,
         series_id: task.series_id.clone(),
         parent_id: task.parent_id.clone(),
-        section_id: None,
+        section_id: task.section_id.clone(),
         color_label: task.color_label.clone(),
         reminders: task.reminders.clone(),
         sound: task.sound.clone(),
@@ -62,9 +68,10 @@ mod tests {
     /// Toni, 2026-12-16: a task moved from the local list to a Vikunja list,
     /// with people picked from the Vikunja list in the same save, arrived
     /// there without them. The copy the move creates names whom the saved
-    /// row names, and lands in no section, as before.
+    /// row names, files it where the row says in the target, and asks for
+    /// itself back once it stands.
     #[test]
-    fn the_copy_a_move_creates_keeps_the_people_picked_for_it() {
+    fn the_copy_a_move_creates_keeps_the_people_and_section_picked_for_it() {
         let ana = cal_core::TaskUser {
             id: "7".into(),
             name: "Ana".into(),
@@ -72,6 +79,7 @@ mod tests {
         };
         let now = chrono::Utc::now();
         let task = cal_core::Task {
+            left_out: Vec::new(),
             original_left_in: None,
             assignees: vec![ana.clone()],
             id: "t-1".into(),
@@ -107,6 +115,7 @@ mod tests {
         assert_eq!(copy.title, "Plan the trip");
         assert_eq!(copy.status, cal_core::TaskStatus::InProgress);
         assert_eq!(copy.parent_id.as_deref(), Some("t-0"));
-        assert_eq!(copy.section_id, None);
+        assert_eq!(copy.section_id.as_deref(), Some("doing"));
+        assert!(copy.keep_what_landed);
     }
 }

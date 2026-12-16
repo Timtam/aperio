@@ -2193,12 +2193,55 @@ Ohne Rückfrage festgelegt:
   verlässt aber die Liste: Eine Rückkehr über das Feld Liste gibt zurück, wen
   das Formular beim Verlassen hielt, nie einen älteren Stand.
 - Scheitert beim Verschieben in eine Vikunja-Liste der Schritt, der die
-  Personen setzt, verhält sich das wie jeder spätere Schritt eines
-  Verschiebens (Entscheidung 273): Die Kopie steht, das Original bleibt.
-  Offen in TODO B14.
+  Personen setzt, ist das Verschieben trotzdem fertig (siehe „Verschieben
+  abschließen“ unten).
 - Eine Person, die in beiden Listen Mitglied ist, wird nicht von selbst
   übernommen: Dafür müsste der Editor die Mitglieder beider Listen vergleichen.
   Man wählt sie in der neuen Liste neu.
+
+**Verschieben abschließen (Toni, 2026-12-16).** Steht die Kopie am Ziel, ist
+das Verschieben fertig, auch wenn ein späterer Schritt des Anlegens scheitert:
+die Personen, der Abschnitt (Vikunja-Eimer), die übergeordnete Aufgabe
+(Vikunja-Beziehung) oder der Status „erledigt“ (Todoist `close`). Das Original
+wird gelöscht, die Unteraufgaben gehen mit, und der Editor schließt mit einem
+Satz, was fehlt und warum („„Einkaufen“ wurde verschoben, aber ohne die
+Personen: der Anbieter ist gerade ausgelastet. Setze das im Editor erneut.“).
+Vorher gab der Kern den Fehler zurück, bevor er das Original löschte: Zwei
+Aufgaben standen, die Unteraufgaben blieben zurück, und erneutes Speichern
+legte eine dritte an.
+
+Dazu der Abschnitt: Der Editor nach einem Listenwechsel, Ziehen auf einen
+Abschnitts-Kopf und „Verschieben“ schicken den gewählten Abschnitt des Ziels,
+und `moved_task` nimmt ihn mit. Vorher legte der Kern die Kopie immer ohne
+Abschnitt an, und der Editor schickte nach einem Listenwechsel keinen, auch
+zwischen zwei lokalen Listen. Unteraufgaben, die im Editor mitgehen, kommen in
+den Abschnitt ihrer Eltern, wie schon beim Ziehen und im Dialog.
+
+Ohne Rückfrage festgelegt:
+
+- Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
+  allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
+  Schritt weiter als „zum Teil gespeichert“ (Entscheidung 277). Die Kopie
+  kommt mit `Task::left_out` zurück (Teil, Code und Text des Fehlers). Die
+  Kerne brauchen sonst nichts Neues: Sie löschen das Original wie nach jedem
+  gelungenen Anlegen, und das Ziel wird ohnehin neu gelesen, sodass
+  `left_out` nie in den Zwischenspeicher kommt.
+- Vikunja nennt beim Verschieben auch eine Unteraufgaben-Beziehung, die aus
+  anderem Grund als Auslastung scheitert; sonst käme die Unteraufgabe
+  wortlos flach an. Ein gewöhnliches Anlegen legt sie wie bisher flach ab und
+  protokolliert nur.
+- Der Satz nennt den Grund des ersten fehlenden Teils (Auslastung als „der
+  Anbieter ist gerade ausgelastet“, sonst wie jeder Schreibfehler), bei
+  mehreren Aufgaben einen Grund für alle. Trifft auch ein behaltenes Original
+  zu (277), folgt er dessen Satz (`movedSentence` in
+  `shared/movedOriginals.ts`). So sagen es alle Stellen, die Aufgaben
+  verschieben: beide Editoren, Verschieben/Kopieren auf beiden Oberflächen,
+  Ziehen in der Seitenleiste und in der Aufgaben-Ansicht.
+- Google, CalDAV, Exchange und der Gerätekalender legen eine Aufgabe in einem
+  Schritt an (Google die Eltern als Abfrage-Parameter); dort ändert sich
+  nichts.
+- Eine erledigte Aufgabe, die Todoist nach dem Anlegen nicht schließen
+  konnte, kommt offen an; der Satz sagt „ohne den Status „erledigt““.
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 

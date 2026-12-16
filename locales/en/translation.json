@@ -228,6 +228,15 @@
     "originalKept": "\"{{title}}\" was moved, but its original in \"{{source}}\" could not be removed because the provider is busy right now. Delete it there yourself; do not move it again.",
     "occurrenceKept": "\"{{title}}\" was saved as an event of its own, but the series' occurrence in \"{{source}}\" could not be left out because the provider is busy right now. Delete that occurrence of the series there yourself; do not save again.",
     "originalsKept": "Moved, but these originals in \"{{source}}\" could not be removed because the provider is busy right now: {{titles}}. Delete them there yourself; do not move them again.",
+    "leftOut": "\"{{title}}\" was moved, but without {{parts}}: {{reason}}. Set that again in the editor.",
+    "leftOutMany": "Moved, but not completely: {{rows}}. Reason: {{reason}}. Set that again in the editor.",
+    "leftOutRow": "\"{{title}}\" without {{parts}}",
+    "leftOutPart": {
+      "assignees": "its people",
+      "section": "its section",
+      "parent": "its parent task",
+      "status": "its done status"
+    },
     "quotedTitle": "\"{{title}}\"",
     "duplicateFailed": "\"{{title}}\" could not be duplicated: {{reason}}."
   },

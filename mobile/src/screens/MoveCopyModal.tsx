@@ -6,7 +6,7 @@ import {
   intoCalendarRefusalText,
   invitationMoveQuestion,
   type MovedRow,
-  originalKeptSentence,
+  movedSentence,
   readErrorMessage,
   eventWriteErrorMessage,
   taskTimeLossQuestion,
@@ -434,7 +434,9 @@ export default function MoveCopyModal({
       invalidateData();
       // An original the provider was too busy to delete (277): said, and
       // only closed — moving it again would make a second copy.
-      const kept = originalKeptSentence(
+      // A moved task whose copy stands without its people or section says so
+      // too.
+      const kept = movedSentence(
         moved,
         (id) =>
           (params.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)?.name,

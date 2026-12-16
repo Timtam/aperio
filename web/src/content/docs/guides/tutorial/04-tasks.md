@@ -133,6 +133,15 @@ your day or week, and work through them.
 > For keyboard and screen-reader use, the Move/Copy dialog (or the Section
 > field) remains the way.
 
+> **Moving to another list:** When you pick another list in the editor, the
+> **Section** field offers the new list's sections; the one you pick arrives
+> with the task and its subtasks. The same goes for the section in the
+> Move/Copy dialog and for dropping onto a section header. If the provider
+> creates the task but does not take part of it — its people, its section,
+> its parent task or its done status — the move still finishes: the original
+> goes, and Aperio tells you what is missing and why. Set that again in the
+> editor; do not move the task again.
+
 ## Grouping the list
 
 The task-view header has a **Group by** selector:

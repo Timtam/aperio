@@ -42,7 +42,7 @@ import {
   joinNames,
   offerOptions,
   offerUsable,
-  originalKeptSentence,
+  movedSentence,
   prefillTarget,
   readFailureSentence,
   selectableTaskLists,
@@ -1598,10 +1598,10 @@ export function TaskDialog({
             ...task,
             title: trimmedTitle,
             list_id: form.listId,
-            // A cross-list move can't keep the old list's section, so
-            // clear it; an in-place edit takes the picker's value.
-            section_id:
-              form.listId !== task.list_id ? null : form.sectionId || null,
+            // The picker's value: a list change empties it and offers the
+            // new list's sections, so on a move it is one of the target's
+            // or none (Toni, 2026-12-16).
+            section_id: form.sectionId || null,
             status: statusToWrite,
             priority: form.priority,
             effort: form.effort,
@@ -1694,6 +1694,9 @@ export function TaskDialog({
                   task: {
                     ...child,
                     list_id: form.listId,
+                    // Filed with its parent: a family in two sections is
+                    // the same surprise as one in two lists.
+                    section_id: form.sectionId || null,
                     assignees: assigneesAfterMove(child, form.listId),
                     ...(withoutTimes ? WITHOUT_TIMES : {}),
                   },
@@ -1714,7 +1717,7 @@ export function TaskDialog({
           if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
           const kept =
             form.listId !== task.list_id
-              ? originalKeptSentence(
+              ? movedSentence(
                   moved,
                   (id) => taskLists.find((l) => l.id === id)?.name,
                   t,

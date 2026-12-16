@@ -6,6 +6,9 @@
 // original is still in. The person deletes it there; moving it again would
 // make a second copy at the target.
 
+import { eventWriteFailureReason, eventWriteLeftover } from './eventWriteError';
+import type { LeftOut } from './generated/LeftOut';
+import type { TaskPart } from './generated/TaskPart';
 import { joinNames } from './listWords';
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -14,6 +17,68 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 export interface MovedRow {
   title: string;
   original_left_in?: string | null;
+  /** A task's copy that stands without some of its parts (`Task::left_out`). */
+  left_out?: LeftOut[] | null;
+}
+
+/** What each part reads as after "without" (`actions.leftOutPart.*`). Typed
+ *  by the generated union, so a new part in the core is a compile error here. */
+const PART_KEYS: Record<TaskPart, string> = {
+  assignees: 'actions.leftOutPart.assignees',
+  section: 'actions.leftOutPart.section',
+  parent: 'actions.leftOutPart.parent',
+  status: 'actions.leftOutPart.status',
+};
+
+/** Why a part was left out: a busy provider in its own words, anything else
+ *  as any write error reads. */
+function leftOutReason(left: LeftOut, t: Translate): string {
+  const err = { code: left.code, message: left.message };
+  if (eventWriteLeftover(err)?.leftover === 'partly-saved') {
+    return t('dialogs.event.writeError.reason.providerBusy');
+  }
+  return eventWriteFailureReason(err, t);
+}
+
+/**
+ * The sentence for the rows of one move whose copies stand without some of
+ * their parts — the people, the section — because a later request of the
+ * create failed after the copy stood, or `null` when every copy is whole. The
+ * move finished all the same, and the original went (Toni, 2026-12-16).
+ */
+export function leftOutSentence(rows: readonly MovedRow[], t: Translate): string | null {
+  const short = rows.filter((row) => (row.left_out ?? []).length > 0);
+  if (short.length === 0) return null;
+  const parts = (row: MovedRow) =>
+    joinNames(
+      (row.left_out ?? []).map((left) => t(PART_KEYS[left.part])),
+      t,
+    );
+  const reason = leftOutReason((short[0].left_out as LeftOut[])[0], t);
+  if (short.length === 1) {
+    return t('actions.leftOut', { title: short[0].title, parts: parts(short[0]), reason });
+  }
+  const each = joinNames(
+    short.map((row) => t('actions.leftOutRow', { title: row.title, parts: parts(row) })),
+    t,
+  );
+  return t('actions.leftOutMany', { rows: each, reason });
+}
+
+/**
+ * Everything a move of tasks says beyond "moved": originals a busy provider
+ * kept (decision 277), then copies that stand without a part. `null` when
+ * there is nothing to say.
+ */
+export function movedSentence(
+  rows: readonly MovedRow[],
+  containerName: (id: string) => string | undefined,
+  t: Translate,
+): string | null {
+  const said = [originalKeptSentence(rows, containerName, t), leftOutSentence(rows, t)].filter(
+    (s): s is string => s !== null,
+  );
+  return said.length > 0 ? said.join(' ') : null;
 }
 
 /**

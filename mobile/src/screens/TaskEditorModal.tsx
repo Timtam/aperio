@@ -11,7 +11,7 @@ import {
   eventWriteLeftover,
   familyNotAllSentence,
   joinNames,
-  originalKeptSentence,
+  movedSentence,
   readErrorMessage,
   withLaterForBusy,
   writeAfterLanded,
@@ -1228,12 +1228,10 @@ export default function TaskEditorModal({
             ...loaded,
             title,
             list_id: form.listId,
-            // A cross-list move drops the section (it belonged to the old list);
-            // a list with no sections drops it too.
-            section_id:
-              !canSection || form.listId !== loaded.list_id
-                ? null
-                : form.sectionId || null,
+            // The picker's value: a list change offers the new list's
+            // sections, so on a move it is one of the target's or none (Toni,
+            // 2026-12-16); a list with no sections drops it.
+            section_id: canSection ? form.sectionId || null : null,
             status: form.status,
             priority: form.priority,
             effort: form.effort,
@@ -1311,6 +1309,8 @@ export default function TaskEditorModal({
                 {
                   ...child,
                   list_id: form.listId,
+                  // Filed with its parent, as on the desktop.
+                  section_id: canSection ? form.sectionId || null : null,
                   assignees: assigneesAfterMove(child, form.listId),
                   ...(withoutTimes ? WITHOUT_TIMES : {}),
                 },
@@ -1352,7 +1352,7 @@ export default function TaskEditorModal({
         // drafts left are made under it now.
         if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
         const kept = listChanged
-          ? originalKeptSentence(
+          ? movedSentence(
               movedRows,
               (id) => taskLists.find((l) => l.id === id)?.name,
               t,

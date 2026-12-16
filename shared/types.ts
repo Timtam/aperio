@@ -33,6 +33,8 @@ export type { TaskAssignment } from './generated/TaskAssignment';
 // Task lists and their people
 export type { Section } from './generated/Section';
 export type { TaskUser } from './generated/TaskUser';
+export type { LeftOut } from './generated/LeftOut';
+export type { TaskPart } from './generated/TaskPart';
 export type { MemberRight } from './generated/MemberRight';
 export type { TaskListShare } from './generated/TaskListShare';
 
