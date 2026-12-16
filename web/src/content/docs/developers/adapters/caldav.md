@@ -320,9 +320,12 @@ Apple's well-known endpoints.
   `Customized Time Zone`) is read through that `VTIMEZONE`
   (`ZoneDefinitions::wall_alone`, step L3), and quoted where it holds a
   colon, a semicolon or a comma (`(UTC+01:00) Amsterdam, Berlin`). Aperio
-  expands such a series on the tzdata zone that runs the definition's clock,
-  or in UTC where none does; a slot is minted only where that expansion and
-  the definition's own meet (`ZoneDefinitions::expands_alike`). The minted
+  expands such a series on the tzdata zone that runs the definition's clock
+  (the device's zone first), or in UTC where none does; a slot is minted
+  only where that expansion starts from the `DTSTART`'s own wall time and
+  shows the slot the wall time the definition shows it
+  (`ZoneDefinitions::expands_alike`). So a series on a definition no zone
+  runs is minted only on UTC, where UTC's days are its days. The minted
   value is read back the way the reader reads it and must answer the same
   slot. Where it cannot (a local time that happens twice, a zone neither the
   build nor the resource defines in full, a slot the definition places

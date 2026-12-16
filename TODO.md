@@ -5296,7 +5296,10 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       ↳ Gebaut 2026-12-16 (L3): `mint_recurrence_id` bekommt die
       Definitionen der Ressource und liest eine Zone, die nur sie kennen,
       über `ZoneDefinitions::wall_alone`; die doppelte Stunde im Herbst
-      lehnt es ab wie bei einer tzdata-Zone.
+      lehnt es ab wie bei einer tzdata-Zone. Es prägt nur, wo Aperio die
+      Serie wie die Definition legt (`expands_alike`): Eine Definition, die
+      keine bekannte Zone fährt, geht nur auf UTC und dort nur im Winter;
+      sonst bleibt es bei `unknown-zone` (Prüfrunden 1 und 2).
 
 - [x] **VTIMEZONE-Definitionen: drei Lesefehler** (`zone_definitions.rs`).
       Ein `UNTIL` in der Regel einer Definition steht in UTC, wird aber als
