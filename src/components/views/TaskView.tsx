@@ -7,7 +7,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { invoke } from '@tauri-apps/api/core';
 import { originalKeptSentence, taskTimeLossQuestion, writeErrorMessage } from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
@@ -34,6 +33,7 @@ import { canSetTaskTime } from '../../state/taskMoves';
 import { useCurrentUserByList } from '../../state/currentUser';
 import { useChipContextMenu } from '../../state/useChipContextMenu';
 import { useDialogState } from '../../state/dialogStateContext';
+import { useTaskDeleteRequest } from '../../state/useTaskDeleteRequest';
 import { useTaskStatusToggle } from '../../state/useTaskStatusToggle';
 import { useTasks } from '../../state/useTasks';
 import type { Section, Task } from '../../api/types';
@@ -232,7 +232,7 @@ export function TaskView() {
   );
   const listRef = useAutoFocus<HTMLUListElement>(!loading);
 
-  const [confirmTarget, setConfirmTarget] = useState<Task | null>(null);
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   // Section whose custom ("other…") color is being composed in the
   // ColorPickerModal, opened from the section-header context menu.
   const [sectionColorTarget, setSectionColorTarget] = useState<Section | null>(
@@ -362,27 +362,6 @@ export function TaskView() {
       announce,
       invalidateData,
     ],
-  );
-
-  const performDelete = useCallback(
-    async (task: Task) => {
-      try {
-        await invoke<void>('delete_task', {
-          id: task.id,
-          listId: task.list_id,
-        });
-        announce(t('dialogs.task.deleted', { title: task.title }));
-        // ConfirmDialog is local view-state, so the close here doesn't
-        // run through DialogState — bump explicitly.
-        invalidateData();
-      } catch (err) {
-        // A delete whose answer was lost may have landed: the list reads
-        // again, as the row menu's Delete does (277).
-        invalidateData();
-        announce(writeErrorMessage(err, t));
-      }
-    },
-    [announce, t, invalidateData],
   );
 
   // Drag-and-drop: a task dropped on a section header moves into that
@@ -614,7 +593,7 @@ export function TaskView() {
         case 'Backspace': {
           e.preventDefault();
           const task = flatTasks[focusIndex];
-          if (task) setConfirmTarget(task);
+          if (task) requestTaskDelete(task);
           return;
         }
         case 'ContextMenu':
@@ -654,6 +633,7 @@ export function TaskView() {
       collapsed,
       toggleCollapsed,
       invalidateData,
+      requestTaskDelete,
     ],
   );
 
@@ -906,17 +886,7 @@ export function TaskView() {
           confirmLabel={dropTimeAsk.confirm}
         />
       )}
-      <ConfirmDialog
-        isOpen={confirmTarget !== null}
-        onClose={() => setConfirmTarget(null)}
-        onConfirm={() => {
-          if (confirmTarget) void performDelete(confirmTarget);
-        }}
-        title={t('dialogs.confirm.deleteTaskTitle')}
-        message={t('dialogs.confirm.deleteTaskMessage', {
-          title: confirmTarget?.title ?? '',
-        })}
-      />
+      {taskDeleteDialog}
       <ColorPickerModal
         isOpen={sectionColorTarget !== null}
         onClose={() => setSectionColorTarget(null)}

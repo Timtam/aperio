@@ -1,0 +1,87 @@
+import { useCallback, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { invoke } from '@tauri-apps/api/core';
+import { isRecurringProjection, writeErrorMessage } from '@aperio/shared';
+
+import { useAnnouncer } from '../a11y/announcerContext';
+import type { Task } from '../api/types';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { useCalendarStore } from './calendarStoreContext';
+import { useDialogState } from './dialogStateContext';
+
+/**
+ * The Delete key on a task, in every view that shows tasks: the tasks view
+ * and, since Toni asked on 2026-12-16, the day, week and month views, where
+ * the key used to delete only events.
+ *
+ * It asks first ("Aufgabe löschen"), then deletes. A task in a list Aperio
+ * cannot edit is said and nothing is asked, as the calendar views do for an
+ * event in such a calendar. A future turn of a recurring task (a projection)
+ * has nothing of its own to delete: said, and nothing is asked — the task
+ * itself is deleted on its current day or in its editor.
+ *
+ * `taskDeleteDialog` is the question; the view renders it once.
+ */
+export function useTaskDeleteRequest(): {
+  requestTaskDelete: (task: Task) => void;
+  taskDeleteDialog: ReactNode;
+} {
+  const { t } = useTranslation();
+  const announce = useAnnouncer();
+  const { invalidateData } = useDialogState();
+  const { taskLists } = useCalendarStore();
+  const [target, setTarget] = useState<Task | null>(null);
+
+  const requestTaskDelete = useCallback(
+    (task: Task) => {
+      if (isRecurringProjection(task)) {
+        announce(t('views.taskProjection.deleteRefused', { title: task.title }));
+        return;
+      }
+      if (taskLists.find((list) => list.id === task.list_id)?.read_only === true) {
+        announce(t('views.readOnlyTaskList.deleteRefused', { title: task.title }));
+        return;
+      }
+      setTarget(task);
+    },
+    [announce, t, taskLists],
+  );
+
+  const performDelete = useCallback(
+    async (task: Task) => {
+      try {
+        await invoke<void>('delete_task', {
+          id: task.id,
+          listId: task.list_id,
+        });
+        announce(t('dialogs.task.deleted', { title: task.title }));
+        // The question is local view-state, so its close doesn't run
+        // through DialogState — bump explicitly.
+        invalidateData();
+      } catch (err) {
+        // A delete whose answer was lost may have landed: the view reads
+        // again, as the row menu's Delete does (277).
+        invalidateData();
+        announce(writeErrorMessage(err, t));
+      }
+    },
+    [announce, t, invalidateData],
+  );
+
+  const taskDeleteDialog = (
+    <ConfirmDialog
+      isOpen={target !== null}
+      onClose={() => setTarget(null)}
+      onConfirm={() => {
+        if (target) void performDelete(target);
+      }}
+      title={t('dialogs.confirm.deleteTaskTitle')}
+      message={t('dialogs.confirm.deleteTaskMessage', {
+        title: target?.title ?? '',
+      })}
+    />
+  );
+
+  return { requestTaskDelete, taskDeleteDialog };
+}

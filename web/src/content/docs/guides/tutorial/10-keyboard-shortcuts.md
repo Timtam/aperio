@@ -12,8 +12,8 @@ important shortcuts. A complete list is in the
 |---|---|
 | Quick add event | `Ctrl+N` |
 | New event (full form) | `Ctrl+Shift+N` |
-| Quick add task | `Alt+N` |
-| New task (full form) | `Alt+Shift+N` |
+| Quick add task (from a calendar view, on the selected day) | `Alt+N` |
+| New task (full form; from a calendar view, on the selected day) | `Alt+Shift+N` |
 | Import a calendar file | `Ctrl+O` |
 | Open / edit entry | `Enter` |
 | Check off task | `Space` |

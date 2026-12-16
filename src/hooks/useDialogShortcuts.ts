@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { localDateKey } from '../intl/dateKey';
+import { selectedCalendarDay } from '../state/calendarDay';
 import { useDialogState } from '../state/dialogStateContext';
 import { useFileImport } from '../state/useFileImport';
 import { useViewState } from '../state/viewStateContext';
@@ -14,6 +15,10 @@ import { useViewState } from '../state/viewStateContext';
  *  - `Ctrl/Cmd+Shift+N` → full new-event dialog
  *  - `Alt+N` → quick-add task
  *  - `Alt+Shift+N` → full new-task dialog
+ *
+ *  A new task from a calendar view is planned on the day it has selected
+ *  (`selectedCalendarDay`, Toni 2026-12-16); from the tasks or contacts
+ *  view it starts in the backlog.
  *  - `Ctrl/Cmd+,` → Settings dialog (matches the platform convention
  *    used by Visual Studio Code, macOS apps and most modern desktops)
  *  - `Ctrl/Cmd+O` → import a calendar file (DESIGN-file-import.md), as
@@ -35,12 +40,14 @@ export function useDialogShortcuts(): void {
     openSettings,
     mode,
   } = useDialogState();
-  const { anchor } = useViewState();
+  const { view, anchor } = useViewState();
   const { importFromDisk } = useFileImport();
   // Read the view's focused day at keypress time via a ref, so the
   // global listener doesn't re-subscribe on every day-navigation.
   const anchorRef = useRef(anchor);
   anchorRef.current = anchor;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -80,12 +87,16 @@ export function useDialogShortcuts(): void {
       }
       if (e.altKey && !cmd && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        openTaskDialog(null);
+        openTaskDialog(null, {
+          defaultDate: selectedCalendarDay(viewRef.current, anchorRef.current),
+        });
         return;
       }
       if (e.altKey && !cmd && !e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        openQuickAddTask();
+        openQuickAddTask({
+          defaultDate: selectedCalendarDay(viewRef.current, anchorRef.current),
+        });
         return;
       }
       // `,` is a stable e.key across layouts; we don't compare e.code

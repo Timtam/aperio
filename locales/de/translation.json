@@ -3113,6 +3113,12 @@
       "deleteRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts gelöscht.",
       "duplicateRefused": "„{{title}}“ steht in einem Kalender, den Aperio nicht bearbeiten kann. Es wurde nichts dupliziert.",
       "dropRefused": "„{{title}}“ wurde nicht verschoben: Aperio kann „{{calendar}}“ nicht bearbeiten."
+    },
+    "readOnlyTaskList": {
+      "deleteRefused": "„{{title}}“ steht in einer Liste, die Aperio nicht bearbeiten kann. Es wurde nichts gelöscht."
+    },
+    "taskProjection": {
+      "deleteRefused": "Das ist eine künftige Wiederholung von „{{title}}“. Löschen kannst du die Aufgabe an ihrem aktuellen Tag oder in ihrem Editor; es wurde nichts gelöscht."
     }
   },
   "widgets": {

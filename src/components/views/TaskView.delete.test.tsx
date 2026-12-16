@@ -59,6 +59,7 @@ vi.mock('../../state/useTasks', () => ({
   useTasks: () => ({ tasks: TASKS, taskListById: LISTS, loading: false }),
 }));
 const STORE = {
+  taskLists: [LIST],
   colorLabels: [],
   sectionsByList: { L1: [] },
   loadSections: () => Promise.resolve(),

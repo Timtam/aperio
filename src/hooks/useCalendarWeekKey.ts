@@ -5,17 +5,8 @@ import { calendarWeekOf, calendarWeekSentence } from '@aperio/shared';
 
 import { useAnnouncer } from '../a11y/announcerContext';
 import { localDateKey } from '../intl/dateKey';
-import type { ViewId } from '../state/viewMath';
+import { CALENDAR_VIEWS } from '../state/calendarDay';
 import { useViewState } from '../state/viewStateContext';
-
-/** The views that stand on a day, and so on a week. */
-const CALENDAR_VIEWS: ReadonlySet<ViewId> = new Set([
-  'day',
-  'week',
-  'month',
-  'year',
-  'agenda',
-]);
 
 /**
  * The K key: say the calendar week of the day the view stands on, with its

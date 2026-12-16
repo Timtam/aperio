@@ -47,6 +47,7 @@ import {
 } from '../state/useBacklogWidth';
 import { useChipContextMenu } from '../state/useChipContextMenu';
 import { useViewState } from '../state/viewStateContext';
+import { useTaskDeleteRequest } from '../state/useTaskDeleteRequest';
 import { useTasks } from '../state/useTasks';
 import { useCurrentDayKey } from '../hooks/useCurrentDayKey';
 import { isTaskDeferred } from './views/taskGrouping';
@@ -415,6 +416,7 @@ export function BacklogList({
   const { openTaskDialog, openPlanTask, invalidateData } = useDialogState();
   const { sectionColorById } = useCalendarStore();
   const { openForTask } = useChipContextMenu();
+  const { requestTaskDelete, taskDeleteDialog } = useTaskDeleteRequest();
   const { visualEffortSizing, priorityScale } = useTaskCascadeEnabled();
   const [activeIndex, setActiveIndex] = useState(0);
   const groupId = useId();
@@ -488,6 +490,12 @@ export function BacklogList({
           e.preventDefault();
           void duplicateTaskAndSay(task, { announce, invalidateData, t });
         }
+        return;
+      case 'Delete':
+      case 'Backspace':
+        // Asks and deletes, as in the tasks view (Toni, 2026-12-16).
+        e.preventDefault();
+        requestTaskDelete(task);
         return;
       case 'ContextMenu':
       case 'F10': {
@@ -622,33 +630,36 @@ export function BacklogList({
   };
 
   return (
-    <div
-      className="backlog-rail__list"
-      role="listbox"
-      aria-labelledby={labelledBy}
-      tabIndex={0}
-      aria-activedescendant={activeIdx < 0 ? undefined : optionId(activeIdx)}
-      data-region-target
-      onKeyDown={onListKeyDown}
-    >
-      {shown.map((section, s) => (
-        <ul
-          key={section.key}
-          role="group"
-          aria-label={section.spoken}
-          aria-labelledby={section.spoken ? undefined : `${groupId}-${section.key}`}
-          className="backlog-rail__section"
-        >
-          <li
-            role="presentation"
-            id={`${groupId}-${section.key}`}
-            className="backlog-rail__subheading"
+    <>
+      <div
+        className="backlog-rail__list"
+        role="listbox"
+        aria-labelledby={labelledBy}
+        tabIndex={0}
+        aria-activedescendant={activeIdx < 0 ? undefined : optionId(activeIdx)}
+        data-region-target
+        onKeyDown={onListKeyDown}
+      >
+        {shown.map((section, s) => (
+          <ul
+            key={section.key}
+            role="group"
+            aria-label={section.spoken}
+            aria-labelledby={section.spoken ? undefined : `${groupId}-${section.key}`}
+            className="backlog-rail__section"
           >
-            {section.heading}
-          </li>
-          {section.items.map((task, j) => chip(task, starts[s] + j))}
-        </ul>
-      ))}
-    </div>
+            <li
+              role="presentation"
+              id={`${groupId}-${section.key}`}
+              className="backlog-rail__subheading"
+            >
+              {section.heading}
+            </li>
+            {section.items.map((task, j) => chip(task, starts[s] + j))}
+          </ul>
+        ))}
+      </div>
+      {taskDeleteDialog}
+    </>
   );
 }

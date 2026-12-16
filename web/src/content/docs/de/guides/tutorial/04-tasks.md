@@ -12,6 +12,11 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 2. Lege eine Aufgabe an: **Aufgabe schnell anlegen** (`Alt+N`) öffnet den
    Schnell-Dialog — auch dort werden dir frühere Einträge angeboten, und
    nimmst du einen an, öffnet sich der bereits ausgefüllte Editor, **Neue Aufgabe** (`Alt+Umschalt+N`) das vollständige Formular.
+   Öffnest du einen der beiden oder den Knopf **Neue Aufgabe** in der
+   Symbolleiste aus der Tages-, Wochen-, Monats-, Jahres- oder Agendaansicht,
+   ist der dort gewählte Tag schon als **geplanter Tag** eingetragen. Aus der
+   Aufgaben- oder Kontaktansicht bleibt der Tag leer, und die Aufgabe landet
+   im Backlog.
 3. Gib einen **Titel** ein. Beim Tippen bietet Aperio **frühere Einträge mit
    diesem Namen** an (Pfeiltasten, `Eingabe` übernimmt; am Telefon als Liste
    unter dem Feld). Übernimmst du einen, füllt sich der Rest des Editors aus
@@ -49,7 +54,11 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 - **Bearbeiten:** mit `Eingabe` oder per **Doppelklick** öffnen. Ein einfacher
   Mausklick **markiert/fokussiert** die Aufgabe nur, sodass du sie auswählen
   kannst, ohne dass der Editor aufspringt.
-- **Löschen:** **Löschen** wählen (Standard: `Entf`).
+- **Löschen:** **Löschen** wählen (Standard: `Entf`). Die Taste wirkt auch in
+  der Tages-, Wochen- und Monatsansicht und in der Backlog-Liste; Aperio fragt
+  vorher nach. Liegt die Aufgabe in einer Liste, die Aperio nicht bearbeiten
+  kann, oder ist sie nur die Vorschau einer künftigen Wiederholung, sagt
+  Aperio das und löscht nichts.
 
 > **Status & Priorität schnell ändern:** Rechtsklick auf eine Aufgabe – oder
 > die Menü-Taste (`Umschalt+F10`) – öffnet ein Kontextmenü mit den

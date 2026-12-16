@@ -25,8 +25,8 @@ dem System).
 |---|---|
 | Termin schnell anlegen | `Strg+N` |
 | Neuer Termin (volles Formular) | `Strg+Umschalt+N` |
-| Aufgabe schnell anlegen | `Alt+N` |
-| Neue Aufgabe (volles Formular) | `Alt+Umschalt+N` |
+| Aufgabe schnell anlegen (aus einer Kalenderansicht auf dem gewählten Tag) | `Alt+N` |
+| Neue Aufgabe (volles Formular, aus einer Kalenderansicht auf dem gewählten Tag) | `Alt+Umschalt+N` |
 | Kalenderdatei importieren | `Strg+O` |
 | Eintrag bearbeiten | `Eingabe` |
 | Aufgabe abhaken / wieder öffnen | `Leertaste` |
