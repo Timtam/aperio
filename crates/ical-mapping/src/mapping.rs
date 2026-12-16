@@ -1466,13 +1466,19 @@ pub fn new_event_to_ical(uid: &str, event: &NewEvent) -> String {
 
 /// The years an event's zone definitions serve: its start's year for a single
 /// event; for a series, from its start's year to the year its rule ends in
-/// (`UNTIL`), and at least the year after, so the definition is built across
-/// the years ([`crate::vtimezone::vtimezone_spanning`]) and runs on as far as
-/// the zone's changes stay the same (step L4). Built for the start's year
-/// alone, it wrote that year's rule for good: a series in Vancouver from 2018
-/// read an hour off from the end of 2026, when Vancouver stopped changing its
-/// clock. A series bounded by `COUNT` has no year of its own to end in here;
-/// the definition runs on all the same.
+/// (`UNTIL`), and at least to the year after its start, so the definition is
+/// built across the years ([`crate::vtimezone::vtimezone_spanning`]) and runs
+/// on as far as the zone's changes stay the same (step L4). Built for the
+/// start's year alone, it wrote that year's rule for good: a series in
+/// Vancouver from 2018 read an hour off from the end of 2026, when Vancouver
+/// stopped changing its clock. A series bounded by `COUNT` has no year of its
+/// own to end in here; the definition runs on all the same.
+///
+/// An `UNTIL` after [`crate::vtimezone::RULES_CHECKED_UNTIL`] counts as that
+/// year: the zone data predicts nothing new past it, only its last rule. A
+/// later one listed every change of a zone without a yearly rule (Jerusalem)
+/// up to it, megabytes for an `UNTIL` in 9999, and one past the bundled
+/// years fell back to the start's year alone (review of L4).
 pub fn series_years(
     start: DateTime<Utc>,
     recurrence: Option<&EventRecurrence>,
@@ -1482,7 +1488,8 @@ pub fn series_years(
         return first..=first;
     };
     let until = cal_core::rrule_until_instant(&recurrence.rrule).map_or(first, |u| u.year());
-    first..=until.max(first.saturating_add(1))
+    let last = until.min(crate::vtimezone::RULES_CHECKED_UNTIL);
+    first..=last.max(first.saturating_add(1))
 }
 
 /// A meeting someone else organizes, as the request its organizer would have
@@ -5463,6 +5470,59 @@ DTEND:20260101T010000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             series_years(start, Some(&rule("FREQ=WEEKLY;UNTIL=20260401T000000Z"))),
             2026..=2027
         );
+        // Past the years the zone data predicts, only its last rule.
+        assert_eq!(
+            series_years(start, Some(&rule("FREQ=WEEKLY;UNTIL=99991231T235959Z"))),
+            2026..=2100
+        );
+        let late = Utc.with_ymd_and_hms(2150, 3, 2, 9, 0, 0).unwrap();
+        assert_eq!(
+            series_years(late, Some(&rule("FREQ=WEEKLY;UNTIL=22001231T235959Z"))),
+            2150..=2151
+        );
+    }
+
+    /// A series that "never ends" by an `UNTIL` in 9999 still gets a
+    /// definition across its years, not its start's alone (review of L4):
+    /// January 2027 reads -07 in Vancouver. A zone without a yearly rule
+    /// (Jerusalem) lists its changes no further than ten years past 2100,
+    /// not to 9999. Where the span reaches past the bundled years (a series
+    /// starting in 9987), the start's year alone still defines the zone the
+    /// start names (RFC 5545 §3.6.5).
+    #[test]
+    fn a_far_end_keeps_the_definition_bounded() {
+        let written = |tzid: &str, start: DateTime<Utc>| {
+            let mut event = event_in(tzid, start);
+            event.recurrence = Some(EventRecurrence {
+                rrule: "FREQ=WEEKLY;UNTIL=99991231T235959Z".into(),
+                exceptions: Vec::new(),
+            });
+            event_to_ical(&event)
+        };
+        let vancouver = written(
+            "America/Vancouver",
+            Utc.with_ymd_and_hms(2018, 1, 8, 17, 0, 0).unwrap(),
+        );
+        let at = NaiveDateTime::parse_from_str("2027-01-11 09:00", "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(
+            ZoneDefinitions::from_body(&vancouver).resolve("America/Vancouver", at),
+            Some(Utc.with_ymd_and_hms(2027, 1, 11, 16, 0, 0).unwrap())
+        );
+        let jerusalem = written(
+            "Asia/Jerusalem",
+            Utc.with_ymd_and_hms(2026, 1, 5, 8, 0, 0).unwrap(),
+        );
+        assert!(jerusalem.contains("DTSTART:21100"), "lists to 2110");
+        assert!(!jerusalem.contains("DTSTART:2111"), "and no further");
+        let late = written(
+            "America/Vancouver",
+            Utc.with_ymd_and_hms(9987, 1, 8, 17, 0, 0).unwrap(),
+        );
+        assert!(
+            late.contains("DTSTART;TZID=America/Vancouver:9987"),
+            "{late}"
+        );
+        assert!(late.contains("TZID:America/Vancouver\r\n"), "{late}");
     }
 
     /// A series whose start names a zone only its resource defines (Outlook's

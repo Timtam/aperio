@@ -4642,7 +4642,7 @@ Serie in Vancouver ab 2018 stand darum ab Ende 2026 in jedem Kalender, der
 die Definition liest, eine Stunde daneben; eine Serie in Karachi ab 2000
 stand in den Sommern 2002, 2008 und 2009 daneben. Jetzt nennt `series_years`
 die Jahre einer Serie, vom Startjahr bis zum Jahr ihres `UNTIL`, mindestens
-aber das Jahr danach. Über mehr als ein Jahr baut `vtimezone_spanning` die
+aber bis zum Jahr nach dem Startjahr. Über mehr als ein Jahr baut `vtimezone_spanning` die
 Definition (aus 4c und 4e): jeden Wechsel bis zu dem Jahr, ab dem die Wechsel
 der Zone gleich bleiben, und von da an deren Regel. Damit gilt sie auch über
 das letzte genannte Jahr hinaus. Ein Einzeltermin behält die Definition
@@ -4673,6 +4673,22 @@ Ohne Rückfrage festgelegt:
   Vorkommen zu schreiben ersetzt nie die Definition des Servers.
 - „Freitag ab dem 23.“ (Jerusalem und andere) bleibt offen (TODO.md). Für
   solche Zonen listet die Definition weiter jeden Wechsel einzeln.
+- Ein `UNTIL` nach 2100 zählt als 2100 (Prüfrunde 1): Weiter sagen die
+  Zonendaten nichts Neues voraus, nur ihre letzte Regel. Sonst listete eine
+  Serie in Jerusalem mit `UNTIL` im Jahr 9999 jeden Wechsel bis dorthin,
+  Megabytes bei jedem Speichern, und ein `UNTIL` ab 9988 reichte über die
+  mitgelieferten Jahre hinaus und fiel auf die Definition des Startjahrs
+  zurück. Eine Zone ohne feste Regel ist damit höchstens bis 2110 gelistet;
+  danach liest ein Programm ohne tzdata den letzten Versatz, wie bei jeder
+  offenen Serie in so einer Zone.
+
+Prüfrunde 1 von L4 (wf_207dfb65-649) brachte nur kleine Befunde: das ferne
+`UNTIL` (oben), zwei Tests, die die neuen Teile beim Speichern über CalDAV
+und in der Einladungsdatei nicht wirklich prüften (jetzt eine Serie in
+Jerusalem mit einem Vorkommen 2040 und eine Einladung mit einem Vorkommen im
+Startjahr), ein fehlender Test für den Rückfall auf das Startjahr, eine
+verrutschte Testbeschreibung und ungenaue Sätze („das Jahr danach“ meint das
+Jahr nach dem Startjahr).
 
 ## Fallen, die still etwas kaputt machen würden
 

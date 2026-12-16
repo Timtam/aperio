@@ -5284,8 +5284,9 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       letztes Jahr. Gefunden in Prüfrunde 1 von 4e und mit dem Test über
       alle Zonen (DESIGN-event-time-zone.md, „4e ist gebaut“).
       ↳ Gebaut 2026-12-16 (L4): `with_vtimezone` baut die Definition einer
-      Serie über `series_years` (Startjahr bis `UNTIL`, mindestens das Jahr
-      danach) mit `vtimezone_spanning`; `update_master` baut sie über diese
+      Serie über `series_years` (Startjahr bis `UNTIL`, höchstens 2100,
+      mindestens bis zum Jahr nach dem Start) mit `vtimezone_spanning`;
+      `update_master` baut sie über diese
       und die Jahre aller Blöcke (`resource_years`), die Einladungsdatei
       ebenso.
 
