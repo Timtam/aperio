@@ -35,12 +35,19 @@ import {
   removeOriginalAfterCopy,
   seriesIdAfterSave,
   textFields,
-  carryFieldNames,
-  zoneOffer,
+  calendarZoneFacts,
+  carryTargetKey,
+  carryOfferFor,
+  carryOfferText,
+  copyZonesCarry,
+  copyZonesReport,
+  copyZonesVerdict,
+  deviceZoneFacts,
+  deviceZoneName,
   zoneRefusalText,
   zoneVerdictFor,
   zonesMovedTo,
-  type CarryField,
+  type CopyZonesAsked,
   type ZoneCarry,
   type ZoneMove,
   type ZoneSeriesRefused,
@@ -131,6 +138,14 @@ export interface EventGroupCarryDialogProps {
    */
   zoneMove?: ZoneMove | null;
   zoneVerdicts?: Record<string, ZoneCarry> | null;
+  /**
+   * A save that changed the event's own zones or gave it times of day
+   * (3.9a: E12, E7, T10), and each copy's verdict on them as read before the
+   * offer opened, with the question they were asked with. The offer leaves
+   * out the copies already on them and names the ones that do not get them
+   * (146a, K4, K12); the carry asks each copy again as it writes it.
+   */
+  copyZones?: CopyZonesAsked | null;
   onChanged?: () => void;
 }
 
@@ -146,6 +161,7 @@ export function EventGroupCarryDialog({
   successor,
   zoneMove = null,
   zoneVerdicts = null,
+  copyZones = null,
   onChanged,
 }: EventGroupCarryDialogProps) {
   const { t, i18n } = useTranslation();
@@ -268,72 +284,43 @@ export function EventGroupCarryDialog({
     if (outcome && !lossAsk && !busy) queueMicrotask(() => outcomeRef.current?.focus());
   }, [outcome, lossAsk, busy]);
 
-  // A series' zone carried to its copies (stage 13): the offer from each
-  // copy's verdict as read before the dialog opened.
-  const zonesTo = useMemo(() => zonesMovedTo(zoneMove), [zoneMove]);
+  // A series' zone carried to its copies (stage 13), or the event's own
+  // zones (3.9a): the offer from each copy's verdict as read before the
+  // dialog opened.
+  const zonesTo = useMemo(
+    () => zonesMovedTo(zoneMove) ?? (copyZones ? (after.zone ?? null) : null),
+    [zoneMove, copyZones, after.zone],
+  );
   const offer = useMemo(
     () =>
-      scope === 'series' && zoneMove && zoneVerdicts && plan.changed.includes('start_zone')
-        ? zoneOffer(plan, new Map(Object.entries(zoneVerdicts)))
-        : null,
-    [scope, zoneMove, zoneVerdicts, plan],
+      carryOfferFor({
+        plan,
+        scope,
+        after,
+        zoneMoved: zoneMove !== null,
+        zoneVerdicts,
+        copyZones,
+      }),
+    [plan, scope, after, zoneMove, zoneVerdicts, copyZones],
   );
-  /** Why each copy that does not get the zone does not, as the offer says it
-   *  before the carry: the series refused with their reason, then the copies
-   *  that are no series there. */
-  const zoneReasons = useMemo(
+  /** The offer's message, the question, then how far the copies move and
+   *  how many do not get the zone (one element, so the dialog's
+   *  description says all of it); and why each copy that does not get the
+   *  zone does not, as the offer says it before the carry. One text for
+   *  both surfaces (`carryOfferText`). */
+  const { offerMessage, zoneReasons } = useMemo(
     () =>
-      offer
-        ? [
-            ...offer.refused.map(({ target, verdict }) =>
-              t('dialogs.eventGroupCarry.zoneRefused', {
-                calendar: calendarName(target.calendar_id),
-                reason: zoneRefusalText(verdict, zonesTo, t),
-              }),
-            ),
-            // Where the save also changed the series' times, the sentence says
-            // the copy does not get them: a single event elsewhere keeps its
-            // own (146a).
-            ...offer.notASeries.map((target) =>
-              t(
-                plan.changed.some((field) => TIME_FIELDS.includes(field))
-                  ? 'dialogs.eventGroupCarry.zoneNotASeriesTimes'
-                  : 'dialogs.eventGroupCarry.zoneNotASeries',
-                { calendar: calendarName(target.calendar_id) },
-              ),
-            ),
-          ]
-        : [],
-    [offer, plan.changed, t, calendarName, zonesTo],
+      carryOfferText({
+        plan,
+        offer,
+        zonesTo,
+        // A single's edge without a zone is on the device's clock (E10).
+        ownClock: copyZones !== null && !copyZones.question.repeats,
+        calendarName,
+        t,
+      }),
+    [plan, offer, zonesTo, copyZones, calendarName, t],
   );
-  /** The offer's message: the question, then how far the copies move and how
-   *  many do not get the zone. One element, so the dialog's description says
-   *  all of it. */
-  const offerMessage = useMemo(() => {
-    const question = t('dialogs.eventGroupCarry.message', {
-      count: offer ? offer.targets.length : plan.targets.length,
-      // The zones by the city of the series' new zones, first (143a, E7).
-      fields: carryFieldNames(plan.changed, zonesTo, t).join(', '),
-    });
-    if (!offer) return question;
-    const days = offer.days.map(({ days: moved, count }) =>
-      t(
-        moved < 0
-          ? 'dialogs.eventGroupCarry.zoneDaysEarlier'
-          : 'dialogs.eventGroupCarry.zoneDaysLater',
-        {
-          count,
-          days: t('dialogs.eventGroupCarry.dayCount', { count: Math.abs(moved) }),
-        },
-      ),
-    );
-    const refusedCount = offer.refused.length + plan.skipped.length;
-    const refused =
-      refusedCount > 0
-        ? [t('dialogs.eventGroupCarry.zoneRefusedCount', { count: refusedCount })]
-        : [];
-    return [question, ...days, ...refused].join(' ');
-  }, [offer, plan, zonesTo, t]);
 
   // After a partial carry, only what is still outstanding.
   const targets = pending ?? offer?.targets ?? plan.targets;
@@ -388,6 +375,8 @@ export function EventGroupCarryDialog({
     const zoneLines: string[] = [];
     // The day this pass asks each copy on, for the rule groups (120a).
     const today = new Date().toISOString();
+    // This device, for a single turning timed (K12), built once per pass.
+    const device = copyZones ? deviceZoneFacts(deviceZoneName(), []) : null;
     // The last failure shown, which a question asked after the loop would
     // otherwise cut off: said again with the report the question holds.
     let lastError = '';
@@ -801,10 +790,43 @@ export function EventGroupCarryDialog({
               );
             }
           } else {
+            const cal = calendars.find((c) => c.id === target.calendar_id);
+            // The event's own zones, or times of day it got (3.9a): the copy
+            // is asked again as it is now, and gets the other changes with
+            // the zones it takes, or without them, named (146a, K4, K12).
+            const asked =
+              copyZones && device
+                ? copyZonesVerdict(copyZones.question, current, after, plan.changed, cal, device)
+                : null;
+            const carried = asked
+              ? copyZonesCarry(asked, plan.changed, after)
+              : { fields: plan.changed, zones: null };
+            if (asked && carried.fields.length === 0 && carried.zones === null) {
+              // Nothing to write. Already on the zones: on a retry the copy
+              // was outstanding, so its earlier write landed after all and
+              // it counts as written. Refused: named, never retried.
+              if (asked.outcome === 'unchanged') {
+                if (pending !== null) done += 1;
+              } else {
+                const line = copyZonesReport({
+                  verdict: asked,
+                  offered: copyZones?.verdicts[carryTargetKey(target)] ?? null,
+                  copy: current,
+                  written: false,
+                  calendar: calendarName(target.calendar_id),
+                  changed: plan.changed,
+                  after,
+                  zonesTo,
+                  t,
+                });
+                if (line) zoneLines.push(line);
+              }
+              continue;
+            }
             const next = carryOnto(
               current as CalendarEvent & CarryableFields,
               after,
-              plan.changed,
+              carried.fields,
             );
             // A copy that is a series moves as the anchor did when its start
             // moved or it switched between all-day and a time of day: its rule,
@@ -828,22 +850,44 @@ export function EventGroupCarryDialog({
                     ...next,
                     ...tailSeriesFor({
                       master: current,
-                      endsByDate: endsByDateOf(calendars.find((c) => c.id === current.calendar_id)),
+                      endsByDate: endsByDateOf(cal),
                       cutoffIso: current.start,
                       plan: wholePlan,
                       tail: { start: next.start, all_day: next.all_day },
                       opened: current.start,
                       whole: true,
+                      // One that gets times of day starts on its calendar's
+                      // default zone (E1), or on the zone it takes (T10):
+                      // its rule and deletions are read on that clock.
+                      calendar: calendarZoneFacts(cal),
+                      ...(carried.zones ? { zone: carried.zones.tzid } : {}),
                     }),
                   }
                 : next;
+            const write = carried.zones
+              ? { ...seriesWrite, tzid: carried.zones.tzid, end_tzid: carried.zones.end_tzid }
+              : seriesWrite;
             askable = true;
             const savedSeries = await updateEvent(
-              agreed ? { ...seriesWrite, accepts_exception_loss: true } : seriesWrite,
+              agreed ? { ...write, accepts_exception_loss: true } : write,
               target.calendar_id,
             );
             askable = false;
             noteBack(savedSeries, target.calendar_id);
+            const line =
+              asked &&
+              copyZonesReport({
+                verdict: asked,
+                offered: copyZones?.verdicts[carryTargetKey(target)] ?? null,
+                copy: current,
+                written: true,
+                calendar: calendarName(target.calendar_id),
+                changed: plan.changed,
+                after,
+                zonesTo,
+                t,
+              });
+            if (line) zoneLines.push(line);
           }
           done += 1;
         } catch (err) {
@@ -1235,10 +1279,6 @@ export function EventGroupCarryDialog({
     </>
   );
 }
-
-/** The changed fields that are the series' times: a copy that is no series
- *  there does not get them. */
-const TIME_FIELDS: readonly CarryField[] = ['start', 'end', 'all_day'];
 
 /** One copy, as a key: its calendar and its id. */
 function targetKey(target: CarryTarget): string {

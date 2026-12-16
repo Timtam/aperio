@@ -24,6 +24,7 @@ import type {
   InvitationSendOffer,
   OccurrenceCancel,
   ReplyOutcome,
+  CopyZonesAsked,
   ZoneCarry,
   ZoneMove,
 } from '@aperio/shared';
@@ -202,6 +203,10 @@ export type DialogMode =
        *  by `carryTargetKey`. Both or neither. */
       zoneMove?: ZoneMove | null;
       zoneVerdicts?: Record<string, ZoneCarry> | null;
+      /** A save that changed the event's own zones or gave it times of day
+       *  (3.9a), and each copy's verdict on them as read before the offer
+       *  opened (`copyZonesBeforeOffer`). */
+      copyZones?: CopyZonesAsked | null;
       /** "Send the invitation now?", asked once the carry question is
        *  answered (E11). */
       followUp?: InvitationSendOffer<CalendarEvent> | null;
@@ -408,6 +413,8 @@ export interface DialogStateValue {
     /** A zone move and the copies' verdicts — see the frame type. */
     zoneMove?: ZoneMove | null;
     zoneVerdicts?: Record<string, ZoneCarry> | null;
+    /** The copies' verdicts on the event's own zones — see the frame type. */
+    copyZones?: CopyZonesAsked | null;
     followUp?: InvitationSendOffer<CalendarEvent> | null;
   }) => void;
   openPlanTask: (task: Task) => void;
@@ -855,6 +862,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       successor?: NewGroupMember | null;
       zoneMove?: ZoneMove | null;
       zoneVerdicts?: Record<string, ZoneCarry> | null;
+      copyZones?: CopyZonesAsked | null;
       followUp?: InvitationSendOffer<CalendarEvent> | null;
     }) => push({ kind: 'eventGroupCarry', ...payload }),
     [push],

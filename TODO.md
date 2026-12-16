@@ -1220,7 +1220,7 @@ Vorschläge sind nicht aufgenommen.
       nennt beim Mitziehen die Zone jedes Randes eigens, das Ende einer
       Serie zieht als eigene Zone mit (E7), und er urteilt für jede Kopie,
       ob sie die Zonen eines Einzeltermins nehmen kann, wie ihr Editor eine
-      Wahl nähme (E12, K4); die Dialoge fragen es mit 3.9.
+      Wahl nähme (E12, K4); die Dialoge fragen es seit 3.9a.
       3.7 gebaut: Bei „Diesen und alle folgenden“ ist die Zone wählbar
       (K8, 2026-12-15). 3.7a: `answeredTail` liest den Rest wie
       gespeichert, rückt ihn mit seinen eigenen Löschungen und Zeilen auf
@@ -1247,9 +1247,15 @@ Vorschläge sind nicht aufgenommen.
       Seit Prüfrunde 1 bekommt eine Kopie, die mit dem Termin ganztägig wird
       oder Uhrzeiten bekommt, dessen neue Zeitpunkte statt eines Tages ab
       Mitternacht, auch im heutigen Dialog.
-      Offen: 3.9, 3.10 und die Live-Messungen. Wo am Rest eine Zone am
-      Beginn gewählt ist, bietet das Speichern bis 3.9 kein Mitziehen an,
-      auch nicht für Titel oder Ort; 3.9 bringt es (K5, K8).
+      3.9a gebaut: Bei „Ganze Serie“ (und einem Einzeltermin) fragen beide
+      Editoren jede Kopie vor dem Angebot, wie sie die Zonen des Termins
+      nähme; die Dialoge schreiben sie mit und nennen eine Kopie der
+      anderen Art einmal (K4), eine, die die Zonen nicht bekommt, mit dem
+      Grund, und einen Einzeltermin mit Uhrzeiten auf der Zone eines neuen
+      Termins mit dieser Zone (K12).
+      Offen: 3.9b bis 3.9d, 3.10 und die Live-Messungen. Wo am Rest eine
+      Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d kein
+      Mitziehen an, auch nicht für Titel oder Ort; 3.9d bringt es (K5, K8).
 - [ ] **Seitenleiste und Strg+D sagen Ablehnungen nur dem Screenreader.**
       Wer einen Termin auf einen Kalender der Seitenleiste zieht oder ihn mit
       Strg+D dupliziert, hört eine Ablehnung (Kalender nur lesbar, Zeitzone

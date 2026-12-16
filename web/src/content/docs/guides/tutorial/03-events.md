@@ -271,7 +271,14 @@ a rule that cannot move says so there and when you save. Switching the whole
 series between all-day and a time of day keeps a deleted occurrence on the day
 you saw it on, and an all-day series that gets a time of day gets your
 device's time zone with it (or UTC, where the calendar does not store it). When you carry such a change to the other copies
-of the appointment, each copy that repeats moves the same way.
+of the appointment, each copy that repeats moves the same way. A copy that
+gets a time of day this way gets the series' time zones too; in a calendar
+that stores no time zones it gets the times without one. A copy that is a
+single appointment there gets its times on the time zone a new appointment
+gets in its calendar, and Aperio names that time zone where it is not the
+series'. A series whose calendar cannot store the time zones stays all-day
+and gets only the title, location and description, and Aperio says why; so
+does a copy whose time zone Aperio can only read there.
 **This occurrence only** changes a single occurrence, which has no repeat of
 its own. Instead of the field, a line to read stands there, such as “Repeat:
 every Wednesday. You can change it under “Whole series” or “This and all
@@ -463,6 +470,23 @@ the time zone of its edge:
   its own. Only an end that was on the copy's start's time zone changes with
   that start. In a calendar that stores no time zones, an end that would
   change gets none, and Aperio says nothing about it.
+- If a single appointment in an event group gets another time zone, or a
+  series saved with **Whole series** only another end time zone, the other
+  copies get it when you carry the change, as their own editor would take
+  that choice; a copy already on it keeps its own. If the single appointment gets **No time zone of its
+  own**, the list of changes says "time zone: none of its own". A copy that
+  is a series where this appointment is a single, or the other way round,
+  gets the other changes but not the time zone, and Aperio says so once. If
+  a copy's calendar cannot store the time zone, the copy still gets the
+  other changes, and Aperio says why. A copy in a calendar that stores no
+  time zones gets the other changes without one; Aperio names it only for
+  another reason, such as being of the other kind or all-day there. If an
+  all-day single appointment gets a time of day, the copies get its time
+  zones with it. A single copy that cannot take them gets its times on the
+  time zone a new appointment gets in its calendar, and Aperio names that
+  time zone; a copy that is a series, or whose time zone Aperio can only
+  read there, stays all-day and gets only the title, location and
+  description, and Aperio says why.
 - Where a time you typed does not exist on that day in its time zone, because
   the clocks go forward, Aperio says so at the field. It saves only with
   another time.

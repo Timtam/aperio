@@ -196,6 +196,7 @@ export function DialogHost() {
           successor={mode.successor}
           zoneMove={mode.zoneMove ?? null}
           zoneVerdicts={mode.zoneVerdicts ?? null}
+          copyZones={mode.copyZones ?? null}
           onChanged={invalidateData}
         />
       );

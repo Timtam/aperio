@@ -24,12 +24,15 @@ type CarryModule = {
     scope: 'series' | 'occurrence' | 'future',
     zoneMoved: boolean,
     zoneVerdicts: Record<string, unknown> | null,
+    copyZones: { question: { repeats: boolean; becameSeries: boolean }; verdicts: Record<string, unknown> } | null,
+    after: { all_day: boolean; zone?: { tzid: string | null; end_tzid: string | null } },
   ) => { nothingToCarry: boolean; targets: Target[] } | null;
   carryQuestion: (input: {
     plan: Plan;
     offer: unknown;
     scope: 'series' | 'occurrence' | 'future';
     zonesTo: { tzid: string | null; end_tzid: string | null } | null;
+    ownClock?: boolean;
     calendarName: (id: string) => string;
     t: Translate;
   }) => { nothingToCarry: boolean; message: string };
@@ -58,7 +61,7 @@ describe('the carry question as one native alert', () => {
       skipped: [copy('r', false)],
       worth_carrying: true,
     };
-    const offer = carryOfferOf(plan, 'series', false, null);
+    const offer = carryOfferOf(plan, 'series', false, null, null, { all_day: false });
     expect(offer).toBeNull();
     const question = carryQuestion({ plan, offer, scope: 'series', zonesTo: null, calendarName, t: de });
     expect(question.nothingToCarry).toBe(false);
@@ -106,8 +109,8 @@ describe('the carry question as one native alert', () => {
       [key(single)]: { outcome: 'refused', reason: 'not_a_series' },
     };
     // Only a series' save offers the zone.
-    expect(carryOfferOf(plan, 'occurrence', true, verdicts)).toBeNull();
-    const offer = carryOfferOf(plan, 'series', true, verdicts);
+    expect(carryOfferOf(plan, 'occurrence', true, verdicts, null, { all_day: false })).toBeNull();
+    const offer = carryOfferOf(plan, 'series', true, verdicts, null, { all_day: false });
     const question = carryQuestion({
       plan,
       offer,
@@ -145,9 +148,14 @@ describe('the carry question as one native alert', () => {
       skipped: [],
       worth_carrying: true,
     };
-    const offer = carryOfferOf(plan, 'series', true, {
-      [key(phone)]: { outcome: 'refused', reason: 'end_zone' },
-    });
+    const offer = carryOfferOf(
+      plan,
+      'series',
+      true,
+      { [key(phone)]: { outcome: 'refused', reason: 'end_zone' } },
+      null,
+      { all_day: false },
+    );
     const question = carryQuestion({
       plan,
       offer,
@@ -165,6 +173,116 @@ describe('the carry question as one native alert', () => {
     );
   });
 
+  // 3.9a: a single's zones, or times of day the changed event got, each
+  // copy asked as its own editor takes them (E12, T10, K4, K12).
+  it("names the copies that do not get a single's zones, and the zone a new event takes", async () => {
+    const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
+    const onDefault = copy('a');
+    const series = copy('b');
+    const refused = copy('c');
+    const plan: Plan = {
+      changed: ['title', 'start', 'end', 'all_day'],
+      targets: [onDefault, series, refused],
+      skipped: [],
+      worth_carrying: true,
+    };
+    const copyZones = {
+      question: { repeats: false, becameSeries: false },
+      verdicts: {
+        [key(onDefault)]: {
+          outcome: 'onDefault',
+          tzid: 'America/New_York',
+          end_tzid: 'America/New_York',
+          reason: 'zone_not_storable',
+        },
+        [key(series)]: { outcome: 'refused', reason: 'a_series' },
+        [key(refused)]: { outcome: 'refused', reason: 'zone_not_storable' },
+      },
+    };
+    // Only "Ganze Serie" asks the copies (a single's save is one).
+    expect(carryOfferOf(plan, 'occurrence', false, null, copyZones, { all_day: false })).toBeNull();
+    const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false });
+    const question = carryQuestion({
+      plan,
+      offer,
+      scope: 'series',
+      zonesTo: AUCKLAND,
+      ownClock: true,
+      calendarName,
+      t: de,
+    });
+    const lines = question.message.split('\n');
+    expect(lines[0]).toContain('3 Kopien bekommen die Zeitzone nicht.');
+    expect(lines).toContain(
+      'Die Kopie in Arbeit bekommt die Zeitzone nicht: dieser Kalender kann die Zeitzone Auckland nicht speichern. Ihre Uhrzeiten stehen auf New York, wie bei einem neuen Termin dort.',
+    );
+    // Turning timed, a series keeps its times (K12), and says so.
+    expect(lines).toContain(
+      'Die Kopie in Familie bekommt die Zeitzone nicht: sie ist dort eine Serie. Ihre Zeiten bleiben.',
+    );
+    expect(lines).toContain(
+      'Die Kopie in Verein bekommt die Zeitzone nicht: dieser Kalender kann die Zeitzone Auckland nicht speichern. Ihre Zeiten bleiben.',
+    );
+  });
+
+  it("names a copy of the other kind once, and a single's edge without a zone by the device's clock (K4, E10)", async () => {
+    const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
+    const single = copy('a');
+    const series = copy('b');
+    const plan: Plan = {
+      changed: ['start_zone', 'end_zone', 'title'],
+      targets: [single, series],
+      skipped: [],
+      worth_carrying: true,
+    };
+    const copyZones = {
+      question: { repeats: false, becameSeries: false },
+      verdicts: {
+        [key(single)]: { outcome: 'changed', tzid: null, end_tzid: null },
+        [key(series)]: { outcome: 'refused', reason: 'a_series' },
+      },
+    };
+    const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false });
+    const lines = carryQuestion({
+      plan,
+      offer,
+      scope: 'series',
+      zonesTo: { tzid: null, end_tzid: null },
+      ownClock: true,
+      calendarName,
+      t: de,
+    }).message.split('\n');
+    expect(lines[0]).toBe(
+      'Diese Verabredung liegt noch 2 weitere Male vor. Die Änderung (Zeitzone: keine eigene, Titel) mitziehen?',
+    );
+    expect(lines).toContain('Die Kopie in Familie ist dort eine Serie; die Zeitzone gilt für sie nicht.');
+  });
+
+  // Review round 2: the phone's offer measures with the changed event's
+  // zones, so a single put on a new event's zone that is the event's own
+  // clock is not named there either. That its callers hand them on, the
+  // required parameter pins (mobile tsc).
+  it("does not name a single whose new event's zone is the changed event's clock", async () => {
+    const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
+    const single = copy('a');
+    const plan: Plan = { changed: ['start', 'end', 'all_day', 'title'], targets: [single], skipped: [], worth_carrying: true };
+    const copyZones = {
+      question: { repeats: true, becameSeries: false },
+      verdicts: {
+        [key(single)]: { outcome: 'onDefault', tzid: 'Asia/Calcutta', end_tzid: 'Asia/Calcutta', reason: 'not_a_series' },
+      },
+    };
+    const said = (zone: { tzid: string | null; end_tzid: string | null }) => {
+      const offer = carryOfferOf(plan, 'series', false, null, copyZones, { all_day: false, zone });
+      expect(offer?.targets).toEqual([single]);
+      return carryQuestion({ plan, offer, scope: 'series', zonesTo: zone, calendarName, t: de }).message;
+    };
+    expect(said({ tzid: 'Asia/Kolkata', end_tzid: 'Asia/Kolkata' })).not.toContain('bekommt die Zeitzone nicht');
+    expect(said(AUCKLAND)).toContain(
+      'Die Kopie in Arbeit bekommt die Zeitzone nicht: sie ist dort keine Serie. Ihre Uhrzeiten stehen auf Kolkata, wie bei einem neuen Termin dort.',
+    );
+  });
+
   it('only says so when no copy can take the change: nothing to ask', async () => {
     const { carryOfferOf, carryQuestion } = (await import(/* @vite-ignore */ CARRY)) as CarryModule;
     const single = copy('c');
@@ -174,9 +292,14 @@ describe('the carry question as one native alert', () => {
       skipped: [copy('r', false)],
       worth_carrying: true,
     };
-    const offer = carryOfferOf(plan, 'series', true, {
-      [key(single)]: { outcome: 'refused', reason: 'not_a_series' },
-    });
+    const offer = carryOfferOf(
+      plan,
+      'series',
+      true,
+      { [key(single)]: { outcome: 'refused', reason: 'not_a_series' } },
+      null,
+      { all_day: false },
+    );
     const question = carryQuestion({
       plan,
       offer,

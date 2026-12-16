@@ -115,6 +115,12 @@ import {
   zoneMoveOf,
   zoneOffer,
   zoneVerdictFor,
+  asksCopyZones,
+  carriedZoneOf,
+  copyZonesBeforeOffer,
+  copyZonesOffer,
+  zonesAroundSave,
+  type CopyZonesAsked,
   type CarryableFields,
   type CarryScope,
   type ExceptionsLoss,
@@ -172,6 +178,7 @@ import {
   calendarZonesOf,
   calendarZoneFacts,
   changeClockField,
+  deviceDefaultZone,
   clockFieldGaps,
   clockFieldLabel,
   deviceHint,
@@ -829,14 +836,24 @@ export function EventDialog({
       // (E11; review round 1, finding 17).
       followUp: InvitationSendOffer<CalendarEvent> | null = null,
     ): Promise<boolean> => {
-      const fieldsOf = (ev: CalendarEvent): CarryableFields => ({
-        title: ev.title,
-        start: ev.start,
-        end: ev.end,
-        all_day: ev.all_day,
-        location: ev.location,
-        description: ev.description,
-      });
+      const fieldsOf = (ev: CalendarEvent): CarryableFields => {
+        // The event's own zones travel for "Ganze Serie" (a single's save is
+        // one, 3.9a: E12, E7, T10); the other scopes carry them in their
+        // own steps of 3.9 and none until then.
+        const zone =
+          scope === 'series'
+            ? carriedZoneOf(ev, calendars.find((c) => c.id === ev.calendar_id))
+            : undefined;
+        return {
+          title: ev.title,
+          start: ev.start,
+          end: ev.end,
+          all_day: ev.all_day,
+          location: ev.location,
+          description: ev.description,
+          ...(zone ? { zone } : {}),
+        };
+      };
       try {
         // Where the save left the series: a provider may hand it back under a
         // new id (Exchange's ChangeKey), and the hosts move its membership
@@ -850,7 +867,7 @@ export function EventDialog({
         // zone answers left it, as the save measured it: a start the answer
         // moved is no change of the user's, and the copies take it with the
         // zone. Only a move made after the choice is named as Start.
-        const before: CarryableFields = zoneMove
+        const stood: CarryableFields = zoneMove
           ? {
               ...fieldsOf(saved),
               start: zoneMove.appliedStart,
@@ -861,12 +878,37 @@ export function EventDialog({
               zone: { tzid: zoneMove.anchorBefore.tzid, end_tzid: zoneMove.anchorBefore.endTzid },
             }
           : fieldsOf(saved);
+        const repeats = Boolean(edited.recurrence?.rrule);
+        const becameSeries = repeats && !saved.recurrence?.rrule;
+        const own = fieldsOf(edited);
+        // A single that became a series is measured on the clocks it stood
+        // and stands on (E10): the zone the save gave it is the device's
+        // clock it stood on already (H2), no change to carry; another, UTC's
+        // among them, is one. Where its calendar cannot store the device's
+        // zone (22a) or its zones are only read (H4), the save gave none.
+        const savedZone = deviceZoneName();
+        const zonesRead = saved.zones_read_only === true && saved.calendar_id === edited.calendar_id;
+        const zones = zonesAroundSave({
+          before: stood.zone ?? undefined,
+          after: own.zone ?? undefined,
+          becameSeries: becameSeries && !zoneMove,
+          deviceZone: savedZone,
+          defaultZone: zonesRead
+            ? null
+            : (deviceDefaultZone(
+                calendarZoneFacts(calendars.find((c) => c.id === edited.calendar_id)),
+                deviceZoneFacts(savedZone, []),
+              ).zone ?? null),
+        });
+        const before: CarryableFields = zones.before ? { ...stood, zone: zones.before } : stood;
         const after: CarryableFields = zoneMove
           ? {
-              ...fieldsOf(edited),
+              ...own,
               zone: { tzid: zoneMove.anchorAfter.tzid, end_tzid: zoneMove.anchorAfter.endTzid },
             }
-          : fieldsOf(edited);
+          : zones.after
+            ? { ...own, zone: zones.after }
+            : own;
         const plan = planCarry(
           group,
           anchor,
@@ -909,6 +951,23 @@ export function EventDialog({
           if (zoneOffer(plan, verdicts).silent) return false;
           zoneVerdicts = Object.fromEntries(verdicts);
         }
+        // The event's own zones changed, or it got times of day (3.9a): each
+        // copy as it is now, asked how it takes them, before the offer
+        // opens, as for a series' zone above.
+        let copyZones: CopyZonesAsked | null = null;
+        if (asksCopyZones(scope, plan, after, zoneMove)) {
+          const question = { repeats, becameSeries };
+          const verdicts = await copyZonesBeforeOffer({
+            plan,
+            after,
+            question,
+            calendarOf: (id) => calendars.find((c) => c.id === id),
+            read: getEventById,
+            device: deviceZoneFacts(deviceZoneName(), []),
+          });
+          if (copyZonesOffer(plan, new Map(Object.entries(verdicts)), after).silent) return false;
+          copyZones = { question, verdicts };
+        }
         // An occurrence edit and a "this and all following" edit both leave a
         // NEW row behind, outside the group. The copies the carry makes are
         // outside it too, so they are tied to this one afterwards — otherwise
@@ -943,6 +1002,7 @@ export function EventDialog({
           successor,
           zoneMove: zoneVerdicts ? zoneMove : null,
           zoneVerdicts,
+          copyZones,
           followUp,
         });
         return true;

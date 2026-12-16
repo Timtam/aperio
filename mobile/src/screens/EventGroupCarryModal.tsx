@@ -40,6 +40,13 @@ import {
   createsInSteps,
   writeSeriesSplit,
   textFields,
+  calendarZoneFacts,
+  carryTargetKey,
+  copyZonesCarry,
+  copyZonesReport,
+  copyZonesVerdict,
+  deviceZoneFacts,
+  deviceZoneName,
   zoneRefusalText,
   zoneVerdictFor,
   zonesMovedTo,
@@ -114,6 +121,7 @@ export default function EventGroupCarryModal({
     successor,
     zoneMove = null,
     zoneVerdicts = null,
+    copyZones = null,
     followUp = null,
   } = route.params;
   const { t, i18n } = useTranslation();
@@ -244,13 +252,19 @@ export default function EventGroupCarryModal({
     [group, anchor, before, after, calendars],
   );
 
-  // A series' zone carried to its copies (stage 13): the offer from each
-  // copy's verdict as read before the question. Mirrors the desktop.
-  const zonesTo = useMemo(() => zonesMovedTo(zoneMove), [zoneMove]);
+  // A series' zone carried to its copies (stage 13), or the event's own
+  // zones (3.9a): the offer from each copy's verdict as read before the
+  // question. Mirrors the desktop.
+  const zonesTo = useMemo(
+    () => zonesMovedTo(zoneMove) ?? (copyZones ? (after.zone ?? null) : null),
+    [zoneMove, copyZones, after.zone],
+  );
   const offer = useMemo(
     () =>
-      calendars != null ? carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts) : null,
-    [calendars, scope, zoneMove, zoneVerdicts, plan],
+      calendars != null
+        ? carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts, copyZones, after)
+        : null,
+    [calendars, scope, zoneMove, zoneVerdicts, copyZones, after, plan],
   );
 
   // After a partial carry, only what is still outstanding.
@@ -305,6 +319,8 @@ export default function EventGroupCarryModal({
     const zoneLines: string[] = [];
     // The day this pass asks each copy on, for the rule groups (120a).
     const today = new Date().toISOString();
+    // This device, for a single turning timed (K12), built once per pass.
+    const device = copyZones ? deviceZoneFacts(deviceZoneName(), []) : null;
     // The rows created so far, to be joined into a group of their own — the
     // earlier passes' included, so a retry ties the whole set together.
     const created: NewGroupMember[] = [...createdRows];
@@ -703,10 +719,44 @@ export default function EventGroupCarryModal({
               );
             }
           } else {
+            const cal = calendars?.find((c) => c.id === target.calendar_id);
+            // The event's own zones, or times of day it got (3.9a): the copy
+            // is asked again as it is now, and gets the other changes with
+            // the zones it takes, or without them, named (146a, K4, K12).
+            // Mirrors the desktop.
+            const asked =
+              copyZones && device
+                ? copyZonesVerdict(copyZones.question, current, after, plan.changed, cal, device)
+                : null;
+            const carried = asked
+              ? copyZonesCarry(asked, plan.changed, after)
+              : { fields: plan.changed, zones: null };
+            if (asked && carried.fields.length === 0 && carried.zones === null) {
+              // Nothing to write. Already on the zones: on a retry the copy
+              // was outstanding, so its earlier write landed after all and
+              // it counts as written. Refused: named, never retried.
+              if (asked.outcome === 'unchanged') {
+                if (pending !== null) done += 1;
+              } else {
+                const line = copyZonesReport({
+                  verdict: asked,
+                  offered: copyZones?.verdicts[carryTargetKey(target)] ?? null,
+                  copy: current,
+                  written: false,
+                  calendar: calendarName(target.calendar_id),
+                  changed: plan.changed,
+                  after,
+                  zonesTo,
+                  t,
+                });
+                if (line) zoneLines.push(line);
+              }
+              continue;
+            }
             const next = carryOnto(
               current as CalendarEvent & CarryableFields,
               after,
-              plan.changed,
+              carried.fields,
             );
             // A copy that is a series moves as the anchor did when its start
             // moved or it switched between all-day and a time of day: its rule,
@@ -730,22 +780,44 @@ export default function EventGroupCarryModal({
                     ...next,
                     ...tailSeriesFor({
                       master: current,
-                      endsByDate: endsByDateOf(calendars?.find((c) => c.id === current.calendar_id)),
+                      endsByDate: endsByDateOf(cal),
                       cutoffIso: current.start,
                       plan: wholePlan,
                       tail: { start: next.start, all_day: next.all_day },
                       opened: current.start,
                       whole: true,
+                      // One that gets times of day starts on its calendar's
+                      // default zone (E1), or on the zone it takes (T10):
+                      // its rule and deletions are read on that clock.
+                      calendar: calendarZoneFacts(cal),
+                      ...(carried.zones ? { zone: carried.zones.tzid } : {}),
                     }),
                   }
                 : next;
+            const write = carried.zones
+              ? { ...seriesWrite, tzid: carried.zones.tzid, end_tzid: carried.zones.end_tzid }
+              : seriesWrite;
             askable = true;
             const savedSeries = await updateEvent(
-              agreed ? { ...seriesWrite, accepts_exception_loss: true } : seriesWrite,
+              agreed ? { ...write, accepts_exception_loss: true } : write,
               target.calendar_id,
             );
             askable = false;
             noteBack(savedSeries, target.calendar_id);
+            const line =
+              asked &&
+              copyZonesReport({
+                verdict: asked,
+                offered: copyZones?.verdicts[carryTargetKey(target)] ?? null,
+                copy: current,
+                written: true,
+                calendar: calendarName(target.calendar_id),
+                changed: plan.changed,
+                after,
+                zonesTo,
+                t,
+              });
+            if (line) zoneLines.push(line);
           }
           done += 1;
         } catch (err) {
@@ -980,6 +1052,7 @@ export default function EventGroupCarryModal({
     zoneNotes,
     offer,
     zoneMove,
+    copyZones,
     zonesTo,
     successor,
     group.id,

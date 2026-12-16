@@ -1,11 +1,11 @@
 import {
-  carryFieldNames,
-  zoneOffer,
-  zoneRefusalText,
+  carryOfferFor,
+  carryOfferText,
   type CarriedZone,
-  type CarryField,
+  type CarryableFields,
   type CarryPlan,
   type CarryScope,
+  type CopyZonesAsked,
   type ZoneCarry,
   type ZoneOffer,
 } from '@aperio/shared';
@@ -14,83 +14,20 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 type Plan = CarryPlan;
 export type CarryOffer = ZoneOffer;
 
-/** The changed fields that are the series' times: a copy that is no series
- *  there does not get them. Mirrors the desktop. */
-const TIME_FIELDS: readonly CarryField[] = ['start', 'end', 'all_day'];
-
-/** A series' zone carried to its copies (stage 13): the offer from each
- *  copy's verdict as read before the question. `null` where the carry moves
- *  no zone. */
+/** The offer from each copy's verdict as read before the question
+ *  (`carryOfferFor`): a series' zone carried to its copies (stage 13), or
+ *  each copy asked of the changed event's zones (3.9a, `copyZones`, with
+ *  the changed event `after` its save). `null` where the carry moves no
+ *  zone. */
 export function carryOfferOf(
   plan: Plan,
   scope: CarryScope,
   zoneMoved: boolean,
   zoneVerdicts: Record<string, ZoneCarry> | null,
+  copyZones: CopyZonesAsked | null,
+  after: Pick<CarryableFields, 'all_day' | 'zone'>,
 ): CarryOffer | null {
-  return scope === 'series' && zoneMoved && zoneVerdicts && plan.changed.includes('start_zone')
-    ? zoneOffer(plan, new Map(Object.entries(zoneVerdicts)))
-    : null;
-}
-
-/**
- * What the carry question says (DESIGN-event-groups.md, Stufe 2): the
- * question with how far the copies move and how many do not get the zone
- * (`offerMessage`), and why each copy that does not get the zone does not
- * (`zoneReasons`) — the series refused with their reason, then the copies
- * that are no series there. Mirrors the desktop's offer.
- */
-function carryOfferText(input: {
-  plan: Plan;
-  offer: CarryOffer | null;
-  /** The series' new zones (`zonesMovedTo`), named by their city. */
-  zonesTo: CarriedZone | null;
-  calendarName: (id: string) => string;
-  t: Translate;
-}): { offerMessage: string; zoneReasons: string[] } {
-  const { plan, offer, zonesTo, calendarName, t } = input;
-  const zoneReasons = offer
-    ? [
-        ...offer.refused.map(({ target, verdict }) =>
-          t('dialogs.eventGroupCarry.zoneRefused', {
-            calendar: calendarName(target.calendar_id),
-            reason: zoneRefusalText(verdict, zonesTo, t),
-          }),
-        ),
-        // Where the save also changed the series' times, the sentence says
-        // the copy does not get them: a single event elsewhere keeps its own
-        // (146a).
-        ...offer.notASeries.map((target) =>
-          t(
-            plan.changed.some((field) => TIME_FIELDS.includes(field))
-              ? 'dialogs.eventGroupCarry.zoneNotASeriesTimes'
-              : 'dialogs.eventGroupCarry.zoneNotASeries',
-            { calendar: calendarName(target.calendar_id) },
-          ),
-        ),
-      ]
-    : [];
-  const question = t('dialogs.eventGroupCarry.message', {
-    count: offer ? offer.targets.length : plan.targets.length,
-    fields: carryFieldNames(plan.changed, zonesTo, t).join(', '),
-  });
-  if (!offer) return { offerMessage: question, zoneReasons };
-  const days = offer.days.map(({ days: moved, count }) =>
-    t(
-      moved < 0
-        ? 'dialogs.eventGroupCarry.zoneDaysEarlier'
-        : 'dialogs.eventGroupCarry.zoneDaysLater',
-      {
-        count,
-        days: t('dialogs.eventGroupCarry.dayCount', { count: Math.abs(moved) }),
-      },
-    ),
-  );
-  const refusedCount = offer.refused.length + plan.skipped.length;
-  const refused =
-    refusedCount > 0
-      ? [t('dialogs.eventGroupCarry.zoneRefusedCount', { count: refusedCount })]
-      : [];
-  return { offerMessage: [question, ...days, ...refused].join(' '), zoneReasons };
+  return carryOfferFor({ plan, scope, after, zoneMoved, zoneVerdicts, copyZones });
 }
 
 /**
@@ -106,11 +43,14 @@ export function carryQuestion(input: {
   offer: CarryOffer | null;
   scope: CarryScope;
   zonesTo: CarriedZone | null;
+  /** The changed event is a single: an edge without a zone is named as the
+   *  device's clock (`carryFieldNames`). */
+  ownClock?: boolean;
   calendarName: (id: string) => string;
   t: Translate;
 }): { nothingToCarry: boolean; message: string } {
   const { plan, offer, scope, calendarName, t } = input;
-  const { offerMessage, zoneReasons } = carryOfferText(input);
+  const { offerMessage, zoneReasons } = carryOfferText({ ...input, ownClock: input.ownClock ?? false });
   const skipped = plan.skipped.map((target) =>
     t('dialogs.eventGroupCarry.skipped', { calendar: calendarName(target.calendar_id) }),
   );
