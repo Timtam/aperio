@@ -198,6 +198,7 @@ export function DialogHost() {
           zoneVerdicts={mode.zoneVerdicts ?? null}
           copyZones={mode.copyZones ?? null}
           occurrences={mode.occurrences ?? null}
+          future={mode.future ?? null}
           onChanged={invalidateData}
         />
       );

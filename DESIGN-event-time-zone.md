@@ -60,9 +60,9 @@ Lesen, „Nur diesen Termin“, der Rest einer Serie, die ganze Serie aus einem
 Vorkommen und der Umfang im Formular; die alten Wege in `shared` sind weg.
 Damit ist Stufe 2 gebaut. Stufe 3 (die übrigen Wege) ist entschieden (K1
 bis K7, 14. Dezember; K8 bis K13, 15. Dezember) und in zehn Schritten
-geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8 und 3.9a bis 3.9c
-sind gebaut (3.7 in 3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind
-3.9d, 3.10 und die Live-Messungen.
+geplant („Stufe 3 in zehn Schritten“); 3.1 bis 3.8, 3.9a bis 3.9c und
+3.9d-1 sind gebaut (3.7 in 3.7a und 3.7b, 3.8 in 3.8a bis 3.8c); offen sind
+3.9d-2, 3.10 und die Live-Messungen.
 Toni hat die Entscheidungen E1 bis E14 am 1. Dezember 2026 getroffen, in drei Runden
 Rückfragen und einer Vorgabe zur Anordnung der Felder. Die technischen
 Festlegungen T1 bis T13 sind Claudes Vorschlag, der diesen Entscheidungen
@@ -3765,7 +3765,7 @@ geöffneten Termin beginnt.
   Termin“ behält sie, außer einem, den die Antwort vor den Beginn des Rests
   rückt (Prüfrunde 2), und sie behalten ihre Zeiten (95a,
   `occurrence_shift_minutes`).
-- **Kein Mitziehen nach einem Zonenwechsel im Rest bis 3.9 (137a),** auch
+- **Kein Mitziehen nach einem Zonenwechsel im Rest bis 3.9d-2 (137a),** auch
   beim echten Teilen; bisher bot es das Mitziehen ohne Zone an. Ein Rest,
   der nur ohne Zone ist, weil sein Kalender keine hält, ist keine Wahl und
   zieht weiter wie bisher.
@@ -3853,7 +3853,7 @@ Kopf behält Zone und Tage und endet vor dem Schnitt. Ist der Schnitt der
 erste Termin der Serie, wird die ganze Serie an Ort und Stelle so
 geschrieben, wie die Antwort sie rückt, und das Speichern gibt mit, um wie
 viel die Antwort ihre Termine rückt (95a, `occurrence_shift_minutes`). Wo
-am Rest eine Zone am Beginn gewählt ist, bietet das Speichern bis 3.9 kein
+am Rest eine Zone am Beginn gewählt ist, bietet das Speichern bis 3.9d-2 kein
 Mitziehen an; die Hilfe sagt es. Eine Wahl allein am Ende lässt die Uhr der
 Regel stehen und das Mitziehen wie bisher. Die Texte zu 21a gehen (`following`, `unusableSaveFollowing`, `likeSeries`); der Ausweg
 bei „Nur diesen Termin“ nennt beide Umfänge, und die zurückgenommenen
@@ -3890,7 +3890,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
 **3.8 gebaut, Mitziehen im Kern zu einem Vorkommen und ab einem Vorkommen
 (K5, K8 bis K13):** in drei Schritten, ohne Aufrufer: 3.8a das Urteil über ein
 Vorkommen einer Kopie, 3.8b das Mitziehen zu einem Vorkommen, 3.8c das
-Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9.
+Mitziehen ab einem Vorkommen. Die Dialoge folgen mit 3.9 (ein Vorkommen
+seit 3.9b und 3.9c, der Rest seit 3.9d-1).
 
 - **3.8a, das Urteil über ein Vorkommen einer Kopie.** `zones_onto_copy`
   (Frage `ontoCopy`) nimmt zwei neue Angaben, beide mit Vorgabe, also ohne
@@ -4061,7 +4062,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     bisher, so kommt sie mit dem Rest in eine Gruppe. Das Zusammenfassen
     am Ende nimmt nur die Zeilen, die das Mitziehen schreibt; eine Kopie
     ohne Schnitt bliebe beim Kopf des Termins, und ab dem Schnitt stünde
-    der Termin doppelt da. Dasselbe gilt für einen Einzeltermin.
+    der Termin doppelt da. Dasselbe gilt für einen Einzeltermin. Seit 3.9d-1
+    bieten die Dialoge sie darum immer an (`futureOffer`).
   - **K13 misst von `appliedStart`:** Ein Einzeltermin bekommt nur die
     Verschiebung, die du nach den Antworten zur Zone gemacht hast. Haben die
     Antworten die Uhrzeit behalten und den Termin damit verschoben, bleibt
@@ -4103,7 +4105,8 @@ Ohne Rückfrage festgelegt (Toni kann es ändern):
     nicht, ein Einzeltermin schon (K4).
   - **Eine Regel, die nicht mit dem neuen Datum gehen kann (193),** ist die
     Antwort für diese Kopie (`rule_cannot_move` mit dem Grund), nicht ein
-    Fehler, der das ganze Angebot abbricht.
+    Fehler, der das ganze Angebot abbricht. Seit 3.9d-1 nennen die Dialoge
+    sie einmal und bieten sie nicht wieder an.
   - **Ein Schnitt, der kein Zeitpunkt ist,** heißt `unreadable`, nicht
     „kein Termin mehr“: Das eine ist ein Fehler, das andere K11.
   - **Eine ganze Kopie ab ihrem ersten Termin** wird an Ort und Stelle
@@ -4151,7 +4154,7 @@ es ändern):
     der Kern antwortet `a_series`).
   - **Die Zonen reisen nur bei „Ganze Serie“:** Die anderen Umfänge
     bekommen sie mit ihren Schritten („Nur diesen Termin“ seit 3.9c, der
-    Rest mit 3.9d).
+    Rest seit 3.9d-1).
   - **Eine Serie, die erst in diesem Speichern eine wurde,** hatte keinen
     Beginn, den `zone_carry` mitnehmen könnte; der Kern überlässt ihm eine
     Serie als Kopie trotzdem (`unchanged`). Sie wird darum wie in K4
@@ -4336,6 +4339,65 @@ nennen auch den Einzeltermin, der die Zone nicht bekommt, und dazu kamen
 Tests, die die Übergabe der geschriebenen Zonen nach dem Herauslösen und
 das Urteil des Angebots im Bericht festhalten. Nach Runde 1 Schluss
 (Abbruchregel: kein mittlerer Befund, kein Verhaltensfehler).
+
+**3.9d-1 gebaut, der Rest über den gemeinsamen Kern (E7, T10, K12 im
+Rest):** Bei „Diesen und alle folgenden“ geben beide Editoren die Zonen des
+Rests vor und nach dem Speichern mit (`carriedZoneOf`). Vor dem Angebot
+fragt `futureCopiesBeforeOffer` jede Kopie über `futureCarryFor` (3.8c),
+was der Schnitt mit ihr macht: eine neue Serie ab ihrem Schnitt, die ganze
+Serie neu geschrieben, ein Einzeltermin, kein Termin mehr ab dort, oder
+eine Regel, die nicht mitwandern kann; dazu das Urteil des Kerns über ihre
+Zonen und ob der Rest sich noch wiederholt (`FutureCopiesAsked`). Das
+Angebot (`futureOffer`) schneidet jede Kopie mit einem Termin ab dem
+Schnitt, auch wo sonst nichts sie erreicht, und fragt darum immer. Eine
+Kopie ohne Termin ab dort oder mit einer Regel, die nicht mitwandern kann,
+nennt es einmal und schreibt sie nie. Eine, deren Kalender die Zonen nicht
+nimmt, nennt es mit dem Grund: Eine Serie, die damit Uhrzeiten bekäme,
+bleibt ganztägig und bekommt nur Titel, Ort und Beschreibung („Ihre Zeiten
+bleiben“, K12), jede andere die übrigen Änderungen. Eine Kopie der anderen
+Art nennt es einmal (K4), einen Einzeltermin, der Uhrzeiten auf der Zone
+eines neuen Termins bekommt, mit dieser Zone (K12). Beide Dialoge schreiben
+jede Kopie so, wie `futureCarryFor` es beim Schreiben noch einmal sagt; der
+Bericht nennt, wo eine Kopie ohne die Zone geändert wurde, und eine Kopie,
+die erst dann keinen Termin mehr hat oder deren Regel erst dann nicht
+mitwandern kann, ohne „Rest erneut versuchen“. Eine am Rest gewählte Zone
+am Beginn bietet weiter kein Mitziehen an; das kommt mit 3.9d-2. Neue
+Sätze: `noOccurrenceFrom`, `noOccurrenceFromCount`, `shiftRefusedStays`,
+`shiftRefusedCount`.
+Die Hilfe sagt es unter „Auch bei Serien, und in jedem Umfang“. Ohne
+Rückfrage festgelegt (Toni kann es ändern):
+  - **Das Angebot ist beim Rest nie still:** Jede Kopie mit einem Termin ab
+    dem Schnitt wird geschnitten, auch wo sie die Zone nicht nimmt oder
+    schon so steht, damit sie mit dem Rest verbunden bleibt (die zweite
+    abgeleitete Frage bei 3.9a).
+  - **Keine Wiederholung für eine Kopie ohne Termin ab dem Schnitt oder mit
+    einer Regel, die nicht mitwandern kann (193):** Beide werden einmal
+    genannt und nie wieder angeboten (K11 sinngemäß); bisher bot das
+    Mitziehen beide als „nicht geändert“ zum Wiederholen an, und ein
+    zweiter Versuch traf dasselbe. Ein Schnitt, der kein Zeitpunkt ist,
+    bleibt ein Fehler und wird wieder angeboten.
+  - **„Ab dieser Stelle“ statt eines Datums:** Frage und Bericht sagen den
+    Satz gleich, und die Frage sagt schon, ab wo sie gilt.
+  - **Eine Kopie, die die Zone nicht nimmt und sonst nichts bekommt, heißt
+    im Bericht „ohne die Zeitzone geändert“:** Sie wurde geschnitten,
+    „nicht geändert“ stimmte nicht.
+  - **Ein Einzeltermin wird ohne Benachrichtigung geschrieben**
+    (`send_invitations: false`), wie jede andere Kopie; bisher fehlte es
+    nur hier.
+  - **Ein Einzeltermin oder eine ganze Kopie, deren Antwort verloren ging,**
+    zählt beim zweiten Versuch als geschrieben, wenn sie dann keinen Termin
+    ab dem Schnitt mehr hat (wie 3.9b), und wechselt dabei wie jede
+    geschriebene in die Gruppe des Rests; der verlorene Durchgang kam nicht
+    mehr dazu (Prüfrunde 1).
+  - **Eine Kopie, deren Regel nicht mitwandern kann, heißt „bleibt, wie sie
+    ist“** (`shiftRefusedStays`), wie eine ohne Termin ab dem Schnitt: Sie
+    steht nicht unter „nicht geändert“, und der bisherige Satz allein ließ
+    offen, ob sie den Rest der Änderung bekam (Prüfrunde 1).
+  - **Ein Einzeltermin, der mit dem Rest Uhrzeiten bekommt, dessen Zonen
+    aber nur lesbar sind,** bekommt die Uhrzeiten trotzdem (3.8c) und wird
+    ohne „Ihre Zeiten bleiben“ genannt; eine Serie so bleibt ganztägig.
+  - **Ohne Angaben des Editors** nimmt der Dialog den Rest für eine Serie,
+    bietet jede Kopie an und fragt sie beim Schreiben.
 
 ## Fallen, die still etwas kaputt machen würden
 

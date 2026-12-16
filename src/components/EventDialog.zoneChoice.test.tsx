@@ -15,6 +15,7 @@ import {
   type CopyZonesAsked,
   type ZoneCarry,
   type ZoneMove,
+  type FutureCopiesAsked,
 } from '@aperio/shared';
 
 import type { Calendar, CalendarEvent } from '../api/types';
@@ -2866,7 +2867,7 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       onFile.events['ev-copy'] = { ...MO_TH, id: 'ev-copy' };
     }
 
-    it('offers the copies no carry after a zone picked for the tail (137a, until 3.9)', async () => {
+    it('offers the copies no carry after a zone picked for the tail (137a, until 3.9d-2)', async () => {
       deviceInBerlin();
       withCopy();
       await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
@@ -2902,6 +2903,69 @@ describe('EventDialog → the whole series opened from one of its occurrences (2
       expect([weekday('Mo'), weekday('Di'), weekday('Do'), weekday('Fr')]).toEqual([true, false, true, false]);
       save();
       await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+    });
+
+    /** What the tail's save handed the carry (3.9d). */
+    const tailCarried = () =>
+      openEventGroupCarry.mock.calls[0][0] as {
+        scope: string;
+        before: CarryableFields;
+        after: CarryableFields;
+        future: FutureCopiesAsked | null;
+      };
+    const TAIL_COPY = carryTargetKey({ calendar_id: 'cal-work', event_id: 'ev-copy' });
+
+    it("hands the tail's zones and what the cut does to each copy to the carry (3.9d)", async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const sent = tailCarried();
+      expect(sent.scope).toBe('future');
+      expect(sent.before.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+      expect(sent.after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' });
+      expect(sent.future).toEqual({
+        repeats: true,
+        kinds: { [TAIL_COPY]: 'split' },
+        verdicts: { [TAIL_COPY]: { outcome: 'unchanged' } },
+        rules: {},
+      });
+    });
+
+    it("carries an end's zone changed alone in the tail to each copy's tail (E7, 3.9d)", async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH_DECEMBER));
+      // The end picked on its own: a pick at the end moves the start along,
+      // and the start goes back to Berlin.
+      await pickAtTheEnd('London', 'London');
+      await pick('Berlin', 'Berlin');
+      await settle();
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      expect(created()).toMatchObject({ tzid: 'Europe/Berlin', end_tzid: 'Europe/London' });
+      const sent = tailCarried();
+      expect(sent.after.zone).toEqual({ tzid: 'Europe/Berlin', end_tzid: 'Europe/London' });
+      expect(sent.future?.verdicts[TAIL_COPY]).toEqual({
+        outcome: 'changed',
+        tzid: 'Europe/Berlin',
+        end_tzid: 'Europe/London',
+      });
+    });
+
+    it('asks each copy from the cut where the tail starts at the first occurrence (3.9d)', async () => {
+      deviceInBerlin();
+      withCopy();
+      await openAsTail(MO_TH, occurrence(MO_TH, MO_TH.start));
+      fireEvent.change(screen.getByRole('combobox', { name: /^titel$/i }), { target: { value: 'Neu' } });
+      save();
+      await waitFor(() => expect(openEventGroupCarry).toHaveBeenCalledTimes(1));
+      const sent = tailCarried();
+      expect(sent.scope).toBe('future');
+      // Nothing of the copy comes before the cut: it is rewritten whole.
+      expect(sent.future?.kinds).toEqual({ [TAIL_COPY]: 'whole' });
     });
 
     /** MO_TH with Monday 14 December deleted. */

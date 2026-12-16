@@ -247,8 +247,8 @@ export function occurrenceCarryRow<T extends CarryableFields>(
  * `null` when the cut point cannot be read, nor, where the kind changed, the
  * anchor's start before or its start and end after. The TypeScript this
  * replaces THREW there, abandoning the rest of the carry mid-loop rather than
- * reporting the one copy; both callers already keep a list of members they
- * could not write.
+ * reporting the one copy; `futureCarryFor` answers it as `unreadable`, which
+ * the dialogs name like a failure and offer again.
  */
 export function futureCarryRow<T extends CarryableFields>(
   master: T,
@@ -650,6 +650,7 @@ export function occurrenceOffer(
     onDefault,
     days: [],
     noOccurrence,
+    ruleCannotMove: [],
     nothingToCarry: written === 0,
     // A copy with no occurrence there is named once (K11), even where no
     // other copy needs anything.
@@ -1001,6 +1002,165 @@ export function futureCarryFor<T extends FutureCopy>(input: {
   });
 }
 
+/** What "Diesen und alle folgenden" does to one copy, as plain data for the
+ *  offer and the route (3.9d): `FutureCarry`'s kind, or why it writes
+ *  nothing. */
+export type FutureKind =
+  | 'single'
+  | 'whole'
+  | 'split'
+  | 'no_occurrence'
+  | 'unreadable'
+  | 'rule_cannot_move';
+
+/** Each copy's kind as read before the offer (3.9d), keyed by
+ *  `carryTargetKey`; the core's verdict on its zones for each copy that has
+ *  one; why its rule cannot move with its tail's new date, for each copy
+ *  whose rule cannot (decision 193); and whether the tail still repeats
+ *  after its save, which the carry asks each copy again with. A copy whose
+ *  read failed has no kind: the carry reads it again. */
+export interface FutureCopiesAsked {
+  repeats: boolean;
+  kinds: Record<string, FutureKind>;
+  verdicts: Record<string, FutureZoneVerdict>;
+  rules: Record<string, ShiftRefusal>;
+}
+
+/** `FutureCarry` as plain data (`FutureKind`). */
+export function futureKindOf(carry: FutureCarry<unknown>): FutureKind {
+  return carry.kind === 'none' ? carry.reason : carry.kind;
+}
+
+/**
+ * What "Diesen und alle folgenden" does to each copy, asked before the offer
+ * opens (3.9d): each copy as read, with its series' rows (`rowsOf`, none for
+ * a single), through `futureCarryFor` from the changed series' cut, so that
+ * the offer names a copy with no occurrence from there and one whose rule
+ * cannot move once, and the ones that do not get the zones with their
+ * reason. A copy `futureCarryFor` cannot plan is kept as `unreadable`; one
+ * whose reads fail has no kind. Either is offered, and the carry reads it
+ * again.
+ */
+export async function futureCopiesBeforeOffer<T extends FutureCopy>(input: {
+  plan: Pick<CarryPlan, 'changed' | 'targets'>;
+  cutoffIso: string;
+  before: CarryableFields;
+  after: CarryableFields;
+  repeats: boolean;
+  calendarOf: (calendarId: string) => CopyCalendar;
+  read: (eventId: string, calendarId: string) => Promise<T | null | undefined>;
+  rowsOf: (copy: T) => Promise<readonly RecurringEventLike[]>;
+  today: string;
+  device: EventZoneDevice;
+}): Promise<FutureCopiesAsked> {
+  const { plan, cutoffIso, before, after, repeats, calendarOf, read, rowsOf, today, device } = input;
+  const kinds: Record<string, FutureKind> = {};
+  const verdicts: Record<string, FutureZoneVerdict> = {};
+  const rules: Record<string, ShiftRefusal> = {};
+  for (const target of plan.targets) {
+    try {
+      const copy = await read(target.event_id, target.calendar_id);
+      if (copy == null) continue;
+      const rows = copy.recurrence?.rrule ? await rowsOf(copy) : [];
+      const carry = futureCarryFor({
+        copy,
+        cutoffIso,
+        rows,
+        calendar: calendarOf(target.calendar_id),
+        before,
+        after,
+        changed: plan.changed,
+        repeats,
+        zoneMove: null,
+        today,
+        device,
+      });
+      const key = carryTargetKey(target);
+      kinds[key] = futureKindOf(carry);
+      if (carry.verdict !== null) verdicts[key] = carry.verdict;
+      if (carry.kind === 'none' && carry.reason === 'rule_cannot_move') rules[key] = carry.rule;
+    } catch {
+      // No kind: the carry reads this copy again.
+    }
+  }
+  return { repeats, kinds, verdicts, rules };
+}
+
+/**
+ * The offer of "Diesen und alle folgenden" (3.9d), from each copy's kind and
+ * zone verdict as read before it (`FutureCopiesAsked`); `after` is the tail
+ * after its save.
+ *
+ * Every copy with an occurrence from the cut is a target, also where no
+ * field reaches it: it is cut there all the same, so it joins the tail's
+ * group (3.8c). A copy with no occurrence from the cut (K11), or whose rule
+ * cannot move with its tail's new date (decision 193), is named once and
+ * never written. A copy without a kind or a verdict, or that cannot be read
+ * there, is a target: the carry reads it again and reports it. A copy that
+ * does not get the zones is named with its reason (146a): a series that
+ * would turn timed on them keeps its times (K12), any other gets the other
+ * changes; one of the other kind is named once (K4), and a single turning
+ * timed on a new event's zone with that zone (K12). Never silent: a copy is
+ * cut even where it would get nothing else.
+ */
+export function futureOffer(
+  plan: CarryPlan,
+  asked: Pick<FutureCopiesAsked, 'kinds' | 'verdicts' | 'rules'>,
+  after: Pick<CarryableFields, 'all_day' | 'zone'>,
+): ZoneOffer {
+  const timed = turnsTimed(plan.changed, after);
+  const targets: CarryTarget[] = [];
+  const refused: ZoneOffer['refused'] = [];
+  const notASeries: CarryTarget[] = [];
+  const aSeries: CarryTarget[] = [];
+  const onDefault: ZoneOffer['onDefault'] = [];
+  const noOccurrence: CarryTarget[] = [];
+  const ruleCannotMove: ZoneOffer['ruleCannotMove'] = [];
+  for (const target of plan.targets) {
+    const key = carryTargetKey(target);
+    const kind = asked.kinds[key];
+    if (kind === 'no_occurrence') {
+      noOccurrence.push(target);
+      continue;
+    }
+    if (kind === 'rule_cannot_move') {
+      ruleCannotMove.push({ target, rule: asked.rules[key] ?? 'unreadable' });
+      continue;
+    }
+    targets.push(target);
+    const verdict = asked.verdicts[key];
+    if (kind === undefined || kind === 'unreadable' || verdict === undefined) continue;
+    if (verdict.outcome === 'onDefault' && !onDefaultOnItsClock(verdict, after.zone)) {
+      onDefault.push({ target, verdict });
+    }
+    if (verdict.outcome === 'refused') {
+      const apart =
+        timed ? null
+        : verdict.reason === 'not_a_series' ? notASeries
+        : verdict.reason === 'a_series' ? aSeries
+        : null;
+      if (apart) apart.push(target);
+      // A series that would turn timed stays all-day (K12); a single gets
+      // its times all the same (3.8c).
+      else refused.push({ target, verdict, timesStay: timed && kind !== 'single' });
+    }
+  }
+  return {
+    from: 'future',
+    targets,
+    refused,
+    timesStay: timed,
+    notASeries,
+    aSeries,
+    onDefault,
+    days: [],
+    noOccurrence,
+    ruleCannotMove,
+    nothingToCarry: targets.length === 0,
+    silent: false,
+  };
+}
+
 /** The zones a whole-series save moved the series onto (stage 13, E7): its
  *  start's and its end's, as saved; `null` without a zone move. */
 export function zonesMovedTo(move: ZoneMove | null): CarriedZone | null {
@@ -1021,24 +1181,31 @@ export function textFields(changed: readonly CarryField[]): CarryField[] {
 }
 
 /** What the offer says and does, from the plan and each copy's verdict:
- *  after a zone change, or for "Nur diesen Termin" (3.9b). */
+ *  after a zone change, for the changed event's own zones (3.9a), or for
+ *  "Nur diesen Termin" (3.9b) and "Diesen und alle folgenden" (3.9d). */
 export interface ZoneOffer {
   /** Whose verdicts it was made from: a series' zone moved and each copy
    *  was asked of `zone_carry` (`series`, stage 13), each copy was asked
    *  how it takes the changed event's zones (`copies`, 3.9a:
-   *  `copyZonesVerdict`), or what "Nur diesen Termin" does to each copy and
+   *  `copyZonesVerdict`), what "Nur diesen Termin" does to each copy and
    *  how its occurrence takes the zones (`occurrences`, 3.9b and 3.9c:
-   *  `occurrenceCarryFor`). */
-  from: 'series' | 'copies' | 'occurrences';
+   *  `occurrenceCarryFor`), or what "Diesen und alle folgenden" does to
+   *  each copy from its cut (`future`, 3.9d: `futureCarryFor`). */
+  from: 'series' | 'copies' | 'occurrences' | 'future';
   /** The copies the carry goes to: every writable copy but those it would
    *  write nothing to — one already standing as the series does
    *  (`unchanged`) or that is no series there, with no text field changed,
    *  or, for "Nur diesen Termin", one with no occurrence there
    *  (`noOccurrence`, K11). A refused series stays: it gets the text
-   *  fields, or its reason is reported. */
+   *  fields, or its reason is reported. For "Diesen und alle folgenden"
+   *  every copy with an occurrence from the cut whose rule can move: it is
+   *  cut there all the same (3.9d). */
   targets: CarryTarget[];
-  /** The copies that do not get the zone, with their verdict (146a). */
-  refused: { target: CarryTarget; verdict: ZoneRefusedFor }[];
+  /** The copies that do not get the zone, with their verdict (146a), and,
+   *  where it is this copy's own, whether it keeps its times as well (a
+   *  series' tail that would turn timed does, a single does not, 3.9d);
+   *  else `timesStay` says it for every copy. */
+  refused: { target: CarryTarget; verdict: ZoneRefusedFor; timesStay?: boolean }[];
   /** Whether a refused copy keeps its times as well: always where a
    *  series' zone moved (its times are the verdict's), and where the
    *  changed event got times of day, which a copy that does not get its
@@ -1062,16 +1229,21 @@ export interface ZoneOffer {
    *  grouped, earliest first: one sentence each (negative is earlier, "vor",
    *  138a). Copies whose days stay are left out. */
   days: { days: number; count: number }[];
-  /** The copies with no occurrence that stands for the changed one (K11):
+  /** The copies with no occurrence that stands for the changed one (K11),
+   *  or none from the cut on for "Diesen und alle folgenden" (3.9d):
    *  nothing is written to them, and the offer names them once. */
   noOccurrence: CarryTarget[];
+  /** For "Diesen und alle folgenden", the copies whose rule cannot move
+   *  with their tail's new date, with why (decision 193, 3.9d): nothing is
+   *  written to them, and the offer names them once. */
+  ruleCannotMove: { target: CarryTarget; rule: ShiftRefusal }[];
   /** No copy would be written: the offer can only close. */
   nothingToCarry: boolean;
   /** Nothing to say at all: every copy already stands as the series does
    *  (or on the changed event's zones, `copies` and `occurrences`), nothing
    *  else it would get changed, no copy was skipped, and for
    *  `occurrences` every copy has an occurrence there (K11). No dialog
-   *  opens. */
+   *  opens. Never for `future`: each copy is cut all the same. */
   silent: boolean;
 }
 
@@ -1143,6 +1315,7 @@ export function zoneOffer(plan: CarryPlan, verdicts: ReadonlyMap<string, ZoneCar
     onDefault: [],
     days: [...days].sort(([a], [b]) => a - b).map(([moved, count]) => ({ days: moved, count })),
     noOccurrence: [],
+    ruleCannotMove: [],
     nothingToCarry: written === 0,
     silent: everyUnchanged && !texts && plan.skipped.length === 0,
   };
@@ -1372,8 +1545,9 @@ export async function copyZonesBeforeOffer<C>(input: {
  * The offer a carry makes, for both surfaces: from each copy's `zone_carry`
  * verdict where a series' start zone moved (stage 13), from each copy's
  * `copyZonesVerdict` where the editor asked them (3.9a), from each copy's
- * kind for "Nur diesen Termin" where the editor asked them (3.9b,
- * `occurrenceOffer`); `null` otherwise: every writable copy is offered.
+ * kind for "Nur diesen Termin" (3.9b, `occurrenceOffer`) or for "Diesen und
+ * alle folgenden" (3.9d, `futureOffer`) where the editor asked them; `null`
+ * otherwise: every writable copy is offered.
  */
 export function carryOfferFor(input: {
   plan: CarryPlan;
@@ -1386,9 +1560,13 @@ export function carryOfferFor(input: {
   /** What "Nur diesen Termin" does to each copy, as read before the offer
    *  (3.9b). */
   occurrences: OccurrenceCopiesAsked | null;
+  /** What "Diesen und alle folgenden" does to each copy, as read before the
+   *  offer (3.9d). */
+  future: FutureCopiesAsked | null;
 }): ZoneOffer | null {
-  const { plan, scope, after, zoneMoved, zoneVerdicts, copyZones, occurrences } = input;
+  const { plan, scope, after, zoneMoved, zoneVerdicts, copyZones, occurrences, future } = input;
   if (scope === 'occurrence') return occurrences ? occurrenceOffer(plan, occurrences, after) : null;
+  if (scope === 'future') return future ? futureOffer(plan, future, after) : null;
   if (scope !== 'series') return null;
   if (zoneMoved && zoneVerdicts && plan.changed.includes('start_zone')) {
     return zoneOffer(plan, new Map(Object.entries(zoneVerdicts)));
@@ -1401,21 +1579,26 @@ export function carryOfferFor(input: {
  * `carryOfferText`, `carryFieldNames`, `zoneRefusalText`), and whether an
  * edge without a zone is named as the device's clock (`ownClock`), for both
  * surfaces: where a series' zone moved, the zones it moved to (stage 13);
- * the changed event's own where each copy was asked of them (3.9a) or of
- * its occurrence (3.9c). A single's edge without a zone stands on the
- * device's clock (E10), and so does an occurrence's: it reads "no zone" as
- * a single does.
+ * the changed event's own where each copy was asked of them (3.9a), of its
+ * occurrence (3.9c) or of its tail (3.9d). A single's edge without a zone
+ * stands on the device's clock (E10), and so does an occurrence's: it reads
+ * "no zone" as a single does; so does a tail whose rule the save cleared.
  */
 export function carryZonesNamed(input: {
   zoneMove: ZoneMove | null;
   copyZones: CopyZonesAsked | null;
   occurrences: OccurrenceCopiesAsked | null;
+  future: FutureCopiesAsked | null;
   after: Pick<CarryableFields, 'zone'>;
 }): { zonesTo: CarriedZone | null; ownClock: boolean } {
-  const { zoneMove, copyZones, occurrences, after } = input;
+  const { zoneMove, copyZones, occurrences, future, after } = input;
   return {
-    zonesTo: zonesMovedTo(zoneMove) ?? (copyZones || occurrences ? (after.zone ?? null) : null),
-    ownClock: (copyZones !== null && !copyZones.question.repeats) || occurrences !== null,
+    zonesTo:
+      zonesMovedTo(zoneMove) ?? (copyZones || occurrences || future ? (after.zone ?? null) : null),
+    ownClock:
+      (copyZones !== null && !copyZones.question.repeats) ||
+      occurrences !== null ||
+      (future !== null && !future.repeats),
   };
 }
 
@@ -1525,6 +1708,7 @@ export function copyZonesOffer(
     onDefault,
     days: [],
     noOccurrence: [],
+    ruleCannotMove: [],
     nothingToCarry: written === 0,
     silent: everyUnchanged && !others && plan.skipped.length === 0,
   };
@@ -1537,15 +1721,16 @@ const TIME_FIELDS: readonly CarryField[] = ['start', 'end', 'all_day'];
 /**
  * What the carry question says (DESIGN-event-groups.md, Stufe 2), for both
  * surfaces: the question with how far the copies move, how many do not get
- * the zone and how many have no occurrence there (`offerMessage`), and why
- * each copy that does not get the change or the zone does not
- * (`zoneReasons`): the copies refused with their reason, the singles on a
- * new event's zone (K12), the copies of the other kind (K4), then the
- * copies with no occurrence there (K11, 3.9b). `zonesTo` is the changed
- * event's zones now, named by their city;
- * `ownClock` where the changed event is a single or one occurrence, whose
- * edge without a zone stands on the device's clock, not on UTC
- * (`carryZonesNamed`).
+ * the zone, how many have no occurrence there and how many have a rule that
+ * cannot move (`offerMessage`), and why each copy that does not get the
+ * change or the zone does not (`zoneReasons`): the copies refused with their
+ * reason, the singles on a new event's zone (K12), the copies of the other
+ * kind (K4), then the copies with no occurrence there (K11, 3.9b) or none
+ * from the cut on, and the copies whose rule cannot move with their tail's
+ * new date (3.9d). `zonesTo` is the changed event's zones now, named by
+ * their city; `ownClock` where the changed event is a single, one
+ * occurrence or a tail whose save cleared its rule, whose edge without a
+ * zone stands on the device's clock, not on UTC (`carryZonesNamed`).
  */
 export function carryOfferText(input: {
   plan: CarryPlan;
@@ -1559,9 +1744,9 @@ export function carryOfferText(input: {
   const times = plan.changed.some((field) => TIME_FIELDS.includes(field));
   const zoneReasons = offer
     ? [
-        ...offer.refused.map(({ target, verdict }) =>
+        ...offer.refused.map(({ target, verdict, timesStay }) =>
           t(
-            offer.timesStay
+            (timesStay ?? offer.timesStay)
               ? 'dialogs.eventGroupCarry.zoneRefused'
               : 'dialogs.eventGroupCarry.zoneRefusedOthers',
             {
@@ -1588,8 +1773,23 @@ export function carryOfferText(input: {
         ...offer.aSeries.map((target) =>
           t('dialogs.eventGroupCarry.zoneASeries', { calendar: calendarName(target.calendar_id) }),
         ),
+        // For "Diesen und alle folgenden": none from the cut on (3.9d).
         ...offer.noOccurrence.map((target) =>
-          t('dialogs.eventGroupCarry.noOccurrence', { calendar: calendarName(target.calendar_id) }),
+          t(
+            offer.from === 'future'
+              ? 'dialogs.eventGroupCarry.noOccurrenceFrom'
+              : 'dialogs.eventGroupCarry.noOccurrence',
+            { calendar: calendarName(target.calendar_id) },
+          ),
+        ),
+        // A rule that cannot move with its tail's new date (decision 193),
+        // and that the copy is left as it is for it: nothing else of the
+        // change is written to it either.
+        ...offer.ruleCannotMove.map(({ target, rule }) =>
+          t('dialogs.eventGroupCarry.shiftRefusedStays', {
+            calendar: calendarName(target.calendar_id),
+            reason: t(`dialogs.moveScope.refusal.${rule}`),
+          }),
         ),
       ]
     : [];
@@ -1611,10 +1811,12 @@ export function carryOfferText(input: {
     ),
   );
   // A skipped copy does not get the zone either, where there is one to get:
-  // "Nur diesen Termin" names it as skipped only where no zone changed and
-  // the occurrence did not get times of day on one (T10).
+  // "Nur diesen Termin" and "Diesen und alle folgenden" name it as skipped
+  // only where no zone changed and the changed event did not get times of
+  // day on one (T10).
   const zoneAsked =
-    offer.from !== 'occurrences' ||
+    offer.from === 'series' ||
+    offer.from === 'copies' ||
     plan.changed.includes('start_zone') ||
     plan.changed.includes('end_zone') ||
     (plan.changed.includes('all_day') && zonesTo !== null);
@@ -1626,9 +1828,23 @@ export function carryOfferText(input: {
       : [];
   const none =
     offer.noOccurrence.length > 0
-      ? [t('dialogs.eventGroupCarry.noOccurrenceCount', { count: offer.noOccurrence.length })]
+      ? [
+          t(
+            offer.from === 'future'
+              ? 'dialogs.eventGroupCarry.noOccurrenceFromCount'
+              : 'dialogs.eventGroupCarry.noOccurrenceCount',
+            { count: offer.noOccurrence.length },
+          ),
+        ]
       : [];
-  return { offerMessage: [question, ...days, ...refused, ...none].join(' '), zoneReasons };
+  const stuck =
+    offer.ruleCannotMove.length > 0
+      ? [t('dialogs.eventGroupCarry.shiftRefusedCount', { count: offer.ruleCannotMove.length })]
+      : [];
+  return {
+    offerMessage: [question, ...days, ...refused, ...none, ...stuck].join(' '),
+    zoneReasons,
+  };
 }
 
 /** "…bekommt die Zeitzone nicht: …" (`key`), and the zone a single turning

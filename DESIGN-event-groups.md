@@ -236,9 +236,10 @@ geändertes Ende einer Serie, wie der Editor der Kopie eine Wahl nähme; eine
 Kopie der anderen Art (Serie gegen Einzeltermin) bekommt sie nicht.
 
 Und ein Schnittpunkt, der sich nicht lesen lässt, trägt jetzt NICHTS statt zu
-werfen: die betroffene Kopie wird gemeldet wie eine, die nach dem Schnitt nichts
-mehr hat. Vorher brach ein solcher Fall den ganzen Übertrag mitten in der
-Schleife ab.
+werfen: die betroffene Kopie wird als nicht geändert gemeldet. Vorher brach ein
+solcher Fall den ganzen Übertrag mitten in der Schleife ab. (Seit 3.9d-1 der
+Zeitzonen-Arbeit gilt sie als Fehler und wird wieder angeboten, eine Kopie ohne
+Vorkommen ab dem Schnitt dagegen einmal genannt; siehe unten.)
 
 „**Nur dieses Vorkommen**" zieht ebenfalls mit, und zwar richtig: Jede Kopie
 bekommt die Änderung an IHREM Vorkommen, das dem bearbeiteten entspricht
@@ -273,9 +274,18 @@ wiederholen hätte sie sonst an vier Stellen stehen lassen.
 
 Geteilt wird jede Kopie an IHREM eigenen nächsten Vorkommen ab dem Schnitt —
 meist ist das der Schnitt selbst; eine anders getaktete Kopie (zweiwöchentlich
-gegen wöchentlich) hat dort keines und wird an ihrem nächsten geteilt. Eine
-Kopie, die ab dem Schnitt gar keines mehr hat, wird GENANNT statt still
-übergangen.
+gegen wöchentlich) hat dort keines und wird an ihrem nächsten geteilt. Was der
+Schnitt mit jeder Kopie macht, fragt der Editor vor dem Angebot
+(`futureCarryFor`, 3.9d-1 der Zeitzonen-Arbeit). Eine Kopie, die ab dem
+Schnitt gar keines mehr hat, oder deren Wiederholung nicht mit dem neuen Datum
+oder der neuen Uhrzeit wandern kann, nennt das Angebot einmal statt sie still
+zu übergehen, und sie wird nie wieder angeboten; eine, deren Schnitt sich nicht
+lesen lässt, gilt als Fehler. Jede andere wird geschrieben (geteilt, als Ganzes
+umgeschrieben oder als Einzeltermin geändert), auch wo sonst nichts von der
+Änderung für sie gilt, damit sie mit dem Rest in eine Gruppe kommt. Eine allein geänderte Zeitzone am Ende
+und die Zeitzonen eines Rests, der Uhrzeiten bekam, ziehen mit, wo der
+Kalender der Kopie sie halten kann; eine Kopie, die sie nicht bekommt, wird mit
+dem Grund genannt.
 
 **Die neuen Zeilen werden wieder verknüpft.** Sowohl „nur dieses Vorkommen" als
 auch „dieses und alle folgenden" hinterlassen eine NEUE Zeile je Kalender —

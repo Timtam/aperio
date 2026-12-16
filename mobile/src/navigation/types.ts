@@ -8,6 +8,7 @@ import type {
   InvitationSendOffer,
   OccurrenceCancel,
   CopyZonesAsked,
+  FutureCopiesAsked,
   OccurrenceCopiesAsked,
   ZoneCarry,
   ZoneMove,
@@ -136,6 +137,10 @@ export type RootStackParamList = {
      *  question, and whether the changed occurrence's series is all-day
      *  (3.9b, `occurrenceCopiesBeforeOffer`); plain data. */
     occurrences?: OccurrenceCopiesAsked | null;
+    /** "Diesen und alle folgenden": what it does to each copy from its cut
+     *  as read before the question, and whether the tail still repeats
+     *  (3.9d, `futureCopiesBeforeOffer`); plain data. */
+    future?: FutureCopiesAsked | null;
     /** The invitation offer that comes after the carry (E11): the screen
      *  opens it whichever way it is left. */
     followUp?: InvitationFollowUp | null;

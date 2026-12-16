@@ -25,6 +25,7 @@ import type {
   OccurrenceCancel,
   ReplyOutcome,
   CopyZonesAsked,
+  FutureCopiesAsked,
   OccurrenceCopiesAsked,
   ZoneCarry,
   ZoneMove,
@@ -212,6 +213,10 @@ export type DialogMode =
        *  offer opened, and whether the changed occurrence's series is
        *  all-day (3.9b, `occurrenceCopiesBeforeOffer`). */
       occurrences?: OccurrenceCopiesAsked | null;
+      /** "Diesen und alle folgenden": what it does to each copy from its
+       *  cut as read before the offer opened, and whether the tail still
+       *  repeats (3.9d, `futureCopiesBeforeOffer`). */
+      future?: FutureCopiesAsked | null;
       /** "Send the invitation now?", asked once the carry question is
        *  answered (E11). */
       followUp?: InvitationSendOffer<CalendarEvent> | null;
@@ -422,6 +427,9 @@ export interface DialogStateValue {
     copyZones?: CopyZonesAsked | null;
     /** What "Nur diesen Termin" does to each copy — see the frame type. */
     occurrences?: OccurrenceCopiesAsked | null;
+    /** What "Diesen und alle folgenden" does to each copy — see the frame
+     *  type. */
+    future?: FutureCopiesAsked | null;
     followUp?: InvitationSendOffer<CalendarEvent> | null;
   }) => void;
   openPlanTask: (task: Task) => void;
@@ -871,6 +879,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       zoneVerdicts?: Record<string, ZoneCarry> | null;
       copyZones?: CopyZonesAsked | null;
       occurrences?: OccurrenceCopiesAsked | null;
+      future?: FutureCopiesAsked | null;
       followUp?: InvitationSendOffer<CalendarEvent> | null;
     }) => push({ kind: 'eventGroupCarry', ...payload }),
     [push],

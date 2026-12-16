@@ -122,8 +122,10 @@ import {
   occurrenceCopiesBeforeOffer,
   occurrenceOffer,
   seriesAllDayOf,
+  futureCopiesBeforeOffer,
   zonesAroundSave,
   type CopyZonesAsked,
+  type FutureCopiesAsked,
   type OccurrenceCopiesAsked,
   type CarryableFields,
   type CarryScope,
@@ -841,14 +843,11 @@ export function EventDialog({
       followUp: InvitationSendOffer<CalendarEvent> | null = null,
     ): Promise<boolean> => {
       const fieldsOf = (ev: CalendarEvent): CarryableFields => {
-        // The event's own zones travel for "Ganze Serie" (a single's save is
-        // one, 3.9a: E12, E7, T10) and for "Nur diesen Termin" (3.9c: K5,
-        // E11, K12); the tail carries them in its own step of 3.9 and none
-        // until then.
-        const zone =
-          scope === 'series' || scope === 'occurrence'
-            ? carriedZoneOf(ev, calendars.find((c) => c.id === ev.calendar_id))
-            : undefined;
+        // The event's own zones travel in every scope: "Ganze Serie" (a
+        // single's save is one, 3.9a: E12, E7, T10), "Nur diesen Termin"
+        // (3.9c: K5, E11, K12) and "Diesen und alle folgenden" (3.9d: E7,
+        // T10, K12 in the tail).
+        const zone = carriedZoneOf(ev, calendars.find((c) => c.id === ev.calendar_id));
         return {
           title: ev.title,
           start: ev.start,
@@ -995,6 +994,27 @@ export function EventDialog({
           // else changed: there is nothing to ask (3.9c).
           if (occurrenceOffer(plan, occurrences, after).silent) return false;
         }
+        // "Diesen und alle folgenden" (3.9d): what it does to each copy from
+        // the cut, asked before the offer opens, so that it names a copy with
+        // no occurrence from there, or whose rule cannot move, once, and the
+        // ones that do not get the zones with their reason. Every other copy
+        // is cut all the same, so there is always something to ask.
+        let future: FutureCopiesAsked | null = null;
+        if (scope === 'future' && occurrence) {
+          const cutoffIso = occurrence;
+          future = await futureCopiesBeforeOffer({
+            plan,
+            cutoffIso,
+            before,
+            after,
+            repeats,
+            calendarOf: (id) => calendars.find((c) => c.id === id),
+            read: getEventById,
+            rowsOf: async (copy) => (await readSeriesRows(copy, cutoffIso, getSeriesRows)).rows,
+            today: new Date().toISOString(),
+            device: deviceZoneFacts(deviceZoneName(), []),
+          });
+        }
         // An occurrence edit and a "this and all following" edit both leave a
         // NEW row behind, outside the group. The copies the carry makes are
         // outside it too, so they are tied to this one afterwards — otherwise
@@ -1031,6 +1051,7 @@ export function EventDialog({
           zoneVerdicts,
           copyZones,
           occurrences,
+          future,
           followUp,
         });
         return true;
@@ -3763,7 +3784,7 @@ export function EventDialog({
               // The other copies have a series each, so carrying this means
               // splitting theirs at the same point — not updating a row. A
               // tail moved onto a clock picked for it offers no carry until
-              // the copies can be asked how they take it (137a, 3.9): the
+              // the copies can be asked how they take it (137a, 3.9d-2): the
               // carry would write start and end without zone and rule. One
               // without a zone only because its calendar keeps none was
               // never picked, and carries as before.
@@ -4146,7 +4167,7 @@ export function EventDialog({
           // 137a): each copy is asked of the core how it takes it. A zone
           // change the core was never asked about (no answer), or one made in
           // a "this and all following" save (here and at a split, K8, until
-          // 3.9), still offers no carry: the carry would write start and end
+          // 3.9d-2), still offers no carry: the carry would write start and end
           // without zone and rule, and the copies could move by an hour or a
           // day.
           const zoneMove = wholeFromCut

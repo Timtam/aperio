@@ -3,8 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   carryOnto,
-  firstOccurrenceFrom,
-  futureCarryRow,
+  futureCarryFor,
   invitationLocked,
   occurrenceCarryFor,
   occurrenceWrites,
@@ -49,6 +48,7 @@ import {
   zoneVerdictFor,
   carryZonesNamed,
   type CopyZonesAsked,
+  type FutureCopiesAsked,
   type OccurrenceCopiesAsked,
   type ZoneCarry,
   type ZoneMove,
@@ -157,6 +157,14 @@ export interface EventGroupCarryDialogProps {
    * copy again as it writes it.
    */
   occurrences?: OccurrenceCopiesAsked | null;
+  /**
+   * "Diesen und alle folgenden" (3.9d): what it does to each copy from its
+   * cut as read before the offer opened, keyed by `carryTargetKey`, and
+   * whether the tail still repeats. The offer names a copy with no
+   * occurrence from the cut, or whose rule cannot move, once and cuts the
+   * rest; the carry asks each copy again as it writes it.
+   */
+  future?: FutureCopiesAsked | null;
   onChanged?: () => void;
 }
 
@@ -174,6 +182,7 @@ export function EventGroupCarryDialog({
   zoneVerdicts = null,
   copyZones = null,
   occurrences = null,
+  future = null,
   onChanged,
 }: EventGroupCarryDialogProps) {
   const { t, i18n } = useTranslation();
@@ -303,11 +312,11 @@ export function EventGroupCarryDialog({
   }, [outcome, lossAsk, busy]);
 
   // A series' zone carried to its copies (stage 13), or the event's own
-  // zones (3.9a) or its occurrence's (3.9c): the offer from each copy's
-  // verdict as read before the dialog opened.
+  // zones (3.9a), its occurrence's (3.9c) or its tail's (3.9d): the offer
+  // from each copy's verdict as read before the dialog opened.
   const { zonesTo, ownClock } = useMemo(
-    () => carryZonesNamed({ zoneMove, copyZones, occurrences, after }),
-    [zoneMove, copyZones, occurrences, after],
+    () => carryZonesNamed({ zoneMove, copyZones, occurrences, future, after }),
+    [zoneMove, copyZones, occurrences, future, after],
   );
   const offer = useMemo(
     () =>
@@ -319,12 +328,14 @@ export function EventGroupCarryDialog({
         zoneVerdicts,
         copyZones,
         occurrences,
+        future,
       }),
-    [plan, scope, after, zoneMove, zoneVerdicts, copyZones, occurrences],
+    [plan, scope, after, zoneMove, zoneVerdicts, copyZones, occurrences, future],
   );
   /** The offer's message, the question, then how far the copies move, how
-   *  many do not get the zone and how many have no occurrence there (one
-   *  element, so the dialog's description says all of it); and why each
+   *  many do not get the zone, how many have no occurrence there and how
+   *  many have a rule that cannot move (one element, so the dialog's
+   *  description says all of it); and why each
    *  copy that does not get the change or the zone does not, as the offer
    *  says it before the carry. One text for both surfaces
    *  (`carryOfferText`). */
@@ -392,14 +403,18 @@ export function EventGroupCarryDialog({
     // the report says why (77a).
     const lockedOut: CarryTarget[] = [];
     // Copies that did not get the zone, with their reason (146a): written
-    // without it, or not changed; and, for "Nur diesen Termin", the copies
-    // with no occurrence there (K11). Named in the report, never retried.
+    // without it, or not changed; the copies with no occurrence there, for
+    // "Nur diesen Termin" (K11), or none from the cut on; and, for "Diesen
+    // und alle folgenden", the copies whose rule cannot move (193), left as
+    // they are. Named in the report, never retried.
     const zoneLines: string[] = [];
     // The day this pass asks each copy on, for the rule groups (120a).
     const today = new Date().toISOString();
     // This device, for a single turning timed (K12), built once per pass.
     const device =
-      copyZones || scope === 'occurrence' ? deviceZoneFacts(deviceZoneName(), []) : null;
+      copyZones || scope === 'occurrence' || scope === 'future'
+        ? deviceZoneFacts(deviceZoneName(), [])
+        : null;
     // The last failure shown, which a question asked after the loop would
     // otherwise cut off: said again with the report the question holds.
     let lastError = '';
@@ -627,62 +642,112 @@ export function EventGroupCarryDialog({
             // series of its OWN, so the same cut is made in it — an update would
             // move every occurrence of the copy because one of them was edited.
             //
-            // The copy's own next occurrence at or after the cutoff is the point
-            // it is cut at. Usually that is the cutoff itself; a copy patterned
-            // differently (fortnightly against weekly) is cut at ITS next one,
-            // which is what "and all following" means over there.
+            // The copy's own first occurrence not over at the cutoff is the
+            // point it is cut at. Usually that is the cutoff itself; a copy
+            // patterned differently (fortnightly against weekly) is cut at ITS
+            // next one, which is what "and all following" means over there.
             // The copy's own provider-kept occurrences, read first and once: they
             // decide where it is cut as much as how. An occurrence changed
             // elsewhere is there, one deleted as a cancelled row is not
             // (decisions 125, 141). A copy without a rule has none and is not
-            // read.
+            // read. What it gets from its cut, and how its tail takes the
+            // zones, is one answer for the offer and the carry (3.9d,
+            // `futureCarryFor`).
             const rows = (await readSeriesRows(current, occurrence, getSeriesRows)).rows;
-            const anchorIso = firstOccurrenceFrom(
-              current as CalendarEvent & CarryableFields,
-              occurrence,
+            const carried = futureCarryFor({
+              copy: current as CalendarEvent & CarryableFields,
+              cutoffIso: occurrence,
               rows,
-            );
-            if (anchorIso == null) {
-              // This copy has nothing left at or after the cutoff. Reported, not
-              // counted as done: a copy that silently kept its old shape is the
-              // contradiction the group exists to prevent.
-              failed.push(target);
-              continue;
-            }
-            // The MOVE, applied to this copy's own cut point — not the
-            // anchor's instant. See `futureCarryRow`: writing the anchor's
-            // instant onto a copy cut somewhere else left the two halves not
-            // meeting, and could even put the end before the start.
-            const row = futureCarryRow(
-              current as CalendarEvent & CarryableFields,
-              anchorIso,
+              calendar: calendars.find((c) => c.id === target.calendar_id),
               before,
               after,
-              plan.changed,
-            );
-            if (row == null) {
-              // The instant this copy is cut at cannot be read, so there is no
-              // row to write — and inventing one would put an appointment where
-              // nobody put it. Reported, not counted as done, exactly like a copy
-              // with nothing left after the cutoff.
-              failed.push(target);
+              changed: plan.changed,
+              // A tail is a series unless its save cleared the rule; without
+              // the editor's word, it is taken for one.
+              repeats: future?.repeats ?? true,
+              zoneMove: null,
+              today,
+              device: device ?? undefined,
+            });
+            if (carried.kind === 'none') {
+              if (carried.reason === 'no_occurrence' && lostWrites.current.has(targetKey(target))) {
+                // Its earlier write went out and its answer was lost: it
+                // landed after all (a single, or a whole copy, moved with the
+                // tail), and the copy counts as written. What that pass never
+                // reached is done now: it leaves the group of heads and joins
+                // the new rows, under the id it is read by.
+                await ungroupEvent(target.calendar_id, current.id, true).catch(
+                  () => undefined,
+                );
+                created.push({
+                  calendar_id: target.calendar_id,
+                  event_id: current.id,
+                  title: current.title,
+                  starts_at: current.start,
+                });
+                done += 1;
+              } else if (carried.reason === 'no_occurrence') {
+                // Nothing of it is left from the cut on (K11): named once,
+                // never offered again, and not counted as written.
+                zoneLines.push(
+                  t('dialogs.eventGroupCarry.noOccurrenceFrom', {
+                    calendar: calendarName(target.calendar_id),
+                  }),
+                );
+              } else if (carried.reason === 'rule_cannot_move') {
+                // Its rule cannot move with its tail's new date (decision
+                // 193): named once, as the offer names it, with the copy left
+                // as it is, and never offered again, where it would meet the
+                // same rule.
+                zoneLines.push(
+                  t('dialogs.eventGroupCarry.shiftRefusedStays', {
+                    calendar: calendarName(target.calendar_id),
+                    reason: t(`dialogs.moveScope.refusal.${carried.rule}`),
+                  }),
+                );
+              } else {
+                // Its cut or its times name no instant: nothing is written at
+                // one nobody chose. Named like a failure, and offered again.
+                failed.push(target);
+                lastError = t('dialogs.eventGroupCarry.unreadable', {
+                  calendar: calendarName(target.calendar_id),
+                });
+                setError(lastError);
+              }
               continue;
             }
-            // With the same rows: one changed elsewhere is still there before
-            // the cut, though its master lists it among the exceptions
-            // (decision 125), and the new part leaves out what they delete.
-            const splitPlan = planSeriesSplit(
-              current as CalendarEvent & CarryableFields,
-              anchorIso,
-              rows,
-            );
-            const currentRecurrence = current.recurrence;
-            if (splitPlan == null || currentRecurrence == null) {
+            // Every other copy is written: one that does not get the zones is
+            // still cut, so it joins the tail's group (3.8c). Written without
+            // them, or on its calendar's default zone where it got times of
+            // day (K12): said, by its calendar, once its write stands.
+            const offered = future?.verdicts[carryTargetKey(target)] ?? null;
+            const sayZones = () => {
+              const line = copyZonesReport({
+                verdict: carried.verdict,
+                offered,
+                copy: current,
+                written: true,
+                calendar: calendarName(target.calendar_id),
+                changed: plan.changed,
+                after,
+                zonesTo,
+                t,
+              });
+              if (line) zoneLines.push(line);
+            };
+            if (carried.kind === 'single') {
               // The copy is a single event: it has one occurrence, and "this and
               // all following" is that one — so the whole copy IS the tail. It
               // leaves the group of heads and joins the new rows, or the split
-              // would strand it with a group it no longer belongs to.
-              const savedSingle = await updateEvent(row, target.calendar_id);
+              // would strand it with a group it no longer belongs to. Written
+              // by its own id, on the zones it takes; a retry writes it again
+              // by that id.
+              updateSent = true;
+              const savedSingle = await updateEvent(
+                { ...carried.row, ...carried.zones, send_invitations: false },
+                target.calendar_id,
+              );
+              sayZones();
               // Under the id the save left it: Exchange hands the copy back
               // under a new one, and the host moves its membership there.
               const copyId = seriesIdAfterSave(target, savedSingle);
@@ -694,38 +759,34 @@ export function EventGroupCarryDialog({
               created.push({
                 calendar_id: target.calendar_id,
                 event_id: copyId,
-                title: row.title,
-                starts_at: row.start,
+                title: carried.row.title,
+                starts_at: carried.row.start,
               });
-            } else if (splitPlan.kind === 'whole') {
+            } else if (carried.kind === 'whole') {
               // Nothing of this copy comes before its cut point, so "this and
               // all following" is the whole copy (decision 118): cutting it
               // would leave a head that ends before it starts, hidden from the
               // views and still ringing. It is rewritten in place instead — its
               // id, and everything kept under it, stay — and like a single it
-              // leaves the group of heads for the new one.
+              // leaves the group of heads for the new one. Its row holds what
+              // it repeats by from its cut on and its deleted occurrences,
+              // carried along (decisions 152, 189), and its zones; how far its
+              // occurrences move goes in the same write (95a).
               askable = true;
+              updateSent = true;
               const savedWhole = await updateEvent(
                 {
-                  ...row,
-                  // What the copy repeats by from its cut on — its rule moved
-                  // with a new date (decision 189) — and its deleted
-                  // occurrences, carried along with a new date, time or kind
-                  // as the anchor's are (decision 152). The zones go with it.
-                  ...tailSeriesFor({
-                    master: current,
-                    endsByDate: endsByDateOf(calendars.find((c) => c.id === current.calendar_id)),
-                    cutoffIso: anchorIso,
-                    plan: splitPlan,
-                    tail: { start: row.start, all_day: row.all_day },
-                    opened: anchorIso,
-                  }),
+                  ...carried.row,
                   send_invitations: false,
+                  ...(carried.shiftMinutes !== 0
+                    ? { occurrence_shift_minutes: carried.shiftMinutes }
+                    : {}),
                   ...(agreed ? { accepts_exception_loss: true } : {}),
                 },
                 target.calendar_id,
               );
               askable = false;
+              sayZones();
               noteBack(savedWhole, target.calendar_id);
               // Under the id the save left it, as above.
               const wholeId = seriesIdAfterSave(target, savedWhole);
@@ -735,27 +796,20 @@ export function EventGroupCarryDialog({
               created.push({
                 calendar_id: target.calendar_id,
                 event_id: wholeId,
-                title: row.title,
-                starts_at: row.start,
+                title: carried.row.title,
+                starts_at: carried.row.start,
               });
             } else {
-              splitAt = anchorIso;
-              // Decided before anything is written: the copy's rule, moved
-              // with a new date (decision 189), and its deleted occurrences,
-              // carried along with a new date, time or kind as the anchor's
-              // are (decision 152).
-              const tailSeries = tailSeriesFor({
-                master: current,
-                endsByDate: endsByDateOf(calendars.find((c) => c.id === current.calendar_id)),
-                cutoffIso: anchorIso,
-                plan: splitPlan,
-                tail: { start: row.start, all_day: row.all_day },
-                opened: anchorIso,
-              });
+              splitAt = carried.cut;
+              // Its new series from the cut: what it repeats by from there,
+              // its deleted occurrences carried along (decisions 152, 189),
+              // and its zones, decided before anything is written. Asked for
+              // field by field: the row carries the copy's own id.
+              const { row } = carried;
               const written = await wait(
                 createsInSteps(
                   calendars.find((c) => c.id === target.calendar_id),
-                  tailSeries.recurrence,
+                  row.recurrence,
                 ),
                 () => writeSeriesSplit(
                   {
@@ -770,7 +824,9 @@ export function EventGroupCarryDialog({
                           start: row.start,
                           end: row.end,
                           all_day: row.all_day,
-                          ...tailSeries,
+                          recurrence: row.recurrence,
+                          tzid: row.tzid,
+                          end_tzid: row.end_tzid,
                           // The copy keeps its own: what travels is what the
                           // appointment IS.
                           color_label: current.color_label,
@@ -792,7 +848,7 @@ export function EventGroupCarryDialog({
                       const cut = await updateEvent(
                         {
                           ...current,
-                          recurrence: { ...currentRecurrence, rrule: headRule },
+                          recurrence: { exceptions: [], ...current.recurrence, rrule: headRule },
                           // The copies are the user's own bookkeeping — the invite
                           // went out from the anchor, and telling every copy's
                           // attendees again would mail them twice.
@@ -806,10 +862,11 @@ export function EventGroupCarryDialog({
                     removeTail: (tail) =>
                       deleteEventById(tail.id, tail.calendar_id, false),
                   },
-                  splitPlan,
+                  carried.plan,
                 ),
               );
               const tail = written.tail;
+              sayZones();
               // Written, but the copy's old series may still run through the
               // cut (145): the new row is real, so it counts and is grouped, and
               // the doubt is said instead of offering to write it again.
@@ -817,7 +874,7 @@ export function EventGroupCarryDialog({
                 unsure.push(
                   t('dialogs.eventGroupCarry.unsureCut', {
                     calendar: calendarName(target.calendar_id),
-                    date: cutoffDay(anchorIso, i18n.language),
+                    date: cutoffDay(carried.cut, i18n.language),
                   }),
                 );
               }
@@ -1290,9 +1347,10 @@ export function EventGroupCarryDialog({
           </FocusableNote>
         ))}
 
-      {/* The copies that will not get the zone, or have no occurrence there
-          (K11), each with its reason (146a), before the user decides — as
-          the read-only ones below. */}
+      {/* The copies that will not get the zone, have no occurrence there
+          (K11) or from the cut on, or have a rule that cannot move with the
+          tail (3.9d), each with its reason (146a), before the user decides —
+          as the read-only ones below. */}
       {!outcome &&
         !nothingToCarry &&
         zoneReasons.map((reason) => (
@@ -1324,9 +1382,9 @@ export function EventGroupCarryDialog({
         </FocusableNote>
       ))}
 
-      {/* The copies that did not get the zone, or had no occurrence there
-          (K11), as the passes said them: never offered again, so named
-          here. */}
+      {/* The copies that did not get the zone, had no occurrence there
+          (K11) or from the cut on, or whose rule cannot move (193), as the
+          passes said them: never offered again, so named here. */}
       {zoneNotes.map((note) => (
         <FocusableNote key={note} className="form__hint form__hint--warning">
           {note}

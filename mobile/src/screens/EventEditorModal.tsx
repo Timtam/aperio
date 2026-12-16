@@ -256,9 +256,11 @@ import {
   occurrenceCopiesBeforeOffer,
   occurrenceOffer,
   seriesAllDayOf,
+  futureCopiesBeforeOffer,
   zonesAroundSave,
   deviceZoneFacts,
   type CopyZonesAsked,
+  type FutureCopiesAsked,
   type OccurrenceCopiesAsked,
   type CarryableFields,
   type CarryScope,
@@ -1434,14 +1436,11 @@ export default function EventEditorModal({
         const { group, anchor } = held;
         const cals = await listCalendars();
         const fieldsOf = (ev: CalendarEvent): CarryableFields => {
-          // The event's own zones travel for "Ganze Serie" (a single's save
-          // is one, 3.9a: E12, E7, T10) and for "Nur diesen Termin" (3.9c:
-          // K5, E11, K12); the tail carries them in its own step of 3.9 and
-          // none until then. Mirrors the desktop.
-          const zone =
-            scope === 'series' || scope === 'occurrence'
-              ? carriedZoneOf(ev, cals.find((c) => c.id === ev.calendar_id))
-              : undefined;
+          // The event's own zones travel in every scope: "Ganze Serie" (a
+          // single's save is one, 3.9a: E12, E7, T10), "Nur diesen Termin"
+          // (3.9c: K5, E11, K12) and "Diesen und alle folgenden" (3.9d: E7,
+          // T10, K12 in the tail). Mirrors the desktop.
+          const zone = carriedZoneOf(ev, cals.find((c) => c.id === ev.calendar_id));
           return {
             title: ev.title,
             start: ev.start,
@@ -1591,6 +1590,28 @@ export default function EventEditorModal({
           // else changed: there is nothing to ask (3.9c).
           if (occurrenceOffer(plan, occurrences, after).silent) return false;
         }
+        // "Diesen und alle folgenden" (3.9d): what it does to each copy from
+        // the cut, asked before the question, so that it names a copy with
+        // no occurrence from there, or whose rule cannot move, once, and the
+        // ones that do not get the zones with their reason. Every other copy
+        // is cut all the same, so there is always something to ask. Mirrors
+        // the desktop.
+        let future: FutureCopiesAsked | null = null;
+        if (scope === 'future' && occurrenceIso) {
+          const cutoffIso = occurrenceIso;
+          future = await futureCopiesBeforeOffer({
+            plan,
+            cutoffIso,
+            before,
+            after,
+            repeats,
+            calendarOf: (id) => cals.find((c) => c.id === id),
+            read: getEventById,
+            rowsOf: async (copy) => (await readSeriesRows(copy, cutoffIso, getSeriesRows)).rows,
+            today: new Date().toISOString(),
+            device: deviceZoneFacts(deviceZone, []),
+          });
+        }
         // The question itself, in a native alert, before the carry screen
         // opens (Toni, 2026-11-30: the question native, the screen only for
         // the report). No: the save stands on its own, and the editor closes
@@ -1598,11 +1619,20 @@ export default function EventEditorModal({
         // the same.
         const question = carryQuestion({
           plan,
-          offer: carryOfferOf(plan, scope, zoneMove != null, zoneVerdicts, copyZones, after, occurrences),
+          offer: carryOfferOf(
+            plan,
+            scope,
+            zoneMove != null,
+            zoneVerdicts,
+            copyZones,
+            after,
+            occurrences,
+            future,
+          ),
           scope,
           // A single's or an occurrence's edge without a zone is on the
-          // device's clock (E10).
-          ...carryZonesNamed({ zoneMove, copyZones, occurrences, after }),
+          // device's clock (E10), and so is a tail's whose rule was cleared.
+          ...carryZonesNamed({ zoneMove, copyZones, occurrences, future, after }),
           calendarName: (id) => cals.find((c) => c.id === id)?.name ?? id,
           t,
         });
@@ -1656,6 +1686,7 @@ export default function EventEditorModal({
           zoneVerdicts,
           copyZones,
           occurrences,
+          future,
           followUp,
         });
         return true;
@@ -3017,7 +3048,7 @@ export default function EventEditorModal({
           // The other copies have a series each, so carrying this means splitting
           // theirs at the same point — not updating a row. A tail moved onto a
           // clock picked for it offers no carry until the copies can be asked
-          // how they take it (137a, 3.9): the carry would write start and end
+          // how they take it (137a, 3.9d-2): the carry would write start and end
           // without zone and rule. One without a zone only because its
           // calendar keeps none was never picked, and carries as before.
           // Mirrors the desktop.

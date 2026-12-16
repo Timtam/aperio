@@ -731,9 +731,20 @@ neuer Termin in ihrem Kalender bekommt, und Aperio nennt diese Zeitzone.
 Bei **diesem und allen folgenden** wird die Serie jeder Kopie an derselben Stelle
 geteilt — die früheren Vorkommen bleiben unangetastet, die späteren tragen die
 Änderung. Läuft eine Kopie in einem anderen Takt (zweiwöchentlich gegen
-wöchentlich), wird sie an ihrem eigenen nächsten Vorkommen geteilt; hat sie ab
-dort keines mehr, wird sie genannt statt still übergangen, und hat sie davor
-keines, wird sie als Ganzes geändert statt geteilt.
+wöchentlich), wird sie an ihrem eigenen nächsten Vorkommen geteilt, und hat
+sie davor keines, wird sie als Ganzes geändert statt geteilt. Eine Kopie, die
+ab dort kein Vorkommen mehr hat oder deren Wiederholung nicht mit dem neuen
+Datum oder der neuen Uhrzeit wandern kann, wird einmal genannt, bevor Sie
+entscheiden, und bleibt, wie sie ist. Jede andere Kopie wird so geändert, auch
+wo sonst nichts von der Änderung für sie gilt, damit sie bei der Verabredung
+bleibt. Eine allein geänderte Zeitzone am Ende geht an die späteren Vorkommen
+jeder Kopie. Geben Sie ganztägigen Vorkommen eine Uhrzeit, bekommen die Kopien
+deren Zeitzonen mit den Uhrzeiten, wie bei der ganzen Serie (siehe oben). Eine
+Kopie, die die Zeitzonen nicht nehmen kann, bekommt die übrigen Änderungen ohne
+die Zeitzonen, und Aperio nennt sie mit dem Grund, bevor Sie entscheiden. Eine
+Serie, die so eine Uhrzeit bekäme, bleibt dann ganztägig und bekommt nur Titel,
+Ort und Beschreibung; eine Kopie, die ein einzelner Termin ist, bekommt ihre
+Uhrzeiten.
 
 Der Dialog sagt jedes Mal dazu, welche Vorkommen betroffen sind. Und wo ein
 Umfang NEUE Einträge erzeugt, werden die anschließend wieder miteinander
