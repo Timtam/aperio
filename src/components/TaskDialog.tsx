@@ -549,10 +549,14 @@ export function TaskDialog({
         draftSubtasksRef.current.length === 0 &&
         newSubtaskTitleRef.current === '');
     if (!pristine) return;
+    // A form back on its baseline may still have left other lists in this
+    // opening, so what it held there stays; a reset that moves it to
+    // another list leaves this one, like the list field.
+    if (!firstHydrate && formRef.current.listId !== initialState.listId) {
+      assigneesLeftOn.current.set(formRef.current.listId, formRef.current.assignees);
+    }
     appliedInitialRef.current = initialState;
     setForm(initialState);
-    // Back to the baseline: no list was left in it yet.
-    assigneesLeftOn.current.clear();
       // Whatever the prefill put on top of the baseline is gone with it, so
       // it has to be allowed to land again. Without this the prefill latched
       // itself off after its first run and a SECOND reset simply won.

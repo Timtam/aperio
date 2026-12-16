@@ -114,6 +114,7 @@ afterEach(() => {
   members.answers = [];
   members.reset();
   TASKS.rows = [];
+  STORE.taskLists = [SHARED, OTHER, LOCAL];
 });
 
 async function open(listId: string) {
@@ -348,6 +349,41 @@ describe('TaskDialog → "Assigned to"', () => {
     const back = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
     await waitFor(() => expect(back.querySelector('option[value="3"]')).not.toBeNull());
     expect(chip('bob')).toBeNull();
+  });
+
+  it('keeps what the form held on a list it left through a catalog refresh', async () => {
+    // Back on its baseline, the form reads as untouched, and a background
+    // refresh of the list catalog resets it. The people picked on Arbeit
+    // before coming back still return there.
+    members.answers = [...byList(), byList()[1]];
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [{ id: '3', name: 'bob', email: null }],
+      reminders: [],
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const dialog = () => <TaskDialog isOpen onClose={() => {}} task={task} />;
+    const view = render(dialog());
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="5"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: '5' } });
+    await screen.findByRole('button', { name: /carol entfernen|remove carol/i });
+    fireEvent.change(list, { target: { value: 'list-shared' } });
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+
+    STORE.taskLists = [...STORE.taskLists];
+    view.rerender(dialog());
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    await screen.findByRole('button', { name: /carol entfernen|remove carol/i });
   });
 
   it('says any other failure too, with what the host said', async () => {
