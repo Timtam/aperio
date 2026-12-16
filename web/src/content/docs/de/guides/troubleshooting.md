@@ -578,7 +578,8 @@ Foto oder die Mitglieder einer Gruppe. Scheitert nach dem ersten ein
 späterer Schritt, weil der Anbieter ausgelastet ist, die Verbindung abbricht
 oder er ihn ablehnt, steht das Element, aber nicht alles daran. Aperio sagt
 dann, dass die Änderung nur zum Teil gespeichert ist, bei welchem Schritt sie
-abbrach, etwa beim Speichern der Personen oder des Abschnitts, und warum. Was
+abbrach, etwa beim Speichern der Personen oder beim Einordnen in einen
+Abschnitt, und warum. Was
 nach diesem Schritt kam, fehlt ebenfalls. Die Meldung lässt sich nur schließen:
 Erneutes Speichern legte das Element ein zweites Mal an. Die Ansicht lädt neu
 und zeigt, was beim Anbieter steht.

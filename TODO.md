@@ -855,6 +855,14 @@ Vorschläge sind nicht aufgenommen.
       später noch einmal“. Gemeint ist zweierlei: das Original nicht noch
       einmal verschieben, die übrigen Unteraufgaben später nachholen; wie,
       sagt der Satz nicht. Aus Prüfrunde 2 von #308 (2026-12-16).
+- [ ] **Abhaken: abgelehnte Aufgabe neben verlorener Antwort verliert den
+      Ablehnungsgrund.** Lehnt der Anbieter das Abhaken einer Aufgabe ab
+      (etwa fehlende Rechte) und geht bei einer mitgeschriebenen Aufgabe der
+      Familie die Antwort verloren, sagt `failureOfWrites` den verlorenen
+      Fehler („die Verbindung zum Anbieter ist gescheitert“), nicht die
+      Ablehnung: „nichts geändert“ darf es nicht heißen, weil die andere
+      Aufgabe angekommen sein kann. Ein Satz, der beides nennt, fehlt.
+      Gefunden in Prüfrunde 2 von #309.
 - [ ] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
       Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
       ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
@@ -5239,8 +5247,14 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Entwurf nach einem Verschieben sagt den Satz zum Verschieben zuerst,
       und ein Entwurf, der aus anderem Grund nur zum Teil steht, nennt diesen
       Grund. Prüfrunde 1: Sammel-Schreiben, von denen keines sicher ankam,
-      sagen wieder den Fehler selbst; Ziehen eines Termins sagt „vielleicht
-      in beiden Kalendern“ nur, wo das sein kann. Offen davon:
+      sagen den Fehler, der angekommen sein kann, selbst (nur ein
+      ausgelasteter erster Fehler daneben bleibt wie seit 277 „zum Teil
+      gespeichert“); Ziehen eines Termins sagt „vielleicht in beiden
+      Kalendern“ nur, wo das sein kann. Prüfrunde 2: Was ein anderes Element
+      (Familie, Unteraufgaben) nur zum Teil speicherte, steht unter dem
+      eigenen Schritt; `status` nennt keinen Teil mehr; Teilnamen als ganze
+      Wendungen; keine Klammern in Klammern; ein Lesefehler nach dem
+      Verschieben nennt seinen Text. Offen davon:
       Auslastung doppelt beim Verschieben, Vikunjas stumme Schritte beim
       Bearbeiten (eigene Punkte oben). Tests `eventWriteError.test.ts`,
       `TaskDialog.assignees.test.tsx`, Rust `error.rs`, Vikunja; DESIGN

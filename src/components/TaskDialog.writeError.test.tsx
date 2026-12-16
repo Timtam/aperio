@@ -221,7 +221,7 @@ describe('TaskDialog → a save that failed', () => {
     create();
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(
-      '„Einkaufen“ wurde angelegt, die Unteraufgabe „Milch“ aber nur zum Teil, denn der Anbieter hat den Zugang abgelehnt (HTTP 403); prüfe sie. Die Unteraufgabe „Brot“ wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an.',
+      '„Einkaufen“ wurde angelegt, die Unteraufgabe „Milch“ aber nur zum Teil, denn der Anbieter hat den Zugang abgelehnt (HTTP 403). Prüfe die Unteraufgabe. Die Unteraufgabe „Brot“ wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an.',
     );
     expect(alert.textContent).not.toMatch(/ausgelastet/);
     expect(screen.getByText('Brot')).toBeTruthy();
@@ -240,7 +240,8 @@ describe('TaskDialog → a save that failed', () => {
     create();
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(
-      '„Einkaufen“ wurde angelegt. Die Unteraufgabe „Milch“ wurde vielleicht auch angelegt; prüfe sie (',
+      '„Einkaufen“ wurde angelegt. Ob auch die Unteraufgabe „Milch“ angelegt wurde, ist unklar, denn die ' +
+        'Verbindung zum Anbieter ist gescheitert (timed out). Prüfe die Unteraufgabe.',
     );
     expect(alert.textContent).toContain(
       'Die Unteraufgabe „Brot“ wurde danach nicht mehr angelegt. Du bearbeitest jetzt die angelegte Aufgabe; Speichern legt die Unteraufgabe mit an.',
@@ -257,8 +258,8 @@ describe('TaskDialog → a save that failed', () => {
     await openNew(vi.fn());
     addDraft('Milch');
     create();
-    const note = await screen.findByText(/wurde vielleicht auch angelegt/);
-    expect(note.textContent).toContain('„Einkaufen“ wurde angelegt. Die Unteraufgabe „Milch“');
+    const note = await screen.findByText(/angelegt wurde, ist unklar/);
+    expect(note.textContent).toContain('„Einkaufen“ wurde angelegt. Ob auch die Unteraufgabe „Milch“');
     expect(screen.queryByRole('button', { name: 'Anlegen' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
     expect(createCalls()).toHaveLength(2);

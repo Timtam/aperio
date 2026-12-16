@@ -123,6 +123,19 @@ impl Error {
         )))
     }
 
+    /// A save whose `step` failed after an earlier request had landed, for a
+    /// cause known only as text — a read whose error crossed the plugin
+    /// boundary as a string: partly saved, the text behind the step, so it
+    /// never reads as a busy provider (review round 2 of #309). Without a
+    /// text it is [`Self::partly_saved`].
+    pub fn partly_saved_said(step: &str, text: &str) -> Self {
+        let text = text.trim();
+        if text.is_empty() {
+            return Self::partly_saved(step);
+        }
+        Self::Network(crate::WriteLeftover::PartlySaved.message(&format!("{step} {text}")))
+    }
+
     /// Whether a task's save stands in part WITH its status: partly saved
     /// (decision 277) at a step after the fields other than [`STATUS_STEP`].
     /// A check-off that ends so completed the task at the provider, and what
@@ -256,17 +269,13 @@ pub fn is_auth_shaped(error: &str) -> bool {
 /// ([`Error::status_landed`]).
 pub const STATUS_STEP: &str = "status";
 
-/// The steps whose part a surface names when a save stands without it
+/// The steps a surface names as where a save made in part stopped
 /// (`PARTLY_SAVED_PART_KEYS` in shared/eventWriteError.ts reads the same
-/// words): a task's people, section, parent and status, and a contact group's
-/// members. Any other step reads as "partly saved" alone.
-pub const PARTLY_SAVED_PARTS: [&str; 5] = [
-    ASSIGNEES_STEP,
-    SECTION_STEP,
-    PARENT_STEP,
-    STATUS_STEP,
-    MEMBERS_STEP,
-];
+/// words): a task's people, section and parent, and a contact group's
+/// members. Any other step reads as "partly saved" alone — [`STATUS_STEP`]
+/// too, which stands for a request before the status as well while the
+/// status is still due (Todoist's section move; review round 2 of #309).
+pub const PARTLY_SAVED_PARTS: [&str; 4] = [ASSIGNEES_STEP, SECTION_STEP, PARENT_STEP, MEMBERS_STEP];
 
 /// The step that writes a task's people after its fields.
 pub const ASSIGNEES_STEP: &str = "assignees";
@@ -376,6 +385,17 @@ mod tests {
     /// A status lands with the fields whatever the cause of a later step,
     /// and never when the status step itself failed: the step is the first
     /// word of the detail.
+    #[test]
+    fn a_cause_known_only_as_text_never_reads_as_busy() {
+        let said = Error::partly_saved_said("read-back", "HTTP 404: gone");
+        assert_eq!(said.message(), "partly-saved: read-back HTTP 404: gone");
+        assert!(said.is_partly_saved());
+        assert_eq!(
+            Error::partly_saved_said("read-back", "  ").message(),
+            "partly-saved: read-back"
+        );
+    }
+
     #[test]
     fn the_step_is_read_before_the_cause() {
         let busy = Error::provider_busy(BusyDetail::RateLimit);

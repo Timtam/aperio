@@ -379,7 +379,9 @@ them through `cal_core` and never writes the token text itself.
 - **A save of several requests** whose later request fails after an earlier
   one landed goes through `Error::after_landed(step)`: whatever the cause,
   it becomes the leftover `partly-saved: <step>`, with the cause's code and
-  text behind the step for anything but a busy answer, and the surfaces
+  text behind the step for anything but a busy answer (an error that is
+  already a leftover, `created-may-stand` or `partly-saved`, passes through
+  unchanged), and the surfaces
   close the editor with a sentence saying why. Never return a refusal there:
   the surfaces read it as "nothing was changed" and invite the user to save
   again, creating a second item. Send a follow-up request only where it

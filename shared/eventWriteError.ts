@@ -335,14 +335,39 @@ export function writeNeverLanded(err: unknown): boolean {
  * text alone.
  */
 export function afterLanded(err: unknown, step: string): CodedError {
-  if (isProviderBusy(err)) return { code: 'network', message: `partly-saved: ${step}` };
+  if (isProviderBusy(err)) return { code: 'network', message: partlySavedAt(step, null) };
   const message = errorMessageText(err);
-  if (eventWriteLeftover(err)) return { code: 'network', message };
+  const leftover = eventWriteLeftover(err);
+  if (leftover) {
+    // Another item's own save stood in part: said under this save's step,
+    // with its cause, never as where this one stopped.
+    return leftover.leftover === 'partly-saved' && OTHER_ITEMS_STEPS.has(step)
+      ? { code: 'network', message: partlySavedAt(step, leftover.cause) }
+      : { code: 'network', message };
+  }
   const code = codedError(err)?.code;
-  return {
-    code: 'network',
-    message: code == null ? `partly-saved: ${step} ${message}` : `partly-saved: ${step} ${code}: ${message}`,
-  };
+  return { code: 'network', message: partlySavedAt(step, code == null ? { message } : { code, message }) };
+}
+
+/**
+ * The steps a surface sends OTHER items' writes under after this save landed:
+ * the family's statuses (`cascade`) and the subtasks after their parent
+ * (`subtasks`). A leftover one of those items' own save gave names ITS step —
+ * a subtask's `status`, say — which would read as where this save stopped
+ * (review round 2 of #309); {@link afterLanded} says it under this step
+ * instead, keeping its cause. The core never wraps another item's save, so
+ * `cal_core::Error::after_landed` keeps a leftover's step, and the shared
+ * rows use a step of its own.
+ */
+const OTHER_ITEMS_STEPS = new Set(['cascade', 'subtasks']);
+
+/** A save made in part at `step`: busy without a cause, else the cause behind
+ *  the step (`Error::partly_saved` / `Error::partly_saved_because`). */
+function partlySavedAt(step: string, cause: { code?: string; message: string } | null): string {
+  if (cause == null) return `partly-saved: ${step}`;
+  return cause.code == null
+    ? `partly-saved: ${step} ${cause.message}`
+    : `partly-saved: ${step} ${cause.code}: ${cause.message}`;
 }
 
 /**
@@ -554,16 +579,17 @@ function causeReason(cause: { code?: string; message: string }, t: Translate): s
  * Where a save made in part stopped, by the step that failed
  * (`cal_core::PARTLY_SAVED_PARTS`, and the surfaces' own `subtasks` after a
  * moved parent and `section-color` after a new section): the sentence says
- * it stopped there, never that only that part is missing — the steps after it
- * were not sent either (Vikunja syncs the people before the section). Any
- * other step reads as "partly saved" alone: Exchange's steps have no word a
- * reader knows.
+ * it stopped there ("beim Speichern der Personen"), never that only that part
+ * is missing — the steps after it were not sent either (Vikunja syncs the
+ * people before the section). Any other step reads as "partly saved" alone:
+ * Exchange's steps have no word a reader knows, and a task's `status` stands
+ * for Todoist's section move too while the status is still due (review round
+ * 2 of #309).
  */
 const PARTLY_SAVED_PART_KEYS: Record<string, string> = {
   assignees: 'dialogs.event.writeError.part.assignees',
   section: 'dialogs.event.writeError.part.section',
   parent: 'dialogs.event.writeError.part.parent',
-  status: 'dialogs.event.writeError.part.status',
   members: 'dialogs.event.writeError.part.members',
   subtasks: 'dialogs.event.writeError.part.subtasks',
   'section-color': 'dialogs.event.writeError.part.sectionColor',

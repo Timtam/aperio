@@ -256,7 +256,7 @@ describe('ImportDialog → several appointments', () => {
       // that would say nothing was created.
       await screen.findByText(
         '1 von 2 Terminen in „Privat“ importiert. Nicht importiert: „Projektbesprechung“ ' +
-          '(der Anbieter ist gerade ausgelastet). Versuche es später noch einmal.',
+          '– der Anbieter ist gerade ausgelastet. Versuche es später noch einmal.',
       ),
     ).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();

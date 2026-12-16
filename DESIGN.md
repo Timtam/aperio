@@ -2302,10 +2302,18 @@ Ohne Rückfrage festgelegt:
   Weg zu JavaScript verliert. Ohne Ursache heißt wie seit 277: ausgelastet.
   Ein Fehler, der schon sagt, dass etwas steht (`created-may-stand`,
   `partly-saved`), bleibt, wie er ist, auch wenn ihn ein anderer Code trug.
+  Ausnahme in shared/ (Prüfrunde 2): Schreibt eine Oberfläche nach dem
+  Speichern ANDERE Elemente mit — die Familie beim Abhaken (`cascade`), die
+  Unteraufgaben nach ihrer Mutter (`subtasks`) —, nennt ein `partly-saved`
+  eines dieser Elemente dessen eigenen Schritt (etwa den `status` einer
+  Unteraufgabe). Das läse sich, als sei das bearbeitete Element dort
+  stecken geblieben; `afterLanded` sagt es darum unter dem eigenen Schritt,
+  mit der Ursache. Der Kern umhüllt nie das Speichern eines anderen
+  Elements und behält den Schritt.
   Ein Netzwerkfehler, der angekommen sein kann, zählt jetzt auch als zum
   Teil gespeichert: Auch dann steht das Element schon. Schreibt eine Aktion
-  mehrere Elemente nebeneinander (`writeAll`: Tagesstart, Abhaken einer
-  Familie), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
+  mehrere Elemente nebeneinander (`failureOfWrites`, über `writeAll` beim
+  Tagesstart, direkt beim Abhaken einer Familie), gilt das nur, wenn eines davon sicher ankam; kam keines sicher
   an, sagt sich der Fehler selbst, und zwar der erste, der angekommen sein
   kann (`failureOfWrites`, Prüfrunde 1 von #309): Ein einzelnes Abhaken,
   dessen Antwort verloren ging, ist nicht „zum Teil gespeichert“. Nur ein
@@ -2316,16 +2324,21 @@ Ohne Rückfrage festgelegt:
   den Feldern ankam. Ein Abhaken, dessen Personen danach aus anderem Grund
   scheitern, zählt damit jetzt auch als erledigt, wie bisher nur bei
   Auslastung.
-- Benannt werden die Schritte `assignees` („beim Speichern der Personen“),
-  `section` (des Abschnitts), `parent` (der übergeordneten Aufgabe), `status`
-  (des neuen Status) und `members` (der Mitglieder), als Konstanten im Kern
-  (`PARTLY_SAVED_PARTS`, dieselbe Liste in `writeOutcome.json`, gegen beide
-  Seiten geprüft), dazu die Schritte der Oberflächen `subtasks` (der übrigen
-  Unteraufgaben) und `section-color` (der Farbe). Der Satz sagt, wo es
+- Benannt werden die Schritte `assignees` („Sie brach beim Speichern der
+  Personen ab“), `section` (beim Einordnen in den Abschnitt), `parent` (beim
+  Einordnen unter die übergeordnete Aufgabe) und `members` (beim Speichern
+  der Mitglieder), als Konstanten im Kern (`PARTLY_SAVED_PARTS`, dieselbe
+  Liste in `writeOutcome.json`, gegen beide Seiten geprüft), dazu die
+  Schritte der Oberflächen `subtasks` (bei den übrigen Unteraufgaben) und
+  `section-color` (beim Speichern der Farbe). Ganze Wendungen statt
+  Hauptwörtern, weil „beim Speichern der übergeordneten Aufgabe“ klang, als
+  sei die Mutter gespeichert worden (Prüfrunde 2). Der Satz sagt, wo es
   abbrach, nie, dass nur dieser Teil fehle: Was nach dem Schritt kam, fehlt
   auch (Vikunja schreibt die Personen bei jedem Bearbeiten vor Abschnitt und
-  Eltern; Todoist nennt ein gescheitertes Verschieben `status`, solange der
-  Status noch aussteht; Prüfrunde 1). Vikunja und
+  Eltern; Prüfrunde 1). `status` nennt keinen Teil: Todoist meldet unter
+  ihm auch ein gescheitertes Verschieben in einen Abschnitt, solange der
+  Status noch aussteht, und dann fehlt der Abschnitt mit (Prüfrunde 2).
+  Vikunja und
   Todoist nennen den Abschnitts-Schritt dafür `section` statt `move`, Google
   den Eltern-Schritt `parent` statt `move`. Alle anderen Schritte sagen nur
   „nur zum Teil gespeichert“: `photo` etwa kann beim Entfernen halb
@@ -2344,15 +2357,25 @@ Ohne Rückfrage festgelegt:
   Wiederholen nicht, und „sie“ hatte kein klares Bezugswort (Prüfrunde 1).
   Bettet ein Rahmen den Grund ein („… konnte nicht …: Grund“), heißt er „die
   Änderung ist nur zum Teil gespeichert, denn …“, ohne Klammern in
-  Klammern.
+  Klammern. Aus demselben Grund setzen die älteren Rahmen, die einen Grund
+  in Klammern einbetteten, ihn jetzt mit „denn“ (eine Unteraufgabe, die
+  vielleicht steht; ein neuer Serienteil oder eine Einzelkopie, die
+  vielleicht doppelt steht) bzw. mit Gedankenstrich (die Liste nicht
+  importierter Termine): Die Gründe in Worten tragen den Text des Anbieters
+  selbst in Klammern (Prüfrunde 2).
 - Ein Entwurf einer Unteraufgabe, der aus anderem Grund als Auslastung nur
   zum Teil steht, nennt diesen Grund („… die Unteraufgabe „Milch“ aber nur
-  zum Teil, denn der Anbieter hat den Zugang abgelehnt (…); prüfe sie …“,
-  `draftPartlyWhyThenRest`); nur ein ausgelasteter sagt „ausgelastet“.
+  zum Teil, denn der Anbieter hat den Zugang abgelehnt (…). Prüfe die
+  Unteraufgabe. …“, `draftPartlyWhyThenRest`); nur ein ausgelasteter sagt
+  „ausgelastet“. „Prüfe die Unteraufgabe“ statt „prüfe sie“: Nach dem Grund
+  läge „die Verbindung“ näher (Prüfrunde 2).
 - Ziehen eines Termins in einen anderen Kalender sagt „vielleicht in beiden
   Kalendern“ (`moveMayStand`) nur bei `created-may-stand`; ein verschobener
   Termin, dessen Bearbeiten danach nur zum Teil ankam, sagt seinen eigenen
-  Satz (Prüfrunde 1).
+  Satz (Prüfrunde 1). Ließ sich der verschobene Termin danach nicht zurück
+  lesen, trägt der Fehler den Text dieses Lesefehlers als Grund
+  (`Error::partly_saved_said`), statt als Auslastung zu klingen
+  (Prüfrunde 2).
 - Scheitert in einem Editor nach einem Verschieben ein Entwurf einer
   Unteraufgabe, sagt er zuerst den Satz zum Verschieben (`makeDrafts`
   bekommt ihn mit); am Handy auch, wenn nach dem Speichern ein späterer

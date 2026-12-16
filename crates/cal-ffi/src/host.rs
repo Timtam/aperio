@@ -3773,7 +3773,12 @@ impl Host {
                                     error = landed.read_error.as_deref().unwrap_or(""),
                                     "the moved event could not be read back"
                                 );
-                                Err(cal_core::Error::partly_saved("read-back"))
+                                // The read's own error, in words, never as a busy
+                                // provider (review round 2 of #309).
+                                Err(cal_core::Error::partly_saved_said(
+                                    "read-back",
+                                    landed.read_error.as_deref().unwrap_or(""),
+                                ))
                             }
                         };
                         self.invalidate_events_cache(&previous);

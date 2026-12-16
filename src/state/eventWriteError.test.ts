@@ -410,10 +410,16 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       new Error("Calling the 'updateTaskJson' function has failed\n→ Caused by: partly-saved: assignees"),
       new Error('created-may-stand: time'),
     ]) {
-      const after = afterLanded(err, 'cascade');
+      const after = afterLanded(err, 'photo');
       expect(eventWriteLeftover(after), String(err)).not.toBeNull();
       expect(writeErrorMessage(after, t)).toBe(writeErrorMessage(err, t));
     }
+    // Another item's, under a surface's step for other items, is read
+    // through the wrapper too, and said under that step (round 2 of #309).
+    const wrapped = new Error(
+      "Calling the 'updateTaskJson' function has failed\n→ Caused by: partly-saved: assignees",
+    );
+    expect(eventWriteLeftover(afterLanded(wrapped, 'cascade'))?.step).toBe('cascade');
   });
 
   it('reads when a task save completed its status as the core does (277)', () => {
@@ -436,7 +442,7 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
     // Busy after a landed request reads as the partly-saved sentence, with
     // the part a known step writes.
     expect(writeErrorMessage(afterLanded(command('forbidden', 'provider-busy: http-429'), 'subtasks'), t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der übrigen Unteraufgaben ab, ' +
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach bei den übrigen Unteraufgaben ab, ' +
         'weil der Anbieter gerade ausgelastet ist. Prüfe, was angekommen ist, und versuche den Rest ' +
         'später noch einmal.',
     );
@@ -472,29 +478,69 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       cause: { code: 'auth', message: 'token refused' },
     });
     expect(writeStatusLanded(ios)).toBe(false);
+    // The status step names no part: Todoist files a failed section move
+    // under it while the status is still due (review round 2 of #309).
+    expect(writeErrorMessage(ios, t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: der Anbieter hat den Zugang abgelehnt ' +
+        '(token refused). Prüfe, was angekommen ist.',
+    );
     // A surface's own error without a code keeps its text as the cause.
     const own = afterLanded(new Error('Vikunja HTTP 403: nope'), 'parent');
     expect(own).toEqual({ code: 'network', message: 'partly-saved: parent Vikunja HTTP 403: nope' });
     expect(writeErrorMessage(own, t)).toBe(
-      'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern der übergeordneten Aufgabe ab. ' +
+      'Die Änderung ist nur zum Teil gespeichert: Sie brach beim Einordnen unter die übergeordnete Aufgabe ab. ' +
         'Grund: Vikunja HTTP 403: nope. Prüfe, was angekommen ist.',
     );
     // In English too.
     const english = (k: string, v?: Record<string, unknown>) =>
       i18n.getFixedT('en')(k, v as never) as unknown as string;
     expect(writeErrorMessage(afterLanded(command('auth', 'token refused'), 'section'), english)).toBe(
-      'The change was only partly saved: it stopped when saving the section. Reason: the provider ' +
+      'The change was only partly saved: it stopped when placing it in the section. Reason: the provider ' +
         'refused access (token refused). Check what got through.',
     );
+  });
+
+  it("says another item's save left in part under this save's step, with its cause (round 2 of #309)", () => {
+    // A subtask's Todoist close lost its answer in the family's cascade: its
+    // `status` step would read as the edited task's own.
+    const child = command('network', 'partly-saved: status network: reset');
+    expect(afterLanded(child, 'cascade')).toEqual({
+      code: 'network',
+      message: 'partly-saved: cascade network: reset',
+    });
+    expect(writeErrorMessage(afterLanded(child, 'cascade'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
+        '(reset). Prüfe, was angekommen ist.',
+    );
+    // A moved subtask whose own parent link met a busy provider: the subtasks,
+    // never "the parent task".
+    expect(afterLanded(command('network', 'partly-saved: parent'), 'subtasks')).toEqual({
+      code: 'network',
+      message: 'partly-saved: subtasks',
+    });
+    // A cause without a code keeps its text.
+    expect(
+      afterLanded(command('network', 'partly-saved: parent Vikunja HTTP 403: nope'), 'subtasks').message,
+    ).toBe('partly-saved: subtasks Vikunja HTTP 403: nope');
+    // A later step of the same item keeps the leftover's own step, as the
+    // core does; a series that may stand is never re-stepped.
+    expect(afterLanded(command('network', 'partly-saved: members'), 'photo')).toEqual({
+      code: 'network',
+      message: 'partly-saved: members',
+    });
+    expect(afterLanded(command('network', 'created-may-stand: time'), 'subtasks')).toEqual({
+      code: 'network',
+      message: 'created-may-stand: time',
+    });
   });
 
   it('says where a save stopped for every step the core names (PARTLY_SAVED_PARTS)', () => {
     // The fixture's words are the core's constants (checked in error.rs):
     // a renamed step in either language fails here.
-    expect(outcome.partly_saved_parts.length).toBeGreaterThanOrEqual(5);
+    expect(outcome.partly_saved_parts.length).toBeGreaterThanOrEqual(4);
     for (const step of outcome.partly_saved_parts) {
       const said = writeErrorMessage(afterLanded(command('auth', 'no'), step), t);
-      expect(said, step).toMatch(/^Die Änderung ist nur zum Teil gespeichert: Sie brach beim Speichern .+ ab\./);
+      expect(said, step).toMatch(/^Die Änderung ist nur zum Teil gespeichert: Sie brach .+ ab\./);
       expect(said, step).not.toContain('{{');
     }
   });
