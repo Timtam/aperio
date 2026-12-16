@@ -4428,8 +4428,8 @@ DESIGN-event-groups.md sagen es. Ohne Rückfrage festgelegt (Toni kann es
     Zone; ohne sie geschrieben, stünden ihre Termine um den Abstand der
     beiden Zonen daneben. So hält es auch eine ganztägige Serie mit neuen
     Uhrzeiten (K12).
-  - **Der Satz zu den Tagen ist der der ganzen Serie** („Bei 2 Kopien rücken
-    die Termine dabei einen Tag vor.“), gezählt über die Kopien, die die
+  - **Der Satz zu den Tagen ist der der ganzen Serie** („Bei 2 Kopien liegen
+    die Termine danach einen Tag früher.“), gezählt über die Kopien, die die
     Zone bekommen.
   - **Die Editoren geben den Wechsel dem Dialog auch beim Rest mit,** nicht
     nur mit den Urteilen der ganzen Serie, damit der Dialog jede Kopie beim

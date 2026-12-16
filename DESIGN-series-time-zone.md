@@ -1243,8 +1243,11 @@ Frage liest Aperio jede beschreibbare Kopie und fragt den Kern
   an einem anderen Tag landete auf ihrem ersten Tag oder endete vor seinem
   Beginn (Prüfrunde 1 von Teil 4). Ändert sich kein Textfeld, wird sie nicht
   geschrieben.
-- Die Frage sagt, um wie viele Tage die Termine der Kopien rücken (138a:
-  „vor“ ist früher) und wie viele Kopien die Zone nicht bekommen. Kann keine
+- Die Frage sagt, um wie viele Tage die Termine der Kopien früher oder
+  später liegen („Bei einer Kopie liegen die Termine danach einen Tag
+  früher.“) und wie viele Kopien die Zone nicht bekommen. Bis 2026-12-16
+  hieß es wie im Knopf aus 138a „rücken … vor“ und „zurück“; „vor“ ließ
+  sich auch als „später“ lesen (Toni, 2026-12-16). Kann keine
   Kopie etwas bekommen, bleibt nur „Schließen“.
 
 Eine Zonenänderung ohne Antwort des Kerns bietet weiter keine Mitnahme an

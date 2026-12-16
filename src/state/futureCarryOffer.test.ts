@@ -281,7 +281,7 @@ describe('futureOffer after a zone picked for the tail (3.9d-2: K5, K8, K13)', (
       calendarName,
       t: de,
     });
-    expect(offerMessage).toContain('Bei 2 Kopien rücken die Termine dabei einen Tag vor.');
+    expect(offerMessage).toContain('Bei 2 Kopien liegen die Termine danach einen Tag früher.');
     expect(offerMessage).toContain('Eine Kopie bekommt die Zeitzone nicht.');
     expect(zoneReasons[0]).toMatch(/^Die Kopie in Verein bekommt die Zeitzone nicht: .*\. Ihre Zeiten bleiben\.$/);
     expect(zoneReasons).toContain('Die Kopie in d ist dort keine Serie; die Zeitzone gilt für sie nicht.');
