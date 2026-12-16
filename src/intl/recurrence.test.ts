@@ -612,8 +612,9 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
   // Stufe 3: kleine Reste“, R2). Before, the first formatter's zone stayed
   // until the app started again. The runtime here is faked as browsers and
   // Node run it: a formatter keeps the zone it was built in, `Date` reads the
-  // zone of now. Time stands still at `at` until a test moves it; each test
-  // stands at its own instant, so its first read builds under its own fakes.
+  // zone of now (or `device.clock`, for a `Date` that still holds an old
+  // zone). Time stands still at `at` until a test moves it; each test stands
+  // at its own instant, so its first read builds under its own fakes.
   function runningDevice(from: string, at: string) {
     // Minutes west of UTC in winter and in summer, and the day of the year
     // (0-based month, day) summer runs from and to.
@@ -623,8 +624,9 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
       'Africa/Lagos': { winter: -60, summer: -60, from: [0, 1], to: [0, 1] },
       'Europe/Athens': { winter: -120, summer: -180, from: [2, 29], to: [9, 25] },
       'Africa/Cairo': { winter: -120, summer: -180, from: [3, 24], to: [9, 29] },
+      'Africa/Johannesburg': { winter: -120, summer: -120, from: [0, 1], to: [0, 1] },
     };
-    const device = { zone: from };
+    const device: { zone: string; clock: string | null } = { zone: from, clock: null };
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(at));
     const RealFormat = Intl.DateTimeFormat;
@@ -637,12 +639,15 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
       return Object.assign(formatter, { resolvedOptions: () => ({ ...options, timeZone: zone }) });
     }) as unknown as typeof Intl.DateTimeFormat);
     vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (this: Date) {
-      const zone = zones[device.zone];
+      const zone = zones[device.clock ?? device.zone];
       const day = [this.getUTCMonth(), this.getUTCDate()];
       const after = (a: number[], b: number[]) => a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1]);
       return after(day, zone.from) && !after(day, zone.to) ? zone.summer : zone.winter;
     });
-    return { device, built };
+    // A device formatter is built without arguments; the zone formatters the
+    // recheck reads offsets with are not counted.
+    const deviceBuilds = () => built.mock.calls.filter((call) => call.length === 0).length;
+    return { device, deviceBuilds };
   }
 
   afterEach(() => {
@@ -656,6 +661,8 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
     ['Europe/Berlin', 'Africa/Lagos', '2026-01-16T12:00:00Z'],
     // Alike on 1 January and 1 July: apart now, in April.
     ['Europe/Athens', 'Africa/Cairo', '2026-04-10T12:00:00Z'],
+    // Alike now and on 1 July, in summer: apart on 1 January.
+    ['Europe/Berlin', 'Africa/Johannesburg', '2026-07-15T12:00:00Z'],
   ])('follows the device from %s to %s at once, by the clock Date reads', (from, to, at) => {
     const { device } = runningDevice(from, at);
     expect(localTimeZone()).toBe(from);
@@ -663,18 +670,42 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
     expect(localTimeZone()).toBe(to);
   });
 
-  it('keeps one formatter while nothing changes, and finds a change the clock hides a second later', () => {
+  it('keeps one formatter while nothing changes, and finds a change the clock hides a second after the last build', () => {
     // In December, Athens and Cairo read alike now, on 1 January and on 1
-    // July; their days part from 29 March to 24 April.
-    const { device, built } = runningDevice('Europe/Athens', '2026-12-10T12:00:00Z');
+    // July; their days part from 29 March to 24 April and from 25 to 29
+    // October.
+    const { device, deviceBuilds } = runningDevice('Europe/Athens', '2026-12-10T12:00:00Z');
     expect(localTimeZone()).toBe('Europe/Athens');
     expect(localTimeZone()).toBe('Europe/Athens');
-    expect(built).toHaveBeenCalledTimes(1);
+    expect(deviceBuilds()).toBe(1);
     device.zone = 'Africa/Cairo';
     expect(localTimeZone()).toBe('Europe/Athens');
+    // Reads within the second share the formatter, and do not push the
+    // recheck on: it counts from the build.
+    vi.setSystemTime(new Date('2026-12-10T12:00:00.600Z'));
+    expect(localTimeZone()).toBe('Europe/Athens');
+    vi.setSystemTime(new Date('2026-12-10T12:00:00.999Z'));
+    expect(localTimeZone()).toBe('Europe/Athens');
+    expect(deviceBuilds()).toBe(1);
     vi.setSystemTime(new Date('2026-12-10T12:00:01Z'));
     expect(localTimeZone()).toBe('Africa/Cairo');
-    expect(built).toHaveBeenCalledTimes(2);
+    expect(deviceBuilds()).toBe(2);
+  });
+
+  it('stays on the clock Date reads when only a fresh formatter has the new zone', () => {
+    // A runtime whose `Date` still holds New York while `Intl` reads Berlin:
+    // the views place the days on New York, so the series stays there.
+    const { device } = runningDevice('America/New_York', '2026-01-20T12:00:00Z');
+    expect(localTimeZone()).toBe('America/New_York');
+    device.zone = 'Europe/Berlin';
+    device.clock = 'America/New_York';
+    vi.setSystemTime(new Date('2026-01-20T12:00:01Z'));
+    expect(localTimeZone()).toBe('America/New_York');
+    vi.setSystemTime(new Date('2026-01-20T12:00:02Z'));
+    expect(localTimeZone()).toBe('America/New_York');
+    // `Date` catches up: the series follows at once.
+    device.clock = null;
+    expect(localTimeZone()).toBe('Europe/Berlin');
   });
 });
 

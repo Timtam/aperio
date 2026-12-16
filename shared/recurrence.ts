@@ -996,16 +996,25 @@ export function localTimeZone(): string | null {
     // at once where the clock `Date` reads days on changed (the views place
     // every day by that clock, and a series of days read on another would
     // slip a day beside them), and at the latest a second after the last
-    // build, for two zones the key cannot tell apart (R2).
+    // build, for two zones the key cannot tell apart (R2). That recheck
+    // takes the fresh zone only where it reads the clock `Date` reads: on a
+    // runtime whose `Date` still holds the old zone, the series stays with
+    // the days the views place.
     const now = new Date();
     const clock = dateClockKey(now);
     const builtAgo = Math.abs(now.getTime() - deviceFormatterBuilt);
-    if (deviceFormatter === null || clock !== deviceFormatterClock || builtAgo >= DEVICE_ZONE_RECHECK_MS) {
-      deviceFormatter = new Intl.DateTimeFormat();
+    let formatter = deviceFormatter;
+    const clockMoved = clock !== deviceFormatterClock;
+    if (formatter === null || clockMoved || builtAgo >= DEVICE_ZONE_RECHECK_MS) {
+      const fresh = new Intl.DateTimeFormat();
+      if (formatter === null || clockMoved || zoneReadsClock(fresh.resolvedOptions().timeZone, now, clock)) {
+        formatter = fresh;
+      }
+      deviceFormatter = formatter;
       deviceFormatterClock = clock;
       deviceFormatterBuilt = now.getTime();
     }
-    tz = deviceFormatter.resolvedOptions().timeZone;
+    tz = formatter.resolvedOptions().timeZone;
   } catch {
     return null;
   }
@@ -1023,23 +1032,43 @@ let deviceFormatterBuilt = 0;
 
 /** How long a formatter stands without a change of the key: a render of
  *  every series on screen shares one, and a zone change the key misses is
- *  seen a second later. */
+ *  seen a second later, where `Date` reads it too. */
 const DEVICE_ZONE_RECHECK_MS = 1000;
 
 /**
  * The offsets `Date` reads now and on this year's first of January and of
  * July: cheap beside a formatter, and different for most pairs of clocks
  * that set days apart this year, also two that agree in winter or in summer
- * alone (Berlin and Lagos). Two zones that change on other days of the same
- * months (Athens and Cairo) share it for weeks; the recheck finds those.
+ * alone (Berlin and Lagos, or Berlin and Johannesburg). Two zones that
+ * change on other days of the same months share it most of the year and
+ * set days apart for weeks (Athens and Cairo, in spring and in autumn); the
+ * recheck finds those.
  */
 function dateClockKey(now: Date): string {
+  return clockProbes(now)
+    .map((at) => at.getTimezoneOffset())
+    .join(',');
+}
+
+/** The instants {@link dateClockKey} reads: now, and this year's first of
+ *  January and of July on the clock `Date` reads. */
+function clockProbes(now: Date): Date[] {
   const year = now.getFullYear();
-  return [
-    now.getTimezoneOffset(),
-    new Date(year, 0, 1).getTimezoneOffset(),
-    new Date(year, 6, 1).getTimezoneOffset(),
-  ].join(',');
+  return [now, new Date(year, 0, 1), new Date(year, 6, 1)];
+}
+
+/** Whether `zone` reads at {@link clockProbes} the offsets `Date` gave as
+ *  `clock`. A zone `Intl` cannot read never does. */
+function zoneReadsClock(zone: string, now: Date, clock: string): boolean {
+  try {
+    return (
+      clockProbes(now)
+        .map((at) => Math.round(-zoneOffsetMs(at, zone) / 60_000))
+        .join(',') === clock
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
