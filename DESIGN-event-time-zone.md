@@ -4786,13 +4786,30 @@ Ohne Rückfrage festgelegt:
 - Das Zeichen für einen Wechsel ist die Uhr von `Date`: ihr Versatz jetzt,
   am 1. Januar und am 1. Juli dieses Jahres. Die Ansichten legen jeden Tag
   nach `Date`. Liest `Date` noch die alte Zone, bleibt auch die Serie dort,
-  und beide passen zusammen. Zwei Zonen mit denselben drei Versätzen (Berlin
-  und Paris) legen die Tage dieses Jahres gleich.
-- Ein Formatierer pro Wechsel, sonst drei `Date` pro Lesen: billig neben
-  einem Formatierer für jede Serie auf dem Schirm (48a).
+  und beide passen zusammen. Zwei Zonen mit denselben drei Versätzen legen
+  die Tage dieses Jahres meist gleich (Berlin und Paris), aber nicht immer:
+  Athen und Kairo stellen in denselben Monaten an anderen Tagen um und
+  trennen sich vom 29. März bis zum 24. April.
+- Darum baut Aperio den Formatierer außerdem spätestens eine Sekunde nach
+  dem letzten Bau neu (Prüfrunde 1). Ein Bild mit vielen Serien teilt sich
+  einen; einen Wechsel, den die drei Versätze nicht zeigen, sieht es eine
+  Sekunde später.
+- Höchstens ein Formatierer pro Sekunde und pro Wechsel, sonst vier `Date`
+  pro Lesen: billig neben einem Formatierer für jede Serie auf dem Schirm
+  (48a).
 - Die Ansichten rechnen mit der neuen Zone, sobald sie neu laden (Aktualisieren,
   Blättern, ein geänderter Termin). Ein eigenes Neuladen beim Zonenwechsel
   gibt es nicht.
+
+Prüfrunde 1 von R2 (wf_87d560c6-3d6) fand nur Kleines: die Zonenpaare, die
+der Schlüssel nicht trennt (oben, jetzt durch die Neuprüfung nach einer
+Sekunde), einen Test, der die Versätze vom 1. Januar und 1. Juli nur im
+Winter prüfte, und Tests, die vom Zustand früherer Tests und von der Zone
+des Rechners abhingen. Die Tests stehen jetzt auf einer festen Zeit, jeder
+auf seiner eigenen, und prüfen jeden der drei Versätze, die Neuprüfung und
+dass ein Formatierer hält, solange sich nichts ändert. Ein mittlerer Befund
+zum iPhone traf nicht zu: Foundation setzt die Zone des Systems bei einem
+Wechsel zurück, ein neuer Formatierer liest also die neue Zone.
 
 ## Fallen, die still etwas kaputt machen würden
 

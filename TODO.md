@@ -5251,8 +5251,8 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Schirm einen bauen zu lassen (48a).
       Fund der Prüfrunde 2 von 3.1 (wf_b46385e4-f37).
       ↳ Gebaut 2026-12-16 (R2): `localTimeZone` baut den Formatierer neu,
-      wenn `Date` eine andere Uhr liest (DESIGN-event-time-zone.md, „Nach
-      Stufe 3: kleine Reste“).
+      wenn `Date` eine andere Uhr liest, und sonst spätestens nach einer
+      Sekunde (DESIGN-event-time-zone.md, „Nach Stufe 3: kleine Reste“).
 - [x] **Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit nicht ab.**
       Der Editor lehnt 02:30 am Tag der Umstellung auf Sommerzeit ab (H5,
       100a); Schnell-Hinzufügen auf beiden Geräten liest sie über `toIso`

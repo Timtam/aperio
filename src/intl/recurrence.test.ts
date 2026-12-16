@@ -612,31 +612,69 @@ describe('which stored zones a series repeats on (cal_core::series_clock)', () =
   // Stufe 3: kleine Reste“, R2). Before, the first formatter's zone stayed
   // until the app started again. The runtime here is faked as browsers and
   // Node run it: a formatter keeps the zone it was built in, `Date` reads the
-  // zone of now. Berlin and Lagos agree in winter alone.
-  it.each([
-    ['America/New_York', 'Europe/Berlin'],
-    ['Europe/Berlin', 'Africa/Lagos'],
-  ])('follows the device from %s to %s while the app runs', (from, to) => {
-    const minutesWest: Record<string, [winter: number, summer: number]> = {
-      'America/New_York': [300, 240],
-      'Europe/Berlin': [-60, -120],
-      'Africa/Lagos': [-60, -60],
+  // zone of now. Time stands still at `at` until a test moves it; each test
+  // stands at its own instant, so its first read builds under its own fakes.
+  function runningDevice(from: string, at: string) {
+    // Minutes west of UTC in winter and in summer, and the day of the year
+    // (0-based month, day) summer runs from and to.
+    const zones: Record<string, { winter: number; summer: number; from: [number, number]; to: [number, number] }> = {
+      'America/New_York': { winter: 300, summer: 240, from: [2, 8], to: [10, 1] },
+      'Europe/Berlin': { winter: -60, summer: -120, from: [2, 29], to: [9, 25] },
+      'Africa/Lagos': { winter: -60, summer: -60, from: [0, 1], to: [0, 1] },
+      'Europe/Athens': { winter: -120, summer: -180, from: [2, 29], to: [9, 25] },
+      'Africa/Cairo': { winter: -120, summer: -180, from: [3, 24], to: [9, 29] },
     };
-    let zone = from;
+    const device = { zone: from };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(at));
     const RealFormat = Intl.DateTimeFormat;
-    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(((...args: ConstructorParameters<typeof RealFormat>) => {
-      const built = zone;
+    const built = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(((
+      ...args: ConstructorParameters<typeof RealFormat>
+    ) => {
+      const zone = device.zone;
       const formatter = new RealFormat(...args);
       const options = formatter.resolvedOptions();
-      return Object.assign(formatter, { resolvedOptions: () => ({ ...options, timeZone: built }) });
+      return Object.assign(formatter, { resolvedOptions: () => ({ ...options, timeZone: zone }) });
     }) as unknown as typeof Intl.DateTimeFormat);
     vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (this: Date) {
-      const month = this.getUTCMonth();
-      return minutesWest[zone][month >= 3 && month <= 9 ? 1 : 0];
+      const zone = zones[device.zone];
+      const day = [this.getUTCMonth(), this.getUTCDate()];
+      const after = (a: number[], b: number[]) => a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1]);
+      return after(day, zone.from) && !after(day, zone.to) ? zone.summer : zone.winter;
     });
+    return { device, built };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    // Apart all year.
+    ['America/New_York', 'Europe/Berlin', '2026-01-15T12:00:00Z'],
+    // Alike now, in winter: apart in July.
+    ['Europe/Berlin', 'Africa/Lagos', '2026-01-16T12:00:00Z'],
+    // Alike on 1 January and 1 July: apart now, in April.
+    ['Europe/Athens', 'Africa/Cairo', '2026-04-10T12:00:00Z'],
+  ])('follows the device from %s to %s at once, by the clock Date reads', (from, to, at) => {
+    const { device } = runningDevice(from, at);
     expect(localTimeZone()).toBe(from);
-    zone = to;
+    device.zone = to;
     expect(localTimeZone()).toBe(to);
+  });
+
+  it('keeps one formatter while nothing changes, and finds a change the clock hides a second later', () => {
+    // In December, Athens and Cairo read alike now, on 1 January and on 1
+    // July; their days part from 29 March to 24 April.
+    const { device, built } = runningDevice('Europe/Athens', '2026-12-10T12:00:00Z');
+    expect(localTimeZone()).toBe('Europe/Athens');
+    expect(localTimeZone()).toBe('Europe/Athens');
+    expect(built).toHaveBeenCalledTimes(1);
+    device.zone = 'Africa/Cairo';
+    expect(localTimeZone()).toBe('Europe/Athens');
+    vi.setSystemTime(new Date('2026-12-10T12:00:01Z'));
+    expect(localTimeZone()).toBe('Africa/Cairo');
+    expect(built).toHaveBeenCalledTimes(2);
   });
 });
 
