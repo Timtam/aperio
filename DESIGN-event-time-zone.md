@@ -4849,6 +4849,26 @@ Ohne Rückfrage festgelegt:
 - Eine Serie, die ganztägig geöffnet wurde, steht auf der Zeitzone des
   Geräts, die hier nie unbrauchbar ist; dort gibt es den Satz nicht.
 
+**R4 gebaut:** Die Suche am Handy öffnet einen Treffer über
+`editEventWithScope` (`mobile/src/state/eventEditScope.ts`), wie der
+Kalender. Ein einzeln geändertes Vorkommen (`::rid::`) fragt jetzt nach dem
+Umfang; **Nur diesen Termin** öffnet die Zeile selbst mit der Zeile
+„Anwenden auf: Nur diesen Termin“, **Ganze Serie** öffnet die Serie. Eine
+Serie, ein Einzeltermin und ein Geburtstag öffnen wie bisher ohne Frage,
+eine fremde Einladung (nur Antwort und Erinnerungen) ebenso. Der Desktop
+fragt aus der Suche schon so (`openEventDialog`, `isSeriesOccurrence`).
+
+Ohne Rückfrage festgelegt:
+
+- Die Suche gibt den Kalender des Treffers mit, damit eine fremde Einladung
+  ohne Frage öffnet wie im Kalender (77a).
+- Der Suchbildschirm hat hier keinen eigenen Testlauf. Ein Test prüft die
+  Weiche an `editEventWithScope` mit Treffern aus der Suche und liest dazu
+  den Quelltext des Bildschirms: Er muss über die Weiche öffnen, nie über
+  die Id allein.
+- Die Hilfe (Kapitel Suche, de/en) nennt die Frage; sie gilt am Desktop und
+  am Handy.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

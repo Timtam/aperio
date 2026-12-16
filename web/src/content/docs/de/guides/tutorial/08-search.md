@@ -30,6 +30,9 @@ So findest du auch in vielen Einträgen schnell das Richtige.
   in der Seitenleiste aus, wird sie auch in der Suche ausgespart.
 - Ein ausgewähltes Ergebnis öffnet sich an seiner Stelle im Kalender bzw.
   in der Liste, sodass du den Kontext siehst.
+- Ist ein Ergebnis ein einzeln geänderter Termin einer Serie, fragt Aperio
+  wie im Kalender, was du bearbeiten willst: **Nur diesen Termin**,
+  **Diesen und alle folgenden** oder **Ganze Serie**. Am Handy ebenso.
 - Kommst du von einem Ergebnis zurück, steht deine Suche noch: Suchbegriff
   und Filter bleiben, und die Ergebnisse werden neu geholt – ein Eintrag, den
   du gerade bearbeitet hast, kommt also so zurück, wie er jetzt ist. Schließt
