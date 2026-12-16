@@ -532,7 +532,8 @@ der Zeitzone ihres Randes:
   nur Titel, Ort und Beschreibung, und Aperio nennt den Grund.
 - Gibt es eine getippte Uhrzeit an diesem Tag in ihrer Zeitzone nicht, weil
   die Uhren vorgestellt werden, sagt Aperio es am Feld. Gespeichert wird erst
-  mit einer anderen Uhrzeit.
+  mit einer anderen Uhrzeit. Der Schnell-Dialog legt so einen Termin auf
+  beiden Geräten ebenfalls nicht an und sagt dasselbe.
 - **Nur diesen Termin** steht auf den Uhren dieses Termins. Kann
   der Kalender für einen einzelnen Termin eine eigene Zeitzone speichern
   (CalDAV, iCloud, Google), hat der Editor beide Knöpfe für die Zeitzonen.

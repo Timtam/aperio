@@ -4658,6 +4658,39 @@ Ohne Rückfrage festgelegt:
 - „Freitag ab dem 23.“ (Jerusalem und andere) bleibt offen (TODO.md). Für
   solche Zonen listet die Definition weiter jeden Wechsel einzeln.
 
+## Nach Stufe 3: kleine Reste (2026-12-16)
+
+Nach den Lesefehlern hat Toni die kleinen Reste aus Stufe 3 gewählt. Sie
+stehen in TODO.md (B14), jeder ist ein eigener PR, gestapelt auf L4:
+
+- **R1:** Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit ab wie der
+  Editor.
+- **R2:** Ganztägige Serien lesen nach einem Zonenwechsel des Geräts die
+  neue Zone (`localTimeZone`).
+- **R3:** Zwei Meldungen führen nicht mehr ratlos zum wartenden Knopf
+  **Zeitzone Beginn**.
+- **R4:** Die Suche am Handy öffnet ein einzeln geändertes Vorkommen mit der
+  Zeile „Anwenden auf: Nur diesen Termin“ (`eventEditScope`).
+
+**R1 gebaut:** Beide Schnell-Dialoge lesen die getippte Uhrzeit jetzt auf
+der Uhr, die der neue Termin bekommt (`newEventStart`): auf seiner Zone,
+wie der Editor den Beginn eines einzelnen Termins liest (E10, H5), sonst auf
+der Uhr des Geräts. Eine Uhrzeit, die diese Zone überspringt (02:30 am Tag
+der Umstellung auf Sommerzeit), legt keinen Termin an; der Dialog sagt den
+Satz des Editors („02:30 gibt es am 29. März 2026 in Berlin nicht: Die Uhren
+werden vorgestellt. Wähle eine andere Uhrzeit.“). Bisher las er sie
+vorwärts (03:30) und gab dem Termin seit 3.1 dazu die Zone des Geräts.
+
+Ohne Rückfrage festgelegt:
+
+- Der Satz steht als Fehler unter dem Formular, wie die anderen Fehler des
+  Schnell-Dialogs, und nicht schon beim Tippen am Feld wie im Editor. Der
+  Schnell-Dialog prüft erst beim Anlegen.
+- Ohne Zone (ein Kalender ohne Zonen, ein Gerät auf UTC) bleibt es bei der
+  Uhr des Geräts und ihrem Vorwärtslesen, wie im Editor.
+- Siri bekommt einen Zeitpunkt vom System, keine getippte Uhrzeit; dort gibt
+  es nichts abzulehnen.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

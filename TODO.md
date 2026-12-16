@@ -1080,14 +1080,6 @@ Vorschläge sind nicht aufgenommen.
       (Strg+D in Tag- und Agenda-Ansicht, `src/components/duplicateActions.ts`),
       das Handy nur Aufgaben (`mobile/src/screens/TasksScreen.tsx`). Fund der
       Kartierung zu Stufe 3 (wf_de5fcbe4-db8).
-- [ ] **Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit nicht ab.**
-      Der Editor lehnt 02:30 am Tag der Umstellung auf Sommerzeit ab (H5,
-      100a); Schnell-Hinzufügen auf beiden Geräten liest sie über `toIso`
-      vorwärts (03:30) und gibt dem Termin seit 3.1 dazu die Zone des Geräts.
-      Gleich ablehnen wie der Editor, mit dessen Satz
-      (`src/components/QuickAddDialog.tsx`,
-      `mobile/src/screens/QuickAddEventModal.tsx`). Fund der Prüfrunde 1 von
-      3.1 (wf_5022fb84-be6).
 - [ ] **Ganztägige Serien lesen nach einem Zonenwechsel die alte Zone.**
       `localTimeZone` in `shared/recurrence.ts` hält seinen Formatierer für
       die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.
@@ -5258,6 +5250,18 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit nicht ab.**
+      Der Editor lehnt 02:30 am Tag der Umstellung auf Sommerzeit ab (H5,
+      100a); Schnell-Hinzufügen auf beiden Geräten liest sie über `toIso`
+      vorwärts (03:30) und gibt dem Termin seit 3.1 dazu die Zone des Geräts.
+      Gleich ablehnen wie der Editor, mit dessen Satz
+      (`src/components/QuickAddDialog.tsx`,
+      `mobile/src/screens/QuickAddEventModal.tsx`). Fund der Prüfrunde 1 von
+      3.1 (wf_5022fb84-be6).
+      ↳ Gebaut 2026-12-16 (R1): Beide Schnell-Dialoge lesen die Uhrzeit auf
+      der Uhr des neuen Termins (`newEventStart`) und sagen bei einer
+      übersprungenen den Satz des Editors (DESIGN-event-time-zone.md, „Nach
+      Stufe 3: kleine Reste“).
 - [x] **Die Zonen-Definition einer Serie für ihre späteren Jahre bauen.**
       `with_vtimezone` (crates/ical-mapping/src/mapping.rs) baut die
       VTIMEZONE einer Serie für ihr Startjahr (`vtimezone_for`). Hielt die

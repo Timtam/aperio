@@ -152,3 +152,43 @@ describe('QuickAddDialog → the zones of a new appointment (E1)', () => {
     expect(await quickAdd()).toMatchObject({ tzid: null, end_tzid: null });
   });
 });
+
+/** Opens quick add with "Zahnarzt" at `date` and `time`, and presses Anlegen. */
+async function typeAndCreate(date: string, time: string) {
+  const { QuickAddDialog } = await import('./QuickAddDialog');
+  render(<QuickAddDialog isOpen onClose={() => {}} />);
+  fireEvent.change(screen.getByRole('combobox', { name: /titel/i }), {
+    target: { value: 'Zahnarzt' },
+  });
+  // The dialog renders into the page, beside the test's own container.
+  fireEvent.change(document.querySelector('input[type="date"]')!, { target: { value: date } });
+  fireEvent.change(document.querySelector('input[type="time"]')!, { target: { value: time } });
+  fireEvent.click(screen.getByRole('button', { name: /^anlegen$|^create$/i }));
+}
+
+describe("QuickAddDialog → the typed time, on the new appointment's clock (H5)", () => {
+  it("reads the time on the zone it gives the appointment, as the editor does", async () => {
+    onDevice('Europe/Berlin');
+    inCalendar('all');
+    await typeAndCreate('2026-06-20', '10:00');
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some((c) => c[0] === 'create_event')).toBe(true),
+    );
+    const create = invokeMock.mock.calls.find((c) => c[0] === 'create_event');
+    expect((create?.[1] as { request: unknown }).request).toMatchObject({
+      start: '2026-06-20T08:00:00.000Z',
+      end: '2026-06-20T09:00:00.000Z',
+      tzid: 'Europe/Berlin',
+    });
+  });
+
+  it('refuses a time that zone skips, with the editor\'s words, and writes nothing', async () => {
+    onDevice('Europe/Berlin');
+    inCalendar('all');
+    await typeAndCreate('2026-03-29', '02:30');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '02:30 gibt es am 29. März 2026 in Berlin nicht: Die Uhren werden vorgestellt. Wähle eine andere Uhrzeit.',
+    );
+    expect(invokeMock.mock.calls.some((c) => c[0] === 'create_event')).toBe(false);
+  });
+});

@@ -489,7 +489,8 @@ the time zone of its edge:
   description, and Aperio says why.
 - Where a time you typed does not exist on that day in its time zone, because
   the clocks go forward, Aperio says so at the field. It saves only with
-  another time.
+  another time. Quick add, on both devices, does not create such an
+  appointment either and says the same.
 - **This occurrence only** stands on the occurrence's clocks.
   Where the calendar can store a time zone of its own for a single occurrence
   (CalDAV, iCloud, Google), the editor has both time zone buttons. Otherwise

@@ -15,12 +15,13 @@ import {
   dateInput,
   defaultNewEventTimes,
   findOffer,
+  gapMessage,
+  newEventStart,
   offerOptions,
   offerUsable,
   pickedOverOffer,
   selectableEventCalendars,
   timeInput,
-  toIso,
 } from '@aperio/shared';
 
 import { createEvent, listCalendars, type Calendar } from '../api/calendar';
@@ -56,7 +57,7 @@ export default function QuickAddEventModal({
   navigation,
   route,
 }: RootStackScreenProps<'QuickAddEvent'>) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { hidden } = useCalendarVisibility();
   const includeHidden = useShowHiddenCalendarTargets();
@@ -203,20 +204,27 @@ export default function QuickAddEventModal({
       fail(t('dialogs.event.calendarRequired'));
       return;
     }
-    const start = toIso(date, time, false);
-    if (!start) {
-      fail(t('mobile.invalidDateTime'));
-      return;
-    }
-    const end = new Date(
-      new Date(start).getTime() + 60 * 60 * 1000,
-    ).toISOString();
     setError(null);
     setSubmitting(true);
     try {
       // The device's zone as the core gives it for this calendar, at both
       // edges, or none (E1, T10); the editor asks the same.
       const zones = await quickAddZones(calId, calendars, listCalendars);
+      // Read on the clock the event gets, as the editor reads it: a time
+      // that clock skips is refused with the editor's words (H5).
+      const typed = newEventStart(date, time, zones.tzid);
+      if (typed.kind === 'gap') {
+        fail(gapMessage(typed, i18n.language, t));
+        return;
+      }
+      if (typed.kind !== 'at') {
+        fail(t('mobile.invalidDateTime'));
+        return;
+      }
+      const start = new Date(typed.at).toISOString();
+      const end = new Date(
+        new Date(start).getTime() + 60 * 60 * 1000,
+      ).toISOString();
       await createEvent({
         calendar_id: calId,
         title: trimmed,
@@ -247,7 +255,7 @@ export default function QuickAddEventModal({
     } finally {
       setSubmitting(false);
     }
-  }, [calId, calendars, date, fail, navigation, t, time, title]);
+  }, [calId, calendars, date, fail, i18n, navigation, t, time, title]);
 
   // Stable, so the memoised title field is not re-rendered by everything that
   // happens around it — the suggestion list arriving, above all (see
