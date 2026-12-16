@@ -992,10 +992,29 @@ export function localTimeZone(): string | null {
   try {
     // The formatter is memoised: building one costs real time and every
     // all-day series on screen asks (48a). It fixes its zone when it is
-    // built, so a device that changes zone while the app runs reads its
-    // series of days on the zone it started in until the app starts again.
-    deviceFormatter ??= new Intl.DateTimeFormat();
-    tz = deviceFormatter.resolvedOptions().timeZone;
+    // built, so it is built again when the device may have changed zone:
+    // at once where the clock `Date` reads days on changed (the views place
+    // every day by that clock, and a series of days read on another would
+    // slip a day beside them), and at the latest a second after the last
+    // build, for two zones the key cannot tell apart (R2). That recheck
+    // takes the fresh zone only where it reads the clock `Date` reads: on a
+    // runtime whose `Date` still holds the old zone, the series stays with
+    // the days the views place.
+    const now = new Date();
+    const clock = dateClockKey(now);
+    const builtAgo = Math.abs(now.getTime() - deviceFormatterBuilt);
+    let formatter = deviceFormatter;
+    const clockMoved = clock !== deviceFormatterClock;
+    if (formatter === null || clockMoved || builtAgo >= DEVICE_ZONE_RECHECK_MS) {
+      const fresh = new Intl.DateTimeFormat();
+      if (formatter === null || clockMoved || zoneReadsClock(fresh.resolvedOptions().timeZone, now, clock)) {
+        formatter = fresh;
+      }
+      deviceFormatter = formatter;
+      deviceFormatterClock = clock;
+      deviceFormatterBuilt = now.getTime();
+    }
+    tz = formatter.resolvedOptions().timeZone;
   } catch {
     return null;
   }
@@ -1005,13 +1024,61 @@ export function localTimeZone(): string | null {
 /** The formatter {@link localTimeZone} reads the device's zone from. */
 let deviceFormatter: Intl.DateTimeFormat | null = null;
 
+/** The {@link dateClockKey} the formatter was built under. */
+let deviceFormatterClock = '';
+
+/** When the formatter was built, in ms since the epoch. */
+let deviceFormatterBuilt = 0;
+
+/** How long a formatter stands without a change of the key: a render of
+ *  every series on screen shares one, and a zone change the key misses is
+ *  seen a second later, where `Date` reads it too. */
+const DEVICE_ZONE_RECHECK_MS = 1000;
+
+/**
+ * The offsets `Date` reads now and on this year's first of January and of
+ * July: cheap beside a formatter, and different for most pairs of clocks
+ * that set days apart this year, also two that agree in winter or in summer
+ * alone (Berlin and Lagos, or Berlin and Johannesburg). Two zones that
+ * change on other days of the same months share it most of the year and
+ * set days apart for weeks (Athens and Cairo, in spring and in autumn); the
+ * recheck finds those.
+ */
+function dateClockKey(now: Date): string {
+  return clockProbes(now)
+    .map((at) => at.getTimezoneOffset())
+    .join(',');
+}
+
+/** The instants {@link dateClockKey} reads: now, and this year's first of
+ *  January and of July on the clock `Date` reads. */
+function clockProbes(now: Date): Date[] {
+  const year = now.getFullYear();
+  return [now, new Date(year, 0, 1), new Date(year, 6, 1)];
+}
+
+/** Whether `zone` reads at {@link clockProbes} the offsets `Date` gave as
+ *  `clock`. A zone `Intl` cannot read never does. */
+function zoneReadsClock(zone: string, now: Date, clock: string): boolean {
+  try {
+    return (
+      clockProbes(now)
+        .map((at) => Math.round(-zoneOffsetMs(at, zone) / 60_000))
+        .join(',') === clock
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The device's zone name exactly as the runtime reports it (`Asia/Calcutta`,
  * `Europe/Kiev`, `UTC`, `+00:00`), or `null` when it reports none. The zone
  * list reads it so (decision 118a): the core resolves the name itself, and
  * a pick of the device's own zone is written in this spelling where the
  * device cannot use tzdata's (117a). {@link localTimeZone} reads it as a
- * series clock, from the formatter it built first.
+ * series clock, from a formatter it keeps until `Date`'s clock changes, a
+ * second at most.
  *
  * Read afresh on every call, not from {@link localTimeZone}'s memoised
  * formatter: a formatter fixes its zone when it is built, and a new event

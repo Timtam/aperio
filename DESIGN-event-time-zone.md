@@ -4783,6 +4783,59 @@ Handy), dieser Abschnitt nannte den Ort des Fehlers am Handy falsch, und der
 Satz bei 3.1 sagte noch, Schnell-Hinzufügen lese vorwärts. Alles behoben;
 nach der Abbruchregel ist R1 damit fertig geprüft.
 
+**R2 gebaut:** `localTimeZone` (`shared/recurrence.ts`) behält seinen
+Formatierer nur, solange `Date` dieselbe Uhr liest. Wechselt das Gerät die
+Zone, während Aperio läuft, baut es beim nächsten Lesen einen neuen und liest
+Serien von ganzen Tagen in der neuen Zone. Bisher blieb die Zone des Starts
+bis zum Neustart, und ein Tag konnte neben den Ansichten um einen
+verrutschen.
+
+Ohne Rückfrage festgelegt:
+
+- Das Zeichen für einen Wechsel ist die Uhr von `Date`: ihr Versatz jetzt,
+  am 1. Januar und am 1. Juli dieses Jahres. Die Ansichten legen jeden Tag
+  nach `Date`. Liest `Date` noch die alte Zone, bleibt auch die Serie dort,
+  und beide passen zusammen. Zwei Zonen mit denselben drei Versätzen legen
+  die Tage dieses Jahres meist gleich (Berlin und Paris), aber nicht immer:
+  Athen und Kairo stellen in denselben Monaten an anderen Tagen um und
+  trennen sich 2026 vom 29. März bis zum 24. April und vom 25. bis zum 29.
+  Oktober.
+- Darum baut Aperio den Formatierer außerdem spätestens eine Sekunde nach
+  dem letzten Bau neu (Prüfrunde 1). Ein Bild mit vielen Serien teilt sich
+  einen; einen Wechsel, den die drei Versätze nicht zeigen, sieht es eine
+  Sekunde später.
+- Diese Neuprüfung nimmt die neue Zone nur, wenn sie zu den drei Versätzen
+  passt, die `Date` liest (Prüfrunde 2). Sonst bliebe die Uhr von `Date` nur
+  ein schneller Weg, und auf einer Laufzeit, deren `Date` die alte Zone
+  noch hält, während `Intl` schon die neue meldet, rutschte die Serie neben
+  den Ansichten. Liest `Date` die neue Zone, folgt die Serie sofort.
+- Höchstens ein Formatierer pro Sekunde und pro Wechsel, sonst drei `Date`
+  pro Lesen: billig neben einem Formatierer für jede Serie auf dem Schirm
+  (48a). Die Neuprüfung liest dazu drei Versätze der neuen Zone über einen
+  Formatierer, der pro Zone einmal entsteht.
+- Die Ansichten rechnen mit der neuen Zone, sobald sie neu laden (Aktualisieren,
+  Blättern, ein geänderter Termin). Ein eigenes Neuladen beim Zonenwechsel
+  gibt es nicht.
+
+Prüfrunde 1 von R2 (wf_87d560c6-3d6) fand nur Kleines: die Zonenpaare, die
+der Schlüssel nicht trennt (oben, jetzt durch die Neuprüfung nach einer
+Sekunde), einen Test, der die Versätze vom 1. Januar und 1. Juli nur im
+Winter prüfte, und Tests, die vom Zustand früherer Tests und von der Zone
+des Rechners abhingen. Die Tests stehen jetzt auf einer festen Zeit, jeder
+auf seiner eigenen, und prüfen die Neuprüfung und dass ein Formatierer
+hält, solange sich nichts ändert. Ein mittlerer Befund zum iPhone traf
+nicht zu: Foundation setzt die Zone des Systems bei einem Wechsel zurück,
+ein neuer Formatierer liest also die neue Zone.
+
+Prüfrunde 2 von R2 (wf_0d648155-e33) fand nur Kleines: Die Neuprüfung nahm
+die Zone von `Intl` auch, wo `Date` noch die alte Uhr las, entgegen dem Satz
+oben (jetzt nimmt sie die neue Zone nur, wo `Date` sie auch liest); der Versatz vom 1. Januar war
+in keinem Test allein entscheidend (jetzt Berlin und Johannesburg im Juli);
+der Test der Neuprüfung las nur genau eine Sekunde nach dem Bau (jetzt auch
+nach 600 und 999 Millisekunden, sodass die Sekunde vom Bau an zählt und
+nicht vom letzten Lesen); dazu das Herbstfenster von Athen und Kairo und
+die Zahl der `Date` pro Lesen. R2 ist damit fertig geprüft.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
