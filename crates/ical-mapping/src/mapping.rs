@@ -5582,8 +5582,9 @@ RRULE:FREQ=DAILY\r\nEND:VEVENT\r\n";
     /// Tuesday in UTC, and Aperio's "Mondays" fall on the definition's
     /// Sundays. No slot of such a series gets a RECURRENCE-ID; each would
     /// name no occurrence of the master on the server (rounds 1 and 2 of L3).
-    /// On UTC in winter the two agree, and only the summer slots, an hour off
-    /// there, are refused.
+    /// A series on UTC that starts in winter agrees with it in winter, and
+    /// its summer slots, an hour off there, are refused; one that starts in
+    /// summer is repeated an hour off its own, so all its slots are.
     #[test]
     fn a_defined_zone_names_only_the_occurrences_aperio_shares_with_it() {
         let definition = |name: &str, winter: &str, summer: &str| {

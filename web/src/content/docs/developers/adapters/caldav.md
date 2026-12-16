@@ -333,10 +333,10 @@ Apple's well-known endpoints.
   only where that expansion starts from the `DTSTART`'s own wall time and
   shows the slot the wall time the definition shows it
   (`ZoneDefinitions::expands_alike`). So a series on a definition no zone
-  runs is minted only on UTC, where UTC's days are its days. Within an hour
+  runs is minted only on UTC, where UTC's days are its days. In the day
   after that expansion's clock moved forward, a slot may be a skipped wall
-  time read an hour on, so the definition must also show the instant that
-  hour earlier alike. The minted
+  time read on by as much as the clock moved, so the definition must also
+  show the instant that much earlier alike. The minted
   value is read back the way the reader reads it and must answer the same
   slot. Where it cannot (a local time that happens twice, a zone neither the
   build nor the resource defines in full, a slot the definition places

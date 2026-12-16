@@ -4606,16 +4606,17 @@ Ohne Rückfrage festgelegt:
   läge einen Tag daneben); eine solche Definition auf UTC im Sommer; einen
   Beginn, den Aperios Uhr als andere Uhrzeit zeigt, etwa in der Stunde, die
   diese Uhr überspringt (Aperio liest ihn eine Stunde später).
-- In der Stunde, nachdem Aperios Uhr vorgestellt wurde, kann ein Vorkommen
-  eine übersprungene Uhrzeit sein, eine Stunde später gelesen. Ein Programm
-  ohne tzdata liest sie auf der Definition; das trifft dasselbe Vorkommen
-  nur, wo auch die Definition in dieser Stunde umgestellt hat. Dort müssen
-  beide Uhren darum auch den Zeitpunkt eine Stunde vor dem Vorkommen gleich
-  zeigen (Prüfrunde 3). Beispiel: heutige US-Regeln, seit 1601 definiert,
+- Am Tag, nachdem Aperios Uhr vorgestellt wurde, kann ein Vorkommen eine
+  übersprungene Uhrzeit sein, um so viel später gelesen, wie die Uhr
+  vorging (meist eine Stunde, auf Lord Howe eine halbe). Ein Programm ohne
+  tzdata liest sie auf der Definition; das trifft dasselbe Vorkommen nur,
+  wo auch die Definition in dieser Spanne vor dem Vorkommen umgestellt hat.
+  Dort müssen beide Uhren darum auch den Zeitpunkt so weit vor dem
+  Vorkommen gleich zeigen (Prüfrunden 3 und 4). Beispiel: heutige US-Regeln, seit 1601 definiert,
   messen sich an New York, das 2006 erst am 2. April umstellte; 02:30 an
   diesem Tag liegt bei Aperio um 07:30 UTC, auf der Definition um 06:30 UTC.
-  Stellt die Definition zu anderer Zeit um, lehnt es dort auch ein echtes
-  Vorkommen ab: eine seltene Absage, nie eine falsche Zeile.
+  Stellt die Definition an diesem Tag zu anderer Zeit um, lehnt es dort
+  auch ein echtes Vorkommen ab: eine seltene Absage, nie eine falsche Zeile.
 - Für die Wahl dieser Uhr nimmt es die Zone des Geräts zuerst, wie die
   Leser, die das Vorkommen gelegt haben (Prüfrunde 2). Ohne sie hätte es in
   Mexiko-Stadt eine feste -06:00-Definition an Regina gemessen statt an
@@ -4657,6 +4658,14 @@ falsch beschrieb (ihr Sommer beginnt jetzt wirklich am 29. März 2020), die
 Beschreibung von `expands_alike` zum Beginn in der übersprungenen Stunde
 und die Notiz in TODO.md, die „nur im Winter“ als Regel nannte. Alles
 behoben.
+
+Prüfrunde 4 von L3 (wf_5055e2df-297) fand nur Kleines und keinen Fehler im
+Verhalten: Die Texte sprachen von einer Stunde, die Prüfung nimmt die Größe
+der Umstellung und schaut einen Tag weit; ein Test prüfte nicht, zu welchem
+Zeitpunkt sie vergleicht (jetzt eine Definition, die um 01:30 statt 02:00
+umstellt); eine Testbeschreibung nannte noch „nur im Winter“. Alles
+behoben. Nach der Abbruchregel (zwei Runden hintereinander nur Kleines) ist
+L3 damit fertig geprüft.
 
 **L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
 Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und
