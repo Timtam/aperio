@@ -190,18 +190,23 @@ Apple's well-known endpoints.
   iPhone shows exactly the appointment's alerts — none for one without
   reminders. Other servers get none: Nextcloud's web client shows it as a
   reminder in 1976 and DAVx5 rewrites it.
-- **A `TZID` resolves three ways.** A tzdata name as it is; a Windows id
-  (`W. Europe Standard Time`, what Outlook, Teams and Exchange write) through
-  the core's CLDR table (`cal_core::windows_zone`), and then the event's
-  zone is the tzdata name; any other name by the body's own `VTIMEZONE`
+- **A `TZID` resolves three ways.** A tzdata name as it is; a Windows id (`W.
+  Europe Standard Time`, what Outlook, Teams and Exchange write) through the
+  core's CLDR table (`cal_core::windows_zone`), and then the event's zone is
+  the tzdata name; any other name by the body's own `VTIMEZONE`
   (`zone_definitions.rs`: observances with a yearly nth-weekday rule or
-  `RDATE`s). Such a zone is named by the tzdata zone that runs its clock, the
-  device's zone first, then the core's order (`cal_core::zone_with_clock`,
-  decision F5 of `DESIGN-event-time-zone.md`), both edges from the event's
-  start; a clock that reads +00:00 throughout is no zone. A clock no zone
-  runs, and a definition with a part the reader could not read, keep their
-  own name, which no expansion knows. A time none of the three resolves still
-  reads as UTC. The same reader serves the iCal feeds and the `.ics` import.
+  `RDATE`s). It reads them as RFC 5545 has them: a rule's `UNTIL` is UTC
+  (§3.6.5), a rule that ended years ago still gives its last change, and a
+  wall time a change skips reads with the offset before it (§3.3.5, as the
+  core's `WallPolicy::Rfc5545`). The reading rule in the events token rose to
+  3 with that (step L2). Such a zone is named by the tzdata zone that runs its
+  clock, the device's zone first, then the core's order
+  (`cal_core::zone_with_clock`, decision F5 of `DESIGN-event-time-zone.md`),
+  both edges from the event's start; a clock that reads +00:00 throughout is
+  no zone. A clock no zone runs, and a definition with a part the reader could
+  not read, keep their own name, which no expansion knows. A time none of the
+  three resolves still reads as UTC. The same reader serves the iCal feeds and
+  the `.ics` import.
 - **Every event with times keeps the zones of its start and end**
   (`DESIGN-event-time-zone.md`, T3 and T4). The reader gives `Event::tzid`
   the zone of `DTSTART` and `Event::end_tzid` that of `DTEND`, through the
