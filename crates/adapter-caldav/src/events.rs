@@ -33,8 +33,8 @@ use crate::identity::OwnIdentity;
 use crate::mapping::{
     decode_event_id, dtstart_form, event_to_ical_preserving, format_utc_compact,
     mint_recurrence_id, new_event_to_ical, override_recurrence_id, override_to_vevent,
-    parse_calendar_data_as, parse_calendar_data_on, same_calendar_user, strip_mailto_scheme,
-    PriorAlarms, SlotForm, SlotRefusal,
+    parse_calendar_data_as, parse_calendar_data_on, same_calendar_user, series_years,
+    strip_mailto_scheme, with_definitions_spanning, PriorAlarms, SlotForm, SlotRefusal,
 };
 use crate::scheduling::{
     apply_to_block, attendee_copy, attendee_line, invitees_of, plan_block,
@@ -590,8 +590,17 @@ async fn update_master(
             "the changed occurrences cannot be moved with the series",
         )
     })?;
+    // The master's zone definitions serve every block of the resource, the
+    // series' own years included (L4): the server keeps ours for its zones
+    // (`with_missing_vtimezones` adds only the ones the master lacks), and a
+    // changed occurrence may start in a year the series' own do not reach.
+    let series = series_years(event.start, event.recurrence.as_ref());
+    let blocks_years = resource_years(&blocks, &event);
     let master_vcal = splice_into_vevent(
-        &event_to_ical_preserving(&event, PriorAlarms::read(&body)),
+        &with_definitions_spanning(
+            &event_to_ical_preserving(&event, PriorAlarms::read(&body)),
+            (*series.start()).min(*blocks_years.start())..=(*series.end()).max(*blocks_years.end()),
+        ),
         &plan.lines,
     );
     let new_body = merge_with_overrides(
@@ -3709,6 +3718,115 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
             .unwrap();
         get.assert_async().await;
         put.assert_async().await;
+    }
+
+    /// A weekly series in Vancouver from 2018, its server's definition
+    /// carrying the rule of those years for good.
+    const VANCOUVER_SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VTIMEZONE\r\nTZID:America/Vancouver\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:20070311T020000\r\nTZOFFSETFROM:-0800\r\nTZOFFSETTO:-0700\r\n\
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\r\nEND:DAYLIGHT\r\n\
+BEGIN:STANDARD\r\nDTSTART:20071104T020000\r\nTZOFFSETFROM:-0700\r\nTZOFFSETTO:-0800\r\n\
+RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n\
+BEGIN:VEVENT\r\nUID:vancouver-series\r\nDTSTAMP:20180101T000000Z\r\nSUMMARY:Standup\r\n\
+DTSTART;TZID=America/Vancouver:20180108T090000\r\n\
+DTEND;TZID=America/Vancouver:20180108T093000\r\n\
+RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    /// A saved series writes its zone's definition for the years after its
+    /// start (L4), in place of the server's: Vancouver stayed on -07 from the
+    /// end of 2026, so January 2027 reads -07 through the definition sent.
+    /// Built for 2018 alone, it carried that year's rule on, -08.
+    #[tokio::test]
+    async fn a_saved_series_defines_its_zone_for_its_later_years() {
+        let mut server = Server::new_async().await;
+        let (seen, get, put) =
+            serve_series(&mut server, VANCOUVER_SERIES, "\"server-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = crate::mapping::parse_calendar_data_as(
+            VANCOUVER_SERIES,
+            cal_url.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &OwnIdentity::default(),
+        )
+        .unwrap()
+        .remove(0);
+        edit.title = "Standup neu".into();
+
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        assert_eq!(sent.matches("BEGIN:VTIMEZONE").count(), 1, "{sent}");
+        let zones = ical_mapping::zone_definitions::ZoneDefinitions::from_body(&sent);
+        let wall =
+            |text: &str| chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(
+            zones.resolve("America/Vancouver", wall("2027-01-11 09:00")),
+            Some(Utc.with_ymd_and_hms(2027, 1, 11, 16, 0, 0).unwrap())
+        );
+        assert_eq!(
+            zones.resolve("America/Vancouver", wall("2019-01-14 09:00")),
+            Some(Utc.with_ymd_and_hms(2019, 1, 14, 17, 0, 0).unwrap())
+        );
+    }
+
+    /// A weekly series in Jerusalem from 2026 with one occurrence changed in
+    /// July 2040. Jerusalem's changes follow no yearly rule a VTIMEZONE can
+    /// write, so its definition lists them one by one.
+    const JERUSALEM_SERIES: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:jerusalem-series\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:Shiur\r\n\
+DTSTART;TZID=Asia/Jerusalem:20260105T100000\r\n\
+DTEND;TZID=Asia/Jerusalem:20260105T110000\r\n\
+RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n\
+BEGIN:VEVENT\r\nUID:jerusalem-series\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:Shiur spaeter\r\n\
+RECURRENCE-ID;TZID=Asia/Jerusalem:20400702T100000\r\n\
+DTSTART;TZID=Asia/Jerusalem:20400702T120000\r\n\
+DTEND;TZID=Asia/Jerusalem:20400702T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    /// Saving a series builds its zone's definition across the years of
+    /// every block of its resource too, not only its own (review of L4): the
+    /// open series alone spans 2026 and 2027, and its list would end ten
+    /// years on, so the occurrence changed in July 2040 would read the last
+    /// listed offset, +02, instead of summer time, +03.
+    #[tokio::test]
+    async fn a_saved_series_defines_its_zone_for_the_years_of_its_blocks() {
+        let mut server = Server::new_async().await;
+        let (seen, get, put) =
+            serve_series(&mut server, JERUSALEM_SERIES, "\"server-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let mut edit = crate::mapping::parse_calendar_data_as(
+            JERUSALEM_SERIES,
+            cal_url.as_str(),
+            Some("/calendars/alice/work/series.ics"),
+            &OwnIdentity::default(),
+        )
+        .unwrap()
+        .into_iter()
+        .find(|e| e.recurrence.is_some())
+        .unwrap();
+        edit.title = "Shiur neu".into();
+
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        assert_eq!(sent.matches("BEGIN:VTIMEZONE").count(), 1, "{sent}");
+        assert!(
+            sent.contains("RECURRENCE-ID;TZID=Asia/Jerusalem:20400702T100000"),
+            "{sent}"
+        );
+        let zones = ical_mapping::zone_definitions::ZoneDefinitions::from_body(&sent);
+        let wall =
+            |text: &str| chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(
+            zones.resolve("Asia/Jerusalem", wall("2040-07-02 12:00")),
+            Some(Utc.with_ymd_and_hms(2040, 7, 2, 9, 0, 0).unwrap())
+        );
     }
 
     /// The first change to an occurrence of a series in a zone only its body

@@ -4667,6 +4667,78 @@ umstellt); eine Testbeschreibung nannte noch „nur im Winter“. Alles
 behoben. Nach der Abbruchregel (zwei Runden hintereinander nur Kleines) ist
 L3 damit fertig geprüft.
 
+**L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
+Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und
+schrieb dessen Jahresregel für immer, sobald sie sechs Jahre hielt. Eine
+Serie in Vancouver ab 2018 stand darum ab Ende 2026 in jedem Kalender, der
+die Definition liest, eine Stunde daneben; eine Serie in Karachi ab 2000
+stand in den Sommern 2002, 2008 und 2009 daneben. Jetzt nennt `series_years`
+die Jahre einer Serie, vom Startjahr bis zum Jahr ihres `UNTIL`, mindestens
+aber bis zum Jahr nach dem Startjahr. Über mehr als ein Jahr baut `vtimezone_spanning` die
+Definition (aus 4c und 4e): jeden Wechsel bis zu dem Jahr, ab dem die Wechsel
+der Zone gleich bleiben, und von da an deren Regel. Damit gilt sie auch über
+das letzte genannte Jahr hinaus. Ein Einzeltermin behält die Definition
+seines Jahres.
+
+- **Anlegen und Speichern:** `new_event_to_ical` und
+  `event_to_ical_preserving` bauen sie über `series_years`.
+- **Speichern einer Serie über CalDAV und iCloud:** `update_master` baut sie
+  zusätzlich über die Jahre aller Blöcke der Ressource (`resource_years`),
+  wie das Schreiben eines Vorkommens. Der Server behält für die Zonen des
+  Kopfes unsere Definition.
+- **Einladungsdatei:** Sie nimmt die Jahre der Serie zu denen ihrer Blöcke
+  dazu. Sonst baute eine Datei, deren Blöcke alle in einem Jahr beginnen,
+  die Definition wieder nur für dieses Jahr.
+
+Ohne Rückfrage festgelegt:
+
+- Eine Serie mit `COUNT` hat hier kein eigenes Endjahr; sie bekommt wie eine
+  offene Serie Startjahr und Folgejahr. Die Definition läuft trotzdem weiter,
+  solange die Wechsel der Zone gleich bleiben. Nur bei einer Zone ohne feste
+  Regel endet die Liste zehn Jahre nach dem letzten Jahr, wie bisher.
+- Lässt sich die Definition über die Jahre nicht bauen, weil spätere Jahre
+  außerhalb der mitgelieferten Daten liegen, schreibt Aperio die für das
+  Startjahr, wie bisher. So hat jede geschriebene `TZID` ihre Definition
+  (RFC 5545 §3.6.5).
+- Eine Ressource, die eine ältere Version von Aperio schon geschrieben hat,
+  behält ihre Definition, bis die Serie das nächste Mal gespeichert wird. Ein
+  Vorkommen zu schreiben ersetzt nie die Definition des Servers.
+- „Freitag ab dem 23.“ (Jerusalem und andere) bleibt offen (TODO.md). Für
+  solche Zonen listet die Definition weiter jeden Wechsel einzeln.
+- Ein `UNTIL` nach 2100 zählt als 2100 (Prüfrunde 1). Eine Zone ohne feste
+  Regel (Jerusalem) steht Wechsel für Wechsel in der Definition; ein fernes
+  `UNTIL` listete sie bis dorthin, bei einem `UNTIL` im Jahr 9000 rund
+  14 000 Abschnitte, Megabytes bei jedem Speichern. Ein `UNTIL` ab 9988
+  reichte über die mitgelieferten Jahre hinaus und fiel auf die Definition
+  des Startjahrs zurück. Der Preis (Prüfrunde 2): Die Liste einer solchen
+  Zone endet zehn Jahre nach dem letzten Jahr der Serie, also höchstens
+  2110, bei einer Serie, die erst nach 2100 beginnt, elf Jahre nach ihrem
+  Beginn. Danach liest ein Programm ohne tzdata den letzten Versatz, in
+  Jerusalem also die Sommer ab 2111 eine Stunde daneben, wie bei jeder
+  offenen Serie in so einer Zone. Vor L4 endete die Liste schon zehn Jahre
+  nach dem Startjahr. Geänderte Vorkommen in späteren Jahren verlängern die
+  Liste bis zehn Jahre nach ihrem Jahr, beim Speichern über CalDAV und in
+  der Einladungsdatei, wie vor L4 schon beim Schreiben eines Vorkommens.
+
+Prüfrunde 1 von L4 (wf_207dfb65-649) brachte nur kleine Befunde: das ferne
+`UNTIL` (oben), zwei Tests, die die neuen Teile beim Speichern über CalDAV
+und in der Einladungsdatei nicht wirklich prüften (jetzt eine Serie in
+Jerusalem mit einem Vorkommen 2040 und eine Einladung mit einem Vorkommen im
+Startjahr), ein fehlender Test für den Rückfall auf das Startjahr, eine
+verrutschte Testbeschreibung und ungenaue Sätze („das Jahr danach“ meint das
+Jahr nach dem Startjahr).
+
+Prüfrunde 2 von L4 (wf_e9a69042-060) brachte wieder nur Kleines: Die
+Begründung der Grenze 2100 nannte das falsche Jahr (ein `UNTIL` im Jahr 9999
+fiel auf das Startjahr zurück; Megabytes brachte eines bis 9987), „höchstens
+bis 2110“ galt nicht für spätere Serien und Blöcke, und die Grenze kostet
+Zonen ohne feste Regel die Jahre nach 2110 (oben; angenommen, denn
+gegenüber vor L4 listet sie immer noch rund neunzig Jahre mehr). Ein Test
+prüft jetzt den Fall, der wirklich groß wurde: Jerusalem mit `UNTIL` im
+Jahr 9000. Ein Befund zu Blöcken in fernen Jahren traf diese Änderung
+nicht: Das ist älter und hier unverändert. Nach der Abbruchregel (zwei
+Runden hintereinander nur Kleines) ist L4 damit fertig geprüft.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

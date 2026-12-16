@@ -153,7 +153,15 @@ Apple's well-known endpoints.
     block. A resource whose blocks all start in one year gets that year's
     definition. One the server defines keeps the server's definition when
     an occurrence is written; saving the series writes its zone's definition
-    again, built for the series' start year.
+    again, built the same way across the series' own years and those of
+    every block (`series_years`, step L4): from its start year on, as far as
+    its rule's `UNTIL` (no further than 2100: a zone whose changes never
+    settle is listed change by change, and a far `UNTIL` would list
+    thousands; such a zone's listing ends in 2110) and at least to the year
+    after its start,
+    so a zone whose changes later stop or move (Vancouver from the end of
+    2026) reads right in the series' later years. Creating a series builds
+    it across its own years.
   - Skipping an occurrence (`add_event_exdate`, and `delete_event` with an
     override id) adds the `EXDATE` to the master and drops the override in
     that slot. The master is rebuilt from core fields, as for any master
