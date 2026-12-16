@@ -848,26 +848,22 @@ Vorschläge sind nicht aufgenommen.
       steht die Aufgabe dann an erster Stelle ihrer Geschwister, der
       Kommentar in `update_task` sagt „ans Ende“. Gefunden beim Umbau der
       mehrstufigen Speicherungen in PR 7 (2026-10-19), älter.
-- [ ] **Ein späterer Schritt, der aus anderem Grund scheitert, sagt nicht,
-      dass ein Teil steht.** Scheitert ein späterer Schritt eines Speicherns
-      an etwas anderem als Auslastung (Netz, Rechte, eine Ablehnung),
-      nachdem ein früherer angekommen ist, macht `Error::after_landed` daraus
-      einen Netzwerkfehler mit dem Namen des Schritts davor; die Oberflächen
-      zeigen dessen Text. Zu entscheiden: ob `partly-saved:` für jede Ursache
-      gilt oder ein eigener Satz kommt. Aus der Planung von PR 7
-      (2026-10-23). Seit #308 hängt daran auch ein Verschieben (Prüfrunde 2
-      von #308): Scheitert es an einer Unteraufgabe aus anderem Grund, bleiben
-      Editor und Dialog offen, obwohl die Aufgabe schon umgezogen ist; der
-      Editor sagt dann „Setze das im Editor erneut“, und erneutes Speichern
-      legt eine zweite Kopie an. Scheitert es an Auslastung, sagt der Satz
-      die Auslastung zweimal, und „Verschiebe es nicht noch einmal“ steht
-      neben „versuche den Rest später noch einmal“. Der Grund im Satz zu
-      einer Kopie ohne einen Teil liest sich wie jeder Schreibfehler: eine
-      Ablehnung von Vikunja oder Todoist als „auth: …“, eine volle
-      Vikunja-Spalte (412) als „der Stand auf dem Server hat sich inzwischen
-      geändert“. Und bricht im Editor das Anlegen noch offener Entwürfe ab
-      (`makeDrafts`), fehlt der Satz zum Verschieben; am Handy auch, wenn ein
-      Entwurf schon angelegt war.
+- [ ] **Verschieben, das an einer Unteraufgabe wegen Auslastung abbricht,
+      sagt die Auslastung zweimal.** Hielt der Anbieter auch das Original
+      fest, sagt der Satz „weil der Anbieter gerade ausgelastet ist“ zweimal,
+      und „Verschiebe es nicht noch einmal“ steht neben „versuche den Rest
+      später noch einmal“. Gemeint ist zweierlei: das Original nicht noch
+      einmal verschieben, die übrigen Unteraufgaben später nachholen; wie,
+      sagt der Satz nicht. Aus Prüfrunde 2 von #308 (2026-12-16).
+- [ ] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
+      Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
+      ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
+      das aus anderem Grund als Auslastung (eine volle Spalte, 412, oder ein
+      Fehler des Servers), wird es nur protokolliert, und die Zeile zeigt den
+      alten Stand ohne ein Wort. Zu entscheiden: ob auch das „nur zum Teil
+      gespeichert, ohne den Abschnitt“ sagt. Dabei: Eine volle Spalte (412)
+      liest sich heute als Konflikt („der Stand auf dem Server hat sich
+      inzwischen geändert“). Aus Prüfrunde 2 von #308 (2026-12-16).
 - [ ] **Exchange: eine schon geänderte Ausnahme über einen Nachbarn
       verschoben, Löschen ausgelastet.** Exchange lehnt das Verschieben
       eines Serientermins auf oder über einen Nachbarn ab
@@ -5212,6 +5208,40 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Ein späterer Schritt, der aus anderem Grund scheitert, sagt nicht,
+      dass ein Teil steht.** Scheitert ein späterer Schritt eines Speicherns
+      an etwas anderem als Auslastung (Netz, Rechte, eine Ablehnung),
+      nachdem ein früherer angekommen ist, macht `Error::after_landed` daraus
+      einen Netzwerkfehler mit dem Namen des Schritts davor; die Oberflächen
+      zeigen dessen Text. Zu entscheiden: ob `partly-saved:` für jede Ursache
+      gilt oder ein eigener Satz kommt. Aus der Planung von PR 7
+      (2026-10-23). Seit #308 hängt daran auch ein Verschieben (Prüfrunde 2
+      von #308): Scheitert es an einer Unteraufgabe aus anderem Grund, bleiben
+      Editor und Dialog offen, obwohl die Aufgabe schon umgezogen ist; der
+      Editor sagt dann „Setze das im Editor erneut“, und erneutes Speichern
+      legt eine zweite Kopie an. Scheitert es an Auslastung, sagt der Satz
+      die Auslastung zweimal, und „Verschiebe es nicht noch einmal“ steht
+      neben „versuche den Rest später noch einmal“. Der Grund im Satz zu
+      einer Kopie ohne einen Teil liest sich wie jeder Schreibfehler: eine
+      Ablehnung von Vikunja oder Todoist als „auth: …“, eine volle
+      Vikunja-Spalte (412) als „der Stand auf dem Server hat sich inzwischen
+      geändert“. Und bricht im Editor das Anlegen noch offener Entwürfe ab
+      (`makeDrafts`), fehlt der Satz zum Verschieben; am Handy auch, wenn ein
+      Entwurf schon angelegt war.
+      ↳ Gebaut 2026-12-16 (Toni: „Wie Auslastung“): Jeder Fehler nach dem
+      Anlegen zählt als „nur zum Teil gespeichert“, mit der Ursache hinter
+      dem Schritt (`partly-saved: assignees auth: …`). Der Satz nennt, was
+      fehlt, wo der Schritt einen Namen hat (Personen, Abschnitt,
+      übergeordnete Aufgabe, Status, Mitglieder, übrige Unteraufgaben,
+      Farbe), und den Grund in Worten; der Editor schließt, nichts bietet ein
+      zweites Speichern an. Jeder Code hat jetzt einen Grund in Worten, auch
+      in „Grund: …“ anderer Sätze. Ein fehlgeschlagener Entwurf nach einem
+      Verschieben sagt den Satz zum Verschieben zuerst. Offen davon:
+      Auslastung doppelt beim Verschieben, Vikunjas stumme Schritte beim
+      Bearbeiten (eigene Punkte oben). Tests `eventWriteError.test.ts`,
+      `TaskDialog.assignees.test.tsx`, Rust `error.rs`, Vikunja; DESIGN
+      „Jeder spätere Fehler zählt als „zum Teil gespeichert““, Hilfe
+      „Eine Änderung wurde nur zum Teil gespeichert“.
 - [x] **Aufgabe verschieben: das gebliebene Original geht verloren, wenn eine
       Unteraufgabe danach scheitert.** `moveTaskToList` und beide Editoren
       verloren mit dem Fehler einer Unteraufgabe die Zeilen, die schon

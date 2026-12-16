@@ -255,7 +255,8 @@ describe('TaskDialog → a section written where none could be read', () => {
     fireEvent.click(within(editor).getByRole('button', { name: 'Anlegen' }));
     await waitFor(() => expect(picker.value).toBe('s1'));
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'network: section-color: internal error: database is locked',
+      'Die Änderung ist nur zum Teil gespeichert, ohne die Farbe. Grund: in Aperio ist ein Fehler ' +
+        'aufgetreten (database is locked). Prüfe sie und versuche den Rest noch einmal.',
     );
     expect(screen.queryByLabelText('Name des neuen Abschnitts')).toBeNull();
   });

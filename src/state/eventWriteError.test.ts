@@ -185,9 +185,17 @@ describe('eventWriteFailureReason', () => {
     );
   });
 
-  it('keeps the message of anything else', () => {
-    const err = command('network', 'connection reset');
-    expect(eventWriteFailureReason(err, t)).toBe(eventWriteErrorMessage(err, t));
+  it('says any other kind in words, with the provider\'s text behind it', () => {
+    // Never "network: …" in the middle of a sentence (Toni, 2026-12-16).
+    expect(eventWriteFailureReason(command('network', 'connection reset'), t)).toBe(
+      'die Verbindung zum Anbieter ist gescheitert (connection reset)',
+    );
+    expect(eventWriteFailureReason(command('auth', 'Vikunja HTTP 403'), t)).toBe(
+      'der Anbieter hat den Zugang abgelehnt (Vikunja HTTP 403)',
+    );
+    expect(eventWriteFailureReason(command('not_found', ''), t)).toBe('der Anbieter fand es nicht');
+    // An error without a code keeps its text.
+    expect(eventWriteFailureReason(new Error('boom'), t)).toBe('boom');
   });
 });
 
@@ -424,10 +432,55 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       // Never "nothing was changed": something of the save stands.
       expect(writeNeverLanded(after), `${row.code}: ${row.message}`).toBe(false);
     }
-    // Busy after a landed request reads as the partly-saved sentence.
+    // Busy after a landed request reads as the partly-saved sentence, with
+    // the part a known step writes.
     expect(writeErrorMessage(afterLanded(command('forbidden', 'provider-busy: http-429'), 'subtasks'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert, ohne die übrigen Unteraufgaben, weil der Anbieter ' +
+        'gerade ausgelastet ist. Prüfe sie und versuche den Rest später noch einmal.',
+    );
+    expect(writeErrorMessage(afterLanded(command('forbidden', 'provider-busy: http-429'), 'cascade'), t)).toBe(
       'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
         'Prüfe sie und versuche den Rest später noch einmal.',
+    );
+  });
+
+  it('says a save left in part for another cause with that cause in words (Toni, 2026-12-16)', () => {
+    // A known step names its part; any other says "partly saved" alone.
+    expect(writeErrorMessage(afterLanded(command('auth', 'token refused'), 'assignees'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert, ohne die Personen. Grund: der Anbieter hat den ' +
+        'Zugang abgelehnt (token refused). Prüfe sie und versuche den Rest noch einmal.',
+    );
+    expect(writeErrorMessage(afterLanded(command('network', 'connection reset'), 'cascade'), t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert. Grund: die Verbindung zum Anbieter ist gescheitert ' +
+        '(connection reset). Prüfe sie und versuche den Rest noch einmal.',
+    );
+    // A refusal as the cause reads as its own reason.
+    expect(
+      eventWriteFailureReason(afterLanded(command('forbidden', 'server-refused: HTTP 400: bad'), 'photo'), t),
+    ).toBe('die Änderung ist nur zum Teil gespeichert (der Kalenderserver hat es abgelehnt (HTTP 400: bad))');
+    // On iOS the host's code is lost: the cause rides in the text all the same.
+    const ios = new Error(
+      "Calling the 'updateTaskJson' function has failed\n\u2192 Caused by: partly-saved: status auth: token refused",
+    );
+    expect(eventWriteLeftover(ios)).toMatchObject({
+      leftover: 'partly-saved',
+      step: 'status',
+      cause: { code: 'auth', message: 'token refused' },
+    });
+    expect(writeStatusLanded(ios)).toBe(false);
+    // A surface's own error without a code keeps its text as the cause.
+    const own = afterLanded(new Error('Vikunja HTTP 403: nope'), 'parent');
+    expect(own).toEqual({ code: 'network', message: 'partly-saved: parent Vikunja HTTP 403: nope' });
+    expect(writeErrorMessage(own, t)).toBe(
+      'Die Änderung ist nur zum Teil gespeichert, ohne die übergeordnete Aufgabe. Grund: Vikunja HTTP ' +
+        '403: nope. Prüfe sie und versuche den Rest noch einmal.',
+    );
+    // In English too.
+    const english = (k: string, v?: Record<string, unknown>) =>
+      i18n.getFixedT('en')(k, v as never) as unknown as string;
+    expect(writeErrorMessage(afterLanded(command('auth', 'token refused'), 'section'), english)).toBe(
+      'The change was only partly saved, without the section. Reason: the provider refused access ' +
+        '(token refused). Check it and try the rest again.',
     );
   });
 
@@ -469,6 +522,8 @@ describe('a new series written in steps (decisions 202-213, 263-266)', () => {
       key: 'dialogs.event.writeError.createdMayStand',
       detail: 'invited time',
       invited: true,
+      step: '',
+      cause: null,
     });
     expect(eventWriteErrorMessage(phone, t)).toBe(
       'Im Kalender wurde eine neue Serie angelegt, ließ sich aber nicht fertigstellen, und Aperio ' +
@@ -533,7 +588,7 @@ describe('a provider that is busy (decisions 270, 276, 277)', () => {
   });
 
   it('says a save that stands only in part, never as nothing written', () => {
-    for (const err of carriers('partly-saved: members')) {
+    for (const err of carriers('partly-saved: photo')) {
       expect(eventWriteErrorMessage(err, t)).toBe(
         'Die Änderung ist nur zum Teil gespeichert, weil der Anbieter gerade ausgelastet ist. ' +
           'Prüfe sie und versuche den Rest später noch einmal.',

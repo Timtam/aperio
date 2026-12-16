@@ -47,7 +47,10 @@ describe('SectionDialog → a colour that failed after the section landed', () =
     fireEvent.change(screen.getByLabelText('Abschnittsfarbe'), { target: { value: 'red' } });
     fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
     expect(
-      await screen.findByText('network: section-color: internal error: database is locked'),
+      await screen.findByText(
+        'Die Änderung ist nur zum Teil gespeichert, ohne die Farbe. Grund: in Aperio ist ein Fehler ' +
+          'aufgetreten (database is locked). Prüfe sie und versuche den Rest noch einmal.',
+      ),
     ).toBeTruthy();
     // The section shows as it stands: without the colour.
     expect(loadSections).toHaveBeenCalledWith('L1', { upsert: EINKAUF });

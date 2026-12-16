@@ -558,7 +558,8 @@ describe('EventDialog → "this and all following" at a later occurrence', () =>
     // west of UTC-7.
     const cutDay = new Date(JULY.start).getDate();
     expect(said.textContent).toMatch(new RegExp(`(^| )${cutDay}[.] Juli 2026|July ${cutDay}, 2026`));
-    expect(said.textContent).toMatch(/network: connection reset/);
+    // The reason in words, with the provider's text (Toni, 2026-12-16).
+    expect(said.textContent).toMatch(/die Verbindung zum Anbieter ist gescheitert \(connection reset\)/);
     await waitFor(() => expect(document.activeElement).toBe(said));
     expect(calls('delete_event')).toHaveLength(0);
     // Written like any new series: its colour follows it (the private list,

@@ -101,11 +101,26 @@ impl Error {
     /// 277). Carried as a network error with the token
     /// [`crate::WriteLeftover::PartlySaved`] — a leftover, which every surface
     /// reads as "may have landed", never as a refusal. `step` names the
-    /// request that was turned away: a task's status request is
-    /// [`STATUS_STEP`], which [`Self::status_landed`] reads; any other word
-    /// is for the log. Built through [`Self::after_landed`].
+    /// request that was turned away, one word: a task's status request is
+    /// [`STATUS_STEP`], which [`Self::status_landed`] reads; the surfaces name
+    /// the part a step of [`PARTLY_SAVED_PARTS`] writes, and any other word is
+    /// for the log. Built through [`Self::after_landed`].
     pub fn partly_saved(step: &str) -> Self {
         Self::Network(crate::WriteLeftover::PartlySaved.message(step))
+    }
+
+    /// A save whose `step` failed for another cause than a busy provider
+    /// after an earlier request of it had landed: it stands in part all the
+    /// same (Toni, 2026-12-16), and the cause rides behind the step as its
+    /// code and text — `partly-saved: assignees auth: …` — so a surface says
+    /// why in words. In the text, because iOS loses an error's code on its
+    /// way to JavaScript. Built through [`Self::after_landed`].
+    pub fn partly_saved_because(step: &str, cause: &Self) -> Self {
+        Self::Network(crate::WriteLeftover::PartlySaved.message(&format!(
+            "{step} {}: {}",
+            cause.code(),
+            cause.message()
+        )))
     }
 
     /// Whether a task's save stands in part WITH its status: partly saved
@@ -116,7 +131,8 @@ impl Error {
     pub fn status_landed(&self) -> bool {
         matches!(
             crate::WriteLeftover::parse(self.message()),
-            Some((crate::WriteLeftover::PartlySaved, step)) if step != STATUS_STEP
+            Some((crate::WriteLeftover::PartlySaved, detail))
+                if partly_saved_step(detail) != STATUS_STEP
         )
     }
 
@@ -132,20 +148,24 @@ impl Error {
     /// What this error becomes when it met the `step` of a save after an
     /// earlier request of the same save had landed (decision 277): never an
     /// error a surface reads as "never landed" ([`Self::never_landed`]). A
-    /// busy provider leaves the change [`Self::partly_saved`]; a network error
-    /// that already says it may have landed stays as it is; anything else — a
-    /// refusal above all — becomes a network error that keeps its text behind
-    /// the step, so neither a refusing kind nor a token at its start survives.
-    /// A network error, because it keeps its code on both shells. An adapter
-    /// wraps the later request's error with it before any refusal mapping.
+    /// busy provider leaves the change [`Self::partly_saved`]; any other
+    /// cause — a lost answer, a refusal — leaves it partly saved with that
+    /// cause ([`Self::partly_saved_because`], Toni 2026-12-16), so no surface
+    /// keeps an editor open whose save would write it twice. What already
+    /// says something stands (a leftover) stays as it is. A network error,
+    /// because it keeps its code on both shells. An adapter wraps the later
+    /// request's error with it before any refusal mapping.
     pub fn after_landed(self, step: &str) -> Self {
         if self.is_provider_busy() {
             return Self::partly_saved(step);
         }
-        match self {
-            lost @ Self::Network(_) if !lost.never_landed() => lost,
-            other => Self::Network(format!("{step}: {other}")),
+        if crate::WriteLeftover::parse(self.message()).is_some() {
+            return match self {
+                stands @ Self::Network(_) => stands,
+                other => Self::Network(other.message().to_string()),
+            };
         }
+        Self::partly_saved_because(step, &self)
     }
 
     /// Whether this error says a write certainly changed nothing at the
@@ -236,6 +256,33 @@ pub fn is_auth_shaped(error: &str) -> bool {
 /// ([`Error::status_landed`]).
 pub const STATUS_STEP: &str = "status";
 
+/// The steps whose part a surface names when a save stands without it
+/// (`PARTLY_SAVED_PART_KEYS` in shared/eventWriteError.ts reads the same
+/// words): a task's people, section, parent and status, and a contact group's
+/// members. Any other step reads as "partly saved" alone.
+pub const PARTLY_SAVED_PARTS: [&str; 5] = [
+    ASSIGNEES_STEP,
+    SECTION_STEP,
+    PARENT_STEP,
+    STATUS_STEP,
+    MEMBERS_STEP,
+];
+
+/// The step that writes a task's people after its fields.
+pub const ASSIGNEES_STEP: &str = "assignees";
+/// The step that files a task under a section after its fields.
+pub const SECTION_STEP: &str = "section";
+/// The step that hangs a task under its parent after its fields.
+pub const PARENT_STEP: &str = "parent";
+/// The step that writes a contact group's members after the group.
+pub const MEMBERS_STEP: &str = "members";
+
+/// The step a partly saved error's detail names: its first word, before the
+/// cause [`Error::partly_saved_because`] puts behind it.
+pub fn partly_saved_step(detail: &str) -> &str {
+    detail.split_whitespace().next().unwrap_or("")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,7 +320,8 @@ mod tests {
 
     /// A request that failed after an earlier one of the same save landed
     /// never reads as "never landed" (decision 277): no refusing kind and no
-    /// refusal token survive, and only a busy provider says "saved in part".
+    /// refusal token survive, and whatever the cause the change stands in
+    /// part, the cause behind the step (Toni, 2026-12-16).
     #[test]
     fn a_request_after_a_landed_one_never_reads_as_never_landed() {
         for busy in [
@@ -290,10 +338,15 @@ mod tests {
         // A token carried as a network error is no lost answer.
         let token = Error::Network("identity-unknown: you".into()).after_landed("move");
         assert!(!token.never_landed(), "{token:?}");
-        assert!(token.message().starts_with("move: "), "{token:?}");
-        // A leftover stays one.
+        assert_eq!(
+            token.message(),
+            "partly-saved: move network: identity-unknown: you"
+        );
+        // A leftover stays one, whatever kind carried it.
         let stands = Error::Network("created-may-stand: time".into()).after_landed("move");
         assert!(matches!(&stands, Error::Network(m) if m == "created-may-stand: time"));
+        let partly = Error::Forbidden("partly-saved: members".into()).after_landed("move");
+        assert!(matches!(&partly, Error::Network(m) if m == "partly-saved: members"));
         for err in [
             Error::Authentication("token refused".into()),
             Error::Forbidden("server-refused: x".into()),
@@ -306,18 +359,36 @@ mod tests {
             Error::Protocol("unreadable".into()),
             Error::Network("timed out".into()),
         ] {
-            let was = err.to_string();
+            let was = format!("{} {}: {}", "move", err.code(), err.message());
             let after = err.after_landed("move");
             assert!(matches!(&after, Error::Network(_)), "{was}: {after:?}");
             assert!(!after.never_landed(), "{was}");
             assert_eq!(WriteRefusal::parse(after.message()), None, "{was}");
-            assert!(!after.is_partly_saved(), "{was}");
-            // The text of what went wrong is kept.
-            assert!(
-                after.to_string().contains(was.split(": ").last().unwrap()),
-                "{was}: {after}"
+            assert!(after.is_partly_saved(), "{was}");
+            // The step, then the code and text of what went wrong.
+            assert_eq!(
+                crate::WriteLeftover::parse(after.message()),
+                Some((crate::WriteLeftover::PartlySaved, was.as_str())),
             );
         }
+    }
+
+    /// A status lands with the fields whatever the cause of a later step,
+    /// and never when the status step itself failed: the step is the first
+    /// word of the detail.
+    #[test]
+    fn the_step_is_read_before_the_cause() {
+        let busy = Error::provider_busy(BusyDetail::RateLimit);
+        assert!(Error::Authentication("no".into())
+            .after_landed(ASSIGNEES_STEP)
+            .status_landed());
+        assert!(!Error::Authentication("no".into())
+            .after_landed(STATUS_STEP)
+            .status_landed());
+        assert!(!busy.after_landed(STATUS_STEP).status_landed());
+        assert_eq!(partly_saved_step("status auth: no"), STATUS_STEP);
+        assert_eq!(partly_saved_step("members"), MEMBERS_STEP);
+        assert_eq!(partly_saved_step(""), "");
     }
 
     /// The error a host hands a shell as `code` and `message`, as this core

@@ -188,7 +188,7 @@
       "never_landed": true
     }
   ],
-  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed, shared/eventWriteError.ts afterLanded): a busy provider leaves the change partly saved; a network error that may have landed stays; anything else becomes a network error with the step and the error's text in front.",
+  "_doc_after_landed": "What an error becomes when it met a later request of a save after an earlier one had landed (cal_core::Error::after_landed, shared/eventWriteError.ts afterLanded): a busy provider leaves the change partly saved; what already says something stands stays, as a network error; any other cause leaves it partly saved too, with the step, then the cause's code and text (Toni, 2026-12-16).",
   "after_landed": [
     {
       "code": "forbidden",
@@ -214,7 +214,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "connection reset"
+        "message": "partly-saved: subtasks network: connection reset"
       }
     },
     {
@@ -237,11 +237,20 @@
     },
     {
       "code": "forbidden",
+      "message": "partly-saved: members",
+      "step": "subtasks",
+      "after": {
+        "code": "network",
+        "message": "partly-saved: members"
+      }
+    },
+    {
+      "code": "forbidden",
       "message": "server-refused: HTTP 400: bad",
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: access denied: server-refused: HTTP 400: bad"
+        "message": "partly-saved: subtasks forbidden: server-refused: HTTP 400: bad"
       }
     },
     {
@@ -250,7 +259,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: network error: identity-unknown: you"
+        "message": "partly-saved: subtasks network: identity-unknown: you"
       }
     },
     {
@@ -259,7 +268,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: access denied: no access"
+        "message": "partly-saved: subtasks forbidden: no access"
       }
     },
     {
@@ -268,7 +277,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: authentication failed: token refused"
+        "message": "partly-saved: subtasks auth: token refused"
       }
     },
     {
@@ -277,7 +286,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: resource not found: gone"
+        "message": "partly-saved: subtasks not_found: gone"
       }
     },
     {
@@ -286,7 +295,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: conflict (ETag / precondition failed): etag"
+        "message": "partly-saved: subtasks conflict: etag"
       }
     },
     {
@@ -295,7 +304,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: protocol error: unreadable answer"
+        "message": "partly-saved: subtasks protocol: unreadable answer"
       }
     },
     {
@@ -304,7 +313,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: internal error: oops"
+        "message": "partly-saved: subtasks internal: oops"
       }
     },
     {
@@ -313,7 +322,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: invalid input: bad"
+        "message": "partly-saved: subtasks invalid_input: bad"
       }
     },
     {
@@ -322,7 +331,7 @@
       "step": "subtasks",
       "after": {
         "code": "network",
-        "message": "subtasks: operation not supported by adapter: no"
+        "message": "partly-saved: subtasks unsupported: no"
       }
     }
   ],
@@ -331,6 +340,11 @@
     {
       "code": "network",
       "message": "partly-saved: assignees",
+      "status_landed": true
+    },
+    {
+      "code": "network",
+      "message": "partly-saved: assignees auth: token refused",
       "status_landed": true
     },
     {
@@ -346,6 +360,11 @@
     {
       "code": "network",
       "message": "partly-saved: status",
+      "status_landed": false
+    },
+    {
+      "code": "network",
+      "message": "partly-saved: status auth: token refused",
       "status_landed": false
     },
     {

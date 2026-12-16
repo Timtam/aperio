@@ -2163,6 +2163,18 @@
         "providerBusy": "The provider is busy right now. Nothing was changed. Try again later.",
         "deletionsNotKeptBusy": "The provider was busy, so Aperio could not finish the new series in time and removed it again. Nothing was changed. Try again later.",
         "partlySaved": "The change was only partly saved because the provider is busy right now. Check it and try the rest again later.",
+        "partlySavedWithout": "The change was only partly saved, without {{part}}, because the provider is busy right now. Check it and try the rest again later.",
+        "partlySavedBecause": "The change was only partly saved. Reason: {{reason}}. Check it and try the rest again.",
+        "partlySavedWithoutBecause": "The change was only partly saved, without {{part}}. Reason: {{reason}}. Check it and try the rest again.",
+        "part": {
+          "assignees": "the people",
+          "section": "the section",
+          "parent": "the parent task",
+          "status": "the new status",
+          "members": "the members",
+          "subtasks": "the remaining subtasks",
+          "sectionColor": "the color"
+        },
         "reason": {
           "replyOnly": "only the organizer can change this meeting",
           "serverRefused": "the calendar server refused it ({{detail}})",
@@ -2183,6 +2195,15 @@
           "providerBusy": "the provider is busy right now",
           "deletionsNotKeptBusy": "the provider was busy, so the new series could not be finished in time",
           "partlySaved": "the change was only partly saved because the provider is busy right now",
+          "partlySavedBecause": "the change was only partly saved ({{reason}})",
+          "code": {
+            "auth": "the provider refused access",
+            "notFound": "the provider could not find it",
+            "network": "the connection to the provider failed",
+            "protocol": "the provider gave an unexpected answer",
+            "invalidInput": "the provider did not accept a value",
+            "internal": "Aperio ran into an error"
+          },
           "unsupported": "the provider does not support it ({{detail}})"
         },
         "unsupported": "The provider does not support this change ({{detail}}). Nothing was changed."

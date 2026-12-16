@@ -217,7 +217,7 @@ describe('movedThenFailedSentence', () => {
       },
     ]);
     expect(movedThenFailedSentence(err, 'FAILED.', nameOf, de)).toBe(
-      '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Verschiebe es nicht noch einmal. Die Kopie steht außerdem ohne die Personen. Grund: network: reset. Setze das im Editor erneut. FAILED.',
+      '„Einkaufen“ wurde verschoben, aber das Original in „Haushalt“ ließ sich nicht entfernen, weil der Anbieter gerade ausgelastet ist. Verschiebe es nicht noch einmal. Die Kopie steht außerdem ohne die Personen. Grund: die Verbindung zum Anbieter ist gescheitert (reset). Setze das im Editor erneut. FAILED.',
     );
   });
 

@@ -818,8 +818,8 @@ fn from_json<T: serde::de::DeserializeOwned>(field: &str, json: &str) -> Result<
 #[cfg(test)]
 mod tests {
     /// A host error met after an earlier request landed reads as the core
-    /// reads it: busy is partly saved, a lost answer stays, anything else may
-    /// have landed (decision 277). Mirrors the desktop.
+    /// reads it: partly saved, with no cause when busy and with its code and
+    /// text otherwise (decision 277, Toni 2026-12-16). Mirrors the desktop.
     #[test]
     fn a_store_error_after_a_landed_step_never_reads_as_never_landed() {
         let busy = super::store_after_landed(
@@ -838,10 +838,13 @@ mod tests {
             },
             "event",
         );
-        assert!(matches!(&lost, super::StoreError::Network { detail } if detail == "reset"));
+        assert!(
+            matches!(&lost, super::StoreError::Network { detail } if detail == "partly-saved: event network: reset"),
+            "{lost:?}"
+        );
         let gone = super::store_after_landed(super::StoreError::NotFound, "event");
         assert!(
-            matches!(&gone, super::StoreError::Network { detail } if detail.starts_with("event: ")),
+            matches!(&gone, super::StoreError::Network { detail } if detail.starts_with("partly-saved: event not_found")),
             "{gone:?}"
         );
     }

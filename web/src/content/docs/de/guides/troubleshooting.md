@@ -574,11 +574,13 @@ Was du tun kannst: Warte einen Moment und versuche es noch einmal.
 
 Manche Anbieter speichern eine Aufgabe, einen Termin oder einen Kontakt in
 mehreren Schritten: erst das Element, dann zum Beispiel die Zuständigen, das
-Foto oder die Mitglieder einer Gruppe. Ist der Anbieter nach dem ersten
-Schritt ausgelastet, steht das Element, aber nicht alles daran. Aperio sagt
-dann, dass die Änderung nur zum Teil gespeichert ist, und die Meldung lässt
-sich nur schließen: Erneutes Speichern legte das Element ein zweites Mal an.
-Die Ansicht lädt neu und zeigt, was beim Anbieter steht.
+Foto oder die Mitglieder einer Gruppe. Scheitert nach dem ersten ein
+späterer Schritt, weil der Anbieter ausgelastet ist, die Verbindung abbricht
+oder er ihn ablehnt, steht das Element, aber nicht alles daran. Aperio sagt
+dann, dass die Änderung nur zum Teil gespeichert ist, was fehlt, etwa die
+Personen oder der Abschnitt, und warum. Die Meldung lässt sich nur schließen:
+Erneutes Speichern legte das Element ein zweites Mal an. Die Ansicht lädt neu
+und zeigt, was beim Anbieter steht.
 
 Nimmt der Anbieter das Foto eines neuen Kontakts nicht an, steht der Kontakt
 ohne Foto, und Aperio sagt das.
@@ -598,8 +600,8 @@ der Editor sie, wie sie waren; beim Abhaken schreibt Aperio sie trotzdem, und
 manche können den neuen Status haben, während die Aufgabe ihren alten
 behielt.
 
-Was du tun kannst: Öffne das Element später noch einmal und ergänze, was
-fehlt.
+Was du tun kannst: Öffne das Element noch einmal und ergänze, was fehlt;
+war der Anbieter ausgelastet, warte damit einen Moment.
 
 ## Nach dem Verschieben steht das Original noch da
 

@@ -1449,7 +1449,11 @@ export function TaskDialog({
         return family ? ` ${family}` : '';
       };
 
-      const makeDrafts = async (parent: Task): Promise<boolean> => {
+      // `said`: what a list change that came before says first — an
+      // original kept, a copy short of a part — so a draft that fails does
+      // not swallow it.
+      const makeDrafts = async (parent: Task, said: string | null = null): Promise<boolean> => {
+        const first = (sentence: string) => (said ? `${said} ${sentence}` : sentence);
         const draftStatus =
           parent.status === 'completed' || parent.status === 'cancelled'
             ? parent.status
@@ -1492,13 +1496,15 @@ export function TaskDialog({
             const reason = eventWriteFailureReason(err, t);
             if (left.length === 0) {
               showNotice(
-                mayStand
-                  ? t('dialogs.task.subtasks.draftMayStand', {
-                      title: parent.title,
-                      draft,
-                      reason,
-                    })
-                  : writeErrorMessage(err, t),
+                first(
+                  mayStand
+                    ? t('dialogs.task.subtasks.draftMayStand', {
+                        title: parent.title,
+                        draft,
+                        reason,
+                      })
+                    : writeErrorMessage(err, t),
+                ),
               );
               return false;
             }
@@ -1523,7 +1529,7 @@ export function TaskDialog({
               left.map((title) => t('actions.quotedTitle', { title })),
               t,
             );
-            setError(
+            const message =
               mayStand
                 ? t('dialogs.task.subtasks.draftMayStandThenRest', {
                     title: parent.title,
@@ -1548,8 +1554,8 @@ export function TaskDialog({
                       }),
                       err,
                       t,
-                    ),
-            );
+                    );
+            setError(first(message));
             return false;
           }
           left.shift();
@@ -1727,9 +1733,6 @@ export function TaskDialog({
               applyAncestorWrites(cascadeWrites, snapshot, movedRows),
             );
           }
-          // A task this editor created whose subtasks did not all follow:
-          // the drafts left are made under it now.
-          if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
           const kept =
             form.listId !== task.list_id
               ? movedSentence(
@@ -1738,6 +1741,10 @@ export function TaskDialog({
                   t,
                 )
               : null;
+          // A task this editor created whose subtasks did not all follow:
+          // the drafts left are made under it now, and a draft that fails
+          // says the move's sentence first.
+          if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept))) return;
           if (kept) {
             invalidateData();
             showNotice(kept);

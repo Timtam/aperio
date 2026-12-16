@@ -78,7 +78,7 @@ describe('moveTaskToList: a subtask turned away after its parent moved (277)', (
     answer({ code: 'not_found', message: 'gone' });
     await expect(move(task('p'), 'L2', [task('c', 'p')], null)).rejects.toEqual({
       code: 'network',
-      message: 'subtasks: resource not found: gone',
+      message: 'partly-saved: subtasks not_found: gone',
       // The parent's row goes along, for the surface to say (B14).
       moved: [expect.objectContaining({ id: 'p-new' })],
     });

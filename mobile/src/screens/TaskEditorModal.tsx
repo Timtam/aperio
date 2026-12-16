@@ -1038,7 +1038,10 @@ export default function TaskEditorModal({
     // open children. One that fails leaves the editor on the parent, as its
     // edit, with the drafts not yet made (273); a subtask that stands without
     // a step of its own is made. `true` when all were made.
-    const makeDrafts = async (parent: Task): Promise<boolean> => {
+    // `said`: what a list change that came before says first, as on the
+    // desktop.
+    const makeDrafts = async (parent: Task, said: string | null = null): Promise<boolean> => {
+      const first = (sentence: string) => (said ? `${said} ${sentence}` : sentence);
       const draftStatus =
         parent.status === 'completed' || parent.status === 'cancelled'
           ? parent.status
@@ -1079,13 +1082,15 @@ export default function TaskEditorModal({
           const reason = eventWriteFailureReason(err, t);
           if (left.length === 0) {
             showNotice(
-              mayStand
-                ? t('dialogs.task.subtasks.draftMayStand', {
-                    title: parent.title,
-                    draft,
-                    reason,
-                  })
-                : writeErrorMessage(err, t),
+              first(
+                mayStand
+                  ? t('dialogs.task.subtasks.draftMayStand', {
+                      title: parent.title,
+                      draft,
+                      reason,
+                    })
+                  : writeErrorMessage(err, t),
+              ),
             );
             return false;
           }
@@ -1125,8 +1130,8 @@ export default function TaskEditorModal({
                   err,
                   t,
                 );
-          setError(message);
-          AccessibilityInfo.announceForAccessibility(message);
+          setError(first(message));
+          AccessibilityInfo.announceForAccessibility(first(message));
           return false;
         }
         left.shift();
@@ -1362,9 +1367,6 @@ export default function TaskEditorModal({
             ),
           );
         }
-        // A task this editor created whose subtasks did not all follow: the
-        // drafts left are made under it now.
-        if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
         const kept = listChanged
           ? movedSentence(
               movedRows,
@@ -1372,6 +1374,10 @@ export default function TaskEditorModal({
               t,
             )
           : null;
+        // A task this editor created whose subtasks did not all follow: the
+        // drafts left are made under it now, and a draft that fails says the
+        // move's sentence first.
+        if (draftSubtasks.length > 0 && !(await makeDrafts(saved, kept))) return;
         if (kept != null) {
           showNotice(kept);
           return;
@@ -1418,8 +1424,10 @@ export default function TaskEditorModal({
       // task stands, and so do its drafts. Said in place of the form, which
       // only closes, so the create is not offered again.
       if (made != null) {
+        // With what a list change before it needs said (an original kept,
+        // a copy short of a part), as on the desktop.
         showNotice(
-          `${t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title })} ${writeErrorMessage(err, t)}`,
+          `${t(made === 'added' ? 'mobile.added' : 'mobile.saved', { title })} ${failure}`,
         );
         return;
       }
