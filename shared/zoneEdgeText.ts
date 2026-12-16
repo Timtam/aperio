@@ -208,11 +208,19 @@ export function edgeRefusedAnnouncement(
 }
 
 /** Why a pick waits (138a): „Zeitzone Beginn nicht geändert: Speichere
- *  zuerst den geänderten Beginn, dann wähle die Zeitzone.“ */
-export function edgeWaitAnnouncement(edge: ZoneEdge, wait: ZoneWait, t: Translate): string {
-  return t(`dialogs.event.zone.announce.${wait === 'start' ? 'saveStartFirst' : 'validTimesFirst'}`, {
-    edge: edgeTitle(edge, t),
-  });
+ *  zuerst den geänderten Beginn, dann wähle die Zeitzone.“ Where this
+ *  device cannot use the start's zone (`startUnusable`), that save is
+ *  refused (`unusableSaveStartWaits`), so the start goes back first, as the
+ *  refusal says (R3). A pick at the end that waits for the start moves the
+ *  start too. */
+export function edgeWaitAnnouncement(
+  edge: ZoneEdge,
+  wait: ZoneWait,
+  t: Translate,
+  startUnusable = false,
+): string {
+  const key = wait === 'start' ? (startUnusable ? 'startBackFirst' : 'saveStartFirst') : 'validTimesFirst';
+  return t(`dialogs.event.zone.announce.${key}`, { edge: edgeTitle(edge, t) });
 }
 
 /**
@@ -288,6 +296,9 @@ export function zoneSaveRefusalText(args: {
   fields: ClockFields;
   refusal: ZoneSaveRefusal | undefined;
   readOnly: ReadOnlyReason | null;
+  /** `'start'` where the start's picker waits for the moved start: the
+   *  start goes back first (`ZoneSaveStep`, R3). */
+  undo?: 'start';
   language: string;
   t: Translate;
 }): string | null {
@@ -299,7 +310,9 @@ export function zoneSaveRefusalText(args: {
   const readOnly = args.readOnly !== null;
   switch (refusal.reason) {
     case 'unusable':
-      return t('dialogs.event.zone.unusableSave', { clock: zoneCityName(refusal.zone) });
+      return t(args.undo === 'start' ? 'dialogs.event.zone.unusableSaveStartWaits' : 'dialogs.event.zone.unusableSave', {
+        clock: zoneCityName(refusal.zone),
+      });
     case 'not_storable':
       return notStorableText(refusal.zone, readOnly, t);
     case 'end_zone':

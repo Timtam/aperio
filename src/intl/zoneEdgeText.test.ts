@@ -247,6 +247,17 @@ describe('what a pick says, once', () => {
     expect(edgeWaitAnnouncement('start', 'times', de)).toBe(
       'Zeitzone Beginn nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein.',
     );
+    // Where this device cannot use the start's zone, the save is refused:
+    // the start goes back first, as the refusal says (R3). An end that waits
+    // for the start moves it too.
+    for (const [edge, title] of [['start', 'Beginn'], ['end', 'Ende']] as const) {
+      expect(edgeWaitAnnouncement(edge, 'start', de, true)).toBe(
+        `Zeitzone ${title} nicht geändert: Setze zuerst den Beginn zurück, wähle dann die Zeitzone und ändere den Beginn danach.`,
+      );
+    }
+    expect(edgeWaitAnnouncement('start', 'times', de, true)).toBe(
+      'Zeitzone Beginn nicht geändert: Gib zuerst einen gültigen Beginn und ein gültiges Ende ein.',
+    );
     // The clause's „sie“ is the series, which the sentence names.
     expect(edgeRefusedAnnouncement('start', 'set_position', 'Asia/Tokyo', de)).toBe(
       'Zeitzone Beginn nicht geändert, denn die Serie lässt sich so nicht verschieben: sie wählt eine Position im Zeitraum, etwa den letzten Werktag.',
@@ -329,6 +340,21 @@ describe('why a save is refused', () => {
       'Dieser Kalender kann einem Termin seine Zeitzone nicht nehmen. Wähle unter Zeitzone Beginn eine Zeitzone.',
     );
     expect(say({ reason: 'unusable', zone: 'Asia/Tokyo' })).toMatch(/^Dieses Gerät kann die Zeitzone Tokyo nicht verwenden/);
+    // Where the start's picker waits for the moved start, the start goes
+    // back first ("Nach Stufe 3: kleine Reste", R3).
+    expect(
+      zoneSaveRefusalText({
+        fields,
+        refusal: { reason: 'unusable', zone: 'Asia/Tokyo' },
+        readOnly: null,
+        undo: 'start',
+        language: 'de',
+        t: de,
+      }),
+    ).toBe(
+      'Dieses Gerät kann die Zeitzone Tokyo nicht verwenden, deshalb lassen sich geänderte Zeiten oder eine geänderte Wiederholung nicht speichern. ' +
+        'Setze zuerst den Beginn zurück, wähle dann eine andere Zeitzone und ändere den Beginn danach.',
+    );
   });
 
   it('names only what goes under lines to read: another calendar', () => {

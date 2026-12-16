@@ -1091,21 +1091,6 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.
-- [ ] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
-      (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
-      verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
-      andere Zeitzone“ (`unusableSave`), der Knopf **Zeitzone Beginn** aber
-      „Speichere zuerst den geänderten Beginn“. Heraus kommt nur, wer den
-      Beginn zurücksetzt; die Hilfe sagt das seit 2f-5, die Meldung noch
-      nicht. Wie bei `keepRuleZone.undo` „Setze zuerst den Beginn zurück.“
-      anhängen, wo der Beginn wartet (Kern-Refusal `Unusable` + `wait` des
-      Beginns). (2) Bekommt eine gespeicherte ganztägige Serie Uhrzeiten in
-      einem Kalender, der die Zeitzone des Geräts nicht speichert, fragt das
-      Speichern „Trotzdem speichern?“, und **Abbrechen** setzt den Fokus auf
-      **Zeitzone Beginn**, der bis zum Speichern wartet (`start_wait`, die
-      Serie öffnete ganztägig). Dort sollte die Frage sagen, was hilft
-      (auf UTC speichern und danach wählen, oder ein anderer Kalender), und
-      Abbrechen nicht auf den wartenden Knopf führen.
 - [ ] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln
       geändertes Vorkommen hält (`::rid::`), auch aus der Suche nach dem
@@ -5239,6 +5224,27 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Zwei Meldungen schicken zu „Zeitzone Beginn“, der dann wartet.**
+      (1) Kann das Gerät die Zeitzone einer gespeicherten Serie nicht
+      verwenden und ist der Beginn geändert, sagt das Speichern „Wähle eine
+      andere Zeitzone“ (`unusableSave`), der Knopf **Zeitzone Beginn** aber
+      „Speichere zuerst den geänderten Beginn“. Heraus kommt nur, wer den
+      Beginn zurücksetzt; die Hilfe sagt das seit 2f-5, die Meldung noch
+      nicht. Wie bei `keepRuleZone.undo` „Setze zuerst den Beginn zurück.“
+      anhängen, wo der Beginn wartet (Kern-Refusal `Unusable` + `wait` des
+      Beginns). (2) Bekommt eine gespeicherte ganztägige Serie Uhrzeiten in
+      einem Kalender, der die Zeitzone des Geräts nicht speichert, fragt das
+      Speichern „Trotzdem speichern?“, und **Abbrechen** setzt den Fokus auf
+      **Zeitzone Beginn**, der bis zum Speichern wartet (`start_wait`, die
+      Serie öffnete ganztägig). Dort sollte die Frage sagen, was hilft
+      (auf UTC speichern und danach wählen, oder ein anderer Kalender), und
+      Abbrechen nicht auf den wartenden Knopf führen.
+      ↳ Gebaut 2026-12-16 (R3): Die Absage sagt „Setze zuerst den Beginn
+      zurück, wähle dann eine andere Zeitzone und ändere den Beginn
+      danach.“, wo der Beginn wartet, und der wartende Knopf sagt dasselbe;
+      „Trotzdem speichern?“ nennt den Weg über **Ganztägig** zu einem
+      anderen Kalender, und Abbrechen lässt den Fokus, wo er war
+      (DESIGN-event-time-zone.md, „Nach Stufe 3: kleine Reste“).
 - [x] **Ganztägige Serien lesen nach einem Zonenwechsel die alte Zone.**
       `localTimeZone` in `shared/recurrence.ts` hält seinen Formatierer für
       die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.

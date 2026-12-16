@@ -484,6 +484,44 @@ describe('a switch goes through and the save settles the clock (H8 to H10)', () 
     expect(zoneSaveStep(other, changed, fields, WEEKLY)).toEqual(waitsStill);
   });
 
+  it('a zone this device cannot use, with the start moved: the start goes back, a pick applies, then the start moves', () => {
+    // A weekly series stored on Berlin, which this device cannot use: its
+    // fields stand on UTC ("Nach Stufe 3: kleine Reste", R3).
+    const stored = formOf('choose-at-the-end-of-a-linked-stored-series-asks');
+    const form: EventZoneForm = { ...stored, device: { zone: 'Asia/Tokyo', unusable: ['Europe/Berlin'] } };
+    const utc: FieldClock = { kind: 'zone', tzid: null };
+    const changed = { times: true, rule: false };
+    const at = (start: string, baseline: string): EventZoneForm => ({
+      ...form,
+      instants: { ...form.instants, startAt: start, endAt: '2026-12-07T10:00:00Z', baselineStart: baseline },
+    });
+    const moved = at('2026-12-07T09:30:00Z', '2026-12-07T09:00:00Z');
+    expect(eventZoneView(moved)?.start.wait).toBe('start');
+    expect(zoneSaveStep(moved, changed, fieldsAt('2026-12-07T09:30:00Z', '2026-12-07T10:00:00Z', utc), WEEKLY)).toEqual({
+      kind: 'refused',
+      refusal: { reason: 'unusable', zone: 'Europe/Berlin' },
+      readOnly: null,
+      undo: 'start',
+    });
+    // The start back: the refusal asks only for another zone, and a pick
+    // there applies its answer at once.
+    const back = at('2026-12-07T09:00:00Z', '2026-12-07T09:00:00Z');
+    const fields = fieldsAt('2026-12-07T09:00:00Z', '2026-12-07T10:00:00Z', utc);
+    const refusedBack = zoneSaveStep(back, changed, fields, WEEKLY);
+    expect(refusedBack.kind === 'refused' && refusedBack.undo).toBeUndefined();
+    const picked = pickEdgeZone(back, 'start', { kind: 'zone', zone: 'Asia/Tokyo' }, fields, WEEKLY);
+    if (picked.kind !== 'picked' || picked.applied === null) throw new Error(picked.kind);
+    // Then the start moves, and the save writes the new zone.
+    const baseline = picked.applied.baselineStart ?? '2026-12-07T09:00:00Z';
+    const after: EventZoneForm = {
+      ...back,
+      state: picked.applied.state,
+      instants: { ...back.instants, startAt: '2026-12-07T09:30:00Z', baselineStart: baseline },
+    };
+    const step = zoneSaveStep(after, changed, fieldsAt('2026-12-07T09:30:00Z', '2026-12-07T10:00:00Z', TOKYO), WEEKLY);
+    expect(step).toEqual({ kind: 'write', saved: { tzid: 'Asia/Tokyo', end_tzid: 'Asia/Tokyo' } });
+  });
+
   it('a series that opened all-day waits whatever its start says: all-day back on is the way out', () => {
     // A weekly series stored all-day, its times switched on here (the start
     // takes Berlin, this device's), then moved to a calendar that stores

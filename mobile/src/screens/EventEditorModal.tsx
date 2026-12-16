@@ -2155,7 +2155,10 @@ export default function EventEditorModal({
     // "Serie auf UTC"): `true` where the save stops for the question. A yes
     // saves again with the consent; a no where the zone was the reason lands
     // on the zone button. Mirrors the desktop.
-    const askSaveAnyway = async (utcClock: string | null): Promise<boolean> => {
+    const askSaveAnyway = async (
+      utcClock: string | null,
+      zoneWaits = false,
+    ): Promise<boolean> => {
       if (consent.savesAnyway === true) return false;
       // An appointment from a file: someone else's invitation set aside, one
       // the calendar holds already, or a calendar that cannot tell — asked in
@@ -2190,6 +2193,7 @@ export default function EventEditorModal({
             utcClock,
             lost,
             placement: placementOffered && !viewOnly,
+            zoneWaits,
           },
           t,
         ),
@@ -2401,6 +2405,7 @@ export default function EventEditorModal({
           fields,
           refusal: step.refusal,
           readOnly: step.readOnly,
+          undo: step.undo,
           language: i18n.language,
           t,
         });
@@ -2475,7 +2480,10 @@ export default function EventEditorModal({
     }
     // Before anything is written: the remembered invitation way below is
     // a write too.
-    if (await askSaveAnyway(view.calendarRefuses)) return;
+    // The start's picker may wait for the save (138a): then "Abbrechen"
+    // does not land on it, and the question says what helps (R3).
+    if (await askSaveAnyway(view.calendarRefuses, view.start.wait !== null))
+      return;
     // Colour: the event carries the chosen label on the event itself — for a
     // LOCAL event it rides its row; for a colour-CAPABLE external calendar the
     // provider stores it as native COLOR; a non-capable provider ignores it,
@@ -4133,7 +4141,10 @@ export default function EventEditorModal({
             // answer and the save, and times without an instant give the
             // core nothing to answer: said instead (138a).
             if (edgeView.wait !== null) {
-              afterZoneDialog(ref, edgeWaitAnnouncement(edge, edgeView.wait, t));
+              afterZoneDialog(
+                ref,
+                edgeWaitAnnouncement(edge, edgeView.wait, t, view.start.unusable !== null),
+              );
               return;
             }
             setZonePickerEdge(edge);

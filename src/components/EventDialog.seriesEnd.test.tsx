@@ -22,8 +22,12 @@ import type { Calendar, CalendarEvent, ImportedEvent } from '../api/types';
  * The device is Berlin here, whatever clock the machine runs on.
  */
 
-const { invokeMock, announce, seriesById } = vi.hoisted(() => {
-  const announce = () => {};
+const { invokeMock, announce, announced, seriesById } = vi.hoisted(() => {
+  /** What the dialog said, in order. */
+  const announced: string[] = [];
+  const announce = (message: string) => {
+    announced.push(message);
+  };
   /** The series `get_event_by_id` answers, by id. */
   const seriesById = new Map<string, unknown>();
   const invokeMock = vi.fn((command: string, payload?: unknown) => {
@@ -45,7 +49,7 @@ const { invokeMock, announce, seriesById } = vi.hoisted(() => {
     }
     return Promise.resolve([]);
   });
-  return { invokeMock, announce, seriesById };
+  return { invokeMock, announce, announced, seriesById };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 vi.mock('@tauri-apps/api/event', () => ({
@@ -675,5 +679,32 @@ describe("EventDialog → the end field reads its day on the series' zone, which
     // written.
     fireEvent.change(arizonaEndField(), { target: { value: '2026-11-12' } });
     expect(arizonaEndField().value).toBe('2026-11-12');
+  });
+
+  it('says to put the start back first where the refusal asks for a zone its button cannot take yet', async () => {
+    deviceInBerlin();
+    refuseArizona();
+    await open({ ...series('2026-11-03T00:30:00.000Z', '20261110T235959Z', 'US/Arizona'), id: 'ev-az' });
+    // A moved start: "Zeitzone Beginn" waits for it to be saved (138a),
+    // and Arizona cannot be used here, so the save is refused ("Nach Stufe
+    // 3: kleine Reste", R3). The button says the same way as the refusal.
+    fireEvent.change(input(/^startzeit \(utc\)$/i), { target: { value: '01:30' } });
+    announced.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: /^zeitzone beginn: /i }));
+    expect(announced).toEqual([
+      'Zeitzone Beginn nicht geändert: Setze zuerst den Beginn zurück, wähle dann die Zeitzone und ändere den Beginn danach.',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /nicht speichern\. Setze zuerst den Beginn zurück, wähle dann eine andere Zeitzone und ändere den Beginn danach\.$/,
+    );
+    // The start back: only another zone is asked for.
+    fireEvent.change(input(/^startzeit \(utc\)$/i), { target: { value: '00:30' } });
+    fireEvent.change(arizonaEndField(), { target: { value: '2026-11-12' } });
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$/i }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toMatch(/nicht speichern\. Wähle eine andere Zeitzone\.$/),
+    );
+    expect(calls('update_event')).toHaveLength(0);
   });
 });

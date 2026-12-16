@@ -1013,6 +1013,45 @@ describe("EventDialog → the save settles a series' clock change a switch left 
     });
   });
 
+  it('says what helps where a series that opened all-day goes on UTC, "Abbrechen" leaves its waiting zone button alone, and the way it names writes the zone', async () => {
+    deviceInBerlin();
+    // Mondays, all-day, in the calendar that keeps New York's zone only.
+    await open({
+      ...UTC_SERIES,
+      calendar_id: 'cal-ny',
+      start: '2026-11-23T10:00:00.000Z',
+      end: '2026-11-24T10:00:00.000Z',
+      all_day: true,
+      recurrence: { rrule: 'FREQ=WEEKLY;BYDAY=MO', exceptions: [] },
+    } as unknown as CalendarEvent);
+    // Times here take UTC: Berlin cannot be stored (22a), and "Zeitzone
+    // Beginn" waits for the save (138a).
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    save();
+    const dialog = await screen.findByRole('dialog', { name: 'Trotzdem speichern?' });
+    expect(dialog.textContent).toMatch(
+      /Eine andere Zeitzone lässt sich unter „Zeitzone Beginn“ erst nach dem Speichern wählen\. Soll die Serie nicht auf UTC stehen, schalte „Ganztägig“ wieder ein, wähle einen anderen Kalender und schalte „Ganztägig“ dann aus\. Trotzdem so speichern\?/,
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Trotzdem speichern?' })).toBeNull(),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    // Back where the save began, here on "Speichern".
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^speichern$/i }));
+    expect(calls('update_event')).toHaveLength(0);
+    // The way the question names. Another calendar alone would keep the rule
+    // on the UTC the start took here, and ask again (46a, H8).
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    fireEvent.change(screen.getByRole('combobox', { name: /^kalender$/i }), {
+      target: { value: 'cal-work' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: /^ganztägig$/i }));
+    save();
+    await waitFor(() => expect(calls('update_event')).toHaveLength(1));
+    expect(updated().tzid).toBe('Europe/Berlin');
+  });
+
   it('writes a series that opened all-day, kept on the zone it took, with its bound on that zone', async () => {
     deviceInBerlin();
     // Mondays, all-day, until 14 June 2027, in the calendar that keeps New

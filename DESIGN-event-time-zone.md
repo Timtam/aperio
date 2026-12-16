@@ -4836,6 +4836,63 @@ nach 600 und 999 Millisekunden, sodass die Sekunde vom Bau an zählt und
 nicht vom letzten Lesen); dazu das Herbstfenster von Athen und Kairo und
 die Zahl der `Date` pro Lesen. R2 ist damit fertig geprüft.
 
+**R3 gebaut:** Zwei Meldungen führten zum Knopf **Zeitzone Beginn**, der
+bis zum Speichern wartet (138a), und damit ins Leere.
+
+- Kann das Gerät die Zeitzone einer gespeicherten Serie nicht verwenden und
+  ist der Beginn verschoben, sagt die Absage jetzt den Weg: „Setze zuerst
+  den Beginn zurück, wähle dann eine andere Zeitzone und ändere den Beginn
+  danach.“ (`unusableSaveStartWaits`). Der Speicher-Schritt (`zoneSaveStep`)
+  gibt dazu `undo: 'start'` mit, wo die Auswahl am Beginn wartet. Eine
+  gewählte Zone nimmt ihre Antwort sofort an (H8), danach darf der Beginn
+  wieder wandern; ein Test geht diesen Weg ganz durch. Der wartende Knopf
+  sagt in diesem Fall dasselbe statt „Speichere zuerst den geänderten
+  Beginn“ (`startBackFirst`, Prüfrunde 1); das gilt auch für **Zeitzone
+  Ende**, wo es den Beginn mitzieht.
+- Bekommt eine gespeicherte ganztägige Serie Uhrzeiten in einem Kalender,
+  der die Zeitzone des Geräts nicht speichert, sagt „Trotzdem speichern?“
+  jetzt, was hilft: „Eine andere Zeitzone lässt sich unter „Zeitzone
+  Beginn“ erst nach dem Speichern wählen. Soll die Serie nicht auf UTC
+  stehen, schalte „Ganztägig“ wieder ein, wähle einen anderen Kalender und
+  schalte „Ganztägig“ dann aus.“ **Abbrechen** setzt den Fokus dort nicht
+  mehr auf den wartenden Knopf (`saveAnywayQuestion`, `zoneWaits`). Desktop
+  und Handy gleich. Ein anderer Kalender allein hilft nicht: Der Beginn hat
+  beim Ausschalten von **Ganztägig** die Standardzone dieses Kalenders
+  übernommen, hier keine, also UTC, und ein späterer Kalender zieht nur
+  den Beginn mit, nicht die Regel (46a, H8); erst **Ganztägig** vergisst
+  sie. Ein Test geht den genannten Weg bis zum Schreiben.
+
+Ohne Rückfrage festgelegt:
+
+- Nach **Abbrechen** bleibt der Fokus, wo er beim Speichern war (meist auf
+  **Speichern**, nach Enter in einem Feld dort), wie bei jeder Frage ohne
+  Zone, und springt nicht in die Kalenderwahl: Ob ein anderer Kalender
+  hilft, entscheidest du; der Satz nennt beide Wege.
+- Der neue Satz zur Absage gilt nur für `unusable`. Die anderen Absagen
+  nennen schon einen zweiten Weg (einen anderen Kalender) oder betreffen
+  das Ende, dessen Auswahl nicht wartet, solange der Beginn allein steht.
+- Eine Serie, die ganztägig geöffnet wurde, steht auf der Zeitzone des
+  Geräts, die hier nie unbrauchbar ist; dort gibt es den Satz nicht.
+- Die Regel, dass ein späterer Kalender die Regel einer ganztägig
+  geöffneten Serie nicht mitzieht, bleibt (46a, H8); der Satz beschreibt
+  den Weg, statt sie zu ändern.
+
+Prüfrunde 1 von R3 (wf_e669539b-476) fand einen mittleren Befund: Der erste
+Satz sagte „wähle vorher einen anderen Kalender“, und das ließ die Serie
+auf UTC (oben, jetzt der Weg über **Ganztägig**). Dazu zwei kleine: Der
+wartende Knopf sagte bei unbrauchbarer Zone noch „Speichere zuerst“, und
+„Abbrechen lässt dich bei Speichern“ stimmte nach Enter in einem Feld
+nicht. Zwei weitere trafen nicht zu (der Handy-Weg ohne eigenen Test, wie
+bisher jede Speicher-Verdrahtung dort; ein Fokus-Test, der jetzt aber
+**Speichern** prüft).
+
+Prüfrunde 2 von R3 (wf_6618c2d9-0f7) fand nur Kleines: Der Handy-Nachbau des
+Editors (`eventEditorWholeSeries.phone.test.ts`) gab dem wartenden Knopf die
+unbrauchbare Zone nicht mit, und kein Handy-Test hatte so eine Zone (jetzt
+beides, mit US/Arizona wie am Desktop); dazu stand der neue Hilfesatz vor
+„Andersherum …“ und verwies vage nach unten (jetzt danach, mit dem Punkt,
+den er meint). R3 ist damit fertig geprüft.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
