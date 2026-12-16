@@ -1204,10 +1204,8 @@ fn end_after(
                 return None;
             }
             let at = match tzid {
-                Some(tzid) => {
-                    resolve_with_tzid(day_on, &tzid, zones, cal_core::WallPolicy::Rfc5545)
-                        .unwrap_or_else(|| Utc.from_utc_datetime(&day_on))
-                }
+                Some(tzid) => resolve_with_tzid(day_on, &tzid, zones)
+                    .unwrap_or_else(|| Utc.from_utc_datetime(&day_on)),
                 None => Utc.from_utc_datetime(&day_on),
             };
             at.checked_add_signed(exact)
@@ -1239,9 +1237,8 @@ fn datetime_to_utc(
             match dt {
                 icalendar::CalendarDateTime::Utc(u) => (u, false, None),
                 icalendar::CalendarDateTime::WithTimezone { date_time, tzid } => {
-                    let resolved =
-                        resolve_with_tzid(date_time, &tzid, zones, cal_core::WallPolicy::Rfc5545)
-                            .unwrap_or_else(|| Utc.from_utc_datetime(&date_time));
+                    let resolved = resolve_with_tzid(date_time, &tzid, zones)
+                        .unwrap_or_else(|| Utc.from_utc_datetime(&date_time));
                     let named = if cal_core::zone_of(&tzid).is_some() {
                         tzid
                     } else {
@@ -1366,19 +1363,19 @@ fn named_by_clock(
 }
 
 /// The instant a wall-clock time names in the zone `tzid` ([`named_zone`]),
-/// or else a zone the body defines. A wall time the zone skips or shows twice is read by `policy`:
-/// the readers take RFC 5545's (section 3.3.5: a repeated time's first
-/// instant, a skipped one with the offset from before the change);
-/// [`mint_recurrence_id`] takes `Strict`, so a slot it cannot name exactly
-/// is refused.
+/// or else a zone the body defines, as the readers take it: a wall time the
+/// zone shows twice is its first instant, a skipped one reads with the offset
+/// from before the change (RFC 5545 §3.3.5). [`mint_recurrence_id`] does not
+/// read through here: it refuses a slot it cannot name exactly, on a named
+/// zone (`WallPolicy::Strict`) and on a defined one
+/// ([`ZoneDefinitions::wall_alone`]) alike.
 fn resolve_with_tzid(
     naive: NaiveDateTime,
     tzid: &str,
     zones: &ZoneDefinitions,
-    policy: cal_core::WallPolicy,
 ) -> Option<DateTime<Utc>> {
     match named_zone(tzid) {
-        Some(tz) => tz.to_utc(naive, policy),
+        Some(tz) => tz.to_utc(naive, cal_core::WallPolicy::Rfc5545),
         None => zones.resolve(tzid, naive),
     }
 }
@@ -1428,10 +1425,8 @@ fn collect_exdates(ev: &icalendar::Event, zones: &ZoneDefinitions) -> Vec<DateTi
                 // Naive date-time: resolve in the EXDATE's TZID when present,
                 // else read as UTC (the floating-DTSTART convention).
                 out.push(
-                    tzid.and_then(|tz| {
-                        resolve_with_tzid(naive, tz, zones, cal_core::WallPolicy::Rfc5545)
-                    })
-                    .unwrap_or_else(|| Utc.from_utc_datetime(&naive)),
+                    tzid.and_then(|tz| resolve_with_tzid(naive, tz, zones))
+                        .unwrap_or_else(|| Utc.from_utc_datetime(&naive)),
                 );
             } else if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y%m%d") {
                 out.push(naive_date_to_utc(d));
@@ -1982,13 +1977,25 @@ pub enum SlotForm {
 pub enum SlotRefusal {
     /// The master has no `DTSTART` at all.
     NoStart,
-    /// Its zone is one this build cannot resolve, so the value would name an
-    /// instant nobody can compute back.
+    /// Its zone is one neither this build nor the resource defines in full,
+    /// so the value would name an instant nobody can compute back; or one
+    /// only the resource defines, whose occurrence Aperio places elsewhere
+    /// than a reader expanding the series on that definition
+    /// ([`ZoneDefinitions::expands_alike`]), so the value would name no
+    /// occurrence there.
     UnknownZone(String),
     /// The local time the slot falls on happens twice (the autumn overlap) or
     /// not at all (the spring gap), so the value would not read back as this
     /// slot — and the exception would drift to another occurrence, or to none.
     AmbiguousLocalTime,
+}
+
+/// The wall time the master's `DTSTART` names, where it names one.
+fn dtstart_wall(master_block: &str) -> Option<NaiveDateTime> {
+    let line = component_lines(master_block)
+        .into_iter()
+        .find(|l| l.name == "DTSTART")?;
+    NaiveDateTime::parse_from_str(line.value.trim_end(), "%Y%m%dT%H%M%S").ok()
 }
 
 /// The `DTSTART` form of the master VEVENT in `master_block`.
@@ -2019,13 +2026,19 @@ pub fn dtstart_form(master_block: &str) -> Option<SlotForm> {
 /// `recurrence: null` by then, so its zone is gone; a server may spell a zone
 /// in a way Aperio would not re-emit; and a `TZID` must resolve against a
 /// VTIMEZONE already in THIS resource, which copying the name guarantees and
-/// inventing one does not. A name neither tzdata nor the Windows table knows
-/// is read through that VTIMEZONE: `zones` holds the resource's definitions
-/// (step L3; before, such a slot was refused as `unknown-zone` until the
-/// master had been saved once on a named zone). Only `TZID` and `VALUE` are carried over: any other
-/// parameter the master's `DTSTART` happens to have belongs to a DTSTART, and
-/// copying it onto a RECURRENCE-ID would invent a property. `RANGE` is never
-/// written — "this and all following" is the split path, not an exception.
+/// inventing one does not; it is quoted where it holds a colon, a semicolon
+/// or a comma, as an Outlook display name does. A name neither tzdata nor
+/// the Windows table knows is read through that VTIMEZONE: `zones` holds the
+/// resource's definitions (step L3; before, such a slot was refused as
+/// `unknown-zone` until the master had been saved once on a named zone).
+/// Only where Aperio's expansion and the definition's meet at `slot`
+/// ([`ZoneDefinitions::expands_alike`]): Aperio placed the slot on the clock
+/// its reader names for the definition, and a reader without tzdata expands
+/// the master on the definition itself. Only `TZID` and `VALUE` are carried
+/// over: any other parameter the master's `DTSTART` happens to have belongs
+/// to a DTSTART, and copying it onto a RECURRENCE-ID would invent a
+/// property. `RANGE` is never written — "this and all following" is the
+/// split path, not an exception.
 ///
 /// The minted value is read back the way the reader reads it and must answer
 /// `slot` again; where it cannot, this refuses rather than writing an
@@ -2059,14 +2072,21 @@ pub fn mint_recurrence_id(
                     }
                     naive
                 }
-                None => zones.wall_alone(&tzid, slot).map_err(|why| match why {
-                    WallRefusal::Undefined => SlotRefusal::UnknownZone(tzid.clone()),
-                    WallRefusal::NotAlone => SlotRefusal::AmbiguousLocalTime,
-                })?,
+                None => {
+                    let wall = zones.wall_alone(&tzid, slot).map_err(|why| match why {
+                        WallRefusal::Undefined => SlotRefusal::UnknownZone(tzid.clone()),
+                        WallRefusal::NotAlone => SlotRefusal::AmbiguousLocalTime,
+                    })?;
+                    let first = dtstart_wall(master_block).and_then(|at| zones.resolve(&tzid, at));
+                    if !first.is_some_and(|first| zones.expands_alike(&tzid, first, slot, None)) {
+                        return Err(SlotRefusal::UnknownZone(tzid));
+                    }
+                    wall
+                }
             };
             format!(
                 "RECURRENCE-ID;TZID={}:{}",
-                tzid,
+                crate::ical_raw::param_value(&tzid),
                 naive.format("%Y%m%dT%H%M%S")
             )
         }
@@ -5311,12 +5331,7 @@ END:VCALENDAR\r
             .unwrap()
             .and_hms_opt(9, 0, 0)
             .unwrap();
-        let read = resolve_with_tzid(
-            at,
-            "europe/berlin",
-            &ZoneDefinitions::default(),
-            cal_core::WallPolicy::Rfc5545,
-        );
+        let read = resolve_with_tzid(at, "europe/berlin", &ZoneDefinitions::default());
         assert_eq!(
             read,
             Some(Utc.with_ymd_and_hms(2026, 6, 1, 7, 0, 0).unwrap())
@@ -5369,6 +5384,87 @@ RRULE:FREQ=DAILY\r\nEND:VEVENT\r\n";
                 &ZoneDefinitions::default()
             ),
             Err(SlotRefusal::UnknownZone("Customized Time Zone".into()))
+        );
+    }
+
+    /// A definition with summer time that no tzdata zone runs (Mexico's
+    /// before 2023) is expanded in UTC (F5), so its summer occurrences stand
+    /// an hour from the ones the definition gives. Only a slot where both
+    /// meet gets a RECURRENCE-ID; a summer slot would name no occurrence of
+    /// the master on the server and is refused, as before L3 (round 1 of L3).
+    #[test]
+    fn a_defined_zone_names_only_the_occurrences_aperio_shares_with_it() {
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Alt Mexiko\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0600\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0600\r\nTZOFFSETTO:-0500\r\n\
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n\
+END:VCALENDAR\r\n";
+        let zones = ZoneDefinitions::from_body(body);
+        let first = Utc.with_ymd_and_hms(2026, 1, 5, 15, 0, 0).unwrap();
+        assert_eq!(
+            zones.zone_with_clock("Alt Mexiko", first, None),
+            Some(cal_core::ClockMatch::NoZone)
+        );
+        let master = "BEGIN:VEVENT\r\nUID:m-1\r\n\
+DTSTART;TZID=Alt Mexiko:20260105T090000\r\n\
+RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n";
+        let mint = |slot| mint_recurrence_id(master, slot, "\r\n", &zones);
+        // Winter: Aperio's 15:00 UTC is the definition's 09:00.
+        assert_eq!(
+            mint(Utc.with_ymd_and_hms(2026, 2, 2, 15, 0, 0).unwrap()),
+            Ok("RECURRENCE-ID;TZID=Alt Mexiko:20260202T090000\r\n".to_string())
+        );
+        // Summer: 15:00 UTC is 10:00 there, and the master has none at 10:00.
+        assert_eq!(
+            mint(Utc.with_ymd_and_hms(2026, 5, 4, 15, 0, 0).unwrap()),
+            Err(SlotRefusal::UnknownZone("Alt Mexiko".into()))
+        );
+    }
+
+    /// A zone named the way Outlook names one, with a colon and a comma, is
+    /// quoted on the minted line (RFC 5545 §3.2), so the line reads back as
+    /// that zone and this slot (round 1 of L3).
+    #[test]
+    fn a_zone_name_with_a_colon_is_quoted_on_the_recurrence_id() {
+        let zone = "(UTC+01:00) Amsterdam, Berlin";
+        let vtimezone = format!(
+            "BEGIN:VTIMEZONE\r\nTZID:{zone}\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+        );
+        let master = format!(
+            "BEGIN:VEVENT\r\nUID:q-1\r\nSUMMARY:Jour fixe\r\n\
+DTSTART;TZID=\"{zone}\":20260706T090000\r\n\
+DTEND;TZID=\"{zone}\":20260706T100000\r\n\
+RRULE:FREQ=DAILY\r\nEND:VEVENT\r\n"
+        );
+        let zones =
+            ZoneDefinitions::from_body(&format!("BEGIN:VCALENDAR\r\n{vtimezone}END:VCALENDAR\r\n"));
+        let slot = Utc.with_ymd_and_hms(2026, 7, 20, 7, 0, 0).unwrap();
+        let line = mint_recurrence_id(&master, slot, "\r\n", &zones).expect("a recurrence id");
+        assert_eq!(
+            line,
+            format!("RECURRENCE-ID;TZID=\"{zone}\":20260720T090000\r\n")
+        );
+        let body = format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n{vtimezone}{master}\
+BEGIN:VEVENT\r\nUID:q-1\r\nSUMMARY:Nur heute\r\n{line}\
+DTSTART;TZID=\"{zone}\":20260720T110000\r\n\
+DTEND;TZID=\"{zone}\":20260720T120000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        );
+        let events = parse_calendar_data(&body, "cal-1").unwrap();
+        let changed = events
+            .iter()
+            .find(|e| e.title == "Nur heute")
+            .expect("the changed occurrence");
+        assert!(
+            changed.id.ends_with("2026-07-20T07:00:00Z"),
+            "{}",
+            changed.id
         );
     }
 

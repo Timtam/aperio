@@ -318,12 +318,17 @@ Apple's well-known endpoints.
   zone name must resolve against a `VTIMEZONE` already in this resource. A
   name neither tzdata nor the Windows table knows (Outlook's
   `Customized Time Zone`) is read through that `VTIMEZONE`
-  (`ZoneDefinitions::wall_alone`, step L3). The minted value is read back the way the reader reads it and
-  must answer the same slot; where it cannot (a local time that happens
-  twice, a zone neither the build nor the resource defines), and where the
-  master is not recurring, has no
-  `DTSTART`, already skips the slot, or is somebody else's invitation, the
-  write is REFUSED rather than turned into something else.
+  (`ZoneDefinitions::wall_alone`, step L3), and quoted where it holds a
+  colon, a semicolon or a comma (`(UTC+01:00) Amsterdam, Berlin`). Aperio
+  expands such a series on the tzdata zone that runs the definition's clock,
+  or in UTC where none does; a slot is minted only where that expansion and
+  the definition's own meet (`ZoneDefinitions::expands_alike`). The minted
+  value is read back the way the reader reads it and must answer the same
+  slot. Where it cannot (a local time that happens twice, a zone neither the
+  build nor the resource defines in full, a slot the definition places
+  elsewhere), and where the master is not recurring, has no `DTSTART`,
+  already skips the slot, or is somebody else's invitation, the write is
+  REFUSED rather than turned into something else.
 
 ## Testing
 

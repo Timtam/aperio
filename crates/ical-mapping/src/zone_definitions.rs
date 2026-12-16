@@ -301,6 +301,40 @@ impl ZoneDefinitions {
         }
         Some(answer)
     }
+
+    /// Whether a series first starting at `first_start` on the zone `tzid`
+    /// defines here has an occurrence at `slot` both as Aperio expands it and
+    /// as a reader without tzdata does. Aperio repeats the series on the
+    /// clock its reader names for the definition ([`Self::zone_with_clock`]
+    /// with `device`: a tzdata zone, or UTC where none runs it, decision F5);
+    /// such a reader repeats it on the definition. The two meet at `slot`
+    /// only where their clocks stand as far apart there as at the first
+    /// start: a definition with summer time that no zone runs, expanded in
+    /// UTC, puts every summer occurrence an hour from Aperio's. `false` where
+    /// `tzid` is not defined here, or lost an observance.
+    pub fn expands_alike(
+        &self,
+        tzid: &str,
+        first_start: DateTime<Utc>,
+        slot: DateTime<Utc>,
+        device: Option<&str>,
+    ) -> bool {
+        let Some(named) = self.zone_with_clock(tzid, first_start, device) else {
+            return false;
+        };
+        let Some(observances) = self.zones.get(tzid) else {
+            return false;
+        };
+        let defined = DefinedClock(observances);
+        let aperio = |at: DateTime<Utc>| match named {
+            cal_core::ClockMatch::Zone(zone) => {
+                cal_core::zone_of(zone).map(|tz| tz.offset_at(at).local_minus_utc())
+            }
+            cal_core::ClockMatch::Utc | cal_core::ClockMatch::NoZone => Some(0),
+        };
+        let apart = |at| Some(defined.offset_at(at)? - aperio(at)?);
+        apart(slot).is_some() && apart(slot) == apart(first_start)
+    }
 }
 
 /// One defined zone as a [`cal_core::Clock`]: the offset in force at an
