@@ -299,6 +299,57 @@ describe('TaskDialog → "Assigned to"', () => {
     await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
   });
 
+  it('gives back whom the form held when a suggestion took it away, not an older set', async () => {
+    // bob was picked, kept across a pass, then removed. A title suggestion
+    // moves the form to Arbeit; back on Haushalt through the list field, the
+    // form holds nobody — as when the suggestion took it away.
+    const S = byList()[0];
+    const O = byList()[1];
+    members.answers = [S, O, S, O, S];
+    const offer = {
+      id: 'earlier',
+      list_id: 'list-other',
+      title: 'Einkaufen',
+      description: null,
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [],
+      reminders: [],
+      recurrence: null,
+      color_label: null,
+      deadline_reminder_days: null,
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const dialog = (prefillFrom: Task | null) => (
+      <TaskDialog
+        isOpen
+        onClose={() => {}}
+        task={null}
+        defaultListId="list-shared"
+        prefillFrom={prefillFrom}
+      />
+    );
+    const view = render(dialog(null));
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="3"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: '3' } });
+    await passArbeit();
+    fireEvent.click(await screen.findByRole('button', { name: /bob entfernen|remove bob/i }));
+    await waitFor(() => expect(chip('bob')).toBeNull());
+
+    view.rerender(dialog(offer));
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i }) as HTMLSelectElement;
+    await waitFor(() => expect(list.value).toBe('list-other'));
+    await waitFor(() => expect(poolReads()).toBe(4));
+    fireEvent.change(list, { target: { value: 'list-shared' } });
+    await waitFor(() => expect(poolReads()).toBe(5));
+    const back = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(back.querySelector('option[value="3"]')).not.toBeNull());
+    expect(chip('bob')).toBeNull();
+  });
+
   it('says any other failure too, with what the host said', async () => {
     members.answers = [() => Promise.reject({ code: 'network', message: 'offline' })];
     await open('list-shared');

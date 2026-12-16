@@ -698,9 +698,13 @@ Vorschläge sind nicht aufgenommen.
       einem Anbieter liegt, legt der Kern die Kopie aber immer ohne Abschnitt
       an (`host_core::moves::moved_task`, schon vorher so in beiden Kernen),
       und die Aufgaben-Ansicht sagt trotzdem „in den Abschnitt verschoben“.
-      Prüfen, ob die Anbieter den Abschnitt beim Anlegen nehmen (Vikunja
-      verschiebt in den Eimer als eigenen Schritt), dann mitschicken.
-      Gefunden in Prüfrunde 1 von #307 (2026-12-16), älter.
+      Die Editoren bieten nach einem Listenwechsel die Abschnitte der neuen
+      Liste an, schicken beim Speichern aber keinen (`section_id: null`, wenn
+      die Liste wechselt, auch zwischen zwei lokalen Listen); der gewählte
+      Abschnitt fällt stumm weg. Prüfen, ob die Anbieter den Abschnitt beim
+      Anlegen nehmen (Vikunja verschiebt in den Eimer als eigenen Schritt),
+      dann aus Editor, Ziehen und Dialog mitschicken. Gefunden in den
+      Prüfrunden 1 und 2 von #307 (2026-12-16), älter.
 - [ ] **Verschieben mit Personen: scheitert der Personen-Schritt, bleibt das
       Original stehen.** Seit #307 nimmt die Kopie beim Verschieben in eine
       Vikunja-Liste die gewählten Personen mit; Vikunja setzt sie in einem

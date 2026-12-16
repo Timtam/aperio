@@ -2189,7 +2189,9 @@ Ohne Rückfrage festgelegt:
   käme bei jedem Pfeilschritt.
 - Nur das Feld Liste leert die Personen. Ein angenommener Titelvorschlag, der
   eine neue Aufgabe in eine andere Liste legt, lässt sie stehen, wie bisher
-  (nur beim Anlegen, und die Personen wählt man meist nach dem Titel).
+  (nur beim Anlegen, und die Personen wählt man meist nach dem Titel). Er
+  verlässt aber die Liste: Eine Rückkehr über das Feld Liste gibt zurück, wen
+  das Formular beim Verlassen hielt, nie einen älteren Stand.
 - Scheitert beim Verschieben in eine Vikunja-Liste der Schritt, der die
   Personen setzt, verhält sich das wie jeder spätere Schritt eines
   Verschiebens (Entscheidung 273): Die Kopie steht, das Original bleibt.

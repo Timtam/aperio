@@ -629,26 +629,33 @@ export default function TaskEditorModal({
         taskLists,
         parentId != null || opts.keepList === true,
       );
-      setForm((prev) => ({
-        ...prev,
-        title: fill.title,
-        description: fill.description ?? '',
-        priority: fill.priority as FormState['priority'],
-        effort: fill.effort as FormState['effort'],
-        colorLabel: fill.color_label ?? '',
-        reminders: fill.reminders as Reminder[],
-        recurrence: fromBackend(fill.recurrence),
-        deadlineReminderDays: fill.deadline_reminder_days,
-        // The DAYS stay exactly as they were: what makes this a new task is
-        // when it is due, and that came from wherever the editor was opened.
-        // The list travels, though — a task called this belongs where the last
-        // one did, unless it is a subtask glued to its parent's list.
-        // …unless it is a subtask, glued to its parent's list, or the caller
-        // pinned one: the quick-add does that when its picker was left on
-        // something other than the default it showed (decision 160). A list
-        // that takes no new tasks stays behind too, and that is said.
-        listId: target.kind === 'offer' ? target.id : prev.listId,
-      }));
+      setForm((prev) => {
+        const listId = target.kind === 'offer' ? target.id : prev.listId;
+        // A suggestion that moves the form to another list leaves this one:
+        // a return through the list field gives back whom the form held
+        // here then, never an older set.
+        if (listId !== prev.listId) assigneesLeftOn.current.set(prev.listId, prev.assignees);
+        return {
+          ...prev,
+          title: fill.title,
+          description: fill.description ?? '',
+          priority: fill.priority as FormState['priority'],
+          effort: fill.effort as FormState['effort'],
+          colorLabel: fill.color_label ?? '',
+          reminders: fill.reminders as Reminder[],
+          recurrence: fromBackend(fill.recurrence),
+          deadlineReminderDays: fill.deadline_reminder_days,
+          // The DAYS stay exactly as they were: what makes this a new task is
+          // when it is due, and that came from wherever the editor was opened.
+          // The list travels, though — a task called this belongs where the last
+          // one did, unless it is a subtask glued to its parent's list.
+          // …unless it is a subtask, glued to its parent's list, or the caller
+          // pinned one: the quick-add does that when its picker was left on
+          // something other than the default it showed (decision 160). A list
+          // that takes no new tasks stays behind too, and that is said.
+          listId,
+        };
+      });
       const kept = taskLists.find((l) => l.id === form.listId)?.name;
       const note =
         target.kind === 'readOnly'

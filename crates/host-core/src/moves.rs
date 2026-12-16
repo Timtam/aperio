@@ -17,9 +17,9 @@ pub fn original_kept(delete: &cal_core::Result<()>) -> bool {
 /// everything the row the editor saved holds, the people it names included:
 /// the editor empties them when the list changes and offers the new list's
 /// members, so the ones that reach here were picked for the target. It lands
-/// in no section, as both hosts' copies always did: the editors send none on
-/// a list change, but a section of the target that a drag or the move dialog
-/// names is not carried yet (TODO B14).
+/// in no section, as both hosts' copies always did; a section of the target
+/// that a drag, the move dialog or the editor names is not carried yet (the
+/// editors even send none on a list change; TODO B14).
 pub fn moved_task(task: &cal_core::Task) -> cal_core::NewTask {
     cal_core::NewTask {
         assignees: task.assignees.clone(),

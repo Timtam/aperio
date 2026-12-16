@@ -4601,10 +4601,10 @@ impl Host {
             }
 
             // Cross-adapter move (at least one external side). The new task lands
-            // at the top of the target list with no section (sections belong to
-            // the source list, hence section_id: None). Create on the target
-            // FIRST; the source delete is best-effort. The people the editor
-            // picked from the target list's members ride along.
+            // at the top of the target list with no section (see `moved_task`).
+            // Create on the target FIRST; the source delete is best-effort. The
+            // people the editor picked from the target list's members ride
+            // along.
             let new_payload = host_core::moves::moved_task(&task);
             let target_list_id = task.list_id.clone();
             let source_task_id = task.id.clone();
