@@ -155,8 +155,10 @@ Apple's well-known endpoints.
     an occurrence is written; saving the series writes its zone's definition
     again, built the same way across the series' own years and those of
     every block (`series_years`, step L4): from its start year on, as far as
-    its rule's `UNTIL` (no further than 2100, past which the zone data
-    predicts only its last rule) and at least to the year after its start,
+    its rule's `UNTIL` (no further than 2100: a zone whose changes never
+    settle is listed change by change, and a far `UNTIL` would list
+    thousands; such a zone's listing ends in 2110) and at least to the year
+    after its start,
     so a zone whose changes later stop or move (Vancouver from the end of
     2026) reads right in the series' later years. Creating a series builds
     it across its own years.

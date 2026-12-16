@@ -4696,14 +4696,20 @@ Ohne Rückfrage festgelegt:
   Vorkommen zu schreiben ersetzt nie die Definition des Servers.
 - „Freitag ab dem 23.“ (Jerusalem und andere) bleibt offen (TODO.md). Für
   solche Zonen listet die Definition weiter jeden Wechsel einzeln.
-- Ein `UNTIL` nach 2100 zählt als 2100 (Prüfrunde 1): Weiter sagen die
-  Zonendaten nichts Neues voraus, nur ihre letzte Regel. Sonst listete eine
-  Serie in Jerusalem mit `UNTIL` im Jahr 9999 jeden Wechsel bis dorthin,
-  Megabytes bei jedem Speichern, und ein `UNTIL` ab 9988 reichte über die
-  mitgelieferten Jahre hinaus und fiel auf die Definition des Startjahrs
-  zurück. Eine Zone ohne feste Regel ist damit höchstens bis 2110 gelistet;
-  danach liest ein Programm ohne tzdata den letzten Versatz, wie bei jeder
-  offenen Serie in so einer Zone.
+- Ein `UNTIL` nach 2100 zählt als 2100 (Prüfrunde 1). Eine Zone ohne feste
+  Regel (Jerusalem) steht Wechsel für Wechsel in der Definition; ein fernes
+  `UNTIL` listete sie bis dorthin, bei einem `UNTIL` im Jahr 9000 rund
+  14 000 Abschnitte, Megabytes bei jedem Speichern. Ein `UNTIL` ab 9988
+  reichte über die mitgelieferten Jahre hinaus und fiel auf die Definition
+  des Startjahrs zurück. Der Preis (Prüfrunde 2): Die Liste einer solchen
+  Zone endet zehn Jahre nach dem letzten Jahr der Serie, also höchstens
+  2110, bei einer Serie, die erst nach 2100 beginnt, elf Jahre nach ihrem
+  Beginn. Danach liest ein Programm ohne tzdata den letzten Versatz, in
+  Jerusalem also die Sommer ab 2111 eine Stunde daneben, wie bei jeder
+  offenen Serie in so einer Zone. Vor L4 endete die Liste schon zehn Jahre
+  nach dem Startjahr. Geänderte Vorkommen in späteren Jahren verlängern die
+  Liste bis zehn Jahre nach ihrem Jahr, beim Speichern über CalDAV und in
+  der Einladungsdatei, wie vor L4 schon beim Schreiben eines Vorkommens.
 
 Prüfrunde 1 von L4 (wf_207dfb65-649) brachte nur kleine Befunde: das ferne
 `UNTIL` (oben), zwei Tests, die die neuen Teile beim Speichern über CalDAV
@@ -4712,6 +4718,17 @@ Jerusalem mit einem Vorkommen 2040 und eine Einladung mit einem Vorkommen im
 Startjahr), ein fehlender Test für den Rückfall auf das Startjahr, eine
 verrutschte Testbeschreibung und ungenaue Sätze („das Jahr danach“ meint das
 Jahr nach dem Startjahr).
+
+Prüfrunde 2 von L4 (wf_e9a69042-060) brachte wieder nur Kleines: Die
+Begründung der Grenze 2100 nannte das falsche Jahr (ein `UNTIL` im Jahr 9999
+fiel auf das Startjahr zurück; Megabytes brachte eines bis 9987), „höchstens
+bis 2110“ galt nicht für spätere Serien und Blöcke, und die Grenze kostet
+Zonen ohne feste Regel die Jahre nach 2110 (oben; angenommen, denn
+gegenüber vor L4 listet sie immer noch rund neunzig Jahre mehr). Ein Test
+prüft jetzt den Fall, der wirklich groß wurde: Jerusalem mit `UNTIL` im
+Jahr 9000. Ein Befund zu Blöcken in fernen Jahren traf diese Änderung
+nicht: Das ist älter und hier unverändert. Nach der Abbruchregel (zwei
+Runden hintereinander nur Kleines) ist L4 damit fertig geprüft.
 
 ## Fallen, die still etwas kaputt machen würden
 

@@ -1475,10 +1475,12 @@ pub fn new_event_to_ical(uid: &str, event: &NewEvent) -> String {
 /// own to end in here; the definition runs on all the same.
 ///
 /// An `UNTIL` after [`crate::vtimezone::RULES_CHECKED_UNTIL`] counts as that
-/// year: the zone data predicts nothing new past it, only its last rule. A
-/// later one listed every change of a zone without a yearly rule (Jerusalem)
-/// up to it, megabytes for an `UNTIL` in 9999, and one past the bundled
-/// years fell back to the start's year alone (review of L4).
+/// year. A zone without a yearly rule (Jerusalem) is listed change by change,
+/// up to ten years past the last year: a far `UNTIL` made every save carry
+/// thousands of changes (megabytes for one in 9000), and one past the
+/// bundled years fell back to the start's year alone (rounds 1 and 2 of L4).
+/// The price: such a zone's listing ends in 2110, and a reader without
+/// tzdata keeps its last offset after that.
 pub fn series_years(
     start: DateTime<Utc>,
     recurrence: Option<&EventRecurrence>,
@@ -5485,20 +5487,22 @@ DTEND:20260101T010000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     /// A series that "never ends" by an `UNTIL` in 9999 still gets a
     /// definition across its years, not its start's alone (review of L4):
     /// January 2027 reads -07 in Vancouver. A zone without a yearly rule
-    /// (Jerusalem) lists its changes no further than ten years past 2100,
-    /// not to 9999. Where the span reaches past the bundled years (a series
-    /// starting in 9987), the start's year alone still defines the zone the
-    /// start names (RFC 5545 §3.6.5).
+    /// (Jerusalem) lists its changes no further than ten years past 2100;
+    /// with an `UNTIL` in 9000 it listed them to 9010, megabytes per save.
+    /// Where the span reaches past the bundled years (a series starting in
+    /// 9987), the start's year alone still defines the zone the start names
+    /// (RFC 5545 §3.6.5).
     #[test]
     fn a_far_end_keeps_the_definition_bounded() {
-        let written = |tzid: &str, start: DateTime<Utc>| {
+        let until = |tzid: &str, start: DateTime<Utc>, year: i32| {
             let mut event = event_in(tzid, start);
             event.recurrence = Some(EventRecurrence {
-                rrule: "FREQ=WEEKLY;UNTIL=99991231T235959Z".into(),
+                rrule: format!("FREQ=WEEKLY;UNTIL={year}1231T235959Z"),
                 exceptions: Vec::new(),
             });
             event_to_ical(&event)
         };
+        let written = |tzid: &str, start: DateTime<Utc>| until(tzid, start, 9999);
         let vancouver = written(
             "America/Vancouver",
             Utc.with_ymd_and_hms(2018, 1, 8, 17, 0, 0).unwrap(),
@@ -5508,9 +5512,10 @@ DTEND:20260101T010000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
             ZoneDefinitions::from_body(&vancouver).resolve("America/Vancouver", at),
             Some(Utc.with_ymd_and_hms(2027, 1, 11, 16, 0, 0).unwrap())
         );
-        let jerusalem = written(
+        let jerusalem = until(
             "Asia/Jerusalem",
             Utc.with_ymd_and_hms(2026, 1, 5, 8, 0, 0).unwrap(),
+            9000,
         );
         assert!(jerusalem.contains("DTSTART:21100"), "lists to 2110");
         assert!(!jerusalem.contains("DTSTART:2111"), "and no further");
