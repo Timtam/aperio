@@ -453,10 +453,11 @@ der Zeitzone ihres Randes:
   Frage sagt, warum.
 - Hast du den Beginn einer gespeicherten Serie geändert, oder hat eine
   gespeicherte ganztägige Serie hier Uhrzeiten bekommen, speichere zuerst;
-  danach lässt sich die Zeitzone wählen. Kann dein Gerät die Zeitzone der
-  Serie nicht verwenden, lässt sich so nicht speichern; der Knopf sagt dann,
-  dass du zuerst den Beginn zurücksetzt (siehe unten). Andersherum geht es in einem Schritt:
-  erst die Zeitzone, dann das Datum. Haben Beginn oder Ende keine gültige
+  danach lässt sich die Zeitzone wählen. Andersherum geht es in einem Schritt:
+  erst die Zeitzone, dann das Datum. Kann dein Gerät die Zeitzone der Serie
+  nicht verwenden, lässt sich der geänderte Beginn nicht speichern; der Knopf
+  sagt dann, dass du ihn zuerst zurücksetzt, wie der letzte Punkt dieses
+  Abschnitts beschreibt. Haben Beginn oder Ende keine gültige
   Uhrzeit, sagt der Knopf das, statt die Liste zu öffnen.
 - **Wiederholung**, **Kalender** und **Ganztägig** schalten immer sofort um,
   auch wenn das den Beginn einer gespeicherten Serie auf eine andere Uhr setzt

@@ -4886,6 +4886,13 @@ nicht. Zwei weitere trafen nicht zu (der Handy-Weg ohne eigenen Test, wie
 bisher jede Speicher-Verdrahtung dort; ein Fokus-Test, der jetzt aber
 **Speichern** prüft).
 
+Prüfrunde 2 von R3 (wf_6618c2d9-0f7) fand nur Kleines: Der Handy-Nachbau des
+Editors (`eventEditorWholeSeries.phone.test.ts`) gab dem wartenden Knopf die
+unbrauchbare Zone nicht mit, und kein Handy-Test hatte so eine Zone (jetzt
+beides, mit US/Arizona wie am Desktop); dazu stand der neue Hilfesatz vor
+„Andersherum …“ und verwies vage nach unten (jetzt danach, mit dem Punkt,
+den er meint). R3 ist damit fertig geprüft.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

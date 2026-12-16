@@ -398,8 +398,9 @@ async function wholeAt(series: CalendarEvent, slot: string) {
     fields: () => now().fields,
     /** What the zone button at `edge` says instead of opening the list. */
     wait(edge: ZoneEdge) {
-      const wait = now().view[edge].wait;
-      return wait === null ? null : edgeWaitAnnouncement(edge, wait, de);
+      const { view } = now();
+      const wait = view[edge].wait;
+      return wait === null ? null : edgeWaitAnnouncement(edge, wait, de, view.start.unusable !== null);
     },
     /** A pick in the list at `edge`: applied at once, or the weekday
      *  question, whose answer then applies. The button opens the list only
@@ -804,6 +805,30 @@ describe('the phone editor → the whole series opened from one of its occurrenc
     form.type('startDate', '2026-12-14');
     expect(form.wait('start')).toBe(
       'Zeitzone Beginn nicht geändert: Speichere zuerst den geänderten Beginn, dann wähle die Zeitzone.',
+    );
+  });
+
+  it('says to put the start back first where this device cannot use the series\' zone, whose save is refused (R3)', async () => {
+    deviceInBerlin();
+    // A device whose Intl does not know the name, as older Android versions.
+    const Real = Intl.DateTimeFormat;
+    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
+      locales?: string | string[],
+      options?: Intl.DateTimeFormatOptions,
+    ) {
+      if (options?.timeZone === 'US/Arizona') {
+        throw new RangeError('Invalid time zone specified: US/Arizona');
+      }
+      return new Real(locales, options);
+    } as unknown as typeof Intl.DateTimeFormat);
+    const form = await wholeAt(
+      { ...MO_TH, id: 'ev-az', tzid: 'US/Arizona', end_tzid: 'US/Arizona' } as unknown as CalendarEvent,
+      MO_TH_DECEMBER,
+    );
+    expect(form.view().start.unusable).toBe('US/Arizona');
+    form.type('startDate', '2026-12-14');
+    expect(form.wait('start')).toBe(
+      'Zeitzone Beginn nicht geändert: Setze zuerst den Beginn zurück, wähle dann die Zeitzone und ändere den Beginn danach.',
     );
   });
 
