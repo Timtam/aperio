@@ -25,10 +25,11 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, U
 use crate::ical_raw::all_lines;
 
 /// The reading rule's version, in every CalDAV events token
-/// ([`zone_reading`]). Bump it when the zones a body reads as change without
-/// the core's zone table changing (a zone only a body defines gets another
-/// name, a block reads zones it did not), so every CalDAV calendar is read
-/// again.
+/// ([`zone_reading`]). Bump it whenever the shared reader turns the same body
+/// into other cached events without the core's zone table changing: a zone
+/// only a body defines gets another name, a block reads zones it did not, an
+/// event's start or end reads differently. Every CalDAV calendar is then read
+/// again; an iCal feed reads its body on every fetch and needs nothing.
 ///
 /// 1: decision F5. A zone only a body defines is named by its clock, the
 /// device's zone first. Before, it kept its own name, which no expansion
@@ -36,13 +37,18 @@ use crate::ical_raw::all_lines;
 /// 2: step 4c (DESIGN-event-time-zone.md, T9). A changed occurrence (a
 /// RECURRENCE-ID block) reads the zones of its own DTSTART and DTEND. Before,
 /// it read none.
-pub const READING_RULE: u32 = 2;
+/// 3: step L1 (DESIGN-event-time-zone.md, "Nach Stufe 3"). An event that
+/// gives its length as `DURATION` instead of DTEND lasts it. Before, one with
+/// a time ended at its start, and a save from such a cached row wrote that to
+/// the server.
+pub const READING_RULE: u32 = 3;
 
-/// What the name of a zone only a body defines depends on besides the body:
-/// the core's zone table, the first day its clocks are compared from, and
-/// [`READING_RULE`]. Not the tzdata release, unlike Exchange's translation: a
-/// CalDAV account reads every calendar from the server again when this
-/// changes, and would after every update that brings a new release.
+/// What CalDAV's cached events depend on besides the body: the core's zone
+/// table and the first day its clocks are compared from (they name a zone
+/// only a body defines), and [`READING_RULE`] (every other change in how the
+/// shared reader reads a body). Not the tzdata release, unlike Exchange's
+/// translation: a CalDAV account reads every calendar from the server again
+/// when this changes, and would after every update that brings a new release.
 pub fn zone_reading() -> String {
     let (y, m, d) = cal_core::windows_zone::CLOCKS_COMPARED_FROM;
     format!(
@@ -453,13 +459,12 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         Utc.from_utc_datetime(&at(text))
     }
 
-    /// The reading this build mints names rule 2, which reads a changed
-    /// occurrence's own zones (4c): a token minted under rule 1 reads its
-    /// calendar again.
+    /// The reading this build mints names rule 3, which reads an event's
+    /// `DURATION` (L1): a token minted under rule 2 reads its calendar again.
     #[test]
-    fn the_reading_names_rule_two() {
-        assert_eq!(READING_RULE, 2);
-        assert!(zone_reading().ends_with(".2"), "{}", zone_reading());
+    fn the_reading_names_rule_three() {
+        assert_eq!(READING_RULE, 3);
+        assert!(zone_reading().ends_with(".3"), "{}", zone_reading());
     }
 
     #[test]

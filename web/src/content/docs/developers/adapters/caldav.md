@@ -206,8 +206,13 @@ Apple's well-known endpoints.
   (`DESIGN-event-time-zone.md`, T3 and T4). The reader gives `Event::tzid`
   the zone of `DTSTART` and `Event::end_tzid` that of `DTEND`, through the
   core's `read_zone`: a `Z` value and a UTC name (a literal `TZID=UTC`) are no
-  zone, a missing `DTEND` has the start's, an all-day event has none. The
-  writer puts each edge on its own zone, with one `VTIMEZONE` for each zone
+  zone, a missing `DTEND` has the start's, an all-day event has none. An
+  event that gives its length as `DURATION` instead of `DTEND` (RFC 5545
+  §3.6.1) ends at its start plus that, days on the start's own clock and
+  hours as fixed time (§3.3.6); an all-day one lasts whole days. It goes
+  back with a `DTEND` for the same span. The reading rule in the events token
+  rose to 3 with that (step L1). The writer puts each edge on its
+  own zone, with one `VTIMEZONE` for each zone
   it writes; an edge whose zone it cannot write (a name tzdata does not know,
   a year beyond the bundled data) goes out as a UTC value on its own, and so
   does an edge in the second pass of an hour the clock shows twice, which
