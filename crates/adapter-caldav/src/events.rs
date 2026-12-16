@@ -41,6 +41,7 @@ use crate::scheduling::{
     unscheduled_attendee_line, PeopleChange, WriteCtx,
 };
 use crate::xml::{parse_multistatus, ResponseEntry};
+use crate::zone_definitions::ZoneDefinitions;
 use cal_core::attendee::same_address;
 use cal_core::event_diff::changed_fields;
 use cal_core::invitation::{reply_only_verdict, ReplyOnlyVerdict};
@@ -1137,7 +1138,9 @@ async fn mint_override(
         return Err(refused("would-invite"));
     }
     let ending = line_ending(master_block);
-    let recurrence_id = mint_recurrence_id(master_block, slot, ending).map_err(|why| {
+    // The resource's own definitions name a zone only they define (L3).
+    let zones = ZoneDefinitions::from_body(body);
+    let recurrence_id = mint_recurrence_id(master_block, slot, ending, &zones).map_err(|why| {
         refused(match why {
             SlotRefusal::NoStart => "master-without-start",
             SlotRefusal::UnknownZone(_) => "unknown-zone",
@@ -1388,8 +1391,13 @@ fn override_slot_moves(
 /// slot in UTC, which RFC 5545 allows beside a zoned `DTSTART` and which
 /// reads back exactly. `None` where the slot cannot be named at all (no
 /// start, a zone this build cannot read).
-fn moved_recurrence_id(master_block: &str, slot: DateTime<Utc>, ending: &str) -> Option<String> {
-    match mint_recurrence_id(master_block, slot, ending) {
+fn moved_recurrence_id(
+    master_block: &str,
+    slot: DateTime<Utc>,
+    ending: &str,
+    zones: &ZoneDefinitions,
+) -> Option<String> {
+    match mint_recurrence_id(master_block, slot, ending, zones) {
         Ok(line) => Some(line),
         Err(SlotRefusal::AmbiguousLocalTime)
             if matches!(dtstart_form(master_block), Some(SlotForm::Zoned(_))) =>
@@ -1450,6 +1458,8 @@ fn merge_with_overrides(
         .into_iter()
         .next()
         .map(|range| &master_vcal[range]);
+    // The new master's start names a zone `master_vcal` defines.
+    let master_zones = ZoneDefinitions::from_body(master_vcal);
     let mut slots: Vec<DateTime<Utc>> = Vec::new();
     let mut moved_any = false;
     let mut kept: Vec<String> = Vec::new();
@@ -1470,7 +1480,7 @@ fn merge_with_overrides(
             Some(slot) => {
                 let lines = recurrence_id_range(raw).ok_or(MergeRefusal::OverrideSlot)?;
                 let master_block = new_master.ok_or(MergeRefusal::OverrideSlot)?;
-                let line = moved_recurrence_id(master_block, slot, line_ending(raw))
+                let line = moved_recurrence_id(master_block, slot, line_ending(raw), &master_zones)
                     .ok_or(MergeRefusal::OverrideSlot)?;
                 slots.push(slot);
                 moved_any = true;
@@ -3698,6 +3708,53 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
             .unwrap();
         get.assert_async().await;
         put.assert_async().await;
+    }
+
+    /// The first change to an occurrence of a series in a zone only its body
+    /// defines (L3): the new block names the slot as the master does, through
+    /// the resource's own definition. Before, it was refused as
+    /// `unknown-zone` until the master had been saved once.
+    #[tokio::test]
+    async fn a_first_change_in_a_defined_zone_names_the_slot_as_the_master_does() {
+        let mut server = Server::new_async().await;
+        let (seen, get, put) =
+            serve_series(&mut server, CUSTOM_ZONE_SERIES, "\"server-etag\"", 1).await;
+        let cal_url = Url::parse(&format!("{}/calendars/alice/work/", server.url())).unwrap();
+        let master = custom_zone_series(&cal_url)
+            .into_iter()
+            .find(|e| e.recurrence.is_some())
+            .unwrap();
+        let zone = master.tzid.clone().expect("named by its clock");
+        let edit = Event {
+            id: format!("{}::rid::2026-07-20T07:00:00Z", master.id),
+            title: "Jour fixe nur heute".into(),
+            start: Utc.with_ymd_and_hms(2026, 7, 20, 7, 0, 0).unwrap(),
+            end: Utc.with_ymd_and_hms(2026, 7, 20, 7, 30, 0).unwrap(),
+            recurrence: None,
+            ..master
+        };
+
+        update_event(&client(), edit, &creds(&server.url()), &WriteCtx::default())
+            .await
+            .unwrap();
+        get.assert_async().await;
+        put.assert_async().await;
+        let sent = seen.lock().unwrap()[0].clone();
+        let block = block_of(
+            &sent,
+            "RECURRENCE-ID;TZID=Customized Time Zone:20260720T090000",
+        );
+        assert!(
+            block.contains(&format!("DTSTART;TZID={zone}:20260720T090000\r\n")),
+            "{block}"
+        );
+        assert!(block.contains("SUMMARY:Jour fixe nur heute"), "{block}");
+        assert!(sent.contains("TZID:Customized Time Zone\r\n"), "{sent}");
+        // The moved occurrence the resource already had stays.
+        assert!(
+            sent.contains("RECURRENCE-ID;TZID=Customized Time Zone:20260713T090000"),
+            "{sent}"
+        );
     }
 
     /// A changed occurrence in a zone only its body defines (F5) is written

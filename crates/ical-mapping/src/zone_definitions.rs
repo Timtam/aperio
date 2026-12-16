@@ -20,6 +20,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
+use cal_core::Clock as _;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
 
 use crate::ical_raw::all_lines;
@@ -75,6 +76,15 @@ pub struct ZoneDefinitions {
     /// what was read, as before, but are not named: their clock would be the
     /// part that is left, not the zone's.
     partial: HashSet<String>,
+}
+
+/// Why [`ZoneDefinitions::wall_alone`] gives no wall time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallRefusal {
+    /// The zone is not defined here, or lost an observance on the way in.
+    Undefined,
+    /// The wall time names another instant too (the hour a change repeats).
+    NotAlone,
 }
 
 /// One `STANDARD` or `DAYLIGHT` block: from each onset on, the clock runs at
@@ -208,6 +218,49 @@ impl ZoneDefinitions {
             None => observances.iter().min_by_key(|o| o.start)?.offset_from,
         };
         Some(Utc.from_utc_datetime(&(local - Duration::seconds(offset))))
+    }
+
+    /// The wall time `instant` shows in the zone `tzid` by its definition
+    /// here, where that wall time names `instant` alone: what a
+    /// `RECURRENCE-ID` in that zone says for a slot (step L3). Refused for a
+    /// zone not defined here or defined only in part, and in the hour a
+    /// change repeats, whose wall time names two instants (as the core's
+    /// `WallPolicy::Strict` refuses it for a tzdata zone).
+    pub fn wall_alone(
+        &self,
+        tzid: &str,
+        instant: DateTime<Utc>,
+    ) -> Result<NaiveDateTime, WallRefusal> {
+        if self.partial.contains(tzid) {
+            return Err(WallRefusal::Undefined);
+        }
+        let observances = self.zones.get(tzid).ok_or(WallRefusal::Undefined)?;
+        let clock = DefinedClock(observances);
+        let offset = clock.offset_at(instant).ok_or(WallRefusal::Undefined)?;
+        let wall = instant
+            .naive_utc()
+            .checked_add_signed(Duration::seconds(offset.into()))
+            .ok_or(WallRefusal::Undefined)?;
+        // Every offset the definition knows that reads `wall` as an instant
+        // the clock really shows it at.
+        let mut offsets: Vec<i64> = observances
+            .iter()
+            .flat_map(|o| [o.offset_from, o.offset_to])
+            .collect();
+        offsets.sort_unstable();
+        offsets.dedup();
+        let readings = offsets
+            .iter()
+            .filter(|&&o| {
+                let at = Utc.from_utc_datetime(&(wall - Duration::seconds(o)));
+                clock.offset_at(at).map(i64::from) == Some(o)
+            })
+            .count();
+        if readings == 1 && self.resolve(tzid, wall) == Some(instant) {
+            Ok(wall)
+        } else {
+            Err(WallRefusal::NotAlone)
+        }
     }
 
     /// Which tzdata zone runs the clock `tzid` is defined with here, for an
@@ -561,6 +614,39 @@ END:VTIMEZONE\r\n";
         assert_eq!(ended.offset_at(utc("2026-07-01 08:00")), Some(7200));
         assert_eq!(ended.offset_at(utc("2026-10-25 01:30")), Some(3600));
         assert_eq!(ended.offset_at(utc("2030-07-01 09:00")), Some(3600));
+    }
+
+    /// The wall time an instant shows in a defined zone, where it names that
+    /// instant alone (L3): not in the hour the autumn change repeats, not
+    /// for a zone not defined or defined only in part.
+    #[test]
+    fn a_wall_time_alone_names_one_instant() {
+        let zones = ZoneDefinitions::from_body(CUSTOM);
+        let wall = |text| zones.wall_alone("Customized Time Zone", utc(text));
+        assert_eq!(wall("2026-07-20 07:00"), Ok(at("2026-07-20 09:00")));
+        assert_eq!(wall("2026-11-16 08:00"), Ok(at("2026-11-16 09:00")));
+        // The spring change: 01:00 UTC is 03:00 summer time, shown once.
+        assert_eq!(wall("2026-03-29 01:00"), Ok(at("2026-03-29 03:00")));
+        assert_eq!(wall("2026-03-29 00:59"), Ok(at("2026-03-29 01:59")));
+        // The autumn change shows 02:00 to 03:00 twice.
+        assert_eq!(wall("2026-10-25 00:30"), Err(WallRefusal::NotAlone));
+        assert_eq!(wall("2026-10-25 01:30"), Err(WallRefusal::NotAlone));
+        assert_eq!(wall("2026-10-25 02:00"), Ok(at("2026-10-25 03:00")));
+        assert_eq!(
+            zones.wall_alone("Unbekannt", utc("2026-07-20 07:00")),
+            Err(WallRefusal::Undefined)
+        );
+        let partial = ZoneDefinitions::from_body(
+            "BEGIN:VTIMEZONE\r\nTZID:Half\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+RRULE:FREQ=MONTHLY;BYMONTHDAY=1\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
+        );
+        assert_eq!(
+            partial.wall_alone("Half", utc("2026-07-20 07:00")),
+            Err(WallRefusal::Undefined)
+        );
     }
 
     /// An `UNTIL` without the `Z`, or a date, is a wall time, as before.

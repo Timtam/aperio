@@ -240,6 +240,9 @@ pub fn invitation_file(
         (Some(from), Some(to)) if from < to => ical[from..to].to_string(),
         _ => return Ok(ical),
     };
+    // The file's own definitions, for a series start in a zone only they
+    // define (L3).
+    let zones = crate::zone_definitions::ZoneDefinitions::from_body(&ical);
     let mut blocks = String::new();
     // The VTIMEZONEs the occurrences' blocks name, for the file to define:
     // the file defines each zone once for all its blocks, so each serves the
@@ -293,7 +296,7 @@ pub fn invitation_file(
             &written,
             first_year..=last_year,
         ));
-        let recurrence_id = crate::mapping::mint_recurrence_id(&master, slot, ending)
+        let recurrence_id = crate::mapping::mint_recurrence_id(&master, slot, ending, &zones)
             .unwrap_or_else(|_| {
                 fold(
                     &format!("RECURRENCE-ID:{}", crate::mapping::format_utc_compact(slot)),

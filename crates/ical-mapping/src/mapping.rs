@@ -49,7 +49,7 @@ use std::ops::RangeInclusive;
 use crate::error::{IcalError, IcalResult};
 use crate::ical_raw::{component_lines, fold};
 use crate::identity::OwnIdentity;
-use crate::zone_definitions::{device_zone, ZoneDefinitions};
+use crate::zone_definitions::{device_zone, WallRefusal, ZoneDefinitions};
 
 /// The one VALARM property Aperio insists on authoring: it is the event's own
 /// title, so it has to follow the title being written. Everything else on an
@@ -2003,7 +2003,10 @@ pub fn dtstart_form(master_block: &str) -> Option<SlotForm> {
 /// `recurrence: null` by then, so its zone is gone; a server may spell a zone
 /// in a way Aperio would not re-emit; and a `TZID` must resolve against a
 /// VTIMEZONE already in THIS resource, which copying the name guarantees and
-/// inventing one does not. Only `TZID` and `VALUE` are carried over: any other
+/// inventing one does not. A name neither tzdata nor the Windows table knows
+/// is read through that VTIMEZONE: `zones` holds the resource's definitions
+/// (step L3; before, such a slot was refused as `unknown-zone` until the
+/// master had been saved once on a named zone). Only `TZID` and `VALUE` are carried over: any other
 /// parameter the master's `DTSTART` happens to have belongs to a DTSTART, and
 /// copying it onto a RECURRENCE-ID would invent a property. `RANGE` is never
 /// written — "this and all following" is the split path, not an exception.
@@ -2015,6 +2018,7 @@ pub fn mint_recurrence_id(
     master_block: &str,
     slot: DateTime<Utc>,
     ending: &str,
+    zones: &ZoneDefinitions,
 ) -> Result<String, SlotRefusal> {
     let line = match dtstart_form(master_block).ok_or(SlotRefusal::NoStart)? {
         SlotForm::Date => {
@@ -2028,14 +2032,22 @@ pub fn mint_recurrence_id(
         }
         SlotForm::Zoned(tzid) => {
             // As the reader resolves it: a name in any case, a Windows id
-            // (TODO: „RECURRENCE-ID mit Windows-TZID wird abgelehnt“). The
-            // TZID is written as the series spells it.
-            let tz = named_zone(&tzid).ok_or_else(|| SlotRefusal::UnknownZone(tzid.clone()))?;
-            let naive = tz.wall(slot);
-            let strict = cal_core::WallPolicy::Strict;
-            if resolve_with_tzid(naive, &tzid, &ZoneDefinitions::default(), strict) != Some(slot) {
-                return Err(SlotRefusal::AmbiguousLocalTime);
-            }
+            // (TODO: „RECURRENCE-ID mit Windows-TZID wird abgelehnt“), else
+            // the resource's own definition. The TZID is written as the
+            // series spells it.
+            let naive = match named_zone(&tzid) {
+                Some(tz) => {
+                    let naive = tz.wall(slot);
+                    if tz.to_utc(naive, cal_core::WallPolicy::Strict) != Some(slot) {
+                        return Err(SlotRefusal::AmbiguousLocalTime);
+                    }
+                    naive
+                }
+                None => zones.wall_alone(&tzid, slot).map_err(|why| match why {
+                    WallRefusal::Undefined => SlotRefusal::UnknownZone(tzid.clone()),
+                    WallRefusal::NotAlone => SlotRefusal::AmbiguousLocalTime,
+                })?,
+            };
             format!(
                 "RECURRENCE-ID;TZID={}:{}",
                 tzid,
@@ -5270,6 +5282,53 @@ END:VCALENDAR\r
         assert!(vtz.contains("TZID:europe/berlin"), "{vtz}");
     }
 
+    /// A series whose start names a zone only its resource defines (Outlook's
+    /// "Customized Time Zone") gets a RECURRENCE-ID in that zone, read
+    /// through the definition (L3); before, its first changed occurrence was
+    /// refused until the master had been saved on a named zone. A slot in
+    /// the hour the autumn change repeats is refused, both passes, as for a
+    /// tzdata zone; without the definition the zone is unknown.
+    #[test]
+    fn a_zone_only_the_resource_defines_names_its_occurrences() {
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n\
+END:VCALENDAR\r\n";
+        let zones = ZoneDefinitions::from_body(body);
+        let master = "BEGIN:VEVENT\r\nUID:c-1\r\n\
+DTSTART;TZID=Customized Time Zone:20260706T090000\r\n\
+RRULE:FREQ=DAILY\r\nEND:VEVENT\r\n";
+        let mint = |slot, zones| mint_recurrence_id(master, slot, "\r\n", zones);
+        assert_eq!(
+            mint(Utc.with_ymd_and_hms(2026, 7, 20, 7, 0, 0).unwrap(), &zones),
+            Ok("RECURRENCE-ID;TZID=Customized Time Zone:20260720T090000\r\n".to_string())
+        );
+        assert_eq!(
+            mint(Utc.with_ymd_and_hms(2026, 11, 16, 8, 0, 0).unwrap(), &zones),
+            Ok("RECURRENCE-ID;TZID=Customized Time Zone:20261116T090000\r\n".to_string())
+        );
+        // 02:30 on 25 October 2026 shows twice: 00:30 and 01:30 UTC.
+        for hour in [0, 1] {
+            assert_eq!(
+                mint(
+                    Utc.with_ymd_and_hms(2026, 10, 25, hour, 30, 0).unwrap(),
+                    &zones
+                ),
+                Err(SlotRefusal::AmbiguousLocalTime)
+            );
+        }
+        assert_eq!(
+            mint(
+                Utc.with_ymd_and_hms(2026, 7, 20, 7, 0, 0).unwrap(),
+                &ZoneDefinitions::default()
+            ),
+            Err(SlotRefusal::UnknownZone("Customized Time Zone".into()))
+        );
+    }
+
     /// A series whose start names a Windows zone gets a RECURRENCE-ID in that
     /// zone, as the reader resolves it, instead of a refusal (TODO: „iCal:
     /// RECURRENCE-ID mit Windows-TZID wird abgelehnt“).
@@ -5279,7 +5338,8 @@ END:VCALENDAR\r
 DTSTART;TZID=W. Europe Standard Time:20260601T090000\r\n\
 RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n";
         let slot = Utc.with_ymd_and_hms(2026, 6, 8, 7, 0, 0).unwrap();
-        let line = mint_recurrence_id(master, slot, "\r\n").expect("a recurrence id");
+        let line = mint_recurrence_id(master, slot, "\r\n", &ZoneDefinitions::default())
+            .expect("a recurrence id");
         assert_eq!(
             line,
             "RECURRENCE-ID;TZID=W. Europe Standard Time:20260608T090000\r\n"
