@@ -1,7 +1,7 @@
 //! The rules cal-zone holds, on dates whose data no tzdata release will move.
 
 use cal_zone::{Reading, WallPolicy, Zone, ZonedOffset, COVERED_YEARS};
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone, Utc};
 
 fn zone(name: &str) -> Zone {
     Zone::named(name).unwrap_or_else(|| panic!("{name} is bundled"))
@@ -351,6 +351,60 @@ fn every_listed_change_moves_the_clock_and_follows_the_last() {
     }
     assert_eq!(Zone::UTC.offset_changes(from).next(), None);
     assert_eq!(zone("Etc/GMT-2").offset_changes(from).next(), None);
+}
+
+#[test]
+fn past_the_listed_years_every_change_reads_as_the_gap_or_fold_it_makes() {
+    // From 2038 the answers come from each zone's POSIX rule, not from the
+    // changes tzdata lists (jiff's fat data ends in 2037), and a wall time
+    // takes another path through that rule than an instant does: jiff
+    // rewrote it in 1.1.1 (#778). Series run to 2100 (the VTIMEZONE rules
+    // are checked that far), so every change up to then reads on the wall
+    // clock as the offsets around it say. Read from the changes themselves,
+    // so no tzdata release that moves a rule moves this test.
+    let from = instant("2038-01-01T00:00:00Z");
+    let until = instant("2101-01-01T00:00:00Z");
+    let second = TimeDelta::seconds(1);
+    let mut read = std::collections::BTreeMap::<&str, usize>::new();
+    for z in Zone::all() {
+        for change in z.offset_changes(from).take_while(|c| c.at < until) {
+            let (before, after) = (change.from, change.to);
+            let shift = TimeDelta::seconds(i64::from(
+                after.local_minus_utc() - before.local_minus_utc(),
+            ));
+            // The wall time the change happens at, on the clock before it.
+            let at =
+                change.at.naive_utc() + TimeDelta::seconds(i64::from(before.local_minus_utc()));
+            let (first, last, inside) = if shift > TimeDelta::zero() {
+                (at, at + shift, Reading::Gap { before, after })
+            } else {
+                (
+                    at + shift,
+                    at,
+                    Reading::Fold {
+                        earlier: before,
+                        later: after,
+                    },
+                )
+            };
+            let say = format!("{z} at {}", change.at);
+            assert_eq!(z.reading(first - second), Reading::Single(before), "{say}");
+            assert_eq!(z.reading(first), inside, "{say}");
+            assert_eq!(z.reading(last - second), inside, "{say}");
+            assert_eq!(z.reading(last), Reading::Single(after), "{say}");
+            *read.entry(z.name()).or_default() += 1;
+        }
+    }
+    // Named, so a rule that stops changing is seen: a spring and an autumn
+    // change a year, for 63 years.
+    for name in [
+        "Europe/Berlin",
+        "Australia/Lord_Howe",
+        "America/Santiago",
+        "Europe/Dublin",
+    ] {
+        assert_eq!(read.get(name), Some(&126), "{name}");
+    }
 }
 
 #[test]
