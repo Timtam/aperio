@@ -1080,8 +1080,8 @@ fn parse_iso_duration_to_minutes_before(raw: &str) -> Option<i64> {
 /// Without a DTEND, an event may say its length as `DURATION` instead (RFC
 /// 5545 §3.6.1): the end is the start plus that ([`end_after`]), and a save
 /// writes it back as a DTEND, the same span in the form Aperio writes. Before,
-/// it ended at its start, and a save wrote that: the length was gone at the
-/// server, for everyone.
+/// one with a time ended at its start (an all-day one lasted its day), and a
+/// save wrote that: the length was gone at the server, for everyone.
 ///
 /// Also the zone of each edge ([`datetime_to_utc`]): an all-day event has
 /// none on either (46a), even where a server wrote a `TZID` on its DTEND; a
@@ -1127,12 +1127,18 @@ fn resolve_range(
 /// A VEVENT's `DURATION` (RFC 5545 §3.8.2.5, §3.3.6) as nominal days, a week
 /// counted as seven, and exact seconds. `None` for a negative or malformed
 /// value, which RFC 5545 does not allow on an event: the end then falls back
-/// as without one.
+/// as without one. Every number is plain digits: a sign inside (`P-1D`) is
+/// none the grammar has.
 fn event_duration(raw: &str) -> Option<(i64, i64)> {
+    let count = |digits: &str| {
+        (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| digits.parse::<i64>().ok())
+            .flatten()
+    };
     let raw = raw.trim();
     let rest = raw.strip_prefix('+').unwrap_or(raw).strip_prefix('P')?;
     if let Some(weeks) = rest.strip_suffix('W') {
-        return Some((weeks.parse::<i64>().ok()?.checked_mul(7)?, 0));
+        return Some((count(weeks)?.checked_mul(7)?, 0));
     }
     let (date_part, time_part) = match rest.split_once('T') {
         Some((date, time)) if !time.is_empty() => (date, Some(time)),
@@ -1142,7 +1148,7 @@ fn event_duration(raw: &str) -> Option<(i64, i64)> {
     let days = match date_part {
         "" if time_part.is_some() => 0,
         "" => return None,
-        date => date.strip_suffix('D')?.parse::<i64>().ok()?,
+        date => count(date.strip_suffix('D')?)?,
     };
     let mut seconds: i64 = 0;
     let mut digits = String::new();
@@ -1151,7 +1157,7 @@ fn event_duration(raw: &str) -> Option<(i64, i64)> {
             digits.push(c);
             continue;
         }
-        let n: i64 = std::mem::take(&mut digits).parse().ok()?;
+        let n = count(&std::mem::take(&mut digits))?;
         let unit = match c {
             'H' => 3600,
             'M' => 60,
@@ -1166,33 +1172,43 @@ fn event_duration(raw: &str) -> Option<(i64, i64)> {
 /// Where an event that lasts `span` ([`event_duration`]) from `start` ends.
 /// Days move the date on the start's own clock, and the rest is fixed time
 /// after that (RFC 5545 §3.3.6): a day across a clock change ends at the same
-/// time of day. A date start lasts whole days; a time part rounds up to one,
-/// and a span of none is no end. `None` where the arithmetic leaves the
-/// calendar.
+/// time of day. A date start lasts whole days; a part of a day rounds up to a
+/// whole one, and a span of none is no end. `None` past the year 9999, the
+/// last the reader takes a `DTSTART` in: beyond it, a zone only the body
+/// defines would leave chrono's range.
 fn end_after(
     start: DatePerhapsTime,
     (days, seconds): (i64, i64),
     zones: &ZoneDefinitions,
 ) -> Option<DateTime<Utc>> {
+    const LAST_YEAR: i32 = 9999;
     let nominal = chrono::TimeDelta::try_days(days)?;
     let exact = chrono::TimeDelta::try_seconds(seconds)?;
     match start {
         DatePerhapsTime::Date(d) => {
             let whole = days.checked_add(seconds.checked_add(86_399)? / 86_400)?;
             let end = d.checked_add_signed(chrono::TimeDelta::try_days(whole)?)?;
-            (end > d).then(|| naive_date_to_utc(end))
+            (end > d && end.year() <= LAST_YEAR).then(|| naive_date_to_utc(end))
         }
         DatePerhapsTime::DateTime(dt) => {
-            let at = match dt {
-                icalendar::CalendarDateTime::Utc(u) => u.checked_add_signed(nominal)?,
-                icalendar::CalendarDateTime::Floating(naive) => {
-                    Utc.from_utc_datetime(&naive.checked_add_signed(nominal)?)
-                }
+            // The wall time the days reach, on the start's own clock.
+            let (wall, tzid) = match dt {
+                icalendar::CalendarDateTime::Utc(u) => (u.naive_utc(), None),
+                icalendar::CalendarDateTime::Floating(naive) => (naive, None),
                 icalendar::CalendarDateTime::WithTimezone { date_time, tzid } => {
-                    let wall = date_time.checked_add_signed(nominal)?;
-                    resolve_with_tzid(wall, &tzid, zones, cal_core::WallPolicy::Rfc5545)
-                        .unwrap_or_else(|| Utc.from_utc_datetime(&wall))
+                    (date_time, Some(tzid))
                 }
+            };
+            let day_on = wall.checked_add_signed(nominal)?;
+            if day_on.checked_add_signed(exact)?.year() > LAST_YEAR {
+                return None;
+            }
+            let at = match tzid {
+                Some(tzid) => {
+                    resolve_with_tzid(day_on, &tzid, zones, cal_core::WallPolicy::Rfc5545)
+                        .unwrap_or_else(|| Utc.from_utc_datetime(&day_on))
+                }
+                None => Utc.from_utc_datetime(&day_on),
             };
             at.checked_add_signed(exact)
         }
@@ -3748,7 +3764,8 @@ DURATION:{duration}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
 
     /// A date start lasts the whole days of its `DURATION` (`P3D`: three),
-    /// not the one day a missing DTEND gives it; hours round up to a day.
+    /// not the one day a missing DTEND gives it; a part of a day rounds up to
+    /// a whole one.
     #[test]
     fn an_all_day_duration_spans_its_days() {
         let read = |duration: &str| {
@@ -3776,10 +3793,23 @@ DURATION:{duration}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
     }
 
     /// A `DURATION` RFC 5545 does not allow on an event, negative or
-    /// malformed, reads as none: a time start ends at itself, as before.
+    /// malformed, reads as none: a time start ends at itself, as before. So
+    /// does one that would end past the year 9999, the last a `DTSTART` is
+    /// read in.
     #[test]
     fn an_unreadable_duration_reads_as_none() {
-        for duration in ["-PT1H", "PT", "P1H", "P1DT", "PT1"] {
+        for duration in [
+            "-PT1H",
+            "PT",
+            "P1H",
+            "P1DT",
+            "PT1",
+            "P-1D",
+            "P-2W",
+            "P+1D",
+            "P3000000D",
+            "P95005418D",
+        ] {
             let body = format!(
                 "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
 BEGIN:VEVENT\r\nUID:d-4\r\nSUMMARY:Odd\r\nDTSTART:20260520T080000Z\r\n\
@@ -3788,6 +3818,16 @@ DURATION:{duration}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
             let ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
             assert_eq!(ev.end, ev.start, "{duration}");
         }
+        // A zone only the body defines reads its wall time back through the
+        // definition: there, the far end of chrono's calendar would not come
+        // back (review round 1 of L1).
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VTIMEZONE\r\nTZID:Custom\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n\
+TZOFFSETFROM:-0500\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n\
+BEGIN:VEVENT\r\nUID:d-5\r\nSUMMARY:Far\r\nDTSTART;TZID=Custom:20261231T230000\r\n\
+DURATION:P95005418D\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let ev = parse_calendar_data(body, "cal-1").unwrap().remove(0);
+        assert_eq!(ev.end, ev.start);
     }
 
     #[test]
@@ -3799,7 +3839,8 @@ DURATION:{duration}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         assert_eq!(event_duration("PT15M20S"), Some((0, 920)));
         assert_eq!(event_duration("P0D"), Some((0, 0)));
         for bad in [
-            "-PT1H", "P", "PT", "P1DT", "P1H", "PT1", "PTH", "P1W2D", "PT1X", "1D",
+            "-PT1H", "P", "PT", "P1DT", "P1H", "PT1", "PTH", "P1W2D", "PT1X", "1D", "P-1D", "P-2W",
+            "P+1D", "PT+1H",
         ] {
             assert_eq!(event_duration(bad), None, "{bad}");
         }

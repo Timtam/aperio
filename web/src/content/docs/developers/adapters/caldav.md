@@ -210,7 +210,8 @@ Apple's well-known endpoints.
   event that gives its length as `DURATION` instead of `DTEND` (RFC 5545
   §3.6.1) ends at its start plus that, days on the start's own clock and
   hours as fixed time (§3.3.6); an all-day one lasts whole days. It goes
-  back with a `DTEND` for the same span. The writer puts each edge on its
+  back with a `DTEND` for the same span. The reading rule in the events token
+  rose to 3 with that (step L1). The writer puts each edge on its
   own zone, with one `VTIMEZONE` for each zone
   it writes; an edge whose zone it cannot write (a name tzdata does not know,
   a year beyond the bundled data) goes out as a UTC value on its own, and so

@@ -4465,9 +4465,11 @@ Live-Messungen stehen hier im Stufenplan.
 
 Nach Stufe 3 hat Toni am 16. Dezember als Nächstes die Lesefehler in
 Kalenderdateien gewählt, danach die kleinen Reste aus Stufe 3. Die Punkte
-stammen aus den Prüfrunden dieses Bogens und stehen in TODO.md (B14). Sie
-treffen CalDAV, iCloud, iCal-Abos und den Datei-Import, die alle denselben
-Leser haben. Jeder Schritt ist ein eigener PR, gestapelt:
+stammen aus den Prüfrunden dieses Bogens und stehen in TODO.md (B14). L1 und
+L2 sind Lesefehler: Sie treffen CalDAV, iCloud, iCal-Abos und den
+Datei-Import, die alle denselben Leser haben. L3 und L4 sind Fehler beim
+Schreiben derselben Dateien, über CalDAV und iCloud (L3 auch in der
+Einladungsdatei). Jeder Schritt ist ein eigener PR, gestapelt:
 
 - **L1:** Ein Termin gibt seine Länge als `DURATION` statt mit `DTEND` an.
 - **L2:** Die drei Lesefehler der Zonen-Definitionen
@@ -4479,10 +4481,10 @@ Leser haben. Jeder Schritt ist ein eigener PR, gestapelt:
   nur für das Startjahr (`with_vtimezone`, `update_master`).
 
 **L1 gebaut:** `resolve_range` liest ohne `DTEND` die `DURATION`
-(`event_duration`, `end_after`). Bisher endete so ein Termin bei seinem
-Beginn, und ein Speichern schrieb das zum Server; die Länge war für alle
-weg. Das Speichern baut den Termin weiter aus dem Modell und schreibt
-`DTEND` für dieselbe Spanne.
+(`event_duration`, `end_after`). Bisher endete so ein Termin mit Uhrzeit bei
+seinem Beginn (ein ganztägiger dauerte einen Tag), und ein Speichern schrieb
+das zum Server; die Länge war für alle weg. Das Speichern baut den Termin
+weiter aus dem Modell und schreibt `DTEND` für dieselbe Spanne.
 
 Ohne Rückfrage festgelegt:
 
@@ -4490,16 +4492,35 @@ Ohne Rückfrage festgelegt:
   Minuten und Sekunden sind feste Zeit danach (RFC 5545 §3.3.6). `P1D` über
   die Zeitumstellung endet zur selben Uhrzeit, `PT24H` eine Stunde daneben.
 - Das Ende trägt die Zone des Beginns, wie ohne `DTEND` schon bisher.
-- Ein ganztägiger Termin dauert ganze Tage; ein Stundenanteil rundet auf
-  einen Tag auf (`PT36H` = zwei Tage). Eine Dauer von null gilt als keine:
+- Ein ganztägiger Termin dauert ganze Tage; ein angebrochener Tag rundet auf
+  einen ganzen auf (`PT36H` = zwei Tage). Eine Dauer von null gilt als keine:
   Der Termin dauert seinen Tag, wie ohne `DTEND`.
-- Eine negative oder unlesbare Dauer gilt als keine; der Termin endet bei
-  seinem Beginn, wie bisher. RFC 5545 erlaubt einem Termin keine negative.
-- Eine Serie mit `DURATION` geht als `DTEND` zurück. Damit hat jedes Vorkommen
-  die genaue Länge des ersten (RFC 5545 §3.8.5.3), wo `DURATION` in Tagen
-  jedes Vorkommen auf seiner Uhr messen würde. Das ändert nur eine Serie mit
-  Uhrzeit, die Tage dauert, über eine Zeitumstellung, um deren Stunde, und
-  ist besser als die Länge null von vorher.
+- Eine negative oder unlesbare Dauer gilt als keine, auch ein Vorzeichen in
+  der Zahl (`P-1D`); der Termin endet wie ohne Dauer, mit Uhrzeit bei seinem
+  Beginn. RFC 5545 erlaubt einem Termin keine negative.
+- Ein Ende nach dem Jahr 9999 gilt ebenso als keine Dauer, wie der Leser
+  einen Beginn nur bis 9999 liest. Sonst konnte eine absurd lange Dauer in
+  einer Zone, die nur die Datei beschreibt, Aperio beenden (Prüfrunde 1).
+- Eine Serie mit `DURATION` hat in Aperio für jedes Vorkommen die genaue
+  Länge des ersten, weil die Ausweitung Ende minus Beginn misst, und geht als
+  `DTEND` zurück, was nach RFC 5545 §3.8.5.3 dasselbe sagt. `DURATION` in
+  Tagen würde jedes Vorkommen auf seiner eigenen Uhr messen. Das ändert nur
+  eine Serie mit Uhrzeit, die Tage dauert: Liegt ihr erstes Vorkommen über
+  einer Zeitumstellung, endet jedes andere um deren Stunde daneben, sonst nur
+  die über einer. Das ist besser als die Länge null von vorher.
+- Die Leseregel in der Sync-Marke der CalDAV-Termine steigt auf 3
+  (`READING_RULE`, Prüfrunde 1). Ohne das blieben Termine im
+  Zwischenspeicher bei der Länge null, bis sich ihre Ressource beim Server
+  ändert, und ein Speichern aus diesem Stand schriebe die Länge null weiter
+  zum Server. So liest jedes CalDAV- und iCloud-Konto seine Kalender nach dem
+  Update einmal neu. iCal-Abos lesen ohnehin bei jedem Abruf neu, der
+  Datei-Import liest einmal.
+
+Prüfrunde 1 von L1 (wf_c54c3df5-e52) brachte zwei mittlere Befunde: den
+fehlenden Neuabruf (oben, Leseregel 3) und das Ende nach dem Jahr 9999
+(oben). Dazu kleine: Ein Vorzeichen in der Zahl (`P-1D`) galt als negative
+Dauer statt als unlesbar, und mehrere Sätze stimmten nur für Termine mit
+Uhrzeit oder nannten L3 und L4 Lesefehler. Alles behoben.
 
 ## Fallen, die still etwas kaputt machen würden
 

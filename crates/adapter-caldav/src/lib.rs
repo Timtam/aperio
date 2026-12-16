@@ -3137,7 +3137,18 @@ END:VCALENDAR";
             "zt-{}.1~Europe/Paris:sync:ST1",
             zone_definitions::zone_reading().rsplit_once('.').unwrap().0
         );
-        for stale in ["sync:ST1".to_string(), other_zone, other_rule, rule_one] {
+        // The rule before an event's `DURATION` was read (L1).
+        let rule_two = format!(
+            "zt-{}.2~Europe/Paris:sync:ST1",
+            zone_definitions::zone_reading().rsplit_once('.').unwrap().0
+        );
+        for stale in [
+            "sync:ST1".to_string(),
+            other_zone,
+            other_rule,
+            rule_one,
+            rule_two,
+        ] {
             let mut server = Server::new_async().await;
             let enumerate = server
                 .mock("PROPFIND", "/calendars/alice/work/")
