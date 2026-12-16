@@ -5455,6 +5455,15 @@ RRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:VEVENT\r\n"
             mint_recurrence_id(&master("Alt London"), at(5, 4, 19), "\r\n", &london),
             Err(SlotRefusal::UnknownZone("Alt London".into()))
         );
+        // A series from summer starts at 18:00 UTC, and Aperio repeats it
+        // there; in winter both clocks show that as 18:00, but the
+        // definition's occurrences stay at 19:00 (round 3 of L3).
+        let from_summer = "BEGIN:VEVENT\r\nUID:m-2\r\nDTSTART;TZID=Alt London:20260504T190000\r\n\
+RRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:VEVENT\r\n";
+        assert_eq!(
+            mint_recurrence_id(from_summer, at(11, 2, 18), "\r\n", &london),
+            Err(SlotRefusal::UnknownZone("Alt London".into()))
+        );
     }
 
     /// A zone named the way Outlook names one, with a colon and a comma, is
