@@ -315,12 +315,26 @@ Apple's well-known endpoints.
   `RECURRENCE-ID` takes the form of the MASTER's own `DTSTART` — `VALUE=DATE`,
   `TZID=<its own spelling>`, a UTC value or a floating one (RFC 5545 §3.8.4.4)
   — because that is the form a client matches against its expansion, and the
-  zone name must resolve against a `VTIMEZONE` already in this resource. The
-  minted value is read back the way the reader reads it and must answer the
-  same slot; where it cannot (a local time that happens twice, a zone this
-  build cannot resolve), and where the master is not recurring, has no
-  `DTSTART`, already skips the slot, or is somebody else's invitation, the
-  write is REFUSED rather than turned into something else.
+  zone name must resolve against a `VTIMEZONE` already in this resource. A
+  name neither tzdata nor the Windows table knows (Outlook's
+  `Customized Time Zone`) is read through that `VTIMEZONE`
+  (`ZoneDefinitions::wall_alone`, step L3), and quoted where it holds a
+  colon, a semicolon or a comma (`(UTC+01:00) Amsterdam, Berlin`). Aperio
+  expands such a series on the tzdata zone that runs the definition's clock
+  (the device's zone first), or in UTC where none does; a slot is minted
+  only where that expansion starts from the `DTSTART`'s own wall time and
+  shows the slot the wall time the definition shows it
+  (`ZoneDefinitions::expands_alike`). So a series on a definition no zone
+  runs is minted only on UTC, where UTC's days are its days. In the day
+  after that expansion's clock moved forward, a slot may be a skipped wall
+  time read on by as much as the clock moved, so the definition must also
+  show the instant that much earlier alike. The minted
+  value is read back the way the reader reads it and must answer the same
+  slot. Where it cannot (a local time that happens twice, a zone neither the
+  build nor the resource defines in full, a slot the definition places
+  elsewhere), and where the master is not recurring, has no `DTSTART`,
+  already skips the slot, or is somebody else's invitation, the write is
+  REFUSED rather than turned into something else.
 
 ## Testing
 

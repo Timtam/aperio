@@ -809,16 +809,6 @@ Vorschläge sind nicht aufgenommen.
       Gerätezone zuerst (`ZoneDefinitions::zone_with_clock`), für CalDAV,
       iCal-Abos und den Datei-Import. Die Sync-Marke der CalDAV-Termine nennt
       Gerätezone und Lesart. Aus I2b des Datei-Imports (2026-10-26).
-- [ ] **Ein Vorkommen einer Serie in einer Zone, die nur der Server
-      definiert, lässt sich nicht zum ersten Mal einzeln ändern.** Ein schon
-      geändertes Vorkommen geht. `mint_recurrence_id`
-      (ical-mapping `mapping.rs`) kennt nur tzdata-Namen und Windows-Ids und
-      lehnt mit `unknown-zone` ab, solange der Kopf der Serie beim Server
-      noch `DTSTART;TZID=Customized Time Zone` trägt. Seit F5 liest Aperio
-      die Serie unter einer tzdata-Zone, und sobald der Kopf einmal
-      gespeichert ist, geht es. Abhilfe: die `RECURRENCE-ID` über die
-      `VTIMEZONE` derselben Ressource auflösen, wie der Leser es tut. Aus der
-      F5-Kartierung (wf_c88c7d40-9db).
 - [ ] **iPhone: Deckblatt der App-Sperre über einem Blatt.** Ein RN-Modal
       erscheint auf iOS über dem Bildschirm, in dem es steht
       (`reactViewController`). Die Editoren, Verschieben/Kopieren und das
@@ -5292,6 +5282,25 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
   sagt sie nach 0,5 s „Lädt …“.
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
+
+- [x] **Ein Vorkommen einer Serie in einer Zone, die nur der Server
+      definiert, lässt sich nicht zum ersten Mal einzeln ändern.** Ein schon
+      geändertes Vorkommen geht. `mint_recurrence_id`
+      (ical-mapping `mapping.rs`) kennt nur tzdata-Namen und Windows-Ids und
+      lehnt mit `unknown-zone` ab, solange der Kopf der Serie beim Server
+      noch `DTSTART;TZID=Customized Time Zone` trägt. Seit F5 liest Aperio
+      die Serie unter einer tzdata-Zone, und sobald der Kopf einmal
+      gespeichert ist, geht es. Abhilfe: die `RECURRENCE-ID` über die
+      `VTIMEZONE` derselben Ressource auflösen, wie der Leser es tut. Aus der
+      F5-Kartierung (wf_c88c7d40-9db).
+      ↳ Gebaut 2026-12-16 (L3): `mint_recurrence_id` bekommt die
+      Definitionen der Ressource und liest eine Zone, die nur sie kennen,
+      über `ZoneDefinitions::wall_alone`; die doppelte Stunde im Herbst
+      lehnt es ab wie bei einer tzdata-Zone. Es prägt nur, wo Aperio die
+      Serie wie die Definition legt (`expands_alike`): Eine Definition, die
+      keine bekannte Zone fährt, geht nur, wo sie beim ersten Beginn und am
+      Vorkommen auf UTC steht; sonst bleibt es bei `unknown-zone`
+      (Prüfrunden 1 bis 3).
 
 - [x] **VTIMEZONE-Definitionen: drei Lesefehler** (`zone_definitions.rs`).
       Ein `UNTIL` in der Regel einer Definition steht in UTC, wird aber als

@@ -4570,6 +4570,103 @@ zerteilte dort den Namen `W. Europe Standard Time`. Alles behoben; nach
 Runde 1 Schluss (Abbruchregel: kein mittlerer Befund, kein
 Verhaltensfehler).
 
+**L3 gebaut:** Eine Serie, deren Beginn eine Zone nennt, die nur ihre
+Ressource definiert (Outlooks „Customized Time Zone“), lässt ein Vorkommen
+jetzt schon beim ersten Mal einzeln ändern. `mint_recurrence_id` bekommt die
+Definitionen der Ressource (`ZoneDefinitions`) und liest dort die Uhrzeit des
+Vorkommens (`wall_alone`). Bisher lehnte es mit `unknown-zone` ab, bis der
+Kopf der Serie einmal aus Aperio gespeichert war und damit eine bekannte Zone
+trug. Die `RECURRENCE-ID` nennt die Zone weiter so, wie der Kopf sie
+schreibt.
+
+Ohne Rückfrage festgelegt:
+
+- Eine Uhrzeit, die der Herbstwechsel doppelt zeigt, lehnt es ab, beide
+  Male, wie bei einer tzdata-Zone (`WallPolicy::Strict`). Beim Verschieben
+  einer Serie nennt die Zeile das Vorkommen dann in UTC, wie bisher bei
+  bekannten Zonen; ein neues einzelnes Vorkommen lehnt es ab
+  (`ambiguous-local-time`).
+- Eine Definition, von der ein Teil nicht lesbar war, gilt als unbekannt:
+  Ihre Uhr wäre nur der lesbare Rest.
+- Die Einladungsdatei und das Verschieben einer Serie geben ihre eigenen
+  Definitionen mit. Dort schreibt Aperio den Kopf selbst, mit bekannten
+  Zonen; die Definitionen kosten nichts und halten die Regel an einer Stelle.
+- Nur ein Vorkommen, das Aperio und die Definition gleich legen
+  (`expands_alike`, Prüfrunden 1 und 2). Aperio legt die Serie auf die Uhr,
+  die der Leser für die Definition nennt (F5): eine tzdata-Zone mit
+  derselben Uhr, oder UTC, wo keine sie fährt; es wiederholt die Regel ab
+  der Uhrzeit, die diese Uhr beim ersten Beginn zeigt. Ein Programm ohne
+  tzdata wiederholt sie auf der Definition selbst, ab der Uhrzeit des
+  `DTSTART`. Beide geben dieselben Vorkommen nur, wenn sie bei derselben
+  Uhrzeit beginnen, und ein Vorkommen ist dasselbe nur, wo beide Uhren ihm
+  dieselbe Uhrzeit zeigen. Sonst lehnt es ab (`unknown-zone`), wie vor L3.
+  Das trifft etwa: eine Definition, die keine Zone fährt und nicht
+  auf UTC steht (Aperio legt sie auf die Tage von UTC; montags 19:00 bei
+  -06:00 ist in UTC dienstags, und eine Regel nach Wochentag oder Datum
+  läge einen Tag daneben); eine solche Definition auf UTC im Sommer; einen
+  Beginn, den Aperios Uhr als andere Uhrzeit zeigt, etwa in der Stunde, die
+  diese Uhr überspringt (Aperio liest ihn eine Stunde später).
+- Am Tag, nachdem Aperios Uhr vorgestellt wurde, kann ein Vorkommen eine
+  übersprungene Uhrzeit sein, um so viel später gelesen, wie die Uhr
+  vorging (meist eine Stunde, auf Lord Howe eine halbe). Ein Programm ohne
+  tzdata liest sie auf der Definition; das trifft dasselbe Vorkommen nur,
+  wo auch die Definition in dieser Spanne vor dem Vorkommen umgestellt hat.
+  Dort müssen beide Uhren darum auch den Zeitpunkt so weit vor dem
+  Vorkommen gleich zeigen (Prüfrunden 3 und 4). Beispiel: heutige US-Regeln, seit 1601 definiert,
+  messen sich an New York, das 2006 erst am 2. April umstellte; 02:30 an
+  diesem Tag liegt bei Aperio um 07:30 UTC, auf der Definition um 06:30 UTC.
+  Stellt die Definition an diesem Tag zu anderer Zeit um, lehnt es dort
+  auch ein echtes Vorkommen ab: eine seltene Absage, nie eine falsche Zeile.
+- Für die Wahl dieser Uhr nimmt es die Zone des Geräts zuerst, wie die
+  Leser, die das Vorkommen gelegt haben (Prüfrunde 2). Ohne sie hätte es in
+  Mexiko-Stadt eine feste -06:00-Definition an Regina gemessen statt an
+  Mexiko-Stadt, das bis 2022 Sommerzeit hatte. Ein Test prüft, dass
+  `expands_alike` die Zone des Geräts nutzt; dass `mint_recurrence_id` sie
+  übergibt, prüft keiner: Auf den Zonen der CI (UTC, New York, Auckland)
+  wählt die Zone des Geräts dieselbe Uhr wie gar keine.
+- Ein Zonenname mit Doppelpunkt, Semikolon oder Komma (Outlooks
+  Anzeigenamen wie „(UTC+01:00) Amsterdam, Berlin“) steht in
+  Anführungszeichen, wie RFC 5545 §3.2 es verlangt (`param_value`,
+  Prüfrunde 1). Ohne sie zerbrach die Zeile am ersten Doppelpunkt.
+
+Prüfrunde 1 von L3 (wf_be7ebe01-b07) brachte zwei mittlere Befunde, beide
+oben behoben: die Uhr, auf die Aperio die Serie legt, und der Zonenname ohne
+Anführungszeichen. Dazu zwei kleine: Die Beschreibung von
+`resolve_with_tzid` nannte noch das Prägen, das nicht mehr hindurchgeht (der
+immer gleiche Parameter für die Uhrzeitregel ist jetzt weg), und mehrere
+Beschreibungen von `unknown-zone` ließen die nur teilweise lesbare
+Definition aus.
+
+Prüfrunde 2 von L3 (wf_40da81df-058) fand, dass die Prüfung aus Runde 1 zu
+weit war: Sie verglich nur die Abstände der Uhren. Bei einer Definition, die
+keine Zone fährt, legt Aperio eine Regel nach Wochentag auf die Tage von
+UTC, und ein Vorkommen konnte einen Tag neben jedem des Servers geprägt
+werden (mittel). Dazu kleine: der Beginn in der übersprungenen Stunde, die
+fehlende Zone des Geräts (die Begründung oben war falsch: auch der Kopf der
+Serie wird mit ihr gelesen), ein fehlender Test für eine Zone, die außerhalb
+des Vergleichsfensters anders läuft, und die veraltete Notiz in TODO.md.
+`expands_alike` verlangt jetzt denselben Anfang und dieselbe Uhrzeit am
+Vorkommen (oben). Ein Befund zum Verschieben einer Serie traf nicht zu: Dort
+schreibt Aperio den Kopf selbst, nur mit bekannten Zonen.
+
+Prüfrunde 3 von L3 (wf_4d9084f1-fab) fand nur Kleines, davon einen echten,
+sehr seltenen Fehler: ein Vorkommen in der übersprungenen Stunde, wo die
+Definition früher umstellt als Aperios Uhr (oben, mit Beispiel). Dazu drei
+fehlende Tests (die Zone des Geräts, ein Beginn, den nur die erste Bedingung
+ablehnt, und dieser Fall), ein Testkommentar, der die Definition „Spät“
+falsch beschrieb (ihr Sommer beginnt jetzt wirklich am 29. März 2020), die
+Beschreibung von `expands_alike` zum Beginn in der übersprungenen Stunde
+und die Notiz in TODO.md, die „nur im Winter“ als Regel nannte. Alles
+behoben.
+
+Prüfrunde 4 von L3 (wf_5055e2df-297) fand nur Kleines und keinen Fehler im
+Verhalten: Die Texte sprachen von einer Stunde, die Prüfung nimmt die Größe
+der Umstellung und schaut einen Tag weit; ein Test prüfte nicht, zu welchem
+Zeitpunkt sie vergleicht (jetzt eine Definition, die um 01:30 statt 02:00
+umstellt); eine Testbeschreibung nannte noch „nur im Winter“. Alles
+behoben. Nach der Abbruchregel (zwei Runden hintereinander nur Kleines) ist
+L3 damit fertig geprüft.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

@@ -20,6 +20,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
+use cal_core::Clock as _;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
 
 use crate::ical_raw::all_lines;
@@ -80,6 +81,15 @@ pub struct ZoneDefinitions {
     /// what was read, as before, but are not named: their clock would be the
     /// part that is left, not the zone's.
     partial: HashSet<String>,
+}
+
+/// Why [`ZoneDefinitions::wall_alone`] gives no wall time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallRefusal {
+    /// The zone is not defined here, or lost an observance on the way in.
+    Undefined,
+    /// The wall time names another instant too (the hour a change repeats).
+    NotAlone,
 }
 
 /// One `STANDARD` or `DAYLIGHT` block: from each onset on, the clock runs at
@@ -215,6 +225,49 @@ impl ZoneDefinitions {
         Some(Utc.from_utc_datetime(&(local - Duration::seconds(offset))))
     }
 
+    /// The wall time `instant` shows in the zone `tzid` by its definition
+    /// here, where that wall time names `instant` alone: what a
+    /// `RECURRENCE-ID` in that zone says for a slot (step L3). Refused for a
+    /// zone not defined here or defined only in part, and in the hour a
+    /// change repeats, whose wall time names two instants (as the core's
+    /// `WallPolicy::Strict` refuses it for a tzdata zone).
+    pub fn wall_alone(
+        &self,
+        tzid: &str,
+        instant: DateTime<Utc>,
+    ) -> Result<NaiveDateTime, WallRefusal> {
+        if self.partial.contains(tzid) {
+            return Err(WallRefusal::Undefined);
+        }
+        let observances = self.zones.get(tzid).ok_or(WallRefusal::Undefined)?;
+        let clock = DefinedClock(observances);
+        let offset = clock.offset_at(instant).ok_or(WallRefusal::Undefined)?;
+        let wall = instant
+            .naive_utc()
+            .checked_add_signed(Duration::seconds(offset.into()))
+            .ok_or(WallRefusal::Undefined)?;
+        // Every offset the definition knows that reads `wall` as an instant
+        // the clock really shows it at.
+        let mut offsets: Vec<i64> = observances
+            .iter()
+            .flat_map(|o| [o.offset_from, o.offset_to])
+            .collect();
+        offsets.sort_unstable();
+        offsets.dedup();
+        let readings = offsets
+            .iter()
+            .filter(|&&o| {
+                let at = Utc.from_utc_datetime(&(wall - Duration::seconds(o)));
+                clock.offset_at(at).map(i64::from) == Some(o)
+            })
+            .count();
+        if readings == 1 && self.resolve(tzid, wall) == Some(instant) {
+            Ok(wall)
+        } else {
+            Err(WallRefusal::NotAlone)
+        }
+    }
+
     /// Which tzdata zone runs the clock `tzid` is defined with here, for an
     /// event first starting at `first_start`, by the core's rule
     /// ([`cal_core::zone_with_clock`]: UTC, then `device`, then the Windows
@@ -247,6 +300,76 @@ impl ZoneDefinitions {
             known.insert(key, answer);
         }
         Some(answer)
+    }
+
+    /// Whether a series whose start is the wall time `first_wall` on the zone
+    /// `tzid` defines here has an occurrence at `slot` both as Aperio expands
+    /// it and as a reader without tzdata does. Aperio repeats the series on
+    /// the clock its reader names for the definition ([`Self::zone_with_clock`]
+    /// with `device`, as the readers pass it: a tzdata zone, or UTC where none
+    /// runs it, decision F5), from the wall time that clock shows at the
+    /// first start; such a reader repeats it on the definition, from
+    /// `first_wall`. Both give the same wall times only where they start from
+    /// the same one, and a slot is the same occurrence only where both clocks
+    /// show it the same wall time. So a start Aperio's clock shows as another
+    /// wall time is refused, such as one in the hour that clock's spring
+    /// change skips (Aperio reads it an hour on), and so is any start on a
+    /// definition no zone runs that is not on UTC: Aperio repeats that one on
+    /// UTC's days, and a rule by weekday or date would fall a day apart.
+    ///
+    /// In the day after Aperio's clock moved forward, a slot may be a wall
+    /// time that change skipped, read on by as much as the clock moved (an
+    /// hour mostly, half an hour on Lord Howe); a reader without tzdata reads
+    /// it on the definition, which agrees only where the definition moved
+    /// within that span before the slot too. So there both clocks must also
+    /// show the instant that span before the slot alike (round 3 of L3). A
+    /// definition that moved at another instant that day is refused there
+    /// even for a slot that was no skipped wall time; that costs a rare
+    /// refusal, never a wrong line. `false` where `tzid` is not defined
+    /// here, or lost an observance.
+    pub fn expands_alike(
+        &self,
+        tzid: &str,
+        first_wall: NaiveDateTime,
+        slot: DateTime<Utc>,
+        device: Option<&str>,
+    ) -> bool {
+        let Some(first) = self.resolve(tzid, first_wall) else {
+            return false;
+        };
+        let Some(named) = self.zone_with_clock(tzid, first, device) else {
+            return false;
+        };
+        let Some(observances) = self.zones.get(tzid) else {
+            return false;
+        };
+        let defined = DefinedClock(observances);
+        let aperio = |at: DateTime<Utc>| match named {
+            cal_core::ClockMatch::Zone(zone) => {
+                cal_core::zone_of(zone).map(|tz| tz.offset_at(at).local_minus_utc())
+            }
+            cal_core::ClockMatch::Utc | cal_core::ClockMatch::NoZone => Some(0),
+        };
+        let starts_alike = aperio(first).and_then(|offset| {
+            first
+                .naive_utc()
+                .checked_add_signed(Duration::seconds(i64::from(offset)))
+        }) == Some(first_wall);
+        let alike_at = |at: DateTime<Utc>| {
+            defined.offset_at(at).is_some() && defined.offset_at(at) == aperio(at)
+        };
+        // How far Aperio's clock moved forward in the day before the slot.
+        let moved = slot
+            .checked_sub_signed(Duration::days(1))
+            .and_then(|day_before| Some(aperio(slot)? - aperio(day_before)?));
+        let crossed_alike = match moved {
+            Some(forward) if forward > 0 => slot
+                .checked_sub_signed(Duration::seconds(i64::from(forward)))
+                .is_some_and(alike_at),
+            Some(_) => true,
+            None => false,
+        };
+        starts_alike && alike_at(slot) && crossed_alike
     }
 }
 
@@ -566,6 +689,160 @@ END:VTIMEZONE\r\n";
         assert_eq!(ended.offset_at(utc("2026-07-01 08:00")), Some(7200));
         assert_eq!(ended.offset_at(utc("2026-10-25 01:30")), Some(3600));
         assert_eq!(ended.offset_at(utc("2030-07-01 09:00")), Some(3600));
+    }
+
+    /// The wall time an instant shows in a defined zone, where it names that
+    /// instant alone (L3): not in the hour the autumn change repeats, not
+    /// for a zone not defined or defined only in part.
+    #[test]
+    fn a_wall_time_alone_names_one_instant() {
+        let zones = ZoneDefinitions::from_body(CUSTOM);
+        let wall = |text| zones.wall_alone("Customized Time Zone", utc(text));
+        assert_eq!(wall("2026-07-20 07:00"), Ok(at("2026-07-20 09:00")));
+        assert_eq!(wall("2026-11-16 08:00"), Ok(at("2026-11-16 09:00")));
+        // The spring change: 01:00 UTC is 03:00 summer time, shown once.
+        assert_eq!(wall("2026-03-29 01:00"), Ok(at("2026-03-29 03:00")));
+        assert_eq!(wall("2026-03-29 00:59"), Ok(at("2026-03-29 01:59")));
+        // The autumn change shows 02:00 to 03:00 twice.
+        assert_eq!(wall("2026-10-25 00:30"), Err(WallRefusal::NotAlone));
+        assert_eq!(wall("2026-10-25 01:30"), Err(WallRefusal::NotAlone));
+        assert_eq!(wall("2026-10-25 02:00"), Ok(at("2026-10-25 03:00")));
+        assert_eq!(
+            zones.wall_alone("Unbekannt", utc("2026-07-20 07:00")),
+            Err(WallRefusal::Undefined)
+        );
+        let partial = ZoneDefinitions::from_body(
+            "BEGIN:VTIMEZONE\r\nTZID:Half\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+RRULE:FREQ=MONTHLY;BYMONTHDAY=1\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
+        );
+        assert_eq!(
+            partial.wall_alone("Half", utc("2026-07-20 07:00")),
+            Err(WallRefusal::Undefined)
+        );
+    }
+
+    /// Where Aperio's expansion and the definition's meet (L3, round 2). A
+    /// definition that is Berlin's clock from 2020 on, with no summer time
+    /// before, is named Berlin (the comparison starts in October 2026); its
+    /// summer slots before 2020 stand an hour from Berlin's and are refused,
+    /// its winter slots and those from 2020 meet. A start in the hour the
+    /// spring change skips is read an hour on by Aperio and meets nothing.
+    #[test]
+    fn a_slot_meets_where_both_clocks_show_it_the_same_wall_time() {
+        let late = ZoneDefinitions::from_body(
+            "BEGIN:VTIMEZONE\r\nTZID:Spät\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:20200329T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
+        );
+        let berlin = Some("Europe/Berlin");
+        let first = at("2019-01-07 09:00");
+        assert_eq!(
+            late.zone_with_clock("Spät", utc("2019-01-07 08:00"), berlin),
+            Some(cal_core::ClockMatch::Zone("Europe/Berlin"))
+        );
+        let meets = |slot| late.expands_alike("Spät", first, utc(slot), berlin);
+        assert!(meets("2019-01-14 08:00"));
+        assert!(!meets("2019-07-08 07:00"));
+        assert!(meets("2021-07-05 07:00"));
+        // 02:30 on 29 March 2026 is skipped; Aperio repeats it at 03:30.
+        let zones = ZoneDefinitions::from_body(CUSTOM);
+        let skipped = at("2026-03-29 02:30");
+        assert!(!zones.expands_alike(
+            "Customized Time Zone",
+            skipped,
+            utc("2026-04-01 01:30"),
+            berlin
+        ));
+        assert!(zones.expands_alike(
+            "Customized Time Zone",
+            at("2026-03-29 09:00"),
+            utc("2026-04-01 07:00"),
+            berlin
+        ));
+        assert!(!zones.expands_alike("Unbekannt", first, utc("2019-01-14 08:00"), berlin));
+    }
+
+    /// Today's US rules, defined since 1601, are New York's clock from the
+    /// comparison on, but New York moved on 2 April 2006 and the definition
+    /// on 12 March. Aperio reads that day's skipped 02:30 on New York an hour
+    /// on, at 07:30 UTC; a reader without tzdata reads it on the definition,
+    /// already on summer time, at 06:30 UTC. Both clocks show 07:30 UTC as
+    /// 03:30, yet it is no occurrence on the definition, so it is refused
+    /// (round 3 of L3). Where both moved at the same instant, as in 2026,
+    /// the skipped wall time names the same instant on both.
+    #[test]
+    fn a_skipped_wall_time_meets_only_where_both_clocks_moved_then() {
+        let zones = ZoneDefinitions::from_body(
+            "BEGIN:VTIMEZONE\r\nTZID:Ostküste\r\n\
+BEGIN:STANDARD\r\nDTSTART:16011104T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\n\
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010311T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\n\
+RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
+        );
+        let york = Some("America/New_York");
+        assert_eq!(
+            zones.zone_with_clock("Ostküste", utc("2006-01-01 07:30"), york),
+            Some(cal_core::ClockMatch::Zone("America/New_York"))
+        );
+        let meets = |first, slot| zones.expands_alike("Ostküste", at(first), utc(slot), york);
+        assert!(!meets("2006-01-01 02:30", "2006-04-02 07:30"));
+        assert!(meets("2006-01-01 02:30", "2006-01-08 07:30"));
+        assert!(meets("2026-01-04 02:30", "2026-03-08 07:30"));
+        // Later that day, 10:00 is no skipped wall time, and both clocks have
+        // moved an hour before it.
+        assert!(meets("2026-01-04 10:00", "2026-03-08 14:00"));
+    }
+
+    /// The instant compared is the slot less the change: a definition that
+    /// moves at 01:30 instead of 02:00 shows the same offsets as New York at
+    /// every full hour, so it is named New York; but on 14 March 2027 the
+    /// 02:45 New York skips is no skipped time on it. Aperio reads it at
+    /// 07:45 UTC, the definition at 06:45 UTC, where the two clocks part;
+    /// the day before, they agree (round 4 of L3).
+    #[test]
+    fn a_skipped_wall_time_is_compared_the_change_before_the_slot() {
+        let zones = ZoneDefinitions::from_body(
+            "BEGIN:VTIMEZONE\r\nTZID:Früh\r\n\
+BEGIN:STANDARD\r\nDTSTART:16011104T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\n\
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010311T013000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\n\
+RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
+        );
+        let york = Some("America/New_York");
+        assert_eq!(
+            zones.zone_with_clock("Früh", utc("2027-01-03 07:45"), york),
+            Some(cal_core::ClockMatch::Zone("America/New_York"))
+        );
+        let first = at("2027-01-03 02:45");
+        assert!(zones.expands_alike("Früh", first, utc("2027-01-10 07:45"), york));
+        assert!(!zones.expands_alike("Früh", first, utc("2027-03-14 07:45"), york));
+    }
+
+    /// The clock Aperio repeats a definition on is the reader's, which tries
+    /// the device's zone first: a fixed -06:00 is Mexico City's clock on a
+    /// device there, which was on summer time in 2021, and Regina's (first in
+    /// the Windows table) without a device, which never is (round 3 of L3).
+    #[test]
+    fn the_device_names_the_clock_a_slot_is_compared_on() {
+        let zones = ZoneDefinitions::from_body(
+            "BEGIN:VTIMEZONE\r\nTZID:Fest\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:-0600\r\nTZOFFSETTO:-0600\r\n\
+END:STANDARD\r\nEND:VTIMEZONE\r\n",
+        );
+        let first = at("2021-01-04 09:00");
+        let summer = utc("2021-07-05 15:00");
+        let mexico = Some("America/Mexico_City");
+        assert_eq!(
+            zones.zone_with_clock("Fest", utc("2021-01-04 15:00"), mexico),
+            Some(cal_core::ClockMatch::Zone("America/Mexico_City"))
+        );
+        assert!(!zones.expands_alike("Fest", first, summer, mexico));
+        assert!(zones.expands_alike("Fest", first, summer, None));
     }
 
     /// An `UNTIL` without the `Z` stays the wall time it names, west of UTC
