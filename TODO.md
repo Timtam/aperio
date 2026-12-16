@@ -691,6 +691,30 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
+- [ ] **Verschieben in einen Abschnitt einer anderen Liste landet ohne
+      Abschnitt.** Ziehen auf die Überschrift eines Abschnitts einer anderen
+      Liste und „Verschieben“ mit gewähltem Abschnitt schicken den Abschnitt
+      des Ziels mit (`moveTaskToList`, beide Oberflächen). Wo eine Seite bei
+      einem Anbieter liegt, legt der Kern die Kopie aber immer ohne Abschnitt
+      an (`host_core::moves::moved_task`, schon vorher so in beiden Kernen),
+      und die Aufgaben-Ansicht sagt trotzdem „in den Abschnitt verschoben“.
+      Prüfen, ob die Anbieter den Abschnitt beim Anlegen nehmen (Vikunja
+      verschiebt in den Eimer als eigenen Schritt), dann mitschicken.
+      Gefunden in Prüfrunde 1 von #307 (2026-12-16), älter.
+- [ ] **Verschieben mit Personen: scheitert der Personen-Schritt, bleibt das
+      Original stehen.** Seit #307 nimmt die Kopie beim Verschieben in eine
+      Vikunja-Liste die gewählten Personen mit; Vikunja setzt sie in einem
+      zweiten Schritt nach dem Anlegen. Scheitert dieser, gibt der Kern den
+      Fehler zurück, bevor er das Original löscht: Die Kopie steht ohne
+      Personen, das Original und seine Unteraufgaben bleiben in der alten
+      Liste, und bei einer anderen Ursache als Auslastung bleibt der Editor
+      offen, sodass erneutes Speichern eine zweite Kopie anlegt. Derselbe
+      Weg wie jeder spätere Schritt eines Verschiebens (Entscheidung 273,
+      Vikunja-Unteraufgaben, Google), dazu der Punkt „Ein späterer Schritt,
+      der aus anderem Grund scheitert …“ unten. Abhilfe wäre, dass ein
+      Verschieben nach einer angekommenen Kopie das Original trotzdem löscht
+      und die Kopie mit dem fehlenden Schritt zurückgibt. Aus Prüfrunde 1
+      von #307 (2026-12-16).
 - [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
       (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
       Speichern der ganzen Serie sie auf ein anderes Datum oder eine andere
@@ -5231,10 +5255,11 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       ↳ Gebaut 2026-12-16: `host_core::moves::moved_task` baut die Kopie für
       Desktop und Handy und nimmt die Personen mit; der Desktop leert sie
       beim Listenwechsel wie das Handy (Toni: „Leeren wie am Handy“), zurück
-      auf der eigenen Liste kommen die gespeicherten wieder; Unteraufgaben, Ziehen und „Verschieben“ schicken keine
+      auf einer verlassenen Liste hält das Formular wieder, wen es dort
+      hielt (`assigneesLeftOn`, beide Editoren); Unteraufgaben, Ziehen und „Verschieben“ schicken keine
       (`assigneesAfterMove`). Tests `TaskDialog.assignees.test.tsx`,
       `moveActions.parity.test.ts`, `assigneePool.test.ts`, Rust
-      `moves.rs`; DESIGN „Verschieben in eine andere Liste“, Hilfe Kapitel
+      `moves.rs` und `cal-ffi` (Verschieben aus der lokalen Liste); DESIGN „Verschieben in eine andere Liste“, Hilfe Kapitel
       Aufgaben.
 - [x] **Die Suche am Handy öffnet ein geändertes Vorkommen ohne Frage.**
       Der Desktop fragt für eine Zeile, die der Anbieter für ein einzeln

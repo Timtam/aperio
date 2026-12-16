@@ -373,8 +373,9 @@ viele – du siehst die gewählten Personen als Liste und fügst weitere hinzu.
 zweite Person danebenzustellen, die beim Speichern verloren ginge. Wechselst
 du im Editor die Liste, leert Aperio die Personen: Die neue Liste hat ihre
 eigenen Mitglieder, und der Editor bietet dir genau diese an. Wähle die
-Personen dort und speichere – sie kommen mit der Aufgabe an. Kehrst du zur
-bisherigen Liste zurück, sind ihre Personen wieder da. Ziehst du eine
+Personen dort und speichere – sie kommen mit der Aufgabe an. Kehrst du zu
+einer Liste zurück, die du gerade verlassen hast, sind die Personen wieder
+da, die du dort hattest. Ziehst du eine
 Aufgabe in eine andere Liste oder verschiebst sie über „Verschieben/Kopieren“,
 kommt sie dort ohne Personen an, ebenso ihre Unteraufgaben. Zuweisungen
 kennen nur Listen von Vikunja und Todoist; überall sonst erscheint das Feld gar

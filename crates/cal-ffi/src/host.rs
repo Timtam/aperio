@@ -11879,6 +11879,137 @@ mod tests {
         );
     }
 
+    /// A task account that takes a create and keeps whom it names.
+    #[derive(Default)]
+    struct TakesPeople(std::sync::Mutex<Vec<cal_core::TaskUser>>);
+
+    #[async_trait::async_trait]
+    impl cal_core::Adapter for TakesPeople {
+        async fn authenticate(
+            &self,
+            _: cal_core::Credentials,
+        ) -> cal_core::Result<cal_core::AuthToken> {
+            unreachable!()
+        }
+        fn capabilities(&self) -> &[cal_core::Capability] {
+            &[]
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl cal_core::TasksFeature for TakesPeople {
+        async fn list_task_lists(&self) -> cal_core::Result<Vec<cal_core::TaskList>> {
+            Ok(Vec::new())
+        }
+        async fn get_tasks(&self, _: &str) -> cal_core::Result<Vec<cal_core::Task>> {
+            Ok(Vec::new())
+        }
+        async fn create_task(
+            &self,
+            list_id: &str,
+            new: cal_core::NewTask,
+        ) -> cal_core::Result<cal_core::Task> {
+            *self.0.lock().unwrap() = new.assignees.clone();
+            let now = chrono::Utc::now();
+            Ok(cal_core::Task {
+                original_left_in: None,
+                assignees: new.assignees,
+                id: "t-new".into(),
+                list_id: list_id.into(),
+                title: new.title,
+                description: None,
+                status: new.status,
+                priority: new.priority,
+                effort: new.effort,
+                deadline_reminder_days: None,
+                scheduled_date: None,
+                scheduled_time: None,
+                scheduled_end_time: None,
+                deadline_date: None,
+                deadline_time: None,
+                recurrence: None,
+                resurface_date: None,
+                series_id: None,
+                parent_id: None,
+                section_id: None,
+                color_label: None,
+                reminders: Vec::new(),
+                sound: None,
+                created_at: now,
+                updated_at: now,
+                completed_at: None,
+                etag: None,
+            })
+        }
+        async fn update_task(&self, _: cal_core::Task) -> cal_core::Result<cal_core::Task> {
+            unreachable!("a move creates at the target")
+        }
+        async fn delete_task(&self, _: &str) -> cal_core::Result<()> {
+            unreachable!("the original is in the local list")
+        }
+    }
+
+    /// Toni, 2026-12-16: a task moved from the local list to a Vikunja list,
+    /// with people picked from the Vikunja list in the same save, arrived
+    /// without them. The copy the host creates at the target names them.
+    #[test]
+    fn a_move_from_the_local_list_carries_the_people_picked_for_the_target() {
+        let (_dir, host, _) = open_host();
+        let target = Arc::new(TakesPeople::default());
+        host.registry.register_host_adapter(
+            "acc-v",
+            None,
+            Some(target.clone() as Arc<dyn cal_core::TasksFeature>),
+        );
+        host.registry.note_task_list_route("V1", "acc-v");
+        host.db
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO accounts (id, adapter_kind, display_name, config_json, created_at, updated_at)
+                     VALUES ('acc-v', 'vikunja', 'Team', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                    [],
+                )
+            })
+            .unwrap();
+        let local = serde_json::from_str::<serde_json::Value>(
+            &host.create_task_list_json("Inbox".to_string()).unwrap(),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let new_task = r#"{"title":"Plan the trip","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
+        let created = host
+            .create_task_json(local.clone(), new_task.to_string())
+            .unwrap();
+        let mut task: serde_json::Value = serde_json::from_str(&created).unwrap();
+        let original = task["id"].as_str().unwrap().to_string();
+        task["list_id"] = serde_json::json!("V1");
+        task["assignees"] = serde_json::json!([{ "id": "7", "name": "Ana", "email": null }]);
+
+        let moved = host
+            .update_task_json(task.to_string(), Some(local.clone()))
+            .unwrap();
+
+        let named: Vec<String> = target
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|u| u.id.clone())
+            .collect();
+        assert_eq!(named, ["7"]);
+        let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
+        assert_eq!(moved["assignees"][0]["name"], "Ana");
+        let left: serde_json::Value =
+            serde_json::from_str(&host.tasks_json(local).unwrap()).unwrap();
+        assert!(left
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != serde_json::json!(original)));
+    }
+
     /// A meeting adapter's errors keep the desktop's code on the phone: a
     /// busy Webex keeps its token for the surfaces to translate, a lost answer
     /// is a network error, never "internal" (decisions 270, 273).

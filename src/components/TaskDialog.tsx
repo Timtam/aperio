@@ -222,8 +222,15 @@ export function TaskDialog({
   // Toni, 2026-10-24). Creating it again would make two.
   const [createdTask, setCreatedTask] = useState<Task | null>(null);
   const task = taskProp ?? createdTask;
+  // The people the form held on each list it left, in this opening: arrow
+  // keys on the list select change the list at every step, and coming back
+  // to a list must not cost the people picked there, saved or not.
+  const assigneesLeftOn = useRef(new Map<string, TaskUser[]>());
   useEffect(() => {
-    if (!isOpen) setCreatedTask(null);
+    if (!isOpen) {
+      setCreatedTask(null);
+      assigneesLeftOn.current.clear();
+    }
   }, [isOpen]);
   // Shared status actions — they own the parent/subtask cascade
   // (taskCascade.ts) and the SR announce. Used both for the listbox
@@ -1848,6 +1855,7 @@ export function TaskDialog({
             onChange={(e) => {
               // The user has answered the question the note asked.
               setPrefillListNote(null);
+              assigneesLeftOn.current.set(form.listId, form.assignees);
               update('listId', e.target.value);
               // A section belongs to its list: the one picked here never
               // follows to another, even while that list's sections are
@@ -1855,9 +1863,8 @@ export function TaskDialog({
               update('sectionId', '');
               // Nor do its people: the picker offers the new list's members
               // (Toni, 2026-12-16; the phone's `changeList` does the same).
-              // Back on the task's own list, its saved people return: arrow
-              // keys on this select change the list at every step.
-              update('assignees', task ? assigneesAfterMove(task, e.target.value) : []);
+              // Back on a list it left, the form holds whom it held there.
+              update('assignees', assigneesLeftOn.current.get(e.target.value) ?? []);
             }}
             required
             // Subtasks must live in the same list as their parent

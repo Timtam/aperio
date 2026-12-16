@@ -209,9 +209,11 @@ describe('TaskDialog → "Assigned to"', () => {
     const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
     fireEvent.change(list, { target: { value: 'list-other' } });
     await waitFor(() => expect(poolReads()).toBe(2));
-    expect(screen.queryByRole('button', { name: /bob entfernen|remove bob/i })).toBeNull();
     const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
     await waitFor(() => expect(picker.querySelector('option[value="5"]')).not.toBeNull());
+    // The new list's people are read and shown: bob, whom the form would
+    // still show as a chip, is not among them.
+    expect(screen.queryByRole('button', { name: /bob entfernen|remove bob/i })).toBeNull();
     fireEvent.change(picker, { target: { value: '5' } });
     await screen.findByRole('button', { name: /carol entfernen|remove carol/i });
 
@@ -230,10 +232,37 @@ describe('TaskDialog → "Assigned to"', () => {
     expect(followed.task.assignees).toEqual([]);
   });
 
-  it("brings the task's own people back when the list returns to its own", async () => {
+  /** People are read for each list: Haushalt has bob and alice, Arbeit carol. */
+  const byList = () => [
+    () => Promise.resolve([
+      { id: '3', name: 'bob', email: null },
+      { id: '4', name: 'alice', email: null },
+    ]),
+    () => Promise.resolve([{ id: '5', name: 'carol', email: null }]),
+    () => Promise.resolve([
+      { id: '3', name: 'bob', email: null },
+      { id: '4', name: 'alice', email: null },
+    ]),
+  ];
+  const chip = (name: string) =>
+    screen.queryByRole('button', { name: new RegExp(`${name} entfernen|remove ${name}`, 'i') });
+  /** Passes another list on the way, as an arrow key down and up does, and
+   *  waits until that list's people are read before coming back. */
+  async function passArbeit() {
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="5"]')).not.toBeNull());
+    expect(chip('bob')).toBeNull();
+    expect(chip('alice')).toBeNull();
+    fireEvent.change(list, { target: { value: 'list-shared' } });
+  }
+
+  it('gives a list it passes back whom the form held there, saved or just picked', async () => {
     // Arrow keys on the list select change the list at every step: passing
-    // another list on the way must not cost the task its people.
-    members.answers = [() => Promise.resolve([{ id: '3', name: 'bob', email: null }])];
+    // another list on the way must not cost the task its people, neither the
+    // saved bob nor alice, picked before the list changed.
+    members.answers = byList();
     const task = {
       id: 't1',
       list_id: 'list-shared',
@@ -248,12 +277,25 @@ describe('TaskDialog → "Assigned to"', () => {
     } as unknown as Task;
     render(<TaskDialog isOpen onClose={() => {}} task={task} />);
     await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
-    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
-    fireEvent.change(list, { target: { value: 'list-other' } });
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /bob entfernen|remove bob/i })).toBeNull(),
-    );
-    fireEvent.change(list, { target: { value: 'list-shared' } });
+    const picker = screen.getByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="4"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: '4' } });
+    await screen.findByRole('button', { name: /alice entfernen|remove alice/i });
+
+    await passArbeit();
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+    await screen.findByRole('button', { name: /alice entfernen|remove alice/i });
+  });
+
+  it('does the same for a new task', async () => {
+    members.answers = byList();
+    await open('list-shared');
+    const picker = await screen.findByRole('combobox', { name: /zugewiesen an|assigned to/i });
+    await waitFor(() => expect(picker.querySelector('option[value="3"]')).not.toBeNull());
+    fireEvent.change(picker, { target: { value: '3' } });
+    await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
+
+    await passArbeit();
     await screen.findByRole('button', { name: /bob entfernen|remove bob/i });
   });
 

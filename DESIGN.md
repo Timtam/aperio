@@ -2135,7 +2135,7 @@ Aperio hält zwei unabhängige Datums-Slots pro Aufgabe: `scheduled_date` (+ opt
 
 **Eigen-Identität („ich").** Um „mir / anderen / niemandem zugewiesen" zu unterscheiden, liefert jeder Adapter `current_user() -> Option<TaskUser>` (Vikunja `GET /user`); die Identität wird beim Verbinden einmal geholt und am Account abgelegt.
 
-**Capability.** ✅ Pro Adapter im Plugin-Manifest deklariert (`task_assignment: none | single | multiple`, `plugin-core/src/manifest.rs`); das UI blendet den Picker aus, wo nicht unterstützt (lokal, Google), und schaltet bei Todoist auf Einfach-Auswahl. Default ist `none` — ein Manifest, das schweigt, wird nicht mit einer Fähigkeit beliehen, deren Scheitern unsichtbar ist (dieselbe Regel wie `task_span`). `single` ist ein **eigenes** Control, kein kleineres: Desktop eine Auswahl mit „Niemand" als erster Möglichkeit, Mobile eine Radiogruppe; eine neue Wahl **ersetzt** die alte. Hält eine Liste nur eine Person, kappen beide Editoren auf die **erste** — dieselbe, die auch der Adapter behält (`clamp_assignees` im Kern, über `shared/taskAssignment.ts`). Beim Listenwechsel leeren beide Editoren die Personen (siehe „Verschieben in eine andere Liste“). Bis dahin hing der Picker an `members.length > 0`, also an einer Netzwerkantwort statt an dem, was die Quelle halten kann: Todoist bot Mehrfachauswahl an, der Adapter verwarf die zweite Person beim Schreiben, und das Speichern meldete Erfolg (d5ab891e).
+**Capability.** ✅ Pro Adapter im Plugin-Manifest deklariert (`task_assignment: none | single | multiple`, `plugin-core/src/manifest.rs`); das UI blendet den Picker aus, wo nicht unterstützt (lokal, Google), und schaltet bei Todoist auf Einfach-Auswahl. Default ist `none` — ein Manifest, das schweigt, wird nicht mit einer Fähigkeit beliehen, deren Scheitern unsichtbar ist (dieselbe Regel wie `task_span`). `single` ist ein **eigenes** Control, kein kleineres: Desktop eine Auswahl mit „Niemand" als erster Möglichkeit, Mobile eine Radiogruppe; eine neue Wahl **ersetzt** die alte. Hält eine Liste nur eine Person, kappen beide Editoren auf die **erste** — dieselbe, die auch der Adapter behält (`clamp_assignees` im Kern, über `shared/taskAssignment.ts`). Wechselt man im Feld Liste, leeren beide Editoren die Personen (siehe „Verschieben in eine andere Liste“). Bis dahin hing der Picker an `members.length > 0`, also an einer Netzwerkantwort statt an dem, was die Quelle halten kann: Todoist bot Mehrfachauswahl an, der Adapter verwarf die zweite Person beim Schreiben, und das Speichern meldete Erfolg (d5ab891e).
 
 **Wem eine Aufgabe gehört — die Regel liegt im Kern.** „Ist das meine Aufgabe?"
 beantworten drei Stellen: der Erinnerungs-Planer (klingelt sie?), der
@@ -2180,11 +2180,20 @@ Ohne Rückfrage festgelegt:
   neuen. Im Ergebnis bleibt das, wie es war — die Kerne verwarfen sie bisher —,
   nur sagt es jetzt die Oberfläche statt des Kerns. Bleibt eine Aufgabe in
   ihrer Liste, behält sie ihre Personen.
-- Kehrt die Liste im Editor zur eigenen Liste der Aufgabe zurück, kommen ihre
-  gespeicherten Personen wieder (beide Editoren, `assigneesAfterMove` mit der
-  geladenen Zeile). Am Desktop ändern die Pfeiltasten auf der Listenauswahl die
-  Liste bei jedem Schritt; wer an einer anderen Liste vorbeiläuft, soll dabei
-  nicht die Personen verlieren.
+- Kehrt das Feld Liste zu einer Liste zurück, die es in dieser Bearbeitung
+  schon verlassen hat, hält das Formular wieder, wen es dort hielt —
+  gespeichert oder gerade erst gewählt, auch bei einer neuen Aufgabe (beide
+  Editoren, `assigneesLeftOn`). Am Desktop ändern die Pfeiltasten auf der
+  Listenauswahl die Liste bei jedem Schritt; wer an einer anderen Liste
+  vorbeiläuft, verliert dabei niemanden. Angesagt wird das Leeren nicht: Es
+  käme bei jedem Pfeilschritt.
+- Nur das Feld Liste leert die Personen. Ein angenommener Titelvorschlag, der
+  eine neue Aufgabe in eine andere Liste legt, lässt sie stehen, wie bisher
+  (nur beim Anlegen, und die Personen wählt man meist nach dem Titel).
+- Scheitert beim Verschieben in eine Vikunja-Liste der Schritt, der die
+  Personen setzt, verhält sich das wie jeder spätere Schritt eines
+  Verschiebens (Entscheidung 273): Die Kopie steht, das Original bleibt.
+  Offen in TODO B14.
 - Eine Person, die in beiden Listen Mitglied ist, wird nicht von selbst
   übernommen: Dafür müsste der Editor die Mitglieder beider Listen vergleichen.
   Man wählt sie in der neuen Liste neu.

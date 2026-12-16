@@ -334,7 +334,7 @@ someone replaces the previous person instead of putting a second one beside
 them, which would be dropped on save. Change the list in the editor and Aperio
 clears the people: the new list has its own members, and the editor offers
 exactly those. Pick them there and save — they arrive with the task. Go back
-to the task's own list and its people are there again. Drag a
+to a list you just left and the people you had there are back. Drag a
 task to another list or move it with Move/Copy and it arrives there
 unassigned, as do its subtasks. Only Vikunja and Todoist lists carry
 assignees; everywhere else the field is not shown at all.

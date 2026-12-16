@@ -289,6 +289,11 @@ export default function TaskEditorModal({
     }),
   );
   const [loaded, setLoaded] = useState<Task | null>(null);
+  // The people the form held on each list it left, for the task this editor
+  // holds: coming back to a list gives back whom it held there, saved or
+  // not. Mirrors the desktop, whose list select changes the list at every
+  // arrow step.
+  const assigneesLeftOn = useRef(new Map<string, TaskUser[]>());
   // The task a save created whose staged subtasks did not all follow: it
   // stands, so the editor edits it from then on — its fields go out as an
   // update, and the next Save makes the drafts still left under it (273;
@@ -402,6 +407,7 @@ export default function TaskEditorModal({
           return;
         }
         setLoaded(task);
+        assigneesLeftOn.current.clear();
         setForm(buildInitialState(task, listId));
       } catch (err) {
         if (cancelled) return;
@@ -536,18 +542,19 @@ export default function TaskEditorModal({
         const secs = sectionsByList[nextListId] ?? [];
         const keep = secs.some((s) => s.id === f.sectionId);
         // A different list means a different member pool, so drop the assignees
-        // (the new list's picker re-offers from its own pool). Back on the
-        // task's own list, its saved people return, as on the desktop.
+        // (the new list's picker re-offers from its own pool). The map write is
+        // the same on a repeated call of this updater, so it may run twice.
+        assigneesLeftOn.current.set(f.listId, f.assignees);
         return {
           ...f,
           listId: nextListId,
           sectionId: keep ? f.sectionId : '',
-          assignees: loaded ? assigneesAfterMove(loaded, nextListId) : [],
+          assignees: assigneesLeftOn.current.get(nextListId) ?? [],
         };
       });
       if (!(nextListId in sectionsByList)) void loadSections(nextListId);
     },
-    [acted, sectionsByList, loadSections, loaded],
+    [acted, sectionsByList, loadSections],
   );
 
   const clearSlot = useCallback(

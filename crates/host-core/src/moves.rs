@@ -16,8 +16,10 @@ pub fn original_kept(delete: &cal_core::Result<()>) -> bool {
 /// is a provider (a local-to-local move is one `UPDATE` instead). It carries
 /// everything the row the editor saved holds, the people it names included:
 /// the editor empties them when the list changes and offers the new list's
-/// members, so the ones that reach here were picked for the target. The
-/// section stays behind, as sections belong to the source list.
+/// members, so the ones that reach here were picked for the target. It lands
+/// in no section, as both hosts' copies always did: the editors send none on
+/// a list change, but a section of the target that a drag or the move dialog
+/// names is not carried yet (TODO B14).
 pub fn moved_task(task: &cal_core::Task) -> cal_core::NewTask {
     cal_core::NewTask {
         assignees: task.assignees.clone(),
@@ -60,7 +62,7 @@ mod tests {
     /// Toni, 2026-12-16: a task moved from the local list to a Vikunja list,
     /// with people picked from the Vikunja list in the same save, arrived
     /// there without them. The copy the move creates names whom the saved
-    /// row names; only the section stays behind.
+    /// row names, and lands in no section, as before.
     #[test]
     fn the_copy_a_move_creates_keeps_the_people_picked_for_it() {
         let ana = cal_core::TaskUser {
@@ -89,7 +91,7 @@ mod tests {
             resurface_date: None,
             series_id: None,
             parent_id: Some("t-0".into()),
-            section_id: Some("source-section".into()),
+            section_id: Some("doing".into()),
             color_label: None,
             reminders: Vec::new(),
             sound: None,
