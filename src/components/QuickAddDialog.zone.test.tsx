@@ -191,4 +191,20 @@ describe("QuickAddDialog → the typed time, on the new appointment's clock (H5)
     );
     expect(invokeMock.mock.calls.some((c) => c[0] === 'create_event')).toBe(false);
   });
+
+  it("reads it on the device's clock where the calendar stores no zone", async () => {
+    onDevice('Europe/Berlin');
+    inCalendar('none');
+    // Berlin's skipped hour exists on the runner's own clock (UTC, New York,
+    // Auckland), the clock a calendar without zones reads on.
+    await typeAndCreate('2026-03-29', '02:30');
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.some((c) => c[0] === 'create_event')).toBe(true),
+    );
+    const create = invokeMock.mock.calls.find((c) => c[0] === 'create_event');
+    expect((create?.[1] as { request: unknown }).request).toMatchObject({
+      start: new Date(2026, 2, 29, 2, 30).toISOString(),
+      tzid: null,
+    });
+  });
 });
