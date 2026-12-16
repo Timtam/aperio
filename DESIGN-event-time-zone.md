@@ -3404,10 +3404,10 @@ Editor, mit „Termin schnell anlegen“ und mit Siri, und in „Ein Android-Ter
 zeigt in einer anderen App die Zeitzone UTC“, dass ein Termin ohne eigene
 Zone, den du dorthin kopierst, verschiebst oder importierst, dort weiter in
 UTC steht (`applyZones` schreibt `UTC` für eine
-neue Zeile ohne Zone). Schnell-Hinzufügen liest eine Uhrzeit, die die Uhr
-überspringt, weiter vorwärts, statt sie wie der Editor abzulehnen (H5); das
-war vor 3.1 ebenso und steht in TODO.md. Ohne Rückfrage festgelegt (Toni
-kann es ändern):
+neue Zeile ohne Zone). Schnell-Hinzufügen las eine Uhrzeit, die die Uhr
+überspringt, damals weiter vorwärts, statt sie wie der Editor abzulehnen
+(H5), wie schon vor 3.1; seit R1 lehnt es sie ab (siehe „Nach Stufe 3:
+kleine Reste“). Ohne Rückfrage festgelegt (Toni kann es ändern):
   - **Das Handy liest die Kalender beim Speichern noch einmal,** wo das
     Laden beim Öffnen noch nicht da ist, damit die Fakten des Kalenders
     entscheiden und nicht das „alle Zonen“ des Kerns für einen Kalender, den
@@ -4738,6 +4738,50 @@ prüft jetzt den Fall, der wirklich groß wurde: Jerusalem mit `UNTIL` im
 Jahr 9000. Ein Befund zu Blöcken in fernen Jahren traf diese Änderung
 nicht: Das ist älter und hier unverändert. Nach der Abbruchregel (zwei
 Runden hintereinander nur Kleines) ist L4 damit fertig geprüft.
+
+## Nach Stufe 3: kleine Reste (2026-12-16)
+
+Nach den Lesefehlern hat Toni die kleinen Reste aus Stufe 3 gewählt. Sie
+stehen in TODO.md (B14), jeder ist ein eigener PR, gestapelt auf L4:
+
+- **R1:** Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit ab wie der
+  Editor.
+- **R2:** Ganztägige Serien lesen nach einem Zonenwechsel des Geräts die
+  neue Zone (`localTimeZone`).
+- **R3:** Zwei Meldungen führen nicht mehr ratlos zum wartenden Knopf
+  **Zeitzone Beginn**.
+- **R4:** Die Suche am Handy öffnet ein einzeln geändertes Vorkommen mit der
+  Zeile „Anwenden auf: Nur diesen Termin“ (`eventEditScope`).
+
+**R1 gebaut:** Beide Schnell-Dialoge lesen die getippte Uhrzeit jetzt auf
+der Uhr, die der neue Termin bekommt (`newEventStart`): auf seiner Zone,
+wie der Editor den Beginn eines einzelnen Termins liest (E10, H5), sonst auf
+der Uhr des Geräts. Eine Uhrzeit, die diese Zone überspringt (02:30 am Tag
+der Umstellung auf Sommerzeit), legt keinen Termin an; der Dialog sagt den
+Satz des Editors („02:30 gibt es am 29. März 2026 in Berlin nicht: Die Uhren
+werden vorgestellt. Wähle eine andere Uhrzeit.“). Bisher las er sie
+vorwärts (03:30) und gab dem Termin seit 3.1 dazu die Zone des Geräts.
+
+Ohne Rückfrage festgelegt:
+
+- Der Satz steht als Fehler dort, wo der Schnell-Dialog seine anderen
+  Fehler zeigt: am Desktop unter dem Formular, am Handy über den Feldern und
+  angesagt. Nicht schon beim Tippen am Feld wie im Editor: Der
+  Schnell-Dialog prüft erst beim Anlegen.
+- Am Handy rechnet `quickAddTimes` (mobile/src/state/quickAddZones.ts) Zonen,
+  Beginn und Ende zusammen aus, damit der Desktop-Testlauf auch den Weg des
+  Handys prüft (`quickAddZones.phone.test.ts`).
+- Ohne Zone (ein Kalender ohne Zonen, ein Gerät auf UTC) bleibt es bei der
+  Uhr des Geräts und ihrem Vorwärtslesen, wie im Editor.
+- Siri bekommt einen Zeitpunkt vom System, keine getippte Uhrzeit; dort gibt
+  es nichts abzulehnen.
+
+Prüfrunde 1 von R1 (wf_d57df88b-391) fand keinen Fehler im Verhalten, nur
+Kleines: Der Weg des Handys war ungetestet (jetzt `quickAddTimes` mit Test),
+ein Test für einen Kalender ohne Zonen fehlte (jetzt am Desktop und am
+Handy), dieser Abschnitt nannte den Ort des Fehlers am Handy falsch, und der
+Satz bei 3.1 sagte noch, Schnell-Hinzufügen lese vorwärts. Alles behoben;
+nach der Abbruchregel ist R1 damit fertig geprüft.
 
 ## Fallen, die still etwas kaputt machen würden
 

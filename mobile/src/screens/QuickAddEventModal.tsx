@@ -15,12 +15,12 @@ import {
   dateInput,
   defaultNewEventTimes,
   findOffer,
+  gapMessage,
   offerOptions,
   offerUsable,
   pickedOverOffer,
   selectableEventCalendars,
   timeInput,
-  toIso,
 } from '@aperio/shared';
 
 import { createEvent, listCalendars, type Calendar } from '../api/calendar';
@@ -41,7 +41,7 @@ import {
   readLastUsedCalendar,
   writeLastUsedCalendar,
 } from '../state/lastUsedCalendar';
-import { quickAddZones } from '../state/quickAddZones';
+import { quickAddTimes } from '../state/quickAddZones';
 import type { RootStackScreenProps } from '../navigation/types';
 import { useThemedStyles, type ThemeColors } from '../theme';
 
@@ -56,7 +56,7 @@ export default function QuickAddEventModal({
   navigation,
   route,
 }: RootStackScreenProps<'QuickAddEvent'>) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useThemedStyles(makeStyles);
   const { hidden } = useCalendarVisibility();
   const includeHidden = useShowHiddenCalendarTargets();
@@ -203,30 +203,37 @@ export default function QuickAddEventModal({
       fail(t('dialogs.event.calendarRequired'));
       return;
     }
-    const start = toIso(date, time, false);
-    if (!start) {
-      fail(t('mobile.invalidDateTime'));
-      return;
-    }
-    const end = new Date(
-      new Date(start).getTime() + 60 * 60 * 1000,
-    ).toISOString();
     setError(null);
     setSubmitting(true);
     try {
       // The device's zone as the core gives it for this calendar, at both
-      // edges, or none (E1, T10); the editor asks the same.
-      const zones = await quickAddZones(calId, calendars, listCalendars);
+      // edges, or none (E1, T10), and the typed time read on that zone's
+      // clock: a time it skips is refused with the editor's words (H5).
+      const times = await quickAddTimes(
+        calId,
+        calendars,
+        listCalendars,
+        date,
+        time,
+      );
+      if (times.kind === 'refuse') {
+        fail(
+          times.typed.kind === 'gap'
+            ? gapMessage(times.typed, i18n.language, t)
+            : t('mobile.invalidDateTime'),
+        );
+        return;
+      }
       await createEvent({
         calendar_id: calId,
         title: trimmed,
         description: null,
         location: null,
-        start,
-        end,
+        start: times.start,
+        end: times.end,
         all_day: false,
         recurrence: null,
-        ...zones,
+        ...times.zones,
         color_label: null,
         reminders: [],
         sound: null,
@@ -247,7 +254,7 @@ export default function QuickAddEventModal({
     } finally {
       setSubmitting(false);
     }
-  }, [calId, calendars, date, fail, navigation, t, time, title]);
+  }, [calId, calendars, date, fail, i18n, navigation, t, time, title]);
 
   // Stable, so the memoised title field is not re-rendered by everything that
   // happens around it — the suggestion list arriving, above all (see

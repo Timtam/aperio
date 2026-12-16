@@ -20,8 +20,18 @@ interface Row {
   clears_zone: boolean;
 }
 type Zones = { tzid: string | null; end_tzid: string | null };
+type Times =
+  | { kind: 'save'; start: string; end: string; zones: Zones }
+  | { kind: 'refuse'; typed: { kind: string } };
 interface ZonesModule {
   quickAddZones: (calendarId: string, loaded: readonly Row[], list: () => Promise<Row[]>) => Promise<Zones>;
+  quickAddTimes: (
+    calendarId: string,
+    loaded: readonly Row[],
+    list: () => Promise<Row[]>,
+    date: string,
+    time: string,
+  ) => Promise<Times>;
 }
 const zones = async () => (await import(/* @vite-ignore */ ZONES_MODULE)) as ZonesModule;
 
@@ -90,5 +100,49 @@ describe('the zones of a quick-added appointment on the phone (E1)', () => {
     const { quickAddZones } = await zones();
     const got = await onDevice('UTC', () => quickAddZones('work', [row('work', 'all')], async () => []));
     expect(got).toEqual({ tzid: null, end_tzid: null });
+  });
+});
+
+describe("the hour a quick add saves on the phone (\"Nach Stufe 3: kleine Reste\", R1)", () => {
+  const none = async () => [] as Row[];
+
+  it("reads the typed time on the zone's clock it gets, for an hour", async () => {
+    const { quickAddTimes } = await zones();
+    const got = await onDevice('Europe/Berlin', () =>
+      quickAddTimes('work', [row('work', 'all')], none, '2026-06-20', '10:00'),
+    );
+    expect(got).toEqual({
+      kind: 'save',
+      start: '2026-06-20T08:00:00.000Z',
+      end: '2026-06-20T09:00:00.000Z',
+      zones: { tzid: 'Europe/Berlin', end_tzid: 'Europe/Berlin' },
+    });
+  });
+
+  it('refuses a time that zone skips, as the editor does (H5)', async () => {
+    const { quickAddTimes } = await zones();
+    const got = await onDevice('Europe/Berlin', () =>
+      quickAddTimes('work', [row('work', 'all')], none, '2026-03-29', '02:30'),
+    );
+    expect(got).toEqual({ kind: 'refuse', typed: expect.objectContaining({ kind: 'gap' }) });
+  });
+
+  it("reads it on the device's clock where the calendar stores no zone", async () => {
+    const { quickAddTimes } = await zones();
+    // Berlin's skipped hour exists on the runner's own clock (UTC, New York,
+    // Auckland), which is the clock a calendar without zones reads on.
+    const got = await onDevice('Europe/Berlin', () =>
+      quickAddTimes('home', [row('home', 'none')], none, '2026-03-29', '02:30'),
+    );
+    expect(got).toMatchObject({ kind: 'save', zones: { tzid: null, end_tzid: null } });
+    expect(got.kind === 'save' && new Date(got.start).getTime()).toBe(new Date(2026, 2, 29, 2, 30).getTime());
+  });
+
+  it('refuses a date that is no date', async () => {
+    const { quickAddTimes } = await zones();
+    const got = await onDevice('Europe/Berlin', () =>
+      quickAddTimes('work', [row('work', 'all')], none, '2026-02-30', '10:00'),
+    );
+    expect(got.kind).toBe('refuse');
   });
 });

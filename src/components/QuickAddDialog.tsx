@@ -20,13 +20,14 @@ import {
   eventWriteErrorMessage,
   eventWriteLeftover,
   findOffer,
+  gapMessage,
+  newEventStart,
   newEventZones,
   offerOptions,
   offerUsable,
   pickedOverOffer,
   selectableEventCalendars,
   timeInput,
-  toIso,
 } from '@aperio/shared';
 import { CloseOnlyNotice } from './CloseOnlyNotice';
 import { useCloseOnlyNotice } from '../state/useCloseOnlyNotice';
@@ -57,7 +58,7 @@ export function QuickAddDialog({
    *  When omitted the dialog falls back to the view's focused day. */
   defaultDate?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const announce = useAnnouncer();
   const { calendars, selectedCalendarIds } = useCalendarStore();
   const { anchor, showHiddenCalendarTargets, timeStepMinutes } = useViewState();
@@ -185,11 +186,21 @@ export function QuickAddDialog({
         setError(t('dialogs.event.calendarRequired'));
         return;
       }
-      const start = toIso(date, time, false);
-      if (!start) {
+      // The device's zone as the core gives it for this calendar, at both
+      // edges, or none (E1, T10); the editor asks the same.
+      const zones = newEventZones(calendars.find((c) => c.id === calendarId));
+      // Read on the clock the event gets, as the editor reads it: a time that
+      // clock skips is refused with the editor's words (H5).
+      const typed = newEventStart(date, time, zones.tzid);
+      if (typed.kind === 'gap') {
+        setError(gapMessage(typed, i18n.language, t));
+        return;
+      }
+      if (typed.kind !== 'at') {
         setError(t('dialogs.event.dateInvalid'));
         return;
       }
+      const start = new Date(typed.at).toISOString();
       const end = new Date(new Date(start).getTime() + 60 * 60 * 1000).toISOString();
 
       setSubmitting(true);
@@ -203,9 +214,7 @@ export function QuickAddDialog({
           end,
           all_day: false,
           recurrence: null,
-          // The device's zone as the core gives it for this calendar, at
-          // both edges, or none (E1, T10); the editor asks the same.
-          ...newEventZones(calendars.find((c) => c.id === calendarId)),
+          ...zones,
           color_label: null,
           reminders: [],
           sound: null,
@@ -230,7 +239,7 @@ export function QuickAddDialog({
         setSubmitting(false);
       }
     },
-    [title, calendarId, calendars, date, time, announce, onClose, t, invalidateData, showNotice],
+    [title, calendarId, calendars, date, time, announce, onClose, t, i18n, invalidateData, showNotice],
   );
 
   const openFullDialog = useCallback(() => {

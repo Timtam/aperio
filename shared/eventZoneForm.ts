@@ -12,12 +12,14 @@
 
 import {
   clocksOf,
+  DEVICE_CLOCK,
   fieldInstant,
   keepingInstants,
   onEdgeClocks,
   keepingWallTimes,
   type ClockFields,
   type EdgeClocks,
+  type FieldInstant,
 } from './clockFields';
 import type { CarriedZone } from './generated/CarriedZone';
 import type { CarryField } from './generated/CarryField';
@@ -58,6 +60,7 @@ import {
 import {
   movedSlots,
   seriesClockChange,
+  seriesClockZone,
   type ClockChangeAnswer,
   type ClockChangeRefusal,
   type SeriesClockChange,
@@ -180,6 +183,19 @@ export function newEventZones(
 ): { tzid: string | null; end_tzid: string | null } {
   const zone = deviceDefaultZone(calendarZoneFacts(calendar), deviceZoneFacts(deviceZone, [])).zone;
   return { tzid: zone, end_tzid: zone };
+}
+
+/**
+ * What a quick add's typed date and time name for a new event with the zone
+ * `tzid` (`newEventZones`), read as the editor reads a single's start: on that
+ * zone's clock, or on the device's where it has none (E10, H5;
+ * `cal_core::event_zone_form`, `clock`). A time that zone skips is a `gap`,
+ * which both quick adds refuse with the editor's words (`gapMessage`), as the
+ * editor does, instead of reading it an hour on.
+ */
+export function newEventStart(date: string, time: string, tzid: string | null): FieldInstant {
+  const clock = seriesClockZone(tzid) === null ? DEVICE_CLOCK : { kind: 'zone' as const, tzid };
+  return fieldInstant({ date, time, at: null }, clock);
 }
 
 /**
