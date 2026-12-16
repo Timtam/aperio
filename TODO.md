@@ -1091,6 +1091,15 @@ Vorschläge sind nicht aufgenommen.
 - [ ] **`DESIGN.md` beschreibt „Unterkante ziehen“** (das Ende eines Termins
       in der Ansicht ziehen), das nicht gebaut ist: bauen oder aus DESIGN
       streichen. Fund der Kartierung zu Stufe 3.
+- [ ] **CI lässt vitest aus, wenn ein PR nur `mobile/` ändert.** Der Filter
+      `frontend` in `.github/workflows/ci.yml` kennt `mobile/**` nicht, und
+      der Handy-Job prüft nur Typen. Die rund 30 `src/**/*.phone.test.ts`
+      importieren aber Handy-Module oder lesen Handy-Quelltext
+      (`queuedSpokenEvent.phone.test.ts`, `searchHitScope.phone.test.ts`):
+      Eine Änderung nur dort bleibt grün, auch wenn sie den Test bricht.
+      `mobile/src/**` in den Filter aufnehmen, wie schon
+      `src-tauri/tauri.conf.json` für `csp.test.ts`; das kostet einen
+      Frontend-Lauf pro Handy-PR. Fund der Prüfrunde 1 von R4.
 - [ ] **Eine Serie ohne Wiederholung, am Handy an einem alten Vorkommen
       geöffnet: Löschen und „Nur diesen Termin“ fragen nicht nach.** Seit
       2g-3c lehnen Zonen-Knöpfe und Speichern unter „Diesen und alle

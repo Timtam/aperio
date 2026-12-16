@@ -116,11 +116,23 @@ describe("the phone's search opens a hit as the calendar does (R4)", () => {
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ eventId: CHANGED, initialScope: 'occurrence' }));
   });
 
+  it("opens someone else's changed meeting without a question, on its own row (77a)", async () => {
+    const { editEventWithScope } = await scope();
+    const navigate = vi.fn();
+    editEventWithScope(row(CHANGED, { organized_elsewhere: true }), t, navigate, {
+      calendar: { id: 'cal-1', invitations_reply_only: true },
+    });
+    expect(shown).toHaveLength(0);
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ eventId: CHANGED, initialScope: 'occurrence' }));
+  });
+
   // The screen itself has no runner here: its source must open an event hit
-  // through the helper, never by its id alone.
+  // through the helper, never by its id alone, and hand over the hit's own
+  // calendar, which decides the two cases above.
   it('is the way the search screen opens an event hit', () => {
     const screen = readFileSync(resolve(process.cwd(), 'mobile/src/screens/SearchScreen.tsx'), 'utf8');
     expect(screen).toMatch(/^\s*editEventWithScope\(/m);
+    expect(screen).toMatch(/calendar: calendars\.find\(\s*\(c\) => c\.id === ev\.calendar_id,?\s*\)/);
     expect(screen).not.toMatch(/navigate\('EventEditor', \{/);
   });
 });

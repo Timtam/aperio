@@ -4906,6 +4906,16 @@ Ohne Rückfrage festgelegt:
 - Die Hilfe (Kapitel Suche, de/en) nennt die Frage; sie gilt am Desktop und
   am Handy.
 
+Prüfrunde 1 von R4 (wf_01bd5d61-5a6) fand nur Kleines: Kein Test hielt fest,
+dass die Suche den Kalender des Treffers mitgibt, und der Fall einer
+fremden Einladung lief nie. Jetzt prüft der Quelltext-Test auch die
+Kalendersuche, und ein Test öffnet eine geänderte fremde Besprechung ohne
+Frage auf ihrer eigenen Zeile. Zwei Befunde trafen nicht zu: Die Kalender
+der Suche fehlen nie, wenn ein Treffer da ist (beide lesen nur den lokalen
+Speicher, die Kalender zuerst), und dass CI vitest bei einer Änderung nur
+unter `mobile/` auslässt, ist älter als R4 (TODO, B14). R4 ist damit
+fertig geprüft.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
