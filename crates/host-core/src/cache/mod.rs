@@ -117,7 +117,7 @@ mod tests;
 /// that reading (DESIGN-event-time-zone.md, T8, 4a).
 ///
 /// Nor does a change in one adapter's reading that its events token names
-/// (CalDAV's zone reading, Google's and Microsoft 365's `READING_RULE`):
+/// (CalDAV's `zone_reading`, Google's and Microsoft 365's `READING_RULE`):
 /// raising that reads only that adapter's calendars again
 /// (DESIGN-event-time-zone.md, G3, P4, H4). Exchange's `READ_RULE` only
 /// re-emits the items its adapter has cached, without asking Exchange. A

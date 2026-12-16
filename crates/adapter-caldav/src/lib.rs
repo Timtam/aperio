@@ -866,7 +866,7 @@ impl CaldavAdapter {
     /// `zt-{reading}~{device}:`, before the `sync:` or `ctag:` token. A zone
     /// only a body defines is named by its clock, the device's zone first
     /// (DESIGN-event-time-zone.md, F5), so the cached events depend on the
-    /// device's zone and on the reading rule
+    /// device's zone and on how the shared reader reads a body
     /// ([`zone_definitions::zone_reading`]) as well as on the server. A token
     /// with another front, or from a build before it, starts a bootstrap, and
     /// the host replaces the calendar's events once: a device that moved
