@@ -3802,6 +3802,8 @@ DURATION:{duration}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         assert_eq!(read("PT36H").end, local_midnight_utc(2026, 5, 22));
         // No span is no end: the day a missing DTEND gives.
         assert_eq!(read("PT0S").end, local_midnight_utc(2026, 5, 21));
+        // So is one that would end past the year 9999.
+        assert_eq!(read("P3000000D").end, local_midnight_utc(2026, 5, 21));
     }
 
     /// A `DURATION` RFC 5545 does not allow on an event, negative or
