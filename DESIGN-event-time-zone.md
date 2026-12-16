@@ -4505,22 +4505,33 @@ Ohne Rückfrage festgelegt:
   Länge des ersten, weil die Ausweitung Ende minus Beginn misst, und geht als
   `DTEND` zurück, was nach RFC 5545 §3.8.5.3 dasselbe sagt. `DURATION` in
   Tagen würde jedes Vorkommen auf seiner eigenen Uhr messen. Das ändert nur
-  eine Serie mit Uhrzeit, die Tage dauert: Liegt ihr erstes Vorkommen über
-  einer Zeitumstellung, endet jedes andere um deren Stunde daneben, sonst nur
-  die über einer. Das ist besser als die Länge null von vorher.
+  eine Serie mit Uhrzeit, die Tage dauert. Liegt ihr erstes Vorkommen über
+  keiner Zeitumstellung, enden nur die Vorkommen über einer um eine Stunde
+  daneben. Liegt es über einer, enden die über einer gleichen Umstellung
+  richtig, die über keiner um eine Stunde und die über der anderen um zwei
+  Stunden daneben (Prüfrunde 2). Das ist besser als die Länge null von
+  vorher.
 - Die Leseregel in der Sync-Marke der CalDAV-Termine steigt auf 3
   (`READING_RULE`, Prüfrunde 1). Ohne das blieben Termine im
-  Zwischenspeicher bei der Länge null, bis sich ihre Ressource beim Server
-  ändert, und ein Speichern aus diesem Stand schriebe die Länge null weiter
-  zum Server. So liest jedes CalDAV- und iCloud-Konto seine Kalender nach dem
+  Zwischenspeicher bei der alten Länge (mit Uhrzeit null, ganztägig ein Tag),
+  bis sich ihre Ressource beim Server ändert, und ein Speichern aus diesem
+  Stand schriebe sie weiter zum Server. So liest jedes CalDAV- und iCloud-Konto seine Kalender nach dem
   Update einmal neu. iCal-Abos lesen ohnehin bei jedem Abruf neu, der
   Datei-Import liest einmal.
 
 Prüfrunde 1 von L1 (wf_c54c3df5-e52) brachte zwei mittlere Befunde: den
 fehlenden Neuabruf (oben, Leseregel 3) und das Ende nach dem Jahr 9999
-(oben). Dazu kleine: Ein Vorzeichen in der Zahl (`P-1D`) galt als negative
-Dauer statt als unlesbar, und mehrere Sätze stimmten nur für Termine mit
-Uhrzeit oder nannten L3 und L4 Lesefehler. Alles behoben.
+(oben). Dazu kleine: Ein Vorzeichen in der Zahl wurde gelesen, sodass ein
+Termin mit Uhrzeit und `P-1D` einen Tag vor seinem Beginn endete und `P+1D`
+als ein Tag galt; und mehrere Sätze stimmten nur für Termine mit Uhrzeit oder
+nannten L3 und L4 Lesefehler. Alles behoben.
+
+Prüfrunde 2 von L1 (wf_e6b1aa32-4fb) brachte nur kleine Befunde: Die
+Beschreibung der Leseregel sprach nur von Zonen, obwohl Regel 3 die Dauer
+betrifft; ein Test für das Jahr 9999 bei einem ganztägigen Termin fehlte;
+drei Sätze hier waren ungenau (die alte Länge, die Serie über einer
+Zeitumstellung, `P-1D`). Alles behoben. Nach der Abbruchregel ist L1 damit
+fertig geprüft.
 
 **L2 gebaut:** Die Zonen-Definitionen einer Datei (`zone_definitions.rs`)
 lesen drei Dinge jetzt, wie RFC 5545 sie meint:
