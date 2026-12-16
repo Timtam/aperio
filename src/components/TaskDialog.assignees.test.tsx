@@ -449,8 +449,8 @@ describe('TaskDialog → moving to another list', () => {
     saved.leftOut = {
       t1: [{ part: 'assignees', cause: { code: 'forbidden', message: 'provider-busy: http-429' } }],
     };
-    // The copy at the target gets an id of its own.
-    saved.newId = { t1: 'n1' };
+    // Each copy at the target gets an id of its own.
+    saved.newId = { t1: 'n1', t2: 'n2' };
     const task = {
       id: 't1',
       list_id: 'list-shared',
@@ -464,7 +464,8 @@ describe('TaskDialog → moving to another list', () => {
       section_id: 's1',
     } as unknown as Task;
     const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
-    TASKS.rows = [task, child];
+    const grandchild = { ...task, id: 't3', title: 'Hafermilch', parent_id: 't2' } as Task;
+    TASKS.rows = [task, child, grandchild];
     render(<TaskDialog isOpen onClose={() => {}} task={task} />);
 
     const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
@@ -478,14 +479,17 @@ describe('TaskDialog → moving to another list', () => {
       invokeMock.mock.calls
         .filter(([command]) => command === 'update_task')
         .map(([, args]) => args as { task: Task });
-    await waitFor(() => expect(saves()).toHaveLength(2));
-    const [written, followed] = saves();
+    await waitFor(() => expect(saves()).toHaveLength(3));
+    const [written, followed, below] = saves();
     expect(written.task.list_id).toBe('list-other');
     expect(written.task.section_id).toBe('s9');
     expect(followed.task.id).toBe('t2');
     expect(followed.task.section_id).toBe('s9');
-    // Under its parent's copy, not the original that goes.
+    // Under its parent's copy, not the original that goes; a grandchild
+    // under its own parent's copy.
     expect(followed.task.parent_id).toBe('n1');
+    expect(below.task.id).toBe('t3');
+    expect(below.task.parent_id).toBe('n2');
     await screen.findByText(/„Einkaufen“ wurde verschoben, aber ohne die Personen|"Einkaufen" was moved, but without its people/);
   });
 

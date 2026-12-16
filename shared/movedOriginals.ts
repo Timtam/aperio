@@ -72,7 +72,6 @@ export function leftOutSentence(
       t,
     );
   const lefts = short.flatMap(leftOf);
-  const busy = lefts.some((left) => left.cause && isProviderBusy(left.cause));
   const said: string[] = [];
   if (short.length === 1) {
     const [row] = short;
@@ -93,7 +92,11 @@ export function leftOutSentence(
   if (reason && !(kept.length > 0 && reasoned?.cause && isProviderBusy(reasoned.cause))) {
     said.push(t('actions.leftOutReason', { reason }));
   }
-  if (lefts.some((left) => SETTABLE[left.part])) {
+  // "Later" only for a part to be set again whose provider was busy: a busy
+  // parent link, which no editor sets, does not put off the section.
+  const settable = lefts.filter((left) => SETTABLE[left.part]);
+  if (settable.length > 0) {
+    const busy = settable.some((left) => left.cause && isProviderBusy(left.cause));
     said.push(t(busy ? 'actions.leftOutSetAgainLater' : 'actions.leftOutSetAgain'));
   }
   const flat = short.filter((row) => leftOf(row).some((left) => left.part === 'parent'));

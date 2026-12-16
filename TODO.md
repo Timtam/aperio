@@ -855,10 +855,19 @@ Vorschläge sind nicht aufgenommen.
       einen Netzwerkfehler mit dem Namen des Schritts davor; die Oberflächen
       zeigen dessen Text. Zu entscheiden: ob `partly-saved:` für jede Ursache
       gilt oder ein eigener Satz kommt. Aus der Planung von PR 7
-      (2026-10-23). Seit #308 trifft das auch den Grund im Satz zu einer
-      verschobenen Aufgabe ohne einen Teil („Grund: network: …“), und ein
-      Verschieben, das an einer Unteraufgabe aus anderem Grund scheitert,
-      lässt Editor und Dialog offen, obwohl die Aufgabe schon umgezogen ist.
+      (2026-10-23). Seit #308 hängt daran auch ein Verschieben (Prüfrunde 2
+      von #308): Scheitert es an einer Unteraufgabe aus anderem Grund, bleiben
+      Editor und Dialog offen, obwohl die Aufgabe schon umgezogen ist; der
+      Editor sagt dann „Setze das im Editor erneut“, und erneutes Speichern
+      legt eine zweite Kopie an. Scheitert es an Auslastung, sagt der Satz
+      die Auslastung zweimal, und „Verschiebe es nicht noch einmal“ steht
+      neben „versuche den Rest später noch einmal“. Der Grund im Satz zu
+      einer Kopie ohne einen Teil liest sich wie jeder Schreibfehler: eine
+      Ablehnung von Vikunja oder Todoist als „auth: …“, eine volle
+      Vikunja-Spalte (412) als „der Stand auf dem Server hat sich inzwischen
+      geändert“. Und bricht im Editor das Anlegen noch offener Entwürfe ab
+      (`makeDrafts`), fehlt der Satz zum Verschieben; am Handy auch, wenn ein
+      Entwurf schon angelegt war.
 - [ ] **Exchange: eine schon geänderte Ausnahme über einen Nachbarn
       verschoben, Löschen ausgelastet.** Exchange lehnt das Verschieben
       eines Serientermins auf oder über einen Nachbarn ab

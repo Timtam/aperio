@@ -2228,14 +2228,19 @@ in `shared/movedOriginals.ts`; die Editoren sammeln sie außerhalb des
 Original, eine Kopie ohne einen Teil —, dann der Fehler. Vorher gingen sie mit
 dem Fehler verloren (B14, Prüfrunde 5 von #128). Ein behaltenes Original hält
 dann noch die Unteraufgaben, die nicht mitkamen; der Satz sagt darum nur
-„Verschiebe es nicht noch einmal“, nie „Lösche es dort selbst“.
+„Verschiebe es nicht noch einmal“, nie „Lösche es dort selbst“. Das gilt
+für jedes behaltene Original dieses Verschiebens, auch das einer
+Unteraufgabe, deren eigene Unteraufgaben schon alle mitkamen: Welches
+Original noch etwas hält, weiß die Oberfläche nicht, und ein überzähliges
+Original ist harmloser als gelöschte Unteraufgaben.
 
 Ohne Rückfrage festgelegt:
 
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
   allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
   Schritt weiter als „zum Teil gespeichert“ (Entscheidung 277). Die Kopie
-  kommt mit `Task::left_out` zurück (Teil, Code und Text des Fehlers). Die
+  kommt mit `Task::left_out` zurück (der Teil und, wo es einen gab, Code
+  und Text des Fehlers). Die
   Kerne brauchen sonst nichts Neues: Sie löschen das Original wie nach jedem
   gelungenen Anlegen, und das Ziel wird ohnehin neu gelesen, sodass
   `left_out` nie in den Zwischenspeicher kommt.
@@ -2244,18 +2249,24 @@ Ohne Rückfrage festgelegt:
   kann; sonst käme die Unteraufgabe wortlos flach an. Ebenso den Abschnitt:
   Beim Verschieben gibt der Eimer-Umzug jeden Fehler zurück (`strict`), und
   landet die Kopie ohne Fehler in einem anderen Eimer (Eimer unlesbar), heißt
-  der Abschnitt fehlend ohne Grund (`LeftOut::unexplained`). Ein gewöhnliches
-  Anlegen bleibt dabei wie bisher: flach abgelegt, Eimer nach bestem Können,
-  nur protokolliert.
+  der Abschnitt fehlend ohne Grund (`LeftOut::unexplained`). Das gilt auch,
+  wenn die Kopie zufällig im Standard-Eimer liegt und der gewünschte
+  Abschnitt eben dieser ist: Ohne lesbaren Eimer weiß der Kern das nicht, und
+  ein unnötiger Satz ist harmloser als ein stumm verlorener Abschnitt. Ein
+  gewöhnliches Anlegen bleibt dabei wie bisher: flach abgelegt, Eimer nach
+  bestem Können, nur protokolliert.
 - `LeftOut` trägt den Fehler, wie er kam (`cause`: Code und Text), nie als
   späterer Schritt verpackt: Der Teil nennt den Schritt schon, und ein
-  „verboten“ bleibt so „der Anbieter erlaubt es nicht (…)“ statt eines
-  Netzwerkfehlers. Andere Ursachen lesen sich wie jeder Schreibfehler (offen
-  in TODO B14, „Ein späterer Schritt, der aus anderem Grund scheitert“).
+  Fehler mit dem Code `forbidden` bleibt so „der Anbieter erlaubt es nicht
+  (…)“ statt eines Netzwerkfehlers. Andere Ursachen lesen sich wie jeder
+  Schreibfehler, auch mit ihrem Code davor: Vikunja und Todoist melden eine
+  Ablehnung (403) als `auth` (offen in TODO B14, „Ein späterer Schritt, der
+  aus anderem Grund scheitert“).
 - Die Sätze: „… wurde verschoben, aber ohne …“ (eine Aufgabe) oder
   „Verschoben, aber nicht vollständig: …“ (mehrere), dann „Grund: …“ mit dem
   Grund des ersten Teils, der einen hat. Danach „Setze das im Editor erneut“,
-  bei Auslastung „später“, nur für Teile, die ein Editor setzen kann; die
+  nur für Teile, die ein Editor setzen kann, und „später“ nur, wenn für
+  einen davon der Anbieter ausgelastet war; die
   übergeordnete Aufgabe kann keiner, darum heißt es dort „… steht jetzt als
   eigene Aufgabe in der Liste“. Trifft auch ein behaltenes Original zu (277),
   folgt der Satz dessen Satz als „Die Kopie steht außerdem ohne …“ bzw.

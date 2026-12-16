@@ -128,6 +128,17 @@ describe('leftOutSentence', () => {
     );
   });
 
+  it('puts off setting again only a part whose own provider was busy', () => {
+    // A busy parent link, which no editor sets, says the reason; the section
+    // filed elsewhere without an error can be set again now.
+    const rows = [
+      { title: 'Milch', left_out: [{ part: 'parent' as const, cause: busy }, { part: 'section' as const }] },
+    ];
+    expect(leftOutSentence(rows, de)).toBe(
+      '„Milch“ wurde verschoben, aber ohne die übergeordnete Aufgabe und den Abschnitt. Grund: der Anbieter ist gerade ausgelastet. Setze das im Editor erneut. „Milch“ steht jetzt als eigene Aufgabe in der Liste.',
+    );
+  });
+
   it('says a part filed elsewhere without an error without a reason', () => {
     const said = leftOutSentence([{ title: 'Einkaufen', left_out: [{ part: 'section' }] }], de);
     expect(said).toBe(
@@ -156,6 +167,19 @@ describe('movedSentence', () => {
     ];
     expect(movedSentence(rows, nameOf, de)).toContain(
       'Lösche es dort selbst; verschiebe es nicht noch einmal. „Milch“ wurde verschoben, aber ohne die Personen. Setze das später',
+    );
+  });
+
+  it('says several short copies after a kept original as also not complete', () => {
+    const rows = [
+      { title: 'Einkaufen', original_left_in: 'L1', left_out: [people] },
+      { title: 'Milch', left_out: [people] },
+    ];
+    expect(movedSentence(rows, nameOf, de)).toBe(
+      `${originalKeptSentence(rows, nameOf, de)} Außerdem nicht vollständig: „Einkaufen“ ohne die Personen und „Milch“ ohne die Personen. Setze das später im Editor erneut.`,
+    );
+    expect(movedSentence(rows, nameOf, en)).toBe(
+      `${originalKeptSentence(rows, nameOf, en)} Also not complete: "Einkaufen" without its people and "Milch" without its people. Set that again in the editor later.`,
     );
   });
 
