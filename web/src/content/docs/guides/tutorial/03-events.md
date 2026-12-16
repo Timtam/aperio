@@ -414,12 +414,12 @@ the time zone of its edge:
   nothing. Where an answer cannot be carried out, its button is missing, and
   the question says why.
 - If you changed the start of a stored series, or a stored all-day series got
-  times here, save first; then the time zone can be chosen. Where your device
-  cannot use the series' time zone, such a save is refused; the button then
-  says to put the start back first (see below). The other way
-  round works in one go: the time zone first, then the date. Where the start
-  or the end has no valid time, the button says so instead of opening the
-  list.
+  times here, save first; then the time zone can be chosen. The other way
+  round works in one go: the time zone first, then the date. Where your
+  device cannot use the series' time zone, the changed start cannot be
+  saved; the button then says to put it back first, as the last point of
+  this section describes. Where the start or the end has no valid time, the
+  button says so instead of opening the list.
 - **Repeat**, **Calendar** and **All day** always switch at once, even where
   that puts a stored series' start on another clock than the one its rule
   stands on: such as when you switch the repeat off, choose another time zone
