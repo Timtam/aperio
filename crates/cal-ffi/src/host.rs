@@ -11917,9 +11917,9 @@ mod tests {
             let mut left_out = Vec::new();
             let mut assignees = new.assignees;
             if self.1 {
-                let busy = cal_core::Error::partly_saved("assignees");
+                let busy = cal_core::Error::provider_busy(cal_core::BusyDetail::TooManyRequests);
                 if !new.keep_what_landed {
-                    return Err(busy);
+                    return Err(busy.after_landed("assignees"));
                 }
                 left_out.push(cal_core::LeftOut::new(cal_core::TaskPart::Assignees, &busy));
                 assignees = Vec::new();
@@ -12070,7 +12070,10 @@ mod tests {
         let moved: serde_json::Value = serde_json::from_str(&moved).unwrap();
         assert_eq!(moved["id"], "t-new");
         assert_eq!(moved["left_out"][0]["part"], "assignees");
-        assert_eq!(moved["left_out"][0]["message"], "partly-saved: assignees");
+        assert!(moved["left_out"][0]["cause"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("provider-busy"));
         assert_eq!(moved["assignees"], serde_json::json!([]));
         let left: serde_json::Value =
             serde_json::from_str(&host.tasks_json(local).unwrap()).unwrap();

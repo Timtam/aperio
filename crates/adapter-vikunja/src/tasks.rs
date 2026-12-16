@@ -496,11 +496,14 @@ async fn current_bucket(
 /// skipped move, or `None` when it genuinely can't be determined (no
 /// kanban view, or the current bucket couldn't be read). A busy server, for
 /// the move or the reads before it, is the one error it returns (decision
-/// 270): the caller says the save stands in part.
+/// 270): the caller says the save stands in part. With `strict`, a failed
+/// move itself is returned whatever its cause, for a caller that names it
+/// (a move's copy, [`NewTask::keep_what_landed`]).
 async fn move_task_bucket(
     client: &VikunjaClient,
     task: &Task,
     task_id: i64,
+    strict: bool,
 ) -> VikunjaResult<Option<i64>> {
     let Ok(project_id) = parse_id(&task.list_id, "task list id") else {
         return Ok(None);
@@ -571,7 +574,7 @@ async fn move_task_bucket(
     match moved {
         // `target` is a non-done bucket by construction.
         Ok(_) => Ok(Some(target)),
-        Err(err) if crate::busy_detail(&err).is_some() => Err(err),
+        Err(err) if strict || crate::busy_detail(&err).is_some() => Err(err),
         Err(err) => {
             tracing::warn!(
                 ?err,
@@ -610,17 +613,19 @@ async fn set_assignees(
     Ok(())
 }
 
-/// A later request of a create met `err` after the task stood. A create that
-/// keeps what landed ([`NewTask::keep_what_landed`], a move's copy) names
-/// `part` on the row and goes on; any other answers the error (decision 277).
+/// A later request of a create, `step`, met `err` after the task stood. A
+/// create that keeps what landed ([`NewTask::keep_what_landed`], a move's
+/// copy) names `part` on the row with the error as it came, and goes on; any
+/// other answers the error as a later step's (decision 277).
 fn left_out_or_fail(
     row: &mut Task,
     task: &NewTask,
     part: TaskPart,
+    step: &'static str,
     err: VikunjaError,
 ) -> VikunjaResult<()> {
     if !task.keep_what_landed {
-        return Err(err);
+        return Err(err.after_landed(step));
     }
     row.left_out
         .push(cal_core::LeftOut::new(part, &crate::to_core_error(err)));
@@ -651,12 +656,9 @@ pub async fn create_task(
     if !task.assignees.is_empty() {
         match set_assignees(client, new_id, &task.assignees).await {
             Ok(()) => mapped.assignees = task.assignees.clone(),
-            Err(err) => left_out_or_fail(
-                &mut mapped,
-                &task,
-                TaskPart::Assignees,
-                err.after_landed("assignees"),
-            )?,
+            Err(err) => {
+                left_out_or_fail(&mut mapped, &task, TaskPart::Assignees, "assignees", err)?
+            }
         }
     }
     // Honour the requested section. A fresh task lands in the view's default
@@ -675,19 +677,29 @@ pub async fn create_task(
     if !matches!(task.status, TaskStatus::Completed) {
         if let Some(requested) = task.section_id.clone() {
             let mut probe = mapped.clone();
-            probe.section_id = Some(requested);
-            match move_task_bucket(client, &probe, new_id).await {
+            probe.section_id = Some(requested.clone());
+            // A move's copy hears why its bucket move failed, whatever the
+            // cause; any other create keeps it best-effort.
+            match move_task_bucket(client, &probe, new_id, task.keep_what_landed).await {
                 Ok(Some(bucket)) => mapped.section_id = Some(bucket.to_string()),
                 // The move couldn't be determined; keep the default bucket
                 // `map_task` already resolved rather than claim the requested
                 // section.
                 Ok(None) => {}
-                Err(err) => left_out_or_fail(
-                    &mut mapped,
-                    &task,
-                    TaskPart::Section,
-                    err.after_landed("move"),
-                )?,
+                Err(err) => left_out_or_fail(&mut mapped, &task, TaskPart::Section, "move", err)?,
+            }
+            // Filed elsewhere without an error to say — the bucket could not
+            // be read, or Vikunja kept the default: a move's copy names it.
+            if task.keep_what_landed
+                && mapped.section_id.as_deref() != Some(requested.as_str())
+                && !mapped
+                    .left_out
+                    .iter()
+                    .any(|left| left.part == TaskPart::Section)
+            {
+                mapped
+                    .left_out
+                    .push(cal_core::LeftOut::unexplained(TaskPart::Section));
             }
         }
     } else {
@@ -719,18 +731,16 @@ pub async fn create_task(
                 // A move's copy names any failed link: its subtask would
                 // otherwise arrive flat without a word.
                 Err(err) if crate::busy_detail(&err).is_some() || task.keep_what_landed => {
-                    left_out_or_fail(
-                        &mut mapped,
-                        &task,
-                        TaskPart::Parent,
-                        err.after_landed("parent"),
-                    )?
+                    left_out_or_fail(&mut mapped, &task, TaskPart::Parent, "parent", err)?
                 }
                 Err(err) => tracing::warn!(
                     error = %err,
                     "Vikunja adapter could not link the new subtask to its parent",
                 ),
             },
+            Err(err) if task.keep_what_landed => {
+                left_out_or_fail(&mut mapped, &task, TaskPart::Parent, "parent", err)?
+            }
             Err(err) => tracing::warn!(
                 error = %err,
                 "Vikunja adapter could not link the new subtask to its parent",
@@ -790,7 +800,7 @@ pub async fn update_task(client: &VikunjaClient, task: &Task) -> VikunjaResult<T
     let effective_section = if matches!(task.status, TaskStatus::Completed) {
         None
     } else {
-        move_task_bucket(client, task, task_id)
+        move_task_bucket(client, task, task_id, false)
             .await
             .map_err(|err| err.after_landed("move"))?
     };
@@ -4462,18 +4472,104 @@ mod tests {
                 parts,
                 vec![TaskPart::Assignees, TaskPart::Section, TaskPart::Parent]
             );
-            // Busy where the server was busy, said as any failure otherwise.
-            assert_eq!(row.left_out[0].message, "partly-saved: assignees");
-            assert_eq!(row.left_out[1].message, "partly-saved: move");
-            assert!(
-                row.left_out[2].message.starts_with("parent: "),
-                "{:?}",
-                row.left_out[2]
-            );
+            // Each said as the error it met, never wrapped as a later step:
+            // a busy server where it was busy, the failure's own kind else.
+            let busy = |left: &cal_core::LeftOut| {
+                matches!(
+                    cal_core::WriteRefusal::parse(&left.cause.as_ref().unwrap().message),
+                    Some((cal_core::WriteRefusal::ProviderBusy, _))
+                )
+            };
+            assert!(busy(&row.left_out[0]), "{:?}", row.left_out[0]);
+            assert!(busy(&row.left_out[1]), "{:?}", row.left_out[1]);
+            let parent = row.left_out[2].cause.as_ref().unwrap();
+            assert_eq!(parent.code, "protocol", "{parent:?}");
+            assert!(!parent.message.starts_with("parent"), "{parent:?}");
             // The row claims nothing the server did not take.
             assert!(row.assignees.is_empty());
             assert_ne!(row.section_id.as_deref(), Some("12"));
             assert_eq!(row.parent_id, None);
+        }
+    }
+
+    /// A move's copy whose bucket move Vikunja refused for a reason other
+    /// than a busy server (a full column, a bucket gone) names its section
+    /// with that reason; one whose buckets could not be read names it
+    /// without one. A plain create keeps the move best-effort, as before.
+    #[tokio::test]
+    async fn a_moves_copy_names_a_section_it_could_not_be_filed_in() {
+        for (views_status, move_status, keep) in
+            [(200, 412, true), (200, 412, false), (500, 200, true)]
+        {
+            let mut server = Server::new_async().await;
+            server
+                .mock("PUT", "/api/v1/projects/5/tasks")
+                .with_status(200)
+                .with_body(r#"{"id":99,"title":"Play","project_id":5}"#)
+                .create_async()
+                .await;
+            server
+                .mock("GET", "/api/v1/projects/5/views")
+                .with_status(views_status)
+                .with_body(r#"[{"id":11,"view_kind":"kanban","default_bucket_id":5}]"#)
+                .create_async()
+                .await;
+            server
+                .mock("GET", "/api/v1/tasks/99?expand=buckets")
+                .with_status(200)
+                .with_body(r#"{"id":99,"buckets":[{"id":5,"project_view_id":11}]}"#)
+                .create_async()
+                .await;
+            server
+                .mock("POST", "/api/v1/projects/5/views/11/buckets/12/tasks")
+                .with_status(move_status)
+                .with_body(r#"{"message":"limit"}"#)
+                .create_async()
+                .await;
+            let mut new = new_task_min("Play");
+            new.keep_what_landed = keep;
+            new.section_id = Some("12".into());
+            let row = create_task(&fixture_client(&server.url()), "5", new)
+                .await
+                .unwrap();
+            let case = (views_status, move_status, keep);
+            if !keep {
+                assert!(row.left_out.is_empty(), "{case:?}: {:?}", row.left_out);
+                continue;
+            }
+            assert_eq!(row.left_out.len(), 1, "{case:?}: {:?}", row.left_out);
+            assert_eq!(row.left_out[0].part, TaskPart::Section);
+            assert_ne!(row.section_id.as_deref(), Some("12"));
+            if move_status == 412 {
+                let cause = row.left_out[0].cause.as_ref().unwrap();
+                assert_eq!(cause.code, "conflict", "{cause:?}");
+            } else {
+                assert_eq!(row.left_out[0].cause, None);
+            }
+        }
+    }
+
+    /// A move's copy whose parent id Vikunja cannot read names its parent;
+    /// a plain create files it flat with a warning, as before.
+    #[tokio::test]
+    async fn a_moves_copy_names_a_parent_it_could_not_link() {
+        for keep in [true, false] {
+            let mut server = Server::new_async().await;
+            server
+                .mock("PUT", "/api/v1/projects/5/tasks")
+                .with_status(200)
+                .with_body(r#"{"id":99,"title":"Milch","project_id":5}"#)
+                .create_async()
+                .await;
+            let mut new = new_task_min("Milch");
+            new.keep_what_landed = keep;
+            new.parent_id = Some("local-uuid".into());
+            let row = create_task(&fixture_client(&server.url()), "5", new)
+                .await
+                .unwrap();
+            assert_eq!(row.parent_id, None);
+            let parts: Vec<TaskPart> = row.left_out.iter().map(|left| left.part).collect();
+            assert_eq!(parts, if keep { vec![TaskPart::Parent] } else { vec![] });
         }
     }
 }

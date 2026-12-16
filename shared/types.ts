@@ -34,6 +34,7 @@ export type { TaskAssignment } from './generated/TaskAssignment';
 export type { Section } from './generated/Section';
 export type { TaskUser } from './generated/TaskUser';
 export type { LeftOut } from './generated/LeftOut';
+export type { LeftOutCause } from './generated/LeftOutCause';
 export type { TaskPart } from './generated/TaskPart';
 export type { MemberRight } from './generated/MemberRight';
 export type { TaskListShare } from './generated/TaskListShare';

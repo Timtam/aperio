@@ -137,10 +137,13 @@ your day or week, and work through them.
 > **Section** field offers the new list's sections; the one you pick arrives
 > with the task and its subtasks. The same goes for the section in the
 > Move/Copy dialog and for dropping onto a section header. If the provider
-> creates the task but does not take part of it — its people, its section,
-> its parent task or its done status — the move still finishes: the original
-> goes, and Aperio tells you what is missing and why. Set that again in the
-> editor; do not move the task again.
+> creates the task but drops part of it — its people, its section, its parent
+> task or its done status — the move still finishes: the original goes, and
+> Aperio tells you what is missing and why. Set the people, section or status
+> again in the editor, a little later if the provider was busy. A subtask
+> without its parent task then stands on its own in the list. If a subtask
+> fails after the task itself has moved, Aperio first says what happened to
+> the task, then the error.
 
 ## Grouping the list
 

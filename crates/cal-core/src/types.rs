@@ -942,12 +942,24 @@ pub enum TaskPart {
     Status,
 }
 
-/// A part a created task stands without, and why: the error the part's
-/// request met, by its code and text, as a surface reads any write error.
+/// A part a created task stands without, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 pub struct LeftOut {
     pub part: TaskPart,
+    /// The error the part's request met, as the provider's cause reads —
+    /// never wrapped as a later step, since the part already names the step.
+    /// `None` when the provider took the request but filed the part
+    /// elsewhere, so there is no error to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<LeftOutCause>,
+}
+
+/// Why a part was left out: an error by its code and text, as a surface
+/// reads any write error.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct LeftOutCause {
     pub code: String,
     pub message: String,
 }
@@ -957,9 +969,16 @@ impl LeftOut {
     pub fn new(part: TaskPart, err: &crate::Error) -> Self {
         Self {
             part,
-            code: err.code().to_string(),
-            message: err.message().to_string(),
+            cause: Some(LeftOutCause {
+                code: err.code().to_string(),
+                message: err.message().to_string(),
+            }),
         }
+    }
+
+    /// `part`, which the provider filed elsewhere without an error to say.
+    pub fn unexplained(part: TaskPart) -> Self {
+        Self { part, cause: None }
     }
 }
 

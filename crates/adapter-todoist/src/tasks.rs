@@ -191,9 +191,10 @@ pub async fn create_task(
                 result.status = TaskStatus::Completed;
                 result.completed_at = Some(Utc::now());
             }
+            // The error as it came: the part already names the step.
             Err(err) if task.keep_what_landed => result.left_out.push(cal_core::LeftOut::new(
                 cal_core::TaskPart::Status,
-                &crate::to_core_error(err.after_landed(cal_core::STATUS_STEP)),
+                &crate::to_core_error(err),
             )),
             Err(err) => return Err(err.after_landed(cal_core::STATUS_STEP)),
         }
@@ -2560,9 +2561,14 @@ mod tests {
         assert_eq!(row.completed_at, None);
         assert_eq!(row.left_out.len(), 1, "{:?}", row.left_out);
         assert_eq!(row.left_out[0].part, cal_core::TaskPart::Status);
-        assert_eq!(
-            row.left_out[0].message,
-            format!("partly-saved: {}", cal_core::STATUS_STEP)
+        // Said as the busy server it met, not as a later step.
+        let cause = row.left_out[0].cause.as_ref().unwrap();
+        assert!(
+            matches!(
+                cal_core::WriteRefusal::parse(&cause.message),
+                Some((cal_core::WriteRefusal::ProviderBusy, _))
+            ),
+            "{cause:?}"
         );
     }
 

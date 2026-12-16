@@ -79,6 +79,7 @@ import {
   isBirthdayCalendarId,
   eventWriteLeftover,
   movedSentence,
+  movedThenFailedSentence,
   originalKeptSentence,
   shownInNotice,
   taskTimeLossQuestion,
@@ -2004,9 +2005,17 @@ function LeafRow({
         );
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
-        // read.
+        // read. One that failed at a subtask says first what its rows that
+        // came back need said.
         invalidateData();
-        announce(writeErrorMessage(err, t));
+        announce(
+          movedThenFailedSentence(
+            err,
+            writeErrorMessage(err, t),
+            (id) => taskLists.find((l) => l.id === id)?.name,
+            t,
+          ),
+        );
       }
     },
     [invalidateData, announce, t, taskLists],

@@ -7,6 +7,7 @@ import {
   invitationMoveQuestion,
   type MovedRow,
   movedSentence,
+  movedThenFailedSentence,
   readErrorMessage,
   eventWriteErrorMessage,
   taskTimeLossQuestion,
@@ -466,10 +467,17 @@ export default function MoveCopyModal({
       const message =
         err instanceof SeriesNotLoadedError
           ? t('dialogs.event.seriesLoadFailed', { title: itemTitle })
-          : // In words, a provider's refusal included, as on the desktop.
+          : // In words, a provider's refusal included, as on the desktop. A
+            // task move that failed at a subtask says first what its rows
+            // that came back need said.
             params.kind === 'event'
             ? eventWriteErrorMessage(err, t)
-            : writeErrorMessage(err, t);
+            : movedThenFailedSentence(
+                err,
+                writeErrorMessage(err, t),
+                (id) => taskLists.find((c) => c.id === id)?.name,
+                t,
+              );
       // Something stands — a new series (210), a task without one of its
       // steps (273): said in place of the form and only closed.
       if (eventWriteLeftover(err)) {

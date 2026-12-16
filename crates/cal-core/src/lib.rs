@@ -268,7 +268,7 @@ pub use task_status::{
 pub use types::{
     AttendeeResponse, AttendeeStatus, Calendar, Contact, ContactAddress, ContactList, ContactPhoto,
     ContactValue, DateRange, Event, EventRecurrence, FreeBusy, FreeBusySlot, GroupMember,
-    InvitationImport, LeftOut, MemberRight, MonthDay, NewContact, NewEvent, NewTask,
+    InvitationImport, LeftOut, LeftOutCause, MemberRight, MonthDay, NewContact, NewEvent, NewTask,
     RecurrenceAnchor, RecurrenceEnd, RecurrenceFrequency, RecurrencePlacement, Section, Task,
     TaskAssignment, TaskEffort, TaskList, TaskListShare, TaskPart, TaskPriority, TaskRecurrence,
     TaskStatus, TaskUser, Weekday,

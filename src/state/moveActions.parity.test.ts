@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IntoCalendarRefusedError, type StepWriteOptions, type StepWriteWait } from '@aperio/shared';
+import {
+  IntoCalendarRefusedError,
+  movedRowsOf,
+  type StepWriteOptions,
+  type StepWriteWait,
+} from '@aperio/shared';
 
 import type { CalendarEvent, Task } from '../api/types';
 
@@ -539,5 +544,27 @@ describe('a task moved to another list leaves its people behind, on the desktop 
     await phoneMoveTask(task, 'L1', [child], 's1');
     expect(desktopWrites()).toEqual([['3'], ['3']]);
     expect(phoneWrites()).toEqual([['3'], ['3']]);
+  });
+  it('a subtask that fails after the task moved keeps the rows that came back, on both', async () => {
+    // B14 (round 5 of #128): the task's copy stood and a busy provider kept
+    // its original; then a subtask failed. The failure carries the task's
+    // row, so the surface still says where the original stayed.
+    const busy = { code: 'forbidden', message: 'provider-busy: http-429' };
+    const kept = (row: Task) =>
+      row.id === 't1'
+        ? Promise.resolve({ ...row, id: 't1-new', original_left_in: 'L1' })
+        : Promise.reject(busy);
+    invokeMock.mockImplementation((_cmd: string, args: { task: Task }) => kept(args.task));
+    phone.updateTask.mockImplementation(kept);
+    for (const move of [desktopMoveTaskToList, phoneMoveTask]) {
+      const err = await move(task, 'L2', [child], null).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toMatchObject({ message: 'partly-saved: subtasks' });
+      expect(movedRowsOf(err)).toEqual([
+        expect.objectContaining({ id: 't1-new', original_left_in: 'L1' }),
+      ]);
+    }
   });
 });

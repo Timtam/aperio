@@ -19,6 +19,7 @@ import {
   invitationMoveQuestion,
   type MovedRow,
   movedSentence,
+  movedThenFailedSentence,
   readFailureSentence,
   selectableEventCalendars,
   selectableTaskLists,
@@ -436,6 +437,16 @@ export function MoveCopyDialog({
         invalidateData();
         // In words, a provider's refusal included.
         const say = target.kind === 'event' ? eventWriteErrorMessage : writeErrorMessage;
+        // A task move that failed at a subtask says first what its rows
+        // that came back need said: an original kept, a copy short of a part.
+        const failed = movedThenFailedSentence(
+          err,
+          say(err, t),
+          (id) =>
+            (target.kind === 'event' ? calendars : taskLists).find((c) => c.id === id)
+              ?.name,
+          t,
+        );
         const refused = intoCalendarFailureText(err, 'copy', t);
         if (err instanceof SeriesNotLoadedError) {
           setError(t('dialogs.event.seriesLoadFailed', { title: itemTitle }));
@@ -446,9 +457,9 @@ export function MoveCopyDialog({
           // Something stands — a new series (210), a task without one of its
           // steps (273): said on screen, focused, and only closed. Doing it
           // again would create another.
-          showNotice(say(err, t));
+          showNotice(failed);
         } else {
-          setError(say(err, t));
+          setError(failed);
         }
       } finally {
         setSubmitting(false);
