@@ -4798,14 +4798,21 @@ Ohne Rückfrage festgelegt:
   und beide passen zusammen. Zwei Zonen mit denselben drei Versätzen legen
   die Tage dieses Jahres meist gleich (Berlin und Paris), aber nicht immer:
   Athen und Kairo stellen in denselben Monaten an anderen Tagen um und
-  trennen sich vom 29. März bis zum 24. April.
+  trennen sich 2026 vom 29. März bis zum 24. April und vom 25. bis zum 29.
+  Oktober.
 - Darum baut Aperio den Formatierer außerdem spätestens eine Sekunde nach
   dem letzten Bau neu (Prüfrunde 1). Ein Bild mit vielen Serien teilt sich
   einen; einen Wechsel, den die drei Versätze nicht zeigen, sieht es eine
   Sekunde später.
-- Höchstens ein Formatierer pro Sekunde und pro Wechsel, sonst vier `Date`
+- Diese Neuprüfung nimmt die neue Zone nur, wenn sie zu den drei Versätzen
+  passt, die `Date` liest (Prüfrunde 2). Sonst bliebe die Uhr von `Date` nur
+  ein schneller Weg, und auf einer Laufzeit, deren `Date` die alte Zone
+  noch hält, während `Intl` schon die neue meldet, rutschte die Serie neben
+  den Ansichten. Liest `Date` die neue Zone, folgt die Serie sofort.
+- Höchstens ein Formatierer pro Sekunde und pro Wechsel, sonst drei `Date`
   pro Lesen: billig neben einem Formatierer für jede Serie auf dem Schirm
-  (48a).
+  (48a). Die Neuprüfung liest dazu drei Versätze der neuen Zone über einen
+  Formatierer, der pro Zone einmal entsteht.
 - Die Ansichten rechnen mit der neuen Zone, sobald sie neu laden (Aktualisieren,
   Blättern, ein geänderter Termin). Ein eigenes Neuladen beim Zonenwechsel
   gibt es nicht.
@@ -4815,10 +4822,19 @@ der Schlüssel nicht trennt (oben, jetzt durch die Neuprüfung nach einer
 Sekunde), einen Test, der die Versätze vom 1. Januar und 1. Juli nur im
 Winter prüfte, und Tests, die vom Zustand früherer Tests und von der Zone
 des Rechners abhingen. Die Tests stehen jetzt auf einer festen Zeit, jeder
-auf seiner eigenen, und prüfen jeden der drei Versätze, die Neuprüfung und
-dass ein Formatierer hält, solange sich nichts ändert. Ein mittlerer Befund
-zum iPhone traf nicht zu: Foundation setzt die Zone des Systems bei einem
-Wechsel zurück, ein neuer Formatierer liest also die neue Zone.
+auf seiner eigenen, und prüfen die Neuprüfung und dass ein Formatierer
+hält, solange sich nichts ändert. Ein mittlerer Befund zum iPhone traf
+nicht zu: Foundation setzt die Zone des Systems bei einem Wechsel zurück,
+ein neuer Formatierer liest also die neue Zone.
+
+Prüfrunde 2 von R2 (wf_0d648155-e33) fand nur Kleines: Die Neuprüfung nahm
+die Zone von `Intl` auch, wo `Date` noch die alte Uhr las, entgegen dem Satz
+oben (jetzt nimmt sie die neue Zone nur, wo `Date` sie auch liest); der Versatz vom 1. Januar war
+in keinem Test allein entscheidend (jetzt Berlin und Johannesburg im Juli);
+der Test der Neuprüfung las nur genau eine Sekunde nach dem Bau (jetzt auch
+nach 600 und 999 Millisekunden, sodass die Sekunde vom Bau an zählt und
+nicht vom letzten Lesen); dazu das Herbstfenster von Athen und Kairo und
+die Zahl der `Date` pro Lesen. R2 ist damit fertig geprüft.
 
 ## Fallen, die still etwas kaputt machen würden
 
