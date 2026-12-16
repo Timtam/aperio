@@ -59,7 +59,7 @@ your day or week, and work through them.
   delete the task itself in its editor, or use **Go to the current task** in
   the context menu to jump to the real task's day and press `Delete` on it
   there. In the day view the jump already selects it; in the week and month
-  views, press `Tab` to reach it.
+  views, press `Tab` until you reach it.
 
 > **Quick status & priority:** Right-click a task — or press the Menu key
 > (`Shift+F10`) — for a context menu with **Status** and **Priority**

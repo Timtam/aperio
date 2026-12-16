@@ -64,7 +64,7 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
   ihrem Editor, oder du springst mit **Zur aktuellen Aufgabe** im Kontextmenü
   auf den Tag der echten Aufgabe und drückst dort auf ihr `Entf`. In der
   Tagesansicht steht die Auswahl nach dem Sprung schon auf ihr, in der
-  Wochen- und Monatsansicht gehst du mit `Tab` zu ihr.
+  Wochen- und Monatsansicht drückst du `Tab`, bis du auf ihr stehst.
 
 > **Status & Priorität schnell ändern:** Rechtsklick auf eine Aufgabe – oder
 > die Menü-Taste (`Umschalt+F10`) – öffnet ein Kontextmenü mit den

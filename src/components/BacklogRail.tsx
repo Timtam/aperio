@@ -64,7 +64,7 @@ function parseDayKey(key: string): Date {
 /**
  * The rail's body is either the list or its "empty" line, and one takes the
  * other's place as tasks come and go: the Delete key's included, and a task
- * that arrives (by sync, or by Alt+N) while the empty line has the focus. The
+ * that arrives (by sync, say) while the empty line has the focus. The
  * part that leaves with the focus in it hands the focus to the part that
  * takes its place, so the focus never falls onto the page outside the app,
  * where a screen reader says nothing (review rounds 2 and 3 of #310).

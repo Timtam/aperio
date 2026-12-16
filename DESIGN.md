@@ -3173,13 +3173,21 @@ Ohne Rückfrage festgelegt:
   ihr, landet er auf der Zeile „Keine Aufgaben im Backlog.“ der Leiste,
   nie außerhalb der App, wo NVDA nichts sagt (Prüfrunde 2). Das gilt in
   beide Richtungen (`FocusHandoff`, Prüfrunde 3): Kommt eine Aufgabe dazu,
-  während die leere Zeile den Fokus hat (Synchronisation, `Alt+N` von dort),
-  nimmt die Liste ihn. Verschwindet die Liste, während ihre Löschfrage offen
-  ist, gilt der Fokus als ihrer; die Frage geht mit, der Fokus landet auf
-  der leeren Zeile. Stand der Fokus anderswo, bleibt er dort. Schließt der
-  Schnell-Dialog nach `Alt+N` erst, nachdem die neue Aufgabe die leere Zeile
-  schon ersetzt hat, greift der allgemeine Rückweg des Dialogs: der Fokus
-  geht in die Ansicht, angesagt, nicht in die Liste.
+  während die leere Zeile den Fokus hat (etwa durch Synchronisation), nimmt
+  die Liste ihn. Verschwindet die Liste, während ihre Löschfrage offen ist,
+  gilt der Fokus als ihrer; die Frage geht mit, der Fokus landet auf der
+  leeren Zeile. Stand der Fokus anderswo, bleibt er dort.
+- `Alt+N` von der leeren Zeile: Der Schnell-Dialog gibt den Fokus beim
+  Schließen selbst zurück, über zwei Bildschirm-Takte, und die neue Aufgabe
+  kann davor, dazwischen oder danach ankommen. Ist sein Auslöser (die leere
+  Zeile) dann weg, ging der Fokus bisher immer in die Ansicht, und kam die
+  Aufgabe zwischen den Takten, sprang er erst in die Liste und dann weiter
+  (Schlussprüfung). Jetzt merkt sich `DialogState` zu jedem Auslöser seinen
+  F6-Bereich: Ist der Auslöser weg, nimmt der Fokus, was dieser Bereich mit
+  `data-region-target` markiert (hier die Liste), sonst wie bisher die
+  Ansicht. Nur Markiertes: Ein Bereich ohne Markierung (die leere Leiste,
+  die Seitenleiste) gibt an die Ansicht ab wie bisher, statt auf seinem
+  ersten Knopf zu landen.
 - Das Handy übergibt den Tag aus dem Kalender schon (`useNewTaskOnDay`);
   nur der Desktop zieht nach.
 

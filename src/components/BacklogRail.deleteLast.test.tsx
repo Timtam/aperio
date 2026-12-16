@@ -134,7 +134,8 @@ describe('Delete on the backlog rail’s last task', () => {
     const empty = screen.getByText('Keine Aufgaben im Backlog.');
     act(() => empty.focus());
     expect(document.activeElement).toBe(empty);
-    // A sync, or Alt+N from the empty line, brings an undated task.
+    // A sync brings an undated task. (Alt+N from the empty line returns
+    // through the dialog's own restore: DialogStateFocus.test.tsx.)
     h.tasks = WITH_TASK();
     act(() => view.rerender(<BacklogRail />));
     expect(document.activeElement).toBe(screen.getByRole('listbox'));

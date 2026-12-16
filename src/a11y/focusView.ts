@@ -44,22 +44,28 @@ export function regionStops(): HTMLElement[] {
 }
 
 /**
- * Where focus lands in `region`: what it marks with `data-region-target` — the
- * view's own grid, list or tree, the toolbar's active view, the backlog's
- * list — and not one a region inside it marks; else its first focusable
- * descendant; else the region itself.
+ * What `region` marks with `data-region-target` — the view's own grid, list
+ * or tree, the toolbar's active view, the backlog's list — and not one a
+ * region inside it marks; `null` when it marks none that can take focus.
+ */
+export function findMarkedRegionTarget(region: HTMLElement): HTMLElement | null {
+  return (
+    Array.from(region.querySelectorAll<HTMLElement>('[data-region-target]')).find(
+      (el) =>
+        el.closest('[data-region]') === region &&
+        !el.hasAttribute('disabled') &&
+        el.getAttribute('aria-hidden') !== 'true' &&
+        !el.closest('[inert]'),
+    ) ?? null
+  );
+}
+
+/**
+ * Where focus lands in `region`: what it marks (`findMarkedRegionTarget`);
+ * else its first focusable descendant; else the region itself.
  */
 export function findRegionTarget(region: HTMLElement): HTMLElement {
-  const marked = Array.from(
-    region.querySelectorAll<HTMLElement>('[data-region-target]'),
-  ).find(
-    (el) =>
-      el.closest('[data-region]') === region &&
-      !el.hasAttribute('disabled') &&
-      el.getAttribute('aria-hidden') !== 'true' &&
-      !el.closest('[inert]'),
-  );
-  return marked ?? findFirstFocusable(region) ?? region;
+  return findMarkedRegionTarget(region) ?? findFirstFocusable(region) ?? region;
 }
 
 /**

@@ -42,7 +42,7 @@ import type {
   Task,
   TaskCapabilities,
 } from '../api/types';
-import { focusActiveView } from '../a11y/focusView';
+import { findMarkedRegionTarget, focusActiveView } from '../a11y/focusView';
 import { DialogStateContext } from './dialogStateContext';
 import { onInvitationSendOffer } from './invitationSendOffers';
 import { useCalendarStore } from './calendarStoreContext';
@@ -538,9 +538,11 @@ export interface DialogStateValue {
  * One `triggerStack` entry parallels each mode entry: it stores the
  * DOM element that was focused immediately before the push, so the
  * pop knows where to send focus. When the captured element no
- * longer exists in the DOM (because the dialog that hosted it has
- * been unmounted), the focus restore is a no-op and the Modal
- * component's own mount-time focus handling takes over.
+ * longer exists in the DOM and a parent dialog remains (it hosted the
+ * element), that dialog's Modal takes over. When the bottom-most
+ * dialog closes onto a trigger that is gone, focus goes to the widget
+ * the trigger's F6 region marks (`data-region-target`), if that region
+ * is still there and marks one, else into the active view.
  */
 export function DialogStateProvider({ children }: { children: ReactNode }) {
   // Which calendar a row came from decides whether its editor is read-only
@@ -582,12 +584,15 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
   // immediately before the push. Lives in a ref so the captures stay
   // synchronous to the event handler.
   const triggerStackRef = useRef<(HTMLElement | null)[]>([]);
+  // The F6 region each trigger sat in, read while it is still in the page.
+  const triggerRegionsRef = useRef(new WeakMap<HTMLElement, HTMLElement>());
 
   const captureTrigger = () => {
     const el = document.activeElement;
-    triggerStackRef.current.push(
-      el instanceof HTMLElement && el !== document.body ? el : null,
-    );
+    const trigger = el instanceof HTMLElement && el !== document.body ? el : null;
+    const region = trigger?.closest<HTMLElement>('[data-region]');
+    if (trigger && region) triggerRegionsRef.current.set(trigger, region);
+    triggerStackRef.current.push(trigger);
   };
 
   const push = useCallback((next: DialogMode) => {
@@ -1012,6 +1017,7 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
     // next frame and re-focus if the element is no longer the
     // active one (e.g. because useEvents re-rendered after a
     // mutation between the two frames).
+    const region = target ? triggerRegionsRef.current.get(target) : undefined;
     const restore = () => {
       if (target && document.body.contains(target)) {
         target.focus({ preventScroll: true });
@@ -1024,7 +1030,18 @@ export function DialogStateProvider({ children }: { children: ReactNode }) {
       // role="application" and drops the screen reader out of application mode.
       // When a parent dialog is re-mounting (returningToView false), the saved
       // element being gone is expected — leave it to that Modal's focus handler.
-      if (returningToView) focusActiveView();
+      if (!returningToView) return;
+      // A trigger the re-render replaced: the widget its region marks stands in
+      // its place — the backlog's list, once a task created from its "empty"
+      // line arrives, whichever comes first, the data or these frames (review
+      // of #310). Only what the region marks: a region that marks nothing
+      // (the empty backlog, the sidebar) leaves it to the view, as before.
+      const standIn =
+        region?.isConnected && !region.closest('[inert]')
+          ? findMarkedRegionTarget(region)
+          : null;
+      if (standIn) standIn.focus({ preventScroll: true });
+      else focusActiveView();
     };
     requestAnimationFrame(() => {
       restore();

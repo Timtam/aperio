@@ -74,6 +74,46 @@ describe('DialogState focus-return keeps the user in the application role', () =
     expect(document.activeElement).toBe(screen.getByTestId('grid'));
   });
 
+  // A trigger in an F6 region that the re-render replaced (review of #310):
+  // the backlog's "empty" line opens Alt+N, and the task created there brings
+  // the list in its place before or between the restore's frames.
+  function regionWithTrigger() {
+    const region = document.createElement('section');
+    region.dataset.region = 'backlog';
+    const trigger = document.createElement('p');
+    trigger.tabIndex = -1;
+    region.appendChild(trigger);
+    document.body.appendChild(region);
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+    return { region, trigger };
+  }
+
+  it('returns to what the trigger’s region marks when the trigger was replaced', () => {
+    const apiRef = renderApi();
+    const { region, trigger } = regionWithTrigger();
+    act(() => apiRef.current!.openQuickAddTask());
+    const list = document.createElement('div');
+    list.setAttribute('role', 'listbox');
+    list.tabIndex = 0;
+    list.setAttribute('data-region-target', '');
+    trigger.replaceWith(list);
+    act(() => apiRef.current!.close());
+    expect(document.activeElement).toBe(list);
+    region.remove();
+  });
+
+  it('falls back to the view when the trigger’s region marks nothing', () => {
+    const apiRef = renderApi();
+    const { region, trigger } = regionWithTrigger();
+    act(() => apiRef.current!.openQuickAddTask());
+    const button = document.createElement('button');
+    trigger.replaceWith(button);
+    act(() => apiRef.current!.close());
+    expect(document.activeElement).toBe(screen.getByTestId('grid'));
+    region.remove();
+  });
+
   it('still returns focus to a live trigger (normal button-opened path)', () => {
     const apiRef = renderApi();
     const opener = screen.getByTestId('opener');
