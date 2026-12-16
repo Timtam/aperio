@@ -803,17 +803,6 @@ Vorschläge sind nicht aufgenommen.
       (Entscheidungen 202-213, 263-269). Messen; beachtet Google sie nicht, die
       Löschungen der importierten Serie danach absagen wie `series_create`.
       Aus dem Merge von main in PR 7 (#128, Prüfrunde 15, 2026-10-31).
-- [ ] **iCal: `DURATION` statt `DTEND` wird als Länge null gelesen.** RFC 5545
-      §3.6.1 erlaubt einem VEVENT `DURATION` an Stelle von `DTEND`. Der
-      iCal-Leser (crates/ical-mapping/src/mapping.rs, `resolve_range`) fragt
-      nur `get_end()`, das nur `DTEND` liest; ohne `DTEND` endet ein Termin
-      mit Uhrzeit bei seinem Beginn. Ein Speichern aus Aperio schreibt dann
-      `DTEND` gleich `DTSTART` und verwirft `DURATION`: Die Dauer ist beim
-      Server für alle weg. Betrifft CalDAV, iCal-Abos und den Datei-Import.
-      Abhilfe: Ende = Beginn + Dauer, Tage und Wochen auf der Uhr der Zone des
-      Beginns, Stunden, Minuten und Sekunden als feste Zeit; Test für Lesen
-      und Speichern. Gefunden in Prüfrunde 1 von Schritt 3b
-      (DESIGN-event-time-zone.md), auf main schon so.
 - [x] **Eine Zone, die nur die Datei kennt, wiederholt sich in UTC.** Gebaut
       mit F5 (DESIGN-event-time-zone.md, 2026-12-05): Der iCal-Leser benennt
       eine solche Zone nach der tzdata-Zone, die ihre Uhr fährt, die
@@ -5311,6 +5300,22 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
   sagt sie nach 0,5 s „Lädt …“.
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
+
+- [x] **iCal: `DURATION` statt `DTEND` wird als Länge null gelesen.** RFC 5545
+      §3.6.1 erlaubt einem VEVENT `DURATION` an Stelle von `DTEND`. Der
+      iCal-Leser (crates/ical-mapping/src/mapping.rs, `resolve_range`) fragt
+      nur `get_end()`, das nur `DTEND` liest; ohne `DTEND` endet ein Termin
+      mit Uhrzeit bei seinem Beginn. Ein Speichern aus Aperio schreibt dann
+      `DTEND` gleich `DTSTART` und verwirft `DURATION`: Die Dauer ist beim
+      Server für alle weg. Betrifft CalDAV, iCal-Abos und den Datei-Import.
+      Abhilfe: Ende = Beginn + Dauer, Tage und Wochen auf der Uhr der Zone des
+      Beginns, Stunden, Minuten und Sekunden als feste Zeit; Test für Lesen
+      und Speichern. Gefunden in Prüfrunde 1 von Schritt 3b
+      (DESIGN-event-time-zone.md), auf main schon so.
+      ↳ Gebaut 2026-12-16 (`end_after` in
+      crates/ical-mapping/src/mapping.rs): Tage auf der Uhr der Zone des
+      Beginns, der Rest als feste Zeit; ein ganztägiger Termin dauert ganze
+      Tage. Speichern schreibt `DTEND` für dieselbe Spanne.
 
 - [x] **„Diesen und alle folgenden“ an einem einzeln geänderten Termin
       öffnet auf Handy und Desktop verschieden.** Hat ein anderes Programm

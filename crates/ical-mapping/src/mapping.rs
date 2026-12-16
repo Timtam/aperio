@@ -11,7 +11,8 @@
 //!   - DESCRIPTION → Event.description
 //!   - LOCATION    → Event.location
 //!   - DTSTART     → Event.start (UTC)
-//!   - DTEND       → Event.end   (UTC; falls back to DTSTART when absent)
+//!   - DTEND       → Event.end   (UTC; without it, DTSTART plus `DURATION`,
+//!                   else DTSTART itself, a day on for a date)
 //!   - DTSTART VALUE=DATE → all_day = true, LOCAL midnight as a UTC instant
 //!   - RRULE       → EventRecurrence.rrule (verbatim)
 //!   - EXDATE      → EventRecurrence.exceptions
@@ -1076,6 +1077,12 @@ fn parse_iso_duration_to_minutes_before(raw: &str) -> Option<i64> {
 ///     and assume UTC as a last-resort fallback)
 ///   - DATE without time — all-day event; we anchor at local midnight
 ///
+/// Without a DTEND, an event may say its length as `DURATION` instead (RFC
+/// 5545 §3.6.1): the end is the start plus that ([`end_after`]), and a save
+/// writes it back as a DTEND, the same span in the form Aperio writes. Before,
+/// it ended at its start, and a save wrote that: the length was gone at the
+/// server, for everyone.
+///
 /// Also the zone of each edge ([`datetime_to_utc`]): an all-day event has
 /// none on either (46a), even where a server wrote a `TZID` on its DTEND; a
 /// missing DTEND has the start's, so the next save does not write the end in
@@ -1094,25 +1101,102 @@ fn resolve_range(
     let start = ev
         .get_start()
         .ok_or_else(|| IcalError::Protocol("VEVENT without DTSTART".into()))?;
-    let (start_utc, all_day, start_tzid) = datetime_to_utc(start, zones);
-    // Fall back to DTSTART when DTEND is missing — RFC 5545 §3.6.1
-    // says a missing DTEND means a zero-duration event for date-time
-    // and "until end of day" for date. We honour both.
+    let (start_utc, all_day, start_tzid) = datetime_to_utc(start.clone(), zones);
+    let lasting = || {
+        ev.property_value("DURATION")
+            .and_then(event_duration)
+            .and_then(|span| end_after(start.clone(), span, zones))
+    };
+    // Without DTEND or a `DURATION` this can read, RFC 5545 §3.6.1 has a
+    // date-time event last no time and a date one its day. We honour both.
     let (end_utc, end_tzid) = match ev.get_end() {
         Some(end) => {
             let (end_utc, _, end_tzid) = datetime_to_utc(end, zones);
             (end_utc, end_tzid)
         }
-        None => {
-            if all_day {
-                (start_utc + chrono::Duration::days(1), None)
-            } else {
-                (start_utc, start_tzid.clone())
-            }
-        }
+        None => match lasting() {
+            Some(end_utc) => (end_utc, start_tzid.clone()),
+            None if all_day => (start_utc + chrono::Duration::days(1), None),
+            None => (start_utc, start_tzid.clone()),
+        },
     };
     let end_tzid = if all_day { None } else { end_tzid };
     Ok((start_utc, end_utc, all_day, start_tzid, end_tzid))
+}
+
+/// A VEVENT's `DURATION` (RFC 5545 §3.8.2.5, §3.3.6) as nominal days, a week
+/// counted as seven, and exact seconds. `None` for a negative or malformed
+/// value, which RFC 5545 does not allow on an event: the end then falls back
+/// as without one.
+fn event_duration(raw: &str) -> Option<(i64, i64)> {
+    let raw = raw.trim();
+    let rest = raw.strip_prefix('+').unwrap_or(raw).strip_prefix('P')?;
+    if let Some(weeks) = rest.strip_suffix('W') {
+        return Some((weeks.parse::<i64>().ok()?.checked_mul(7)?, 0));
+    }
+    let (date_part, time_part) = match rest.split_once('T') {
+        Some((date, time)) if !time.is_empty() => (date, Some(time)),
+        Some(_) => return None,
+        None => (rest, None),
+    };
+    let days = match date_part {
+        "" if time_part.is_some() => 0,
+        "" => return None,
+        date => date.strip_suffix('D')?.parse::<i64>().ok()?,
+    };
+    let mut seconds: i64 = 0;
+    let mut digits = String::new();
+    for c in time_part.unwrap_or("").chars() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            continue;
+        }
+        let n: i64 = std::mem::take(&mut digits).parse().ok()?;
+        let unit = match c {
+            'H' => 3600,
+            'M' => 60,
+            'S' => 1,
+            _ => return None,
+        };
+        seconds = seconds.checked_add(n.checked_mul(unit)?)?;
+    }
+    digits.is_empty().then_some((days, seconds))
+}
+
+/// Where an event that lasts `span` ([`event_duration`]) from `start` ends.
+/// Days move the date on the start's own clock, and the rest is fixed time
+/// after that (RFC 5545 §3.3.6): a day across a clock change ends at the same
+/// time of day. A date start lasts whole days; a time part rounds up to one,
+/// and a span of none is no end. `None` where the arithmetic leaves the
+/// calendar.
+fn end_after(
+    start: DatePerhapsTime,
+    (days, seconds): (i64, i64),
+    zones: &ZoneDefinitions,
+) -> Option<DateTime<Utc>> {
+    let nominal = chrono::TimeDelta::try_days(days)?;
+    let exact = chrono::TimeDelta::try_seconds(seconds)?;
+    match start {
+        DatePerhapsTime::Date(d) => {
+            let whole = days.checked_add(seconds.checked_add(86_399)? / 86_400)?;
+            let end = d.checked_add_signed(chrono::TimeDelta::try_days(whole)?)?;
+            (end > d).then(|| naive_date_to_utc(end))
+        }
+        DatePerhapsTime::DateTime(dt) => {
+            let at = match dt {
+                icalendar::CalendarDateTime::Utc(u) => u.checked_add_signed(nominal)?,
+                icalendar::CalendarDateTime::Floating(naive) => {
+                    Utc.from_utc_datetime(&naive.checked_add_signed(nominal)?)
+                }
+                icalendar::CalendarDateTime::WithTimezone { date_time, tzid } => {
+                    let wall = date_time.checked_add_signed(nominal)?;
+                    resolve_with_tzid(wall, &tzid, zones, cal_core::WallPolicy::Rfc5545)
+                        .unwrap_or_else(|| Utc.from_utc_datetime(&wall))
+                }
+            };
+            at.checked_add_signed(exact)
+        }
+    }
 }
 
 /// Resolve a DATE/DATE-TIME to a UTC instant, the all-day flag, and — only for
@@ -3608,6 +3692,117 @@ END:VCALENDAR\r
     fn local_midnight_utc(y: i32, m: u32, d: u32) -> DateTime<Utc> {
         let date = NaiveDate::from_ymd_opt(y, m, d).unwrap();
         naive_date_to_utc(date)
+    }
+
+    /// RFC 5545 §3.6.1 lets an event give its length as `DURATION` instead of
+    /// a DTEND. It reads as the start plus that and goes back as a DTEND;
+    /// before, the event ended at its start, and a save wrote that to the
+    /// server.
+    #[test]
+    fn a_duration_instead_of_dtend_is_the_events_length() {
+        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:d-1\r\nSUMMARY:Call\r\nDTSTART:20260520T080000Z\r\n\
+DURATION:PT1H30M\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let events = parse_calendar_data(body, "cal-1").unwrap();
+        let start = Utc.with_ymd_and_hms(2026, 5, 20, 8, 0, 0).unwrap();
+        assert_eq!(events[0].start, start);
+        assert_eq!(events[0].end, start + chrono::Duration::minutes(90));
+        let written = event_to_ical(&events[0]);
+        assert!(
+            written.contains("DTEND:20260520T093000Z"),
+            "got:\n{written}"
+        );
+        assert!(!written.contains("DURATION"), "got:\n{written}");
+    }
+
+    /// Days of a `DURATION` move the date on the start's own clock, and hours
+    /// are fixed time (RFC 5545 §3.3.6): across Berlin's spring change, `P1D`
+    /// ends at the same time of day, 23 hours on, and `PT24H` an hour later.
+    /// The end keeps the start's zone, as without a DTEND.
+    #[test]
+    fn a_durations_days_follow_the_start_zones_clock() {
+        let read = |duration: &str| {
+            let body = format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:d-2\r\nSUMMARY:Trip\r\nDTSTART;TZID=Europe/Berlin:20260328T100000\r\n\
+DURATION:{duration}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            );
+            parse_calendar_data(&body, "cal-1").unwrap().remove(0)
+        };
+        let utc = |d: u32, h: u32| Utc.with_ymd_and_hms(2026, 3, d, h, 0, 0).unwrap();
+        let day = read("P1D");
+        assert_eq!(day.start, utc(28, 9));
+        assert_eq!(day.end, utc(29, 8));
+        assert_eq!(day.end_tzid.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(read("PT24H").end, utc(29, 9));
+        assert_eq!(read("P1DT2H").end, utc(29, 10));
+        assert_eq!(
+            read("P1W").end,
+            Utc.with_ymd_and_hms(2026, 4, 4, 8, 0, 0).unwrap()
+        );
+        let written = event_to_ical(&day);
+        assert!(
+            written.contains("DTEND;TZID=Europe/Berlin:20260329T100000"),
+            "got:\n{written}"
+        );
+    }
+
+    /// A date start lasts the whole days of its `DURATION` (`P3D`: three),
+    /// not the one day a missing DTEND gives it; hours round up to a day.
+    #[test]
+    fn an_all_day_duration_spans_its_days() {
+        let read = |duration: &str| {
+            let body = format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:d-3\r\nSUMMARY:Fair\r\nDTSTART;VALUE=DATE:20260520\r\n\
+DURATION:{duration}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            );
+            parse_calendar_data(&body, "cal-1").unwrap().remove(0)
+        };
+        let fair = read("P3D");
+        assert!(fair.all_day);
+        assert_eq!(fair.start, local_midnight_utc(2026, 5, 20));
+        assert_eq!(fair.end, local_midnight_utc(2026, 5, 23));
+        assert_eq!(fair.end_tzid, None);
+        let written = event_to_ical(&fair);
+        assert!(
+            written.contains("DTEND;VALUE=DATE:20260523"),
+            "got:\n{written}"
+        );
+        assert_eq!(read("P1W").end, local_midnight_utc(2026, 5, 27));
+        assert_eq!(read("PT36H").end, local_midnight_utc(2026, 5, 22));
+        // No span is no end: the day a missing DTEND gives.
+        assert_eq!(read("PT0S").end, local_midnight_utc(2026, 5, 21));
+    }
+
+    /// A `DURATION` RFC 5545 does not allow on an event, negative or
+    /// malformed, reads as none: a time start ends at itself, as before.
+    #[test]
+    fn an_unreadable_duration_reads_as_none() {
+        for duration in ["-PT1H", "PT", "P1H", "P1DT", "PT1"] {
+            let body = format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n\
+BEGIN:VEVENT\r\nUID:d-4\r\nSUMMARY:Odd\r\nDTSTART:20260520T080000Z\r\n\
+DURATION:{duration}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            );
+            let ev = parse_calendar_data(&body, "cal-1").unwrap().remove(0);
+            assert_eq!(ev.end, ev.start, "{duration}");
+        }
+    }
+
+    #[test]
+    fn event_duration_reads_the_forms_rfc_5545_allows() {
+        assert_eq!(event_duration("PT1H30M"), Some((0, 5400)));
+        assert_eq!(event_duration("+P2D"), Some((2, 0)));
+        assert_eq!(event_duration("P1DT12H"), Some((1, 43_200)));
+        assert_eq!(event_duration("P2W"), Some((14, 0)));
+        assert_eq!(event_duration("PT15M20S"), Some((0, 920)));
+        assert_eq!(event_duration("P0D"), Some((0, 0)));
+        for bad in [
+            "-PT1H", "P", "PT", "P1DT", "P1H", "PT1", "PTH", "P1W2D", "PT1X", "1D",
+        ] {
+            assert_eq!(event_duration(bad), None, "{bad}");
+        }
     }
 
     #[test]

@@ -4461,6 +4461,46 @@ eines Einzeltermins beim Speichern behalten“ in TODO.md steht jetzt unter
 „Erledigt“, und mit ihm ein in 3.7b gegenstandslos gewordener Punkt; die
 Live-Messungen stehen hier im Stufenplan.
 
+## Nach Stufe 3: Lesefehler in Kalenderdateien (2026-12-16)
+
+Nach Stufe 3 hat Toni am 16. Dezember als Nächstes die Lesefehler in
+Kalenderdateien gewählt, danach die kleinen Reste aus Stufe 3. Die Punkte
+stammen aus den Prüfrunden dieses Bogens und stehen in TODO.md (B14). Sie
+treffen CalDAV, iCloud, iCal-Abos und den Datei-Import, die alle denselben
+Leser haben. Jeder Schritt ist ein eigener PR, gestapelt:
+
+- **L1:** Ein Termin gibt seine Länge als `DURATION` statt mit `DTEND` an.
+- **L2:** Die drei Lesefehler der Zonen-Definitionen
+  (`zone_definitions.rs`).
+- **L3:** Ein Vorkommen einer Serie in einer Zone, die nur der Server
+  definiert, lässt sich zum ersten Mal einzeln ändern
+  (`mint_recurrence_id`).
+- **L4:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre, nicht
+  nur für das Startjahr (`with_vtimezone`, `update_master`).
+
+**L1 gebaut:** `resolve_range` liest ohne `DTEND` die `DURATION`
+(`event_duration`, `end_after`). Bisher endete so ein Termin bei seinem
+Beginn, und ein Speichern schrieb das zum Server; die Länge war für alle
+weg. Das Speichern baut den Termin weiter aus dem Modell und schreibt
+`DTEND` für dieselbe Spanne.
+
+Ohne Rückfrage festgelegt:
+
+- Tage und Wochen rücken das Datum auf der Uhr der Zone des Beginns, Stunden,
+  Minuten und Sekunden sind feste Zeit danach (RFC 5545 §3.3.6). `P1D` über
+  die Zeitumstellung endet zur selben Uhrzeit, `PT24H` eine Stunde daneben.
+- Das Ende trägt die Zone des Beginns, wie ohne `DTEND` schon bisher.
+- Ein ganztägiger Termin dauert ganze Tage; ein Stundenanteil rundet auf
+  einen Tag auf (`PT36H` = zwei Tage). Eine Dauer von null gilt als keine:
+  Der Termin dauert seinen Tag, wie ohne `DTEND`.
+- Eine negative oder unlesbare Dauer gilt als keine; der Termin endet bei
+  seinem Beginn, wie bisher. RFC 5545 erlaubt einem Termin keine negative.
+- Eine Serie mit `DURATION` geht als `DTEND` zurück. Damit hat jedes Vorkommen
+  die genaue Länge des ersten (RFC 5545 §3.8.5.3), wo `DURATION` in Tagen
+  jedes Vorkommen auf seiner Uhr messen würde. Das ändert nur eine Serie mit
+  Uhrzeit, die Tage dauert, über eine Zeitumstellung, um deren Stunde, und
+  ist besser als die Länge null von vorher.
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.
