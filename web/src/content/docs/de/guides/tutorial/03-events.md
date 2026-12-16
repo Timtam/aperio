@@ -412,9 +412,11 @@ der Zeitzone ihres Randes:
   gespeichert werden soll („Trotzdem speichern?“); **Abbrechen** führt zu
   **Zeitzone Beginn**, um eine Zeitzone zu wählen, die der Kalender speichert.
   Bekommt eine gespeicherte ganztägige Serie Uhrzeiten, lässt sich ihre
-  Zeitzone erst nach dem Speichern wählen; die Frage sagt das, und
-  **Abbrechen** lässt dich beim Speichern-Knopf, damit du vorher einen
-  anderen Kalender wählen kannst.
+  Zeitzone erst nach dem Speichern wählen. Die Frage sagt das und nennt den
+  Weg zu einem anderen Kalender: **Ganztägig** wieder einschalten, den
+  Kalender wählen und **Ganztägig** wieder ausschalten. Ein anderer Kalender
+  allein lässt die Serie auf UTC. **Abbrechen** lässt den Fokus, wo er beim
+  Speichern war.
 - Ein einzelner Termin ohne Zeitzone steht auf der Uhr deines Geräts. Eine
   Serie ohne Zeitzone wiederholt sich nach UTC; ihre Felder heißen dann etwa
   **Startzeit (UTC)**.
@@ -451,7 +453,9 @@ der Zeitzone ihres Randes:
   Frage sagt, warum.
 - Hast du den Beginn einer gespeicherten Serie geändert, oder hat eine
   gespeicherte ganztägige Serie hier Uhrzeiten bekommen, speichere zuerst;
-  danach lässt sich die Zeitzone wählen. Andersherum geht es in einem Schritt:
+  danach lässt sich die Zeitzone wählen. Kann dein Gerät die Zeitzone der
+  Serie nicht verwenden, lässt sich so nicht speichern; der Knopf sagt dann,
+  dass du zuerst den Beginn zurücksetzt (siehe unten). Andersherum geht es in einem Schritt:
   erst die Zeitzone, dann das Datum. Haben Beginn oder Ende keine gültige
   Uhrzeit, sagt der Knopf das, statt die Liste zu öffnen.
 - **Wiederholung**, **Kalender** und **Ganztägig** schalten immer sofort um,

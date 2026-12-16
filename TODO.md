@@ -5244,10 +5244,10 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Abbrechen nicht auf den wartenden Knopf führen.
       ↳ Gebaut 2026-12-16 (R3): Die Absage sagt „Setze zuerst den Beginn
       zurück, wähle dann eine andere Zeitzone und ändere den Beginn
-      danach.“, wo der Beginn wartet; „Trotzdem speichern?“ nennt beide Wege,
-      und Abbrechen lässt den Fokus auf Speichern (DESIGN-event-time-zone.md,
-      „Nach Stufe 3: kleine Reste“).
-
+      danach.“, wo der Beginn wartet, und der wartende Knopf sagt dasselbe;
+      „Trotzdem speichern?“ nennt den Weg über **Ganztägig** zu einem
+      anderen Kalender, und Abbrechen lässt den Fokus, wo er war
+      (DESIGN-event-time-zone.md, „Nach Stufe 3: kleine Reste“).
 - [x] **Ganztägige Serien lesen nach einem Zonenwechsel die alte Zone.**
       `localTimeZone` in `shared/recurrence.ts` hält seinen Formatierer für
       die ganze Sitzung, und ein Formatierer legt seine Zone beim Bauen fest.
@@ -5261,7 +5261,8 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
       Fund der Prüfrunde 2 von 3.1 (wf_b46385e4-f37).
       ↳ Gebaut 2026-12-16 (R2): `localTimeZone` baut den Formatierer neu,
       wenn `Date` eine andere Uhr liest, und sonst spätestens nach einer
-      Sekunde (DESIGN-event-time-zone.md, „Nach Stufe 3: kleine Reste“).
+      Sekunde; diese Neuprüfung nimmt die neue Zone nur, wenn `Date` sie
+      auch liest (DESIGN-event-time-zone.md, „Nach Stufe 3: kleine Reste“).
 - [x] **Schnell-Hinzufügen lehnt eine übersprungene Uhrzeit nicht ab.**
       Der Editor lehnt 02:30 am Tag der Umstellung auf Sommerzeit ab (H5,
       100a); Schnell-Hinzufügen auf beiden Geräten liest sie über `toIso`
