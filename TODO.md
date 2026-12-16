@@ -819,14 +819,6 @@ Vorschläge sind nicht aufgenommen.
       gespeichert ist, geht es. Abhilfe: die `RECURRENCE-ID` über die
       `VTIMEZONE` derselben Ressource auflösen, wie der Leser es tut. Aus der
       F5-Kartierung (wf_c88c7d40-9db).
-- [ ] **VTIMEZONE-Definitionen: drei Lesefehler** (`zone_definitions.rs`).
-      Ein `UNTIL` in der Regel einer Definition steht in UTC, wird aber als
-      Ortszeit verglichen; eine Regel wird nur im Jahr davor und im selben
-      Jahr gesucht, sodass eine Definition, deren Regel mit `UNTIL` vor Jahren
-      endete, den falschen Stand liest; und eine Uhrzeit in der Lücke der
-      Frühjahrsumstellung liest mit dem Versatz danach statt davor (RFC 5545
-      §3.3.5). Seit F5 entscheidet dieselbe Lesung auch den Namen der Zone.
-      Aus der F5-Kartierung.
 - [ ] **iPhone: Deckblatt der App-Sperre über einem Blatt.** Ein RN-Modal
       erscheint auf iOS über dem Bildschirm, in dem es steht
       (`reactViewController`). Die Editoren, Verschieben/Kopieren und das
@@ -5300,6 +5292,19 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
   sagt sie nach 0,5 s „Lädt …“.
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
+
+- [x] **VTIMEZONE-Definitionen: drei Lesefehler** (`zone_definitions.rs`).
+      Ein `UNTIL` in der Regel einer Definition steht in UTC, wird aber als
+      Ortszeit verglichen; eine Regel wird nur im Jahr davor und im selben
+      Jahr gesucht, sodass eine Definition, deren Regel mit `UNTIL` vor Jahren
+      endete, den falschen Stand liest; und eine Uhrzeit in der Lücke der
+      Frühjahrsumstellung liest mit dem Versatz danach statt davor (RFC 5545
+      §3.3.5). Seit F5 entscheidet dieselbe Lesung auch den Namen der Zone.
+      Aus der F5-Kartierung.
+      ↳ Gebaut 2026-12-16 (L2, `zone_definitions.rs`): `UNTIL` in UTC
+      steht auf der Uhr vor dem Wechsel, eine beendete Regel gibt ihren
+      letzten Wechsel auch Jahre danach, eine übersprungene Uhrzeit liest
+      den Versatz davor; Leseregel 4, jedes CalDAV-Konto liest einmal neu.
 
 - [x] **iCal: `DURATION` statt `DTEND` wird als Länge null gelesen.** RFC 5545
       §3.6.1 erlaubt einem VEVENT `DURATION` an Stelle von `DTEND`. Der

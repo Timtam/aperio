@@ -4533,6 +4533,43 @@ drei Sätze hier waren ungenau (die alte Länge, die Serie über einer
 Zeitumstellung, `P-1D`). Alles behoben. Nach der Abbruchregel ist L1 damit
 fertig geprüft.
 
+**L2 gebaut:** Die Zonen-Definitionen einer Datei (`zone_definitions.rs`)
+lesen drei Dinge jetzt, wie RFC 5545 sie meint:
+
+- Das `UNTIL` einer Regel steht in UTC (§3.6.5). Bisher wurde es als
+  Ortszeit verglichen; östlich von UTC fiel der letzte Wechsel vor dem
+  `UNTIL` weg. Jetzt rückt es beim Lesen auf die Uhr vor dem Wechsel, auf der
+  die Wechsel stehen.
+- Eine Regel, die vor Jahren endete, gibt ihren letzten Wechsel weiter.
+  Bisher suchte das Lesen nur im Jahr des Termins und im Jahr davor; danach
+  galt der erste Wechsel der Definition, bei einer Zone ohne Sommerzeit seit
+  einem Jahr womöglich für immer die Sommerzeit.
+- Eine Uhrzeit, die ein Wechsel überspringt, liest mit dem Versatz davor
+  (§3.3.5), wie der Kern bei bekannten Zonen (`WallPolicy::Rfc5545`): 02:30
+  am Morgen, an dem Berlin auf 03:00 springt, ist 03:30 Sommerzeit. Bisher
+  las sie mit dem Versatz danach, eine Stunde zu früh.
+
+Ohne Rückfrage festgelegt:
+
+- Die Leseregel in der Sync-Marke der CalDAV-Termine steigt auf 4
+  (`READING_RULE`, nach 3 aus L1). Damit liest jedes CalDAV- und
+  iCloud-Konto seine Kalender nach dem Update einmal neu, wie bei F5 und 4c;
+  sonst blieben falsch gelesene Zeiten im Zwischenspeicher. Kommen L1 und L2
+  im selben Update, liest es nur einmal.
+- Ein `UNTIL` ohne `Z` oder als Datum gilt weiter als Ortszeit, ein Datum bis
+  23:59:59. RFC 5545 verlangt UTC, aber so schreiben es manche Programme.
+- Eine Regel am fünften Wochentag eines Monats, den es in einem Jahr nicht
+  gibt, sucht weiter nur in zwei Jahren; Zonen-Definitionen schreiben so
+  etwas nicht.
+
+Prüfrunde 1 von L2 (wf_7ecf5130-dbe) fand bei der Korrektheit nichts. Dazu
+kamen drei kleine Punkte: Ein `UNTIL` ohne `Z` war nur beim Zerlegen
+geprüft, nicht beim Lesen (jetzt ein Test mit New York, westlich von UTC).
+Die Entwickler-Doku nannte das `UNTIL` ohne Ausnahme UTC. Ein Zeilenumbruch
+zerteilte dort den Namen `W. Europe Standard Time`. Alles behoben; nach
+Runde 1 Schluss (Abbruchregel: kein mittlerer Befund, kein
+Verhaltensfehler).
+
 ## Fallen, die still etwas kaputt machen würden
 
 - Ein fehlender Zwischenspeicher-Neubau (T7) schreibt UTC über fremde Zonen.

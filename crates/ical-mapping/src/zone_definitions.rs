@@ -41,7 +41,12 @@ use crate::ical_raw::all_lines;
 /// gives its length as `DURATION` instead of DTEND lasts it. Before, one with
 /// a time ended at its start, and a save from such a cached row wrote that to
 /// the server.
-pub const READING_RULE: u32 = 3;
+/// 4: step L2. A definition's rule ends at its UTC `UNTIL`, an ended rule's
+/// last onset counts years later too, and a wall time a change skips reads
+/// with the offset before it (RFC 5545 §3.3.5). Before, a zone east of UTC
+/// lost the last change before an `UNTIL`, an ended rule fell back to its
+/// first onset, and a skipped time read an hour early.
+pub const READING_RULE: u32 = 4;
 
 /// What CalDAV's cached events depend on besides the body: the core's zone
 /// table and the first day its clocks are compared from (they name a zone
@@ -96,7 +101,17 @@ struct YearlyRule {
     weekday: Weekday,
     /// 1 to 5 from the start of the month, -1 to -5 from its end.
     nth: i64,
+    /// The last onset the rule may give, on the clock its onsets are written
+    /// on: the one before them ([`Draft::finish`] moves a UTC `UNTIL` there).
     until: Option<NaiveDateTime>,
+}
+
+/// A rule's `UNTIL` as written: RFC 5545 §3.6.5 has it in UTC in a zone
+/// definition; a date, or a time without the `Z`, is taken as a wall time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Until {
+    Utc(NaiveDateTime),
+    Wall(NaiveDateTime),
 }
 
 impl ZoneDefinitions {
@@ -175,17 +190,26 @@ impl ZoneDefinitions {
     pub fn resolve(&self, tzid: &str, local: NaiveDateTime) -> Option<DateTime<Utc>> {
         let observances = self.zones.get(tzid)?;
         // The latest onset at or before `local` decides the clock.
-        let mut best: Option<(NaiveDateTime, i64)> = None;
+        let mut best: Option<(NaiveDateTime, &Observance)> = None;
         for observance in observances {
             for onset in observance.onsets_through(local) {
                 if best.is_none_or(|(at, _)| onset > at) {
-                    best = Some((onset, observance.offset_to));
+                    best = Some((onset, observance));
                 }
             }
         }
-        // Before every onset: the clock the earliest one changes from.
         let offset = match best {
-            Some((_, offset)) => offset,
+            // A wall time the change skips reads with the offset before it
+            // (RFC 5545 §3.3.5, as the core's `WallPolicy::Rfc5545`): 02:30
+            // on the morning Berlin skips to 03:00 is 03:30 summer time.
+            Some((onset, observance))
+                if local - onset
+                    < Duration::seconds(observance.offset_to - observance.offset_from) =>
+            {
+                observance.offset_from
+            }
+            Some((_, observance)) => observance.offset_to,
+            // Before every onset: the clock the earliest one changes from.
             None => observances.iter().min_by_key(|o| o.start)?.offset_from,
         };
         Some(Utc.from_utc_datetime(&(local - Duration::seconds(offset))))
@@ -255,7 +279,10 @@ impl cal_core::Clock for DefinedClock<'_> {
 }
 
 impl Observance {
-    /// Every onset at or before `local`, as far back as the year before.
+    /// Every onset at or before `local` that can be the latest: the first,
+    /// the dates, and the rule's in the year of `local` or of its `UNTIL`,
+    /// whichever is earlier, and the year before. A rule that ended years
+    /// before `local` still gives its last onset.
     fn onsets_through(&self, local: NaiveDateTime) -> Vec<NaiveDateTime> {
         let mut onsets = Vec::new();
         if self.start <= local {
@@ -263,15 +290,13 @@ impl Observance {
         }
         onsets.extend(self.rdates.iter().copied().filter(|d| *d <= local));
         if let Some(rule) = &self.rule {
-            for year in [local.year() - 1, local.year()] {
+            let bound = rule.until.map_or(local, |until| until.min(local));
+            for year in [bound.year() - 1, bound.year()] {
                 let Some(day) = rule.day_in(year) else {
                     continue;
                 };
                 let onset = day.and_time(self.start.time());
-                if onset >= self.start
-                    && onset <= local
-                    && rule.until.is_none_or(|until| onset <= until)
-                {
+                if onset >= self.start && onset <= bound {
                     onsets.push(onset);
                 }
             }
@@ -307,7 +332,7 @@ struct Draft {
     start: Option<NaiveDateTime>,
     offset_from: Option<i64>,
     offset_to: Option<i64>,
-    rule: Option<YearlyRule>,
+    rule: Option<(YearlyRule, Option<Until>)>,
     unreadable_rule: bool,
     rdates: Vec<NaiveDateTime>,
 }
@@ -330,16 +355,33 @@ impl Draft {
     }
 
     /// The observance, when every part it needs was read. A rule it cannot
-    /// read would place the onsets wrong, so the observance goes with it.
+    /// read would place the onsets wrong, so the observance goes with it. A
+    /// UTC `UNTIL` moves onto the clock before the onsets, where they are
+    /// written: Berlin's last change at 02:00 with `UNTIL=…T010000Z` is
+    /// still one.
     fn finish(self) -> Option<Observance> {
         if self.unreadable_rule {
             return None;
         }
+        let offset_from = self.offset_from?;
+        let rule = match self.rule {
+            Some((mut rule, until)) => {
+                rule.until = match until {
+                    Some(Until::Utc(at)) => {
+                        Some(at.checked_add_signed(Duration::try_seconds(offset_from)?)?)
+                    }
+                    Some(Until::Wall(at)) => Some(at),
+                    None => None,
+                };
+                Some(rule)
+            }
+            None => None,
+        };
         Some(Observance {
             start: self.start?,
-            offset_from: self.offset_from?,
+            offset_from,
             offset_to: self.offset_to?,
-            rule: self.rule,
+            rule,
             rdates: self.rdates,
         })
     }
@@ -374,8 +416,9 @@ fn offset_seconds(value: &str) -> Option<i64> {
 }
 
 /// A yearly rule on the nth weekday of one month — the only shape zone
-/// definitions use in practice. `None` for any other.
-fn yearly_rule(value: &str) -> Option<YearlyRule> {
+/// definitions use in practice — and its `UNTIL` as written. `None` for any
+/// other.
+fn yearly_rule(value: &str) -> Option<(YearlyRule, Option<Until>)> {
     let mut freq_yearly = false;
     let mut month = None;
     let mut by_day = None;
@@ -393,11 +436,22 @@ fn yearly_rule(value: &str) -> Option<YearlyRule> {
             }
             "BYDAY" => by_day = nth_weekday(val.trim()),
             "UNTIL" => {
-                until = local_time(val).or_else(|| {
-                    NaiveDate::parse_from_str(val.trim(), "%Y%m%d")
-                        .ok()
-                        .and_then(|d| d.and_hms_opt(23, 59, 59))
-                })
+                let val = val.trim();
+                let in_utc = val.ends_with(['Z', 'z']);
+                until = local_time(val)
+                    .map(|at| {
+                        if in_utc {
+                            Until::Utc(at)
+                        } else {
+                            Until::Wall(at)
+                        }
+                    })
+                    .or_else(|| {
+                        NaiveDate::parse_from_str(val, "%Y%m%d")
+                            .ok()
+                            .and_then(|d| d.and_hms_opt(23, 59, 59))
+                            .map(Until::Wall)
+                    })
             }
             "INTERVAL" if val.trim() != "1" => return None,
             "INTERVAL" | "WKST" => {}
@@ -405,12 +459,13 @@ fn yearly_rule(value: &str) -> Option<YearlyRule> {
         }
     }
     let (nth, weekday) = by_day?;
-    freq_yearly.then_some(YearlyRule {
+    let rule = YearlyRule {
         month: month?,
         weekday,
         nth,
-        until,
-    })
+        until: None,
+    };
+    freq_yearly.then_some((rule, until))
 }
 
 /// `-1SU`, `2SU`, `+1MO`.
@@ -459,12 +514,99 @@ END:VTIMEZONE\r\nEND:VCALENDAR\r\n";
         Utc.from_utc_datetime(&at(text))
     }
 
-    /// The reading this build mints names rule 3, which reads an event's
-    /// `DURATION` (L1): a token minted under rule 2 reads its calendar again.
+    /// The reading this build mints names rule 4, which reads a definition's
+    /// `UNTIL`, an ended rule and a skipped time as RFC 5545 has them (L2): a
+    /// token minted under rule 3 (L1) reads its calendar again.
     #[test]
-    fn the_reading_names_rule_three() {
-        assert_eq!(READING_RULE, 3);
-        assert!(zone_reading().ends_with(".3"), "{}", zone_reading());
+    fn the_reading_names_rule_four() {
+        assert_eq!(READING_RULE, 4);
+        assert!(zone_reading().ends_with(".4"), "{}", zone_reading());
+    }
+
+    /// A wall time the spring change skips reads with the offset before it
+    /// (RFC 5545 §3.3.5): 02:30 on 29 March 2026 is 03:30 summer time, 01:30
+    /// UTC. Before, it read with the offset after, an hour early. A time the
+    /// autumn change repeats still reads as its first pass.
+    #[test]
+    fn a_skipped_time_reads_with_the_offset_before_the_change() {
+        let zones = ZoneDefinitions::from_body(CUSTOM);
+        let read = |text| zones.resolve("Customized Time Zone", at(text));
+        assert_eq!(read("2026-03-29 02:00"), Some(utc("2026-03-29 01:00")));
+        assert_eq!(read("2026-03-29 02:30"), Some(utc("2026-03-29 01:30")));
+        assert_eq!(read("2026-03-29 03:00"), Some(utc("2026-03-29 01:00")));
+        assert_eq!(read("2026-03-29 01:59"), Some(utc("2026-03-29 00:59")));
+        assert_eq!(read("2026-10-25 02:30"), Some(utc("2026-10-25 00:30")));
+    }
+
+    /// A zone that keeps winter time after October 2026: both rules end with
+    /// a UTC `UNTIL` at their last change (RFC 5545 §3.6.5). Each `UNTIL` is
+    /// read on the clock the onsets are written on, so the last change of
+    /// each still counts; before, a zone east of UTC lost it. Years after the
+    /// rules ended, the last change still decides; before, the first onset
+    /// did, and the clock read summer time for good.
+    #[test]
+    fn a_rule_ends_at_its_utc_until_and_keeps_its_last_change() {
+        let body = "BEGIN:VTIMEZONE\r\nTZID:Ended\r\n\
+BEGIN:STANDARD\r\nDTSTART:19801026T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10;UNTIL=20261025T010000Z\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:19810329T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n\
+RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3;UNTIL=20260329T010000Z\r\nEND:DAYLIGHT\r\n\
+END:VTIMEZONE\r\n";
+        let zones = ZoneDefinitions::from_body(body);
+        let read = |text| zones.resolve("Ended", at(text));
+        // The last spring change, 29 March 2026 at 02:00 (01:00 UTC).
+        assert_eq!(read("2026-07-01 10:00"), Some(utc("2026-07-01 08:00")));
+        // The last autumn change, 25 October 2026 at 03:00 (01:00 UTC).
+        assert_eq!(read("2026-10-25 04:00"), Some(utc("2026-10-25 03:00")));
+        assert_eq!(read("2026-11-16 10:00"), Some(utc("2026-11-16 09:00")));
+        // Winter time for good.
+        assert_eq!(read("2027-07-01 10:00"), Some(utc("2027-07-01 09:00")));
+        assert_eq!(read("2030-07-01 10:00"), Some(utc("2030-07-01 09:00")));
+        let ended = clock(&zones, "Ended");
+        assert_eq!(ended.offset_at(utc("2026-07-01 08:00")), Some(7200));
+        assert_eq!(ended.offset_at(utc("2026-10-25 01:30")), Some(3600));
+        assert_eq!(ended.offset_at(utc("2030-07-01 09:00")), Some(3600));
+    }
+
+    /// An `UNTIL` without the `Z` stays the wall time it names, west of UTC
+    /// too: New York's rules end at their last changes, 8 March and 1
+    /// November 2026, each written as its wall time, so November is winter
+    /// time. Moved by the offset like a UTC one, the November change would be
+    /// lost (review round 1 of L2).
+    #[test]
+    fn a_wall_until_ends_a_rule_at_its_own_wall_time() {
+        let body = "BEGIN:VTIMEZONE\r\nTZID:Ost\r\n\
+BEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\n\
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11;UNTIL=20261101T020000\r\nEND:STANDARD\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\n\
+RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3;UNTIL=20260308T020000\r\nEND:DAYLIGHT\r\n\
+END:VTIMEZONE\r\n";
+        let zones = ZoneDefinitions::from_body(body);
+        let read = |text| zones.resolve("Ost", at(text));
+        assert_eq!(read("2026-07-01 10:00"), Some(utc("2026-07-01 14:00")));
+        assert_eq!(read("2026-11-16 10:00"), Some(utc("2026-11-16 15:00")));
+        assert_eq!(read("2028-07-01 10:00"), Some(utc("2028-07-01 15:00")));
+    }
+
+    /// An `UNTIL` without the `Z`, or a date, is a wall time, as before.
+    #[test]
+    fn an_until_without_utc_is_a_wall_time() {
+        let (_, until) =
+            yearly_rule("FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10;UNTIL=20261025T030000").unwrap();
+        assert_eq!(until, Some(Until::Wall(at("2026-10-25 03:00"))));
+        let (_, until) = yearly_rule("FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10;UNTIL=20261025").unwrap();
+        assert_eq!(
+            until,
+            Some(Until::Wall(
+                NaiveDate::from_ymd_opt(2026, 10, 25)
+                    .unwrap()
+                    .and_hms_opt(23, 59, 59)
+                    .unwrap()
+            ))
+        );
+        let (_, until) =
+            yearly_rule("FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10;UNTIL=20261025T010000Z").unwrap();
+        assert_eq!(until, Some(Until::Utc(at("2026-10-25 01:00"))));
     }
 
     #[test]
