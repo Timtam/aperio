@@ -4592,20 +4592,24 @@ Ohne Rückfrage festgelegt:
   Definitionen mit. Dort schreibt Aperio den Kopf selbst, mit bekannten
   Zonen; die Definitionen kosten nichts und halten die Regel an einer Stelle.
 - Nur ein Vorkommen, das Aperio und die Definition gleich legen
-  (`expands_alike`, Prüfrunde 1). Aperio legt die Serie auf die Uhr, die der
-  Leser für die Definition nennt (F5): eine tzdata-Zone mit derselben Uhr,
-  oder UTC, wo keine sie fährt. Ein Programm ohne tzdata legt sie auf die
-  Definition selbst. Beide treffen sich nur, wo die zwei Uhren beim
-  Vorkommen so weit auseinander stehen wie beim ersten Beginn. Sonst lehnt
-  es ab (`unknown-zone`), wie vor L3: Eine Definition mit Sommerzeit, die
-  keine Zone fährt (Mexikos alte Regeln), läge im Sommer eine Stunde neben
-  jedem Vorkommen beim Server, und die Ausnahme träfe keins.
-- Für die Wahl dieser Uhr nimmt es die Liste ohne die Zone des Geräts, wie
-  der Kopf der Serie beim Speichern gelesen wird. Der Zwischenspeicher nimmt
-  die Zone des Geräts zuerst. Beide fahren im Vergleichsfenster dieselbe Uhr
-  (fünf Jahre ab dem ersten Beginn, frühestens ab dem Stichtag der
-  Zonentabelle); außerhalb gehen sie nur auseinander, wo sich die Regeln der
-  einen Zone ändern oder geändert haben.
+  (`expands_alike`, Prüfrunden 1 und 2). Aperio legt die Serie auf die Uhr,
+  die der Leser für die Definition nennt (F5): eine tzdata-Zone mit
+  derselben Uhr, oder UTC, wo keine sie fährt; es wiederholt die Regel ab
+  der Uhrzeit, die diese Uhr beim ersten Beginn zeigt. Ein Programm ohne
+  tzdata wiederholt sie auf der Definition selbst, ab der Uhrzeit des
+  `DTSTART`. Beide geben dieselben Vorkommen nur, wenn sie bei derselben
+  Uhrzeit beginnen, und ein Vorkommen ist dasselbe nur, wo beide Uhren ihm
+  dieselbe Uhrzeit zeigen. Sonst lehnt es ab (`unknown-zone`), wie vor L3.
+  Das trifft etwa: eine Definition, die keine Zone fährt und nicht
+  auf UTC steht (Aperio legt sie auf die Tage von UTC; montags 19:00 bei
+  -06:00 ist in UTC dienstags, und eine Regel nach Wochentag oder Datum
+  läge einen Tag daneben); eine solche Definition auf UTC im Sommer; einen
+  Beginn in der Stunde, die die Definition überspringt (Aperio liest ihn
+  eine Stunde später).
+- Für die Wahl dieser Uhr nimmt es die Zone des Geräts zuerst, wie die
+  Leser, die das Vorkommen gelegt haben (Prüfrunde 2). Ohne sie hätte es in
+  Mexiko-Stadt eine feste -06:00-Definition an Regina gemessen statt an
+  Mexiko-Stadt, das bis 2022 Sommerzeit hatte.
 - Ein Zonenname mit Doppelpunkt, Semikolon oder Komma (Outlooks
   Anzeigenamen wie „(UTC+01:00) Amsterdam, Berlin“) steht in
   Anführungszeichen, wie RFC 5545 §3.2 es verlangt (`param_value`,
@@ -4618,6 +4622,18 @@ Anführungszeichen. Dazu zwei kleine: Die Beschreibung von
 immer gleiche Parameter für die Uhrzeitregel ist jetzt weg), und mehrere
 Beschreibungen von `unknown-zone` ließen die nur teilweise lesbare
 Definition aus.
+
+Prüfrunde 2 von L3 (wf_40da81df-058) fand, dass die Prüfung aus Runde 1 zu
+weit war: Sie verglich nur die Abstände der Uhren. Bei einer Definition, die
+keine Zone fährt, legt Aperio eine Regel nach Wochentag auf die Tage von
+UTC, und ein Vorkommen konnte einen Tag neben jedem des Servers geprägt
+werden (mittel). Dazu kleine: der Beginn in der übersprungenen Stunde, die
+fehlende Zone des Geräts (die Begründung oben war falsch: auch der Kopf der
+Serie wird mit ihr gelesen), ein fehlender Test für eine Zone, die außerhalb
+des Vergleichsfensters anders läuft, und die veraltete Notiz in TODO.md.
+`expands_alike` verlangt jetzt denselben Anfang und dieselbe Uhrzeit am
+Vorkommen (oben). Ein Befund zum Verschieben einer Serie traf nicht zu: Dort
+schreibt Aperio den Kopf selbst, nur mit bekannten Zonen.
 
 **L4 gebaut:** Die Zonen-Definition einer Serie gilt für alle ihre Jahre.
 Bisher baute `with_vtimezone` sie für das Startjahr (`vtimezone_for`) und

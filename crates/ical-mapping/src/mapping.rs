@@ -2071,9 +2071,10 @@ pub fn dtstart_form(master_block: &str) -> Option<SlotForm> {
 /// resource's definitions (step L3; before, such a slot was refused as
 /// `unknown-zone` until the master had been saved once on a named zone).
 /// Only where Aperio's expansion and the definition's meet at `slot`
-/// ([`ZoneDefinitions::expands_alike`]): Aperio placed the slot on the clock
-/// its reader names for the definition, and a reader without tzdata expands
-/// the master on the definition itself. Only `TZID` and `VALUE` are carried
+/// ([`ZoneDefinitions::expands_alike`], with the device's zone as the
+/// readers pass it): Aperio placed the slot on the clock its reader names
+/// for the definition, and a reader without tzdata expands the master on the
+/// definition itself. Only `TZID` and `VALUE` are carried
 /// over: any other parameter the master's `DTSTART` happens to have belongs
 /// to a DTSTART, and copying it onto a RECURRENCE-ID would invent a
 /// property. `RANGE` is never written — "this and all following" is the
@@ -2116,8 +2117,11 @@ pub fn mint_recurrence_id(
                         WallRefusal::Undefined => SlotRefusal::UnknownZone(tzid.clone()),
                         WallRefusal::NotAlone => SlotRefusal::AmbiguousLocalTime,
                     })?;
-                    let first = dtstart_wall(master_block).and_then(|at| zones.resolve(&tzid, at));
-                    if !first.is_some_and(|first| zones.expands_alike(&tzid, first, slot, None)) {
+                    // The device as the readers that placed `slot` name it.
+                    let alike = dtstart_wall(master_block).is_some_and(|first| {
+                        zones.expands_alike(&tzid, first, slot, device_zone())
+                    });
+                    if !alike {
                         return Err(SlotRefusal::UnknownZone(tzid));
                     }
                     wall
@@ -5508,39 +5512,69 @@ RRULE:FREQ=DAILY\r\nEND:VEVENT\r\n";
         );
     }
 
-    /// A definition with summer time that no tzdata zone runs (Mexico's
-    /// before 2023) is expanded in UTC (F5), so its summer occurrences stand
-    /// an hour from the ones the definition gives. Only a slot where both
-    /// meet gets a RECURRENCE-ID; a summer slot would name no occurrence of
-    /// the master on the server and is refused, as before L3 (round 1 of L3).
+    /// A definition no tzdata zone runs is repeated on UTC (F5). Off UTC,
+    /// Aperio's days are not the definition's: Monday 19:00 at -06:00 is
+    /// Tuesday in UTC, and Aperio's "Mondays" fall on the definition's
+    /// Sundays. No slot of such a series gets a RECURRENCE-ID; each would
+    /// name no occurrence of the master on the server (rounds 1 and 2 of L3).
+    /// On UTC in winter the two agree, and only the summer slots, an hour off
+    /// there, are refused.
     #[test]
     fn a_defined_zone_names_only_the_occurrences_aperio_shares_with_it() {
-        let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
-BEGIN:VTIMEZONE\r\nTZID:Alt Mexiko\r\n\
-BEGIN:STANDARD\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0600\r\n\
+        let definition = |name: &str, winter: &str, summer: &str| {
+            format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:{name}\r\n\
+BEGIN:STANDARD\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:{summer}\r\nTZOFFSETTO:{winter}\r\n\
 RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n\
-BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0600\r\nTZOFFSETTO:-0500\r\n\
+BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:{winter}\r\nTZOFFSETTO:{summer}\r\n\
 RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n\
-END:VCALENDAR\r\n";
-        let zones = ZoneDefinitions::from_body(body);
-        let first = Utc.with_ymd_and_hms(2026, 1, 5, 15, 0, 0).unwrap();
+END:VCALENDAR\r\n"
+            )
+        };
+        // Mexico's rules before 2023, and London's offsets on those dates.
+        let mexico = ZoneDefinitions::from_body(&definition("Alt Mexiko", "-0600", "-0500"));
+        let london = ZoneDefinitions::from_body(&definition("Alt London", "+0000", "+0100"));
+        for (zones, name, first) in [
+            (
+                &mexico,
+                "Alt Mexiko",
+                Utc.with_ymd_and_hms(2026, 1, 6, 1, 0, 0).unwrap(),
+            ),
+            (
+                &london,
+                "Alt London",
+                Utc.with_ymd_and_hms(2026, 1, 5, 19, 0, 0).unwrap(),
+            ),
+        ] {
+            for device in [None, Some("Europe/Berlin"), Some("America/Mexico_City")] {
+                assert_eq!(
+                    zones.zone_with_clock(name, first, device),
+                    Some(cal_core::ClockMatch::NoZone),
+                    "{name}"
+                );
+            }
+        }
+        let master = |name: &str| {
+            format!(
+                "BEGIN:VEVENT\r\nUID:m-1\r\nDTSTART;TZID={name}:20260105T190000\r\n\
+RRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:VEVENT\r\n"
+            )
+        };
+        // Aperio's Mondays at 01:00 UTC; on the definition, Sunday 19:00.
+        let at = |month, day, hour| Utc.with_ymd_and_hms(2026, month, day, hour, 0, 0).unwrap();
         assert_eq!(
-            zones.zone_with_clock("Alt Mexiko", first, None),
-            Some(cal_core::ClockMatch::NoZone)
-        );
-        let master = "BEGIN:VEVENT\r\nUID:m-1\r\n\
-DTSTART;TZID=Alt Mexiko:20260105T090000\r\n\
-RRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n";
-        let mint = |slot| mint_recurrence_id(master, slot, "\r\n", &zones);
-        // Winter: Aperio's 15:00 UTC is the definition's 09:00.
-        assert_eq!(
-            mint(Utc.with_ymd_and_hms(2026, 2, 2, 15, 0, 0).unwrap()),
-            Ok("RECURRENCE-ID;TZID=Alt Mexiko:20260202T090000\r\n".to_string())
-        );
-        // Summer: 15:00 UTC is 10:00 there, and the master has none at 10:00.
-        assert_eq!(
-            mint(Utc.with_ymd_and_hms(2026, 5, 4, 15, 0, 0).unwrap()),
+            mint_recurrence_id(&master("Alt Mexiko"), at(1, 19, 1), "\r\n", &mexico),
             Err(SlotRefusal::UnknownZone("Alt Mexiko".into()))
+        );
+        // On UTC in winter: Monday 19:00 on both.
+        assert_eq!(
+            mint_recurrence_id(&master("Alt London"), at(2, 2, 19), "\r\n", &london),
+            Ok("RECURRENCE-ID;TZID=Alt London:20260202T190000\r\n".to_string())
+        );
+        // In summer the definition shows Aperio's 19:00 UTC as 20:00.
+        assert_eq!(
+            mint_recurrence_id(&master("Alt London"), at(5, 4, 19), "\r\n", &london),
+            Err(SlotRefusal::UnknownZone("Alt London".into()))
         );
     }
 
