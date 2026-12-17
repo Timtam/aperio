@@ -766,8 +766,8 @@ impl SyncScheduler {
         backoff_duration(base, self.consecutive_failures())
     }
 
-    /// Wake the background loop. Used by the `configure_sync_adapter`
-    /// command so a fresh adapter triggers an immediate first round
+    /// Wake the background loop. Used by `select_sync_account` and the
+    /// onboarding commands so a fresh adapter triggers an immediate first round
     /// without the user having to click `sync_now` manually.
     pub fn kick(&self) {
         self.kick.notify_one();

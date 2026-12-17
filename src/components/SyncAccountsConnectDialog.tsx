@@ -24,7 +24,7 @@ import { Modal } from './Modal';
 /**
  * "Konten verbinden" wizard (DESIGN.md §19.11 step 8).
  *
- * After a successful `accept_remote_dataset` on a fresh device,
+ * After a successful `accept_remote_dataset_values` on a fresh device,
  * the snapshot has populated the `accounts` table — but the OS
  * keychain on this device is empty, so every external adapter is
  * unreachable until the user re-attaches credentials. Secrets are

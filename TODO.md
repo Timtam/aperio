@@ -1404,25 +1404,21 @@ ohne Qualität oder Funktionen zu verlieren. Kartierung wf_4d5af00b-6e7
 von den Prüfern berichtigt, weil Teile doch noch gebraucht werden. Zusammen
 etwa 11.000 bis 12.500 Zeilen, knapp 2 % des Projekts. Toni wählte: alle
 Pakete, je ein PR, mit Prüfrunden nach der Abbruchregel; der Plan der Prüfer
-gilt, nicht der erste Entwurf der Kartierer. Paket A ist gebaut (siehe
-Erledigt).
+gilt, nicht der erste Entwurf der Kartierer. Die Pakete A und B sind gebaut
+(siehe Erledigt).
 
-- [ ] **B · Alter Weg für Sync-Ziele** (etwa 1.300 Zeilen). Der Desktop
-      schickt über `configure_sync_adapter` nur noch „trennen“. Weg: die
-      getippte `SyncAdapterConfig` mit `build_adapter`, `preview_sync_target`,
-      `accept_remote_dataset`, `adopt_local_dataset`, die Dropbox- und
-      Drive-Anmeldung von früher und `get_pinned_sftp_host_key`; dazu die
-      Handy-Hälfte (`SyncAdapterConfig` in `mobile/src/api/sync.ts` und ihre
-      Brücken). Bleibt: `open_sync_plugin` und `HostSyncPlugins` (sie tragen
-      die Konto-Wege), `connect_err`, `probe_activate_and_persist`.
 - [ ] **C · Übernahme der Sync-Einstellungen von vor August**
       (`sync.adapter.*`, etwa 1.000 bis 1.500 Zeilen). Toni: entfernen; ein
       Gerät, das seit August nicht lief, verbindet sein Sync-Ziel neu, seine
       Daten bleiben. Bleibt: was `connect.rs` aus `migrate.rs` holt
       (`account_kind_for`, `credential_routes`, `name_from`, `name_source`,
       `schema_field_for`, `stored_kind_for`) und `FakeSecrets`. Mit weg:
-      `complete_sync_oauth_json` samt Brücke (die Suche meldet es schon als
-      ungerufen) und der `PREF_ADAPTER_KIND`-Blick in `is_fresh_instance`.
+      der `PREF_ADAPTER_KIND`-Blick in `is_fresh_instance` und in cal-ffi der
+      letzte getippte Weg, `configure_sync_adapter_json` mit
+      `ConfigureSyncRequest` und `build_plain_sync_adapter` (seit Paket B
+      ohne Brücke). Viele Host-Tests richten damit ihr Sync-Ziel ein; sie
+      nehmen dann `adopt_local_dataset_values_json` mit dem eingebauten
+      Speicher (`remote_root`).
 - [ ] **E · EWS-Altlasten** (etwa 1.000 Zeilen): der Leseweg über
       FindItem und CalendarView, den nur seine Tests erreichen, und die zwei
       abgeschalteten Testgeneratoren fertiger Live-Runden.
@@ -6336,6 +6332,21 @@ Entschieden (Toni, 2026-11-01):
   `scripts/scout-unused.mjs` (`npm run scout:unused`), die Suche hinter der
   Kartierung, ohne neue Pakete; sie sucht zusätzlich Brücken, die kein JS
   ruft.
+- [x] **B · Alter Weg für Sync-Ziele.**
+  ↳ Gebaut 2026-12-17 (chore/cleanup-b-typed-sync-path, auf A gestapelt).
+  Der Desktop trennt jetzt über `disconnect_sync`, wie das Handy; weg sind
+  die getippte `SyncAdapterConfig` mit `build_adapter`, die drei getippten
+  Einrichtungs-Befehle (`preview_sync_target`, `accept_remote_dataset`,
+  `adopt_local_dataset`), die Dropbox- und Drive-Anmeldung von früher und
+  `get_pinned_sftp_host_key`. Am Handy weg: `SyncAdapterConfig`,
+  `configureSyncAdapter`, die getippten Einrichtungs-Hüllen, `beginOauth`,
+  sechs Brücken und in cal-ffi `preview_sync_target_json`,
+  `accept_remote_dataset_json`, `adopt_local_dataset_json`,
+  `begin_oauth_json` und `complete_sync_oauth_json`. Ihre Tests prüfen
+  jetzt dasselbe über die Formular-Wege (verschlüsselter Beitritt,
+  Passwortwechsel, leeres und volles Ziel) und rufen die Anmeldeseite der
+  Plugins direkt. Geblieben, wie die Prüfer sagten: `open_sync_plugin`,
+  `HostSyncPlugins`, `connect_err`, `probe_activate_and_persist`.
 
 #### B8 · Das macOS-Artefakt ist ein Entwicklungs-Build `[x]` — erledigt
 Erledigt 2026-11-09 (#167), wie unten vorgeschlagen: Feature

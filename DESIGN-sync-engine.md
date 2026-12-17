@@ -39,7 +39,7 @@ Das **Modell** (`sync-core`) und die **Sync-Adapter** (WebDAV/SFTP/FTP/Dropbox/G
 ### 2.2 Bleibt in `src-tauri` (App-Glue)
 
 - **`SyncScheduler`** (`event_log/scheduler.rs`) — `tokio::select!`-Loop (periodisch + Mutations-Debounce) + `app.emit(...)`. Runtime-/UI-spezifisch; **Mobile bekommt einen eigenen Treiber** (Vordergrund + `BGTaskScheduler`/`WorkManager`).
-- **Tauri-Commands** (`commands/sync.rs`: `configure_sync_adapter`, `sync_now`, `get_sync_status`, `set_sync_interval`, OAuth/Host-Key-Flows …) — die IPC-Oberfläche; Mobile hat ein natives Pendant.
+- **Tauri-Commands** (`commands/sync.rs`: `select_sync_account`, `disconnect_sync`, `sync_now`, `get_sync_status`, `set_sync_interval`, Host-Key-Flows …) — die IPC-Oberfläche; Mobile hat ein natives Pendant.
 - **Wiring** (`lib.rs` `.setup()`, Tauri-`State`).
 - **`secrets.rs`** (Keyring) — bleibt, aber hinter dem `SecretStore`-Trait.
 - Die `user_prefs`/Repos bleiben als **Implementierungsdetail** des Desktop-`SyncStore`.

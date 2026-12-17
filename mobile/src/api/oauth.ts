@@ -86,20 +86,6 @@ export async function reconnectOAuthAccount(
   return { kind: 'connected', account: reconnected };
 }
 
-// ── Sync-target OAuth (Dropbox / Google Drive) ───────────────────────────────
-// Same begin → native auth session → complete dance as the account flow, but the
-// complete stores the refresh token in the adapter's keychain slot instead of
-// creating an account. The caller then calls configureSyncAdapter to activate.
-
-export type SyncOAuthProvider = 'dropbox' | 'googledrive';
-
-export interface SyncOAuthConnectInput {
-  provider: SyncOAuthProvider;
-  clientId: string;
-  /** Dropbox: optional (PKCE public app). Google Drive: required. */
-  clientSecret?: string;
-}
-
 /** Expo's `Linking.parse` types query values as `string | string[] | undefined`
  *  (a key can repeat); take the first for the single-valued OAuth params. */
 function firstString(

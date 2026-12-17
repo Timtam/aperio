@@ -12,15 +12,15 @@
 //! [device boots, has zero or some local data]
 //!         │
 //!         ▼
-//! configure_sync_adapter → preview_sync_target(config)
+//! preview_sync_target_values(kind, values)
 //!         │
-//!         ├── empty remote ─────► adopt_local_dataset
+//!         ├── empty remote ─────► adopt_local_dataset_values
 //!         │                       (push our state up — we become
 //!         │                        device 1 of N)
 //!         │
 //!         └── existing remote ──► UI asks the user:
-//!                                 "Datensatz übernehmen" → accept_remote_dataset
-//!                                 "Neu beginnen"           → adopt_local_dataset
+//!                                 "Datensatz übernehmen" → accept_remote_dataset_values
+//!                                 "Neu beginnen"           → adopt_local_dataset_values
 //!                                                            (with overwrite warning)
 //! ```
 //!

@@ -416,7 +416,7 @@ class CalFfiModule : Module() {
 
     meetingFunctions()
 
-    oauthFunctions()
+    e2eFunctions()
 
     onboardingFunctions()
 
@@ -1405,30 +1405,8 @@ class CalFfiModule : Module() {
     }.runOnQueue(writeScope)
   }
 
-  /** Lifted out of `definition()` — see the note there. OAuth, sync-target OAuth and end-to-end encryption. */
-  private fun ModuleDefinitionBuilder.oauthFunctions() {
-    // ─── OAuth (host-driven; mobile opens authorize_url in a native session) ──
-    // beginOauthJson runs the pure authorize phase (no network) → returns
-    // {authorize_url, pkce_verifier, state}. complete (network exchange + account
-    // creation) follows in a later phase.
-
-    AsyncFunction("beginOauthJson") { pluginId: String, argsJson: String ->
-      hostCoded {
-        host.beginOauthJson(pluginId, argsJson)
-      }
-    }
-
-    // ─── Sync-target OAuth (Dropbox / Google Drive) ───────────────────────────
-    // completeSyncOauthJson exchanges the redirect's code for tokens (network)
-    // and stores the refresh token in the adapter's keychain slot; the JS layer
-    // then calls configureSyncAdapterJson({kind:"dropbox"|"googledrive", …}).
-
-    AsyncFunction("completeSyncOauthJson") { pluginId: String, requestJson: String ->
-      hostCoded {
-        host.completeSyncOauthJson(pluginId, requestJson)
-      }
-    }.runOnQueue(slowScope)
-
+  /** Lifted out of `definition()` — see the note there. End-to-end encryption. */
+  private fun ModuleDefinitionBuilder.e2eFunctions() {
     // ─── E2E sync encryption (§19.7) ──────────────────────────────────────────
     // enableSyncEncryptionJson turns on E2E for the configured target (mint key,
     // write the encrypted dataset, encrypt every subsequent round).
@@ -1460,12 +1438,8 @@ class CalFfiModule : Module() {
   /** Lifted out of `definition()` — see the note there. */
   private fun ModuleDefinitionBuilder.syncFunctions() {
     // ─── Sync (full desktop peer: same engine, statically-embedded adapters) ──
-    // configure sets the active sync target; sync_now runs a round + returns the
-    // report; a thrown StoreException rejects the JS promise.
-
-    AsyncFunction("configureSyncAdapterJson") { configJson: String ->
-      hostCoded { host.configureSyncAdapterJson(configJson) }
-    }.runOnQueue(slowScope)
+    // sync_now runs a round + returns the report; a thrown StoreException
+    // rejects the JS promise.
 
     // The sync SCREEN's verb: point this device at an account it already has.
     // Probes the target before it commits, so it belongs on the slow queue with
@@ -1948,30 +1922,17 @@ class CalFfiModule : Module() {
   /** Lifted out of `definition()` — see the note there. */
   private fun ModuleDefinitionBuilder.onboardingFunctions() {
     // ─── Onboarding: preview + join an existing dataset (§19.11) ──────────────
-    // previewSyncTargetJson reads the target's meta.json WITHOUT committing →
-    // {kind: empty | existing, …}. acceptRemoteDatasetJson joins an existing
-    // dataset (deriving the E2E key from the passphrase when it's encrypted).
-
-    AsyncFunction("previewSyncTargetJson") { configJson: String ->
-      hostCoded { host.previewSyncTargetJson(configJson) }
-    }.runOnQueue(slowScope)
+    // previewSyncTargetValuesJson reads the target's meta.json WITHOUT
+    // committing → {kind: empty | existing, …}. acceptRemoteDatasetValuesJson
+    // joins an existing dataset (deriving the E2E key from the passphrase when
+    // it's encrypted); adoptLocalDatasetValuesJson initialises a FRESH one (the
+    // unified Connect button's empty-target path), optionally enabling E2E at
+    // creation. Both commit to an ACCOUNT ROW plus this device's pointer.
 
     AsyncFunction("previewSyncTargetValuesJson") { requestJson: String ->
       hostCoded { host.previewSyncTargetValuesJson(requestJson) }
     }.runOnQueue(slowScope)
 
-    AsyncFunction("acceptRemoteDatasetJson") { configJson: String, deviceName: String?, passphrase: String? ->
-      hostCoded { host.acceptRemoteDatasetJson(configJson, deviceName, passphrase) }
-    }.runOnQueue(slowScope)
-
-    // adoptLocalDatasetJson initialises a FRESH dataset (the unified Connect
-    // button's empty-target path), optionally enabling E2E at creation.
-    AsyncFunction("adoptLocalDatasetJson") { configJson: String, deviceName: String?, passphrase: String? ->
-      hostCoded { host.adoptLocalDatasetJson(configJson, deviceName, passphrase) }
-    }.runOnQueue(slowScope)
-
-    // The same two answers, asked with the shared schema form's own values, and
-    // committing to an ACCOUNT ROW rather than to device-local preferences.
     AsyncFunction("acceptRemoteDatasetValuesJson") { requestJson: String, deviceName: String?, passphrase: String? ->
       hostCoded { host.acceptRemoteDatasetValuesJson(requestJson, deviceName, passphrase) }
     }.runOnQueue(slowScope)

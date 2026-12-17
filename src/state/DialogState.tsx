@@ -476,7 +476,7 @@ export interface DialogStateValue {
    *  user clicks Fortfahren → resume command → latch clears. */
   openSyncStaleResume: (snapshotAt: string) => void;
   /** §19.11 step 8 — "Konten verbinden" wizard. Opened by the
-   *  SyncPanel right after a successful `accept_remote_dataset`
+   *  SyncPanel right after a successful `accept_remote_dataset_values`
    *  when the snapshot brought in account rows that don't yet
    *  have their secrets on this device. The dialog walks the
    *  user through re-attaching credentials per account. */

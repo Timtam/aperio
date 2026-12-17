@@ -157,14 +157,6 @@ export const setAccountSecret = async (
   scheduleBackgroundPush();
 };
 
-// ── OAuth (host-driven two-phase flow around a native auth session) ──────────
-// Desktop runs OAuth via the plugin's loopback+browser dance; mobile can't, so
-// the Host drives it in two phases and the JS layer opens the consent URL in a
-// native auth session. Mirrors the desktop `connect_google_account` /
-// `connect_microsoft_account` tail (the Host's complete step does the exchange +
-// row + keychain + adapter registration). See `./oauth.ts` for the orchestrator.
-
-
 // ── Schema-driven accounts ──────────────────────────────────────────────────
 //
 // The generic path: an adapter declares its connect form in its `plugin.json`
@@ -356,27 +348,13 @@ export const completeAccountReconnect = async (
     await CalFfi.completeAccountReconnectJson(accountId, JSON.stringify(request)),
   ) as Account;
 
-/** The authorize-phase result from {@link beginOauth}: the Host built the consent
- *  URL + PKCE verifier + CSRF state (pure, no network). The caller opens
- *  `authorize_url` in a native auth session and replays `pkce_verifier`/`state`
- *  into {@link completeOauth}. */
+/** The authorize-phase result from {@link beginAccountOauth} or
+ *  {@link beginAccountReconnect}: the Host built the consent URL + PKCE verifier
+ *  + CSRF state (pure, no network). The caller opens `authorize_url` in a native
+ *  auth session and replays `pkce_verifier`/`state` into {@link connectAccount}
+ *  or {@link completeAccountReconnect}. */
 export interface OAuthAuthorize {
   authorize_url: string;
   pkce_verifier: string;
   state: string;
 }
-
-/** Begin a host-driven OAuth flow for a SYNC target (Dropbox, Google Drive).
- *
- *  Accounts do not come through here: they go through
- *  {@link beginAccountOauth} or {@link beginAccountReconnect}, which take the
- *  adapter kind or the account id and read the client out of its declaration.
- *  `args` carries the begin inputs the sync plugin expects. Pure (no network):
- *  returns the authorize URL plus the PKCE verifier and state. */
-export const beginOauth = async (
-  pluginId: string,
-  args: Record<string, string>,
-): Promise<OAuthAuthorize> =>
-  JSON.parse(
-    await CalFfi.beginOauthJson(pluginId, JSON.stringify(args)),
-  ) as OAuthAuthorize;
