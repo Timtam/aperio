@@ -120,8 +120,8 @@ export function SyncPanel() {
   const [adoptRemotePpDraft, setAdoptRemotePpDraft] = useState('');
   const [busyAdoptRemote, setBusyAdoptRemote] = useState(false);
   const [adoptRemoteError, setAdoptRemoteError] = useState<string | null>(null);
-  // Compact non-secret summary of the persisted adapter config. `null` when no
-  // adapter is configured (the form takes over).
+  // The account this device syncs through, for the compact card. `null` when
+  // it points at none (the picker takes over).
   const [adapterSummary, setAdapterSummary] =
     useState<SyncAdapterSummary | null>(null);
 
@@ -720,9 +720,10 @@ export function SyncPanel() {
       {/* §19.9 detailed Sync-Protokoll. Always rendered. */}
       <SyncProtocolSection headingId={protocolHeadingId} />
 
-      {/* Disconnect drops the account row, its device-local half and its
-          credentials — everything except the dataset's encryption key. The
-          message says so, because "you can reconnect with one tap" is what
+      {/* Disconnect drops a sync-only account with its device-local half and
+          its credentials; the built-in store and an account that also holds
+          calendars stay. The dataset's encryption key stays either way. The
+          message says which, because "you can reconnect with one tap" is what
           this used to promise and it has not been true since the target became
           an account. Focus opens on Cancel. */}
       <ConfirmDialog
@@ -730,7 +731,11 @@ export function SyncPanel() {
         onClose={() => setConfirmDisconnect(false)}
         onConfirm={() => void onDisconnect()}
         title={t('dialogs.settings.sync.adapterDisconnect')}
-        message={t('dialogs.settings.sync.adapterDisconnectConfirm')}
+        message={t(
+          adapterSummary && !adapterSummary.removes_account
+            ? 'dialogs.settings.sync.adapterDisconnectConfirmKeep'
+            : 'dialogs.settings.sync.adapterDisconnectConfirm',
+        )}
         confirmLabel={t('dialogs.settings.sync.adapterDisconnect')}
       />
     </div>

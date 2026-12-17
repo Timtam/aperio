@@ -1173,6 +1173,7 @@
         "protocolCleared": "Sync protocol cleared.",
         "adapterDisconnect": "Disconnect",
         "adapterDisconnectConfirm": "Disconnect this sync target? Syncing stops on this device, and the account is removed from it along with its credentials. The dataset's end-to-end encryption key is kept.",
+        "adapterDisconnectConfirmKeep": "Disconnect this sync target? Syncing stops on this device. The account itself stays, and so does the dataset's end-to-end encryption key.",
         "adapterDisconnected": "Sync target disconnected.",
         "adapterConnecting": "Connecting …",
         "deviceName": "Device name",

@@ -11,7 +11,7 @@
 //!
 //!   1. **E2E must be on.** Checked against `PREF_E2E_ENABLED`, the local
 //!      mirror of `meta.json.e2e_enabled` (the same flag
-//!      `build_adapter_from_prefs` uses to decide whether to wrap the
+//!      `sync_target::build_selected` uses to decide whether to wrap the
 //!      adapter in `EncryptingAdapter` on the next push). When it's off,
 //!      nothing is emitted — credentials stay device-local.
 //!   2. **Slot must be syncable.** Only `password` / `refresh_token` /

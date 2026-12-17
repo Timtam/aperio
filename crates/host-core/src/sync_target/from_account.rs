@@ -1,9 +1,7 @@
 //! Building the sync adapter from an account row.
 //!
-//! The other half of this module builds it from twenty preference keys and
-//! seven keychain pseudo-accounts, with a six-arm match that knows what a
-//! WebDAV URL is and what an SFTP port is. This one knows none of that. It
-//! takes the account the user chose, asks the plugin's own schema which of its
+//! Nothing here knows what a WebDAV URL is or what an SFTP port is. It takes
+//! the account the user chose, asks the plugin's own schema which of its
 //! values are secret and which stay on this device, merges them the same way
 //! every other account is merged, and opens the instance.
 //!
@@ -14,9 +12,7 @@
 //! internet, a desktop over a share on the same network — and a phone may not
 //! sync at all while still holding every account. So the account rows travel
 //! and the CHOICE does not: [`PREF_SELECTED_ACCOUNT`] is a device-local
-//! preference holding an account id, which is exactly the shape the old
-//! `sync.adapter.kind` had. Nothing about that idea changes; only what the
-//! value points at.
+//! preference holding an account id.
 //!
 //! ## What is deliberately NOT here
 //!
@@ -52,9 +48,8 @@ pub const PREF_SELECTED_ACCOUNT: &str = "sync.accountId";
 ///
 /// Two calls rather than one, because resolving and opening happen at different
 /// moments: the schema is needed to assemble the config, and opening is what
-/// the config is for. Kept as a trait for the same reason [`super::PluginOpener`]
-/// is one — the two hosts reach their manager differently, and this module
-/// should not know either shape.
+/// the config is for. A trait because the two hosts reach their manager
+/// differently, and this module should not know either shape.
 pub trait SyncPlugins {
     /// The plugin serving `adapter_kind`, as its id and its account schema.
     ///
@@ -82,9 +77,10 @@ pub trait SyncPlugins {
 ///
 /// The distinction only matters to a caller that WRITES on the strength of the
 /// answer, which is why it is a second function rather than a change to the one
-/// below. The migration is that caller: it writes the pointer when this device
-/// has none, and a locked database read as "none" would move where an existing
-/// device syncs — silently, and against a choice the user made.
+/// below. [`super::connect`] and [`super::disconnect`] are those callers: a
+/// locked database read as "none" would make the first create a second account
+/// and leave the one this device syncs through unreferenced, and the second
+/// report success while the pointer stayed.
 pub(super) fn selected_account_id_result(
     prefs: &UserPrefsRepo<'_>,
 ) -> UserPrefsResult<Option<String>> {
@@ -333,12 +329,8 @@ pub fn build_selected(
 ) -> Result<Arc<dyn SyncAdapter>, Unbuildable> {
     let id = selected_account_id(prefs).ok_or(Unbuildable::NotConfigured)?;
     // A chosen account that no longer exists is REPORTED, not read as "this
-    // device has not configured anything". The two used to be the same answer,
-    // and that is what let a caller fall through to the legacy preferences: a
-    // user who disconnected, whose account row was deleted and whose old
-    // `sync.adapter.*` values were still on disk, came back up on the target
-    // they had just moved off. The pointer is not stale here — it is a choice
-    // whose subject was deleted, which is a fault worth naming.
+    // device has not configured anything": it is a choice whose subject was
+    // deleted, which is a fault worth naming.
     let account = accounts
         .get(&id)
         .ok()
@@ -348,7 +340,7 @@ pub fn build_selected(
         })?;
 
     let plain = from_account(&account, prefs, secrets, pins, plugins)?;
-    if !super::e2e_enabled(prefs) {
+    if !super::build::e2e_enabled(prefs) {
         return Ok(plain);
     }
     let key = super::build::e2e_key(secrets).ok_or(Unbuildable::MissingCredential {
@@ -612,10 +604,10 @@ mod tests {
     ///
     /// A caller that is about to BUILD may treat a failed read as "nothing
     /// chosen" — it writes nothing, and the next launch reads again. A caller
-    /// that is about to WRITE may not: the migration decides whether to point
-    /// this device somewhere on the strength of this answer, and "nobody chose"
-    /// from a database that would not say moves a working sync onto another
-    /// target with nothing to show for it.
+    /// that is about to WRITE may not: connect decides whether to reuse the row
+    /// this device syncs through on the strength of this answer, and "nobody
+    /// chose" from a database that would not say leaves that row unreferenced
+    /// next to a new one.
     #[test]
     fn an_unreadable_pointer_is_an_error_for_a_caller_that_writes() {
         let db = DbHandle::open_in_memory().unwrap();
@@ -650,9 +642,8 @@ mod tests {
 
     /// A pointer at a deleted account is its own answer.
     ///
-    /// It must not read as "nothing configured": that is the answer a caller
-    /// falls back to the legacy preferences on, and this device chose an
-    /// account precisely to stop consulting them.
+    /// It must not read as "nothing configured": the start-up log has to say
+    /// that the user's choice was deleted, not that nobody chose.
     #[test]
     fn a_pointer_to_a_deleted_account_reports_rather_than_reading_as_unconfigured() {
         let db = DbHandle::open_in_memory().unwrap();

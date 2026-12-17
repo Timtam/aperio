@@ -121,37 +121,21 @@ fn guards_active_sync(
     active_sync_kind(db).is_some_and(|active| kinds.contains(&active))
 }
 
-/// The sync target this device is actually using, as an adapter kind.
+/// The sync target this device is actually using, as an adapter kind: the
+/// kind of the account it points at.
 ///
-/// Asks the account first, because that is where the answer now lives, and
-/// falls back to the legacy preference for a device that has not connected
-/// since. Reading only the preference is what silently disarmed this guard:
-/// connecting retires that key, so on any device that had connected, the kind
-/// read as "nothing configured" and the user could disable, upgrade or
-/// uninstall the very plugin their sync depends on. The next launch would come
-/// up not syncing, with a log line and nothing else.
+/// Without this guard the user could disable, upgrade or uninstall the very
+/// plugin their sync depends on, and the next launch would come up not
+/// syncing, with a log line and nothing else.
 fn active_sync_kind(db: &host_core::db::SharedConn) -> Option<String> {
     let prefs = host_core::user_prefs::UserPrefsRepo::new(db);
-    if let Some(id) = host_core::sync_target::selected_account_id(&prefs) {
-        return host_core::accounts::AccountsRepo::new(db)
-            .get(&id)
-            .ok()
-            .flatten()
-            .map(|account| account.adapter_kind.as_str().to_string());
-    }
-    prefs
-        .get(PREF_ADAPTER_KIND)
+    let id = host_core::sync_target::selected_account_id(&prefs)?;
+    host_core::accounts::AccountsRepo::new(db)
+        .get(&id)
         .ok()
         .flatten()
-        .filter(|s| !s.is_empty())
+        .map(|account| account.adapter_kind.as_str().to_string())
 }
-
-/// `user_prefs` key naming the currently-configured sync
-/// adapter family. Duplicated from `commands/sync.rs`'s
-/// `PREF_ADAPTER_KIND` constant on purpose — keeping the
-/// guard self-contained avoids dragging the sync module into
-/// this command's dependency surface.
-const PREF_ADAPTER_KIND: &str = "sync.adapter.kind";
 
 /// Frontend-facing snapshot of one loaded plugin. Mirrors the
 /// `plugin.json` manifest fields the Settings panel renders +

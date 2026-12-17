@@ -97,10 +97,12 @@ fn main() -> Result<()> {
     let accounts = load_accounts(&db)?;
     let prefs = load_sync_prefs(&db)?;
 
-    // Sync targets are not accounts. They live in device-local prefs under
-    // `sync.adapter.<name>.*` and keep their credential in a keychain
-    // pseudo-account — deliberately divorced from any account row, so nothing
-    // in the accounts table points at them.
+    // A sync target from before August was not an account. It lived in
+    // device-local prefs under `sync.adapter.<name>.*` and kept its credential
+    // in a keychain pseudo-account, divorced from any account row. Aperio no
+    // longer reads those, but they stay on the device, and on one that never
+    // moved off them they are the only copy of the credential its user needs
+    // to connect the target again. The encryption key still lives this way.
     //
     // These ids are listed rather than derived from the pref keys, because
     // deriving them silently missed the two that matter most. `sync.adapter.e2e`
@@ -110,7 +112,8 @@ fn main() -> Result<()> {
     // is precisely the workflow this tool exists to make safe.
     // `sync.adapter.sftp.key` is a level deeper than the split produced.
     //
-    // Mirrors the *_SECRET_ACCOUNT constants in src-tauri/src/commands/sync.rs.
+    // `host_core::sync_target::SECRET_ACCOUNT_E2E` is the one Aperio still
+    // reads; the others are what builds before August wrote.
     const SYNC_SECRET_ACCOUNTS: &[&str] = &[
         "sync.adapter.webdav",
         "sync.adapter.sftp",

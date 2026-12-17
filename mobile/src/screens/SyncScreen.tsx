@@ -211,7 +211,11 @@ export default function SyncScreen() {
   const onDisconnect = useCallback(() => {
     Alert.alert(
       t('dialogs.settings.sync.adapterDisconnect'),
-      t('dialogs.settings.sync.adapterDisconnectConfirm'),
+      t(
+        adapterSummary && !adapterSummary.removes_account
+          ? 'dialogs.settings.sync.adapterDisconnectConfirmKeep'
+          : 'dialogs.settings.sync.adapterDisconnectConfirm',
+      ),
       [
         { text: t('mobile.cancel'), style: 'cancel' },
         {
@@ -248,7 +252,7 @@ export default function SyncScreen() {
         },
       ],
     );
-  }, [announce, refresh, t, errorMessage]);
+  }, [adapterSummary, announce, refresh, t, errorMessage]);
 
   const runSync = useCallback(async () => {
     setError(null);

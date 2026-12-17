@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 /// `user_prefs` key under which the device id is stored.
 ///
 /// Living next to the other `sync.*` prefs (`sync.intervalMinutes`,
-/// `sync.adapter`, etc.) keeps the namespace coherent.
+/// `sync.accountId`, etc.) keeps the namespace coherent.
 pub const DEVICE_ID_PREF_KEY: &str = "sync.deviceId";
 
 /// Opaque per-install identifier.

@@ -212,9 +212,9 @@ export function SyncTargetAccountPicker({
     }, [reload]),
   );
 
-  // And whenever the chosen target moves. Disconnect DELETES the account row it
-  // pointed at, and it happens on this screen — which is already focused, so
-  // the effect above never fires for it. Without this the list would go on
+  // And whenever the chosen target moves. Disconnect deletes a sync-only
+  // account row it pointed at, and it happens on this screen — which is
+  // already focused, so the effect above never fires for it. Without this the list would go on
   // offering a row that is not there any more.
   useEffect(() => {
     void reload();

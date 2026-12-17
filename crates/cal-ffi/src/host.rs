@@ -90,42 +90,26 @@ use sync_core::{
 use sync_engine::{EventLogWriter, SecretError, SecretSlot, SecretStore, SyncOrchestrator};
 use vc_core::NewMeeting;
 
-/// Non-secret summary of the configured sync target — its kind plus a human
-/// "detail" string (user@url / host:port/path / folder), for the Settings
-/// "connected" card. Serializes to `null` (Option::None) when nothing is
-/// configured. Mirrors the desktop `SyncAdapterSummary`.
+/// The account this device syncs through, for the Settings "connected" card.
+/// Serializes to `null` (Option::None) when it points at no account, or at one
+/// that is gone. Mirrors the desktop `SyncAdapterSummary`.
 #[derive(serde::Serialize)]
 struct SyncAdapterSummary {
-    kind: String,
+    /// The account's display name.
     detail: String,
-    /// The account row this device syncs through, when it syncs through one.
-    ///
-    /// `None` on a device still reading the legacy `sync.adapter.*`
-    /// preferences. The sync settings need the ID rather than the name: they
-    /// render a list of the accounts that could hold the dataset and have to
-    /// mark the one that does — and two accounts may legitimately carry the
-    /// same display name.
-    account_id: Option<String>,
+    /// The account row this device syncs through. The sync settings need the
+    /// ID rather than the name: they render a list of the accounts that could
+    /// hold the dataset and have to mark the one that does, and two accounts
+    /// may legitimately carry the same display name.
+    account_id: String,
+    /// Whether disconnecting deletes the account, so the question before it
+    /// can say so: false for the built-in store and for an account that also
+    /// holds calendars.
+    removes_account: bool,
 }
-/// Plugin ids of the statically-embedded sync adapters this host configures.
 /// The sync-target names, owned by `host_core::sync_target` so this host and
-/// the other one cannot drift apart. Aliased where the local spelling differed,
-/// which keeps this commit to the declarations themselves.
-use host_core::sync_target::{
-    is_unconfigured, PLUGIN_ID_DROPBOX, PLUGIN_ID_FTP, PLUGIN_ID_GOOGLEDRIVE, PLUGIN_ID_SFTP,
-    PLUGIN_ID_WEBDAV, PREF_ADAPTER_KIND, PREF_DROPBOX_PATH, PREF_FTP_HOST, PREF_FTP_PATH,
-    PREF_FTP_PORT, PREF_FTP_USER, PREF_GOOGLEDRIVE_FOLDER_NAME, PREF_LOCAL_PATH, PREF_SFTP_HOST,
-    PREF_SFTP_PATH, PREF_SFTP_PORT, PREF_SFTP_USER, PREF_WEBDAV_URL, PREF_WEBDAV_USER,
-    SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT,
-};
-// The per-kind credential pseudo-accounts are gone from this file. Nothing here
-// reads or writes a credential by its legacy address any more: `stored_secret`
-// knows where it lives.
-
-// Imported below with the other five rather than declared here. It was the
-// one this host still spelled out for itself — the same string today, and a
-// second place for it to stop being the same tomorrow.
-use host_core::sync_target::PLUGIN_ID_LOCAL as PLUGIN_ID_SYNC_LOCAL;
+/// the other one cannot drift apart.
+use host_core::sync_target::{PLUGIN_ID_SFTP, SECRET_ACCOUNT_E2E as E2E_SECRET_ACCOUNT};
 
 /// Why a sync target could not be built from a form, in a shape the phone can
 /// act on.
@@ -639,65 +623,6 @@ struct CreateEventRequest {
     /// `CreateEventRequest`. Absent from older callers.
     #[serde(default)]
     use_calendar_defaults: bool,
-}
-
-/// Configure-sync request for [`Host::configure_sync_adapter_json`], the typed
-/// form the desktop no longer has (it goes with TODO B16, package C). Each kind
-/// reads its own subset of the optional fields:
-///   - `local`  → `path` (filesystem path).
-///   - `webdav` → `url` + `user` + `password` (password optional; omit/empty
-///                reuses the stored keychain secret).
-///   - `ftp`    → `host` + `port` + `user` + `path` + `mode` + `password`
-///                (same password-reuse contract).
-///   - `dropbox` / `googledrive` → `client_id` (+ Google's `client_secret`) +
-///                the dataset `path`/`folder_name`; the refresh token must
-///                already be in the keychain.
-///   - `sftp`   → `host` + `port` + `user` + `path` + `auth_method` and its
-///                password or key fields.
-#[derive(serde::Deserialize)]
-struct ConfigureSyncRequest {
-    kind: String,
-    /// `local` filesystem path / `ftp` remote path / `dropbox` base path.
-    #[serde(default)]
-    path: Option<String>,
-    /// `webdav` collection URL.
-    #[serde(default)]
-    url: Option<String>,
-    /// `webdav` / `ftp` username.
-    #[serde(default)]
-    user: Option<String>,
-    /// `webdav` / `ftp` password. Omitted or empty reuses the keychain secret
-    /// so URL/host edits don't require re-typing.
-    #[serde(default)]
-    password: Option<String>,
-    /// `ftp` host.
-    #[serde(default)]
-    host: Option<String>,
-    /// `ftp` port (defaults to 21 — explicit FTPS).
-    #[serde(default)]
-    port: Option<u16>,
-    /// `ftp` TLS mode: `"explicit"` (default), `"implicit"`, or `"plain"`.
-    #[serde(default)]
-    mode: Option<String>,
-    /// `dropbox` / `googledrive` OAuth client id.
-    #[serde(default)]
-    client_id: Option<String>,
-    /// `dropbox` (optional, PKCE public app) / `googledrive` (required) secret.
-    #[serde(default)]
-    client_secret: Option<String>,
-    /// `googledrive` dataset folder name.
-    #[serde(default)]
-    folder_name: Option<String>,
-    /// `sftp` auth method: `"password"` (default) or `"key"`.
-    #[serde(default)]
-    auth_method: Option<String>,
-    /// `sftp` key-auth: path to the private key file (on the device).
-    #[serde(default)]
-    key_path: Option<String>,
-    /// `sftp` key-auth: the key's passphrase. Omitted/empty reuses the stored
-    /// keychain secret (same contract as `password`).
-    #[serde(default)]
-    key_passphrase: Option<String>,
 }
 
 /// The mobile app's handle to the full on-device engine.
@@ -1216,8 +1141,9 @@ impl Host {
     }
 
     /// E2E gate for a freshly-built sync adapter, run between `test_connection`
-    /// and `orchestrator.configure` in every configure arm (the desktop's
-    /// `probe_activate_and_persist` does the same, src-tauri/src/commands/sync.rs). Inspect the
+    /// and `orchestrator.configure` wherever this device starts syncing through
+    /// a target (the desktop's `probe_activate_and_persist` does the same,
+    /// src-tauri/src/commands/sync.rs). Inspect the
     /// target's `meta.json`: when it's an end-to-end-encrypted dataset, wrap the
     /// adapter in `EncryptingAdapter` with this device's data key. We do NOT
     /// re-derive the key here (that needs the passphrase) — if the target is
@@ -1272,282 +1198,6 @@ impl Host {
         }
     }
 
-    /// Build the PLAIN (unwrapped) sync adapter described by `req`. Validates the
-    /// per-kind fields, resolves credentials (a non-empty inline value wins, else
-    /// the stored keychain secret — the keychain-reuse contract), constructs the
-    /// plugin init config, and opens the matching statically-embedded sync
-    /// plugin. Does NOT probe, persist, or activate: its one caller,
-    /// [`Self::configure_sync_adapter_json`], layers those on.
-    fn build_plain_sync_adapter(
-        &self,
-        req: &ConfigureSyncRequest,
-    ) -> Result<Arc<dyn SyncAdapter>, StoreError> {
-        // "The stored keychain secret" is no longer one fixed pseudo-account per
-        // kind. Once this device syncs through an account row the credential
-        // lives under that row's id, so the lookup goes through
-        // `sync_target::stored_secret`, which knows both places and which of
-        // them is the newer answer.
-        let shared = self.db.shared();
-        let held = |kind: &str, slot: SecretSlot| {
-            host_core::sync_target::stored_secret(
-                &UserPrefsRepo::new(&shared),
-                &AccountsRepo::new(&shared),
-                self.secret_store.as_ref(),
-                kind,
-                slot,
-            )
-        };
-        match req.kind.as_str() {
-            "local" => {
-                let path = req.path.as_deref().unwrap_or_default().trim();
-                if path.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "path".to_string(),
-                        detail: "sync path must not be empty".to_string(),
-                    });
-                }
-                let cfg = serde_json::json!({ "remote_root": path }).to_string();
-                open_sync_plugin(&self.plugin_manager, PLUGIN_ID_SYNC_LOCAL, cfg)
-            }
-            "webdav" => {
-                let url = req.url.as_deref().unwrap_or_default().trim();
-                if url.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "url".to_string(),
-                        detail: "WebDAV URL must not be empty".to_string(),
-                    });
-                }
-                let user = req.user.as_deref().unwrap_or_default().trim();
-                // Resolve the password: a non-empty request value wins (fresh
-                // connect / re-typed in Settings); otherwise reuse the stored
-                // keychain secret so URL-only edits don't require re-typing.
-                // Empty == "no auth".
-                let resolved_password = match req.password.as_deref().map(str::trim) {
-                    Some(p) if !p.is_empty() => Some(p.to_string()),
-                    _ => held("webdav", SecretSlot::Password),
-                };
-                let cfg = serde_json::json!({
-                    "url": url,
-                    "user": user,
-                    "password": resolved_password.unwrap_or_default(),
-                })
-                .to_string();
-                open_sync_plugin(&self.plugin_manager, PLUGIN_ID_WEBDAV, cfg)
-            }
-            "ftp" => {
-                let host = req.host.as_deref().unwrap_or_default().trim();
-                if host.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "host".to_string(),
-                        detail: "FTP host must not be empty".to_string(),
-                    });
-                }
-                let user = req.user.as_deref().unwrap_or_default().trim();
-                if user.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "user".to_string(),
-                        detail: "FTP user must not be empty".to_string(),
-                    });
-                }
-                let port = req.port.unwrap_or(21);
-                let path = req.path.as_deref().unwrap_or_default().trim();
-                let mode = req.mode.as_deref().unwrap_or("explicit").trim();
-                // The plugin re-validates + falls back to "explicit", but we
-                // reject obviously-wrong modes here for a clear field error.
-                if !matches!(mode, "implicit" | "explicit" | "plain") {
-                    return Err(StoreError::InvalidField {
-                        field: "mode".to_string(),
-                        detail: format!("unknown FTPS mode: {mode}"),
-                    });
-                }
-                // Same reuse contract as WebDAV, but FTP has no anonymous path
-                // in our model: a missing keychain secret is an auth error.
-                let resolved_password = match req.password.as_deref().map(str::trim) {
-                    Some(p) if !p.is_empty() => p.to_string(),
-                    _ => held("ftp", SecretSlot::Password).ok_or_else(|| StoreError::Auth {
-                        detail: "no FTP password configured".to_string(),
-                    })?,
-                };
-                let cfg = serde_json::json!({
-                    "host": host,
-                    "port": port,
-                    "user": user,
-                    "password": resolved_password,
-                    "path": path,
-                    "mode": mode,
-                })
-                .to_string();
-                open_sync_plugin(&self.plugin_manager, PLUGIN_ID_FTP, cfg)
-            }
-            "dropbox" => {
-                let client_id = req.client_id.as_deref().unwrap_or_default().trim();
-                if client_id.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "client_id".to_string(),
-                        detail: "Dropbox client_id must not be empty".to_string(),
-                    });
-                }
-                let client_secret = req.client_secret.as_deref().unwrap_or_default().trim();
-                let path = req.path.as_deref().unwrap_or_default().trim();
-                // The refresh token must already be stored for the target:
-                // `held` finds it in a legacy slot first, else on the row.
-                let refresh_token =
-                    held("dropbox", SecretSlot::RefreshToken).ok_or_else(|| StoreError::Auth {
-                        detail: "Dropbox sign-in required — no refresh token stored".to_string(),
-                    })?;
-                let cfg = serde_json::json!({
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "base_path": path,
-                    "refresh_token": refresh_token,
-                })
-                .to_string();
-                open_sync_plugin(&self.plugin_manager, PLUGIN_ID_DROPBOX, cfg)
-            }
-            "googledrive" => {
-                let client_id = req.client_id.as_deref().unwrap_or_default().trim();
-                if client_id.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "client_id".to_string(),
-                        detail: "Google Drive client_id must not be empty".to_string(),
-                    });
-                }
-                let client_secret = req.client_secret.as_deref().unwrap_or_default().trim();
-                // Google's token endpoint rejects exchanges without the secret,
-                // so it's required here too (unlike Dropbox's optional secret).
-                if client_secret.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "client_secret".to_string(),
-                        detail: "Google Drive client_secret must not be empty".to_string(),
-                    });
-                }
-                let folder_name = req.folder_name.as_deref().unwrap_or_default().trim();
-                let refresh_token =
-                    held("googledrive", SecretSlot::RefreshToken).ok_or_else(|| {
-                        StoreError::Auth {
-                            detail: "Google Drive sign-in required — no refresh token stored"
-                                .to_string(),
-                        }
-                    })?;
-                let cfg = serde_json::json!({
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "folder_name": folder_name,
-                    "refresh_token": refresh_token,
-                })
-                .to_string();
-                open_sync_plugin(&self.plugin_manager, PLUGIN_ID_GOOGLEDRIVE, cfg)
-            }
-            "sftp" => {
-                let host = req.host.as_deref().unwrap_or_default().trim();
-                if host.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "host".to_string(),
-                        detail: "SFTP host must not be empty".to_string(),
-                    });
-                }
-                let user = req.user.as_deref().unwrap_or_default().trim();
-                if user.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "user".to_string(),
-                        detail: "SFTP user must not be empty".to_string(),
-                    });
-                }
-                let port = req.port.unwrap_or(22);
-                let path = req.path.as_deref().unwrap_or_default().trim();
-                if path.is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "path".to_string(),
-                        detail: "SFTP path must not be empty".to_string(),
-                    });
-                }
-                let auth_method = req.auth_method.as_deref().unwrap_or("password").trim();
-                // Resolve the auth credentials with the same keychain-reuse
-                // contract as WebDAV/FTP. Password + key passphrase live in
-                // separate slots so switching methods doesn't clobber either.
-                let (resolved_password, resolved_key_path, resolved_key_passphrase) =
-                    match auth_method {
-                        "password" => {
-                            let pw = match req.password.as_deref().map(str::trim) {
-                                Some(p) if !p.is_empty() => p.to_string(),
-                                _ => held("sftp", SecretSlot::Password).ok_or_else(|| {
-                                    StoreError::Auth {
-                                        detail: "no SFTP password configured".to_string(),
-                                    }
-                                })?,
-                            };
-                            (pw, String::new(), String::new())
-                        }
-                        "key" => {
-                            let kp = req
-                                .key_path
-                                .as_deref()
-                                .map(str::trim)
-                                .filter(|s| !s.is_empty())
-                                .ok_or_else(|| StoreError::InvalidField {
-                                    field: "key_path".to_string(),
-                                    detail: "SSH key path must not be empty".to_string(),
-                                })?
-                                .to_string();
-                            let pass = match req.key_passphrase.as_deref().map(str::trim) {
-                                Some(p) if !p.is_empty() => p.to_string(),
-                                // Its own slot, kept apart from the password so
-                                // switching method never clobbers the other.
-                                _ => held("sftp", SecretSlot::KeyPassphrase).unwrap_or_default(),
-                            };
-                            (String::new(), kp, pass)
-                        }
-                        other => {
-                            return Err(StoreError::InvalidField {
-                                field: "auth_method".to_string(),
-                                detail: format!("unknown SFTP auth method: {other}"),
-                            });
-                        }
-                    };
-                // The user-pinned host fingerprint (§19.5 trust dialog) locks the
-                // handshake to that exact key.
-                let host_port = format!("{host}:{port}");
-                let pinned_fp = UserPrefsHostKeyVerifier::new(self.db.shared())
-                    .peek(&host_port)
-                    .unwrap_or_default();
-                // Enforce §19.5 in the BACKEND, not only the UI: refuse to
-                // configure (and thus connect) an SFTP target whose host key isn't
-                // pinned yet — an empty pin = silent TOFU (accept any key = MITM
-                // exposure). The legitimate flow always trusts via
-                // `trust_sftp_host_key` first, so this rejects only the unsafe
-                // paths (a direct/refactored caller bypassing the trust dialog).
-                if pinned_fp.trim().is_empty() {
-                    return Err(StoreError::InvalidField {
-                        field: "pinned_fingerprint".to_string(),
-                        detail: "SFTP host key not trusted yet — preview + trust \
-                                 the host key first (§19.5)"
-                            .to_string(),
-                    });
-                }
-                let cfg = serde_json::json!({
-                    "host": host,
-                    "port": port,
-                    "user": user,
-                    "path": path,
-                    "auth_method": if auth_method == "key" { "key" } else { "password" },
-                    "password": resolved_password,
-                    "key_path": resolved_key_path,
-                    "key_passphrase": resolved_key_passphrase,
-                    "pinned_fingerprint": pinned_fp,
-                })
-                .to_string();
-                open_sync_plugin(&self.plugin_manager, PLUGIN_ID_SFTP, cfg)
-            }
-            other => Err(StoreError::InvalidField {
-                field: "kind".to_string(),
-                detail: format!(
-                    "sync adapter kind '{other}' is not supported \
-                     (local, webdav, ftp, dropbox, googledrive, sftp)"
-                ),
-            }),
-        }
-    }
-
     /// Run the registry's ephemeral credential probe (block_on the async
     /// fan-out) and map the outcome: a non-credential kind (Local / OAuth) is a
     /// silent skip, a missing/invalid field is an InvalidField, anything else
@@ -1565,60 +1215,6 @@ impl Host {
                     .probe_account(adapter_kind, config_json, secret),
             ),
         )
-    }
-
-    /// Write the chosen target down as the account row this device syncs
-    /// through, via `host_core::sync_target`, which owns the per-kind knowledge
-    /// and the tests that cover it — and which retires the `sync.adapter.*`
-    /// preferences and keychain pseudo-accounts this used to write, so the two
-    /// records cannot disagree.
-    ///
-    /// All this does is flatten the typed request into the value map that module
-    /// takes. There is no branching on kind here, on purpose: this host and the
-    /// desktop each used to carry their own six-arm match, and the two had
-    /// drifted — one storing credentials for an authentication method the user
-    /// had not chosen, the other writing a sentinel most readers never
-    /// recognised.
-    ///
-    /// Only a non-empty value is put in the map, which is what keeps the reuse
-    /// contract: an omitted secret is inherited from what this device already
-    /// holds rather than cleared.
-    fn persist_sync_config(&self, req: &ConfigureSyncRequest) -> Result<(), StoreError> {
-        let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-
-        let mut values = serde_json::Map::new();
-        let mut put = |key: &str, value: Option<&str>| {
-            if let Some(v) = value {
-                values.insert(key.to_string(), serde_json::Value::String(v.to_string()));
-            }
-        };
-        put("path", req.path.as_deref());
-        put("url", req.url.as_deref());
-        put("user", req.user.as_deref());
-        put("password", req.password.as_deref());
-        put("host", req.host.as_deref());
-        put("mode", req.mode.as_deref());
-        put("client_id", req.client_id.as_deref());
-        put("client_secret", req.client_secret.as_deref());
-        put("folder_name", req.folder_name.as_deref());
-        put("auth_method", req.auth_method.as_deref());
-        put("key_path", req.key_path.as_deref());
-        put("key_passphrase", req.key_passphrase.as_deref());
-        if let Some(port) = req.port {
-            values.insert("port".to_string(), serde_json::Value::from(port));
-        }
-
-        host_core::sync_target::connect(
-            &prefs,
-            &AccountsRepo::new(&shared),
-            self.secret_store.as_ref(),
-            &HostSyncPlugins(&self.plugin_manager),
-            &req.kind,
-            &values,
-        )
-        .map(|_| ())
-        .map_err(storage_err)
     }
 
     /// Task-list twin of [`Host::route`]: `None` is the local branch (the
@@ -1852,17 +1448,17 @@ fn local_task_capabilities() -> TaskCapabilities {
 }
 
 /// Open a statically-embedded sync-adapter plugin instance + wrap it as a
-/// `SyncAdapter` (the desktop `open_sync_plugin` pattern). Free fn so both the
-/// Host's own paths and the restore-on-open path (which runs before `Host`
-/// exists) can call it.
+/// `SyncAdapter` (the desktop `open_sync_plugin` pattern), for
+/// [`HostSyncPlugins`]. A free fn because the restore-on-open path runs before
+/// `Host` exists.
 fn open_sync_plugin(
     plugin_manager: &PluginManager,
     plugin_id: &str,
     config_json: String,
 ) -> Result<Arc<dyn SyncAdapter>, StoreError> {
     // The built-in store's sync half is linked in, not loaded. Every path that
-    // opens a sync adapter comes through here — the schema path, the legacy
-    // preferences, the onboarding preview — so this is the one gate it needs.
+    // opens a sync adapter comes through here (a chosen account, the
+    // onboarding preview), so this is the one gate it needs.
     if let Some(built) = host_core::builtin_adapters::open_sync(plugin_id, &config_json) {
         return built.map_err(|detail| StoreError::InvalidField {
             field: "remote_root".to_string(),
@@ -1923,8 +1519,8 @@ impl host_core::sync_target::SyncPlugins for HostSyncPlugins<'_> {
 /// Restore what this device syncs through, for [`Host::open`] on app start —
 /// the mobile twin of the desktop `restore_sync_adapter`.
 ///
-/// The migration, the choice of reader and the log line are
-/// `host_core::sync_target`'s, shared with the desktop and tested there; this
+/// The build and the log line are `host_core::sync_target`'s, shared with the
+/// desktop and tested there; this
 /// host contributes the four arguments only it can produce — its database, its
 /// keychain bridge, its host-key pin store, and [`HostSyncPlugins`]. Runs before
 /// `Self` exists, so it takes the plugin manager and the secret store by
@@ -1947,28 +1543,20 @@ fn restore_sync_adapter(
     )
 }
 
-/// Reconstruct the sync adapter this device is configured to open, WITHOUT the
-/// migration and without the start-up log line — the mobile twin of the desktop
-/// `build_adapter_from_prefs`. Best-effort: a missing/blank field or an open
-/// failure yields `None`, leaving sync unconfigured until the user
-/// re-configures from the Sync screen.
+/// Rebuild the sync adapter this device points at, without the start-up log
+/// line: the mobile twin of the desktop `rebuild_selected_adapter`.
 ///
-/// Which of the two records answers is `build_for_device`'s decision: the
-/// account row when this device points at one, and only then the
-/// `sync.adapter.*` preferences it has not moved off yet.
-///
-/// Start-up does not come through here any more — it calls
-/// [`restore_sync_adapter`]. What is left are the two encryption paths, which
-/// need a second handle to the target the orchestrator already holds, at a
-/// moment where the migration has long since run and a second "restored the
-/// sync target" line would be a lie about what just happened.
-fn restore_adapter_from_prefs(
+/// The two encryption paths need a second handle to the target the
+/// orchestrator already holds, at a moment where a second "restored the sync
+/// target" line would be a lie about what just happened. Best-effort: a
+/// refusal yields `None` and is logged.
+fn rebuild_selected_adapter(
     shared: &SharedConn,
     prefs: &UserPrefsRepo,
     plugin_manager: &PluginManager,
     secret_store: &dyn SecretStore,
 ) -> Option<Arc<dyn SyncAdapter>> {
-    match host_core::sync_target::build_for_device(
+    match host_core::sync_target::build_selected(
         prefs,
         &AccountsRepo::new(shared),
         secret_store,
@@ -1978,7 +1566,7 @@ fn restore_adapter_from_prefs(
         Ok(adapter) => Some(adapter),
         Err(host_core::sync_target::Unbuildable::NotConfigured) => None,
         Err(err) => {
-            tracing::warn!(%err, "could not restore the configured sync target");
+            tracing::warn!(%err, "could not rebuild the configured sync target");
             None
         }
     }
@@ -2307,21 +1895,15 @@ impl Host {
 
         // Restore a previously-configured sync target so `sync_now` works
         // without a re-configure step (the desktop's restore_sync_adapter, and
-        // the same shared decision underneath): the one-way migration off this
-        // device's old `sync.adapter.*` preferences runs first, then the account
-        // row this device points at is read, and a device the migration has not
-        // reached still comes up on its preferences. Which record answered, and
-        // through which account id, is logged there.
+        // the same shared decision underneath): the account row this device
+        // points at is opened, and the account id is logged there.
         //
         // Best-effort: a missing/unbuildable target just leaves sync
         // unconfigured (the user re-configures from the Sync screen).
         //
-        // After `registry.bootstrap` above, deliberately — the same ordering as
-        // the desktop, for the same two reasons: a sync target holds no
-        // calendars, no task lists and no contacts, so the registry skips the
-        // row the migration creates (`is_sync_only`) and an earlier run would
-        // buy nothing; and the account path asks the loaded manifests which
-        // plugin serves the kind, so it cannot run before registration.
+        // After `registry.bootstrap` above, deliberately, as on the desktop: the
+        // account path asks the loaded manifests which plugin serves the kind,
+        // so it cannot run before registration.
         //
         // §19.7's encryption wrap is NOT applied here any more. It lives in the
         // shared reader, which is the only place that can decide it once —
@@ -5042,10 +4624,11 @@ impl Host {
                 detail: "end-to-end encryption is already enabled".to_string(),
             });
         }
-        // Rebuild the currently-configured (plaintext) adapter from prefs — E2E
-        // is still off here, so restore returns it unwrapped.
+        // Rebuild the currently-configured (plaintext) adapter from the account
+        // this device points at. E2E is still off here, so it comes back
+        // unwrapped.
         let prefs = UserPrefsRepo::new(&shared);
-        let plain = restore_adapter_from_prefs(
+        let plain = rebuild_selected_adapter(
             &shared,
             &prefs,
             &self.plugin_manager,
@@ -5206,7 +4789,7 @@ impl Host {
         let shared = self.db.shared();
         let prefs = UserPrefsRepo::new(&shared);
         // Clear the local E2E flag FIRST: it gates credential emits (so none can
-        // leak mid-downgrade) and makes `restore_adapter_from_prefs` rebuild a
+        // leak mid-downgrade) and makes `rebuild_selected_adapter` rebuild a
         // genuinely PLAIN adapter below. The orchestrator still holds the
         // encrypting adapter, so the flush stays encrypted.
         let _ = prefs.delete(host_core::credential_sync::PREF_E2E_ENABLED);
@@ -5217,7 +4800,7 @@ impl Host {
             .block_on(async { self.orchestrator.flush_before_e2e_downgrade().await })
             .map_err(sync_err)?;
         // Rebuild the now-genuinely-plain adapter (pref cleared above).
-        let plain = restore_adapter_from_prefs(
+        let plain = rebuild_selected_adapter(
             &shared,
             &prefs,
             &self.plugin_manager,
@@ -5964,36 +5547,6 @@ impl Host {
         Ok(())
     }
 
-    /// Configure the sync adapter from a typed JSON request (`local`/`webdav`/
-    /// `ftp`/`dropbox`/`googledrive`/`sftp`): build the plain adapter via
-    /// [`Self::build_plain_sync_adapter`], probe it (`test_connection`), apply
-    /// the E2E gate ([`Self::wrap_for_target`] — wrap an encrypted target with
-    /// the device-local key or refuse), make it the orchestrator's active
-    /// adapter, then write the account row and the pointer
-    /// ([`Self::persist_sync_config`]).
-    ///
-    /// No bridge calls it since cleanup B: the app connects through
-    /// [`Self::select_sync_account`] and the `*_values_json` onboarding methods.
-    /// It stays as the set-up step of many tests here and goes with TODO B16,
-    /// package C.
-    pub fn configure_sync_adapter_json(&self, config_json: String) -> Result<(), StoreError> {
-        let req: ConfigureSyncRequest = from_json("sync config", &config_json)?;
-        // A different backend invalidates every remote-missing sound verdict
-        // (mirrors the orchestrator clearing its per-session pushed lengths).
-        host_core::sound_assets::reset_missing_cache();
-        let adapter = self.build_plain_sync_adapter(&req)?;
-        // Probe before keeping it active so a bad path/creds/URL fails here
-        // rather than on the first silent sync round.
-        self.runtime
-            .block_on(async { adapter.test_connection().await })
-            .map_err(sync_err)?;
-        // E2E gate: wrap (or refuse) per the target's meta before activating.
-        let adapter = self.wrap_for_target(adapter)?;
-        self.orchestrator.configure(adapter);
-        self.persist_sync_config(&req)?;
-        Ok(())
-    }
-
     /// Point this device at an account it ALREADY has, and sync through it —
     /// the mobile twin of the desktop `select_sync_account`.
     ///
@@ -6014,9 +5567,8 @@ impl Host {
     ///
     /// Nothing is written down until the target has been probed AND the §19.13
     /// compatibility and E2E gates have passed ([`Self::wrap_for_target`]), so a
-    /// refusal leaves this device syncing exactly where it did before. Same
-    /// ordering as [`Self::configure_sync_adapter_json`], and for the same
-    /// reason: a rejected target must not be what the next launch comes up on.
+    /// refusal leaves this device syncing exactly where it did before: a
+    /// rejected target must not be what the next launch comes up on.
     pub fn select_sync_account(&self, account_id: String) -> Result<(), StoreError> {
         let account_id = account_id.trim().to_string();
         if account_id.is_empty() {
@@ -6111,16 +5663,12 @@ impl Host {
     }
 
     /// Disconnect the configured sync target: deconfigure the orchestrator and
-    /// remove everything a restore path could act on — the account row, its
-    /// credentials and device-local half, the pointer, and the legacy
-    /// preferences and keychain pseudo-accounts. The dataset's encryption key
-    /// stays; it is not a property of the target.
-    ///
-    /// Keeping the fields "so reconnecting is one tap" is what this used to do,
-    /// and it is why a disconnected phone came back up on the next launch
-    /// uploading to the target it had been told to stop using. Reconnecting now
-    /// means re-entering the target. Mirrors the desktop
-    /// `disconnect_sync`.
+    /// clear the pointer, so no restore path can act on it. A sync-only account
+    /// goes with its credentials and device-local half; the built-in store
+    /// keeps its row and forgets its folder; an account that also holds
+    /// calendars stays as it is (`host_core::sync_target::disconnect`). The
+    /// dataset's encryption key stays; it is not a property of the target.
+    /// Mirrors the desktop `disconnect_sync`.
     pub fn disconnect_sync(&self) -> Result<(), StoreError> {
         self.orchestrator.deconfigure();
         let shared = self.db.shared();
@@ -6132,114 +5680,23 @@ impl Host {
         .map_err(storage_err)
     }
 
-    /// Non-secret summary of the configured sync target as JSON — `null` when
-    /// nothing is configured, else `{"kind","detail"}`. `detail` is a human
-    /// "user@url" / "host:port/path" string built from the stored field prefs,
-    /// never a secret. Mirrors the desktop `get_sync_adapter_summary`.
+    /// The account this device syncs through as JSON: `null` when it points at
+    /// no account or at one that is gone, else `{"detail", "account_id",
+    /// "removes_account"}`. `detail` is the account's display name, never a
+    /// secret. Mirrors the desktop `get_sync_adapter_summary`.
     pub fn get_sync_adapter_summary_json(&self) -> Result<String, StoreError> {
         let shared = self.db.shared();
-        let prefs = UserPrefsRepo::new(&shared);
-        // The account this device syncs through answers first, and answers
-        // alone: once the pointer is set the preferences below are a record
-        // nothing maintains, and a card built from them would name the target
-        // the user moved off.
-        match host_core::sync_target::summary(&prefs, &AccountsRepo::new(&shared)) {
-            host_core::sync_target::SummaryOutcome::Chosen(kind, detail) => {
-                return to_json(&Some(SyncAdapterSummary {
-                    kind,
-                    detail,
-                    account_id: host_core::sync_target::selected_account_id(&prefs),
-                }));
-            }
-            // See the desktop twin: a pointer to a missing row must not fall
-            // through to preferences that still describe the old target.
-            host_core::sync_target::SummaryOutcome::Missing => {
-                return to_json(&Option::<SyncAdapterSummary>::None);
-            }
-            host_core::sync_target::SummaryOutcome::NotChosen => {}
-        }
-        let kind = prefs
-            .get(PREF_ADAPTER_KIND)
-            .map_err(storage_err)?
-            .filter(|stored| !is_unconfigured(Some(stored)));
-        let Some(kind) = kind else {
-            return to_json(&Option::<SyncAdapterSummary>::None);
-        };
-        let detail = match kind.as_str() {
-            "local" => prefs
-                .get(PREF_LOCAL_PATH)
-                .map_err(storage_err)?
-                .unwrap_or_default(),
-            "webdav" => {
-                let url = prefs
-                    .get(PREF_WEBDAV_URL)
-                    .map_err(storage_err)?
-                    .unwrap_or_default();
-                let user = prefs
-                    .get(PREF_WEBDAV_USER)
-                    .map_err(storage_err)?
-                    .unwrap_or_default();
-                if user.is_empty() {
-                    url
-                } else {
-                    format!("{user}@{url}")
-                }
-            }
-            "sftp" => {
-                let host = prefs
-                    .get(PREF_SFTP_HOST)
-                    .map_err(storage_err)?
-                    .unwrap_or_default();
-                let port = prefs
-                    .get(PREF_SFTP_PORT)
-                    .map_err(storage_err)?
-                    .unwrap_or_else(|| "22".into());
-                let user = prefs
-                    .get(PREF_SFTP_USER)
-                    .map_err(storage_err)?
-                    .unwrap_or_default();
-                let path = prefs
-                    .get(PREF_SFTP_PATH)
-                    .map_err(storage_err)?
-                    .unwrap_or_default();
-                format!("{user}@{host}:{port}{path}")
-            }
-            "ftp" => {
-                let host = prefs
-                    .get(PREF_FTP_HOST)
-                    .map_err(storage_err)?
-                    .unwrap_or_default();
-                let port = prefs
-                    .get(PREF_FTP_PORT)
-                    .map_err(storage_err)?
-                    .unwrap_or_else(|| "21".into());
-                let user = prefs
-                    .get(PREF_FTP_USER)
-                    .map_err(storage_err)?
-                    .unwrap_or_default();
-                let path = prefs
-                    .get(PREF_FTP_PATH)
-                    .map_err(storage_err)?
-                    .unwrap_or_default();
-                format!("{user}@{host}:{port}{path}")
-            }
-            "dropbox" => prefs
-                .get(PREF_DROPBOX_PATH)
-                .map_err(storage_err)?
-                .unwrap_or_default(),
-            "googledrive" => prefs
-                .get(PREF_GOOGLEDRIVE_FOLDER_NAME)
-                .map_err(storage_err)?
-                .unwrap_or_default(),
-            "none" => return to_json(&Option::<SyncAdapterSummary>::None),
-            _ => String::new(),
-        };
-        // The legacy reader answered, so there is no row to name.
-        to_json(&Some(SyncAdapterSummary {
-            kind,
-            detail,
-            account_id: None,
-        }))
+        to_json(
+            &host_core::sync_target::summary(
+                &UserPrefsRepo::new(&shared),
+                &AccountsRepo::new(&shared),
+            )
+            .map(|summary| SyncAdapterSummary {
+                detail: summary.display_name,
+                account_id: summary.account_id,
+                removes_account: summary.removes_account,
+            }),
+        )
     }
 
     /// Run one sync round (push local pending logs, fetch + apply foreign ones,
@@ -10218,7 +9675,7 @@ fn unbuildable_err(err: host_core::sync_target::Unbuildable) -> StoreError {
             detail: err.to_string(),
         },
         U::AccountMissing { .. } => StoreError::NotFound,
-        U::NotConfigured | U::Incomplete { .. } | U::Invalid { .. } | U::PluginRefused { .. } => {
+        U::NotConfigured | U::Incomplete { .. } | U::PluginRefused { .. } => {
             StoreError::InvalidField {
                 field: "sync_target".to_string(),
                 detail: err.to_string(),
@@ -10381,6 +9838,26 @@ mod tests {
                 .retain(|(acc, _), _| acc != &account_id);
             Ok(())
         }
+    }
+
+    /// Point `host` at `folder` and sync through it: the built-in store's
+    /// folder, written the way the connect form writes it, then the sync
+    /// screen's own verb, which probes, runs the §19.13 and E2E gates and
+    /// configures the orchestrator. No onboarding: no `meta.json` and no
+    /// device registration until the first round.
+    fn sync_into_folder(host: &Host, folder: &std::path::Path) {
+        let shared = host.db.shared();
+        let values = serde_json::json!({ "remote_root": folder.to_string_lossy() });
+        host_core::sync_target::connect(
+            &UserPrefsRepo::new(&shared),
+            &AccountsRepo::new(&shared),
+            host.secret_store.as_ref(),
+            &HostSyncPlugins(&host.plugin_manager),
+            "local",
+            values.as_object().unwrap(),
+        )
+        .unwrap();
+        host.select_sync_account("local".to_string()).unwrap();
     }
 
     fn open_host() -> (tempfile::TempDir, Arc<Host>, Arc<FakeKeychain>) {
@@ -10877,13 +10354,10 @@ mod tests {
     #[test]
     fn sync_now_records_a_sync_log_row_and_clear_empties_it() {
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
         let dir = tempfile::tempdir().unwrap();
         let host = open_named(&dir, "log");
-        host.configure_sync_adapter_json(cfg).unwrap();
+        sync_into_folder(&host, folder);
 
         // Empty to start.
         let empty: serde_json::Value =
@@ -12647,10 +12121,14 @@ mod tests {
 
         let summary: serde_json::Value =
             serde_json::from_str(&host.get_sync_adapter_summary_json().unwrap()).unwrap();
-        assert_eq!(summary["kind"], "local");
         assert_eq!(
             summary["account_id"],
             serde_json::Value::String("local".to_string())
+        );
+        assert_eq!(
+            summary["removes_account"],
+            serde_json::Value::Bool(false),
+            "disconnecting keeps the built-in store",
         );
 
         // Probed AND activated, not merely written down: a round runs.
@@ -12778,18 +12256,15 @@ mod tests {
     fn two_hosts_sync_an_event_through_a_local_target() {
         // The shared local-filesystem sync target both Hosts point at.
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
 
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
 
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
-        host_b.configure_sync_adapter_json(cfg).unwrap();
+        sync_into_folder(&host_a, folder);
+        sync_into_folder(&host_b, folder);
         // Both are configured now.
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&host_a.sync_status_json().unwrap()).unwrap()
@@ -12853,16 +12328,13 @@ mod tests {
     #[test]
     fn a_deleted_event_retires_its_private_reminders_on_every_device() {
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
-        host_b.configure_sync_adapter_json(cfg).unwrap();
+        sync_into_folder(&host_a, folder);
+        sync_into_folder(&host_b, folder);
 
         let cal = calendar_id(
             &host_a
@@ -12925,18 +12397,15 @@ mod tests {
         // the task surface — proves task/list mutations append to the sync log
         // and round-trip through a shared local-filesystem target.
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
 
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
 
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
-        host_b.configure_sync_adapter_json(cfg).unwrap();
+        sync_into_folder(&host_a, folder);
+        sync_into_folder(&host_b, folder);
 
         // A creates a list (TaskListCreated) + a task in it (TaskCreated).
         let list = host_a.create_task_list_json("Shared".to_string()).unwrap();
@@ -13008,17 +12477,14 @@ mod tests {
         // asserts NO StaleDevice. It's the integration coverage whose absence
         // let that bug ship.
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
 
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
-        host_b.configure_sync_adapter_json(cfg).unwrap();
+        sync_into_folder(&host_a, folder);
+        sync_into_folder(&host_b, folder);
 
         let task = r#"{"title":"t","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
 
@@ -13079,17 +12545,14 @@ mod tests {
         // the compactor would have set, then assert B's next sync_now
         // auto-resumes (Ok), leaves no stale latch, and still holds the data.
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
 
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
-        host_b.configure_sync_adapter_json(cfg).unwrap();
+        sync_into_folder(&host_a, folder);
+        sync_into_folder(&host_b, folder);
 
         let task = r#"{"title":"t","description":null,"status":"open","priority":"medium","scheduled_date":null,"scheduled_time":null,"deadline_date":null,"deadline_time":null,"recurrence":null,"parent_id":null,"color_label":null,"reminders":[],"sound":null}"#;
         let list = host_a.create_task_list_json("Shared".to_string()).unwrap();
@@ -13153,10 +12616,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
 
         // Configure on a first Host, then drop it.
         {
@@ -13165,7 +12625,7 @@ mod tests {
                 Arc::new(FakeKeychain::default()) as Arc<dyn KeychainBridge>,
             )
             .unwrap();
-            host.configure_sync_adapter_json(cfg).unwrap();
+            sync_into_folder(&host, folder);
             assert_eq!(
                 serde_json::from_str::<serde_json::Value>(&host.sync_status_json().unwrap())
                     .unwrap()["configured"],
@@ -13184,6 +12644,137 @@ mod tests {
                 ["configured"],
             true,
             "the local sync target should be restored on reopen",
+        );
+    }
+
+    /// What a build from before August left is not a target any more: a
+    /// device that never moved off it comes up syncing nowhere, with no
+    /// account made out of it, and its user connects the target again.
+    #[test]
+    fn legacy_preferences_alone_restore_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir
+            .path()
+            .join("aperio.sqlite")
+            .to_string_lossy()
+            .into_owned();
+        let remote = tempfile::tempdir().unwrap();
+        let accounts_before;
+        {
+            let host = Host::open(
+                db_path.clone(),
+                Arc::new(FakeKeychain::default()) as Arc<dyn KeychainBridge>,
+            )
+            .unwrap();
+            let shared = host.db.shared();
+            let prefs = UserPrefsRepo::new(&shared);
+            prefs.set("sync.adapter.kind", "local").unwrap();
+            prefs
+                .set("sync.adapter.local.path", &remote.path().to_string_lossy())
+                .unwrap();
+            accounts_before = AccountsRepo::new(&shared).list().unwrap().len();
+        }
+
+        let host = Host::open(
+            db_path,
+            Arc::new(FakeKeychain::default()) as Arc<dyn KeychainBridge>,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&host.sync_status_json().unwrap()).unwrap()
+                ["configured"],
+            false,
+        );
+        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
+        let shared = host.db.shared();
+        let prefs = UserPrefsRepo::new(&shared);
+        assert_eq!(prefs.get("sync.accountId").unwrap(), None);
+        assert_eq!(prefs.get("sync.adapter.migratedAccountId").unwrap(), None);
+        assert_eq!(
+            AccountsRepo::new(&shared).list().unwrap().len(),
+            accounts_before,
+            "an account was made out of the legacy preferences",
+        );
+    }
+
+    /// The built-in store as the target. Disconnecting it used to fail on the
+    /// refusal to delete the built-in row, before anything was cleared, so the
+    /// next launch came back up syncing into the folder.
+    #[test]
+    fn disconnecting_the_built_in_folder_target_stops_it_for_good() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir
+            .path()
+            .join("aperio.sqlite")
+            .to_string_lossy()
+            .into_owned();
+        let remote = tempfile::tempdir().unwrap();
+        let kc = Arc::new(FakeKeychain::default());
+        {
+            let host = Host::open(db_path.clone(), kc.clone() as Arc<dyn KeychainBridge>).unwrap();
+            sync_into_folder(&host, remote.path());
+            host.disconnect_sync().expect("disconnects");
+            assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
+            assert!(
+                host.accounts_json(None)
+                    .unwrap()
+                    .contains("\"adapter_kind\":\"local\""),
+                "the built-in store went",
+            );
+            // The folder is forgotten, so choosing the store again asks for one.
+            assert!(matches!(
+                host.select_sync_account("local".to_string()),
+                Err(StoreError::InvalidField { .. })
+            ));
+        }
+
+        let host = Host::open(db_path, kc as Arc<dyn KeychainBridge>).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&host.sync_status_json().unwrap()).unwrap()
+                ["configured"],
+            false,
+            "the next launch came back up syncing into the folder",
+        );
+    }
+
+    /// An account that holds more than the sync, chosen as the target. Stopping
+    /// the sync must not delete it or its credential.
+    #[test]
+    fn disconnecting_an_account_that_holds_more_keeps_it() {
+        let (_dir, host, kc) = open_host();
+        let req = r#"{
+            "adapter_kind": "vikunja",
+            "display_name": "Tasks",
+            "config_json": "{\"server_url\":\"https://vikunja.example.invalid/\"}",
+            "secret": "tok_123"
+        }"#;
+        let created = host.create_account_json(req.to_string()).unwrap();
+        let id: serde_json::Value = serde_json::from_str(&created).unwrap();
+        let account_id = id["id"].as_str().unwrap().to_string();
+        host_core::sync_target::select_account(
+            &UserPrefsRepo::new(&host.db.shared()),
+            Some(&account_id),
+        )
+        .unwrap();
+        let summary: serde_json::Value =
+            serde_json::from_str(&host.get_sync_adapter_summary_json().unwrap()).unwrap();
+        assert_eq!(summary["account_id"], serde_json::json!(account_id));
+        assert_eq!(summary["removes_account"], serde_json::json!(false));
+
+        host.disconnect_sync().expect("disconnects");
+
+        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
+        assert!(
+            host.accounts_json(None).unwrap().contains("Tasks"),
+            "the account went"
+        );
+        assert!(
+            kc.map
+                .lock()
+                .unwrap()
+                .keys()
+                .any(|(acc, _)| acc == &account_id),
+            "its credential went",
         );
     }
 
@@ -13268,10 +12859,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
         // One shared in-memory keychain so the E2E key survives the reopen below
         // (a fresh FakeKeychain would lose it — exercising a different path).
         let kc = Arc::new(FakeKeychain::default());
@@ -13279,7 +12867,7 @@ mod tests {
 
         {
             let host = Host::open(db_path.clone(), kc.clone() as Arc<dyn KeychainBridge>).unwrap();
-            host.configure_sync_adapter_json(cfg.clone()).unwrap();
+            sync_into_folder(&host, folder);
             let cal = calendar_id(
                 &host
                     .create_calendar_json(r#"{"name":"Secret"}"#.to_string())
@@ -13342,16 +12930,13 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
         let kc = Arc::new(FakeKeychain::default());
         const TITLE1: &str = "FirstSecretMeeting";
         const TITLE2: &str = "SecondSecretMeeting";
 
         let host = Host::open(db_path, kc as Arc<dyn KeychainBridge>).unwrap();
-        host.configure_sync_adapter_json(cfg.clone()).unwrap();
+        sync_into_folder(&host, folder);
         let cal = calendar_id(
             &host
                 .create_calendar_json(r#"{"name":"Secret"}"#.to_string())
@@ -13368,7 +12953,7 @@ mod tests {
         // wrap_for_target must read the target meta, see it's E2E, and re-wrap
         // with the device-local key. Before the fix this configured a PLAINTEXT
         // adapter, leaking every subsequent log into the encrypted dataset.
-        host.configure_sync_adapter_json(cfg).unwrap();
+        sync_into_folder(&host, folder);
         let status: serde_json::Value =
             serde_json::from_str(&host.sync_status_json().unwrap()).unwrap();
         assert_eq!(
@@ -13413,15 +12998,12 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
         let kc = Arc::new(FakeKeychain::default());
         const TITLE: &str = "PopulatedPlaintextSecret";
 
         let host = Host::open(db_path, kc as Arc<dyn KeychainBridge>).unwrap();
-        host.configure_sync_adapter_json(cfg.clone()).unwrap();
+        sync_into_folder(&host, folder);
         let cal = calendar_id(
             &host
                 .create_calendar_json(r#"{"name":"Diary"}"#.to_string())
@@ -13483,15 +13065,12 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
         let kc = Arc::new(FakeKeychain::default());
         const TITLE: &str = "DowngradeMeBackToPlaintext";
 
         let host = Host::open(db_path, kc as Arc<dyn KeychainBridge>).unwrap();
-        host.configure_sync_adapter_json(cfg.clone()).unwrap();
+        sync_into_folder(&host, folder);
         let cal = calendar_id(
             &host
                 .create_calendar_json(r#"{"name":"Diary"}"#.to_string())
@@ -13567,10 +13146,7 @@ mod tests {
     #[test]
     fn preview_reports_empty_then_existing_for_an_e2e_dataset() {
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
         let dir = tempfile::tempdir().unwrap();
         let host = Host::open(
             dir.path().join("a.sqlite").to_string_lossy().into_owned(),
@@ -13592,7 +13168,7 @@ mod tests {
         assert_eq!(pv["kind"], serde_json::json!("empty"));
 
         // Adopt a fresh E2E dataset, then push so meta.json lands.
-        host.configure_sync_adapter_json(cfg.clone()).unwrap();
+        sync_into_folder(&host, folder);
         let cal = calendar_id(
             &host
                 .create_calendar_json(r#"{"name":"Secret"}"#.to_string())
@@ -13616,15 +13192,12 @@ mod tests {
     fn second_device_joins_an_encrypted_dataset_via_passphrase() {
         const PASSPHRASE: &str = "correct horse battery";
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
 
         // Device A adopts a fresh E2E dataset, creates a calendar + event, pushes.
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
+        sync_into_folder(&host_a, folder);
         let cal = calendar_id(
             &host_a
                 .create_calendar_json(r#"{"name":"Shared"}"#.to_string())
@@ -13701,15 +13274,12 @@ mod tests {
         const OLD: &str = "old correct horse";
         const NEW: &str = "new battery staple";
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
 
         // Device A adopts a fresh E2E dataset with the OLD passphrase + pushes.
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
+        sync_into_folder(&host_a, folder);
         let cal = calendar_id(
             &host_a
                 .create_calendar_json(r#"{"name":"Shared"}"#.to_string())
@@ -13790,15 +13360,12 @@ mod tests {
     fn a_plaintext_device_adopts_encryption_a_peer_turned_on() {
         const PASS: &str = "correct horse battery";
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
 
         // Device A configures the target and creates a calendar + event.
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
+        sync_into_folder(&host_a, folder);
         let cal = calendar_id(
             &host_a
                 .create_calendar_json(r#"{"name":"Shared"}"#.to_string())
@@ -13815,7 +13382,7 @@ mod tests {
         // Device B configures the SAME target in PLAINTEXT (no round yet).
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
-        host_b.configure_sync_adapter_json(cfg.clone()).unwrap();
+        sync_into_folder(&host_b, folder);
 
         // A turns on E2E + pushes the (now-encrypted) dataset.
         host_a
@@ -14342,16 +13909,13 @@ mod tests {
     #[test]
     fn a_whitelisted_pref_syncs_across_devices_but_a_local_only_one_does_not() {
         let remote = tempfile::tempdir().unwrap();
-        let cfg = format!(
-            r#"{{"kind":"local","path":{}}}"#,
-            serde_json::to_string(&remote.path().to_string_lossy()).unwrap()
-        );
+        let folder = remote.path();
         let dir_a = tempfile::tempdir().unwrap();
         let host_a = open_named(&dir_a, "a");
         let dir_b = tempfile::tempdir().unwrap();
         let host_b = open_named(&dir_b, "b");
-        host_a.configure_sync_adapter_json(cfg.clone()).unwrap();
-        host_b.configure_sync_adapter_json(cfg).unwrap();
+        sync_into_folder(&host_a, folder);
+        sync_into_folder(&host_b, folder);
 
         // `locale` is on the §19.2.1 sync whitelist; `sidebar.expansion` is not.
         host_a
@@ -14390,65 +13954,6 @@ mod tests {
         );
     }
 
-    // Full webdav/ftp configure round-trips need a live server (test_connection
-    // probes it), so they're an on-device / integration concern. Here we cover
-    // the CI-safe validation branches that return BEFORE any network contact.
-
-    #[test]
-    fn webdav_configure_rejects_empty_url() {
-        let (_dir, host, _kc) = open_host();
-        let err = host
-            .configure_sync_adapter_json(r#"{"kind":"webdav","url":"  ","user":"a"}"#.to_string())
-            .unwrap_err();
-        assert!(
-            matches!(&err, StoreError::InvalidField { field, .. } if field == "url"),
-            "got: {err:?}"
-        );
-    }
-
-    #[test]
-    fn ftp_configure_rejects_empty_host() {
-        let (_dir, host, _kc) = open_host();
-        let err = host
-            .configure_sync_adapter_json(r#"{"kind":"ftp","host":"","user":"a"}"#.to_string())
-            .unwrap_err();
-        assert!(
-            matches!(&err, StoreError::InvalidField { field, .. } if field == "host"),
-            "got: {err:?}"
-        );
-    }
-
-    #[test]
-    fn ftp_configure_rejects_unknown_mode() {
-        let (_dir, host, _kc) = open_host();
-        // host + user are present, so validation reaches the mode check and
-        // returns before opening the plugin / probing a server.
-        let err = host
-            .configure_sync_adapter_json(
-                r#"{"kind":"ftp","host":"ftp.example.invalid","user":"a","mode":"bogus"}"#
-                    .to_string(),
-            )
-            .unwrap_err();
-        assert!(
-            matches!(&err, StoreError::InvalidField { field, .. } if field == "mode"),
-            "got: {err:?}"
-        );
-    }
-
-    #[test]
-    fn unsupported_sync_kind_is_rejected() {
-        // Every real kind is now configurable (local/webdav/ftp/dropbox/
-        // googledrive/sftp); a bogus kind still errors on the field.
-        let (_dir, host, _kc) = open_host();
-        let err = host
-            .configure_sync_adapter_json(r#"{"kind":"icloud"}"#.to_string())
-            .unwrap_err();
-        assert!(
-            matches!(&err, StoreError::InvalidField { field, .. } if field == "kind"),
-            "got: {err:?}"
-        );
-    }
-
     #[test]
     fn sftp_host_key_trust_round_trips_through_the_host() {
         // The pin store is the shared host-core verifier over user_prefs — no
@@ -14476,64 +13981,33 @@ mod tests {
     }
 
     #[test]
-    fn configure_sftp_rejects_empty_host() {
+    fn previewing_sftp_without_a_trusted_pin_is_refused() {
+        // §19.5 backend guard: with a password supplied but no pinned host
+        // key, the onboarding preview must REFUSE rather than silently TOFU,
+        // before any network. The code is the one the form answers with the
+        // fingerprint dialog.
         let (_dir, host, _kc) = open_host();
         let err = host
-            .configure_sync_adapter_json(
-                r#"{"kind":"sftp","host":"","user":"u","path":"/p"}"#.to_string(),
+            .preview_sync_target_values_json(
+                serde_json::json!({
+                    "adapter_kind": "sftp",
+                    "values": {
+                        "host": "nas",
+                        "port": 22,
+                        "user": "u",
+                        "path": "/p",
+                        "auth_method": "password",
+                        "password": "pw",
+                    },
+                })
+                .to_string(),
             )
             .unwrap_err();
         assert!(
-            matches!(err, StoreError::InvalidField { ref field, .. } if field == "host"),
+            matches!(err, StoreError::Sync { ref code, .. } if code == "host_key_not_trusted"),
             "got: {err:?}"
         );
-    }
-
-    #[test]
-    fn configure_sftp_key_auth_requires_a_key_path() {
-        // key auth with no key_path fails fast (before any network), no keychain.
-        let (_dir, host, _kc) = open_host();
-        let err = host
-            .configure_sync_adapter_json(
-                r#"{"kind":"sftp","host":"nas","user":"u","path":"/p","auth_method":"key"}"#
-                    .to_string(),
-            )
-            .unwrap_err();
-        assert!(
-            matches!(err, StoreError::InvalidField { ref field, .. } if field == "key_path"),
-            "got: {err:?}"
-        );
-    }
-
-    #[test]
-    fn configure_sftp_password_auth_without_a_secret_is_auth_error() {
-        // No password in the request + none stored → Auth, before any network.
-        let (_dir, host, _kc) = open_host();
-        let err = host
-            .configure_sync_adapter_json(
-                r#"{"kind":"sftp","host":"nas","user":"u","path":"/p"}"#.to_string(),
-            )
-            .unwrap_err();
-        assert!(matches!(err, StoreError::Auth { .. }), "got: {err:?}");
-    }
-
-    #[test]
-    fn configure_sftp_without_a_trusted_pin_is_rejected() {
-        // §19.5 backend guard: with a password supplied (so credential resolution
-        // passes) but no pinned host key, configure must REJECT rather than
-        // silently TOFU — before any network. Closes the MITM hole the UI-only
-        // invariant left open.
-        let (_dir, host, _kc) = open_host();
-        let err = host
-            .configure_sync_adapter_json(
-                r#"{"kind":"sftp","host":"nas","user":"u","path":"/p","password":"pw"}"#
-                    .to_string(),
-            )
-            .unwrap_err();
-        assert!(
-            matches!(err, StoreError::InvalidField { ref field, .. } if field == "pinned_fingerprint"),
-            "got: {err:?}"
-        );
+        assert_eq!(host.get_sync_adapter_summary_json().unwrap(), "null");
     }
 
     #[test]
@@ -15273,32 +14747,6 @@ mod tests {
             host.accounts_json(None).unwrap(),
             before,
             "a refused sign-in creates no account"
-        );
-    }
-
-    #[test]
-    fn configure_dropbox_without_a_token_is_an_auth_error() {
-        // No stored refresh token → configure fails fast at the keychain read,
-        // before any network, prompting a sign-in.
-        let (_dir, host, _kc) = open_host();
-        let cfg = r#"{"kind":"dropbox","client_id":"dbx","path":"/Apps/Aperio"}"#;
-        let err = host
-            .configure_sync_adapter_json(cfg.to_string())
-            .unwrap_err();
-        assert!(matches!(err, StoreError::Auth { .. }), "got: {err:?}");
-    }
-
-    #[test]
-    fn configure_googledrive_rejects_an_empty_client_secret() {
-        let (_dir, host, _kc) = open_host();
-        let cfg =
-            r#"{"kind":"googledrive","client_id":"gd","client_secret":"","folder_name":"Aperio"}"#;
-        let err = host
-            .configure_sync_adapter_json(cfg.to_string())
-            .unwrap_err();
-        assert!(
-            matches!(err, StoreError::InvalidField { ref field, .. } if field == "client_secret"),
-            "got: {err:?}"
         );
     }
 

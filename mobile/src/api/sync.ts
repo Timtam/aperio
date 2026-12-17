@@ -83,19 +83,21 @@ export interface SyncRoundReport {
   day_markers_touched?: boolean;
 }
 
-/** A non-secret summary of the configured sync target (kind + a human detail
- *  string), for the "connected" card. `null` when nothing is configured. */
+/** The account this device syncs through, for the "connected" card. `null`
+ *  when it points at no account, or at one that is gone. */
 export interface SyncAdapterSummary {
-  kind: string;
+  /** The account's display name. */
   detail: string;
-  /** The account row this device syncs through. `null` on a device still
-   *  reading the legacy `sync.adapter.*` preferences. The sync settings mark
-   *  the chosen row in their account list by ID rather than by name — two
+  /** The account row this device syncs through. The sync settings mark the
+   *  chosen row in their account list by ID rather than by name — two
    *  accounts may carry the same display name. */
-  account_id: string | null;
+  account_id: string;
+  /** Whether disconnecting deletes the account: false for the built-in store
+   *  and for an account that also holds calendars. */
+  removes_account: boolean;
 }
 
-/** Read the configured target's non-secret summary (kind + detail), or `null`. */
+/** Read the account this device syncs through, or `null`. */
 export const getSyncAdapterSummary = async (): Promise<SyncAdapterSummary | null> =>
   JSON.parse(await CalFfi.getSyncAdapterSummaryJson()) as SyncAdapterSummary | null;
 
@@ -170,11 +172,11 @@ export const syncAccountHostKeyPin = async (
     await CalFfi.syncAccountHostKeyPinJson(accountId),
   ) as HostKeyPinInfo | null;
 
-/** Disconnect the configured sync target: stops syncing on this device AND
- *  removes the account row it synced through, with its credentials and its
- *  device-local half. The dataset's end-to-end encryption key is kept — it
- *  belongs to the dataset, not to the target. Reconnecting means adding the
- *  account again under Settings → Accounts. */
+/** Disconnect the configured sync target: stops syncing on this device. A
+ *  sync-only account goes with its credentials and its device-local half;
+ *  the built-in store keeps its row and forgets its folder; an account that
+ *  also holds calendars stays as it is. The dataset's end-to-end encryption
+ *  key is kept — it belongs to the dataset, not to the target. */
 export const disconnectSync = (): Promise<void> => CalFfi.disconnectSync();
 
 /** The current engine status (no round). */
