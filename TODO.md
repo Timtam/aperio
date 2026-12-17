@@ -848,13 +848,6 @@ Vorschläge sind nicht aufgenommen.
       steht die Aufgabe dann an erster Stelle ihrer Geschwister, der
       Kommentar in `update_task` sagt „ans Ende“. Gefunden beim Umbau der
       mehrstufigen Speicherungen in PR 7 (2026-10-19), älter.
-- [ ] **Verschieben, das an einer Unteraufgabe wegen Auslastung abbricht,
-      sagt die Auslastung zweimal.** Hielt der Anbieter auch das Original
-      fest, sagt der Satz „weil der Anbieter gerade ausgelastet ist“ zweimal,
-      und „Verschiebe es nicht noch einmal“ steht neben „versuche den Rest
-      später noch einmal“. Gemeint ist zweierlei: das Original nicht noch
-      einmal verschieben, die übrigen Unteraufgaben später nachholen; wie,
-      sagt der Satz nicht. Aus Prüfrunde 2 von #308 (2026-12-16).
 - [ ] **Abgelehnte Aufgabe neben einer, die zum Teil steht.** Lehnt der
       Anbieter das Abhaken der Aufgabe selbst ab (oder beim Tagesstart eine
       der Aufgaben) und steht daneben eine andere nur zum Teil (ein früherer
@@ -864,6 +857,37 @@ Vorschläge sind nicht aufgenommen.
       abgelehnten nicht hilft. Ehrlich ist es, weil sicher etwas steht; ein
       Satz, der beides nennt, fehlt. Aus der Kartierung der Folgeaufgaben von
       #307 bis #310 (2026-12-17).
+- [ ] **Rat nach abgebrochenem Verschieben in eine Liste ohne
+      Unteraufgaben.** Bricht das Verschieben in eine Liste ab, die keine
+      Unteraufgaben kennt (Exchange, `task_capabilities.subtasks: false`),
+      rät der Satz, die fehlenden „unter „Unteraufgaben““ neu anzulegen — den
+      Bereich gibt es dort nicht. Der Aufrufer sollte die Fähigkeit des Ziels
+      mitgeben und dann einen Satz ohne den Editor-Weg sagen. Aus dem Bau von
+      `moveStoppedSentence` (2026-12-17).
+- [ ] **Enkel beim Verschieben.** Die Editoren verschieben die ganze
+      Familie, `moveTaskToList` (Ziehen, „Verschieben“) nur die direkten
+      Kinder: Enkel bleiben dort stumm zurück. Und bricht der Editor an einem
+      Kind ab, nennt der Satz auch dessen Enkel als fehlend „unter dem
+      Original von „…““, obwohl sie unter dem Original ihrer eigenen Mutter
+      stehen. Aus dem Bau von `moveStoppedSentence` (2026-12-17).
+- [ ] **Löscht ein Anbieter Unteraufgaben mit ihrer Mutter?** Ging das
+      Original der Aufgabe, aber nicht alle Unteraufgaben, sagt der Satz nur
+      „Steht sie danach noch in der alten Liste, lösche sie dort“, weil es
+      nicht gemessen ist: Todoist löscht sie laut Doku mit, Google, Vikunja
+      und CalDAV sind ungeprüft. Messen und den Satz danach genauer fassen.
+      Aus dem Bau von `moveStoppedSentence` (2026-12-17).
+- [ ] **Status-Mitziehen im Editor sagt die Auslastung zweimal.** Scheitert
+      nach einem Listenwechsel mit behaltenem Original das Mitziehen des
+      Status an der Auslastung (`partly-saved: cascade`), steht „Verschiebe
+      es nicht noch einmal“ neben „versuche den Rest später noch einmal“ —
+      derselbe Doppelsatz, den `moveStoppedSentence` für die Unteraufgaben
+      behebt. Aus dem Bau (2026-12-17).
+- [ ] **Unteraufgabe einzeln verschieben: Desktop und Handy uneins.** Das
+      Kontextmenü am Desktop verbirgt „Verschieben“ für Unteraufgaben,
+      Umschalt+M und Ziehen in der Aufgaben-Ansicht nicht; das Handy bietet es
+      an jeder Zeile. Am Ziel kommt sie mit der Kennung ihrer alten Mutter
+      an. Einheitlich entscheiden. Aus dem Bau von `moveStoppedSentence`
+      (2026-12-17).
 - [ ] **Vikunja: Abschnitt und übergeordnete Aufgabe scheitern beim
       Bearbeiten stumm.** Nach den Feldern verschiebt Vikunja die Aufgabe in
       ihren Eimer und setzt ihre Eltern-Beziehung nach bestem Können: Scheitert
@@ -5217,6 +5241,23 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Verschieben, das an einer Unteraufgabe wegen Auslastung abbricht,
+      sagt die Auslastung zweimal.** Hielt der Anbieter auch das Original
+      fest, sagt der Satz „weil der Anbieter gerade ausgelastet ist“ zweimal,
+      und „Verschiebe es nicht noch einmal“ steht neben „versuche den Rest
+      später noch einmal“. Gemeint ist zweierlei: das Original nicht noch
+      einmal verschieben, die übrigen Unteraufgaben später nachholen; wie,
+      sagt der Satz nicht. Aus Prüfrunde 2 von #308 (2026-12-16).
+      ↳ Gebaut 2026-12-17 (`moveStoppedSentence` in
+      `shared/movedOriginals.ts`: ein Satz sagt die Auslastung einmal, nennt
+      die fehlenden Unteraufgaben mit Titel und sagt, was zu tun ist — die
+      Aufgabe in der Zielliste öffnen, die fehlenden unter „Unteraufgaben“
+      neu anlegen, erst danach das Original löschen; Toni: „Anleitung im
+      Satz“. Der Fehler trägt die Titel (`withMovedRows(…, missing)`), beide
+      Editoren zählen sie in `subtasksLeft` mit. Tests in
+      `movedOriginals.test.ts`, `moveActions.parity.test.ts`,
+      `TaskDialog.assignees.test.tsx`; DESIGN „Verschieben abschließen“,
+      Hilfe „Nach dem Verschieben steht das Original noch da“.)
 - [x] **Abhaken: abgelehnte Aufgabe neben verlorener Antwort verliert den
       Ablehnungsgrund.** Lehnt der Anbieter das Abhaken einer Aufgabe ab
       (etwa fehlende Rechte) und geht bei einer mitgeschriebenen Aufgabe der

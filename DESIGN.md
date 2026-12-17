@@ -2235,7 +2235,34 @@ Unteraufgabe, deren eigene Unteraufgaben schon alle mitkamen: Welches
 Original noch etwas hält, weiß die Oberfläche nicht, und ein überzähliges
 Original ist harmloser als gelöschte Unteraufgaben.
 
+Bricht das Verschieben bei den Unteraufgaben ab, weil der Anbieter ausgelastet
+ist (`partly-saved: subtasks` ohne Ursache), sagt ein eigener Satz das einmal
+(`moveStoppedSentence`, Toni 2026-12-17: „Anleitung im Satz“): welche
+Unteraufgaben fehlen (der Fehler trägt ihre Titel, `withMovedRows(…,
+missing)`, die Editoren zählen sie in `subtasksLeft` mit), welche Originale
+„deshalb“ blieben (weiter nie „Lösche es dort selbst“), dass die fehlenden
+noch unter dem Original der Aufgabe stehen, wenn es blieb, und was zu tun ist:
+die Aufgabe in der Zielliste öffnen, die fehlenden unter „Unteraufgaben“ neu
+anlegen und erst danach das Original mit allem darunter löschen. Blieb das
+Original der Aufgabe nicht, heißt es „Steht sie danach noch in der alten
+Liste, lösche sie dort“: Ob ein Anbieter Unteraufgaben mit ihrer Mutter
+löscht, ist nicht bei allen gemessen. Kein anderer Weg bringt sie unter die
+Kopie: Eine Unteraufgabe allein zu verschieben nimmt die Kennung ihrer alten
+Mutter mit (`moved_task`), und keine Oberfläche hängt eine Aufgabe unter eine
+andere. Vorher stand die Auslastung zweimal da, einmal im Satz zum Original und
+einmal in „nur zum Teil gespeichert … versuche den Rest später noch einmal“,
+ohne einen Weg dorthin (Prüfrunde 2 von #308). Jede andere Ursache bleibt beim
+bisherigen Satz mit „Grund: …“.
+
 Ohne Rückfrage festgelegt:
+
+- Beim Abbruch an den Unteraufgaben nennt der Satz die fehlenden mit Titel,
+  wie schon die Entwürfe, die nicht angelegt wurden (`draftsFailed`), und die
+  Zielliste mit Namen statt „Zielliste“, denn Original und Kopie heißen
+  gleich. Die Auslastung steht im ersten Satz; die folgenden verweisen mit
+  „deshalb“ darauf, und eine Kopie ohne einen Teil sagt sie nicht noch
+  einmal. Keine Rückfrage: Es ist ein Ergebnis, und der Hinweis lässt sich
+  nur schließen.
 
 - Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
   allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren

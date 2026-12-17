@@ -187,8 +187,14 @@ export async function moveTaskToList(
   } catch (err) {
     // The task itself moved: a subtask's failure never reads as "nothing
     // was changed" (decision 277). The rows that came back go along, so an
-    // original kept or a copy short of a part is still said.
-    throw withMovedRows(afterLanded(err, 'subtasks'), moved);
+    // original kept or a copy short of a part is still said, and the
+    // subtasks that did not go (`moved[0]` is the task itself: the failing
+    // child and every one after it) are named.
+    throw withMovedRows(
+      afterLanded(err, 'subtasks'),
+      moved,
+      children.slice(moved.length - 1).map((child) => child.title),
+    );
   }
   return moved;
 }

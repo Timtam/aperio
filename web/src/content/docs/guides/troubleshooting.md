@@ -574,6 +574,13 @@ original stays where it was. Aperio names the list or calendar it is still in.
 What you can do: delete the original there yourself. Do not move it again,
 because that would create a second copy at the target.
 
+When a task's move stops at its subtasks because the provider is busy, Aperio
+names the subtasks that did not come along. If the original stayed too, it
+still holds them: do not delete it yet and do not move it again. Instead,
+later open the moved task in the target list, add the missing ones again under
+**Subtasks**, and then delete the original and what is under it. Moving a
+subtask on its own does not put it under the moved task.
+
 ## Reporting a bug
 
 1. In Settings → Logs, set the level to **Debug**.

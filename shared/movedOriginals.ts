@@ -6,7 +6,7 @@
 // original is still in. The person deletes it there; moving it again would
 // make a second copy at the target.
 
-import { eventWriteFailureReason, isProviderBusy } from './eventWriteError';
+import { eventWriteFailureReason, eventWriteLeftover, isProviderBusy } from './eventWriteError';
 import type { LeftOut } from './generated/LeftOut';
 import type { TaskPart } from './generated/TaskPart';
 import { joinNames } from './listWords';
@@ -16,6 +16,8 @@ type Translate = (key: string, values?: Record<string, unknown>) => string;
 /** A row a move returned, as both shells' Event and Task carry it. */
 export interface MovedRow {
   title: string;
+  /** The list a task's copy stands in (the move's target); events have none. */
+  list_id?: string | null;
   original_left_in?: string | null;
   /** A task's copy that stands without some of its parts (`Task::left_out`). */
   left_out?: LeftOut[] | null;
@@ -134,12 +136,28 @@ export function movedSentence(
   return said.length > 0 ? said.join(' ') : null;
 }
 
-/** A move's failure after some of its rows came back, carrying those rows. */
-export type MovedInPart<E> = E & { moved: readonly MovedRow[] };
+/** A move's failure after some of its rows came back, carrying those rows
+ *  and the titles of the subtasks that did not go. */
+export type MovedInPart<E> = E & { moved: readonly MovedRow[]; missing: readonly string[] };
 
-/** `err`, carrying the rows of the move that came back before it failed. */
-export function withMovedRows<E extends object>(err: E, moved: readonly MovedRow[]): MovedInPart<E> {
-  return { ...err, moved };
+/** `err`, carrying the rows of the move that came back before it failed, and
+ *  the titles of the subtasks it did not move (the failing one and every one
+ *  after it). */
+export function withMovedRows<E extends object>(
+  err: E,
+  moved: readonly MovedRow[],
+  missing: readonly string[] = [],
+): MovedInPart<E> {
+  return { ...err, moved, missing };
+}
+
+/** The titles of the subtasks a failed move did not move ({@link withMovedRows}),
+ *  or none. */
+export function missingOf(err: unknown): readonly string[] {
+  const missing = (err as { missing?: unknown } | null)?.missing;
+  return Array.isArray(missing)
+    ? missing.filter((title): title is string => typeof title === 'string')
+    : [];
 }
 
 /** The rows a failed move carries ({@link withMovedRows}), or none. */
@@ -160,8 +178,92 @@ export function movedThenFailedSentence(
   containerName: (id: string) => string | undefined,
   t: Translate,
 ): string {
-  const said = movedSentence(movedRowsOf(err), containerName, t, { unfinished: true });
+  return moveStoppedSentence(movedRowsOf(err), err, failure, containerName, t, {
+    missing: missingOf(err),
+    unfinished: true,
+  });
+}
+
+/** A move that stopped at its subtasks because the provider was busy: the
+ *  step without a cause (`afterLanded`). */
+function busyAtSubtasks(err: unknown): boolean {
+  const leftover = eventWriteLeftover(err);
+  return leftover?.leftover === 'partly-saved' && leftover.step === 'subtasks' && leftover.cause == null;
+}
+
+/**
+ * What a move of tasks says when it stopped part way: `rows` came back,
+ * `missing` are the titles of the subtasks it did not move, `failure` is the
+ * failure's own sentence. A busy stop at the subtasks is one sentence group
+ * that says the busy provider once (TODO B14, from review round 2 of #308):
+ * which subtasks are missing, which originals stayed for the same reason, and
+ * what to do — open the moved task at the target, add the missing subtasks
+ * again under its subtasks, and only then delete the original with what is
+ * under it (Toni, 2026-12-17: "Anleitung im Satz"). No other way puts them
+ * under the copy: a subtask moved on its own takes its old parent along, and
+ * no surface hangs a task under another. Any other stop says the rows, then
+ * `failure`, as before.
+ */
+export function moveStoppedSentence(
+  rows: readonly MovedRow[],
+  err: unknown,
+  failure: string,
+  containerName: (id: string) => string | undefined,
+  t: Translate,
+  { missing = [], unfinished = missing.length > 0 }: { missing?: readonly string[]; unfinished?: boolean } = {},
+): string {
+  const [task] = rows;
+  if (task && missing.length > 0 && busyAtSubtasks(err)) {
+    return subtasksStoppedSentence(rows, missing, containerName, t);
+  }
+  const said = movedSentence(rows, containerName, t, { unfinished });
   return said ? `${said} ${failure}` : failure;
+}
+
+function subtasksStoppedSentence(
+  rows: readonly MovedRow[],
+  missing: readonly string[],
+  containerName: (id: string) => string | undefined,
+  t: Translate,
+): string {
+  const [task] = rows;
+  const quoted = (titles: readonly string[]) =>
+    joinNames(
+      titles.map((title) => t('actions.quotedTitle', { title })),
+      t,
+    );
+  const name = (id: string | null | undefined) => (id ? (containerName(id) ?? id) : '');
+  const target = name(task.list_id);
+  const kept = rows.filter((row) => row.original_left_in);
+  const source = name(kept[0]?.original_left_in);
+  const count = missing.length;
+  const said = [t('actions.subtasksStopped', { title: task.title, missing: quoted(missing), count })];
+  if (kept.length > 0) {
+    said.push(
+      t('actions.subtasksStoppedKept', {
+        count: kept.length,
+        titles: quoted(kept.map((row) => row.title)),
+        source,
+        target,
+      }),
+    );
+  }
+  const taskKept = Boolean(task.original_left_in);
+  if (taskKept) said.push(t('actions.subtasksStoppedStillUnder', { title: task.title, count }));
+  // A copy short of a part reads "the copy also …", without the busy
+  // provider said again.
+  const short = leftOutSentence(rows, t, [task]);
+  if (short) said.push(short);
+  said.push(
+    t(taskKept ? 'actions.subtasksStoppedAddAgainThenDelete' : 'actions.subtasksStoppedAddAgain', {
+      title: task.title,
+      target,
+      source,
+      section: t('dialogs.task.subtasks.heading'),
+      count,
+    }),
+  );
+  return said.join(' ');
 }
 
 /**

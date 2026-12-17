@@ -529,8 +529,76 @@ describe('TaskDialog → moving to another list', () => {
     expect(said).toMatch(/Verschiebe es nicht noch einmal|Do not move it again/);
     expect(said).not.toMatch(/Lösche es dort selbst|Delete it there yourself/);
     expect(said).toMatch(/Die Kopie steht außerdem ohne die Personen|The copy is also without its people/);
-    // Then the failure itself.
-    expect(said).toMatch(/nur zum Teil gespeichert|only partly saved/);
+    // The busy provider is said once, with the subtask that did not go and
+    // what to do about it, not as a second "only partly saved" (TODO B14).
+    expect(said).toMatch(/ohne die Unteraufgabe „Milch“|without its subtask "Milch"/);
+    expect(said.match(/ausgelastet|busy/g)).toHaveLength(1);
+    expect(said).not.toMatch(/nur zum Teil gespeichert|only partly saved/);
+    expect(said).toMatch(/Öffne später „Einkaufen“ in „Arbeit“|Later, open "Einkaufen" in "Arbeit"/);
+  });
+
+  it('names every subtask of the family that did not go after a busy stop', async () => {
+    // The editor moves the whole family: a stop at the child leaves the
+    // grandchild behind too, and both are named.
+    saved.newId = { t1: 'n1' };
+    saved.keptIn = { t1: 'list-shared' };
+    saved.fails = { t2: { code: 'forbidden', message: 'provider-busy: http-429' } };
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [],
+      reminders: [],
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const child = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
+    const grandchild = { ...task, id: 't3', title: 'Hafermilch', parent_id: 't2' } as Task;
+    TASKS.rows = [task, child, grandchild];
+    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+
+    const notice = await screen.findByText(
+      /ohne die Unteraufgaben „Milch“ und „Hafermilch“|without its subtasks "Milch" and "Hafermilch"/,
+    );
+    expect(notice.textContent).toMatch(
+      /Die fehlenden Unteraufgaben stehen noch unter dem Original von „Einkaufen“|The missing subtasks are still under the original of "Einkaufen"/,
+    );
+  });
+
+  it('names only the subtasks after the one that went', async () => {
+    saved.newId = { t1: 'n1', t2: 'n2' };
+    saved.keptIn = { t1: 'list-shared' };
+    saved.fails = { t3: { code: 'forbidden', message: 'provider-busy: http-429' } };
+    const task = {
+      id: 't1',
+      list_id: 'list-shared',
+      title: 'Einkaufen',
+      status: 'open',
+      priority: 'medium',
+      effort: 'medium',
+      assignees: [],
+      reminders: [],
+      parent_id: null,
+      section_id: null,
+    } as unknown as Task;
+    const milch = { ...task, id: 't2', title: 'Milch', parent_id: 't1' } as Task;
+    const brot = { ...task, id: 't3', title: 'Brot', parent_id: 't1' } as Task;
+    TASKS.rows = [task, milch, brot];
+    render(<TaskDialog isOpen onClose={() => {}} task={task} />);
+
+    const list = screen.getByRole('combobox', { name: /^liste$|^list$/i });
+    fireEvent.change(list, { target: { value: 'list-other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^speichern$|^save$/i }));
+
+    const notice = await screen.findByText(/ohne die Unteraufgabe „Brot“|without its subtask "Brot"/);
+    expect(notice.textContent).not.toMatch(/Milch/);
   });
 
   it('closes when a subtask fails for another reason after the task moved, saying why', async () => {

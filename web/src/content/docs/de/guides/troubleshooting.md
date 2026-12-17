@@ -622,6 +622,15 @@ Liste oder den Kalender, in dem es noch steht.
 Was du tun kannst: Lösche das Original dort selbst. Verschiebe es nicht noch
 einmal, denn das legte am Ziel eine zweite Kopie an.
 
+Bricht das Verschieben einer Aufgabe bei ihren Unteraufgaben ab, weil der
+Anbieter ausgelastet ist, nennt Aperio die Unteraufgaben, die nicht mitkamen.
+Blieb dabei auch das Original stehen, hält es diese Unteraufgaben noch:
+Lösche es dann noch nicht und verschiebe es nicht noch einmal. Öffne
+stattdessen später die verschobene Aufgabe in der Zielliste, lege unter
+**Unteraufgaben** die fehlenden neu an und lösche danach das Original und was
+darunter steht. Eine Unteraufgabe einzeln zu verschieben bringt sie nicht
+unter die verschobene Aufgabe.
+
 ## Einen Fehler melden
 
 1. Stelle in Einstellungen → Protokolle die Stufe auf **Debug**.
