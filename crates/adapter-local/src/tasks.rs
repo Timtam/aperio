@@ -280,6 +280,7 @@ impl LocalAdapter {
             .map_err(map_sql_err)?;
 
         Ok(Task {
+            left_out: Vec::new(),
             original_left_in: None,
             assignees: Vec::new(),
             id,
@@ -975,6 +976,7 @@ pub(crate) fn row_to_task(row: &rusqlite::Row<'_>) -> cal_core::Result<Task> {
     };
 
     Ok(Task {
+        left_out: Vec::new(),
         original_left_in: None,
         assignees: Vec::new(),
         id,
@@ -1023,6 +1025,7 @@ mod tests {
 
     fn mk_task(title: &str) -> NewTask {
         NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: title.into(),
             description: None,

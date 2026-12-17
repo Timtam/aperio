@@ -305,6 +305,7 @@ mod tests {
 
     fn make_task(title: &str) -> NewTask {
         NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: title.into(),
             description: None,

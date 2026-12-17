@@ -917,6 +917,69 @@ pub struct Task {
     /// `None` everywhere else. NOT persisted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_left_in: Option<String>,
+    /// Transient read-only result of a create asked to keep what landed
+    /// ([`NewTask::keep_what_landed`], a move's copy): the parts a later
+    /// request of the create could not write after the task itself stood.
+    /// The move still finishes; the surfaces say what to set again (Toni,
+    /// 2026-12-16). Empty everywhere else. NOT persisted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<LeftOut>,
+}
+
+/// A part of a task a provider writes in a request of its own after the task
+/// itself is created, and so can miss while the task stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub enum TaskPart {
+    /// The people it is assigned to (Vikunja).
+    Assignees,
+    /// The section it is filed under (Vikunja's bucket).
+    Section,
+    /// The task it is a subtask of (Vikunja's relation).
+    Parent,
+    /// Its status, written by a close of its own (Todoist).
+    Status,
+}
+
+/// A part a created task stands without, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct LeftOut {
+    pub part: TaskPart,
+    /// The error the part's request met, as the provider's cause reads —
+    /// never wrapped as a later step, since the part already names the step.
+    /// `None` when the provider took the request but filed the part
+    /// elsewhere, so there is no error to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<LeftOutCause>,
+}
+
+/// Why a part was left out: an error by its code and text, as a surface
+/// reads any write error.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+pub struct LeftOutCause {
+    pub code: String,
+    pub message: String,
+}
+
+impl LeftOut {
+    /// `part`, left out because its request met `err` after the task stood.
+    pub fn new(part: TaskPart, err: &crate::Error) -> Self {
+        Self {
+            part,
+            cause: Some(LeftOutCause {
+                code: err.code().to_string(),
+                message: err.message().to_string(),
+            }),
+        }
+    }
+
+    /// `part`, which the provider filed elsewhere without an error to say.
+    pub fn unexplained(part: TaskPart) -> Self {
+        Self { part, cause: None }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -957,6 +1020,14 @@ pub struct NewTask {
     /// unassigned. Adapters clamp to their capability.
     #[serde(default)]
     pub assignees: Vec<TaskUser>,
+    /// Hand the task back once it stands, even when a later request of the
+    /// create fails: the row names what it is without ([`Task::left_out`])
+    /// instead of the create answering an error. A move asks for it — its
+    /// copy stands, so the move finishes and the original goes (Toni,
+    /// 2026-12-16). Every other create leaves it off and keeps the error
+    /// (decision 277). Not stored.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_what_landed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

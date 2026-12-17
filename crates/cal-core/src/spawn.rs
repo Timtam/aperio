@@ -62,6 +62,7 @@ pub fn next_recurrence_instance(template: &Task, completion_date: NaiveDate) -> 
 /// finished task fires nothing).
 pub fn completion_record_for(completed: &Task) -> NewTask {
     NewTask {
+        keep_what_landed: false,
         title: completed.title.clone(),
         description: completed.description.clone(),
         status: TaskStatus::Completed,
@@ -259,6 +260,7 @@ fn instance_skeleton(
     resurface_date: Option<NaiveDate>,
 ) -> NewTask {
     NewTask {
+        keep_what_landed: false,
         assignees: Vec::new(),
         title: template.title.clone(),
         description: template.description.clone(),
@@ -412,6 +414,7 @@ mod tests {
 
     fn template(recurrence: TaskRecurrence, completed: NaiveDate) -> Task {
         Task {
+            left_out: Vec::new(),
             original_left_in: None,
             assignees: Vec::new(),
             id: "t".into(),

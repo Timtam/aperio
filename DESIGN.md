@@ -2193,12 +2193,92 @@ Ohne Rückfrage festgelegt:
   verlässt aber die Liste: Eine Rückkehr über das Feld Liste gibt zurück, wen
   das Formular beim Verlassen hielt, nie einen älteren Stand.
 - Scheitert beim Verschieben in eine Vikunja-Liste der Schritt, der die
-  Personen setzt, verhält sich das wie jeder spätere Schritt eines
-  Verschiebens (Entscheidung 273): Die Kopie steht, das Original bleibt.
-  Offen in TODO B14.
+  Personen setzt, ist das Verschieben trotzdem fertig (siehe „Verschieben
+  abschließen“ unten).
 - Eine Person, die in beiden Listen Mitglied ist, wird nicht von selbst
   übernommen: Dafür müsste der Editor die Mitglieder beider Listen vergleichen.
   Man wählt sie in der neuen Liste neu.
+
+**Verschieben abschließen (Toni, 2026-12-16).** Steht die Kopie am Ziel, ist
+das Verschieben fertig, auch wenn ein späterer Schritt des Anlegens scheitert:
+die Personen, der Abschnitt (Vikunja-Eimer), die übergeordnete Aufgabe
+(Vikunja-Beziehung) oder der Status „erledigt“ (Todoist `close`). Das Original
+wird gelöscht, die Unteraufgaben gehen mit, und der Editor schließt mit einem
+Satz, was fehlt und warum („„Einkaufen“ wurde verschoben, aber ohne die
+Personen. Grund: der Anbieter ist gerade ausgelastet. Setze das später im
+Editor erneut.“).
+Vorher gab der Kern den Fehler zurück, bevor er das Original löschte: Zwei
+Aufgaben standen, die Unteraufgaben blieben zurück, und erneutes Speichern
+legte eine dritte an.
+
+Dazu der Abschnitt: Der Editor nach einem Listenwechsel, Ziehen auf einen
+Abschnitts-Kopf und „Verschieben“ schicken den gewählten Abschnitt des Ziels,
+und `moved_task` nimmt ihn mit. Vorher legte der Kern die Kopie immer ohne
+Abschnitt an, und der Editor schickte nach einem Listenwechsel keinen, auch
+zwischen zwei lokalen Listen. Unteraufgaben, die im Editor mitgehen, kommen in
+den Abschnitt ihrer Eltern, wie schon beim Ziehen und im Dialog, und hängen
+unter der neuen Kennung ihrer Eltern (`newIds` in beiden Editoren, wie
+`moveTaskToList`): Vorher behielten sie die alte, und eine Unteraufgabe kam am
+Ziel flach an (TODO, gefunden in PR 7).
+
+Scheitert nach der verschobenen Aufgabe eine Unteraufgabe, trägt der Fehler
+die Zeilen, die schon zurückkamen (`withMovedRows`, `movedThenFailedSentence`
+in `shared/movedOriginals.ts`; die Editoren sammeln sie außerhalb des
+`try`). Gesagt wird zuerst, was diese Zeilen brauchen — ein behaltenes
+Original, eine Kopie ohne einen Teil —, dann der Fehler. Vorher gingen sie mit
+dem Fehler verloren (B14, Prüfrunde 5 von #128). Ein behaltenes Original hält
+dann noch die Unteraufgaben, die nicht mitkamen; der Satz sagt darum nur
+„Verschiebe es nicht noch einmal“, nie „Lösche es dort selbst“. Das gilt
+für jedes behaltene Original dieses Verschiebens, auch das einer
+Unteraufgabe, deren eigene Unteraufgaben schon alle mitkamen: Welches
+Original noch etwas hält, weiß die Oberfläche nicht, und ein überzähliges
+Original ist harmloser als gelöschte Unteraufgaben.
+
+Ohne Rückfrage festgelegt:
+
+- Nur ein Verschieben bittet darum: `NewTask::keep_what_landed`, gesetzt
+  allein von `moved_task`. Ein gewöhnliches Anlegen meldet einen späteren
+  Schritt weiter als „zum Teil gespeichert“ (Entscheidung 277). Die Kopie
+  kommt mit `Task::left_out` zurück (der Teil und, wo es einen gab, Code
+  und Text des Fehlers). Die
+  Kerne brauchen sonst nichts Neues: Sie löschen das Original wie nach jedem
+  gelungenen Anlegen, und das Ziel wird ohnehin neu gelesen, sodass
+  `left_out` nie in den Zwischenspeicher kommt.
+- Vikunja nennt beim Verschieben auch eine Unteraufgaben-Beziehung, die aus
+  anderem Grund als Auslastung scheitert oder deren Kennung es nicht lesen
+  kann; sonst käme die Unteraufgabe wortlos flach an. Ebenso den Abschnitt:
+  Beim Verschieben gibt der Eimer-Umzug jeden Fehler zurück (`strict`), und
+  landet die Kopie ohne Fehler in einem anderen Eimer (Eimer unlesbar), heißt
+  der Abschnitt fehlend ohne Grund (`LeftOut::unexplained`). Das gilt auch,
+  wenn die Kopie zufällig im Standard-Eimer liegt und der gewünschte
+  Abschnitt eben dieser ist: Ohne lesbaren Eimer weiß der Kern das nicht, und
+  ein unnötiger Satz ist harmloser als ein stumm verlorener Abschnitt. Ein
+  gewöhnliches Anlegen bleibt dabei wie bisher: flach abgelegt, Eimer nach
+  bestem Können, nur protokolliert.
+- `LeftOut` trägt den Fehler, wie er kam (`cause`: Code und Text), nie als
+  späterer Schritt verpackt: Der Teil nennt den Schritt schon, und ein
+  Fehler mit dem Code `forbidden` bleibt so „der Anbieter erlaubt es nicht
+  (…)“ statt eines Netzwerkfehlers. Andere Ursachen lesen sich wie jeder
+  Schreibfehler, auch mit ihrem Code davor: Vikunja und Todoist melden eine
+  Ablehnung (403) als `auth` (offen in TODO B14, „Ein späterer Schritt, der
+  aus anderem Grund scheitert“).
+- Die Sätze: „… wurde verschoben, aber ohne …“ (eine Aufgabe) oder
+  „Verschoben, aber nicht vollständig: …“ (mehrere), dann „Grund: …“ mit dem
+  Grund des ersten Teils, der einen hat. Danach „Setze das im Editor erneut“,
+  nur für Teile, die ein Editor setzen kann, und „später“ nur, wenn für
+  einen davon der Anbieter ausgelastet war; die
+  übergeordnete Aufgabe kann keiner, darum heißt es dort „… steht jetzt als
+  eigene Aufgabe in der Liste“. Trifft auch ein behaltenes Original zu (277),
+  folgt der Satz dessen Satz als „Die Kopie steht außerdem ohne …“ bzw.
+  „Außerdem nicht vollständig: …“, und eine Auslastung, die jener schon
+  nannte, sagt er nicht noch einmal (`movedSentence`). So sagen es alle
+  Stellen, die Aufgaben verschieben: beide Editoren, Verschieben/Kopieren auf
+  beiden Oberflächen, Ziehen in der Seitenleiste und in der Aufgaben-Ansicht.
+- Google, CalDAV, Exchange und der Gerätekalender legen eine Aufgabe in einem
+  Schritt an (Google die Eltern als Abfrage-Parameter); dort ändert sich
+  nichts.
+- Eine erledigte Aufgabe, die Todoist nach dem Anlegen nicht schließen
+  konnte, kommt offen an; der Satz sagt „ohne den Status „erledigt““.
 
 **UI.** Im Aufgaben-Dialog ein „Zugewiesen an"-Picker (Suche über die Listen-Mitglieder, Multi-Chips, capability-gated). „Für andere einplanen" ist damit Datum **+** Assignee im selben Dialog — beides sind Aufgaben-Felder. In der Aufgaben-Ansicht ein Assignee-Badge je Zeile plus Filter „mir / anderen / niemandem".
 

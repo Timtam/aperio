@@ -148,6 +148,20 @@ deinen Tag oder deine Woche ein und arbeitest sie ab.
 > Screenreader-Nutzung bleibt der Verschieben/Kopieren-Dialog (bzw. das
 > Abschnitt-Feld) der Weg.
 
+> **In eine andere Liste verschieben:** Wählst du im Editor eine andere
+> Liste, bietet das Feld **Abschnitt** die Abschnitte der neuen Liste an;
+> der gewählte kommt mit der Aufgabe und ihren Unteraufgaben an. Ebenso der
+> Abschnitt im Verschieben/Kopieren-Dialog und das Ziehen auf einen
+> Abschnitts-Kopf. Legt der Anbieter die Aufgabe an, nimmt aber einen Teil
+> davon nicht – die Personen, den Abschnitt, die übergeordnete Aufgabe oder
+> den Status „erledigt“ –, ist das Verschieben trotzdem fertig: Das Original
+> verschwindet, und Aperio sagt dir, was fehlt und warum. Personen, Abschnitt
+> und Status setzt du dann im Editor erneut, bei einem ausgelasteten Anbieter
+> etwas später. Eine Unteraufgabe ohne ihre übergeordnete Aufgabe steht danach
+> als eigene Aufgabe in der Liste. Scheitert eine Unteraufgabe, nachdem die
+> Aufgabe schon umgezogen ist, sagt Aperio zuerst, was mit der Aufgabe
+> geschah, dann den Fehler.
+
 ## Die Liste gruppieren
 
 Im Kopf der Aufgabenansicht gibt es einen **Gruppieren nach**-Schalter:

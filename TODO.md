@@ -284,13 +284,6 @@ Siehe DESIGN §4.2.
         Aktionen aus Widget und Siri in der Warteschlange. Sie schreiben nur
         ins Protokoll; offen ist, wo ein solcher Fehlschlag gesagt wird (beim
         nächsten Öffnen, als Benachrichtigung, im Konto-Hinweis).
-      - [ ] **Listenwechsel im Editor fädelt Unteraufgaben nicht neu ein**
-        (gefunden in PR 7): Wechselt eine Elternaufgabe im Editor in eine
-        Liste eines anderen Kontos, bekommt sie dort eine neue Kennung; ihre
-        Unteraufgaben ziehen mit, behalten aber die alte Eltern-Kennung
-        (Desktop `TaskDialog`, Handy `TaskEditorModal`). `moveTaskToList`
-        fädelt sie auf die neue Kennung ein; die Editoren sollten denselben
-        Weg nehmen, Enkel eingeschlossen.
     - [ ] 🚩 **Vorgänge mit Schritten, Rücknahme und Weitermachen** (Toni,
       2026-10-19): Statt dass der Nutzer alles neu machen muss, wenn ein
       Schreiben hängen bleibt (Drosselung, Internetausfall, halb
@@ -691,34 +684,6 @@ von denen der 21. aus der Liste fällt. Seitdem stehen alle hier (Toni,
 2026-10-15). Jeder Punkt wurde am 2026-10-15 gegen main geprüft; erledigte
 Vorschläge sind nicht aufgenommen.
 
-- [ ] **Verschieben in einen Abschnitt einer anderen Liste landet ohne
-      Abschnitt.** Ziehen auf die Überschrift eines Abschnitts einer anderen
-      Liste und „Verschieben“ mit gewähltem Abschnitt schicken den Abschnitt
-      des Ziels mit (`moveTaskToList`, beide Oberflächen). Wo eine Seite bei
-      einem Anbieter liegt, legt der Kern die Kopie aber immer ohne Abschnitt
-      an (`host_core::moves::moved_task`, schon vorher so in beiden Kernen),
-      und die Aufgaben-Ansicht sagt trotzdem „in den Abschnitt verschoben“.
-      Die Editoren bieten nach einem Listenwechsel die Abschnitte der neuen
-      Liste an, schicken beim Speichern aber keinen (`section_id: null`, wenn
-      die Liste wechselt, auch zwischen zwei lokalen Listen); der gewählte
-      Abschnitt fällt stumm weg. Prüfen, ob die Anbieter den Abschnitt beim
-      Anlegen nehmen (Vikunja verschiebt in den Eimer als eigenen Schritt),
-      dann aus Editor, Ziehen und Dialog mitschicken. Gefunden in den
-      Prüfrunden 1 und 2 von #307 (2026-12-16), älter.
-- [ ] **Verschieben mit Personen: scheitert der Personen-Schritt, bleibt das
-      Original stehen.** Seit #307 nimmt die Kopie beim Verschieben in eine
-      Vikunja-Liste die gewählten Personen mit; Vikunja setzt sie in einem
-      zweiten Schritt nach dem Anlegen. Scheitert dieser, gibt der Kern den
-      Fehler zurück, bevor er das Original löscht: Die Kopie steht ohne
-      Personen, das Original und seine Unteraufgaben bleiben in der alten
-      Liste, und bei einer anderen Ursache als Auslastung bleibt der Editor
-      offen, sodass erneutes Speichern eine zweite Kopie anlegt. Derselbe
-      Weg wie jeder spätere Schritt eines Verschiebens (Entscheidung 273,
-      Vikunja-Unteraufgaben, Google), dazu der Punkt „Ein späterer Schritt,
-      der aus anderem Grund scheitert …“ unten. Abhilfe wäre, dass ein
-      Verschieben nach einer angekommenen Kopie das Original trotzdem löscht
-      und die Kopie mit dem fehlenden Schritt zurückgibt. Aus Prüfrunde 1
-      von #307 (2026-12-16).
 - [ ] **CalDAV: geänderte Termine nach einem Datumswechsel der ganzen Serie**
       (Zeitzonen-Bogen, Stufe 13, Teil 2, 2026-11-28): Verschiebt das
       Speichern der ganzen Serie sie auf ein anderes Datum oder eine andere
@@ -890,7 +855,19 @@ Vorschläge sind nicht aufgenommen.
       einen Netzwerkfehler mit dem Namen des Schritts davor; die Oberflächen
       zeigen dessen Text. Zu entscheiden: ob `partly-saved:` für jede Ursache
       gilt oder ein eigener Satz kommt. Aus der Planung von PR 7
-      (2026-10-23).
+      (2026-10-23). Seit #308 hängt daran auch ein Verschieben (Prüfrunde 2
+      von #308): Scheitert es an einer Unteraufgabe aus anderem Grund, bleiben
+      Editor und Dialog offen, obwohl die Aufgabe schon umgezogen ist; der
+      Editor sagt dann „Setze das im Editor erneut“, und erneutes Speichern
+      legt eine zweite Kopie an. Scheitert es an Auslastung, sagt der Satz
+      die Auslastung zweimal, und „Verschiebe es nicht noch einmal“ steht
+      neben „versuche den Rest später noch einmal“. Der Grund im Satz zu
+      einer Kopie ohne einen Teil liest sich wie jeder Schreibfehler: eine
+      Ablehnung von Vikunja oder Todoist als „auth: …“, eine volle
+      Vikunja-Spalte (412) als „der Stand auf dem Server hat sich inzwischen
+      geändert“. Und bricht im Editor das Anlegen noch offener Entwürfe ab
+      (`makeDrafts`), fehlt der Satz zum Verschieben; am Handy auch, wenn ein
+      Entwurf schon angelegt war.
 - [ ] **Exchange: eine schon geänderte Ausnahme über einen Nachbarn
       verschoben, Löschen ausgelastet.** Exchange lehnt das Verschieben
       eines Serientermins auf oder über einen Nachbarn ab
@@ -915,30 +892,6 @@ Vorschläge sind nicht aufgenommen.
       `carvedOccurrenceKeptSentence` und tragen die Farbe nach. Gefunden in
       der fünften Prüfrunde von #128 (2026-10-24); auf Tonis Wunsch hier
       statt im PR.
-- [ ] **Aufgabe verschieben: das gebliebene Original geht verloren, wenn eine
-      Unteraufgabe danach scheitert.** `moveTaskToList` (beide Geräte,
-      src/state/moveActions.ts und mobile/src/state/moveActions.ts) sammelt
-      die Zeilen, die der Host zurückgibt. Die übergeordnete Aufgabe trägt
-      `original_left_in`, wenn ein ausgelasteter Anbieter das Original nicht
-      löschen ließ (277). Scheitert danach eine Unteraufgabe, wirft der
-      Fang `afterLanded(err, 'subtasks')`, und die gesammelten Zeilen sind
-      weg: Verschieben/Kopieren, das Ablegen in der Seitenleiste und auf
-      einem Abschnitt sagen nur „nur zum Teil gespeichert … versuche den Rest
-      später noch einmal“, nie, dass das Original in Liste A blieb. Wer
-      noch einmal verschiebt, bekommt eine zweite Kopie in B. Beide Editoren beim
-      Listenwechsel ebenso (TaskDialog und TaskEditorModal lesen
-      `originalKeptSentence` erst nach den Unteraufgaben und der Kaskade).
-      Unter Drosselung ist das der wahrscheinliche Fall: Die erste
-      Unteraufgabe geht direkt nach dem 429 des Löschens hinaus. Abhilfe: im
-      Fang die schon zurückgekommenen Zeilen behalten (ein eigener
-      Fehlertyp mit den Zeilen und der Ursache) und den Satz vom gebliebenen
-      Original zuerst sagen. Vorsicht beim Satz: Das Original in A trägt
-      noch die Unteraufgaben, die nicht umgezogen sind; „lösche es dort
-      selbst“ löschte sie mit. Er sagt nur, dass das Original blieb und
-      nicht noch einmal verschoben werden soll. Der Paritätstest
-      (moveTaskToList.parity.test.ts) deckt nur eine übergeordnete Aufgabe
-      ohne `original_left_in` ab. Gefunden in der fünften Prüfrunde von
-      #128 (2026-10-24); auf Tonis Wunsch hier statt im PR.
 - [ ] **Handy: eine Berechtigung erzwingt alle Konten.** Erlaubt man Aperio
       den Zugriff auf die Kalender des Geräts, ruft `reloadAndSay`
       (mobile/src/state/deviceAccessGate.ts) `refreshExternalCache()` auf,
@@ -4114,6 +4067,15 @@ Vorteil.
       nachgebautes Google mit Fehlern je Anfrage und eine Fehlermatrix sichern
       ab, wie Aperio Googles Dokumentation liest.
 
+    - ✅ **Listenwechsel im Editor fädelt Unteraufgaben nicht neu ein**
+      (gefunden in PR 7): Wechselte eine Elternaufgabe im Editor in eine
+      Liste eines anderen Kontos, bekam sie dort eine neue Kennung; ihre
+      Unteraufgaben zogen mit, behielten aber die alte Eltern-Kennung.
+      ↳ Gebaut 2026-12-16 (#308, Prüfrunde 1): Beide Editoren hängen jede
+      Unteraufgabe unter die neue Kennung ihrer Eltern (`newIds`), Enkel
+      eingeschlossen, wie `moveTaskToList`. Test
+      `TaskDialog.assignees.test.tsx` („moving to another list“).
+
     - [ ] **Anlegen mit Folgeschritt, ehrlich abgeschlossen** (in PR 7,
       Toni 2026-10-23): Steht ein Anlegen, aber ein Folgeschritt scheitert,
       bietet kein Editor das Anlegen erneut an. Google-Gruppe ohne
@@ -5250,6 +5212,45 @@ leer); ohne Merker meldet die Brücke „noch nie gefragt“, und die Kernregel
 
 #### B14 · Folgeaufgaben aus Prüfungen und Nebenbefunden — erledigte Punkte
 
+- [x] **Aufgabe verschieben: das gebliebene Original geht verloren, wenn eine
+      Unteraufgabe danach scheitert.** `moveTaskToList` und beide Editoren
+      verloren mit dem Fehler einer Unteraufgabe die Zeilen, die schon
+      zurückgekommen waren: Ein vom ausgelasteten Anbieter behaltenes
+      Original (277) und seit #308 eine Kopie ohne einen Teil blieben
+      ungesagt, und erneutes Verschieben legte eine zweite Kopie an. Gefunden
+      in der fünften Prüfrunde von #128 (2026-10-24), in Prüfrunde 1 von #308
+      wieder.
+      ↳ Gebaut 2026-12-16 (#308, Prüfrunde 1): Der Fehler trägt die Zeilen
+      (`withMovedRows`), die Oberflächen sagen sie zuerst
+      (`movedThenFailedSentence`, Editoren über `movedSoFar`), und das
+      behaltene Original heißt dann nur „Verschiebe es nicht noch einmal“,
+      weil es die übrigen Unteraufgaben noch hält. Tests
+      `moveActions.parity.test.ts` (beide Geräte), `movedOriginals.test.ts`,
+      `TaskDialog.assignees.test.tsx`.
+- [x] **Verschieben in einen Abschnitt einer anderen Liste landet ohne
+      Abschnitt.** Ziehen auf den Kopf eines Abschnitts einer anderen Liste
+      und „Verschieben“ mit gewähltem Abschnitt schickten ihn mit, aber wo
+      eine Seite bei einem Anbieter liegt, legte der Kern die Kopie immer
+      ohne Abschnitt an; die Editoren schickten nach einem Listenwechsel gar
+      keinen, auch zwischen zwei lokalen Listen. Aus den Prüfrunden 1 und 2
+      von #307 (2026-12-16).
+      ↳ Gebaut 2026-12-16: `moved_task` nimmt den Abschnitt mit, beide
+      Editoren schicken den gewählten Abschnitt des Ziels, mitgehende
+      Unteraufgaben kommen in denselben. Tests `TaskDialog.assignees.test.tsx`
+      („moving to another list“), Rust `moves.rs`; DESIGN „Verschieben
+      abschließen“, Hilfe Kapitel Aufgaben.
+- [x] **Verschieben mit Personen: scheitert der Personen-Schritt, bleibt das
+      Original stehen.** Die Kopie stand ohne Personen, Original und
+      Unteraufgaben blieben in der alten Liste, und erneutes Speichern legte
+      eine zweite Kopie an. Aus Prüfrunde 1 von #307 (2026-12-16).
+      ↳ Gebaut 2026-12-16 (Toni: „Verschieben abschließen“): Ein Verschieben
+      bittet mit `NewTask::keep_what_landed` um die Kopie, sobald sie steht;
+      Vikunja (Personen, Abschnitt, Unteraufgaben-Beziehung) und Todoist
+      (Status) geben sie mit `Task::left_out` zurück, das Original geht, und
+      `movedSentence` sagt, was fehlt. Tests Vikunja und Todoist
+      (`a_moves_copy_…`), `cal-ffi` (Verschieben ohne Personen),
+      `movedOriginals.test.ts`, `TaskDialog.assignees.test.tsx`; DESIGN
+      „Verschieben abschließen“, Hilfe Kapitel Aufgaben.
 - [x] **Verschoben mit Personen, angekommen ohne sie.** (Toni, 2026-12-16)
       Eine Aufgabe aus der lokalen Liste im Editor in eine Vikunja-Liste
       verschoben und im selben Speichern Personen der Vikunja-Liste

@@ -395,6 +395,7 @@ pub async fn create_task(
     };
     let now = Utc::now();
     Ok(Task {
+        left_out: Vec::new(),
         original_left_in: None,
         assignees: Vec::new(),
         id: uid,
@@ -542,6 +543,7 @@ fn build_vtodo_body(uid: &str, task: &NewTask, completed_at: Option<DateTime<Utc
 
 fn build_vtodo_from_task(task: &Task) -> String {
     let new = NewTask {
+        keep_what_landed: false,
         assignees: Vec::new(),
         title: task.title.clone(),
         description: task.description.clone(),
@@ -782,6 +784,7 @@ fn map_todo(todo: &Todo, list_id: &str, href: Option<&str>, raw: Option<&str>) -
     }
 
     Some(Task {
+        left_out: Vec::new(),
         original_left_in: None,
         assignees: Vec::new(),
         id: uid,
@@ -1353,6 +1356,7 @@ mod tests {
 
     fn sample_new_task() -> NewTask {
         NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: "Buy milk".into(),
             description: None,
@@ -1754,6 +1758,7 @@ END:VCALENDAR</c:calendar-data>
         // DATE-TIME and Apple's CalDAV server silently drops the
         // property when it persists the VTODO.
         let new = NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: "Pay bill".into(),
             description: None,
@@ -1793,6 +1798,7 @@ END:VCALENDAR</c:calendar-data>
         // 5545's default) and no `Z`. It used to be written as UTC, which
         // declared a Berlin user's 14:30 to be 16:30 for every other client.
         let new = NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: "Status call".into(),
             description: None,
@@ -2068,6 +2074,7 @@ END:VCALENDAR</c:calendar-data>
             fixed_dates: None,
         };
         let new = NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: "Water plants".into(),
             description: None,

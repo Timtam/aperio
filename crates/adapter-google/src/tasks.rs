@@ -314,6 +314,7 @@ fn map_task(entry: TaskEntry, list_id: &str) -> Task {
     }
 
     Task {
+        left_out: Vec::new(),
         original_left_in: None,
         assignees: Vec::new(),
         id: entry.id,
@@ -627,6 +628,7 @@ mod tests {
 
     fn sample_new_task() -> NewTask {
         NewTask {
+            keep_what_landed: false,
             assignees: Vec::new(),
             title: "Submit invoice".into(),
             description: Some("Q2 client".into()),

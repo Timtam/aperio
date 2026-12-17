@@ -11,7 +11,7 @@ import {
   eventWriteLeftover,
   familyNotAllSentence,
   joinNames,
-  originalKeptSentence,
+  movedSentence,
   readErrorMessage,
   withLaterForBusy,
   writeAfterLanded,
@@ -1025,6 +1025,11 @@ export default function TaskEditorModal({
     // What the family's status writes did not take, after a root whose save
     // stood in part with its status: said after the root's sentence.
     let familyFailed = '';
+    // The rows a list change moved, for a failure after them to say what
+    // they need said (an original kept, a copy short of a part); and whether
+    // it stopped before every subtask went. Mirrors the desktop.
+    const movedSoFar: Task[] = [];
+    let subtasksLeft = false;
     // The staged subtasks, made under `parent` once it stands (they default
     // to open/medium and inherit its section, matching the edit-mode add),
     // then the parent's derived status recomputed. A parent in a terminal
@@ -1228,12 +1233,10 @@ export default function TaskEditorModal({
             ...loaded,
             title,
             list_id: form.listId,
-            // A cross-list move drops the section (it belonged to the old list);
-            // a list with no sections drops it too.
-            section_id:
-              !canSection || form.listId !== loaded.list_id
-                ? null
-                : form.sectionId || null,
+            // The picker's value: a list change offers the new list's
+            // sections, so on a move it is one of the target's or none (Toni,
+            // 2026-12-16); a list with no sections drops it.
+            section_id: canSection ? form.sectionId || null : null,
             status: form.status,
             priority: form.priority,
             effort: form.effort,
@@ -1296,12 +1299,17 @@ export default function TaskEditorModal({
         // the family (the root was just written above with its full field set).
         // The rows a list change moved: one whose original the provider was
         // too busy to delete says so (decision 277).
-        const movedRows = [saved];
+        const movedRows = movedSoFar;
+        movedRows.push(saved);
         // The same by the id the cascade below is planned under: it writes
         // each as the move returned it, a new id on an external list (review
         // round 20 of #128). Mirrors the desktop.
         const movedById = new Map<string, Task>();
         if (listChanged) {
+          // Each subtask goes under its parent's new id, as on the desktop;
+          // parents come before their subtasks here.
+          const newIds = new Map([[loaded.id, saved.id]]);
+          subtasksLeft = true;
           for (const child of collectDescendants(loaded.id, familyTasks)) {
             // The task itself was saved: a later write's failure never reads
             // as "nothing was changed" (decision 277). Mirrors the desktop.
@@ -1311,6 +1319,10 @@ export default function TaskEditorModal({
                 {
                   ...child,
                   list_id: form.listId,
+                  parent_id:
+                    (child.parent_id && newIds.get(child.parent_id)) ?? child.parent_id,
+                  // Filed with its parent, as on the desktop.
+                  section_id: canSection ? form.sectionId || null : null,
                   assignees: assigneesAfterMove(child, form.listId),
                   ...(withoutTimes ? WITHOUT_TIMES : {}),
                 },
@@ -1319,7 +1331,9 @@ export default function TaskEditorModal({
             );
             movedRows.push(row);
             movedById.set(child.id, row);
+            newIds.set(child.id, row.id);
           }
+          subtasksLeft = false;
         }
         if (statusChanged) {
           const moved = new Set(
@@ -1352,7 +1366,7 @@ export default function TaskEditorModal({
         // drafts left are made under it now.
         if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
         const kept = listChanged
-          ? originalKeptSentence(
+          ? movedSentence(
               movedRows,
               (id) => taskLists.find((l) => l.id === id)?.name,
               t,
@@ -1374,8 +1388,19 @@ export default function TaskEditorModal({
       // without one of its follow-up steps (273). Said in place of the form,
       // which only closes. A new task's staged subtasks were never made, and
       // are named so nothing goes unsaid.
+      // A list change that failed after its task moved says first what the
+      // rows that came back need said, as on the desktop.
+      const movedSaid = movedSentence(
+        movedSoFar,
+        (id) => taskLists.find((l) => l.id === id)?.name,
+        t,
+        { unfinished: subtasksLeft },
+      );
+      const failure = movedSaid
+        ? `${movedSaid} ${writeErrorMessage(err, t)}`
+        : writeErrorMessage(err, t);
       if (eventWriteLeftover(err)) {
-        const sentence = `${writeErrorMessage(err, t)}${familyFailed}`;
+        const sentence = `${failure}${familyFailed}`;
         showNotice(
           unmade.length > 0
             ? `${sentence} ${t('dialogs.task.subtasks.draftsNotCreated', {
@@ -1398,7 +1423,7 @@ export default function TaskEditorModal({
         );
         return;
       }
-      const message = writeErrorMessage(err, t);
+      const message = failure;
       setError(message);
       AccessibilityInfo.announceForAccessibility(t('mobile.error', { message }));
     }

@@ -8,7 +8,12 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { invoke } from '@tauri-apps/api/core';
-import { originalKeptSentence, taskTimeLossQuestion, writeErrorMessage } from '@aperio/shared';
+import {
+  movedSentence,
+  movedThenFailedSentence,
+  taskTimeLossQuestion,
+  writeErrorMessage,
+} from '@aperio/shared';
 
 import { useAnnouncer } from '../../a11y/announcerContext';
 import { useAutoFocus } from '../../hooks/useAutoFocus';
@@ -442,8 +447,9 @@ export function TaskView() {
           const moved = await moveTaskToList(task, sectionListId, children, sectionId, {
             withoutTimes,
           });
-          // An original the provider was too busy to delete is said (277).
-          kept = originalKeptSentence(
+          // An original the provider was too busy to delete is said (277),
+          // and a copy that stands without a part.
+          kept = movedSentence(
             moved,
             (id) => taskListById.get(id)?.name,
             t,
@@ -453,9 +459,17 @@ export function TaskView() {
         announce(kept ?? t('views.tasks.movedToSection', { title: task.title }));
       } catch (err) {
         // A failed move may have written at the target: it shows on the next
-        // read.
+        // read. One that failed at a subtask says first what its rows that
+        // came back need said.
         invalidateData();
-        announce(writeErrorMessage(err, t));
+        announce(
+          movedThenFailedSentence(
+            err,
+            writeErrorMessage(err, t),
+            (id) => taskListById.get(id)?.name,
+            t,
+          ),
+        );
       }
     },
     [invalidateData, announce, t, taskListById],

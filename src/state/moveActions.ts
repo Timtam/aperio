@@ -30,6 +30,7 @@ import {
   droppedOnDay,
   intoCalendarRefusalOf,
   removeOriginalAfterCopy,
+  withMovedRows,
   writeWithoutWaiting,
   zonesWrittenInto,
   type EndsByDateCalendar,
@@ -185,8 +186,9 @@ export async function moveTaskToList(
     }
   } catch (err) {
     // The task itself moved: a subtask's failure never reads as "nothing
-    // was changed" (decision 277).
-    throw afterLanded(err, 'subtasks');
+    // was changed" (decision 277). The rows that came back go along, so an
+    // original kept or a copy short of a part is still said.
+    throw withMovedRows(afterLanded(err, 'subtasks'), moved);
   }
   return moved;
 }

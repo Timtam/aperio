@@ -42,7 +42,7 @@ import {
   joinNames,
   offerOptions,
   offerUsable,
-  originalKeptSentence,
+  movedSentence,
   prefillTarget,
   readFailureSentence,
   selectableTaskLists,
@@ -1560,6 +1560,11 @@ export function TaskDialog({
       // What the family's status writes did not take, after a root whose
       // save stood in part with its status: said after the root's sentence.
       let familyFailed = '';
+      // The rows a list change moved, for a failure after them to say what
+      // they need said (an original kept, a copy short of a part); and
+      // whether it stopped before every subtask went.
+      const movedSoFar: Task[] = [];
+      let subtasksLeft = false;
       setSubmitting(true);
       try {
         if (isEdit && task) {
@@ -1598,10 +1603,10 @@ export function TaskDialog({
             ...task,
             title: trimmedTitle,
             list_id: form.listId,
-            // A cross-list move can't keep the old list's section, so
-            // clear it; an in-place edit takes the picker's value.
-            section_id:
-              form.listId !== task.list_id ? null : form.sectionId || null,
+            // The picker's value: a list change empties it and offers the
+            // new list's sections, so on a move it is one of the target's
+            // or none (Toni, 2026-12-16).
+            section_id: form.sectionId || null,
             status: statusToWrite,
             priority: form.priority,
             effort: form.effort,
@@ -1665,7 +1670,8 @@ export function TaskDialog({
           }
           // The rows a list change moved: one whose original the provider
           // was too busy to delete says so (decision 277).
-          const moved = [saved];
+          const moved = movedSoFar;
+          moved.push(saved);
           // List-cohabitation: if a parent's list changed, every
           // descendant follows along so the family stays together.
           // Otherwise a subsequent reload would surface a parent in
@@ -1680,6 +1686,11 @@ export function TaskDialog({
             form.listId !== task.list_id
           ) {
             const descendants = collectDescendants(task.id, tasks);
+            // A move to or from a provider gives each copy a new id: every
+            // subtask goes under its parent's new one, as `moveTaskToList`
+            // does. Parents come before their subtasks here.
+            const newIds = new Map([[task.id, saved.id]]);
+            subtasksLeft = true;
             for (const child of descendants) {
               // Each descendant's *previous* list is wherever it
               // already lives (task.list_id, captured before the
@@ -1694,6 +1705,11 @@ export function TaskDialog({
                   task: {
                     ...child,
                     list_id: form.listId,
+                    parent_id:
+                      (child.parent_id && newIds.get(child.parent_id)) ?? child.parent_id,
+                    // Filed with its parent: a family in two sections is
+                    // the same surprise as one in two lists.
+                    section_id: form.sectionId || null,
                     assignees: assigneesAfterMove(child, form.listId),
                     ...(withoutTimes ? WITHOUT_TIMES : {}),
                   },
@@ -1702,7 +1718,9 @@ export function TaskDialog({
               );
               moved.push(row);
               movedRows.set(child.id, row);
+              newIds.set(child.id, row.id);
             }
+            subtasksLeft = false;
           }
           if (statusChanged) {
             await writeAfterLanded('cascade', () =>
@@ -1714,7 +1732,7 @@ export function TaskDialog({
           if (draftSubtasks.length > 0 && !(await makeDrafts(saved))) return;
           const kept =
             form.listId !== task.list_id
-              ? originalKeptSentence(
+              ? movedSentence(
                   moved,
                   (id) => taskLists.find((l) => l.id === id)?.name,
                   t,
@@ -1763,11 +1781,23 @@ export function TaskDialog({
         // without one of its follow-up steps (273). Said in place of the
         // form, which only closes, and the data reloads. A new task's staged
         // subtasks were never made, and are named so nothing goes unsaid.
+        // A list change that failed after its task moved says first what
+        // the rows that came back need said: an original kept, a copy short
+        // of a part.
+        const movedSaid = movedSentence(
+          movedSoFar,
+          (id) => taskLists.find((l) => l.id === id)?.name,
+          t,
+          { unfinished: subtasksLeft },
+        );
+        const failure = movedSaid
+          ? `${movedSaid} ${writeErrorMessage(err, t)}`
+          : writeErrorMessage(err, t);
         if (eventWriteLeftover(err)) {
           invalidateData();
           // Drafts exist only for a task this editor creates, or created.
           const unmade = draftSubtasks;
-          const sentence = `${writeErrorMessage(err, t)}${familyFailed}`;
+          const sentence = `${failure}${familyFailed}`;
           showNotice(
             unmade.length > 0
               ? `${sentence} ${t('dialogs.task.subtasks.draftsNotCreated', {
@@ -1781,7 +1811,7 @@ export function TaskDialog({
           );
           return;
         }
-        setError(writeErrorMessage(err, t));
+        setError(failure);
       } finally {
         setSubmitting(false);
       }
